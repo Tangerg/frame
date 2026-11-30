@@ -278,9 +278,18 @@ func TestAttachmentDrainsFinalOutputAfterOriginalWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitAttachment(t, ctx, live.done)
+	if _, err := stream.Write([]byte("pipelined input")); err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.SetWriteDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stream.Write([]byte("more input")); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("stopped stdin disconnected the unread output: %v", err)
+	}
 	output, err := io.ReadAll(reader)
 	if err != nil || string(output) != "final\n" {
-		t.Fatalf("original Wait discarded final stdout: %q %v", output, err)
+		t.Fatalf("child exit with pipelined input discarded final stdout: %q %v", output, err)
 	}
 	waitAttachment(t, ctx, controlDone)
 	waitAttachment(t, ctx, streamDone)

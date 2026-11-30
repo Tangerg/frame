@@ -74,10 +74,10 @@ The attachment owns a control connection and a separate stdin/stdout connection.
 Control is admitted first and carries no payload after its acknowledgement, so
 child stdin backpressure cannot conceal a disconnected Host. The stream joins
 that original attachment; a missing, closed or already connected attachment
-refuses it. Control loss, server cancellation or completion of a forwarding worker
+refuses it. Control loss, server cancellation or completion of stdout forwarding
 closes both connections and requests the original attempt's close before joining
-the forwarding workers. Control is the attachment's independent liveness signal;
-normal data backpressure does not expire it or invent an exit observation.
+the forwarding workers. Stdin may stop while the child still has output to deliver.
+Control remains the attachment's independent liveness signal during either copy.
 `Attach` still returns one `io.ReadWriteCloser`; its `Close` releases both connections.
 The private runner protocol now uses `attach_control` and `attach_stream`; the
 former single-connection `attach` operation is removed.

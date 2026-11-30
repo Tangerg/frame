@@ -103,8 +103,9 @@ func (s *Server) serveAttachmentStream(ctx context.Context, connection net.Conn,
 	go func() {
 		defer close(inputDone)
 		_, _ = io.Copy(attached.stdin, reader)
-		_ = attached.Close()
 	}()
+	// The child can stop reading before its final output is delivered. The
+	// original control connection still detects a lost host during either copy.
 	_, _ = io.Copy(connection, attached.stdout)
 	_ = attached.Close()
 	// Closing control advances CloseAttempt independently of a blocked stdin

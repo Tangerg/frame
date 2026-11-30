@@ -21,6 +21,12 @@ the approved executable, arguments and optional contribution metadata; the Host 
 exclude secret values; environment credentials are supplied only to the runner.
 The caller explicitly supplies frame and retirement limits.
 
+For the managed Go stdio profile on Windows, use the runner's [local named
+pipe](runner/README.md) with a private NTFS state directory and an explicit
+`SystemRoot` in the launch environment. Supply the approved Windows executable
+and digest through the same `Source` contract. The runner's original process
+handle and SQLite retain direct-child evidence through reopening.
+
 Each creation is protected by a durable attempt before runner dispatch. The
 actual process, handshake, setup and exports belong to the instance Lifetime.
 Failed setup, stale publication and cancellation close that same resource. A

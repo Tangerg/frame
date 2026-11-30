@@ -27,11 +27,12 @@ The indexer receives a document-scoped reader and writer, starts only after acti
 | Native plugin author | [Typed importer and exports](examples/authoring/native/plugins.go) | Declare slots once, obtain the approved values during setup, bind each implementation once. |
 | Host author | [Build/check engine](examples/buildcheck/engine.go) | Select from a common snapshot, capture the choices, borrow members within one protected access. |
 | Process author | [Node unit](examples/document-indexer/index.mjs) and [Go host](examples/document-indexer/main.go) | Local duplex stdio supports exact session handles, cancellation and backpressured streaming. |
-| Python author | [Python SDK](python/frame/README.md) · [Document analysis plugin](examples/authoring/python/README.md) | Install the wheel, use exact JSON and approved query/command slots, and join the original handlers. |
+| Python author | [Python SDK](python/frame/README.md) · [Document analysis plugin](examples/authoring/python/README.md) | Use exact JSON, approved query and command slots and acknowledged streaming through the original session. |
 | Local plugin development | [Development workflow](examples/authoring/development/README.md) | Build an isolated browser candidate, commit through the original Host record and join the retired Realm. |
-| Remote service integrator | [Authenticated connection](remote/README.md) | Bind one approved target to an authenticated mTLS peer; local socket release and remote work exit remain distinct. |
-| MCP host integrator | [Standard tools and custom protocols](process/mcp/README.md) | Choose a protocol at composition and bind verified peer exports to already approved services. |
+| Remote service integrator | [Authenticated connection](remote/README.md) | Configure exact targets with separate mTLS credentials and retain the original peer for each admitted session. |
+| MCP host integrator | [Tools and text resources](process/mcp/README.md) | Choose a protocol at composition and bind approved operations to verified peer exports. |
 | Browser and React author | [Browser exercise](examples/authoring/browser) · [React adapter](sdk/src/react/README.md) | Native objects remain in their original realm and are held for the duration of their use. |
+| Wasm author | [Pure transforms](wasm/README.md) | Expose one portable query with a bounded guest and no host imports. |
 | Distribution or operations | [Archive tools](cmd/frame/README.md) · [Archive format](distribution/README.md) · [Runner](process/runner/README.md) · [SQLite](sqlite/README.md) | Content identity, installation authority, real process exit and business settlement have separate owners. |
 
 For a rejected declaration plan, [Host import diagnostics](host/README.md)

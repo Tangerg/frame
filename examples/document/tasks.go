@@ -67,11 +67,13 @@ type Task struct {
 // PreparedTask retains the original request and capture until CommitTask can
 // validate it at the same admission boundary as the business-table mutation.
 type PreparedTask struct {
-	Submission sqlite.SubmissionID
-	definition TaskDefinition
+	submission sqlite.SubmissionID
+	id         string
 	request    []byte
 	plan       framehost.BindingPlan
 }
+
+func (p *PreparedTask) Submission() sqlite.SubmissionID { return p.submission }
 
 func taskSchema() sqlite.OwnerSchema {
 	states := TaskState("").JSONSchemaEnum()
@@ -170,33 +172,21 @@ func (a *App) PrepareTask(ctx context.Context, id string, source DocumentRef) (*
 	if err != nil {
 		return nil, err
 	}
-	return &PreparedTask{Submission: submission, definition: definition, request: request, plan: plan}, nil
+	return &PreparedTask{submission: submission, id: id, request: request, plan: plan}, nil
 }
 
 func (a *App) CommitTask(ctx context.Context, prepared *PreparedTask) (sqlite.Settlement, error) {
 	if prepared == nil {
 		return sqlite.Settlement{}, frame.ErrInvalid
 	}
-	return a.owner.Commit(ctx, prepared.Submission, prepared.request, func(ctx context.Context, tx sqlite.Executor) ([]byte, error) {
-		binding, err := a.Host.ValidatePlanUnder(ctx, prepared.plan)
-		if err != nil {
+	return a.owner.Commit(ctx, prepared.submission, prepared.request, func(ctx context.Context, tx sqlite.Executor) ([]byte, error) {
+		if _, err := a.Host.ValidatePlanUnder(ctx, prepared.plan); err != nil {
 			return nil, err
 		}
-		left, err := binding.Canonical()
-		if err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO document_tasks(id,admission_sequence,definition,state) VALUES(?,?,?,?)`, prepared.id, prepared.submission.Sequence, prepared.request, Queued); err != nil {
 			return nil, err
 		}
-		right, err := prepared.definition.Binding.Canonical()
-		if err != nil {
-			return nil, err
-		}
-		if left != right {
-			return nil, framehost.ErrStaleBinding
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO document_tasks(id,admission_sequence,definition,state) VALUES(?,?,?,?)`, prepared.definition.ID, prepared.Submission.Sequence, prepared.request, Queued); err != nil {
-			return nil, err
-		}
-		return []byte(prepared.definition.ID), nil
+		return []byte(prepared.id), nil
 	}, nil)
 }
 
@@ -204,7 +194,7 @@ func (a *App) ObserveSubmission(ctx context.Context, prepared *PreparedTask) (sq
 	if prepared == nil {
 		return sqlite.Settlement{}, frame.ErrInvalid
 	}
-	return a.owner.Settlement(ctx, prepared.Submission, prepared.request)
+	return a.owner.Settlement(ctx, prepared.submission, prepared.request)
 }
 
 func (a *App) Queue(ctx context.Context, id, path string) (Task, sqlite.SubmissionID, error) {
@@ -229,37 +219,64 @@ func (a *App) Queue(ctx context.Context, id, path string) (Task, sqlite.Submissi
 		if original, observed := a.Task(ctx, id); observed == nil && original.Definition.Source.Path == path {
 			return original, original.Submission, nil
 		}
-		return Task{}, prepared.Submission, errors.Join(err, fmt.Errorf("document: admission is %s", settlement.State))
+		return Task{}, prepared.Submission(), errors.Join(err, fmt.Errorf("document: admission is %s", settlement.State))
 	}
 	task, err := a.Task(ctx, id)
-	return task, prepared.Submission, err
+	return task, prepared.Submission(), err
+}
+
+type taskRecord struct {
+	sequence   uint64
+	definition []byte
+	state      TaskState
+	epoch      uint64
+	result     []byte
+	failure    string
+}
+
+func readTaskRecord(ctx context.Context, tx sqlite.Reader, id string) (taskRecord, error) {
+	var record taskRecord
+	err := tx.QueryRowContext(ctx, `SELECT admission_sequence,definition,state,run_epoch,result,failure FROM document_tasks WHERE id=?`, id).
+		Scan(&record.sequence, &record.definition, &record.state, &record.epoch, &record.result, &record.failure)
+	return record, err
+}
+
+func (r taskRecord) observe(storeID string) (Task, error) {
+	task := Task{
+		Submission: sqlite.SubmissionID{Store: storeID, Owner: taskOwnerID, Sequence: r.sequence},
+		State:      r.state,
+		RunEpoch:   r.epoch,
+		Failure:    r.failure,
+	}
+	if err := json.Unmarshal(r.definition, &task.Definition); err != nil {
+		return Task{}, err
+	}
+	if err := task.Definition.Binding.Validate(); err != nil {
+		return Task{}, err
+	}
+	if len(r.result) != 0 {
+		if err := json.Unmarshal(r.result, &task.Result); err != nil {
+			return Task{}, err
+		}
+		if task.State == Publishing {
+			task.publication = task.Result.Publication
+			task.Result = nil
+		}
+	}
+	return task, nil
 }
 
 func (a *App) Task(ctx context.Context, id string) (Task, error) {
-	var task Task
-	task.Submission = sqlite.SubmissionID{Store: a.Store.ID(), Owner: taskOwnerID}
+	var record taskRecord
 	err := a.Store.Read(ctx, func(tx sqlite.Reader) error {
-		var definition, result []byte
-		if err := tx.QueryRowContext(ctx, `SELECT admission_sequence,definition,state,run_epoch,result,failure FROM document_tasks WHERE id=?`, id).Scan(&task.Submission.Sequence, &definition, &task.State, &task.RunEpoch, &result, &task.Failure); err != nil {
-			return err
-		}
-		if err := json.Unmarshal(definition, &task.Definition); err != nil {
-			return err
-		}
-		if err := task.Definition.Binding.Validate(); err != nil {
-			return err
-		}
-		if len(result) != 0 {
-			if err := json.Unmarshal(result, &task.Result); err != nil {
-				return err
-			}
-			if task.State == Publishing {
-				task.publication = task.Result.Publication
-				task.Result = nil
-			}
-		}
-		return nil
+		var err error
+		record, err = readTaskRecord(ctx, tx, id)
+		return err
 	})
+	if err != nil {
+		return Task{}, err
+	}
+	task, err := record.observe(a.Store.ID())
 	if err == nil && (task.State == Unsettled || task.State == Publishing) {
 		task.RunStatus = TaskOutcomeUnknown
 		if run := a.taskRun(id); run != nil {
@@ -336,10 +353,9 @@ func (a *App) Run(ctx context.Context, id string) (returned Task, returnErr erro
 			returnErr = errors.Join(returnErr, frame.ErrUnconfirmedRelease)
 		}
 	}()
-	if err := a.startTask(ctx, task); err != nil {
+	if err := run.start(ctx, task.Definition.Binding); err != nil {
 		return task, err
 	}
-	run.start()
 	result, runErr := a.convert(ctx, task, use)
 	finishCtx := context.WithoutCancel(ctx)
 	if runErr == nil && publisher != nil && len(result.Diagnostics) != 0 {
@@ -352,9 +368,7 @@ func (a *App) Run(ctx context.Context, id string) (returned Task, returnErr erro
 			return a.dispatchPublication(ctx, task, publisher, result.Converted.HTML)
 		}
 	}
-	settlementErr := run.complete(finishCtx, result, runErr)
-	finished, readErr := a.Task(finishCtx, id)
-	return finished, errors.Join(settlementErr, readErr)
+	return run.complete(finishCtx, result, runErr)
 }
 
 func changedTask(result sql.Result, err error) error {
@@ -369,15 +383,6 @@ func changedTask(result sql.Result, err error) error {
 		return ErrTaskFinished
 	}
 	return nil
-}
-
-func (a *App) startTask(ctx context.Context, task Task) error {
-	return a.owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
-		if err := a.Host.ValidateBindingUnder(ctx, task.Definition.Binding); err != nil {
-			return err
-		}
-		return changedTask(tx.ExecContext(ctx, `UPDATE document_tasks SET state=?,run_epoch=? WHERE id=? AND state=?`, Unsettled, a.Store.Epoch(), task.Definition.ID, Queued))
-	})
 }
 
 func (a *App) convert(ctx context.Context, task Task, use framehost.Use) (TaskResult, error) {

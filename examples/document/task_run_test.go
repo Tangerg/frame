@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -200,7 +201,11 @@ func TestTaskRetainsItsKnownConclusionUntilPersistenceRecovers(t *testing.T) {
 			}
 			switch scenario.settle {
 			case "run":
-				_, err = app.Run(ctx, id)
+				task, err = app.Run(ctx, id)
+				stored, readErr := app.Task(ctx, id)
+				if readErr != nil || !reflect.DeepEqual(task, stored) {
+					t.Fatalf("retried settlement did not return the committed task: %+v, observed %+v (%v)", task, stored, readErr)
+				}
 			case "cancel":
 				err = app.Cancel(ctx, id)
 			case "close":

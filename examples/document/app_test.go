@@ -66,7 +66,7 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 		t.Fatal(err)
 	}
 	settlement, err := app.CommitTask(ctx, prepared)
-	if err != nil || settlement.State != framehost.Committed {
+	if err != nil || settlement.State != framehost.Committed || settlement.ID != prepared.Submission() {
 		t.Fatalf("admission: %+v %v", settlement, err)
 	}
 	if _, err := app.CommitTask(ctx, prepared); err != nil {

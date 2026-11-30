@@ -88,6 +88,9 @@ jobs:
       - uses: actions/setup-go@v7.0.0
         with:
           go-version-file: go.mod
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
       - name: Verify Windows runner and storage authority
         shell: pwsh
         run: |
@@ -97,5 +100,6 @@ jobs:
         shell: pwsh
         run: |
           go test -count=1 -timeout=3m -v ./process -run '^(TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt|TestDisableDuringRealProcessSetupCannotPublishOrActivate|TestRecoverOriginalExitHandoffAcrossHostRestart)$'
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          go build -o "$env:RUNNER_TEMP/frame-runner.exe" ./cmd/frame-runner
+      - name: Verify installed Windows Runner with an independent Go Host
+        if: ${{ !cancelled() }}
+        run: python scripts/go-consumer.py --managed-go

@@ -15,12 +15,19 @@ def git(root: Path, *arguments: str) -> str:
     return subprocess.check_output(["git", *arguments], cwd=root, text=True).strip()
 
 
+def install_fixture(root: Path, commit: str, consumer: Path, source: str) -> None:
+    data = subprocess.check_output(["git", "show", f"{commit}:scripts/testdata/{source}"], cwd=root)
+    (consumer / source).write_bytes(data)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--proxy", type=Path, help="retain unpublished module distribution here")
     parser.add_argument("--version", help="Go module version to verify (defaults to the committed SDK version)")
     parser.add_argument("--public", action="store_true", help="consume the tag through proxy.golang.org with checksum verification")
-    parser.add_argument("--development", action="store_true", help="exercise the installed framedev with an independent packed SDK author project")
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--development", action="store_true", help="exercise the installed framedev with an independent packed SDK author project")
+    profile.add_argument("--managed-go", action="store_true", help="verify managed Go stdio and original recovery using the installed frame-runner")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     commit = git(root, "rev-parse", "HEAD")
@@ -57,36 +64,44 @@ def main() -> None:
         consumer.mkdir()
         dependency = f"go {toolchain}\n\nrequire {module} {version}\n"
         (consumer / "go.mod").write_text("module example.org/editor\n\n" + dependency)
-        fixture = subprocess.check_output(
-            ["git", "show", commit + ":scripts/testdata/consumer_test.go"], cwd=root,
-        )
-        (consumer / "consumer_test.go").write_bytes(fixture)
         cached_proxy = os.environ.get("FRAME_DEPENDENCY_PROXY", os.environ.get("GOPROXY", "https://proxy.golang.org"))
         env = dict(os.environ, GOWORK="off", GONOPROXY="none", GONOSUMDB=module, GOMODCACHE=str(temp / "modules"),
                    GOPROXY=proxy.as_uri() + "," + cached_proxy)
         if args.public:
             env.update(GOENV="off", GOFLAGS="", GOPROXY="https://proxy.golang.org", GONOSUMDB="none",
                        GOPRIVATE="none", GOSUMDB="sum.golang.org")
-        subprocess.run(["go", "test", "-mod=mod", "-count=1", "./..."], cwd=consumer, env=env, check=True)
         binaries = temp / "bin"
         command_env = dict(env, GOBIN=str(binaries))
-        commands = ("frame", "frame-runner", "authorhost", "buildcheck", "document", "framedev")
+        names = ("frame-runner",) if args.managed_go else ("frame", "frame-runner", "authorhost", "buildcheck", "document", "framedev")
+        suffix = subprocess.check_output(["go", "env", "GOEXE"], cwd=consumer, env=env, text=True).strip()
+        commands = {name: binaries / (name + suffix) for name in names}
         subprocess.run(["go", "install", *(f"{module}/cmd/{name}@{version}" for name in commands)],
                        cwd=consumer, env=command_env, check=True)
-        for name in commands:
-            if not os.access(binaries / name, os.X_OK):
-                raise RuntimeError(f"published command lost its executable name: {name}")
-        rendered = subprocess.check_output([str(binaries / "buildcheck"), "-apply"], input="  TODO artifact  \n",
+        for name, path in commands.items():
+            if not path.is_file() or not os.access(path, os.X_OK):
+                raise RuntimeError(f"installed command is missing or is not executable: {name}")
+        origin = "public proxy" if args.public else f"committed candidate {commit[:12]}"
+        if args.managed_go:
+            install_fixture(root, commit, consumer, "managed_go_test.go")
+            fixture_env = dict(env, FRAME_INSTALLED_RUNNER=str(commands["frame-runner"]))
+            subprocess.run(["go", "test", "-mod=mod", "-count=1", "-v", "-run", "^TestInstalledManagedGo$", "."],
+                           cwd=consumer, env=fixture_env, check=True)
+            print(f"Verified {module}@{version} from {origin} with installed managed Go execution and original recovery.")
+            return
+
+        install_fixture(root, commit, consumer, "consumer_test.go")
+        subprocess.run(["go", "test", "-mod=mod", "-count=1", "./..."], cwd=consumer, env=env, check=True)
+        rendered = subprocess.check_output([str(commands["buildcheck"]), "-apply"], input="  TODO artifact  \n",
                                            text=True, cwd=consumer, env=command_env)
         json.loads(rendered)
         state = temp / "unopened-state"
         projection = temp / "api.ts"
-        subprocess.run([str(binaries / "document"), "-command", "generate", "-out", str(projection),
+        subprocess.run([str(commands["document"]), "-command", "generate", "-out", str(projection),
                         "-state", str(state)], cwd=consumer, env=command_env, check=True)
         if state.exists() or not projection.is_file():
             raise RuntimeError("published document generator opened application state")
         scaffold = temp / "authored-project"
-        subprocess.run([str(binaries / "frame"), "new", "--out", str(scaffold), "--module", "example.org/authored",
+        subprocess.run([str(commands["frame"]), "new", "--out", str(scaffold), "--module", "example.org/authored",
                         "--version", version], cwd=consumer, env=command_env, check=True)
         subprocess.run(["go", "test", "-mod=mod", "-count=1", "./..."], cwd=scaffold, env=env, check=True)
         module_source = Path(subprocess.check_output(["go", "list", "-m", "-f", "{{.Dir}}", module],
@@ -99,8 +114,7 @@ def main() -> None:
         subprocess.run(["go", "test", "-mod=mod", "-count=1", "-v", "."], cwd=policy, env=env, check=True)
         if args.development:
             subprocess.run(["node", "--test", str(root / "examples/authoring/development/workflow.test.mjs")],
-                           cwd=consumer, env=dict(env, FRAME_DEV_BINARY=str(binaries / "framedev")), check=True)
-        origin = "public proxy" if args.public else f"committed candidate {commit[:12]}"
+                           cwd=consumer, env=dict(env, FRAME_DEV_BINARY=str(commands["framedev"])), check=True)
         print(f"Verified {module}@{version} from {origin} with an external host, installed commands and both native author projects.")
 
 

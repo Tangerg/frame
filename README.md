@@ -56,35 +56,37 @@ recovery tests through the public module.
 
 ## Install
 
-v0.5.0 gives each fact one owner across the Host, process, distribution, SQLite,
-browser and SDK, and contains breaking Go API, release-format and protocol changes
-from v0.4.0. Follow the [upgrade guide](docs/releases/v0.5.0.md) before updating
-an existing application.
+v0.6.0 adds independent Go author projects, a Python SDK, an authenticated remote
+driver and a controlled browser author development loop. The
+[upgrade guide](docs/releases/v0.6.0.md) covers the Go API and binding changes
+from v0.5.0.
 
 Install the Go module in an application:
 
 ```sh
-go get github.com/Tangerg/frame@v0.5.0
+go get github.com/Tangerg/frame@v0.6.0
 ```
 
 Install the command-line tools when needed:
 
 ```sh
-go install github.com/Tangerg/frame/cmd/frame@v0.5.0
-go install github.com/Tangerg/frame/cmd/frame-runner@v0.5.0
+go install github.com/Tangerg/frame/cmd/frame@v0.6.0
+go install github.com/Tangerg/frame/cmd/frame-runner@v0.6.0
 ```
 
-Download `frame-sdk-0.5.0.tgz` from the [v0.5.0 release](https://github.com/Tangerg/frame/releases/tag/v0.5.0)
-and install it in the consuming application:
+Download the SDK archives and `SHA256SUMS` from the
+[v0.6.0 release](https://github.com/Tangerg/frame/releases/tag/v0.6.0). Verify
+the archives against those checksums before installing them in your project.
 
 ```sh
-npm install ./frame-sdk-0.5.0.tgz
+npm install ./frame-sdk-0.6.0.tgz
+python3 -m pip install ./tangerg_frame-0.6.0-py3-none-any.whl
 ```
 
-The tarball includes the native, browser, Node and React entries. The SDK is
-distributed through GitHub release assets. See the [SDK guide](sdk/README.md)
-for import names and optional dependencies, and [release notes](CHANGELOG.md)
-for the breaking changes since v0.0.1.
+The tarball includes native, Node, browser and React entries. The wheel requires
+Python 3.12 or later and supports local stdio query and command calls on POSIX.
+See the [TypeScript SDK guide](sdk/README.md), [Python SDK guide](python/frame/README.md)
+and [changelog](CHANGELOG.md) for details.
 
 ## Repository
 

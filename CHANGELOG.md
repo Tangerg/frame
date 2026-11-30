@@ -1,41 +1,49 @@
 # Changelog
 
-## Unreleased
+## v0.6.0 — 2026-11-30
+
+Upgrade guidance is in [the v0.6.0 release notes](docs/releases/v0.6.0.md).
 
 - `framedev` builds the document browser author example in private directories,
   commits through `Host.Update` with the original expected record, joins the
   retired Realm and verifies the replacement with an actual read-only conversion.
-  Build failure leaves the prior implementation callable; preparation failure
-  does not report success. Observers can rejoin one original update operation.
+  Build failure and stale installation records stop the update before it
+  requests retirement. Observers can rejoin the same update. A second preview
+  is refused while the first is pending, and shutdown can join an in-flight
+  conversion. The current Realm supplies the bytes, URL and digest for its
+  captured module.
 - The `tangerg-frame` Python wheel provides exact JSON, the generated portable
   schema profile, approved duplex stdio query/command calls, original command
   IDs and joined handler lifetimes. Its document analysis author example runs
   from an installed wheel against a real Go Host. Streaming is explicitly
-  refused by this initial Python implementation.
+  refused by this initial Python implementation. A plugin can start retirement
+  from an owned handler. A later protocol close joins that original cleanup.
 - `remote` connects one exact Host target to an authenticated mTLS endpoint.
   Calls and reverse imports share the existing process protocol; reconnects
   create fresh sessions and never replay commands or rebind stale handles.
   `process.Connect` takes ownership of the authenticated channel for the
   original Setup and rechecks admission after a slow hello.
 - `frame new` embeds the native author's original sources and acceptance test.
-  The independent module consumer installs the command and tests its generated project. Go language,
-  CLI dependency and Python distribution versions retain their existing owners.
-- Published-release CI downloads and checksum-verifies the actual SDK tarball,
-  installs those bytes, and consumes the coordinated Go tag through the public
-  module proxy and checksum service. Candidate checks remain separate.
+  The independent module consumer installs the command and tests the generated
+  project against its coordinated Frame version.
+- Published-release CI verifies the downloaded SDK tarball and Python wheel
+  against `SHA256SUMS`, installs both in independent environments, and consumes
+  the coordinated Go tag through the public module proxy and checksum service.
 - `host.ImportFailure` exposes the original consumer, import and provider set
   when declaration planning rejects an ambiguous choice, invalid provider set
   or required absence. Go callers retain the original error category; JSON and
   human output use the same captured facts without rerunning selection.
-- **Breaking:** `BindingChoice` applies only to open slots. An explicit choice
-  no longer depends on unrelated automatic candidates, and a fixed slot rejects
-  any caller choice.
+- **Breaking:** `BindingChoice` applies to open slots reached by the selected
+  roots. Planning rejects a choice for a fixed slot or an unreachable unit.
+  Exact choices remain valid when unrelated automatic candidates change.
 - `frame inspect` and `frame verify` report `hostBinding: not_assessed` and
   accept `--format text`. Archive integrity does not imply Host profile support,
   exact binding or execution authority. JSON remains the default output.
 - **Breaking:** `distribution.VerifyArchive` takes an optional expected digest
   pointer and returns `VerifiedArchive`. Its archive digest and release come
   from the same bounded capture.
+- `process.Serve` closes its channel if author admission fails and reports
+  channel-close errors with the original conversation result.
 - The independent Go module consumer runs the native author's real
   conversion, resource release and partial-setup recovery exercises, and reads
   import diagnostics through the exported Host package.

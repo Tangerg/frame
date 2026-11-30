@@ -5,8 +5,17 @@ It implements Frame's current managed local-process conversation for unary
 queries and commands. Python 3.12 or later is required. It does not publish a new
 protocol or change the Go Host's provider selection and admission rules.
 
-Install a built wheel, then run a plugin with an explicitly configured Python
-executable and arguments. `examples/authoring/python/plugin.py` is a complete
+Download the wheel and `SHA256SUMS` from the
+[v0.6.0 release](https://github.com/Tangerg/frame/releases/tag/v0.6.0). Verify
+the wheel against its recorded checksum and install it into the plugin's
+Python environment.
+
+```sh
+python3 -m pip install ./tangerg_frame-0.6.0-py3-none-any.whl
+```
+
+Configure the Host with that environment's Python executable and the plugin
+entry point. `examples/authoring/python/plugin.py` is a complete
 HTML document authoring plugin using the standard-library HTML parser and
 Unicode character database. Its command normalizes a document and calls only
 the store approved for its `documents` import, preserving the original command

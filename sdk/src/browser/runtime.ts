@@ -423,9 +423,10 @@ export class Runtime {
     if (previous && !previous.hasRequest) {
       const grant = captureProtocol(
         "UseGrant",
-        await admission.lifetime.run(() =>
-          channel.observe((control, signal) =>
-            control.acquire(request, signal),
+        await admission.lifetime.run((owner) =>
+          channel.observe(
+            (control, signal) => control.acquire(request, signal),
+            owner,
           ),
         ),
       );
@@ -539,8 +540,10 @@ export class Runtime {
       );
     // A durable acceptance receipt survives release. Only current authority may
     // admit a new local materialization after its terminal record was discarded.
-    await channel.observe((control, signal) =>
-      control.validateUse(grant, signal),
+    const owner = admission.lifetime;
+    await channel.observe(
+      (control, signal) => control.validateUse(grant, signal),
+      owner.signal,
     );
     const existing = this.#uses.get(grant.id);
     if (existing && existing !== admission)
@@ -548,7 +551,6 @@ export class Runtime {
         "invalid_plan",
         "a different admission already owns this use",
       );
-    const owner = admission.lifetime;
     const closing = revision !== this.#connectionRevision || owner.closing;
     const objects = new Map<string, ObjectResource>();
     const use = useView(grant, owner, objects, () => this.#assertConnected());

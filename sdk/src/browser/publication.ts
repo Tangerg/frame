@@ -217,15 +217,16 @@ export class Publication<M, V> {
     const active = this.#active!;
     let result: PublicationResult;
     try {
-      result = await active.lifetime.run(() =>
+      result = await active.lifetime.run((owner) =>
         active
           .channel()
-          .channel.observe((control, signal) =>
-            control.publish(active.request, signal),
+          .channel.observe(
+            (control, signal) => control.publish(active.request, signal),
+            owner,
           ),
       );
     } catch (cause) {
-      if (isControlRefusal(cause)) {
+      if (!active.lifetime.signal.aborted && isControlRefusal(cause)) {
         await active.lifetime.close();
         throw cause;
       }

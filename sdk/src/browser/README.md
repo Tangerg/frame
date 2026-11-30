@@ -166,11 +166,12 @@ one using a captured snapshot and consumer selections. Retrying an unknown
 acquisition uses the original `operationId`, input, resource owner, and Host Use.
 The grant carries that original operation ID and its delegated parent. Both
 entrances share one admission, including concurrent calls and an unknown
-acknowledgement. Closing a parent joins its actual delegated subtree before
-emitting the parent proof. A terminal Use remains observable until proof
-acknowledgement; afterward, a historical receipt must pass current Host
-validation before it can materialize any local object. Released Uses cannot be
-restarted by replaying a receipt or switching entrances.
+acknowledgement. Closing a parent ends its delegated control observations and
+joins the original local work before emitting the parent proof. That proof
+covers Host grants that never materialized locally. A terminal Use remains
+observable until proof acknowledgement; afterward, a historical receipt must
+pass current Host validation before it can materialize any local object.
+Released Uses cannot be restarted by replaying a receipt or switching entrances.
 Event routing captures the complete grant before Host validation. Changes to the
 caller's object while validation is pending cannot replace the Use that the
 approved route will materialize.
@@ -231,7 +232,8 @@ Uses continue to protect the actual object until they release. A released
 publication produces its own proof after that separate withdrawal is confirmed,
 without releasing its parent execution. Closing the execution instead covers
 all of its original objects, including accepted and uncertain dynamic
-publications. It does not manufacture a separate withdrawal acknowledgement.
+publications. Sealing the execution ends an outstanding local publication
+observation while the original execution proof settles the Host side.
 
 A complete `rejected` decision proves that its publication or withdrawal call
 made no membership change. Publication refusal releases the staged object.

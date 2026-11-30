@@ -1240,6 +1240,66 @@ describe("approved browser execution", () => {
     await f.runtime.close();
   });
 
+  it.each(["acquire", "accept"] as const)(
+    "closing a parent ends its delegated %s observation without waiting for the reply",
+    async (entrance) => {
+      const f = fixture({ reader });
+      const live = await f.runtime.prepare(
+        plan("a", [
+          unit("source", "reader", [{ name: "files", contract: files.ref }]),
+        ]),
+      );
+      const parent = await f.runtime.accept(
+        f.grant("a", live.objects, "parent"),
+      );
+      const child = f.grant("a", live.objects, "child", parent.id);
+      const dispatch = Promise.withResolvers<AbortSignal | undefined>();
+      const reply = Promise.withResolvers<void>();
+      async function hold(signal?: AbortSignal): Promise<void> {
+        dispatch.resolve(signal);
+        await reply.promise;
+      }
+      vi.mocked(f.control.acquire).mockImplementationOnce(async (_, signal) => {
+        await hold(signal);
+        return child;
+      });
+      vi.mocked(f.control.validateUse).mockImplementationOnce((_, signal) =>
+        hold(signal),
+      );
+      const result =
+        entrance === "accept"
+          ? f.runtime.accept(child)
+          : f.runtime.acquire({
+              operationId: child.operationId,
+              parentUseId: parent.id,
+              execution: live.identity,
+              snapshotId: "snapshot",
+              selections: [],
+            });
+      const outcome = result.then(
+        () => "admitted",
+        (error: FrameError) => error.code,
+      );
+      const signal = await dispatch.promise;
+      const closing = parent.close();
+      try {
+        expect(signal?.aborted).toBe(true);
+        expect(await outcome).toBe("closed");
+        expect((await closing).status).toBe("released");
+        expect(f.runtime.connection).toBe("connected");
+        expect(f.runtime.hasPendingAcquisition(child.operationId)).toBe(false);
+        await f.runtime.flushProofs();
+        expect([...f.proofs.values()]).toEqual([
+          expect.objectContaining({ scopeKind: "use", useId: parent.id }),
+        ]);
+      } finally {
+        reply.resolve();
+        await closing;
+        await f.runtime.close();
+      }
+    },
+  );
+
   it("shares an in-flight owner across acquire and accept", async () => {
     const f = fixture({ reader });
     const live = await f.runtime.prepare(
@@ -1853,6 +1913,73 @@ describe("approved browser execution", () => {
     expect(f.proofs.get(originalProof.proofId)).toEqual(originalProof);
     expect(active.objects).toHaveLength(1);
     await f.runtime.close();
+  });
+
+  it("confirms execution exit with the original proof while a publication reply is outstanding", async () => {
+    const contributor = defineUnit({
+      id: "contributor",
+      imports: {},
+      exports: { additions },
+      setup: () => ({
+        additions: contribution({ title: "base" }, { value: "base" }),
+      }),
+    });
+    const f = fixture({ contributor });
+    const execution = await f.runtime.prepare(
+      plan("a", [
+        unit("contributor", "contributor", [
+          { name: "additions", contract: additions.ref },
+        ]),
+      ]),
+    );
+    const dispatch = Promise.withResolvers<AbortSignal | undefined>();
+    const reply = Promise.withResolvers<void>();
+    vi.mocked(f.control.publish).mockImplementationOnce(
+      async (request, signal) => {
+        dispatch.resolve(signal);
+        await reply.promise;
+        return {
+          decision: "accepted",
+          publication: {
+            id: "published",
+            operationId: request.operationId,
+            revision: "1",
+            object: request.object,
+          },
+        };
+      },
+    );
+    const publishing = f.runtime.publish(
+      execution.identity,
+      "contributor",
+      additions,
+      "dynamic",
+      { title: "Original" },
+      { value: "dynamic object" },
+    );
+    const signal = await dispatch.promise;
+    const closing = execution.close();
+    try {
+      expect(signal?.aborted).toBe(true);
+      const publication = await publishing;
+      expect(publication.outcome.decision).toBe("unknown");
+      expect((await closing).status).toBe("released");
+      await f.runtime.flushProofs();
+      expect([...f.proofs.values()]).toEqual([
+        expect.objectContaining({
+          scopeKind: "execution",
+          execution: execution.identity,
+        }),
+      ]);
+      reply.resolve();
+      await Promise.resolve();
+      expect((await publication.observe()).decision).toBe("unknown");
+    } finally {
+      reply.resolve();
+      await publishing;
+      await closing;
+      await f.runtime.close();
+    }
   });
 
   it("keeps a dynamic native object after publication ACK loss and rejects disconnected admission", async () => {

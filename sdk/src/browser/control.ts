@@ -41,14 +41,14 @@ export class ControlChannel {
 
   observe<T>(
     work: (control: HostControl, signal: AbortSignal) => Promise<T>,
+    owner?: AbortSignal,
   ): Promise<T> {
-    if (this.#retired.signal.aborted)
-      return Promise.reject(this.#retired.signal.reason);
+    const signal = owner
+      ? AbortSignal.any([owner, this.#retired.signal])
+      : this.#retired.signal;
+    if (signal.aborted) return Promise.reject(signal.reason);
     try {
-      return observePromise(
-        work(this.control, this.#retired.signal),
-        this.#retired.signal,
-      );
+      return observePromise(work(this.control, signal), signal);
     } catch (error) {
       return Promise.reject(error);
     }

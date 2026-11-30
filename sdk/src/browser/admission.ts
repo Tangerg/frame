@@ -86,8 +86,9 @@ export class UseAdmission {
     this.#requestDispatched = true;
     try {
       const request = this.#request;
-      return await channel.observe((control, signal) =>
-        control.acquire(request, signal),
+      return await channel.observe(
+        (control, signal) => control.acquire(request, signal),
+        this.lifetime.signal,
       );
     } catch (error) {
       // A later refusal cannot disprove an earlier acceptance whose ACK was lost.

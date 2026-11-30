@@ -36,7 +36,7 @@ describe("process request admission", () => {
     const running = peer.run(async () => true).catch((error: unknown) => error);
     await expect(
       peer.request(wire.methods.call, {}, new AbortController().signal),
-    ).rejects.toMatchObject({ outcomeUnknown: true });
+    ).rejects.toMatchObject({ outcomeUnknown: true, cause: failure });
     expect(peer.signal.aborted).toBe(true);
     expect(input.destroyed).toBe(true);
     expect(output.destroyed).toBe(true);
@@ -49,6 +49,66 @@ describe("process request admission", () => {
       }),
     );
     expect(await running).toMatchObject({ code: "ERR_STREAM_PREMATURE_CLOSE" });
+  });
+
+  it("settles the original channel loss before notifying caller lifetimes", async () => {
+    const { peer } = connectedPeer();
+    const caller = new AbortController();
+    peer.signal.addEventListener(
+      "abort",
+      () => caller.abort(new Error("caller lifetime closed")),
+      { once: true },
+    );
+    const request = peer.request(wire.methods.call, {}, caller.signal);
+    const failure = new Error("peer connection lost");
+    peer.stop(failure);
+    await expect(request).rejects.toMatchObject({
+      code: wire.errors.unknown,
+      outcomeUnknown: true,
+      cause: failure,
+    });
+    expect(caller.signal.aborted).toBe(true);
+  });
+
+  it("settles pending calls with the incoming frame failure", async () => {
+    const input = new PassThrough();
+    const peer = new Peer(input, new PassThrough());
+    const running = peer.run(async () => true).catch((error: unknown) => error);
+    const request = peer
+      .request(wire.methods.call, {}, new AbortController().signal)
+      .catch((error: unknown) => error);
+    input.end('{"id":\n');
+    const failure = await running;
+    expect(failure).toBeInstanceOf(Error);
+    expect(await request).toMatchObject({
+      code: wire.errors.unknown,
+      cause: failure,
+    });
+  });
+
+  it("stops admitting frames buffered behind a request that closes the channel", async () => {
+    const input = new PassThrough();
+    const peer = new Peer(input, new PassThrough());
+    const handled: unknown[] = [];
+    const running = peer
+      .run(async (_method, params) => {
+        handled.push(params);
+        peer.stop(new Error("handler closed the channel"));
+        return true;
+      })
+      .catch((error: unknown) => error);
+    input.end(
+      [
+        { id: "1", label: "first" },
+        { id: "2", label: "second" },
+      ]
+        .map(({ id, label }) =>
+          JSON.stringify({ id, method: wire.methods.call, params: { label } }),
+        )
+        .join("\n") + "\n",
+    );
+    await running;
+    expect(handled).toEqual([{ label: "first" }]);
   });
 
   it("rechecks cancellation after encoding without consuming a request identity", async () => {

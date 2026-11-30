@@ -90,6 +90,9 @@ Cancellation, channel closure and call capacity are checked again after encoding
 including when a value getter dispatches another request. A dispatched call keeps
 its capacity until its original reply or channel shutdown; cancelling its waiter
 does not free that capacity.
+On channel loss, the peer settles pending calls with the transport failure
+before notifying unit lifetimes. The reader discards frames buffered after that
+shutdown.
 
 Each streaming call owns its accepted chunk deliveries. Consumer errors, invalid
 chunks, overlapping emits and an early final result remain failures for that

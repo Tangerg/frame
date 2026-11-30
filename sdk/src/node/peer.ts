@@ -117,13 +117,19 @@ export class Peer {
 
   stop(reason: unknown): void {
     if (this.signal.aborted) return;
-    const failure = ProcessError.afterDispatch(reason);
-    this.#ended.abort(reason);
+    const failure = new ProcessError(
+      wire.errors.unknown,
+      "process channel closed before the original reply",
+      { cause: reason },
+    );
+    // Closing the unit can synchronously abort callers. Their original calls
+    // already lost the channel and must settle before those observers run.
     for (const call of this.#pending.values()) {
       call.dispose();
       call.reject(failure);
     }
     this.#pending.clear();
+    this.#ended.abort(reason);
     for (const controller of this.#incoming.values()) controller.abort(reason);
     // A blocked write may never invoke its callback after peer EOF. Neither the
     // original handler nor process retirement may wait for remote consumption.
@@ -159,8 +165,6 @@ export class Peer {
         this.#writing.add(failed);
         this.output.write(data, (err) => (err ? reject(err) : resolve()));
       });
-    } catch (cause) {
-      throw ProcessError.afterDispatch(cause);
     } finally {
       this.#writing.delete(failed);
     }
@@ -321,7 +325,7 @@ export class Peer {
           ? incoming
           : Buffer.from(incoming);
         let start = 0;
-        while (start < chunk.length) {
+        while (start < chunk.length && !this.signal.aborted) {
           const end = chunk.indexOf(frameDelimiter, start);
           const part = chunk.subarray(start, end < 0 ? chunk.length : end);
           const offset = size;
@@ -335,7 +339,11 @@ export class Peer {
           start = end + frameDelimiterBytes;
         }
       }
-      if (size) throw new TypeError("truncated process frame");
+      if (size && !this.signal.aborted)
+        throw new TypeError("truncated process frame");
+    } catch (error) {
+      this.stop(error);
+      throw error;
     } finally {
       this.stop(new ProcessError(wire.errors.closed, "process channel closed"));
       await Promise.allSettled(this.#active);

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,6 +19,57 @@ import (
 type lostPublicationReply struct {
 	*document.PublicationStore
 	calls int
+}
+
+func TestPublicationRunsTheHostOrderedValidatorBindings(t *testing.T) {
+	initial, config, ctx := application(t)
+	if err := initial.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	publisher, err := document.OpenPublicationStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer publisher.Close()
+	config.Publisher = publisher
+	app, err := document.Open(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close(context.Background())
+	const first, last = "review-first", "review-last"
+	var called []string
+	for _, metadata := range []document.ValidatorMetadata{{Name: last, Order: 30}, {Name: first, Order: 20}} {
+		installDocumentValidator(t, app, metadata, func(context.Context, document.Converted) ([]document.Diagnostic, error) {
+			called = append(called, metadata.Name)
+			return nil, nil
+		})
+	}
+	publish := func(id string) {
+		t.Helper()
+		if _, _, err := app.Queue(ctx, id, "hello.md"); err != nil {
+			t.Fatal(err)
+		}
+		task, err := app.Run(ctx, id)
+		if err != nil || task.State != document.Completed || task.Result == nil || task.Result.Publication == nil {
+			t.Fatalf("ordered task did not publish: %+v, %v", task, err)
+		}
+	}
+	publish("with-both-validators")
+	if !slices.Equal(called, []string{first, last}) {
+		t.Fatalf("installation order replaced host validator order: %v", called)
+	}
+	if err := app.Host.Uninstall(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Host.WaitRetired(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	called = nil
+	publish("after-early-validator-retired")
+	if !slices.Equal(called, []string{last}) {
+		t.Fatalf("next task used a retired validator: %v", called)
+	}
 }
 
 func (p *lostPublicationReply) Publish(ctx context.Context, command value.Digest, content io.Reader) (document.PublicationReceipt, error) {

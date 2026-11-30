@@ -19,16 +19,22 @@ import (
 
 func installRunValidator(t *testing.T, app *document.App, validate document.Validator) {
 	t.Helper()
-	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("original-run-validator")), Units: []framehost.Unit{{
-		Declaration: framehost.UnitDeclaration{ID: "validator", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "validator", Contract: app.Contracts.Validators.Ref()}}},
+	installDocumentValidator(t, app, document.ValidatorMetadata{Name: "original-run-validator", Order: 100}, validate)
+}
+
+func installDocumentValidator(t *testing.T, app *document.App, metadata document.ValidatorMetadata, validate document.Validator) {
+	t.Helper()
+	const validatorExport = "validator"
+	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(metadata.Name)), Units: []framehost.Unit{{
+		Declaration: framehost.UnitDeclaration{ID: validatorExport, Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: validatorExport, Contract: app.Contracts.Validators.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{framehost.Contribute("validator", app.Contracts.Validators, document.ValidatorMetadata{Name: "original-run", Order: 100}, validate)}, nil
+			return []framehost.ExportValue{framehost.Contribute(validatorExport, app.Contracts.Validators, metadata, validate)}, nil
 		},
 	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.Host.Install(t.Context(), framehost.InstallationConfig{ID: "original-run-validator", Plugin: plugin, Enabled: true}); err != nil {
+	if _, err := app.Host.Install(t.Context(), framehost.InstallationConfig{ID: framehost.InstallationID(metadata.Name), Plugin: plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 }

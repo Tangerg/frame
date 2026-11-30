@@ -116,7 +116,7 @@ func startInstalledRunner(t *testing.T, ctx context.Context, binary, directory s
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := exec.CommandContext(ctx, binary, "-"+runner.DirectoryFlag, runnerDirectory(directory), "-"+runner.SocketFlag, endpoint)
+	command := exec.Command(binary, "-"+runner.DirectoryFlag, runnerDirectory(directory), "-"+runner.SocketFlag, endpoint)
 	command.Stderr = t.Output()
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
@@ -129,7 +129,7 @@ func startInstalledRunner(t *testing.T, ctx context.Context, binary, directory s
 	}()
 	stop := sync.OnceFunc(func() {
 		if err := command.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-			t.Error(err)
+			t.Errorf("stop installed runner: %v", err)
 		}
 		<-exited
 	})

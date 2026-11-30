@@ -8,6 +8,7 @@ import {
   cp,
   mkdtemp,
   readFile,
+  rename,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -133,6 +134,12 @@ test(
     );
     const sourcePath = join(author, "src", "plugins.ts");
     const original = await readFile(sourcePath, "utf8");
+    const stagedSave = join(work, "editor-save");
+    async function save(path, content) {
+      // Each scenario supplies one complete save to the input watcher.
+      await writeFile(stagedSave, content);
+      await rename(stagedSave, path);
+    }
     const host = spawn(
       binary,
       ["-author", ".", "-realm", realm, "-state", join(work, "state")],
@@ -196,7 +203,8 @@ test(
       );
 
       after = events.length;
-      await appendFile(join(author, "package-lock.json"), "\n");
+      const lockfile = join(author, "package-lock.json");
+      await save(lockfile, (await readFile(lockfile, "utf8")) + "\n");
       const lockEdit = await terminal("unchanged", after);
       assert.deepEqual(lockEdit.operation.toolchain, first.operation.toolchain);
       assert.notEqual(
@@ -217,7 +225,7 @@ test(
         "the author example handles only same-Realm native imports",
       );
       assert.notEqual(adjusted, client);
-      await writeFile(clientPath, adjusted);
+      await save(clientPath, adjusted);
       const clientReload = await terminal("callable", after);
       assert.equal(clientReload.operation.release, first.operation.release);
       assert.notEqual(
@@ -232,7 +240,7 @@ test(
       );
 
       after = events.length;
-      await writeFile(sourcePath, original + "\nconst invalid syntax = ;\n");
+      await save(sourcePath, original + "\nconst invalid syntax = ;\n");
       await terminal("build_failed", after);
       command("query");
       const preserved = await until(
@@ -248,15 +256,12 @@ test(
       );
       assert.notEqual(updated, original);
       holdBuild = true;
-      await writeFile(
-        sourcePath,
-        updated.replace('"Reloaded "', '"First saved "'),
-      );
+      await save(sourcePath, updated.replace('"Reloaded "', '"First saved "'));
       const originalBuild = await until(
         () => blockedBuilds[0],
         () => diagnostics,
       );
-      await writeFile(sourcePath, updated);
+      await save(sourcePath, updated);
       holdBuild = false;
       originalBuild.end();
       const firstSave = await terminal("callable", after);
@@ -298,7 +303,7 @@ test(
         `async setup(context) {\n    if (!(await fetch(${JSON.stringify(dependencyURL)})).ok) throw new Error("development setup dependency unavailable");\n    const read = context.imports.files;`,
       );
       assert.notEqual(brokenPreparation, updated);
-      await writeFile(sourcePath, brokenPreparation);
+      await save(sourcePath, brokenPreparation);
       const failed = await terminal("preparation_failed", after);
       assert.equal(
         events
@@ -335,7 +340,7 @@ test(
       );
 
       after = events.length;
-      await writeFile(
+      await save(
         sourcePath,
         updated
           .replace('"Reloaded " + title', '"Recovered " + title')

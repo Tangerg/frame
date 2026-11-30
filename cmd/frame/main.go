@@ -1,4 +1,4 @@
-// Command frame packages, inspects and verifies plugin release archives and
+// Command frame creates native author projects, packages and verifies releases,
 // generates contract projections from published capability descriptors.
 package main
 
@@ -27,9 +27,11 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("%w: expected contract, package, inspect or verify", frame.ErrInvalid)
+		return fmt.Errorf("%w: expected new, contract, package, inspect or verify", frame.ErrInvalid)
 	}
 	switch args[0] {
+	case "new":
+		return runNew(args[1:], os.Stdout)
 	case "contract":
 		return runContract(args[1:])
 	case "package":
@@ -39,7 +41,7 @@ func run(args []string) error {
 	case "verify":
 		return runVerify(args[1:], os.Stdout)
 	default:
-		return fmt.Errorf("%w: expected contract, package, inspect or verify", frame.ErrInvalid)
+		return fmt.Errorf("%w: expected new, contract, package, inspect or verify", frame.ErrInvalid)
 	}
 }
 

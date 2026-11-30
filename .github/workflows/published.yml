@@ -1,0 +1,33 @@
+name: Published consumers
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published coordinated release tag
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  consume:
+    runs-on: ubuntu-latest
+    env:
+      GOWORK: "off"
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Consume the published archives and public Go module
+        run: python3 scripts/check-published.py --tag "$RELEASE_TAG"

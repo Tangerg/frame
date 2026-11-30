@@ -1,10 +1,22 @@
 import { execFileSync } from "node:child_process";
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+  access,
+  copyFile,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+const args = process.argv.slice(2);
+if (args.length !== 0 && (args.length !== 2 || args[0] !== "--artifact"))
+  throw new Error("usage: check-pack.mjs [--artifact downloaded-sdk.tgz]");
 const directory = await mkdtemp(join(tmpdir(), "frame-package-consumer-"));
 const npm = (args, cwd = directory) =>
   execFileSync(process.execPath, [process.env.npm_execpath, ...args], {
@@ -56,14 +68,63 @@ void [scalarProxy, booleanProxy, missingProxy, nullProxy];
 }
 
 try {
-  const sdk = await readJSON(join(root, "sdk/package.json"));
-  const [packed] = JSON.parse(
-    npm(
-      ["pack", "--json", "--ignore-scripts", "--pack-destination", directory],
-      join(root, "sdk"),
-    ),
+  const expected = await readJSON(join(root, "sdk/package.json"));
+  let filename;
+  if (args.length === 0) {
+    const [packed] = JSON.parse(
+      npm(
+        ["pack", "--json", "--ignore-scripts", "--pack-destination", directory],
+        join(root, "sdk"),
+      ),
+    );
+    filename = packed.filename;
+  } else {
+    filename = "downloaded-sdk.tgz";
+    await copyFile(resolve(args[1]), join(directory, filename));
+  }
+  const archive = join(directory, filename);
+  const integrity =
+    "sha512-" +
+    createHash("sha512")
+      .update(await readFile(archive))
+      .digest("base64");
+  const sdk = JSON.parse(
+    execFileSync("tar", ["-xOzf", archive, "package/package.json"], {
+      encoding: "utf8",
+    }),
   );
-  const files = new Set(packed.files.map(({ path }) => "./" + path));
+  for (const key of [
+    "name",
+    "version",
+    "type",
+    "exports",
+    "imports",
+    "main",
+    "types",
+    "bin",
+    "dependencies",
+    "optionalDependencies",
+    "peerDependencies",
+    "peerDependenciesMeta",
+    "bundledDependencies",
+    "bundleDependencies",
+    "engines",
+    "os",
+    "cpu",
+    "libc",
+  ]) {
+    assert.deepStrictEqual(
+      sdk[key],
+      expected[key],
+      "archive release manifest differs: " + key,
+    );
+  }
+  const files = new Set(
+    execFileSync("tar", ["-tzf", archive], { encoding: "utf8" })
+      .trimEnd()
+      .split("\n")
+      .map((path) => path.replace(/^package\//, "./")),
+  );
   for (const entry of Object.values(sdk.exports))
     for (const path of Object.values(entry))
       if (!files.has(path)) throw new Error("missing public entry " + path);
@@ -73,7 +134,7 @@ try {
     version: "1.0.0",
     private: true,
     type: "module",
-    dependencies: { [sdk.name]: "file:" + packed.filename },
+    dependencies: { [sdk.name]: "file:" + filename },
   };
   // Use exact registry artifacts from the development lock; a consumer has no
   // workspace links, source aliases or access to the repository's node_modules.
@@ -83,7 +144,7 @@ try {
     ["node_modules/" + sdk.name]: {
       ...lock.packages.sdk,
       resolved: manifest.dependencies[sdk.name],
-      integrity: packed.integrity,
+      integrity,
     },
   };
   function include(name) {
@@ -129,6 +190,8 @@ try {
   const installed = await readJSON(
     join(directory, "node_modules", sdk.name, "package.json"),
   );
+  if (installed.name !== sdk.name || installed.version !== sdk.version)
+    throw new Error("installed SDK identity differs from the release manifest");
   if (!sdk.engines?.node || installed.engines?.node !== sdk.engines.node)
     throw new Error("published SDK is missing its Node support contract");
   const native = `import { defineUnit } from "@frame/sdk";
@@ -152,7 +215,12 @@ await owner.close();
   ]);
   npm([...install, "--include=dev", "--include=optional", "--include=peer"]);
   const portableProfile = await readJSON(
-    join(root, "sdk/dist/node/profile.generated.json"),
+    join(
+      directory,
+      "node_modules",
+      sdk.name,
+      "dist/node/profile.generated.json",
+    ),
   );
   await check(
     native +

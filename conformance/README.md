@@ -14,6 +14,7 @@ Frame's executable checks live beside their semantic owners. Each case below nam
 | Installed Python wheel, shared schema corpus and actual Go/Python query, command and reverse imports | Independent Python environment and original subprocess exit owner | `make test-python` |
 | Authenticated remote session, stale handles and original handler exit | One real mTLS connection carrying both wire directions | `go test -race ./remote` |
 | Browser author development, isolated builds and original Realm retirement | Actual `framedev` command, public Runtime and Go Bridge | `make test-dev` |
+| Native project creation and original author cleanup | A public Go module artifact and the project created by its installed `frame new` | `python3 scripts/go-consumer.py` |
 
 After building the SDK, run `go test -tags frame_interop -count=1 ./conformance`.
 The Node relay streams a Go import back through the original Go export call and

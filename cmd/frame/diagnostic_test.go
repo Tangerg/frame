@@ -73,6 +73,9 @@ func TestArchiveOutputFailurePreservesOperationalCause(t *testing.T) {
 			return runPackage([]string{"--source", source, "--out", packageOutput}, failedOutput{cause: cause})
 		}},
 		{name: "inspect", run: func() error { return runInspect([]string{archive}, failedOutput{cause: cause}) }},
+		{name: "inspect text", run: func() error {
+			return runInspect([]string{archive, "--format", "text"}, failedOutput{cause: cause})
+		}},
 	} {
 		t.Run(operation.name, func(t *testing.T) {
 			err := operation.run()

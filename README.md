@@ -27,9 +27,32 @@ The indexer receives a document-scoped reader and writer, starts only after acti
 | Native plugin author | [Typed importer and exports](examples/authoring/native/plugins.go) | Declare slots once, obtain the approved values during setup, bind each implementation once. |
 | Host author | [Build/check engine](examples/buildcheck/engine.go) | Select from a common snapshot, capture the choices, borrow members within one protected access. |
 | Process author | [Node unit](examples/document-indexer/index.mjs) and [Go host](examples/document-indexer/main.go) | Local duplex stdio supports exact session handles, cancellation and backpressured streaming. |
+| Python author | [Python SDK](python/frame/README.md) · [Document analysis plugin](examples/authoring/python/README.md) | Install the wheel, use exact JSON and approved query/command slots, and join the original handlers. |
+| Local plugin development | [Development workflow](examples/authoring/development/README.md) | Build an isolated browser candidate, commit through the original Host record and join the retired Realm. |
+| Remote service integrator | [Authenticated connection](remote/README.md) | Bind one approved target to an authenticated mTLS peer; local socket release and remote work exit remain distinct. |
 | MCP host integrator | [Standard tools and custom protocols](process/mcp/README.md) | Choose a protocol at composition and bind verified peer exports to already approved services. |
 | Browser and React author | [Browser exercise](examples/authoring/browser) · [React adapter](sdk/src/react/README.md) | Native objects remain in their original realm and are held for the duration of their use. |
-| Distribution or operations | [Archive format](distribution/README.md) · [Runner](process/runner/README.md) · [SQLite](sqlite/README.md) | Content identity, installation authority, real process exit and business settlement have separate owners. |
+| Distribution or operations | [Archive tools](cmd/frame/README.md) · [Archive format](distribution/README.md) · [Runner](process/runner/README.md) · [SQLite](sqlite/README.md) | Content identity, installation authority, real process exit and business settlement have separate owners. |
+
+For a rejected declaration plan, [Host import diagnostics](host/README.md)
+retain the original consumer, slot and providers for Go, JSON and human output.
+Archive inspection remains separate: `frame inspect plugin.zip --format text`
+explains the verified content and the binding and execution decisions that still
+require an application Host. Omit `--format` for the machine-readable JSON report.
+
+Create the native author example as an independent project from this checkout:
+
+```sh
+go run ./cmd/frame new --out ../document-plugin --module example.org/document-plugin
+cd ../document-plugin
+go mod tidy
+go test -race ./...
+```
+
+`--version` selects a published or locally distributed Frame candidate. The
+default is projected from the SDK release manifest. The generated project runs
+the original author's actual conversion, resource cleanup and failed-setup
+recovery tests through the public module.
 
 ## Install
 
@@ -76,6 +99,8 @@ for the breaking changes since v0.0.1.
 | Browser execution and its control messages | `browser/` for the Go bridge and DTOs, `sdk/src/browser/` for the browser runtime |
 | Artifact distribution and durable evidence | `distribution/` and `sqlite/` |
 | TypeScript consumption | `sdk/`, published as `@frame/sdk` with subpath imports |
-| Executables | `cmd/frame` for archives and contracts, `cmd/frame-runner` for direct child supervision, and `cmd/authorhost`, `cmd/buildcheck`, `cmd/document` for the examples |
+| Python consumption | `python/frame/`, packaged as `tangerg-frame` with the `frame_sdk` import; semantic profiles are generated from their Go owners |
+| Authenticated remote sessions | `remote/` owns TLS credentials and authentication; `process.Connect` owns the transferred channel and wire conversation |
+| Executables | `cmd/frame` for projects, archives and contracts; `cmd/frame-runner` for direct child supervision; `cmd/framedev` for the local development loop; `cmd/authorhost`, `cmd/buildcheck`, `cmd/document` for the examples |
 
-[Architecture and migration](docs/architecture.md) · [Original design proposal (PDF)](docs/Frame-Framework-Proposal-ZH.pdf) · [Original proposal source](docs/Frame-Framework-Proposal-ZH.md) · [Development and verification](DEVELOPMENT.md) · [Code rules](AGENTS.md)
+[Architecture and migration](docs/architecture.md) · [Authoring adoption and verification](docs/authoring-adoption.md) · [Original design proposal (PDF)](docs/Frame-Framework-Proposal-ZH.pdf) · [Original proposal source](docs/Frame-Framework-Proposal-ZH.md) · [Development and verification](DEVELOPMENT.md) · [Code rules](AGENTS.md)

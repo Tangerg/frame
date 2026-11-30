@@ -11,7 +11,7 @@ import (
 )
 
 func (s *storeAuthority) publishHeld(ctx context.Context, staged *staging, source Source) (result Lease, err error) {
-	release, err := s.validate(ctx, staged.root, unsealedTree)
+	release, err := validateTree(ctx, staged.root, s.limits, unsealedTree)
 	if err != nil {
 		return Lease{}, err
 	}
@@ -85,7 +85,7 @@ func (s *storeAuthority) admitCached(ctx context.Context, source Source, digest 
 	if err != nil || !os.SameFile(opened, original) {
 		return Release{}, errors.Join(ErrIntegrity, err)
 	}
-	cached, err := s.validate(ctx, root, unsealedTree)
+	cached, err := validateTree(ctx, root, s.limits, unsealedTree)
 	if err != nil || cached.Digest != digest {
 		return Release{}, errors.Join(ErrIntegrity, err)
 	}
@@ -99,7 +99,7 @@ func (s *storeAuthority) admitCached(ctx context.Context, source Source, digest 
 		}
 		// Optional manifest fields can differ without changing a release digest.
 		// Seal only the projection that this source's trust callback approved.
-		checked, err := s.validate(ctx, root, unsealedTree)
+		checked, err := validateTree(ctx, root, s.limits, unsealedTree)
 		if err != nil || !reflect.DeepEqual(checked, cached) {
 			return errors.Join(ErrIntegrity, err)
 		}
@@ -109,7 +109,7 @@ func (s *storeAuthority) admitCached(ctx context.Context, source Source, digest 
 		if err := sealEntry(root, ".", original, sealedDirectoryMode); err != nil {
 			return err
 		}
-		if _, err := s.validate(ctx, root, sealedTree); err != nil {
+		if _, err := validateTree(ctx, root, s.limits, sealedTree); err != nil {
 			return err
 		}
 		return s.lock.Sync()

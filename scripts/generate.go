@@ -14,6 +14,8 @@ import (
 	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/process"
 	"github.com/Tangerg/frame/value"
+	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/semver"
 )
 
 //go:generate go run . ..
@@ -49,6 +51,17 @@ func generate(root string) error {
 	if err != nil {
 		return err
 	}
+	moduleSource, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return err
+	}
+	module, err := modfile.ParseLax("go.mod", moduleSource, nil)
+	if err != nil {
+		return err
+	}
+	if module.Module == nil || module.Go == nil {
+		return fmt.Errorf("%w: go.mod must declare the module and Go version", frame.ErrInvalid)
+	}
 	identity, err := json.Marshal(struct {
 		MaxNameBytes  int    `json:"maxNameBytes"`
 		DigestPattern string `json:"digestPattern"`
@@ -68,6 +81,9 @@ func generate(root string) error {
 		{"python/frame/src/frame_sdk/profiles/wire.json", wire},
 		{"python/frame/src/frame_sdk/profiles/identity.generated.json", append(identity, '\n')},
 		{"python/frame/src/frame_sdk/_version.py", fmt.Appendf(nil, "# Generated from sdk/package.json; do not edit.\n__version__ = %q\n", version)},
+		{"cmd/frame/version.generated.go", fmt.Appendf(nil,
+			"// Code generated from sdk/package.json and go.mod; DO NOT EDIT.\npackage main\n\nconst artifactVersion = %q\nconst artifactGoVersion = %q\nconst artifactModule = %q\n",
+			"v"+version, module.Go.Version, module.Module.Mod.Path)},
 	}
 	for _, projection := range projections {
 		if err := localfile.WriteGenerated(filepath.Join(root, projection.path), projection.body); err != nil {
@@ -88,8 +104,9 @@ func sdkVersion(root string) (string, error) {
 	if err := json.Unmarshal(manifest, &sdk); err != nil {
 		return "", err
 	}
-	if sdk.Version == "" {
-		return "", fmt.Errorf("%w: sdk version is required", frame.ErrInvalid)
+	version := "v" + sdk.Version
+	if semver.Canonical(version) != version || semver.Major(version) != "v0" || semver.Prerelease(version) != "" {
+		return "", fmt.Errorf("%w: sdk version must be a canonical v0 release", frame.ErrInvalid)
 	}
 	return sdk.Version, nil
 }

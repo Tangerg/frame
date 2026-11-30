@@ -59,29 +59,11 @@ func (s *storeAuthority) ImportArchive(ctx context.Context, fileName string, exp
 	if expected.Validate() != nil {
 		return Lease{}, ErrInvalid
 	}
-	file, err := localfile.OpenRegular(fileName)
+	data, digest, err := captureArchive(ctx, fileName, s.limits.MaxArchiveBytes)
 	if err != nil {
 		return Lease{}, err
 	}
-	defer func() {
-		err = errors.Join(err, file.Close())
-		if err != nil && lease.Valid() {
-			err = errors.Join(err, lease.Close())
-			lease = Lease{}
-		}
-	}()
-	info, err := file.Stat()
-	if err != nil {
-		return Lease{}, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > s.limits.MaxArchiveBytes {
-		return Lease{}, ErrCapacity
-	}
-	data, err := readBounded(ctx, file, s.limits.MaxArchiveBytes)
-	if err != nil {
-		return Lease{}, err
-	}
-	if value.Hash(data) != expected {
+	if digest != expected {
 		return Lease{}, ErrIntegrity
 	}
 	archive, err := s.limits.openArchive(data)
@@ -92,9 +74,35 @@ func (s *storeAuthority) ImportArchive(ctx context.Context, fileName string, exp
 	if err != nil {
 		return Lease{}, err
 	}
-	defer func() { err = errors.Join(err, staged.discard()) }()
-	if err := staged.extract(ctx, archive, s.limits); err != nil {
+	defer func() {
+		err = errors.Join(err, staged.discard())
+		if err != nil && lease.Valid() {
+			err = errors.Join(err, lease.Close())
+			lease = Lease{}
+		}
+	}()
+	if err := staged.extract(ctx, archive); err != nil {
 		return Lease{}, err
 	}
-	return s.publishHeld(ctx, staged, Source{Location: fileName, ArchiveDigest: expected})
+	return s.publishHeld(ctx, staged, Source{Location: fileName, ArchiveDigest: digest})
+}
+
+func captureArchive(ctx context.Context, fileName string, limit int64) (_ []byte, _ value.Digest, err error) {
+	file, err := localfile.OpenRegular(fileName)
+	if err != nil {
+		return nil, value.Digest{}, err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, value.Digest{}, err
+	}
+	if info.Size() > limit {
+		return nil, value.Digest{}, ErrCapacity
+	}
+	data, err := readBounded(ctx, file, limit)
+	if err != nil {
+		return nil, value.Digest{}, err
+	}
+	return data, value.Hash(data), nil
 }

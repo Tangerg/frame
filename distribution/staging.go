@@ -15,13 +15,21 @@ import (
 )
 
 type staging struct {
+	stagedFiles
 	store    *storeAuthority
 	name     string
 	identity fs.FileInfo
-	root     *os.Root
-	limits   Limits
-	paths    pathInventory
-	bytes    int64
+}
+
+type stagedFiles struct {
+	root   *os.Root
+	limits Limits
+	paths  pathInventory
+	bytes  int64
+}
+
+func newStagedFiles(root *os.Root, limits Limits) stagedFiles {
+	return stagedFiles{root: root, limits: limits, paths: pathInventory{}}
 }
 
 func (s *storeAuthority) stage() (*staging, error) {
@@ -29,14 +37,14 @@ func (s *storeAuthority) stage() (*staging, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &staging{store: s, name: name, identity: identity, root: root, limits: s.limits, paths: pathInventory{}}, nil
+	return &staging{store: s, name: name, identity: identity, stagedFiles: newStagedFiles(root, s.limits)}, nil
 }
 
 func (s *staging) discard() error {
 	return errors.Join(s.root.Close(), s.store.removePrivate(s.name, s.identity))
 }
 
-func (s *staging) writeFile(ctx context.Context, name string, mode fs.FileMode, reader io.Reader) error {
+func (s *stagedFiles) writeFile(ctx context.Context, name string, mode fs.FileMode, reader io.Reader) error {
 	if !s.paths.ownsFile(name) {
 		return fmt.Errorf("%w: file path has not been admitted", ErrInvalid)
 	}
@@ -69,7 +77,7 @@ func (s *staging) writeFile(ctx context.Context, name string, mode fs.FileMode, 
 
 // Source paths can change during staging; the copied file must retain its
 // original identity, size and modification time through the read.
-func (s *staging) copyRegular(ctx context.Context, input *os.Root, name string, entry fs.DirEntry) error {
+func (s *stagedFiles) copyRegular(ctx context.Context, input *os.Root, name string, entry fs.DirEntry) error {
 	info, err := entry.Info()
 	if err != nil {
 		return err
@@ -96,7 +104,7 @@ func (s *staging) copyRegular(ctx context.Context, input *os.Root, name string, 
 	return errors.Join(copyErr, statErr, file.Close())
 }
 
-func (s *staging) extract(ctx context.Context, archive *zip.Reader, limits Limits) error {
+func (s *stagedFiles) extract(ctx context.Context, archive *zip.Reader) error {
 	for _, entry := range archive.File {
 		name := strings.TrimSuffix(entry.Name, "/")
 		if entry.Mode().Type() != 0 && entry.Mode().Type() != fs.ModeDir {
@@ -112,7 +120,7 @@ func (s *staging) extract(ctx context.Context, archive *zip.Reader, limits Limit
 		if kind == directoryEntry {
 			continue
 		}
-		if !limits.admitsExpansion(entry.UncompressedSize64, entry.CompressedSize64) {
+		if !s.limits.admitsExpansion(entry.UncompressedSize64, entry.CompressedSize64) {
 			return ErrCapacity
 		}
 		input, err := entry.Open()

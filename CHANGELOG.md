@@ -2,6 +2,47 @@
 
 ## Unreleased
 
+- `framedev` builds the document browser author example in private directories,
+  commits through `Host.Update` with the original expected record, joins the
+  retired Realm and verifies the replacement with an actual read-only conversion.
+  Build failure leaves the prior implementation callable; preparation failure
+  does not report success. Observers can rejoin one original update operation.
+- The `tangerg-frame` Python wheel provides exact JSON, the generated portable
+  schema profile, approved duplex stdio query/command calls, original command
+  IDs and joined handler lifetimes. Its document analysis author example runs
+  from an installed wheel against a real Go Host. Streaming is explicitly
+  refused by this initial Python implementation.
+- `remote` connects one exact Host target to an authenticated mTLS endpoint.
+  Calls and reverse imports share the existing process protocol; reconnects
+  create fresh sessions and never replay commands or rebind stale handles.
+  `process.Connect` takes ownership of the authenticated channel for the
+  original Setup and rechecks admission after a slow hello.
+- `frame new` embeds the native author's original sources and acceptance test.
+  The independent module consumer installs the command and tests its generated project. Go language,
+  CLI dependency and Python distribution versions retain their existing owners.
+- Published-release CI downloads and checksum-verifies the actual SDK tarball,
+  installs those bytes, and consumes the coordinated Go tag through the public
+  module proxy and checksum service. Candidate checks remain separate.
+- `host.ImportFailure` exposes the original consumer, import and provider set
+  when declaration planning rejects an ambiguous choice, invalid provider set
+  or required absence. Go callers retain the original error category; JSON and
+  human output use the same captured facts without rerunning selection.
+- **Breaking:** `BindingChoice` applies only to open slots. An explicit choice
+  no longer depends on unrelated automatic candidates, and a fixed slot rejects
+  any caller choice.
+- `frame inspect` and `frame verify` report `hostBinding: not_assessed` and
+  accept `--format text`. Archive integrity does not imply Host profile support,
+  exact binding or execution authority. JSON remains the default output.
+- **Breaking:** `distribution.VerifyArchive` takes an optional expected digest
+  pointer and returns `VerifiedArchive`. Its archive digest and release come
+  from the same bounded capture.
+- The independent Go module consumer runs the native author's real
+  conversion, resource release and partial-setup recovery exercises, and reads
+  import diagnostics through the exported Host package.
+- The native author exercise demonstrates fixed-delay polling owned by the
+  original Lifetime, including a stop waiter leaving before an active callback
+  exits. It uses the existing work API without adding a scheduler.
+
 ## v0.5.0 — 2026-11-23
 
 Upgrade guidance is in [the v0.5.0 release notes](docs/releases/v0.5.0.md).

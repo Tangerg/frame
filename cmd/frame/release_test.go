@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/Tangerg/frame/distribution"
@@ -155,5 +159,78 @@ func TestContractFlagFailureHasOneJSONDiagnostic(t *testing.T) {
 	}
 	if err := json.Unmarshal(stderr.Bytes(), &diagnostic); err != nil || diagnostic.Version != 1 || diagnostic.Code != "invalid_request" {
 		t.Fatalf("diagnostic %q: %v", stderr.String(), err)
+	}
+}
+
+func TestArchiveInspectionDoesNotClaimHostBindingsOrRuntimeSupport(t *testing.T) {
+	source := t.TempDir()
+	if err := os.WriteFile(filepath.Join(source, "plugin"), []byte("not a runnable program\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	dependency := framehost.ContractRef{
+		Name: "example/dependency", Version: "1", Digest: value.Hash([]byte("dependency descriptor")),
+		Kind: framehost.ServiceKind, Mode: framehost.PortableMode,
+	}
+	manifest := distribution.Manifest{
+		Package: "example.consumer", Version: "1",
+		Artifacts: []distribution.Artifact{{Path: "plugin", Executable: true}},
+		Contracts: []framehost.ContractRef{dependency},
+		Units: []distribution.Unit{
+			{
+				ID: "consumer", Profile: framehost.LocalProcess,
+				Imports:  []framehost.ImportDeclaration{{Slot: "dependency", Contract: dependency}},
+				Variants: []distribution.Variant{{OS: runtime.GOOS, Arch: runtime.GOARCH, Path: "plugin"}},
+			},
+			{ID: "external", Profile: "example.external"},
+		},
+	}
+	var archive bytes.Buffer
+	release, err := distribution.Build(t.Context(), source, manifest, &archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "consumer.zip")
+	if err := os.WriteFile(path, archive.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	if err := runInspect([]string{path}, &output); err != nil {
+		t.Fatal(err)
+	}
+	var result inspection
+	if err := json.Unmarshal(output.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.ReleaseDigest != release.Digest || result.Integrity != integrityVerified ||
+		result.HostSupport != hostSupportNotAssessed || result.HostBinding != hostBindingNotAssessed ||
+		result.Execution != executionNotAuthorized || len(result.Manifest.Units[0].Imports) != 1 {
+		t.Fatalf("archive inspection implied a host decision: %+v", result)
+	}
+	for _, command := range []struct {
+		name string
+		run  func([]string, io.Writer) error
+	}{
+		{name: "inspect", run: runInspect},
+		{name: "verify", run: runVerify},
+	} {
+		t.Run(command.name, func(t *testing.T) {
+			var text bytes.Buffer
+			if err := command.run([]string{path, "--format", "text"}, &text); err != nil {
+				t.Fatal(err)
+			}
+			for _, detail := range []string{
+				fmt.Sprintf("archive digest: %s", result.ArchiveDigest),
+				fmt.Sprintf("release digest: %s", result.ReleaseDigest),
+				"integrity: verified (archive layout, manifest declarations and artifact bytes)",
+				"host profile support: not_assessed",
+				"host binding: not_assessed (requires installed candidates and Host planning)",
+				"execution: not_authorized (no plugin code was executed)",
+				"unit: external (profile: example.external)",
+			} {
+				if !strings.Contains(text.String(), detail) {
+					t.Fatalf("report omitted %q: %s", detail, text.String())
+				}
+			}
+		})
 	}
 }

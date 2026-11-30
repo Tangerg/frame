@@ -47,10 +47,48 @@ View handles share a private file owner. Copying or replacing a caller's handle
 cannot change the cleanup retained by its original Use or leave the file behind
 after that Use confirms release.
 
-The non-test Go files can be copied together into an independent author module.
-They import only public Frame packages. The author owns its regular-file and
+The installed `frame new` embeds the native implementation and its acceptance
+test from this package. They import only public Frame packages. The author owns its regular-file and
 byte-limit policy; the Unix opener refuses a FIFO without waiting for a writer.
 The release digest includes the plugin implementation and its platform-specific
-source policy. The external-consumer check in `scripts/go-consumer.py` compiles
-these copied files against the committed module artifact without a workspace or
-replace directive.
+source policy. The external-consumer check in `scripts/go-consumer.py` installs
+`frame` from the committed module artifact, runs `frame new` and tests the
+resulting independent module. [consumer_test.go](consumer_test.go) uses
+the author's public entry points to install the real plugin, convert
+and read a document, close the view and retire its providers. A missing-template
+case verifies that partial preparation removes the original workspace before a
+corrected configuration can be activated. These same acceptance tests run in the
+repository.
+
+Run that check from a committed checkout:
+
+```sh
+python3 scripts/go-consumer.py
+```
+
+The module version defaults to the committed SDK manifest. `--version` changes
+the temporary proxy label, not the commit being checked. The output identifies
+the exact committed `HEAD`; uncommitted edits require a new candidate before
+this check can verify them.
+
+## Long-lived polling
+
+[polling_test.go](polling_test.go) is an executable authoring example for
+a unit with no exports. Its activation starts a fixed-delay loop with
+`setup.Lifetime().Go(setup.Lifetime().Context(), ...)`. A timer is reset only after the current
+callback finishes, so slow callbacks neither overlap nor accumulate catch-up
+work. The application receives a callback failure separately from retirement.
+
+The example starts the unit through `Host.StartUnit` and closes it through its
+original `RunningUnit`. A canceled stop waiter leaves retirement pending while
+the callback is still working. Another copy of the same handle joins that
+original exit. `testing/synctest` advances the clock and checks these boundaries
+without wall-clock delays. Run it with:
+
+```sh
+GOWORK=off go test -race ./examples/authoring/native -run TestAuthoredPolling
+```
+
+This loop belongs to the example. It adds no scheduler or parallel completion
+state, and is not part of the document plugin's embedded release sources or the
+copied production author implementation.

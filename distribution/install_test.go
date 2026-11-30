@@ -35,7 +35,8 @@ func TestExternalProfileArchiveNeedsItsHostDriver(t *testing.T) {
 	driver := new(analyzerDriver)
 	manifest := Manifest{Package: "example", Version: "1", Artifacts: []Artifact{{Path: "rules.txt"}}, Units: []Unit{{ID: "check", Profile: driver.Profile(), Resources: []string{"rules.txt"}}}}
 	var buf bytes.Buffer
-	if _, err := Build(ctx, root, manifest, &buf); err != nil {
+	built, err := Build(ctx, root, manifest, &buf)
+	if err != nil {
 		t.Fatal(err)
 	}
 	name := filepath.Join(t.TempDir(), "example.zip")
@@ -43,8 +44,15 @@ func TestExternalProfileArchiveNeedsItsHostDriver(t *testing.T) {
 		t.Fatal(err)
 	}
 	digest := value.Hash(buf.Bytes())
-	if _, err := VerifyArchive(ctx, name, digest, DefaultLimits()); err != nil {
-		t.Fatal(err)
+	for _, pin := range []*value.Digest{nil, &digest} {
+		verified, err := VerifyArchive(ctx, name, pin, DefaultLimits())
+		if err != nil || verified.ArchiveDigest != digest || verified.Release.Digest != built.Digest {
+			t.Fatalf("archive evidence changed: %+v, %v", verified, err)
+		}
+	}
+	wrong := value.Hash([]byte("another archive"))
+	if _, err := VerifyArchive(ctx, name, &wrong, DefaultLimits()); !errors.Is(err, ErrIntegrity) {
+		t.Fatalf("incorrect archive pin was admitted: %v", err)
 	}
 	gate := framehost.NewAdmission()
 	cache := t.TempDir()

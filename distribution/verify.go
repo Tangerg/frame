@@ -6,32 +6,59 @@ import (
 	"io/fs"
 	"os"
 
-	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/value"
 )
 
-// VerifyArchive validates a publisher artifact in disposable storage. It makes
-// no publisher trust decision and never installs code into an application Host.
-func VerifyArchive(ctx context.Context, archive string, digest value.Digest, limits Limits) (_ Release, err error) {
+type VerifiedArchive struct {
+	ArchiveDigest value.Digest
+	Release       Release
+}
+
+// VerifyArchive derives the digest and release from one bounded capture. An
+// expected digest pins that capture before extraction; trust belongs to the
+// application consuming the verified result.
+func VerifyArchive(ctx context.Context, archive string, expected *value.Digest, limits Limits) (_ VerifiedArchive, err error) {
+	limits, err = limits.resolve()
+	if err != nil {
+		return VerifiedArchive{}, err
+	}
+	var pin value.Digest
+	if expected != nil {
+		pin = *expected
+		if pin.Validate() != nil {
+			return VerifiedArchive{}, ErrInvalid
+		}
+	}
+	data, digest, err := captureArchive(ctx, archive, limits.MaxArchiveBytes)
+	if err != nil {
+		return VerifiedArchive{}, err
+	}
+	if expected != nil && digest != pin {
+		return VerifiedArchive{}, ErrIntegrity
+	}
+	reader, err := limits.openArchive(data)
+	if err != nil {
+		return VerifiedArchive{}, err
+	}
 	directory, err := os.MkdirTemp("", "frame-verify-")
 	if err != nil {
-		return Release{}, err
+		return VerifiedArchive{}, err
 	}
-	defer func() { err = errors.Join(err, removeSealed(directory)) }()
-	store, err := Open(Config{
-		Directory: directory, Admission: framehost.NewAdmission(), Limits: limits,
-		Trust:    func(context.Context, Source, Release) error { return nil },
-		Retained: func(context.Context, value.Digest) (bool, error) { return true, nil },
-	})
+	defer func() { err = errors.Join(err, os.RemoveAll(directory)) }()
+	root, err := os.OpenRoot(directory)
 	if err != nil {
-		return Release{}, err
+		return VerifiedArchive{}, err
 	}
-	defer func() { err = errors.Join(err, store.Close(context.Background())) }()
-	lease, err := store.ImportArchive(ctx, archive, digest)
+	defer func() { err = errors.Join(err, root.Close()) }()
+	tree := newStagedFiles(root, limits)
+	if err := tree.extract(ctx, reader); err != nil {
+		return VerifiedArchive{}, err
+	}
+	release, err := validateTree(ctx, root, limits, unsealedTree)
 	if err != nil {
-		return Release{}, err
+		return VerifiedArchive{}, err
 	}
-	return lease.Snapshot(), lease.Close()
+	return VerifiedArchive{ArchiveDigest: digest, Release: release}, nil
 }
 
 func (s *storeAuthority) Inspect(ctx context.Context, digest value.Digest) (Release, error) {
@@ -52,7 +79,7 @@ func (s *storeAuthority) inspect(ctx context.Context, digest value.Digest) (Rele
 		return Release{}, err
 	}
 	defer root.Close()
-	release, err := s.validate(ctx, root, sealedTree)
+	release, err := validateTree(ctx, root, s.limits, sealedTree)
 	if err != nil {
 		return Release{}, err
 	}
@@ -62,17 +89,17 @@ func (s *storeAuthority) inspect(ctx context.Context, digest value.Digest) (Rele
 	return release, nil
 }
 
-func (s *storeAuthority) validate(ctx context.Context, root *os.Root, admission treeAdmission) (Release, error) {
-	release, err := s.readReleaseMetadata(ctx, root)
+func validateTree(ctx context.Context, root *os.Root, limits Limits, admission treeAdmission) (Release, error) {
+	release, err := readReleaseMetadata(ctx, root, limits.MaxManifestBytes)
 	if err != nil {
 		return Release{}, err
 	}
-	verifier := artifactVerifier{ctx: ctx, root: root, admission: admission, limits: s.limits, expected: make(map[string]Artifact, len(release.Manifest.Artifacts))}
+	verifier := artifactVerifier{ctx: ctx, root: root, admission: admission, limits: limits, expected: make(map[string]Artifact, len(release.Manifest.Artifacts))}
 	for _, artifact := range release.Manifest.Artifacts {
 		verifier.expected[artifact.Path] = artifact
 	}
 	paths := pathInventory{}
-	if err := paths.walk(ctx, root, s.limits.MaxEntries, verifier.visit); err != nil {
+	if err := paths.walk(ctx, root, limits.MaxEntries, verifier.visit); err != nil {
 		return Release{}, err
 	}
 	if len(verifier.expected) != 0 {
@@ -81,8 +108,8 @@ func (s *storeAuthority) validate(ctx context.Context, root *os.Root, admission 
 	return release, nil
 }
 
-func (s *storeAuthority) readReleaseMetadata(ctx context.Context, root *os.Root) (Release, error) {
-	manifestFile, err := readRegular(ctx, root, ManifestName, s.limits.MaxManifestBytes)
+func readReleaseMetadata(ctx context.Context, root *os.Root, limit int64) (Release, error) {
+	manifestFile, err := readRegular(ctx, root, ManifestName, limit)
 	if err != nil {
 		return Release{}, err
 	}

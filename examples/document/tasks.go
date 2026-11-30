@@ -54,14 +54,13 @@ type TaskResult struct {
 	Publication *PublicationReceipt `json:"publication,omitempty"`
 }
 type Task struct {
-	Submission  sqlite.SubmissionID `json:"submission"`
-	Definition  TaskDefinition      `json:"definition"`
-	State       TaskState           `json:"state"`
-	RunStatus   TaskRunStatus       `json:"runStatus,omitempty"`
-	RunEpoch    uint64              `json:"runEpoch"`
-	Result      *TaskResult         `json:"result,omitempty"`
-	Failure     string              `json:"failure,omitempty"`
-	publication *PublicationReceipt
+	Submission sqlite.SubmissionID `json:"submission"`
+	Definition TaskDefinition      `json:"definition"`
+	State      TaskState           `json:"state"`
+	RunStatus  TaskRunStatus       `json:"runStatus,omitempty"`
+	RunEpoch   uint64              `json:"runEpoch"`
+	Result     *TaskResult         `json:"result,omitempty"`
+	Failure    string              `json:"failure,omitempty"`
 }
 
 // PreparedTask retains the original request and capture until CommitTask can
@@ -279,10 +278,15 @@ type taskRecord struct {
 	failure    string
 }
 
+const taskRecordColumns = `admission_sequence,definition,state,run_epoch,result,failure`
+
 func readTaskRecord(ctx context.Context, tx sqlite.Reader, id string) (taskRecord, error) {
+	return scanTaskRecord(tx.QueryRowContext(ctx, `SELECT `+taskRecordColumns+` FROM document_tasks WHERE id=?`, id))
+}
+
+func scanTaskRecord(row *sqlite.Row) (taskRecord, error) {
 	var record taskRecord
-	err := tx.QueryRowContext(ctx, `SELECT admission_sequence,definition,state,run_epoch,result,failure FROM document_tasks WHERE id=?`, id).
-		Scan(&record.sequence, &record.definition, &record.state, &record.epoch, &record.result, &record.failure)
+	err := row.Scan(&record.sequence, &record.definition, &record.state, &record.epoch, &record.result, &record.failure)
 	return record, err
 }
 
@@ -299,13 +303,9 @@ func (r taskRecord) observe(storeID string) (Task, error) {
 	if err := task.Definition.Binding.Validate(); err != nil {
 		return Task{}, err
 	}
-	if len(r.result) != 0 {
+	if r.state != Publishing && len(r.result) != 0 {
 		if err := json.Unmarshal(r.result, &task.Result); err != nil {
 			return Task{}, err
-		}
-		if task.State == Publishing {
-			task.publication = task.Result.Publication
-			task.Result = nil
 		}
 	}
 	return task, nil

@@ -212,13 +212,13 @@ func (a *App) stagePublication(ctx context.Context, task Task, epoch uint64, res
 func (a *App) dispatchPublication(ctx context.Context, task Task, publisher Publisher, html string) (Task, error) {
 	receipt, err := publisher.Publish(ctx, task.Definition.Publication.CommandID, strings.NewReader(html))
 	if err != nil {
-		return a.observePendingPublication(context.WithoutCancel(ctx), task.Definition.ID, err)
+		return a.observePendingPublication(ctx, task.Definition.ID, err)
 	}
-	return a.confirmPublication(context.WithoutCancel(ctx), task.Definition.ID, receipt)
+	return a.confirmPublication(ctx, task.Definition.ID, receipt)
 }
 
 func (a *App) observePendingPublication(ctx context.Context, id string, cause error) (Task, error) {
-	task, err := a.Task(ctx, id)
+	task, err := a.Task(context.WithoutCancel(ctx), id)
 	return task, errors.Join(ErrTaskOutcomeUnknown, cause, err)
 }
 
@@ -235,19 +235,27 @@ func (a *App) recoverPublication(ctx context.Context, task Task) (Task, error) {
 }
 
 func (a *App) confirmPublication(ctx context.Context, id string, receipt PublicationReceipt) (Task, error) {
-	task, err := a.Task(ctx, id)
-	if err != nil {
-		return task, err
-	}
-	if task.State != Publishing || task.publication == nil || *task.publication != receipt {
-		return task, errors.Join(ErrTaskOutcomeUnknown, sqlite.ErrConflict)
-	}
-	err = a.owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
-		return changedTask(tx.ExecContext(ctx, `UPDATE document_tasks SET state=? WHERE id=? AND state=? AND run_epoch=?`,
-			Completed, id, Publishing, task.RunEpoch))
+	// The original receipt has arrived. Its settlement outlives the waiter.
+	var completed Task
+	err := a.owner.Update(context.WithoutCancel(ctx), func(ctx context.Context, tx sqlite.Executor) error {
+		record, err := scanTaskRecord(tx.QueryRowContext(ctx,
+			`UPDATE document_tasks SET state=? WHERE id=? AND state=? RETURNING `+taskRecordColumns,
+			Completed, id, Publishing))
+		if err != nil {
+			return err
+		}
+		task, err := record.observe(a.Store.ID())
+		if err != nil {
+			return err
+		}
+		if task.Result == nil || task.Result.Publication == nil || *task.Result.Publication != receipt {
+			return sqlite.ErrConflict
+		}
+		completed = task
+		return nil
 	})
 	if err != nil {
-		return task, err
+		return a.observePendingPublication(ctx, id, err)
 	}
-	return a.Task(ctx, id)
+	return completed, nil
 }

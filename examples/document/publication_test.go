@@ -24,7 +24,8 @@ import (
 
 type lostPublicationReply struct {
 	*document.PublicationStore
-	calls int
+	calls        int
+	observeReply func(document.PublicationReceipt) document.PublicationReceipt
 }
 
 type queuePublisher struct {
@@ -154,6 +155,14 @@ func (p *lostPublicationReply) Publish(ctx context.Context, command value.Digest
 	return receipt, errors.Join(io.ErrUnexpectedEOF, err)
 }
 
+func (p *lostPublicationReply) Receipt(ctx context.Context, command value.Digest) (document.PublicationReceipt, error) {
+	receipt, err := p.PublicationStore.Receipt(ctx, command)
+	if err == nil && p.observeReply != nil {
+		receipt = p.observeReply(receipt)
+	}
+	return receipt, err
+}
+
 func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 	initial, config, ctx := application(t)
 	if err := initial.Close(ctx); err != nil {
@@ -236,7 +245,21 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer restored.Close(context.Background())
-	observed, err := restored.Run(ctx, taskID)
+	publisher.observeReply = func(receipt document.PublicationReceipt) document.PublicationReceipt {
+		receipt.Bytes++
+		return receipt
+	}
+	wrong, err := restored.Run(ctx, taskID)
+	if !errors.Is(err, document.ErrTaskOutcomeUnknown) || wrong.State != document.Publishing || taskView(restored).Result != nil {
+		t.Fatalf("a different receipt changed the original publication: %+v, %v", wrong, err)
+	}
+	recovering, cancel := context.WithCancel(ctx)
+	defer cancel()
+	publisher.observeReply = func(receipt document.PublicationReceipt) document.PublicationReceipt {
+		cancel()
+		return receipt
+	}
+	observed, err := restored.Run(recovering, taskID)
 	if err != nil || observed.State != document.Completed || observed.Result == nil || observed.Result.Publication == nil {
 		t.Fatalf("did not settle from the original artifact receipt: %+v, %v", observed, err)
 	}

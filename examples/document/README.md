@@ -97,9 +97,10 @@ retains the rendering at `<commandId>.html` in its private directory.
 
 If the write's reply is lost, call `-command run -task <original-id>` with the
 same publication directory to check the original receipt. The task completes
-only if that receipt matches its recorded expectation. A missing receipt keeps
-the task in `publishing`. Conversion and publication remain a single original
-business operation across Host reopen.
+only if that receipt matches its recorded expectation in the original task
+transaction. Once observed, the receipt can settle even if the caller disconnects.
+A missing receipt keeps the task in `publishing`. Conversion and publication
+remain a single original business operation across Host reopen.
 
 ## Run the Web consumer
 

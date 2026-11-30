@@ -68,7 +68,7 @@ func TestConsumerComposesPassesDiagnosticsFormatterAndAround(t *testing.T) {
 	if len(result.Diagnostics) != 1 || result.Diagnostics[0].Analyzer != "todo" {
 		t.Fatalf("parallel diagnostics: %+v", result.Diagnostics)
 	}
-	if result.Patch.Text != "TODO hello\n" || result.Patch.ExpectedRevision != 1 {
+	if result.Patch.Text() != "TODO hello\n" || result.Patch.ExpectedRevision() != 1 {
 		t.Fatalf("exclusive formatter: %+v", result.Patch)
 	}
 	if _, err := e.Source.Apply(result.Patch); err != nil {
@@ -120,6 +120,30 @@ func TestParallelAnalysisAndRevisionSafeWriteback(t *testing.T) {
 	}
 }
 
+func TestFormatterPatchCannotWriteAnotherSourceAtTheSameRevision(t *testing.T) {
+	e, ctx := engine(t, "  original source  ")
+	other := buildcheck.NewSource("another source")
+	original := other.Read()
+	result, err := e.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.Apply(result.Patch); !errors.Is(err, buildcheck.ErrStaleRevision) {
+		t.Fatalf("another source accepted the patch at the same revision: %v", err)
+	}
+	if other.Read() != original {
+		t.Fatal("a foreign patch changed the other source")
+	}
+	alias := *e.Source
+	revised, err := alias.Apply(result.Patch)
+	if err != nil || revised.Text != "original source\n" {
+		t.Fatalf("the original source could not apply its patch: %+v, %v", revised, err)
+	}
+	if e.Source.Read() != revised {
+		t.Fatal("a copied source handle advanced independently")
+	}
+}
+
 func TestAroundKeepsWritebackBoundToTheCheckedRevision(t *testing.T) {
 	e, ctx := engine(t, "  original  ")
 	original := e.Source.Read()
@@ -135,7 +159,7 @@ func TestAroundKeepsWritebackBoundToTheCheckedRevision(t *testing.T) {
 	if err != nil || !slices.Contains(result.Trace, trace) {
 		t.Fatalf("around work did not finish: %+v, %v", result, err)
 	}
-	if result.Source != original || result.Patch.ExpectedRevision != original.Revision {
+	if result.Source != original || result.Patch.ExpectedRevision() != original.Revision {
 		t.Errorf("check assigned its formatter output to a different revision: %+v", result)
 	}
 	if _, err := e.Source.Apply(result.Patch); !errors.Is(err, buildcheck.ErrStaleRevision) {

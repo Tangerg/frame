@@ -33,5 +33,5 @@ func TestAroundPanicCancelsAndJoinsOriginalContinuation(t *testing.T) {
 			t.Fatal("around callback escaped its captured work")
 		}
 	}()
-	_, _ = execute(ctx, SourceRevision{Revision: 1}, []framehost.Member[PassMetadata, CompilerPass]{{Value: pass}}, nil, nil, []framehost.Member[AroundMetadata, Around]{{Value: wrapper}})
+	_, _ = execute(ctx, NewSource("").capture(), []framehost.Member[PassMetadata, CompilerPass]{{Value: pass}}, nil, nil, []framehost.Member[AroundMetadata, Around]{{Value: wrapper}})
 }

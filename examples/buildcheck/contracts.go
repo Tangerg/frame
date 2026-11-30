@@ -4,57 +4,14 @@ package buildcheck
 
 import (
 	"context"
-	"errors"
-	"sync"
 
 	framehost "github.com/Tangerg/frame/host"
 )
-
-var ErrStaleRevision = errors.New("buildcheck: source revision changed")
-
-type SourceRevision struct {
-	Revision uint64 `json:"revision"`
-	Text     string `json:"text"`
-}
-
-type Source struct {
-	mu       sync.Mutex
-	revision uint64
-	text     string
-}
-
-func NewSource(text string) *Source { return &Source{revision: 1, text: text} }
-func (s *Source) Read() SourceRevision {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return SourceRevision{Revision: s.revision, Text: s.text}
-}
-func (s *Source) Replace(text string) SourceRevision {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.revision++
-	s.text = text
-	return SourceRevision{Revision: s.revision, Text: s.text}
-}
-func (s *Source) Apply(patch Patch) (SourceRevision, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.revision != patch.ExpectedRevision {
-		return SourceRevision{}, ErrStaleRevision
-	}
-	s.revision++
-	s.text = patch.Text
-	return SourceRevision{Revision: s.revision, Text: s.text}, nil
-}
 
 type Diagnostic struct {
 	Analyzer string `json:"analyzer"`
 	Message  string `json:"message"`
 	Line     int    `json:"line"`
-}
-type Patch struct {
-	ExpectedRevision uint64 `json:"expectedRevision"`
-	Text             string `json:"text"`
 }
 type Report struct {
 	Output      string       `json:"output"`

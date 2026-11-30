@@ -13,8 +13,9 @@ source revisions and the meaning of four independent Points:
   remains part of the result.
 
 All four Points are captured in one Frame Snapshot. Host.With opens one borrowed Access; each typed selection reads source, metadata and value together during its callback. The
-engine attaches the checked revision to the formatter's replacement text.
-`Source.Apply` compares that revision before writeback.
+engine attaches the original source revision to the formatter's replacement
+text. `Source.Apply` admits that exact revision before writeback. The revision
+number in CLI output is a display value shared by independent sources.
 Frame protects implementation lifetimes; it does not own document revisions or
 decide whether a formatter's patch should be applied.
 

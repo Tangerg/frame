@@ -13,7 +13,8 @@ import (
 	framehost "github.com/Tangerg/frame/host"
 )
 
-func execute(ctx context.Context, source SourceRevision, passes []framehost.Member[PassMetadata, CompilerPass], analyzers []framehost.Member[AnalyzerMetadata, Analyzer], formatter Formatter, around []framehost.Member[AroundMetadata, Around]) (Result, error) {
+func execute(ctx context.Context, base *SourceRevision, passes []framehost.Member[PassMetadata, CompilerPass], analyzers []framehost.Member[AnalyzerMetadata, Analyzer], formatter Formatter, around []framehost.Member[AroundMetadata, Around]) (Result, error) {
+	source := *base
 	var patch Patch
 	run := Next(func(ctx context.Context) (Report, error) {
 		report, err := check(ctx, source, passes, analyzers)
@@ -22,7 +23,7 @@ func execute(ctx context.Context, source SourceRevision, passes []framehost.Memb
 		}
 		text, err := formatter(ctx, source.Text)
 		if err == nil {
-			patch = Patch{ExpectedRevision: source.Revision, Text: text}
+			patch = Patch{base: base, text: text}
 		}
 		return report, err
 	})

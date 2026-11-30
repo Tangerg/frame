@@ -18,7 +18,7 @@ type Engine struct {
 }
 
 func New(ctx context.Context, source *Source) (*Engine, error) {
-	if source == nil {
+	if source == nil || source.sourceState == nil {
 		return nil, errors.New("buildcheck: source is required")
 	}
 	contracts, err := NewContracts()
@@ -57,7 +57,7 @@ func New(ctx context.Context, source *Source) (*Engine, error) {
 // Run reads the source once, then captures all four Points together. The
 // framework protects implementations; Source remains the only writeback owner.
 func (e *Engine) Run(ctx context.Context) (Result, error) {
-	source := e.Source.Read()
+	source := e.Source.capture()
 	snapshot, err := e.Host.Snapshot(ctx, e.Contracts.Passes.Ref(), e.Contracts.Analyzers.Ref(), e.Contracts.Formatters.Ref(), e.Contracts.Around.Ref())
 	if err != nil {
 		return Result{}, err

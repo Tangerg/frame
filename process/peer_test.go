@@ -1,6 +1,7 @@
 package process
 
 import (
+	"bufio"
 	"context"
 	"encoding/json/jsontext"
 	"errors"
@@ -99,6 +100,71 @@ func TestCancellationTargetsOriginalCall(t *testing.T) {
 	case <-finished:
 	case <-time.After(2 * time.Second):
 		t.Fatal("original handler not cancelled")
+	}
+}
+
+func TestPeerExitRetiresAnAbandonedOutboundRequest(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	call, abandon := context.WithCancel(ctx)
+	defer abandon()
+	local, remote := net.Pipe()
+	p := newPeer(local, wire.MaxFrameBytes, nil)
+	p.start()
+	t.Cleanup(func() {
+		remote.Close()
+		p.end(frame.ErrClosed)
+		<-p.joined
+	})
+	deadline, _ := ctx.Deadline()
+	if err := remote.SetReadDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() { result <- p.acknowledge(call, wire.Methods.Activate, struct{}{}) }()
+	if _, err := bufio.NewReader(remote).ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	abandon()
+	if err := <-result; !errors.Is(err, context.Canceled) || !errors.Is(err, frame.ErrOutcomeUnknown) {
+		t.Fatalf("abandoned request lost its uncertain outcome: %v", err)
+	}
+	p.mu.Lock()
+	pending := len(p.pending)
+	p.mu.Unlock()
+	if pending != 1 {
+		t.Fatalf("the still-connected peer retained %d original slots, want 1", pending)
+	}
+	if err := remote.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-p.joined:
+	case <-ctx.Done():
+		t.Fatal("the disconnected peer did not join")
+	}
+	if len(p.pending) != 0 {
+		t.Fatalf("the disconnected peer retained %d original slots", len(p.pending))
+	}
+}
+
+func TestClosedPeerDoesNotAdmitBufferedRequest(t *testing.T) {
+	local, remote := net.Pipe()
+	defer remote.Close()
+	var ran bool
+	p := newPeer(local, wire.MaxFrameBytes, func(context.Context, string, jsontext.Value) (jsontext.Value, error) {
+		ran = true
+		return nil, nil
+	})
+	p.end(frame.ErrClosed)
+	request, err := parseEnvelope([]byte(`{"id":"1","method":"activate","params":{}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = request.deliverTo(p)
+	p.workers.Wait()
+	if !errors.Is(err, frame.ErrClosed) || ran {
+		t.Fatalf("closed peer admitted a buffered request: handler ran = %v, error = %v", ran, err)
 	}
 }
 

@@ -30,14 +30,10 @@ func (p *Problem) Is(target error) bool {
 
 func (p *Problem) valid() bool { return wire.Errors.publishes(p.Code) }
 
-// answer is one admitted reply to an outbound request: a result or a failure.
+// answer settles one outbound request, independently of its caller's wait.
 type answer interface {
-	requestID() string
 	read(result any) error
 }
-
-func (m resultMessage) requestID() string  { return m.ID }
-func (m failureMessage) requestID() string { return m.ID }
 
 func (m resultMessage) read(result any) error {
 	if err := framevalue.DecodeValue(m.Result, result, "process reply"); err != nil {
@@ -47,6 +43,10 @@ func (m resultMessage) read(result any) error {
 }
 
 func (m failureMessage) read(any) error { return new(m.Error) }
+
+type lostReply struct{ cause error }
+
+func (r lostReply) read(any) error { return errors.Join(frame.ErrOutcomeUnknown, r.cause) }
 
 type cancelParams struct {
 	ID string `json:"id"`
@@ -67,7 +67,7 @@ type peer struct {
 	maxFrame  int
 	next      uint64
 	lastIn    uint64
-	pending   map[string]chan answer
+	pending   map[uint64]chan answer
 	running   map[string]context.CancelFunc
 	workers   sync.WaitGroup
 	once      sync.Once
@@ -80,7 +80,7 @@ func newPeer(channel io.ReadWriteCloser, maxFrame int, handle dispatch) *peer {
 	// Both call directions share this budget; writeLoop holds its active frame outside the queue.
 	return &peer{transport: channel, handle: handle, ctx: ctx, stop: stop, done: make(chan struct{}), readDone: make(chan struct{}), writeDone: make(chan struct{}), joined: make(chan struct{}),
 		out: make(chan []byte, callQueueCapacity+replyQueueCapacity), maxFrame: maxFrame,
-		pending: make(map[string]chan answer), running: make(map[string]context.CancelFunc)}
+		pending: make(map[uint64]chan answer), running: make(map[string]context.CancelFunc)}
 }
 
 func (p *peer) start() {
@@ -96,10 +96,26 @@ func (p *peer) start() {
 
 func (p *peer) end(err error) {
 	p.once.Do(func() {
+		p.mu.Lock()
 		p.stop(err)
+		lost := lostReply{cause: context.Cause(p.ctx)}
+		for id := range p.pending {
+			p.completeLocked(id, lost)
+		}
+		p.mu.Unlock()
 		p.closeErr = p.transport.Close()
 		close(p.done)
 	})
+}
+
+func (p *peer) completeLocked(id uint64, outcome answer) bool {
+	call, ok := p.pending[id]
+	if !ok {
+		return false
+	}
+	delete(p.pending, id)
+	call <- outcome
+	return true
 }
 
 func (p *peer) reduceFrame(size int) error {
@@ -314,16 +330,15 @@ func (c incomingCancel) deliverTo(p *peer) error {
 func (r incomingReply) deliverTo(p *peer) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if cause := context.Cause(p.ctx); cause != nil {
+		return cause
+	}
 	if r.number > p.next {
 		return errors.New("process: response precedes its request")
 	}
-	id := r.answer.requestID()
-	reply := p.pending[id]
-	if reply == nil {
+	if !p.completeLocked(r.number, r.answer) {
 		return errors.New("process: duplicate or unknown response")
 	}
-	delete(p.pending, id)
-	reply <- r.answer
 	return nil
 }
 
@@ -331,6 +346,9 @@ func (r incomingReply) deliverTo(p *peer) error {
 func (r incomingRequest) deliverTo(p *peer) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if cause := context.Cause(p.ctx); cause != nil {
+		return cause
+	}
 	if r.number <= p.lastIn {
 		return errors.New("process: invalid request")
 	}
@@ -411,47 +429,35 @@ func (p *peer) request(ctx context.Context, method string, params, result any) e
 		p.mu.Unlock()
 		return &Problem{wire.Errors.Capacity, "request limit reached"}
 	}
-	p.next++
-	id := strconv.FormatUint(p.next, 10)
-	p.pending[id] = reply
-	err = p.sendLocked(requestMessage{ID: id, Method: method, Params: data})
-	if err != nil {
-		delete(p.pending, id)
-	}
-	p.mu.Unlock()
-	if err != nil {
+	number := p.next + 1
+	id := strconv.FormatUint(number, 10)
+	if err := p.sendLocked(requestMessage{ID: id, Method: method, Params: data}); err != nil {
+		p.mu.Unlock()
 		return err
 	}
+	p.next = number
+	p.pending[number] = reply
+	p.mu.Unlock()
 	select {
 	case answered := <-reply:
 		return answered.read(result)
-	case <-p.done:
-		// A valid reply delivered before EOF still owns this call's result.
-		select {
-		case answered := <-reply:
-			return answered.read(result)
-		default:
-		}
-		p.mu.Lock()
-		delete(p.pending, id)
-		p.mu.Unlock()
-		return errors.Join(frame.ErrOutcomeUnknown, context.Cause(p.ctx))
 	case <-ctx.Done():
-		p.mu.Lock()
-		if _, active := p.pending[id]; !active {
-			p.mu.Unlock()
-			return (<-reply).read(result)
-		}
-		// Keep the slot until an actual reply or disconnection. Abandoned
-		// operations cannot multiply the remote workload beyond our bound.
-		data, _ := json.Marshal(cancelParams{id})
-		err := p.sendLocked(cancelMessage{Method: wire.Methods.Cancel, Params: data})
-		p.mu.Unlock()
-		if err != nil {
-			p.end(err)
-		}
-		return errors.Join(frame.ErrOutcomeUnknown, frame.ContextError(ctx))
 	}
+	p.mu.Lock()
+	select {
+	case answered := <-reply:
+		p.mu.Unlock()
+		return answered.read(result)
+	default:
+	}
+	// The caller can stop waiting without releasing the remote workload's slot.
+	cancellation, _ := json.Marshal(cancelParams{id})
+	cancelErr := p.sendLocked(cancelMessage{Method: wire.Methods.Cancel, Params: cancellation})
+	p.mu.Unlock()
+	if cancelErr != nil {
+		p.end(cancelErr)
+	}
+	return errors.Join(frame.ErrOutcomeUnknown, frame.ContextError(ctx))
 }
 
 func (p *peer) acknowledge(ctx context.Context, method string, params any) error {

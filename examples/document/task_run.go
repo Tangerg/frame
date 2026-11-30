@@ -26,14 +26,6 @@ func (TaskRunStatus) JSONSchemaEnum() []string {
 	return []string{string(TaskRunActive), string(TaskSettlementPending), string(TaskOutcomeUnknown)}
 }
 
-type taskRunPhase uint8
-
-const (
-	taskRunPreparing taskRunPhase = iota
-	taskRunExecuting
-	taskRunExited
-)
-
 type taskConclusion struct {
 	state   TaskState
 	payload []byte
@@ -79,14 +71,14 @@ func (s *taskSettlement) committed() bool {
 // Execution exit and durable settlement are separate facts. The original work
 // keeps the Store alive while a known result or explicit decision awaits storage.
 type taskRun struct {
-	app        *App
-	id         string
-	epoch      uint64
-	work       frame.Work
-	mu         sync.Mutex
-	phase      taskRunPhase
-	conclusion *taskConclusion
-	settlement *taskSettlement
+	app           *App
+	id            string
+	epoch         uint64
+	work          frame.Work
+	executionDone chan struct{}
+	mu            sync.Mutex
+	conclusion    *taskConclusion
+	settlement    *taskSettlement
 }
 
 func (a *App) taskRun(id string) *taskRun {
@@ -105,34 +97,36 @@ func (a *App) claimTaskRun(ctx context.Context, id string) (*taskRun, bool, fram
 	if err != nil {
 		return nil, false, framehost.ScopeGrant{}, err
 	}
-	run := &taskRun{app: a, id: id, epoch: a.Store.Epoch(), work: work}
+	run := &taskRun{app: a, id: id, epoch: a.Store.Epoch(), work: work, executionDone: make(chan struct{})}
 	a.runs[id] = run
 	return run, true, a.scope, nil
 }
 
 func (r *taskRun) start(ctx context.Context, binding framehost.BindingSnapshot) error {
-	err := r.app.owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
+	return r.app.owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
 		if err := r.app.Host.ValidateBindingUnder(ctx, binding); err != nil {
 			return err
 		}
 		return changedTask(tx.ExecContext(ctx, `UPDATE document_tasks SET state=?,run_epoch=? WHERE id=? AND state=?`, Unsettled, r.epoch, r.id, Queued))
 	})
-	if err != nil {
-		return err
-	}
-	r.mu.Lock()
-	r.phase = taskRunExecuting
-	r.mu.Unlock()
-	return nil
 }
 
-func (r *taskRun) exit(durablePublication bool) {
+func (r *taskRun) exit(ownsSettlement bool) {
 	r.mu.Lock()
-	released := durablePublication || r.phase == taskRunPreparing || r.settlement.committed()
-	r.phase = taskRunExited
+	released := !ownsSettlement || r.settlement.committed()
+	close(r.executionDone)
 	r.mu.Unlock()
 	if released {
 		r.release()
+	}
+}
+
+func (r *taskRun) exited() bool {
+	select {
+	case <-r.executionDone:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -147,10 +141,10 @@ func (r *taskRun) release() {
 
 func (r *taskRun) project(task *Task) error {
 	r.mu.Lock()
-	phase, conclusion := r.phase, r.conclusion
+	exited, conclusion := r.exited(), r.conclusion
 	r.mu.Unlock()
 	task.RunStatus = TaskRunActive
-	if phase != taskRunExited {
+	if !exited {
 		return nil
 	}
 	task.RunStatus = TaskOutcomeUnknown
@@ -175,9 +169,9 @@ func (r *taskRun) complete(ctx context.Context, result TaskResult, cause error) 
 
 func (r *taskRun) resume(ctx context.Context) (Task, error) {
 	r.mu.Lock()
-	phase, conclusion := r.phase, r.conclusion
+	exited, conclusion := r.exited(), r.conclusion
 	r.mu.Unlock()
-	if phase != taskRunExited {
+	if !exited {
 		return Task{}, framehost.ErrInUse
 	}
 	if conclusion == nil {
@@ -202,7 +196,7 @@ func (r *taskRun) cancel(ctx context.Context) error {
 		return err
 	}
 	r.mu.Lock()
-	if r.phase != taskRunExited {
+	if !r.exited() {
 		r.mu.Unlock()
 		return framehost.ErrInUse
 	}
@@ -214,24 +208,36 @@ func (r *taskRun) cancel(ctx context.Context) error {
 	return err
 }
 
-func (a *App) settlePendingTasks(ctx context.Context) error {
+func (a *App) settleTaskRuns(ctx context.Context) error {
 	a.mu.Lock()
 	runs := make([]*taskRun, 0, len(a.runs))
 	for _, run := range a.runs {
 		runs = append(runs, run)
 	}
 	a.mu.Unlock()
-	var failures []error
-	for _, run := range runs {
-		run.mu.Lock()
-		pending := run.phase == taskRunExited && run.conclusion != nil
-		run.mu.Unlock()
-		if pending {
-			_, err := run.settle(ctx)
-			failures = append(failures, err)
-		}
+	var joining sync.WaitGroup
+	failures := make([]error, len(runs))
+	for i, run := range runs {
+		joining.Go(func() { failures[i] = run.settleAfterExit(ctx) })
 	}
+	joining.Wait()
 	return errors.Join(failures...)
+}
+
+func (r *taskRun) settleAfterExit(ctx context.Context) error {
+	select {
+	case <-r.executionDone:
+	case <-ctx.Done():
+		return frame.ContextError(ctx)
+	}
+	r.mu.Lock()
+	pending := r.conclusion != nil && !r.settlement.committed()
+	r.mu.Unlock()
+	if !pending {
+		return nil
+	}
+	_, err := r.settle(ctx)
+	return err
 }
 
 func (r *taskRun) settle(ctx context.Context) (taskRecord, error) {
@@ -261,7 +267,7 @@ func (r *taskRun) settle(ctx context.Context) (taskRecord, error) {
 	if err != nil {
 		r.settlement = nil
 	}
-	released := err == nil && r.phase == taskRunExited
+	released := err == nil && r.exited()
 	close(settlement.done)
 	r.mu.Unlock()
 	if released {

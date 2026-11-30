@@ -22,9 +22,10 @@ An interrupted callback retains its original run until explicit cancellation;
 panic continues to propagate. A known result survives a failed write in that
 run and a repeated `Run` retries only its persistence. `Cancel` also preserves
 a known result instead of replacing it with a cancellation. An uncertain result
-is never replayed. Shutdown seals new task admission before waiting for pending
-settlement. The original runs retain the Store while `Run`, `Cancel`, or a later
-`Close` settles their known conclusions.
+is never replayed. Shutdown seals admission and requests cancellation before it
+joins the original runs. It settles known results from those runs after they exit
+and reports any write failure. The runs retain the Store until `Run`, `Cancel`,
+or `Close` confirms settlement.
 
 The same application installs a neutral ZIP release containing a browser preview
 Unit and a static-resource theme Unit. Browser modules are verified against their

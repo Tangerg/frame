@@ -356,9 +356,9 @@ func (a *App) Run(ctx context.Context, id string) (returned Task, returnErr erro
 	if !original {
 		return run.resume(ctx)
 	}
-	handedOffPublication := false
+	ownsSettlement := false
 	defer func() {
-		run.exit(handedOffPublication)
+		run.exit(ownsSettlement)
 		if returned.State == Unsettled || returned.State == Publishing {
 			returnErr = errors.Join(returnErr, run.project(&returned))
 		}
@@ -401,6 +401,7 @@ func (a *App) Run(ctx context.Context, id string) (returned Task, returnErr erro
 	if err := run.start(ctx, task.Definition.Binding); err != nil {
 		return task, err
 	}
+	ownsSettlement = true
 	result, runErr := a.convert(ctx, task, use)
 	finishCtx := context.WithoutCancel(ctx)
 	if runErr == nil && publisher != nil && len(result.Diagnostics) != 0 {
@@ -409,7 +410,7 @@ func (a *App) Run(ctx context.Context, id string) (returned Task, returnErr erro
 	if runErr == nil && publisher != nil {
 		runErr = a.stagePublication(finishCtx, task, run.epoch, result)
 		if runErr == nil {
-			handedOffPublication = true
+			ownsSettlement = false
 			return a.dispatchPublication(ctx, task, publisher, result.Converted.HTML)
 		}
 	}

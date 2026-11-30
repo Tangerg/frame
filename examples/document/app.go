@@ -384,10 +384,13 @@ func (a *App) Close(ctx context.Context) error {
 	if value.IsNil(ctx) {
 		return frame.ErrInvalid
 	}
-	a.lifetime.Cancel(frame.ErrClosed)
-	settlementErr := a.settlePendingTasks(ctx)
+	causes := a.lifetime.ObserveCloseCauses()
+	a.lifetime.BeginClose(frame.ErrClosed)
+	if err := a.settleTaskRuns(ctx); err != nil {
+		return causes.Join(frame.ErrUnconfirmedRelease, err)
+	}
 	outcome, err := a.Host.Close(ctx)
-	err = errors.Join(settlementErr, err)
+	err = causes.Join(err)
 	if !outcome.Released {
 		return errors.Join(frame.ErrUnconfirmedRelease, err)
 	}

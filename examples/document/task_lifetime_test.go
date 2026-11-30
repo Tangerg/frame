@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -88,6 +89,74 @@ func TestCloseSealsNewTaskAdmissionBeforeWaitingForSettlement(t *testing.T) {
 	var state document.TaskState
 	if err := database.QueryRowContext(ctx, `SELECT state FROM document_tasks WHERE id=?`, originalID).Scan(&state); err != nil || state != document.Completed {
 		t.Fatalf("shutdown lost the original result: %s, %v", state, err)
+	}
+}
+
+func TestCloseObservesSettlementFailureAfterAnActiveRunExits(t *testing.T) {
+	app, config, ctx := application(t)
+	entered := make(chan struct{})
+	allowExit := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(allowExit) })
+	defer unblock()
+	installRunValidator(t, app, func(context.Context, document.Converted) ([]document.Diagnostic, error) {
+		close(entered)
+		<-allowExit
+		return nil, nil
+	})
+	const id = "settlement-after-shutdown"
+	if _, _, err := app.Queue(ctx, id, "hello.md"); err != nil {
+		t.Fatal(err)
+	}
+	database, err := sql.Open("sqlite", config.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err := database.ExecContext(ctx, `CREATE TRIGGER block_late_settlement BEFORE UPDATE OF state ON document_tasks WHEN NEW.state='completed' BEGIN SELECT RAISE(ABORT,'late settlement unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	dropTrigger := func() error {
+		_, err := database.ExecContext(ctx, `DROP TRIGGER IF EXISTS block_late_settlement`)
+		return err
+	}
+	defer func() {
+		if err := dropTrigger(); err != nil {
+			t.Error(err)
+		}
+	}()
+	ran := make(chan error, 1)
+	go func() { _, err := app.Run(ctx, id); ran <- err }()
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	closing, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	shutdown := &shutdownWait{Context: closing, waiting: make(chan struct{})}
+	closed := make(chan error, 1)
+	go func() { closed <- app.Close(shutdown) }()
+	select {
+	case <-shutdown.waiting:
+	case <-closing.Done():
+		t.Fatal(closing.Err())
+	}
+	unblock()
+	if err := <-ran; err == nil || !strings.Contains(err.Error(), "late settlement unavailable") {
+		t.Fatalf("original run did not encounter the write failure: %v", err)
+	}
+	if err := <-closed; !errors.Is(err, frame.ErrUnconfirmedRelease) || !strings.Contains(err.Error(), "late settlement unavailable") {
+		t.Fatalf("shutdown lost the original write failure: %v", err)
+	}
+	if err := dropTrigger(); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var state document.TaskState
+	if err := database.QueryRowContext(ctx, `SELECT state FROM document_tasks WHERE id=?`, id).Scan(&state); err != nil || state != document.Completed {
+		t.Fatalf("shutdown did not persist the original result: %s, %v", state, err)
 	}
 }
 

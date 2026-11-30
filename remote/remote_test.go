@@ -208,7 +208,7 @@ func newApplication(t *testing.T, c contracts, address string, client remote.Cli
 		t.Fatal(err)
 	}
 	target := framehost.UnitRef{ReleaseRef: framehost.ReleaseRef{InstallationID: "worker", Release: plugin.Revision()}, UnitID: "worker"}
-	driver, err := remote.New(remote.Config{Target: target, Address: address, TLS: client, MaxFrameBytes: 1 << 20, PrepareTimeout: timeout})
+	driver, err := remote.New(remote.Config{Targets: []remote.Target{{Unit: target, Address: address, TLS: client}}, MaxFrameBytes: 1 << 20, PrepareTimeout: timeout})
 	if err != nil {
 		t.Fatal(err)
 	}

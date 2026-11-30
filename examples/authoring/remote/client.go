@@ -65,7 +65,7 @@ func Open(ctx context.Context, address string, credentials remote.ClientTLS, lab
 		prepareTimeout = 10 * time.Second
 		maxFrameBytes  = 1 << 20
 	)
-	driver, err := remote.New(remote.Config{Target: target, Address: address, TLS: credentials, MaxFrameBytes: maxFrameBytes, PrepareTimeout: prepareTimeout})
+	driver, err := remote.New(remote.Config{Targets: []remote.Target{{Unit: target, Address: address, TLS: credentials}}, MaxFrameBytes: maxFrameBytes, PrepareTimeout: prepareTimeout})
 	if err != nil {
 		return nil, err
 	}

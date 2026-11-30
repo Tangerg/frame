@@ -13,7 +13,7 @@ import (
 // must admit its own entry shape before the Host installs it.
 type ArchiveDriver interface {
 	framehost.Driver
-	ValidateArchiveUnit(Unit) error
+	ValidateArchiveUnit(framehost.UnitRef, Unit) error
 }
 
 type Installation struct {
@@ -28,6 +28,9 @@ type Installation struct {
 func (l Lease) Install(ctx context.Context, host framehost.Host, config Installation) (record framehost.InstallationRecord, err error) {
 	if l.claim == nil || !host.Valid() {
 		return record, frame.ErrInvalid
+	}
+	if err := config.ID.Validate(); err != nil {
+		return record, err
 	}
 	claim := l.claim
 	claim.mu.Lock()
@@ -47,8 +50,9 @@ func (l Lease) Install(ctx context.Context, host framehost.Host, config Installa
 	defer func() { err = errors.Join(err, pin.Close()) }()
 	release := pin.Snapshot()
 	definition := framehost.Definition{Revision: digest}
+	reference := framehost.ReleaseRef{InstallationID: config.ID, Release: digest}
 	for _, entry := range release.Manifest.Units {
-		unit, e := entry.executableUnit(host, config.Native)
+		unit, e := entry.executableUnit(host, reference, config.Native)
 		if e != nil {
 			return record, fmt.Errorf("distribution: unit %q: %w", entry.ID, e)
 		}
@@ -61,7 +65,7 @@ func (l Lease) Install(ctx context.Context, host framehost.Host, config Installa
 	return host.Install(ctx, framehost.InstallationConfig{ID: config.ID, Plugin: plugin, Configuration: config.Configuration, Enabled: config.Enabled})
 }
 
-func (u Unit) executableUnit(host framehost.Host, native func(framehost.UnitID) (framehost.SetupFunc, error)) (framehost.Unit, error) {
+func (u Unit) executableUnit(host framehost.Host, reference framehost.ReleaseRef, native func(framehost.UnitID) (framehost.SetupFunc, error)) (framehost.Unit, error) {
 	unit := framehost.Unit{Declaration: u.Declaration()}
 	if u.Profile == framehost.NativeGo {
 		if native == nil {
@@ -79,7 +83,7 @@ func (u Unit) executableUnit(host framehost.Host, native func(framehost.UnitID) 
 		return framehost.Unit{}, fmt.Errorf("%w: unsupported profile %s", framehost.ErrUnavailable, u.Profile)
 	}
 	if validator, ok := driver.(ArchiveDriver); ok {
-		return unit, validator.ValidateArchiveUnit(u.snapshot())
+		return unit, validator.ValidateArchiveUnit(framehost.UnitRef{ReleaseRef: reference, UnitID: u.ID}, u.snapshot())
 	}
 	standard, err := u.profileShape()
 	if !standard {

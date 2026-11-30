@@ -1,7 +1,7 @@
 # Authenticated remote connections
 
-`remote.Driver` connects one exact installed `host.UnitRef` to one explicit TCP
-endpoint using TLS 1.3 and mutual certificate authentication. It uses Frame's
+`remote.Driver` connects each configured exact installed `host.UnitRef` to its
+own TCP endpoint using TLS 1.3 and mutual certificate authentication. It uses Frame's
 existing bounded [process conversation](../process/WIRE.md), including exact
 capability identities, ordered import grants, reverse calls, streaming and
 original command identities. It does not discover providers or launch a remote
@@ -27,11 +27,16 @@ Authentication and Host approval have different owners:
 
 ## Host integration
 
-Register `remote.New(remote.Config{Target, Address, TLS, MaxFrameBytes, PrepareTimeout})` as a
-Host driver and use `remote.Profile` in the approved unit declaration. `Target`
-includes the installation, immutable release digest and unit. A different
-declaration cannot borrow this connection configuration. Credentials are
-application configuration, never public contract descriptors or plugin JSON.
+Register one `remote.New(remote.Config{Targets, MaxFrameBytes, PrepareTimeout})`
+as a Host driver and use `remote.Profile` in your declarations. Each
+`remote.Target` assigns an address and credentials to one exact installation,
+release digest and unit. Use `SetTargets` to replace the configuration for
+future admissions. Retire an existing instance through the Host when you want
+its successor to use the new configuration.
+
+`distribution.Lease.Install` accepts a remote unit with portable declarations
+and a configured exact target. Supply endpoint credentials in the application.
+The archive contains the declarations and may be verified independently.
 
 The Host selects providers and supplies the original Setup. The process
 conversation validates portable contracts and frame limits and checks current
@@ -46,6 +51,13 @@ retires its original Lifetime. Reusing the declaration later requires a fresh
 Host preparation and TLS connection, with fresh grants and request state. A
 saved export or reverse-import proxy continues to address its original peer;
 it can never attach to the new one. There is no automatic reconnect or replay.
+
+`ErrEndpointUnavailable` identifies a TCP connection failure before authentication
+and Frame dispatch. Server certificate verification keeps its original
+`*tls.CertificateVerificationError`. The server reports a client pin refusal as
+`ErrUnauthorized`. A failed hello after the handshake retains its own cause.
+An application may schedule a fresh acquisition after a connection failure.
+Observe the original command's receipt independently of any successor session.
 
 `MaxFrameBytes` must be positive. The process protocol validates its published
 upper bound before any connection is acquired. The current bound is 1 MiB,
@@ -98,10 +110,11 @@ GOWORK=off go test -race ./remote ./examples/authoring/remote/...
 
 The tests use real loopback TCP and mutually authenticated TLS. They cover a
 768 KiB payload in both directions followed by a small call on the same
-connection; oversized pre-dispatch refusal; wrong server name, untrusted or
+connection, archive admission for two targets and independent credential
+rotation. They cover oversized pre-dispatch refusal, wrong server name, untrusted or
 unapproved client certificate, bounded silent handshakes, revoked scope, and mismatched declaration;
-revocation during slow authenticated hello; reverse calls; no replay or
-automatic reconnect; stale export and import references across explicit
-reconnection; original in-flight handlers on both sides; and the actual text
+revocation during slow authenticated hello, reverse calls, preserved outcomes
+and stale handles across explicit reconnection, original in-flight handlers on
+both sides, and the actual text
 inspection author and Host code. They require no Unix socket or remote launch
 authority.

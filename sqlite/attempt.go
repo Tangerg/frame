@@ -303,7 +303,7 @@ func (s *storeAuthority) RecordExitProof(ctx context.Context, attemptID, scope, 
 
 func (s *storeAuthority) ExitProof(ctx context.Context, attemptID, proofID string) ([]byte, error) {
 	var evidence []byte
-	err := s.transaction(ctx, func(tx Executor) error {
+	err := s.Read(ctx, func(tx Reader) error {
 		return tx.QueryRowContext(ctx, `SELECT evidence FROM frame_exit_proofs WHERE attempt_id=? AND proof_id=?`, attemptID, proofID).Scan(&evidence)
 	})
 	return evidence, err

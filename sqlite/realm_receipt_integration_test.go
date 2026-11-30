@@ -67,6 +67,29 @@ func openReceiptBridge(t *testing.T) receiptBridge {
 	return receiptBridge{store, bridge, credentials, point.Ref()}
 }
 
+func TestArchivedSnapshotCanBeObservedWithoutTheWriteSlot(t *testing.T) {
+	e := openReceiptBridge(t)
+	request := browser.SnapshotRequest{OperationID: "original", Points: []string{e.point.Name}}
+	original, err := e.bridge.Snapshot(t.Context(), e.credentials.Token, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeUnavailable := errors.New("writer slot unavailable")
+	sqlite.InstallRealmReceiptFault(t, e.store, func(statement string) error {
+		if statement == "BEGIN IMMEDIATE" {
+			return writeUnavailable
+		}
+		return nil
+	}, nil)
+	observed, err := e.bridge.Snapshot(t.Context(), e.credentials.Token, request)
+	if err != nil || observed.ID != original.ID || len(observed.Points) != 1 {
+		t.Fatalf("observer needed a writer to read the original capture: %+v %v", observed, err)
+	}
+	if err := e.bridge.CloseSnapshot(t.Context(), e.credentials.Token, "new-close"); !errors.Is(err, writeUnavailable) {
+		t.Fatalf("new receipt did not require the writer: %v", err)
+	}
+}
+
 func TestSnapshotClosesItsOriginalIdentityAfterReservationCommitFailure(t *testing.T) {
 	for _, test := range []struct {
 		name            string

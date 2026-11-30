@@ -41,7 +41,7 @@ func (s *storeAuthority) RealmCredential(ctx context.Context, id, epoch string) 
 		return RealmCredential{}, frame.ErrInvalid
 	}
 	credential := RealmCredential{ID: id, Epoch: epoch}
-	err := s.transaction(ctx, func(tx Executor) error {
+	err := s.Read(ctx, func(tx Reader) error {
 		return tx.QueryRowContext(ctx, `SELECT operation_id,resume_verifier FROM frame_realms WHERE id=? AND epoch=?`, id, epoch).Scan(&credential.OperationID, &credential.ResumeVerifier)
 	})
 	return credential, err
@@ -52,7 +52,7 @@ func (s *storeAuthority) RealmOperation(ctx context.Context, operationID string)
 		return RealmCredential{}, frame.ErrInvalid
 	}
 	credential := RealmCredential{OperationID: operationID}
-	err := s.transaction(ctx, func(tx Executor) error {
+	err := s.Read(ctx, func(tx Reader) error {
 		return tx.QueryRowContext(ctx, `SELECT id,epoch,resume_verifier FROM frame_realms WHERE operation_id=?`, operationID).Scan(&credential.ID, &credential.Epoch, &credential.ResumeVerifier)
 	})
 	return credential, err

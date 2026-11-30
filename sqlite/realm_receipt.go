@@ -70,7 +70,7 @@ func (s *storeAuthority) RealmReceipt(ctx context.Context, id string) ([]byte, e
 		return nil, frame.ErrInvalid
 	}
 	var data []byte
-	err := s.transaction(ctx, func(tx Executor) error {
+	err := s.Read(ctx, func(tx Reader) error {
 		return tx.QueryRowContext(ctx, `SELECT receipt FROM frame_realm_receipts WHERE operation_id=? AND receipt IS NOT NULL`, id).Scan(&data)
 	})
 	return data, err

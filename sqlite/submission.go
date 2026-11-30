@@ -292,7 +292,7 @@ func (o Owner) applySynchronization(settlement Settlement, apply func(Settlement
 	return settlement, nil
 }
 
-func (o Owner) readSettlement(ctx context.Context, tx Executor, id SubmissionID, request []byte) (Settlement, error) {
+func (o Owner) readSettlement(ctx context.Context, tx Reader, id SubmissionID, request []byte) (Settlement, error) {
 	result, stored, _, err := o.readSubmission(ctx, tx, id)
 	if err != nil {
 		return Settlement{}, err
@@ -308,7 +308,7 @@ func (o Owner) Settlement(ctx context.Context, id SubmissionID, request []byte) 
 		return Settlement{}, err
 	}
 	var result Settlement
-	err := o.store.transaction(ctx, func(tx Executor) error {
+	err := o.store.Read(ctx, func(tx Reader) error {
 		var err error
 		result, err = o.readSettlement(ctx, tx, id, request)
 		return err
@@ -341,7 +341,7 @@ func (o Owner) Pending(ctx context.Context) (settlements []Settlement, err error
 	if err := o.validate(); err != nil {
 		return nil, err
 	}
-	err = o.store.transaction(ctx, func(tx Executor) error {
+	err = o.store.Read(ctx, func(tx Reader) error {
 		all, err := o.readSubmissions(ctx, tx)
 		if err != nil {
 			return err
@@ -468,7 +468,7 @@ func (o Owner) CompactSettledUnder(ctx context.Context) error {
 
 func (o Owner) compactSettled(ctx context.Context) error {
 	var through uint64
-	err := o.store.transaction(ctx, func(tx Executor) error {
+	err := o.store.Read(ctx, func(tx Reader) error {
 		return tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT MIN(sequence)-1 FROM frame_submissions s WHERE owner_id=? AND (state NOT IN (?,?) OR EXISTS(SELECT 1 FROM frame_evidence_references r WHERE r.owner_id=s.owner_id AND r.sequence=s.sequence))),next_sequence) FROM frame_owners WHERE id=?`, o.id, submissionCommittedSynchronized, submissionNotCommittedSynchronized, o.id).Scan(&through)
 	})
 	if err != nil {

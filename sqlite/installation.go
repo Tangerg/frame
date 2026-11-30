@@ -189,7 +189,7 @@ func (s *storeAuthority) ConfirmInstallation(ctx context.Context, id framehost.I
 }
 
 func (s *storeAuthority) Installations(ctx context.Context) (records []framehost.InstallationRecord, err error) {
-	err = s.transaction(ctx, func(tx Executor) error {
+	err = s.Read(ctx, func(tx Reader) error {
 		rows, err := tx.QueryContext(ctx, `SELECT id,record FROM frame_installations ORDER BY id`)
 		if err != nil {
 			return err

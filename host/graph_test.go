@@ -56,7 +56,7 @@ func TestDeclarationPlanRechecksOptionalAbsenceAtAdmission(t *testing.T) {
 			case "acquire unit":
 				plan, err = host.PlanUnit(ctx, "", root.UnitRef, nil)
 			case "business commit":
-				plan, err = host.PlanWith(ctx, "", []framehost.BindingChoice{{Unit: root.UnitRef, Slot: "optional", Providers: []framehost.ExportRef{}}}, root)
+				plan, err = host.PlanWith(ctx, "", nil, root)
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -97,6 +97,62 @@ func TestDeclarationPlanRechecksOptionalAbsenceAtAdmission(t *testing.T) {
 			if err := framehost.BorrowExport(ctx, use, root, func(_ context.Context, value string) error {
 				if value != "late" {
 					t.Fatalf("fresh plan did not use the newly admitted provider: %q", value)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestExplicitBindingDoesNotReadUnchosenProviders(t *testing.T) {
+	for _, selection := range []string{"selected", "absent"} {
+		t.Run(selection, func(t *testing.T) {
+			ctx := testContext(t)
+			h := testHost(t, framehost.Config{})
+			contract, err := framehost.NewContract[string]("example.explicit", "1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := h.Register(contract); err != nil {
+				t.Fatal(err)
+			}
+			var providers []framehost.ExportRef
+			if selection == "selected" {
+				providers = append(providers, optionalExport(t, h, contract, selection))
+			}
+			consumer := installNative(t, h, "consumer", framehost.Unit{
+				Declaration: framehost.UnitDeclaration{
+					ID: "main", Profile: framehost.NativeGo,
+					Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: contract.Ref(), Optional: true}},
+					Exports: []framehost.ExportDeclaration{{Name: "result", Contract: contract.Ref()}},
+				},
+				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+					input, found, err := framehost.OptionalImport(setup, "input", contract)
+					if err != nil {
+						return nil, err
+					}
+					if !found {
+						input = "absent"
+					}
+					return []framehost.ExportValue{framehost.Provide("result", contract, input)}, nil
+				},
+			})
+			root := source("consumer", consumer, "main", "result", contract.Ref())
+			plan, err := h.PlanWith(ctx, "", []framehost.BindingChoice{{Unit: root.UnitRef, Slot: "input", Providers: providers}}, root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			optionalExport(t, h, contract, "unrelated")
+			owner, scope := ownerAndScope(t, h)
+			use, err := h.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := framehost.BorrowExport(ctx, use, root, func(_ context.Context, result string) error {
+				if result != selection {
+					t.Errorf("explicit choice produced %q, want %q", result, selection)
 				}
 				return nil
 			}); err != nil {
@@ -498,9 +554,12 @@ func TestConsumerChoiceCannotOverrideFixedProviders(t *testing.T) {
 	if _, err := host.PlanWith(ctx, "", choose(other), root); !errors.Is(err, frame.ErrContractMismatch) {
 		t.Fatalf("consumer choice replaced a fixed provider: %v", err)
 	}
-	plan, err := host.PlanWith(ctx, "", choose(fixed), root)
+	if _, err := host.PlanWith(ctx, "", choose(fixed), root); !errors.Is(err, frame.ErrContractMismatch) {
+		t.Fatalf("fixed slot accepted a second choice: %v", err)
+	}
+	plan, err := host.Plan(ctx, root)
 	if err != nil {
-		t.Fatalf("choice equal to the fixed provider was refused: %v", err)
+		t.Fatalf("fixed provider was refused: %v", err)
 	}
 	binding, err := plan.Snapshot()
 	if err != nil || len(binding.Units) != 2 {

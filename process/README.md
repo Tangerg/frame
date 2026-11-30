@@ -4,7 +4,17 @@
 `frame-runner` and the [public stdio protocol](WIRE.md). It receives an already
 approved Frame `Setup`; it performs no global provider lookup. The optional
 [MCP adapter](mcp/README.md) can replace the wire protocol for a registered driver.
-All profiles use the same durable attempt, runner, and exit-proof path.
+Every protocol selected by this managed local Driver uses the same durable
+attempt, runner, and exit-proof path.
+
+`Connect` binds the same Frame wire to an opener supplied by a channel adapter,
+including [remote TLS](../remote/README.md). The opener authenticates or starts
+its peer and transfers the channel on success. Frame claims the original Setup
+before opening the channel, rechecks admission after the open and again after
+hello, and registers the peer's local release with that Setup's Lifetime. Local
+retirement closes the channel and joins its accepted handlers. Only the original
+execution owner can prove program exit; the managed local Driver uses its
+Runner and durable proof path for that conclusion.
 
 Supply the SQLite Store that is the Host's `Authority`. `Source` resolves
 the approved executable, arguments and optional contribution metadata; the Host supplies exact published descriptors. Configuration hashes

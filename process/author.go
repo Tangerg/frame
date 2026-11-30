@@ -237,19 +237,22 @@ func (s *server) prepare(ctx context.Context, raw jsontext.Value) (jsontext.Valu
 
 // Serve owns the duplex channel until disconnection and joins accepted plugin work.
 func Serve(ctx context.Context, channel io.ReadWriteCloser, unit Unit) error {
-	if framevalue.IsNil(ctx) || framevalue.IsNil(channel) || unit.ID.Validate() != nil || unit.Prepare == nil {
+	if framevalue.IsNil(channel) {
 		return frame.ErrInvalid
+	}
+	if framevalue.IsNil(ctx) || unit.ID.Validate() != nil || unit.Prepare == nil {
+		return errors.Join(frame.ErrInvalid, channel.Close())
 	}
 	unit.Imports = maps.Clone(unit.Imports)
 	unit.Exports = maps.Clone(unit.Exports)
 	for _, set := range []map[string]*frame.Capability{unit.Imports, unit.Exports} {
 		for name, contract := range set {
 			if !frame.ValidName(name) || contract == nil {
-				return frame.ErrInvalid
+				return errors.Join(frame.ErrInvalid, channel.Close())
 			}
 			captured := new(*contract)
 			if captured.Identity().Validate() != nil {
-				return frame.ErrInvalid
+				return errors.Join(frame.ErrInvalid, channel.Close())
 			}
 			set[name] = captured
 		}
@@ -267,7 +270,7 @@ func Serve(ctx context.Context, channel io.ReadWriteCloser, unit Unit) error {
 	if errors.Is(cause, io.EOF) {
 		cause = nil
 	}
-	return errors.Join(cause, cleanupErr)
+	return errors.Join(cause, s.peer.closeErr, cleanupErr)
 }
 
 type stdio struct{}

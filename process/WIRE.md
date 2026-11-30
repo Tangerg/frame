@@ -68,8 +68,6 @@ The declared method determines query or command semantics. Queries must omit
 the business caller's nonempty, valid Unicode identity within the portable
 profile's `maxCommandIDCharacters` limit. Relays carry that identity unchanged.
 The `call` request ID identifies a transport exchange and cannot replace it.
-This contract is protocol version 2; peers using the earlier command-less format
-are refused during the handshake.
 
 Each stream endpoint retains its first delivery failure for the whole call.
 Consumer rejection, invalid chunks, panic, goroutine exit without a return,

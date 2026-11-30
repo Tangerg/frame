@@ -96,7 +96,7 @@ func New(config Config) (*Driver, error) {
 	}
 	if config.Protocol == nil {
 		local := localProtocol{}
-		if err := local.admitFrameLimit(config.MaxFrameBytes); err != nil {
+		if err := ValidateFrameLimit(config.MaxFrameBytes); err != nil {
 			return nil, err
 		}
 		config.Protocol = local

@@ -162,6 +162,20 @@ and its holds decide execution identity. Acquisition does not reconstruct the
 root set from catalog projections or compare declaration hashes as a second
 instance selector. `selection.go` owns catalog reads and consumer selection.
 
+A declaration plan's provider refusal exposes `ImportFailure` through
+`errors.As(err, &failure)` with a `var failure host.ImportFailure` value. It
+retains the original consumer, import declaration and provider set from that
+resolution; later installation changes cannot rewrite the explanation. An
+ambiguous automatic service choice unwraps to `ErrAmbiguous`, an invalid explicit
+cardinality to `frame.ErrInvalid`, and a required absence to `ErrUnavailable`.
+Point collections still accept multiple providers and preserve explicit order.
+Only automatic resolution depends on candidate reads. An explicit choice
+keeps its selected providers (or absence) and a fixed slot rejects a choice
+from the caller.
+`Providers()` returns a copy. JSON marshaling projects only these captured facts;
+delivery uses the original error category rather than adding another classifier.
+The diagnostic cannot authorize execution or select a replacement provider.
+
 Setup copies share one private call. Typed slot bindings and returned exports
 feed its complete result; the author convenience wrapper owns no separate
 staging lifetime. One seal ends both export staging and activation registration,

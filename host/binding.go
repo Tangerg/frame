@@ -98,11 +98,18 @@ func (d ImportDeclaration) Validate() error {
 	return d.Contract.Validate()
 }
 
-// validateProviders checks one exact provider set against the slot's contract
-// and cardinality. An empty set is absence, admitted only for an optional slot.
+var (
+	errRequiredProvider   = fmt.Errorf("%w: required import has no provider", frame.ErrInvalid)
+	errServiceCardinality = fmt.Errorf("%w: service import has multiple providers", frame.ErrInvalid)
+)
+
+// An empty provider set is an explicit absence, admitted only for optional slots.
 func (d ImportDeclaration) validateProviders(providers []ExportRef) error {
-	if !d.Optional && len(providers) == 0 || d.Contract.Kind == ServiceKind && len(providers) > 1 {
-		return fmt.Errorf("%w: import cardinality", frame.ErrInvalid)
+	if !d.Optional && len(providers) == 0 {
+		return errRequiredProvider
+	}
+	if d.Contract.Kind == ServiceKind && len(providers) > 1 {
+		return errServiceCardinality
 	}
 	seen := make(map[ExportRef]bool, len(providers))
 	for _, provider := range providers {

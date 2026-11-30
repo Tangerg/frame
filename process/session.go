@@ -94,16 +94,7 @@ type localProtocol struct{}
 
 func (localProtocol) Profile() framehost.Profile { return framehost.LocalProcess }
 
-// admitFrameLimit refuses a driver frame larger than the published local wire
-// accepts, before any setup can negotiate it.
-func (localProtocol) admitFrameLimit(maxFrameBytes int) error {
-	if maxFrameBytes > wire.MaxFrameBytes {
-		return fmt.Errorf("%w: local process frame exceeds %d bytes", frame.ErrInvalid, wire.MaxFrameBytes)
-	}
-	return nil
-}
-
-type assembly struct {
+type wireConnection struct {
 	setup    framehost.Setup
 	session  *hostSession
 	expected description
@@ -112,6 +103,10 @@ type assembly struct {
 }
 
 func (localProtocol) Prepare(setup framehost.Setup, metadata ExportMetadata, maxFrameBytes int) (Connection, error) {
+	return prepareConnection(setup, metadata, maxFrameBytes)
+}
+
+func prepareConnection(setup framehost.Setup, metadata ExportMetadata, maxFrameBytes int) (*wireConnection, error) {
 	s := &hostSession{}
 	s.peer = newPeer(nil, maxFrameBytes, s.dispatch)
 	s.grants = map[string]boundService{}
@@ -142,7 +137,10 @@ func (localProtocol) Prepare(setup framehost.Setup, metadata ExportMetadata, max
 		prepared.Imports[slot.Slot] = offers
 	}
 	expected := describe(hello{Protocol: protocol, MaxFrameBytes: maxFrameBytes}, string(unit.ID), exports, imports)
-	return &assembly{setup, s, expected, prepared, values}, nil
+	if err := setup.OnActivate(s.activate); err != nil {
+		return nil, err
+	}
+	return &wireConnection{setup, s, expected, prepared, values}, nil
 }
 
 // offer grants the child one handle per provider the Host bound to slot. A
@@ -175,10 +173,13 @@ func (s *hostSession) offer(setup framehost.Setup, slot string, contract *frame.
 	return offers, nil
 }
 
-func (a *assembly) Connect(ctx context.Context, ch io.ReadWriteCloser) ([]framehost.ExportValue, error) {
+func (a *wireConnection) Connect(ctx context.Context, ch io.ReadWriteCloser) ([]framehost.ExportValue, error) {
 	s, expected := a.session, a.expected
 	s.peer.transport = ch
 	s.peer.start()
+	if err := a.setup.ValidateCurrent(ctx); err != nil {
+		return nil, err
+	}
 	var actual description
 	if err := s.peer.request(ctx, wire.Methods.Hello, expected.hello, &actual); err != nil {
 		return nil, err
@@ -189,23 +190,28 @@ func (a *assembly) Connect(ctx context.Context, ch io.ReadWriteCloser) ([]frameh
 	if err := s.peer.reduceFrame(actual.MaxFrameBytes); err != nil {
 		return nil, err
 	}
-	if err := s.peer.acknowledge(ctx, wire.Methods.Prepare, a.grants); err != nil {
+	if err := a.setup.ValidateCurrent(ctx); err != nil {
 		return nil, err
 	}
-	if err := a.setup.OnActivate(func(ctx context.Context) error {
-		s.active.Store(true)
-		err := s.peer.acknowledge(ctx, wire.Methods.Activate, struct{}{})
-		if err != nil {
-			s.active.Store(false)
-		}
-		return err
-	}); err != nil {
+	if err := s.peer.acknowledge(ctx, wire.Methods.Prepare, a.grants); err != nil {
 		return nil, err
 	}
 	return a.values, nil
 }
 
-func (a *assembly) Close(ctx context.Context) error { return a.session.close(ctx) }
+func (s *hostSession) activate(ctx context.Context) error {
+	// The activation callback can already use the exact reverse imports.
+	s.active.Store(true)
+	err := s.peer.acknowledge(ctx, wire.Methods.Activate, struct{}{})
+	if err != nil {
+		s.active.Store(false)
+	}
+	return err
+}
+
+func (a *wireConnection) Close(ctx context.Context) error {
+	return a.session.close(ctx)
+}
 
 func (s *hostSession) close(ctx context.Context) error {
 	wasActive := s.active.Swap(false)

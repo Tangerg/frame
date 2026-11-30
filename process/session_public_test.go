@@ -1,0 +1,105 @@
+package process_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Tangerg/frame"
+	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/process"
+	"github.com/Tangerg/frame/value"
+)
+
+type countedChannel struct {
+	net.Conn
+	closes atomic.Int32
+}
+
+func (c *countedChannel) Close() error {
+	c.closes.Add(1)
+	return c.Conn.Close()
+}
+
+func TestConnectOwnsOneChannelPerSetup(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	h, err := framehost.New(ctx, framehost.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := h.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	served := make(chan error, 1)
+	var local, other *countedChannel
+	var opens int
+	open := func(context.Context) (io.ReadWriteCloser, error) {
+		opens++
+		left, right := net.Pipe()
+		local, other = &countedChannel{Conn: left}, &countedChannel{Conn: right}
+		go func() {
+			served <- process.Serve(ctx, other, process.Unit{ID: "empty", Prepare: func(context.Context, process.Setup) (process.Prepared, error) { return process.Prepared{}, nil }})
+		}()
+		return local, nil
+	}
+	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("public session")), Units: []framehost.Unit{{
+		Declaration: framehost.UnitDeclaration{ID: "empty", Profile: framehost.NativeGo},
+		Setup: func(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+			if _, err := process.Connect(ctx, setup, 0, open); !errors.Is(err, frame.ErrInvalid) || opens != 0 {
+				t.Errorf("invalid frame limit: opens=%d, error=%v", opens, err)
+			}
+			values, err := process.Connect(ctx, setup, 4096, open)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := process.Connect(ctx, setup, 4096, open); !errors.Is(err, frame.ErrInvalid) || opens != 1 {
+				t.Errorf("setup opened another channel: opens=%d, error=%v", opens, err)
+			}
+			return values, nil
+		},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Install(ctx, framehost.InstallationConfig{ID: "example", Plugin: plugin, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	root := framehost.UnitRef{ReleaseRef: framehost.ReleaseRef{InstallationID: "example", Release: plugin.Revision()}, UnitID: "empty"}
+	gate := h.Admission()
+	scope, err := gate.OpenScope(ctx, "session-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	running, err := h.StartUnit(ctx, scope, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := running.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-served; err != nil {
+		t.Fatal(err)
+	}
+	if local.closes.Load() != 1 || other.closes.Load() != 1 {
+		t.Fatalf("channel closed %d times locally and %d times by the peer", local.closes.Load(), other.closes.Load())
+	}
+}
+
+func TestServeClosesRejectedChannel(t *testing.T) {
+	left, right := net.Pipe()
+	defer right.Close()
+	channel := &countedChannel{Conn: left}
+	if err := process.Serve(t.Context(), channel, process.Unit{}); !errors.Is(err, frame.ErrInvalid) {
+		t.Fatal(err)
+	}
+	if closes := channel.closes.Load(); closes != 1 {
+		t.Fatalf("invalid unit left the channel with %d closes", closes)
+	}
+}

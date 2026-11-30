@@ -171,8 +171,8 @@ func (h *hostState) indexChoicesLocked(choices []BindingChoice) (map[slotKey][]E
 		if _, found := unit.Declaration.importSlot(choice.Slot); !found {
 			return nil, frame.ErrContractMismatch
 		}
-		if fixed, isFixed := unit.Declaration.fixedProviders(choice.Slot); isFixed && !slices.Equal(fixed, choice.Providers) {
-			return nil, frame.ErrContractMismatch
+		if _, fixed := unit.Declaration.fixedProviders(choice.Slot); fixed {
+			return nil, fmt.Errorf("%w: import %s already has fixed providers", frame.ErrContractMismatch, choice.Slot)
 		}
 		key := slotKey{unit: choice.Unit, slot: choice.Slot}
 		if _, duplicate := chosen[key]; duplicate {
@@ -263,11 +263,8 @@ func (r *bindingResolution) resolved(ref UnitRef, unit UnitDeclaration) ([]Impor
 
 func (r *bindingResolution) resolveProviders(ref UnitRef, requirement ImportDeclaration, providers []ExportRef) error {
 	for _, provider := range providers {
-		if provider.Contract != requirement.Contract {
-			return frame.ErrContractMismatch
-		}
 		if err := r.host.exportLocked(provider); err != nil {
-			return err
+			return importFailure(ref, requirement, providers, err)
 		}
 		if provider.UnitRef == ref {
 			continue
@@ -279,22 +276,26 @@ func (r *bindingResolution) resolveProviders(ref UnitRef, requirement ImportDecl
 	return nil
 }
 
-// providers chooses the exports for one declared import of ref: the unit's
-// fixed choice, the caller's choice, or the sole live candidate. Only slots the
-// declaration leaves open record a candidate read for admission.
 func (r *bindingResolution) providers(ref UnitRef, unit UnitDeclaration, requirement ImportDeclaration) ([]ExportRef, error) {
+	key := slotKey{unit: ref, slot: requirement.Slot}
 	providers, fixed := unit.fixedProviders(requirement.Slot)
-	if !fixed {
+	explicit, chosen := r.chosen[key]
+	automatic := !fixed && !chosen
+	switch {
+	case chosen:
+		providers = explicit
+	case automatic:
 		providers = r.host.candidatesLocked(requirement.Contract)
 		r.reads = append(r.reads, bindingRead{unit: ref, slot: requirement.Slot, contract: requirement.Contract, candidates: providers})
-		if chosen, exists := r.chosen[slotKey{unit: ref, slot: requirement.Slot}]; exists {
-			providers = chosen
-		} else if requirement.Contract.Kind == ServiceKind && len(providers) > 1 {
-			return nil, fmt.Errorf("%w: import %s", ErrAmbiguous, requirement.Slot)
-		}
 	}
-	if len(providers) == 0 && !requirement.Optional {
-		return nil, fmt.Errorf("%w: required import %s", ErrUnavailable, requirement.Slot)
+	if err := requirement.validateProviders(providers); err != nil {
+		switch {
+		case err == errRequiredProvider:
+			err = ErrUnavailable
+		case err == errServiceCardinality && automatic:
+			err = ErrAmbiguous
+		}
+		return nil, importFailure(ref, requirement, providers, err)
 	}
 	return slices.Clone(providers), nil
 }

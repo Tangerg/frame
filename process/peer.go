@@ -71,6 +71,7 @@ type peer struct {
 	running   map[string]context.CancelFunc
 	workers   sync.WaitGroup
 	once      sync.Once
+	closeErr  error
 }
 
 func newPeer(channel io.ReadWriteCloser, maxFrame int, handle dispatch) *peer {
@@ -94,7 +95,11 @@ func (p *peer) start() {
 }
 
 func (p *peer) end(err error) {
-	p.once.Do(func() { p.stop(err); _ = p.transport.Close(); close(p.done) })
+	p.once.Do(func() {
+		p.stop(err)
+		p.closeErr = p.transport.Close()
+		close(p.done)
+	})
 }
 
 func (p *peer) reduceFrame(size int) error {

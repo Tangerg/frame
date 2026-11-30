@@ -2,6 +2,7 @@ package process
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"sync"
 
@@ -26,6 +27,13 @@ type Protocol interface {
 type Connection interface {
 	Connect(context.Context, io.ReadWriteCloser) ([]framehost.ExportValue, error)
 	Close(context.Context) error
+}
+
+func ValidateFrameLimit(maxFrameBytes int) error {
+	if maxFrameBytes <= 0 || maxFrameBytes > wire.MaxFrameBytes {
+		return fmt.Errorf("%w: process frame limit must be between 1 and %d bytes", frame.ErrInvalid, wire.MaxFrameBytes)
+	}
+	return nil
 }
 
 type ExportMetadata map[string]value.JSON

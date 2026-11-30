@@ -1,0 +1,69 @@
+package document
+
+import (
+	"encoding/json"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/Tangerg/frame/process"
+	"github.com/Tangerg/frame/value"
+)
+
+func BenchmarkPublicationArtifact(b *testing.B) {
+	for _, size := range []int{64 << 10, 2 << 20} {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
+			ctx := b.Context()
+			store, err := OpenPublicationStore(b.TempDir())
+			if err != nil {
+				b.Fatal(err)
+			}
+			defer store.Close()
+			html := strings.Repeat("a", size)
+			want := PublicationReceipt{Digest: value.Hash([]byte(html)), Bytes: int64(size)}
+			id := value.Hash([]byte("publication benchmark"))
+			reference, err := json.Marshal(TaskResult{Publication: &want})
+			if err != nil {
+				b.Fatal(err)
+			}
+			inline, err := json.Marshal(TaskResult{Converted: Converted{HTML: html}})
+			if err != nil {
+				b.Fatal(err)
+			}
+			if process.ValidateFrameLimit(len(reference)) != nil ||
+				process.ValidateFrameLimit(size) != nil && process.ValidateFrameLimit(len(inline)) == nil {
+				b.Fatal("publication did not move the oversized bytes out of the control plane")
+			}
+			b.Run("publish", func(b *testing.B) {
+				b.SetBytes(int64(size))
+				b.ReportAllocs()
+				for b.Loop() {
+					receipt, err := store.Publish(ctx, id, strings.NewReader(html))
+					if err != nil || receipt != want {
+						b.Fatalf("publish = %+v, %v", receipt, err)
+					}
+					b.StopTimer()
+					if err := store.root.Remove(publicationFile(id)); err != nil {
+						b.Fatal(err)
+					}
+					b.StartTimer()
+				}
+				b.ReportMetric(float64(len(inline)), "inline-json-B")
+				b.ReportMetric(float64(len(reference)), "reference-json-B")
+			})
+			b.Run("recover-receipt", func(b *testing.B) {
+				if _, err := store.Publish(ctx, id, strings.NewReader(html)); err != nil {
+					b.Fatal(err)
+				}
+				b.SetBytes(int64(size))
+				b.ReportAllocs()
+				for b.Loop() {
+					got, err := store.Receipt(ctx, id)
+					if err != nil || got != want {
+						b.Fatalf("original receipt = %+v, %v", got, err)
+					}
+				}
+			})
+		})
+	}
+}

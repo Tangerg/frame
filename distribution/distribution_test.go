@@ -97,7 +97,7 @@ func packageFixture(t *testing.T) (string, Manifest, []byte, Release) {
 	return directory, manifest, archive.Bytes(), release
 }
 
-func storeFixture(t *testing.T, retained func(context.Context, framevalue.Digest) (bool, error)) Store {
+func storeFixture(t testing.TB, retained func(context.Context, framevalue.Digest) (bool, error)) Store {
 	t.Helper()
 	if retained == nil {
 		retained = func(context.Context, framevalue.Digest) (bool, error) { return false, nil }

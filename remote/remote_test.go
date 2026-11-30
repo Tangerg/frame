@@ -25,7 +25,7 @@ import (
 	"github.com/Tangerg/frame/value"
 )
 
-func waitContext(t *testing.T) context.Context {
+func waitContext(t testing.TB) context.Context {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
@@ -37,7 +37,7 @@ type certificates struct {
 	server, client, different tls.Certificate
 }
 
-func makeCertificates(t *testing.T) certificates {
+func makeCertificates(t testing.TB) certificates {
 	t.Helper()
 	public, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -74,7 +74,7 @@ func (c certificates) clientTLS() remote.ClientTLS {
 	return remote.ClientTLS{ServerName: "worker.test", RootCAs: c.roots, Identity: c.client}
 }
 
-func (c certificates) serverAdapter(t *testing.T) *remote.Server {
+func (c certificates) serverAdapter(t testing.TB) *remote.Server {
 	t.Helper()
 	server, err := remote.NewServer(remote.ServerConfig{Identity: c.server, ClientCAs: c.roots, ClientCertificate: value.Hash(c.client.Certificate[0]), HandshakeTimeout: 5 * time.Second})
 	if err != nil {
@@ -90,7 +90,7 @@ type contracts struct {
 	ref     framehost.Contract[frame.Service]
 }
 
-func makeContracts(t *testing.T) contracts {
+func makeContracts(t testing.TB) contracts {
 	t.Helper()
 	query, err := frame.NewTypedMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
 	if err != nil {
@@ -126,7 +126,7 @@ type listener struct {
 	count    atomic.Int32
 }
 
-func listen(t *testing.T, serve func(context.Context, net.Conn) error) *listener {
+func listen(t testing.TB, serve func(context.Context, net.Conn) error) *listener {
 	t.Helper()
 	network, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -172,7 +172,7 @@ type application struct {
 
 const prepareTimeout = 5 * time.Second
 
-func newApplication(t *testing.T, c contracts, address string, client remote.ClientTLS, timeout time.Duration, service frame.Service) application {
+func newApplication(t testing.TB, c contracts, address string, client remote.ClientTLS, timeout time.Duration, service frame.Service) application {
 	t.Helper()
 	gate := framehost.NewAdmission()
 	h, err := framehost.New(waitContext(t), framehost.Config{Authority: gate})
@@ -225,7 +225,7 @@ func newApplication(t *testing.T, c contracts, address string, client remote.Cli
 	return application{h, gate, scope, owner, target, target.Export("remote", c.ref.Ref())}
 }
 
-func (a application) acquire(t *testing.T) framehost.Use {
+func (a application) acquire(t testing.TB) framehost.Use {
 	t.Helper()
 	use, err := a.prepare(waitContext(t))
 	if err != nil {

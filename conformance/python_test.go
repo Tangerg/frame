@@ -166,7 +166,7 @@ type pythonEnvironment struct {
 	export framehost.ExportRef
 }
 
-func newPythonEnvironment(t *testing.T) *pythonEnvironment {
+func newPythonEnvironment(t testing.TB) *pythonEnvironment {
 	t.Helper()
 	executable, directory := os.Getenv("FRAME_PYTHON_EXECUTABLE"), os.Getenv("FRAME_PYTHON_EXAMPLE_DIR")
 	if executable == "" || directory == "" {
@@ -236,7 +236,7 @@ func newPythonEnvironment(t *testing.T) *pythonEnvironment {
 	return e
 }
 
-func (e *pythonEnvironment) withService(t *testing.T, call func(context.Context, frame.Service) error) {
+func (e *pythonEnvironment) withService(t testing.TB, call func(context.Context, frame.Service) error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()

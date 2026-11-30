@@ -98,11 +98,11 @@ type environment struct {
 	directory string
 }
 
-func newEnvironment(t *testing.T, wait bool) *environment {
+func newEnvironment(t testing.TB, wait bool) *environment {
 	return newConfiguredEnvironment(t, wait, nil, nil)
 }
 
-func newConfiguredEnvironment(t *testing.T, wait bool, protocol process.Protocol, closeDiagnostic error) *environment {
+func newConfiguredEnvironment(t testing.TB, wait bool, protocol process.Protocol, closeDiagnostic error) *environment {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.Cleanup(cancel)

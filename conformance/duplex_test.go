@@ -28,6 +28,7 @@ var descriptor []byte
 type upstream struct {
 	started      chan struct{}
 	stopped      chan struct{}
+	streamJoined chan struct{}
 	waitCalls    atomic.Int32
 	commandCalls atomic.Int32
 }
@@ -58,6 +59,9 @@ func (u *upstream) Stream(ctx context.Context, invocation frame.Invocation, emit
 	if invocation.Member() != "read" {
 		return framevalue.JSON{}, frame.ErrContractMismatch
 	}
+	if u.streamJoined != nil {
+		defer func() { u.streamJoined <- struct{}{} }()
+	}
 	for _, value := range []string{"first", "second"} {
 		chunk, err := framevalue.EncodeJSON(value)
 		if err != nil {
@@ -76,7 +80,7 @@ func (p program) Program(context.Context, framehost.UnitBinding) (process.Progra
 	return p.p, nil
 }
 
-func install(ctx context.Context, t *testing.T, h framehost.Host, id framehost.InstallationID, unit framehost.Unit) framehost.UnitRef {
+func install(ctx context.Context, t testing.TB, h framehost.Host, id framehost.InstallationID, unit framehost.Unit) framehost.UnitRef {
 	t.Helper()
 	release, err := framehost.Define(framehost.Definition{Revision: framevalue.Hash([]byte(id)), Units: []framehost.Unit{unit}})
 	if err != nil {
@@ -88,23 +92,31 @@ func install(ctx context.Context, t *testing.T, h framehost.Host, id framehost.I
 	return framehost.UnitRef{InstallationID: id, Release: release.Revision(), UnitID: unit.Declaration.ID}
 }
 
-func TestNodeRelaysStreamingAndCancelsOriginalGoCall(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
-	defer cancel()
+type nodeEnvironment struct {
+	host     framehost.Host
+	store    sqlite.Store
+	original *upstream
+	export   framehost.ExportRef
+	plan     framehost.BindingPlan
+	grant    framehost.ScopeGrant
+}
+
+func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
+	t.Helper()
 	directory, err := os.MkdirTemp("", "frame-duplex-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.RemoveAll(directory)
+	t.Cleanup(func() { _ = os.RemoveAll(directory) })
 	server, err := runner.Open(runner.Config{Directory: filepath.Join(directory, "runner")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		if err := server.Close(); err != nil {
 			t.Error(err)
 		}
-	}()
+	})
 	socket := filepath.Join(directory, "runner", "socket")
 	listener, err := server.Listen(socket)
 	if err != nil {
@@ -113,17 +125,21 @@ func TestNodeRelaysStreamingAndCancelsOriginalGoCall(t *testing.T) {
 	control, stop := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); _ = server.Serve(control, listener) }()
-	defer func() { stop(); _ = listener.Close(); <-done }()
+	t.Cleanup(func() {
+		stop()
+		_ = listener.Close()
+		<-done
+	})
 	gate := framehost.NewAdmission()
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(directory, "db"), Admission: gate})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			t.Error(err)
 		}
-	}()
+	})
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Fatal(err)
@@ -152,14 +168,14 @@ func TestNodeRelaysStreamingAndCancelsOriginalGoCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		c, stop := context.WithTimeout(context.Background(), 10*time.Second)
 		defer stop()
 		_, err := h.Close(c)
 		if err != nil {
 			t.Error(err)
 		}
-	}()
+	})
 	c, err := frame.ParseCapability(descriptor)
 	if err != nil {
 		t.Fatal(err)
@@ -187,8 +203,16 @@ func TestNodeRelaysStreamingAndCancelsOriginalGoCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = h.WithUse(ctx, grant, plan, func(use framehost.Use) error {
-		return framehost.BorrowExport[frame.Service](ctx, use, export, func(ctx context.Context, relay frame.Service) error {
+	return nodeEnvironment{host: h, store: store, original: original, export: export, plan: plan, grant: grant}
+}
+
+func TestNodeRelaysStreamingAndCancelsOriginalGoCall(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+	defer cancel()
+	env := newNodeEnvironment(t, ctx)
+	original := env.original
+	err := env.host.WithUse(ctx, env.grant, env.plan, func(use framehost.Use) error {
+		return framehost.BorrowExport[frame.Service](ctx, use, env.export, func(ctx context.Context, relay frame.Service) error {
 			input, _ := framevalue.EncodeJSON("done")
 			var seen []string
 			final, err := relay.(frame.StreamingService).Stream(ctx, queryInvocation(t, "read", input), func(_ context.Context, chunk framevalue.JSON) error {
@@ -245,19 +269,19 @@ func TestNodeRelaysStreamingAndCancelsOriginalGoCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = h.Disable(ctx, "node"); err != nil {
+	if err = env.host.Disable(ctx, env.export.InstallationID); err != nil {
 		t.Fatal(err)
 	}
-	if err = h.WaitRetired(ctx, "node"); err != nil {
+	if err = env.host.WaitRetired(ctx, env.export.InstallationID); err != nil {
 		t.Fatal(err)
 	}
-	attempts, err := store.Attempts(ctx)
+	attempts, err := env.store.Attempts(ctx)
 	if err != nil || len(attempts) != 1 || attempts[0].State != sqlite.AttemptReleased {
 		t.Fatalf("unsettled original execution: %v %v", attempts, err)
 	}
 }
 
-func queryInvocation(t *testing.T, member string, input framevalue.JSON) frame.Invocation {
+func queryInvocation(t testing.TB, member string, input framevalue.JSON) frame.Invocation {
 	t.Helper()
 	invocation, err := frame.NewQueryInvocation(member, input)
 	if err != nil {

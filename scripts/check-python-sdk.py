@@ -52,6 +52,7 @@ def build_wheel(root: Path, directory: Path, environment: dict) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wheel", type=Path, help="wheel to install instead of building a candidate")
+    parser.add_argument("--benchmark", action="store_true", help="measure document queries with the installed wheel")
     args = parser.parse_args()
     if sys.version_info < (3, 12):
         raise SystemExit("Python 3.12 or newer is required")
@@ -88,6 +89,9 @@ def main() -> None:
         run([python, "-m", "unittest", "discover", "-s", tests, "-p", "test_*.py", "-v"], directory, environment)
         run(["go", "test", "-race", "-tags", "frame_python_interop", "-count=1", "./conformance", "-run", "^TestPython"], root, environment)
         print("Installed Python wheel, shared profile corpus and real Go Host interoperability passed.", flush=True)
+        if args.benchmark:
+            run(["go", "test", "-tags", "frame_python_interop", "-run", "^$", "-bench", "^BenchmarkPythonDocumentQuery$",
+                 "-benchmem", "-benchtime=250ms", "-count=7", "./conformance"], root, environment)
 
 
 if __name__ == "__main__":

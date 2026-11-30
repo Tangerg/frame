@@ -21,6 +21,7 @@ type Config struct {
 	Database               string
 	ContentDirectory       string
 	DocumentsDirectory     string
+	Publisher              Publisher
 }
 
 const (
@@ -40,6 +41,7 @@ type App struct {
 	lifetime   frame.Lifetime
 	scope      framehost.ScopeGrant
 	preview    distribution.Release
+	publisher  Publisher
 	recoveryMu sync.Mutex
 	mu         sync.Mutex
 	runs       map[string]*taskRun
@@ -48,6 +50,9 @@ type App struct {
 func Open(ctx context.Context, config Config) (_ *App, err error) {
 	if config.Database == "" || config.ContentDirectory == "" || config.DocumentsDirectory == "" {
 		return nil, errors.New("document: database, content and document directories are required")
+	}
+	if !value.IsNil(config.Publisher) && config.Publisher.Identity().Validate() != nil {
+		return nil, frame.ErrInvalid
 	}
 	contracts, err := NewContracts()
 	if err != nil {
@@ -69,6 +74,9 @@ func Open(ctx context.Context, config Config) (_ *App, err error) {
 	}
 	lifetime := frame.NewLifetime(context.Background())
 	a := &App{Store: store, Contracts: contracts, owner: owner, lifetime: lifetime, runs: make(map[string]*taskRun)}
+	if !value.IsNil(config.Publisher) {
+		a.publisher = config.Publisher
+	}
 	host, err := framehost.New(context.Background(), framehost.Config{ReadAcceptedBinding: a.readQueuedBinding, Lifetime: lifetime, Authority: store, UseOwners: []framehost.UseOwner{owner}})
 	if err != nil {
 		return nil, err

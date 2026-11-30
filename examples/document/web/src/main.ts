@@ -69,7 +69,11 @@ class DocumentWorkbench {
   async #run(id: string): Promise<void> {
     const task = await this.#server.request("run", { id });
     this.#show(task);
-    if (task.id === this.#task.value && task.result) {
+    if (
+      task.id === this.#task.value &&
+      task.result &&
+      !task.result.publication
+    ) {
       await this.#preview.mount(
         task.result.converted,
         element("preview"),
@@ -80,8 +84,9 @@ class DocumentWorkbench {
 
   #show(task: TaskView): void {
     if (task.id !== this.#task.value) return;
+    const published = task.result?.publication;
     element("status").textContent =
-      `${task.id}: ${task.state}${task.runStatus ? " / " + task.runStatus : ""}${task.failure ? ` — ${task.failure}` : ""}`;
+      `${task.id}: ${task.state}${task.runStatus ? " / " + task.runStatus : ""}${task.failure ? ` — ${task.failure}` : ""}${published ? ` — Published ${published.bytes} bytes` : ""}`;
     element("binding").textContent = task.binding.units
       .map(
         (unit) =>

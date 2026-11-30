@@ -63,6 +63,7 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 	mode := flags.String("command", string(commandConvert), "convert, queue, run, status, serve or generate")
 	directory := flags.String("documents", ".", "document directory")
 	state := flags.String("state", ".frame-document", "application state directory")
+	publications := flags.String("publications", "", "directory for published renderings")
 	path := flags.String("document", "", "relative document path")
 	id := flags.String("task", "", "original task identity; generated for queue and convert when omitted")
 	listen := flags.String("listen", "127.0.0.1:8088", "HTTP listen address")
@@ -87,7 +88,7 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 		}
 		return generateAPI(*projection)
 	case commandServe:
-		return withApplication(ctx, *state, *directory, func(app *document.App) error {
+		return withApplication(ctx, *state, *directory, *publications, func(app *document.App) error {
 			return serve(ctx, app, *state, *listen, *web)
 		})
 	case commandQueue, commandConvert:
@@ -114,7 +115,7 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 	default:
 		return fmt.Errorf("document: unknown command %q", selected)
 	}
-	return withApplication(ctx, *state, *directory, func(app *document.App) error {
+	return withApplication(ctx, *state, *directory, *publications, func(app *document.App) error {
 		result, err := task(app)
 		return errors.Join(err, json.NewEncoder(output).Encode(result))
 	})
@@ -128,11 +129,20 @@ func generateAPI(path string) error {
 	return localfile.WriteGenerated(path, source.Bytes())
 }
 
-func withApplication(ctx context.Context, state, directory string, work func(*document.App) error) (returned error) {
+func withApplication(ctx context.Context, state, directory, publications string, work func(*document.App) error) (returned error) {
 	if err := os.MkdirAll(state, localfile.PrivateDirectoryMode); err != nil {
 		return err
 	}
-	app, err := document.Open(ctx, document.Config{Database: filepath.Join(state, "document.db"), ContentDirectory: filepath.Join(state, "content"), DocumentsDirectory: directory})
+	config := document.Config{Database: filepath.Join(state, "document.db"), ContentDirectory: filepath.Join(state, "content"), DocumentsDirectory: directory}
+	if publications != "" {
+		publisher, err := document.OpenPublicationStore(publications)
+		if err != nil {
+			return err
+		}
+		defer func() { returned = errors.Join(returned, publisher.Close()) }()
+		config.Publisher = publisher
+	}
+	app, err := document.Open(ctx, config)
 	if err != nil {
 		return err
 	}

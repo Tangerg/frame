@@ -154,7 +154,7 @@ func describeError(err error) (int, apiFailure) {
 		return http.StatusForbidden, apiFailure{Code: "fenced", Message: "authorization is no longer valid"}
 	case errors.Is(err, framehost.ErrRecoveryRequired), errors.Is(err, sqlite.ErrIndeterminate):
 		return http.StatusServiceUnavailable, apiFailure{Code: "recovery_required", Message: "observe the original operation after recovery"}
-	case errors.Is(err, ErrTaskFinished), errors.Is(err, ErrTaskOutcomeUnknown), errors.Is(err, ErrSourceChanged), errors.Is(err, sqlite.ErrConflict), errors.Is(err, framehost.ErrInUse), errors.Is(err, framehost.ErrStaleBinding), errors.Is(err, framehost.ErrUnavailable):
+	case errors.Is(err, ErrTaskFinished), errors.Is(err, ErrTaskOutcomeUnknown), errors.Is(err, ErrSourceChanged), errors.Is(err, ErrPublicationRefused), errors.Is(err, sqlite.ErrConflict), errors.Is(err, framehost.ErrInUse), errors.Is(err, framehost.ErrStaleBinding), errors.Is(err, framehost.ErrUnavailable):
 		return http.StatusConflict, apiFailure{Code: "conflict", Message: err.Error()}
 	default:
 		return http.StatusInternalServerError, apiFailure{Code: "internal", Message: "application operation failed"}

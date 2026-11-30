@@ -2,6 +2,7 @@ package document
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	json "encoding/json/v2"
 	"errors"
@@ -24,11 +25,12 @@ const taskPolicy = "documents.convert-and-validate/1"
 type TaskState string
 
 const (
-	Queued    TaskState = "queued"
-	Unsettled TaskState = "unsettled"
-	Completed TaskState = "completed"
-	Failed    TaskState = "failed"
-	Cancelled TaskState = "cancelled"
+	Queued     TaskState = "queued"
+	Unsettled  TaskState = "unsettled"
+	Publishing TaskState = "publishing"
+	Completed  TaskState = "completed"
+	Failed     TaskState = "failed"
+	Cancelled  TaskState = "cancelled"
 )
 
 func (state TaskState) terminal() bool {
@@ -36,27 +38,30 @@ func (state TaskState) terminal() bool {
 }
 
 func (TaskState) JSONSchemaEnum() []string {
-	return []string{string(Queued), string(Unsettled), string(Completed), string(Failed), string(Cancelled)}
+	return []string{string(Queued), string(Unsettled), string(Publishing), string(Completed), string(Failed), string(Cancelled)}
 }
 
 type TaskDefinition struct {
-	ID      string                    `json:"id"`
-	Source  DocumentRef               `json:"source"`
-	Policy  string                    `json:"policy"`
-	Binding framehost.BindingSnapshot `json:"binding"`
+	ID          string                    `json:"id"`
+	Source      DocumentRef               `json:"source"`
+	Policy      string                    `json:"policy"`
+	Binding     framehost.BindingSnapshot `json:"binding"`
+	Publication *PublicationIntent        `json:"publication,omitempty"`
 }
 type TaskResult struct {
-	Converted   Converted    `json:"converted"`
-	Diagnostics []Diagnostic `json:"diagnostics"`
+	Converted   Converted           `json:"converted"`
+	Diagnostics []Diagnostic        `json:"diagnostics"`
+	Publication *PublicationReceipt `json:"publication,omitempty"`
 }
 type Task struct {
-	Submission sqlite.SubmissionID `json:"submission"`
-	Definition TaskDefinition      `json:"definition"`
-	State      TaskState           `json:"state"`
-	RunStatus  TaskRunStatus       `json:"runStatus,omitempty"`
-	RunEpoch   uint64              `json:"runEpoch"`
-	Result     *TaskResult         `json:"result,omitempty"`
-	Failure    string              `json:"failure,omitempty"`
+	Submission  sqlite.SubmissionID `json:"submission"`
+	Definition  TaskDefinition      `json:"definition"`
+	State       TaskState           `json:"state"`
+	RunStatus   TaskRunStatus       `json:"runStatus,omitempty"`
+	RunEpoch    uint64              `json:"runEpoch"`
+	Result      *TaskResult         `json:"result,omitempty"`
+	Failure     string              `json:"failure,omitempty"`
+	publication *PublicationReceipt
 }
 
 // PreparedTask retains the original request and capture until CommitTask can
@@ -75,7 +80,7 @@ func taskSchema() sqlite.OwnerSchema {
 	}
 	taskTable := fmt.Sprintf(`CREATE TABLE document_tasks (id TEXT PRIMARY KEY,admission_sequence INTEGER NOT NULL UNIQUE,definition BLOB NOT NULL,state TEXT NOT NULL CHECK(state IN (%s)),run_epoch INTEGER NOT NULL DEFAULT 0,result BLOB,failure TEXT NOT NULL DEFAULT '')`, strings.Join(states, ","))
 	return sqlite.OwnerSchema{ID: taskOwnerID, Statements: []string{taskTable, `CREATE TABLE document_bootstrap (singleton INTEGER PRIMARY KEY CHECK(singleton=1))`}, References: func(ctx context.Context, tx sqlite.Reader, id framehost.InstallationID) ([]value.Digest, error) {
-		rows, err := tx.QueryContext(ctx, `SELECT definition FROM document_tasks WHERE state IN (?,?)`, Queued, Unsettled)
+		rows, err := tx.QueryContext(ctx, `SELECT definition FROM document_tasks WHERE state IN (?,?,?)`, Queued, Unsettled, Publishing)
 		if err != nil {
 			return nil, err
 		}
@@ -141,6 +146,9 @@ func (a *App) PrepareTask(ctx context.Context, id string, source DocumentRef) (*
 		return nil, err
 	}
 	definition := TaskDefinition{ID: id, Source: source, Policy: taskPolicy, Binding: binding}
+	if a.publisher != nil {
+		definition.Publication = &PublicationIntent{Publisher: a.publisher.Identity(), CommandID: value.Hash([]byte(rand.Text()))}
+	}
 	request, err := json.Marshal(definition)
 	if err != nil {
 		return nil, err
@@ -242,11 +250,17 @@ func (a *App) Task(ctx context.Context, id string) (Task, error) {
 			return err
 		}
 		if len(result) != 0 {
-			return json.Unmarshal(result, &task.Result)
+			if err := json.Unmarshal(result, &task.Result); err != nil {
+				return err
+			}
+			if task.State == Publishing {
+				task.publication = task.Result.Publication
+				task.Result = nil
+			}
 		}
 		return nil
 	})
-	if err == nil && task.State == Unsettled {
+	if err == nil && (task.State == Unsettled || task.State == Publishing) {
 		task.RunStatus = TaskOutcomeUnknown
 		if run := a.taskRun(id); run != nil {
 			err = run.project(&task)
@@ -280,9 +294,10 @@ func (a *App) Run(ctx context.Context, id string) (returned Task, returnErr erro
 	if !original {
 		return run.resume(ctx)
 	}
+	handedOffPublication := false
 	defer func() {
-		run.exit()
-		if returned.State == Unsettled {
+		run.exit(handedOffPublication)
+		if returned.State == Unsettled || returned.State == Publishing {
 			returnErr = errors.Join(returnErr, run.project(&returned))
 		}
 	}()
@@ -294,11 +309,21 @@ func (a *App) Run(ctx context.Context, id string) (returned Task, returnErr erro
 	if task.State.terminal() {
 		return task, nil
 	}
+	if task.State == Publishing {
+		return a.recoverPublication(ctx, task)
+	}
 	if task.State != Queued {
 		return task, ErrTaskOutcomeUnknown
 	}
 	if task.Definition.Policy != taskPolicy {
 		return task, errors.New("document: retained policy is unavailable")
+	}
+	var publisher Publisher
+	if task.Definition.Publication != nil {
+		publisher, err = a.publicationAuthority(task)
+		if err != nil {
+			return task, err
+		}
 	}
 	use, err := a.Host.AcquireRecord(ctx, id, framehost.UseConfig{Owner: a.lifetime, Scope: scope})
 	if err != nil {
@@ -317,6 +342,16 @@ func (a *App) Run(ctx context.Context, id string) (returned Task, returnErr erro
 	run.start()
 	result, runErr := a.convert(ctx, task, use)
 	finishCtx := context.WithoutCancel(ctx)
+	if runErr == nil && publisher != nil && len(result.Diagnostics) != 0 {
+		runErr = ErrPublicationRefused
+	}
+	if runErr == nil && publisher != nil {
+		runErr = a.stagePublication(finishCtx, task, run.epoch, result)
+		if runErr == nil {
+			handedOffPublication = true
+			return a.dispatchPublication(ctx, task, publisher, result.Converted.HTML)
+		}
+	}
 	settlementErr := run.complete(finishCtx, result, runErr)
 	finished, readErr := a.Task(finishCtx, id)
 	return finished, errors.Join(settlementErr, readErr)
@@ -404,6 +439,9 @@ func (a *App) Cancel(ctx context.Context, id string) error {
 		}
 		if state.terminal() {
 			return nil
+		}
+		if state == Publishing {
+			return ErrTaskOutcomeUnknown
 		}
 		return changedTask(tx.ExecContext(ctx, `UPDATE document_tasks SET state=? WHERE id=?`, Cancelled, id))
 	})

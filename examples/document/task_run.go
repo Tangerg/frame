@@ -104,9 +104,9 @@ func (r *taskRun) start() {
 	r.mu.Unlock()
 }
 
-func (r *taskRun) exit() {
+func (r *taskRun) exit(durablePublication bool) {
 	r.mu.Lock()
-	released := r.phase == taskRunPreparing || r.settled
+	released := durablePublication || r.phase == taskRunPreparing || r.settled
 	r.phase = taskRunExited
 	r.mu.Unlock()
 	if released {

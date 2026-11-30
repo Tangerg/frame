@@ -56,6 +56,11 @@ expected record tells the caller another decision intervened. Follow the
 [Host's original retirement observations](../host/README.md) to distinguish a
 Use, a provider's holding consumer, a pending resource and durable Use settlement.
 
+The workbench's [publication path](../examples/document/README.md#publish-a-rendered-document)
+applies the captured validators before dispatch and records the exact publisher
+and original command. A receipt for the separate artifact file can complete a
+task after the write's reply is lost and the Host reopens.
+
 ### Instance and resource ownership
 
 The [Buildcheck workspace exercise](../examples/authoring/importpolicy/README.md)
@@ -110,7 +115,7 @@ service can continue accepting other authenticated sessions.
 | Local process, Python SDK | Unary and streaming queries and commands, including approved reverse calls. [Python SDK](../python/frame/README.md) | The session joins calls, accepted chunk deliveries, owned tasks and cleanup. The original process owner joins child exit. [Python interoperability](../conformance/python_test.go) | POSIX stdio. The [Python manifest](../python/frame/pyproject.toml) owns the minimum Python version. [Installed wheel check](../scripts/check-python-sdk.py). Windows stdio is unverified. |
 | Browser JavaScript and React mounts | Native calls within one Realm. Portable reverse access requires an approved import and an application-supplied transport. [Bridge](../browser/README.md), [SDK Runtime](../sdk/src/browser/README.md) | Uses own native handles, Blob URLs and mounts. Release joins local Runtime cleanup and sends its original proof for acknowledgement. [React](../sdk/src/react/README.md), [document workbench](../examples/document/README.md) | Development edits and retirement in Node and real Chromium. The live document workflow separately covers Chromium preview, release and reconnect. [Development workflows](../examples/authoring/development/README.md), [browser workflows](../scripts/check-browser-workflows.sh). |
 | Authenticated remote TLS | Portable unary and streaming calls and exact approved reverse imports. Each declared target has its own explicit endpoint and credentials. [Remote adapter](../remote/README.md) | The peer joins local transport and handlers. The serving Lifetime owns its own handlers and the remote service keeps its own program exit authority. [Disconnect tests](../remote/remote_test.go) | Loopback mTLS and multi-target installation through verified archives. [Remote author workflow](../examples/authoring/remote/README.md), [archive acceptance](../remote/targets_test.go). |
-| MCP tools | Approved unary tools with explicit query or command results. The standard adapter refuses Frame imports and streams. [Tools profile](../process/mcp/README.md) | Stdio cancellation can leave a dispatched outcome unknown. The same managed Runner proves direct child exit. [Process adapter](../process/mcp/README.md) | Unix managed local Runner. [Adapter suite](../process/mcp), part of the Go module. |
+| MCP tools and text resources | Approved unary tools and text queries with an exact resource URI. [MCP profiles](../process/mcp/README.md) | Stdio cancellation can leave a dispatched outcome unknown. The same managed Runner proves direct child exit. [Process adapter](../process/mcp/README.md) | Unix managed local Runner. [Adapter suite](../process/mcp), part of the Go module. |
 | Static resources | Verified archive resources read as bytes. [Distribution](../distribution/README.md) | A lease and the original Use retain immutable content during access. [Document theme test](../examples/document/app_test.go) | Go filesystem tests and the native document workbench. [Distribution suite](../distribution). |
 
 The public [v0.6.0 release](https://github.com/Tangerg/frame/releases/tag/v0.6.0)

@@ -74,6 +74,26 @@ that old application's business reference.
 identity when it is omitted. Invalid arguments are rejected before the workbench
 opens application state. Each invocation owns its flags and cancellation context.
 
+## Publish a rendered document
+
+Pass `-publications /absolute/path` to queue conversions for publication to a
+separate artifact directory. Use a document that passes the configured
+validators. The original task captures the publisher identity, command ID and
+exact plugin binding. The task keeps those releases while publication is pending.
+
+The application records the expected digest and byte count before dispatch.
+The publisher writes the rendering in a private file and publishes it under
+the command ID only after all bytes arrive. The task result carries the
+publisher's receipt and transfers no HTML over the control response. The
+rendering lives at `<commandId>.html` in the publication directory, which the
+operator authorizes through filesystem access. A receipt identifies the file.
+
+If the write's reply is lost, call `-command run -task <original-id>` with the
+same publication directory to check the original receipt. The task completes
+only if that receipt matches its recorded expectation. A missing receipt keeps
+the task in `publishing`. Conversion and publication remain a single original
+business operation across Host reopen.
+
 ## Run the Web consumer
 
 Generate its operation and DTO projection from the Go application, then build the Web

@@ -244,6 +244,18 @@ function matchesWirePreviewMetadata(value: unknown): value is PreviewMetadata {
   );
 }
 
+function matchesWirePublicationReceipt(
+  value: unknown,
+): value is PublicationReceipt {
+  return (
+    wireObject(value, ["digest", "bytes"]) &&
+    Object.hasOwn(value, "digest") &&
+    matchesWireDigest(value["digest"]) &&
+    Object.hasOwn(value, "bytes") &&
+    wireInteger(value["bytes"], -9223372036854775808n, 9223372036854775807n)
+  );
+}
+
 function matchesWireQueueRequest(value: unknown): value is QueueRequest {
   return (
     wireObject(value, ["id", "path"]) &&
@@ -308,13 +320,15 @@ function matchesWireTaskRequest(value: unknown): value is TaskRequest {
 
 function matchesWireTaskResult(value: unknown): value is TaskResult {
   return (
-    wireObject(value, ["converted", "diagnostics"]) &&
+    wireObject(value, ["converted", "diagnostics", "publication"]) &&
     Object.hasOwn(value, "converted") &&
     matchesWireConverted(value["converted"]) &&
     Object.hasOwn(value, "diagnostics") &&
     wireArray(value["diagnostics"], (item: unknown) =>
       matchesWireDiagnostic(item),
-    )
+    ) &&
+    (!Object.hasOwn(value, "publication") ||
+      matchesWirePublicationReceipt(value["publication"]))
   );
 }
 
@@ -576,6 +590,7 @@ export interface WireValues {
   readonly InstallationID: InstallationID;
   readonly OpenRealmRequest: OpenRealmRequest;
   readonly PreviewMetadata: PreviewMetadata;
+  readonly PublicationReceipt: PublicationReceipt;
   readonly QueueRequest: QueueRequest;
   readonly Realm: Realm;
   readonly ResumeRealmRequest: ResumeRealmRequest;
@@ -611,6 +626,7 @@ const wireValues = {
   ["InstallationID"]: matchesWireInstallationID,
   ["OpenRealmRequest"]: matchesWireOpenRealmRequest,
   ["PreviewMetadata"]: matchesWirePreviewMetadata,
+  ["PublicationReceipt"]: matchesWirePublicationReceipt,
   ["QueueRequest"]: matchesWireQueueRequest,
   ["Realm"]: matchesWireRealm,
   ["ResumeRealmRequest"]: matchesWireResumeRealmRequest,
@@ -724,6 +740,11 @@ export interface PreviewMetadata {
   readonly priority: import("@frame/sdk/json").JSONNumber;
 }
 
+export interface PublicationReceipt {
+  readonly digest: Digest;
+  readonly bytes: import("@frame/sdk/json").JSONNumber;
+}
+
 export interface QueueRequest {
   readonly id: string;
   readonly path: string;
@@ -756,6 +777,7 @@ export interface TaskRequest {
 export interface TaskResult {
   readonly converted: Converted;
   readonly diagnostics: readonly Diagnostic[];
+  readonly publication?: PublicationReceipt;
 }
 
 export const TaskRunStatusValues = [
@@ -768,6 +790,7 @@ export type TaskRunStatus = (typeof TaskRunStatusValues)[number];
 export const TaskStateValues = [
   "queued",
   "unsettled",
+  "publishing",
   "completed",
   "failed",
   "cancelled",

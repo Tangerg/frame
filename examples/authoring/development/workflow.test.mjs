@@ -160,7 +160,9 @@ test(
             .slice(after)
             .find(
               (event) =>
-                event.operation?.phase === phase && event.operation.complete,
+                event.kind === "operation" &&
+                event.operation?.phase === phase &&
+                event.operation.complete,
             ),
         () => diagnostics,
       );
@@ -261,10 +263,23 @@ test(
         () => blockedBuilds[0],
         () => diagnostics,
       );
+      const statusAfter = events.length;
+      const statusRequested = Date.now();
+      command("status");
+      const status = await until(
+        () => events.slice(statusAfter).find((event) => event.operation),
+        () => diagnostics,
+      );
+      assert.equal(status.kind, "status");
+      const observedAt = Date.parse(status.observedAt);
+      assert.ok(observedAt >= statusRequested && observedAt <= Date.now());
+      assert.equal(status.operation.phase, "building");
+      assert.equal(status.operation.complete, false);
       await save(sourcePath, updated);
       holdBuild = false;
       originalBuild.end();
       const firstSave = await terminal("callable", after);
+      assert.equal(firstSave.operation.id, status.operation.id);
       assert.equal(
         firstSave.operation.preview.document.title,
         "First saved Public author",

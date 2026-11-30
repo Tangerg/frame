@@ -58,6 +58,11 @@ While watching, type a command followed by Enter:
 | `query`  | Run one fresh read-only conversion on the current client. A pending conversion or update refuses another query.                                           |
 | `quit`   | Join the current operation, original client cleanup, original child process, Host, HTTP server and Store. Ctrl-C and SIGTERM use the same path.           |
 
+The `status` command returns a `status` event with the original operation ID
+and the UTC `observedAt` time when the read began. Operation progress continues
+to emit `operation` events. The status is a read-only observation of the
+operation and its current retirement blockers.
+
 The watcher hashes `src`, `build.mjs`, `package.json`, `tsconfig.json` and the
 selected npm lockfile. It polls every 300 ms and observes edits during a build
 again after that operation ends. The operation's `observedInputs` digest names

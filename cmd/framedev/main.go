@@ -23,6 +23,7 @@ import (
 type event struct {
 	Kind        string           `json:"kind"`
 	Operation   *reloadView      `json:"operation,omitempty"`
+	ObservedAt  time.Time        `json:"observedAt,omitzero"`
 	Preview     *preview         `json:"preview,omitempty"`
 	Error       string           `json:"error,omitempty"`
 	Retirements []retirementView `json:"retirements,omitempty"`

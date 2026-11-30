@@ -260,6 +260,7 @@ func commitPhase(err error) reloadPhase {
 }
 
 func (d *development) status() event {
+	observedAt := time.Now().UTC()
 	d.mu.Lock()
 	operation := d.operation
 	d.mu.Unlock()
@@ -267,7 +268,7 @@ func (d *development) status() event {
 		return event{Kind: "error", Error: "no development operation"}
 	}
 	view := operation.snapshot()
-	result := event{Kind: "operation", Operation: &view}
+	result := event{Kind: "status", Operation: &view, ObservedAt: observedAt}
 	if len(view.OriginalInstances) == 0 && view.OriginalRealm == "" {
 		return result
 	}

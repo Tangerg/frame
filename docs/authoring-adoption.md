@@ -13,7 +13,7 @@ with those owners and runs against actual callers and packaged artifacts.
 | W03: precise inspection | `frame inspect` and `frame verify` distinguish verified archive integrity from unassessed Host binding, profile support and execution authority. | Distribution validates content; the CLI renders that result. | `go test ./cmd/frame ./distribution` |
 | W04: controlled development reload | `framedev` observes the input lock, isolates builds, updates against the expected installation and queries the replacement in a fresh Realm. | The application owns the reload. The Host names the affected instances; the Runtime and process own their exit evidence. | `make test-dev`; `python3 scripts/go-consumer.py --development` |
 | W05: managed timer | The native author example runs fixed-delay polling in its original Lifetime with no overlapping callbacks. | Lifetime owns callback work and close; the timer owns only the next delay. | `go test -race ./examples/authoring/native` |
-| W06: Python author | The `tangerg-frame` wheel provides exact JSON, profile-compatible schemas, duplex stdio and approved unary query/command slots for a real Python document plugin. | Go owners generate semantic inputs; the Python session owns local wire work; the launcher joins the original program. | `make test-python` |
+| W06: Python author | The `tangerg-frame` wheel provides exact JSON, profile-compatible schemas and duplex unary and streaming calls for a real Python document plugin. | Go owners generate semantic inputs; the session owns accepted chunks and local wire work; the launcher joins the original program. | `make test-python` |
 | W07: authenticated remote capability | `remote.Driver` binds one exact target to an mTLS endpoint; `remote.Server` accepts the pinned client identity. | The adapter owns authentication, the Frame peer owns the transferred channel and local handlers, and the Host owns grants and binding. | `go test -race ./remote`; `examples/authoring/remote` |
 
 ## Observed boundaries
@@ -73,12 +73,12 @@ from the existing Go owners. The installed-wheel tests reuse the shared schema
 corpus, including exact numeric spelling, integer/boolean differences, Unicode,
 patterns, recursive references and duplicate-value rules.
 
-The document plugin supplies a query and a command and calls back through an
-approved host import. A command retains its original business ID. Invalid input
-is refused before its handler; an interrupted dispatched call cannot become a
-successful result through reconnect or fallback. The reader, pending requests
-and actual handlers participate in the original session close. Streaming is
-explicitly refused by this unary implementation.
+The document plugin supplies queries and a command and calls back through an
+approved host import. A command retains its original business ID. The streaming
+query relays document headings between the approved Go store and the original
+consumer. One chunk acknowledgement controls both legs. A failed delivery
+prevents a successful final result. The reader, pending requests, handlers and
+accepted chunk consumers participate in the original session close.
 
 ### Authenticated connection and exit
 
@@ -101,7 +101,7 @@ service can continue accepting other authenticated sessions.
 | --- | --- | --- | --- |
 | Native Go | Typed in-process functions, services, events and Points through exact Host imports. [Host contracts](../host/README.md) | The original Use holds implementations. Work joins the callback and the original Lifetime joins owned resources. [Native author](../examples/authoring/native/README.md) | Go toolchain from [go.mod](../go.mod). The [module consumer](../scripts/go-consumer.py) runs both independent native author projects. |
 | Local process, Go and Node SDK | Portable query, command and streaming calls in both directions. [Go wire](../process/WIRE.md), [Node SDK](../sdk/src/node/README.md) | Cancellation joins original call work. Session release and the Runner's direct child exit are separate evidence. [Runner](../process/runner/README.md) | Managed Runner uses Unix sockets on Linux/macOS. [Go–Node conformance](../conformance/duplex_test.go), [installed SDK entries](../scripts/check-pack.mjs). |
-| Local process, Python SDK | Unary queries and commands, including approved reverse calls. Stream descriptors and requests are refused. [Python SDK](../python/frame/README.md) | The session joins calls, owned tasks and cleanup. The original process owner joins child exit. [Python interoperability](../conformance/python_test.go) | POSIX stdio. The [Python manifest](../python/frame/pyproject.toml) owns the minimum Python version. [Installed wheel check](../scripts/check-python-sdk.py). Windows stdio is unverified. |
+| Local process, Python SDK | Unary and streaming queries and commands, including approved reverse calls. [Python SDK](../python/frame/README.md) | The session joins calls, accepted chunk deliveries, owned tasks and cleanup. The original process owner joins child exit. [Python interoperability](../conformance/python_test.go) | POSIX stdio. The [Python manifest](../python/frame/pyproject.toml) owns the minimum Python version. [Installed wheel check](../scripts/check-python-sdk.py). Windows stdio is unverified. |
 | Browser JavaScript and React mounts | Native calls within one Realm. Portable reverse access requires an approved import and an application-supplied transport. [Bridge](../browser/README.md), [SDK Runtime](../sdk/src/browser/README.md) | Uses own native handles, Blob URLs and mounts. Release joins local Runtime cleanup and sends its original proof for acknowledgement. [React](../sdk/src/react/README.md), [document workbench](../examples/document/README.md) | Node Realm author/development tests and a separate real Chromium preview, release and reconnect test. [Browser workflows](../scripts/check-browser-workflows.sh), [installed SDK entries](../scripts/check-pack.mjs). Chromium hot reload through `framedev` is unverified. |
 | Authenticated remote TLS | Portable unary and streaming calls and exact approved reverse imports. Each declared target has its own explicit endpoint and credentials. [Remote adapter](../remote/README.md) | The peer joins local transport and handlers. The serving Lifetime owns its own handlers and the remote service keeps its own program exit authority. [Disconnect tests](../remote/remote_test.go) | Loopback mTLS and multi-target installation through verified archives. [Remote author workflow](../examples/authoring/remote/README.md), [archive acceptance](../remote/targets_test.go). |
 | MCP tools | Approved unary tools with explicit query or command results. The standard adapter refuses Frame imports and streams. [Tools profile](../process/mcp/README.md) | Stdio cancellation can leave a dispatched outcome unknown. The same managed Runner proves direct child exit. [Process adapter](../process/mcp/README.md) | Unix managed local Runner. [Adapter suite](../process/mcp), part of the Go module. |

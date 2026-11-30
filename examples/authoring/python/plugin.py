@@ -70,13 +70,27 @@ def unit() -> Unit:
             context.check_cancelled()
             return analyze(value["html"])
 
+        async def headings(value, context):
+            matched = 0
+
+            async def relay(section, delivery):
+                nonlocal matched
+                delivery.check_cancelled()
+                for heading in analyze(section)["headings"]:
+                    if heading.startswith(value["prefix"]):
+                        await context.emit(heading)
+                        matched += 1
+
+            revision = await documents.invoke("scan", value["document"], context=context, on_chunk=relay)
+            return {"revision": revision, "headings": matched}
+
         async def replace(value, context):
             context.check_cancelled()
             text = analyze(value["html"])["text"]
             return await documents.invoke("replace", {"document": value["document"], "text": text},
                                           command_id=context.command_id, context=context)
 
-        return Prepared({"document": {"analyze": query, "replace": replace}})
+        return Prepared({"document": {"analyze": query, "headings": headings, "replace": replace}})
 
     return Unit("python-document", {"documents": store}, {"document": document}, prepare)
 

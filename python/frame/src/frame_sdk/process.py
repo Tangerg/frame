@@ -1,4 +1,4 @@
-"""Author a managed unary local-process plugin over the current Frame wire."""
+"""Author a managed local-process plugin over the current Frame wire."""
 
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping
@@ -9,9 +9,11 @@ import inspect
 import re
 import sys
 from types import MappingProxyType
+import uuid
 
 from ._peer import Peer, _Refusal, _stop_cancellation_observer, _unknown
 from ._profile import WIRE, WIRE_PROFILE, exact_fields, wire_shape
+from ._stream import StreamCall, StreamFailure, forward_cancellation
 from .contract import Capability, _ABSENT, valid_digest, valid_name
 from .json import JSONNumber, capture_json
 from .lifetime import CallContext, Lifetime
@@ -75,33 +77,50 @@ class Remote:
         self._instance, self._handle, self._capability = instance, handle, capability
 
     async def invoke(self, member: str, value: object, *, command_id: object = _ABSENT,
-                     context: CallContext | None = None) -> object:
+                     context: CallContext | None = None,
+                     on_chunk: Callable[[object, CallContext], Awaitable[None] | None] | None = None) -> object:
         instance = self._instance
         instance.expect(_Phase.ACTIVATING, _Phase.ACTIVE)
         method = self._capability.method(member)
         admitted = method.admit_input(value, command_id)
+        if (method.streaming and not callable(on_chunk)) or (not method.streaming and on_chunk is not None):
+            raise ValueError("stream consumer differs from the declared method")
         cancelled = asyncio.Event()
         if context is not None:
             context.check_cancelled()
         params = {"handle": self._handle, "member": member, "input": admitted}
         if command_id is not _ABSENT:
             params["commandID"] = command_id
-        with instance.life._admit(cancelled):
-            forward = asyncio.create_task(_forward_cancel(context, cancelled)) if context is not None else None
+
+        async def request():
+            result = await instance.peer.request(WIRE["methods"]["call"], params, cancelled)
             try:
-                result = await instance.peer.request(WIRE["methods"]["call"], params, cancelled)
+                return method.admit_output(result)
+            except (ValueError, TypeError) as error:
+                raise _unknown() from error
+
+        with instance.life._admit(cancelled):
+            forward = asyncio.create_task(forward_cancellation(context._cancellation, cancelled)) if context is not None else None
+            try:
+                if on_chunk is None:
+                    return await request()
+                stream = StreamCall(cancelled)
+                token = params["stream"] = uuid.uuid4().hex
+
+                async def receive(chunk, wait):
+                    async def consume():
+                        await _call(on_chunk, method.admit_chunk(chunk), CallContext(cancelled))
+                    await stream.deliver(consume, wait)
+
+                instance._streams[token] = receive
                 try:
-                    return method.admit_output(result)
-                except (ValueError, TypeError) as error:
-                    raise _unknown() from error
+                    async with stream.run():
+                        return await request()
+                finally:
+                    del instance._streams[token]
             finally:
                 if forward is not None:
                     await _stop_cancellation_observer(forward)
-
-
-async def _forward_cancel(source: CallContext, destination: asyncio.Event):
-    await source.wait_cancelled()
-    destination.set()
 
 
 class _Instance:
@@ -109,6 +128,7 @@ class _Instance:
         self.unit, self.life, self.phase = unit, Lifetime(), _Phase.NEW
         self.peer: Peer
         self._exports = {}
+        self._streams: dict[str, Callable[[object, asyncio.Event], Awaitable[None]]] = {}
         self._activate = None
 
     def expect(self, *phases: _Phase):
@@ -126,7 +146,7 @@ class _Instance:
         with self.life._admit(cancelled):
             try:
                 yield
-            except asyncio.CancelledError:
+            except (asyncio.CancelledError, StreamFailure):
                 raise
             except BaseException as error:
                 if cancelled.is_set():
@@ -161,7 +181,7 @@ class _Instance:
             await self.life.close()
             return True
         if method == methods["chunk"]:
-            raise _Refusal(WIRE["errors"]["invalid"], "Python SDK does not support streaming")
+            return await self.chunk(params, cancelled)
         raise _Refusal(WIRE["errors"]["invalid"], "unknown operation")
 
     def hello(self, params: dict, cancelled: asyncio.Event):
@@ -218,20 +238,42 @@ class _Instance:
         _shape(params, "call")
         try:
             handle, member = params["handle"], params["member"]
-            if "stream" in params:
-                raise ValueError("streaming is not supported")
             if not valid_name(handle) or not valid_name(member) or handle not in self._exports:
                 raise ValueError("unknown export handle")
             method = self.unit.exports[handle].method(member)
+            token = params.get("stream", _ABSENT)
+            if (method.streaming and not valid_name(token)) or (not method.streaming and token is not _ABSENT):
+                raise ValueError("stream token differs from the declared method")
             command_id = params.get("commandID", _ABSENT)
             value = method.admit_input(params["input"], command_id)
         except (ValueError, TypeError) as error:
             raise _Refusal(WIRE["errors"]["contract"], "service contract mismatch") from error
-        context = CallContext(cancelled, None if command_id is _ABSENT else command_id)
-        context.check_cancelled()
+        identity = None if command_id is _ABSENT else command_id
+        handler = self._exports[handle][member]
         with self.author_work(cancelled):
-            result = await _call(self._exports[handle][member], value, context)
-            return method.admit_output(result)
+            if not method.streaming:
+                return method.admit_output(await _call(handler, value, CallContext(cancelled, identity)))
+            stream = StreamCall(cancelled)
+
+            async def emit(chunk):
+                async def send():
+                    admitted = method.admit_chunk(chunk)
+                    ack = await self.peer.request(WIRE["methods"]["chunk"], {"stream": token, "value": admitted}, cancelled)
+                    if ack is not True:
+                        raise ValueError("chunk was not acknowledged")
+                await stream.deliver(send)
+
+            async with stream.run():
+                return method.admit_output(await _call(handler, value, CallContext(cancelled, identity, emit)))
+
+    async def chunk(self, params: dict, cancelled: asyncio.Event):
+        _shape(params, "chunk")
+        token = params["stream"]
+        receiver = self._streams.get(token) if valid_name(token) else None
+        if receiver is None:
+            raise _Refusal(WIRE["errors"]["contract"], "stream is not open")
+        await receiver(params["value"], cancelled)
+        return True
 
 
 def _shape(value: object, name: str | None):

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -103,8 +104,36 @@ func (d *pythonPipeDriver) Prepare(ctx context.Context, setup framehost.Setup) (
 
 type pythonDocumentStore struct {
 	calls   atomic.Int32
+	scanned atomic.Int32
 	started chan struct{}
 	stopped chan struct{}
+}
+
+func (s *pythonDocumentStore) Stream(ctx context.Context, invocation frame.Invocation, emit frame.Emit) (framevalue.JSON, error) {
+	if invocation.Member() != "scan" {
+		return framevalue.JSON{}, frame.ErrContractMismatch
+	}
+	var document string
+	if err := invocation.Input().Decode(&document); err != nil {
+		return framevalue.JSON{}, err
+	}
+	s.scanned.Store(0)
+	if document == "bad-section" {
+		chunk, _ := framevalue.EncodeJSON(1)
+		_ = emit(ctx, chunk)
+		return framevalue.EncodeJSON(1)
+	}
+	for _, section := range []string{"<h1>Frame first</h1>", "<h2>Unrelated</h2><h2>Frame second</h2>"} {
+		chunk, err := framevalue.EncodeJSON(section)
+		if err != nil {
+			return framevalue.JSON{}, err
+		}
+		if err := emit(ctx, chunk); err != nil {
+			return framevalue.JSON{}, err
+		}
+		s.scanned.Add(1)
+	}
+	return framevalue.EncodeJSON(1)
 }
 
 func (s *pythonDocumentStore) Invoke(ctx context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
@@ -339,4 +368,60 @@ func TestPythonPeerExitRemainsUnknownUntilOriginalWait(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatalf("the original child did not exit: %v", ctx.Err())
 	}
+}
+
+func TestPythonInstalledPackageRelaysStreamWithBackpressure(t *testing.T) {
+	e := newPythonEnvironment(t)
+	e.withService(t, func(ctx context.Context, service frame.Service) error {
+		stream, ok := service.(frame.StreamingService)
+		if !ok {
+			return errors.New("installed Python export lost streaming")
+		}
+		read, err := frame.NewQueryInvocation("headings", pythonInput(t, `{"document":"readme","prefix":"Frame"}`))
+		if err != nil {
+			return err
+		}
+		probe, err := frame.NewQueryInvocation("analyze", pythonInput(t, `{"html":"<p>independent</p>"}`))
+		if err != nil {
+			return err
+		}
+		var headings []string
+		result, err := stream.Stream(ctx, read, func(ctx context.Context, chunk framevalue.JSON) error {
+			var heading string
+			if err := chunk.Decode(&heading); err != nil {
+				return err
+			}
+			if e.store.scanned.Load() != int32(len(headings)) {
+				return errors.New("upstream advanced before the original chunk acknowledgement")
+			}
+			if _, err := service.Invoke(ctx, probe); err != nil {
+				return fmt.Errorf("slow consumer blocked independent calls: %w", err)
+			}
+			headings = append(headings, heading)
+			return nil
+		})
+		if err != nil || result != pythonInput(t, `{"headings":2,"revision":1}`) || !slices.Equal(headings, []string{"Frame first", "Frame second"}) {
+			return fmt.Errorf("Python relay returned %v, chunks %v and error %v", result, headings, err)
+		}
+		bad, err := frame.NewQueryInvocation("headings", pythonInput(t, `{"document":"bad-section","prefix":""}`))
+		if err != nil {
+			return err
+		}
+		if _, err := stream.Stream(ctx, bad, func(context.Context, framevalue.JSON) error {
+			t.Error("invalid section reached the reader")
+			return nil
+		}); !errors.Is(err, frame.ErrOutcomeUnknown) {
+			return fmt.Errorf("invalid chunk was replaced by a successful final result: %v", err)
+		}
+		stopped, cancel := context.WithCancel(ctx)
+		defer cancel()
+		if _, err := stream.Stream(stopped, read, func(context.Context, framevalue.JSON) error {
+			cancel()
+			return nil
+		}); !errors.Is(err, context.Canceled) || !errors.Is(err, frame.ErrOutcomeUnknown) {
+			return fmt.Errorf("cancelled stream lost its conclusion: %v", err)
+		}
+		_, err = service.Invoke(ctx, probe)
+		return err
+	})
 }

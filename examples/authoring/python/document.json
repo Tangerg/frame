@@ -26,6 +26,30 @@
       }
     },
     {
+      "name": "headings",
+      "kind": "query",
+      "description": "Stream the headings matching a prefix from the approved document store.",
+      "input": {
+        "type": "object",
+        "required": ["document", "prefix"],
+        "properties": {
+          "document": {"type": "string", "minLength": 1, "maxLength": 128},
+          "prefix": {"type": "string"}
+        },
+        "additionalProperties": false
+      },
+      "stream": {"type": "string"},
+      "output": {
+        "type": "object",
+        "required": ["revision", "headings"],
+        "properties": {
+          "revision": {"type": "integer", "minimum": 1},
+          "headings": {"type": "integer", "minimum": 0}
+        },
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "replace",
       "kind": "command",
       "description": "Normalize HTML and replace a document through its approved store.",

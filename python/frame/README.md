@@ -1,12 +1,13 @@
 # Python local-process SDK
 
 `tangerg-frame` is the Python distribution; applications import `frame_sdk`.
-It implements Frame's current managed local-process conversation for unary
-queries and commands. Python 3.12 or later is required. It does not publish a new
-protocol or change the Go Host's provider selection and admission rules.
+The SDK implements Frame's managed local-process conversation for queries and
+commands. Python 3.12 or later is required. The current repository's wheel
+supports unary and streaming calls in both directions.
 
 Download the wheel and `SHA256SUMS` from the
-[v0.6.0 release](https://github.com/Tangerg/frame/releases/tag/v0.6.0). Verify
+[v0.6.0 release](https://github.com/Tangerg/frame/releases/tag/v0.6.0) for unary
+calls. Verify
 the wheel against its recorded checksum and install it into the plugin's
 Python environment.
 
@@ -98,22 +99,26 @@ Protocol messages use binary stdin/stdout; write diagnostics to stderr. A `close
 acknowledgment proves local protocol cleanup only. The Host's original runner
 or execution owner must still observe the original child's exit.
 
-## Explicit supported scope
+## Streaming
 
-This release supports the local process `hello`, `prepare`, `activate`, unary
-`call`, cancellation and `close` operations, including calls in both directions.
-It does not implement streaming. A capability containing `stream`, an invocation
-with a stream token, or a received `chunk` request is explicitly refused. There
-is no fallback provider, object RPC, arbitrary object serializer or remote closure
-transport. `serve_stdio` uses the asyncio pipe APIs supported on POSIX; Windows
-stdio hosting is not claimed. Applications owning compatible asynchronous byte
-streams may use `serve` directly.
+A method with a `stream` schema emits each chunk by awaiting
+`context.emit(chunk)`. A call to an approved streaming import supplies
+`on_chunk(value, delivery_context)` to `Remote.invoke`. The caller may await
+the original chunk acknowledgement before allowing the producer to continue.
+An invalid, failed or overlapping delivery prevents a successful final result.
+If a final result arrives while the consumer is still running, the stream joins
+that consumer before returning the failed conclusion. Each call keeps its own
+cancellation and at most one accepted chunk delivery.
+
+`serve_stdio` uses asyncio pipes on POSIX. Applications with compatible byte
+streams can use `serve` directly.
 
 ## Verification
 
 From the repository root run `python scripts/check-python-sdk.py`. It builds a
 wheel, installs it into an isolated virtual environment, copies the example and
 shared corpus outside the checkout, runs Python protocol tests and invokes the
-real Go Host interoperability test with that installed executable. Generated
+real Go Host interoperability test with that installed executable, including a
+streaming document query that calls back to its approved Go store. Generated
 profile resources and the package version are owned by `scripts/generate.go`.
 The pipe test does not replace the separate durable runner integration gate.

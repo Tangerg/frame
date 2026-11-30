@@ -98,9 +98,15 @@ class SharedProfileTests(unittest.TestCase):
             with self.assertRaises((ValueError, UnicodeError)):
                 capability.method("command").admit_input("ok", invalid)
         capability.method("command").admit_input("ok", "😀" * 256)
-        with self.assertRaises(ValueError):
-            Capability({"protocol": CONTRACT["protocol"], "reference": "stream", "methods": [
-                {"name": "stream", "kind": "query", "description": "", "input": {"type": "string"}, "output": True, "stream": True}]})
+        source["methods"][0]["input"] = {"type": "string"}
+        source["methods"][0]["stream"] = {"type": "integer"}
+        streamed = Capability(source)
+        self.assertNotEqual(streamed.identity, before)
+        self.assertFalse(capability.method("query").streaming)
+        self.assertTrue(streamed.method("query").streaming)
+        self.assertEqual(streamed.method("query").admit_chunk(1), JSONNumber("1"))
+        with self.assertRaises(SchemaMismatch):
+            streamed.method("query").admit_chunk("1")
 
     def test_reference_and_instance_budgets_do_not_depend_on_python_recursion_limit(self):
         definitions = {str(i): {"not": {"$ref": f"#/$defs/{i + 1}"}} for i in range(30)}

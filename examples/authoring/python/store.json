@@ -3,6 +3,14 @@
   "reference": "example.python.store",
   "methods": [
     {
+      "name": "scan",
+      "kind": "query",
+      "description": "Read the document as HTML sections and return the scanned revision.",
+      "input": {"type": "string", "minLength": 1, "maxLength": 128},
+      "stream": {"type": "string"},
+      "output": {"type": "integer", "minimum": 1}
+    },
+    {
       "name": "replace",
       "kind": "command",
       "description": "Store one normalized document with the caller's original command identity.",

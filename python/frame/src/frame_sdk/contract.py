@@ -45,6 +45,7 @@ class Method:
     identity: str
     _input: Schema
     _output: Schema
+    _chunk: Schema | None
 
     def __init__(self, descriptor: dict):
         shape = CONTRACT["descriptors"]["method"]
@@ -53,8 +54,6 @@ class Method:
             raise ValueError("invalid method descriptor")
         if "target" in descriptor and not valid_name(descriptor["target"]):
             raise ValueError("invalid method target")
-        if "stream" in descriptor:
-            raise ValueError("Python SDK does not support streaming methods")
         kind = MethodKind(descriptor["kind"])
         if kind not in CONTRACT["descriptors"]["methodKinds"]:
             raise ValueError("unsupported method kind")
@@ -69,6 +68,7 @@ class Method:
         object.__setattr__(self, "kind", kind)
         object.__setattr__(self, "_input", input_schema)
         object.__setattr__(self, "_output", output_schema)
+        object.__setattr__(self, "_chunk", Schema(descriptor["stream"]) if "stream" in descriptor else None)
         object.__setattr__(self, "identity", digest_json(_method_identity(descriptor)))
 
     def admit_input(self, value: object, command_id: object = _ABSENT) -> object:
@@ -83,6 +83,15 @@ class Method:
 
     def admit_output(self, value: object) -> object:
         return self._output.admit(value)
+
+    @property
+    def streaming(self) -> bool:
+        return self._chunk is not None
+
+    def admit_chunk(self, value: object) -> object:
+        if self._chunk is None:
+            raise ValueError("method is unary")
+        return self._chunk.admit(value)
 
 
 @dataclass(frozen=True, init=False)

@@ -1,4 +1,4 @@
-"""Portable Frame contracts and unary local-process plugin authoring."""
+"""Portable Frame contracts and local-process plugin authoring."""
 
 from ._version import __version__
 from ._peer import ProcessError

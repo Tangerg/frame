@@ -3,13 +3,14 @@
 import asyncio
 from collections.abc import Awaitable, Callable, Coroutine
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
 class CallContext:
     _cancellation: asyncio.Event
     command_id: str | None = None
+    _emit: Callable[[object], Awaitable[None]] | None = field(default=None, repr=False)
 
     @property
     def cancelled(self) -> bool:
@@ -21,6 +22,11 @@ class CallContext:
     def check_cancelled(self) -> None:
         if self.cancelled:
             raise asyncio.CancelledError
+
+    async def emit(self, value: object) -> None:
+        if self._emit is None:
+            raise ValueError("method is unary")
+        await self._emit(value)
 
 
 @dataclass(frozen=True)

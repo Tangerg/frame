@@ -42,7 +42,9 @@ your registered store. Runtime credentials and application storage policy
 belong in that source/store configuration, not in portable descriptors. Protocol
 stdout is reserved for Frame; use stderr for application diagnostics.
 
-Streaming is not declared by this use case. The Python SDK explicitly rejects
-stream descriptors and stream requests rather than treating large unary values
-as a stream. HTML payloads are bounded by both the published schema and the
-negotiated process frame limit.
+The `headings` query consumes HTML sections from the approved store's streaming
+`scan` query. It emits matching headings as each section arrives and returns
+the store's revision together with the count. The original consumer's
+acknowledgement controls both legs of this relay. The installed-wheel test
+holds that acknowledgement while issuing an independent query, rejects an
+invalid section and cancels a stream without closing the peer.

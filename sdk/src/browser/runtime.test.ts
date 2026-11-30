@@ -1124,7 +1124,11 @@ describe("approved browser execution", () => {
         ]),
       );
       const grant = f.grant("a", live.objects, "accepted-admission");
-      vi.mocked(f.control.acquire).mockResolvedValue(grant);
+      vi.mocked(f.control.acquire)
+        .mockResolvedValueOnce(grant)
+        .mockRejectedValue(
+          new FrameError("unavailable", "receipt unavailable"),
+        );
       vi.mocked(f.control.validateUse).mockRejectedValueOnce(
         new FrameError("capacity", "validation admission unavailable"),
       );
@@ -1146,7 +1150,7 @@ describe("approved browser execution", () => {
       expect(await f.runtime.accept(grant)).toBe(use);
       expect(
         vi.mocked(f.control.acquire).mock.calls.map(([input]) => [input]),
-      ).toEqual(entrance === "acquire" ? [[request], [request]] : []);
+      ).toEqual(entrance === "acquire" ? [[request]] : []);
       await f.runtime.close();
       expect(
         [...f.proofs.values()].filter((proof) => proof.useId === grant.id),
@@ -1337,8 +1341,8 @@ describe("approved browser execution", () => {
     ).toHaveLength(1);
   });
 
-  it("observes one terminal Use before proof ACK and rejects its historical grant afterward", async () => {
-    const f = fixture({ reader });
+  it("observes one terminal Use before proof ACK and discards historical grants without retaining their slot", async () => {
+    const f = fixture({ reader }, 2);
     const live = await f.runtime.prepare(
       plan("a", [
         unit("source", "reader", [{ name: "files", contract: files.ref }]),
@@ -1370,6 +1374,11 @@ describe("approved browser execution", () => {
     await expect(f.runtime.accept(grant)).rejects.toMatchObject({
       code: "stale_binding",
     });
+    const next = f.grant("a", live.objects);
+    const use = await f.runtime.accept(next);
+    expect(
+      await use.with(live.objects[0]!, files, (value) => value.read()),
+    ).toBe("source");
     expect(
       [...f.proofs.values()].filter((proof) => proof.useId === grant.id),
     ).toHaveLength(1);

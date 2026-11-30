@@ -6,6 +6,7 @@ import type {
   UseGrant,
 } from "../protocol.generated.js";
 import type { Use } from "./runtime.js";
+import { sameExecution } from "./identity.js";
 import {
   ControlOperation,
   isControlRefusal,
@@ -57,8 +58,7 @@ export class UseAdmission {
     if (
       identity.operationId !== this.operationId ||
       identity.parentUseId !== this.parentUseId ||
-      identity.execution.id !== this.execution.id ||
-      identity.execution.generation !== this.execution.generation
+      !sameExecution(identity.execution, this.execution)
     )
       throw new FrameError(
         "permission_denied",
@@ -107,11 +107,15 @@ export class UseAdmission {
       );
   }
 
-  materialize(grant: UseGrant, use: Use): void {
+  rememberGrant(grant: UseGrant): void {
     this.verifyGrant(grant);
+    this.#grant ??= grant;
+  }
+
+  materialize(grant: UseGrant, use: Use): void {
     if (this.#use)
       throw new FrameError("invalid_plan", "use is already materialized");
-    this.#grant = grant;
+    this.rememberGrant(grant);
     this.#use = use;
   }
 

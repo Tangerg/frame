@@ -344,7 +344,15 @@ describe("authenticated channel attempt lifecycle", () => {
           f.dispatches
             .filter((entry) => entry.method === "acquire")
             .map((entry) => entry.input),
-        ).toEqual([acquisition, acquisition]);
+        ).toEqual(
+          method === "acquire" ? [acquisition, acquisition] : [acquisition],
+        );
+      if (method === "validateUse") {
+        const validations = f.dispatches
+          .filter((entry) => entry.method === "validateUse")
+          .map((entry) => entry.input);
+        expect(validations).toEqual([validations[0], validations[0]]);
+      }
       if (method === "prove")
         expect(f.proofs).toEqual([f.proofs[0], f.proofs[0]]);
       expect((await f.controls[0]!.close()).status).toBe("released");

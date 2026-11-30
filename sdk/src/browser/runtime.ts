@@ -430,17 +430,24 @@ export class Runtime {
           ),
         ),
       );
-      admission.verifyGrant(grant);
+      this.#verifyGrantScope(grant, entry);
+      admission.rememberGrant(grant);
       admission.bindRequest(request);
-      const use = await admission.resolve(channel, () =>
+      return admission.resolve(channel, () =>
         this.#materializeGrant(grant, entry, admission, channel, revision),
       );
-      admission.verifyGrant(grant);
-      return use;
     }
     admission.bindRequest(request);
     return admission.resolve(channel, async () => {
-      const grant = await admission.requestGrant(channel);
+      let grant = admission.grant;
+      if (!grant) {
+        grant = captureProtocol(
+          "UseGrant",
+          await admission.requestGrant(channel),
+        );
+        this.#verifyGrantScope(grant, entry);
+        admission.rememberGrant(grant);
+      }
       return this.#materializeGrant(grant, entry, admission, channel, revision);
     });
   }
@@ -452,8 +459,8 @@ export class Runtime {
     original?.verifyGrant(grant);
     if (original?.use) return original.use;
     const entry = this.#useExecution(grant.execution);
+    this.#verifyGrantScope(grant, entry);
     const admission = this.#admission(grant, entry);
-    admission.verifyGrant(grant);
     const revision = this.#connectionRevision;
     const channel = this.#channel;
     const use = await admission.resolve(channel, () =>
@@ -487,10 +494,7 @@ export class Runtime {
     let parent = entry.lifetime;
     if (identity.parentUseId) {
       const delegated = this.#uses.get(identity.parentUseId);
-      if (
-        !delegated?.grant ||
-        !sameExecution(delegated.grant.execution, identity.execution)
-      )
+      if (!delegated || !sameExecution(delegated.execution, identity.execution))
         throw new FrameError(
           "stale_binding",
           "delegated use requires its original local parent",
@@ -509,26 +513,17 @@ export class Runtime {
     const admission = new UseAdmission(identity, lifetime, reservation);
     this.#admissions.set(identity.operationId, admission);
     lifetime.observeExit((outcome) => {
-      if (outcome.status !== "released" || admission.grant) return;
+      if (outcome.status !== "released" || admission.use) return;
       // No callable object was materialized. Its original parent or execution
-      // proof covers any Host acceptance whose acknowledgement remained unknown.
+      // proof covers any Host acceptance that did not become a local Use.
       this.#outbox.cancelReservation(reservation);
       this.#admissions.delete(identity.operationId);
     });
     return admission;
   }
 
-  async #materializeGrant(
-    received: UseGrant,
-    entry: ExecutionResources,
-    admission: UseAdmission,
-    channel: ControlChannel,
-    revision: number,
-  ): Promise<Use> {
-    const grant = captureProtocol("UseGrant", received);
-    admission.verifyGrant(grant);
+  #verifyGrantScope(grant: UseGrant, entry: ExecutionResources): void {
     if (
-      !sameExecution(entry.plan.execution, grant.execution) ||
       !sameAuthority(entry.plan.authority, grant.authority) ||
       !sameRealm(grant.realm, this.#realm) ||
       grant.scopeId !== entry.plan.scopeId ||
@@ -538,13 +533,31 @@ export class Runtime {
         "permission_denied",
         "use grant does not match this approved execution",
       );
+  }
+
+  async #materializeGrant(
+    grant: UseGrant,
+    entry: ExecutionResources,
+    admission: UseAdmission,
+    channel: ControlChannel,
+    revision: number,
+  ): Promise<Use> {
     // A durable acceptance receipt survives release. Only current authority may
     // admit a new local materialization after its terminal record was discarded.
     const owner = admission.lifetime;
-    await channel.observe(
-      (control, signal) => control.validateUse(grant, signal),
-      owner.signal,
-    );
+    try {
+      await channel.observe(
+        (control, signal) => control.validateUse(grant, signal),
+        owner.signal,
+      );
+    } catch (error) {
+      if (
+        error instanceof FrameError &&
+        (error.code === "closed" || error.code === "stale_binding")
+      )
+        owner.beginClose();
+      throw error;
+    }
     const existing = this.#uses.get(grant.id);
     if (existing && existing !== admission)
       throw new FrameError(
@@ -884,7 +897,7 @@ export class Runtime {
         )
           continue;
         this.#admissions.delete(operationId);
-        if (admission.grant) this.#uses.delete(admission.grant.id);
+        if (admission.use) this.#uses.delete(admission.use.id);
       }
     }
   }

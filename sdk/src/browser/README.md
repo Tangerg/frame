@@ -205,9 +205,11 @@ A first-dispatch Snapshot refusal creates no lease to close. After an unavailabl
 or unknown response, retain the original identity for retry or explicit close:
 a later refused call cannot rule out acceptance of an earlier dispatch. Runtime
 applies the same rule to each original pending acquisition.
-Both `acquire` and `accept` retain their original admission when validation of an
-acknowledged grant fails. Retry that original request or grant; its parent or
-execution still owns cleanup if validation cannot recover.
+Both `acquire` and `accept` retain their original admission after a temporary
+validation failure. Once `acquire` receives its grant, a retry validates that
+same grant. If the Host confirms that the grant is closed or stale, the Runtime
+releases the provisional reservation. The parent or execution still owns cleanup
+for any Host grant that never became a local Use.
 
 `route` accepts an exact Host-approved native Event route. Dispatch preserves the
 actual payload object in the Realm. Changing public subscriptions or acquiring

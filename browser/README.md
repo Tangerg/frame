@@ -219,9 +219,10 @@ a separate lookup that guesses which stored request wins. The execution retains
 its original resource and commit conclusion directly, without a registration
 wrapper or an error-derived uncertainty flag.
 
-MaxRealms bounds resident Realms, MaxPending bounds active operations and MaxRoutes
-bounds the event routes granted to Realms. A single Snapshot occupies one lease
-slot regardless of its Point count; complete request and response byte limits
+MaxRealms bounds resident Realms, MaxPending bounds active control identities
+and MaxRoutes bounds the event routes granted to Realms. A control identity keeps
+one slot through receipt lookup, execution and archival retry. A single Snapshot
+occupies one lease slot regardless of its Point count. Request and response limits
 bound that capture's payload. On seal, an empty Realm relinquishes its slot. Its
 credential can still submit idempotent cleanup observations. Completed control
 replies live in the original authority epoch's SQLite receipt journal and do not

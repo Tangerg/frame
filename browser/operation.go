@@ -56,14 +56,11 @@ func (b *Bridge) begin(ctx context.Context, id string, request controlRequestIde
 	if err != nil || original != nil {
 		return original, original != nil, err
 	}
-	if len(b.operations) >= b.config.MaxPending {
-		return nil, false, fmt.Errorf("%w: control operations", frame.ErrCapacity)
-	}
 	operation = &controlOperation{controlRequestIdentity: request, done: make(chan struct{})}
 	if err := admitLocked(operation); err != nil {
 		return nil, false, err
 	}
-	b.operations[id] = operation
+	b.operations[id] = &operationSlot{original: operation}
 	return operation, false, nil
 }
 
@@ -80,17 +77,12 @@ func (b *Bridge) finish(ctx context.Context, id string, operation *controlOperat
 	failure = operation.conclude(failure)
 	b.mu.Unlock()
 	defer close(operation.done)
-	if operation.receiptReservation == nil {
-		b.mu.Lock()
-		if b.operations[id] == operation {
-			delete(b.operations, id)
-		}
-		b.mu.Unlock()
-		return failure
-	}
-	if err := b.archive(context.WithoutCancel(ctx), id, operation); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err := operation.archive(context.WithoutCancel(ctx)); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return errors.Join(failure, sqlite.ErrIndeterminate, err)
 	}
+	b.mu.Lock()
+	delete(b.operations, id)
+	b.mu.Unlock()
 	return failure
 }
 
@@ -129,7 +121,13 @@ func (r controlReceipt) operation(id string, key *realmSigner) (*controlOperatio
 	return o, nil
 }
 
-type receiptRead struct {
+// Each identity keeps one slot while reading, running or retrying its receipt.
+type operationSlot struct {
+	original *controlOperation
+	lookup   *receiptLookup
+}
+
+type receiptLookup struct {
 	done      chan struct{}
 	operation *controlOperation
 	err       error
@@ -142,7 +140,15 @@ func (b *Bridge) operationLocked(ctx context.Context, id string) (*controlOperat
 		return nil, frame.ErrInvalid
 	}
 	for {
-		if pending := b.receiptReads[id]; pending != nil {
+		slot := b.operations[id]
+		if slot == nil {
+			if len(b.operations) >= b.config.MaxPending {
+				return nil, frame.ErrCapacity
+			}
+			slot = new(operationSlot)
+			b.operations[id] = slot
+		}
+		if pending := slot.lookup; pending != nil {
 			b.mu.Unlock()
 			select {
 			case <-ctx.Done():
@@ -156,21 +162,19 @@ func (b *Bridge) operationLocked(ctx context.Context, id string) (*controlOperat
 			}
 			continue
 		}
-		original := b.operations[id]
+		original := slot.original
 		if original != nil {
 			select {
 			case <-original.done:
 			default:
 				return original, nil
 			}
-		} else if len(b.receiptReads)+len(b.operations) >= b.config.MaxPending {
-			return nil, frame.ErrCapacity
 		}
-		pending := &receiptRead{done: make(chan struct{})}
-		b.receiptReads[id] = pending
+		pending := &receiptLookup{done: make(chan struct{})}
+		slot.lookup = pending
 		b.mu.Unlock()
 		if original != nil {
-			switch err := b.archive(ctx, id, original); {
+			switch err := original.archive(ctx); {
 			case errors.Is(err, sql.ErrNoRows):
 			case err != nil:
 				pending.err = errors.Join(sqlite.ErrIndeterminate, err)
@@ -181,7 +185,10 @@ func (b *Bridge) operationLocked(ctx context.Context, id string) (*controlOperat
 			pending.operation, pending.err = b.readReceipt(ctx, id)
 		}
 		b.mu.Lock()
-		delete(b.receiptReads, id)
+		slot.lookup = nil
+		if original == nil || pending.err == nil {
+			delete(b.operations, id)
+		}
 		close(pending.done)
 		return pending.operation, pending.err
 	}
@@ -202,23 +209,15 @@ func (b *Bridge) readReceipt(ctx context.Context, id string) (*controlOperation,
 	return receipt.operation(id, &b.signer)
 }
 
-func (b *Bridge) archive(ctx context.Context, id string, o *controlOperation) error {
+func (o *controlOperation) archive(ctx context.Context) error {
+	if o.receiptReservation == nil {
+		return nil
+	}
 	data, err := marshalControl(o.receipt())
 	if err != nil {
 		return err
 	}
-	err = o.receiptReservation.Record(ctx, data)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	// Only the reservation owner can prove that an unacknowledged reservation
-	// rolled back. An unavailable settlement must retain this original operation.
-	b.mu.Lock()
-	if b.operations[id] == o {
-		delete(b.operations, id)
-	}
-	b.mu.Unlock()
-	return err
+	return o.receiptReservation.Record(ctx, data)
 }
 
 func (b *Bridge) reserveReceipt(ctx context.Context, id string, operation *controlOperation) error {

@@ -256,8 +256,8 @@ func (b *Bridge) markReleasedLocked(uses map[string]bool, exitID string) {
 // been joined yet, and marks them joined.
 func (b *Bridge) unjoinedLocked(joined map[*controlOperation]bool, belongs func(*controlOperation) bool) []*controlOperation {
 	var pending []*controlOperation
-	for _, operation := range b.operations {
-		if belongs(operation) && !joined[operation] {
+	for _, slot := range b.operations {
+		if operation := slot.original; operation != nil && belongs(operation) && !joined[operation] {
 			joined[operation] = true
 			pending = append(pending, operation)
 		}

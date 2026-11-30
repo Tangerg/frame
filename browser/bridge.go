@@ -58,14 +58,11 @@ type Bridge struct {
 	signer    realmSigner
 
 	// mu guards every table below and the mutable state of their entries.
-	mu         sync.Mutex
-	openings   map[string]*realmOpening
-	sessions   boundedTable[framehost.RealmID, *realmSession]
-	executions boundedTable[string, *browserExecution]
-	// operations are live control operations; receiptReads join concurrent
-	// reads of an archived one.
-	operations   map[string]*controlOperation
-	receiptReads map[string]*receiptRead
+	mu           sync.Mutex
+	openings     map[string]*realmOpening
+	sessions     boundedTable[framehost.RealmID, *realmSession]
+	executions   boundedTable[string, *browserExecution]
+	operations   map[string]*operationSlot
 	publications map[string]*controlOperation
 	snapshots    map[string]*snapshotLease
 	uses         map[string]*browserUse
@@ -119,8 +116,7 @@ func NewBridge(config BridgeConfig) (*Bridge, error) {
 		openings:     make(map[string]*realmOpening),
 		sessions:     newBoundedTable[framehost.RealmID, *realmSession]("realms", config.MaxRealms),
 		executions:   newBoundedTable[string, *browserExecution]("pending executions", config.MaxPending),
-		operations:   make(map[string]*controlOperation),
-		receiptReads: make(map[string]*receiptRead),
+		operations:   make(map[string]*operationSlot),
 		publications: make(map[string]*controlOperation),
 		snapshots:    make(map[string]*snapshotLease),
 		uses:         make(map[string]*browserUse),

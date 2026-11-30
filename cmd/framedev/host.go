@@ -119,6 +119,10 @@ func (d *development) currentArtifact() browserauthor.Artifact {
 
 func (d *development) routes(modules browserauthor.ModuleSource) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, "<!doctype html><title>Frame Author Preview</title>")
+	})
 	mux.Handle(http.MethodPost+" "+browserauthor.ControlPath, d.bridge.Handler())
 	modules.Mount(mux)
 	mux.HandleFunc("GET /documents/hello.md", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, sampleDocument) })

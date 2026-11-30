@@ -7,10 +7,10 @@ installation and proves a fresh read-only conversion is callable. The applicatio
 chooses an explicit restart between versions.
 
 This example uses the real Go Host, SQLite, Browser Bridge, public SDK Runtime and
-author client. Node 24+ hosts the native JavaScript Realm over loopback HTTP, as in
-the existing author workflow. It does not simulate the Host, require a browser
-engine or change the local process Runner's Unix-socket boundary. Plugin and npm
-build code run with the local developer's OS privileges.
+author client. Node 24+ coordinates the author Realm over loopback HTTP. By
+default it runs the Runtime in Node. Set `FRAME_CHROME_EXECUTABLE` to a Chromium
+binary to run the same Runtime and client in a real browser page through
+Playwright. Plugin and npm build code run with the local developer's OS privileges.
 
 ## Run it
 
@@ -20,6 +20,12 @@ From the repository root, with the Go version declared in `go.mod` and Node 24+:
 npm ci
 npm run build
 GOWORK=off go run ./cmd/framedev
+```
+
+For the Chromium loop, set the executable before running the same command:
+
+```sh
+FRAME_CHROME_EXECUTABLE=/path/to/chromium GOWORK=off go run ./cmd/framedev
 ```
 
 Edit `examples/authoring/browser/src/plugins.ts`, for example changing the
@@ -82,6 +88,9 @@ Realm program.
    acknowledgement, joins the original Node child's `Cmd.Wait` and stops serving
    the retired Realm's artifact. A diagnostic from that wait stays attached to
    the completed retirement.
+   In Chromium mode, the coordinator closes the browser only after the original
+   Runtime proofs have settled. A failed proof keeps the same page available to
+   retry release.
 5. The application joins each instance named by the Host update through
    `WaitInstanceRetired`, and any remaining instances in the sealed original
    Realm. A client-only replacement joins the original Realm without retiring
@@ -147,6 +156,8 @@ delivery and a real child acknowledging cleanup before a diagnostic exit.
 from the committed module artifact, build the SDK and run
 `python3 scripts/go-consumer.py --development`. For a published release the
 artifact check supplies the checksum-verified SDK tarball to that same workflow.
+Set `FRAME_CHROME_EXECUTABLE` to exercise the complete development loop in
+Chromium, including revision changes and shutdown during a blocked conversion.
 
 Regenerate the application wire projection after changing its Go DTOs:
 

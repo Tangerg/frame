@@ -4,10 +4,19 @@ import {
   maximumRealmRequestBytes,
   realmMethods,
 } from "./contracts.generated.ts";
+import { previewSession } from "./preview.mjs";
 
 // This is the application Realm, not a process-profile plugin or a second Host.
 // The public client owns each conversion, original proof and Runtime shutdown.
-const { connect } = await import(pathToFileURL(process.argv[2]).href);
+async function openPreview(clientPath, bootstrap) {
+  const executable = process.env.FRAME_CHROME_EXECUTABLE;
+  if (executable) {
+    const { openChromium } = await import("./chromium.mjs");
+    return await openChromium(executable, clientPath, bootstrap);
+  }
+  const { connect } = await import(pathToFileURL(clientPath).href);
+  return previewSession(connect(bootstrap, report), bootstrap.reference);
+}
 
 function report(error) {
   console.error(String(error));
@@ -29,20 +38,7 @@ function writeReply(data) {
   });
 }
 
-async function query(client, reference) {
-  const task = client.createConversion(reference);
-  try {
-    const converted = await task.run();
-    return await converted.with(({ document, diagnostics }) => ({
-      document,
-      diagnostics,
-    }));
-  } finally {
-    await task.close();
-  }
-}
-
-async function dispatch(client, reference, request) {
+async function dispatch(preview, request) {
   const identity = { id: request.id, method: request.method };
   let data;
   try {
@@ -50,15 +46,13 @@ async function dispatch(client, reference, request) {
       throw new Error("development request requires an identity");
     let result = identity;
     if (request.method === realmMethods.close) {
-      await client.close();
+      await preview.close();
+    } else if (request.method === realmMethods.prepare) {
+      result = { ...identity, preview: await preview.prepare() };
+    } else if (request.method === realmMethods.query) {
+      result = { ...identity, preview: await preview.query() };
     } else {
-      if (request.method === realmMethods.prepare) {
-        await client.activate("converter");
-        await client.activate("validator");
-      } else if (request.method !== realmMethods.query) {
-        throw new Error("unknown development request");
-      }
-      result = { ...identity, preview: await query(client, reference) };
+      throw new Error("unknown development request");
     }
     data = encodeReply(result);
   } catch (error) {
@@ -93,17 +87,17 @@ async function serve() {
   const opening = await input.next();
   if (opening.done) return;
   const bootstrap = JSON.parse(opening.value);
-  const client = connect(bootstrap, report);
+  const preview = await openPreview(process.argv[2], bootstrap);
   for await (const line of input) {
     const request = JSON.parse(line);
     // Close joins the original client while its admitted preview may still be running.
     if (request.method === realmMethods.close) {
-      if (await dispatch(client, bootstrap.reference, request)) return;
+      if (await dispatch(preview, request)) return;
     } else {
-      void dispatch(client, bootstrap.reference, request).catch(report);
+      void dispatch(preview, request).catch(report);
     }
   }
-  await client.close();
+  await preview.close();
 }
 
 await serve();

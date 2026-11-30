@@ -23,6 +23,7 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 const directory = fileURLToPath(new URL(".", import.meta.url));
 const execute = promisify(execFile);
 const readJSON = async (path) => JSON.parse(await readFile(path, "utf8"));
+const chromium = process.env.FRAME_CHROME_EXECUTABLE;
 
 async function installAuthor(work) {
   const author = join(work, "author");
@@ -38,8 +39,10 @@ async function installAuthor(work) {
   const version = manifest.dependencies["@frame/sdk"];
   const repositoryLock = await readJSON(join(root, "package-lock.json"));
   manifest.dependencies["@frame/sdk"] = "file:" + archive;
+  const tools = ["typescript", "vite"];
+  if (chromium) tools.push("playwright");
   manifest.devDependencies = Object.fromEntries(
-    ["typescript", "vite"].map((name) => [
+    tools.map((name) => [
       name,
       repositoryLock.packages["node_modules/" + name].version,
     ]),
@@ -65,7 +68,7 @@ async function packSDK(work) {
 }
 
 test(
-  "an independent packed SDK author completes the controlled development loop",
+  `an independent packed SDK author completes the controlled development loop in ${chromium ? "Chromium" : "Node"}`,
   { timeout: 120000 },
   async (t) => {
     const work = await mkdtemp(join(tmpdir(), "frame-development-workflow-"));
@@ -76,6 +79,7 @@ test(
     const blockedPreviews = [];
     const blockedBuilds = [];
     const dependency = createServer((request, response) => {
+      response.setHeader("Access-Control-Allow-Origin", "*");
       if (request.url === "/build") {
         if (holdBuild) blockedBuilds.push(response);
         else response.end();
@@ -114,12 +118,15 @@ test(
       assert.equal(code, 0, "build the actual development Host");
     }
     const author = await installAuthor(work);
-    await copyFile(
-      join(directory, "contracts.generated.ts"),
-      join(work, "contracts.generated.ts"),
-    );
-    const realm = join(work, "realm.mjs");
-    await copyFile(join(directory, "realm.mjs"), realm);
+    for (const program of [
+      "realm.mjs",
+      "preview.mjs",
+      "chromium.mjs",
+      "contracts.generated.ts",
+    ]) {
+      await copyFile(join(directory, program), join(author, program));
+    }
+    const realm = join(author, "realm.mjs");
     await appendFile(
       join(author, "build.mjs"),
       `\nawait fetch(${JSON.stringify(dependencyOrigin + "/build")});\n`,

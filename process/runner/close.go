@@ -1,9 +1,6 @@
 package runner
 
-import (
-	"context"
-	"errors"
-)
+import "errors"
 
 type processCloseState uint8
 
@@ -76,26 +73,30 @@ func (s *Server) closeOriginal() {
 
 func (s *Server) advanceClose() error {
 	s.mu.Lock()
-	refs := make([]AttemptRef, 0, len(s.processes))
-	for id := range s.processes {
-		refs = append(refs, s.journal.Attempts[id].Observation.AttemptRef)
+	joining := make([]<-chan struct{}, 0, len(s.processes))
+	var closeErr error
+	// A child waiting for exit cannot withhold another child's stop request.
+	for _, child := range s.processes {
+		if err := child.requestClose(); err != nil {
+			closeErr = errors.Join(closeErr, err)
+			continue
+		}
+		joining = append(joining, child.done)
 	}
 	s.mu.Unlock()
-	var closeErr error
-	for _, ref := range refs {
-		_, err := s.CloseAttempt(context.Background(), ref)
-		closeErr = errors.Join(closeErr, err)
+	for _, exited := range joining {
+		<-exited
 	}
 	s.mu.Lock()
-	if len(s.processes) != 0 {
-		s.mu.Unlock()
-		return errors.Join(ErrUnknown, closeErr)
-	}
 	if len(s.terminalObservations) != 0 {
 		if err := s.persist(); err != nil {
 			s.mu.Unlock()
 			return errors.Join(ErrUnknown, closeErr, err)
 		}
+	}
+	if len(s.processes) != 0 {
+		s.mu.Unlock()
+		return errors.Join(ErrUnknown, closeErr)
 	}
 	var served <-chan struct{}
 	if s.listener != nil {

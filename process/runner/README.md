@@ -175,8 +175,9 @@ a new creation epoch. Shutdown retains directory authority until pending termina
 observations are durable. If the Runner itself crashes first, its uncommitted
 memory cannot establish exit after restart.
 
-An interrupt or termination signal starts the executable's shutdown. If shutdown
-remains unconfirmed, the executable reports the failure and keeps that same Server
+An interrupt or termination signal starts the executable's shutdown. It requests
+every original child to stop before waiting for their exits. If shutdown remains
+unconfirmed, the executable reports the failure and keeps that same Server
 and directory lock alive. Restore the failed resource, then send another interrupt
 or termination signal to advance the original shutdown. The executable exits only
 after the original authority can be released; a nonzero exit code cannot preserve

@@ -94,7 +94,7 @@ jobs:
       - name: Verify Windows runner and storage authority
         shell: pwsh
         run: |
-          go test -count=1 -timeout=3m -v ./process/runner ./sqlite -run '^(TestWindowsRunnerPinsAuthorityAndRejectsForeignAccess|TestWindowsStopJoinsOriginalExitBeforeAndAfterWait|TestWindowsDatabaseAuthorityPinsItsLock|TestAttemptStartsOnceAndAttachCarriesActualProcessIO|TestJournalContainsNoEnvironmentSecrets|TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch)$'
+          go test -count=1 -timeout=3m -v ./process/runner ./sqlite -run '^(TestWindowsRunnerPinsAuthorityAndRejectsForeignAccess|TestWindowsStopJoinsOriginalExitBeforeAndAfterWait|TestWindowsDatabaseAuthorityPinsItsLock|TestAttemptStartsOnceAndAttachCarriesActualProcessIO|TestJournalContainsNoEnvironmentSecrets|TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch|TestShutdownRequestsEveryChildBeforeJoiningExit)$'
       - name: Exercise racing Windows child shutdown
         shell: pwsh
         run: go test -count=30 -timeout=2m ./process/runner -run '^TestAttemptStartsOnceAndAttachCarriesActualProcessIO$'

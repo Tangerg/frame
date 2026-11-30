@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"unicode/utf8"
 	"weak"
@@ -31,18 +30,14 @@ type Close struct{ *closeOperation }
 func (c Close) Valid() bool { return c.closeOperation != nil }
 
 type closeOperation struct {
-	lifetime    *lifetimeRecord
-	id          uint64
-	settled     chan struct{}
-	settledOnce sync.Once
+	lifetime *lifetimeRecord
+	id       uint64
 	// releasing starts after all work has drained; ready then holds the
 	// resources whose consumers have all been released.
 	releasing bool
 	ready     []*resourceEntry
 	running   int
 }
-
-func (c *closeOperation) settle() { c.settledOnce.Do(func() { close(c.settled) }) }
 
 func (l *lifetimeRecord) BeginClose(cause error) Close {
 	if l == nil {
@@ -60,7 +55,7 @@ func (l *lifetimeRecord) BeginClose(cause error) Close {
 		return Close{result}
 	}
 	cause = context.Cause(l.ctx)
-	operation := &closeOperation{lifetime: l, id: closeSequence.Add(1), settled: make(chan struct{})}
+	operation := &closeOperation{lifetime: l, id: closeSequence.Add(1)}
 	l.closing = operation
 	work := make([]*workInterval, 0, len(l.work))
 	for item := range l.work {
@@ -119,6 +114,7 @@ func (l *lifetimeRecord) releaseResources(operation *closeOperation) {
 	for _, entry := range l.resources {
 		l.enqueueResourceLocked(entry)
 	}
+	l.signalLocked()
 	l.mu.Unlock()
 	for {
 		l.mu.Lock()
@@ -128,15 +124,11 @@ func (l *lifetimeRecord) releaseResources(operation *closeOperation) {
 			if stop != nil {
 				stop()
 			}
-			operation.settle()
 			return
 		}
 		ready := operation.startReadyLocked()
-		changed, running := l.changed, operation.running
+		changed := l.changed
 		l.mu.Unlock()
-		if running == 0 {
-			operation.settle()
-		}
 		for _, entry := range ready {
 			go l.closeResource(entry)
 		}
@@ -278,18 +270,14 @@ func (c *closeOperation) Wait(ctx context.Context) (CloseOutcome, error) {
 	if c == nil || framevalue.IsNil(ctx) {
 		return CloseOutcome{}, ErrInvalid
 	}
-	select {
-	case <-c.settled:
-	case <-ctx.Done():
-	}
 	for {
 		l := c.lifetime
 		l.mu.Lock()
 		outcome := l.outcomeLocked(c.id)
 		// Late proof can unlock original dependencies after the first settlement.
 		// Wait for that cleanup, but never wait on a stationary missing proof.
-		idle := c.running == 0 && len(c.ready) == 0 && len(l.resources) > 0
-		settled := isClosed(c.settled) && (l.released || idle)
+		idle := c.releasing && c.running == 0 && len(c.ready) == 0 && len(l.resources) > 0
+		settled := outcome.Released || idle
 		changed := l.changed
 		l.mu.Unlock()
 		if settled {

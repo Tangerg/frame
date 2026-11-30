@@ -40,6 +40,13 @@ jobs:
         run: python3 scripts/go-consumer.py
       - run: make check
       - run: make example
+      - name: Verify original Linux cgroup release
+        run: |
+          go test -c -race -o "$RUNNER_TEMP/frame-runner-test" ./process/runner
+          group=$(sudo mktemp -d /sys/fs/cgroup/frame-runner-XXXXXX)
+          trap 'sudo rmdir "$group"' EXIT
+          sudo env FRAME_RUNNER_TEST_CGROUP="$group" "$RUNNER_TEMP/frame-runner-test" \
+            -test.run '^TestCgroupExitWaitsForActualDescendants$' -test.v -test.timeout=30s
       - name: Verify browser plugins against live Go hosts
         run: |
           npm exec -- playwright install --with-deps --no-shell chromium

@@ -182,12 +182,19 @@ uncertainty into exit evidence. Inspection and close remain available while new
 creation is fenced. The framework keeps the original execution protection until a
 supported trusted proof is available.
 
-The default release proof covers the direct child whose wait completed, not every
-descendant, arbitrary detached service or business side effect. Plugins must keep
-extra work within their declared execution and cleanup contract. The runner does
-not claim cgroup, Job Object or whole-process-tree containment. Platform conformance
-must verify exactly the scope that a product advertises. The Unix implementation
-does not silently substitute a weaker mechanism on unsupported platforms.
+The default release proof covers the original direct child's Wait. On Linux,
+configure `-cgroup-root` with a private delegated cgroup v2 directory. The
+runner creates one group for each attempt and starts the original child in it
+with `CLONE_INTO_CGROUP`. Close requests use `cgroup.kill`. Terminal evidence and
+executable release require both the original Wait and the kernel's empty-group
+observation. The configured directory must allow the runner to create groups and
+use those kernel operations. Platforms without this profile refuse the option.
+
+Group membership is the boundary. Delegation must prevent plugins from moving
+themselves or other members out of the group if those plugins are allowed access
+to cgroup management. This execution profile still runs the executable with its
+ordinary OS privileges. The original runner must survive to observe and publish
+completion of the original group.
 
 Launch, Attach and CloseAttempt take the original AttemptRef, which binds the
 attempt ID and creation epoch to the approved runner incarnation. A replacement

@@ -120,6 +120,7 @@ func (s *Server) Identity(_ context.Context) (Identity, error) {
 
 type Config struct {
 	Directory             string
+	CgroupRoot            string
 	MaxAttempts           int
 	MaxExecutableBytes    int64
 	MaxControlConnections int
@@ -128,6 +129,7 @@ type Config struct {
 
 type process struct {
 	command    *exec.Cmd
+	cgroup     *cgroup
 	kill       func() error
 	stdin      io.WriteCloser
 	stdout     io.ReadCloser
@@ -235,6 +237,15 @@ func (c Config) resolve() (Config, error) {
 	if c.Directory, err = filepath.EvalSymlinks(directory); err != nil {
 		return c, err
 	}
+	if c.CgroupRoot != "" {
+		c.CgroupRoot, err = filepath.Abs(c.CgroupRoot)
+		if err != nil {
+			return c, err
+		}
+		if err := validateCgroupRoot(c.CgroupRoot); err != nil {
+			return c, err
+		}
+	}
 	return c, verifyAuthorityDirectory(c.Directory)
 }
 
@@ -313,7 +324,7 @@ func (s *Server) Launch(ctx context.Context, request LaunchRequest) (_ LaunchRes
 	if err := s.verifyDirectory(); err != nil {
 		return s.failedStart(request.AttemptID, "authority directory replaced before process creation", err)
 	}
-	live, reason, err := spawn(filepath.Join(s.config.Directory, path), request)
+	live, reason, err := spawn(filepath.Join(s.config.Directory, path), request, s.config.CgroupRoot)
 	if err != nil {
 		return s.failedStart(request.AttemptID, reason, err)
 	}
@@ -352,7 +363,7 @@ func (s *Server) admitLaunchLocked(ctx context.Context, request LaunchRequest) e
 // Diagnostics must not fill a pipe and stall a process before Attach, and a
 // stderr copy pipe would make Wait depend on descriptors inherited by
 // descendants. On failure it returns the persisted reason.
-func spawn(path string, request LaunchRequest) (*process, string, error) {
+func spawn(path string, request LaunchRequest, cgroupRoot string) (*process, string, error) {
 	command := exec.Command(path, request.Args...)
 	// A nil Env would inherit the runner's environment.
 	command.Env = append([]string{}, request.Env...)
@@ -367,14 +378,28 @@ func spawn(path string, request LaunchRequest) (*process, string, error) {
 		return nil, "stdout creation failed", err
 	}
 	command.Stdout = stdoutWriter
+	var group *cgroup
+	if cgroupRoot != "" {
+		group, err = createCgroup(cgroupRoot)
+		if err != nil {
+			return nil, "cgroup creation failed", errors.Join(err, stdin.Close(), stdout.Close(), stdoutWriter.Close())
+		}
+		group.configure(command)
+	}
 	err = command.Start()
 	_ = stdoutWriter.Close()
 	if err != nil {
 		_ = stdin.Close()
 		_ = stdout.Close()
+		if group != nil {
+			err = errors.Join(err, group.remove())
+		}
 		return nil, "process creation failed", err
 	}
-	live := &process{command: command, kill: command.Process.Kill, stdin: stdin, stdout: stdout, environment: slices.Clone(request.Env), done: make(chan struct{})}
+	live := &process{command: command, cgroup: group, kill: command.Process.Kill, stdin: stdin, stdout: stdout, environment: slices.Clone(request.Env), done: make(chan struct{})}
+	if group != nil {
+		live.kill = group.kill
+	}
 	return live, "", nil
 }
 
@@ -469,17 +494,26 @@ func (s *Server) wait(id string, live *process, path string) {
 	err := live.command.Wait()
 	_ = live.stdin.Close()
 	exited := live.command.ProcessState != nil
+	conclusion := "direct child wait completed"
+	if exited && live.cgroup != nil {
+		err = live.cgroup.awaitEmpty()
+		exited = err == nil
+		conclusion = "cgroup released after direct child exit"
+	}
 	var cleanupErr error
 	if exited {
 		cleanupErr = s.releaseExecutable(path)
 	}
 	s.mu.Lock()
+	if exited && live.cgroup != nil {
+		cleanupErr = errors.Join(cleanupErr, live.cgroup.remove())
+	}
 	item := s.journal.Attempts[id]
 	if exited {
 		item.Observation.State = Exited
 		item.Observation.ExitCode = new(live.command.ProcessState.ExitCode())
 		item.Observation.ProofID = rand.Text()
-		item.Observation.Reason = "direct child wait completed"
+		item.Observation.Reason = conclusion
 		if cleanupErr != nil {
 			item.Observation.Reason += "; " + cleanupErr.Error()
 		}
@@ -490,7 +524,7 @@ func (s *Server) wait(id string, live *process, path string) {
 		item.Observation.State = Unknown
 		item.Observation.ExitCode = nil
 		item.Observation.ProofID = ""
-		item.Observation.Reason = "child wait failed without an exit observation"
+		item.Observation.Reason = "execution wait failed without an exit observation"
 		if err != nil {
 			item.Observation.Reason += ": " + err.Error()
 		}

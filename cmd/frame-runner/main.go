@@ -17,23 +17,24 @@ import (
 
 func main() {
 	directory := flag.String(runner.DirectoryFlag, "", "private runner state directory")
+	cgroup := flag.String("cgroup-root", "", "delegated Linux cgroup v2 directory for descendant containment")
 	socket := flag.String(runner.SocketFlag, "", "private unix control socket")
 	flag.Parse()
-	if err := run(*directory, *socket); err != nil {
+	if err := run(runner.Config{Directory: *directory, CgroupRoot: *cgroup}, *socket); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(directory, socket string) error {
+func run(config runner.Config, socket string) error {
 	stopping := make(chan os.Signal, 1)
 	signal.Notify(stopping, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(stopping)
-	return serve(directory, socket, stopping, os.Stderr)
+	return serve(config, socket, stopping, os.Stderr)
 }
 
-func serve(directory, socket string, stopping <-chan os.Signal, diagnostics io.Writer) error {
-	server, err := runner.Open(runner.Config{Directory: directory})
+func serve(config runner.Config, socket string, stopping <-chan os.Signal, diagnostics io.Writer) error {
+	server, err := runner.Open(config)
 	if err != nil {
 		return err
 	}

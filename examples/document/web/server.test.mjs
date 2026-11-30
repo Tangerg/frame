@@ -79,6 +79,27 @@ test("application query input preserves the original task identity", async (t) =
   assert.equal(requests[0].input, undefined);
 });
 
+test("a published artifact carries its complete download reference", async (t) => {
+  const task = taskView("original-publication");
+  const receipt = { digest: "a".repeat(64), bytes: 64 };
+  for (const incomplete of [
+    {
+      ...task,
+      download: { path: "/api/publication", filename: "document.html" },
+    },
+    { ...task, result: { ...task.result, publication: receipt } },
+  ]) {
+    await t.test("incomplete publication", async (t) => {
+      const { client } = await application(t, () => ({ body: incomplete }));
+      await assert.rejects(
+        client.request("task", { id: task.id }),
+        (error) =>
+          error.code === "unavailable" && error.cause instanceof TypeError,
+      );
+    });
+  }
+});
+
 test("a malformed successful command response leaves its outcome unknown", async (t) => {
   for (const body of [
     null,

@@ -9,6 +9,7 @@ import {
   type HTTPInputs,
   type HTTPOutputs,
   type Credentials,
+  type PublicationView,
 } from "./api.generated.ts";
 
 const maximumApplicationResponseBytes = 32 * 1024 * 1024;
@@ -81,9 +82,10 @@ export class DocumentServer {
     });
   }
 
-  async readPublication(path: string, expectedBytes: number): Promise<Blob> {
+  async readPublication(publication: PublicationView): Promise<Blob> {
+    const expectedBytes = projectNumber(publication.bytes);
     return this.#transport.run(async (signal) => {
-      const response = await this.#fetch(path, { signal });
+      const response = await this.#fetch(publication.path, { signal });
       if (response.status !== 200) {
         await response.body?.cancel();
         throw new Error(

@@ -347,16 +347,14 @@ test(
         downloadButton.click({ timeout: 15000 }),
       ]);
       const originalPublication = await task(publicationID);
+      const artifact = originalPublication.result.publication;
       const bytes = await readFile(await downloaded.path());
-      assert.equal(
-        downloaded.suggestedFilename(),
-        originalPublication.download.filename,
-      );
+      assert.equal(downloaded.suggestedFilename(), artifact.filename);
       assert.ok(bytes.length > controlFrameBytes);
-      assert.equal(bytes.length, originalPublication.result.publication.bytes);
+      assert.equal(bytes.length, artifact.bytes);
       assert.equal(
         createHash("sha256").update(bytes).digest("hex"),
-        originalPublication.result.publication.digest,
+        artifact.digest,
       );
       assert.match(
         bytes.toString("utf8", 0, 100),

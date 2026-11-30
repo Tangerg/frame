@@ -33,9 +33,16 @@ type SubmissionView struct {
 	Sequence string `json:"sequence"`
 }
 
-type PublicationDownload struct {
+type PublicationView struct {
+	PublicationReceipt
 	Path     string `json:"path"`
 	Filename string `json:"filename"`
+}
+
+type TaskResultView struct {
+	Converted   Converted        `json:"converted"`
+	Diagnostics []Diagnostic     `json:"diagnostics"`
+	Publication *PublicationView `json:"publication,omitempty"`
 }
 
 type TaskView struct {
@@ -46,16 +53,27 @@ type TaskView struct {
 	RunStatus  TaskRunStatus             `json:"runStatus,omitempty"`
 	RunEpoch   string                    `json:"runEpoch"`
 	Submission SubmissionView            `json:"submission"`
-	Result     *TaskResult               `json:"result,omitempty"`
-	Download   *PublicationDownload      `json:"download,omitempty"`
+	Result     *TaskResultView           `json:"result,omitempty"`
 	Failure    string                    `json:"failure,omitempty"`
 }
 
 func view(task Task) TaskView {
-	projected := TaskView{ID: task.Definition.ID, Source: task.Definition.Source, Binding: task.Definition.Binding, State: task.State, RunStatus: task.RunStatus, RunEpoch: strconv.FormatUint(task.RunEpoch, 10), Submission: SubmissionView{Store: task.Submission.Store, Owner: task.Submission.Owner, Sequence: strconv.FormatUint(task.Submission.Sequence, 10)}, Result: task.Result, Failure: task.Failure}
-	if _, published := task.publishedReceipt(); published {
+	projected := TaskView{
+		ID: task.Definition.ID, Source: task.Definition.Source, Binding: task.Definition.Binding,
+		State: task.State, RunStatus: task.RunStatus, RunEpoch: strconv.FormatUint(task.RunEpoch, 10), Failure: task.Failure,
+		Submission: SubmissionView{Store: task.Submission.Store, Owner: task.Submission.Owner, Sequence: strconv.FormatUint(task.Submission.Sequence, 10)},
+	}
+	if task.Result == nil {
+		return projected
+	}
+	projected.Result = &TaskResultView{Converted: task.Result.Converted, Diagnostics: task.Result.Diagnostics}
+	if receipt, published := task.publishedReceipt(); published {
 		query := url.Values{"id": {projected.ID}}
-		projected.Download = &PublicationDownload{Path: publicationPath + "?" + query.Encode(), Filename: publicationFilename}
+		projected.Result.Publication = &PublicationView{
+			PublicationReceipt: receipt,
+			Path:               publicationPath + "?" + query.Encode(),
+			Filename:           publicationFilename,
+		}
 	}
 	return projected
 }

@@ -216,7 +216,7 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 	if _, err := os.Stat(artifactPath); err != nil {
 		t.Fatal(err)
 	}
-	if view := taskView(app); view.Download != nil {
+	if view := taskView(app); view.Result != nil {
 		t.Fatal("an unsettled publication exposed a download")
 	}
 	if response := get(app, "/api/publication?"+taskQuery, token); response.Code != http.StatusNotFound {
@@ -253,10 +253,11 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 		len(content) <= controlFrameBytes || len(result) >= controlFrameBytes || observed.Result.Converted.HTML != "" {
 		t.Fatalf("task result lost the external artifact or re-embedded its bytes: %v, %v", published, err)
 	}
-	download := taskView(restored).Download
-	if download == nil {
-		t.Fatal("the completed result has no download reference")
+	completed := taskView(restored)
+	if completed.Result == nil || completed.Result.Publication == nil || completed.Result.Publication.PublicationReceipt != *published {
+		t.Fatal("the completed result did not project the original downloadable artifact")
 	}
+	download := completed.Result.Publication
 	if response := get(restored, download.Path, ""); response.Code != http.StatusUnauthorized {
 		t.Fatalf("a bare download reference granted access: %d", response.Code)
 	}
@@ -279,7 +280,8 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 		t.Fatalf("changed artifact escaped integrity checks: %d, %v", response.Code, response.Header())
 	}
 	afterRead := taskView(restored)
-	if afterRead.State != document.Completed || *afterRead.Result.Publication != *published || publisher.calls != 1 {
+	if afterRead.State != document.Completed || afterRead.Result == nil || afterRead.Result.Publication == nil ||
+		afterRead.Result.Publication.PublicationReceipt != *published || publisher.calls != 1 {
 		t.Fatal("a data-plane failure rewrote the business conclusion")
 	}
 	retiring, err := restored.ReplaceConverter(ctx, "2")

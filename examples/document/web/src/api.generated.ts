@@ -244,27 +244,17 @@ function matchesWirePreviewMetadata(value: unknown): value is PreviewMetadata {
   );
 }
 
-function matchesWirePublicationDownload(
-  value: unknown,
-): value is PublicationDownload {
+function matchesWirePublicationView(value: unknown): value is PublicationView {
   return (
-    wireObject(value, ["path", "filename"]) &&
+    wireObject(value, ["digest", "bytes", "path", "filename"]) &&
+    Object.hasOwn(value, "digest") &&
+    matchesWireDigest(value["digest"]) &&
+    Object.hasOwn(value, "bytes") &&
+    wireInteger(value["bytes"], -9223372036854775808n, 9223372036854775807n) &&
     Object.hasOwn(value, "path") &&
     typeof value["path"] === "string" &&
     Object.hasOwn(value, "filename") &&
     typeof value["filename"] === "string"
-  );
-}
-
-function matchesWirePublicationReceipt(
-  value: unknown,
-): value is PublicationReceipt {
-  return (
-    wireObject(value, ["digest", "bytes"]) &&
-    Object.hasOwn(value, "digest") &&
-    matchesWireDigest(value["digest"]) &&
-    Object.hasOwn(value, "bytes") &&
-    wireInteger(value["bytes"], -9223372036854775808n, 9223372036854775807n)
   );
 }
 
@@ -330,7 +320,7 @@ function matchesWireTaskRequest(value: unknown): value is TaskRequest {
   );
 }
 
-function matchesWireTaskResult(value: unknown): value is TaskResult {
+function matchesWireTaskResultView(value: unknown): value is TaskResultView {
   return (
     wireObject(value, ["converted", "diagnostics", "publication"]) &&
     Object.hasOwn(value, "converted") &&
@@ -340,7 +330,7 @@ function matchesWireTaskResult(value: unknown): value is TaskResult {
       matchesWireDiagnostic(item),
     ) &&
     (!Object.hasOwn(value, "publication") ||
-      matchesWirePublicationReceipt(value["publication"]))
+      matchesWirePublicationView(value["publication"]))
   );
 }
 
@@ -368,7 +358,6 @@ function matchesWireTaskView(value: unknown): value is TaskView {
       "runEpoch",
       "submission",
       "result",
-      "download",
       "failure",
     ]) &&
     Object.hasOwn(value, "id") &&
@@ -386,9 +375,7 @@ function matchesWireTaskView(value: unknown): value is TaskView {
     Object.hasOwn(value, "submission") &&
     matchesWireSubmissionView(value["submission"]) &&
     (!Object.hasOwn(value, "result") ||
-      matchesWireTaskResult(value["result"])) &&
-    (!Object.hasOwn(value, "download") ||
-      matchesWirePublicationDownload(value["download"])) &&
+      matchesWireTaskResultView(value["result"])) &&
     (!Object.hasOwn(value, "failure") || typeof value["failure"] === "string")
   );
 }
@@ -605,15 +592,14 @@ export interface WireValues {
   readonly InstallationID: InstallationID;
   readonly OpenRealmRequest: OpenRealmRequest;
   readonly PreviewMetadata: PreviewMetadata;
-  readonly PublicationDownload: PublicationDownload;
-  readonly PublicationReceipt: PublicationReceipt;
+  readonly PublicationView: PublicationView;
   readonly QueueRequest: QueueRequest;
   readonly Realm: Realm;
   readonly ResumeRealmRequest: ResumeRealmRequest;
   readonly SealRealmRequest: SealRealmRequest;
   readonly SubmissionView: SubmissionView;
   readonly TaskRequest: TaskRequest;
-  readonly TaskResult: TaskResult;
+  readonly TaskResultView: TaskResultView;
   readonly TaskRunStatus: TaskRunStatus;
   readonly TaskState: TaskState;
   readonly TaskView: TaskView;
@@ -642,15 +628,14 @@ const wireValues = {
   ["InstallationID"]: matchesWireInstallationID,
   ["OpenRealmRequest"]: matchesWireOpenRealmRequest,
   ["PreviewMetadata"]: matchesWirePreviewMetadata,
-  ["PublicationDownload"]: matchesWirePublicationDownload,
-  ["PublicationReceipt"]: matchesWirePublicationReceipt,
+  ["PublicationView"]: matchesWirePublicationView,
   ["QueueRequest"]: matchesWireQueueRequest,
   ["Realm"]: matchesWireRealm,
   ["ResumeRealmRequest"]: matchesWireResumeRealmRequest,
   ["SealRealmRequest"]: matchesWireSealRealmRequest,
   ["SubmissionView"]: matchesWireSubmissionView,
   ["TaskRequest"]: matchesWireTaskRequest,
-  ["TaskResult"]: matchesWireTaskResult,
+  ["TaskResultView"]: matchesWireTaskResultView,
   ["TaskRunStatus"]: matchesWireTaskRunStatus,
   ["TaskState"]: matchesWireTaskState,
   ["TaskView"]: matchesWireTaskView,
@@ -757,14 +742,11 @@ export interface PreviewMetadata {
   readonly priority: import("@frame/sdk/json").JSONNumber;
 }
 
-export interface PublicationDownload {
-  readonly path: string;
-  readonly filename: string;
-}
-
-export interface PublicationReceipt {
+export interface PublicationView {
   readonly digest: Digest;
   readonly bytes: import("@frame/sdk/json").JSONNumber;
+  readonly path: string;
+  readonly filename: string;
 }
 
 export interface QueueRequest {
@@ -796,10 +778,10 @@ export interface TaskRequest {
   readonly id: string;
 }
 
-export interface TaskResult {
+export interface TaskResultView {
   readonly converted: Converted;
   readonly diagnostics: readonly Diagnostic[];
-  readonly publication?: PublicationReceipt;
+  readonly publication?: PublicationView;
 }
 
 export const TaskRunStatusValues = [
@@ -827,8 +809,7 @@ export interface TaskView {
   readonly runStatus?: TaskRunStatus;
   readonly runEpoch: string;
   readonly submission: SubmissionView;
-  readonly result?: TaskResult;
-  readonly download?: PublicationDownload;
+  readonly result?: TaskResultView;
   readonly failure?: string;
 }
 

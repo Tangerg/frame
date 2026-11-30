@@ -3,8 +3,8 @@
 This example exposes one existing Go service over a mutually authenticated TLS
 connection. The service counts UTF-8 bytes and lines and returns a SHA-256 digest.
 It obtains the report's attribution through one exact reverse import from the
-Host. The query has no mutation or replay policy; command outcome and reconnect
-failure cases are exercised by the [adapter acceptance tests](../../../remote/README.md).
+Host. Command outcomes and stale handles are exercised by the
+[adapter acceptance tests](../../../remote/README.md).
 
 `contracts.go` owns both portable contracts and the server-side Unit.
 `client.go` composes the Host, a native attribution provider, the exact remote
@@ -65,8 +65,11 @@ The server handles one session at a time and gives an unauthenticated peer ten
 seconds to complete TLS (`-handshake-timeout`). Ctrl-C closes the listener and cancels
 the current session, then waits for that session's original handlers. It never
 reports that an external business operation or another process has exited.
-Restarting the client explicitly constructs a new Host and new connection;
-old command outcomes and old proxies remain attached to their original owner.
+The client retries a failed TCP connection once after 100 ms, starting with
+a fresh Host plan and admission. Authentication and contract failures return
+immediately. Once a Use is admitted, its result belongs to that Use. The
+client never reissues an admitted query. Old outcomes and proxies remain
+attached to their original session.
 
 ## Verify
 
@@ -80,3 +83,5 @@ Host implementations against a real TLS listener, closes the original session,
 then opens an independent client with different attribution. The wider adapter
 tests cover credential rejection, scope revocation, payload limits, disconnects,
 unknown command outcomes, and handlers that have not yet exited.
+`TestInspectionReconnectsOnlyBeforeAdmission` verifies the attempt limit,
+backoff, cancellation and failure boundaries.

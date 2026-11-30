@@ -82,20 +82,40 @@ func Open(ctx context.Context, address string, credentials remote.ClientTLS, lab
 	return &Client{h, scope, target.Export(inspectionExport, contracts.reports.Ref()), contracts}, nil
 }
 
+const reconnectDelay = 100 * time.Millisecond
+
 func (c *Client) Inspect(ctx context.Context, text string) (Report, error) {
-	plan, err := c.host.Plan(ctx, c.export)
-	if err != nil {
-		return Report{}, err
-	}
 	var report Report
-	err = c.host.WithUse(ctx, c.scope, plan, func(use framehost.Use) error {
-		return framehost.BorrowExport(ctx, use, c.export, func(ctx context.Context, service frame.Service) error {
-			var err error
-			report, err = c.contracts.inspect.Query(ctx, service, text)
-			return err
+	err := inspectWithReconnect(ctx, func() (admitted bool, err error) {
+		plan, err := c.host.Plan(ctx, c.export)
+		if err != nil {
+			return false, err
+		}
+		err = c.host.WithUse(ctx, c.scope, plan, func(use framehost.Use) error {
+			admitted = true
+			return framehost.BorrowExport(ctx, use, c.export, func(ctx context.Context, service frame.Service) error {
+				var queryErr error
+				report, queryErr = c.contracts.inspect.Query(ctx, service, text)
+				return queryErr
+			})
 		})
+		return admitted, err
 	})
 	return report, err
+}
+
+func inspectWithReconnect(ctx context.Context, inspect func() (bool, error)) error {
+	admitted, err := inspect()
+	if admitted || !errors.Is(err, remote.ErrEndpointUnavailable) {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+		return frame.ContextError(ctx)
+	case <-time.After(reconnectDelay):
+	}
+	_, err = inspect()
+	return err
 }
 
 func (c *Client) Close(ctx context.Context) error {

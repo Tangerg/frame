@@ -14,57 +14,53 @@ import (
 )
 
 func execute(ctx context.Context, source SourceRevision, passes []framehost.Member[PassMetadata, CompilerPass], analyzers []framehost.Member[AnalyzerMetadata, Analyzer], formatter Formatter, around []framehost.Member[AroundMetadata, Around]) (Result, error) {
-	run := check(passes, analyzers, formatter)
+	var patch Patch
+	run := Next(func(ctx context.Context) (Report, error) {
+		report, err := check(ctx, source, passes, analyzers)
+		if err != nil {
+			return report, err
+		}
+		text, err := formatter(ctx, source.Text)
+		if err == nil {
+			patch = Patch{ExpectedRevision: source.Revision, Text: text}
+		}
+		return report, err
+	})
 	for i := len(around) - 1; i >= 0; i-- {
-		run = wrap(around[i].Value, run)
+		run = wrap(source, around[i].Value, run)
 	}
-	return run(ctx, source)
+	report, err := run(ctx)
+	result := Result{Source: source, Report: report}
+	if err == nil {
+		result.Patch = patch
+	}
+	return result, err
 }
 
-func check(passes []framehost.Member[PassMetadata, CompilerPass], analyzers []framehost.Member[AnalyzerMetadata, Analyzer], formatter Formatter) Next {
-	return func(ctx context.Context, input SourceRevision) (Result, error) {
-		result := Result{Source: input, Output: input.Text, Diagnostics: []Diagnostic{}, Failures: []string{}, Trace: []string{}}
-		for _, pass := range passes {
-			if err := frame.ContextError(ctx); err != nil {
-				return result, err
-			}
-			output, err := pass.Value(ctx, result.Output)
-			if err != nil {
-				return result, fmt.Errorf("buildcheck: %s pass: %w", pass.Metadata.Stage, err)
-			}
-			result.Output = output
-			result.Trace = append(result.Trace, "pass:"+pass.Metadata.Stage)
+func check(ctx context.Context, source SourceRevision, passes []framehost.Member[PassMetadata, CompilerPass], analyzers []framehost.Member[AnalyzerMetadata, Analyzer]) (Report, error) {
+	report := Report{Output: source.Text, Diagnostics: []Diagnostic{}, Failures: []string{}, Trace: []string{}}
+	for _, pass := range passes {
+		if err := frame.ContextError(ctx); err != nil {
+			return report, err
 		}
-		diagnostics, failures, err := analyze(ctx, input, analyzers)
-		result.Diagnostics = diagnostics
-		result.Failures = failures
+		output, err := pass.Value(ctx, report.Output)
 		if err != nil {
-			return result, err
+			return report, fmt.Errorf("buildcheck: %s pass: %w", pass.Metadata.Stage, err)
 		}
-		result.Patch, err = formatter(ctx, input)
-		if err != nil {
-			return result, err
-		}
-		if result.Patch.ExpectedRevision != input.Revision {
-			return result, ErrStaleRevision
-		}
-		return result, nil
+		report.Output = output
+		report.Trace = append(report.Trace, "pass:"+pass.Metadata.Stage)
 	}
+	var err error
+	report.Diagnostics, report.Failures, err = analyze(ctx, source, analyzers)
+	return report, err
 }
 
-func wrap(wrapper Around, next Next) Next {
-	return func(ctx context.Context, input SourceRevision) (Result, error) {
+func wrap(source SourceRevision, wrapper Around, next Next) Next {
+	return func(ctx context.Context) (Report, error) {
 		inner, cancel := context.WithCancelCause(ctx)
 		defer cancel(nil)
-		gate := &continuation{open: true, input: input, next: next, owner: inner}
-		result, err := gate.around(wrapper, cancel)
-		if !gate.continued() && err == nil {
-			return result, errors.New("buildcheck: around contract requires one continuation")
-		}
-		if result.Source.Revision != 0 && result.Source != input {
-			return result, ErrStaleRevision
-		}
-		return result, err
+		gate := &continuation{next: next, owner: inner}
+		return gate.around(source, wrapper, cancel)
 	}
 }
 
@@ -72,67 +68,71 @@ func wrap(wrapper Around, next Next) Next {
 // stage while its own call is open. The wrapper's return joins that call, so a
 // continuation can never outlive or run after the wrapper that admitted it.
 type continuation struct {
-	mu      sync.Mutex
-	open    bool
-	called  bool
-	running sync.WaitGroup
-	input   SourceRevision
-	next    Next
-	owner   context.Context
+	mu       sync.Mutex
+	next     Next
+	original *continuationCall
+	owner    context.Context
 }
 
-func (c *continuation) around(wrapper Around, cancel context.CancelCauseFunc) (result Result, err error) {
+type continuationCall struct {
+	done    chan struct{}
+	failure error
+}
+
+func (c *continuation) around(source SourceRevision, wrapper Around, cancel context.CancelCauseFunc) (report Report, err error) {
 	returned := false
 	defer func() {
 		c.mu.Lock()
-		c.open = false
+		c.next = nil
+		original := c.original
 		c.mu.Unlock()
 		if !returned || err != nil {
 			cancel(err)
 		}
-		c.running.Wait()
+		if original == nil {
+			if returned && err == nil {
+				err = errors.New("buildcheck: around contract requires one continuation")
+			}
+			return
+		}
+		<-original.done
+		if original.failure != nil && !errors.Is(err, original.failure) {
+			err = errors.Join(err, original.failure)
+		}
 	}()
-	result, err = wrapper(c.owner, c.input, c.call)
+	report, err = wrapper(c.owner, source, c.call)
 	returned = true
-	return result, err
+	return report, err
 }
 
-func (c *continuation) enter(input SourceRevision) error {
+func (c *continuation) call(ctx context.Context) (_ Report, err error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.open || c.called {
-		return errors.New("buildcheck: continuation is once-only within its original call")
+	next := c.next
+	if next == nil {
+		c.mu.Unlock()
+		return Report{}, errors.New("buildcheck: continuation is once-only within its original call")
 	}
-	if input != c.input {
-		return ErrStaleRevision
+	original := &continuationCall{done: make(chan struct{})}
+	c.original, c.next = original, nil
+	c.mu.Unlock()
+	defer func() {
+		original.failure = err
+		close(original.done)
+	}()
+	if err := frame.ContextError(ctx); err != nil {
+		return Report{}, err
 	}
-	c.called = true
-	c.running.Add(1)
-	return nil
-}
-
-func (c *continuation) call(ctx context.Context, input SourceRevision) (Result, error) {
-	if err := c.enter(input); err != nil {
-		return Result{}, err
-	}
-	defer c.running.Done()
 	owned, cancel := context.WithCancelCause(ctx)
 	stop := context.AfterFunc(c.owner, func() { cancel(frame.ContextError(c.owner)) })
 	defer stop()
 	defer cancel(nil)
 	if err := frame.ContextError(c.owner); err != nil {
-		return Result{}, err
+		return Report{}, err
 	}
 	if err := frame.ContextError(owned); err != nil {
-		return Result{}, err
+		return Report{}, err
 	}
-	return c.next(owned, input)
-}
-
-func (c *continuation) continued() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.called
+	return next(owned)
 }
 
 func analyze(ctx context.Context, source SourceRevision, analyzers []framehost.Member[AnalyzerMetadata, Analyzer]) ([]Diagnostic, []string, error) {

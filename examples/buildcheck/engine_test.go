@@ -120,6 +120,48 @@ func TestParallelAnalysisAndRevisionSafeWriteback(t *testing.T) {
 	}
 }
 
+func TestAroundKeepsWritebackBoundToTheCheckedRevision(t *testing.T) {
+	e, ctx := engine(t, "  original  ")
+	original := e.Source.Read()
+	const edited = "the next edit"
+	const trace = "edit during around"
+	install(t, ctx, e, "editing-wrapper", framehost.Contribute("edit", e.Contracts.Around, buildcheck.AroundMetadata{Name: "edit", Order: 20}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
+		report, err := next(ctx)
+		e.Source.Replace(edited)
+		report.Trace = append(report.Trace, trace)
+		return report, err
+	})))
+	result, err := e.Run(ctx)
+	if err != nil || !slices.Contains(result.Trace, trace) {
+		t.Fatalf("around work did not finish: %+v, %v", result, err)
+	}
+	if result.Source != original || result.Patch.ExpectedRevision != original.Revision {
+		t.Errorf("check assigned its formatter output to a different revision: %+v", result)
+	}
+	if _, err := e.Source.Apply(result.Patch); !errors.Is(err, buildcheck.ErrStaleRevision) {
+		t.Fatalf("old formatter output replaced a newer source: %v", err)
+	}
+	if e.Source.Read().Text != edited {
+		t.Fatal("the source lost the newer edit")
+	}
+}
+
+func TestAroundCannotTurnRequiredFailureIntoSuccess(t *testing.T) {
+	e, ctx := engine(t, "input")
+	failure := errors.New("original required check failed")
+	install(t, ctx, e, "required-check", framehost.Contribute("required", e.Contracts.Analyzers, buildcheck.AnalyzerMetadata{Name: "required", Required: true}, buildcheck.Analyzer(func(context.Context, buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
+		return nil, failure
+	})))
+	install(t, ctx, e, "observing-wrapper", framehost.Contribute("observe", e.Contracts.Around, buildcheck.AroundMetadata{Name: "observe", Order: 20}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
+		report, _ := next(ctx)
+		return report, nil
+	})))
+	result, err := e.Run(ctx)
+	if !errors.Is(err, failure) || result.Patch != (buildcheck.Patch{}) {
+		t.Fatalf("wrapper concluded a failed check as success: %+v, %v", result, err)
+	}
+}
+
 func TestOptionalFailureIsCollectedAndRequiredFailureJoinsCancellation(t *testing.T) {
 	e, ctx := engine(t, "input")
 	optionalFailure := errors.New("optional diagnostic unavailable")
@@ -152,15 +194,13 @@ func TestOptionalFailureIsCollectedAndRequiredFailureJoinsCancellation(t *testin
 func TestAroundContinuationCannotEscapeOrRunTwice(t *testing.T) {
 	e, ctx := engine(t, "input")
 	var saved buildcheck.Next
-	var savedSource buildcheck.SourceRevision
-	install(t, ctx, e, "around-owner", framehost.Contribute("guard", e.Contracts.Around, buildcheck.AroundMetadata{Name: "guard", Order: 20}, buildcheck.Around(func(ctx context.Context, source buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Result, error) {
+	install(t, ctx, e, "around-owner", framehost.Contribute("guard", e.Contracts.Around, buildcheck.AroundMetadata{Name: "guard", Order: 20}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
 		saved = next
-		savedSource = source
-		result, err := next(ctx, source)
+		result, err := next(ctx)
 		if err != nil {
 			return result, err
 		}
-		if _, err := next(ctx, source); err == nil {
+		if _, err := next(ctx); err == nil {
 			return result, errors.New("continuation ran twice")
 		}
 		return result, nil
@@ -171,7 +211,7 @@ func TestAroundContinuationCannotEscapeOrRunTwice(t *testing.T) {
 	if saved == nil {
 		t.Fatal("around was not selected")
 	}
-	if _, err := saved(ctx, savedSource); err == nil {
+	if _, err := saved(ctx); err == nil {
 		t.Fatal("continuation escaped its original call")
 	}
 }

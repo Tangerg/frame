@@ -6,11 +6,15 @@ source revisions and the meaning of four independent Points:
 - Compiler passes run in an explicit phase order.
 - Analyzers run concurrently, then join before a result returns. Required
   failures cancel the batch; optional failures remain diagnostics.
-- One formatter is selected by consumer priority.
-- Around functions receive a once-only continuation over the captured remainder.
+- One formatter is selected by consumer priority. It receives the captured text
+  and returns replacement text.
+- Around functions receive the captured source and a once-only continuation of
+  that check. They decorate its report. The original continuation's failure
+  remains part of the result.
 
 All four Points are captured in one Frame Snapshot. Host.With opens one borrowed Access; each typed selection reads source, metadata and value together during its callback. The
-application's `Source.Apply` compares the original revision before writeback.
+engine attaches the checked revision to the formatter's replacement text.
+`Source.Apply` compares that revision before writeback.
 Frame protects implementation lifetimes; it does not own document revisions or
 decide whether a formatter's patch should be applied.
 

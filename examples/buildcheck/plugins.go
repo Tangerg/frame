@@ -2,7 +2,6 @@ package buildcheck
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -28,8 +27,8 @@ func StandardInstallations(contracts Contracts) ([]framehost.InstallationConfig,
 	}{
 		{"compiler", "buildcheck/compiler/1", compilerUnit(contracts.Passes)},
 		{"analysis", "buildcheck/analysis/1", analysisUnit(contracts.Analyzers)},
-		{"format", "buildcheck/format/1", formatterUnit(contracts.Formatters)},
-		{"trace", "buildcheck/trace/1", tracingUnit(contracts.Around)},
+		{"format", "buildcheck/format/2", formatterUnit(contracts.Formatters)},
+		{"trace", "buildcheck/trace/2", tracingUnit(contracts.Around)},
 	}
 	installations := make([]framehost.InstallationConfig, 0, len(definitions))
 	for _, definition := range definitions {
@@ -115,19 +114,19 @@ func formatterUnit(point framehost.Point[FormatterMetadata, Formatter]) framehos
 	trim := framehost.Offer(trimmed.Name, point)
 	identity := framehost.Offer(unchanged.Name, point)
 	return framehost.UnitSpec{ID: "format", Exports: framehost.Exports(trim, identity), Prepare: func(setup framehost.Setup) error {
-		if err := trim.Bind(setup, trimmed, Formatter(func(ctx context.Context, input SourceRevision) (Patch, error) {
+		if err := trim.Bind(setup, trimmed, Formatter(func(ctx context.Context, text string) (string, error) {
 			if err := frame.ContextError(ctx); err != nil {
-				return Patch{}, err
+				return "", err
 			}
-			return Patch{ExpectedRevision: input.Revision, Text: strings.TrimSpace(input.Text) + "\n"}, nil
+			return strings.TrimSpace(text) + "\n", nil
 		})); err != nil {
 			return err
 		}
-		return identity.Bind(setup, unchanged, Formatter(func(ctx context.Context, input SourceRevision) (Patch, error) {
+		return identity.Bind(setup, unchanged, Formatter(func(ctx context.Context, text string) (string, error) {
 			if err := frame.ContextError(ctx); err != nil {
-				return Patch{}, err
+				return "", err
 			}
-			return Patch{ExpectedRevision: input.Revision, Text: input.Text}, nil
+			return text, nil
 		}))
 	}}
 }
@@ -136,14 +135,11 @@ func tracingUnit(point framehost.Point[AroundMetadata, Around]) framehost.UnitSp
 	metadata := AroundMetadata{Name: "trace", Order: traceAroundOrder}
 	trace := framehost.Offer(metadata.Name, point)
 	return framehost.UnitSpec{ID: "trace", Exports: framehost.Exports(trace), Prepare: func(setup framehost.Setup) error {
-		return trace.Bind(setup, metadata, Around(func(ctx context.Context, input SourceRevision, next Next) (Result, error) {
-			if next == nil {
-				return Result{}, errors.New("buildcheck: continuation is required")
-			}
-			result, err := next(ctx, input)
-			result.Trace = append([]string{metadata.Name + ":enter"}, result.Trace...)
-			result.Trace = append(result.Trace, metadata.Name+":leave")
-			return result, err
+		return trace.Bind(setup, metadata, Around(func(ctx context.Context, _ SourceRevision, next Next) (Report, error) {
+			report, err := next(ctx)
+			report.Trace = append([]string{metadata.Name + ":enter"}, report.Trace...)
+			report.Trace = append(report.Trace, metadata.Name+":leave")
+			return report, err
 		}))
 	}}
 }

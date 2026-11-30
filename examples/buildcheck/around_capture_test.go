@@ -18,20 +18,20 @@ func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing
 	release := sync.OnceFunc(func() { close(resume) })
 	defer release()
 	var first atomic.Bool
-	install(t, ctx, e, "blocking-wrapper", framehost.Contribute("outer", e.Contracts.Around, buildcheck.AroundMetadata{Name: "outer", Order: -100}, buildcheck.Around(func(ctx context.Context, source buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Result, error) {
+	install(t, ctx, e, "blocking-wrapper", framehost.Contribute("outer", e.Contracts.Around, buildcheck.AroundMetadata{Name: "outer", Order: -100}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
 		if first.CompareAndSwap(false, true) {
 			close(entered)
 			select {
 			case <-resume:
 			case <-ctx.Done():
-				return buildcheck.Result{}, ctx.Err()
+				return buildcheck.Report{}, ctx.Err()
 			}
 		}
-		return next(ctx, source)
+		return next(ctx)
 	})))
 	marked := func(mark string) buildcheck.Around {
-		return func(ctx context.Context, source buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Result, error) {
-			result, err := next(ctx, source)
+		return func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
+			result, err := next(ctx)
 			result.Trace = append(result.Trace, mark)
 			return result, err
 		}

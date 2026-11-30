@@ -56,20 +56,23 @@ type Patch struct {
 	ExpectedRevision uint64 `json:"expectedRevision"`
 	Text             string `json:"text"`
 }
+type Report struct {
+	Output      string       `json:"output"`
+	Diagnostics []Diagnostic `json:"diagnostics"`
+	Failures    []string     `json:"failures"`
+	Trace       []string     `json:"trace"`
+}
 type Result struct {
-	Source      SourceRevision `json:"source"`
-	Output      string         `json:"output"`
-	Diagnostics []Diagnostic   `json:"diagnostics"`
-	Failures    []string       `json:"failures"`
-	Patch       Patch          `json:"patch"`
-	Trace       []string       `json:"trace"`
+	Source SourceRevision `json:"source"`
+	Report
+	Patch Patch `json:"patch"`
 }
 
 type CompilerPass func(context.Context, string) (string, error)
 type Analyzer func(context.Context, SourceRevision) ([]Diagnostic, error)
-type Formatter func(context.Context, SourceRevision) (Patch, error)
-type Next func(context.Context, SourceRevision) (Result, error)
-type Around func(context.Context, SourceRevision, Next) (Result, error)
+type Formatter func(context.Context, string) (string, error)
+type Next func(context.Context) (Report, error)
+type Around func(context.Context, SourceRevision, Next) (Report, error)
 
 type PassMetadata struct {
 	Stage string `json:"stage"`
@@ -106,10 +109,10 @@ func NewContracts() (Contracts, error) {
 	if err != nil {
 		return contracts, err
 	}
-	contracts.Formatters, err = framehost.NewPoint[FormatterMetadata, Formatter]("build.formatters", "1")
+	contracts.Formatters, err = framehost.NewPoint[FormatterMetadata, Formatter]("build.formatters", "2")
 	if err != nil {
 		return contracts, err
 	}
-	contracts.Around, err = framehost.NewPoint[AroundMetadata, Around]("build.around", "1")
+	contracts.Around, err = framehost.NewPoint[AroundMetadata, Around]("build.around", "2")
 	return contracts, err
 }

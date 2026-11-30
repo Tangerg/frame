@@ -18,8 +18,8 @@ func TestAroundPanicCancelsAndJoinsOriginalContinuation(t *testing.T) {
 		defer close(finished)
 		return "", context.Cause(ctx)
 	})
-	wrapper := Around(func(ctx context.Context, source SourceRevision, next Next) (Result, error) {
-		go func() { _, _ = next(ctx, source) }()
+	wrapper := Around(func(ctx context.Context, _ SourceRevision, next Next) (Report, error) {
+		go func() { _, _ = next(ctx) }()
 		<-entered
 		panic("failed wrapper")
 	})

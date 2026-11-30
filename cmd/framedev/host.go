@@ -27,7 +27,6 @@ type development struct {
 	host              framehost.Host
 	store             sqlite.Store
 	bridge            *browser.Bridge
-	source            *moduleSource
 	build             authorBuild
 	node, realmScript string
 	origin            string
@@ -91,8 +90,9 @@ func openDevelopment(config options) (_ *development, returned error) {
 		}
 	}()
 	origin := "http://" + listener.Addr().String()
-	source := &moduleSource{content: make(map[value.Digest]moduleContent)}
-	bridge, err := browser.NewBridge(browser.BridgeConfig{Host: host, Store: store, Source: source, Points: []framehost.ContractRef{contracts.Converters.Ref(), contracts.Validators.Ref()}, PublicConfiguration: func(context.Context, framehost.Setup) ([]byte, error) {
+	d := &development{host: host, store: store, build: authorBuild{directory: config.author, state: config.state, npm: config.npm, diagnostics: config.diagnostics}, node: config.node, realmScript: config.realmScript, origin: origin, emit: config.emit, served: make(chan struct{})}
+	modules := browserauthor.NewModuleSource(installationID, d.currentArtifact)
+	bridge, err := browser.NewBridge(browser.BridgeConfig{Host: host, Store: store, Source: modules, Points: []framehost.ContractRef{contracts.Converters.Ref(), contracts.Validators.Ref()}, PublicConfiguration: func(context.Context, framehost.Setup) ([]byte, error) {
 		return json.Marshal(browserauthor.SourceConfiguration{DocumentBase: origin + "/documents/"})
 	}})
 	if err != nil {
@@ -101,17 +101,26 @@ func openDevelopment(config options) (_ *development, returned error) {
 	if err := host.RegisterDriver(bridge); err != nil {
 		return nil, err
 	}
-	owner, cancel := context.WithCancel(context.Background())
-	d := &development{host: host, store: store, bridge: bridge, source: source, build: authorBuild{directory: config.author, state: config.state, npm: config.npm, diagnostics: config.diagnostics}, node: config.node, realmScript: config.realmScript, origin: origin, owner: owner, cancel: cancel, emit: config.emit, served: make(chan struct{})}
-	d.server = &http.Server{Handler: d.routes(), ReadHeaderTimeout: 5 * time.Second}
+	d.bridge = bridge
+	d.owner, d.cancel = context.WithCancel(context.Background())
+	d.server = &http.Server{Handler: d.routes(modules), ReadHeaderTimeout: 5 * time.Second}
 	go func() { d.serveError = d.server.Serve(listener); close(d.served) }()
 	return d, nil
 }
 
-func (d *development) routes() http.Handler {
+func (d *development) currentArtifact() browserauthor.Artifact {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.realm == nil {
+		return browserauthor.Artifact{}
+	}
+	return d.realm.artifact
+}
+
+func (d *development) routes(modules browserauthor.ModuleSource) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle(http.MethodPost+" "+browserauthor.ControlPath, d.bridge.Handler())
-	mux.Handle("GET /modules/", d.source)
+	modules.Mount(mux)
 	mux.HandleFunc("GET /documents/hello.md", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, sampleDocument) })
 	application := func(next func(http.ResponseWriter, *http.Request, *realmProcess)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -127,7 +136,7 @@ func (d *development) routes() http.Handler {
 	}
 	activate := browserauthor.ActivationHTTP()
 	mux.HandleFunc(activate.Method+" "+activate.Path, application(func(w http.ResponseWriter, r *http.Request, realm *realmProcess) {
-		browserauthor.Activate(w, r, d.host, realm.credentials.Realm.HostRealm(), realm.release)
+		browserauthor.Activate(w, r, d.host, realm.credentials.Realm.HostRealm(), realm.release())
 	}))
 	seal := browserauthor.SealHTTP()
 	mux.HandleFunc(seal.Method+" "+seal.Path, application(func(w http.ResponseWriter, r *http.Request, realm *realmProcess) {

@@ -81,7 +81,7 @@ func (e *realmRefusal) Error() string { return e.message }
 // process Wait never substitutes for that Runtime's Host release proofs.
 type realmProcess struct {
 	credentials  browser.Credentials
-	release      framehost.ReleaseRef
+	artifact     browserauthor.Artifact
 	directory    string
 	clientDigest value.Digest
 	input        io.WriteCloser
@@ -128,7 +128,7 @@ func startRealm(node, script string, candidate candidate, initial bootstrap, dia
 	}
 	_ = writer.Close()
 	p := &realmProcess{
-		credentials: initial.Credentials, release: framehost.ReleaseRef{InstallationID: installationID, Release: candidate.plugin.Revision()},
+		credentials: initial.Credentials, artifact: candidate.artifact,
 		directory: candidate.directory, clientDigest: candidate.clientDigest, input: input,
 		pending: make(map[uint32]pendingRequest), waited: make(chan struct{}), readDone: make(chan struct{}),
 	}
@@ -139,6 +139,10 @@ func startRealm(node, script string, candidate candidate, initial bootstrap, dia
 		return p, err
 	}
 	return p, nil
+}
+
+func (p *realmProcess) release() framehost.ReleaseRef {
+	return framehost.ReleaseRef{InstallationID: installationID, Release: p.artifact.Release()}
 }
 
 func (p *realmProcess) read(output *os.File) {

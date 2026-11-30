@@ -154,18 +154,18 @@ func (d *development) performReload(op *reloadOperation, expected framehost.Inst
 			returned = errors.Join(returned, os.RemoveAll(next.directory))
 		}
 	}()
+	release := next.artifact.Release()
 	op.mu.Lock()
-	op.view.Release = next.plugin.Revision()
+	op.view.Release = release
 	op.mu.Unlock()
-	desired := framehost.InstallationConfig{ID: installationID, Plugin: next.plugin, Configuration: expected.Configuration, Enabled: true}
-	sameRelease := installed && expected.Release == next.plugin.Revision()
+	desired := framehost.InstallationConfig{ID: installationID, Plugin: next.artifact.Plugin(), Configuration: expected.Configuration, Enabled: true}
+	sameRelease := installed && expected.Release == release
 	var originals []string
 	for _, observation := range d.host.Observations() {
 		if observation.Source.InstallationID == installationID && observation.Source.Release == expected.Release {
 			originals = append(originals, observation.ID)
 		}
 	}
-	d.source.add(next)
 	op.report(updating, nil)
 	if installed {
 		err = d.host.Update(d.owner, expected, desired)
@@ -174,12 +174,9 @@ func (d *development) performReload(op *reloadOperation, expected framehost.Inst
 	}
 	op.observeCommit(err)
 	if err != nil {
-		if framehost.InstallationConclusion(err) == framehost.NotCommitted && !sameRelease {
-			d.source.remove(next.plugin.Revision())
-		}
 		return fail(commitPhase(err), err)
 	}
-	if sameRelease && expected.Enabled && oldRealm != nil && oldRealm.release.Release == expected.Release && oldRealm.matches(next.clientDigest) {
+	if sameRelease && expected.Enabled && oldRealm != nil && oldRealm.artifact.Release() == expected.Release && oldRealm.matches(next.clientDigest) {
 		op.report(unchanged, nil)
 		return nil
 	}
@@ -194,15 +191,15 @@ func (d *development) performReload(op *reloadOperation, expected framehost.Inst
 			return fail(retirementFailed, errors.Join(frame.ErrUnconfirmedRelease, err))
 		}
 		retirementDiagnostic = err
+		d.mu.Lock()
+		d.realm = nil
+		d.mu.Unlock()
 	}
 	op.report(retiring, nil)
 	for _, original := range originals {
 		if err := d.host.WaitInstanceRetired(d.owner, original); err != nil {
 			return fail(retirementFailed, errors.Join(frame.ErrUnconfirmedRelease, retirementDiagnostic, err))
 		}
-	}
-	if installed && !sameRelease {
-		d.source.remove(expected.Release)
 	}
 	op.report(preparing, nil)
 	realm, err := d.openRealm(next)

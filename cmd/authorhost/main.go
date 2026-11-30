@@ -31,7 +31,6 @@ import (
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/sqlite"
-	"github.com/Tangerg/frame/value"
 )
 
 type ActivityView struct {
@@ -40,18 +39,6 @@ type ActivityView struct {
 }
 
 const activityPath = "/activity"
-
-type moduleSource struct {
-	release value.Digest
-	digest  value.Digest
-}
-
-func (s moduleSource) Module(_ context.Context, binding framehost.UnitBinding) (browser.Artifact, error) {
-	if binding.Source.InstallationID != installationID || binding.Source.Release != s.release {
-		return browser.Artifact{}, framehost.ErrStaleBinding
-	}
-	return browser.Artifact{Path: "/plugin.mjs", Digest: s.digest}, nil
-}
 
 const (
 	installationID    = framehost.InstallationID("author")
@@ -117,7 +104,8 @@ func serve(state string, contracts document.Contracts, author browserauthor.Arti
 	}
 	defer listener.Close()
 	origin := "http://" + listener.Addr().String()
-	bridge, err := browser.NewBridge(browser.BridgeConfig{Host: host, Store: store, Source: moduleSource{release: author.Plugin.Revision(), digest: value.Hash(author.Module)}, Points: []framehost.ContractRef{contracts.Converters.Ref(), contracts.Validators.Ref()}, PublicConfiguration: func(context.Context, framehost.Setup) ([]byte, error) {
+	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return author })
+	bridge, err := browser.NewBridge(browser.BridgeConfig{Host: host, Store: store, Source: modules, Points: []framehost.ContractRef{contracts.Converters.Ref(), contracts.Validators.Ref()}, PublicConfiguration: func(context.Context, framehost.Setup) ([]byte, error) {
 		return json.Marshal(browserauthor.SourceConfiguration{DocumentBase: origin + "/documents/"})
 	}})
 	if err != nil {
@@ -126,14 +114,16 @@ func serve(state string, contracts document.Contracts, author browserauthor.Arti
 	if err := host.RegisterDriver(bridge); err != nil {
 		return err
 	}
-	if _, err := host.Install(context.Background(), framehost.InstallationConfig{ID: installationID, Plugin: author.Plugin, Enabled: true}); err != nil {
+	installed, err := host.Install(context.Background(), framehost.InstallationConfig{ID: installationID, Plugin: author.Plugin(), Enabled: true})
+	if err != nil {
 		return err
 	}
 	credentials, err := bridge.OpenRealm(context.Background(), rand.Text(), resumeToken())
 	if err != nil {
 		return err
 	}
-	server := &http.Server{Handler: routes(host, bridge, author, credentials), ReadHeaderTimeout: readHeaderTimeout}
+	release := framehost.ReleaseRef{InstallationID: installed.ID, Release: installed.Release}
+	server := &http.Server{Handler: routes(host, bridge, modules, release, credentials), ReadHeaderTimeout: readHeaderTimeout}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	if err := json.NewEncoder(os.Stdout).Encode(browserauthor.Bootstrap{Origin: origin, Credentials: credentials}); err != nil {
@@ -161,14 +151,11 @@ func closeHost(host framehost.Host) error {
 	return err
 }
 
-func routes(host framehost.Host, bridge *browser.Bridge, author browserauthor.Artifact, credentials browser.Credentials) http.Handler {
+func routes(host framehost.Host, bridge *browser.Bridge, modules browserauthor.ModuleSource, release framehost.ReleaseRef, credentials browser.Credentials) http.Handler {
 	var activity activity
 	mux := http.NewServeMux()
 	mux.Handle(http.MethodPost+" "+browserauthor.ControlPath, bridge.Handler())
-	mux.HandleFunc("GET /plugin.mjs", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/javascript")
-		_, _ = w.Write(author.Module)
-	})
+	modules.Mount(mux)
 	mux.HandleFunc("GET /documents/hello.md", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "# Public author\nOriginal source.\n")
 	})
@@ -186,7 +173,7 @@ func routes(host framehost.Host, bridge *browser.Bridge, author browserauthor.Ar
 		}
 	}
 	mux.HandleFunc(activationHTTP.Method+" "+activationHTTP.Path, application(func(w http.ResponseWriter, r *http.Request) {
-		browserauthor.Activate(w, r, host, credentials.Realm.HostRealm(), framehost.ReleaseRef{InstallationID: installationID, Release: author.Plugin.Revision()})
+		browserauthor.Activate(w, r, host, credentials.Realm.HostRealm(), release)
 	}))
 	mux.HandleFunc(sealRealmHTTP.Method+" "+sealRealmHTTP.Path, application(func(w http.ResponseWriter, r *http.Request) {
 		browserauthor.Seal(w, r, bridge, credentials.Token)

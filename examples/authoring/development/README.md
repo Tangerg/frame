@@ -65,8 +65,7 @@ trusted Realm program.
    original record remains the expected value for `Host.Update`; a later read
    cannot silently replace it after another owner changes the installation.
 2. The build writes to a private candidate directory. Frame derives the release
-   identity from the captured plugin declaration and module. The Bridge serves
-   those exact module bytes at their digest-addressed URL. The Realm loads its
+   identity from the captured plugin declaration and module. The Realm loads its
    client from that same private build directory.
 3. `Host.Update` checks and commits against the original record, retaining its
    configuration. A refusal leaves the prior Realm intact. If the release and
@@ -75,15 +74,16 @@ trusted Realm program.
    same installed release.
 4. The original client closes its conversion tasks, seals its Realm, joins
    Runtime cleanup and delivers its release proofs. The application records that
-   acknowledgement and joins the original Node child's `Cmd.Wait`. A diagnostic
-   from that wait remains attached to the completed retirement.
-5. The application joins each captured instance through `WaitInstanceRetired`
-   and removes its retired module content. The Host owns installation and
-   retirement; other installations and shared providers remain separately owned.
+   acknowledgement, joins the original Node child's `Cmd.Wait` and stops serving
+   the retired Realm's artifact. A diagnostic from that wait stays attached to
+   the completed retirement.
+5. The application joins each captured instance through `WaitInstanceRetired`.
+   The Host owns installation and retirement, including shared-provider holds.
 6. After the old identities retire, a fresh authenticated Realm prepares the
-   converter and validator through the existing author activation API. One real
-   `ConversionTask` acquires, calls and releases them. Only that successful result
-   produces `callable`.
+   converter and validator through the existing author activation API. The module
+   source serves the captured bytes at a release-addressed URL, and the Runtime
+   checks their content digest. One real `ConversionTask` acquires, calls and
+   releases the capabilities. Only that successful result produces `callable`.
 
 The application operation owns the build/update continuation. Its completion
 channel is an observation handle: cancelling one wait leaves the same operation

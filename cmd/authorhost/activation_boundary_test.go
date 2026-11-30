@@ -13,7 +13,6 @@ import (
 	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/sqlite"
-	"github.com/Tangerg/frame/value"
 )
 
 func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T) {
@@ -55,19 +54,11 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 					t.Error(err)
 				}
 			})
-			module := []byte("author fixture module")
-			plugin, err := framehost.Define(framehost.Definition{
-				Revision: value.Hash(module),
-				Units: []framehost.Unit{{
-					Declaration: framehost.UnitDeclaration{ID: "view", Profile: framehost.BrowserJS},
-				}},
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			author := authorFixture(t)
+			modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return author })
 			bridge, err := browser.NewBridge(browser.BridgeConfig{
 				Host: host, Store: store,
-				Source: moduleSource{release: plugin.Revision(), digest: value.Hash(module)},
+				Source: modules,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -75,9 +66,10 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 			if err := host.RegisterDriver(bridge); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := host.Install(ctx, framehost.InstallationConfig{
-				ID: installationID, Plugin: plugin, Enabled: true,
-			}); err != nil {
+			installed, err := host.Install(ctx, framehost.InstallationConfig{
+				ID: installationID, Plugin: author.Plugin(), Enabled: true,
+			})
+			if err != nil {
 				t.Fatal(err)
 			}
 			credentials, err := bridge.OpenRealm(ctx, "audit-client", "0123456789abcdef0123456789abcdef")
@@ -89,7 +81,7 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 					t.Error(err)
 				}
 			})
-			handler := routes(host, bridge, browserauthor.Artifact{Plugin: plugin, Module: module}, credentials)
+			handler := routes(host, bridge, modules, installed.Unit("view").ReleaseRef, credentials)
 			requestContext, cancelRequest := context.WithCancel(ctx)
 			defer cancelRequest()
 			request := httptest.NewRequestWithContext(

@@ -26,9 +26,13 @@ type Unit struct {
 }
 
 type Artifact struct {
-	Plugin *host.Plugin
-	Module []byte
+	plugin       host.Plugin
+	module       string
+	moduleDigest value.Digest
 }
+
+func (a Artifact) Release() value.Digest { return a.plugin.Revision() }
+func (a Artifact) Plugin() *host.Plugin  { return new(a.plugin) }
 
 func ReadArtifact(declarationPath, modulePath string) (Artifact, error) {
 	declaration, err := ReadFile(declarationPath, maxDeclarationBytes)
@@ -57,7 +61,7 @@ func ReadArtifact(declarationPath, modulePath string) (Artifact, error) {
 	if err != nil {
 		return Artifact{}, err
 	}
-	return Artifact{Plugin: plugin, Module: module}, nil
+	return Artifact{plugin: *plugin, module: string(module), moduleDigest: value.Hash(module)}, nil
 }
 
 func ReadFile(path string, limit int64) ([]byte, error) {

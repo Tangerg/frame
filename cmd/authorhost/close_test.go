@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,8 +15,25 @@ import (
 	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/sqlite"
-	"github.com/Tangerg/frame/value"
 )
+
+func authorFixture(t *testing.T) browserauthor.Artifact {
+	t.Helper()
+	directory := t.TempDir()
+	declaration := filepath.Join(directory, "units.json")
+	module := filepath.Join(directory, "plugin.mjs")
+	if err := os.WriteFile(declaration, []byte(`{"units":[{"id":"view","imports":[],"exports":[]}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(module, []byte("export const units = [{id: 'view', imports: {}, exports: {}}];\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	artifact, err := browserauthor.ReadArtifact(declaration, module)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return artifact
+}
 
 func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), closeTimeout)
@@ -39,19 +57,17 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 			t.Error(err)
 		}
 	})
-	module := []byte("author fixture module")
-	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash(module), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "view", Profile: framehost.BrowserJS}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	bridge, err := browser.NewBridge(browser.BridgeConfig{Host: host, Store: store, Source: moduleSource{release: plugin.Revision(), digest: value.Hash(module)}})
+	author := authorFixture(t)
+	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return author })
+	bridge, err := browser.NewBridge(browser.BridgeConfig{Host: host, Store: store, Source: modules})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := host.RegisterDriver(bridge); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := host.Install(ctx, framehost.InstallationConfig{ID: installationID, Plugin: plugin, Enabled: true}); err != nil {
+	installed, err := host.Install(ctx, framehost.InstallationConfig{ID: installationID, Plugin: author.Plugin(), Enabled: true})
+	if err != nil {
 		t.Fatal(err)
 	}
 	credentials, err := bridge.OpenRealm(ctx, "author-client", "0123456789abcdef0123456789abcdef")
@@ -67,7 +83,8 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := routes(host, bridge, browserauthor.Artifact{Plugin: plugin, Module: module}, credentials)
+	view := installed.Unit("view")
+	handler := routes(host, bridge, modules, view.ReleaseRef, credentials)
 	for _, token := range []string{"", other.Token} {
 		request := httptest.NewRequestWithContext(ctx, http.MethodPost, sealRealmHTTP.Path, strings.NewReader("{}"))
 		request.Header.Set("Authorization", "Bearer "+token)
@@ -145,7 +162,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	if err != nil || len(dependencies) != 0 {
 		t.Fatalf("sealed plan retained dependencies: %+v %v", dependencies, err)
 	}
-	_, err = host.ActivateUnit(ctx, credentials.Realm.HostRealm(), framehost.UnitRef{InstallationID: installationID, Release: plugin.Revision(), UnitID: "view"})
+	_, err = host.ActivateUnit(ctx, credentials.Realm.HostRealm(), view)
 	if !errors.Is(err, framehost.ErrFenced) {
 		t.Fatalf("sealed Realm admitted another activation: %v", err)
 	}

@@ -7,13 +7,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sync"
 
-	"github.com/Tangerg/frame/browser"
 	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/internal/localfile"
@@ -27,14 +24,8 @@ const (
 	clientFile     = "client.mjs"
 )
 
-type moduleContent struct {
-	body   []byte
-	digest value.Digest
-}
-
 type candidate struct {
-	plugin       *framehost.Plugin
-	module       moduleContent
+	artifact     browserauthor.Artifact
 	clientDigest value.Digest
 	directory    string
 }
@@ -48,8 +39,7 @@ func captureCandidate(directory string) (candidate, error) {
 	if err != nil {
 		return candidate{}, err
 	}
-	return candidate{plugin: artifact.Plugin, module: moduleContent{artifact.Module, value.Hash(artifact.Module)},
-		clientDigest: value.Hash(client), directory: directory}, nil
+	return candidate{artifact: artifact, clientDigest: value.Hash(client), directory: directory}, nil
 }
 
 type authorBuild struct {
@@ -111,55 +101,6 @@ func sourceRevision(directory string) (value.Digest, error) {
 		}
 	}
 	return value.DigestOf([sha256.Size]byte(digest.Sum(nil))), nil
-}
-
-// The source stores immutable distribution content; it never owns instance state.
-type moduleSource struct {
-	mu      sync.Mutex
-	content map[value.Digest]moduleContent
-}
-
-func (s *moduleSource) add(value candidate) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.content[value.plugin.Revision()] = value.module
-}
-
-func (s *moduleSource) remove(release value.Digest) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.content, release)
-}
-
-func (s *moduleSource) Module(_ context.Context, binding framehost.UnitBinding) (browser.Artifact, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	module, ok := s.content[binding.Source.Release]
-	if !ok || binding.Source.InstallationID != installationID {
-		return browser.Artifact{}, framehost.ErrStaleBinding
-	}
-	return browser.Artifact{Path: modulePath(module.digest), Digest: module.digest}, nil
-}
-
-func modulePath(digest value.Digest) string { return "/modules/" + digest.String() + ".mjs" }
-
-func (s *moduleSource) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	var module []byte
-	for _, item := range s.content {
-		if modulePath(item.digest) == r.URL.Path {
-			module = item.body
-			break
-		}
-	}
-	s.mu.Unlock()
-	if module == nil {
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Content-Type", "text/javascript")
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	_, _ = w.Write(module)
 }
 
 func freshState(path string) (string, error) {

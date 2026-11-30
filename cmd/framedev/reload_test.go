@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/value"
 )
@@ -75,7 +77,7 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 			t.Error(err)
 		}
 	})
-	expected, err := host.Install(t.Context(), framehost.InstallationConfig{ID: installationID, Plugin: captured.plugin, Enabled: true})
+	expected, err := host.Install(t.Context(), framehost.InstallationConfig{ID: installationID, Plugin: captured.artifact.Plugin(), Enabled: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,8 +112,7 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	}
 	originalRealm := &realmProcess{readError: errors.New("unexpected retirement dispatch")}
 	d := &development{host: host, owner: t.Context(), realm: originalRealm,
-		source: &moduleSource{content: make(map[value.Digest]moduleContent)},
-		build:  authorBuild{directory: directory, state: t.TempDir(), npm: npm, diagnostics: gate}, emit: func(event) {}}
+		build: authorBuild{directory: directory, state: t.TempDir(), npm: npm, diagnostics: gate}, emit: func(event) {}}
 	operation, started, err := d.reload()
 	if err != nil || !started {
 		t.Fatal(err)
@@ -129,7 +130,7 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	}
 	// An independent owner changed configuration while this build was in flight.
 	changed := []byte("new application configuration")
-	if err := host.Update(t.Context(), expected, framehost.InstallationConfig{ID: installationID, Plugin: captured.plugin, Configuration: changed, Enabled: true}); err != nil {
+	if err := host.Update(t.Context(), expected, framehost.InstallationConfig{ID: installationID, Plugin: captured.artifact.Plugin(), Configuration: changed, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	release()
@@ -159,23 +160,42 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 
 func TestCandidateAndServedModuleRemainImmutableAfterOutputChanges(t *testing.T) {
 	directory, _, captured := candidateFixture(t)
-	original := string(captured.module.body)
-	if err := os.WriteFile(filepath.Join(directory, "dist", moduleFile), []byte("changed after capture"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if string(captured.module.body) != original || captured.module.digest != value.Hash([]byte(original)) {
-		t.Fatal("build output changed an already captured candidate")
-	}
-	source := &moduleSource{content: make(map[value.Digest]moduleContent)}
-	source.add(captured)
-	artifact, err := source.Module(t.Context(), framehost.UnitBinding{Source: framehost.UnitRef{InstallationID: installationID, Release: captured.plugin.Revision(), UnitID: "converter"}})
+	module := filepath.Join(directory, "dist", moduleFile)
+	original, err := os.ReadFile(module)
 	if err != nil {
 		t.Fatal(err)
 	}
+	release := captured.artifact.Release()
+	plugin := captured.artifact.Plugin()
+	*plugin = framehost.Plugin{}
+	if err := os.WriteFile(module, []byte("changed after capture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if captured.artifact.Plugin().Revision() != release {
+		t.Fatal("an installation copy changed the captured release")
+	}
+	d := &development{realm: &realmProcess{artifact: captured.artifact}}
+	modules := browserauthor.NewModuleSource(installationID, d.currentArtifact)
+	binding := framehost.UnitBinding{Source: framehost.UnitRef{InstallationID: installationID, Release: release, UnitID: "converter"}}
+	artifact, err := modules.Module(t.Context(), binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	modules.Mount(mux)
 	response := httptest.NewRecorder()
-	source.ServeHTTP(response, httptest.NewRequest("GET", artifact.Path, nil))
-	if response.Code != 200 || response.Body.String() != original {
-		t.Fatal("an immutable artifact URL served replacement build output")
+	mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, artifact.Path, nil))
+	if response.Code != http.StatusOK || response.Body.String() != string(original) || artifact.Digest != value.Hash(original) {
+		t.Fatal("the artifact URL and digest diverged from the captured module")
+	}
+	d.realm = nil
+	if _, err := modules.Module(t.Context(), binding); !errors.Is(err, framehost.ErrStaleBinding) {
+		t.Fatalf("retired Realm still grants its module: %v", err)
+	}
+	response = httptest.NewRecorder()
+	mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, artifact.Path, nil))
+	if response.Code != http.StatusNotFound {
+		t.Fatal("a retired development Realm still serves its module")
 	}
 }
 

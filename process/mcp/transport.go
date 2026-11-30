@@ -21,7 +21,7 @@ import (
 // initialization; servers may log it but grant nothing from it.
 var clientImplementation = sdk.Implementation{Name: "frame", Version: "1"}
 
-func connect(ctx context.Context, channel io.ReadWriteCloser, maximum int, configure func(*sdk.Client) error) (*sdk.ClientSession, error) {
+func connect(ctx context.Context, channel io.ReadWriteCloser, maximum int, configure func(*sdk.Client)) (*sdk.ClientSession, error) {
 	transport, err := NewTransport(channel, maximum)
 	if err != nil {
 		return nil, err
@@ -32,9 +32,7 @@ func connect(ctx context.Context, channel io.ReadWriteCloser, maximum int, confi
 		MultiRoundTrip: &sdk.MultiRoundTripOptions{Disabled: true},
 	})
 	if configure != nil {
-		if err := configure(client); err != nil {
-			return nil, err
-		}
+		configure(client)
 	}
 	session, err := client.Connect(ctx, toolResultTransport{transport}, nil)
 	if err != nil {
@@ -55,9 +53,22 @@ func connect(ctx context.Context, channel io.ReadWriteCloser, maximum int, confi
 // [process.Connection.Connect], so its methods and handlers get the same
 // admission as [Tools]. Transport neither launches nor releases the process:
 // closing it closes the attached stream, and the driver alone establishes exit.
-type Transport struct {
+type Transport struct{ attachment *streamAttachment }
+
+// Copies of a Transport share the transfer. Two SDK connections would start
+// two independent readers on the same original stream.
+type streamAttachment struct {
+	mu      sync.Mutex
 	channel io.ReadWriteCloser
 	maximum int
+}
+
+func (a *streamAttachment) take() io.ReadWriteCloser {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	channel := a.channel
+	a.channel = nil
+	return channel
 }
 
 // NewTransport binds the attached channel to the frame budget the driver passed
@@ -66,14 +77,25 @@ func NewTransport(channel io.ReadWriteCloser, maxFrameBytes int) (*Transport, er
 	if framevalue.IsNil(channel) || maxFrameBytes <= 0 {
 		return nil, fmt.Errorf("%w: transport requires an attached channel and a positive frame budget", frame.ErrInvalid)
 	}
-	return &Transport{channel: channel, maximum: maxFrameBytes}, nil
+	return &Transport{attachment: &streamAttachment{channel: channel, maximum: maxFrameBytes}}, nil
 }
 
 const sdkFrameLimitDisabled = -1
 
 func (t *Transport) Connect(ctx context.Context) (sdk.Connection, error) {
-	writer := &frameWriter{channel: t.channel, maximum: t.maximum}
-	transport := &sdk.IOTransport{Reader: newFrameReader(t.channel, t.maximum), Writer: writer, MaxLineLength: sdkFrameLimitDisabled}
+	if err := frame.ContextError(ctx); err != nil {
+		return nil, err
+	}
+	if t == nil || t.attachment == nil {
+		return nil, frame.ErrInvalid
+	}
+	channel := t.attachment.take()
+	if channel == nil {
+		return nil, fmt.Errorf("%w: MCP stream was already attached", frame.ErrClosed)
+	}
+	maximum := t.attachment.maximum
+	writer := &frameWriter{channel: channel, maximum: maximum}
+	transport := &sdk.IOTransport{Reader: newFrameReader(channel, maximum), Writer: writer, MaxLineLength: sdkFrameLimitDisabled}
 	return transport.Connect(ctx)
 }
 

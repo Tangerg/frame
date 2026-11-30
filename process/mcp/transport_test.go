@@ -52,6 +52,63 @@ func TestTransportRequiresChannelAndBudget(t *testing.T) {
 	}
 }
 
+func TestTransportTransfersItsAttachedStreamOnce(t *testing.T) {
+	attached, other := net.Pipe()
+	defer other.Close()
+	transport := mustTransport(t, attached, 256)
+	copied := *transport
+	original, err := transport.Connect(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer original.Close()
+	if duplicate, err := copied.Connect(t.Context()); !errors.Is(err, frame.ErrClosed) || duplicate != nil {
+		if duplicate != nil {
+			defer duplicate.Close()
+		}
+		t.Fatalf("a copy added another SDK reader to the original stream: %v", err)
+	}
+	written := make(chan error, 1)
+	go func() {
+		_, err := io.WriteString(other, `{"jsonrpc":"2.0","id":1,"method":"ping"}`+"\n")
+		written <- err
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if _, err := original.Read(ctx); err != nil {
+		t.Fatalf("the original SDK reader lost its attachment: %v", err)
+	}
+	if err := <-written; err != nil {
+		t.Fatal(err)
+	}
+	if err := original.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := transport.Connect(t.Context()); !errors.Is(err, frame.ErrClosed) {
+		t.Fatalf("closed session's stream was offered again: %v", err)
+	}
+}
+
+func TestCanceledConnectLeavesItsUnclaimedAttachment(t *testing.T) {
+	attached, other := net.Pipe()
+	defer attached.Close()
+	defer other.Close()
+	transport := mustTransport(t, attached, 256)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if session, err := transport.Connect(ctx); !errors.Is(err, context.Canceled) || session != nil {
+		if session != nil {
+			defer session.Close()
+		}
+		t.Fatalf("canceled connect claimed the original stream: %v", err)
+	}
+	session, err := transport.Connect(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+}
+
 func TestInboundFrameBudgetIsIndependentOfEarlierFramesAndReadBoundaries(t *testing.T) {
 	const maximum = 256
 	small := `{"jsonrpc":"2.0","id":1,"method":"ping"}` + "\n"

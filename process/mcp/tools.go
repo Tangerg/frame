@@ -95,9 +95,8 @@ type toolsConnection struct {
 }
 
 func (c *toolsConnection) Connect(ctx context.Context, channel io.ReadWriteCloser) ([]framehost.ExportValue, error) {
-	session, err := connect(ctx, channel, c.maxFrameBytes, func(client *sdk.Client) error {
+	session, err := connect(ctx, channel, c.maxFrameBytes, func(client *sdk.Client) {
 		client.AddSendingMiddleware(c.admitCatalogRequests)
-		return nil
 	})
 	if err != nil {
 		return nil, err

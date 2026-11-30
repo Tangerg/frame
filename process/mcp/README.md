@@ -145,8 +145,9 @@ func (c *connection) Connect(ctx context.Context, channel io.ReadWriteCloser) ([
 }
 ```
 
-The transport owns only the stream. Closing the session closes the attached
-channel; the driver still owns launch, attachment and exit proof, and the host
-protocol still owns its business outcomes.
+Each transport transfers its original stream to one SDK session. Copies share
+that transfer. Cancellation before transfer leaves the stream available.
+Closing the session closes its attached channel. The driver owns launch and
+exit proof, and the host protocol owns its business outcomes.
 
 The standard tools profile supports unary calls. Frame streaming methods and reverse imports require another protocol. MCP prompts, resource browsing, multi-round elicitation and network transports are outside this profile. List-change notifications do not grant methods or change an approved Frame binding. See the [MCP tools specification](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) and the [executable integration test](tools_test.go).

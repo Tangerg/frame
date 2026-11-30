@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -426,8 +427,18 @@ func TestJournalContainsNoEnvironmentSecrets(t *testing.T) {
 	request := launchFixture(t, client, "secret", 1, t.TempDir())
 	request.CredentialRevision = "credential-1"
 	request.Env = append(request.Env, "FRAME_TEST_PRIVATE_TOKEN=must-not-be-persisted")
-	if _, err := client.Launch(ctx, request); err != nil {
+	original, err := client.Launch(ctx, request)
+	if err != nil {
 		t.Fatal(err)
+	}
+	changed := request
+	changed.Env = slices.Clone(request.Env)
+	changed.Env[len(changed.Env)-1] = "FRAME_TEST_PRIVATE_TOKEN=changed"
+	if _, err := client.Launch(ctx, changed); !errors.Is(err, ErrConflict) {
+		t.Fatalf("live launch accepted changed credentials: %v", err)
+	}
+	if replay, err := client.Launch(ctx, request); err != nil || replay.PID != original.PID {
+		t.Fatalf("exact replay lost its original child: %+v %v", replay, err)
 	}
 	if _, err := client.CloseAttempt(ctx, request.AttemptRef); err != nil {
 		t.Fatal(err)

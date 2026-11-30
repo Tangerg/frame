@@ -134,9 +134,8 @@ type process struct {
 	stdout     io.ReadCloser
 	attachment *attachment
 
-	closeState  processCloseState
-	environment []string
-	done        chan struct{}
+	closeState processCloseState
+	done       chan struct{}
 }
 
 const (
@@ -408,7 +407,7 @@ func spawn(path string, request LaunchRequest, cgroupRoot string) (*process, str
 		}
 		return nil, "process creation failed", err
 	}
-	live := &process{command: command, cgroup: group, kill: func() error { return terminateProcess(command.Process) }, stdin: stdin, stdout: stdout, environment: slices.Clone(request.Env), done: make(chan struct{})}
+	live := &process{command: command, cgroup: group, kill: func() error { return terminateProcess(command.Process) }, stdin: stdin, stdout: stdout, done: make(chan struct{})}
 	if group != nil {
 		live.kill = group.kill
 	}
@@ -423,7 +422,7 @@ func (s *Server) replayLaunch(request LaunchRequest, digest framevalue.Digest) (
 	if old.RequestDigest != digest {
 		return Observation{}, true, ErrConflict
 	}
-	if live := s.processes[request.AttemptID]; live != nil && !slices.Equal(live.environment, request.Env) {
+	if live := s.processes[request.AttemptID]; live != nil && !slices.Equal(live.command.Env, request.Env) {
 		return Observation{}, true, ErrConflict
 	}
 	observation, err := s.inspect(request.AttemptID)

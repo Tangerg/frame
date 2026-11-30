@@ -16,10 +16,10 @@ const maximumApplicationResponseBytes = 32 * 1024 * 1024;
 export class DocumentServer {
   readonly #transport = new Lifetime("document HTTP transport");
   readonly #credential: () => string;
-  readonly #baseURL: string;
+  readonly #baseURL: URL;
 
   constructor(baseURL: string, credential: () => string) {
-    this.#baseURL = baseURL;
+    this.#baseURL = new URL(baseURL);
     this.#credential = credential;
   }
 
@@ -36,13 +36,10 @@ export class DocumentServer {
       let response: Response;
       let value: unknown;
       try {
-        response = await fetch(new URL(path, this.#baseURL), {
+        response = await this.#fetch(path, {
           method: contract.method,
           signal: wait ? AbortSignal.any([signal, wait]) : signal,
-          redirect: "error",
-          credentials: "omit",
           headers: {
-            Authorization: `Bearer ${this.#credential()}`,
             "Content-Type": "application/json",
           },
           ...(contract.method === "POST" ? { body: stringifyJSON(input) } : {}),
@@ -81,6 +78,38 @@ export class DocumentServer {
           cause,
         });
       }
+    });
+  }
+
+  async readPublication(path: string, expectedBytes: number): Promise<Blob> {
+    return this.#transport.run(async (signal) => {
+      const response = await this.#fetch(path, { signal });
+      if (response.status !== 200) {
+        await response.body?.cancel();
+        throw new Error(
+          `Publication download failed (HTTP ${response.status}).`,
+        );
+      }
+      const bytes = await readResponseBytes(response, expectedBytes);
+      if (bytes.byteLength !== expectedBytes)
+        throw new Error("Publication download ended early.");
+      return new Blob([bytes]);
+    });
+  }
+
+  #fetch(path: string, request: RequestInit): Promise<Response> {
+    const url = new URL(path, this.#baseURL);
+    if (url.origin !== this.#baseURL.origin)
+      throw new TypeError(
+        "Application requests must use the workbench origin.",
+      );
+    const headers = new Headers(request.headers);
+    headers.set("Authorization", `Bearer ${this.#credential()}`);
+    return fetch(url, {
+      ...request,
+      headers,
+      redirect: "error",
+      credentials: "omit",
     });
   }
 

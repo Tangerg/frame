@@ -244,6 +244,18 @@ function matchesWirePreviewMetadata(value: unknown): value is PreviewMetadata {
   );
 }
 
+function matchesWirePublicationDownload(
+  value: unknown,
+): value is PublicationDownload {
+  return (
+    wireObject(value, ["path", "filename"]) &&
+    Object.hasOwn(value, "path") &&
+    typeof value["path"] === "string" &&
+    Object.hasOwn(value, "filename") &&
+    typeof value["filename"] === "string"
+  );
+}
+
 function matchesWirePublicationReceipt(
   value: unknown,
 ): value is PublicationReceipt {
@@ -356,6 +368,7 @@ function matchesWireTaskView(value: unknown): value is TaskView {
       "runEpoch",
       "submission",
       "result",
+      "download",
       "failure",
     ]) &&
     Object.hasOwn(value, "id") &&
@@ -374,6 +387,8 @@ function matchesWireTaskView(value: unknown): value is TaskView {
     matchesWireSubmissionView(value["submission"]) &&
     (!Object.hasOwn(value, "result") ||
       matchesWireTaskResult(value["result"])) &&
+    (!Object.hasOwn(value, "download") ||
+      matchesWirePublicationDownload(value["download"])) &&
     (!Object.hasOwn(value, "failure") || typeof value["failure"] === "string")
   );
 }
@@ -590,6 +605,7 @@ export interface WireValues {
   readonly InstallationID: InstallationID;
   readonly OpenRealmRequest: OpenRealmRequest;
   readonly PreviewMetadata: PreviewMetadata;
+  readonly PublicationDownload: PublicationDownload;
   readonly PublicationReceipt: PublicationReceipt;
   readonly QueueRequest: QueueRequest;
   readonly Realm: Realm;
@@ -626,6 +642,7 @@ const wireValues = {
   ["InstallationID"]: matchesWireInstallationID,
   ["OpenRealmRequest"]: matchesWireOpenRealmRequest,
   ["PreviewMetadata"]: matchesWirePreviewMetadata,
+  ["PublicationDownload"]: matchesWirePublicationDownload,
   ["PublicationReceipt"]: matchesWirePublicationReceipt,
   ["QueueRequest"]: matchesWireQueueRequest,
   ["Realm"]: matchesWireRealm,
@@ -740,6 +757,11 @@ export interface PreviewMetadata {
   readonly priority: import("@frame/sdk/json").JSONNumber;
 }
 
+export interface PublicationDownload {
+  readonly path: string;
+  readonly filename: string;
+}
+
 export interface PublicationReceipt {
   readonly digest: Digest;
   readonly bytes: import("@frame/sdk/json").JSONNumber;
@@ -806,6 +828,7 @@ export interface TaskView {
   readonly runEpoch: string;
   readonly submission: SubmissionView;
   readonly result?: TaskResult;
+  readonly download?: PublicationDownload;
   readonly failure?: string;
 }
 

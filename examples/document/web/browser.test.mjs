@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
   mkdtemp,
@@ -18,7 +19,7 @@ import { chromium } from "playwright";
 const directory = fileURLToPath(new URL(".", import.meta.url));
 
 test(
-  "real browser preview, original proofs and Host crash recovery",
+  "real browser preview, original proofs, Host recovery and publication",
   { timeout: 60000 },
   async (t) => {
     const binary = process.env.FRAME_DOCUMENT_BINARY;
@@ -45,7 +46,7 @@ test(
     const observedPages = [];
     const failedRequests = [];
     const report = { startedAt: new Date().toISOString(), scenarios: {} };
-    async function start(address = "127.0.0.1:0") {
+    async function start(address = "127.0.0.1:0", publications) {
       let current = "";
       server = spawn(
         binary,
@@ -60,6 +61,7 @@ test(
           address,
           "-web",
           web,
+          ...(publications ? ["-publications", publications] : []),
         ],
         { stdio: ["ignore", "ignore", "pipe"] },
       );
@@ -311,6 +313,60 @@ test(
       await released(fresh);
       report.scenarios.freshApprovalAfterOriginalExit = "passed";
       await fresh.close();
+      server.kill("SIGINT");
+      const [previewExit] = await exited;
+      assert.equal(previewExit, 0, diagnostics);
+      await start(address, join(state, "publications"));
+
+      const publication = await context.newPage();
+      observedPages.push(publication);
+      publication.on("pageerror", (error) => errors.push(error.message));
+      await publication.goto(origin);
+      await publication
+        .locator("#token")
+        .fill(
+          (await readFile(join(state, "application-token"), "utf8")).trim(),
+        );
+      const publicationID = "original-browser-publication";
+      const controlFrameBytes = 1 << 20;
+      await writeFile(
+        join(documents, "hello.md"),
+        "# Publish from Chromium\n" + "x".repeat(controlFrameBytes),
+      );
+      await publication.locator("#task").fill(publicationID);
+      await publication.locator("#queue").click();
+      await publication.waitForFunction(() =>
+        document.querySelector("#status").textContent.includes(": queued"),
+      );
+      await publication.locator("#run").click();
+      const downloadButton = publication.getByRole("button", {
+        name: "Download HTML",
+      });
+      const [downloaded] = await Promise.all([
+        publication.waitForEvent("download", { timeout: 15000 }),
+        downloadButton.click({ timeout: 15000 }),
+      ]);
+      const originalPublication = await task(publicationID);
+      const bytes = await readFile(await downloaded.path());
+      assert.equal(
+        downloaded.suggestedFilename(),
+        originalPublication.download.filename,
+      );
+      assert.ok(bytes.length > controlFrameBytes);
+      assert.equal(bytes.length, originalPublication.result.publication.bytes);
+      assert.equal(
+        createHash("sha256").update(bytes).digest("hex"),
+        originalPublication.result.publication.digest,
+      );
+      assert.match(
+        bytes.toString("utf8", 0, 100),
+        /<h1>Publish from Chromium<\/h1>/,
+      );
+      await publication.locator("#task").fill("another-task");
+      assert.equal(await downloadButton.count(), 0);
+      assert.equal(await publication.locator("#error").textContent(), "");
+      await publication.close();
+      report.scenarios.authenticatedLargePublicationDownload = "passed";
       await context.close();
       await browser.close();
       browser = undefined;

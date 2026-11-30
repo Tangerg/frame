@@ -1,6 +1,7 @@
 package document
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -34,6 +35,7 @@ type Publisher interface {
 	Identity() value.Digest
 	Publish(context.Context, value.Digest, io.Reader) (PublicationReceipt, error)
 	Receipt(context.Context, value.Digest) (PublicationReceipt, error)
+	Open(context.Context, value.Digest) (io.ReadCloser, error)
 }
 
 type PublicationStore struct {
@@ -86,11 +88,18 @@ func (s *PublicationStore) Publish(ctx context.Context, id value.Digest, content
 	return receipt, s.sync()
 }
 
-func (s *PublicationStore) Receipt(ctx context.Context, id value.Digest) (_ PublicationReceipt, err error) {
+func (s *PublicationStore) Open(ctx context.Context, id value.Digest) (io.ReadCloser, error) {
 	if err := id.Validate(); err != nil {
-		return PublicationReceipt{}, err
+		return nil, err
 	}
-	file, err := localfile.OpenRegularIn(s.root, publicationFile(id))
+	if err := frame.ContextError(ctx); err != nil {
+		return nil, err
+	}
+	return localfile.OpenRegularIn(s.root, publicationFile(id))
+}
+
+func (s *PublicationStore) Receipt(ctx context.Context, id value.Digest) (_ PublicationReceipt, err error) {
+	file, err := s.Open(ctx, id)
 	if err != nil {
 		return PublicationReceipt{}, err
 	}
@@ -142,6 +151,49 @@ func (a *App) publicationAuthority(task Task) (Publisher, error) {
 		return nil, errors.New("document: original publisher is unavailable")
 	}
 	return a.publisher, nil
+}
+
+func (task Task) publishedReceipt() (PublicationReceipt, bool) {
+	if task.State != Completed || task.Result == nil || task.Result.Publication == nil {
+		return PublicationReceipt{}, false
+	}
+	return *task.Result.Publication, true
+}
+
+func (a *App) readPublication(ctx context.Context, id string) (_ []byte, err error) {
+	work, err := a.lifetime.Enter(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer work.Finish()
+	ctx = work.Context()
+	task, err := a.Task(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	expected, published := task.publishedReceipt()
+	if !published {
+		return nil, os.ErrNotExist
+	}
+	publisher, err := a.publicationAuthority(task)
+	if err != nil {
+		return nil, err
+	}
+	content, err := publisher.Open(ctx, task.Definition.Publication.CommandID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, content.Close()) }()
+	// Authorize the exact bytes before the response commits its headers.
+	var data bytes.Buffer
+	actual, err := measurePublication(ctx, &data, content)
+	if err != nil {
+		return nil, err
+	}
+	if actual != expected {
+		return nil, errors.New("document: publication contents differ from the original receipt")
+	}
+	return data.Bytes(), nil
 }
 
 func (a *App) stagePublication(ctx context.Context, task Task, epoch uint64, result TaskResult) error {

@@ -1,10 +1,15 @@
 package document_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -101,7 +106,32 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = app.Close(context.Background()) })
-	const taskID = "published-task"
+	const taskID = "publication?original/+&version"
+	token := strings.Repeat("p", 32)
+	taskQuery := url.Values{"id": {taskID}}.Encode()
+	get := func(app *document.App, path, credential string) *httptest.ResponseRecorder {
+		t.Helper()
+		handler, err := app.Handler(document.HTTPConfig{ApplicationToken: token})
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+		if credential != "" {
+			request.Header.Set("Authorization", "Bearer "+credential)
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response
+	}
+	taskView := func(app *document.App) document.TaskView {
+		t.Helper()
+		response := get(app, "/api/tasks?"+taskQuery, token)
+		var view document.TaskView
+		if err := json.Unmarshal(response.Body.Bytes(), &view); err != nil || response.Code != http.StatusOK || view.ID != taskID {
+			t.Fatalf("task view status %d, task %+v, error %v", response.Code, view, err)
+		}
+		return view
+	}
 	queued, _, err := app.Queue(ctx, taskID, "hello.md")
 	if err != nil || queued.Definition.Publication == nil {
 		t.Fatalf("publication intent was not captured: %+v, %v", queued, err)
@@ -110,6 +140,16 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 	pending, err := app.Run(ctx, taskID)
 	if !errors.Is(err, document.ErrTaskOutcomeUnknown) || !errors.Is(err, io.ErrUnexpectedEOF) || pending.State != document.Publishing || pending.Result != nil {
 		t.Fatalf("lost reply became a business conclusion: %+v, %v", pending, err)
+	}
+	artifactPath := filepath.Join(directory, command.String()+".html")
+	if _, err := os.Stat(artifactPath); err != nil {
+		t.Fatal(err)
+	}
+	if view := taskView(app); view.Download != nil {
+		t.Fatal("an unsettled publication exposed a download")
+	}
+	if response := get(app, "/api/publication?"+taskQuery, token); response.Code != http.StatusNotFound {
+		t.Fatalf("unsettled download status = %d", response.Code)
 	}
 	if _, err := app.ReplaceConverter(ctx, "2"); !errors.Is(err, framehost.ErrInUse) {
 		t.Fatalf("unsettled publication dropped the original binding: %v", err)
@@ -132,7 +172,7 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 	if publisher.calls != 1 || observed.Definition.Publication.CommandID != command || observed.Submission != queued.Submission {
 		t.Fatal("recovery reissued the original effect or changed its identity")
 	}
-	content, err := os.ReadFile(filepath.Join(directory, command.String()+".html"))
+	content, err := os.ReadFile(artifactPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,6 +181,35 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 	if err != nil || published.Digest != value.Hash(content) || published.Bytes != int64(len(content)) ||
 		len(content) <= controlFrameBytes || len(result) >= controlFrameBytes || observed.Result.Converted.HTML != "" {
 		t.Fatalf("task result lost the external artifact or re-embedded its bytes: %v, %v", published, err)
+	}
+	download := taskView(restored).Download
+	if download == nil {
+		t.Fatal("the completed result has no download reference")
+	}
+	if response := get(restored, download.Path, ""); response.Code != http.StatusUnauthorized {
+		t.Fatalf("a bare download reference granted access: %d", response.Code)
+	}
+	if response := get(restored, download.Path+"&"+taskQuery, token); response.Code != http.StatusBadRequest {
+		t.Fatalf("ambiguous download status = %d", response.Code)
+	}
+	response := get(restored, download.Path, token)
+	disposition, params, err := mime.ParseMediaType(response.Header().Get("Content-Disposition"))
+	if response.Code != http.StatusOK || !bytes.Equal(response.Body.Bytes(), content) || err != nil ||
+		disposition != "attachment" || params["filename"] != download.Filename ||
+		response.Header().Get("Cache-Control") != "no-store" || response.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("download status %d, headers %v, bytes %d, error %v", response.Code, response.Header(), response.Body.Len(), err)
+	}
+	content[0] ^= 1
+	if err := os.WriteFile(artifactPath, content, 0600); err != nil {
+		t.Fatal(err)
+	}
+	response = get(restored, download.Path, token)
+	if response.Code != http.StatusInternalServerError || response.Header().Get("Content-Disposition") != "" || response.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("changed artifact escaped integrity checks: %d, %v", response.Code, response.Header())
+	}
+	afterRead := taskView(restored)
+	if afterRead.State != document.Completed || *afterRead.Result.Publication != *published || publisher.calls != 1 {
+		t.Fatal("a data-plane failure rewrote the business conclusion")
 	}
 	retiring, err := restored.ReplaceConverter(ctx, "2")
 	if err != nil {

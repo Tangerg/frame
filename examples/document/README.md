@@ -84,9 +84,12 @@ exact plugin binding. The task keeps those releases while publication is pending
 The application records the expected digest and byte count before dispatch.
 The publisher writes the rendering in a private file and publishes it under
 the command ID only after all bytes arrive. The task result carries the
-publisher's receipt and transfers no HTML over the control response. The
-rendering lives at `<commandId>.html` in the publication directory, which the
-operator authorizes through filesystem access. A receipt identifies the file.
+publisher's receipt and an authenticated download path for a completed task.
+In the workbench, select **Download HTML** in the original result. HTTP
+clients send the application bearer token to that task's `download.path`.
+The application opens the original publisher's file and verifies all bytes
+against the recorded receipt before returning the attachment. The publisher
+retains the rendering at `<commandId>.html` in its private directory.
 
 If the write's reply is lost, call `-command run -task <original-id>` with the
 same publication directory to check the original receipt. The task completes

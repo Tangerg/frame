@@ -1,3 +1,4 @@
+import { projectNumber } from "@frame/sdk/json";
 import type { TaskView } from "./api.generated.ts";
 import { DocumentServer } from "./document-server.ts";
 import { PreviewConnection } from "./preview-connection.ts";
@@ -13,6 +14,7 @@ class DocumentWorkbench {
   readonly #token = element<HTMLInputElement>("token");
   readonly #task = element<HTMLInputElement>("task");
   readonly #path = element<HTMLInputElement>("path");
+  readonly #download = element<HTMLButtonElement>("download-publication");
   readonly #server = new DocumentServer(
     window.location.href,
     () => this.#token.value,
@@ -20,6 +22,7 @@ class DocumentWorkbench {
   readonly #preview = new PreviewConnection(this.#server, (error) =>
     this.#report(error),
   );
+  #presentedTask?: TaskView;
 
   constructor() {
     this.#action("connect", async () => {
@@ -44,6 +47,11 @@ class DocumentWorkbench {
     });
     this.#action("observe", async () => {
       this.#show(await this.#server.request("task", { id: this.#taskId() }));
+    });
+    this.#action(this.#download.id, () => this.#downloadPublication());
+    this.#task.addEventListener("input", () => {
+      this.#presentedTask = undefined;
+      this.#download.hidden = true;
     });
     this.#action("cancel", async () => {
       const id = this.#taskId();
@@ -84,6 +92,8 @@ class DocumentWorkbench {
 
   #show(task: TaskView): void {
     if (task.id !== this.#task.value) return;
+    this.#presentedTask = task;
+    this.#download.hidden = !task.download;
     const published = task.result?.publication;
     element("status").textContent =
       `${task.id}: ${task.state}${task.runStatus ? " / " + task.runStatus : ""}${task.failure ? ` — ${task.failure}` : ""}${published ? ` — Published ${published.bytes} bytes` : ""}`;
@@ -99,6 +109,24 @@ class DocumentWorkbench {
       const row = document.createElement("li");
       row.textContent = `${item.rule}: ${item.message}`;
       list.append(row);
+    }
+  }
+
+  async #downloadPublication(): Promise<void> {
+    const task = this.#presentedTask;
+    if (!task?.download || !task.result?.publication) return;
+    const blob = await this.#server.readPublication(
+      task.download.path,
+      projectNumber(task.result.publication.bytes),
+    );
+    const href = URL.createObjectURL(blob);
+    try {
+      const link = document.createElement("a");
+      link.href = href;
+      link.download = task.download.filename;
+      link.click();
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(href), 0);
     }
   }
 

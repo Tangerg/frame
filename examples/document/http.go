@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -31,6 +32,12 @@ type SubmissionView struct {
 	Owner    string `json:"owner"`
 	Sequence string `json:"sequence"`
 }
+
+type PublicationDownload struct {
+	Path     string `json:"path"`
+	Filename string `json:"filename"`
+}
+
 type TaskView struct {
 	ID         string                    `json:"id"`
 	Source     DocumentRef               `json:"source"`
@@ -40,17 +47,43 @@ type TaskView struct {
 	RunEpoch   string                    `json:"runEpoch"`
 	Submission SubmissionView            `json:"submission"`
 	Result     *TaskResult               `json:"result,omitempty"`
+	Download   *PublicationDownload      `json:"download,omitempty"`
 	Failure    string                    `json:"failure,omitempty"`
 }
 
 func view(task Task) TaskView {
-	return TaskView{ID: task.Definition.ID, Source: task.Definition.Source, Binding: task.Definition.Binding, State: task.State, RunStatus: task.RunStatus, RunEpoch: strconv.FormatUint(task.RunEpoch, 10), Submission: SubmissionView{Store: task.Submission.Store, Owner: task.Submission.Owner, Sequence: strconv.FormatUint(task.Submission.Sequence, 10)}, Result: task.Result, Failure: task.Failure}
+	projected := TaskView{ID: task.Definition.ID, Source: task.Definition.Source, Binding: task.Definition.Binding, State: task.State, RunStatus: task.RunStatus, RunEpoch: strconv.FormatUint(task.RunEpoch, 10), Submission: SubmissionView{Store: task.Submission.Store, Owner: task.Submission.Owner, Sequence: strconv.FormatUint(task.Submission.Sequence, 10)}, Result: task.Result, Failure: task.Failure}
+	if _, published := task.publishedReceipt(); published {
+		query := url.Values{"id": {projected.ID}}
+		projected.Download = &PublicationDownload{Path: publicationPath + "?" + query.Encode(), Filename: publicationFilename}
+	}
+	return projected
 }
 
 const (
 	minApplicationTokenBytes = 32
 	maxRequestBytes          = 64 << 10
+	publicationPath          = "/api/publication"
+	publicationFilename      = "document.html"
 )
+
+func (a *App) servePublication(writer http.ResponseWriter, request *http.Request) {
+	var input TaskRequest
+	if err := decodeQuery(request, &input); err != nil {
+		writeFailure(writer, nil, err)
+		return
+	}
+	data, err := a.readPublication(request.Context(), input.ID)
+	if err != nil {
+		writeFailure(writer, nil, err)
+		return
+	}
+	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+	writer.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": publicationFilename}))
+	writer.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	writer.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = writer.Write(data)
+}
 
 // Handler mounts the application policy and original business owner beside the
 // framework control handler. It never introduces another provider registry.
@@ -77,6 +110,7 @@ func (a *App) Handler(config HTTPConfig) (http.Handler, error) {
 			operation.serve(a, writer, request)
 		})
 	}
+	api.HandleFunc(http.MethodGet+" "+publicationPath, a.servePublication)
 	mux.Handle("/api/", http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Cache-Control", "no-store")
 		scheme, received, ok := strings.Cut(request.Header.Get("Authorization"), " ")

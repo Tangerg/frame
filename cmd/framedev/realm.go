@@ -1,0 +1,302 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync"
+
+	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/browser"
+	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
+	"github.com/Tangerg/frame/examples/document"
+	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/value"
+)
+
+type bootstrap struct {
+	browserauthor.Bootstrap
+	Reference document.DocumentRef `json:"reference"`
+}
+
+type preview struct {
+	Document    document.Converted    `json:"document"`
+	Diagnostics []document.Diagnostic `json:"diagnostics"`
+}
+
+type realmMethod string
+
+const (
+	prepareRealm realmMethod = "prepare"
+	queryRealm   realmMethod = "query"
+	closeRealm   realmMethod = "close"
+)
+
+func (realmMethod) JSONSchemaEnum() []string {
+	return []string{string(prepareRealm), string(queryRealm), string(closeRealm)}
+}
+
+const (
+	maximumRealmRequestBytes = 64 << 10
+	maximumRealmReplyBytes   = 16 << 20
+	maximumPendingRequests   = 32
+)
+
+type realmRequest struct {
+	ID     uint32      `json:"id"`
+	Method realmMethod `json:"method"`
+}
+
+type realmReply struct {
+	ID      uint32      `json:"id"`
+	Method  realmMethod `json:"method"`
+	Preview *preview    `json:"preview,omitempty"`
+	Error   string      `json:"error,omitempty"`
+}
+
+type realmResult struct {
+	preview *preview
+	err     error
+}
+type pendingRequest struct {
+	method realmMethod
+	result chan realmResult
+}
+type realmClose struct {
+	done     chan struct{}
+	released bool
+	err      error
+}
+
+type realmRefusal struct{ message string }
+
+func (e *realmRefusal) Error() string { return e.message }
+
+// One child hosts one browser-js Runtime and one exact Realm. Its original
+// process Wait never substitutes for that Runtime's Host release proofs.
+type realmProcess struct {
+	credentials  browser.Credentials
+	release      framehost.ReleaseRef
+	directory    string
+	clientDigest value.Digest
+	input        io.WriteCloser
+	mu           sync.Mutex
+	sequence     uint32
+	pending      map[uint32]pendingRequest
+	readError    error
+	closing      *realmClose
+	prepared     bool
+	waited       chan struct{}
+	waitError    error
+	readDone     chan struct{}
+}
+
+func (p *realmProcess) prepare(ctx context.Context) (*preview, error) {
+	result, err := p.request(ctx, prepareRealm)
+	if err == nil {
+		p.mu.Lock()
+		p.prepared = true
+		p.mu.Unlock()
+	}
+	return result, err
+}
+
+func (p *realmProcess) matches(client value.Digest) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	select {
+	case <-p.waited:
+		return false
+	default:
+		return p.prepared && p.closing == nil && p.readError == nil && p.clientDigest == client
+	}
+}
+
+func startRealm(node, script string, candidate candidate, initial bootstrap, diagnostics io.Writer) (*realmProcess, error) {
+	command := exec.Command(node, script, filepath.Join(candidate.directory, clientFile))
+	command.Stderr = diagnostics
+	input, err := command.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		_ = input.Close()
+		return nil, err
+	}
+	command.Stdout = writer
+	if err := command.Start(); err != nil {
+		_ = input.Close()
+		_ = reader.Close()
+		_ = writer.Close()
+		return nil, err
+	}
+	_ = writer.Close()
+	p := &realmProcess{
+		credentials: initial.Credentials, release: framehost.ReleaseRef{InstallationID: installationID, Release: candidate.plugin.Revision()},
+		directory: candidate.directory, clientDigest: candidate.clientDigest, input: input,
+		pending: make(map[uint32]pendingRequest), waited: make(chan struct{}), readDone: make(chan struct{}),
+	}
+	go func() { p.waitError = command.Wait(); close(p.waited) }()
+	go p.read(reader)
+	if err := writeRealmRequest(input, initial); err != nil {
+		_ = input.Close()
+		return p, err
+	}
+	return p, nil
+}
+
+func (p *realmProcess) read(output *os.File) {
+	defer close(p.readDone)
+	defer output.Close()
+	reader := bufio.NewReaderSize(output, maximumRealmReplyBytes)
+	var err error
+	for {
+		var data []byte
+		data, err = reader.ReadSlice('\n')
+		if err != nil {
+			break
+		}
+		if err = p.deliver(data); err != nil {
+			break
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.readError = err
+	for id, pending := range p.pending {
+		pending.result <- realmResult{err: err}
+		delete(p.pending, id)
+	}
+}
+
+func (p *realmProcess) deliver(data []byte) error {
+	var reply realmReply
+	if err := value.DecodeValue(data, &reply, "development Realm reply"); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	pending, ok := p.pending[reply.ID]
+	if !ok || pending.method != reply.Method {
+		return errors.New("development Realm replied to another request")
+	}
+	needsPreview := reply.Error == "" && reply.Method != closeRealm
+	if needsPreview != (reply.Preview != nil) {
+		return errors.New("development Realm reply has an invalid result shape")
+	}
+	delete(p.pending, reply.ID)
+	result := realmResult{preview: reply.Preview}
+	if reply.Error != "" {
+		result.err = &realmRefusal{reply.Error}
+	}
+	pending.result <- result
+	return nil
+}
+
+func (p *realmProcess) request(ctx context.Context, method realmMethod) (*preview, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, frame.ContextError(ctx)
+	}
+	p.mu.Lock()
+	if method == queryRealm && (!p.prepared || p.closing != nil) {
+		p.mu.Unlock()
+		return nil, errors.New("development Realm is not callable")
+	}
+	if p.readError != nil {
+		err := p.readError
+		p.mu.Unlock()
+		return nil, err
+	}
+	if len(p.pending) >= maximumPendingRequests || p.sequence == ^uint32(0) {
+		p.mu.Unlock()
+		return nil, errors.New("development Realm request capacity reached")
+	}
+	p.sequence++
+	id := p.sequence
+	completion := make(chan realmResult, 1)
+	p.pending[id] = pendingRequest{method: method, result: completion}
+	err := writeRealmRequest(p.input, realmRequest{ID: id, Method: method})
+	if err != nil {
+		delete(p.pending, id)
+	}
+	p.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	select {
+	case result := <-completion:
+		return result.preview, result.err
+	case <-ctx.Done():
+		select {
+		case result := <-completion:
+			return result.preview, result.err
+		default:
+			return nil, frame.ContextError(ctx)
+		}
+	}
+}
+
+func writeRealmRequest(output io.Writer, request any) error {
+	data, err := json.Marshal(request)
+	if err != nil {
+		return err
+	}
+	if len(data)+1 > maximumRealmRequestBytes {
+		return errors.New("development Realm request exceeds its byte budget")
+	}
+	_, err = output.Write(append(data, '\n'))
+	return err
+}
+
+func (p *realmProcess) close(ctx context.Context) (bool, error) {
+	p.mu.Lock()
+	closing := p.closing
+	if closing != nil {
+		select {
+		case <-closing.done:
+			if _, refused := errors.AsType[*realmRefusal](closing.err); refused && p.readError == nil {
+				closing = nil
+			}
+		default:
+		}
+	}
+	if closing == nil {
+		closing = &realmClose{done: make(chan struct{})}
+		p.closing = closing
+		go func() {
+			defer close(closing.done)
+			_, err := p.request(context.Background(), closeRealm)
+			if err != nil {
+				closing.err = fmt.Errorf("original Realm cleanup: %w", err)
+				return
+			}
+			closeErr := p.input.Close()
+			if errors.Is(closeErr, os.ErrClosed) {
+				closeErr = nil
+			}
+			<-p.waited
+			<-p.readDone
+			closing.released = true
+			closing.err = errors.Join(closeErr, p.waitError, os.RemoveAll(p.directory))
+		}()
+	}
+	p.mu.Unlock()
+	select {
+	case <-closing.done:
+		return closing.released, closing.err
+	case <-ctx.Done():
+		select {
+		case <-closing.done:
+			return closing.released, closing.err
+		default:
+			return false, frame.ContextError(ctx)
+		}
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/browser"
+	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/sqlite"
 	"github.com/Tangerg/frame/value"
@@ -24,7 +25,7 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 	}{
 		{"second-json-value", prefix + "{\"unit\":\"ignored\"}", http.StatusBadRequest},
 		{"invalid-trailing-data", prefix + " not-json", http.StatusBadRequest},
-		{"body-beyond-capacity", prefix + strings.Repeat(" ", maxApplicationRequestBytes), http.StatusRequestEntityTooLarge},
+		{"body-beyond-capacity", prefix + strings.Repeat(" ", browserauthor.MaxRequestBytes), http.StatusRequestEntityTooLarge},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -88,11 +89,11 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 					t.Error(err)
 				}
 			})
-			handler := routes(host, bridge, author{plugin: plugin, module: module}, credentials)
+			handler := routes(host, bridge, browserauthor.Artifact{Plugin: plugin, Module: module}, credentials)
 			requestContext, cancelRequest := context.WithCancel(ctx)
 			defer cancelRequest()
 			request := httptest.NewRequestWithContext(
-				requestContext, http.MethodPost, string(activatePath), strings.NewReader(tc.body),
+				requestContext, http.MethodPost, activationHTTP.Path, strings.NewReader(tc.body),
 			)
 			request.Header.Set("Authorization", "Bearer "+credentials.Token)
 			response := httptest.NewRecorder()
@@ -136,7 +137,7 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 					t.Fatal(err)
 				}
 				t.Fatalf("invalid complete request activated BrowserJS execution: bodyBytes=%d limit=%d execution=%s unit=%s responseAfterWaitCancellation=%d; expected boundary rejection before activation",
-					len(tc.body), maxApplicationRequestBytes, plan.Execution.ID,
+					len(tc.body), browserauthor.MaxRequestBytes, plan.Execution.ID,
 					plan.Units[0].Instance.Source.UnitID, response.Code)
 			}
 			if response.Code != tc.status {

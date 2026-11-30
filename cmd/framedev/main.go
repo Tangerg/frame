@@ -1,0 +1,181 @@
+// Command framedev runs the public browser author example through one explicit
+// restart development loop. Host, Bridge and Runtime retain their original facts.
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"sync"
+	"syscall"
+	"time"
+
+	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
+)
+
+type event struct {
+	Kind      string      `json:"kind"`
+	Operation *reloadView `json:"operation,omitempty"`
+	Preview   *preview    `json:"preview,omitempty"`
+	Error     string      `json:"error,omitempty"`
+}
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	flags := flag.NewFlagSet("framedev", flag.ContinueOnError)
+	generate := flags.String("generate", "", "write the development application wire projection")
+	author := flags.String("author", "examples/authoring/browser", "public browser author package directory")
+	realm := flags.String("realm", "examples/authoring/development/realm.mjs", "development application Realm program")
+	state := flags.String("state", "", "empty private state directory (default: a new temporary directory)")
+	once := flags.Bool("once", false, "build, prepare, query and close once")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("framedev expects flags only")
+	}
+	if *generate != "" {
+		return writeDevelopmentWire(*generate)
+	}
+	authorPath, err := filepath.Abs(*author)
+	if err != nil {
+		return err
+	}
+	realmPath, err := filepath.Abs(*realm)
+	if err != nil {
+		return err
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		return err
+	}
+	npm, err := exec.LookPath("npm")
+	if err != nil {
+		return err
+	}
+	revision, err := sourceRevision(authorPath)
+	if err != nil {
+		return err
+	}
+	if _, err := browserauthor.ReadFile(realmPath, browserauthor.MaxModuleBytes); err != nil {
+		return err
+	}
+	statePath, err := freshState(*state)
+	if err != nil {
+		return err
+	}
+	var writes sync.Mutex
+	emit := func(value event) {
+		writes.Lock()
+		defer writes.Unlock()
+		if err := json.NewEncoder(os.Stdout).Encode(value); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+	}
+	d, err := openDevelopment(options{author: authorPath, state: statePath, node: node, npm: npm, realmScript: realmPath, diagnostics: os.Stderr, emit: emit})
+	if err != nil {
+		if *state == "" {
+			err = errors.Join(err, os.RemoveAll(statePath))
+		}
+		return err
+	}
+	operation, _, err := d.reload()
+	if err != nil {
+		return err
+	}
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	watching, stopWatch := context.WithCancel(context.Background())
+	defer stopWatch()
+	if !*once {
+		go d.watch(watching, revision)
+	}
+	commands := make(chan string)
+	if !*once {
+		go func() {
+			scanner := bufio.NewScanner(os.Stdin)
+			for scanner.Scan() {
+				select {
+				case commands <- scanner.Text():
+				case <-watching.Done():
+					return
+				}
+			}
+		}()
+	}
+	var initialDone <-chan struct{}
+	if *once {
+		initialDone = operation.done
+	}
+	var operationError error
+	for {
+		select {
+		case <-initialDone:
+			_, operationError = operation.wait(context.Background())
+		case <-signals:
+		case command := <-commands:
+			switch command {
+			case "status":
+				emit(d.status())
+				continue
+			case "reload":
+				if _, _, err := d.reload(); err != nil {
+					emit(event{Kind: "error", Error: err.Error()})
+				}
+				continue
+			case "query":
+				go func() {
+					ctx, cancel := context.WithTimeout(watching, 10*time.Second)
+					defer cancel()
+					result, err := d.query(ctx)
+					if err != nil {
+						emit(event{Kind: "error", Error: err.Error()})
+						return
+					}
+					emit(event{Kind: "query", Preview: result})
+				}()
+				continue
+			case "quit":
+			default:
+				emit(event{Kind: "error", Error: "commands: status, reload, query, quit"})
+				continue
+			}
+		}
+		stopWatch()
+		closing, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		released, err := d.close(closing)
+		cancel()
+		if !released {
+			emit(event{Kind: "shutdown_unconfirmed", Error: err.Error()})
+			fmt.Fprintf(os.Stderr, "State retained at %s; restore the original resource and interrupt again to rejoin shutdown.\n", statePath)
+			initialDone = nil
+			continue
+		}
+		closed := event{Kind: "closed"}
+		if err != nil {
+			closed.Error = err.Error()
+		}
+		emit(closed)
+		if *state == "" {
+			return errors.Join(operationError, err, os.RemoveAll(statePath))
+		}
+		return errors.Join(operationError, err)
+	}
+}

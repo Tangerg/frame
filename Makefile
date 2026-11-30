@@ -1,5 +1,5 @@
 export GOWORK := off
-.PHONY: check test-go test-js test-python security tools example build hooks
+.PHONY: check test-go test-js test-python test-dev security tools example build hooks
 check: test-go test-js test-python security
 tools:
 	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
@@ -15,12 +15,16 @@ test-js:
 	npm run check
 test-python:
 	python3 scripts/check-python-sdk.py
+test-dev:
+	npm run build
+	node --test examples/authoring/development/workflow.test.mjs
 example:
 	npm run build
 	go run ./examples/document-indexer
 	go test -tags frame_interop -count=1 ./conformance
+	node --test examples/authoring/development/workflow.test.mjs
 build:
-	go build ./cmd/frame ./cmd/frame-runner
+	go build ./cmd/frame ./cmd/frame-runner ./cmd/framedev
 	npm run build
 
 hooks:

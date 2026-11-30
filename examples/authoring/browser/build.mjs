@@ -1,10 +1,14 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { build } from "vite";
 
 const directory = fileURLToPath(new URL(".", import.meta.url));
-const output = join(directory, "dist");
+const [outputDirectory, ...extra] = process.argv.slice(2);
+if (extra.length !== 0) throw new Error("build accepts one output directory");
+const output = outputDirectory
+  ? resolve(outputDirectory)
+  : join(directory, "dist");
 await mkdir(output, { recursive: true });
 for (const [entry, file] of [
   ["plugins.ts", "plugin.mjs"],

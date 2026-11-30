@@ -68,30 +68,6 @@ function matchesWireActivityView(value: unknown): value is ActivityView {
   );
 }
 
-function matchesWireAuthorPackage(value: unknown): value is AuthorPackage {
-  return (
-    wireObject(value, ["units"]) &&
-    Object.hasOwn(value, "units") &&
-    wireArray(value["units"], (item: unknown) => matchesWireAuthorUnit(item))
-  );
-}
-
-function matchesWireAuthorUnit(value: unknown): value is AuthorUnit {
-  return (
-    wireObject(value, ["id", "imports", "exports"]) &&
-    Object.hasOwn(value, "id") &&
-    matchesWireUnitID(value["id"]) &&
-    Object.hasOwn(value, "imports") &&
-    wireArray(value["imports"], (item: unknown) =>
-      matchesWireImportDeclaration(item),
-    ) &&
-    Object.hasOwn(value, "exports") &&
-    wireArray(value["exports"], (item: unknown) =>
-      matchesWireExportDeclaration(item),
-    )
-  );
-}
-
 function matchesWireAuthority(value: unknown): value is Authority {
   return (
     wireObject(value, ["id", "epoch"]) &&
@@ -192,6 +168,14 @@ function matchesWireCredentials(value: unknown): value is Credentials {
   );
 }
 
+function matchesWireDeclaration(value: unknown): value is Declaration {
+  return (
+    wireObject(value, ["units"]) &&
+    Object.hasOwn(value, "units") &&
+    wireArray(value["units"], (item: unknown) => matchesWireUnit(item))
+  );
+}
+
 function matchesWireDiagnostic(value: unknown): value is Diagnostic {
   return (
     wireObject(value, ["rule", "message"]) &&
@@ -269,6 +253,22 @@ function matchesWireSourceConfiguration(
     wireObject(value, ["documentBase"]) &&
     Object.hasOwn(value, "documentBase") &&
     typeof value["documentBase"] === "string"
+  );
+}
+
+function matchesWireUnit(value: unknown): value is Unit {
+  return (
+    wireObject(value, ["id", "imports", "exports"]) &&
+    Object.hasOwn(value, "id") &&
+    matchesWireUnitID(value["id"]) &&
+    Object.hasOwn(value, "imports") &&
+    wireArray(value["imports"], (item: unknown) =>
+      matchesWireImportDeclaration(item),
+    ) &&
+    Object.hasOwn(value, "exports") &&
+    wireArray(value["exports"], (item: unknown) =>
+      matchesWireExportDeclaration(item),
+    )
   );
 }
 
@@ -354,8 +354,6 @@ export function decodeHTTPOutput<K extends keyof HTTPOutputs>(
 export interface WireValues {
   readonly ActivationRequest: ActivationRequest;
   readonly ActivityView: ActivityView;
-  readonly AuthorPackage: AuthorPackage;
-  readonly AuthorUnit: AuthorUnit;
   readonly Authority: Authority;
   readonly Bootstrap: Bootstrap;
   readonly ContractKind: ContractKind;
@@ -364,6 +362,7 @@ export interface WireValues {
   readonly Converted: Converted;
   readonly ConverterMetadata: ConverterMetadata;
   readonly Credentials: Credentials;
+  readonly Declaration: Declaration;
   readonly Diagnostic: Diagnostic;
   readonly Digest: Digest;
   readonly Document: Document;
@@ -372,6 +371,7 @@ export interface WireValues {
   readonly ImportDeclaration: ImportDeclaration;
   readonly Realm: Realm;
   readonly SourceConfiguration: SourceConfiguration;
+  readonly Unit: Unit;
   readonly UnitID: UnitID;
   readonly ValidatorMetadata: ValidatorMetadata;
 }
@@ -379,8 +379,6 @@ export interface WireValues {
 const wireValues = {
   ["ActivationRequest"]: matchesWireActivationRequest,
   ["ActivityView"]: matchesWireActivityView,
-  ["AuthorPackage"]: matchesWireAuthorPackage,
-  ["AuthorUnit"]: matchesWireAuthorUnit,
   ["Authority"]: matchesWireAuthority,
   ["Bootstrap"]: matchesWireBootstrap,
   ["ContractKind"]: matchesWireContractKind,
@@ -389,6 +387,7 @@ const wireValues = {
   ["Converted"]: matchesWireConverted,
   ["ConverterMetadata"]: matchesWireConverterMetadata,
   ["Credentials"]: matchesWireCredentials,
+  ["Declaration"]: matchesWireDeclaration,
   ["Diagnostic"]: matchesWireDiagnostic,
   ["Digest"]: matchesWireDigest,
   ["Document"]: matchesWireDocument,
@@ -397,6 +396,7 @@ const wireValues = {
   ["ImportDeclaration"]: matchesWireImportDeclaration,
   ["Realm"]: matchesWireRealm,
   ["SourceConfiguration"]: matchesWireSourceConfiguration,
+  ["Unit"]: matchesWireUnit,
   ["UnitID"]: matchesWireUnitID,
   ["ValidatorMetadata"]: matchesWireValidatorMetadata,
 } as const;
@@ -417,16 +417,6 @@ export interface ActivationRequest {
 export interface ActivityView {
   readonly started: import("@frame/sdk/json").JSONNumber;
   readonly cancelled: import("@frame/sdk/json").JSONNumber;
-}
-
-export interface AuthorPackage {
-  readonly units: readonly AuthorUnit[];
-}
-
-export interface AuthorUnit {
-  readonly id: UnitID;
-  readonly imports: readonly ImportDeclaration[];
-  readonly exports: readonly ExportDeclaration[];
 }
 
 export interface Authority {
@@ -472,6 +462,10 @@ export interface Credentials {
   readonly resumeToken: string;
 }
 
+export interface Declaration {
+  readonly units: readonly Unit[];
+}
+
 export interface Diagnostic {
   readonly rule: string;
   readonly message: string;
@@ -509,6 +503,12 @@ export interface SourceConfiguration {
   readonly documentBase: string;
 }
 
+export interface Unit {
+  readonly id: UnitID;
+  readonly imports: readonly ImportDeclaration[];
+  readonly exports: readonly ExportDeclaration[];
+}
+
 export type UnitID = string;
 
 export interface ValidatorMetadata {
@@ -540,9 +540,5 @@ export const documentContracts = {
   },
 } as const;
 
-export const applicationPaths = {
-  control: "/frame/control",
-  activate: "/activate",
-  activity: "/activity",
-  sealRealm: "/realm/seal",
-} as const;
+export const controlPath = "/frame/control";
+export const maximumModuleBytes = 16777216;

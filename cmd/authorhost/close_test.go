@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/browser"
+	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/sqlite"
 	"github.com/Tangerg/frame/value"
@@ -66,9 +67,9 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := routes(host, bridge, author{plugin: plugin, module: module}, credentials)
+	handler := routes(host, bridge, browserauthor.Artifact{Plugin: plugin, Module: module}, credentials)
 	for _, token := range []string{"", other.Token} {
-		request := httptest.NewRequestWithContext(ctx, http.MethodPost, string(sealRealmPath), strings.NewReader("{}"))
+		request := httptest.NewRequestWithContext(ctx, http.MethodPost, sealRealmHTTP.Path, strings.NewReader("{}"))
 		request.Header.Set("Authorization", "Bearer "+token)
 		reply := httptest.NewRecorder()
 		handler.ServeHTTP(reply, request)
@@ -78,7 +79,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	}
 	activationContext, cancelActivation := context.WithCancel(ctx)
 	defer cancelActivation()
-	request := httptest.NewRequestWithContext(activationContext, http.MethodPost, string(activatePath), strings.NewReader(`{"unit":"view"}`))
+	request := httptest.NewRequestWithContext(activationContext, http.MethodPost, activationHTTP.Path, strings.NewReader(`{"unit":"view"}`))
 	request.Header.Set("Authorization", "Bearer "+credentials.Token)
 	activation := httptest.NewRecorder()
 	activated := make(chan struct{})
@@ -117,7 +118,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	if err != nil || len(pending.Plans) != 1 || pending.Plans[0].Execution != plan.Execution {
 		t.Fatalf("wait cancellation was mistaken for execution exit: %+v %v", pending, err)
 	}
-	invalidSeal := httptest.NewRequestWithContext(ctx, http.MethodPost, string(sealRealmPath), strings.NewReader(`{"token":"`+other.Token+`"}`))
+	invalidSeal := httptest.NewRequestWithContext(ctx, http.MethodPost, sealRealmHTTP.Path, strings.NewReader(`{"token":"`+other.Token+`"}`))
 	invalidSeal.Header.Set("Authorization", "Bearer "+credentials.Token)
 	refused := httptest.NewRecorder()
 	handler.ServeHTTP(refused, invalidSeal)
@@ -125,7 +126,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 		t.Fatalf("seal accepted undeclared input: %d %s", refused.Code, refused.Body)
 	}
 	for range 2 {
-		request := httptest.NewRequestWithContext(ctx, http.MethodPost, string(sealRealmPath), strings.NewReader(`{}`))
+		request := httptest.NewRequestWithContext(ctx, http.MethodPost, sealRealmHTTP.Path, strings.NewReader(`{}`))
 		request.Header.Set("Authorization", "Bearer "+credentials.Token)
 		reply := httptest.NewRecorder()
 		handler.ServeHTTP(reply, request)

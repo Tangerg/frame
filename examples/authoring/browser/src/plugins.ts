@@ -10,7 +10,7 @@ import {
   type FileReader,
   type Validator,
 } from "./contracts";
-import type { AuthorPackage, SourceConfiguration } from "./contracts.generated";
+import type { Declaration, SourceConfiguration } from "./contracts.generated";
 
 const maximumDocumentBytes = 4 << 20;
 const markdownConverter = Object.freeze({
@@ -154,7 +154,7 @@ export const units: readonly Unit[] = Object.freeze([
 
 // Packaging projects the actual SDK declarations. Authors do not repeat slots,
 // exports, contract digests or a framework protocol table in a second manifest.
-export const declaration: AuthorPackage = {
+export const declaration: Declaration = {
   units: units.map((unit) => ({
     id: unit.id,
     imports: Object.entries(unit.imports).map(([slot, contract]) => ({

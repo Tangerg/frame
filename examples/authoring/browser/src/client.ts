@@ -9,10 +9,11 @@ import {
 } from "@frame/sdk/browser";
 import type { Execution } from "@frame/sdk/protocol";
 import {
-  applicationPaths,
+  controlPath,
   decodeHTTPOutput,
   httpOperations,
   httpRequestPath,
+  maximumModuleBytes,
   type HTTPInputs,
   type HTTPOutputs,
   type Bootstrap,
@@ -24,7 +25,6 @@ import { ConnectionFailures } from "./failures";
 export { converters, validators, sha256 } from "./contracts";
 export { ConversionTask, type RenderedDocument } from "./conversion-task";
 
-const maximumModuleBytes = 16 << 20;
 const maximumConversionTasks = 128;
 const noContentStatus = 204;
 
@@ -42,7 +42,7 @@ export function connect(
   const application = new Lifetime("author application requests");
   const transport = new Lifetime("author control transport");
   const control = new HTTPControl({
-    endpoint: new URL(applicationPaths.control, origin).href,
+    endpoint: new URL(controlPath, origin).href,
     credential,
     maximumMessageBytes,
     lifetime: transport,

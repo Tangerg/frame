@@ -1,0 +1,150 @@
+# Controlled author development
+
+`framedev` supplies one complete development loop for the existing [browser author
+example](../browser/README.md). It watches the author inputs, runs their actual
+TypeScript/Vite build, captures an immutable candidate, updates the original Host
+installation and proves a fresh read-only conversion is callable. The application
+chooses an explicit restart between versions.
+
+This example uses the real Go Host, SQLite, Browser Bridge, public SDK Runtime and
+author client. Node 24+ hosts the native JavaScript Realm over loopback HTTP, as in
+the existing author workflow. It does not simulate the Host, require a browser
+engine or change the local process Runner's Unix-socket boundary. Plugin and npm
+build code run with the local developer's OS privileges.
+
+## Run it
+
+From the repository root, with the Go version declared in `go.mod` and Node 24+:
+
+```sh
+npm ci
+npm run build
+GOWORK=off go run ./cmd/framedev
+```
+
+Edit `examples/authoring/browser/src/plugins.ts`, for example changing the
+converter's returned `title` to `"Preview: " + title`, and save. JSON events on
+stdout identify the original development operation, its observed commit
+conclusion and, on success, the newly converted document. Build and plugin
+diagnostics use stderr. Bearer credentials travel only over the private child
+bootstrap pipe, not those events or artifact URLs.
+
+The command accepts these optional flags:
+
+| Flag                  | Meaning                                                                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `-author <directory>` | A copy of the existing browser author package, including `src`, `package.json`, `tsconfig.json` and `build.mjs`.                                 |
+| `-realm <path>`       | The trusted application Realm program; defaults to `examples/authoring/development/realm.mjs`. Keep its generated contract projection beside it. |
+| `-state <directory>`  | An empty private directory for this session's SQLite authority. Existing session recovery is outside this example.                               |
+| `-once`               | Build, prepare, run one conversion, release the original Realm and Host, then exit.                                                              |
+| `-generate <path>`    | Generate the application's TypeScript pipe DTOs and method/limit values without opening state.                                                   |
+
+The default state directory is temporary and is removed only after confirmed
+shutdown. An explicit state directory remains available for inspection.
+
+While watching, type a command followed by Enter:
+
+| Command  | Result                                                                                                                                                    |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status` | Observe the current or most recent original operation. `complete` means its workflow finished; only `callable` asserts that its new conversion succeeded. |
+| `reload` | Build immediately. While an operation is pending this joins that same operation, without starting another build or update.                                |
+| `query`  | Explicitly run a fresh read-only conversion on the current client. During an update it is refused.                                                        |
+| `quit`   | Join the current operation, original client cleanup, original child process, Host, HTTP server and Store. Ctrl-C and SIGTERM use the same path.           |
+
+The watcher hashes `src`, `build.mjs`, `package.json` and `tsconfig.json`, excluding
+build output. It polls every 300 ms. Edits during a build are observed again after
+that operation ends. It never replays application commands because of a save,
+disconnection or failed acknowledgement. The only automatic business action is
+the read-only document conversion. A client-only edit restarts the Realm with
+the existing installation release. Restart the development Host to change the
+trusted Realm program.
+
+## Ownership and update sequence
+
+1. The application captures `Host.Installation("author")` before the build. The
+   original record remains the expected value for `Host.Update`; a later read
+   cannot silently replace it after another owner changes the installation.
+2. The build writes to a private candidate directory. Frame derives the release
+   identity from the captured plugin declaration and module. The Bridge serves
+   those exact module bytes at their digest-addressed URL. The Realm loads its
+   client from that same private build directory.
+3. `Host.Update` checks and commits against the original record, retaining its
+   configuration. A refusal leaves the prior Realm intact. If the release and
+   client bytes match a successfully prepared Realm, the application reports
+   `unchanged`. A failed preparation can be retried in a fresh Realm using the
+   same installed release.
+4. The original client closes its conversion tasks, seals its Realm, joins
+   Runtime cleanup and delivers its release proofs. The application records that
+   acknowledgement and joins the original Node child's `Cmd.Wait`. A diagnostic
+   from that wait remains attached to the completed retirement.
+5. The application joins each captured instance through `WaitInstanceRetired`
+   and removes its retired module content. The Host owns installation and
+   retirement; other installations and shared providers remain separately owned.
+6. After the old identities retire, a fresh authenticated Realm prepares the
+   converter and validator through the existing author activation API. One real
+   `ConversionTask` acquires, calls and releases them. Only that successful result
+   produces `callable`.
+
+The application operation owns the build/update continuation. Its completion
+channel is an observation handle: cancelling one wait leaves the same operation
+running and observable. Closing the whole application requests cancellation of
+its owned work, while still joining original owners. npm owns its compiler child
+processes; shutdown waits for the original build to finish rather than killing
+only npm and abandoning its writers. Child request delivery is bounded and
+correlated; a cancelled query waiter leaves its original reply pending and never
+resends the query. Close can reach the client while preparation is still waiting.
+
+There is one active development operation and one application Realm. Phase
+events describe that use case's observations; they are not another installation
+registry, execution state machine, deployment database or provider selector.
+
+## Failure results
+
+| Final phase                    | Meaning and next step                                                                                                                                                                        |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unchanged`                    | The original expected update was an exact no-op and the existing Realm retains its successful preparation receipt. It makes no new readiness claim.                                          |
+| `build_failed`                 | No update or old-client close was dispatched. The previous implementation remains callable. Fix the source and save.                                                                         |
+| `commit_failed`                | The original Host refused the update before commit, including a stale expected record. The prior Realm stays intact.                                                                         |
+| `commit_unknown`               | The original authority has no definite commit conclusion. Automatic new updates are blocked; observe this operation and recover the original authority.                                      |
+| `commit_reconciliation_failed` | The Host reports a committed change whose remaining work failed. It is not reported as a refusal or a ready candidate; authority recovery is required.                                       |
+| `retirement_unconfirmed`       | Original client cleanup, original process exit or exact instance retirement has not been confirmed. No successor is declared ready.                                                          |
+| `preparation_failed`           | The candidate may be committed but activation or its real conversion failed. The failed Realm remains reachable for its own cleanup. A corrected candidate first closes that original Realm. |
+| `callable`                     | The new candidate prepared and its conversion result was observed. This is evidence from that operation, not a continuing liveness promise.                                                  |
+
+An unconfirmed shutdown emits `shutdown_unconfirmed`, retains state and keeps the
+same application owners alive. Fix a recoverable cleanup problem and interrupt
+again to join them. Abruptly killing the Realm cannot manufacture its missing
+Browser Runtime proof. This example deliberately does not claim crash recovery,
+zero downtime, overlapping native instances or process-tree containment. Native
+Go plugin development still uses rebuilding and restarting its application.
+
+## Automated validation
+
+After installing dependencies and building the SDK:
+
+```sh
+GOWORK=off go test -race ./cmd/framedev
+GOWORK=off node --test examples/authoring/development/workflow.test.mjs
+```
+
+The second command builds `framedev` into a temporary directory unless
+`FRAME_DEV_BINARY` supplies an already built executable. It copies the author
+package before editing, so it never changes the developer's source. It exercises
+initial invocation, no-op, client-only replacement and build failure preserving old
+output, a saved edit producing new output, failed preparation without success,
+repair through a fresh Realm (including dependency recovery without changing
+the installed release) and confirmed shutdown. The Go tests cover a
+cancelled observer joining the same pending operation, an independent update
+during build rejecting the stale expected record, retained shared-provider
+ownership, immutable artifact delivery, and a real child that acknowledges
+cleanup before returning a nonzero exit status.
+
+Regenerate the application wire projection after changing its Go DTOs:
+
+```sh
+GOWORK=off go generate ./cmd/framedev
+```
+
+`realm.mjs` imports the generated method vocabulary and byte limits. The original
+author client continues to consume its existing Go-generated HTTP projection;
+this development loop does not fork the Frame control protocol or contract IDs.

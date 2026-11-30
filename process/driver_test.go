@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -72,6 +73,13 @@ func TestLocalProcessHelper(t *testing.T) {
 type source struct {
 	program      process.Program
 	programCalls atomic.Int32
+}
+
+func programEnvironment() []string {
+	if runtime.GOOS == "windows" {
+		return []string{"SystemRoot=" + os.Getenv("SystemRoot")}
+	}
+	return nil
 }
 
 func (s *source) Program(context.Context, framehost.UnitBinding) (process.Program, error) {
@@ -155,7 +163,7 @@ func newConfiguredEnvironment(t *testing.T, wait bool, protocol process.Protocol
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := &source{program: process.Program{Command: executable, ExecutableDigest: value.Hash(data), Args: []string{"-test.run=^TestLocalProcessHelper$"}, Env: append(os.Environ(), "FRAME_PROCESS_HELPER="+directory), Directory: directory}}
+	source := &source{program: process.Program{Command: executable, ExecutableDigest: value.Hash(data), Args: []string{"-test.run=^TestLocalProcessHelper$"}, Env: append(programEnvironment(), "FRAME_PROCESS_HELPER="+directory), Directory: directory}}
 	if wait {
 		source.program.Env = append(source.program.Env, "FRAME_PROCESS_WAIT=1")
 	}

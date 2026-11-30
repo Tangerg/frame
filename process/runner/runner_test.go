@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -36,7 +37,11 @@ func launchFixture(t *testing.T, owner interface {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return LaunchRequest{AttemptRef: AttemptRef{AttemptID: id, Epoch: epoch, RunnerID: authority.ID}, Command: executable, ExecutableDigest: framevalue.Hash(data), Configuration: framevalue.Hash([]byte(directory)), Args: []string{"-test.run=^TestRunnerProcessHelper$"}, Env: append(os.Environ(), "FRAME_RUNNER_HELPER=echo", "FRAME_RUNNER_COUNT="+filepath.Join(directory, "created")), Directory: directory}
+	environment := []string{"FRAME_RUNNER_HELPER=echo", "FRAME_RUNNER_COUNT=" + filepath.Join(directory, "created")}
+	if runtime.GOOS == "windows" {
+		environment = append(environment, windowsSystemRootKey+"="+os.Getenv(windowsSystemRootKey))
+	}
+	return LaunchRequest{AttemptRef: AttemptRef{AttemptID: id, Epoch: epoch, RunnerID: authority.ID}, Command: executable, ExecutableDigest: framevalue.Hash(data), Configuration: framevalue.Hash([]byte(directory)), Args: []string{"-test.run=^TestRunnerProcessHelper$"}, Env: environment, Directory: directory}
 }
 
 func serveFixture(t *testing.T) (*Server, *Client, context.Context) {
@@ -47,11 +52,12 @@ func serveFixture(t *testing.T) (*Server, *Client, context.Context) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(directory) })
-	server, err := Open(Config{Directory: directory})
+	state := filepath.Join(directory, "state")
+	server, err := Open(Config{Directory: state})
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := server.Listen(filepath.Join(directory, "socket"))
+	listener, err := server.Listen(filepath.Join(state, "socket"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +72,7 @@ func serveFixture(t *testing.T) (*Server, *Client, context.Context) {
 			t.Error(err)
 		}
 	})
-	client, err := NewClient(filepath.Join(directory, "socket"))
+	client, err := NewClient(filepath.Join(state, "socket"))
 	if err != nil {
 		t.Fatal(err)
 	}

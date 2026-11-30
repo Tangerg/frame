@@ -11,6 +11,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+const authorityLockName = ".frame-runner-lock"
+
 func createAuthorityDirectory(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), localfile.PrivateDirectoryMode); err != nil {
 		return err
@@ -79,26 +81,7 @@ func verifyAuthorityPath(path string) error {
 }
 
 func lockDirectory(root *os.Root) (*os.File, error) {
-	name, err := windows.UTF16PtrFromString(root.Name())
-	if err != nil {
-		return nil, err
-	}
-	// NTFS shares reads with the rooted handle and denies a second writer or
-	// rename of the actual directory for as long as this authority is open.
-	handle, err := windows.CreateFile(name, windows.FILE_READ_ATTRIBUTES|windows.FILE_WRITE_DATA,
-		windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING,
-		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
-	if err != nil {
-		return nil, err
-	}
-	file := os.NewFile(uintptr(handle), root.Name())
-	actual, err := file.Stat()
-	if err != nil {
-		return nil, errors.Join(err, file.Close())
-	}
-	original, err := root.Stat(".")
-	if err != nil || !os.SameFile(actual, original) {
-		return nil, errors.Join(ErrFenced, err, file.Close())
-	}
-	return file, nil
+	// The rooted directory stays open independently. The lock file excludes
+	// other owners without excluding the journal's writes to that directory.
+	return localfile.OpenAuthorityFile(filepath.Join(root.Name(), authorityLockName), windows.FILE_SHARE_READ)
 }

@@ -13,8 +13,10 @@ errors substitutes for the original exit receipt. Control replies preserve these
 categories, including the `unavailable` code, on both attachment channels.
 
 Build `./cmd/frame-runner` and start it with an absolute private `--directory`
-and `--socket` within that directory. The runner locks the original directory
-to prevent concurrent runner owners. There is no separately replaceable lock file.
+and `--socket` within that directory. The runner holds the original directory
+for all journal operations. Unix locks the directory inode to exclude concurrent
+owners. Windows holds a separate lock file inside the original directory and
+denies other opens for writing or deletion of that file during ownership.
 Journal, receipt and snapshot operations use that pinned directory; renaming it
 cannot redirect an old runner's writes or cleanup into a new authority. A changed
 directory pathname fences new creation and socket publication while the original
@@ -23,8 +25,8 @@ directories as an operational handoff: shutdown must release the original owner.
 On Unix the control socket has mode 0600. On Windows the NTFS directory and its
 AF_UNIX control socket grant access to the current user, Local System and local
 administrators. Keep the directory under a trusted local parent. The runner
-creates a missing final directory with a private inheritable ACL, holds a
-handle that excludes concurrent writers and renames of that directory, and
+creates a missing final directory with a private inheritable ACL, holds the
+original directory against replacement, and
 commits journal and receipt names with write-through moves. Both implementations
 serve a local OS identity through the private socket.
 The complete socket pathname must fit the platform's Unix address capacity.

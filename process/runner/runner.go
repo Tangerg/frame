@@ -178,7 +178,7 @@ func Open(config Config) (_ *Server, err error) {
 	}()
 	lock, err := lockDirectory(directory)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("runner: acquire directory authority: %w", err)
 	}
 	defer func() {
 		if err != nil {
@@ -187,17 +187,17 @@ func Open(config Config) (_ *Server, err error) {
 	}()
 	journal, err := loadJournal(directory, config.MaxAttempts)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("runner: load original journal: %w", err)
 	}
 	server := &Server{
 		config: config, id: rand.Text(), directory: directory, lock: lock, fenced: true, journal: journal,
 		processes: make(map[string]*process), terminalObservations: make(map[string]Observation),
 	}
 	if err := server.restoreReceipts(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("runner: restore original receipts: %w", err)
 	}
 	if err := server.persist(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("runner: commit original journal: %w", err)
 	}
 	return server, nil
 }
@@ -573,7 +573,7 @@ func (s *Server) commitTerminal(id string) (Observation, error) {
 // after a pathname is replaced. Path-based process and socket creation must
 // still refuse a directory that no longer names this authority.
 func (s *Server) verifyDirectory() error {
-	original, err := s.lock.Stat()
+	original, err := s.directory.Stat(".")
 	if err != nil {
 		return err
 	}

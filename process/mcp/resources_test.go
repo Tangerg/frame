@@ -1,0 +1,86 @@
+package mcp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"testing"
+
+	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/process"
+	"github.com/Tangerg/frame/value"
+	sdk "github.com/Tangerg/go-sdk/mcp"
+)
+
+const approvedResource = "policy://workspace/checks"
+const mismatchedResource = "policy://workspace/invalid-response"
+const retainedResourceText = "Required reviews: 2"
+const resourceFixture = "FRAME_MCP_RESOURCES_FIXTURE"
+
+func TestTextResourcePeer(t *testing.T) {
+	if os.Getenv(resourceFixture) != "1" {
+		return
+	}
+	server := sdk.NewServer(&sdk.Implementation{Name: "policy-source", Version: "1"}, nil)
+	for _, uri := range []string{approvedResource, mismatchedResource} {
+		server.AddResource(&sdk.Resource{URI: uri, Name: "policy"}, func(_ context.Context, request *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
+			return &sdk.ReadResourceResult{Contents: []*sdk.ResourceContents{{URI: approvedResource, Text: retainedResourceText}}}, nil
+		})
+	}
+	if err := server.Run(context.Background(), &sdk.StdioTransport{}); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+func TestTextResourceUsesExactApprovedTargetOnManagedStdio(t *testing.T) {
+	read, err := frame.NewMethod[struct{}, string](frame.MethodConfig{Name: "policy", Kind: frame.Query, Target: approvedResource})
+	if err != nil {
+		t.Fatal(err)
+	}
+	drift, err := frame.NewMethod[struct{}, string](frame.MethodConfig{Name: "drift", Kind: frame.Query, Target: mismatchedResource})
+	if err != nil {
+		t.Fatal(err)
+	}
+	capability, err := frame.NewCapability("workspace.policy", read.Descriptor(), drift.Descriptor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkExecution(t, TextResources{}, capability, func(t *testing.T, dir string) process.Program {
+		executable, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		program, err := os.ReadFile(executable)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return process.Program{Command: executable, ExecutableDigest: value.Hash(program), Directory: dir,
+			Args: []string{"-test.run=^TestTextResourcePeer$"}, Env: append(os.Environ(), resourceFixture+"=1")}
+	}, nil, func(ctx context.Context, svc frame.Service, _ string) {
+		call := func(member string, raw string) (value.JSON, error) {
+			input, err := value.ParseJSON([]byte(raw))
+			if err != nil {
+				return value.JSON{}, err
+			}
+			invocation, err := frame.NewQueryInvocation(member, input)
+			if err != nil {
+				return value.JSON{}, err
+			}
+			return svc.Invoke(ctx, invocation)
+		}
+		actual, err := call("policy", "{}")
+		expected, _ := value.EncodeJSON(retainedResourceText)
+		if err != nil || actual != expected {
+			t.Fatalf("approved mcp policy = %v, %v", actual, err)
+		}
+		if _, err := call("policy", `{"uri":"policy://workspace/other"}`); !errors.Is(err, frame.ErrContractMismatch) {
+			t.Fatalf("the caller selected a different URI: %v", err)
+		}
+		if _, err := call("drift", "{}"); !errors.Is(err, frame.ErrOutcomeUnknown) {
+			t.Fatalf("a different resource was presented as the requested one: %v", err)
+		}
+	})
+}

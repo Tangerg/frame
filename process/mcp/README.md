@@ -5,7 +5,22 @@ A host can run a third-party MCP server as a Frame plugin by registering a proce
 | Remote server implements | Unit profile | Protocol to register |
 | --- | --- | --- |
 | Standard MCP tools | `mcp.ToolsProfile` | `mcp.Tools` |
+| Approved MCP text resources | `mcp.TextResourcesProfile` | `mcp.TextResources` |
 | Application-defined MCP methods | The application's profile | Its own `process.Protocol` over `mcp.Transport` |
+
+## Read one approved text resource
+
+Register `mcp.TextResources{}` in the same managed process driver configuration.
+Declare a method with `frame.NewMethod[struct{}, string]`, `Kind: frame.Query`
+and an absolute resource URI in `Target`. The negotiated MCP session must declare
+resources. The method uses `resources/read` on stdio and accepts exactly one
+text item with that URI. The caller supplies an empty object. The descriptor
+owns the URI and the host keeps authority over the binding.
+
+This profile covers individually approved text resources. Resource catalogs,
+templates, subscriptions and multi-round input remain application policies.
+An invalid reply preserves an unknown dispatched outcome. The managed runner
+still owns the original child exit.
 
 ## Register a standard tools server
 

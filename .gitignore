@@ -3,6 +3,11 @@ dist/
 out/
 coverage/
 *.tsbuildinfo
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+/python/frame/build/
 .DS_Store
 .idea/
 /sdk/src/node/wire.json

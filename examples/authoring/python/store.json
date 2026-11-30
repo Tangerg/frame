@@ -1,0 +1,31 @@
+{
+  "protocol": "io.github.tangerg.frame/portable/1",
+  "reference": "example.python.store",
+  "methods": [
+    {
+      "name": "replace",
+      "kind": "command",
+      "description": "Store one normalized document with the caller's original command identity.",
+      "input": {
+        "type": "object",
+        "required": ["document", "text"],
+        "properties": {
+          "document": {"type": "string", "minLength": 1, "maxLength": 128},
+          "text": {"type": "string", "maxLength": 32768}
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "required": ["document", "text", "revision", "commandID"],
+        "properties": {
+          "document": {"type": "string"},
+          "text": {"type": "string"},
+          "revision": {"type": "integer", "minimum": 1},
+          "commandID": {"type": "string", "minLength": 1}
+        },
+        "additionalProperties": false
+      }
+    }
+  ]
+}

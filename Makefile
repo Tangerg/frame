@@ -1,6 +1,6 @@
 export GOWORK := off
-.PHONY: check test-go test-js security tools example build hooks
-check: test-go test-js security
+.PHONY: check test-go test-js test-python security tools example build hooks
+check: test-go test-js test-python security
 tools:
 	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
 	go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
@@ -13,6 +13,8 @@ test-go:
 	golangci-lint run ./...
 test-js:
 	npm run check
+test-python:
+	python3 scripts/check-python-sdk.py
 example:
 	npm run build
 	go run ./examples/document-indexer

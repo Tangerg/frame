@@ -11,6 +11,8 @@ Frame's executable checks live beside their semantic owners. Each case below nam
 | Identical epoch in different authorities; retirement, stale plans and proof replay | Durable browser/SQLite | `go test ./browser ./sqlite` |
 | Exit handoff before and after original acknowledgement; streaming and cancellation | Managed process and local Runner | `go test -race ./process ./process/runner` |
 | Independent ESM/type entry points and resource ownership | One SDK tarball tested with a minimal install and with Node/React dependencies | `npm run check` |
+| Installed Python wheel, shared schema corpus and actual Go/Python query, command and reverse imports | Independent Python environment and original subprocess exit owner | `make test-python` |
+| Authenticated remote session, stale handles and original handler exit | One real mTLS connection carrying both wire directions | `go test -race ./remote` |
 
 After building the SDK, run `go test -tags frame_interop -count=1 ./conformance`.
 The Node relay streams a Go import back through the original Go export call and

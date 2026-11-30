@@ -1,0 +1,54 @@
+{
+  "protocol": "io.github.tangerg.frame/portable/1",
+  "reference": "example.python.document",
+  "methods": [
+    {
+      "name": "analyze",
+      "kind": "query",
+      "description": "Extract visible text, headings and Unicode word counts from HTML.",
+      "input": {
+        "type": "object",
+        "required": ["html"],
+        "properties": {"html": {"type": "string", "maxLength": 32768}},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "required": ["text", "characters", "words", "headings", "sha256"],
+        "properties": {
+          "text": {"type": "string"},
+          "characters": {"type": "integer", "minimum": 0},
+          "words": {"type": "integer", "minimum": 0},
+          "headings": {"type": "array", "items": {"type": "string"}},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "replace",
+      "kind": "command",
+      "description": "Normalize HTML and replace a document through its approved store.",
+      "input": {
+        "type": "object",
+        "required": ["document", "html"],
+        "properties": {
+          "document": {"type": "string", "minLength": 1, "maxLength": 128},
+          "html": {"type": "string", "maxLength": 32768}
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "required": ["document", "text", "revision", "commandID"],
+        "properties": {
+          "document": {"type": "string"},
+          "text": {"type": "string"},
+          "revision": {"type": "integer", "minimum": 1},
+          "commandID": {"type": "string", "minLength": 1}
+        },
+        "additionalProperties": false
+      }
+    }
+  ]
+}

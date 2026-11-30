@@ -12,8 +12,17 @@ import (
 func projectionDirectory(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	for _, path := range []string{"sdk/src", "process"} {
+	for _, path := range []string{"sdk/src", "process", "python/frame/src/frame_sdk/profiles"} {
 		if err := os.MkdirAll(filepath.Join(root, path), localfile.PublicDirectoryMode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{"sdk/package.json", "process/wire.json"} {
+		data, err := os.ReadFile(filepath.Join("..", path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, path), data, localfile.PublicFileMode); err != nil {
 			t.Fatal(err)
 		}
 	}

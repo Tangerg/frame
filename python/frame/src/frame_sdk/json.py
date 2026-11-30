@@ -1,0 +1,185 @@
+"""Exact JSON values. Numeric spelling is retained in contract identity."""
+
+from dataclasses import dataclass
+from decimal import Decimal
+from fractions import Fraction
+from functools import cached_property
+import hashlib
+import json as _json
+import re
+
+from ._profile import LIMITS
+
+
+@dataclass(frozen=True)
+class JSONNumber:
+    lexeme: str
+
+    def __post_init__(self) -> None:
+        if type(self.lexeme) is not str or len(self.lexeme) > LIMITS["maxNumberBytes"]:
+            raise ValueError("number literal exceeds profile limit")
+        if re.fullmatch(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", self.lexeme) is None:
+            raise ValueError("invalid JSON number")
+        exponent = re.split("[eE]", self.lexeme)
+        if len(exponent) == 2 and abs(int(exponent[1])) > LIMITS["maxAbsExponent"]:
+            raise ValueError("absolute number exponent exceeds profile limit")
+
+    @cached_property
+    def fraction(self) -> Fraction:
+        return Fraction(Decimal(self.lexeme))
+
+    def __int__(self) -> int:
+        if self.fraction.denominator != 1:
+            raise ValueError("JSON number is not an integer")
+        return self.fraction.numerator
+
+    def __str__(self) -> str:
+        return self.lexeme
+
+
+def _string(value: str) -> str:
+    value.encode("utf-8", "strict")
+    return _json.dumps(value, ensure_ascii=False)
+
+
+@dataclass
+class JSONSize:
+    nodes: int = 0
+    keys: int = 0
+    depth: int = 0
+    weight: int = 0
+    equality: int = 0
+
+
+def measure(value: object, *, descriptor: bool = False) -> JSONSize:
+    size = JSONSize()
+    path: set[int] = set()
+    maximum = LIMITS["maxDescriptorNodes" if descriptor else "maxValueNodes"]
+
+    def visit(item: object, depth: int) -> None:
+        size.nodes += 1
+        size.depth = max(size.depth, depth)
+        if depth > LIMITS["maxJSONDepth"] or size.nodes > maximum:
+            raise ValueError("JSON value exceeds profile limit")
+        size.weight += 1
+        if type(item) in (dict, list):
+            if id(item) in path:
+                raise ValueError("cyclic Python value is not JSON")
+            path.add(id(item))
+            start = size.weight
+            if type(item) is dict:
+                for key, child in item.items():
+                    if type(key) is not str:
+                        raise TypeError("JSON object keys must be strings")
+                    size.keys += 1
+                    size.weight += max(1, len(key.encode("utf-8", "strict")))
+                    visit(child, depth + 1)
+            else:
+                for child in item:
+                    visit(child, depth + 1)
+                size.equality += max(0, len(item) - 1) * (size.weight - start)
+            path.remove(id(item))
+        elif type(item) is str:
+            size.weight += len(item.encode("utf-8", "strict"))
+        elif type(item) is JSONNumber:
+            size.weight += len(item.lexeme)
+        elif type(item) is int:
+            size.weight += len(JSONNumber(str(item)).lexeme)
+        elif item is not None and type(item) is not bool:
+            raise TypeError("use JSONNumber for noninteger numbers; arbitrary Python objects are not JSON")
+
+    visit(value, 1)
+    return size
+
+
+def stringify_json(value: object, *, canonical: bool = False, descriptor: bool = False) -> str:
+    measure(value, descriptor=descriptor)
+
+    def encode(item: object) -> str:
+        if item is None:
+            return "null"
+        if type(item) is bool:
+            return "true" if item else "false"
+        if type(item) is JSONNumber:
+            return item.lexeme
+        if type(item) is int:
+            return str(item)
+        if type(item) is str:
+            return _string(item)
+        if type(item) is list:
+            return "[" + ",".join(map(encode, item)) + "]"
+        keys = sorted(item, key=lambda key: key.encode("utf-16-be")) if canonical else item
+        return "{" + ",".join(_string(key) + ":" + encode(item[key]) for key in keys) + "}"
+
+    text = encode(value)
+    if descriptor and len(text.encode("utf-8")) > LIMITS["maxDescriptorBytes"]:
+        raise ValueError("descriptor bytes exceed profile limit")
+    return text
+
+
+def parse_json(text: str | bytes, *, descriptor: bool = False) -> object:
+    if type(text) is bytes:
+        text = text.decode("utf-8", "strict")
+    if type(text) is not str:
+        raise TypeError("JSON text must be str or bytes")
+    raw = text.encode("utf-8", "strict")
+    if descriptor and len(raw) > LIMITS["maxDescriptorBytes"]:
+        raise ValueError("descriptor bytes exceed profile limit")
+    # Refuse deep trees before the stdlib decoder allocates or recurses into them.
+    depth, quoted, escaped = 0, False, False
+    for char in text:
+        if quoted:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                quoted = False
+        elif char == '"':
+            quoted = True
+        elif char in "[{":
+            depth += 1
+            if depth > LIMITS["maxJSONDepth"]:
+                raise ValueError("JSON depth exceeds profile limit")
+        elif char in "]}":
+            depth -= 1
+
+    def object_pairs(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate JSON member")
+            result[key] = value
+        return result
+
+    def invalid_constant(_):
+        raise ValueError("nonfinite JSON number")
+
+    result = _json.loads(text, object_pairs_hook=object_pairs, parse_int=JSONNumber,
+                         parse_float=JSONNumber, parse_constant=invalid_constant)
+    measure(result, descriptor=descriptor)
+    return result
+
+
+def capture_json(value: object, *, descriptor: bool = False) -> object:
+    return parse_json(stringify_json(value, descriptor=descriptor), descriptor=descriptor)
+
+
+def digest_json(value: object) -> str:
+    return hashlib.sha256(stringify_json(value, canonical=True).encode("utf-8")).hexdigest()
+
+
+def equal_json(left: object, right: object) -> bool:
+    if type(left) in (int, JSONNumber) and type(right) in (int, JSONNumber):
+        return _fraction(left) == _fraction(right)
+    if type(left) is not type(right):
+        return False
+    if type(left) is list:
+        return len(left) == len(right) and all(equal_json(a, b) for a, b in zip(left, right))
+    if type(left) is dict:
+        return left.keys() == right.keys() and all(equal_json(left[key], right[key]) for key in left)
+    return left == right
+
+
+def _fraction(value: int | JSONNumber) -> Fraction:
+    return value.fraction if type(value) is JSONNumber else Fraction(value)

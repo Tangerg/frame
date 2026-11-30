@@ -129,7 +129,7 @@ func (s *storeAuthority) SettleUse(ctx context.Context, id string, proof frame.R
 	if err != nil {
 		return err
 	}
-	return s.admission.Maintenance(ctx, func() error {
+	return s.admission.Maintenance(ctx, func(ctx context.Context) error {
 		_, err := s.protectionTransaction(ctx, func(tx Executor) error {
 			row, err := readProtectionRow(ctx, tx, useByID, id)
 			// The original approval has finished, and this write transaction
@@ -168,7 +168,7 @@ func (s *storeAuthority) ReleaseRealmUse(ctx context.Context, id string, realm f
 	if err != nil {
 		return err
 	}
-	return s.admission.Maintenance(ctx, func() error {
+	return s.admission.Maintenance(ctx, func(ctx context.Context) error {
 		_, err := s.protectionTransaction(ctx, func(tx Executor) error {
 			row, err := readProtectionRow(ctx, tx, useByID, id)
 			if err != nil {

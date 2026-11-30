@@ -280,7 +280,7 @@ func TestScopeObservationDoesNotReopenAFencedGenerationDuringRecovery(t *testing
 	})
 	maintenance := make(chan error, 1)
 	go func() {
-		maintenance <- admission.Maintenance(ctx, func() error {
+		maintenance <- admission.Maintenance(ctx, func(context.Context) error {
 			close(entered)
 			<-release
 			return nil

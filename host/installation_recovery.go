@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/Tangerg/frame"
@@ -9,7 +10,7 @@ import (
 )
 
 // Restore reads and projects the original durable authority under one maintenance
-// admission, then confirms that projection to the authority. Caller-held records
+// admission that also confirms the projection. Caller-held records
 // cannot authorize restoration. Retained business dependencies and execution
 // protection must also be restored before the caller clears recovery; this
 // operation neither starts resources nor clears that fence.
@@ -31,10 +32,9 @@ func (h *hostState) Restore(ctx context.Context, plugins []*Plugin) error {
 		}
 		definitions[captured.revision] = captured
 	}
-	if err := h.admission.Maintenance(ctx, func() error { return h.restoreUnderMaintenance(ctx, definitions) }); err != nil {
-		return err
-	}
-	return h.durable.ConfirmRestoredInstallations(ctx)
+	return h.admission.Maintenance(ctx, func(admitted context.Context) error {
+		return h.restoreUnderMaintenance(admitted, definitions)
+	})
 }
 
 func (h *hostState) restoreUnderMaintenance(ctx context.Context, definitions map[framevalue.Digest]Plugin) error {
@@ -53,15 +53,20 @@ func (h *hostState) restoreUnderMaintenance(ctx context.Context, definitions map
 	if err != nil {
 		return err
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if err := frame.ContextError(work.Context()); err != nil {
+	if err := h.projectInstallationRestoration(work.Context(), records, definitions); err != nil {
 		return err
 	}
-	if err := h.checkRestorationLocked(); err != nil {
-		return err
+	failure := fmt.Errorf("%w: installation restoration confirmation interrupted", ErrRecoveryRequired)
+	defer func() {
+		if failure != nil {
+			h.admission.RequireRecovery(failure)
+		}
+	}()
+	failure = h.durable.ConfirmRestoredInstallations(ctx)
+	if failure != nil {
+		return errors.Join(ErrRecoveryRequired, failure)
 	}
-	return h.restoreInstallationsLocked(records, definitions)
+	return nil
 }
 
 func (h *hostState) checkRestorationLocked() error {
@@ -93,7 +98,15 @@ func (h *hostState) readInstallationRestoration(ctx context.Context) ([]Installa
 	return nil, h.admission.untrusted(failure)
 }
 
-func (h *hostState) restoreInstallationsLocked(records []InstallationRecord, definitions map[framevalue.Digest]Plugin) error {
+func (h *hostState) projectInstallationRestoration(ctx context.Context, records []InstallationRecord, definitions map[framevalue.Digest]Plugin) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err := frame.ContextError(ctx); err != nil {
+		return err
+	}
+	if err := h.checkRestorationLocked(); err != nil {
+		return err
+	}
 	restored, err := h.restoredInstallationsLocked(records, definitions)
 	if err != nil {
 		return err

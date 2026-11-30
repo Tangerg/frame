@@ -314,14 +314,13 @@ Clearing the global recovery barrier before this restoration does not authorize
 another installation mutation to replace the unresolved transition.
 
 `Host.Restore(ctx, plugins)` obtains committed installation records from its
-original durable authority inside the same maintenance admission as projection.
-Application-held records are read models for loading definitions, never a second
-installation writer. No commit can interleave between this read and projection.
-All original instances and Uses must have retired with exit proof before the
-read begins. Restoration registers original Host Work, reads outside the Host
-mutex, and rechecks closing and cancellation before projection. Host close joins
-the actual read; a canceled wait cannot authorize a late restoration. A volatile
-Host has no durable installation state to restore.
+original durable authority inside one maintenance admission for reading,
+projection and confirmation. Application-held records are read models for
+loading definitions. All original instances and Uses must have retired with exit
+proof before the read begins. Restoration reads outside the Host mutex and
+rechecks closing and cancellation before projection. Host close joins the
+original Work through confirmation. `Admission.Maintenance` passes a context
+that can authorize maintenance calls only while its gate is held.
 
 ## Execution boundaries
 

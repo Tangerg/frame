@@ -387,7 +387,7 @@ func (h *hostState) registerInstanceLocked(instance *unitInstance, providers []f
 // Retire withdraws every current instance of an installation. Instances keep
 // their resources until their consumers have drained.
 func (h *hostState) Retire(ctx context.Context, id InstallationID) error {
-	return h.admission.Maintenance(ctx, func() error {
+	return h.admission.Maintenance(ctx, func(context.Context) error {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		for key, instance := range h.instances {
@@ -400,7 +400,7 @@ func (h *hostState) Retire(ctx context.Context, id InstallationID) error {
 }
 
 func (h *hostState) RetireInstance(ctx context.Context, id string) error {
-	return h.admission.Maintenance(ctx, func() error {
+	return h.admission.Maintenance(ctx, func(context.Context) error {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		instance := h.allInstances[id]

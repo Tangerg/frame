@@ -227,7 +227,7 @@ func (s *storeAuthority) recordRelease(ctx context.Context, id string, proof Exi
 		return err
 	}
 	release := attemptRelease{proof: proof, encoded: encoded, target: target, original: original}
-	return s.admission.Maintenance(ctx, func() error {
+	return s.admission.Maintenance(ctx, func(ctx context.Context) error {
 		_, err := s.protectionTransaction(ctx, func(tx Executor) error { return release.apply(ctx, tx) })
 		return err
 	})
@@ -285,7 +285,7 @@ func (s *storeAuthority) RecordExitProof(ctx context.Context, attemptID, scope, 
 		return frame.ErrInvalid
 	}
 	evidence = bytes.Clone(evidence)
-	return s.admission.Maintenance(ctx, func() error {
+	return s.admission.Maintenance(ctx, func(ctx context.Context) error {
 		_, err := s.protectionTransaction(ctx, func(tx Executor) error {
 			return recordOnce(func() (bool, error) {
 				var prior []byte

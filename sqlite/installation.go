@@ -226,25 +226,26 @@ func (s *storeAuthority) RecoverInstallations(ctx context.Context) ([]framehost.
 	return s.Installations(ctx)
 }
 
-// ConfirmRestoredInstallations is called by Host.Restore after its projection.
+// Confirmation covers only the records projected within the original admission.
 func (s *storeAuthority) ConfirmRestoredInstallations(ctx context.Context) error {
-	return s.admission.Maintenance(ctx, func() error {
-		if err := s.transaction(ctx, func(tx Executor) error {
-			settlements, err := s.control.readSubmissions(ctx, tx)
-			if err != nil {
-				return err
-			}
-			for _, settlement := range settlements {
-				if settlement.State != framehost.CommitIndeterminate {
-					if err := s.control.confirmIn(ctx, tx, settlement.ID); err != nil {
-						return err
-					}
-				}
-			}
-			return nil
-		}); err != nil {
+	if err := s.admission.CheckMaintenance(ctx); err != nil {
+		return err
+	}
+	if err := s.transaction(ctx, func(tx Executor) error {
+		settlements, err := s.control.readSubmissions(ctx, tx)
+		if err != nil {
 			return err
 		}
-		return s.control.compactSettled(ctx)
-	})
+		for _, settlement := range settlements {
+			if settlement.State != framehost.CommitIndeterminate {
+				if err := s.control.confirmIn(ctx, tx, settlement.ID); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	return s.control.compactSettled(ctx)
 }

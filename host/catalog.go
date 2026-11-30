@@ -416,7 +416,7 @@ func (h *hostState) Publication(instanceID, operationID string) (Publication, er
 }
 
 func (h *hostState) Withdraw(ctx context.Context, id string) error {
-	return h.admission.Maintenance(ctx, func() error {
+	return h.admission.Maintenance(ctx, func(context.Context) error {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		value := h.catalog.find(id)

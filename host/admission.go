@@ -78,10 +78,18 @@ func (r *recoveryReport) Unwrap() []error { return []error{ErrRecoveryRequired, 
 
 type admissionContextKey struct{}
 
-// admissionProof marks a context derived inside one Admit call. It stops
-// authorizing work as soon as that call returns.
+type admissionKind string
+
+const (
+	mutationAdmission    admissionKind = "shared"
+	maintenanceAdmission admissionKind = "maintenance"
+)
+
+// The proof expires with its original gate interval. Maintenance must not
+// authorize new mutations while recovery has sealed normal admission.
 type admissionProof struct {
 	owner  *admissionState
+	kind   admissionKind
 	active atomic.Bool
 }
 
@@ -145,6 +153,16 @@ func (a *admissionState) Under(ctx context.Context, apply func() error) error {
 // Admit supplies proof of this exact bounded admission to trusted storage and
 // binding validation. A retained context stops authorizing work when it returns.
 func (a *admissionState) Admit(ctx context.Context, apply func(context.Context) error) error {
+	return a.run(ctx, mutationAdmission, apply)
+}
+
+// Maintenance uses the same gate while recovery is required. Its caller may
+// only settle original operations, seal authority or release existing resources.
+func (a *admissionState) Maintenance(ctx context.Context, apply func(context.Context) error) error {
+	return a.run(ctx, maintenanceAdmission, apply)
+}
+
+func (a *admissionState) run(ctx context.Context, kind admissionKind, apply func(context.Context) error) error {
 	if apply == nil {
 		return frame.ErrInvalid
 	}
@@ -153,38 +171,34 @@ func (a *admissionState) Admit(ctx context.Context, apply func(context.Context) 
 		return err
 	}
 	defer release()
-	if err := a.RecoveryError(); err != nil {
-		return err
+	if kind == mutationAdmission {
+		if err := a.RecoveryError(); err != nil {
+			return err
+		}
 	}
-	proof := &admissionProof{owner: a}
+	proof := &admissionProof{owner: a, kind: kind}
 	proof.active.Store(true)
 	defer proof.active.Store(false)
 	return apply(context.WithValue(ctx, admissionContextKey{}, proof))
 }
 
 func (a *admissionState) CheckAdmitted(ctx context.Context) error {
+	return a.checkAdmission(ctx, mutationAdmission)
+}
+
+func (a *admissionState) CheckMaintenance(ctx context.Context) error {
+	return a.checkAdmission(ctx, maintenanceAdmission)
+}
+
+func (a *admissionState) checkAdmission(ctx context.Context, kind admissionKind) error {
 	if err := frame.ContextError(ctx); err != nil {
 		return err
 	}
 	proof, ok := ctx.Value(admissionContextKey{}).(*admissionProof)
-	if !ok || proof.owner != a || !proof.active.Load() {
-		return fmt.Errorf("%w: active shared admission is required", frame.ErrInvalid)
+	if !ok || proof.owner != a || proof.kind != kind || !proof.active.Load() {
+		return fmt.Errorf("%w: active %s admission is required", frame.ErrInvalid, kind)
 	}
 	return nil
-}
-
-// Maintenance uses the same gate while recovery is required. Its caller may
-// only settle original operations, seal authority or release existing resources.
-func (a *admissionState) Maintenance(ctx context.Context, apply func() error) error {
-	if apply == nil {
-		return frame.ErrInvalid
-	}
-	release, err := a.acquire(ctx)
-	if err != nil {
-		return err
-	}
-	defer release()
-	return apply()
 }
 
 func (a *admissionState) RequireRecovery(cause error) {
@@ -220,7 +234,7 @@ func (a *admissionState) Recover(ctx context.Context, restore func() error) erro
 	if restore == nil {
 		return frame.ErrInvalid
 	}
-	return a.Maintenance(ctx, func() error {
+	return a.Maintenance(ctx, func(context.Context) error {
 		a.mu.Lock()
 		observed := a.recovery
 		a.mu.Unlock()

@@ -49,8 +49,8 @@ type InstallationStore interface {
 	// Installations reads the current committed records inside Host maintenance.
 	// It must not reenter the shared admission gate.
 	Installations(context.Context) ([]InstallationRecord, error)
-	// ConfirmRestoredInstallations runs once Host restoration has projected
-	// those records, so the submissions they settle may be confirmed.
+	// ConfirmRestoredInstallations joins the maintenance admission that read
+	// and projected those records. Reentering it would deadlock restoration.
 	ConfirmRestoredInstallations(context.Context) error
 }
 

@@ -326,7 +326,7 @@ func (o Owner) RecoverPrepared(ctx context.Context) error {
 	if err := o.validate(); err != nil {
 		return err
 	}
-	return o.store.admission.Maintenance(ctx, func() error {
+	return o.store.admission.Maintenance(ctx, func(ctx context.Context) error {
 		return o.store.transaction(ctx, func(tx Executor) error {
 			if _, err := o.readSubmissions(ctx, tx); err != nil {
 				return err
@@ -360,7 +360,7 @@ func (o Owner) Confirm(ctx context.Context, id SubmissionID) error {
 	if err := o.validateSubmission(id); err != nil {
 		return err
 	}
-	return o.store.admission.Maintenance(ctx, func() error { return o.confirm(ctx, id) })
+	return o.store.admission.Maintenance(ctx, func(ctx context.Context) error { return o.confirm(ctx, id) })
 }
 
 func (o Owner) confirm(ctx context.Context, id SubmissionID) error {
@@ -402,7 +402,7 @@ func (o Owner) ReleaseEvidence(ctx context.Context, id SubmissionID, holder stri
 	if err := o.validateSubmission(id); err != nil {
 		return err
 	}
-	return o.store.admission.Maintenance(ctx, func() error {
+	return o.store.admission.Maintenance(ctx, func(ctx context.Context) error {
 		return o.store.transaction(ctx, func(tx Executor) error {
 			_, err := tx.ExecContext(ctx, `DELETE FROM frame_evidence_references WHERE owner_id=? AND sequence=? AND holder=?`, o.id, id.Sequence, holder)
 			return err
@@ -414,7 +414,7 @@ func (o Owner) Compact(ctx context.Context, through uint64) error {
 	if err := o.validate(); err != nil {
 		return err
 	}
-	return o.store.admission.Maintenance(ctx, func() error { return o.compact(ctx, through) })
+	return o.store.admission.Maintenance(ctx, func(ctx context.Context) error { return o.compact(ctx, through) })
 }
 
 func (o Owner) compact(ctx context.Context, through uint64) error {
@@ -453,7 +453,7 @@ func (o Owner) CompactSettled(ctx context.Context) error {
 	if err := o.validate(); err != nil {
 		return err
 	}
-	return o.store.admission.Maintenance(ctx, func() error { return o.compactSettled(ctx) })
+	return o.store.admission.Maintenance(ctx, o.compactSettled)
 }
 
 func (o Owner) CompactSettledUnder(ctx context.Context) error {

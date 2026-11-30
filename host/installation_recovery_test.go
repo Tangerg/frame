@@ -53,6 +53,9 @@ func TestRestorationCannotRollBackCommittedConfiguration(t *testing.T) {
 	if len(previous) != 1 || !bytes.Equal(previous[0].Configuration, []byte("original")) {
 		t.Fatalf("previous read did not retain the superseded configuration: %+v", previous)
 	}
+	if err := store.ConfirmRestoredInstallations(t.Context()); !errors.Is(err, frame.ErrInvalid) {
+		t.Fatalf("confirmation outside the original restoration: %v", err)
+	}
 	if err := host.Restore(t.Context(), []*framehost.Plugin{plugin}); err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +75,7 @@ func TestRestorationCannotRollBackCommittedConfiguration(t *testing.T) {
 	}
 }
 
-func TestRestorationReadAndProjectionShareInstallationAdmission(t *testing.T) {
+func TestRestorationReadAndConfirmationShareInstallationAdmission(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := newRestorationStore()
 		host := testHost(t, framehost.Config{Authority: installationAuthority(store)})
@@ -88,6 +91,14 @@ func TestRestorationReadAndProjectionShareInstallationAdmission(t *testing.T) {
 			<-resume
 			return nil
 		}
+		confirming, finish := make(chan struct{}), make(chan struct{})
+		finishConfirmation := sync.OnceFunc(func() { close(finish) })
+		defer finishConfirmation()
+		store.confirm = func(context.Context) error {
+			close(confirming)
+			<-finish
+			return nil
+		}
 		restored := make(chan error, 1)
 		go func() { restored <- host.Restore(t.Context(), []*framehost.Plugin{plugin}) }()
 		<-reading
@@ -101,6 +112,14 @@ func TestRestorationReadAndProjectionShareInstallationAdmission(t *testing.T) {
 		default:
 		}
 		resumeRead()
+		<-confirming
+		synctest.Wait()
+		select {
+		case err := <-changed:
+			t.Fatalf("installation mutation bypassed restoration confirmation: %v", err)
+		default:
+		}
+		finishConfirmation()
 		if err := <-restored; err != nil {
 			t.Fatal(err)
 		}
@@ -158,6 +177,41 @@ func TestHostCloseJoinsOriginalRestorationRead(t *testing.T) {
 	})
 }
 
+func TestHostCloseJoinsOriginalRestorationConfirmation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := newRestorationStore()
+		host := testHost(t, framehost.Config{Authority: installationAuthority(store)})
+		plugin := installNative(t, host, "worker")
+		record, _ := host.Installation("worker")
+		record.Configuration = []byte("projected before confirmation")
+		store.setRecords(record)
+		confirming, resume := make(chan struct{}), make(chan struct{})
+		finishConfirmation := sync.OnceFunc(func() { close(resume) })
+		defer finishConfirmation()
+		store.confirm = func(context.Context) error {
+			close(confirming)
+			<-resume
+			return nil
+		}
+		restored := make(chan error, 1)
+		go func() { restored <- host.Restore(t.Context(), []*framehost.Plugin{plugin}) }()
+		<-confirming
+		canceled, cancel := context.WithCancel(t.Context())
+		cancel()
+		outcome, err := host.Close(canceled)
+		if outcome.Released || outcome.ActiveWork != 1 || !errors.Is(err, context.Canceled) {
+			t.Fatalf("blocked confirmation was reported released: %+v %v", outcome, err)
+		}
+		finishConfirmation()
+		if err := <-restored; err != nil {
+			t.Fatal(err)
+		}
+		if outcome, err := host.Close(t.Context()); !outcome.Released || err != nil {
+			t.Fatalf("completed confirmation remained active: %+v %v", outcome, err)
+		}
+	})
+}
+
 func TestRestorationReadFailurePreservesRecoveryAndCancellation(t *testing.T) {
 	failure := errors.New("test: committed installations unavailable")
 	for _, test := range []struct {
@@ -207,8 +261,22 @@ func TestRestorationConfirmsItsProjectionToTheAuthority(t *testing.T) {
 	store := newRestorationStore()
 	host := testHost(t, framehost.Config{Authority: installationAuthority(store)})
 	plugin := installNative(t, host, "worker")
+	var confirmation context.Context
+	store.confirm = func(ctx context.Context) error {
+		confirmation = ctx
+		if err := host.Admission().CheckMaintenance(ctx); err != nil {
+			return err
+		}
+		if err := host.Admission().CheckAdmitted(ctx); !errors.Is(err, frame.ErrInvalid) {
+			t.Errorf("maintenance authorized an unrelated mutation: %v", err)
+		}
+		return nil
+	}
 	if err := host.Restore(t.Context(), []*framehost.Plugin{plugin}); err != nil {
 		t.Fatal(err)
+	}
+	if err := host.Admission().CheckMaintenance(confirmation); !errors.Is(err, frame.ErrInvalid) {
+		t.Fatalf("confirmation kept its maintenance admission: %v", err)
 	}
 	if store.confirmed != 1 {
 		t.Fatalf("restoration confirmed its projection %d times", store.confirmed)
@@ -303,6 +371,7 @@ type restorationStore struct {
 	mu        sync.Mutex
 	records   map[framehost.InstallationID]framehost.InstallationRecord
 	read      func(context.Context) error
+	confirm   func(context.Context) error
 	confirmed int
 }
 
@@ -339,7 +408,12 @@ func (*restorationStore) ConfirmInstallation(context.Context, framehost.Installa
 	return nil
 }
 
-func (s *restorationStore) ConfirmRestoredInstallations(context.Context) error {
+func (s *restorationStore) ConfirmRestoredInstallations(ctx context.Context) error {
+	if s.confirm != nil {
+		if err := s.confirm(ctx); err != nil {
+			return err
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.confirmed++

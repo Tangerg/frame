@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Tangerg/frame/examples/document"
@@ -24,6 +25,76 @@ import (
 type lostPublicationReply struct {
 	*document.PublicationStore
 	calls int
+}
+
+type queuePublisher struct {
+	*document.PublicationStore
+	capturing func()
+}
+
+func (p *queuePublisher) Identity() value.Digest {
+	if p.capturing != nil {
+		p.capturing()
+	}
+	return p.PublicationStore.Identity()
+}
+
+func TestConcurrentQueueReservesOneOriginalSubmission(t *testing.T) {
+	initial, config, ctx := application(t)
+	if err := initial.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	store, err := document.OpenPublicationStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	publisher := &queuePublisher{PublicationStore: store}
+	config.Publisher = publisher
+	app, err := document.Open(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close(context.Background())
+	capturing, advance := make(chan struct{}, 2), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(advance) })
+	defer unblock()
+	publisher.capturing = func() {
+		capturing <- struct{}{}
+		<-advance
+	}
+	type queued struct {
+		task document.Task
+		err  error
+	}
+	requests := make(chan queued, 2)
+	for range cap(requests) {
+		go func() {
+			task, _, err := app.Queue(ctx, "same-task", "hello.md")
+			requests <- queued{task, err}
+		}()
+	}
+	for range cap(requests) {
+		select {
+		case <-capturing:
+		case early := <-requests:
+			t.Fatalf("queue returned before both captures existed: %v", early.err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+	unblock()
+	first, second := <-requests, <-requests
+	if first.err != nil || second.err != nil || first.task.Submission != second.task.Submission ||
+		first.task.Definition.Publication == nil || second.task.Definition.Publication == nil ||
+		*first.task.Definition.Publication != *second.task.Definition.Publication {
+		t.Fatalf("competing requests did not keep the original task: %+v, %+v", first, second)
+	}
+	publisher.capturing = nil
+	_, next, err := app.Queue(ctx, "next-task", "hello.md")
+	if err != nil || next.Sequence != first.task.Submission.Sequence+1 {
+		t.Fatalf("duplicate queue consumed a second reservation: first %+v, next %+v, error %v", first.task.Submission, next, err)
+	}
 }
 
 func TestPublicationRunsTheHostOrderedValidatorBindings(t *testing.T) {

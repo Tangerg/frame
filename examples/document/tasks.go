@@ -68,12 +68,16 @@ type Task struct {
 // validate it at the same admission boundary as the business-table mutation.
 type PreparedTask struct {
 	submission sqlite.SubmissionID
-	id         string
-	request    []byte
-	plan       framehost.BindingPlan
+	capture    taskCapture
 }
 
 func (p *PreparedTask) Submission() sqlite.SubmissionID { return p.submission }
+
+type taskCapture struct {
+	id      string
+	request []byte
+	plan    framehost.BindingPlan
+}
 
 func taskSchema() sqlite.OwnerSchema {
 	states := TaskState("").JSONSchemaEnum()
@@ -135,17 +139,17 @@ func (a *App) Reference(ctx context.Context, path string) (DocumentRef, error) {
 	return source.Ref, err
 }
 
-func (a *App) PrepareTask(ctx context.Context, id string, source DocumentRef) (*PreparedTask, error) {
+func (a *App) captureTask(ctx context.Context, id string, source DocumentRef) (taskCapture, error) {
 	if framehost.InstallationID(id).Validate() != nil || !fs.ValidPath(source.Path) || source.Path == "." || source.Revision.Validate() != nil {
-		return nil, frame.ErrInvalid
+		return taskCapture{}, frame.ErrInvalid
 	}
 	plan, err := a.plan(ctx)
 	if err != nil {
-		return nil, err
+		return taskCapture{}, err
 	}
 	binding, err := plan.Snapshot()
 	if err != nil {
-		return nil, err
+		return taskCapture{}, err
 	}
 	definition := TaskDefinition{ID: id, Source: source, Policy: taskPolicy, Binding: binding}
 	if a.publisher != nil {
@@ -153,40 +157,63 @@ func (a *App) PrepareTask(ctx context.Context, id string, source DocumentRef) (*
 	}
 	request, err := json.Marshal(definition)
 	if err != nil {
-		return nil, err
+		return taskCapture{}, err
 	}
-	var submission sqlite.SubmissionID
-	err = a.Host.Admission().Admit(ctx, func(admitted context.Context) error {
-		var err error
-		submission, err = a.owner.PrepareUnder(admitted, request)
-		if !errors.Is(err, frame.ErrCapacity) {
-			return err
-		}
-		// Task rows keep their original identity after synchronized receipts expire.
-		if err := a.owner.CompactSettledUnder(admitted); err != nil {
-			return err
-		}
-		submission, err = a.owner.PrepareUnder(admitted, request)
-		return err
-	})
+	return taskCapture{id: id, request: request, plan: plan}, nil
+}
+
+func (a *App) PrepareTask(ctx context.Context, id string, source DocumentRef) (*PreparedTask, error) {
+	capture, err := a.captureTask(ctx, id, source)
 	if err != nil {
 		return nil, err
 	}
-	return &PreparedTask{submission: submission, id: id, request: request, plan: plan}, nil
+	var prepared *PreparedTask
+	err = a.Host.Admission().Admit(ctx, func(admitted context.Context) error {
+		var err error
+		prepared, err = a.reserveTask(admitted, capture)
+		return err
+	})
+	return prepared, err
+}
+
+func (a *App) reserveTask(ctx context.Context, capture taskCapture) (*PreparedTask, error) {
+	submission, err := a.owner.PrepareUnder(ctx, capture.request)
+	if errors.Is(err, frame.ErrCapacity) {
+		// Task rows keep their original identity after synchronized receipts expire.
+		if err := a.owner.CompactSettledUnder(ctx); err != nil {
+			return nil, err
+		}
+		submission, err = a.owner.PrepareUnder(ctx, capture.request)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &PreparedTask{submission: submission, capture: capture}, nil
 }
 
 func (a *App) CommitTask(ctx context.Context, prepared *PreparedTask) (sqlite.Settlement, error) {
 	if prepared == nil {
 		return sqlite.Settlement{}, frame.ErrInvalid
 	}
-	return a.owner.Commit(ctx, prepared.submission, prepared.request, func(ctx context.Context, tx sqlite.Executor) ([]byte, error) {
-		if _, err := a.Host.ValidatePlanUnder(ctx, prepared.plan); err != nil {
+	var settlement sqlite.Settlement
+	err := a.Host.Admission().Admit(ctx, func(admitted context.Context) error {
+		var err error
+		settlement, err = a.commitTask(admitted, prepared)
+		return err
+	})
+	return settlement, err
+}
+
+func (a *App) commitTask(ctx context.Context, prepared *PreparedTask) (sqlite.Settlement, error) {
+	capture := prepared.capture
+	return a.owner.CommitUnder(ctx, prepared.submission, capture.request, func(ctx context.Context, tx sqlite.Executor) ([]byte, error) {
+		if _, err := a.Host.ValidatePlanUnder(ctx, capture.plan); err != nil {
 			return nil, err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO document_tasks(id,admission_sequence,definition,state) VALUES(?,?,?,?)`, prepared.id, prepared.submission.Sequence, prepared.request, Queued); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO document_tasks(id,admission_sequence,definition,state) VALUES(?,?,?,?)`, capture.id, prepared.submission.Sequence, capture.request, Queued); err != nil {
 			return nil, err
 		}
-		return []byte(prepared.id), nil
+		return []byte(capture.id), nil
 	}, nil)
 }
 
@@ -194,35 +221,53 @@ func (a *App) ObserveSubmission(ctx context.Context, prepared *PreparedTask) (sq
 	if prepared == nil {
 		return sqlite.Settlement{}, frame.ErrInvalid
 	}
-	return a.owner.Settlement(ctx, prepared.submission, prepared.request)
+	return a.owner.Settlement(ctx, prepared.submission, prepared.capture.request)
 }
 
-func (a *App) Queue(ctx context.Context, id, path string) (Task, sqlite.SubmissionID, error) {
-	if original, err := a.Task(ctx, id); err == nil {
-		if original.Definition.Source.Path != path {
-			return Task{}, sqlite.SubmissionID{}, sqlite.ErrConflict
-		}
-		return original, original.Submission, nil
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return Task{}, sqlite.SubmissionID{}, err
+func (a *App) taskForPath(ctx context.Context, id, path string) (Task, error) {
+	task, err := a.Task(ctx, id)
+	if err == nil && task.Definition.Source.Path != path {
+		return Task{}, sqlite.ErrConflict
+	}
+	return task, err
+}
+
+func (a *App) Queue(ctx context.Context, id, path string) (task Task, submission sqlite.SubmissionID, err error) {
+	if original, err := a.taskForPath(ctx, id, path); !errors.Is(err, sql.ErrNoRows) {
+		return original, original.Submission, err
 	}
 	reference, err := a.Reference(ctx, path)
 	if err != nil {
 		return Task{}, sqlite.SubmissionID{}, err
 	}
-	prepared, err := a.PrepareTask(ctx, id, reference)
+	capture, err := a.captureTask(ctx, id, reference)
 	if err != nil {
 		return Task{}, sqlite.SubmissionID{}, err
 	}
-	settlement, err := a.CommitTask(ctx, prepared)
-	if err != nil || settlement.State != framehost.Committed {
-		if original, observed := a.Task(ctx, id); observed == nil && original.Definition.Source.Path == path {
-			return original, original.Submission, nil
+	err = a.Host.Admission().Admit(ctx, func(admitted context.Context) error {
+		// Capture can activate plugins. Only the identity check and durable
+		// admission share the gate, so two captures cannot reserve one task.
+		original, err := a.taskForPath(admitted, id, path)
+		if !errors.Is(err, sql.ErrNoRows) {
+			task, submission = original, original.Submission
+			return err
 		}
-		return Task{}, prepared.Submission(), errors.Join(err, fmt.Errorf("document: admission is %s", settlement.State))
-	}
-	task, err := a.Task(ctx, id)
-	return task, prepared.Submission(), err
+		prepared, err := a.reserveTask(admitted, capture)
+		if err != nil {
+			return err
+		}
+		submission = prepared.Submission()
+		settlement, err := a.commitTask(admitted, prepared)
+		if err != nil {
+			return err
+		}
+		if settlement.State != framehost.Committed {
+			return fmt.Errorf("document: admission is %s", settlement.State)
+		}
+		task, err = a.Task(admitted, id)
+		return err
+	})
+	return task, submission, err
 }
 
 type taskRecord struct {

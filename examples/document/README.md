@@ -64,7 +64,10 @@ go run ./cmd/document \
 ```
 
 `-command queue` commits a waiting task. `-command run -task original-task` runs
-that original task, and `-command status` observes it. Repeating a completed task
+that original task, and `-command status` observes it. Queuing the same task ID
+and source path returns the original submission, including for concurrent
+requests. A different path for an existing task ID is a conflict.
+Repeating a completed task
 returns its original result without invoking the converter again. A source file
 whose digest changed after queuing is rejected. A task found in `unsettled` after
 Host reconstruction is not silently replayed; explicit cancellation can release

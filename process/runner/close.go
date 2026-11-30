@@ -3,7 +3,6 @@ package runner
 import (
 	"context"
 	"errors"
-	"os"
 )
 
 type processCloseState uint8
@@ -11,7 +10,7 @@ type processCloseState uint8
 const (
 	processOpen processCloseState = iota
 	processCloseRequested
-	processKillIssued
+	processJoiningExit
 	processWaitUnconfirmed
 )
 
@@ -21,16 +20,16 @@ func (p *process) requestClose() error {
 	switch p.closeState {
 	case processWaitUnconfirmed:
 		return ErrUnknown
-	case processKillIssued:
+	case processJoiningExit:
 		return nil
 	case processOpen:
 		p.closeState = processCloseRequested
 		_ = p.stdin.Close()
 	}
-	if err := p.kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+	if err := p.kill(); err != nil {
 		return err
 	}
-	p.closeState = processKillIssued
+	p.closeState = processJoiningExit
 	return nil
 }
 

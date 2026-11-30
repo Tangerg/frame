@@ -71,7 +71,7 @@ func TestWindowsStopJoinsOriginalExitBeforeAndAfterWait(t *testing.T) {
 	}); err != nil || waitErr != nil || signal != windows.WAIT_OBJECT_0 {
 		t.Fatalf("original process did not signal exit: %d, %v", signal, errors.Join(err, waitErr))
 	}
-	if err := terminateProcess(command.Process); !errors.Is(err, os.ErrProcessDone) {
+	if err := requestChildTermination(command); err != nil {
 		t.Fatalf("the original signaled handle refused shutdown: %v", err)
 	}
 	if command.ProcessState != nil {
@@ -80,7 +80,7 @@ func TestWindowsStopJoinsOriginalExitBeforeAndAfterWait(t *testing.T) {
 	if err := command.Wait(); err != nil {
 		t.Fatal(err)
 	}
-	if err := terminateProcess(command.Process); !errors.Is(err, os.ErrProcessDone) {
+	if err := requestChildTermination(command); err != nil {
 		t.Fatalf("shutdown refused the already-waited original child: %v", err)
 	}
 }

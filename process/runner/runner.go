@@ -407,7 +407,7 @@ func spawn(path string, request LaunchRequest, cgroupRoot string) (*process, str
 		}
 		return nil, "process creation failed", err
 	}
-	live := &process{command: command, cgroup: group, kill: func() error { return terminateProcess(command.Process) }, stdin: stdin, stdout: stdout, done: make(chan struct{})}
+	live := &process{command: command, cgroup: group, kill: func() error { return requestChildTermination(command) }, stdin: stdin, stdout: stdout, done: make(chan struct{})}
 	if group != nil {
 		live.kill = group.kill
 	}

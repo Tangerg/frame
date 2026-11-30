@@ -5,6 +5,7 @@ package conformance_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -322,14 +323,20 @@ func TestPythonPeerExitRemainsUnknownUntilOriginalWait(t *testing.T) {
 		if err := <-done; !errors.Is(err, frame.ErrOutcomeUnknown) {
 			return errors.New("lost Python reply became a confirmed refusal")
 		}
-		select {
-		case <-e.driver.execution.waited:
-		case <-ctx.Done():
-			return context.Cause(ctx)
-		}
 		if e.store.calls.Load() != 1 {
 			return errors.New("Python disconnect replayed its original command")
 		}
+		<-ctx.Done()
+		if cause := context.Cause(ctx); !errors.Is(cause, io.EOF) {
+			return fmt.Errorf("original disconnect did not revoke the Use: %w", cause)
+		}
 		return nil
 	})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	select {
+	case <-e.driver.execution.waited:
+	case <-ctx.Done():
+		t.Fatalf("the original child did not exit: %v", ctx.Err())
+	}
 }

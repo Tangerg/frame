@@ -85,16 +85,16 @@ service can continue accepting other authenticated sessions.
 It installs the public commands, creates the native author project using the
 installed `frame new`, and runs that project's tests in an independent module.
 
-`scripts/check-python-sdk.py` builds and installs a wheel in a separate consumer
-environment. The original Go Host talks to a real Python child over pipes; its
-exit is joined through the launcher's original `exec.Cmd.Wait`.
+`scripts/check-python-sdk.py` installs a candidate wheel or a supplied `--wheel`
+in a separate consumer environment. The original Go Host talks to a real Python
+child over pipes. The launcher's original `exec.Cmd.Wait` joins its exit.
 
 `npm run check:pack` consumes a packed SDK. With `-- --artifact <path>` it installs
 the supplied archive bytes and validates the same public ESM and type entries.
-`scripts/check-published.py --tag <tag>` additionally downloads the GitHub Release
-archive and checksums, then consumes the exact Go tag through the public proxy
-and checksum service. It requires HEAD at that tag. The release workflow reads
-published artifacts; it does not publish anything.
+`scripts/check-published.py --tag <tag>` requires HEAD at that tag. It checks the
+downloaded SDK tarball and Python wheel against their release checksums, runs
+both consumers and consumes the Go module through the public proxy and checksum
+service.
 
 Run generation before the checks and retain its clean diff as projection
 evidence. Run `make check`, `make example`, the independent Go consumer and the

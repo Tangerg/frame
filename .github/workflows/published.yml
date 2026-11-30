@@ -27,6 +27,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
       - run: npm ci
       - run: npm run build
       - name: Consume the published archives and public Go module

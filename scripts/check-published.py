@@ -1,4 +1,4 @@
-"""Download a published SDK archive and consume the coordinated public Go tag."""
+"""Consume the published SDK tarball, Python wheel and public Go module."""
 from __future__ import annotations
 
 import argparse
@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 from urllib.request import Request, urlopen
 
 
@@ -26,6 +27,18 @@ def release_asset(release: dict, name: str) -> str:
     if len(urls) != 1:
         raise ValueError(f"expected exactly one published asset named {name}")
     return urls[0]
+
+
+def fetch_verified_asset(release: dict, checksums: list[str], path: Path) -> None:
+    name = path.name
+    digests = [match.group(1) for line in checksums
+               if (match := re.fullmatch(r"([0-9a-f]{64}) [ *]" + re.escape(name), line))]
+    if len(digests) != 1:
+        raise ValueError(f"expected exactly one published checksum for {name}")
+    data = download(release_asset(release, name), 64 << 20)
+    if hashlib.sha256(data).hexdigest() != digests[0]:
+        raise ValueError(f"downloaded {name} differs from its published checksum")
+    path.write_bytes(data)
 
 
 def main() -> None:
@@ -47,22 +60,18 @@ def main() -> None:
     release = json.loads(download(f"https://api.github.com/repos/{repository}/releases/tags/{args.tag}", 1 << 20))
     if release.get("draft") or release.get("tag_name") != args.tag:
         raise ValueError("expected the exact published release")
-    archive_name = f"frame-sdk-{sdk['version']}.tgz"
-    checksums = download(release_asset(release, "SHA256SUMS"), 1 << 20).decode("utf-8")
-    digests = [match.group(1) for line in checksums.splitlines()
-               if (match := re.fullmatch(r"([0-9a-f]{64}) [ *]" + re.escape(archive_name), line))]
-    if len(digests) != 1:
-        raise ValueError("expected exactly one SDK checksum in the published checksum file")
-    data = download(release_asset(release, archive_name), 64 << 20)
-    if hashlib.sha256(data).hexdigest() != digests[0]:
-        raise ValueError("downloaded SDK checksum differs from the published artifact")
-    # Install these exact downloaded bytes; do not repack the working tree.
+    package = tomllib.loads((root / "python/frame/pyproject.toml").read_text())["project"]["name"]
+    distribution = re.sub(r"[-_.]+", "_", package.lower())
+    checksums = download(release_asset(release, "SHA256SUMS"), 1 << 20).decode("utf-8").splitlines()
     with tempfile.TemporaryDirectory(prefix="frame-published-consumer-") as directory:
-        archive = Path(directory) / archive_name
-        archive.write_bytes(data)
+        archive = Path(directory) / f"frame-sdk-{sdk['version']}.tgz"
+        wheel = Path(directory) / f"{distribution}-{sdk['version']}-py3-none-any.whl"
+        for artifact in (archive, wheel):
+            fetch_verified_asset(release, checksums, artifact)
         subprocess.run(["npm", "run", "check:pack", "--", "--artifact", str(archive)], cwd=root, check=True)
+        subprocess.run([sys.executable, "scripts/check-python-sdk.py", "--wheel", str(wheel)], cwd=root, check=True)
     subprocess.run([sys.executable, "scripts/go-consumer.py", "--public", "--version", args.tag], cwd=root, check=True)
-    print(f"Verified downloaded {archive_name} and public Go module {args.tag}.")
+    print(f"Verified downloaded {archive.name}, {wheel.name} and public Go module {args.tag}.")
 
 
 if __name__ == "__main__":

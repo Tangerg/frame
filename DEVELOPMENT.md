@@ -57,24 +57,25 @@ build the SDK, then run:
 python3 scripts/check-published.py --tag v0.x.y
 ```
 
-The tag must match that checkout and the SDK manifest. This downloads the actual
-GitHub Release tarball and `SHA256SUMS`, verifies the archive digest and installs
-those bytes into the existing independent SDK consumer. It then calls
-`scripts/go-consumer.py --public`, which uses only `proxy.golang.org` and
-`sum.golang.org` with a fresh module cache. It does not fall back to the checkout
-or a candidate proxy. The `Published consumers` workflow runs this path after a
-release is published, or for an explicitly selected published tag. A candidate
-test does not establish that a package has been published.
+The tag must match that checkout and the SDK manifest. The release includes
+`frame-sdk-<version>.tgz`, `tangerg_frame-<version>-py3-none-any.whl` and
+`SHA256SUMS`. The script verifies both downloaded archives against their recorded
+digests and installs them in independent consumers. It then calls
+`scripts/go-consumer.py --public`, which uses `proxy.golang.org` and
+`sum.golang.org` with a fresh module cache. The `Published consumers` workflow
+runs this path after a release is published, or for an explicitly selected tag.
 
 ## Python and development author paths
 
-`make test-python` builds a real wheel, gathers its dependencies into a temporary
-wheelhouse and installs into an independent consumer environment. The shared
-schema corpus and Python lifecycle tests run against that installed package. A
-real Go Host then exercises the copied Python document plugin over subprocess
+`make test-python` builds a real wheel. `python3 scripts/check-python-sdk.py
+--wheel <path>` runs the same checks against a supplied wheel. The runner gathers
+dependencies into a temporary wheelhouse and installs into an independent
+consumer environment. It checks the installed version against the coordinated
+SDK manifest before running the shared schema corpus and Python lifecycle tests.
+A real Go Host then exercises the copied Python document plugin over subprocess
 pipes, with the original `exec.Cmd.Wait` owning program exit. Building the wheel
-and fetching its declared dependencies need package-index access; runtime tests
-use no external service. `make check` includes this gate.
+and fetching its dependencies need package-index access. Runtime tests use no
+external service. `make check` includes this gate.
 
 `make test-dev` runs the actual `framedev` command against an isolated copy of the
 browser author project, including normal edits, no-op reload, build failure,

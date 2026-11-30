@@ -26,8 +26,11 @@ class _Refusal(ProcessError):
     """A framework refusal established before calling plugin code."""
 
 
-def _unknown() -> ProcessError:
-    return ProcessError(WIRE["errors"]["unknown"], "operation did not return a confirmed result")
+def _unknown(cause: BaseException | None = None) -> ProcessError:
+    failure = ProcessError(WIRE["errors"]["unknown"], "operation did not return a confirmed result")
+    if cause is not None:
+        failure.__cause__ = cause
+    return failure
 
 
 async def _stop_cancellation_observer(task: asyncio.Task) -> None:
@@ -81,7 +84,7 @@ class Peer:
         for event, _task in self._running.values():
             event.set()
         for future in self._pending.values():
-            future.set_result(_unknown())
+            future.set_result(_unknown(cause))
         self._pending.clear()
         self.writer.close()
         for task in (self._reader, self._writer):

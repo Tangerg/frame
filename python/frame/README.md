@@ -95,9 +95,11 @@ delay shutdown; the independent process execution owner decides when to terminat
 it and waits for its actual exit.
 
 The output queue, frame size and pending calls use the original wire limits.
-Protocol messages use binary stdin/stdout; write diagnostics to stderr. A `close`
-acknowledgment proves local protocol cleanup only. The Host's original runner
-or execution owner must still observe the original child's exit.
+If a transport or decoding failure interrupts a dispatched call, its
+`ProcessError` reports an unknown outcome and retains the original failure as
+its exception cause. Protocol messages use binary stdin/stdout. Write diagnostics
+to stderr. A `close` acknowledgment proves local protocol cleanup only. The
+Host's original runner or execution owner must still observe the original child's exit.
 
 ## Streaming
 

@@ -182,6 +182,38 @@ class ServingOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
 
 class InvocationOutcomeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_pending_requests_keep_the_original_transport_failure(self):
+        accepted = asyncio.get_running_loop().create_future()
+
+        def connected(reader, writer):
+            accepted.set_result((reader, writer))
+
+        async with await asyncio.start_server(connected, "127.0.0.1", 0) as server:
+            reader, writer = await asyncio.open_connection("127.0.0.1", server.sockets[0].getsockname()[1])
+            remote_reader, remote_writer = await accepted
+            peer = Peer(reader, writer, None)
+            peer.start()
+            requests = [asyncio.create_task(peer.request("call", {}, asyncio.Event())) for _ in range(2)]
+            try:
+                for _ in requests:
+                    self.assertTrue(await asyncio.wait_for(remote_reader.readline(), 3))
+                remote_writer.write(b"[]\n")
+                await remote_writer.drain()
+                results = await asyncio.wait_for(asyncio.gather(*requests, return_exceptions=True), 3)
+                self.assertIsInstance(peer.cause, ValueError)
+                for failure in results:
+                    self.assertIsInstance(failure, ProcessError)
+                    self.assertTrue(failure.outcome_unknown)
+                    self.assertIs(failure.__cause__, peer.cause)
+                first, second = results
+                self.assertIsNot(first, second)
+            finally:
+                peer.end()
+                await peer.join()
+                await asyncio.gather(*requests, return_exceptions=True)
+                remote_writer.close()
+                await remote_writer.wait_closed()
+
     async def test_later_cancellation_cannot_replace_dispatch_evidence_or_a_reply(self):
         contract = Capability({"protocol": CONTRACT["protocol"], "reference": "test.original", "methods": [
             {"name": "write", "kind": "command", "description": "", "input": {"type": "string"}, "output": {"type": "string"}}]})

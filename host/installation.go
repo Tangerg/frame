@@ -326,8 +326,10 @@ func (h *hostState) planInstallationTransition(id InstallationID, prepare func(*
 		return nil, fmt.Errorf("%w: installations", frame.ErrCapacity)
 	}
 	transition := &installationTransition{before: current, after: next}
-	if transition.destructive() && h.usesInstallationLocked(id) {
-		return nil, ErrInUse
+	if transition.destructive() {
+		if conflict := h.installationUseConflictLocked(id); conflict != nil {
+			return nil, conflict
+		}
 	}
 	if next == nil {
 		return transition, nil
@@ -338,13 +340,13 @@ func (h *hostState) planInstallationTransition(id InstallationID, prepare func(*
 	return transition, nil
 }
 
-func (h *hostState) usesInstallationLocked(id InstallationID) bool {
+func (h *hostState) installationUseConflictLocked(id InstallationID) *InstallationUseConflict {
 	for _, use := range h.uses {
-		if use.binding.requiresInstallation(id) {
-			return true
+		if dependency, held := use.binding.requiredRelease(id); held {
+			return &InstallationUseConflict{useID: use.id, dependency: dependency, binding: use.binding}
 		}
 	}
-	return false
+	return nil
 }
 
 func (h *hostState) applyInstallationTransition(id InstallationID, next *installed) {
@@ -357,7 +359,7 @@ func (h *hostState) applyInstallationTransition(id InstallationID, next *install
 	}
 	h.installationTransition = nil
 	for _, instance := range h.instances {
-		if instance.snapshot.requiresInstallation(id) {
+		if _, depends := instance.snapshot.requiredRelease(id); depends {
 			instance.beginRetireLocked()
 		}
 	}

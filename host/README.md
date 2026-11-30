@@ -176,6 +176,17 @@ and choices outside its resolved dependency graph.
 delivery uses the original error category rather than adding another classifier.
 The diagnostic cannot authorize execution or select a replacement provider.
 
+For an installation change refused with `ErrInUse`, inspect the original
+`InstallationUseConflict` or `RetainedDependencyConflict` with `errors.As`.
+The former carries the Use ID, its admitted graph and the exact dependency.
+The latter carries the business owner and release read during that admission.
+Either is enough to explain the refusal after the blocker has finished.
+
+The decision reports an in-memory Use before consulting storage. Once durable
+retention is reached, it reports one blocker from the original owner read.
+Reading `Admission.Retained` again would observe a new moment and could require
+recovery if an owner cannot give a trusted answer.
+
 Setup copies share one private call. Typed slot bindings and returned exports
 feed its complete result; the author convenience wrapper owns no separate
 staging lifetime. One seal ends both export staging and activation registration,

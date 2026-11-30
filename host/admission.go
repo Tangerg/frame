@@ -385,7 +385,7 @@ func (a *admissionState) CheckUnused(ctx context.Context, id InstallationID) err
 		return err
 	}
 	if len(retained) != 0 {
-		return fmt.Errorf("%w: %s", ErrInUse, id)
+		return &RetainedDependencyConflict{retention: retained[0]}
 	}
 	return nil
 }

@@ -484,10 +484,13 @@ func (w providerWalk) visit(ref UnitRef) error {
 	return nil
 }
 
-func (b BindingSnapshot) requiresInstallation(id InstallationID) bool {
-	return slices.ContainsFunc(b.Units, func(unit UnitBinding) bool {
-		return unit.Source.InstallationID == id
-	})
+func (b BindingSnapshot) requiredRelease(id InstallationID) (ReleaseRef, bool) {
+	for _, unit := range b.Units {
+		if unit.Source.InstallationID == id {
+			return unit.Source.ReleaseRef, true
+		}
+	}
+	return ReleaseRef{}, false
 }
 
 func (b BindingSnapshot) Dependencies() []ReleaseRef {

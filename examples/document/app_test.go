@@ -71,8 +71,33 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 	if _, err := app.CommitTask(ctx, prepared); err != nil {
 		t.Fatalf("lost submission ACK executed another insert: %v", err)
 	}
-	if err := app.ReplaceConverter(ctx, "2"); !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("waiting task did not retain converter: %v", err)
+	installed, ok := app.Host.Installation("converter")
+	if !ok {
+		t.Fatal("converter installation missing")
+	}
+	refused := app.ReplaceConverter(ctx, "2")
+	conflict, found := errors.AsType[*framehost.RetainedDependencyConflict](refused)
+	want := framehost.RetainedDependency{
+		OwnerID:    settlement.ID.Owner,
+		Dependency: framehost.ReleaseRef{InstallationID: installed.ID, Release: installed.Release},
+	}
+	if !found || !errors.Is(refused, framehost.ErrInUse) || framehost.InstallationConclusion(refused) != framehost.NotCommitted || conflict.Retention() != want {
+		t.Fatalf("waiting task did not expose its original converter retention: %v", refused)
+	}
+	token := strings.Repeat("a", 32)
+	handler, err := app.Handler(document.HTTPConfig{ApplicationToken: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/converter", strings.NewReader(`{"version":"2"}`))
+	request.Header.Set("Authorization", "Bearer "+token)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	var failure struct {
+		Message string `json:"error"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &failure); err != nil || response.Code != http.StatusConflict || failure.Message != refused.Error() {
+		t.Fatalf("converter HTTP response lost the original retention: %d %s (%v)", response.Code, response.Body, err)
 	}
 	task, err := app.Run(ctx, "task-one")
 	if err != nil || task.State != document.Completed || task.Result == nil {
@@ -83,6 +108,9 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 	}
 	if err := app.ReplaceConverter(ctx, "2"); err != nil {
 		t.Fatalf("terminal business state retained reference: %v", err)
+	}
+	if conflict.Retention() != want {
+		t.Fatal("settling the task rewrote an earlier refusal")
 	}
 	if err := os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte("# Changed"), 0600); err != nil {
 		t.Fatal(err)

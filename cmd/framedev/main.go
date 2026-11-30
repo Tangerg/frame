@@ -21,10 +21,11 @@ import (
 )
 
 type event struct {
-	Kind      string      `json:"kind"`
-	Operation *reloadView `json:"operation,omitempty"`
-	Preview   *preview    `json:"preview,omitempty"`
-	Error     string      `json:"error,omitempty"`
+	Kind        string           `json:"kind"`
+	Operation   *reloadView      `json:"operation,omitempty"`
+	Preview     *preview         `json:"preview,omitempty"`
+	Error       string           `json:"error,omitempty"`
+	Retirements []retirementView `json:"retirements,omitempty"`
 }
 
 func main() {

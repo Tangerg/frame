@@ -23,12 +23,15 @@ const (
 )
 
 type InstanceObservation struct {
-	ID         string
-	Generation uint64
-	Source     UnitRef
-	State      InstanceState
-	Failure    error
-	Close      *frame.CloseOutcome
+	ID                string
+	Generation        uint64
+	Source            UnitRef
+	Realm             RealmID
+	State             InstanceState
+	ConsumerInstances []string
+	Uses              []string
+	Failure           error
+	Close             *frame.CloseOutcome
 }
 
 type instanceKey struct {
@@ -192,7 +195,7 @@ func (i *unitInstance) observationLocked() InstanceObservation {
 	case i.preparation.status == preparationReady:
 		state = Ready
 	}
-	observation := InstanceObservation{ID: i.id, Generation: i.generation, Source: i.binding.Source, State: state, Failure: failure}
+	observation := InstanceObservation{ID: i.id, Generation: i.generation, Source: i.binding.Source, Realm: i.realm, State: state, Failure: failure}
 	if outcome, closing := i.lifetime.CloseOutcome(); closing {
 		observation.Close = &outcome
 		switch {

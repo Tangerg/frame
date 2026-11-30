@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -38,8 +39,18 @@ type reloadView struct {
 	Release           value.Digest          `json:"release,omitempty"`
 	Commit            framehost.CommitState `json:"commit,omitempty"`
 	OriginalInstances []string              `json:"originalInstances,omitempty"`
+	OriginalRealm     framehost.RealmID     `json:"originalRealm,omitempty"`
 	Preview           *preview              `json:"preview,omitempty"`
 	Error             string                `json:"error,omitempty"`
+}
+
+type retirementView struct {
+	ID                string                  `json:"id"`
+	Source            framehost.UnitRef       `json:"source"`
+	State             framehost.InstanceState `json:"state"`
+	ConsumerInstances []string                `json:"consumerInstances,omitempty"`
+	Uses              []string                `json:"uses,omitempty"`
+	Close             *frame.CloseOutcome     `json:"close,omitempty"`
 }
 
 // This is one application use case, not a second Host or execution ledger.
@@ -52,12 +63,9 @@ type reloadOperation struct {
 	emit func(event)
 }
 
-func (o *reloadOperation) report(phase reloadPhase, failure error) {
+func (o *reloadOperation) report(phase reloadPhase) {
 	o.mu.Lock()
 	o.view.Phase = phase
-	if failure != nil {
-		o.view.Error = failure.Error()
-	}
 	view := o.view
 	o.mu.Unlock()
 	o.emit(event{Kind: "operation", Operation: &view})
@@ -65,10 +73,13 @@ func (o *reloadOperation) report(phase reloadPhase, failure error) {
 
 func (o *reloadOperation) snapshot() reloadView {
 	o.mu.Lock()
-	defer o.mu.Unlock()
 	view := o.view
 	view.Complete = o.complete()
-	view.OriginalInstances = append([]string(nil), view.OriginalInstances...)
+	o.mu.Unlock()
+	view.OriginalInstances = slices.Clone(view.OriginalInstances)
+	if view.Complete && o.err != nil {
+		view.Error = o.err.Error()
+	}
 	return view
 }
 
@@ -128,25 +139,23 @@ func (d *development) reload() (*reloadOperation, bool, error) {
 	expected, installed := d.host.Installation(installationID)
 	oldRealm := d.realm
 	go func() {
-		op.err = d.performReload(op, expected, installed, oldRealm)
-		if op.err != nil {
-			op.mu.Lock()
-			op.view.Error = op.err.Error()
-			op.mu.Unlock()
-		}
+		phase, err := d.performReload(op, expected, installed, oldRealm)
+		op.mu.Lock()
+		op.view.Phase = phase
+		op.err = err
 		close(op.done)
+		op.mu.Unlock()
 		view := op.snapshot()
 		d.emit(event{Kind: "operation", Operation: &view})
 	}()
 	return op, true, nil
 }
 
-func (d *development) performReload(op *reloadOperation, expected framehost.InstallationRecord, installed bool, oldRealm *realmProcess) (returned error) {
-	fail := func(phase reloadPhase, err error) error { op.report(phase, err); return err }
-	op.report(building, nil)
+func (d *development) performReload(op *reloadOperation, expected framehost.InstallationRecord, installed bool, oldRealm *realmProcess) (_ reloadPhase, returned error) {
+	op.report(building)
 	next, err := d.build.build(d.owner)
 	if err != nil {
-		return fail(buildFailed, err)
+		return buildFailed, err
 	}
 	var ownedByRealm bool
 	defer func() {
@@ -161,69 +170,76 @@ func (d *development) performReload(op *reloadOperation, expected framehost.Inst
 	desired := framehost.InstallationConfig{ID: installationID, Plugin: next.artifact.Plugin(), Configuration: expected.Configuration, Enabled: true}
 	sameRelease := installed && expected.Release == release
 	var originals []string
-	for _, observation := range d.host.Observations() {
-		if observation.Source.InstallationID == installationID && observation.Source.Release == expected.Release {
-			originals = append(originals, observation.ID)
-		}
-	}
-	op.report(updating, nil)
+	op.report(updating)
 	if installed {
-		err = d.host.Update(d.owner, expected, desired)
+		originals, err = d.host.Update(d.owner, expected, desired)
 	} else {
 		_, err = d.host.Install(d.owner, desired)
 	}
-	op.observeCommit(err)
+	op.observeCommit(originals, err)
 	if err != nil {
-		return fail(commitPhase(err), err)
+		return commitPhase(err), err
 	}
 	if sameRelease && expected.Enabled && oldRealm != nil && oldRealm.artifact.Release() == expected.Release && oldRealm.matches(next.clientDigest) {
-		op.report(unchanged, nil)
-		return nil
+		return unchanged, nil
 	}
-	op.mu.Lock()
-	op.view.OriginalInstances = originals
-	op.mu.Unlock()
+	var originalRealm framehost.RealmID
 	var retirementDiagnostic error
 	if oldRealm != nil {
-		op.report(draining, nil)
+		originalRealm = oldRealm.credentials.Realm.HostRealm()
+		op.mu.Lock()
+		op.view.OriginalRealm = originalRealm
+		op.mu.Unlock()
+		op.report(draining)
 		released, err := oldRealm.close(d.owner)
 		if !released {
-			return fail(retirementFailed, errors.Join(frame.ErrUnconfirmedRelease, err))
+			return retirementFailed, errors.Join(frame.ErrUnconfirmedRelease, err)
 		}
 		retirementDiagnostic = err
 		d.mu.Lock()
 		d.realm = nil
 		d.mu.Unlock()
 	}
-	op.report(retiring, nil)
+	op.report(retiring)
 	for _, original := range originals {
 		if err := d.host.WaitInstanceRetired(d.owner, original); err != nil {
-			return fail(retirementFailed, errors.Join(frame.ErrUnconfirmedRelease, retirementDiagnostic, err))
+			return retirementFailed, errors.Join(frame.ErrUnconfirmedRelease, retirementDiagnostic, err)
 		}
 	}
-	op.report(preparing, nil)
+	if originalRealm != "" {
+		// A client-only edit leaves the installation untouched. After the
+		// child has sealed its Realm, only already admitted instances can remain.
+		for _, observation := range d.host.Observations() {
+			if observation.Realm == originalRealm {
+				if err := d.host.WaitInstanceRetired(d.owner, observation.ID); err != nil {
+					return retirementFailed, errors.Join(frame.ErrUnconfirmedRelease, retirementDiagnostic, err)
+				}
+			}
+		}
+	}
+	op.report(preparing)
 	realm, err := d.openRealm(next)
 	ownedByRealm = realm != nil
 	if err != nil {
-		return fail(preparationFailed, errors.Join(retirementDiagnostic, err))
+		return preparationFailed, errors.Join(retirementDiagnostic, err)
 	}
 	result, err := realm.request(d.owner, prepareRealm)
 	if err != nil {
 		// Keep the original failed Realm reachable. Its own cleanup/proofs must
 		// complete before a later candidate or Host shutdown can proceed.
-		return fail(preparationFailed, errors.Join(retirementDiagnostic, err))
+		return preparationFailed, errors.Join(retirementDiagnostic, err)
 	}
 	op.mu.Lock()
 	op.view.Preview = result
 	op.mu.Unlock()
-	op.report(callable, nil)
-	return retirementDiagnostic
+	return callable, retirementDiagnostic
 }
 
-func (o *reloadOperation) observeCommit(err error) {
+func (o *reloadOperation) observeCommit(originals []string, err error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.view.Commit = framehost.InstallationConclusion(err)
+	o.view.OriginalInstances = originals
 }
 
 func commitPhase(err error) reloadPhase {
@@ -239,12 +255,25 @@ func commitPhase(err error) reloadPhase {
 
 func (d *development) status() event {
 	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.operation == nil {
+	operation := d.operation
+	d.mu.Unlock()
+	if operation == nil {
 		return event{Kind: "error", Error: "no development operation"}
 	}
-	view := d.operation.snapshot()
-	return event{Kind: "operation", Operation: &view}
+	view := operation.snapshot()
+	result := event{Kind: "operation", Operation: &view}
+	if len(view.OriginalInstances) == 0 && view.OriginalRealm == "" {
+		return result
+	}
+	for _, observation := range d.host.Observations() {
+		if (view.OriginalRealm != "" && observation.Realm == view.OriginalRealm) || slices.Contains(view.OriginalInstances, observation.ID) {
+			result.Retirements = append(result.Retirements, retirementView{
+				ID: observation.ID, Source: observation.Source, State: observation.State,
+				ConsumerInstances: observation.ConsumerInstances, Uses: observation.Uses, Close: observation.Close,
+			})
+		}
+	}
+	return result
 }
 
 func (d *development) watch(ctx context.Context, initial value.Digest) {

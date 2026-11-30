@@ -100,9 +100,10 @@ error prevents publication. An indeterminate or invalid conclusion, panic or
 Goexit requires recovery and settlement of that same original approval. The Host
 never retries approval or invents its outcome from an error category.
 
-`Use.Close` joins both facts. Callers that need physical exit evidence use
-`Use.Lifetime().BeginClose` explicitly; `Use.WaitRetired` observes full retirement
-without authorizing a settlement retry.
+`Use.Lifetime().CloseOutcome()` reads physical exit evidence from the original
+Lifetime. `Use.Close` joins both facts and reports a pending Use retirement if
+physical release has finished but settlement has failed or is still running.
+`Use.WaitRetired` joins full retirement without authorizing a settlement retry.
 
 `use_retirement.go` owns the complete Use close continuation, settlement retry
 coordination and retirement observation. A failed attempt returns its own retry
@@ -245,6 +246,13 @@ Every installation mutation uses one commit lifecycle. Create requires an
 absent installation; update, enable, replace and remove require an existing one.
 Preflight, durable commit, scope projection, retirement and confirmation follow
 the same path, preserving the committed outcome if local reconciliation fails.
+
+`Update` returns the original instance IDs affected by the projected change.
+They include consumers under other installations and still-resident instances
+already draining. Use `WaitInstanceRetired` on those IDs. The snapshot from
+`Observations` names direct consumer and Use holders and carries the original
+Lifetime close outcome once available. Follow a holding consumer's instance ID
+to find the next hold or pending resource without keeping a reverse index.
 
 `Restore(ctx, plugins)` reads the Host's original durable authority and projects
 its committed records in one maintenance admission. An application may read

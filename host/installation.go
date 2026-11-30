@@ -141,7 +141,7 @@ func (h *hostState) Install(ctx context.Context, config InstallationConfig) (Ins
 	if err != nil {
 		return InstallationRecord{}, err
 	}
-	state, err := h.mutateInstallation(ctx, entry.record.ID, func(current *installed) (*installed, error) {
+	state, _, err := h.mutateInstallation(ctx, entry.record.ID, func(current *installed) (*installed, error) {
 		if current != nil {
 			return nil, fmt.Errorf("%w: installation already exists", frame.ErrInvalid)
 		}
@@ -171,16 +171,17 @@ func (h *hostState) projectInstallationScope(transition *installationTransition,
 	return nil
 }
 
-// Update admits one compare-and-swap replacement of installation authority.
-// Consumer configuration is prepared before this call; the original record is
-// checked again under the same admission as retained-use and commit checks.
-func (h *hostState) Update(ctx context.Context, expected InstallationRecord, config InstallationConfig) error {
+// Update checks the expected record under the same admission as retention and
+// commit. The returned IDs name the original instances affected by that
+// transition, including consumers on other installations. A no-op or a refusal
+// has no affected instances. A commit confirmation failure can accompany IDs.
+func (h *hostState) Update(ctx context.Context, expected InstallationRecord, config InstallationConfig) (retiring []string, err error) {
 	next, err := config.capture()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if next.record.ID != expected.ID {
-		return frame.ErrInvalid
+		return nil, frame.ErrInvalid
 	}
 	return h.changeInstallation(ctx, next.record.ID, func(current *installed) (*installed, error) {
 		if !current.record.equal(expected) {
@@ -192,16 +193,18 @@ func (h *hostState) Update(ctx context.Context, expected InstallationRecord, con
 
 // Enable grants a fresh installation scope generation to the existing record.
 func (h *hostState) Enable(ctx context.Context, id InstallationID) error {
-	return h.changeInstallation(ctx, id, func(current *installed) (*installed, error) {
+	_, err := h.changeInstallation(ctx, id, func(current *installed) (*installed, error) {
 		return current.withEnabled(true), nil
 	})
+	return err
 }
 
 // Disable fences the installation scope and retires every current instance.
 func (h *hostState) Disable(ctx context.Context, id InstallationID) error {
-	return h.changeInstallation(ctx, id, func(current *installed) (*installed, error) {
+	_, err := h.changeInstallation(ctx, id, func(current *installed) (*installed, error) {
 		return current.withEnabled(false), nil
 	})
+	return err
 }
 
 func (h *hostState) Replace(ctx context.Context, id InstallationID, plugin *Plugin, configuration []byte) error {
@@ -209,14 +212,16 @@ func (h *hostState) Replace(ctx context.Context, id InstallationID, plugin *Plug
 	if err != nil {
 		return err
 	}
-	return h.changeInstallation(ctx, id, func(current *installed) (*installed, error) {
+	_, err = h.changeInstallation(ctx, id, func(current *installed) (*installed, error) {
 		next.record.Enabled = current.record.Enabled
 		return next, nil
 	})
+	return err
 }
 
 func (h *hostState) Uninstall(ctx context.Context, id InstallationID) error {
-	return h.changeInstallation(ctx, id, func(*installed) (*installed, error) { return nil, nil })
+	_, err := h.changeInstallation(ctx, id, func(*installed) (*installed, error) { return nil, nil })
+	return err
 }
 
 // An admitted transition retains its exact intent and scope revision until the
@@ -254,21 +259,22 @@ func (t *installationTransition) change() InstallationChange {
 	return change
 }
 
-func (h *hostState) changeInstallation(ctx context.Context, id InstallationID, prepare func(*installed) (*installed, error)) error {
-	state, err := h.mutateInstallation(ctx, id, func(current *installed) (*installed, error) {
+func (h *hostState) changeInstallation(ctx context.Context, id InstallationID, prepare func(*installed) (*installed, error)) ([]string, error) {
+	state, retiring, err := h.mutateInstallation(ctx, id, func(current *installed) (*installed, error) {
 		if current == nil {
 			return nil, ErrUnavailable
 		}
 		return prepare(current)
 	})
-	return installationFailure(id, state, err)
+	return retiring, installationFailure(id, state, err)
 }
 
-func (h *hostState) mutateInstallation(ctx context.Context, id InstallationID, prepare func(*installed) (*installed, error)) (CommitState, error) {
+func (h *hostState) mutateInstallation(ctx context.Context, id InstallationID, prepare func(*installed) (*installed, error)) (CommitState, []string, error) {
 	if err := id.Validate(); err != nil {
-		return NotCommitted, err
+		return NotCommitted, nil, err
 	}
 	state := NotCommitted
+	var retiring []string
 	err := h.admitInstallation(ctx, func(admitted context.Context) error {
 		transition, err := h.planInstallationTransition(id, prepare)
 		if err != nil {
@@ -297,10 +303,10 @@ func (h *hostState) mutateInstallation(ctx context.Context, id InstallationID, p
 		if err := h.projectInstallationScope(transition, commitErr); err != nil {
 			return err
 		}
-		h.applyInstallationTransition(id, next)
+		retiring = h.applyInstallationTransition(transition)
 		return errors.Join(commitErr, h.confirmInstallation(admitted, id))
 	})
-	return state, err
+	return state, retiring, err
 }
 
 func (h *hostState) planInstallationTransition(id InstallationID, prepare func(*installed) (*installed, error)) (*installationTransition, error) {
@@ -349,20 +355,25 @@ func (h *hostState) installationUseConflictLocked(id InstallationID) *Installati
 	return nil
 }
 
-func (h *hostState) applyInstallationTransition(id InstallationID, next *installed) {
+func (h *hostState) applyInstallationTransition(transition *installationTransition) []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if next == nil {
+	id := transition.id()
+	if next := transition.after; next == nil {
 		delete(h.installations, id)
 	} else {
 		h.installations[id] = next
 	}
 	h.installationTransition = nil
-	for _, instance := range h.instances {
+	var retiring []string
+	for _, instance := range h.allInstances {
 		if _, depends := instance.snapshot.requiredRelease(id); depends {
 			instance.beginRetireLocked()
+			retiring = append(retiring, instance.id)
 		}
 	}
+	slices.Sort(retiring)
+	return retiring
 }
 
 // The close outcome must include control transactions already admitted, even

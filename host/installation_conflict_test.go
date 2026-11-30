@@ -3,12 +3,19 @@ package host_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
+	"testing/synctest"
 
+	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
 )
 
 func TestInstallationRefusalRetainsTheUseAndItsOriginalProvider(t *testing.T) {
+	synctest.Test(t, testInstallationRefusalAndRetirement)
+}
+
+func testInstallationRefusalAndRetirement(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	input, _ := framehost.NewContract[string]("test.provider", "1")
@@ -16,7 +23,25 @@ func TestInstallationRefusalRetainsTheUseAndItsOriginalProvider(t *testing.T) {
 	if err := host.Register(input, output); err != nil {
 		t.Fatal(err)
 	}
-	provider := optionalExport(t, host, input, "provider")
+	var providerID, consumerID string
+	providerPlugin := installNative(t, host, "provider", framehost.Unit{
+		Declaration: framehost.UnitDeclaration{
+			ID: "main", Profile: framehost.NativeGo,
+			Exports: []framehost.ExportDeclaration{{Name: "input", Contract: input.Ref()}},
+		},
+		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+			providerID = setup.InstanceID()
+			return []framehost.ExportValue{framehost.Provide("input", input, "provider")}, nil
+		},
+	})
+	provider := source("provider", providerPlugin, "main", "input", input.Ref())
+	const resource = "consumer connection"
+	var connection frame.ResourceHandle
+	t.Cleanup(func() {
+		if connection.Valid() {
+			_ = connection.ConfirmReleased(nil)
+		}
+	})
 	consumer := installNative(t, host, "consumer", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{
 			ID: "main", Profile: framehost.NativeGo,
@@ -24,7 +49,17 @@ func TestInstallationRefusalRetainsTheUseAndItsOriginalProvider(t *testing.T) {
 			Exports: []framehost.ExportDeclaration{{Name: "output", Contract: output.Ref()}},
 		},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+			consumerID = setup.InstanceID()
 			value, err := framehost.Import(setup, "input", input)
+			if err != nil {
+				return nil, err
+			}
+			connection, err = setup.Own(frame.Resource{
+				Name: resource,
+				Close: func(context.Context) (frame.ReleaseState, error) {
+					return frame.ResourceUnconfirmed, nil
+				},
+			})
 			return []framehost.ExportValue{framehost.Provide("output", output, value)}, err
 		},
 	})
@@ -51,14 +86,58 @@ func TestInstallationRefusalRetainsTheUseAndItsOriginalProvider(t *testing.T) {
 	if conflict.Binding().Roots[0] != root {
 		t.Fatal("editing a diagnostic projection changed the captured binding")
 	}
+	observe := func(id string) framehost.InstanceObservation {
+		t.Helper()
+		for _, observation := range host.Observations() {
+			if observation.ID == id {
+				return observation
+			}
+		}
+		t.Fatalf("lost original instance %s", id)
+		return framehost.InstanceObservation{}
+	}
+	if observation := observe(consumerID); !slices.Equal(observation.Uses, []string{use.ID()}) {
+		t.Fatalf("consumer lost its original Use: %+v", observation)
+	}
+	if err := host.Retire(ctx, provider.InstallationID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := use.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := host.Uninstall(ctx, provider.InstallationID); err != nil {
+	synctest.Wait()
+	held := observe(providerID)
+	if held.State != framehost.Draining || held.Close != nil || !slices.Equal(held.ConsumerInstances, []string{consumerID}) {
+		t.Fatalf("provider lost the consumer that still holds it: %+v", held)
+	}
+	expected, ok := host.Installation(provider.InstallationID)
+	if !ok {
+		t.Fatal("retirement removed the installation")
+	}
+	config := framehost.InstallationConfig{ID: expected.ID, Plugin: providerPlugin, Configuration: expected.Configuration, Enabled: expected.Enabled}
+	if retiring, err := host.Update(ctx, expected, config); err != nil || len(retiring) != 0 {
+		t.Fatalf("no-op claimed original retirements: %v, %v", retiring, err)
+	}
+	config.Configuration = []byte("new configuration")
+	retiring, err := host.Update(ctx, expected, config)
+	want := []string{providerID, consumerID}
+	slices.Sort(want)
+	if err != nil || !slices.Equal(retiring, want) {
+		t.Fatalf("committed update lost its original retirements: %v, %v", retiring, err)
+	}
+	synctest.Wait()
+	waiting := observe(consumerID)
+	if waiting.State != framehost.Closing || waiting.Close == nil || waiting.Close.Released ||
+		!slices.Equal(waiting.Close.Pending, []string{resource}) || observe(consumerID).Close.ID != waiting.Close.ID {
+		t.Fatalf("consumer lost its original exit evidence: %+v", waiting)
+	}
+	if err := connection.ConfirmReleased(nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := host.WaitRetired(ctx, provider.InstallationID); err != nil {
-		t.Fatal(err)
+	for _, id := range retiring {
+		if err := host.WaitInstanceRetired(ctx, id); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if conflict.Dependency() != provider.ReleaseRef || conflict.Binding().Roots[0] != root {
 		t.Fatal("provider retirement rewrote an earlier refusal")

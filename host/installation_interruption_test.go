@@ -65,7 +65,8 @@ func TestCommittedWithdrawalRetiresBeforeStorageConfirmation(t *testing.T) {
 			}},
 			{"update", func(ctx context.Context, host framehost.Host, plugin *framehost.Plugin) error {
 				original, _ := host.Installation("worker")
-				return host.Update(ctx, original, framehost.InstallationConfig{ID: "worker", Plugin: plugin, Configuration: []byte("next configuration"), Enabled: true})
+				_, err := host.Update(ctx, original, framehost.InstallationConfig{ID: "worker", Plugin: plugin, Configuration: []byte("next configuration"), Enabled: true})
+				return err
 			}},
 			{"uninstall", func(ctx context.Context, host framehost.Host, _ *framehost.Plugin) error {
 				return host.Uninstall(ctx, "worker")

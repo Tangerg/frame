@@ -214,12 +214,32 @@ func (h *hostState) realmLocked(unit UnitDeclaration, realm RealmID) (RealmID, e
 	return realm, nil
 }
 
+// Observations projects the live instances and their original direct holds.
+// The projection can explain a wait without granting any transition authority.
 func (h *hostState) Observations() []InstanceObservation {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	result := make([]InstanceObservation, 0, len(h.allInstances))
+	indices := make(map[*unitInstance]int, len(h.allInstances))
 	for _, instance := range h.allInstances {
+		indices[instance] = len(result)
 		result = append(result, instance.observationLocked())
+	}
+	for _, instance := range h.allInstances {
+		for _, hold := range instance.providerHolds {
+			provider := &result[indices[hold.instance]]
+			provider.ConsumerInstances = append(provider.ConsumerInstances, instance.id)
+		}
+	}
+	for _, use := range h.uses {
+		for _, hold := range use.instanceHolds {
+			instance := &result[indices[hold.instance]]
+			instance.Uses = append(instance.Uses, use.id)
+		}
+	}
+	for i := range result {
+		slices.Sort(result[i].ConsumerInstances)
+		slices.Sort(result[i].Uses)
 	}
 	slices.SortFunc(result, func(a, b InstanceObservation) int {
 		return cmp.Or(a.Source.compare(b.Source), cmp.Compare(a.Generation, b.Generation))

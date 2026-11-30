@@ -137,7 +137,8 @@ test(
       await writeFile(clientPath, adjusted);
       const clientReload = await terminal("callable", after);
       assert.equal(clientReload.operation.release, first.operation.release);
-      assert.equal(clientReload.operation.originalInstances.length, 3);
+      assert.equal(clientReload.operation.originalInstances, undefined);
+      assert.ok(clientReload.operation.originalRealm);
       assert.equal(
         clientReload.operation.preview.document.title,
         "Public author",
@@ -167,6 +168,10 @@ test(
       );
       assert.notEqual(second.operation.release, first.operation.release);
       assert.equal(second.operation.originalInstances.length, 3);
+      assert.notEqual(
+        second.operation.originalRealm,
+        clientReload.operation.originalRealm,
+      );
       const phases = events
         .slice(after)
         .filter((event) => event.operation?.id === second.operation.id)

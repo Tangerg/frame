@@ -19,6 +19,8 @@ const (
 	fileReaderRevision                           = "document/file-reader/1"
 	converterUnitID             framehost.UnitID = "converter"
 	converterRevisionPrefix                      = "document/converter/"
+	initialConverterRevision                     = "1"
+	updatedConverterRevision                     = "2"
 	fileImportSlot                               = "files"
 	markdownExportName                           = "markdown"
 	markdownFormat                               = "markdown"
@@ -60,6 +62,9 @@ func FilePlugin(contracts Contracts) (*framehost.Plugin, error) {
 }
 
 func ConverterPlugin(contracts Contracts, revision string) (*framehost.Plugin, error) {
+	if revision != initialConverterRevision && revision != updatedConverterRevision {
+		return nil, frame.ErrInvalid
+	}
 	unit := framehost.Unit{
 		Declaration: framehost.UnitDeclaration{
 			ID:      converterUnitID,

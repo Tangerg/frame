@@ -77,7 +77,8 @@ func applicationOperations() []applicationOperation {
 			return a.Cancel(ctx, input.ID)
 		}),
 		applicationAcknowledgement("replaceConverter", "/api/converter", func(a *App, ctx context.Context, input ConverterRequest) error {
-			return a.ReplaceConverter(ctx, input.Version)
+			_, err := a.ReplaceConverter(ctx, input.Version)
+			return err
 		}),
 		applicationQuery("theme", "/api/theme", func(a *App, ctx context.Context) (ThemeView, error) {
 			theme, err := a.Theme(ctx)

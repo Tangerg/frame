@@ -54,7 +54,7 @@ func TestInstallationRetainsItsCapturedPlugin(t *testing.T) {
 				previous, err = host.Install(ctx, framehost.InstallationConfig{ID: expected.ID, Plugin: define("previous-release", "previous implementation"), Enabled: true})
 				if err == nil {
 					if operation == "update" {
-						err = host.Update(ctx, previous, config)
+						_, err = host.Update(ctx, previous, config)
 					} else {
 						err = host.Replace(ctx, expected.ID, original, nil)
 					}

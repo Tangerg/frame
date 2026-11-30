@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -75,13 +76,13 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 	if !ok {
 		t.Fatal("converter installation missing")
 	}
-	refused := app.ReplaceConverter(ctx, "2")
+	retiring, refused := app.ReplaceConverter(ctx, "2")
 	conflict, found := errors.AsType[*framehost.RetainedDependencyConflict](refused)
 	want := framehost.RetainedDependency{
 		OwnerID:    settlement.ID.Owner,
 		Dependency: framehost.ReleaseRef{InstallationID: installed.ID, Release: installed.Release},
 	}
-	if !found || !errors.Is(refused, framehost.ErrInUse) || framehost.InstallationConclusion(refused) != framehost.NotCommitted || conflict.Retention() != want {
+	if !found || !errors.Is(refused, framehost.ErrInUse) || framehost.InstallationConclusion(refused) != framehost.NotCommitted || conflict.Retention() != want || len(retiring) != 0 {
 		t.Fatalf("waiting task did not expose its original converter retention: %v", refused)
 	}
 	token := strings.Repeat("a", 32)
@@ -106,8 +107,12 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 	if task.Result.Converted.Title != "Original" || !strings.Contains(task.Result.Converted.HTML, "Hello &lt;world&gt;") {
 		t.Fatalf("typed native file import/converter chain: %+v", task.Result)
 	}
-	if err := app.ReplaceConverter(ctx, "2"); err != nil {
+	retiring, err = app.ReplaceConverter(ctx, "2")
+	if err != nil || len(retiring) != 1 {
 		t.Fatalf("terminal business state retained reference: %v", err)
+	}
+	if err := app.Host.WaitInstanceRetired(ctx, retiring[0]); err != nil {
+		t.Fatal(err)
 	}
 	if conflict.Retention() != want {
 		t.Fatal("settling the task rewrote an earlier refusal")
@@ -118,6 +123,24 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 	again, err := app.Run(ctx, "task-one")
 	if err != nil || again.Result.Converted.Title != "Original" {
 		t.Fatalf("original task was replayed: %+v %v", again, err)
+	}
+	current, ok := app.Host.Installation("converter")
+	if !ok || current.Release == installed.Release {
+		t.Fatalf("converter update kept the old record: %+v", current)
+	}
+	const nextTaskID = "task-two"
+	fresh, _, err := app.Queue(ctx, nextTaskID, "hello.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(fresh.Definition.Binding.Roots, func(ref framehost.ExportRef) bool {
+		return ref.ReleaseRef == (framehost.ReleaseRef{InstallationID: current.ID, Release: current.Release})
+	}) {
+		t.Fatalf("new task captured another converter: %+v", fresh.Definition.Binding.Roots)
+	}
+	fresh, err = app.Run(ctx, nextTaskID)
+	if err != nil || fresh.Result == nil || fresh.Result.Converted.Title != "Changed" {
+		t.Fatalf("new converter did not run the actual document task: %+v %v", fresh, err)
 	}
 	observed, err := app.ObserveSubmission(ctx, prepared)
 	if err != nil || observed.State != framehost.Committed {
@@ -178,7 +201,7 @@ func TestQueuedTaskRestoresExactGraphAndRejectsChangedSource(t *testing.T) {
 	if before != after {
 		t.Fatal("restoration selected a new graph")
 	}
-	if err := restored.ReplaceConverter(ctx, "2"); !errors.Is(err, framehost.ErrInUse) {
+	if _, err := restored.ReplaceConverter(ctx, "2"); !errors.Is(err, framehost.ErrInUse) {
 		t.Fatalf("restored task did not retain exact dependency: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte("# New revision"), 0600); err != nil {
@@ -188,7 +211,7 @@ func TestQueuedTaskRestoresExactGraphAndRejectsChangedSource(t *testing.T) {
 	if !errors.Is(err, document.ErrSourceChanged) || failed.State != document.Failed {
 		t.Fatalf("changed source was consumed: %+v %v", failed, err)
 	}
-	if err := restored.ReplaceConverter(ctx, "2"); err != nil {
+	if _, err := restored.ReplaceConverter(ctx, "2"); err != nil {
 		t.Fatal(err)
 	}
 }

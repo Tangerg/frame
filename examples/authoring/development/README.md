@@ -68,17 +68,21 @@ trusted Realm program.
    identity from the captured plugin declaration and module. The Realm loads its
    client from that same private build directory.
 3. `Host.Update` checks and commits against the original record, retaining its
-   configuration. A refusal leaves the prior Realm intact. If the release and
-   client bytes match a successfully prepared Realm, the application reports
-   `unchanged`. A failed preparation can be retried in a fresh Realm using the
-   same installed release.
+   configuration. It returns the original instance IDs affected by the change,
+   including consumers on other installations. An exact no-op returns no IDs.
+   If the release and client bytes match a successfully prepared Realm, the
+   application reports `unchanged`. A failed preparation can be retried in a
+   fresh Realm using the same installed release.
 4. The original client closes its conversion tasks, seals its Realm, joins
    Runtime cleanup and delivers its release proofs. The application records that
    acknowledgement, joins the original Node child's `Cmd.Wait` and stops serving
    the retired Realm's artifact. A diagnostic from that wait stays attached to
    the completed retirement.
-5. The application joins each captured instance through `WaitInstanceRetired`.
-   The Host owns installation and retirement, including shared-provider holds.
+5. The application joins each instance named by the Host update through
+   `WaitInstanceRetired`, and any remaining instances in the sealed original
+   Realm. A client-only replacement joins the original Realm without retiring
+   installations. While waiting, `status` projects direct holds and original
+   Lifetime close evidence for these instances.
 6. After the old identities retire, a fresh authenticated Realm prepares the
    converter and validator through the existing author activation API. The module
    source serves the captured bytes at a release-addressed URL, and the Runtime
@@ -104,7 +108,7 @@ registry, execution state machine, deployment database or provider selector.
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `unchanged`                    | The original expected update was an exact no-op and the existing Realm retains its successful preparation receipt. It makes no new readiness claim.                                          |
 | `build_failed`                 | No update or old-client close was dispatched. The previous implementation remains callable. Fix the source and save.                                                                         |
-| `commit_failed`                | The original Host refused the update before commit, including a stale expected record. The prior Realm stays intact.                                                                         |
+| `commit_failed`                | The Host refused this update before commit. A stale expected record may mean an independent update has already withdrawn the previous implementation. |
 | `commit_unknown`               | The original authority has no definite commit conclusion. Automatic new updates are blocked; observe this operation and recover the original authority.                                      |
 | `commit_reconciliation_failed` | The Host reports a committed change whose remaining work failed. It is not reported as a refusal or a ready candidate; authority recovery is required.                                       |
 | `retirement_unconfirmed`       | Original client cleanup, original process exit or exact instance retirement has not been confirmed. No successor is declared ready.                                                          |

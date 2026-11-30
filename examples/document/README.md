@@ -33,6 +33,24 @@ objects within its own JavaScript Realm; its actual iframe belongs to the
 accepted Use. Theme reads return detached immutable bytes through the Go static
 resource driver. No universal JSON invocation emulates a native DOM contract.
 
+## Replace the built-in converter
+
+The application captures the original installation record and calls
+`Host.Update` against it with the requested revision and existing settings.
+An `ErrInUse` from a queued task names the business owner and retained release.
+Run or cancel that task through its original operation, then issue a fresh
+update. A stale record means an independent decision won. Inspect the current
+record before deciding whether to replace it.
+
+`App.ReplaceConverter` returns the original instance IDs affected by an
+applied update. Go callers can join those IDs with `Host.WaitInstanceRetired`.
+The HTTP endpoint acknowledges the update. The new revision first proves it can
+serve when a subsequent task activates it and converts a real document.
+An installation update whose result requires recovery must be observed and
+reconciled before another decision. To roll back, request the known-good
+revision against the current record. Completed tasks keep their original
+conversion results.
+
 ## Run the CLI
 
 From the Frame module:

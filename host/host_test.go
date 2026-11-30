@@ -392,8 +392,9 @@ func TestReleaseDeclarationsAreImmutableAcrossInstallationTransitions(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, updateErr := h.Update(t.Context(), before, framehost.InstallationConfig{ID: before.ID, Plugin: changed, Enabled: true})
 	for _, actual := range []error{
-		h.Update(t.Context(), before, framehost.InstallationConfig{ID: before.ID, Plugin: changed, Enabled: true}),
+		updateErr,
 		h.Replace(t.Context(), before.ID, changed, nil),
 	} {
 		if !errors.Is(actual, frame.ErrContractMismatch) {
@@ -459,7 +460,7 @@ func TestHostCloseJoinsAdmittedInstallationChanges(t *testing.T) {
 					_, err = h.Install(ctx, config)
 				case "update":
 					config.Enabled = false
-					err = h.Update(ctx, before, config)
+					_, err = h.Update(ctx, before, config)
 				case "uninstall":
 					err = h.Uninstall(ctx, config.ID)
 				}

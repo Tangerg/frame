@@ -130,7 +130,7 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	}
 	// An independent owner changed configuration while this build was in flight.
 	changed := []byte("new application configuration")
-	if err := host.Update(t.Context(), expected, framehost.InstallationConfig{ID: installationID, Plugin: captured.artifact.Plugin(), Configuration: changed, Enabled: true}); err != nil {
+	if _, err := host.Update(t.Context(), expected, framehost.InstallationConfig{ID: installationID, Plugin: captured.artifact.Plugin(), Configuration: changed, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	release()

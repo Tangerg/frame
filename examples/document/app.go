@@ -150,11 +150,11 @@ func newCatalog(contracts Contracts) (catalog, error) {
 	if err != nil {
 		return catalog{}, err
 	}
-	converter, err := ConverterPlugin(contracts, "1")
+	converter, err := ConverterPlugin(contracts, initialConverterRevision)
 	if err != nil {
 		return catalog{}, err
 	}
-	second, err := ConverterPlugin(contracts, "2")
+	second, err := ConverterPlugin(contracts, updatedConverterRevision)
 	if err != nil {
 		return catalog{}, err
 	}
@@ -319,15 +319,18 @@ func (a *App) plan(ctx context.Context) (framehost.BindingPlan, error) {
 	return framehost.Capture(snapshot, converter.Ref(), validation.Ref())
 }
 
-func (a *App) ReplaceConverter(ctx context.Context, version string) error {
-	if version != "1" && version != "2" {
-		return errors.New("document: unknown built-in converter revision")
+func (a *App) ReplaceConverter(ctx context.Context, version string) ([]string, error) {
+	expected, ok := a.Host.Installation(converterInstallationID)
+	if !ok {
+		return nil, framehost.ErrUnavailable
 	}
 	plugin, err := ConverterPlugin(a.Contracts, version)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return a.Host.Replace(ctx, converterInstallationID, plugin, nil)
+	return a.Host.Update(ctx, expected, framehost.InstallationConfig{
+		ID: expected.ID, Plugin: plugin, Configuration: expected.Configuration, Enabled: expected.Enabled,
+	})
 }
 
 func (a *App) Theme(ctx context.Context) (string, error) {

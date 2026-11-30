@@ -4,7 +4,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -47,13 +46,16 @@ def main() -> None:
     parser.add_argument("--tag", required=True, help="published tag matching this checkout's SDK manifest")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    sdk = json.loads((root / "sdk/package.json").read_text())
-    if args.tag != "v" + sdk["version"] or not re.fullmatch(r"v0\.\d+\.\d+", args.tag):
-        parser.error("release tag must match the checked-out SDK manifest")
+    if not re.fullmatch(r"v0\.\d+\.\d+", args.tag):
+        parser.error("expected a v0 release tag")
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     tagged = subprocess.check_output(["git", "rev-parse", "refs/tags/" + args.tag + "^{commit}"], cwd=root, text=True).strip()
-    if head != tagged:
-        parser.error("published consumption must run from the exact release tag")
+    clean = subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=root).returncode == 0
+    if head != tagged or not clean:
+        parser.error("published consumption requires the unmodified release tag's tracked sources")
+    sdk = json.loads((root / "sdk/package.json").read_text())
+    if args.tag != "v" + sdk["version"]:
+        parser.error("release tag must match the checked-out SDK manifest")
     module = re.search(r"^module github.com/([^\s]+)$", (root / "go.mod").read_text(), re.M)
     if module is None:
         raise ValueError("expected the published GitHub Go module")
@@ -71,8 +73,8 @@ def main() -> None:
             fetch_verified_asset(release, checksums, artifact)
         subprocess.run(["npm", "run", "check:pack", "--", "--artifact", str(archive)], cwd=root, check=True)
         subprocess.run([sys.executable, "scripts/check-python-sdk.py", "--wheel", str(wheel)], cwd=root, check=True)
-        subprocess.run([sys.executable, "scripts/go-consumer.py", "--public", "--version", args.tag, "--development"],
-                       cwd=root, env=dict(os.environ, FRAME_DEV_SDK_ARCHIVE=str(archive)), check=True)
+        subprocess.run([sys.executable, "scripts/go-consumer.py", "--public", "--version", args.tag, "--development",
+                        "--published-sdk", str(archive)], cwd=root, check=True)
     print(f"Verified downloaded {archive.name}, {wheel.name} and public Go module {args.tag}.")
 
 

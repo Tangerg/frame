@@ -48,8 +48,8 @@ The installed `frame new` creates the native document author project. The Go
 import policy author project is copied from the module artifact and tested in a
 second independent module. `--proxy <directory>` retains the module for local distribution.
 The script always packages committed `HEAD`. `--version` labels that candidate in
-the temporary proxy. After `npm run build`, add `--development` to use the
-installed `framedev` with an independent SDK author project.
+the temporary proxy. Add `--development` to build the SDK and exercise the
+installed `framedev` with author fixtures from the same committed source archive.
 
 On Windows, run `python scripts/go-consumer.py --managed-go` to exercise the
 installed Runner with an independent Go Host. The same command on Linux or
@@ -57,8 +57,8 @@ macOS uses the platform's Unix transport. The fixture verifies a dispatched
 query's cancellation, the original child exit, and completion of the original
 exit handoff after both the Host and Runner restart.
 
-For a published release, check out its exact tag, install the Node workspace and
-build the SDK, then run:
+For a published release, use the exact tag's unmodified tracked sources, install
+the Node workspace and build the SDK, then run:
 
 ```sh
 python3 scripts/check-published.py --tag v0.x.y

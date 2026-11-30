@@ -150,12 +150,12 @@ It installs a real SDK tarball and the build tools there, then verifies the
 lockfile pins those SDK bytes. It exercises lockfile and client-only changes,
 build failure preserving old output, a second save while a build is running,
 failed preparation, repair and confirmed shutdown during a blocked conversion.
-The Go tests also cover an independent update during build, immutable module
+The Go tests also cover an independent update during build, immutable module and client
 delivery and a real child acknowledging cleanup before a diagnostic exit.
 
-`make test-dev` qualifies the working tree. To exercise a command installed
-from the committed module artifact, build the SDK and run
-`python3 scripts/go-consumer.py --development`. For a published release the
+`make test-dev` qualifies the working tree. Use
+`python3 scripts/go-consumer.py --development` to install the command and build
+and exercise the SDK from one committed source archive. For a published release the
 artifact check supplies the checksum-verified SDK tarball to that same workflow.
 Set `FRAME_CHROME_EXECUTABLE` to exercise the complete development loop in
 Chromium, including revision changes and shutdown during a blocked conversion.

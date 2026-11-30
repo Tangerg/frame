@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from zipfile import ZipFile
 
 
 def git(root: Path, *arguments: str) -> str:
@@ -28,6 +29,7 @@ def main() -> None:
     profile = parser.add_mutually_exclusive_group()
     profile.add_argument("--development", action="store_true", help="exercise the installed framedev with an independent packed SDK author project")
     profile.add_argument("--managed-go", action="store_true", help="verify managed Go stdio and original recovery using the installed frame-runner")
+    parser.add_argument("--published-sdk", type=Path, help="verified release tarball for --public --development")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     commit = git(root, "rev-parse", "HEAD")
@@ -39,14 +41,18 @@ def main() -> None:
         parser.error("public consumption requires the checked-out release version and no local proxy")
     if args.public and git(root, "rev-parse", "refs/tags/" + version + "^{commit}") != commit:
         parser.error("public consumption requires HEAD at the exact published tag")
+    if (args.published_sdk is not None) != (args.public and args.development):
+        parser.error("--published-sdk is required exactly for --public --development")
     manifest = git(root, "show", commit + ":go.mod") + "\n"
     module = re.search(r"^module ([^\s]+)$", manifest, re.M).group(1)
     toolchain = re.search(r"^go ([\d.]+)$", manifest, re.M).group(1)
     escaped = re.sub(r"[A-Z]", lambda match: "!" + match[0].lower(), module)
+    archive_prefix = f"{module}@{version}/"
 
     with tempfile.TemporaryDirectory(prefix="frame-go-consumer-") as tmp:
         temp = Path(tmp)
         proxy = args.proxy.resolve() if args.proxy else temp / "proxy"
+        module_archive = temp / "source.zip"
         if not args.public:
             versions = proxy / escaped / "@v"
             versions.mkdir(parents=True, exist_ok=True)
@@ -57,8 +63,10 @@ def main() -> None:
                 "Time": git(root, "show", "-s", "--format=%cI", commit),
             }))
             (versions / "list").write_text(version + "\n")
-            subprocess.run(["git", "archive", "--format=zip", "--prefix=" + module + "@" + version + "/",
-                            "--output=" + str(prefix) + ".zip", commit], cwd=root, check=True)
+            module_archive = Path(str(prefix) + ".zip")
+        if not args.public or args.development:
+            subprocess.run(["git", "archive", "--format=zip", "--prefix=" + archive_prefix,
+                            "--output=" + str(module_archive), commit], cwd=root, check=True)
 
         consumer = temp / "consumer"
         consumer.mkdir()
@@ -113,8 +121,18 @@ def main() -> None:
             shutil.copyfile(source, policy / source.name)
         subprocess.run(["go", "test", "-mod=mod", "-count=1", "-v", "."], cwd=policy, env=env, check=True)
         if args.development:
-            subprocess.run(["node", "--test", str(root / "examples/authoring/development/workflow.test.mjs")],
-                           cwd=consumer, env=dict(env, FRAME_DEV_BINARY=str(commands["framedev"])), check=True)
+            with ZipFile(module_archive) as snapshot:
+                snapshot.extractall(temp / "development")
+            source = temp / "development" / archive_prefix
+            development = dict(env, FRAME_DEV_BINARY=str(commands["framedev"]))
+            if args.published_sdk is None:
+                development.pop("FRAME_DEV_SDK_ARCHIVE", None)
+                subprocess.run(["npm", "ci"], cwd=source, env=development, check=True)
+                subprocess.run(["npm", "run", "build"], cwd=source, env=development, check=True)
+            else:
+                development["FRAME_DEV_SDK_ARCHIVE"] = str(args.published_sdk.resolve())
+            subprocess.run(["node", "--test", str(source / "examples/authoring/development/workflow.test.mjs")],
+                           cwd=consumer, env=development, check=True)
         print(f"Verified {module}@{version} from {origin} with an external host, installed commands and both native author projects.")
 
 

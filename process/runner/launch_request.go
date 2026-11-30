@@ -4,6 +4,7 @@ import (
 	json "encoding/json/v2"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode/utf8"
 
@@ -21,6 +22,8 @@ type LaunchRequest struct {
 	Configuration      framevalue.Digest `json:"configuration"`
 	CredentialRevision string            `json:"credentialRevision,omitempty"`
 }
+
+const windowsSystemRootKey = "systemroot"
 
 // LaunchResult distinguishes this invocation's undispatched request from an
 // original runner's durable observation. An undispatched retry says nothing
@@ -75,10 +78,18 @@ func (request LaunchRequest) Validate() error {
 	names := map[string]bool{}
 	for _, entry := range request.Env {
 		key, _, ok := strings.Cut(entry, "=")
+		if runtime.GOOS == "windows" {
+			key = strings.ToLower(key)
+		}
 		if !ok || key == "" || !validProgramText(entry) || names[key] {
 			return fmt.Errorf("%w: runner environment requires unique names and utf-8 text without nul", frame.ErrInvalid)
 		}
 		names[key] = true
+	}
+	// Without an explicit key Go copies this variable from the runner's own
+	// environment when constructing a Windows child process.
+	if runtime.GOOS == "windows" && !names[windowsSystemRootKey] {
+		return fmt.Errorf("%w: runner requires an explicit SystemRoot on Windows", frame.ErrInvalid)
 	}
 	return nil
 }

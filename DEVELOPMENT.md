@@ -1,6 +1,6 @@
 # Development
 
-Use the minimum Go toolchain in go.mod with GOWORK=off. `make tools` installs the pinned linter and vulnerability scanner used by CI. Use Node 24+ with npm and the checked-in lockfile, and Python 3.12+ for the Python SDK. Install and build from the repository root. The managed local runner and exclusive file-store profiles require a supported Unix filesystem and local sockets.
+Use the minimum Go toolchain in go.mod with GOWORK=off. `make tools` installs the pinned linter and vulnerability scanner used by CI. Use Node 24+ with npm and the checked-in lockfile, and Python 3.12+ for the Python SDK. Install and build from the repository root. The distribution store requires a supported Unix filesystem. The managed Go stdio profile also has a Windows NTFS verification job.
 
 ```sh
 npm ci

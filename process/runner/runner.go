@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame"
-	"github.com/Tangerg/frame/internal/localfile"
 	framevalue "github.com/Tangerg/frame/value"
 )
 
@@ -177,16 +176,13 @@ func Open(config Config) (_ *Server, err error) {
 			err = errors.Join(err, directory.Close())
 		}
 	}()
-	lock, err := directory.Open(".")
+	lock, err := lockDirectory(directory)
 	if err != nil {
 		return nil, err
 	}
-	if err := lockDirectory(lock); err != nil {
-		return nil, errors.Join(err, lock.Close())
-	}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, unlockDirectory(lock))
+			err = errors.Join(err, lock.Close())
 		}
 	}()
 	journal, err := loadJournal(directory, config.MaxAttempts)
@@ -231,7 +227,7 @@ func (c Config) resolve() (Config, error) {
 	if err != nil {
 		return c, err
 	}
-	if err := os.MkdirAll(directory, localfile.PrivateDirectoryMode); err != nil {
+	if err := createAuthorityDirectory(directory); err != nil {
 		return c, err
 	}
 	if c.Directory, err = filepath.EvalSymlinks(directory); err != nil {
@@ -246,7 +242,7 @@ func (c Config) resolve() (Config, error) {
 			return c, err
 		}
 	}
-	return c, verifyAuthorityDirectory(c.Directory)
+	return c, verifyAuthorityPath(c.Directory)
 }
 
 // Fence settles all earlier Launch entries before advancing the creation epoch.
@@ -586,5 +582,5 @@ func (s *Server) verifyDirectory() error {
 		s.fenced = true
 		return errors.Join(ErrFenced, err)
 	}
-	return verifyAuthorityDirectory(s.config.Directory)
+	return verifyAuthorityPath(s.config.Directory)
 }

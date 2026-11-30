@@ -112,16 +112,5 @@ func storeRecord(directory *os.Root, path string, value any) (err error) {
 	if err := errors.Join(file.Sync(), file.Close()); err != nil {
 		return err
 	}
-	if err := directory.Rename(name, path); err != nil {
-		return err
-	}
-	return syncDirectory(directory, filepath.Dir(path))
-}
-
-func syncDirectory(root *os.Root, path string) error {
-	directory, err := root.Open(path)
-	if err != nil {
-		return err
-	}
-	return errors.Join(directory.Sync(), directory.Close())
+	return commitRecord(directory, name, path)
 }

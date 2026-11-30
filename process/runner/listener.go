@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/internal/localfile"
@@ -113,7 +114,12 @@ func (s *Server) Listen(socket string) (net.Listener, error) {
 		_ = listener.Close()
 		return nil, err
 	}
-	if err := s.directory.Chmod(name, localfile.PrivateFileMode); err != nil {
+	if runtime.GOOS == "windows" {
+		err = verifyAuthorityPath(socket)
+	} else {
+		err = s.directory.Chmod(name, localfile.PrivateFileMode)
+	}
+	if err != nil {
 		_ = listener.Close()
 		_ = s.directory.Remove(name)
 		return nil, err

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 
 	"github.com/Tangerg/frame/internal/localfile"
 	framevalue "github.com/Tangerg/frame/value"
@@ -31,6 +32,9 @@ func (s *Server) snapshotExecutable(request LaunchRequest) (_ string, err error)
 		return "", errors.New("runner: invalid executable")
 	}
 	name := executableSnapshotPrefix + rand.Text()
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
 	file, err := s.directory.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR, localfile.PrivateFileMode)
 	if err != nil {
 		return "", err

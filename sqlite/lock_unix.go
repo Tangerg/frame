@@ -14,7 +14,7 @@ import (
 func acquireAuthority(path string) (*os.File, error) {
 	// On Darwin, flock on the database inode conflicts with SQLite's byte-range
 	// locks. Keep the stable sidecar after release so normal opens share one lock.
-	file, err := openAuthorityFile(path + ".frame-lock")
+	file, err := openAuthorityFile(path + authorityLockSuffix)
 	if err != nil {
 		return nil, err
 	}

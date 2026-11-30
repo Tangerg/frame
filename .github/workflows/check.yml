@@ -79,3 +79,20 @@ jobs:
         with:
           node-version: ${{ steps.runtime.outputs.version }}
       - run: npm run check:pack
+  windows-managed-go:
+    runs-on: windows-latest
+    env:
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Verify Windows managed execution and original recovery
+        shell: pwsh
+        run: |
+          go test -count=1 -timeout=3m -v ./process/runner ./sqlite -run '^(TestWindowsRunnerPinsAuthorityAndRejectsForeignAccess|TestWindowsDatabaseAuthorityPinsItsLock|TestAttemptStartsOnceAndAttachCarriesActualProcessIO|TestJournalContainsNoEnvironmentSecrets|TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch)$'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go test -count=1 -timeout=3m -v ./process -run '^(TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt|TestDisableDuringRealProcessSetupCannotPublishOrActivate|TestRecoverOriginalExitHandoffAcrossHostRestart)$'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go build -o "$env:RUNNER_TEMP/frame-runner.exe" ./cmd/frame-runner

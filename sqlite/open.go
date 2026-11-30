@@ -25,6 +25,8 @@ type pragmaRequirement struct {
 	want  int
 }
 
+const authorityLockSuffix = ".frame-lock"
+
 // Open returns a sealed Store together with an error only when its original
 // cleanup is unconfirmed. That Store permits Close and identity diagnostics,
 // not database work.
@@ -175,7 +177,11 @@ func (s *storeAuthority) openDatabase(ctx context.Context, path string) error {
 }
 
 func storeDataSource(path string) string {
-	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String() + fmt.Sprintf(
+	filePath := filepath.ToSlash(path)
+	if !strings.HasPrefix(filePath, "/") {
+		filePath = "/" + filePath
+	}
+	return (&url.URL{Scheme: "file", Path: filePath}).String() + fmt.Sprintf(
 		"?_pragma=foreign_keys(%d)&_pragma=synchronous(%d)&_pragma=read_uncommitted(%d)&_pragma=busy_timeout(%d)",
 		pragmaEnabled, synchronousFull, pragmaDisabled, busyTimeout/time.Millisecond,
 	)

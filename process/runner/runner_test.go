@@ -631,7 +631,7 @@ func TestOnlyAcceptedExitReleasesCapacityAndPreventsReplay(t *testing.T) {
 
 func TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch(t *testing.T) {
 	ctx := t.Context()
-	cfg := Config{Directory: t.TempDir(), MaxAttempts: 1}
+	cfg := Config{Directory: filepath.Join(t.TempDir(), "runner"), MaxAttempts: 1}
 	open := func(epoch uint64) *Server {
 		s, err := Open(cfg)
 		if err != nil {

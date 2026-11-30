@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"os"
 	"path/filepath"
@@ -42,7 +43,7 @@ func (receipt ExitReceipt) matches(o Observation) bool {
 
 const receiptDirectory = "exit-receipts"
 
-func (s *Server) receiptPath(id string) string {
+func receiptPath(id string) string {
 	return filepath.Join(receiptDirectory, value.Hash([]byte(id)).String())
 }
 
@@ -54,7 +55,7 @@ func (s *Server) lookupAttempt(id string) (storedAttempt, bool, error) {
 }
 
 func (s *Server) readReceipt(id string) (storedAttempt, bool, error) {
-	data, err := s.directory.ReadFile(s.receiptPath(id))
+	data, err := s.directory.ReadFile(receiptPath(id))
 	if errors.Is(err, os.ErrNotExist) {
 		return storedAttempt{}, false, nil
 	}
@@ -137,13 +138,33 @@ func (s *Server) AcknowledgeExit(ctx context.Context, receipt ExitReceipt) error
 }
 
 func (s *Server) storeReceipt(item storedAttempt) error {
-	if err := s.directory.MkdirAll(receiptDirectory, localfile.PrivateDirectoryMode); err != nil {
+	if err := publishReceiptDirectory(s.directory); err != nil {
 		return err
 	}
-	if err := storeRecord(s.directory, s.receiptPath(item.Observation.AttemptID), item); err != nil {
+	return storeRecord(s.directory, receiptPath(item.Observation.AttemptID), item)
+}
+
+func publishReceiptDirectory(root *os.Root) (err error) {
+	info, err := root.Lstat(receiptDirectory)
+	if err == nil {
+		if !info.IsDir() {
+			return errors.New("runner: exit receipts require an original directory")
+		}
+		return nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	// The receipt directory itself must be durable before the active journal
-	// can omit this ID. Both copies mean the same immutable terminal observation.
-	return syncDirectory(s.directory, ".")
+	staged := temporaryRecordPrefix + rand.Text()
+	if err := root.Mkdir(staged, localfile.PrivateDirectoryMode); err != nil {
+		return err
+	}
+	defer func() {
+		if cleanupErr := root.Remove(staged); !errors.Is(cleanupErr, os.ErrNotExist) {
+			err = errors.Join(err, cleanupErr)
+		}
+	}()
+	// The directory entry must reach disk before any receipt can let the
+	// active journal omit an original attempt.
+	return commitRecord(root, staged, receiptDirectory)
 }

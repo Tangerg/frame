@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -233,10 +234,16 @@ func (c *Client) dial(ctx context.Context) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := verifyAuthorityDirectory(directory); err != nil {
+	if err := verifyAuthorityPath(directory); err != nil {
 		return nil, err
 	}
-	return (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(directory, filepath.Base(c.socket)))
+	socket := filepath.Join(directory, filepath.Base(c.socket))
+	if runtime.GOOS == "windows" {
+		if err := verifyAuthorityPath(socket); err != nil {
+			return nil, err
+		}
+	}
+	return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 }
 
 func (c *Client) Identity(ctx context.Context) (Identity, error) {

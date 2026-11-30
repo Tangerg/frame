@@ -13,15 +13,20 @@ errors substitutes for the original exit receipt. Control replies preserve these
 categories, including the `unavailable` code, on both attachment channels.
 
 Build `./cmd/frame-runner` and start it with an absolute private `--directory`
-and `--socket` within that directory. The original directory inode is locked to
-prevent concurrent runner owners. There is no separately replaceable lock file.
+and `--socket` within that directory. The runner locks the original directory
+to prevent concurrent runner owners. There is no separately replaceable lock file.
 Journal, receipt and snapshot operations use that pinned directory; renaming it
 cannot redirect an old runner's writes or cleanup into a new authority. A changed
 directory pathname fences new creation and socket publication while the original
 child handles retain their cleanup and durable exit path. Do not move live state
 directories as an operational handoff: shutdown must release the original owner.
-The Unix socket has mode 0600. Its supported trust boundary is the same local OS
-user; it is not a remote or multi-user service. No TCP listener is exposed.
+On Unix the control socket has mode 0600. On Windows the NTFS directory and its
+AF_UNIX control socket grant access to the current user, Local System and local
+administrators. Keep the directory under a trusted local parent. The runner
+creates a missing final directory with a private inheritable ACL, holds a
+handle that excludes concurrent writers and renames of that directory, and
+commits journal and receipt names with write-through moves. Both implementations
+serve a local OS identity through the private socket.
 The complete socket pathname must fit the platform's Unix address capacity.
 Daemon construction, listeners and clients refuse an overlong path explicitly
 before creating state or interpreting it as a missing authority. Configure a
@@ -90,8 +95,14 @@ control encoder never replaces malformed bytes with a different character.
 It copies and verifies the executable into a private read-only snapshot before
 creation. There is no PATH lookup or shell interpretation. Environment values are
 not persisted or included in the journal digest; credential revisions identify a
-changed injection. Only explicitly supplied environment variables enter the child. An absent or empty list starts it with an empty environment. Secrets must not be put in command-line arguments. Diagnostics
-do not log arguments or environment values.
+changed injection. Only explicitly supplied environment variables enter the child.
+On Unix an absent or empty list starts it with an empty environment. Windows
+requests must explicitly supply `SystemRoot`, and environment names are
+case-insensitive. Start the Windows runner separately and connect with
+`NewClient` or use `Server` inside an application that owns the runner's
+lifetime. The managed Windows profile covers Go stdio and direct-child exit.
+Shell arguments must exclude secrets. Diagnostics omit arguments and environment
+values.
 
 The launch attempt retains its executable snapshot until `Start` succeeds. Every
 pre-start failure releases that snapshot and returns any cleanup failure with the

@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 
 	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
 	framehost "github.com/Tangerg/frame/host"
@@ -48,6 +50,36 @@ type authorBuild struct {
 	state       string
 	npm         string
 	diagnostics io.Writer
+	toolchain   buildToolchain
+}
+
+type buildToolchain struct {
+	Node     string `json:"node"`
+	NPM      string `json:"npm"`
+	Platform string `json:"platform"`
+}
+
+func (b *authorBuild) observeToolchain(node string) error {
+	nodeVersion, err := b.toolVersion(node)
+	if err != nil {
+		return err
+	}
+	npmVersion, err := b.toolVersion(b.npm)
+	if err != nil {
+		return err
+	}
+	b.toolchain = buildToolchain{Node: nodeVersion, NPM: npmVersion, Platform: runtime.GOOS + "/" + runtime.GOARCH}
+	return nil
+}
+
+func (b authorBuild) toolVersion(executable string) (string, error) {
+	command := exec.Command(executable, "--version")
+	command.Dir, command.Stderr = b.directory, b.diagnostics
+	output, err := command.Output()
+	if err != nil {
+		return "", fmt.Errorf("observe %s version: %w", filepath.Base(executable), err)
+	}
+	return strings.TrimSpace(string(output)), nil
 }
 
 func (b authorBuild) build(ctx context.Context) (_ candidate, returned error) {

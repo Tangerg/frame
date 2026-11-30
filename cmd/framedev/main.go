@@ -80,6 +80,9 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := build.observeToolchain(node); err != nil {
+		return err
+	}
 	if _, err := browserauthor.ReadFile(realmPath, browserauthor.MaxModuleBytes); err != nil {
 		return err
 	}

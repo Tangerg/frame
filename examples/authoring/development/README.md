@@ -61,10 +61,11 @@ While watching, type a command followed by Enter:
 The watcher hashes `src`, `build.mjs`, `package.json`, `tsconfig.json` and the
 selected npm lockfile. It polls every 300 ms and observes edits during a build
 again after that operation ends. The operation's `observedInputs` digest names
-what it read before dispatch. `release` names the captured plugin declaration
-and module, and `clientDigest` names the client read from the same private output
-directory. The build reads live source and installed npm dependencies, so those
-output digests do not attest to a reproducible build. A client-only edit restarts
+what it read before dispatch. `toolchain` records the Node and npm versions
+observed at session startup and the development Host's platform. `release`
+names the captured plugin declaration and module, and `clientDigest` names the
+client read from the same private output directory. The build reads live
+source and installed npm dependencies. A client-only edit restarts
 the Realm with the existing installation release. The automatic readiness check
 is a read-only conversion. Restart the development Host to change the trusted
 Realm program.

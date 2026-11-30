@@ -164,6 +164,15 @@ test(
       assert.equal(first.operation.preview.document.title, "Public author");
       assert.match(first.operation.observedInputs, /^[\da-f]{64}$/);
       assert.match(first.operation.clientDigest, /^[\da-f]{64}$/);
+      const [{ stdout: npmVersion }, { stdout: platform }] = await Promise.all([
+        execute("npm", ["--version"], { cwd: author }),
+        execute("go", ["env", "GOHOSTOS", "GOHOSTARCH"]),
+      ]);
+      assert.deepEqual(first.operation.toolchain, {
+        node: process.version,
+        npm: npmVersion.trim(),
+        platform: platform.trim().split(/\s+/).join("/"),
+      });
 
       let after = events.length;
       command("reload");
@@ -189,6 +198,7 @@ test(
       after = events.length;
       await appendFile(join(author, "package-lock.json"), "\n");
       const lockEdit = await terminal("unchanged", after);
+      assert.deepEqual(lockEdit.operation.toolchain, first.operation.toolchain);
       assert.notEqual(
         lockEdit.operation.observedInputs,
         same.operation.observedInputs,

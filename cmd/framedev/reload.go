@@ -44,6 +44,7 @@ type reloadView struct {
 	Complete          bool                  `json:"complete"`
 	Phase             reloadPhase           `json:"phase"`
 	ObservedInputs    value.Digest          `json:"observedInputs"`
+	Toolchain         buildToolchain        `json:"toolchain"`
 	Release           value.Digest          `json:"release,omitzero"`
 	ClientDigest      value.Digest          `json:"clientDigest,omitzero"`
 	Commit            framehost.CommitState `json:"commit,omitempty"`
@@ -145,7 +146,7 @@ func (d *development) reload(observed value.Digest, trigger reloadTrigger) (*rel
 			return nil, errors.New("original Realm retirement is unconfirmed; rejoin shutdown")
 		}
 	}
-	op := &reloadOperation{view: reloadView{ID: rand.Text(), Phase: building, ObservedInputs: observed}, done: make(chan struct{}), emit: d.emit}
+	op := &reloadOperation{view: reloadView{ID: rand.Text(), Phase: building, ObservedInputs: observed, Toolchain: d.build.toolchain}, done: make(chan struct{}), emit: d.emit}
 	d.operation = op
 	// Capture the original expected record before potentially slow build work.
 	expected, installed := d.host.Installation(installationID)

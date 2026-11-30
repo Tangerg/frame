@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-export async function openChromium(executablePath, clientPath, bootstrap) {
+export async function openChromium(executablePath, clientURL, bootstrap) {
   const browser = await chromium.launch({ executablePath });
   try {
     const page = await browser.newPage();
@@ -9,13 +9,8 @@ export async function openChromium(executablePath, clientPath, bootstrap) {
     page.on("console", (message) => {
       if (message.type() === "error") console.error(message.text());
     });
-    const clientURL = new URL("/_development/client.mjs", bootstrap.origin)
-      .href;
     const previewURL = new URL("/_development/preview.mjs", bootstrap.origin)
       .href;
-    await page.route(clientURL, (route) =>
-      route.fulfill({ path: clientPath, contentType: "text/javascript" }),
-    );
     await page.route(previewURL, (route) =>
       route.fulfill({
         path: fileURLToPath(new URL("./preview.mjs", import.meta.url)),

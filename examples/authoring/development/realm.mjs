@@ -1,4 +1,3 @@
-import { pathToFileURL } from "node:url";
 import {
   maximumRealmReplyBytes,
   maximumRealmRequestBytes,
@@ -8,13 +7,18 @@ import { previewSession } from "./preview.mjs";
 
 // This is the application Realm, not a process-profile plugin or a second Host.
 // The public client owns each conversion, original proof and Runtime shutdown.
-async function openPreview(clientPath, bootstrap) {
+async function openPreview(bootstrap) {
+  const clientURL = new URL(bootstrap.clientPath, bootstrap.origin).href;
   const executable = process.env.FRAME_CHROME_EXECUTABLE;
   if (executable) {
     const { openChromium } = await import("./chromium.mjs");
-    return await openChromium(executable, clientPath, bootstrap);
+    return await openChromium(executable, clientURL, bootstrap);
   }
-  const { connect } = await import(pathToFileURL(clientPath).href);
+  const response = await fetch(clientURL);
+  if (!response.ok)
+    throw new Error(`development client returned HTTP ${response.status}`);
+  const source = Buffer.from(await response.arrayBuffer()).toString("base64");
+  const { connect } = await import("data:text/javascript;base64," + source);
   return previewSession(connect(bootstrap, report), bootstrap.reference);
 }
 
@@ -87,7 +91,7 @@ async function serve() {
   const opening = await input.next();
   if (opening.done) return;
   const bootstrap = JSON.parse(opening.value);
-  const preview = await openPreview(process.argv[2], bootstrap);
+  const preview = await openPreview(bootstrap);
   for await (const line of input) {
     const request = JSON.parse(line);
     // Close joins the original client while its admitted preview may still be running.

@@ -64,7 +64,7 @@ again after that operation ends. The operation's `observedInputs` digest names
 what it read before dispatch. `toolchain` records the Node and npm versions
 observed at session startup and the development Host's platform. `release`
 names the captured plugin declaration and module, and `clientDigest` names the
-client read from the same private output directory. The build reads live
+captured client bytes served to the Realm. The build reads live
 source and installed npm dependencies. A client-only edit restarts
 the Realm with the existing installation release. The automatic readiness check
 is a read-only conversion. Restart the development Host to change the trusted
@@ -75,9 +75,9 @@ Realm program.
 1. The application captures `Host.Installation("author")` before the build. The
    original record remains the expected value for `Host.Update`; a later read
    cannot silently replace it after another owner changes the installation.
-2. The build writes to a private candidate directory. Frame derives the release
-   identity from the captured plugin declaration and module. The Realm loads its
-   client from that same private build directory.
+2. The build captures the plugin declaration, module and bundled client from its
+   private output, then removes the temporary directory. The development Host
+   serves the exact captured client at its digest URL to Node and Chromium.
 3. `Host.Update` checks and commits against the original record, retaining its
    configuration. It returns the original instance IDs affected by the change,
    including consumers on other installations. An exact no-op returns no IDs.

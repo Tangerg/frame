@@ -20,16 +20,21 @@ import (
 )
 
 const (
-	installationID = framehost.InstallationID("author")
-	packageFile    = "units.json"
-	moduleFile     = "plugin.mjs"
-	clientFile     = "client.mjs"
+	installationID   = framehost.InstallationID("author")
+	packageFile      = "units.json"
+	moduleFile       = "plugin.mjs"
+	clientFile       = "client.mjs"
+	clientPathPrefix = "/_development/clients/"
 )
 
 type candidate struct {
 	artifact     browserauthor.Artifact
+	client       []byte
 	clientDigest value.Digest
-	directory    string
+}
+
+func (c candidate) clientPath() string {
+	return clientPathPrefix + c.clientDigest.String() + ".mjs"
 }
 
 func captureCandidate(directory string) (candidate, error) {
@@ -41,7 +46,7 @@ func captureCandidate(directory string) (candidate, error) {
 	if err != nil {
 		return candidate{}, err
 	}
-	return candidate{artifact: artifact, clientDigest: value.Hash(client), directory: directory}, nil
+	return candidate{artifact: artifact, client: client, clientDigest: value.Hash(client)}, nil
 }
 
 type authorBuild struct {
@@ -91,9 +96,7 @@ func (b authorBuild) build(ctx context.Context) (_ candidate, returned error) {
 		return candidate{}, err
 	}
 	defer func() {
-		if returned != nil {
-			returned = errors.Join(returned, os.RemoveAll(output))
-		}
+		returned = errors.Join(returned, os.RemoveAll(output))
 	}()
 	// npm owns its compiler children. Cancelling an observer must not kill only
 	// their parent and leave unjoined writers behind; shutdown joins this build.

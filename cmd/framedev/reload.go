@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"os"
 	"slices"
 	"sync"
 	"time"
@@ -164,18 +163,12 @@ func (d *development) reload(observed value.Digest, trigger reloadTrigger) (*rel
 	return op, nil
 }
 
-func (d *development) performReload(op *reloadOperation, expected framehost.InstallationRecord, installed bool, oldRealm *realmProcess) (_ reloadPhase, returned error) {
+func (d *development) performReload(op *reloadOperation, expected framehost.InstallationRecord, installed bool, oldRealm *realmProcess) (reloadPhase, error) {
 	op.report(building)
 	next, err := d.build.build(d.owner)
 	if err != nil {
 		return buildFailed, err
 	}
-	var ownedByRealm bool
-	defer func() {
-		if !ownedByRealm {
-			returned = errors.Join(returned, os.RemoveAll(next.directory))
-		}
-	}()
 	release := next.artifact.Release()
 	op.mu.Lock()
 	op.view.Release = release
@@ -194,7 +187,7 @@ func (d *development) performReload(op *reloadOperation, expected framehost.Inst
 	if err != nil {
 		return commitPhase(err), err
 	}
-	if sameRelease && expected.Enabled && oldRealm != nil && oldRealm.artifact.Release() == expected.Release && oldRealm.matches(next.clientDigest) {
+	if sameRelease && expected.Enabled && oldRealm != nil && oldRealm.matches(next) {
 		return unchanged, nil
 	}
 	var originalRealm framehost.RealmID
@@ -233,7 +226,6 @@ func (d *development) performReload(op *reloadOperation, expected framehost.Inst
 	}
 	op.report(preparing)
 	realm, err := d.openRealm(next)
-	ownedByRealm = realm != nil
 	if err != nil {
 		return preparationFailed, errors.Join(retirementDiagnostic, err)
 	}

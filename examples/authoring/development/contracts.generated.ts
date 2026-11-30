@@ -39,6 +39,7 @@ export interface Realm {
 export interface bootstrap {
   readonly origin: string;
   readonly credentials: Credentials;
+  readonly clientPath: string;
   readonly reference: DocumentRef;
 }
 

@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/browser"
 	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/value"
@@ -159,24 +160,39 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	}
 }
 
-func TestCandidateAndServedModuleRemainImmutableAfterOutputChanges(t *testing.T) {
-	directory, _, captured := candidateFixture(t)
+func TestRealmServesCapturedModuleAndClientAfterBuildCleanup(t *testing.T) {
+	directory, npm, _ := candidateFixture(t)
+	build := authorBuild{directory: directory, state: t.TempDir(), npm: npm, diagnostics: io.Discard}
+	captured, err := build.build(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if remaining, err := os.ReadDir(build.state); err != nil || len(remaining) != 0 {
+		t.Fatalf("build changed ownership of its temporary output: %v, %v", remaining, err)
+	}
 	module := filepath.Join(directory, "dist", moduleFile)
 	original, err := os.ReadFile(module)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := filepath.Join(directory, "dist", clientFile)
+	originalClient, err := os.ReadFile(client)
 	if err != nil {
 		t.Fatal(err)
 	}
 	release := captured.artifact.Release()
 	plugin := captured.artifact.Plugin()
 	*plugin = framehost.Plugin{}
-	if err := os.WriteFile(module, []byte("changed after capture"), 0600); err != nil {
-		t.Fatal(err)
+	for _, path := range []string{module, client} {
+		if err := os.WriteFile(path, []byte("changed after capture"), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if captured.artifact.Plugin().Revision() != release {
 		t.Fatal("an installation copy changed the captured release")
 	}
-	d := &development{realm: &realmProcess{artifact: captured.artifact}}
-	modules := browserauthor.NewModuleSource(installationID, d.currentArtifact)
+	d := &development{realm: &realmProcess{candidate: captured}}
+	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return d.currentCandidate().artifact })
 	binding := framehost.UnitBinding{Source: framehost.UnitRef{InstallationID: installationID, Release: release, UnitID: "converter"}}
 	artifact, err := modules.Module(t.Context(), binding)
 	if err != nil {
@@ -184,19 +200,27 @@ func TestCandidateAndServedModuleRemainImmutableAfterOutputChanges(t *testing.T)
 	}
 	mux := http.NewServeMux()
 	modules.Mount(mux)
-	response := httptest.NewRecorder()
-	mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, artifact.Path, nil))
-	if response.Code != http.StatusOK || response.Body.String() != string(original) || artifact.Digest != value.Hash(original) {
-		t.Fatal("the artifact URL and digest diverged from the captured module")
+	mux.HandleFunc(http.MethodGet+" "+clientPathPrefix, d.serveClient)
+	if artifact.Digest != value.Hash(original) || captured.clientDigest != value.Hash(originalClient) {
+		t.Fatal("a reported digest diverged from the captured bytes")
+	}
+	for _, asset := range []struct{ path, bytes string }{{artifact.Path, string(original)}, {captured.clientPath(), string(originalClient)}} {
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, asset.path, nil))
+		if response.Code != http.StatusOK || response.Body.String() != asset.bytes {
+			t.Fatalf("%s did not serve the captured bytes: %d %q", asset.path, response.Code, response.Body)
+		}
 	}
 	d.realm = nil
 	if _, err := modules.Module(t.Context(), binding); !errors.Is(err, framehost.ErrStaleBinding) {
 		t.Fatalf("retired Realm still grants its module: %v", err)
 	}
-	response = httptest.NewRecorder()
-	mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, artifact.Path, nil))
-	if response.Code != http.StatusNotFound {
-		t.Fatal("a retired development Realm still serves its module")
+	for _, path := range []string{artifact.Path, captured.clientPath()} {
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusNotFound {
+			t.Fatalf("a retired development Realm still serves %s", path)
+		}
 	}
 }
 
@@ -211,8 +235,11 @@ exit 7
 	if err := os.WriteFile(script, []byte(code), 0600); err != nil {
 		t.Fatal(err)
 	}
-	realm, err := startRealm("/bin/sh", script, captured, bootstrap{}, io.Discard)
+	realm, err := startRealm("/bin/sh", script, captured, browser.Credentials{}, io.Discard)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := realm.open(bootstrap{}); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -221,8 +248,5 @@ exit 7
 		if !released || !ok || exit.ExitCode() != 7 {
 			t.Fatalf("original retirement returned released=%v, err=%v", released, err)
 		}
-	}
-	if _, err := os.Stat(captured.directory); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("retired child retained its private build directory: %v", err)
 	}
 }

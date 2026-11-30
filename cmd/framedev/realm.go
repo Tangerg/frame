@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"sync"
 
 	"github.com/Tangerg/frame"
@@ -22,7 +21,8 @@ import (
 
 type bootstrap struct {
 	browserauthor.Bootstrap
-	Reference document.DocumentRef `json:"reference"`
+	ClientPath string               `json:"clientPath"`
+	Reference  document.DocumentRef `json:"reference"`
 }
 
 type preview struct {
@@ -80,35 +80,34 @@ func (e *realmRefusal) Error() string { return e.message }
 // One child hosts one browser-js Runtime and one exact Realm. Its original
 // process Wait never substitutes for that Runtime's Host release proofs.
 type realmProcess struct {
-	credentials  browser.Credentials
-	artifact     browserauthor.Artifact
-	directory    string
-	clientDigest value.Digest
-	input        io.WriteCloser
-	mu           sync.Mutex
-	sequence     uint32
-	pending      map[uint32]pendingRequest
-	readError    error
-	closing      *realmClose
-	prepared     bool
-	waited       chan struct{}
-	waitError    error
-	readDone     chan struct{}
+	credentials browser.Credentials
+	candidate   candidate
+	input       io.WriteCloser
+	mu          sync.Mutex
+	sequence    uint32
+	pending     map[uint32]pendingRequest
+	readError   error
+	closing     *realmClose
+	prepared    bool
+	waited      chan struct{}
+	waitError   error
+	readDone    chan struct{}
 }
 
-func (p *realmProcess) matches(client value.Digest) bool {
+func (p *realmProcess) matches(next candidate) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	select {
 	case <-p.waited:
 		return false
 	default:
-		return p.prepared && p.closing == nil && p.readError == nil && p.clientDigest == client
+		return p.prepared && p.closing == nil && p.readError == nil &&
+			p.candidate.artifact.Release() == next.artifact.Release() && p.candidate.clientDigest == next.clientDigest
 	}
 }
 
-func startRealm(node, script string, candidate candidate, initial bootstrap, diagnostics io.Writer) (*realmProcess, error) {
-	command := exec.Command(node, script, filepath.Join(candidate.directory, clientFile))
+func startRealm(node, script string, candidate candidate, credentials browser.Credentials, diagnostics io.Writer) (*realmProcess, error) {
+	command := exec.Command(node, script)
 	command.Stderr = diagnostics
 	input, err := command.StdinPipe()
 	if err != nil {
@@ -128,21 +127,23 @@ func startRealm(node, script string, candidate candidate, initial bootstrap, dia
 	}
 	_ = writer.Close()
 	p := &realmProcess{
-		credentials: initial.Credentials, artifact: candidate.artifact,
-		directory: candidate.directory, clientDigest: candidate.clientDigest, input: input,
+		credentials: credentials, candidate: candidate, input: input,
 		pending: make(map[uint32]pendingRequest), waited: make(chan struct{}), readDone: make(chan struct{}),
 	}
 	go func() { p.waitError = command.Wait(); close(p.waited) }()
 	go p.read(reader)
-	if err := writeRealmRequest(input, initial); err != nil {
-		_ = input.Close()
-		return p, err
-	}
 	return p, nil
 }
 
+func (p *realmProcess) open(initial bootstrap) error {
+	if err := writeRealmRequest(p.input, initial); err != nil {
+		return errors.Join(err, p.input.Close())
+	}
+	return nil
+}
+
 func (p *realmProcess) release() framehost.ReleaseRef {
-	return framehost.ReleaseRef{InstallationID: installationID, Release: p.artifact.Release()}
+	return framehost.ReleaseRef{InstallationID: installationID, Release: p.candidate.artifact.Release()}
 }
 
 func (p *realmProcess) read(output *os.File) {
@@ -284,7 +285,7 @@ func (p *realmProcess) close(ctx context.Context) (bool, error) {
 			<-p.waited
 			<-p.readDone
 			closing.released = true
-			closing.err = errors.Join(closeErr, p.waitError, os.RemoveAll(p.directory))
+			closing.err = errors.Join(closeErr, p.waitError)
 		}()
 	}
 	p.mu.Unlock()

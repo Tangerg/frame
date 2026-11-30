@@ -91,7 +91,7 @@ func openDevelopment(config options) (_ *development, returned error) {
 	}()
 	origin := "http://" + listener.Addr().String()
 	d := &development{host: host, store: store, build: config.build, node: config.node, realmScript: config.realmScript, origin: origin, emit: config.emit, served: make(chan struct{})}
-	modules := browserauthor.NewModuleSource(installationID, d.currentArtifact)
+	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return d.currentCandidate().artifact })
 	bridge, err := browser.NewBridge(browser.BridgeConfig{Host: host, Store: store, Source: modules, Points: []framehost.ContractRef{contracts.Converters.Ref(), contracts.Validators.Ref()}, PublicConfiguration: func(context.Context, framehost.Setup) ([]byte, error) {
 		return json.Marshal(browserauthor.SourceConfiguration{DocumentBase: origin + "/documents/"})
 	}})
@@ -108,13 +108,24 @@ func openDevelopment(config options) (_ *development, returned error) {
 	return d, nil
 }
 
-func (d *development) currentArtifact() browserauthor.Artifact {
+func (d *development) currentCandidate() candidate {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.realm == nil {
-		return browserauthor.Artifact{}
+		return candidate{}
 	}
-	return d.realm.artifact
+	return d.realm.candidate
+}
+
+func (d *development) serveClient(w http.ResponseWriter, r *http.Request) {
+	original := d.currentCandidate()
+	if original.clientDigest.IsZero() || r.URL.Path != original.clientPath() {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(original.client)
 }
 
 func (d *development) routes(modules browserauthor.ModuleSource) http.Handler {
@@ -125,6 +136,7 @@ func (d *development) routes(modules browserauthor.ModuleSource) http.Handler {
 	})
 	mux.Handle(http.MethodPost+" "+browserauthor.ControlPath, d.bridge.Handler())
 	modules.Mount(mux)
+	mux.HandleFunc(http.MethodGet+" "+clientPathPrefix, d.serveClient)
 	mux.HandleFunc("GET /documents/hello.md", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, sampleDocument) })
 	application := func(next func(http.ResponseWriter, *http.Request, *realmProcess)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -154,17 +166,18 @@ func (d *development) openRealm(candidate candidate) (*realmProcess, error) {
 	if err != nil {
 		return nil, err
 	}
-	realm, err := startRealm(d.node, d.realmScript, candidate, bootstrap{
-		Bootstrap: browserauthor.Bootstrap{Origin: d.origin, Credentials: credentials},
-		Reference: document.DocumentRef{Path: "hello.md", Revision: value.Hash([]byte(sampleDocument))},
-	}, d.build.diagnostics)
-	if realm == nil {
+	realm, err := startRealm(d.node, d.realmScript, candidate, credentials, d.build.diagnostics)
+	if err != nil {
 		return nil, errors.Join(err, d.bridge.SealRealm(context.Background(), credentials.Token))
 	}
 	d.mu.Lock()
 	d.realm = realm
 	d.mu.Unlock()
-	return realm, err
+	return realm, realm.open(bootstrap{
+		Bootstrap:  browserauthor.Bootstrap{Origin: d.origin, Credentials: credentials},
+		ClientPath: candidate.clientPath(),
+		Reference:  document.DocumentRef{Path: "hello.md", Revision: value.Hash([]byte(sampleDocument))},
+	})
 }
 
 func (d *development) query(ctx context.Context) (*preview, error) {

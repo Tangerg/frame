@@ -424,13 +424,17 @@ func TestFreshPlanCannotCommitAfterAnotherSetupOwnsItsUnit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondPlan, err := host.PlanWith(ctx, "", []framehost.BindingChoice{{Unit: root.UnitRef, Slot: "dependency", Providers: []framehost.ExportRef{second}}}, root)
+	secondChoice := []framehost.BindingChoice{{Unit: root.UnitRef, Slot: "dependency", Providers: []framehost.ExportRef{second}}}
+	secondPlan, err := host.PlanWith(ctx, "", secondChoice, root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	accepted, err := host.ActivatePlan(ctx, "", secondPlan)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := host.PlanWith(ctx, "", secondChoice, root); err != nil {
+		t.Fatalf("plan did not accept the original setup choice: %v", err)
 	}
 	committed := false
 	err = host.Admission().Admit(ctx, func(admitted context.Context) error {
@@ -564,6 +568,36 @@ func TestConsumerChoiceCannotOverrideFixedProviders(t *testing.T) {
 	binding, err := plan.Snapshot()
 	if err != nil || len(binding.Units) != 2 {
 		t.Fatalf("fixed binding: %+v, %v", binding, err)
+	}
+}
+
+func TestPlanRejectsChoicesOutsideItsDependencyGraph(t *testing.T) {
+	ctx := testContext(t)
+	host := testHost(t, framehost.Config{})
+	input, _ := framehost.NewContract[string]("example.choice.input", "1")
+	if err := host.Register(input); err != nil {
+		t.Fatal(err)
+	}
+	setup := func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+		t.Fatal("planning executed plugin code")
+		return nil, nil
+	}
+	plugin := installNative(t, host, "consumer",
+		framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "root", Profile: framehost.NativeGo}, Setup: setup},
+		framehost.Unit{Declaration: framehost.UnitDeclaration{
+			ID: "unreached", Profile: framehost.NativeGo,
+			Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: input.Ref(), Optional: true}},
+		}, Setup: setup},
+	)
+	root := framehost.UnitRef{InstallationID: "consumer", Release: plugin.Revision(), UnitID: "root"}
+	unreached := root
+	unreached.UnitID = "unreached"
+	choice := []framehost.BindingChoice{{Unit: unreached, Slot: "input"}}
+	if _, err := host.PlanUnit(ctx, "", unreached, choice); err != nil {
+		t.Fatalf("choice for a reachable slot was rejected: %v", err)
+	}
+	if plan, err := host.PlanUnit(ctx, "", root, choice); plan.Valid() || !errors.Is(err, frame.ErrInvalid) {
+		t.Fatalf("plan silently accepted an unused choice: %v", err)
 	}
 }
 

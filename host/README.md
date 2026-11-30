@@ -170,8 +170,8 @@ ambiguous automatic service choice unwraps to `ErrAmbiguous`, an invalid explici
 cardinality to `frame.ErrInvalid`, and a required absence to `ErrUnavailable`.
 Point collections still accept multiple providers and preserve explicit order.
 Only automatic resolution depends on candidate reads. An explicit choice
-keeps its selected providers (or absence) and a fixed slot rejects a choice
-from the caller.
+keeps its selected providers (or absence). A plan rejects choices for fixed slots
+and choices outside its resolved dependency graph.
 `Providers()` returns a copy. JSON marshaling projects only these captured facts;
 delivery uses the original error category rather than adding another classifier.
 The diagnostic cannot authorize execution or select a replacement provider.

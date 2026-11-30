@@ -66,8 +66,8 @@ func (h *hostState) candidatesLocked(contract ContractRef) []ExportRef {
 	return result
 }
 
-// BindingChoice is a consumer's explicit providers for one slot the unit does
-// not fix. The choice itself is the decision: an empty set chooses absence.
+// BindingChoice is a consumer's explicit providers for one reachable slot left
+// open by its unit. An empty provider set chooses absence.
 type BindingChoice struct {
 	Unit      UnitRef
 	Slot      string
@@ -140,7 +140,7 @@ func (h *hostState) resolveLocked(roots []ExportRef, unitRoots []UnitRef, realm 
 	if err != nil {
 		return nil, err
 	}
-	resolution := &bindingResolution{host: h, realm: realm, chosen: chosen, visiting: make(map[UnitRef]bool), visited: make(map[UnitRef]bool)}
+	resolution := bindingResolution{host: h, realm: realm, remainingChoices: chosen, visits: make(map[UnitRef]visitState)}
 	for _, root := range roots {
 		if err := h.exportLocked(root); err != nil {
 			return nil, err
@@ -152,6 +152,11 @@ func (h *hostState) resolveLocked(roots []ExportRef, unitRoots []UnitRef, realm 
 	for _, root := range unitRoots {
 		if err := resolution.resolve(root); err != nil {
 			return nil, err
+		}
+	}
+	for _, choice := range choices {
+		if _, unused := resolution.remainingChoices[slotKey{unit: choice.Unit, slot: choice.Slot}]; unused {
+			return nil, fmt.Errorf("%w: binding choice for %s import %s is outside the resolved graph", frame.ErrInvalid, choice.Unit, choice.Slot)
 		}
 	}
 	binding := BindingSnapshot{Roots: slices.Clone(roots), UnitRoots: slices.Clone(unitRoots), Units: resolution.units}
@@ -178,7 +183,7 @@ func (h *hostState) indexChoicesLocked(choices []BindingChoice) (map[slotKey][]E
 		if _, duplicate := chosen[key]; duplicate {
 			return nil, fmt.Errorf("%w: duplicate binding choice", frame.ErrInvalid)
 		}
-		chosen[key] = slices.Clone(choice.Providers)
+		chosen[key] = choice.Providers
 	}
 	return chosen, nil
 }
@@ -186,21 +191,20 @@ func (h *hostState) indexChoicesLocked(choices []BindingChoice) (map[slotKey][]E
 // bindingResolution walks provider edges from the roots, binding each reached
 // unit once and refusing a dependency cycle.
 type bindingResolution struct {
-	host     *hostState
-	realm    RealmID
-	chosen   map[slotKey][]ExportRef
-	reads    []bindingRead
-	visiting map[UnitRef]bool
-	visited  map[UnitRef]bool
-	path     []string
-	units    []UnitBinding
+	host             *hostState
+	realm            RealmID
+	remainingChoices map[slotKey][]ExportRef
+	reads            []bindingRead
+	visits           map[UnitRef]visitState
+	path             []string
+	units            []UnitBinding
 }
 
 func (r *bindingResolution) resolve(ref UnitRef) error {
-	if r.visiting[ref] {
+	switch r.visits[ref] {
+	case onProviderPath:
 		return fmt.Errorf("%w: %s", ErrDependencyCycle, strings.Join(append(slices.Clone(r.path), ref.String()), " -> "))
-	}
-	if r.visited[ref] {
+	case providersVisited:
 		return nil
 	}
 	h := r.host
@@ -212,7 +216,7 @@ func (r *bindingResolution) resolve(ref UnitRef) error {
 	if err != nil {
 		return err
 	}
-	r.visiting[ref] = true
+	r.visits[ref] = onProviderPath
 	r.path = append(r.path, ref.String())
 	defer func() { r.path = r.path[:len(r.path)-1] }()
 	bound := UnitBinding{Source: ref, Configuration: framevalue.Hash(installation.record.Configuration)}
@@ -226,8 +230,7 @@ func (r *bindingResolution) resolve(ref UnitRef) error {
 	if err != nil {
 		return err
 	}
-	delete(r.visiting, ref)
-	r.visited[ref] = true
+	r.visits[ref] = providersVisited
 	r.units = append(r.units, bound)
 	return nil
 }
@@ -235,7 +238,7 @@ func (r *bindingResolution) resolve(ref UnitRef) error {
 func (r *bindingResolution) retained(ref UnitRef, imports []ImportBinding) ([]ImportBinding, error) {
 	bound := make([]ImportBinding, 0, len(imports))
 	for _, original := range imports {
-		if chosen, exists := r.chosen[slotKey{unit: ref, slot: original.Slot}]; exists && !slices.Equal(chosen, original.Providers) {
+		if chosen, exists := r.takeChoice(ref, original.Slot); exists && !slices.Equal(chosen, original.Providers) {
 			return nil, fmt.Errorf("%w: existing setup binding for %s", ErrStaleBinding, original.Slot)
 		}
 		if err := r.resolveProviders(ref, original.ImportDeclaration, original.Providers); err != nil {
@@ -276,10 +279,16 @@ func (r *bindingResolution) resolveProviders(ref UnitRef, requirement ImportDecl
 	return nil
 }
 
+func (r *bindingResolution) takeChoice(ref UnitRef, slot string) ([]ExportRef, bool) {
+	key := slotKey{unit: ref, slot: slot}
+	providers, chosen := r.remainingChoices[key]
+	delete(r.remainingChoices, key)
+	return providers, chosen
+}
+
 func (r *bindingResolution) providers(ref UnitRef, unit UnitDeclaration, requirement ImportDeclaration) ([]ExportRef, error) {
-	key := slotKey{unit: ref, slot: requirement.Slot}
 	providers, fixed := unit.fixedProviders(requirement.Slot)
-	explicit, chosen := r.chosen[key]
+	explicit, chosen := r.takeChoice(ref, requirement.Slot)
 	automatic := !fixed && !chosen
 	switch {
 	case chosen:

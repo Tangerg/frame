@@ -429,7 +429,7 @@ func (b BindingSnapshot) validateRoots(units map[UnitRef]UnitBinding) error {
 // validateReachability requires every bound unit to be reachable from a root
 // through acyclic provider edges.
 func (b BindingSnapshot) validateReachability(units map[UnitRef]UnitBinding) error {
-	walk := providerWalk{units: units, visiting: make(map[UnitRef]bool), visited: make(map[UnitRef]bool)}
+	walk := providerWalk{units: units, visits: make(map[UnitRef]visitState)}
 	for _, root := range b.Roots {
 		if err := walk.visit(root.UnitRef); err != nil {
 			return err
@@ -440,31 +440,36 @@ func (b BindingSnapshot) validateReachability(units map[UnitRef]UnitBinding) err
 			return err
 		}
 	}
-	if len(walk.visited) != len(units) {
+	if len(walk.visits) != len(units) {
 		return fmt.Errorf("%w: binding includes unreachable units", frame.ErrInvalid)
 	}
 	return nil
 }
 
-// providerWalk is a depth-first walk; visiting holds the current path, so
-// reentering it is a provider cycle rather than a shared provider.
+type visitState uint8
+
+const (
+	onProviderPath visitState = iota + 1
+	providersVisited
+)
+
 type providerWalk struct {
-	units             map[UnitRef]UnitBinding
-	visiting, visited map[UnitRef]bool
+	units  map[UnitRef]UnitBinding
+	visits map[UnitRef]visitState
 }
 
 func (w providerWalk) visit(ref UnitRef) error {
-	if w.visiting[ref] {
+	switch w.visits[ref] {
+	case onProviderPath:
 		return fmt.Errorf("%w: %s", ErrDependencyCycle, ref)
-	}
-	if w.visited[ref] {
+	case providersVisited:
 		return nil
 	}
 	unit, found := w.units[ref]
 	if !found {
 		return fmt.Errorf("%w: bound provider unit missing", frame.ErrInvalid)
 	}
-	w.visiting[ref] = true
+	w.visits[ref] = onProviderPath
 	for _, imp := range unit.Imports {
 		for _, provider := range imp.Providers {
 			if provider.UnitRef == ref {
@@ -475,8 +480,7 @@ func (w providerWalk) visit(ref UnitRef) error {
 			}
 		}
 	}
-	delete(w.visiting, ref)
-	w.visited[ref] = true
+	w.visits[ref] = providersVisited
 	return nil
 }
 

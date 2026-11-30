@@ -24,5 +24,13 @@ func terminateProcess(process *os.Process) error {
 			termination = os.ErrProcessDone
 		}
 	})
-	return errors.Join(err, termination)
+	if err == nil {
+		return termination
+	}
+	if errors.Is(err, os.ErrNoHandle) {
+		return err
+	}
+	// Wait alone can retire the handle of an admitted child before the Runner
+	// publishes its observation. The caller still joins that original Wait.
+	return os.ErrProcessDone
 }

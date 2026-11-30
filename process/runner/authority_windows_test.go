@@ -48,7 +48,7 @@ func TestWindowsRunnerPinsAuthorityAndRejectsForeignAccess(t *testing.T) {
 	}
 }
 
-func TestWindowsStopRecognizesOnlySignaledOriginalHandle(t *testing.T) {
+func TestWindowsStopJoinsOriginalExitBeforeAndAfterWait(t *testing.T) {
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -58,8 +58,10 @@ func TestWindowsStopRecognizesOnlySignaledOriginalHandle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() {
-		_ = command.Process.Kill()
-		_ = command.Wait()
+		if command.ProcessState == nil {
+			_ = command.Process.Kill()
+			_ = command.Wait()
+		}
 	}()
 	var signal uint32
 	var waitErr error
@@ -74,5 +76,11 @@ func TestWindowsStopRecognizesOnlySignaledOriginalHandle(t *testing.T) {
 	}
 	if command.ProcessState != nil {
 		t.Fatal("shutdown manufactured an os/exec wait result")
+	}
+	if err := command.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if err := terminateProcess(command.Process); !errors.Is(err, os.ErrProcessDone) {
+		t.Fatalf("shutdown refused the already-waited original child: %v", err)
 	}
 }

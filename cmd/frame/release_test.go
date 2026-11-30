@@ -2,7 +2,11 @@ package main
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -134,6 +138,46 @@ func TestArchiveInspectionSeparatesIntegrityTrustAndExecution(t *testing.T) {
 	}
 	if err = runVerify([]string{archive, "--policy", policy}, &output); !errors.Is(err, distribution.ErrUntrusted) {
 		t.Fatal(err)
+	}
+	key, signer, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed, err := distribution.SignArchiveDigest(result.ArchiveDigest, signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature := filepath.Join(source, "theme.sig")
+	if err := os.WriteFile(signature, signed, 0600); err != nil {
+		t.Fatal(err)
+	}
+	public := filepath.Join(source, "publisher.pem")
+	writeKey := func(key ed25519.PublicKey) {
+		t.Helper()
+		encoded, err := x509.MarshalPKIXPublicKey(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(public, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: encoded}), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeKey(key)
+	options := []string{archive, "--publisher-key", public, "--signature", signature}
+	output.Reset()
+	if err := runVerify(options, &output); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(output.Bytes(), &result); err != nil || result.PublisherTrust != publisherSignedArchive || result.Execution != executionNotAuthorized {
+		t.Fatalf("publisher proof changed execution authority: %+v, %v", result, err)
+	}
+	another, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeKey(another)
+	if err := runVerify(options, &output); !errors.Is(err, distribution.ErrUntrusted) {
+		t.Fatalf("intact archive was accepted under another publisher: %v", err)
 	}
 }
 

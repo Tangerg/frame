@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"crypto/x509"
 	json "encoding/json/v2"
+	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
@@ -109,6 +112,7 @@ const (
 	hostBindingNotAssessed hostBindingStatus    = "not_assessed"
 	publisherNotAssessed   publisherTrustStatus = "not_assessed"
 	publisherPinnedArchive publisherTrustStatus = "pinned_archive"
+	publisherSignedArchive publisherTrustStatus = "signed_archive"
 	executionNotAuthorized executionStatus      = "not_authorized"
 
 	diagnosticUntrusted        diagnosticCode = "untrusted"
@@ -137,18 +141,25 @@ func runVerify(args []string, output io.Writer) error {
 	options, err := parseArchiveOptions(args, func(flags *flag.FlagSet, options *archiveOptions) {
 		flags.StringVar(&options.expected, "digest", "", "expected archive digest")
 		flags.StringVar(&options.policy, "policy", "", "publisher policy containing trusted archive digests")
+		flags.StringVar(&options.publisherKey, "publisher-key", "", "trusted Ed25519 public key in PEM format")
+		flags.StringVar(&options.signature, "signature", "", "detached archive signature")
 	})
 	if err != nil {
 		return err
+	}
+	if (options.publisherKey == "") != (options.signature == "") {
+		return fmt.Errorf("%w: provide --publisher-key and --signature together", frame.ErrInvalid)
 	}
 	return inspectArchive(output, options)
 }
 
 type archiveOptions struct {
-	archive  string
-	expected string
-	policy   string
-	format   reportFormat
+	archive      string
+	expected     string
+	policy       string
+	publisherKey string
+	signature    string
+	format       reportFormat
 }
 
 func parseArchiveOptions(args []string, register func(*flag.FlagSet, *archiveOptions)) (archiveOptions, error) {
@@ -205,7 +216,37 @@ func inspectArchive(output io.Writer, options archiveOptions) error {
 		}
 		result.PublisherTrust = publisherPinnedArchive
 	}
+	if options.signature != "" {
+		if err := checkPublisherSignature(options, verified.ArchiveDigest, limits); err != nil {
+			return err
+		}
+		result.PublisherTrust = publisherSignedArchive
+	}
 	return result.write(output, options.format)
+}
+
+func checkPublisherSignature(options archiveOptions, digest value.Digest, limits distribution.Limits) error {
+	keyFile, err := boundedFile(options.publisherKey, limits.MaxManifestBytes)
+	if err != nil {
+		return err
+	}
+	block, remainder := pem.Decode(keyFile)
+	if block == nil || block.Type != "PUBLIC KEY" || strings.TrimSpace(string(remainder)) != "" {
+		return fmt.Errorf("%w: expected one public key PEM block", frame.ErrInvalid)
+	}
+	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		return errors.Join(frame.ErrInvalid, err)
+	}
+	key, ok := parsed.(ed25519.PublicKey)
+	if !ok {
+		return fmt.Errorf("%w: publisher key must use ed25519", frame.ErrInvalid)
+	}
+	signature, err := boundedFile(options.signature, ed25519.SignatureSize)
+	if err != nil {
+		return err
+	}
+	return distribution.VerifyArchiveSignature(digest, key, signature)
 }
 
 func (r inspection) write(output io.Writer, format reportFormat) error {

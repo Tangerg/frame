@@ -62,6 +62,15 @@ When a digest is already cached, installation also validates and trusts that fin
 cached snapshot and returns it. Its receipt and a subsequent Acquire or Inspect
 therefore describe the same immutable release.
 
+Publishers can use `SignArchiveDigest` to sign the exact archive digest with
+Ed25519. The application selects the trusted public key and verifies the
+signature from its existing `Trust` callback with `VerifyArchiveSignature`.
+`Lease.Install` checks that policy using the original import source, including
+when the content was already cached. `Acquire` keeps content available to an
+existing consumer and carries no publisher approval for a new installation.
+Use Host retirement or scope fencing to withdraw existing execution authority
+when publisher policy changes.
+
 Only regular files are accepted. Symbolic links, special files, traversal, absolute
 paths, platform-reserved names, duplicate destinations and case aliases are refused.
 Portable paths use ASCII to avoid filesystem-dependent Unicode aliases. Executable

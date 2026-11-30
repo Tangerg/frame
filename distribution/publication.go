@@ -48,7 +48,7 @@ func (s *storeAuthority) publishHeld(ctx context.Context, staged *staging, sourc
 		}
 		// Publication and its original content claim are one admission. No
 		// collector can remove a candidate between publication and installation.
-		lease = s.claimRelease(release)
+		lease = s.claimRelease(release, &source)
 		return nil
 	})
 	if err != nil {

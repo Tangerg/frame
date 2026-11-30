@@ -58,6 +58,24 @@ mutations. Frame alone changes installation state and settles the private
 submission. Projection callbacks run in owner identity order; each grant expires
 and joins its cursors before the next owner receives the connection.
 
+## Reopen and replace a state directory
+
+Reopen the original authority with the same admitted owner schema. Before
+replacing a deployment, stop new business admissions, join the original runner
+and browser executions, and settle their original proofs and business receipts.
+A fresh directory starts a new authority. Export any business data you intend
+to carry over after those owners have settled their work.
+
+Take a backup only after closing the authority and stopping writers. Keep the
+SQLite database, any remaining WAL and the application's state together. A
+backup restores recorded evidence. The original runner or Realm still owns
+confirmation for execution that may survive restoration. Recovery uses the
+original operation and command identity to inspect its receipt.
+
+An unsupported schema is refused during `Open`, before a Host can run plugin
+setup. Applications that change the schema provide their own offline data
+export and import policy with one writable authority at a time.
+
 ## Business submission
 
 `Owner.Prepare` allocates a monotonic `SubmissionID` and writes its original request

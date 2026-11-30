@@ -26,6 +26,8 @@ registry, project manifest or general deployment configuration.
 `frame package` builds an immutable archive from an existing source manifest and
 its declared files. It does not compile a plugin. `frame contract` generates
 consumer projections from a published capability descriptor.
+`frame contract diff --before old.json --after new.json` reports exact descriptor
+changes and their proven effect on the old caller.
 
 ## Inspect and verify an archive
 
@@ -34,6 +36,7 @@ frame inspect plugin.zip
 frame inspect plugin.zip --format text
 frame verify plugin.zip --digest <archive-sha256> --format text
 frame verify plugin.zip --policy publisher-policy.json
+frame verify plugin.zip --publisher-key publisher.pem --signature plugin.sig
 ```
 
 Both commands verify the archive layout, manifest declarations and artifact
@@ -52,6 +55,7 @@ require an application Host:
 | `hostBinding: not_assessed` | No installed candidates were planned; required imports, ambiguity and exact provider selection remain for the Host. |
 | `publisherTrust: not_assessed` | No publisher policy was applied. A matching `--digest` alone does not change this. |
 | `publisherTrust: pinned_archive` | This archive's digest matched the explicit policy's allowlist. |
+| `publisherTrust: signed_archive` | The archive signature matches the application's pinned Ed25519 public key. |
 | `execution: not_authorized` | The command granted no execution authority and ran no plugin code. |
 
 `hostBinding` reports the tool's coverage, not whether any particular Host can
@@ -61,10 +65,10 @@ compatibility, handler behavior, or runtime availability. Inspect and verify do
 not call native setup functions, custom archive validators, selection functions,
 language imports or plugin factories to fill those gaps.
 
-The built-in publisher policy accepts `allowedArchiveDigests`. It pins exact
-archive bytes; it is not a signature or capability policy. Applications supply
-their own trust decisions to the distribution Store and use Host planning and
-admission before executing code.
+The digest policy accepts `allowedArchiveDigests`. For signed releases, supply
+a separately trusted PKIX public key in PEM format and the detached bytes from
+`distribution.SignArchiveDigest`. Applications select trust policy and apply
+Host admission before executing code.
 
 An invalid archive, mismatched digest or rejected policy returns an error without
 a success report. Errors retain the command's versioned JSON diagnostic on

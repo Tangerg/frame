@@ -33,7 +33,7 @@ func run(args []string) error {
 	case "new":
 		return runNew(args[1:], os.Stdout)
 	case "contract":
-		return runContract(args[1:])
+		return runContract(args[1:], os.Stdout)
 	case "package":
 		return runPackage(args[1:], os.Stdout)
 	case "inspect":
@@ -45,7 +45,10 @@ func run(args []string) error {
 	}
 }
 
-func runContract(args []string) error {
+func runContract(args []string, output io.Writer) error {
+	if len(args) > 0 && args[0] == "diff" {
+		return runContractDiff(args[1:], output)
+	}
 	flags := flag.NewFlagSet("frame contract", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	feature := flags.String("feature", "", "published capability descriptor, or - for stdin")
@@ -65,4 +68,22 @@ func runContract(args []string) error {
 		config.Go = append(config.Go, contractgen.GoOutput{Path: *goOut, Package: *goPackage, Prefix: *goPrefix})
 	}
 	return contractgen.Generate(config)
+}
+
+func runContractDiff(args []string, output io.Writer) error {
+	flags := flag.NewFlagSet("frame contract diff", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	before := flags.String("before", "", "original published capability descriptor")
+	after := flags.String("after", "", "candidate capability descriptor")
+	if err := flags.Parse(args); err != nil {
+		return errors.Join(frame.ErrInvalid, err)
+	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("%w: expected --before and --after", frame.ErrInvalid)
+	}
+	diff, err := contractgen.CompareFiles(*before, *after)
+	if err != nil {
+		return err
+	}
+	return json.MarshalWrite(output, diff)
 }

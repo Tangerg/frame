@@ -36,12 +36,16 @@ func (l Lease) Install(ctx context.Context, host framehost.Host, config Installa
 	claim.mu.Lock()
 	store := claim.store
 	digest := claim.release.Digest
+	source := claim.source
 	claim.mu.Unlock()
 	if store == nil {
 		return record, frame.ErrClosed
 	}
 	if host.Admission() != store.admission {
 		return record, frame.ErrInvalid
+	}
+	if source == nil {
+		return record, fmt.Errorf("%w: installation requires original import provenance", ErrUntrusted)
 	}
 	pin, err := store.Acquire(ctx, digest)
 	if err != nil {
@@ -61,6 +65,9 @@ func (l Lease) Install(ctx context.Context, host framehost.Host, config Installa
 	plugin, err := framehost.Define(definition)
 	if err != nil {
 		return record, err
+	}
+	if err := store.checkTrust(ctx, *source, release); err != nil {
+		return record, errors.Join(ErrUntrusted, err)
 	}
 	return host.Install(ctx, framehost.InstallationConfig{ID: config.ID, Plugin: plugin, Configuration: config.Configuration, Enabled: config.Enabled})
 }

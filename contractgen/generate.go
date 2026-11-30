@@ -57,16 +57,7 @@ func Generate(config GenerateConfig) error {
 		outputs = append(outputs, artifact{path, body})
 		return nil
 	}
-	reader := os.Stdin
-	if config.Source != StandardInput {
-		file, err := os.Open(config.Source)
-		if err != nil {
-			return err
-		}
-		defer file.Close()
-		reader = file
-	}
-	input, err := io.ReadAll(io.LimitReader(reader, int64(framevalue.PortableLimits().MaxDescriptorBytes)+1))
+	input, err := readDescriptor(config.Source)
 	if err != nil {
 		return err
 	}
@@ -100,6 +91,19 @@ func Generate(config GenerateConfig) error {
 		}
 	}
 	return publishArtifacts(config.Source, outputs)
+}
+
+func readDescriptor(source string) ([]byte, error) {
+	reader := os.Stdin
+	if source != StandardInput {
+		file, err := os.Open(source)
+		if err != nil {
+			return nil, err
+		}
+		defer file.Close()
+		reader = file
+	}
+	return io.ReadAll(io.LimitReader(reader, int64(framevalue.PortableLimits().MaxDescriptorBytes)+1))
 }
 
 type artifact struct {

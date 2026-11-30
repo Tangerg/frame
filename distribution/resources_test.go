@@ -28,7 +28,8 @@ func TestResourceDriverReservesCleanupBeforeOpeningContent(t *testing.T) {
 	ctx := t.Context()
 	_, _, archive, _ := packageFixture(t)
 	store := storeFixture(t, nil)
-	release := installArchive(t, store, archive)
+	lease := importArchive(t, store, archive)
+	defer lease.Close()
 	driver, err := NewResourceDriver(store)
 	if err != nil {
 		t.Fatal(err)
@@ -42,11 +43,6 @@ func TestResourceDriverReservesCleanupBeforeOpeningContent(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	lease, err := store.Acquire(ctx, release.Digest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer lease.Close()
 	record, err := lease.Install(ctx, host, Installation{ID: "theme", Enabled: true})
 	if err != nil {
 		t.Fatal(err)

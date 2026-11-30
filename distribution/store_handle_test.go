@@ -50,11 +50,7 @@ func TestStoreHandleReplacementRetainsIssuedLeasesAndDrivers(t *testing.T) {
 			_, _, archive, _ := packageFixture(t)
 			store := storeFixture(t, nil)
 			original := store
-			release := installArchive(t, store, archive)
-			lease, err := store.Acquire(t.Context(), release.Digest)
-			if err != nil {
-				t.Fatal(err)
-			}
+			lease := importArchive(t, store, archive)
 			t.Cleanup(func() { _ = lease.Close() })
 			driver, err := NewResourceDriver(store)
 			if err != nil {

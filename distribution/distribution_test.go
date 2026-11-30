@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -18,6 +20,67 @@ import (
 	framehost "github.com/Tangerg/frame/host"
 	framevalue "github.com/Tangerg/frame/value"
 )
+
+func TestCachedArchiveStillRequiresItsApprovedPublisher(t *testing.T) {
+	ctx := t.Context()
+	_, _, files, _ := packageFixture(t)
+	archive := filepath.Join(t.TempDir(), "signed.zip")
+	if err := os.WriteFile(archive, files, 0600); err != nil {
+		t.Fatal(err)
+	}
+	digest := framevalue.Hash(files)
+	publisher, signer, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature, err := SignArchiveDigest(digest, signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := storeFixture(t, nil)
+	store.trust = func(_ context.Context, origin Source, _ Release) error {
+		return VerifyArchiveSignature(origin.ArchiveDigest, publisher, signature)
+	}
+	original, err := store.ImportArchive(ctx, archive, digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer original.Close()
+	host, err := framehost.New(ctx, framehost.Config{Authority: store.admission})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close(ctx)
+	driver, err := NewResourceDriver(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.RegisterDriver(driver); err != nil {
+		t.Fatal(err)
+	}
+	cached, err := store.Acquire(ctx, original.Snapshot().Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cached.Close()
+	config := Installation{ID: "signed-theme", Enabled: true}
+	if _, err := cached.Install(ctx, host, config); !errors.Is(err, ErrUntrusted) {
+		t.Fatalf("a content claim invented publisher approval: %v", err)
+	}
+	publisher, _, err = ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ImportArchive(ctx, archive, digest); !errors.Is(err, ErrUntrusted) {
+		t.Fatalf("cached release bypassed the current publisher decision: %v", err)
+	}
+	if _, err := original.Install(ctx, host, config); !errors.Is(err, ErrUntrusted) {
+		t.Fatalf("a previously approved lease bypassed the current publisher decision: %v", err)
+	}
+	if _, err := original.Read(ctx, "theme.css"); err != nil {
+		t.Fatalf("policy rotation revoked an existing content lease: %v", err)
+	}
+}
 
 func packageFixture(t *testing.T) (string, Manifest, []byte, Release) {
 	t.Helper()
@@ -58,6 +121,16 @@ func storeFixture(t *testing.T, retained func(context.Context, framevalue.Digest
 
 func installArchive(t *testing.T, store Store, data []byte) Release {
 	t.Helper()
+	lease := importArchive(t, store, data)
+	release := lease.Snapshot()
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return release
+}
+
+func importArchive(t *testing.T, store Store, data []byte) Lease {
+	t.Helper()
 	file := filepath.Join(t.TempDir(), "plugin.zip")
 	if err := os.WriteFile(file, data, 0600); err != nil {
 		t.Fatal(err)
@@ -66,11 +139,7 @@ func installArchive(t *testing.T, store Store, data []byte) Release {
 	if err != nil {
 		t.Fatal(err)
 	}
-	release := lease.Snapshot()
-	if err := lease.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return release
+	return lease
 }
 
 func TestBuildDeterministicAndResourceNeedsNoMethods(t *testing.T) {

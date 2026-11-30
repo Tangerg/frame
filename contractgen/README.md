@@ -1,5 +1,21 @@
 # Published contract projections
 
+Compare two admitted portable descriptors from the original caller's perspective:
+
+```sh
+frame contract diff --before published.json --after candidate.json
+```
+
+The report lists exact digests and method or schema edits, including property
+paths, required fields, enums and bounds. A provider must accept all original
+inputs. Original consumers must accept every value the new provider can return
+or emit. The comparison proves finite enum/const sets and simple flat bounds
+against that direction. Other changes report `needs_review`. Method removal,
+call kind changes and adding or removing a stream are breaking.
+
+`shape_compatible` describes declared values. Deployment still uses the exact
+contract digest and application policy owns the meaning of each operation.
+
 `Generate` reads one admitted portable capability descriptor. The descriptor
 remains the callable authority. Its schema bundle and generated Go and
 TypeScript types are consumer projections; neither generated language can

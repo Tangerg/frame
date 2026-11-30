@@ -14,7 +14,7 @@ with those owners and runs against actual callers and packaged artifacts.
 | W04: controlled development reload | `framedev` observes the input lock, isolates builds, updates against the expected installation and queries the replacement in a fresh Realm. | The application owns the reload. The Host names the affected instances; the Runtime and process own their exit evidence. | `make test-dev`; `python3 scripts/go-consumer.py --development` |
 | W05: managed timer | The native author example runs fixed-delay polling in its original Lifetime with no overlapping callbacks. | Lifetime owns callback work and close; the timer owns only the next delay. | `go test -race ./examples/authoring/native` |
 | W06: Python author | The `tangerg-frame` wheel provides exact JSON, profile-compatible schemas and duplex unary and streaming calls for a real Python document plugin. | Go owners generate semantic inputs; the session owns accepted chunks and local wire work; the launcher joins the original program. | `make test-python` |
-| W07: authenticated remote capability | `remote.Driver` binds one exact target to an mTLS endpoint; `remote.Server` accepts the pinned client identity. | The adapter owns authentication, the Frame peer owns the transferred channel and local handlers, and the Host owns grants and binding. | `go test -race ./remote`; `examples/authoring/remote` |
+| W07: authenticated remote capability | One `remote.Driver` binds multiple exact targets to their own mTLS endpoints. | The adapter owns authentication, the Frame peer owns the transferred channel and local handlers, and the Host owns grants and binding. | `go test -race ./remote`; `examples/authoring/remote` |
 
 ## Observed boundaries
 
@@ -33,6 +33,12 @@ interface; the error does not select another provider or grant authority.
 Archive verification executes no plugin setup, import, factory or custom Host
 selection. `hostBinding: not_assessed` means no application snapshot and binding
 were supplied, even when all archive bytes and declarations are intact.
+
+[Contract comparison](../contractgen/README.md) explains old-caller shape
+changes independently of exact binding. [Publisher signatures](../distribution/README.md)
+attach evidence to the original archive. Installation consults current
+publisher policy. [SQLite deployment](../sqlite/README.md#reopen-and-replace-a-state-directory)
+describes the owner schema boundary, backup and original recovery obligations.
 
 ### Development update
 

@@ -17,13 +17,14 @@ type leaseClaim struct {
 	mu      sync.Mutex
 	store   *storeAuthority
 	release Release
+	source  *Source
 }
 
-func (s *storeAuthority) claimRelease(release Release) Lease {
+func (s *storeAuthority) claimRelease(release Release, source *Source) Lease {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.leases[release.Digest]++
-	return Lease{claim: &leaseClaim{store: s, release: release}}
+	return Lease{claim: &leaseClaim{store: s, release: release, source: source}}
 }
 
 func (s *storeAuthority) Acquire(ctx context.Context, digest value.Digest) (_ Lease, err error) {
@@ -39,7 +40,7 @@ func (s *storeAuthority) Acquire(ctx context.Context, digest value.Digest) (_ Le
 	// collection; hashing the immutable tree does not block unrelated admission.
 	var lease Lease
 	if err := s.admission.Under(ctx, func() error {
-		lease = s.claimRelease(Release{Digest: digest})
+		lease = s.claimRelease(Release{Digest: digest}, nil)
 		return nil
 	}); err != nil {
 		return Lease{}, err

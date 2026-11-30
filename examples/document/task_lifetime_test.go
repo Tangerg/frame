@@ -14,6 +14,83 @@ import (
 	"github.com/Tangerg/frame/value"
 )
 
+type shutdownWait struct {
+	context.Context
+	waiting chan struct{}
+	observe sync.Once
+}
+
+func (w *shutdownWait) Done() <-chan struct{} {
+	w.observe.Do(func() { close(w.waiting) })
+	return w.Context.Done()
+}
+
+func TestCloseSealsNewTaskAdmissionBeforeWaitingForSettlement(t *testing.T) {
+	app, config, ctx := application(t)
+	const originalID = "pending-settlement"
+	const queuedID = "unstarted-task"
+	for _, id := range []string{originalID, queuedID} {
+		if _, _, err := app.Queue(ctx, id, "hello.md"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	database, err := sql.Open("sqlite", config.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err := database.ExecContext(ctx, `CREATE TRIGGER block_settlement BEFORE UPDATE OF state ON document_tasks WHEN NEW.state='completed' BEGIN SELECT RAISE(ABORT,'settlement unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := app.Run(ctx, originalID); err == nil || pending.RunStatus != document.TaskSettlementPending {
+		t.Fatalf("the original result did not await settlement: %v, %v", pending.RunStatus, err)
+	}
+	if _, err := database.ExecContext(ctx, `DROP TRIGGER block_settlement`); err != nil {
+		t.Fatal(err)
+	}
+	admitted := make(chan struct{})
+	release := make(chan struct{})
+	finish := sync.OnceFunc(func() { close(release) })
+	defer finish()
+	held := make(chan error, 1)
+	go func() {
+		held <- app.Host.Admission().Admit(ctx, func(context.Context) error {
+			close(admitted)
+			<-release
+			return nil
+		})
+	}()
+	select {
+	case <-admitted:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	shutdown := &shutdownWait{Context: ctx, waiting: make(chan struct{})}
+	closed := make(chan error, 1)
+	go func() { closed <- app.Close(shutdown) }()
+	select {
+	case <-shutdown.waiting:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	wait, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if _, err := app.Run(wait, queuedID); !errors.Is(err, frame.ErrClosed) {
+		t.Errorf("shutdown waiting for settlement still admitted a new run: %v", err)
+	}
+	finish()
+	if err := <-held; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-closed; err != nil {
+		t.Fatal(err)
+	}
+	var state document.TaskState
+	if err := database.QueryRowContext(ctx, `SELECT state FROM document_tasks WHERE id=?`, originalID).Scan(&state); err != nil || state != document.Completed {
+		t.Fatalf("shutdown lost the original result: %s, %v", state, err)
+	}
+}
+
 func TestCloseJoinsTaskSettlementBeforeClosingItsStore(t *testing.T) {
 	app, config, ctx := application(t)
 	validating := make(chan struct{})

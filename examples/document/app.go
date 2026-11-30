@@ -384,6 +384,7 @@ func (a *App) Close(ctx context.Context) error {
 	if value.IsNil(ctx) {
 		return frame.ErrInvalid
 	}
+	a.lifetime.Cancel(frame.ErrClosed)
 	settlementErr := a.settlePendingTasks(ctx)
 	outcome, err := a.Host.Close(ctx)
 	err = errors.Join(settlementErr, err)

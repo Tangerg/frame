@@ -168,7 +168,27 @@ func TestBuildDeterministicAndResourceNeedsNoMethods(t *testing.T) {
 	}
 }
 
-func TestDuplicateInstallReturnsAndTrustsTheFinalCachedSnapshot(t *testing.T) {
+func TestBuildReturnsTheDetachedManifestItArchived(t *testing.T) {
+	directory, manifest, _, _ := packageFixture(t)
+	manifest.Contracts = []framehost.ContractRef{}
+	manifest.Units[0].Exports = []framehost.ExportDeclaration{}
+	var out bytes.Buffer
+	built, err := Build(t.Context(), directory, manifest, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := storeFixture(t, nil)
+	verified := installArchive(t, store, out.Bytes())
+	if !reflect.DeepEqual(built, verified) {
+		t.Error("build and archive validation projected different manifests for the same release")
+	}
+	manifest.Units[0].Resources[0] = "edited.css"
+	if built.Manifest.Units[0].Resources[0] != "theme.css" {
+		t.Fatal("the author manifest can change the published release")
+	}
+}
+
+func TestRepeatedImportUsesOneCanonicalRelease(t *testing.T) {
 	source, _, archive, _ := packageFixture(t)
 	store := storeFixture(t, nil)
 	first := installArchive(t, store, archive)
@@ -176,11 +196,22 @@ func TestDuplicateInstallReturnsAndTrustsTheFinalCachedSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var input map[string]json.RawMessage
+	if err := json.Unmarshal(data, &input); err != nil {
+		t.Fatal(err)
+	}
+	input["contracts"] = json.RawMessage(`[]`)
+	data, err = json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(source, ManifestName), data, 0600); err != nil {
 		t.Fatal(err)
 	}
 	var trusted Release
+	checks := 0
 	store.trust = func(_ context.Context, _ Source, release Release) error {
+		checks++
 		trusted = release
 		return nil
 	}
@@ -194,10 +225,13 @@ func TestDuplicateInstallReturnsAndTrustsTheFinalCachedSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(lease.Snapshot(), inspected) {
-		t.Error("duplicate install returned a staged projection instead of the cached release")
+		t.Error("import and inspection disagree about the canonical release")
 	}
 	if !reflect.DeepEqual(trusted, inspected) {
-		t.Error("trust approved a staged projection instead of the final cached release")
+		t.Error("publisher policy assessed a different release from inspection")
+	}
+	if checks != 1 {
+		t.Errorf("one import required %d publisher decisions", checks)
 	}
 	again, err := store.Acquire(t.Context(), first.Digest)
 	if err != nil {

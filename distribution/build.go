@@ -3,8 +3,6 @@ package distribution
 import (
 	"archive/zip"
 	"context"
-	"encoding/json/jsontext"
-	json "encoding/json/v2"
 	"errors"
 	"io"
 	"maps"
@@ -27,22 +25,26 @@ func Build(ctx context.Context, source string, manifest Manifest, output io.Writ
 	}
 	defer input.Close()
 	limits := DefaultLimits()
-	manifest.Artifacts = sortedArtifacts(manifest.Artifacts)
+	manifest.Artifacts = slices.Clone(manifest.Artifacts)
 	contents := releaseContents{files: make(map[string][]byte, len(manifest.Artifacts)+1), limits: limits}
 	if err := contents.readArtifacts(ctx, input, manifest.Artifacts); err != nil {
 		return Release{}, err
 	}
-	digest, err := manifest.Identity()
+	canonical, err := manifest.Canonical()
 	if err != nil {
 		return Release{}, err
 	}
-	if err := contents.addMetadata(ManifestName, manifest); err != nil {
+	release, err := releaseFromCanonicalManifest(canonical)
+	if err != nil {
 		return Release{}, err
 	}
-	if err := contents.writeArchive(ctx, output, manifest.Artifacts); err != nil {
+	if err := contents.addManifest(canonical.Bytes()); err != nil {
 		return Release{}, err
 	}
-	return Release{Digest: digest, Manifest: manifest}, nil
+	if err := contents.writeArchive(ctx, output, release.Manifest.Artifacts); err != nil {
+		return Release{}, err
+	}
+	return release, nil
 }
 
 type releaseContents struct {
@@ -72,17 +74,13 @@ func (c *releaseContents) readArtifacts(ctx context.Context, input *os.Root, art
 	return nil
 }
 
-func (c *releaseContents) addMetadata(name string, document any) error {
-	data, err := json.Marshal(document, jsontext.WithIndent("  "))
-	if err != nil {
-		return err
-	}
+func (c *releaseContents) addManifest(data []byte) error {
 	size := int64(len(data))
 	if size > c.limits.MaxManifestBytes || size > c.limits.MaxExpandedBytes-c.total {
 		return ErrCapacity
 	}
 	c.total += size
-	c.files[name] = data
+	c.files[ManifestName] = data
 	return nil
 }
 

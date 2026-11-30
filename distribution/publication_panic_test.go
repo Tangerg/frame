@@ -10,7 +10,7 @@ import (
 	"github.com/Tangerg/frame/value"
 )
 
-func TestCachedTrustPanicReleasesOriginalLease(t *testing.T) {
+func TestCachedTrustPanicLeavesContentUnclaimed(t *testing.T) {
 	_, _, archive, _ := packageFixture(t)
 	store := storeFixture(t, nil)
 	release := installArchive(t, store, archive)
@@ -22,10 +22,7 @@ func TestCachedTrustPanicReleasesOriginalLease(t *testing.T) {
 	checks := 0
 	store.trust = func(context.Context, Source, Release) error {
 		checks++
-		if checks == 2 {
-			panic(refusal)
-		}
-		return nil
+		panic(refusal)
 	}
 	func() {
 		defer func() {
@@ -35,8 +32,8 @@ func TestCachedTrustPanicReleasesOriginalLease(t *testing.T) {
 		}()
 		_, _ = store.ImportArchive(t.Context(), file, value.Hash(archive))
 	}()
-	if checks != 2 {
-		t.Fatalf("cached trust was not reached: %d checks", checks)
+	if checks != 1 {
+		t.Fatalf("publisher checks: got %d, want 1", checks)
 	}
 	if err := store.Remove(t.Context(), release.Digest); err != nil {
 		t.Fatalf("trust panic leaked its private lease: %v", err)

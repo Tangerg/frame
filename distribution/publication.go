@@ -5,12 +5,11 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"reflect"
 
 	"github.com/Tangerg/frame/value"
 )
 
-func (s *storeAuthority) publishHeld(ctx context.Context, staged *staging, source Source) (result Lease, err error) {
+func (s *storeAuthority) publishHeld(ctx context.Context, staged *staging, source Source) (Lease, error) {
 	release, err := validateTree(ctx, staged.root, s.limits, unsealedTree)
 	if err != nil {
 		return Lease{}, err
@@ -22,99 +21,70 @@ func (s *storeAuthority) publishHeld(ctx context.Context, staged *staging, sourc
 		return Lease{}, err
 	}
 	var lease Lease
-	var existing fs.FileInfo
 	err = s.admission.Under(ctx, func() error {
 		destination := release.Digest.String()
-		if info, err := s.root.Lstat(destination); err == nil {
-			existing = info
-		} else if !errors.Is(err, os.ErrNotExist) {
+		info, err := s.root.Lstat(destination)
+		switch {
+		case err == nil:
+			err = s.resealCached(ctx, release.Digest, info)
+		case errors.Is(err, os.ErrNotExist):
+			err = s.publishStaged(staged, destination)
+		}
+		if err != nil {
 			return err
-		} else {
-			info, err := s.root.Lstat(staged.name)
-			if err != nil || !os.SameFile(staged.identity, info) {
-				return errors.Join(ErrIntegrity, err)
-			}
-			if err := s.root.Rename(staged.name, destination); err != nil {
-				return err
-			}
-			// Some filesystems require a writable source directory for rename.
-			// Seal and sync its original inode before publishing the parent entry.
-			if err := sealEntry(staged.root, ".", staged.identity, sealedDirectoryMode); err != nil {
-				return err
-			}
-			if err := s.lock.Sync(); err != nil {
-				return err
-			}
+		}
+		if err := s.lock.Sync(); err != nil {
+			return err
 		}
 		// Publication and its original content claim are one admission. No
 		// collector can remove a candidate between publication and installation.
 		lease = s.claimRelease(release, &source)
 		return nil
 	})
-	if err != nil {
-		return Lease{}, err
-	}
-	// Until this call transfers the lease, cached trust may refuse or panic.
-	defer func() {
-		if !result.Valid() {
-			err = errors.Join(err, lease.Close())
-		}
-	}()
-	if existing != nil {
-		cached, err := s.admitCached(ctx, source, release.Digest, existing)
-		if err != nil {
-			return Lease{}, err
-		}
-		lease.claim.release = cached
-	}
-	return lease, nil
+	return lease, err
 }
 
-// A crash can leave a renamed root writable. The original lease pins that
-// directory while application trust evaluates the exact cached projection.
-func (s *storeAuthority) admitCached(ctx context.Context, source Source, digest value.Digest, original fs.FileInfo) (_ Release, err error) {
+func (s *storeAuthority) publishStaged(staged *staging, destination string) error {
+	info, err := s.root.Lstat(staged.name)
+	if err != nil || !os.SameFile(staged.identity, info) {
+		return errors.Join(ErrIntegrity, err)
+	}
+	if err := s.root.Rename(staged.name, destination); err != nil {
+		return err
+	}
+	// Some filesystems require a writable source directory for rename.
+	return sealEntry(staged.root, ".", staged.identity, sealedDirectoryMode)
+}
+
+// The admission gate keeps the original cached root in place through repair.
+func (s *storeAuthority) resealCached(ctx context.Context, digest value.Digest, original fs.FileInfo) (err error) {
 	if !original.IsDir() || original.Mode()&specialFileModes != 0 || original.Mode().Perm() != sealedDirectoryMode && original.Mode().Perm() != privateDirectoryMode {
-		return Release{}, ErrIntegrity
+		return ErrIntegrity
 	}
 	root, err := s.root.OpenRoot(digest.String())
 	if err != nil {
-		return Release{}, err
+		return err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	opened, err := root.Stat(".")
 	if err != nil || !os.SameFile(opened, original) {
-		return Release{}, errors.Join(ErrIntegrity, err)
+		return errors.Join(ErrIntegrity, err)
 	}
 	cached, err := validateTree(ctx, root, s.limits, unsealedTree)
 	if err != nil || cached.Digest != digest {
-		return Release{}, errors.Join(ErrIntegrity, err)
+		return errors.Join(ErrIntegrity, err)
 	}
-	if err := s.checkTrust(ctx, source, cached); err != nil {
-		return Release{}, errors.Join(ErrUntrusted, err)
+	if err := sealReleaseContents(ctx, root, cached.Manifest, s.limits.MaxEntries); err != nil {
+		return err
 	}
-	err = s.admission.Under(ctx, func() error {
-		current, err := s.root.Lstat(digest.String())
-		if err != nil || !os.SameFile(current, original) {
-			return errors.Join(ErrIntegrity, err)
-		}
-		// Optional manifest fields can differ without changing a release digest.
-		// Seal only the projection that this source's trust callback approved.
-		checked, err := validateTree(ctx, root, s.limits, unsealedTree)
-		if err != nil || !reflect.DeepEqual(checked, cached) {
-			return errors.Join(ErrIntegrity, err)
-		}
-		if err := sealReleaseContents(ctx, root, cached.Manifest, s.limits.MaxEntries); err != nil {
-			return err
-		}
-		if err := sealEntry(root, ".", original, sealedDirectoryMode); err != nil {
-			return err
-		}
-		if _, err := validateTree(ctx, root, s.limits, sealedTree); err != nil {
-			return err
-		}
-		return s.lock.Sync()
-	})
-	return cached, err
+	if err := sealEntry(root, ".", original, sealedDirectoryMode); err != nil {
+		return err
+	}
+	verified, err := validateTree(ctx, root, s.limits, sealedTree)
+	if err != nil || verified.Digest != digest {
+		return errors.Join(ErrIntegrity, err)
+	}
+	return nil
 }
 
 // Policy receives only detached metadata; it cannot rewrite verified content.

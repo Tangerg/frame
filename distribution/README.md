@@ -23,11 +23,11 @@ supported directory lock fail closed rather than claiming exclusive ownership.
 A release is a single-disk ZIP32 archive with absolute directory offsets and no archive comment. Its physical central directory is bounded before entries are allocated. It contains a `manifest.json` and
 exactly its listed artifacts. The manifest is decoded strictly: an unknown,
 duplicate or missing member refuses the release, so no schema version is kept. `Build` computes artifact sizes and SHA-256 digests
-from the declared source files, emits deterministic archive bytes and returns the
-`Release` it archived. It does not invoke a compiler or include unlisted source
-files. The release digest is `Manifest.Identity`: the digest of the canonical
-manifest and its artifact inventory. No document stores that digest beside the
-manifest, so no second copy can disagree with it.
+from the declared source files, archives the canonical manifest and returns its
+detached `Release` projection. The release digest is `Manifest.Identity` and
+covers the canonical manifest and its artifact inventory. Parsing, verification,
+publisher policy and cache inspection project a manifest from those same
+canonical bytes. Empty optional fields therefore have one representation.
 Canonical JSON preserves numeric lexemes and declaration order; artifact inventory
 order is normalized. A package version is a human-facing label, not byte identity.
 
@@ -58,9 +58,10 @@ fetcher may supply a private local file; this package does not select network so
 `Open` requires an application Trust function, which receives the verified
 `Release`. A matching digest proves consistency, not publisher trust. Applications check publisher, source, signatures if required,
 and requested capabilities before publication. Rejection removes staging.
-When a digest is already cached, installation also validates and trusts that final
-cached snapshot and returns it. Its receipt and a subsequent Acquire or Inspect
-therefore describe the same immutable release.
+Each import checks publisher policy against its original source and canonical
+release once. A cache hit verifies that same release and completes any interrupted
+seal before issuing the lease. Its receipt and a subsequent `Acquire` or `Inspect`
+describe the same immutable release.
 
 Publishers can use `SignArchiveDigest` to sign the exact archive digest with
 Ed25519. The application selects the trusted public key and verifies the

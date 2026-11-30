@@ -113,15 +113,7 @@ func readReleaseMetadata(ctx context.Context, root *os.Root, limit int64) (Relea
 	if err != nil {
 		return Release{}, err
 	}
-	manifest, err := ParseManifest(manifestFile.data)
-	if err != nil {
-		return Release{}, err
-	}
-	digest, err := manifest.Identity()
-	if err != nil {
-		return Release{}, err
-	}
-	return Release{Digest: digest, Manifest: manifest}, nil
+	return parseRelease(manifestFile.data)
 }
 
 type artifactVerifier struct {

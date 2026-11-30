@@ -4,6 +4,7 @@ package distribution
 
 import (
 	"encoding/json/jsontext"
+	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -99,11 +100,30 @@ type Dependency struct {
 }
 
 func ParseManifest(data []byte) (Manifest, error) {
+	release, err := parseRelease(data)
+	return release.Manifest, err
+}
+
+func parseRelease(data []byte) (Release, error) {
 	var manifest Manifest
 	if err := framevalue.DecodeValue(data, &manifest, "manifest"); err != nil {
-		return manifest, errors.Join(ErrInvalid, err)
+		return Release{}, errors.Join(ErrInvalid, err)
 	}
-	return manifest, manifest.Validate()
+	canonical, err := manifest.Canonical()
+	if err != nil {
+		return Release{}, err
+	}
+	return releaseFromCanonicalManifest(canonical)
+}
+
+// The projection consumes the same bytes as the digest, so storage spelling
+// and caller-owned slices cannot change the release assessed by policy.
+func releaseFromCanonicalManifest(document framevalue.JSON) (Release, error) {
+	var manifest Manifest
+	if err := json.Unmarshal(document.Bytes(), &manifest); err != nil {
+		return Release{}, fmt.Errorf("distribution: decode canonical manifest: %w", err)
+	}
+	return Release{Digest: document.Digest(), Manifest: manifest}, nil
 }
 
 func validateDependencies(dependencies []Dependency) error {

@@ -2,7 +2,7 @@
 
 Frame is a general-purpose plugin framework for hosts that need exact service bindings and predictable resource lifetimes. A plugin declares its imports and exports. Its host chooses providers and grants access. Frame freezes those choices and protects each implementation while it is in use.
 
-## Try it
+## Try this checkout
 
 Use the Go toolchain specified in [go.mod](go.mod). For Node workspaces use Node 24 or newer and npm. The native build/check example needs only Go.
 
@@ -21,6 +21,8 @@ go run ./examples/document-indexer
 The indexer receives a document-scoped reader and writer, starts only after activation and stops through its original instance. The example uses a real child process, local runner, SQLite evidence and a temporary working directory.
 
 ## Where to start
+
+These guides describe the source in this checkout.
 
 | Role | Code | Contract |
 | --- | --- | --- |
@@ -55,11 +57,12 @@ default is projected from the SDK release manifest. The generated project runs
 the original author's actual conversion, resource cleanup and failed-setup
 recovery tests through the public module.
 
-## Install
+## Install v0.6.0
 
 v0.6.0 adds independent Go author projects, a Python SDK, an authenticated remote
 driver and a controlled browser author development loop. The
-[upgrade guide](docs/releases/v0.6.0.md) covers the Go API and binding changes
+[upgrade guide](https://github.com/Tangerg/frame/blob/v0.6.0/docs/releases/v0.6.0.md)
+covers the Go API and binding changes
 from v0.5.0.
 
 Install the Go module in an application:
@@ -86,8 +89,9 @@ python3 -m pip install ./tangerg_frame-0.6.0-py3-none-any.whl
 
 The tarball includes native, Node, browser and React entries. The wheel requires
 Python 3.12 or later and supports local stdio query and command calls on POSIX.
-See the [TypeScript SDK guide](sdk/README.md), [Python SDK guide](python/frame/README.md)
-and [changelog](CHANGELOG.md) for details.
+See the [TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.6.0/sdk/README.md),
+[Python SDK guide](https://github.com/Tangerg/frame/blob/v0.6.0/python/frame/README.md)
+and [changelog](https://github.com/Tangerg/frame/blob/v0.6.0/CHANGELOG.md) for that tag.
 
 ## Repository
 

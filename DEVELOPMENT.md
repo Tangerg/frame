@@ -51,6 +51,12 @@ The script always packages committed `HEAD`. `--version` labels that candidate i
 the temporary proxy. After `npm run build`, add `--development` to use the
 installed `framedev` with an independent SDK author project.
 
+On Windows, run `python scripts/go-consumer.py --managed-go` to exercise the
+installed Runner with an independent Go Host. The same command on Linux or
+macOS uses the platform's Unix transport. The fixture verifies a dispatched
+query's cancellation, the original child exit, and completion of the original
+exit handoff after both the Host and Runner restart.
+
 For a published release, check out its exact tag, install the Node workspace and
 build the SDK, then run:
 

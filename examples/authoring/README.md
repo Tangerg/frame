@@ -21,6 +21,10 @@ stay in their original language and execution Realm; contract identity does not
 make a native function cross-language callable. The document workbench separately
 provides the actual browser-engine/iframe exercise.
 
+The [Buildcheck author](importpolicy/README.md) uses a different set of domain
+contracts. The independent module consumer builds it from the installed module
+source and tests shared scopes, separate installations and a controlled update.
+
 From the repository root, install dependencies with `npm ci` and run:
 
 ```sh

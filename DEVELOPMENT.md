@@ -43,9 +43,10 @@ against the packaged module. The `frame new` project exercises the actual
 native plugin, including owned output and cleanup after failed preparation.
 
 All six commands are installed from that module artifact with their documented
-executable names. The buildcheck and document generator run outside the checkout;
-the installed `frame new` creates another independent project and its real author
-tests run there. `--proxy <directory>` retains the module for local distribution.
+executable names. The buildcheck and document generator run outside the checkout.
+The installed `frame new` creates the native document author project. The Go
+import policy author project is copied from the module artifact and tested in a
+second independent module. `--proxy <directory>` retains the module for local distribution.
 The script always packages committed `HEAD`. `--version` labels that candidate in
 the temporary proxy. After `npm run build`, add `--development` to use the
 installed `framedev` with an independent SDK author project.

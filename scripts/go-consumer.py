@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 
@@ -54,7 +55,8 @@ def main() -> None:
 
         consumer = temp / "consumer"
         consumer.mkdir()
-        (consumer / "go.mod").write_text(f"module example.org/editor\n\ngo {toolchain}\n\nrequire {module} {version}\n")
+        dependency = f"go {toolchain}\n\nrequire {module} {version}\n"
+        (consumer / "go.mod").write_text("module example.org/editor\n\n" + dependency)
         fixture = subprocess.check_output(
             ["git", "show", commit + ":scripts/testdata/consumer_test.go"], cwd=root,
         )
@@ -87,11 +89,19 @@ def main() -> None:
         subprocess.run([str(binaries / "frame"), "new", "--out", str(scaffold), "--module", "example.org/authored",
                         "--version", version], cwd=consumer, env=command_env, check=True)
         subprocess.run(["go", "test", "-mod=mod", "-count=1", "./..."], cwd=scaffold, env=env, check=True)
+        module_source = Path(subprocess.check_output(["go", "list", "-m", "-f", "{{.Dir}}", module],
+                                                   cwd=consumer, env=env, text=True).strip())
+        policy = temp / "import-policy"
+        policy.mkdir()
+        (policy / "go.mod").write_text("module example.org/importpolicy\n\n" + dependency)
+        for source in (module_source / "examples/authoring/importpolicy").glob("*.go"):
+            shutil.copyfile(source, policy / source.name)
+        subprocess.run(["go", "test", "-mod=mod", "-count=1", "-v", "."], cwd=policy, env=env, check=True)
         if args.development:
             subprocess.run(["node", "--test", str(root / "examples/authoring/development/workflow.test.mjs")],
                            cwd=consumer, env=dict(env, FRAME_DEV_BINARY=str(binaries / "framedev")), check=True)
         origin = "public proxy" if args.public else f"committed candidate {commit[:12]}"
-        print(f"Verified {module}@{version} from {origin} with an external host and installed commands, including the native author project created by frame new.")
+        print(f"Verified {module}@{version} from {origin} with an external host, installed commands and both native author projects.")
 
 
 if __name__ == "__main__":

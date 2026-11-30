@@ -24,3 +24,7 @@ go test -race ./examples/buildcheck
 The behavioral tests exercise the full Host path, parallel analysis, stale R1
 writeback after R2 arrives, required and optional failures, and a continuation
 which is called twice or retained after its original invocation.
+
+The [independent analyzer project](../authoring/importpolicy/README.md) adds a
+Go import policy using these contracts. It verifies a failed check, a
+configuration update and distinct workspace policies against the public module.

@@ -9,9 +9,9 @@ with those owners and runs against actual callers and packaged artifacts.
 | Package | Delivered path | Fact owner | Focused verification |
 | --- | --- | --- | --- |
 | W01: explain one failed plan | `host.ImportFailure` exposes the original consumer, import and candidates through Go accessors, text and JSON. | The original Host declaration resolver captures the rejected choice once. | `go test -race ./host`; `python3 scripts/go-consumer.py` |
-| W02: independent author | The installed `frame new` embeds the native implementation and creates an independent project with its original acceptance tests. | The native example owns the source; the module consumer qualifies the packaged command. | `go test ./examples/authoring/native`; `python3 scripts/go-consumer.py` |
+| W02: independent author | The installed `frame new` creates the native document project. The independent Buildcheck project consumes a different native contract from the same module artifact. | Each author project owns its source. The module consumer qualifies both outside the checkout. | [Native author](../examples/authoring/native/README.md), [Buildcheck author](../examples/authoring/importpolicy/README.md), `python3 scripts/go-consumer.py` |
 | W03: precise inspection | `frame inspect` and `frame verify` distinguish verified archive integrity from unassessed Host binding, profile support and execution authority. | Distribution validates content; the CLI renders that result. | `go test ./cmd/frame ./distribution` |
-| W04: controlled development reload | `framedev` isolates builds, updates against the expected installation, joins the retired Realm and queries the replacement. | The application owns the reload; the Host owns the installation; the Runtime and process own their respective exit evidence. | `make test-dev`; `go test -race ./cmd/framedev` |
+| W04: controlled development reload | `framedev` observes the input lock, isolates builds, updates against the expected installation and queries the replacement in a fresh Realm. | The application owns the reload. The Host names the affected instances; the Runtime and process own their exit evidence. | `make test-dev`; `python3 scripts/go-consumer.py --development` |
 | W05: managed timer | The native author example runs fixed-delay polling in its original Lifetime with no overlapping callbacks. | Lifetime owns callback work and close; the timer owns only the next delay. | `go test -race ./examples/authoring/native` |
 | W06: Python author | The `tangerg-frame` wheel provides exact JSON, profile-compatible schemas, duplex stdio and approved unary query/command slots for a real Python document plugin. | Go owners generate semantic inputs; the Python session owns local wire work; the launcher joins the original program. | `make test-python` |
 | W07: authenticated remote capability | `remote.Driver` binds one exact target to an mTLS endpoint; `remote.Server` accepts the pinned client identity. | The adapter owns authentication, the Frame peer owns the transferred channel and local handlers, and the Host owns grants and binding. | `go test -race ./remote`; `examples/authoring/remote` |
@@ -36,18 +36,34 @@ were supplied, even when all archive bytes and declarations are intact.
 
 ### Development update
 
-The development application is one concrete document workflow and one browser
-profile. The build yields a private module, declaration and client. An unchanged
-plugin release and client keep the successfully prepared Realm. Updates compare
-against the original record before draining the old client, and retirement
-joins the original instance IDs.
+The [development workflow](../examples/authoring/development/README.md) explains
+the separate inputs, outputs and exit evidence. Its actual npm project installs
+the SDK tarball, detects a lockfile change and processes a second save during an
+original build. A changed Host installation returns the original instance IDs
+it affects, including consumers on another installation. Client-only replacement
+closes the original Realm with its own Runtime and child-process proofs.
 
-Operation observers may leave and later rejoin the same operation. Build failure
-preserves the previous callable implementation. A preparation failure remains
-observable and is not relabeled as callable. The preview is a read-only document
-conversion, so the development loop introduces no command replay policy. Closing
-the native Realm first obtains the original client/runtime proof and then joins
-the original Node process. A deadline is only a waiting result.
+The [document workbench](../examples/document/README.md#replace-the-built-in-converter)
+shows how durable tasks refuse an update, how the operator finishes the original
+task, and when the next update and a real conversion can succeed. A superseded
+expected record tells the caller another decision intervened. Follow the
+[Host's original retirement observations](../host/README.md) to distinguish a
+Use, a provider's holding consumer, a pending resource and durable Use settlement.
+
+### Instance and resource ownership
+
+The [Buildcheck workspace exercise](../examples/authoring/importpolicy/README.md)
+borrows one analyzer from two scopes and configures another installation from
+the same release. A Scope grants use of an exact binding. Installation and
+Realm identity locate the implementation, with Realm affinity supplied by the
+driver. Use retains the original graph for a request. Use stable business
+scopes and bound request work to the original Lifetime.
+
+For background work, the [native polling example](../examples/authoring/native/README.md)
+holds the actual callback in its original Lifetime until it returns.
+Cancellation requests work to stop. Close waits for that work and the resource's
+own release. The [Host retirement tests](../host/diagnostics_test.go) exercise
+pending resources, diagnostic failures and late proof for the same close.
 
 ### Python values, calls and lifetime
 
@@ -81,23 +97,26 @@ service can continue accepting other authenticated sessions.
 
 ## Artifact consumption and evidence
 
-`scripts/go-consumer.py` packages committed HEAD into a temporary module proxy.
-It installs the public commands, creates the native author project using the
-installed `frame new`, and runs that project's tests in an independent module.
+| Profile or SDK | Calls and reverse access | Resources, cancellation and exit evidence | Platform and verification entry |
+| --- | --- | --- | --- |
+| Native Go | Typed in-process functions, services, events and Points through exact Host imports. [Host contracts](../host/README.md) | The original Use holds implementations. Work joins the callback and the original Lifetime joins owned resources. [Native author](../examples/authoring/native/README.md) | Go toolchain from [go.mod](../go.mod). The [module consumer](../scripts/go-consumer.py) runs both independent native author projects. |
+| Local process, Go and Node SDK | Portable query, command and streaming calls in both directions. [Go wire](../process/WIRE.md), [Node SDK](../sdk/src/node/README.md) | Cancellation joins original call work. Session release and the Runner's direct child exit are separate evidence. [Runner](../process/runner/README.md) | Managed Runner uses Unix sockets on Linux/macOS. [Go–Node conformance](../conformance/duplex_test.go), [installed SDK entries](../scripts/check-pack.mjs). |
+| Local process, Python SDK | Unary queries and commands, including approved reverse calls. Stream descriptors and requests are refused. [Python SDK](../python/frame/README.md) | The session joins calls, owned tasks and cleanup. The original process owner joins child exit. [Python interoperability](../conformance/python_test.go) | POSIX stdio. The [Python manifest](../python/frame/pyproject.toml) owns the minimum Python version. [Installed wheel check](../scripts/check-python-sdk.py). Windows stdio is unverified. |
+| Browser JavaScript and React mounts | Native calls within one Realm. Portable reverse access requires an approved import and an application-supplied transport. [Bridge](../browser/README.md), [SDK Runtime](../sdk/src/browser/README.md) | Uses own native handles, Blob URLs and mounts. Release joins local Runtime cleanup and sends its original proof for acknowledgement. [React](../sdk/src/react/README.md), [document workbench](../examples/document/README.md) | Node Realm author/development tests and a separate real Chromium preview, release and reconnect test. [Browser workflows](../scripts/check-browser-workflows.sh), [installed SDK entries](../scripts/check-pack.mjs). Chromium hot reload through `framedev` is unverified. |
+| Authenticated remote TLS | Portable unary and streaming calls and exact approved reverse imports. The official driver configures one exact target. [Remote adapter](../remote/README.md) | The peer joins local transport and handlers. The serving Lifetime owns its own handlers and the remote service keeps its own program exit authority. [Disconnect tests](../remote/remote_test.go) | Loopback mTLS through the Go suite, without the local Runner. [Remote author workflow](../examples/authoring/remote/README.md). |
+| MCP tools | Approved unary tools with explicit query or command results. The standard adapter refuses Frame imports and streams. [Tools profile](../process/mcp/README.md) | Stdio cancellation can leave a dispatched outcome unknown. The same managed Runner proves direct child exit. [Process adapter](../process/mcp/README.md) | Unix managed local Runner. [Adapter suite](../process/mcp), part of the Go module. |
+| Static resources | Verified archive resources read as bytes. [Distribution](../distribution/README.md) | A lease and the original Use retain immutable content during access. [Document theme test](../examples/document/app_test.go) | Go filesystem tests and the native document workbench. [Distribution suite](../distribution). |
 
-`scripts/check-python-sdk.py` installs a candidate wheel or a supplied `--wheel`
-in a separate consumer environment. The original Go Host talks to a real Python
-child over pipes. The launcher's original `exec.Cmd.Wait` joins its exit.
+The public [v0.6.0 release](https://github.com/Tangerg/frame/releases/tag/v0.6.0)
+has separate [published-consumer evidence](https://github.com/Tangerg/frame/actions/runs/46377174530).
+That run downloaded the release SDK tarball and Python wheel, verified both
+archives against their checksums, and consumed the v0.6.0 Go module through
+the public proxy and checksum service. Its installed `frame new` generated and
+tested the independent native document project. The independent Buildcheck
+exercise and packed SDK development loop in the table qualify the current
+repository and its committed candidates. They need their own evidence at the
+release tag that first includes them.
 
-`npm run check:pack` consumes a packed SDK. With `-- --artifact <path>` it installs
-the supplied archive bytes and validates the same public ESM and type entries.
-`scripts/check-published.py --tag <tag>` requires HEAD at that tag. It checks the
-downloaded SDK tarball and Python wheel against their release checksums, runs
-both consumers and consumes the Go module through the public proxy and checksum
-service.
-
-Run generation before the checks and retain its clean diff as projection
-evidence. Run `make check`, `make example`, the independent Go consumer and the
-existing real-browser workflow on an environment that supplies their documented
-runtimes. An unavailable Unix socket, interpreter, browser or package index is a
-missing prerequisite, not evidence that the associated scenario passed.
+The [development guide](../DEVELOPMENT.md) gives the commands for a working
+tree, committed candidate and exact release tag. Record the platform, artifact
+and observed outcome for the command that actually ran.

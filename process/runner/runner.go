@@ -223,6 +223,15 @@ func (c Config) resolve() (Config, error) {
 	if c.ControlTimeout, err = frame.ResolveLimit("runner control timeout", c.ControlTimeout, defaultControlTimeout); err != nil {
 		return c, err
 	}
+	if c.CgroupRoot != "" {
+		c.CgroupRoot, err = filepath.Abs(c.CgroupRoot)
+		if err != nil {
+			return c, err
+		}
+		if err := validateCgroupRoot(c.CgroupRoot); err != nil {
+			return c, err
+		}
+	}
 	directory, err := filepath.Abs(c.Directory)
 	if err != nil {
 		return c, err
@@ -232,15 +241,6 @@ func (c Config) resolve() (Config, error) {
 	}
 	if c.Directory, err = filepath.EvalSymlinks(directory); err != nil {
 		return c, err
-	}
-	if c.CgroupRoot != "" {
-		c.CgroupRoot, err = filepath.Abs(c.CgroupRoot)
-		if err != nil {
-			return c, err
-		}
-		if err := validateCgroupRoot(c.CgroupRoot); err != nil {
-			return c, err
-		}
 	}
 	return c, verifyAuthorityPath(c.Directory)
 }

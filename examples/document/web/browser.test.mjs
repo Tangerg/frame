@@ -157,6 +157,12 @@ test(
       for (const entry of await readdir(path, { withFileTypes: true }))
         if (entry.isDirectory()) await writable(join(path, entry.name));
     }
+    async function recordExitProof(route) {
+      const response = await route.fetch({ timeout: 15000 });
+      assert.equal(response.status(), 200);
+      assert.equal((await response.json()).recorded, true);
+      return response;
+    }
     try {
       await start();
       browser = await chromium.launch({
@@ -173,22 +179,32 @@ test(
         (route) => route.fulfill({ status: 503 }),
         { times: 1 },
       );
-      const [originalExit] = await Promise.all([
-        page.waitForResponse(
-          (response) => {
-            if (response.url() !== `${origin}/frame/control` || !response.ok())
-              return false;
-            const request = response.request().postDataJSON();
-            return (
-              request.method === "prove" &&
-              request.input.scopeKind === "execution"
-            );
-          },
-          { timeout: 15000 },
-        ),
+      const originalExit = Promise.withResolvers();
+      const observeOriginalExit = async (route) => {
+        const request = route.request().postDataJSON();
+        if (
+          request.method !== "prove" ||
+          request.input.scopeKind !== "execution"
+        ) {
+          await route.continue();
+          return;
+        }
+        try {
+          // The browser can retire its observation before the server reply body
+          // reaches it. Read the original acknowledgement before delivering it.
+          const response = await recordExitProof(route);
+          await route.fulfill({ response });
+          originalExit.resolve();
+        } catch (error) {
+          originalExit.reject(error);
+        }
+      };
+      await page.route("**/frame/control", observeOriginalExit);
+      await Promise.all([
+        originalExit.promise,
         page.locator("#connect").click(),
       ]);
-      assert.equal((await originalExit.json()).recorded, true);
+      await page.unroute("**/frame/control", observeOriginalExit);
       await page.waitForFunction(
         () => !document.querySelector("#connect").disabled,
       );
@@ -245,10 +261,7 @@ test(
         const body = route.request().postDataJSON();
         if (body.method === "prove") {
           if (!dropped) {
-            const response = await route.fetch();
-            assert.equal(response.status(), 200);
-            const acknowledgement = await response.json();
-            assert.equal(acknowledgement.recorded, true);
+            await recordExitProof(route);
             dropped = true;
             droppedProof = body;
             await route.abort("failed");

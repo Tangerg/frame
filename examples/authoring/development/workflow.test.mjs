@@ -26,7 +26,17 @@ test(
     const work = await mkdtemp(join(tmpdir(), "frame-development-workflow-"));
     t.after(() => rm(work, { recursive: true, force: true }));
     let dependencyAvailable = false;
-    const dependency = createServer((_request, response) => {
+    let holdPreview = false;
+    const blockedPreviews = [];
+    const dependency = createServer((request, response) => {
+      if (request.url === "/preview") {
+        if (holdPreview) {
+          blockedPreviews.push(response);
+          return;
+        }
+        response.end();
+        return;
+      }
       response.writeHead(dependencyAvailable ? 200 : 503);
       response.end();
     });
@@ -39,7 +49,8 @@ test(
           dependency.close((error) => (error ? reject(error) : resolve())),
         ),
     );
-    const dependencyURL = `http://127.0.0.1:${dependency.address().port}/availability`;
+    const dependencyOrigin = `http://127.0.0.1:${dependency.address().port}`;
+    const dependencyURL = `${dependencyOrigin}/availability`;
     const binary = process.env.FRAME_DEV_BINARY ?? join(work, "framedev");
     if (!process.env.FRAME_DEV_BINARY) {
       const build = spawn("go", ["build", "-o", binary, "./cmd/framedev"], {
@@ -192,7 +203,7 @@ test(
               (event) =>
                 event.kind === "error" && event.error.includes("not callable"),
             ),
-        () => diagnostics,
+        () => diagnostics + "\n" + JSON.stringify(events.slice(after)),
       );
 
       after = events.length;
@@ -214,7 +225,12 @@ test(
       after = events.length;
       await writeFile(
         sourcePath,
-        updated.replace('"Reloaded " + title', '"Recovered " + title'),
+        updated
+          .replace('"Reloaded " + title', '"Recovered " + title')
+          .replace(
+            "const document = await read(reference, signal);",
+            `await fetch(${JSON.stringify(`${dependencyOrigin}/preview`)}, { signal });\n      const document = await read(reference, signal);`,
+          ),
       );
       const recovered = await terminal("callable", after);
       assert.equal(
@@ -227,12 +243,33 @@ test(
         ),
         false,
       );
+      holdPreview = true;
+      command("query");
+      const originalPreview = await until(
+        () => blockedPreviews[0],
+        () => diagnostics,
+      );
+      const previewExited = once(originalPreview, "close");
+      after = events.length;
+      command("query");
+      await until(
+        () =>
+          events
+            .slice(after)
+            .some((event) =>
+              event.error?.includes("preview already in progress"),
+            ),
+        () => diagnostics,
+      );
       command("quit");
       const [code] = await exited;
       assert.equal(code, 0, diagnostics);
+      await previewExited;
+      assert.equal(blockedPreviews.length, 1);
       assert.equal(events.at(-1).kind, "closed");
       completed = true;
     } finally {
+      for (const response of blockedPreviews) response.end();
       if (!completed && host.exitCode === null) {
         host.kill("SIGKILL");
         await exited;

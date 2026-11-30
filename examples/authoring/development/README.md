@@ -48,7 +48,7 @@ While watching, type a command followed by Enter:
 | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `status` | Observe the current or most recent original operation. `complete` means its workflow finished; only `callable` asserts that its new conversion succeeded. |
 | `reload` | Build immediately. While an operation is pending this joins that same operation, without starting another build or update.                                |
-| `query`  | Explicitly run a fresh read-only conversion on the current client. During an update it is refused.                                                        |
+| `query`  | Run one fresh read-only conversion on the current client. A pending conversion or update refuses another query.                                           |
 | `quit`   | Join the current operation, original client cleanup, original child process, Host, HTTP server and Store. Ctrl-C and SIGTERM use the same path.           |
 
 The watcher hashes `src`, `build.mjs`, `package.json` and `tsconfig.json`, excluding
@@ -90,9 +90,9 @@ channel is an observation handle: cancelling one wait leaves the same operation
 running and observable. Closing the whole application requests cancellation of
 its owned work, while still joining original owners. npm owns its compiler child
 processes; shutdown waits for the original build to finish rather than killing
-only npm and abandoning its writers. Child request delivery is bounded and
-correlated; a cancelled query waiter leaves its original reply pending and never
-resends the query. Close can reach the client while preparation is still waiting.
+only npm and abandoning its writers. The original reply owns the preview slot
+through completion, including after a waiter is cancelled. Close has a separate
+request and can join the client during either preparation or a query.
 
 There is one active development operation and one application Realm. Phase
 events describe that use case's observations; they are not another installation
@@ -133,8 +133,8 @@ package before editing, so it never changes the developer's source. It exercises
 initial invocation, no-op, client-only replacement and build failure preserving old
 output, a saved edit producing new output, failed preparation without success,
 repair through a fresh Realm (including dependency recovery without changing
-the installed release) and confirmed shutdown. The Go tests cover a
-cancelled observer joining the same pending operation, an independent update
+the installed release) and confirmed shutdown during a blocked conversion. The
+Go tests cover a cancelled observer joining the same pending operation, an independent update
 during build rejecting the stale expected record, retained shared-provider
 ownership, immutable artifact delivery, and a real child that acknowledges
 cleanup before returning a nonzero exit status.

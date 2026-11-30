@@ -210,7 +210,7 @@ func (d *development) performReload(op *reloadOperation, expected framehost.Inst
 	if err != nil {
 		return fail(preparationFailed, errors.Join(retirementDiagnostic, err))
 	}
-	result, err := realm.prepare(d.owner)
+	result, err := realm.request(d.owner, prepareRealm)
 	if err != nil {
 		// Keep the original failed Realm reachable. Its own cleanup/proofs must
 		// complete before a later candidate or Host shutdown can proceed.

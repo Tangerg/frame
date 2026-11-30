@@ -45,7 +45,6 @@ func (realmMethod) JSONSchemaEnum() []string {
 const (
 	maximumRealmRequestBytes = 64 << 10
 	maximumRealmReplyBytes   = 16 << 20
-	maximumPendingRequests   = 32
 )
 
 type realmRequest struct {
@@ -95,16 +94,6 @@ type realmProcess struct {
 	waited       chan struct{}
 	waitError    error
 	readDone     chan struct{}
-}
-
-func (p *realmProcess) prepare(ctx context.Context) (*preview, error) {
-	result, err := p.request(ctx, prepareRealm)
-	if err == nil {
-		p.mu.Lock()
-		p.prepared = true
-		p.mu.Unlock()
-	}
-	return result, err
 }
 
 func (p *realmProcess) matches(client value.Digest) bool {
@@ -191,6 +180,9 @@ func (p *realmProcess) deliver(data []byte) error {
 	if needsPreview != (reply.Preview != nil) {
 		return errors.New("development Realm reply has an invalid result shape")
 	}
+	if reply.Method == prepareRealm && needsPreview {
+		p.prepared = true
+	}
 	delete(p.pending, reply.ID)
 	result := realmResult{preview: reply.Preview}
 	if reply.Error != "" {
@@ -204,29 +196,7 @@ func (p *realmProcess) request(ctx context.Context, method realmMethod) (*previe
 	if err := ctx.Err(); err != nil {
 		return nil, frame.ContextError(ctx)
 	}
-	p.mu.Lock()
-	if method == queryRealm && (!p.prepared || p.closing != nil) {
-		p.mu.Unlock()
-		return nil, errors.New("development Realm is not callable")
-	}
-	if p.readError != nil {
-		err := p.readError
-		p.mu.Unlock()
-		return nil, err
-	}
-	if len(p.pending) >= maximumPendingRequests || p.sequence == ^uint32(0) {
-		p.mu.Unlock()
-		return nil, errors.New("development Realm request capacity reached")
-	}
-	p.sequence++
-	id := p.sequence
-	completion := make(chan realmResult, 1)
-	p.pending[id] = pendingRequest{method: method, result: completion}
-	err := writeRealmRequest(p.input, realmRequest{ID: id, Method: method})
-	if err != nil {
-		delete(p.pending, id)
-	}
-	p.mu.Unlock()
+	completion, err := p.send(method)
 	if err != nil {
 		return nil, err
 	}
@@ -241,6 +211,32 @@ func (p *realmProcess) request(ctx context.Context, method realmMethod) (*previe
 			return nil, frame.ContextError(ctx)
 		}
 	}
+}
+
+func (p *realmProcess) send(method realmMethod) (<-chan realmResult, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if method != closeRealm && (p.closing != nil || method == queryRealm && !p.prepared) {
+		return nil, errors.New("development Realm is not callable")
+	}
+	if p.readError != nil {
+		return nil, p.readError
+	}
+	if method != closeRealm && len(p.pending) != 0 {
+		return nil, errors.New("development preview already in progress")
+	}
+	if p.sequence == ^uint32(0) {
+		return nil, errors.New("development Realm exhausted its request identities")
+	}
+	p.sequence++
+	id := p.sequence
+	completion := make(chan realmResult, 1)
+	p.pending[id] = pendingRequest{method: method, result: completion}
+	if err := writeRealmRequest(p.input, realmRequest{ID: id, Method: method}); err != nil {
+		delete(p.pending, id)
+		return nil, err
+	}
+	return completion, nil
 }
 
 func writeRealmRequest(output io.Writer, request any) error {

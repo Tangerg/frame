@@ -8,14 +8,19 @@ import {
 // This is the application Realm, not a process-profile plugin or a second Host.
 // The public client owns each conversion, original proof and Runtime shutdown.
 const { connect } = await import(pathToFileURL(process.argv[2]).href);
-let client;
-let closing;
-let reference;
 
-function reply(value) {
+function report(error) {
+  console.error(String(error));
+}
+
+function encodeReply(value) {
   const data = JSON.stringify(value) + "\n";
   if (Buffer.byteLength(data) > maximumRealmReplyBytes)
     throw new Error("development reply exceeds its byte budget");
+  return data;
+}
+
+function writeReply(data) {
   return new Promise((resolve, reject) => {
     process.stdout.write(data, (error) => {
       if (error) reject(error);
@@ -24,7 +29,7 @@ function reply(value) {
   });
 }
 
-async function query() {
+async function query(client, reference) {
   const task = client.createConversion(reference);
   try {
     const converted = await task.run();
@@ -37,32 +42,31 @@ async function query() {
   }
 }
 
-async function dispatch(request) {
+async function dispatch(client, reference, request) {
   const identity = { id: request.id, method: request.method };
+  let data;
   try {
     if (!Number.isInteger(request.id) || request.id < 1)
       throw new Error("development request requires an identity");
+    let result = identity;
     if (request.method === realmMethods.close) {
-      closing ??= client.close().catch((error) => {
-        closing = undefined;
-        throw error;
-      });
-      await closing;
-      await reply(identity);
-      process.stdin.destroy();
-      return;
+      await client.close();
+    } else {
+      if (request.method === realmMethods.prepare) {
+        await client.activate("converter");
+        await client.activate("validator");
+      } else if (request.method !== realmMethods.query) {
+        throw new Error("unknown development request");
+      }
+      result = { ...identity, preview: await query(client, reference) };
     }
-    if (closing) throw new Error("development Realm is closing");
-    if (request.method === realmMethods.prepare) {
-      await client.activate("converter");
-      await client.activate("validator");
-    } else if (request.method !== realmMethods.query) {
-      throw new Error("unknown development request");
-    }
-    await reply({ ...identity, preview: await query() });
+    data = encodeReply(result);
   } catch (error) {
-    await reply({ ...identity, error: String(error) });
+    await writeReply(encodeReply({ ...identity, error: String(error) }));
+    return false;
   }
+  await writeReply(data);
+  return request.method === realmMethods.close;
 }
 
 async function* requests() {
@@ -84,23 +88,22 @@ async function* requests() {
   if (pending.length !== 0) throw new Error("incomplete development request");
 }
 
-try {
-  for await (const line of requests()) {
-    const value = JSON.parse(line);
-    if (!client) {
-      reference = value.reference;
-      client = connect(value, (error) => console.error(String(error)));
-      continue;
+async function serve() {
+  const input = requests();
+  const opening = await input.next();
+  if (opening.done) return;
+  const bootstrap = JSON.parse(opening.value);
+  const client = connect(bootstrap, report);
+  for await (const line of input) {
+    const request = JSON.parse(line);
+    // Close joins the original client while its admitted preview may still be running.
+    if (request.method === realmMethods.close) {
+      if (await dispatch(client, bootstrap.reference, request)) return;
+    } else {
+      void dispatch(client, bootstrap.reference, request).catch(report);
     }
-    // A close must reach the same client while an activation or query is waiting.
-    // Neither cancellation nor a lost reply redispatches that application query.
-    void dispatch(value).catch((error) => console.error(String(error)));
   }
-} catch (error) {
-  if (error.code !== "ERR_STREAM_PREMATURE_CLOSE" || !closing) throw error;
-  // The acknowledged original client close deliberately ended its input stream.
-  await closing;
-}
-if (client && !closing) {
   await client.close();
 }
+
+await serve();

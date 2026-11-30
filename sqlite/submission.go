@@ -328,7 +328,7 @@ func (o Owner) RecoverPrepared(ctx context.Context) error {
 	}
 	return o.store.admission.Maintenance(ctx, func(ctx context.Context) error {
 		return o.store.transaction(ctx, func(tx Executor) error {
-			if _, err := o.readSubmissions(ctx, tx); err != nil {
+			if _, err := o.readLedger(ctx, tx); err != nil {
 				return err
 			}
 			_, err := tx.ExecContext(ctx, `UPDATE frame_submissions SET state=? WHERE owner_id=? AND state=?`, submissionNotCommitted, o.id, submissionPrepared)
@@ -342,11 +342,11 @@ func (o Owner) Pending(ctx context.Context) (settlements []Settlement, err error
 		return nil, err
 	}
 	err = o.store.Read(ctx, func(tx Reader) error {
-		all, err := o.readSubmissions(ctx, tx)
+		ledger, err := o.readLedger(ctx, tx)
 		if err != nil {
 			return err
 		}
-		for _, item := range all {
+		for _, item := range ledger.records {
 			if !item.Synchronized {
 				settlements = append(settlements, item)
 			}
@@ -408,73 +408,6 @@ func (o Owner) ReleaseEvidence(ctx context.Context, id SubmissionID, holder stri
 			return err
 		})
 	})
-}
-
-func (o Owner) Compact(ctx context.Context, through uint64) error {
-	if err := o.validate(); err != nil {
-		return err
-	}
-	return o.store.admission.Maintenance(ctx, func(ctx context.Context) error { return o.compact(ctx, through) })
-}
-
-func (o Owner) compact(ctx context.Context, through uint64) error {
-	return o.store.transaction(ctx, func(tx Executor) error {
-		if _, err := o.readSubmissions(ctx, tx); err != nil {
-			return err
-		}
-		var issued, compacted uint64
-		if err := tx.QueryRowContext(ctx, `SELECT next_sequence,compacted_through FROM frame_owners WHERE id=?`, o.id).Scan(&issued, &compacted); err != nil {
-			return err
-		}
-		if through < compacted || through > issued {
-			return ErrUnknownSubmission
-		}
-		if through == compacted {
-			return nil
-		}
-		var count uint64
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM frame_submissions s WHERE owner_id=? AND sequence>? AND sequence<=? AND state IN (?,?) AND NOT EXISTS(SELECT 1 FROM frame_evidence_references r WHERE r.owner_id=s.owner_id AND r.sequence=s.sequence)`, o.id, compacted, through, submissionCommittedSynchronized, submissionNotCommittedSynchronized).Scan(&count); err != nil {
-			return err
-		}
-		if count != through-compacted {
-			return ErrUnsettled
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM frame_submissions WHERE owner_id=? AND sequence<=?`, o.id, through); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(ctx, `UPDATE frame_owners SET compacted_through=? WHERE id=?`, through, o.id)
-		return err
-	})
-}
-
-// CompactSettled reclaims only the contiguous prefix whose original owners
-// confirmed synchronization and whose evidence is no longer retained.
-func (o Owner) CompactSettled(ctx context.Context) error {
-	if err := o.validate(); err != nil {
-		return err
-	}
-	return o.store.admission.Maintenance(ctx, o.compactSettled)
-}
-
-func (o Owner) CompactSettledUnder(ctx context.Context) error {
-	if err := o.validate(); err != nil {
-		return err
-	}
-	if err := o.store.admission.CheckAdmitted(ctx); err != nil {
-		return err
-	}
-	return o.compactSettled(ctx)
-}
-
-func (o Owner) compactSettled(ctx context.Context) error {
-	var through uint64
-	err := o.store.Read(ctx, func(tx Reader) error {
-		return tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT MIN(sequence)-1 FROM frame_submissions s WHERE owner_id=? AND (state NOT IN (?,?) OR EXISTS(SELECT 1 FROM frame_evidence_references r WHERE r.owner_id=s.owner_id AND r.sequence=s.sequence))),next_sequence) FROM frame_owners WHERE id=?`, o.id, submissionCommittedSynchronized, submissionNotCommittedSynchronized, o.id).Scan(&through)
-	})
-	if err != nil {
-		return err
-	}
-	return o.compact(ctx, through)
 }
 
 func (o Owner) validate() error {

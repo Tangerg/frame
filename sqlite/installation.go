@@ -72,7 +72,7 @@ func (c installationCommit) conclude(ctx context.Context) (framehost.CommitState
 	if _, err := c.owner.synchronize(settlement, nil, confirmOnCommit); err != nil {
 		return framehost.NotCommitted, err
 	}
-	return framehost.NotCommitted, c.owner.compactSettled(ctx)
+	return framehost.NotCommitted, c.owner.compact(ctx, nil)
 }
 
 func changedInstallation(change framehost.InstallationChange) (framehost.InstallationID, error) {
@@ -159,7 +159,7 @@ func (s *storeAuthority) ConfirmInstallation(ctx context.Context, id framehost.I
 		return err
 	}
 	if err := s.transaction(ctx, func(tx Executor) error {
-		if _, err := s.control.readSubmissions(ctx, tx); err != nil {
+		if _, err := s.control.readLedger(ctx, tx); err != nil {
 			return err
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT sequence FROM frame_submissions WHERE owner_id=? AND state=? AND evidence=? ORDER BY sequence`, s.control.id, submissionCommitted, []byte(id))
@@ -185,7 +185,7 @@ func (s *storeAuthority) ConfirmInstallation(ctx context.Context, id framehost.I
 	}); err != nil {
 		return err
 	}
-	return s.control.compactSettled(ctx)
+	return s.control.compact(ctx, nil)
 }
 
 func (s *storeAuthority) Installations(ctx context.Context) (records []framehost.InstallationRecord, err error) {
@@ -232,11 +232,11 @@ func (s *storeAuthority) ConfirmRestoredInstallations(ctx context.Context) error
 		return err
 	}
 	if err := s.transaction(ctx, func(tx Executor) error {
-		settlements, err := s.control.readSubmissions(ctx, tx)
+		ledger, err := s.control.readLedger(ctx, tx)
 		if err != nil {
 			return err
 		}
-		for _, settlement := range settlements {
+		for _, settlement := range ledger.records {
 			if settlement.State != framehost.CommitIndeterminate {
 				if err := s.control.confirmIn(ctx, tx, settlement.ID); err != nil {
 					return err
@@ -247,5 +247,5 @@ func (s *storeAuthority) ConfirmRestoredInstallations(ctx context.Context) error
 	}); err != nil {
 		return err
 	}
-	return s.control.compactSettled(ctx)
+	return s.control.compact(ctx, nil)
 }

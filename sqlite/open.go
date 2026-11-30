@@ -249,11 +249,11 @@ func (s *storeAuthority) resumeEpoch(ctx context.Context, tx Executor, digest fr
 	}
 	recoveryRequired := protection.requiresRecovery()
 	for _, owner := range append(slices.Collect(maps.Values(s.owners)), s.control) {
-		submissions, err := owner.readSubmissions(ctx, tx)
+		ledger, err := owner.readLedger(ctx, tx)
 		if err != nil {
 			return err
 		}
-		if slices.ContainsFunc(submissions, func(record Settlement) bool { return !record.Synchronized }) {
+		if ledger.synchronizedThrough() != ledger.bounds.issued {
 			recoveryRequired = true
 		}
 	}

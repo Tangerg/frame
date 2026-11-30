@@ -110,35 +110,49 @@ func (o Owner) retainedSubmissions(ctx context.Context, tx Reader) (uint64, erro
 	return count, nil
 }
 
-func (o Owner) readSubmissions(ctx context.Context, tx Reader) ([]Settlement, error) {
+type submissionLedger struct {
+	bounds  submissionRange
+	records []Settlement
+}
+
+func (l submissionLedger) synchronizedThrough() uint64 {
+	for _, record := range l.records {
+		if !record.Synchronized {
+			return record.ID.Sequence - 1
+		}
+	}
+	return l.bounds.issued
+}
+
+func (o Owner) readLedger(ctx context.Context, tx Reader) (submissionLedger, error) {
 	retained, err := o.readSubmissionRange(ctx, tx)
 	if err != nil {
-		return nil, err
+		return submissionLedger{}, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT sequence,digest,request,state,evidence FROM frame_submissions WHERE owner_id=? ORDER BY sequence`, o.id)
 	if err != nil {
-		return nil, err
+		return submissionLedger{}, err
 	}
 	defer rows.Close()
 	var records []Settlement
 	for rows.Next() {
 		record, _, _, err := o.scanSubmission(rows)
 		if err != nil {
-			return nil, err
+			return submissionLedger{}, err
 		}
 		records = append(records, record)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return submissionLedger{}, err
 	}
 	var first, last uint64
 	if len(records) != 0 {
 		first, last = records[0].ID.Sequence, records[len(records)-1].ID.Sequence
 	}
 	if err := retained.verify(uint64(len(records)), first, last); err != nil {
-		return nil, o.corruptSubmission(err)
+		return submissionLedger{}, o.corruptSubmission(err)
 	}
-	return records, nil
+	return submissionLedger{bounds: retained, records: records}, nil
 }
 
 func (o Owner) corruptSubmission(err error) error {

@@ -212,10 +212,11 @@ or a statement failure leaves the Store writable for the business owner's
 terminal receipt. An error category alone cannot establish commit uncertainty.
 
 `RetainEvidence` pins detailed evidence for an explicit recovery holder.
-`ReleaseEvidence` removes that holder monotonically. `Compact` advances only over a
-continuous terminal, synchronized, unreferenced sequence prefix. Deletion and the
-watermark commit in one transaction. Old queries return `ErrEvidenceExpired`;
-expiration never authorizes recreating an old identity.
+`ReleaseEvidence` removes that holder monotonically. `Compact` and `CompactSettled`
+share the same eligible prefix of synchronized, unreferenced submissions. The
+write transaction determines that prefix, deletes the evidence and advances the
+watermark together. Old queries return `ErrEvidenceExpired`. Expiration never
+authorizes recreating an old identity.
 
 Installation control receipts have no external recovery holder. The installation
 call owns its private intent from preparation onward and concludes it on every

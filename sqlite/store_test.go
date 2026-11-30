@@ -146,7 +146,7 @@ func TestCanceledMutationSettlesBeforeAdmissionReopens(t *testing.T) {
 }
 
 func TestCompactionPinsContinuousPrefixAndRejectsOldReplay(t *testing.T) {
-	_, owner, _ := testStore(t)
+	store, owner, _ := testStore(t)
 	ctx := context.Background()
 	first, err := owner.Prepare(ctx, []byte("first"))
 	if err != nil {
@@ -176,11 +176,36 @@ func TestCompactionPinsContinuousPrefixAndRejectsOldReplay(t *testing.T) {
 	if err := owner.ReleaseEvidence(ctx, first, "recovery-a"); err != nil {
 		t.Fatal(err)
 	}
-	if err := owner.Compact(ctx, second.Sequence); err != nil {
+	if err := owner.RetainEvidence(ctx, second, "recovery-b"); err != nil {
 		t.Fatal(err)
 	}
+	var reads, writes int
+	installTransactionFault(t, store, transactionFault{beforeExec: func(statement string) error {
+		switch statement {
+		case "BEGIN":
+			reads++
+		case "BEGIN IMMEDIATE":
+			writes++
+		}
+		return nil
+	}})
+	if err := owner.CompactSettled(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if reads != 0 || writes != 1 {
+		t.Fatalf("automatic compaction opened %d read and %d write transactions", reads, writes)
+	}
 	if _, err := owner.Settlement(ctx, first, []byte("first")); !errors.Is(err, ErrEvidenceExpired) {
-		t.Fatalf("expired query: %v", err)
+		t.Fatalf("automatic compaction retained the eligible prefix: %v", err)
+	}
+	if _, err := owner.Settlement(ctx, second, []byte("second")); err != nil {
+		t.Fatalf("automatic compaction discarded retained evidence: %v", err)
+	}
+	if err := owner.ReleaseEvidence(ctx, second, "recovery-b"); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.Compact(ctx, second.Sequence); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := owner.Commit(ctx, second, []byte("second"), func(context.Context, Executor) ([]byte, error) {
 		t.Fatal("expired operation executed")

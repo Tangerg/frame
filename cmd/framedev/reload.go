@@ -32,11 +32,20 @@ const (
 	preparationFailed          reloadPhase = "preparation_failed"
 )
 
+type reloadTrigger uint8
+
+const (
+	requestedReload reloadTrigger = iota
+	watchedReload
+)
+
 type reloadView struct {
 	ID                string                `json:"id"`
 	Complete          bool                  `json:"complete"`
 	Phase             reloadPhase           `json:"phase"`
-	Release           value.Digest          `json:"release,omitempty"`
+	ObservedInputs    value.Digest          `json:"observedInputs"`
+	Release           value.Digest          `json:"release,omitzero"`
+	ClientDigest      value.Digest          `json:"clientDigest,omitzero"`
 	Commit            framehost.CommitState `json:"commit,omitempty"`
 	OriginalInstances []string              `json:"originalInstances,omitempty"`
 	OriginalRealm     framehost.RealmID     `json:"originalRealm,omitempty"`
@@ -115,25 +124,28 @@ func (o *reloadOperation) wait(ctx context.Context) (reloadView, error) {
 	}
 }
 
-func (d *development) reload() (*reloadOperation, bool, error) {
+func (d *development) reload(observed value.Digest, trigger reloadTrigger) (*reloadOperation, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closing {
-		return nil, false, frame.ErrClosed
+		return nil, frame.ErrClosed
 	}
 	if d.operation != nil && !d.operation.complete() {
-		return d.operation, false, nil
+		return d.operation, nil
 	}
 	if d.operation != nil {
+		if trigger == watchedReload && d.operation.view.ObservedInputs == observed {
+			return nil, nil
+		}
 		failure := d.operation.err
 		if failure != nil && framehost.InstallationConclusion(failure) != framehost.NotCommitted {
-			return nil, false, errors.New("original installation requires authority recovery; observe the existing operation")
+			return nil, errors.New("original installation requires authority recovery; observe the existing operation")
 		}
 		if errors.Is(failure, frame.ErrUnconfirmedRelease) {
-			return nil, false, errors.New("original Realm retirement is unconfirmed; rejoin shutdown")
+			return nil, errors.New("original Realm retirement is unconfirmed; rejoin shutdown")
 		}
 	}
-	op := &reloadOperation{view: reloadView{ID: rand.Text(), Phase: building}, done: make(chan struct{}), emit: d.emit}
+	op := &reloadOperation{view: reloadView{ID: rand.Text(), Phase: building, ObservedInputs: observed}, done: make(chan struct{}), emit: d.emit}
 	d.operation = op
 	// Capture the original expected record before potentially slow build work.
 	expected, installed := d.host.Installation(installationID)
@@ -148,7 +160,7 @@ func (d *development) reload() (*reloadOperation, bool, error) {
 		view := op.snapshot()
 		d.emit(event{Kind: "operation", Operation: &view})
 	}()
-	return op, true, nil
+	return op, nil
 }
 
 func (d *development) performReload(op *reloadOperation, expected framehost.InstallationRecord, installed bool, oldRealm *realmProcess) (_ reloadPhase, returned error) {
@@ -166,6 +178,7 @@ func (d *development) performReload(op *reloadOperation, expected framehost.Inst
 	release := next.artifact.Release()
 	op.mu.Lock()
 	op.view.Release = release
+	op.view.ClientDigest = next.clientDigest
 	op.mu.Unlock()
 	desired := framehost.InstallationConfig{ID: installationID, Plugin: next.artifact.Plugin(), Configuration: expected.Configuration, Enabled: true}
 	sameRelease := installed && expected.Release == release
@@ -276,8 +289,7 @@ func (d *development) status() event {
 	return result
 }
 
-func (d *development) watch(ctx context.Context, initial value.Digest) {
-	previous := initial
+func (d *development) watch(ctx context.Context) {
 	ticker := time.NewTicker(300 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -286,25 +298,20 @@ func (d *development) watch(ctx context.Context, initial value.Digest) {
 			return
 		case <-ticker.C:
 		}
-		revision, err := sourceRevision(d.build.directory)
+		revision, err := d.build.observedInputs()
 		if err != nil {
 			d.emit(event{Kind: "error", Error: err.Error()})
 			continue
 		}
-		if revision == previous {
-			continue
-		}
-		operation, started, err := d.reload()
+		operation, err := d.reload(revision, watchedReload)
 		if err != nil {
 			if !errors.Is(err, frame.ErrClosed) {
 				d.emit(event{Kind: "error", Error: err.Error()})
 			}
 			return
 		}
-		// Joining a build that began before this save cannot consume the edit.
-		if started {
-			previous = revision
+		if operation != nil {
+			_, _ = operation.wait(ctx)
 		}
-		_, _ = operation.wait(ctx)
 	}
 }

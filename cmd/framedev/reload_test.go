@@ -113,8 +113,9 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	originalRealm := &realmProcess{readError: errors.New("unexpected retirement dispatch")}
 	d := &development{host: host, owner: t.Context(), realm: originalRealm,
 		build: authorBuild{directory: directory, state: t.TempDir(), npm: npm, diagnostics: gate}, emit: func(event) {}}
-	operation, started, err := d.reload()
-	if err != nil || !started {
+	observed := value.Hash([]byte("original source"))
+	operation, err := d.reload(observed, requestedReload)
+	if err != nil {
 		t.Fatal(err)
 	}
 	<-gate.entered
@@ -124,8 +125,8 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	if !errors.Is(err, context.Canceled) || waiting.Complete {
 		t.Fatalf("observer cancellation became completion: view=%+v error=%v", waiting, err)
 	}
-	joined, started, err := d.reload()
-	if err != nil || started || joined != operation {
+	joined, err := d.reload(value.Hash([]byte("changed source")), watchedReload)
+	if err != nil || joined != operation {
 		t.Fatalf("pending update was redispatched: operation=%p joined=%p error=%v", operation, joined, err)
 	}
 	// An independent owner changed configuration while this build was in flight.
@@ -135,7 +136,7 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	}
 	release()
 	result, err := operation.wait(t.Context())
-	if !errors.Is(err, framehost.ErrStaleBinding) || result.Phase != commitFailed || result.ID != waiting.ID {
+	if !errors.Is(err, framehost.ErrStaleBinding) || result.Phase != commitFailed || result.ID != waiting.ID || result.ObservedInputs != observed {
 		t.Fatalf("reload replaced its original expected record: view=%+v error=%v", result, err)
 	}
 	if d.realm != originalRealm || originalRealm.closing != nil {

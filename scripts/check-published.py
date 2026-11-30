@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -70,7 +71,8 @@ def main() -> None:
             fetch_verified_asset(release, checksums, artifact)
         subprocess.run(["npm", "run", "check:pack", "--", "--artifact", str(archive)], cwd=root, check=True)
         subprocess.run([sys.executable, "scripts/check-python-sdk.py", "--wheel", str(wheel)], cwd=root, check=True)
-    subprocess.run([sys.executable, "scripts/go-consumer.py", "--public", "--version", args.tag], cwd=root, check=True)
+        subprocess.run([sys.executable, "scripts/go-consumer.py", "--public", "--version", args.tag, "--development"],
+                       cwd=root, env=dict(os.environ, FRAME_DEV_SDK_ARCHIVE=str(archive)), check=True)
     print(f"Verified downloaded {archive.name}, {wheel.name} and public Go module {args.tag}.")
 
 

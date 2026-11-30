@@ -46,9 +46,9 @@ All six commands are installed from that module artifact with their documented
 executable names. The buildcheck and document generator run outside the checkout;
 the installed `frame new` creates another independent project and its real author
 tests run there. `--proxy <directory>` retains the module for local distribution.
-The script always packages committed `HEAD`; `--version` labels that candidate in
-the temporary proxy and does not check out a tag. Uncommitted changes are not
-covered.
+The script always packages committed `HEAD`. `--version` labels that candidate in
+the temporary proxy. After `npm run build`, add `--development` to use the
+installed `framedev` with an independent SDK author project.
 
 For a published release, check out its exact tag, install the Node workspace and
 build the SDK, then run:
@@ -62,7 +62,8 @@ The tag must match that checkout and the SDK manifest. The release includes
 `SHA256SUMS`. The script verifies both downloaded archives against their recorded
 digests and installs them in independent consumers. It then calls
 `scripts/go-consumer.py --public`, which uses `proxy.golang.org` and
-`sum.golang.org` with a fresh module cache. The `Published consumers` workflow
+`sum.golang.org` with a fresh module cache. The installed `framedev` runs
+against that same verified SDK tarball. The `Published consumers` workflow
 runs this path after a release is published, or for an explicitly selected tag.
 
 ## Python and development author paths
@@ -78,11 +79,11 @@ and fetching its dependencies need package-index access. Runtime tests use no
 external service. `make check` includes this gate.
 
 `make test-dev` runs the actual `framedev` command against an isolated copy of the
-browser author project, including normal edits, no-op reload, build failure,
-client-only changes, preparation failure and repair. It builds the SDK first. `make example` includes
-the same path after the original process conformance checks. A Node Realm uses
-the public browser runtime and original Bridge; this particular test needs
-loopback TCP and Node, not a Chromium installation or a Unix socket.
+browser author project with an installed SDK tarball. It includes lockfile and
+client edits, saves during a build, no-op reload, build failure, preparation
+failure and repair. `make example` includes the same path after the process
+conformance checks. The development workflow needs Node 24+, the npm registry
+for build dependencies, and loopback TCP for the original Browser Bridge.
 
 `go test -race ./remote` uses real loopback TLS with test certificates. It covers
 both directions of the original process wire, authenticated target admission,

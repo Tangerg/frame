@@ -1,34 +1,86 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
+  appendFile,
+  copyFile,
   cp,
   mkdtemp,
   readFile,
   rm,
-  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createServer } from "node:http";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import test from "node:test";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const directory = fileURLToPath(new URL(".", import.meta.url));
+const execute = promisify(execFile);
+const readJSON = async (path) => JSON.parse(await readFile(path, "utf8"));
+
+async function installAuthor(work) {
+  const author = join(work, "author");
+  await cp(join(root, "examples", "authoring", "browser"), author, {
+    recursive: true,
+    filter: (path) => !["dist", "node_modules"].includes(basename(path)),
+  });
+  const archive = process.env.FRAME_DEV_SDK_ARCHIVE
+    ? resolve(process.env.FRAME_DEV_SDK_ARCHIVE)
+    : await packSDK(work);
+  const manifestPath = join(author, "package.json");
+  const manifest = await readJSON(manifestPath);
+  const version = manifest.dependencies["@frame/sdk"];
+  const repositoryLock = await readJSON(join(root, "package-lock.json"));
+  manifest.dependencies["@frame/sdk"] = "file:" + archive;
+  manifest.devDependencies = Object.fromEntries(
+    ["typescript", "vite"].map((name) => [
+      name,
+      repositoryLock.packages["node_modules/" + name].version,
+    ]),
+  );
+  await writeFile(manifestPath, JSON.stringify(manifest));
+  await execute("npm", ["install", "--no-audit", "--no-fund"], { cwd: author });
+  const lockfile = join(author, "package-lock.json");
+  const pinned = (await readJSON(lockfile)).packages["node_modules/@frame/sdk"];
+  const digest = createHash("sha512").update(await readFile(archive));
+  assert.equal(pinned.version, version);
+  assert.equal(pinned.integrity, "sha512-" + digest.digest("base64"));
+  return author;
+}
+
+async function packSDK(work) {
+  const { stdout } = await execute(
+    "npm",
+    ["pack", "--json", "--ignore-scripts", "--pack-destination", work],
+    { cwd: join(root, "sdk") },
+  );
+  const [packed] = JSON.parse(stdout);
+  return join(work, packed.filename);
+}
 
 test(
-  "file changes complete the real controlled author development loop",
+  "an independent packed SDK author completes the controlled development loop",
   { timeout: 120000 },
   async (t) => {
     const work = await mkdtemp(join(tmpdir(), "frame-development-workflow-"));
     t.after(() => rm(work, { recursive: true, force: true }));
     let dependencyAvailable = false;
     let holdPreview = false;
+    let holdBuild = false;
     const blockedPreviews = [];
+    const blockedBuilds = [];
     const dependency = createServer((request, response) => {
+      if (request.url === "/build") {
+        if (holdBuild) blockedBuilds.push(response);
+        else response.end();
+        return;
+      }
       if (request.url === "/preview") {
         if (holdPreview) {
           blockedPreviews.push(response);
@@ -61,29 +113,23 @@ test(
       const [code] = await once(build, "exit");
       assert.equal(code, 0, "build the actual development Host");
     }
-    const author = join(work, "author");
-    await cp(join(root, "examples", "authoring", "browser"), author, {
-      recursive: true,
-      filter: (path) => !["dist", "node_modules"].includes(basename(path)),
-    });
-    await symlink(
-      join(root, "node_modules"),
-      join(work, "node_modules"),
-      "dir",
+    const author = await installAuthor(work);
+    await copyFile(
+      join(directory, "contracts.generated.ts"),
+      join(work, "contracts.generated.ts"),
+    );
+    const realm = join(work, "realm.mjs");
+    await copyFile(join(directory, "realm.mjs"), realm);
+    await appendFile(
+      join(author, "build.mjs"),
+      `\nawait fetch(${JSON.stringify(dependencyOrigin + "/build")});\n`,
     );
     const sourcePath = join(author, "src", "plugins.ts");
     const original = await readFile(sourcePath, "utf8");
     const host = spawn(
       binary,
-      [
-        "-author",
-        author,
-        "-realm",
-        join(directory, "realm.mjs"),
-        "-state",
-        join(work, "state"),
-      ],
-      { stdio: ["pipe", "pipe", "pipe"] },
+      ["-author", ".", "-realm", realm, "-state", join(work, "state")],
+      { cwd: author, stdio: ["pipe", "pipe", "pipe"] },
     );
     const exited = once(host, "exit");
     let diagnostics = "";
@@ -109,11 +155,18 @@ test(
     try {
       const first = await terminal("callable");
       assert.equal(first.operation.preview.document.title, "Public author");
+      assert.match(first.operation.observedInputs, /^[\da-f]{64}$/);
+      assert.match(first.operation.clientDigest, /^[\da-f]{64}$/);
 
       let after = events.length;
       command("reload");
       const same = await terminal("unchanged", after);
       assert.equal(same.operation.release, first.operation.release);
+      assert.equal(
+        same.operation.observedInputs,
+        first.operation.observedInputs,
+      );
+      assert.equal(same.operation.clientDigest, first.operation.clientDigest);
       assert.equal(same.operation.originalInstances, undefined);
       assert.equal(
         events
@@ -127,6 +180,19 @@ test(
       );
 
       after = events.length;
+      await appendFile(join(author, "package-lock.json"), "\n");
+      const lockEdit = await terminal("unchanged", after);
+      assert.notEqual(
+        lockEdit.operation.observedInputs,
+        same.operation.observedInputs,
+      );
+      assert.equal(lockEdit.operation.release, same.operation.release);
+      assert.equal(
+        lockEdit.operation.clientDigest,
+        same.operation.clientDigest,
+      );
+
+      after = events.length;
       const clientPath = join(author, "src", "client.ts");
       const client = await readFile(clientPath, "utf8");
       const adjusted = client.replace(
@@ -137,6 +203,10 @@ test(
       await writeFile(clientPath, adjusted);
       const clientReload = await terminal("callable", after);
       assert.equal(clientReload.operation.release, first.operation.release);
+      assert.notEqual(
+        clientReload.operation.clientDigest,
+        first.operation.clientDigest,
+      );
       assert.equal(clientReload.operation.originalInstances, undefined);
       assert.ok(clientReload.operation.originalRealm);
       assert.equal(
@@ -160,13 +230,33 @@ test(
         'title: "Reloaded " + title,\n        html:',
       );
       assert.notEqual(updated, original);
+      holdBuild = true;
+      await writeFile(
+        sourcePath,
+        updated.replace('"Reloaded "', '"First saved "'),
+      );
+      const originalBuild = await until(
+        () => blockedBuilds[0],
+        () => diagnostics,
+      );
       await writeFile(sourcePath, updated);
-      const second = await terminal("callable", after);
+      holdBuild = false;
+      originalBuild.end();
+      const firstSave = await terminal("callable", after);
+      assert.equal(
+        firstSave.operation.preview.document.title,
+        "First saved Public author",
+      );
+      const second = await terminal("callable", events.indexOf(firstSave) + 1);
       assert.equal(
         second.operation.preview.document.title,
         "Reloaded Public author",
       );
       assert.notEqual(second.operation.release, first.operation.release);
+      assert.notEqual(
+        second.operation.observedInputs,
+        firstSave.operation.observedInputs,
+      );
       assert.equal(second.operation.originalInstances.length, 3);
       assert.notEqual(
         second.operation.originalRealm,
@@ -274,7 +364,8 @@ test(
       assert.equal(events.at(-1).kind, "closed");
       completed = true;
     } finally {
-      for (const response of blockedPreviews) response.end();
+      for (const response of [...blockedPreviews, ...blockedBuilds])
+        response.end();
       if (!completed && host.exitCode === null) {
         host.kill("SIGKILL");
         await exited;

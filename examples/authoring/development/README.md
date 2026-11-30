@@ -34,6 +34,7 @@ The command accepts these optional flags:
 | Flag                  | Meaning                                                                                                                                          |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `-author <directory>` | A copy of the existing browser author package, including `src`, `package.json`, `tsconfig.json` and `build.mjs`.                                 |
+| `-lockfile <path>`    | The npm lockfile used to install the build dependencies. Defaults to `package-lock.json` in the working directory.                              |
 | `-realm <path>`       | The trusted application Realm program; defaults to `examples/authoring/development/realm.mjs`. Keep its generated contract projection beside it. |
 | `-state <directory>`  | An empty private directory for this session's SQLite authority. Existing session recovery is outside this example.                               |
 | `-once`               | Build, prepare, run one conversion, release the original Realm and Host, then exit.                                                              |
@@ -51,13 +52,16 @@ While watching, type a command followed by Enter:
 | `query`  | Run one fresh read-only conversion on the current client. A pending conversion or update refuses another query.                                           |
 | `quit`   | Join the current operation, original client cleanup, original child process, Host, HTTP server and Store. Ctrl-C and SIGTERM use the same path.           |
 
-The watcher hashes `src`, `build.mjs`, `package.json` and `tsconfig.json`, excluding
-build output. It polls every 300 ms. Edits during a build are observed again after
-that operation ends. It never replays application commands because of a save,
-disconnection or failed acknowledgement. The only automatic business action is
-the read-only document conversion. A client-only edit restarts the Realm with
-the existing installation release. Restart the development Host to change the
-trusted Realm program.
+The watcher hashes `src`, `build.mjs`, `package.json`, `tsconfig.json` and the
+selected npm lockfile. It polls every 300 ms and observes edits during a build
+again after that operation ends. The operation's `observedInputs` digest names
+what it read before dispatch. `release` names the captured plugin declaration
+and module, and `clientDigest` names the client read from the same private output
+directory. The build reads live source and installed npm dependencies, so those
+output digests do not attest to a reproducible build. A client-only edit restarts
+the Realm with the existing installation release. The automatic readiness check
+is a read-only conversion. Restart the development Host to change the trusted
+Realm program.
 
 ## Ownership and update sequence
 
@@ -131,17 +135,18 @@ GOWORK=off go test -race ./cmd/framedev
 GOWORK=off node --test examples/authoring/development/workflow.test.mjs
 ```
 
-The second command builds `framedev` into a temporary directory unless
-`FRAME_DEV_BINARY` supplies an already built executable. It copies the author
-package before editing, so it never changes the developer's source. It exercises
-initial invocation, no-op, client-only replacement and build failure preserving old
-output, a saved edit producing new output, failed preparation without success,
-repair through a fresh Realm (including dependency recovery without changing
-the installed release) and confirmed shutdown during a blocked conversion. The
-Go tests cover a cancelled observer joining the same pending operation, an independent update
-during build rejecting the stale expected record, retained shared-provider
-ownership, immutable artifact delivery, and a real child that acknowledges
-cleanup before returning a nonzero exit status.
+The workflow copies the author source and Realm program to a temporary directory.
+It installs a real SDK tarball and the build tools there, then verifies the
+lockfile pins those SDK bytes. It exercises lockfile and client-only changes,
+build failure preserving old output, a second save while a build is running,
+failed preparation, repair and confirmed shutdown during a blocked conversion.
+The Go tests also cover an independent update during build, immutable module
+delivery and a real child acknowledging cleanup before a diagnostic exit.
+
+`make test-dev` qualifies the working tree. To exercise a command installed
+from the committed module artifact, build the SDK and run
+`python3 scripts/go-consumer.py --development`. For a published release the
+artifact check supplies the checksum-verified SDK tarball to that same workflow.
 
 Regenerate the application wire projection after changing its Go DTOs:
 

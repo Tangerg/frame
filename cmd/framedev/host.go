@@ -43,14 +43,14 @@ type development struct {
 }
 
 type options struct {
-	author, state, node, npm, realmScript string
-	diagnostics                           io.Writer
-	emit                                  func(event)
+	build             authorBuild
+	node, realmScript string
+	emit              func(event)
 }
 
 func openDevelopment(config options) (_ *development, returned error) {
 	admission := framehost.NewAdmission()
-	store, err := sqlite.Open(context.Background(), sqlite.Config{Path: filepath.Join(config.state, "development.db"), Admission: admission})
+	store, err := sqlite.Open(context.Background(), sqlite.Config{Path: filepath.Join(config.build.state, "development.db"), Admission: admission})
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +90,7 @@ func openDevelopment(config options) (_ *development, returned error) {
 		}
 	}()
 	origin := "http://" + listener.Addr().String()
-	d := &development{host: host, store: store, build: authorBuild{directory: config.author, state: config.state, npm: config.npm, diagnostics: config.diagnostics}, node: config.node, realmScript: config.realmScript, origin: origin, emit: config.emit, served: make(chan struct{})}
+	d := &development{host: host, store: store, build: config.build, node: config.node, realmScript: config.realmScript, origin: origin, emit: config.emit, served: make(chan struct{})}
 	modules := browserauthor.NewModuleSource(installationID, d.currentArtifact)
 	bridge, err := browser.NewBridge(browser.BridgeConfig{Host: host, Store: store, Source: modules, Points: []framehost.ContractRef{contracts.Converters.Ref(), contracts.Validators.Ref()}, PublicConfiguration: func(context.Context, framehost.Setup) ([]byte, error) {
 		return json.Marshal(browserauthor.SourceConfiguration{DocumentBase: origin + "/documents/"})

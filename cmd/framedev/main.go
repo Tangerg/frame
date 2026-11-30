@@ -39,6 +39,7 @@ func run(args []string) error {
 	flags := flag.NewFlagSet("framedev", flag.ContinueOnError)
 	generate := flags.String("generate", "", "write the development application wire projection")
 	author := flags.String("author", "examples/authoring/browser", "public browser author package directory")
+	lockfile := flags.String("lockfile", "package-lock.json", "npm lockfile used to install the author build dependencies")
 	realm := flags.String("realm", "examples/authoring/development/realm.mjs", "development application Realm program")
 	state := flags.String("state", "", "empty private state directory (default: a new temporary directory)")
 	once := flags.Bool("once", false, "build, prepare, query and close once")
@@ -70,7 +71,12 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	revision, err := sourceRevision(authorPath)
+	lockfilePath, err := filepath.Abs(*lockfile)
+	if err != nil {
+		return err
+	}
+	build := authorBuild{directory: authorPath, lockfile: lockfilePath, npm: npm, diagnostics: os.Stderr}
+	observed, err := build.observedInputs()
 	if err != nil {
 		return err
 	}
@@ -81,6 +87,7 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	build.state = statePath
 	var writes sync.Mutex
 	emit := func(value event) {
 		writes.Lock()
@@ -89,14 +96,14 @@ func run(args []string) error {
 			fmt.Fprintln(os.Stderr, err)
 		}
 	}
-	d, err := openDevelopment(options{author: authorPath, state: statePath, node: node, npm: npm, realmScript: realmPath, diagnostics: os.Stderr, emit: emit})
+	d, err := openDevelopment(options{build: build, node: node, realmScript: realmPath, emit: emit})
 	if err != nil {
 		if *state == "" {
 			err = errors.Join(err, os.RemoveAll(statePath))
 		}
 		return err
 	}
-	operation, _, err := d.reload()
+	operation, err := d.reload(observed, requestedReload)
 	if err != nil {
 		return err
 	}
@@ -106,7 +113,7 @@ func run(args []string) error {
 	watching, stopWatch := context.WithCancel(context.Background())
 	defer stopWatch()
 	if !*once {
-		go d.watch(watching, revision)
+		go d.watch(watching)
 	}
 	commands := make(chan string)
 	if !*once {
@@ -137,7 +144,11 @@ func run(args []string) error {
 				emit(d.status())
 				continue
 			case "reload":
-				if _, _, err := d.reload(); err != nil {
+				revision, err := d.build.observedInputs()
+				if err == nil {
+					_, err = d.reload(revision, requestedReload)
+				}
+				if err != nil {
 					emit(event{Kind: "error", Error: err.Error()})
 				}
 				continue

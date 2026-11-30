@@ -19,6 +19,7 @@ def main() -> None:
     parser.add_argument("--proxy", type=Path, help="retain unpublished module distribution here")
     parser.add_argument("--version", help="Go module version to verify (defaults to the committed SDK version)")
     parser.add_argument("--public", action="store_true", help="consume the tag through proxy.golang.org with checksum verification")
+    parser.add_argument("--development", action="store_true", help="exercise the installed framedev with an independent packed SDK author project")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     commit = git(root, "rev-parse", "HEAD")
@@ -86,6 +87,9 @@ def main() -> None:
         subprocess.run([str(binaries / "frame"), "new", "--out", str(scaffold), "--module", "example.org/authored",
                         "--version", version], cwd=consumer, env=command_env, check=True)
         subprocess.run(["go", "test", "-mod=mod", "-count=1", "./..."], cwd=scaffold, env=env, check=True)
+        if args.development:
+            subprocess.run(["node", "--test", str(root / "examples/authoring/development/workflow.test.mjs")],
+                           cwd=consumer, env=dict(env, FRAME_DEV_BINARY=str(binaries / "framedev")), check=True)
         origin = "public proxy" if args.public else f"committed candidate {commit[:12]}"
         print(f"Verified {module}@{version} from {origin} with an external host and installed commands, including the native author project created by frame new.")
 

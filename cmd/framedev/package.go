@@ -44,6 +44,7 @@ func captureCandidate(directory string) (candidate, error) {
 
 type authorBuild struct {
 	directory   string
+	lockfile    string
 	state       string
 	npm         string
 	diagnostics io.Writer
@@ -74,10 +75,17 @@ func (b authorBuild) build(ctx context.Context) (_ candidate, returned error) {
 }
 
 // Only author inputs trigger builds. Generated output cannot feed the watch loop.
-func sourceRevision(directory string) (value.Digest, error) {
+func (b authorBuild) observedInputs() (value.Digest, error) {
 	digest := sha256.New()
-	for _, name := range []string{"src", "build.mjs", "package.json", "tsconfig.json"} {
-		err := filepath.WalkDir(filepath.Join(directory, name), func(path string, entry fs.DirEntry, err error) error {
+	inputs := []string{
+		filepath.Join(b.directory, "src"),
+		filepath.Join(b.directory, "build.mjs"),
+		filepath.Join(b.directory, "package.json"),
+		filepath.Join(b.directory, "tsconfig.json"),
+		b.lockfile,
+	}
+	for _, input := range inputs {
+		err := filepath.WalkDir(input, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
@@ -88,7 +96,7 @@ func sourceRevision(directory string) (value.Digest, error) {
 			if err != nil {
 				return err
 			}
-			relative, err := filepath.Rel(directory, path)
+			relative, err := filepath.Rel(b.directory, path)
 			if err != nil {
 				return err
 			}
@@ -97,7 +105,7 @@ func sourceRevision(directory string) (value.Digest, error) {
 			return nil
 		})
 		if err != nil {
-			return value.Digest{}, err
+			return value.Digest{}, fmt.Errorf("observe author input %s: %w", input, err)
 		}
 	}
 	return value.DigestOf([sha256.Size]byte(digest.Sum(nil))), nil

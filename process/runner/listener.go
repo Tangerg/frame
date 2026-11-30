@@ -4,12 +4,9 @@ import (
 	"context"
 	"errors"
 	"net"
-	"os"
 	"path/filepath"
-	"runtime"
 
 	"github.com/Tangerg/frame"
-	"github.com/Tangerg/frame/internal/localfile"
 	framevalue "github.com/Tangerg/frame/value"
 )
 
@@ -17,16 +14,16 @@ import (
 // cannot unlink by pathname after that authority has passed to another Server.
 type controlListener struct {
 	owner    *Server
-	socket   *net.UnixListener
-	file     os.FileInfo
+	endpoint net.Listener
+	verify   func() error
 	closed   bool
 	closeErr error
 	cancel   context.CancelFunc
 	served   chan struct{}
 }
 
-func (l *controlListener) Accept() (net.Conn, error) { return l.socket.Accept() }
-func (l *controlListener) Addr() net.Addr            { return l.socket.Addr() }
+func (l *controlListener) Accept() (net.Conn, error) { return l.endpoint.Accept() }
+func (l *controlListener) Addr() net.Addr            { return l.endpoint.Addr() }
 
 func (l *controlListener) Close() error {
 	l.owner.mu.Lock()
@@ -42,17 +39,7 @@ func (l *controlListener) close() error {
 	if l.cancel != nil {
 		l.cancel()
 	}
-	l.closeErr = l.socket.Close()
-	path := l.socket.Addr().String()
-	name := filepath.Base(path)
-	info, err := l.owner.directory.Lstat(name)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-	case err != nil:
-		l.closeErr = errors.Join(l.closeErr, err)
-	case os.SameFile(l.file, info):
-		l.closeErr = errors.Join(l.closeErr, l.owner.directory.Remove(name))
-	}
+	l.closeErr = l.endpoint.Close()
 	return l.closeErr
 }
 
@@ -94,42 +81,15 @@ func (s *Server) Listen(socket string) (net.Listener, error) {
 	if err := s.verifyDirectory(); err != nil {
 		return nil, err
 	}
-	name := filepath.Base(socket)
-	if info, err := s.directory.Lstat(name); err == nil {
-		if info.Mode()&os.ModeSocket == 0 {
-			return nil, errors.New("runner: control path is not a socket")
-		}
-		if err := s.directory.Remove(name); err != nil {
-			return nil, err
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
+	listener, verify, err := listenControl(s.directory, socket)
 	if err != nil {
 		return nil, err
 	}
-	listener.SetUnlinkOnClose(false)
+	owned := &controlListener{owner: s, endpoint: listener, verify: verify}
 	if err := s.verifyDirectory(); err != nil {
-		_ = listener.Close()
-		return nil, err
+		return nil, errors.Join(err, owned.close())
 	}
-	if runtime.GOOS == "windows" {
-		err = verifyAuthorityPath(socket)
-	} else {
-		err = s.directory.Chmod(name, localfile.PrivateFileMode)
-	}
-	if err != nil {
-		_ = listener.Close()
-		_ = s.directory.Remove(name)
-		return nil, err
-	}
-	info, err := s.directory.Lstat(name)
-	if err != nil {
-		_ = listener.Close()
-		return nil, err
-	}
-	s.listener = &controlListener{owner: s, socket: listener, file: info}
+	s.listener = owned
 	return s.listener, nil
 }
 
@@ -149,19 +109,12 @@ func (s *Server) admitServe(ctx context.Context, listener net.Listener) (context
 	if err := s.verifyDirectory(); err != nil {
 		return nil, nil, err
 	}
-	info, err := s.directory.Lstat(filepath.Base(owned.socket.Addr().String()))
-	if err != nil {
-		return nil, nil, err
-	}
-	if !os.SameFile(owned.file, info) {
-		return nil, nil, ErrConflict
-	}
-	if info.Mode()&os.ModeSocket == 0 || info.Mode().Perm()&nonOwnerSocketPermissions != 0 {
-		return nil, nil, errors.New("runner: listener must be a private Unix socket")
+	if owned.verify != nil {
+		if err := owned.verify(); err != nil {
+			return nil, nil, err
+		}
 	}
 	ctx, owned.cancel = context.WithCancel(ctx)
 	owned.served = make(chan struct{})
 	return ctx, owned, nil
 }
-
-const nonOwnerSocketPermissions os.FileMode = 0077

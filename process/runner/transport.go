@@ -8,7 +8,6 @@ import (
 	"io"
 	"net"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -215,7 +214,7 @@ func NewClient(socket string) (*Client, error) {
 func validateSocketPath(socket string) error {
 	limit := socketPathLimit()
 	if limit == 0 {
-		return fmt.Errorf("%w: runner Unix transport is unsupported on this platform", frame.ErrInvalid)
+		return fmt.Errorf("%w: runner control transport is unsupported on this platform", frame.ErrInvalid)
 	}
 	if !filepath.IsAbs(socket) || strings.ContainsRune(socket, '\x00') {
 		return fmt.Errorf("%w: runner socket path must be absolute and contain no NUL", frame.ErrInvalid)
@@ -237,13 +236,7 @@ func (c *Client) dial(ctx context.Context) (net.Conn, error) {
 	if err := verifyAuthorityPath(directory); err != nil {
 		return nil, err
 	}
-	socket := filepath.Join(directory, filepath.Base(c.socket))
-	if runtime.GOOS == "windows" {
-		if err := verifyAuthorityPath(socket); err != nil {
-			return nil, err
-		}
-	}
-	return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	return dialControl(ctx, filepath.Join(directory, filepath.Base(c.socket)))
 }
 
 func (c *Client) Identity(ctx context.Context) (Identity, error) {

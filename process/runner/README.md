@@ -22,13 +22,13 @@ cannot redirect an old runner's writes or cleanup into a new authority. A change
 directory pathname fences new creation and socket publication while the original
 child handles retain their cleanup and durable exit path. Do not move live state
 directories as an operational handoff: shutdown must release the original owner.
-On Unix the control socket has mode 0600. On Windows the NTFS directory and its
-AF_UNIX control socket grant access to the current user, Local System and local
-administrators. Keep the directory under a trusted local parent. The runner
-creates a missing final directory with a private inheritable ACL, holds the
-original directory against replacement, and
-commits journal and receipt names with write-through moves. Both implementations
-serve a local OS identity through the private socket.
+On Unix the control socket has mode 0600. Windows uses a local named pipe
+admitted to the current user. The configured socket path names the pipe from the
+physical directory identity and the final path component. A Windows client
+authenticates the owner of the original pipe handle before dispatch. Keep the
+NTFS directory under a trusted local parent. The runner creates a missing final
+directory with a private inheritable ACL, holds it against replacement, and
+commits journal and receipt names with write-through moves.
 The complete socket pathname must fit the platform's Unix address capacity.
 Daemon construction, listeners and clients refuse an overlong path explicitly
 before creating state or interpreting it as a missing authority. Configure a

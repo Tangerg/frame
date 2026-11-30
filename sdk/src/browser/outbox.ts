@@ -46,10 +46,6 @@ export class ProofOutbox {
     this.#capacity = capacity;
   }
 
-  reserved(identity: string): boolean {
-    return this.#reservations.has(identity);
-  }
-
   reserve(identity: string): void {
     if (this.#reservations.has(identity))
       throw new FrameError(

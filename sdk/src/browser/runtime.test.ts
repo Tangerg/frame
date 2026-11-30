@@ -1385,6 +1385,41 @@ describe("approved browser execution", () => {
     await f.runtime.close();
   });
 
+  it("retires a Use as soon as its proof is acknowledged during a larger flush", async () => {
+    const f = fixture({ reader });
+    const live = await f.runtime.prepare(
+      plan("a", [
+        unit("source", "reader", [{ name: "files", contract: files.ref }]),
+      ]),
+    );
+    const firstGrant = f.grant("a", live.objects);
+    const first = await f.runtime.accept(firstGrant);
+    const other = await f.runtime.accept(f.grant("a", live.objects));
+    await first.close();
+    await other.close();
+    const entered = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const prove = vi.mocked(f.control.prove).getMockImplementation()!;
+    vi.mocked(f.control.prove)
+      .mockImplementationOnce(prove)
+      .mockImplementationOnce(async (proof) => {
+        entered.resolve();
+        await resume.promise;
+        return prove(proof);
+      });
+    const flushing = f.runtime.flushProofs();
+    try {
+      await entered.promise;
+      await expect(f.runtime.accept(firstGrant)).rejects.toMatchObject({
+        code: "stale_binding",
+      });
+    } finally {
+      resume.resolve();
+      await flushing;
+      await f.runtime.close();
+    }
+  });
+
   it("validates an acquisition receipt before attaching a request to a directly accepted Use", async () => {
     const f = fixture({ reader });
     const live = await f.runtime.prepare(

@@ -881,25 +881,19 @@ export class Runtime {
     }
   }
 
-  async flushProofs(): Promise<void> {
-    try {
-      await this.#outbox.flush(this.#channel, (proof) => {
-        if (proof.scopeKind !== "execution") return;
+  flushProofs(): Promise<void> {
+    return this.#outbox.flush(this.#channel, (proof) => {
+      if (proof.scopeKind === "execution") {
         const entry = this.#executions.get(proof.execution.id);
         if (entry && sameExecution(entry.plan.execution, proof.execution))
           this.#forgetExecution(entry);
-      });
-    } finally {
-      for (const [operationId, admission] of this.#admissions) {
-        if (
-          admission.lifetime.exit?.outcome.status !== "released" ||
-          this.#outbox.reserved(admission.reservation)
-        )
-          continue;
-        this.#admissions.delete(operationId);
-        if (admission.use) this.#uses.delete(admission.use.id);
+      } else if (proof.scopeKind === "use" && proof.useId) {
+        const admission = this.#uses.get(proof.useId);
+        if (!admission) return;
+        this.#admissions.delete(admission.operationId);
+        this.#uses.delete(proof.useId);
       }
-    }
+    });
   }
 
   close(signal?: AbortSignal): Promise<readonly CloseOutcome[]> {

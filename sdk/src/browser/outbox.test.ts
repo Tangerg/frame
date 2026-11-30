@@ -53,7 +53,6 @@ describe("proof reservation ownership", () => {
         expect.objectContaining({ code: "invalid_plan" }),
       );
       expect(outbox.pending).toEqual([original]);
-      expect(outbox.reserved("scope")).toBe(true);
       expect(outbox.empty).toBe(false);
     },
   );
@@ -108,9 +107,11 @@ describe("proof reservation ownership", () => {
     const accepted = vi.fn();
     await outbox.flush(channel(), accepted);
     expect(accepted).toHaveBeenCalledExactlyOnceWith(original);
-    expect(outbox.reserved("original-scope")).toBe(false);
-    expect(outbox.reserved("other-scope")).toBe(true);
-    expect(outbox.empty).toBe(false);
+    expect(() => outbox.reserve("other-scope")).toThrow(
+      expect.objectContaining({ code: "invalid_plan" }),
+    );
+    outbox.reserve("original-scope");
+    outbox.cancelReservation("original-scope");
     outbox.cancelReservation("other-scope");
     expect(outbox.empty).toBe(true);
   });
@@ -185,7 +186,6 @@ describe("proof reservation ownership", () => {
       if (state === "recorded") outbox.record("scope", next);
       late.resolve(acknowledge(original));
       await late.promise;
-      expect(outbox.reserved("scope")).toBe(true);
       expect(outbox.empty).toBe(false);
       expect(outbox.pending).toEqual(state === "recorded" ? [next] : []);
       expect(accepted).toHaveBeenCalledExactlyOnceWith(original);

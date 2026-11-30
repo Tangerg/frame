@@ -255,19 +255,19 @@ func (h *hostState) planInstanceLocked(binding BindingSnapshot, bound UnitBindin
 	if err := h.admission.ValidateScope(installation.scope); err != nil {
 		return nil, false, err
 	}
-	snapshot, identity, err := binding.setupOf(bound.Source, unit.Declaration)
-	if err != nil {
-		return nil, false, err
-	}
 	key := instanceKey{source: bound.Source, realm: realm}
 	if current := h.instances[key]; current != nil {
-		if err := current.validateReuseLocked(identity, planned, grant); err != nil {
+		if err := current.validateReuseLocked(bound, planned, grant); err != nil {
 			return nil, false, err
 		}
 		return current, false, nil
 	}
 	if h.overlappingInstanceLocked(key) {
 		return nil, false, fmt.Errorf("%w: original unit has not proved resource release", ErrInUse)
+	}
+	snapshot, err := binding.setupOf(bound.Source, unit.Declaration)
+	if err != nil {
+		return nil, false, err
 	}
 	h.nextGeneration++
 	lifetime := h.domain.NewLifetime(context.WithoutCancel(h.lifetime.Context()))
@@ -286,7 +286,6 @@ func (h *hostState) planInstanceLocked(binding BindingSnapshot, bound UnitBindin
 		unit:          unit.Declaration.Clone(),
 		binding:       bound.Clone(),
 		snapshot:      snapshot,
-		identity:      identity,
 		configuration: bytes.Clone(installation.record.Configuration),
 		setup:         unit.Setup,
 		lifetime:      lifetime,
@@ -333,13 +332,8 @@ func (d UnitDeclaration) exportsOf(source UnitRef) []ExportRef {
 }
 
 // setupOf projects the exact graph one unit's setup depends on. The
-// consumer's selection rule belongs to its capture, never to setup identity.
-func (b BindingSnapshot) setupOf(unit UnitRef, declaration UnitDeclaration) (BindingSnapshot, framevalue.Digest, error) {
-	binding, err := b.reachable(declaration.exportsOf(unit), []UnitRef{unit})
-	if err != nil {
-		return BindingSnapshot{}, framevalue.Digest{}, err
-	}
-	binding.Selection = framevalue.Digest{}
-	identity, err := binding.Identity()
-	return binding, identity, err
+// consumer's selection rule belongs to its capture.
+func (b BindingSnapshot) setupOf(unit UnitRef, declaration UnitDeclaration) (BindingSnapshot, error) {
+	b.Selection = framevalue.Digest{}
+	return b.reachable(declaration.exportsOf(unit), []UnitRef{unit})
 }

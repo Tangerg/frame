@@ -103,7 +103,6 @@ type unitInstance struct {
 	unit          UnitDeclaration
 	binding       UnitBinding
 	snapshot      BindingSnapshot
-	identity      framevalue.Digest
 	configuration []byte
 	setup         SetupFunc
 	lifetime      frame.Lifetime
@@ -169,13 +168,13 @@ func (i *unitInstance) realizesRealm(realm RealmID) bool {
 	return true
 }
 
-// Binding identity names declarations, not physical executions. A shared
-// consumer cannot retarget its original holds to another Realm's instances.
-func (i *unitInstance) validateReuseLocked(identity framevalue.Digest, providers map[UnitRef]*unitInstance, grant ScopeGrant) error {
+// Planning checks providers before consumers. An equal local binding and the
+// same already-checked provider instances therefore retain the original graph.
+func (i *unitInstance) validateReuseLocked(binding UnitBinding, providers map[UnitRef]*unitInstance, grant ScopeGrant) error {
 	if i.startGrant.Valid() && i.startGrant != grant {
 		return ErrFenced
 	}
-	if i.identity != identity {
+	if !i.binding.equal(binding) {
 		return fmt.Errorf("%w: unit already has another setup binding", ErrInUse)
 	}
 	for _, hold := range i.providerHolds {

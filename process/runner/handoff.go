@@ -109,7 +109,7 @@ func (s *Server) AcknowledgeExit(ctx context.Context, receipt ExitReceipt) error
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
+	if s.phase == authorityClosing {
 		return ErrFenced
 	}
 	item, found, err := s.lookupAttempt(receipt.AttemptID)
@@ -131,7 +131,7 @@ func (s *Server) AcknowledgeExit(ctx context.Context, receipt ExitReceipt) error
 	delete(s.journal.Attempts, receipt.AttemptID)
 	if err := s.persist(); err != nil {
 		s.journal.Attempts[receipt.AttemptID] = item
-		s.fenced = true
+		s.requireNewEpoch()
 		return err
 	}
 	return nil

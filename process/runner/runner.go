@@ -111,10 +111,10 @@ type Identity struct {
 func (s *Server) Identity(_ context.Context) (Identity, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
+	if s.phase == authorityClosing {
 		return Identity{}, frame.ErrClosed
 	}
-	return Identity{ID: s.id, Epoch: s.journal.Epoch, Fenced: s.fenced}, nil
+	return Identity{ID: s.id, Epoch: s.journal.Epoch, Fenced: s.phase != authorityAdmitting}, nil
 }
 
 type Config struct {
@@ -144,6 +144,15 @@ const (
 	defaultMaxExecutableBytes = 512 << 20
 )
 
+type authorityPhase uint8
+
+const (
+	authorityFenced authorityPhase = iota
+	authorityFencing
+	authorityAdmitting
+	authorityClosing
+)
+
 type Server struct {
 	config               Config
 	id                   string
@@ -154,8 +163,7 @@ type Server struct {
 	processes            map[string]*process
 	terminalObservations map[string]Observation
 	listener             *controlListener
-	fenced               bool
-	closed               bool
+	phase                authorityPhase
 	closeOnce            sync.Once
 	closeRequests        chan chan error
 	closeDone            chan struct{}
@@ -190,7 +198,7 @@ func Open(config Config) (_ *Server, err error) {
 		return nil, fmt.Errorf("runner: load original journal: %w", err)
 	}
 	server := &Server{
-		config: config, id: rand.Text(), directory: directory, lock: lock, fenced: true, journal: journal,
+		config: config, id: rand.Text(), directory: directory, lock: lock, journal: journal,
 		processes: make(map[string]*process), terminalObservations: make(map[string]Observation),
 	}
 	if err := server.restoreReceipts(); err != nil {
@@ -254,25 +262,33 @@ func (s *Server) Fence(_ context.Context, epoch uint64) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || epoch < s.journal.Epoch {
+	if s.phase == authorityClosing || epoch < s.journal.Epoch {
 		return ErrFenced
 	}
 	if err := s.verifyDirectory(); err != nil {
 		return err
 	}
-	if epoch == s.journal.Epoch {
-		if s.fenced {
-			return ErrFenced
+	if epoch == s.journal.Epoch && s.phase != authorityFencing {
+		if s.phase == authorityAdmitting {
+			return nil
 		}
-		return nil
+		return ErrFenced
 	}
-	s.fenced = true
+	// Persistence can lose its acknowledgement after replacing the journal.
+	// Keep the new epoch sealed and retryable without reopening its predecessor.
+	s.phase = authorityFencing
 	s.journal.Epoch = epoch
 	if err := s.persist(); err != nil {
 		return err
 	}
-	s.fenced = false
+	s.phase = authorityAdmitting
 	return nil
+}
+
+func (s *Server) requireNewEpoch() {
+	if s.phase == authorityAdmitting {
+		s.phase = authorityFenced
+	}
 }
 
 func (s *Server) Launch(ctx context.Context, request LaunchRequest) (_ LaunchResult, err error) {
@@ -301,7 +317,7 @@ func (s *Server) Launch(ctx context.Context, request LaunchRequest) (_ LaunchRes
 		return s.failedStart(request.AttemptID, "outstanding attempt capacity reached", frame.ErrCapacity)
 	}
 	if err := s.persist(); err != nil {
-		s.fenced = true
+		s.requireNewEpoch()
 		return s.failedStart(request.AttemptID, "attempt reservation failed", err)
 	}
 	path, err := s.snapshotExecutable(request)
@@ -333,7 +349,7 @@ func (s *Server) Launch(ctx context.Context, request LaunchRequest) (_ LaunchRes
 	s.journal.Attempts[request.AttemptID] = record
 	persistErr := s.persist()
 	if persistErr != nil {
-		s.fenced = true
+		s.requireNewEpoch()
 		persistErr = errors.Join(persistErr, live.requestClose())
 	}
 	go s.wait(request.AttemptID, live, path)
@@ -346,7 +362,7 @@ func (s *Server) Launch(ctx context.Context, request LaunchRequest) (_ LaunchRes
 // admitLaunchLocked refuses a request this runner may not dispatch: another
 // runner's or epoch's attempt, a fenced authority or a replaced directory.
 func (s *Server) admitLaunchLocked(ctx context.Context, request LaunchRequest) error {
-	if s.closed || s.fenced || request.RunnerID != s.id || request.Epoch != s.journal.Epoch {
+	if s.phase != authorityAdmitting || request.RunnerID != s.id || request.Epoch != s.journal.Epoch {
 		return ErrFenced
 	}
 	if err := s.verifyDirectory(); err != nil {
@@ -516,7 +532,7 @@ func (s *Server) wait(id string, live *process, path string) {
 		delete(s.processes, id)
 	} else {
 		live.closeState = processWaitUnconfirmed
-		s.fenced = true
+		s.requireNewEpoch()
 		item.Observation.State = Unknown
 		item.Observation.ExitCode = nil
 		item.Observation.ProofID = ""
@@ -560,7 +576,7 @@ func (s *Server) publishTerminal(id string, observation Observation) (Observatio
 func (s *Server) commitTerminal(id string) (Observation, error) {
 	observation := s.terminalObservations[id]
 	if err := s.persist(); err != nil {
-		s.fenced = true
+		s.requireNewEpoch()
 		return Observation{
 			AttemptID: observation.AttemptID, Epoch: observation.Epoch, RunnerID: observation.RunnerID,
 			State: Unknown, Reason: "terminal observation is not durable",
@@ -579,7 +595,7 @@ func (s *Server) verifyDirectory() error {
 	}
 	current, err := os.Lstat(s.config.Directory)
 	if err != nil || !os.SameFile(original, current) {
-		s.fenced = true
+		s.requireNewEpoch()
 		return errors.Join(ErrFenced, err)
 	}
 	return verifyAuthorityPath(s.config.Directory)

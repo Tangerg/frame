@@ -40,8 +40,7 @@ func (s *Server) Close() error {
 	}
 	s.closeOnce.Do(func() {
 		s.mu.Lock()
-		s.closed = true
-		s.fenced = true
+		s.phase = authorityClosing
 		s.mu.Unlock()
 		s.closeRequests = make(chan chan error)
 		s.closeDone = make(chan struct{})

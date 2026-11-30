@@ -38,6 +38,41 @@ func interruptJournal(t *testing.T, server *Server) func() {
 	return restore
 }
 
+func TestUnconfirmedFenceRetriesTheSameEpoch(t *testing.T) {
+	server, client, ctx := serveFixture(t)
+	const previousEpoch, nextEpoch = 1, 2
+	if err := client.Fence(ctx, previousEpoch); err != nil {
+		t.Fatal(err)
+	}
+	identity, err := client.Identity(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := AttemptRef{AttemptID: "never-dispatched", Epoch: previousEpoch, RunnerID: identity.ID}
+	restore := interruptJournal(t, server)
+	if err := client.Fence(ctx, nextEpoch); err == nil {
+		t.Fatal("unconfirmed journal write advanced the creation fence")
+	}
+	if err := client.Fence(ctx, previousEpoch); !errors.Is(err, ErrFenced) {
+		t.Fatalf("unconfirmed fence reopened the previous epoch: %v", err)
+	}
+	if _, err := client.ProveAbsent(ctx, missing); !errors.Is(err, ErrUnknown) {
+		t.Fatalf("unconfirmed fence proved absence: %v", err)
+	}
+	restore()
+	if err := client.Fence(ctx, nextEpoch); err != nil {
+		t.Fatalf("original fence did not resume after storage recovered: %v", err)
+	}
+	proof, err := client.ProveAbsent(ctx, missing)
+	if err != nil || proof.FenceEpoch != nextEpoch || proof.Validate(missing) != nil {
+		t.Fatalf("resumed fence did not prove absence: %+v %v", proof, err)
+	}
+	committed, err := loadJournal(server.directory, server.config.MaxAttempts)
+	if err != nil || committed.Epoch != nextEpoch {
+		t.Fatalf("resumed fence did not persist its epoch: %d %v", committed.Epoch, err)
+	}
+}
+
 func TestWaitEvidenceSurvivesJournalFailureAndCompletesHandoff(t *testing.T) {
 	server, client, ctx := serveFixture(t)
 	if err := client.Fence(ctx, 1); err != nil {

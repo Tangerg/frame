@@ -187,6 +187,9 @@ original runner. It checks the exact runner identity, a synchronized fence beyon
 the attempt's epoch and ledger absence under the same lock. An earlier identity
 observation or `CloseAttempt` returning not found is not this proof. A different
 runner, an unfenced epoch or a present attempt cannot establish non-creation.
+When a new fence cannot be confirmed, creation and absence proofs stay sealed.
+Retry the same epoch with the original runner after storage recovers. A runner
+reopened from disk requires a newer epoch before admitting creation.
 
 A surviving runner can terminate and join its owned direct child after the Host
 reconnects. If the runner itself crashes, its new incarnation preserves unfinished

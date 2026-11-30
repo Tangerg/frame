@@ -114,7 +114,8 @@ func TestCapacityRefusalWithUnavailableReceiptStorageRemainsUnknown(t *testing.T
 		t.Fatalf("undurable refusal became release evidence: %+v %v", result, err)
 	}
 	original := server.terminalObservations[request.AttemptID]
-	if original.State != NotCreated || original.ProofID == "" || !server.fenced {
+	identity, err := server.Identity(t.Context())
+	if original.State != NotCreated || original.ProofID == "" || err != nil || !identity.Fenced {
 		t.Fatal("original refusal owner was lost")
 	}
 	if observed, err := server.CloseAttempt(t.Context(), request.AttemptRef); !errors.Is(err, ErrUnknown) || observed.ProofID != "" {

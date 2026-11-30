@@ -173,7 +173,7 @@ func (s *Server) attachableProcess(ref AttemptRef) (*process, error) {
 	if err := ref.Validate(); err != nil {
 		return nil, err
 	}
-	if s.closed {
+	if s.phase == authorityClosing {
 		return nil, frame.ErrClosed
 	}
 	item, exists, err := s.lookupAttempt(ref.AttemptID)

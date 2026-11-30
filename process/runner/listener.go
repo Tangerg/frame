@@ -72,7 +72,7 @@ func (s *Server) Listen(socket string) (net.Listener, error) {
 	socket = filepath.Join(directory, filepath.Base(socket))
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || s.lock == nil {
+	if s.phase == authorityClosing {
 		return nil, frame.ErrClosed
 	}
 	if s.listener != nil && !s.listener.released() {
@@ -100,7 +100,7 @@ func (s *Server) admitServe(ctx context.Context, listener net.Listener) (context
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || owned.closed {
+	if s.phase == authorityClosing || owned.closed {
 		return nil, nil, frame.ErrClosed
 	}
 	if owned != s.listener || owned.served != nil {

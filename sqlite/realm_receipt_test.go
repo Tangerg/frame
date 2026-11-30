@@ -136,8 +136,8 @@ func TestRealmCredentialsShareTheHistoryBudgetAndSurviveEpochRotation(t *testing
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	if err := store.RegisterRealm(t.Context(), credential); err != nil {
-		t.Fatal(err)
+	if state, err := store.RegisterRealm(t.Context(), credential); state != framehost.Committed || err != nil {
+		t.Fatalf("registration: %s, %v", state, err)
 	}
 	reservation, err := store.ReserveRealmReceipt(t.Context(), "reply", value.Hash([]byte("reply")), 3)
 	if err != nil {
@@ -146,13 +146,13 @@ func TestRealmCredentialsShareTheHistoryBudgetAndSurviveEpochRotation(t *testing
 	if err := reservation.Record(t.Context(), []byte("yes")); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RegisterRealm(t.Context(), credential); err != nil {
-		t.Fatalf("lost OpenRealm acknowledgement could not resume at capacity: %v", err)
+	if state, err := store.RegisterRealm(t.Context(), credential); state != framehost.Committed || err != nil {
+		t.Fatalf("lost OpenRealm acknowledgement could not resume at capacity: %s, %v", state, err)
 	}
 	second := credential
 	second.ID, second.OperationID = "other", "another"
-	if err := store.RegisterRealm(t.Context(), second); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("new credential escaped the shared budget: %v", err)
+	if state, err := store.RegisterRealm(t.Context(), second); state != framehost.NotCommitted || !errors.Is(err, frame.ErrCapacity) {
+		t.Fatalf("new credential escaped the shared budget: %s, %v", state, err)
 	}
 	if _, err := store.RealmOperation(t.Context(), second.OperationID); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("rejected credential was retained: %v", err)
@@ -175,8 +175,8 @@ func TestRealmCredentialsShareTheHistoryBudgetAndSurviveEpochRotation(t *testing
 	if _, err := store.ReserveRealmReceipt(t.Context(), "reply", value.Hash([]byte("reply")), 3); err != nil {
 		t.Fatalf("epoch rotation did not reclaim live-authority receipts: %v", err)
 	}
-	if err := store.RegisterRealm(t.Context(), second); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("old credentials stopped counting after rotation: %v", err)
+	if state, err := store.RegisterRealm(t.Context(), second); state != framehost.NotCommitted || !errors.Is(err, frame.ErrCapacity) {
+		t.Fatalf("old credentials stopped counting after rotation: %s, %v", state, err)
 	}
 }
 

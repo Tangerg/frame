@@ -307,6 +307,11 @@ row; no independently mutable memory counter or quota ledger decides admission.
 This is a retained-payload budget, not a limit on SQLite pages, WAL files,
 application tables or execution-protection evidence.
 
+`RegisterRealm` returns the transaction's `host.CommitState` alongside its
+error. After an indeterminate commit, `RealmOperation` resolves the original
+immutable credential by its opening operation ID. A Bridge with a reserved
+Realm slot retains it until that original opening is confirmed or refused.
+
 `ReserveRealmReceipt` fixes the original request digest and returns a
 `ReceiptReservation` before a caller starts the operation. Reusing an identity
 for a different request conflicts even before the first reply exists.

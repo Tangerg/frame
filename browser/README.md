@@ -50,10 +50,12 @@ on the JavaScript implementation. Native objects remain in their original Realm.
 Bootstrap callers create an operation ID and a random resume token before
 calling `OpenRealm`. The operation-to-Realm mapping and only a credential
 verifier are durable. A lost response can recover that original Realm without
-creating another one. `ResumeRealm` after Host reconstruction grants cleanup
-authority only. The trusted in-process `Credentials` projection lets application
-composition reuse the original session without a second Realm registry; it is
-not exposed through `Handler`.
+creating another one. If registration's commit is unconfirmed, the current
+Bridge retains the original admission slot until that opening can be confirmed
+on replay. Replaying a sealed Realm or authenticating after Host reconstruction
+grants cleanup authority only. The trusted in-process `Credentials` projection
+lets application composition reuse the original session without a second Realm
+registry. It is absent from `Handler`.
 Realm identity encodes both components independently. Its bounded `HostRealm`
 affinity is a digest of that exact tuple, and credential authentication uses the
 same encoding. Punctuation and individually maximal valid names cannot merge

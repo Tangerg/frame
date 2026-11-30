@@ -56,7 +56,7 @@ func openReceiptBridge(t *testing.T) receiptBridge {
 	if err := host.Register(point); err != nil {
 		t.Fatal(err)
 	}
-	bridge, err := browser.NewBridge(browser.BridgeConfig{Host: host, Store: store, Source: receiptModules{}, Points: []framehost.ContractRef{point.Ref()}, MaxPending: 1})
+	bridge, err := browser.NewBridge(browser.BridgeConfig{Host: host, Store: store, Source: receiptModules{}, Points: []framehost.ContractRef{point.Ref()}, MaxPending: 1, MaxRealms: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,6 +65,80 @@ func openReceiptBridge(t *testing.T) receiptBridge {
 		t.Fatal(err)
 	}
 	return receiptBridge{store, bridge, credentials, point.Ref()}
+}
+
+func TestOpenRealmReplaysItsResidentAfterCommitAcknowledgementLoss(t *testing.T) {
+	e := openReceiptBridge(t)
+	lost := errors.New("realm registration acknowledgement lost")
+	var registered, interrupted atomic.Bool
+	sqlite.InstallRealmReceiptFault(t, e.store, nil, func(statement string) error {
+		if strings.HasPrefix(statement, "INSERT INTO frame_realms") {
+			registered.Store(true)
+		}
+		if statement == "COMMIT" && registered.Load() && interrupted.CompareAndSwap(false, true) {
+			return lost
+		}
+		return nil
+	})
+	const operationID = "interrupted-opening"
+	const resumeToken = "fedcba9876543210fedcba9876543210"
+	if _, err := e.bridge.OpenRealm(t.Context(), operationID, resumeToken); !errors.Is(err, lost) || !errors.Is(err, sqlite.ErrIndeterminate) {
+		t.Fatalf("original registration failure was lost: %v", err)
+	}
+	if _, err := e.bridge.OpenRealm(t.Context(), "other-opening", resumeToken); !errors.Is(err, frame.ErrCapacity) {
+		t.Fatalf("unconfirmed opening lost its reserved slot: %v", err)
+	}
+	if _, err := e.bridge.OpenRealm(t.Context(), operationID, strings.Repeat("x", len(resumeToken))); !errors.Is(err, framehost.ErrFenced) {
+		t.Fatalf("another credential settled the original opening: %v", err)
+	}
+	stored, err := e.store.RealmOperation(t.Context(), operationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credentials, err := e.bridge.OpenRealm(t.Context(), operationID, resumeToken)
+	if err != nil || credentials.Realm != (browser.Realm{ID: stored.ID, Epoch: stored.Epoch}) {
+		t.Fatalf("retry lost the original Realm: %+v, %v", credentials.Realm, err)
+	}
+	if _, err := e.bridge.Snapshot(t.Context(), credentials.Token, browser.SnapshotRequest{OperationID: "live-capture", Points: []string{e.point.Name}}); err != nil {
+		t.Fatalf("original Realm could not admit work after replay: %v", err)
+	}
+	if err := e.bridge.SealRealm(t.Context(), credentials.Token); err != nil {
+		t.Fatal(err)
+	}
+	credentials, err = e.bridge.OpenRealm(t.Context(), operationID, resumeToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.bridge.Snapshot(t.Context(), credentials.Token, browser.SnapshotRequest{OperationID: "sealed-capture", Points: []string{e.point.Name}}); !errors.Is(err, framehost.ErrFenced) {
+		t.Fatalf("retry reopened the sealed Realm: %v", err)
+	}
+	if _, err := e.bridge.OpenRealm(t.Context(), "other-opening", resumeToken); err != nil {
+		t.Fatalf("sealed Realm retained the original slot: %v", err)
+	}
+}
+
+func TestOpenRealmReleasesItsSlotAfterConfirmedRollback(t *testing.T) {
+	e := openReceiptBridge(t)
+	refusal := errors.New("realm registration could not commit")
+	var registered, interrupted atomic.Bool
+	sqlite.InstallRealmReceiptFault(t, e.store, func(statement string) error {
+		if statement == "COMMIT" && registered.Load() && interrupted.CompareAndSwap(false, true) {
+			return refusal
+		}
+		return nil
+	}, func(statement string) error {
+		if strings.HasPrefix(statement, "INSERT INTO frame_realms") {
+			registered.Store(true)
+		}
+		return nil
+	})
+	const resumeToken = "fedcba9876543210fedcba9876543210"
+	if _, err := e.bridge.OpenRealm(t.Context(), "rolled-back-opening", resumeToken); !errors.Is(err, refusal) || errors.Is(err, sqlite.ErrIndeterminate) {
+		t.Fatalf("confirmed rollback was not reported: %v", err)
+	}
+	if _, err := e.bridge.OpenRealm(t.Context(), "other-opening", resumeToken); err != nil {
+		t.Fatalf("confirmed rollback retained the original slot: %v", err)
+	}
 }
 
 func TestArchivedSnapshotCanBeObservedWithoutTheWriteSlot(t *testing.T) {

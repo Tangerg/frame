@@ -27,7 +27,7 @@ func TestResumedRealmPreservesItsExactBoundedIdentity(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 			const resumeToken = "0123456789abcdef0123456789abcdef"
-			if err := e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: test.realm.ID, Epoch: test.realm.Epoch, OperationID: "original-realm", ResumeVerifier: value.Hash([]byte(resumeToken))}); err != nil {
+			if _, err := e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: test.realm.ID, Epoch: test.realm.Epoch, OperationID: "original-realm", ResumeVerifier: value.Hash([]byte(resumeToken))}); err != nil {
 				t.Fatal(err)
 			}
 			credentials, err := e.bridge.ResumeRealm(e.ctx, test.realm, resumeToken)
@@ -50,7 +50,7 @@ func TestRealmComponentsCannotAliasAnotherRealmsExecutionProof(t *testing.T) {
 	original := browser.Realm{ID: "realm:epoch", Epoch: "generation"}
 	foreign := browser.Realm{ID: "realm", Epoch: "epoch:generation"}
 	const resumeToken = "0123456789abcdef0123456789abcdef"
-	if err := e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: foreign.ID, Epoch: foreign.Epoch, OperationID: "foreign-realm", ResumeVerifier: value.Hash([]byte(resumeToken))}); err != nil {
+	if _, err := e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: foreign.ID, Epoch: foreign.Epoch, OperationID: "foreign-realm", ResumeVerifier: value.Hash([]byte(resumeToken))}); err != nil {
 		t.Fatal(err)
 	}
 	credentials, err := e.bridge.ResumeRealm(e.ctx, foreign, resumeToken)
@@ -77,7 +77,7 @@ func TestRealmComponentsCannotAliasAnotherRealmsExecutionProof(t *testing.T) {
 	if record, err := e.store.Attempt(e.ctx, attempt.ID); err != nil || record.State != sqlite.AttemptApproved {
 		t.Fatalf("foreign proof changed original protection: %+v, %v", record, err)
 	}
-	if err := e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: original.ID, Epoch: original.Epoch, OperationID: "original-realm", ResumeVerifier: value.Hash([]byte(resumeToken))}); err != nil {
+	if _, err := e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: original.ID, Epoch: original.Epoch, OperationID: "original-realm", ResumeVerifier: value.Hash([]byte(resumeToken))}); err != nil {
 		t.Fatal(err)
 	}
 	owner, err := e.bridge.ResumeRealm(e.ctx, original, resumeToken)

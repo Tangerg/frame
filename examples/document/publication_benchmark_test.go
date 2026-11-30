@@ -13,12 +13,6 @@ import (
 func BenchmarkPublicationArtifact(b *testing.B) {
 	for _, size := range []int{64 << 10, 2 << 20} {
 		b.Run(strconv.Itoa(size), func(b *testing.B) {
-			ctx := b.Context()
-			store, err := OpenPublicationStore(b.TempDir())
-			if err != nil {
-				b.Fatal(err)
-			}
-			defer store.Close()
 			html := strings.Repeat("a", size)
 			want := PublicationReceipt{Digest: value.Hash([]byte(html)), Bytes: int64(size)}
 			id := value.Hash([]byte("publication benchmark"))
@@ -35,6 +29,8 @@ func BenchmarkPublicationArtifact(b *testing.B) {
 				b.Fatal("publication did not move the oversized bytes out of the control plane")
 			}
 			b.Run("publish", func(b *testing.B) {
+				ctx := b.Context()
+				store := openBenchmarkPublisher(b)
 				b.SetBytes(int64(size))
 				b.ReportAllocs()
 				for b.Loop() {
@@ -52,6 +48,8 @@ func BenchmarkPublicationArtifact(b *testing.B) {
 				b.ReportMetric(float64(len(reference)), "reference-json-B")
 			})
 			b.Run("recover-receipt", func(b *testing.B) {
+				ctx := b.Context()
+				store := openBenchmarkPublisher(b)
 				if _, err := store.Publish(ctx, id, strings.NewReader(html)); err != nil {
 					b.Fatal(err)
 				}
@@ -66,4 +64,18 @@ func BenchmarkPublicationArtifact(b *testing.B) {
 			})
 		})
 	}
+}
+
+func openBenchmarkPublisher(b *testing.B) *PublicationStore {
+	b.Helper()
+	store, err := OpenPublicationStore(b.TempDir())
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			b.Error(err)
+		}
+	})
+	return store
 }

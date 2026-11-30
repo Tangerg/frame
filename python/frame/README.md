@@ -76,9 +76,9 @@ Use `setup.lifetime.spawn(coroutine)` for owned background tasks and
 `setup.lifetime.cleanup(async_callback)` for resource cleanup. Shutdown signals
 accepted handlers, cancels and joins owned background tasks, waits for each
 original call interval to finish and runs cleanup in reverse registration order.
-A handler may
-request retirement with `setup.lifetime.begin_close()` and return; it must not
-wait for its own retirement. Cleanup failure prevents a successful close reply.
+A handler can start retirement with `setup.lifetime.begin_close()` and return.
+The lifetime runs cleanup as soon as its work exits. A later protocol `close`
+joins that retirement and acknowledges it only if cleanup succeeded.
 The serving coroutine also joins the reader and writer. Cancellation does not
 prove a handler stopped. A plugin that ignores cooperative cancellation can
 delay shutdown; the independent process execution owner decides when to terminate

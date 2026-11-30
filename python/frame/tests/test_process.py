@@ -120,6 +120,8 @@ class InstalledProcessTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ProcessError) as failure:
             await self.call("echo")
         self.assertEqual(failure.exception.code, "closed")
+        self.assertTrue(await self.request("close", {}))
+        self.assertTrue(await self.request("close", {}))
 
 
 class ServingOwnershipTests(unittest.IsolatedAsyncioTestCase):

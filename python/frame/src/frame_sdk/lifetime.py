@@ -32,19 +32,15 @@ class _Work:
 
 class Lifetime:
     def __init__(self):
-        self._closing = asyncio.Event()
         self._tasks: set[asyncio.Task] = set()
         self._work: set[_Work] = set()
         self._cleanups: list[Callable[[], Awaitable[None]]] = []
-        self._close_task: asyncio.Task | None = None
+        self._close_task: asyncio.Task[BaseExceptionGroup | None] | None = None
         self._errors: list[BaseException] = []
 
     @property
     def closing(self) -> bool:
-        return self._closing.is_set()
-
-    async def wait_closing(self) -> None:
-        await self._closing.wait()
+        return self._close_task is not None
 
     @contextmanager
     def _admit(self, cancelled: asyncio.Event):
@@ -65,7 +61,8 @@ class Lifetime:
             if asyncio.iscoroutine(work):
                 work.close()
             raise RuntimeError("lifetime is closing")
-        task = asyncio.create_task(work)
+        # Owned tasks must be registered before author code can run, even on an eager loop.
+        task = asyncio.Task(work)
         self._tasks.add(task)
 
         def finished(done: asyncio.Task):
@@ -85,7 +82,8 @@ class Lifetime:
     def begin_close(self) -> None:
         if self.closing:
             return
-        self._closing.set()
+        # A cleanup callback can reenter the lifetime once the task starts.
+        self._close_task = asyncio.Task(self._join())
         for work in self._work:
             work.cancellation.set()
         for task in self._tasks:
@@ -98,11 +96,10 @@ class Lifetime:
             raise RuntimeError("cleanup cannot join its own lifetime")
         if current in self._tasks or any(work.task is current for work in self._work):
             raise RuntimeError("owned work must use begin_close and return instead of joining itself")
-        if self._close_task is None:
-            self._close_task = asyncio.create_task(self._join())
-        await asyncio.shield(self._close_task)
+        if error := await asyncio.shield(self._close_task):
+            raise error
 
-    async def _join(self) -> None:
+    async def _join(self) -> BaseExceptionGroup | None:
         if self._work:
             # A borrowed call can finish while its enclosing task keeps running.
             await asyncio.gather(*(work.finished for work in self._work))
@@ -114,4 +111,5 @@ class Lifetime:
             except BaseException as error:
                 self._errors.append(error)
         if self._errors:
-            raise BaseExceptionGroup("lifetime work or cleanup failed", self._errors)
+            return BaseExceptionGroup("lifetime work or cleanup failed", self._errors)
+        return None

@@ -113,6 +113,21 @@ class SharedProfileTests(unittest.TestCase):
 
 
 class LifetimeOwnershipTests(unittest.IsolatedAsyncioTestCase):
+    async def test_begin_close_releases_resources_without_a_joiner(self):
+        lifetime = Lifetime()
+        released = asyncio.Event()
+
+        async def cleanup():
+            self.assertFalse(released.is_set())
+            released.set()
+
+        lifetime.cleanup(cleanup)
+        lifetime.begin_close()
+        self.assertTrue(lifetime.closing)
+        await asyncio.wait_for(released.wait(), 1)
+        await lifetime.close()
+        await lifetime.close()
+
     async def test_cleanup_cannot_join_its_own_retirement(self):
         lifetime = Lifetime()
 

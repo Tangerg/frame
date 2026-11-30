@@ -18,9 +18,10 @@ import (
 )
 
 const (
-	unitID     = "worker"
-	exportName = "transform"
-	guestEntry = "transform.wasm"
+	unitID          = "worker"
+	exportName      = "transform"
+	guestEntry      = "transform.wasm"
+	guestInputLimit = 32
 )
 
 func TestArchiveTransformUsesExactContractAndFreshGuest(t *testing.T) {
@@ -33,8 +34,23 @@ func TestArchiveTransformUsesExactContractAndFreshGuest(t *testing.T) {
 	if err != nil || got != "hello frame" {
 		t.Fatalf("transform = %q, %v", got, err)
 	}
-	if _, err := fixture.query(use, strings.Repeat("a", 33)); !errors.Is(err, frame.ErrCapacity) {
+	if _, err := fixture.query(use, strings.Repeat("a", guestInputLimit)); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("oversize input reached the guest: %v", err)
+	}
+	input, err := value.EncodeJSON([]string{strings.Repeat("a", guestInputLimit)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	invocation, err := frame.NewQueryInvocation(exportName, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = framehost.BorrowExport(fixture.ctx, use, fixture.export, func(ctx context.Context, service frame.Service) error {
+		_, err := service.Invoke(ctx, invocation)
+		return err
+	})
+	if !errors.Is(err, frame.ErrCapacity) {
+		t.Fatalf("oversize input entered schema validation: %v", err)
 	}
 	if _, err := use.Close(fixture.ctx); err != nil {
 		t.Fatal(err)
@@ -149,7 +165,7 @@ func newApplication(t *testing.T, guest string, outputBytes uint32, kind frame.M
 			t.Error(err)
 		}
 	})
-	driver, err := wasm.New(store, wasm.Limits{ModuleBytes: 4096, MemoryPages: 1, InputBytes: 32, OutputBytes: outputBytes, CallTimeout: 150 * time.Millisecond})
+	driver, err := wasm.New(store, wasm.Limits{ModuleBytes: 4096, MemoryPages: 1, InputBytes: guestInputLimit, OutputBytes: outputBytes, CallTimeout: 150 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}

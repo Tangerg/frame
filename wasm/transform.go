@@ -18,15 +18,15 @@ type transform struct {
 }
 
 func (t *transform) Invoke(ctx context.Context, invocation frame.Invocation) (_ value.JSON, err error) {
-	if err := t.method.ValidateInvocation(invocation); err != nil {
-		return value.JSON{}, err
-	}
 	if err := frame.ContextError(ctx); err != nil {
 		return value.JSON{}, err
 	}
 	input := invocation.Input()
 	if uint64(len(input.String())) > uint64(t.limits.InputBytes) {
 		return value.JSON{}, fmt.Errorf("%w: wasm input bytes", frame.ErrCapacity)
+	}
+	if err := t.method.ValidateInvocation(invocation); err != nil {
+		return value.JSON{}, err
 	}
 	call, cancel := context.WithTimeout(ctx, t.limits.CallTimeout)
 	defer cancel()

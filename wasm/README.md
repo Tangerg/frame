@@ -17,9 +17,10 @@ Guest code has no file, environment, network or process API through this driver.
 | `alloc` | `(i32 byteCount) -> i32 inputOffset` |
 | `transform` | `(i32 inputOffset, i32 byteCount) -> i64 outputSpan` |
 
-The caller writes exact JSON bytes into the allocated range. The result packs the
-output offset into the upper 32 bits and the byte count into the lower 32 bits.
-Frame validates the returned JSON against the approved output contract.
+The driver checks the input byte limit before validating the input contract.
+The caller writes the admitted JSON bytes into the allocated range. The result
+packs the output offset into the upper 32 bits and the byte count into the lower
+32 bits. Frame validates the bounded returned JSON against the output contract.
 
 The Host supplies positive limits for module bytes, per-invocation linear
 memory pages, input and output JSON bytes, and elapsed guest-call time. Every

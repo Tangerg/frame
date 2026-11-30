@@ -3,8 +3,10 @@ package runner
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -43,5 +45,34 @@ func TestWindowsRunnerPinsAuthorityAndRejectsForeignAccess(t *testing.T) {
 	if wrong, err := Open(Config{Directory: directory}); err == nil {
 		_ = wrong.Close()
 		t.Fatal("runner accepted foreign access to its journal and socket")
+	}
+}
+
+func TestWindowsStopRecognizesOnlySignaledOriginalHandle(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command(executable, "-test.run=^$")
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+	}()
+	var signal uint32
+	var waitErr error
+	timeout := uint32((10 * time.Second).Milliseconds())
+	if err := command.Process.WithHandle(func(handle uintptr) {
+		signal, waitErr = windows.WaitForSingleObject(windows.Handle(handle), timeout)
+	}); err != nil || waitErr != nil || signal != windows.WAIT_OBJECT_0 {
+		t.Fatalf("original process did not signal exit: %d, %v", signal, errors.Join(err, waitErr))
+	}
+	if err := terminateProcess(command.Process); !errors.Is(err, os.ErrProcessDone) {
+		t.Fatalf("the original signaled handle refused shutdown: %v", err)
+	}
+	if command.ProcessState != nil {
+		t.Fatal("shutdown manufactured an os/exec wait result")
 	}
 }

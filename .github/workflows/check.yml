@@ -88,11 +88,14 @@ jobs:
       - uses: actions/setup-go@v7.0.0
         with:
           go-version-file: go.mod
-      - name: Verify Windows managed execution and original recovery
+      - name: Verify Windows runner and storage authority
         shell: pwsh
         run: |
-          go test -count=1 -timeout=3m -v ./process/runner ./sqlite -run '^(TestWindowsRunnerPinsAuthorityAndRejectsForeignAccess|TestWindowsDatabaseAuthorityPinsItsLock|TestAttemptStartsOnceAndAttachCarriesActualProcessIO|TestJournalContainsNoEnvironmentSecrets|TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch)$'
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go test -count=1 -timeout=3m -v ./process/runner ./sqlite -run '^(TestWindowsRunnerPinsAuthorityAndRejectsForeignAccess|TestWindowsStopRecognizesOnlySignaledOriginalHandle|TestWindowsDatabaseAuthorityPinsItsLock|TestAttemptStartsOnceAndAttachCarriesActualProcessIO|TestJournalContainsNoEnvironmentSecrets|TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch)$'
+      - name: Verify Windows Host execution and original recovery
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
           go test -count=1 -timeout=3m -v ./process -run '^(TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt|TestDisableDuringRealProcessSetupCannotPublishOrActivate|TestRecoverOriginalExitHandoffAcrossHostRestart)$'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           go build -o "$env:RUNNER_TEMP/frame-runner.exe" ./cmd/frame-runner

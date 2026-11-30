@@ -1,4 +1,4 @@
-import { Point, type Lifetime, type Unit } from "@frame/sdk";
+import { Point, type Lifetime } from "@frame/sdk";
 import {
   ControlPump,
   readResponseBytes,
@@ -30,6 +30,8 @@ const pollIntervalMilliseconds = 100;
 const preparationCapacity = 1;
 const selectionRule = "documents.html-preview-priority/1";
 const previewFormat = "html";
+const previewInactive =
+  "preview activation has not completed; reconnect its Realm";
 
 interface Preview {
   mount(
@@ -43,6 +45,11 @@ interface Preview {
 type PreviewUse =
   | { status: "acquiring"; request: AcquireRequest }
   | { status: "mounted"; use: Use };
+type PreviewActivation = {
+  readonly execution: Execution;
+  readonly lifetime: Lifetime;
+  status: "preparing" | "active";
+};
 
 export class PreviewSession {
   readonly #server: DocumentServer;
@@ -54,7 +61,7 @@ export class PreviewSession {
   readonly #pumpWork: Promise<void>;
   #credentials: Credentials;
   readonly #controls = new Set<HTTPControl>();
-  #activation?: { status: "preparing" | "active"; execution: Execution };
+  #activation?: PreviewActivation;
   #use?: PreviewUse;
 
   constructor(
@@ -88,14 +95,17 @@ export class PreviewSession {
       realm: credentials.realm,
       control,
       proofCapacity,
-      load: async (unit, owner, plan): Promise<Unit> => {
-        if (!this.#activation)
-          this.#activation = { status: "preparing", execution: plan.execution };
-        else if (
-          this.#activation.execution.id !== plan.execution.id ||
-          this.#activation.execution.generation !== plan.execution.generation
-        )
-          throw new Error("the preview session already owns another execution");
+      load: (unit, owner, plan) => {
+        const activation: PreviewActivation = {
+          execution: plan.execution,
+          lifetime: owner,
+          status: "preparing",
+        };
+        this.#activation = activation;
+        owner.observeExit((outcome) => {
+          if (outcome.status === "released" && this.#activation === activation)
+            this.#activation = undefined;
+        });
         return modules.load(unit, owner, plan);
       },
       remote: async () => {
@@ -120,14 +130,10 @@ export class PreviewSession {
     // Host activation joins the original instance after a lost reply.
     await this.#server.request("activatePreview", this.#credentials, signal);
     signal.throwIfAborted();
-    if (!this.#activation)
-      throw new Error(
-        "preview activation has not completed; reconnect its Realm",
-      );
-    this.#activation = {
-      status: "active",
-      execution: this.#activation.execution,
-    };
+    const activation = this.#activation;
+    if (!activation || activation.lifetime.closing)
+      throw new Error(previewInactive);
+    activation.status = "active";
   }
 
   async reconnect(signal: AbortSignal): Promise<string> {
@@ -225,11 +231,10 @@ export class PreviewSession {
   }
 
   #activatedExecution(): Execution {
-    if (this.#activation?.status !== "active")
-      throw new Error(
-        "preview activation has not completed; reconnect its Realm",
-      );
-    return this.#activation.execution;
+    const activation = this.#activation;
+    if (activation?.status !== "active" || activation.lifetime.closing)
+      throw new Error(previewInactive);
+    return activation.execution;
   }
 
   async #closeSnapshotAfterFailure(failure: unknown): Promise<never> {

@@ -186,9 +186,10 @@ without repeating cleanup.
 `test:browser` uses Playwright with an actual Chromium engine. Set
 `FRAME_CHROME_EXECUTABLE` to an existing executable, or omit it to use a browser
 installed for Playwright. The test verifies a real iframe and stable original
-result, committed-proof acknowledgement loss, a killed and reconstructed Go Host
-with cleanup-only reconnection, and an actual page reload before a new Realm is
-approved. Optional `FRAME_BROWSER_EVIDENCE=/path/to/evidence.json` writes the
+result, activation retry after an interrupted module download, committed-proof
+acknowledgement loss, a killed and reconstructed Go Host with cleanup-only
+reconnection, and an actual page reload before a new Realm is approved.
+Optional `FRAME_BROWSER_EVIDENCE=/path/to/evidence.json` writes the
 observed engine version and scenario results. Neither suite treats a closed page
 or a disconnected transport as exit evidence.
 

@@ -79,7 +79,7 @@ test(
       }
       origin = /listening at (http:\/\/[^;]+);/.exec(current)[1];
     }
-    async function connect(page, navigate = true) {
+    async function openWorkbench(page, navigate = true) {
       observedPages.push(page);
       page.on("pageerror", (error) => errors.push(error.message));
       page.on("requestfailed", (request) =>
@@ -94,6 +94,9 @@ test(
         .fill(
           (await readFile(join(state, "application-token"), "utf8")).trim(),
         );
+    }
+    async function connect(page, navigate = true) {
+      await openWorkbench(page, navigate);
       await page.locator("#connect").click();
       await page.waitForFunction(
         () =>
@@ -164,8 +167,43 @@ test(
       report.browser = await browser.version();
       const context = await browser.newContext();
       const page = await context.newPage();
-      await connect(page);
+      await openWorkbench(page);
+      await page.route(
+        "**/frame/artifacts/*/preview.js",
+        (route) => route.fulfill({ status: 503 }),
+        { times: 1 },
+      );
+      const [originalExit] = await Promise.all([
+        page.waitForResponse(
+          (response) => {
+            if (response.url() !== `${origin}/frame/control` || !response.ok())
+              return false;
+            const request = response.request().postDataJSON();
+            return (
+              request.method === "prove" &&
+              request.input.scopeKind === "execution"
+            );
+          },
+          { timeout: 15000 },
+        ),
+        page.locator("#connect").click(),
+      ]);
+      assert.equal((await originalExit.json()).recorded, true);
+      await page.waitForFunction(
+        () => !document.querySelector("#connect").disabled,
+      );
+      assert.notEqual(await page.locator("#error").textContent(), "");
+      await page.locator("#reconnect").click();
+      await page.waitForFunction(
+        () => !document.querySelector("#reconnect").disabled,
+      );
+      assert.equal(await page.locator("#error").textContent(), "");
+      assert.equal(
+        await page.locator("#connection-state").textContent(),
+        "Original Realm: connected",
+      );
       await preview(page, "browser-original");
+      report.scenarios.previewRecoversAfterModuleDownloadFailure = "passed";
       assert.match(
         await page.locator("iframe.document-preview").getAttribute("srcdoc"),
         /<h1>Frame browser<\/h1>/,

@@ -122,8 +122,10 @@ func NewBridge(ctx context.Context, config BridgeConfig) (*Bridge, error) {
 		uses:         make(map[string]*browserUse),
 		routes:       newBoundedTable[string, browserRoute]("event routes", config.MaxRoutes),
 	}
-	if err := bridge.recoverDocuments(ctx); err != nil { return nil, err }
- return bridge, nil
+	if err := bridge.recoverDocuments(ctx); err != nil {
+		return nil, err
+	}
+	return bridge, nil
 }
 
 func validateConfiguredPoints(points []framehost.ContractRef) error {

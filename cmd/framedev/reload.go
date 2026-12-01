@@ -136,14 +136,14 @@ func (d *development) reload(observed value.Digest, trigger reloadTrigger) (*rel
 			return nil, errors.New("original installation requires authority recovery; observe the existing operation")
 		}
 		if errors.Is(failure, frame.ErrUnconfirmedRelease) {
-			return nil, errors.New("original Realm retirement is unconfirmed; rejoin shutdown")
+			return nil, errors.New("original execution retirement is unconfirmed; rejoin shutdown")
 		}
 	}
 	// Capture the original expected record before potentially slow build work.
 	expected, _ := d.host.Installation(installationID)
 	op := &reloadOperation{
 		expected: expected, original: d.realm,
-		view: reloadView{ID: rand.Text(), Phase: building, ObservedInputs: observed, Toolchain: d.build.toolchain},
+		view: reloadView{ID: rand.Text(), Phase: building, ObservedInputs: observed, Toolchain: d.toolchain},
 		done: make(chan struct{}), emit: d.emit,
 	}
 	d.operation = op
@@ -162,6 +162,9 @@ func (d *development) reload(observed value.Digest, trigger reloadTrigger) (*rel
 
 func (d *development) performReload(op *reloadOperation) (reloadPhase, error) {
 	op.report(building)
+	if d.process != nil {
+		return d.reloadProcess(op)
+	}
 	next, err := d.build.build(d.owner)
 	if err != nil {
 		return buildFailed, err
@@ -172,17 +175,8 @@ func (d *development) performReload(op *reloadOperation) (reloadPhase, error) {
 	op.view.ClientDigest = next.clientDigest
 	op.mu.Unlock()
 	expected, oldRealm := op.expected, op.original
-	installed := expected.ID != ""
-	desired := framehost.InstallationConfig{ID: installationID, Plugin: next.artifact.Plugin(), Configuration: expected.Configuration, Enabled: true}
-	sameRelease := installed && expected.Release == release
-	var originals []string
-	op.report(updating)
-	if installed {
-		originals, err = d.host.Update(d.owner, expected, desired)
-	} else {
-		_, err = d.host.Install(d.owner, desired)
-	}
-	op.observeCommit(originals, err)
+	sameRelease := expected.ID != "" && expected.Release == release
+	originals, err := d.installCandidate(op, next.artifact.Plugin())
 	if err != nil {
 		return commitPhase(err), err
 	}
@@ -240,6 +234,21 @@ func (d *development) performReload(op *reloadOperation) (reloadPhase, error) {
 	return callable, retirementDiagnostic
 }
 
+func (d *development) installCandidate(op *reloadOperation, plugin *framehost.Plugin) ([]string, error) {
+	expected := op.expected
+	desired := framehost.InstallationConfig{ID: installationID, Plugin: plugin, Configuration: expected.Configuration, Enabled: true}
+	var originals []string
+	var err error
+	op.report(updating)
+	if expected.ID == "" {
+		_, err = d.host.Install(d.owner, desired)
+	} else {
+		originals, err = d.host.Update(d.owner, expected, desired)
+	}
+	op.observeCommit(originals, err)
+	return originals, err
+}
+
 func (o *reloadOperation) observeCommit(originals []string, err error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -267,7 +276,7 @@ func (d *development) watch(ctx context.Context) {
 			return
 		case <-ticker.C:
 		}
-		revision, err := d.build.observedInputs()
+		revision, err := d.observedInputs()
 		if err != nil {
 			d.emit(event{Kind: "error", Error: err.Error()})
 			continue

@@ -67,15 +67,18 @@ func (b authorBuild) observedInputs() (value.Digest, error) {
 			return value.Digest{}, fmt.Errorf("observe author input %s: %w", root, err)
 		}
 	}
+	return inputs.digest(map[string][]byte{manifestPath: manifest})
+}
 
+func (inputs buildInputs) digest(captured map[string][]byte) (value.Digest, error) {
 	digest := sha256.New()
 	for _, path := range slices.Sorted(maps.Keys(inputs)) {
 		input := inputs[path]
-		var data []byte
+		data, ready := captured[path]
 		switch {
-		case path == manifestPath:
-			data = manifest
+		case ready:
 		case input.kind == inputFile:
+			var err error
 			data, err = browserauthor.ReadFile(path, browserauthor.MaxModuleBytes)
 			if err != nil {
 				return value.Digest{}, fmt.Errorf("observe author input %s: %w", path, err)

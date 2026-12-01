@@ -1,0 +1,21 @@
+{
+  "protocol": "io.github.tangerg.frame/portable/1",
+  "reference": "author.greeting",
+  "methods": [
+    {
+      "name": "greet",
+      "kind": "query",
+      "description": "Read a greeting from the current worker.",
+      "input": { "type": "string" },
+      "output": {
+        "type": "object",
+        "properties": {
+          "greeting": { "type": "string" },
+          "pid": { "type": "integer", "minimum": 1 }
+        },
+        "required": ["greeting", "pid"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

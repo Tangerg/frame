@@ -27,7 +27,9 @@ type development struct {
 	host              framehost.Host
 	store             sqlite.Store
 	bridge            *browser.Bridge
+	process           *processTarget
 	build             authorBuild
+	toolchain         buildToolchain
 	node, realmScript string
 	origin            string
 	assets            *os.Root
@@ -95,7 +97,7 @@ func openDevelopment(config options) (_ *development, returned error) {
 		}
 	}()
 	origin := "http://" + listener.Addr().String()
-	d := &development{host: host, store: store, build: config.build, node: config.node, realmScript: config.realmScript, origin: origin, assets: assets, emit: config.emit, served: make(chan struct{})}
+	d := &development{host: host, store: store, build: config.build, toolchain: config.build.toolchain, node: config.node, realmScript: config.realmScript, origin: origin, assets: assets, emit: config.emit, served: make(chan struct{})}
 	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return d.currentCandidate().artifact })
 	bridge, err := browser.NewBridge(browser.BridgeConfig{Host: host, Store: store, Source: modules, Points: points, PublicConfiguration: func(context.Context, framehost.Setup) ([]byte, error) {
 		return json.Marshal(d.sourceConfiguration())
@@ -203,6 +205,9 @@ func (d *development) query(ctx context.Context) (*value.JSON, error) {
 	}
 	realm := d.realm
 	d.mu.Unlock()
+	if d.process != nil {
+		return d.process.query(ctx, d.host)
+	}
 	if realm == nil {
 		return nil, errors.New("no callable development Realm")
 	}
@@ -235,6 +240,21 @@ func (d *development) close(ctx context.Context) (bool, error) {
 	if !outcome.Released {
 		return false, errors.Join(realmErr, err, frame.ErrUnconfirmedRelease)
 	}
+	if d.process != nil {
+		p := d.process
+		if runnerErr := p.runner.Close(); runnerErr != nil {
+			return false, errors.Join(err, runnerErr)
+		}
+		<-p.served
+		serveErr := p.serveError
+		if errors.Is(serveErr, context.Canceled) || errors.Is(serveErr, frame.ErrClosed) {
+			serveErr = nil
+		}
+		if storeErr := d.store.Close(); storeErr != nil {
+			return false, errors.Join(err, storeErr)
+		}
+		return true, errors.Join(err, serveErr, os.RemoveAll(p.runnerDirectory))
+	}
 	if shutdownErr := d.server.Shutdown(ctx); shutdownErr != nil {
 		return false, errors.Join(realmErr, err, shutdownErr)
 	}
@@ -250,4 +270,11 @@ func (d *development) close(ctx context.Context) (bool, error) {
 		return false, errors.Join(realmErr, err, serveErr, storeErr)
 	}
 	return true, errors.Join(realmErr, err, serveErr)
+}
+
+func (d *development) observedInputs() (value.Digest, error) {
+	if d.process != nil {
+		return d.process.observedInputs()
+	}
+	return d.build.observedInputs()
 }

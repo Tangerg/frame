@@ -12,7 +12,7 @@ default it runs the Runtime in Node. Set `FRAME_CHROME_EXECUTABLE` to a Chromium
 binary to run the same Runtime and client in a real browser page through
 Playwright. Plugin and npm build code run with the local developer's OS privileges.
 
-## Run it
+## Run a browser author project
 
 From the repository root, with the Go version declared in `go.mod` and Node 24+:
 
@@ -128,7 +128,36 @@ copies the supplied example's sources with the shared build and Realm tools.
 See the [independent image project](../image/README.md) for the install and run
 commands. The same command can stage the document sources.
 
-## Ownership and update sequence
+## Run a standalone process author project
+
+Copy [the greeting project](process/) to an author directory with its SDK
+installed. For Node, install the SDK npm archive in that directory. For Python,
+install the wheel into a virtual environment and pass that environment's
+interpreter. Run either command from the author directory on POSIX.
+
+```sh
+framedev process -runtime node -entry worker.mjs -contract service.json -query greet -input '"Frame"'
+framedev process -runtime python -interpreter .venv/bin/python -entry worker.py -contract service.json -query greet -input '"Frame"'
+```
+
+The project supplies one `worker` unit without imports and one portable
+service export. `-export` selects the exact export name and `-contract-version`
+selects its version. The query must be unary. Saving the entry script checks
+its syntax and stages those exact bytes. Use a single local entry with installed
+SDK dependencies. Bundle local Node modules into the entry before saving it.
+Restart the session to change the approved descriptor or interpreter.
+
+The managed Runner starts the original child and owns exit evidence. A syntax
+failure leaves the installed worker callable. A successful update joins the
+original instance and its durable exit handoff before preparing the successor.
+The readiness query runs through the Host's approved Use. `status` reports the
+original attempt and settlement, `query` performs a fresh read, and `quit`
+joins the current worker, Runner and Host. `-once` runs the same path through
+shutdown. Process state defaults to a private directory under the author
+project. An explicit empty `-state` must also be within that project so the
+staged Node entry can resolve its installed package dependencies.
+
+## Browser ownership and update sequence
 
 1. The application captures `Host.Installation("author")` before the build. The
    original record remains the expected value for `Host.Update`; a later read

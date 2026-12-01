@@ -1,5 +1,5 @@
-// Command framedev runs a browser author project through one explicit
-// restart development loop. Host, Bridge and Runtime retain their original facts.
+// Command framedev runs browser and process author projects through the
+// Host's controlled development loop.
 package main
 
 import (
@@ -38,6 +38,9 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) > 0 && args[0] == processCommand {
+		return runProcess(args[1:])
+	}
 	flags := flag.NewFlagSet("framedev", flag.ContinueOnError)
 	generate := flags.String("generate", "", "write the development application wire projection")
 	author := flags.String("author", ".", "browser author project directory")
@@ -106,14 +109,7 @@ func run(args []string) error {
 		}
 		return err
 	}
-	var writes sync.Mutex
-	emit := func(value event) {
-		writes.Lock()
-		defer writes.Unlock()
-		if err := json.NewEncoder(os.Stdout).Encode(value); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-		}
-	}
+	emit := eventEmitter()
 	d, err := openDevelopment(options{build: build, node: node, realmScript: realmPath, emit: emit})
 	if err != nil {
 		if *state == "" {
@@ -121,6 +117,22 @@ func run(args []string) error {
 		}
 		return err
 	}
+	return runDevelopment(d, observed, *once, statePath, *state == "")
+}
+
+func eventEmitter() func(event) {
+	var writes sync.Mutex
+	return func(value event) {
+		writes.Lock()
+		defer writes.Unlock()
+		if err := json.NewEncoder(os.Stdout).Encode(value); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+	}
+}
+
+func runDevelopment(d *development, observed value.Digest, once bool, statePath string, temporary bool) error {
+	emit := d.emit
 	operation, err := d.reload(observed, requestedReload)
 	if err != nil {
 		return err
@@ -130,11 +142,11 @@ func run(args []string) error {
 	defer signal.Stop(signals)
 	watching, stopWatch := context.WithCancel(context.Background())
 	defer stopWatch()
-	if !*once {
+	if !once {
 		go d.watch(watching)
 	}
 	commands := make(chan string)
-	if !*once {
+	if !once {
 		go func() {
 			scanner := bufio.NewScanner(os.Stdin)
 			for scanner.Scan() {
@@ -147,7 +159,7 @@ func run(args []string) error {
 		}()
 	}
 	var initialDone <-chan struct{}
-	if *once {
+	if once {
 		initialDone = operation.done
 	}
 	var operationError error
@@ -165,7 +177,7 @@ func run(args []string) error {
 				emit(result)
 				continue
 			case "reload":
-				revision, err := d.build.observedInputs()
+				revision, err := d.observedInputs()
 				if err == nil {
 					_, err = d.reload(revision, requestedReload)
 				}
@@ -206,7 +218,7 @@ func run(args []string) error {
 			closed.Error = err.Error()
 		}
 		emit(closed)
-		if *state == "" {
+		if temporary {
 			return errors.Join(operationError, err, os.RemoveAll(statePath))
 		}
 		return errors.Join(operationError, err)

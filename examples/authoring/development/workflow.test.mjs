@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
@@ -14,25 +14,21 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createServer } from "node:http";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import test from "node:test";
+import { developmentBinary, execute, sdkArchive, until } from "./fixtures.mjs";
 import { writeProject } from "./project.mjs";
 
-const root = fileURLToPath(new URL("../../../", import.meta.url));
 const authoring = fileURLToPath(new URL("../", import.meta.url));
-const execute = promisify(execFile);
 const readJSON = async (path) => JSON.parse(await readFile(path, "utf8"));
 const chromium = process.env.FRAME_CHROME_EXECUTABLE;
 
 async function installAuthor(work, project) {
   const author = join(work, "author");
   await writeProject(join(authoring, project, "src"), author);
-  const archive = process.env.FRAME_DEV_SDK_ARCHIVE
-    ? resolve(process.env.FRAME_DEV_SDK_ARCHIVE)
-    : await packSDK(work);
+  const archive = await sdkArchive(work);
   const manifestPath = join(author, "package.json");
   const manifest = await readJSON(manifestPath);
   const version = manifest.dependencies["@frame/sdk"];
@@ -45,26 +41,6 @@ async function installAuthor(work, project) {
   assert.equal(pinned.version, version);
   assert.equal(pinned.integrity, "sha512-" + digest.digest("base64"));
   return author;
-}
-
-async function developmentBinary(work) {
-  if (process.env.FRAME_DEV_BINARY) return process.env.FRAME_DEV_BINARY;
-  const binary = join(work, "framedev");
-  await execute("go", ["build", "-o", binary, "./cmd/framedev"], {
-    cwd: root,
-    env: { ...process.env, GOWORK: "off" },
-  });
-  return binary;
-}
-
-async function packSDK(work) {
-  const { stdout } = await execute(
-    "npm",
-    ["pack", "--json", "--ignore-scripts", "--pack-destination", work],
-    { cwd: join(root, "sdk") },
-  );
-  const [packed] = JSON.parse(stdout);
-  return join(work, packed.filename);
 }
 
 test(
@@ -602,14 +578,3 @@ test(
     }
   },
 );
-
-async function until(predicate, diagnostics) {
-  const deadline = Date.now() + 30000;
-  for (;;) {
-    const result = predicate();
-    if (result) return result;
-    if (Date.now() >= deadline)
-      throw new Error("development workflow did not finish: " + diagnostics());
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}

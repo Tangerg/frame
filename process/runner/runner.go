@@ -121,6 +121,7 @@ type Config struct {
 	Directory             string
 	CgroupRoot            string
 	WindowsJobs           bool
+	Stderr                *os.File
 	MaxAttempts           int
 	MaxExecutableBytes    int64
 	MaxControlConnections int
@@ -374,10 +375,8 @@ func (s *Server) admitLaunchLocked(ctx context.Context, request LaunchRequest) e
 	return frame.ContextError(ctx)
 }
 
-// spawn starts the verified executable with only stdin and stdout connected.
-// Diagnostics must not fill a pipe and stall a process before Attach, and a
-// stderr copy pipe would make Wait depend on descriptors inherited by
-// descendants. On failure it returns the persisted reason.
+// A diagnostic copy pipe could stall before Attach or make Wait depend on a
+// descendant that inherited the descriptor. A trusted caller may supply a file.
 func spawn(path string, request LaunchRequest, config Config) (*process, string, error) {
 	command := exec.Command(path, request.Args...)
 	// A nil Env would inherit the runner's environment.
@@ -393,6 +392,9 @@ func spawn(path string, request LaunchRequest, config Config) (*process, string,
 		return nil, "stdout creation failed", err
 	}
 	command.Stdout = stdoutWriter
+	if config.Stderr != nil {
+		command.Stderr = config.Stderr
+	}
 	group, err := config.createGroup()
 	if err != nil {
 		return nil, "process group creation failed", errors.Join(err, stdin.Close(), stdout.Close(), stdoutWriter.Close())

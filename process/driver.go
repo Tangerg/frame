@@ -256,8 +256,6 @@ func (e *execution) start(ctx context.Context, connection Connection) ([]frameho
 	e.mu.Lock()
 	e.channel, e.session = channel, connection
 	e.mu.Unlock()
-	stopInterrupt := context.AfterFunc(ctx, func() { _ = channel.Close() })
-	defer stopInterrupt()
 	return connection.Connect(ctx, channel)
 }
 

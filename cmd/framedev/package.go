@@ -57,17 +57,18 @@ type authorBuild struct {
 }
 
 type buildToolchain struct {
-	Node     string `json:"node"`
-	NPM      string `json:"npm"`
+	Node     string `json:"node,omitempty"`
+	NPM      string `json:"npm,omitempty"`
+	Python   string `json:"python,omitempty"`
 	Platform string `json:"platform"`
 }
 
 func (b *authorBuild) observeToolchain(node string) error {
-	nodeVersion, err := b.toolVersion(node)
+	nodeVersion, err := toolVersion(node, b.directory, b.diagnostics)
 	if err != nil {
 		return err
 	}
-	npmVersion, err := b.toolVersion(b.npm)
+	npmVersion, err := toolVersion(b.npm, b.directory, b.diagnostics)
 	if err != nil {
 		return err
 	}
@@ -75,9 +76,9 @@ func (b *authorBuild) observeToolchain(node string) error {
 	return nil
 }
 
-func (b authorBuild) toolVersion(executable string) (string, error) {
+func toolVersion(executable, directory string, diagnostics io.Writer) (string, error) {
 	command := exec.Command(executable, "--version")
-	command.Dir, command.Stderr = b.directory, b.diagnostics
+	command.Dir, command.Stderr = directory, diagnostics
 	output, err := command.Output()
 	if err != nil {
 		return "", fmt.Errorf("observe %s version: %w", filepath.Base(executable), err)

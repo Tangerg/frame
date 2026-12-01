@@ -131,7 +131,8 @@ def main() -> None:
                 subprocess.run(["npm", "run", "build"], cwd=source, env=development, check=True)
             else:
                 development["FRAME_DEV_SDK_ARCHIVE"] = str(args.published_sdk.resolve())
-            subprocess.run(["node", "--test", str(source / "examples/authoring/development/workflow.test.mjs")],
+            workflow = source / "examples/authoring/development"
+            subprocess.run(["node", "--test", str(workflow / "workflow.test.mjs"), str(workflow / "process.test.mjs")],
                            cwd=consumer, env=development, check=True)
         print(f"Verified {module}@{version} from {origin} with an external host, installed commands and both native author projects.")
 

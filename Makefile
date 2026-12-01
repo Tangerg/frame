@@ -14,15 +14,15 @@ test-go:
 test-js:
 	npm run check
 test-python:
-	python3 scripts/check-python-sdk.py
+	python3 scripts/check-python-sdk.py --development
 test-dev:
 	npm run build
-	node --test examples/authoring/development/workflow.test.mjs
+	node --test examples/authoring/development/*.test.mjs
 example:
 	npm run build
 	go run ./examples/document-indexer
 	go test -tags frame_interop -count=1 ./conformance
-	node --test examples/authoring/development/workflow.test.mjs
+	node --test examples/authoring/development/*.test.mjs
 build:
 	go build ./cmd/frame ./cmd/frame-runner ./cmd/framedev
 	npm run build

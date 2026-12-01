@@ -20,10 +20,11 @@ type Protocol interface {
 	Prepare(setup framehost.Setup, metadata ExportMetadata, maxFrameBytes int) (Connection, error)
 }
 
-// Connection is private to one execution. Close follows every Connect, including
-// failed handshakes. The driver interrupts blocked setup and closes the stream.
-// Close must join its host-side work before returning; cancellation alone cannot
-// establish release, and callers can stop waiting without replacing this owner.
+// Connection is private to one execution. Connect must honor cancellation so
+// retirement can join preparation before attempting protocol shutdown on the
+// original stream. Close follows every Connect, including failed handshakes, and
+// must join its host-side work before returning. The driver owns final stream
+// closure and process exit proof.
 type Connection interface {
 	Connect(context.Context, io.ReadWriteCloser) ([]framehost.ExportValue, error)
 	Close(context.Context) error

@@ -5,6 +5,7 @@ import (
 	json "encoding/json/v2"
 	"fmt"
 	"slices"
+	"weak"
 
 	"github.com/Tangerg/frame"
 	framevalue "github.com/Tangerg/frame/value"
@@ -37,7 +38,8 @@ func (p *planHeader) header() *planHeader { return p }
 
 type declaredPlan struct {
 	planHeader
-	reads []bindingRead
+	reads             []bindingRead
+	nativeDefinitions map[framevalue.Digest]weak.Pointer[pluginDefinition]
 }
 
 type capturedPlan struct {
@@ -157,9 +159,12 @@ func (p *declaredPlan) validateLocked(h *hostState) error {
 		return err
 	}
 	for _, bound := range p.binding.Units {
-		unit, _, err := h.unitLocked(bound.Source)
+		unit, installation, err := h.unitLocked(bound.Source)
 		if err != nil {
 			return err
+		}
+		if p.nativeDefinitions[bound.Source.Release] != installation.plugin.nativeDefinition() {
+			return fmt.Errorf("%w: native definition changed for %s", ErrStaleBinding, bound.Source)
 		}
 		realm, err := h.realmLocked(unit.Declaration, p.realm)
 		if err != nil {

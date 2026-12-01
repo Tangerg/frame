@@ -123,6 +123,53 @@ func TestRetiringInstanceRetainsItsReleaseDefinition(t *testing.T) {
 	})
 }
 
+func TestDeclaredPlanCannotActivateReplacementNativeCode(t *testing.T) {
+	h := testHost(t, framehost.Config{})
+	release := value.Hash([]byte("native-plan"))
+	unit := framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo}
+	define := func(calls *int) *framehost.Plugin {
+		t.Helper()
+		plugin, err := framehost.Define(framehost.Definition{Revision: release, Units: []framehost.Unit{{
+			Declaration: unit,
+			Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+				(*calls)++
+				return nil, nil
+			},
+		}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return plugin
+	}
+	var original, replacement int
+	config := framehost.InstallationConfig{ID: "worker", Plugin: define(&original), Enabled: true}
+	record, err := h.Install(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := record.Unit(unit.ID)
+	plan, err := h.PlanUnit(t.Context(), "", root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Uninstall(t.Context(), config.ID); err != nil {
+		t.Fatal(err)
+	}
+	config.Plugin = define(&replacement)
+	if _, err := h.Install(t.Context(), config); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ActivatePlan(t.Context(), "", plan); !errors.Is(err, framehost.ErrStaleBinding) {
+		t.Fatalf("retained plan admitted another definition: %v", err)
+	}
+	if original != 0 || replacement != 0 {
+		t.Fatal("stale plan entered author code")
+	}
+	if _, err := h.ActivateUnit(t.Context(), "", root); err != nil || replacement != 1 {
+		t.Fatalf("current declaration activation: calls=%d, error=%v", replacement, err)
+	}
+}
+
 func TestInstallationRetainsItsCapturedPlugin(t *testing.T) {
 	for _, operation := range []string{"install", "update", "replace", "restore"} {
 		t.Run(operation, func(t *testing.T) {

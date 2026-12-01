@@ -250,9 +250,10 @@ the same path, preserving the committed outcome if local reconciliation fails.
 Define each native release once per Host and reuse its `Plugin` handle for
 other installations, updates and recovery. A copied handle names the same
 definition. The original handle identifies its Go callbacks as well as its
-declarations, including while an uninstalled instance drains. Driver-only
-definitions can be reconstructed from the immutable release and its exact
-declarations.
+declarations, including while an uninstalled instance drains. Declaration plans
+retain that exact identity for admission after a reinstall, without holding
+the callbacks alive. Driver-only definitions can be reconstructed from the
+immutable release and its exact declarations.
 
 `Update` returns the original instance IDs affected by the projected change.
 They include consumers under other installations and still-resident instances

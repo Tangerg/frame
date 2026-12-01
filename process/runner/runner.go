@@ -379,6 +379,8 @@ func (s *Server) admitLaunchLocked(ctx context.Context, request LaunchRequest) e
 // descendant that inherited the descriptor. A trusted caller may supply a file.
 func spawn(path string, request LaunchRequest, config Config) (*process, string, error) {
 	command := exec.Command(path, request.Args...)
+	// Multi-call executables select their operation from the approved command name.
+	command.Args[0] = request.Command
 	// A nil Env would inherit the runner's environment.
 	command.Env = append([]string{}, request.Env...)
 	command.Dir = request.Directory

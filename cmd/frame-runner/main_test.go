@@ -129,20 +129,23 @@ func TestExecutableRetainsOriginalWaitAuthorityUntilJournalRecovers(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	diagnostics := make(chan string, 2)
-	go func() {
-		defer close(diagnostics)
-		scanner := bufio.NewScanner(stderr)
-		for scanner.Scan() {
-			diagnostics <- scanner.Text()
-		}
-	}()
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
+	diagnostics := make(chan string, 2)
 	exited := make(chan struct{})
 	var exitErr error
-	go func() { exitErr = command.Wait(); close(exited) }()
+	go func() {
+		scanner := bufio.NewScanner(stderr)
+		for scanner.Scan() {
+			select {
+			case diagnostics <- scanner.Text():
+			case <-ctx.Done():
+			}
+		}
+		exitErr = errors.Join(scanner.Err(), command.Wait())
+		close(exited)
+	}()
 	t.Cleanup(func() { _ = command.Process.Kill(); <-exited })
 	client, err := runner.NewClient(socket)
 	if err != nil {

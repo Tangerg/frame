@@ -131,7 +131,7 @@ func TestWaitEvidenceSurvivesJournalFailureAndCompletesHandoff(t *testing.T) {
 		t.Fatalf("replay did not retain original evidence: %+v %v", replayed, err)
 	}
 	count, err := os.ReadFile(filepath.Join(request.Directory, "created"))
-	if err != nil || string(count) != "created\n" {
+	if err != nil || string(count) != request.Command+"\n" {
 		t.Fatalf("evidence recovery recreated the child: %q %v", count, err)
 	}
 	if err := server.Close(); err != nil {

@@ -119,7 +119,7 @@ func TestAttemptStartsOnceAndAttachCarriesActualProcessIO(t *testing.T) {
 		t.Fatalf("old launch restarted: %+v %v", again, err)
 	}
 	count, err := os.ReadFile(filepath.Join(request.Directory, "created"))
-	if err != nil || string(count) != "created\n" {
+	if err != nil || string(count) != request.Command+"\n" {
 		t.Fatalf("creation count: %q %v", count, err)
 	}
 	if _, err := os.Stat(filepath.Join(server.config.Directory, "attempts.json")); err != nil {
@@ -354,7 +354,7 @@ func TestSeparateRunnerSurvivesClientAndLosesNoAttemptOnRestart(t *testing.T) {
 		t.Fatalf("unknown process was killed by stale identity: %v", err)
 	}
 	count, err := os.ReadFile(filepath.Join(request.Directory, "created"))
-	if err != nil || string(count) != "created\n" {
+	if err != nil || string(count) != request.Command+"\n" {
 		t.Fatalf("restart created another child: %q %v", count, err)
 	}
 	stale := request
@@ -390,7 +390,7 @@ func TestRunnerProcessHelper(t *testing.T) {
 		if err != nil {
 			os.Exit(31)
 		}
-		_, err = file.WriteString("created\n")
+		_, err = file.WriteString(os.Args[0] + "\n")
 		if err != nil {
 			os.Exit(32)
 		}

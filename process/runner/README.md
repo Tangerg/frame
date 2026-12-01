@@ -95,7 +95,9 @@ The request owns this admission through `LaunchRequest.Validate`. Both the drive
 and runner validate before recording their respective responsibility, and the
 control encoder never replaces malformed bytes with a different character.
 It copies and verifies the executable into a private read-only snapshot before
-creation. There is no PATH lookup or shell interpretation. Environment values are
+creation. The runner executes the snapshot and passes the declared command
+path as `argv[0]`, so multi-call binaries select the approved operation.
+There is no PATH lookup or shell interpretation. Environment values are
 not persisted or included in the journal digest; credential revisions identify a
 changed injection. Only explicitly supplied environment variables enter the child.
 On Unix an absent or empty list starts it with an empty environment. Windows

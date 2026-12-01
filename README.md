@@ -57,38 +57,37 @@ default is projected from the SDK release manifest. The generated project runs
 the original author's actual conversion, resource cleanup and failed-setup
 recovery tests through the public module.
 
-## Install v0.7.0
+## Install v0.8.0
 
-v0.7.0 adds bounded WebAssembly transforms and WASI commands, duplex streaming
-for Python plugins, standalone process hot reload and managed Go execution on
-Windows. MCP hosts can bind approved tools, text resources and prompts over
-stdio or Streamable HTTPS. The upgrade guide covers changes to Go host and
-driver interfaces and MCP tool declarations. [Upgrade from v0.6.0](https://github.com/Tangerg/frame/blob/v0.7.0/docs/releases/v0.7.0.md)
+v0.8.0 adds admission before content publication, host-owned contract identities
+and settlement after the original runner returns or a host witnesses a document's
+destruction. Browser components receive grants through a shared Realm queue.
+[Upgrade from v0.7.0](https://github.com/Tangerg/frame/blob/v0.8.0/docs/releases/v0.8.0.md)
 
 Install the Go module in an application:
 
 ```sh
-go get github.com/Tangerg/frame@v0.7.0
+go get github.com/Tangerg/frame@v0.8.0
 ```
 
 Install the command-line tools when needed:
 
 ```sh
-go install github.com/Tangerg/frame/cmd/frame@v0.7.0
-go install github.com/Tangerg/frame/cmd/frame-runner@v0.7.0
+go install github.com/Tangerg/frame/cmd/frame@v0.8.0
+go install github.com/Tangerg/frame/cmd/frame-runner@v0.8.0
 ```
 
 Download the SDK archives and `SHA256SUMS`. Verify the archives against those
-checksums before installing them in your project. [v0.7.0 downloads](https://github.com/Tangerg/frame/releases/tag/v0.7.0)
+checksums before installing them in your project. [v0.8.0 downloads](https://github.com/Tangerg/frame/releases/tag/v0.8.0)
 
 ```sh
-npm install ./frame-sdk-0.7.0.tgz
-python3 -m pip install ./tangerg_frame-0.7.0-py3-none-any.whl
+npm install ./frame-sdk-0.8.0.tgz
+python3 -m pip install ./tangerg_frame-0.8.0-py3-none-any.whl
 ```
 
 The tarball includes native, Node, browser and React entries. The wheel requires
 Python 3.12 or later and supports unary and streaming calls in both directions
-over local stdio on POSIX. [TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.7.0/sdk/README.md) · [Python SDK guide](https://github.com/Tangerg/frame/blob/v0.7.0/python/frame/README.md) · [Changelog](https://github.com/Tangerg/frame/blob/v0.7.0/CHANGELOG.md)
+over local stdio on POSIX. [TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.8.0/sdk/README.md) · [Python SDK guide](https://github.com/Tangerg/frame/blob/v0.8.0/python/frame/README.md) · [Changelog](https://github.com/Tangerg/frame/blob/v0.8.0/CHANGELOG.md)
 
 ## Repository
 

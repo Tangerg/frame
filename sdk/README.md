@@ -14,14 +14,14 @@ values and encoding models.
 
 ## Installation and entry points
 
-When updating a Host and its plugins together, review the changes to Go host
-and driver interfaces and MCP tool declarations. [v0.7.0 upgrade guide](https://github.com/Tangerg/frame/blob/v0.7.0/docs/releases/v0.7.0.md)
+Use the Realm's acquisition queue for product-selected components and Frame's
+identity predicates at portable API boundaries. [v0.8.0 upgrade guide](https://github.com/Tangerg/frame/blob/v0.8.0/docs/releases/v0.8.0.md)
 
-Download `frame-sdk-0.7.0.tgz`, verify its digest against `SHA256SUMS` and
-install the archive. [v0.7.0 downloads](https://github.com/Tangerg/frame/releases/tag/v0.7.0)
+Download `frame-sdk-0.8.0.tgz`, verify its digest against `SHA256SUMS` and
+install the archive. [v0.8.0 downloads](https://github.com/Tangerg/frame/releases/tag/v0.8.0)
 
 ```sh
-npm install ./frame-sdk-0.7.0.tgz
+npm install ./frame-sdk-0.8.0.tgz
 ```
 
 The SDK is distributed through GitHub release assets.
@@ -36,7 +36,7 @@ The SDK is distributed through GitHub release assets.
 | `@frame/sdk/lifetime` | Use lifetime and release primitives directly. |
 | `@frame/sdk/protocol` | Consume the generated control-plane messages and protocol constants. |
 
-The native and browser entries work with `npm install --omit=optional ./frame-sdk-0.7.0.tgz`.
+The native and browser entries work with `npm install --omit=optional ./frame-sdk-0.8.0.tgz`.
 The Node entry uses the SDK's optional validation dependencies, included in a
 standard installation. For React, install `react` and `react-dom` (version 19)
 in the rendering application. TypeScript React applications also need their

@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.0 — 2026-12-02
+
+- Browser acquisitions share the original Realm's control queue. The SDK can deliver release proofs during a long poll and acknowledges an explicit task close before returning.
+- A trusted document host can settle the original Realm after witnessing its destruction. The bridge exposes outstanding executions and Uses, and process retirement can consume late evidence from the original runner.
+- Store imports can inspect verified capture contents before publication. Contract generation publishes method projections alongside the host's descriptor and identity. The TypeScript SDK exports the portable name and digest validators.
+
+The [v0.8.0 upgrade guide](docs/releases/v0.8.0.md) covers the import signatures, document ownership and TypeScript entry points.
+
 ## v0.7.0 — 2026-12-01
 
 - Hosts can run bounded WebAssembly transforms and WASI Preview 1 commands.

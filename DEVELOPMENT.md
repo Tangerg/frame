@@ -29,9 +29,10 @@ domain contract identities are independent of package versions. Publishing is a
 separate, explicit operation; the new consumer workflow only reads artifacts.
 
 The SDK manifest owns the coordinated release candidate version. The independent
-Go consumer derives its default from that same committed manifest, and tag CI
-checks that the Go tag matches it. The workspace lockfile projects package
-versions and dependency ranges; refresh it with npm after changing a manifest.
+Go consumer and generated author projects take their version from that manifest.
+The private npm workspaces depend on the local SDK directory. Tag CI checks
+that the Go tag matches the SDK version. Refresh the workspace lockfile with
+npm after changing a manifest.
 
 Run `make hooks` to enable local whitespace and conventional commit checks. Go formatting, vet, races, known vulnerabilities and npm lint, formatting, types, tests and packed-package consumption are checked independently in CI. `make security` runs the vulnerability gate separately with the selected Go toolchain.
 

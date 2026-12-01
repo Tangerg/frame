@@ -1,6 +1,7 @@
 import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import sdk from "../../../sdk/package.json" with { type: "json" };
 
 const tools = fileURLToPath(new URL("../browser/", import.meta.url));
 const realm = fileURLToPath(new URL(".", import.meta.url));
@@ -22,7 +23,7 @@ export async function writeProject(source, destination) {
   for (const file of ["realm.mjs", "chromium.mjs", "contracts.generated.ts"])
     await copyFile(join(realm, file), join(destination, file));
 
-  const { type, scripts, dependencies } = JSON.parse(
+  const { type, scripts } = JSON.parse(
     await readFile(join(tools, "package.json"), "utf8"),
   );
   const { devDependencies } = JSON.parse(await readFile(toolchain, "utf8"));
@@ -33,7 +34,7 @@ export async function writeProject(source, destination) {
         private: true,
         type,
         scripts: { build: scripts.build },
-        dependencies,
+        dependencies: { [sdk.name]: sdk.version },
         devDependencies: {
           playwright: devDependencies.playwright,
           typescript: devDependencies.typescript,

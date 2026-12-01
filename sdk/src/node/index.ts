@@ -1,6 +1,9 @@
 /// <reference types="node" preserve="true" />
 export {
   Capability,
+  compareTokens,
+  digestJSON,
+  exactFields,
   type CapabilityDescriptor,
   type MethodDescriptor,
 } from "./contract.js";

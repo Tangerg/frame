@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.8.1 — 2026-12-02
+
+The Node SDK now exports the same `digestJSON`, `compareTokens`, and `exactFields` functions that Frame uses to admit and identify portable contracts. Hosts can reuse them when they add their own descriptor fields.
+
 ## v0.8.0 — 2026-12-02
 
 - Browser acquisitions share the original Realm's control queue. The SDK can deliver release proofs during a long poll and acknowledges an explicit task close before returning.

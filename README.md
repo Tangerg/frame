@@ -57,37 +57,35 @@ default is projected from the SDK release manifest. The generated project runs
 the original author's actual conversion, resource cleanup and failed-setup
 recovery tests through the public module.
 
-## Install v0.8.0
+## Install v0.8.1
 
-v0.8.0 adds admission before content publication, host-owned contract identities
-and settlement after the original runner returns or a host witnesses a document's
-destruction. Browser components receive grants through a shared Realm queue.
-[Upgrade from v0.7.0](https://github.com/Tangerg/frame/blob/v0.8.0/docs/releases/v0.8.0.md)
+Node hosts can import Frame's canonical JSON digest, UTF-8 token ordering and
+exact field checks from the published SDK. [Release notes](https://github.com/Tangerg/frame/blob/v0.8.1/docs/releases/v0.8.1.md)
 
 Install the Go module in an application:
 
 ```sh
-go get github.com/Tangerg/frame@v0.8.0
+go get github.com/Tangerg/frame@v0.8.1
 ```
 
 Install the command-line tools when needed:
 
 ```sh
-go install github.com/Tangerg/frame/cmd/frame@v0.8.0
-go install github.com/Tangerg/frame/cmd/frame-runner@v0.8.0
+go install github.com/Tangerg/frame/cmd/frame@v0.8.1
+go install github.com/Tangerg/frame/cmd/frame-runner@v0.8.1
 ```
 
 Download the SDK archives and `SHA256SUMS`. Verify the archives against those
-checksums before installing them in your project. [v0.8.0 downloads](https://github.com/Tangerg/frame/releases/tag/v0.8.0)
+checksums before installing them in your project. [v0.8.1 downloads](https://github.com/Tangerg/frame/releases/tag/v0.8.1)
 
 ```sh
-npm install ./frame-sdk-0.8.0.tgz
-python3 -m pip install ./tangerg_frame-0.8.0-py3-none-any.whl
+npm install ./frame-sdk-0.8.1.tgz
+python3 -m pip install ./tangerg_frame-0.8.1-py3-none-any.whl
 ```
 
 The tarball includes native, Node, browser and React entries. The wheel requires
 Python 3.12 or later and supports unary and streaming calls in both directions
-over local stdio on POSIX. [TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.8.0/sdk/README.md) · [Python SDK guide](https://github.com/Tangerg/frame/blob/v0.8.0/python/frame/README.md) · [Changelog](https://github.com/Tangerg/frame/blob/v0.8.0/CHANGELOG.md)
+over local stdio on POSIX. [TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.8.1/sdk/README.md) · [Python SDK guide](https://github.com/Tangerg/frame/blob/v0.8.1/python/frame/README.md) · [Changelog](https://github.com/Tangerg/frame/blob/v0.8.1/CHANGELOG.md)
 
 ## Repository
 

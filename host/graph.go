@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"weak"
 
 	"github.com/Tangerg/frame"
 	framevalue "github.com/Tangerg/frame/value"
@@ -141,11 +140,11 @@ func (h *hostState) resolveLocked(roots []ExportRef, unitRoots []UnitRef, realm 
 		return nil, err
 	}
 	resolution := bindingResolution{
-		host:              h,
-		realm:             realm,
-		remainingChoices:  chosen,
-		nativeDefinitions: make(map[framevalue.Digest]weak.Pointer[pluginDefinition]),
-		visits:            make(map[UnitRef]visitState),
+		host:                    h,
+		realm:                   realm,
+		remainingChoices:        chosen,
+		installationGenerations: make(map[InstallationID]uint64),
+		visits:                  make(map[UnitRef]visitState),
 	}
 	for _, root := range roots {
 		if err := h.exportLocked(root); err != nil {
@@ -170,9 +169,9 @@ func (h *hostState) resolveLocked(roots []ExportRef, unitRoots []UnitRef, realm 
 		return nil, err
 	}
 	return &declaredPlan{
-		planHeader:        planHeader{owner: h.domain, realm: realm, binding: binding},
-		reads:             resolution.reads,
-		nativeDefinitions: resolution.nativeDefinitions,
+		planHeader:              planHeader{owner: h.domain, realm: realm, binding: binding},
+		reads:                   resolution.reads,
+		installationGenerations: resolution.installationGenerations,
 	}, nil
 }
 
@@ -201,14 +200,14 @@ func (h *hostState) indexChoicesLocked(choices []BindingChoice) (map[slotKey][]E
 // bindingResolution walks provider edges from the roots, binding each reached
 // unit once and refusing a dependency cycle.
 type bindingResolution struct {
-	host              *hostState
-	realm             RealmID
-	remainingChoices  map[slotKey][]ExportRef
-	nativeDefinitions map[framevalue.Digest]weak.Pointer[pluginDefinition]
-	reads             []bindingRead
-	visits            map[UnitRef]visitState
-	path              []string
-	units             []UnitBinding
+	host                    *hostState
+	realm                   RealmID
+	remainingChoices        map[slotKey][]ExportRef
+	installationGenerations map[InstallationID]uint64
+	reads                   []bindingRead
+	visits                  map[UnitRef]visitState
+	path                    []string
+	units                   []UnitBinding
 }
 
 func (r *bindingResolution) resolve(ref UnitRef) error {
@@ -242,7 +241,7 @@ func (r *bindingResolution) resolve(ref UnitRef) error {
 		return err
 	}
 	r.visits[ref] = providersVisited
-	r.nativeDefinitions[ref.Release] = installation.plugin.nativeDefinition()
+	r.installationGenerations[ref.InstallationID] = installation.scope.Generation()
 	r.units = append(r.units, bound)
 	return nil
 }

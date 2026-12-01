@@ -5,16 +5,15 @@ import (
 	json "encoding/json/v2"
 	"fmt"
 	"slices"
-	"weak"
 
 	"github.com/Tangerg/frame"
 	framevalue "github.com/Tangerg/frame/value"
 )
 
 // BindingPlan is an exact graph awaiting admission. A declared plan still
-// needs preparation and carries the candidate reads it depends on; a captured
-// plan names the exact catalog members and instances it borrows. Admission
-// retains this immutable graph independently of caller-owned handles.
+// needs preparation and retains the installation generations and candidate
+// reads it depends on. A captured plan names the exact catalog members and
+// instances it borrows.
 type BindingPlan struct{ plan admissionPlan }
 
 // Valid reports whether the handle names a planned graph; the zero BindingPlan does not.
@@ -38,8 +37,8 @@ func (p *planHeader) header() *planHeader { return p }
 
 type declaredPlan struct {
 	planHeader
-	reads             []bindingRead
-	nativeDefinitions map[framevalue.Digest]weak.Pointer[pluginDefinition]
+	reads                   []bindingRead
+	installationGenerations map[InstallationID]uint64
 }
 
 type capturedPlan struct {
@@ -163,8 +162,8 @@ func (p *declaredPlan) validateLocked(h *hostState) error {
 		if err != nil {
 			return err
 		}
-		if p.nativeDefinitions[bound.Source.Release] != installation.plugin.nativeDefinition() {
-			return fmt.Errorf("%w: native definition changed for %s", ErrStaleBinding, bound.Source)
+		if p.installationGenerations[bound.Source.InstallationID] != installation.scope.Generation() {
+			return fmt.Errorf("%w: installation generation changed for %s", ErrStaleBinding, bound.Source.InstallationID)
 		}
 		realm, err := h.realmLocked(unit.Declaration, p.realm)
 		if err != nil {

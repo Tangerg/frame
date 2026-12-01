@@ -170,6 +170,65 @@ func TestDeclaredPlanCannotActivateReplacementNativeCode(t *testing.T) {
 	}
 }
 
+type planDriver struct {
+	profile      framehost.Profile
+	preparations int
+}
+
+func (d *planDriver) Profile() framehost.Profile { return d.profile }
+
+func (d *planDriver) Prepare(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+	d.preparations++
+	return nil, nil
+}
+
+func TestDeclaredPlanCannotActivateReplacementDriver(t *testing.T) {
+	first := &planDriver{profile: framehost.LocalProcess}
+	replacement := &planDriver{profile: framehost.StaticResource}
+	h := testHost(t, framehost.Config{Drivers: []framehost.Driver{first, replacement}})
+	release := value.Hash([]byte("driver-plan"))
+	const unitID framehost.UnitID = "main"
+	install := func(profile framehost.Profile) framehost.InstallationRecord {
+		t.Helper()
+		plugin, err := framehost.Define(framehost.Definition{Revision: release, Units: []framehost.Unit{{
+			Declaration: framehost.UnitDeclaration{ID: unitID, Profile: profile},
+		}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		record, err := h.Install(t.Context(), framehost.InstallationConfig{ID: "worker", Plugin: plugin, Enabled: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return record
+	}
+	original := install(first.Profile())
+	root := original.Unit(unitID)
+	plan, err := h.PlanUnit(t.Context(), "", root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Uninstall(t.Context(), original.ID); err != nil {
+		t.Fatal(err)
+	}
+	install(replacement.Profile())
+	if err := h.Admission().Admit(t.Context(), func(ctx context.Context) error {
+		_, err := h.ValidatePlanUnder(ctx, plan)
+		return err
+	}); !errors.Is(err, framehost.ErrStaleBinding) {
+		t.Errorf("retained plan could authorize a business record: %v", err)
+	}
+	if _, err := h.ActivatePlan(t.Context(), "", plan); !errors.Is(err, framehost.ErrStaleBinding) {
+		t.Fatalf("retained plan reached another driver: %v", err)
+	}
+	if first.preparations != 0 || replacement.preparations != 0 {
+		t.Fatal("stale plan entered driver preparation")
+	}
+	if _, err := h.ActivateUnit(t.Context(), "", root); err != nil || replacement.preparations != 1 {
+		t.Fatalf("current driver activation: calls=%d, error=%v", replacement.preparations, err)
+	}
+}
+
 func TestInstallationRetainsItsCapturedPlugin(t *testing.T) {
 	for _, operation := range []string{"install", "update", "replace", "restore"} {
 		t.Run(operation, func(t *testing.T) {

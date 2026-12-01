@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"sync"
-	"weak"
 
 	"github.com/Tangerg/frame"
 	framevalue "github.com/Tangerg/frame/value"
@@ -299,25 +298,13 @@ func (p Plugin) unit(id UnitID) (Unit, bool) {
 	return Unit{}, false
 }
 
-// Plans need to distinguish native definitions even after uninstall, without
-// keeping the original callbacks alive.
-func (p Plugin) nativeDefinition() weak.Pointer[pluginDefinition] {
-	for _, unit := range p.units {
-		if unit.Setup != nil {
-			return weak.Make(p.pluginDefinition)
-		}
-	}
-	return weak.Pointer[pluginDefinition]{}
-}
-
 func (p Plugin) matchesDefinition(other Plugin) bool {
 	if p.pluginDefinition == other.pluginDefinition {
 		return true
 	}
 	// Only the original definition can identify a native closure. For driver
 	// units, the exact release and immutable declarations identify the input.
-	return p.revision == other.revision && p.nativeDefinition() == other.nativeDefinition() &&
-		slices.EqualFunc(p.units, other.units, func(left, right Unit) bool {
-			return left.Declaration.equal(right.Declaration)
-		})
+	return p.revision == other.revision && slices.EqualFunc(p.units, other.units, func(left, right Unit) bool {
+		return left.Setup == nil && right.Setup == nil && left.Declaration.equal(right.Declaration)
+	})
 }

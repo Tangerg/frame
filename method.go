@@ -113,6 +113,7 @@ func checkMethodDescriptor(descriptor MethodDescriptor) error {
 
 func (m *Method) Name() string                 { return m.descriptor.Name }
 func (m *Method) Kind() MethodKind             { return m.descriptor.Kind }
+func (m *Method) Target() string               { return m.descriptor.Target }
 func (m *Method) Descriptor() MethodDescriptor { return m.descriptor.clone() }
 func (m *Method) Identity() framevalue.JSON    { return m.identity }
 

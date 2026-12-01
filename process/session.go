@@ -59,7 +59,7 @@ func (g offered) validates(contract *frame.Capability) bool {
 	} else if g.ValueContract != nil {
 		return false
 	}
-	return ref.Validate() == nil && ref.Mode == framehost.PortableMode && ref.Kind == framehost.ServiceKind && ref.Name == contract.Descriptor().Reference && ref.Digest == contract.Identity().Digest()
+	return ref.Validate() == nil && ref.Mode == framehost.PortableMode && ref.Kind == framehost.ServiceKind && ref.Name == contract.Reference() && ref.Digest == contract.Identity().Digest()
 }
 
 type preparation struct {

@@ -87,6 +87,27 @@ func connectPreparedCatalog(t *testing.T, ctx context.Context, connection proces
 	return connection.Connect(ctx, clientPipe)
 }
 
+func TestToolsPrepareRequiresImplicitToolTarget(t *testing.T) {
+	for _, target := range []string{"lookup", "another-tool"} {
+		t.Run(target, func(t *testing.T) {
+			capability, err := frame.NewCapability("catalog.search", frame.MethodDescriptor{
+				Name: "lookup", Kind: frame.Query, Target: target,
+				Input: []byte(inputSchema), Output: []byte(outputSchema),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = prepareCatalog(t, t.Context(), []catalogExport{{"search", capability}}, func(_ context.Context, setup framehost.Setup) error {
+				_, err := (Tools{MaxCatalogPages: 1}).Prepare(setup, nil, 1<<20)
+				return err
+			})
+			if !errors.Is(err, frame.ErrContractMismatch) {
+				t.Fatalf("tool target %q passed preparation: %v", target, err)
+			}
+		})
+	}
+}
+
 func TestToolsPrepareRejectsContradictorySharedSchemas(t *testing.T) {
 	for _, conflict := range []string{"input", "output"} {
 		t.Run(conflict, func(t *testing.T) {

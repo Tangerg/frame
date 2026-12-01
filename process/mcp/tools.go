@@ -74,8 +74,7 @@ func (p Tools) bind(setup framehost.Setup, metadata process.ExportMetadata, maxF
 			return nil, err
 		}
 		service := &toolService{connection: c, members: make(map[string]*toolMember)}
-		for _, descriptor := range contract.Descriptor().Methods {
-			method, _ := contract.Method(descriptor.Name)
+		for _, method := range contract.Methods() {
 			result, err := p.resultOf(export, method.Name())
 			if err != nil {
 				return nil, err

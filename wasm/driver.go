@@ -98,11 +98,10 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 	if err != nil {
 		return nil, err
 	}
-	methods := capability.Descriptor().Methods
-	if len(methods) != 1 || methods[0].Kind != frame.Query || len(methods[0].Stream) != 0 || methods[0].Target != "" {
+	methods := capability.Methods()
+	if len(methods) != 1 || methods[0].Kind() != frame.Query || methods[0].Streaming() || methods[0].Target() != "" {
 		return nil, fmt.Errorf("%w: wasm profile requires one unary query with an implicit guest entry", frame.ErrContractMismatch)
 	}
-	method, _ := capability.Method(methods[0].Name)
 	module, err := d.readModule(ctx, setup.Binding().Source)
 	if err != nil {
 		return nil, err
@@ -138,7 +137,7 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 	if err != nil {
 		return nil, err
 	}
-	service := &guestQuery{method: method, inputBytes: d.limits.InputBytes, timeout: d.limits.CallTimeout, execute: execute}
+	service := &guestQuery{method: methods[0], inputBytes: d.limits.InputBytes, timeout: d.limits.CallTimeout, execute: execute}
 	return []framehost.ExportValue{{Name: export.Name, Contract: export.Contract, Value: service}}, nil
 }
 

@@ -34,7 +34,7 @@ func (Prompts) advertised(capabilities *sdk.ServerCapabilities) bool {
 }
 
 func (Prompts) approve(method *frame.Method) (queryHandler, error) {
-	if target := method.Descriptor().Target; target != "" {
+	if target := method.Target(); target != "" {
 		return prompt(target).read, nil
 	}
 	return nil, fmt.Errorf("%w: mcp query %q needs an exact prompt target", frame.ErrContractMismatch, method.Name())
@@ -43,16 +43,9 @@ func (Prompts) approve(method *frame.Method) (queryHandler, error) {
 type prompt string
 
 func (p prompt) read(ctx context.Context, session *sdk.ClientSession, input value.JSON) (value.JSON, error) {
-	var supplied map[string]*string
-	if err := input.Decode(&supplied); err != nil {
+	var arguments map[string]string
+	if err := input.Decode(&arguments); err != nil {
 		return value.JSON{}, errors.Join(frame.ErrContractMismatch, err)
-	}
-	arguments := make(map[string]string, len(supplied))
-	for name, argument := range supplied {
-		if argument == nil {
-			return value.JSON{}, fmt.Errorf("%w: mcp prompt arguments must be strings", frame.ErrContractMismatch)
-		}
-		arguments[name] = *argument
 	}
 	if err := frame.ContextError(ctx); err != nil {
 		return value.JSON{}, err

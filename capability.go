@@ -99,7 +99,18 @@ func (c *Capability) Descriptor() CapabilityDescriptor {
 	return descriptor
 }
 
+func (c *Capability) Reference() string    { return c.reference }
 func (c *Capability) Identity() value.JSON { return c.identity }
+
+// Methods preserves canonical order and lets callers replace their handles
+// without changing the admitted contract.
+func (c *Capability) Methods() []*Method {
+	methods := make([]*Method, len(c.methods))
+	for i, method := range c.methods {
+		methods[i] = new(*method)
+	}
+	return methods
+}
 
 // Replacing a lookup result cannot change the validation behind the published identity.
 func (c *Capability) Method(name string) (*Method, bool) {

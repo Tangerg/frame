@@ -45,8 +45,7 @@ func bindQueries(setup framehost.Setup, metadata process.ExportMetadata, maximum
 			return nil, err
 		}
 		members := make(map[string]approvedQuery)
-		for _, descriptor := range capability.Descriptor().Methods {
-			method, _ := capability.Method(descriptor.Name)
+		for _, method := range capability.Methods() {
 			if method.Kind() != frame.Query || method.Streaming() {
 				return nil, fmt.Errorf("%w: mcp member %q must be a unary query", frame.ErrContractMismatch, method.Name())
 			}

@@ -78,7 +78,7 @@ For a network peer, set `HTTPConfig.Protocol` to `mcp.Tools` and declare the
 unit's profile as `mcp.HTTPToolsProfile`. The same approved tool catalog,
 result projection, call identity and output rules apply to each transport.
 
-Publish a portable service contract whose member names match the allowed MCP tool names. Declare its Frame export with profile `mcp.ToolsProfile` on the unit. For example, a unit named `backend` can export `documents`, a service with the single method `lookup`. Only `lookup` becomes callable through that service. Other exports can have their own sets of members. The standard profile takes no Frame imports.
+Publish a portable service contract whose member names match the allowed MCP tool names. Omit `Target` on these members. Preparation rejects an explicit target. Declare its Frame export with profile `mcp.ToolsProfile` on the unit. For example, a unit named `backend` can export `documents`, a service with the single method `lookup`. Only `lookup` becomes callable through that service. Other exports can have their own sets of members. The standard profile takes no Frame imports.
 
 Before launching the child, the adapter combines all requirements for each global
 tool name. Shared tools must have one input schema and one output schema across

@@ -143,7 +143,7 @@ func recordAttempt(t *testing.T, store sqlite.Store, identity runner.Identity) s
 	if err != nil {
 		t.Fatal(err)
 	}
-	contract := framehost.ContractRef{Name: capability.Descriptor().Reference, Version: "1", Digest: capability.Identity().Digest(), Kind: framehost.ServiceKind, Mode: framehost.PortableMode}
+	contract := framehost.ContractRef{Name: capability.Reference(), Version: "1", Digest: capability.Identity().Digest(), Kind: framehost.ServiceKind, Mode: framehost.PortableMode}
 	root := framehost.ExportRef{InstallationID: "original", Release: value.Hash([]byte("release")), UnitID: "backend", Export: "echo", Contract: contract}
 	binding := framehost.BindingSnapshot{Roots: []framehost.ExportRef{root}, Units: []framehost.UnitBinding{{Source: root.UnitRef, Configuration: value.Hash([]byte(`{}`)), Imports: []framehost.ImportBinding{}}}}
 	attempt := sqlite.Attempt{ID: "approved-before-crash", Epoch: store.Epoch(), Source: root.UnitRef, Binding: binding, Realm: identity.ID, Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}

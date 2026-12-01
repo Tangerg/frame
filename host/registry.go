@@ -125,7 +125,7 @@ func descriptorDeclaration(ref ContractRef, descriptor []byte) (*declaration, er
 	if err != nil {
 		return nil, errors.Join(frame.ErrContractMismatch, err)
 	}
-	if capability.Descriptor().Reference != ref.Name || capability.Identity().Digest() != ref.Digest {
+	if capability.Reference() != ref.Name || capability.Identity().Digest() != ref.Digest {
 		return nil, frame.ErrContractMismatch
 	}
 	definition.capability = capability

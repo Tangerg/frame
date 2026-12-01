@@ -75,6 +75,15 @@ func TestCapabilityOwnsAnImmutableCanonicalContract(t *testing.T) {
 	if contract.Descriptor().Methods[0].Input[0] == 'x' {
 		t.Fatal("projection changed the capability owner")
 	}
+	handles := contract.Methods()
+	if contract.Reference() != projection.Reference || handles[0].Name() != read.Name() || handles[1].Name() != write.Name() {
+		t.Fatal("method enumeration disagrees with the canonical descriptor")
+	}
+	*handles[0] = *write
+	handles[1] = nil
+	if original, ok := contract.Method(read.Name()); !ok || original.Identity() != read.Identity() || contract.Methods()[1] == nil {
+		t.Fatal("replacing an enumerated handle changed the admitted contract")
+	}
 	prose := write.Descriptor()
 	prose.Description = "Revised prose."
 	if testCapability(t, read.Descriptor(), prose).Identity() != contract.Identity() {

@@ -31,6 +31,9 @@ func (r toolRequirements) admit(export string, member *toolMember) error {
 	if member.method.Streaming() {
 		return fmt.Errorf("%w: MCP tool %q must be unary", frame.ErrContractMismatch, descriptor.Name)
 	}
+	if descriptor.Target != "" {
+		return fmt.Errorf("%w: mcp tool %q uses its member name and requires an omitted target", frame.ErrContractMismatch, descriptor.Name)
+	}
 	var schema struct {
 		Type value.SchemaType `json:"type"`
 	}

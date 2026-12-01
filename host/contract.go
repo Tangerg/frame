@@ -241,7 +241,7 @@ func NewPortableContract[T any](version string, capability *frame.Capability) (C
 	}
 	captured := capability.IdentityModel()
 	identity := captured.Identity()
-	ref := ContractRef{Name: captured.Descriptor().Reference, Version: version, Kind: ServiceKind, Mode: PortableMode, Digest: identity.Digest()}
+	ref := ContractRef{Name: captured.Reference(), Version: version, Kind: ServiceKind, Mode: PortableMode, Digest: identity.Digest()}
 	if err := ref.Validate(); err != nil {
 		return Contract[T]{}, err
 	}

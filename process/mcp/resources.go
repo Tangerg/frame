@@ -35,19 +35,19 @@ func (TextResources) advertised(capabilities *sdk.ServerCapabilities) bool {
 }
 
 func (TextResources) approve(method *frame.Method) (queryHandler, error) {
-	descriptor := method.Descriptor()
-	uri, err := url.Parse(descriptor.Target)
+	target := method.Target()
+	uri, err := url.Parse(target)
 	if err != nil || !uri.IsAbs() {
-		return nil, fmt.Errorf("%w: mcp resource %q requires an absolute target URI", frame.ErrContractMismatch, descriptor.Name)
+		return nil, fmt.Errorf("%w: mcp resource %q requires an absolute target URI", frame.ErrContractMismatch, method.Name())
 	}
-	expected, err := frame.NewMethod[struct{}, string](frame.MethodConfig{Name: descriptor.Name, Kind: frame.Query, Target: descriptor.Target})
+	expected, err := frame.NewMethod[struct{}, string](frame.MethodConfig{Name: method.Name(), Kind: frame.Query, Target: target})
 	if err != nil {
 		return nil, err
 	}
 	if expected.Identity() != method.Identity() {
-		return nil, fmt.Errorf("%w: mcp resource %q requires an empty-object query returning text", frame.ErrContractMismatch, descriptor.Name)
+		return nil, fmt.Errorf("%w: mcp resource %q requires an empty-object query returning text", frame.ErrContractMismatch, method.Name())
 	}
-	return textResource(descriptor.Target).read, nil
+	return textResource(target).read, nil
 }
 
 type textResource string

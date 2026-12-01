@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { validName, validDigest } from "./index";
 import { Event, Point, Service } from "./contracts";
 import { defineUnit } from "./unit";
 import { MAX_NAME_BYTES, type ContractRef } from "./protocol.generated";
@@ -20,6 +21,7 @@ it.each([
   "a".repeat(MAX_NAME_BYTES + 1),
   "界".repeat(Math.floor(MAX_NAME_BYTES / 3) + 1),
 ])("rejects names outside the Go owner's profile: %j", (name) => {
+  expect(validName(name)).toBe(false);
   expect(() => new Service({ ...reference, name })).toThrow();
   expect(() => new Service({ ...reference, version: name })).toThrow();
   const service = new Service<number>(reference);
@@ -42,6 +44,14 @@ it.each([
       setup: () => ({ [name]: 1 }),
     }),
   ).toThrow();
+});
+
+it("exports the identity rules used by contracts", () => {
+  expect(validName("界".repeat(85) + "x")).toBe(true);
+  expect(validName(undefined)).toBe(false);
+  expect(validDigest(reference.digest)).toBe(true);
+  expect(validDigest(reference.digest.toUpperCase())).toBe(false);
+  expect(validDigest(null)).toBe(false);
 });
 
 it.each([

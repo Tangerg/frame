@@ -153,7 +153,7 @@ func NewMethod[Input, Output any](config MethodConfig) (*Method, error) {
 func NewStreamingMethod[Input, Chunk, Output any](config MethodConfig) (*Method, error) {
 	chunk, err := framevalue.SchemaFor[Chunk]()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("frame: %s stream codec: %w", config.Name, err)
 	}
 	return deriveMethod[Input, Output](config, chunk)
 }
@@ -161,11 +161,11 @@ func NewStreamingMethod[Input, Chunk, Output any](config MethodConfig) (*Method,
 func deriveMethod[Input, Output any](config MethodConfig, chunk jsontext.Value) (*Method, error) {
 	input, err := framevalue.SchemaFor[Input]()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("frame: %s input codec: %w", config.Name, err)
 	}
 	output, err := framevalue.SchemaFor[Output]()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("frame: %s output codec: %w", config.Name, err)
 	}
 	return AdmitMethod(MethodDescriptor{Name: config.Name, Kind: config.Kind, Target: config.Target, Description: config.Description, Input: input, Output: output, Stream: chunk})
 }

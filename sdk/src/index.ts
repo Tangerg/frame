@@ -1,4 +1,5 @@
 export { FrameError, type ErrorCode } from "./errors.js";
+export { validName, validDigest } from "./identity.js";
 export {
   Lifetime,
   type LifetimeLimits,

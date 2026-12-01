@@ -250,9 +250,9 @@ function matchesWireSourceConfiguration(
   value: unknown,
 ): value is SourceConfiguration {
   return (
-    wireObject(value, ["documentBase"]) &&
-    Object.hasOwn(value, "documentBase") &&
-    typeof value["documentBase"] === "string"
+    wireObject(value, ["assetBase"]) &&
+    Object.hasOwn(value, "assetBase") &&
+    typeof value["assetBase"] === "string"
   );
 }
 
@@ -334,7 +334,7 @@ export function httpRequestPath<K extends keyof HTTPInputs>(
 ): string {
   if (!Object.hasOwn(httpInputs, operation) || !httpInputs[operation](input))
     throw new TypeError("invalid application request");
-  const contract = httpOperations[operation];
+  const contract: { method: string; path: string } = httpOperations[operation];
   if (contract.method !== "GET" || input === undefined) return contract.path;
   const query = new URLSearchParams(Object.entries(input as object));
   return query.size === 0
@@ -500,7 +500,7 @@ export interface Realm {
 }
 
 export interface SourceConfiguration {
-  readonly documentBase: string;
+  readonly assetBase: string;
 }
 
 export interface Unit {

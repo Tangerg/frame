@@ -158,7 +158,7 @@ func (e *typeScriptEmitter) writeHTTPOperations(operations []HTTPOperation) erro
 	e.WriteString(`export function httpRequestPath<K extends keyof HTTPInputs>(operation: K, input: NoInfer<HTTPInputs[K]>): string {
   if (!Object.hasOwn(httpInputs, operation) || !httpInputs[operation](input))
     throw new TypeError("invalid application request");
-  const contract = httpOperations[operation];
+  const contract: { method: string; path: string } = httpOperations[operation];
   if (contract.method !== "GET" || input === undefined) return contract.path;
   const query = new URLSearchParams(Object.entries(input as object));
   return query.size === 0 ? contract.path : contract.path + "?" + query.toString();

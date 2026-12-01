@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { ConnectionFailures } from "./src/failures.ts";
+import { ConnectionFailures } from "./src/author/failures.ts";
 
 test("long control outages retain bounded diagnostics without thrown object graphs", () => {
   const failures = new ConnectionFailures();

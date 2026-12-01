@@ -49,7 +49,7 @@ type reloadView struct {
 	Commit            framehost.CommitState `json:"commit,omitempty"`
 	OriginalInstances []string              `json:"originalInstances,omitempty"`
 	OriginalRealm     framehost.RealmID     `json:"originalRealm,omitempty"`
-	Preview           *preview              `json:"preview,omitempty"`
+	Result            *value.JSON           `json:"result,omitempty"`
 	Error             string                `json:"error,omitempty"`
 }
 
@@ -236,7 +236,7 @@ func (d *development) performReload(op *reloadOperation, expected framehost.Inst
 		return preparationFailed, errors.Join(retirementDiagnostic, err)
 	}
 	op.mu.Lock()
-	op.view.Preview = result
+	op.view.Result = result
 	op.mu.Unlock()
 	return callable, retirementDiagnostic
 }

@@ -14,20 +14,14 @@ import (
 	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/browser"
 	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
-	"github.com/Tangerg/frame/examples/document"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/value"
 )
 
 type bootstrap struct {
 	browserauthor.Bootstrap
-	ClientPath string               `json:"clientPath"`
-	Reference  document.DocumentRef `json:"reference"`
-}
-
-type preview struct {
-	Document    document.Converted    `json:"document"`
-	Diagnostics []document.Diagnostic `json:"diagnostics"`
+	browserauthor.SourceConfiguration
+	ClientPath string `json:"clientPath"`
 }
 
 type realmMethod string
@@ -53,15 +47,15 @@ type realmRequest struct {
 }
 
 type realmReply struct {
-	ID      uint32      `json:"id"`
-	Method  realmMethod `json:"method"`
-	Preview *preview    `json:"preview,omitempty"`
-	Error   string      `json:"error,omitempty"`
+	ID     uint32      `json:"id"`
+	Method realmMethod `json:"method"`
+	Result *value.JSON `json:"result,omitempty"`
+	Error  string      `json:"error,omitempty"`
 }
 
 type realmResult struct {
-	preview *preview
-	err     error
+	data *value.JSON
+	err  error
 }
 type pendingRequest struct {
 	method realmMethod
@@ -181,15 +175,15 @@ func (p *realmProcess) deliver(data []byte) error {
 	if !ok || pending.method != reply.Method {
 		return errors.New("development Realm replied to another request")
 	}
-	needsPreview := reply.Error == "" && reply.Method != closeRealm
-	if needsPreview != (reply.Preview != nil) {
+	needsResult := reply.Error == "" && reply.Method != closeRealm
+	if needsResult != (reply.Result != nil) {
 		return errors.New("development Realm reply has an invalid result shape")
 	}
-	if reply.Method == prepareRealm && needsPreview {
+	if reply.Method == prepareRealm && needsResult {
 		p.prepared = true
 	}
 	delete(p.pending, reply.ID)
-	result := realmResult{preview: reply.Preview}
+	result := realmResult{data: reply.Result}
 	if reply.Error != "" {
 		result.err = &realmRefusal{reply.Error}
 	}
@@ -197,7 +191,7 @@ func (p *realmProcess) deliver(data []byte) error {
 	return nil
 }
 
-func (p *realmProcess) request(ctx context.Context, method realmMethod) (*preview, error) {
+func (p *realmProcess) request(ctx context.Context, method realmMethod) (*value.JSON, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, frame.ContextError(ctx)
 	}
@@ -207,11 +201,11 @@ func (p *realmProcess) request(ctx context.Context, method realmMethod) (*previe
 	}
 	select {
 	case result := <-completion:
-		return result.preview, result.err
+		return result.data, result.err
 	case <-ctx.Done():
 		select {
 		case result := <-completion:
-			return result.preview, result.err
+			return result.data, result.err
 		default:
 			return nil, frame.ContextError(ctx)
 		}
@@ -228,7 +222,7 @@ func (p *realmProcess) send(method realmMethod) (<-chan realmResult, error) {
 		return nil, p.readError
 	}
 	if method != closeRealm && len(p.pending) != 0 {
-		return nil, errors.New("development preview already in progress")
+		return nil, errors.New("development query already in progress")
 	}
 	if p.sequence == ^uint32(0) {
 		return nil, errors.New("development Realm exhausted its request identities")

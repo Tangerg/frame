@@ -1,0 +1,32 @@
+[
+  {
+    "ref": {
+      "name": "documents.file-reader",
+      "version": "1",
+      "digest": "18691428e6bced66f16f816cffd070725866aa014b420e235c49dea42620b1bc",
+      "kind": "service",
+      "mode": "native"
+    },
+    "descriptor": "{\"kind\":\"service\",\"mode\":\"native\",\"name\":\"documents.file-reader\",\"version\":\"1\"}"
+  },
+  {
+    "ref": {
+      "name": "documents.converters",
+      "version": "1",
+      "digest": "c7976f6be89024bef2ba409fc83d5645e4c0f92f48e7a0e17d7b172644acd9e9",
+      "kind": "point",
+      "mode": "native"
+    },
+    "descriptor": "{\"kind\":\"point\",\"mode\":\"native\",\"name\":\"documents.converters\",\"version\":\"1\"}"
+  },
+  {
+    "ref": {
+      "name": "documents.validators",
+      "version": "1",
+      "digest": "6a063280fb221dcb7179bb9c62708b2d0417d0d23892eedb7c2f454aa4afd7c4",
+      "kind": "point",
+      "mode": "native"
+    },
+    "descriptor": "{\"kind\":\"point\",\"mode\":\"native\",\"name\":\"documents.validators\",\"version\":\"1\"}"
+  }
+]

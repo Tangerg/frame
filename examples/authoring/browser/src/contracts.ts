@@ -32,6 +32,9 @@ export const validators = new Point<ValidatorMetadata, Validator>(
   documentContracts.validators,
 );
 export const markdownFormat = "markdown";
+export const maximumDocumentBytes = 4 << 20;
+export const converterUnit = "converter";
+export const validatorUnit = "validator";
 
 export async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   return Array.from(

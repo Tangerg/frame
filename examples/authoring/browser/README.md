@@ -21,7 +21,7 @@ same JS Realm; this is not a claim that Go and JavaScript native function values
 are interchangeable across a protocol.
 
 `src/client.ts` is the example application's composition layer.
-`client.createConversion(reference)` returns a `ConversionTask` before any
+`client.createConversion(reference)` returns a query task before any
 dispatch. The task owns its original Snapshot and acquisition identities.
 `task.run()` captures the Converters and Validators Points in one snapshot,
 applies named selection rules, and acquires one original Use. It converts and validates through that Use, then
@@ -45,7 +45,7 @@ and joins it before the Use's proof can release protection.
 
 Application requests, including their response bodies, belong to a separate
 Lifetime from the cleanup transport. `client.close()` seals local admission,
-cancels those requests and closes the original ConversionTasks. It then asks
+cancels those requests and closes the original query tasks. It then asks
 the authenticated application endpoint to seal the original Host Realm before
 stopping the pump, joins requests and Runtime proofs, and closes the transport
 last. Cancelling an activation's HTTP wait cannot prove the Host did not admit

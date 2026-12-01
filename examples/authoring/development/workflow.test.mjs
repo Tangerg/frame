@@ -4,8 +4,6 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
   appendFile,
-  copyFile,
-  cp,
   mkdtemp,
   readFile,
   rename,
@@ -14,40 +12,29 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createServer } from "node:http";
-import { basename, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import test from "node:test";
+import { writeProject } from "./project.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-const directory = fileURLToPath(new URL(".", import.meta.url));
+const authoring = fileURLToPath(new URL("../", import.meta.url));
 const execute = promisify(execFile);
 const readJSON = async (path) => JSON.parse(await readFile(path, "utf8"));
 const chromium = process.env.FRAME_CHROME_EXECUTABLE;
 
-async function installAuthor(work) {
+async function installAuthor(work, project) {
   const author = join(work, "author");
-  await cp(join(root, "examples", "authoring", "browser"), author, {
-    recursive: true,
-    filter: (path) => !["dist", "node_modules"].includes(basename(path)),
-  });
+  await writeProject(join(authoring, project, "src"), author);
   const archive = process.env.FRAME_DEV_SDK_ARCHIVE
     ? resolve(process.env.FRAME_DEV_SDK_ARCHIVE)
     : await packSDK(work);
   const manifestPath = join(author, "package.json");
   const manifest = await readJSON(manifestPath);
   const version = manifest.dependencies["@frame/sdk"];
-  const repositoryLock = await readJSON(join(root, "package-lock.json"));
   manifest.dependencies["@frame/sdk"] = "file:" + archive;
-  const tools = ["typescript", "vite"];
-  if (chromium) tools.push("playwright");
-  manifest.devDependencies = Object.fromEntries(
-    tools.map((name) => [
-      name,
-      repositoryLock.packages["node_modules/" + name].version,
-    ]),
-  );
   await writeFile(manifestPath, JSON.stringify(manifest));
   await execute("npm", ["install", "--no-audit", "--no-fund"], { cwd: author });
   const lockfile = join(author, "package-lock.json");
@@ -56,6 +43,16 @@ async function installAuthor(work) {
   assert.equal(pinned.version, version);
   assert.equal(pinned.integrity, "sha512-" + digest.digest("base64"));
   return author;
+}
+
+async function developmentBinary(work) {
+  if (process.env.FRAME_DEV_BINARY) return process.env.FRAME_DEV_BINARY;
+  const binary = join(work, "framedev");
+  await execute("go", ["build", "-o", binary, "./cmd/framedev"], {
+    cwd: root,
+    env: { ...process.env, GOWORK: "off" },
+  });
+  return binary;
 }
 
 async function packSDK(work) {
@@ -108,25 +105,10 @@ test(
     );
     const dependencyOrigin = `http://127.0.0.1:${dependency.address().port}`;
     const dependencyURL = `${dependencyOrigin}/availability`;
-    const binary = process.env.FRAME_DEV_BINARY ?? join(work, "framedev");
-    if (!process.env.FRAME_DEV_BINARY) {
-      const build = spawn("go", ["build", "-o", binary, "./cmd/framedev"], {
-        cwd: root,
-        env: { ...process.env, GOWORK: "off" },
-        stdio: ["ignore", "inherit", "inherit"],
-      });
-      const [code] = await once(build, "exit");
-      assert.equal(code, 0, "build the actual development Host");
-    }
-    const author = await installAuthor(work);
-    for (const program of [
-      "realm.mjs",
-      "preview.mjs",
-      "chromium.mjs",
-      "contracts.generated.ts",
-    ]) {
-      await copyFile(join(directory, program), join(author, program));
-    }
+    const [binary, author] = await Promise.all([
+      developmentBinary(work),
+      installAuthor(work, "browser"),
+    ]);
     const realm = join(author, "realm.mjs");
     await appendFile(
       join(author, "build.mjs"),
@@ -170,7 +152,7 @@ test(
     let completed = false;
     try {
       const first = await terminal("callable");
-      assert.equal(first.operation.preview.document.title, "Public author");
+      assert.equal(first.operation.result.document.title, "Public author");
       assert.match(first.operation.observedInputs, /^[\da-f]{64}$/);
       assert.match(first.operation.clientDigest, /^[\da-f]{64}$/);
       const [{ stdout: npmVersion }, { stdout: platform }] = await Promise.all([
@@ -220,10 +202,10 @@ test(
       );
 
       after = events.length;
-      const clientPath = join(author, "src", "client.ts");
+      const clientPath = join(author, "src", "author", "connection.ts");
       const client = await readFile(clientPath, "utf8");
       const adjusted = client.replace(
-        "the author exercise declares only same-Realm native imports",
+        "the author project declares only same-Realm native imports",
         "the author example handles only same-Realm native imports",
       );
       assert.notEqual(adjusted, client);
@@ -237,7 +219,7 @@ test(
       assert.equal(clientReload.operation.originalInstances, undefined);
       assert.ok(clientReload.operation.originalRealm);
       assert.equal(
-        clientReload.operation.preview.document.title,
+        clientReload.operation.result.document.title,
         "Public author",
       );
 
@@ -249,7 +231,7 @@ test(
         () => events.slice(after).find((event) => event.kind === "query"),
         () => diagnostics,
       );
-      assert.equal(preserved.preview.document.title, "Public author");
+      assert.equal(preserved.result.document.title, "Public author");
 
       after = events.length;
       const updated = original.replace(
@@ -281,12 +263,12 @@ test(
       const firstSave = await terminal("callable", after);
       assert.equal(firstSave.operation.id, status.operation.id);
       assert.equal(
-        firstSave.operation.preview.document.title,
+        firstSave.operation.result.document.title,
         "First saved Public author",
       );
       const second = await terminal("callable", events.indexOf(firstSave) + 1);
       assert.equal(
-        second.operation.preview.document.title,
+        second.operation.result.document.title,
         "Reloaded Public author",
       );
       assert.notEqual(second.operation.release, first.operation.release);
@@ -344,7 +326,7 @@ test(
       const sameCandidate = await terminal("callable", after);
       assert.equal(sameCandidate.operation.release, failed.operation.release);
       assert.equal(
-        sameCandidate.operation.preview.document.title,
+        sameCandidate.operation.result.document.title,
         "Reloaded Public author",
       );
       assert.equal(
@@ -366,7 +348,7 @@ test(
       );
       const recovered = await terminal("callable", after);
       assert.equal(
-        recovered.operation.preview.document.title,
+        recovered.operation.result.document.title,
         "Recovered Public author",
       );
       assert.equal(
@@ -389,7 +371,7 @@ test(
           events
             .slice(after)
             .some((event) =>
-              event.error?.includes("preview already in progress"),
+              event.error?.includes("query already in progress"),
             ),
         () => diagnostics,
       );
@@ -404,6 +386,93 @@ test(
       for (const response of [...blockedPreviews, ...blockedBuilds])
         response.end();
       if (!completed && host.exitCode === null) {
+        host.kill("SIGKILL");
+        await exited;
+      }
+      input.close();
+    }
+  },
+);
+
+test(
+  `an independent image author queries and replaces its inspector in ${chromium ? "Chromium" : "Node"}`,
+  { timeout: 90000 },
+  async (t) => {
+    const work = await mkdtemp(join(tmpdir(), "frame-image-workflow-"));
+    t.after(() => rm(work, { recursive: true, force: true }));
+    const [binary, author] = await Promise.all([
+      developmentBinary(work),
+      installAuthor(work, "image"),
+    ]);
+    const host = spawn(
+      binary,
+      ["-realm", "realm.mjs", "-state", join(work, "state")],
+      { cwd: author, stdio: ["pipe", "pipe", "pipe"] },
+    );
+    const exited = once(host, "exit");
+    let diagnostics = "";
+    host.stderr.setEncoding("utf8").on("data", (chunk) => {
+      diagnostics += chunk;
+    });
+    const events = [];
+    const input = createInterface({ input: host.stdout });
+    input.on("line", (line) => events.push(JSON.parse(line)));
+    const next = (after, match) =>
+      until(
+        () => events.slice(after).find(match),
+        () => diagnostics,
+      );
+    const callable = (after = 0) =>
+      next(
+        after,
+        ({ operation }) =>
+          operation?.complete && operation.phase === "callable",
+      );
+    try {
+      const first = await callable();
+      assert.deepEqual(first.operation.result, { width: 3, height: 2 });
+
+      let after = events.length;
+      host.stdin.write("query\n");
+      const query = await next(after, ({ kind }) => kind === "query");
+      assert.deepEqual(query.result, first.operation.result);
+
+      const plugin = join(author, "src", "plugins.ts");
+      const original = await readFile(plugin, "utf8");
+      const save = join(work, "inspector-save");
+      after = events.length;
+      await writeFile(
+        save,
+        original.replace(
+          "return { width, height };",
+          "return { width: height, height: width };",
+        ),
+      );
+      await rename(save, plugin);
+      const replacement = await callable(after);
+      assert.notEqual(replacement.operation.release, first.operation.release);
+      assert.equal(replacement.operation.originalInstances.length, 1);
+      assert.deepEqual(replacement.operation.result, { width: 2, height: 3 });
+
+      after = events.length;
+      const image = join(author, "src", "assets", "sample.png");
+      await writeFile(save, "broken image");
+      await rename(save, image);
+      await next(
+        after,
+        ({ operation }) =>
+          operation?.complete && operation.phase === "unchanged",
+      );
+      after = events.length;
+      host.stdin.write("query\n");
+      const invalid = await next(after, ({ kind }) => kind === "error");
+      assert.match(invalid.error, /image has no PNG header/);
+      host.stdin.write("quit\n");
+      const [code] = await exited;
+      assert.equal(code, 0, diagnostics);
+      assert.equal(events.at(-1).kind, "closed");
+    } finally {
+      if (host.exitCode === null) {
         host.kill("SIGKILL");
         await exited;
       }

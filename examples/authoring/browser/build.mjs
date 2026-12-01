@@ -30,9 +30,21 @@ for (const [entry, file] of [
     },
   });
 }
-const { declaration } = await import(
-  pathToFileURL(join(output, "plugin.mjs")).href
-);
+const { units } = await import(pathToFileURL(join(output, "plugin.mjs")).href);
+const declaration = {
+  units: units.map((unit) => ({
+    id: unit.id,
+    imports: Object.entries(unit.imports).map(([slot, contract]) => ({
+      slot,
+      contract: "contract" in contract ? contract.contract.ref : contract.ref,
+      optional: "optional" in contract && contract.optional,
+    })),
+    exports: Object.entries(unit.exports).map(([name, contract]) => ({
+      name,
+      contract: contract.ref,
+    })),
+  })),
+};
 await writeFile(
   join(output, "units.json"),
   JSON.stringify(declaration, null, 2) + "\n",

@@ -1,4 +1,4 @@
-// Command framedev runs the public browser author example through one explicit
+// Command framedev runs a browser author project through one explicit
 // restart development loop. Host, Bridge and Runtime retain their original facts.
 package main
 
@@ -18,13 +18,14 @@ import (
 	"time"
 
 	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
+	"github.com/Tangerg/frame/value"
 )
 
 type event struct {
 	Kind        string           `json:"kind"`
 	Operation   *reloadView      `json:"operation,omitempty"`
 	ObservedAt  time.Time        `json:"observedAt,omitzero"`
-	Preview     *preview         `json:"preview,omitempty"`
+	Result      *value.JSON      `json:"result,omitempty"`
 	Error       string           `json:"error,omitempty"`
 	Retirements []retirementView `json:"retirements,omitempty"`
 }
@@ -39,7 +40,7 @@ func main() {
 func run(args []string) error {
 	flags := flag.NewFlagSet("framedev", flag.ContinueOnError)
 	generate := flags.String("generate", "", "write the development application wire projection")
-	author := flags.String("author", "examples/authoring/browser", "public browser author package directory")
+	author := flags.String("author", ".", "browser author project directory")
 	lockfile := flags.String("lockfile", "package-lock.json", "npm lockfile used to install the author build dependencies")
 	realm := flags.String("realm", "examples/authoring/development/realm.mjs", "development application Realm program")
 	state := flags.String("state", "", "empty private state directory (default: a new temporary directory)")
@@ -165,7 +166,7 @@ func run(args []string) error {
 						emit(event{Kind: "error", Error: err.Error()})
 						return
 					}
-					emit(event{Kind: "query", Preview: result})
+					emit(event{Kind: "query", Result: result})
 				}()
 				continue
 			case "quit":

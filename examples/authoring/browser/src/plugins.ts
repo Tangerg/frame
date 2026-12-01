@@ -5,14 +5,16 @@ import {
   converters,
   validators,
   markdownFormat,
+  maximumDocumentBytes,
+  converterUnit,
+  validatorUnit,
   sha256,
   type Converter,
   type FileReader,
   type Validator,
 } from "./contracts";
-import type { Declaration, SourceConfiguration } from "./contracts.generated";
+import type { SourceConfiguration } from "./contracts.generated";
 
-const maximumDocumentBytes = 4 << 20;
 const markdownConverter = Object.freeze({
   format: markdownFormat,
   priority: 10,
@@ -23,18 +25,18 @@ function source(value: unknown): SourceConfiguration {
   if (
     value === null ||
     typeof value !== "object" ||
-    !("documentBase" in value) ||
-    typeof value.documentBase !== "string"
+    !("assetBase" in value) ||
+    typeof value.assetBase !== "string"
   )
-    throw new TypeError("documentBase is required");
-  const url = new URL(value.documentBase);
+    throw new TypeError("assetBase is required");
+  const url = new URL(value.assetBase);
   if (
     !["http:", "https:"].includes(url.protocol) ||
     url.username ||
     url.password
   )
-    throw new TypeError("documentBase must be an HTTP source URL");
-  return { documentBase: url.href };
+    throw new TypeError("assetBase must be an HTTP source URL");
+  return { assetBase: url.href };
 }
 
 export const fileReader = defineUnit({
@@ -48,7 +50,7 @@ export const fileReader = defineUnit({
         throw new TypeError("document path must name one Markdown file");
       signal.throwIfAborted();
       const response = await fetch(
-        new URL(reference.path, configuration.documentBase),
+        new URL(reference.path, configuration.assetBase),
         { signal, redirect: "error" },
       );
       if (!response.ok)
@@ -67,7 +69,7 @@ export const fileReader = defineUnit({
 });
 
 export const converter = defineUnit({
-  id: "converter",
+  id: converterUnit,
   imports: { files },
   exports: { [markdownConverter.format]: converters },
   setup(context) {
@@ -108,7 +110,7 @@ export const converter = defineUnit({
 });
 
 export const validator = defineUnit({
-  id: "validator",
+  id: validatorUnit,
   imports: {},
   exports: { [titleRule.name]: validators },
   setup() {
@@ -151,20 +153,3 @@ export const units: readonly Unit[] = Object.freeze([
   validator,
   partial,
 ]);
-
-// Packaging projects the actual SDK declarations. Authors do not repeat slots,
-// exports, contract digests or a framework protocol table in a second manifest.
-export const declaration: Declaration = {
-  units: units.map((unit) => ({
-    id: unit.id,
-    imports: Object.entries(unit.imports).map(([slot, contract]) => ({
-      slot,
-      contract: "contract" in contract ? contract.contract.ref : contract.ref,
-      optional: "optional" in contract && contract.optional,
-    })),
-    exports: Object.entries(unit.exports).map(([name, contract]) => ({
-      name,
-      contract: contract.ref,
-    })),
-  })),
-};

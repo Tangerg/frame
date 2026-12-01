@@ -5,12 +5,6 @@ export interface Authority {
   readonly epoch: string;
 }
 
-export interface Converted {
-  readonly source: DocumentRef;
-  readonly html: string;
-  readonly title: string;
-}
-
 export interface Credentials {
   readonly maxMessageBytes: import("@frame/sdk/json").JSONNumber;
   readonly authority: Authority;
@@ -19,17 +13,7 @@ export interface Credentials {
   readonly resumeToken: string;
 }
 
-export interface Diagnostic {
-  readonly rule: string;
-  readonly message: string;
-}
-
-export type Digest = string;
-
-export interface DocumentRef {
-  readonly path: string;
-  readonly revision: Digest;
-}
+export type JSON = unknown;
 
 export interface Realm {
   readonly id: string;
@@ -39,13 +23,8 @@ export interface Realm {
 export interface bootstrap {
   readonly origin: string;
   readonly credentials: Credentials;
+  readonly assetBase: string;
   readonly clientPath: string;
-  readonly reference: DocumentRef;
-}
-
-export interface preview {
-  readonly document: Converted;
-  readonly diagnostics: readonly Diagnostic[];
 }
 
 export const realmMethodValues = ["prepare", "query", "close"] as const;
@@ -54,7 +33,7 @@ export type realmMethod = (typeof realmMethodValues)[number];
 export interface realmReply {
   readonly id: number;
   readonly method: realmMethod;
-  readonly preview?: preview;
+  readonly result?: JSON;
   readonly error?: string;
 }
 

@@ -20,7 +20,7 @@ const (
 )
 
 type SourceConfiguration struct {
-	DocumentBase string `json:"documentBase"`
+	AssetBase string `json:"assetBase"`
 }
 
 type Bootstrap struct {

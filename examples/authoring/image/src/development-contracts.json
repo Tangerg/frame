@@ -1,0 +1,12 @@
+[
+  {
+    "ref": {
+      "name": "image.inspectors",
+      "version": "1",
+      "digest": "be58c08e8e53bee23ae87f7f692afe0a6ee278daec3ab135b173e73f8b1be9e8",
+      "kind": "point",
+      "mode": "native"
+    },
+    "descriptor": "{\"kind\":\"point\",\"mode\":\"native\",\"name\":\"image.inspectors\",\"version\":\"1\"}"
+  }
+]

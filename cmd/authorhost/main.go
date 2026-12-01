@@ -106,7 +106,7 @@ func serve(state string, contracts document.Contracts, author browserauthor.Arti
 	origin := "http://" + listener.Addr().String()
 	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return author })
 	bridge, err := browser.NewBridge(browser.BridgeConfig{Host: host, Store: store, Source: modules, Points: []framehost.ContractRef{contracts.Converters.Ref(), contracts.Validators.Ref()}, PublicConfiguration: func(context.Context, framehost.Setup) ([]byte, error) {
-		return json.Marshal(browserauthor.SourceConfiguration{DocumentBase: origin + "/documents/"})
+		return json.Marshal(browserauthor.SourceConfiguration{AssetBase: origin + "/documents/"})
 	}})
 	if err != nil {
 		return err
@@ -157,7 +157,7 @@ func routes(host framehost.Host, bridge *browser.Bridge, modules browserauthor.M
 	mux.Handle(http.MethodPost+" "+browserauthor.ControlPath, bridge.Handler())
 	modules.Mount(mux)
 	mux.HandleFunc("GET /documents/hello.md", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, "# Public author\nOriginal source.\n")
+		_, _ = io.WriteString(w, browserauthor.SampleDocument())
 	})
 	mux.HandleFunc("GET /documents/untitled.md", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "A document without a title.\n")
@@ -222,7 +222,11 @@ func writeContracts(path string, contracts document.Contracts) error {
 	fmt.Fprintf(&output, "\nexport const documentContracts = %s as const;\n", refs)
 	fmt.Fprintf(&output, "\nexport const controlPath = %q;\nexport const maximumModuleBytes = %d;\n",
 		browserauthor.ControlPath, browserauthor.MaxModuleBytes)
-	return localfile.WriteGenerated(path, output.Bytes())
+	if err := localfile.WriteGenerated(path, output.Bytes()); err != nil {
+		return err
+	}
+	return browserauthor.WriteRegistrations(filepath.Join(filepath.Dir(path), browserauthor.RegistrationsFile),
+		contracts.Files, contracts.Converters, contracts.Validators)
 }
 
 func resumeToken() string {

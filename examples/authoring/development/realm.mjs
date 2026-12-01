@@ -3,11 +3,10 @@ import {
   maximumRealmRequestBytes,
   realmMethods,
 } from "./contracts.generated.ts";
-import { previewSession } from "./preview.mjs";
 
 // This is the application Realm, not a process-profile plugin or a second Host.
-// The public client owns each conversion, original proof and Runtime shutdown.
-async function openPreview(bootstrap) {
+// The author client owns its query, original proofs and Runtime shutdown.
+async function openSession(bootstrap) {
   const clientURL = new URL(bootstrap.clientPath, bootstrap.origin).href;
   const executable = process.env.FRAME_CHROME_EXECUTABLE;
   if (executable) {
@@ -18,8 +17,10 @@ async function openPreview(bootstrap) {
   if (!response.ok)
     throw new Error(`development client returned HTTP ${response.status}`);
   const source = Buffer.from(await response.arrayBuffer()).toString("base64");
-  const { connect } = await import("data:text/javascript;base64," + source);
-  return previewSession(connect(bootstrap, report), bootstrap.reference);
+  const { openDevelopment } = await import(
+    "data:text/javascript;base64," + source
+  );
+  return await openDevelopment(bootstrap, report);
 }
 
 function report(error) {
@@ -42,7 +43,7 @@ function writeReply(data) {
   });
 }
 
-async function dispatch(preview, request) {
+async function dispatch(session, request) {
   const identity = { id: request.id, method: request.method };
   let data;
   try {
@@ -50,11 +51,11 @@ async function dispatch(preview, request) {
       throw new Error("development request requires an identity");
     let result = identity;
     if (request.method === realmMethods.close) {
-      await preview.close();
+      await session.close();
     } else if (request.method === realmMethods.prepare) {
-      result = { ...identity, preview: await preview.prepare() };
+      result = { ...identity, result: await session.prepare() };
     } else if (request.method === realmMethods.query) {
-      result = { ...identity, preview: await preview.query() };
+      result = { ...identity, result: await session.query() };
     } else {
       throw new Error("unknown development request");
     }
@@ -91,17 +92,17 @@ async function serve() {
   const opening = await input.next();
   if (opening.done) return;
   const bootstrap = JSON.parse(opening.value);
-  const preview = await openPreview(bootstrap);
+  const session = await openSession(bootstrap);
   for await (const line of input) {
     const request = JSON.parse(line);
-    // Close joins the original client while its admitted preview may still be running.
+    // Close joins the original client while an admitted query may still be running.
     if (request.method === realmMethods.close) {
-      if (await dispatch(preview, request)) return;
+      if (await dispatch(session, request)) return;
     } else {
-      void dispatch(preview, request).catch(report);
+      void dispatch(session, request).catch(report);
     }
   }
-  await preview.close();
+  await session.close();
 }
 
 await serve();

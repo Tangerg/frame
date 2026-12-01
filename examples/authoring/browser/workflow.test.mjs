@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -59,7 +59,7 @@ test(
       const reference = {
         path: "hello.md",
         revision: await sha256(
-          new TextEncoder().encode("# Public author\nOriginal source.\n"),
+          await readFile(join(directory, "src/assets/hello.md")),
         ),
       };
 

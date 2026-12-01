@@ -1,10 +1,10 @@
 # Controlled author development
 
-`framedev` supplies one complete development loop for the existing [browser author
-example](../browser/README.md). It watches the author inputs, runs their actual
-TypeScript/Vite build, captures an immutable candidate, updates the original Host
-installation and proves a fresh read-only conversion is callable. The application
-chooses an explicit restart between versions.
+`framedev` runs the same controlled development loop for the [document
+author](../browser/README.md) and the [image author](../image/README.md). It
+watches the project, runs its build, captures an immutable candidate, updates the
+original Host installation and replaces the Realm. The author client decides
+which Units to activate and runs the read-only query that demonstrates readiness.
 
 This example uses the real Go Host, SQLite, Browser Bridge, public SDK Runtime and
 author client. Node 24+ coordinates the author Realm over loopback HTTP. By
@@ -19,19 +19,19 @@ From the repository root, with the Go version declared in `go.mod` and Node 24+:
 ```sh
 npm ci
 npm run build
-GOWORK=off go run ./cmd/framedev
+GOWORK=off go run ./cmd/framedev -author examples/authoring/browser
 ```
 
 For the Chromium loop, set the executable before running the same command:
 
 ```sh
-FRAME_CHROME_EXECUTABLE=/path/to/chromium GOWORK=off go run ./cmd/framedev
+FRAME_CHROME_EXECUTABLE=/path/to/chromium GOWORK=off go run ./cmd/framedev -author examples/authoring/browser
 ```
 
 Edit `examples/authoring/browser/src/plugins.ts`, for example changing the
 converter's returned `title` to `"Preview: " + title`, and save. JSON events on
 stdout identify the original development operation, its observed commit
-conclusion and, on success, the newly converted document. Build and plugin
+conclusion and the author client's `result` on success. Build and plugin
 diagnostics use stderr. Bearer credentials travel only over the private child
 bootstrap pipe, not those events or artifact URLs.
 
@@ -39,11 +39,11 @@ The command accepts these optional flags:
 
 | Flag                  | Meaning                                                                                                                                          |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `-author <directory>` | A copy of the existing browser author package, including `src`, `package.json`, `tsconfig.json` and `build.mjs`.                                 |
-| `-lockfile <path>`    | The npm lockfile used to install the build dependencies. Defaults to `package-lock.json` in the working directory.                              |
+| `-author <directory>` | A browser author project. Defaults to the working directory.                                                                                     |
+| `-lockfile <path>`    | The npm lockfile used to install the build dependencies. Defaults to `package-lock.json` in the working directory.                               |
 | `-realm <path>`       | The trusted application Realm program; defaults to `examples/authoring/development/realm.mjs`. Keep its generated contract projection beside it. |
 | `-state <directory>`  | An empty private directory for this session's SQLite authority. Existing session recovery is outside this example.                               |
-| `-once`               | Build, prepare, run one conversion, release the original Realm and Host, then exit.                                                              |
+| `-once`               | Build, prepare, run the readiness query, release the original Realm and Host, then exit.                                                         |
 | `-generate <path>`    | Generate the application's TypeScript pipe DTOs and method/limit values without opening state.                                                   |
 
 The default state directory is temporary and is removed only after confirmed
@@ -51,12 +51,12 @@ shutdown. An explicit state directory remains available for inspection.
 
 While watching, type a command followed by Enter:
 
-| Command  | Result                                                                                                                                                    |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `status` | Observe the current or most recent original operation. `complete` means its workflow finished; only `callable` asserts that its new conversion succeeded. |
-| `reload` | Build immediately. While an operation is pending this joins that same operation, without starting another build or update.                                |
-| `query`  | Run one fresh read-only conversion on the current client. A pending conversion or update refuses another query.                                           |
-| `quit`   | Join the current operation, original client cleanup, original child process, Host, HTTP server and Store. Ctrl-C and SIGTERM use the same path.           |
+| Command  | Result                                                                                                                                          |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status` | Observe the current or most recent original operation. `callable` records a successful readiness query for that operation.                      |
+| `reload` | Build immediately. While an operation is pending this joins that same operation, without starting another build or update.                      |
+| `query`  | Run one fresh read-only query on the current client. A pending query or update refuses another query.                                           |
+| `quit`   | Join the current operation, original client cleanup, original child process, Host, HTTP server and Store. Ctrl-C and SIGTERM use the same path. |
 
 The `status` command returns a `status` event with the original operation ID
 and the UTC `observedAt` time when the read began. Operation progress continues
@@ -71,9 +71,30 @@ observed at session startup and the development Host's platform. `release`
 names the captured plugin declaration and module, and `clientDigest` names the
 captured client bytes served to the Realm. The build reads live
 source and installed npm dependencies. A client-only edit restarts
-the Realm with the existing installation release. The automatic readiness check
-is a read-only conversion. Restart the development Host to change the trusted
-Realm program.
+the Realm with the existing installation release. The optional `src/assets`
+directory serves live local query inputs. Restart the development Host to change
+the trusted Realm program or its approved contract registrations.
+
+## Author projects
+
+Projects provide `src/development-contracts.json` to register the exact
+Host-approved descriptors. Generate it from the domain declarations alongside
+the TypeScript projection. The Host verifies each descriptor and admits the
+built candidate against these contracts. The candidate declares its own Units
+and does not register new contracts.
+
+The project's npm build accepts one output directory and writes `units.json`,
+`plugin.mjs` and `client.mjs` there. The bundled client exports
+`openDevelopment(bootstrap, report)` and supplies `prepare`, `query` and
+`close`. `prepare` activates the domain Units and returns the result of the
+first real read. Both read methods return a JSON value in the `result` field.
+`close` joins the resources that client acquired. The project bootstrap provides
+the authenticated Realm, origin and development asset base.
+
+`node examples/authoring/development/project.mjs <author-src> <new-directory>`
+copies the supplied example's sources with the shared build and Realm tools.
+See the [independent image project](../image/README.md) for the install and run
+commands. The same command can stage the document sources.
 
 ## Ownership and update sequence
 
@@ -89,7 +110,7 @@ Realm program.
    If the release and client bytes match a successfully prepared Realm, the
    application reports `unchanged`. A failed preparation can be retried in a
    fresh Realm using the same installed release.
-4. The original client closes its conversion tasks, seals its Realm, joins
+4. The original client closes its query tasks, seals its Realm, joins
    Runtime cleanup and delivers its release proofs. The application records that
    acknowledgement, joins the original Node child's `Cmd.Wait` and stops serving
    the retired Realm's artifact. A diagnostic from that wait stays attached to
@@ -103,17 +124,17 @@ Realm program.
    installations. While waiting, `status` projects direct holds and original
    Lifetime close evidence for these instances.
 6. After the old identities retire, a fresh authenticated Realm prepares the
-   converter and validator through the existing author activation API. The module
+   author's Units through the existing activation API. The module
    source serves the captured bytes at a release-addressed URL, and the Runtime
-   checks their content digest. One real `ConversionTask` acquires, calls and
-   releases the capabilities. Only that successful result produces `callable`.
+   checks their content digest. The client acquires, calls and releases the
+   capabilities through the original Use. A successful result produces `callable`.
 
 The application operation owns the build/update continuation. Its completion
 channel is an observation handle: cancelling one wait leaves the same operation
 running and observable. Closing the whole application requests cancellation of
 its owned work, while still joining original owners. npm owns its compiler child
 processes; shutdown waits for the original build to finish rather than killing
-only npm and abandoning its writers. The original reply owns the preview slot
+only npm and abandoning its writers. The original reply owns the query slot
 through completion, including after a waiter is cancelled. Close has a separate
 request and can join the client during either preparation or a query.
 
@@ -123,16 +144,16 @@ registry, execution state machine, deployment database or provider selector.
 
 ## Failure results
 
-| Final phase                    | Meaning and next step                                                                                                                                                                        |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `unchanged`                    | The original expected update was an exact no-op and the existing Realm retains its successful preparation receipt. It makes no new readiness claim.                                          |
-| `build_failed`                 | No update or old-client close was dispatched. The previous implementation remains callable. Fix the source and save.                                                                         |
-| `commit_failed`                | The Host refused this update before commit. A stale expected record may mean an independent update has already withdrawn the previous implementation. |
-| `commit_unknown`               | The original authority has no definite commit conclusion. Automatic new updates are blocked; observe this operation and recover the original authority.                                      |
-| `commit_reconciliation_failed` | The Host reports a committed change whose remaining work failed. It is not reported as a refusal or a ready candidate; authority recovery is required.                                       |
-| `retirement_unconfirmed`       | Original client cleanup, original process exit or exact instance retirement has not been confirmed. No successor is declared ready.                                                          |
-| `preparation_failed`           | The candidate may be committed but activation or its real conversion failed. The failed Realm remains reachable for its own cleanup. A corrected candidate first closes that original Realm. |
-| `callable`                     | The new candidate prepared and its conversion result was observed. This is evidence from that operation, not a continuing liveness promise.                                                  |
+| Final phase                    | Meaning and next step                                                                                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unchanged`                    | The original expected update was an exact no-op and the existing Realm retains its successful preparation receipt. It makes no new readiness claim.     |
+| `build_failed`                 | No update or old-client close was dispatched. The previous implementation remains callable. Fix the source and save.                                    |
+| `commit_failed`                | The Host refused this update before commit. A stale expected record may mean an independent update has already withdrawn the previous implementation.   |
+| `commit_unknown`               | The original authority has no definite commit conclusion. Automatic new updates are blocked; observe this operation and recover the original authority. |
+| `commit_reconciliation_failed` | The Host reports a committed change whose remaining work failed. It is not reported as a refusal or a ready candidate; authority recovery is required.  |
+| `retirement_unconfirmed`       | Original client cleanup, original process exit or exact instance retirement has not been confirmed. No successor is declared ready.                     |
+| `preparation_failed`           | The candidate may be committed but activation or its first query failed. A corrected candidate first closes the failed Realm.                           |
+| `callable`                     | The new candidate prepared and its query result was observed for that operation.                                                                        |
 
 An unconfirmed shutdown emits `shutdown_unconfirmed`, retains state and keeps the
 same application owners alive. Fix a recoverable cleanup problem and interrupt
@@ -150,11 +171,13 @@ GOWORK=off go test -race ./cmd/framedev
 GOWORK=off node --test examples/authoring/development/workflow.test.mjs
 ```
 
-The workflow copies the author source and Realm program to a temporary directory.
-It installs a real SDK tarball and the build tools there, then verifies the
-lockfile pins those SDK bytes. It exercises lockfile and client-only changes,
+The workflow stages each author in its own directory outside the checkout. It
+installs a real SDK tarball and the build tools there, then verifies each lockfile
+pins those SDK bytes. The document project exercises lockfile and client-only changes,
 build failure preserving old output, a second save while a build is running,
 failed preparation, repair and confirmed shutdown during a blocked conversion.
+The image project inspects a PNG, replaces the original inspector and reports an
+invalid image through its normal query path.
 The Go tests also cover an independent update during build, immutable module and client
 delivery and a real child acknowledging cleanup before a diagnostic exit.
 

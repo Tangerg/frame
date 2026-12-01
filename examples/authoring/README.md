@@ -24,6 +24,8 @@ provides the actual browser-engine/iframe exercise.
 The [Buildcheck author](importpolicy/README.md) uses a different set of domain
 contracts. The independent module consumer builds it from the installed module
 source and tests shared scopes, separate installations and a controlled update.
+The [PNG author](image/README.md) runs the shared browser development loop
+outside the checkout using its own exact contract and read-only image query.
 
 From the repository root, install dependencies with `npm ci` and run:
 

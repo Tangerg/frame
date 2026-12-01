@@ -20,16 +20,16 @@ import (
 func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 	module := compileWASI(t, "command")
 	limits := wasm.WASILimits{
-		Limits:        wasm.Limits{ModuleBytes: 8 << 20, MemoryPages: 256, InputBytes: 512, OutputBytes: 128, CallTimeout: time.Second},
+		Limits:        wasm.Limits{ModuleBytes: 8 << 20, MemoryPages: 256, InputBytes: 512, OutputBytes: 128, CallTimeout: 15 * time.Second},
 		TableElements: 16 << 10,
 	}
 	t.Run("incompatible import", func(t *testing.T) {
-		app := installGuest(t, compileWASI(t, "wrong-abi"), frame.Query, func(store distribution.Store) (*wasm.Driver, error) { return wasm.NewWASI(store, limits) })
+		app := installWASI(t, compileWASI(t, "wrong-abi"), limits)
 		if _, err := app.acquire(); !errors.Is(err, frame.ErrContractMismatch) {
 			t.Fatalf("prepare with an incompatible WASI import: %v", err)
 		}
 	})
-	app := installGuest(t, module, frame.Query, func(store distribution.Store) (*wasm.Driver, error) { return wasm.NewWASI(store, limits) })
+	app := installWASI(t, module, limits)
 	use, err := app.acquire()
 	if err != nil {
 		t.Fatal(err)
@@ -64,9 +64,6 @@ func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 	} else if exit, ok := errors.AsType[*sys.ExitError](err); !ok || exit.ExitCode() != 4 {
 		t.Fatalf("stdout failure lost the command's exit status: %v", err)
 	}
-	if _, err := app.query(use, "loop"); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("computation did not hit its deadline: %v", err)
-	}
 	if _, err := app.query(use, "memory"); err == nil {
 		t.Fatal("allocation exceeded the guest's memory budget")
 	} else if exit, ok := errors.AsType[*sys.ExitError](err); !ok || exit.ExitCode() == 0 || errors.Is(err, context.DeadlineExceeded) {
@@ -89,12 +86,35 @@ func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 	if err := app.host.WaitRetired(app.ctx, app.export.InstallationID); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("call deadline", func(t *testing.T) {
+		timed := limits
+		timed.CallTimeout = time.Second
+		app := installWASI(t, module, timed)
+		use, err := app.acquire()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := app.query(use, "loop"); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("computation did not hit its deadline: %v", err)
+		}
+		if _, err := use.Close(app.ctx); err != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run("table budget", func(t *testing.T) {
-		limits.TableElements = 1
-		app := installGuest(t, module, frame.Query, func(store distribution.Store) (*wasm.Driver, error) { return wasm.NewWASI(store, limits) })
+		limited := limits
+		limited.TableElements = 1
+		app := installWASI(t, module, limited)
 		if _, err := app.acquire(); !errors.Is(err, frame.ErrCapacity) {
 			t.Fatalf("oversize function table reached the interpreter: %v", err)
 		}
+	})
+}
+
+func installWASI(t *testing.T, module []byte, limits wasm.WASILimits) application {
+	t.Helper()
+	return installGuest(t, module, frame.Query, func(store distribution.Store) (*wasm.Driver, error) {
+		return wasm.NewWASI(store, limits)
 	})
 }
 

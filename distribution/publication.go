@@ -9,13 +9,18 @@ import (
 	"github.com/Tangerg/frame/value"
 )
 
-func (s *storeAuthority) publishHeld(ctx context.Context, staged *staging, source Source) (Lease, error) {
+func (s *storeAuthority) publishHeld(ctx context.Context, staged *staging, source Source, inspect Inspect) (Lease, error) {
 	release, err := validateTree(ctx, staged.root, s.limits, unsealedTree)
 	if err != nil {
 		return Lease{}, err
 	}
 	if err := s.checkTrust(ctx, source, release); err != nil {
 		return Lease{}, errors.Join(ErrUntrusted, err)
+	}
+	if inspect != nil {
+		if err := inspect(ctx, release.snapshot(), staged.root.FS()); err != nil {
+			return Lease{}, err
+		}
 	}
 	if err := sealReleaseContents(ctx, staged.root, release.Manifest, s.limits.MaxEntries); err != nil {
 		return Lease{}, err

@@ -32,7 +32,7 @@ func TestDistributionCancellationPreservesCategoryAndCause(t *testing.T) {
 			}{
 				{"bounded read", func() error { _, err := readBounded(ctx, strings.NewReader("kept"), 4); return err }},
 				{"build", func() error { _, err := Build(ctx, source, manifest, io.Discard); return err }},
-				{"directory import", func() error { _, err := store.ImportDirectory(ctx, source); return err }},
+				{"directory import", func() error { _, err := store.ImportDirectory(ctx, source, nil); return err }},
 				{"cache inspection", func() error { _, err := store.Inspect(ctx, release.Digest); return err }},
 				{"archive emission", func() error {
 					contents := releaseContents{files: map[string][]byte{"entry": {}}, limits: DefaultLimits()}

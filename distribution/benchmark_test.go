@@ -23,7 +23,7 @@ func BenchmarkArchiveAdmission(b *testing.B) {
 				b.SetBytes(int64(shape.files * shape.bytesPerFile))
 				b.ReportAllocs()
 				for b.Loop() {
-					lease, err := store.ImportArchive(ctx, path, archive)
+					lease, err := store.ImportArchive(ctx, path, new(archive), nil)
 					if err != nil {
 						b.Fatal(err)
 					}
@@ -40,7 +40,7 @@ func BenchmarkArchiveAdmission(b *testing.B) {
 			b.Run("verified-acquire", func(b *testing.B) {
 				ctx := b.Context()
 				store := storeFixture(b, nil)
-				original, err := store.ImportArchive(ctx, path, archive)
+				original, err := store.ImportArchive(ctx, path, new(archive), nil)
 				if err != nil {
 					b.Fatal(err)
 				}

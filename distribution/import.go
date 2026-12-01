@@ -10,9 +10,13 @@ import (
 	"github.com/Tangerg/frame/value"
 )
 
+// Inspect checks a verified staging tree before publication. The read-only files
+// are valid for this call. A refusal leaves the store and its leases untouched.
+type Inspect func(context.Context, Release, fs.FS) error
+
 // ImportDirectory publishes a release from a source directory and returns the
 // lease that holds it; the caller closes that lease.
-func (s *storeAuthority) ImportDirectory(ctx context.Context, directory string) (lease Lease, err error) {
+func (s *storeAuthority) ImportDirectory(ctx context.Context, directory string, inspect Inspect) (lease Lease, err error) {
 	done, err := s.beginOperation(newOperation)
 	if err != nil {
 		return Lease{}, err
@@ -43,28 +47,22 @@ func (s *storeAuthority) ImportDirectory(ctx context.Context, directory string) 
 	if err != nil {
 		return Lease{}, err
 	}
-	return s.publishHeld(ctx, staged, Source{Location: directory})
+	return s.publishHeld(ctx, staged, Source{Location: directory}, inspect)
 }
 
 // Networking and trust policy belong to the application. This operation keeps
 // the digest-pinned archive and its installed content under one original lease.
-// ImportArchive publishes the archive whose digest is expected and returns the
-// lease that holds it; the caller closes that lease.
-func (s *storeAuthority) ImportArchive(ctx context.Context, fileName string, expected value.Digest) (lease Lease, err error) {
+// ImportArchive checks the expected digest when supplied. A locally selected
+// archive without an external pin still records the captured digest on its lease.
+func (s *storeAuthority) ImportArchive(ctx context.Context, fileName string, expected *value.Digest, inspect Inspect) (lease Lease, err error) {
 	done, err := s.beginOperation(newOperation)
 	if err != nil {
 		return Lease{}, err
 	}
 	defer done()
-	if expected.Validate() != nil {
-		return Lease{}, ErrInvalid
-	}
-	data, digest, err := captureArchive(ctx, fileName, s.limits.MaxArchiveBytes)
+	data, digest, err := captureArchive(ctx, fileName, s.limits.MaxArchiveBytes, expected)
 	if err != nil {
 		return Lease{}, err
-	}
-	if digest != expected {
-		return Lease{}, ErrIntegrity
 	}
 	archive, err := s.limits.openArchive(data)
 	if err != nil {
@@ -84,10 +82,17 @@ func (s *storeAuthority) ImportArchive(ctx context.Context, fileName string, exp
 	if err := staged.extract(ctx, archive); err != nil {
 		return Lease{}, err
 	}
-	return s.publishHeld(ctx, staged, Source{Location: fileName, ArchiveDigest: digest})
+	return s.publishHeld(ctx, staged, Source{Location: fileName, ArchiveDigest: digest}, inspect)
 }
 
-func captureArchive(ctx context.Context, fileName string, limit int64) (_ []byte, _ value.Digest, err error) {
+func captureArchive(ctx context.Context, fileName string, limit int64, expected *value.Digest) (_ []byte, _ value.Digest, err error) {
+	var pin value.Digest
+	if expected != nil {
+		pin = *expected
+		if pin.Validate() != nil {
+			return nil, value.Digest{}, ErrInvalid
+		}
+	}
 	file, err := localfile.OpenRegular(fileName)
 	if err != nil {
 		return nil, value.Digest{}, err
@@ -104,5 +109,9 @@ func captureArchive(ctx context.Context, fileName string, limit int64) (_ []byte
 	if err != nil {
 		return nil, value.Digest{}, err
 	}
-	return data, value.Hash(data), nil
+	digest := value.Hash(data)
+	if expected != nil && digest != pin {
+		return nil, value.Digest{}, ErrIntegrity
+	}
+	return data, digest, nil
 }

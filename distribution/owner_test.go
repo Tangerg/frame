@@ -112,7 +112,7 @@ func TestCloseJoinsAcceptedIOAndLeasesAfterItsOnlyWaiterCancels(t *testing.T) {
 	}
 	installed := make(chan result, 1)
 	go func() {
-		lease, err := store.ImportArchive(t.Context(), archive, framevalue.Hash(data))
+		lease, err := store.ImportArchive(t.Context(), archive, new(framevalue.Hash(data)), nil)
 		installed <- result{lease, err}
 	}()
 	<-entered

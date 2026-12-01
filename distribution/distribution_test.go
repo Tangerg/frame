@@ -41,7 +41,7 @@ func TestCachedArchiveStillRequiresItsApprovedPublisher(t *testing.T) {
 	store.trust = func(_ context.Context, origin Source, _ Release) error {
 		return VerifyArchiveSignature(origin.ArchiveDigest, publisher, signature)
 	}
-	original, err := store.ImportArchive(ctx, archive, digest)
+	original, err := store.ImportArchive(ctx, archive, new(digest), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestCachedArchiveStillRequiresItsApprovedPublisher(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.ImportArchive(ctx, archive, digest); !errors.Is(err, ErrUntrusted) {
+	if _, err := store.ImportArchive(ctx, archive, new(digest), nil); !errors.Is(err, ErrUntrusted) {
 		t.Fatalf("cached release bypassed the current publisher decision: %v", err)
 	}
 	if _, err := original.Install(ctx, host, config); !errors.Is(err, ErrUntrusted) {
@@ -135,7 +135,7 @@ func importArchive(t *testing.T, store Store, data []byte) Lease {
 	if err := os.WriteFile(file, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	lease, err := store.ImportArchive(context.Background(), file, framevalue.Hash(data))
+	lease, err := store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestRepeatedImportUsesOneCanonicalRelease(t *testing.T) {
 		trusted = release
 		return nil
 	}
-	lease, err := store.ImportDirectory(t.Context(), source)
+	lease, err := store.ImportDirectory(t.Context(), source, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +248,7 @@ func TestRepeatedImportUsesOneCanonicalRelease(t *testing.T) {
 		}
 		return nil
 	}
-	if _, err := store.ImportDirectory(t.Context(), source); !errors.Is(err, ErrUntrusted) || !errors.Is(err, refusal) {
+	if _, err := store.ImportDirectory(t.Context(), source, nil); !errors.Is(err, ErrUntrusted) || !errors.Is(err, refusal) {
 		t.Fatalf("duplicate install bypassed final cache trust: %v", err)
 	}
 	if err := errors.Join(lease.Close(), again.Close()); err != nil {
@@ -257,7 +257,7 @@ func TestRepeatedImportUsesOneCanonicalRelease(t *testing.T) {
 	if err := os.Chmod(filepath.Join(store.directory, first.Digest.String()), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.ImportDirectory(t.Context(), source); !errors.Is(err, ErrUntrusted) {
+	if _, err := store.ImportDirectory(t.Context(), source, nil); !errors.Is(err, ErrUntrusted) {
 		t.Fatal(err)
 	}
 	if _, err := store.Inspect(t.Context(), first.Digest); !errors.Is(err, ErrIntegrity) {
@@ -319,7 +319,7 @@ func TestArchivePathsAliasesAndSymlinksAreRefusedBeforeTrust(t *testing.T) {
 			})
 			file := filepath.Join(t.TempDir(), "bad.zip")
 			_ = os.WriteFile(file, data, 0600)
-			if _, err := store.ImportArchive(context.Background(), file, framevalue.Hash(data)); err == nil {
+			if _, err := store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil); err == nil {
 				t.Fatal("unsafe or undeclared archive was accepted")
 			}
 		})
@@ -336,7 +336,7 @@ func TestArchivePathsAliasesAndSymlinksAreRefusedBeforeTrust(t *testing.T) {
 	})
 	file := filepath.Join(t.TempDir(), "symlink.zip")
 	_ = os.WriteFile(file, data, 0600)
-	if _, err := store.ImportArchive(context.Background(), file, framevalue.Hash(data)); err == nil {
+	if _, err := store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil); err == nil {
 		t.Fatal("symlink archive accepted")
 	}
 }
@@ -346,16 +346,16 @@ func TestArchiveDigestLimitsAndTrust(t *testing.T) {
 	store := storeFixture(t, nil)
 	file := filepath.Join(t.TempDir(), "plugin.zip")
 	_ = os.WriteFile(file, data, 0600)
-	if _, err := store.ImportArchive(context.Background(), file, framevalue.Hash([]byte("different"))); !errors.Is(err, ErrIntegrity) {
+	if _, err := store.ImportArchive(context.Background(), file, new(framevalue.Hash([]byte("different"))), nil); !errors.Is(err, ErrIntegrity) {
 		t.Fatalf("digest: %v", err)
 	}
 	store.limits.MaxExpandedBytes = 4
-	if _, err := store.ImportArchive(context.Background(), file, framevalue.Hash(data)); !errors.Is(err, ErrCapacity) {
+	if _, err := store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil); !errors.Is(err, ErrCapacity) {
 		t.Fatalf("size: %v", err)
 	}
 	store.limits = DefaultLimits()
 	store.trust = func(context.Context, Source, Release) error { return errors.New("publisher is not approved") }
-	if _, err := store.ImportArchive(context.Background(), file, framevalue.Hash(data)); !errors.Is(err, ErrUntrusted) {
+	if _, err := store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil); !errors.Is(err, ErrUntrusted) {
 		t.Fatalf("trust: %v", err)
 	}
 	entries, err := os.ReadDir(store.directory)
@@ -386,7 +386,7 @@ func TestDirectorySnapshotCannotFollowLaterSourceChanges(t *testing.T) {
 		}
 	}
 	store := storeFixture(t, nil)
-	lease, err := store.ImportDirectory(context.Background(), root)
+	lease, err := store.ImportDirectory(context.Background(), root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,7 +398,7 @@ func TestDirectorySnapshotCannotFollowLaterSourceChanges(t *testing.T) {
 	if err != nil || string(actual) != "body { color: blue; }\n" {
 		t.Fatalf("source replaced release: %q %v", actual, err)
 	}
-	if _, err := store.ImportDirectory(context.Background(), root); !errors.Is(err, ErrIntegrity) {
+	if _, err := store.ImportDirectory(context.Background(), root, nil); !errors.Is(err, ErrIntegrity) {
 		t.Fatalf("drift source accepted: %v", err)
 	}
 }
@@ -544,5 +544,52 @@ func TestPublicationSealsTheTreeAndRefusesAnIncompleteRoot(t *testing.T) {
 	}
 	if _, err := os.Stat(directory); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("incomplete publication was not removed: %v", err)
+	}
+}
+
+func TestProductAdmissionReadsCapturedContentBeforePublication(t *testing.T) {
+	directory, _, archive, expected := packageFixture(t)
+	manifest, err := json.Marshal(expected.Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, ManifestName), manifest, 0600); err != nil {
+		t.Fatal(err)
+	}
+	store := storeFixture(t, nil)
+	path := filepath.Join(t.TempDir(), "selected.zip")
+	if err := os.WriteFile(path, archive, 0600); err != nil {
+		t.Fatal(err)
+	}
+	rejected := errors.New("product rejects this stylesheet")
+	check := func(_ context.Context, release Release, files fs.FS) error {
+		content, err := fs.ReadFile(files, "theme.css")
+		if err != nil || string(content) != "body { color: blue; }\n" || release.Digest != expected.Digest {
+			t.Fatalf("inspected a different capture: %q, %s, %v", content, release.Digest, err)
+		}
+		return rejected
+	}
+	ctx := t.Context()
+	for _, capture := range []func() (Lease, error){
+		func() (Lease, error) { return store.ImportDirectory(ctx, directory, check) },
+		func() (Lease, error) { return store.ImportArchive(ctx, path, nil, check) },
+	} {
+		lease, err := capture()
+		digests, listErr := store.Digests(ctx)
+		if lease.Valid() || !errors.Is(err, rejected) || listErr != nil || len(digests) != 0 {
+			t.Fatalf("refusal published content: lease=%v digests=%v errors=%v/%v", lease.Valid(), digests, err, listErr)
+		}
+	}
+	held, err := store.ImportArchive(ctx, path, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	if _, err := store.ImportDirectory(ctx, directory, check); !errors.Is(err, rejected) {
+		t.Fatal(err)
+	}
+	content, err := held.Read(ctx, "theme.css")
+	if err != nil || string(content) != "body { color: blue; }\n" {
+		t.Fatalf("refusal disturbed original holder: %q, %v", content, err)
 	}
 }

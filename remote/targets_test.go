@@ -84,7 +84,7 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	lease, err := authority.ImportArchive(ctx, archivePath, value.Hash(archive.Bytes()))
+	lease, err := authority.ImportArchive(ctx, archivePath, new(value.Hash(archive.Bytes())), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

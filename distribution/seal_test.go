@@ -118,7 +118,7 @@ func TestCachedArtifactDriftRequiresExplicitPublicationRepair(t *testing.T) {
 	if err := os.WriteFile(file, archive, privateFileMode); err != nil {
 		t.Fatal(err)
 	}
-	imported, importErr := store.ImportArchive(t.Context(), file, value.Hash(archive))
+	imported, importErr := store.ImportArchive(t.Context(), file, new(value.Hash(archive)), nil)
 	if imported.Valid() {
 		defer imported.Close()
 	}

@@ -23,19 +23,9 @@ func VerifyArchive(ctx context.Context, archive string, expected *value.Digest, 
 	if err != nil {
 		return VerifiedArchive{}, err
 	}
-	var pin value.Digest
-	if expected != nil {
-		pin = *expected
-		if pin.Validate() != nil {
-			return VerifiedArchive{}, ErrInvalid
-		}
-	}
-	data, digest, err := captureArchive(ctx, archive, limits.MaxArchiveBytes)
+	data, digest, err := captureArchive(ctx, archive, limits.MaxArchiveBytes, expected)
 	if err != nil {
 		return VerifiedArchive{}, err
-	}
-	if expected != nil && digest != pin {
-		return VerifiedArchive{}, ErrIntegrity
 	}
 	reader, err := limits.openArchive(data)
 	if err != nil {

@@ -219,7 +219,7 @@ func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor 
 	if err := os.WriteFile(path, archive.Bytes(), 0600); err != nil {
 		t.Fatal(err)
 	}
-	lease, err := store.ImportArchive(ctx, path, value.Hash(archive.Bytes()))
+	lease, err := store.ImportArchive(ctx, path, new(value.Hash(archive.Bytes())), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -30,7 +30,7 @@ func TestCachedTrustPanicLeavesContentUnclaimed(t *testing.T) {
 				t.Errorf("original trust panic = %v", cause)
 			}
 		}()
-		_, _ = store.ImportArchive(t.Context(), file, value.Hash(archive))
+		_, _ = store.ImportArchive(t.Context(), file, new(value.Hash(archive)), nil)
 	}()
 	if checks != 1 {
 		t.Fatalf("publisher checks: got %d, want 1", checks)

@@ -57,7 +57,7 @@ func TestModuleArtifactURLsPreserveLiteralFileNames(t *testing.T) {
 	if err := os.WriteFile(archivePath, archive.Bytes(), 0600); err != nil {
 		t.Fatal(err)
 	}
-	lease, err := store.ImportArchive(t.Context(), archivePath, value.Hash(archive.Bytes()))
+	lease, err := store.ImportArchive(t.Context(), archivePath, new(value.Hash(archive.Bytes())), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

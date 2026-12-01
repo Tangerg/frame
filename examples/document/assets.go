@@ -84,7 +84,7 @@ func buildPreview(ctx context.Context, store distribution.Store, contracts Contr
 		return distribution.Release{}, err
 	}
 	authorize(value.Hash(archive.Bytes()))
-	lease, err := store.ImportArchive(ctx, path, value.Hash(archive.Bytes()))
+	lease, err := store.ImportArchive(ctx, path, new(value.Hash(archive.Bytes())), nil)
 	if err != nil {
 		return distribution.Release{}, err
 	}

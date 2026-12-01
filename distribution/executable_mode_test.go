@@ -60,7 +60,7 @@ func TestExecutableInventoryOwnsPublishedPermissions(t *testing.T) {
 				if err := os.WriteFile(archive, changed.Bytes(), privateFileMode); err != nil {
 					t.Fatal(err)
 				}
-				lease, err := store.ImportArchive(t.Context(), archive, value.Hash(changed.Bytes()))
+				lease, err := store.ImportArchive(t.Context(), archive, new(value.Hash(changed.Bytes())), nil)
 				if (mode&fileExecuteMask != 0) != executable {
 					if !errors.Is(err, ErrIntegrity) {
 						t.Fatalf("mismatched executable declaration admitted: %v", err)

@@ -70,7 +70,7 @@ func TestInstallToolArchive(t *testing.T) {
 				t.Fatal(err)
 			}
 			digest := value.Hash(archive.Bytes())
-			lease, err := store.ImportArchive(ctx, path, digest)
+			lease, err := store.ImportArchive(ctx, path, new(digest), nil)
 			if err != nil {
 				t.Fatal(err)
 			}

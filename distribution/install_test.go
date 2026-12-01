@@ -66,7 +66,7 @@ func TestExternalProfileArchiveNeedsItsHostDriver(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close(ctx)
-	lease, err := store.ImportArchive(ctx, name, digest)
+	lease, err := store.ImportArchive(ctx, name, new(digest), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

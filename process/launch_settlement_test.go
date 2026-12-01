@@ -25,6 +25,7 @@ type settlementRunner struct {
 	acknowledge func(runner.ExitReceipt) error
 	calls       atomic.Int32
 	closeCalls  atomic.Int32
+	unreachable atomic.Bool
 }
 
 const capacityProfile framehost.Profile = "test-resource-capacity"
@@ -104,6 +105,9 @@ func (*settlementRunner) Attach(context.Context, runner.AttemptRef) (io.ReadWrit
 
 func (r *settlementRunner) CloseAttempt(ctx context.Context, ref runner.AttemptRef) (runner.Observation, error) {
 	r.closeCalls.Add(1)
+	if r.unreachable.Load() {
+		return runner.Observation{}, runner.ErrUnavailable
+	}
 	return r.Server.CloseAttempt(ctx, ref)
 }
 
@@ -118,6 +122,7 @@ func (r *settlementRunner) AcknowledgeExit(ctx context.Context, receipt runner.E
 }
 
 type settlementEnvironment struct {
+	owner           frame.Lifetime
 	host            framehost.Host
 	store           sqlite.Store
 	driver          *process.Driver
@@ -129,7 +134,7 @@ type settlementEnvironment struct {
 
 func newSettlementEnvironment(t *testing.T) *settlementEnvironment {
 	t.Helper()
-	e := &settlementEnvironment{}
+	e := &settlementEnvironment{owner: frame.NewLifetime(t.Context())}
 	server, err := runner.Open(runner.Config{Directory: filepath.Join(t.TempDir(), "runner"), MaxAttempts: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -166,7 +171,7 @@ func newSettlementEnvironment(t *testing.T) *settlementEnvironment {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.host, err = framehost.New(t.Context(), framehost.Config{Authority: e.store, Drivers: []framehost.Driver{e.driver}})
+	e.host, err = framehost.New(t.Context(), framehost.Config{Lifetime: e.owner, Authority: e.store, Drivers: []framehost.Driver{e.driver}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,6 +316,27 @@ func TestReconcileNeverReplacesAnUnknownLaunchWithAnUndispatchedRetry(t *testing
 	}
 	if err := e.driver.Reconcile(t.Context(), original.AttemptID); err != nil {
 		t.Fatalf("late original acceptance: %v", err)
+	}
+	e.assertRunnerExit(t, runner.Exited)
+}
+
+func TestReturningRunnerReleasesOriginalExecutionAndContent(t *testing.T) {
+	e := newSettlementEnvironment(t)
+	e.runner.unreachable.Store(true)
+	defer e.runner.unreachable.Store(false)
+	if _, err := e.host.ActivateUnit(t.Context(), "application", e.unit); err == nil {
+		t.Fatal("fixture activation unexpectedly attached")
+	}
+	first, err := e.host.Close(t.Context())
+	if first.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) || e.contentReleased.Load() != 0 {
+		t.Fatalf("disconnected original execution: %+v, %v", first, err)
+	}
+	e.runner.unreachable.Store(false)
+	wait, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	last, _ := e.owner.BeginClose(frame.ErrClosed).WaitReleased(wait)
+	if last.ID != first.ID || !last.Released || e.runner.calls.Load() != 1 || e.contentReleased.Load() != 1 {
+		t.Fatalf("settlement replaced the close or relaunched: %+v, launches=%d", last, e.runner.calls.Load())
 	}
 	e.assertRunnerExit(t, runner.Exited)
 }

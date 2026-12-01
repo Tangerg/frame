@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/Tangerg/frame"
@@ -306,10 +308,20 @@ func (c *Client) request(ctx context.Context, request controlRequest) (controlRe
 	}
 	connection, err := c.dial(ctx)
 	if err != nil {
-		return nil, controlNotDispatched, errors.Join(err, frame.ContextError(ctx))
+		return nil, controlNotDispatched, controlTransportError(ctx, err)
 	}
 	defer connection.Close()
 	return exchangeControl(ctx, connection, request.method(), data)
+}
+
+// A disconnected control transport can return to the same authority. A
+// decoded refusal or malformed response supplies no such guarantee.
+func controlTransportError(ctx context.Context, err error) error {
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) ||
+		errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) {
+		err = errors.Join(ErrUnavailable, err)
+	}
+	return errors.Join(err, frame.ContextError(ctx))
 }
 
 func exchangeControl(ctx context.Context, connection net.Conn, method controlMethod, data []byte) (controlResult, controlDispatch, error) {
@@ -321,11 +333,11 @@ func exchangeControl(ctx context.Context, connection net.Conn, method controlMet
 	// Once Write starts, a transport error cannot establish how much the original
 	// runner accepted. Only that runner's observation can settle this invocation.
 	if err := writeControl(connection, data); err != nil {
-		return nil, controlDispatchUnknown, errors.Join(err, frame.ContextError(ctx))
+		return nil, controlDispatchUnknown, controlTransportError(ctx, err)
 	}
 	line, err := readLine(bufio.NewReader(connection))
 	if err != nil {
-		return nil, controlDispatchUnknown, errors.Join(err, frame.ContextError(ctx))
+		return nil, controlDispatchUnknown, controlTransportError(ctx, err)
 	}
 	response, err := decodeResponse(line, method)
 	return response, controlDispatchUnknown, err

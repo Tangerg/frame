@@ -298,10 +298,34 @@ func (e *execution) close(ctx context.Context) (frame.ReleaseState, error) {
 	defer e.mu.Unlock()
 	e.cleanedUp = true
 	if err := e.settle(ctx); err != nil {
+		if settlementInterrupted(err) {
+			go e.awaitRunner(context.WithoutCancel(ctx))
+		}
 		return frame.ResourceUnconfirmed, errors.Join(transportErr, err)
 	}
 	e.driver.forget(e.attempt.ID)
 	return frame.ResourceReleased, transportErr
+}
+
+func settlementInterrupted(err error) bool {
+	return errors.Is(err, runner.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// The live execution retains its original content while the control connection
+// is down. Each probe resumes the recorded handoff, including an accepted exit
+// whose acknowledgement was interrupted. An unknown or fenced attempt stays
+// unconfirmed and requires new evidence.
+func (e *execution) awaitRunner(ctx context.Context) {
+	budget := e.driver.config.CloseTimeout
+	for {
+		<-time.After(budget)
+		probe, cancel := context.WithTimeout(ctx, budget)
+		err := e.driver.Reconcile(probe, e.attempt.ID)
+		cancel()
+		if !settlementInterrupted(err) {
+			return
+		}
+	}
 }
 
 func (e *execution) settle(ctx context.Context) error {

@@ -41,8 +41,11 @@ resource admission creates no durable history and needs no compensating release.
 retires that same local resource without durable settlement. A failed or
 interrupted acknowledgement retains the original execution in the driver's live
 set; its close settles the exact attempt with its non-dispatch proof. If settlement
-fails, that resource and content lease remain retained for `Reconcile`, without repeating
-approval, launch or completed protocol cleanup.
+is interrupted by a deadline or a disconnected runner, the driver keeps the
+original handle and resumes the recorded handoff at the configured close
+interval. An unavailable observer can stop waiting. An unknown or fenced
+attempt remains unconfirmed. Explicit `Reconcile` can accept new evidence
+without repeating approval, launch or completed protocol cleanup.
 Before recording that attempt, the driver validates and freezes the original
 launch request. Its exit evidence consists of bounded names, so every proof it
 can produce is valid, storable SQLite evidence.

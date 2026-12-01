@@ -58,7 +58,7 @@ func TestRefusedPreparationRetainsNoRuntimeOrRealmObligation(t *testing.T) {
 	if err := e.host.Admission().RecoveryError(); err != nil {
 		t.Fatalf("refused preparation fenced healthy admission: %v", err)
 	}
-	poll, err := e.bridge.Poll(e.ctx, credentials.Token)
+	poll, err := e.bridge.Poll(e.ctx, credentials.Token, browser.PollRequest{})
 	if err != nil || len(poll.Plans) != 0 || len(poll.Fences) != 0 {
 		t.Fatalf("refused preparation transferred a Runtime obligation: %+v, %v", poll, err)
 	}
@@ -93,7 +93,7 @@ func TestSealedEmptyRealmReturnsLiveCapacity(t *testing.T) {
 	if _, err = b.Snapshot(e.ctx, first.Token, snapshotRequest(e.first.Ref().Name)); !errors.Is(err, framehost.ErrFenced) {
 		t.Fatal(err)
 	}
-	if _, err = b.Poll(e.ctx, first.Token); err != nil {
+	if _, err = b.Poll(e.ctx, first.Token, browser.PollRequest{}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -245,7 +245,7 @@ func TestUnadmittedRetirementRetriesOriginalProof(t *testing.T) {
 	if err = <-done; err == nil {
 		t.Fatal("cancelled setup succeeded")
 	}
-	poll, err := e.bridge.Poll(e.ctx, cred.Token)
+	poll, err := e.bridge.Poll(e.ctx, cred.Token, browser.PollRequest{})
 	if err != nil || len(poll.Plans) != 0 {
 		t.Fatalf("retired plan exposed: %+v, %v", poll, err)
 	}

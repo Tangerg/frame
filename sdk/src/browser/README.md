@@ -316,3 +316,5 @@ test command launches Node with `--expose-gc`: the retention regression keeps
 terminal execution, Use, Exit, publication, and event-route handles alive while
 verifying that their Runtime and native payloads can be collected. The test
 fails if explicit garbage collection is unavailable.
+
+A Runtime serializes grant requests on each control channel so an HTTP/1.1 connection remains available for preparation and other calls. Use `acquireFrom` when the application selects the grant through its own endpoint. The control pump waits for a plan, a fence, or the bounded idle reply. Explicit synchronization reads the current projection immediately.

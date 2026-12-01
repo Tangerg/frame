@@ -1,6 +1,8 @@
 package browser_test
 
 import (
+	"github.com/Tangerg/frame/browser"
+
 	"database/sql"
 	"path/filepath"
 	"testing"
@@ -10,7 +12,7 @@ func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.sqlite")
 	e := openBridge(t, path, true)
 	plan := e.start("component")
-	before, err := e.bridge.Poll(e.ctx, e.credentials.Token)
+	before, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 	if err != nil || len(before.Fences) != 0 {
 		t.Fatalf("ready execution was already fenced: %+v %v", before, err)
 	}
@@ -34,7 +36,7 @@ func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
 		t.Fatal("fault did not reach durable release")
 	}
 	for range 2 {
-		pending, err := e.bridge.Poll(e.ctx, e.credentials.Token)
+		pending, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 		if err != nil || len(pending.Plans) != 0 || len(pending.Fences) != 1 || pending.Fences[0].ScopeID != plan.ScopeID || pending.Fences[0].ScopeGeneration != plan.ScopeGeneration {
 			t.Fatalf("unsettled exit disappeared from complete projection: %+v %v", pending, err)
 		}
@@ -46,7 +48,7 @@ func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
 	if err != nil || !ack.Recorded {
 		t.Fatalf("original proof did not settle: %+v %v", ack, err)
 	}
-	pending, err := e.bridge.Poll(e.ctx, e.credentials.Token)
+	pending, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 	if err != nil || len(pending.Plans) != 0 || len(pending.Fences) != 0 {
 		t.Fatalf("settled execution remained pending: %+v %v", pending, err)
 	}

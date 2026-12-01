@@ -40,6 +40,7 @@ type realmOpenAttempt struct {
 type realmSession struct {
 	realm       Realm
 	application frame.Lifetime
+	changes     chan struct{}
 
 	sealed          bool
 	projectionBytes int64
@@ -232,6 +233,7 @@ func (b *Bridge) SealRealm(ctx context.Context, token string) error {
 	var entries []*browserExecution
 	for _, entry := range b.executions.all() {
 		if entry.plan.Realm == session.realm {
+			b.fenceLocked(entry)
 			entries = append(entries, entry)
 		}
 	}
@@ -242,7 +244,6 @@ func (b *Bridge) SealRealm(ctx context.Context, token string) error {
 	}
 	var failures []error
 	for _, entry := range entries {
-		b.fence(entry)
 		if err := b.config.Host.RetireInstance(ctx, entry.attempt.ID); err != nil && !errors.Is(err, framehost.ErrUnavailable) {
 			failures = append(failures, err)
 			continue
@@ -259,8 +260,16 @@ func (b *Bridge) sealed(session *realmSession) bool {
 	return session.sealed
 }
 
+func (s *realmSession) wakePollers() {
+	if s.changes != nil {
+		close(s.changes)
+		s.changes = nil
+	}
+}
+
 func (b *Bridge) sealSessionLocked(session *realmSession) {
 	session.sealed = true
+	session.wakePollers()
 	for id, snapshot := range b.snapshots {
 		if snapshot.realm == session.realm {
 			delete(b.snapshots, id)

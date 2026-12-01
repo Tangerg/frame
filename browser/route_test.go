@@ -66,7 +66,7 @@ func routedUse(t *testing.T, e *bridgeEnvironment) (browser.UseGrant, browser.Lo
 func (e *bridgeEnvironment) pendingPlan(installation framehost.InstallationID) browser.LocalPlan {
 	e.t.Helper()
 	for {
-		projection, err := e.bridge.Poll(e.ctx, e.credentials.Token)
+		projection, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 		if err != nil {
 			e.t.Fatal(err)
 		}

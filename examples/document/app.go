@@ -331,7 +331,7 @@ func (a *App) ActivatePreview(ctx context.Context, credentials browser.Credentia
 	if a.preview.Digest.IsZero() {
 		return framehost.ErrUnavailable
 	}
-	poll, err := a.Bridge.Poll(ctx, credentials.Token)
+	poll, err := a.Bridge.Poll(ctx, credentials.Token, browser.PollRequest{})
 	if err != nil {
 		return err
 	}

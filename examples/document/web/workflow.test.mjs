@@ -445,7 +445,7 @@ test("dynamic native publication exits through its original execution and resend
     let plan;
     const deadline = Date.now() + 15000;
     while (!plan) {
-      plan = (await control.poll()).plans[0];
+      plan = (await control.poll({ wait: false })).plans[0];
       if (!plan) {
         assert.ok(Date.now() < deadline, diagnostics);
         await new Promise((resolve) => setTimeout(resolve, 10));

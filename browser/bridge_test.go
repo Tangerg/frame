@@ -162,7 +162,7 @@ func (e *bridgeEnvironment) beginActivation(id string) (browser.LocalPlan, <-cha
 	}()
 	var plan browser.LocalPlan
 	for plan.Execution.ID == "" {
-		projection, err := e.bridge.Poll(e.ctx, e.credentials.Token)
+		projection, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 		if err != nil {
 			e.t.Fatal(err)
 		}

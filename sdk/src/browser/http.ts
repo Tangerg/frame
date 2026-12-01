@@ -221,7 +221,7 @@ export class HTTPControl implements HostControl {
   ): Promise<ReconnectResult> {
     return this.#request("reconnect", request, signal);
   }
-  poll(signal?: AbortSignal): Promise<Poll> {
-    return this.#request("poll", {}, signal);
+  poll(input: ControlInputs["poll"], signal?: AbortSignal): Promise<Poll> {
+    return this.#request("poll", input, signal);
   }
 }

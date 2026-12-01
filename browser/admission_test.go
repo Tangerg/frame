@@ -19,7 +19,7 @@ func pendingBrowserPlan(e *bridgeEnvironment, id string) (browser.LocalPlan, <-c
 	e.t.Helper()
 	done := beginBrowserActivation(e, id)
 	for {
-		poll, err := e.bridge.Poll(e.ctx, e.credentials.Token)
+		poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 		if err != nil {
 			e.t.Fatal(err)
 		}
@@ -42,7 +42,7 @@ func TestPollKeepsUnadmittedExitWithHost(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 	plan, done := pendingBrowserPlan(e, "pending")
 	for range 2 {
-		poll, err := e.bridge.Poll(e.ctx, e.credentials.Token)
+		poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 		if err != nil || len(poll.Plans) != 1 || poll.Plans[0].Execution != plan.Execution {
 			t.Fatalf("lost or deferred poll changed the pending plan: %+v %v", poll, err)
 		}
@@ -94,7 +94,7 @@ func TestAdmissionRetainsOriginalBrowserExitAcrossLostReply(t *testing.T) {
 	if err != nil || admission.Decision != browser.PlanCleanupRequired {
 		t.Fatalf("lost admission reply lost the original obligation: %+v %v", admission, err)
 	}
-	poll, err := e.bridge.Poll(e.ctx, e.credentials.Token)
+	poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 	if err != nil || len(poll.Plans) != 0 || len(poll.Fences) != 1 {
 		t.Fatalf("admitted preparation did not retain its fence: %+v %v", poll, err)
 	}

@@ -98,7 +98,7 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 			var plan browser.LocalPlan
 		observe:
 			for {
-				projection, err := bridge.Poll(ctx, credentials.Token)
+				projection, err := bridge.Poll(ctx, credentials.Token, browser.PollRequest{})
 				if err != nil {
 					t.Fatal(err)
 				}

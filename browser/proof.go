@@ -356,7 +356,7 @@ func (b *Bridge) releaseExecution(ctx context.Context, attempt sqlite.Attempt, p
 	b.mu.Lock()
 	entry := b.executions.get(attempt.ID)
 	if entry != nil {
-		entry.fence()
+		b.fenceLocked(entry)
 	}
 	pending := b.unjoinedLocked(make(map[*controlOperation]bool), func(operation *controlOperation) bool { return operation.execution == attempt.ID })
 	b.mu.Unlock()

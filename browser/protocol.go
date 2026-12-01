@@ -108,6 +108,11 @@ type ScopeRef struct {
 	ScopeGeneration string `json:"scopeGeneration"`
 }
 
+// PollRequest can wait for the next plan or fence in this exact Realm.
+type PollRequest struct {
+	Wait bool `json:"wait"`
+}
+
 // Poll is a complete pending projection, not an event log. A missed response
 // cannot lose a plan or fence; their original owners remove settled entries.
 type Poll struct {

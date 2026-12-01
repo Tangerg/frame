@@ -33,6 +33,7 @@ export class ControlChannel {
   readonly authority: Authority;
   readonly control: HostControl;
   readonly #retired = new AbortController();
+  #admissions?: Promise<void>;
 
   constructor(authority: Authority, control: HostControl) {
     this.authority = captureProtocol("Authority", authority);
@@ -52,6 +53,29 @@ export class ControlChannel {
     } catch (error) {
       return Promise.reject(error);
     }
+  }
+
+  // Acquire waits for a browser plan on another connection. One outstanding
+  // request leaves the control pump and unrelated RPCs room on HTTP/1.1.
+  acquire<T>(
+    work: (control: HostControl, signal: AbortSignal) => Promise<T>,
+    owner?: AbortSignal,
+  ): Promise<T> {
+    return this.observe((control, signal) => {
+      const previous = this.#admissions;
+      const reservation = Promise.withResolvers<void>();
+      this.#admissions = reservation.promise;
+      const dispatch = async () => {
+        if (previous) await previous;
+        signal.throwIfAborted();
+        return work(control, signal);
+      };
+      return dispatch().finally(() => {
+        if (this.#admissions === reservation.promise)
+          this.#admissions = undefined;
+        reservation.resolve();
+      });
+    }, owner);
   }
 
   retire(): void {

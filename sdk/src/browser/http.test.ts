@@ -109,7 +109,7 @@ describe("authenticated control transport", () => {
     const laterFetch = vi.fn<typeof globalThis.fetch>();
     Object.defineProperty(options, "fetch", { value: laterFetch });
     try {
-      await expect(transport.poll()).resolves.toEqual(emptyPoll);
+      await expect(transport.poll({ wait: false })).resolves.toEqual(emptyPoll);
       expect(options.requests).toHaveLength(1);
       expect(options.requests[0]).toEqual([
         "http://localhost/control",
@@ -129,7 +129,9 @@ describe("authenticated control transport", () => {
       });
       expect(laterFetch).not.toHaveBeenCalled();
       await original.close();
-      await expect(transport.poll()).rejects.toMatchObject({ code: "closed" });
+      await expect(transport.poll({ wait: false })).rejects.toMatchObject({
+        code: "closed",
+      });
       expect(replacement.signal.aborted).toBe(false);
     } finally {
       await original.close();
@@ -154,7 +156,7 @@ describe("authenticated control transport", () => {
           lifetime,
           ...(explicit ? { fetch: globalThis.fetch } : {}),
         });
-        await transport.poll();
+        await transport.poll({ wait: false });
         expect(fetch).toHaveBeenCalledOnce();
       } finally {
         await lifetime.close();
@@ -168,7 +170,7 @@ describe("authenticated control transport", () => {
       Response.json(emptyPoll),
     );
     const f = control(fetch);
-    await f.control.poll();
+    await f.control.poll({ wait: false });
     const [url, request] = fetch.mock.calls[0]!;
     expect(url).toBe("http://localhost/control");
     expect(request).toMatchObject({
@@ -179,13 +181,15 @@ describe("authenticated control transport", () => {
     });
     expect(JSON.parse(request!.body as string)).toEqual({
       method: "poll",
-      input: {},
+      input: { wait: false },
     });
     expect(request!.signal).toBeInstanceOf(AbortSignal);
     expect(request!.signal!.aborted).toBe(false);
     await f.lifetime.close();
     expect(request!.signal!.aborted).toBe(true);
-    await expect(f.control.poll()).rejects.toMatchObject({ code: "closed" });
+    await expect(f.control.poll({ wait: false })).rejects.toMatchObject({
+      code: "closed",
+    });
   });
 
   it("closes the original selection lease through the authenticated control port", async () => {
@@ -258,7 +262,7 @@ describe("authenticated control transport", () => {
       code: "capacity",
     });
     expect(fetch).not.toHaveBeenCalled();
-    await expect(f.control.poll()).rejects.toMatchObject({
+    await expect(f.control.poll({ wait: false })).rejects.toMatchObject({
       code: "unavailable",
     });
     const changed = control(vi.fn(async () => new Response("{")));
@@ -286,7 +290,9 @@ describe("authenticated control transport", () => {
         }),
     );
     const f = control(fetch);
-    const request = expect(f.control.poll()).rejects.toMatchObject({
+    const request = expect(
+      f.control.poll({ wait: false }),
+    ).rejects.toMatchObject({
       code: "unavailable",
     });
     await entered;

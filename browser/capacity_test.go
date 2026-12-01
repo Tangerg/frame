@@ -68,7 +68,7 @@ func TestPlanCapacityIsRefusedBeforeExposure(t *testing.T) {
 	if err := <-done; !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("unsendable plan was not refused: %v", err)
 	}
-	poll, err := e.bridge.Poll(e.ctx, e.credentials.Token)
+	poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 	if err != nil || len(poll.Plans) != 0 || len(poll.Fences) != 0 {
 		t.Fatalf("refused plan escaped its nondelivery owner: %+v %v", poll, err)
 	}
@@ -124,7 +124,7 @@ func TestCompletePendingProjectionReservesEncodedBytesAndReturnsCapacityOnReleas
 		observed := false
 		for !observed && !refused {
 			var err error
-			last, err = e.bridge.Poll(e.ctx, e.credentials.Token)
+			last, err = e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -183,7 +183,7 @@ func TestCompletePendingProjectionReservesEncodedBytesAndReturnsCapacityOnReleas
 	}
 	done := beginBrowserActivation(e, "replacement")
 	for {
-		poll, err := e.bridge.Poll(e.ctx, e.credentials.Token)
+		poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -211,7 +211,7 @@ func TestHTTPMessageLimitIncludesTheCompleteEnvelope(t *testing.T) {
 		t.Fatalf("bootstrap did not project the protocol budget: %+v", e.credentials)
 	}
 	for _, extra := range []int{0, 1} {
-		body := []byte(`{"method":"poll","input":{}}`)
+		body := []byte(`{"method":"poll","input":{"wait":false}}`)
 		body = append(body, bytes.Repeat([]byte(" "), messageBytes+extra-len(body))...)
 		request := httptest.NewRequest(http.MethodPost, "/control", bytes.NewReader(body))
 		request.Header.Set("Authorization", "Bearer "+e.credentials.Token)

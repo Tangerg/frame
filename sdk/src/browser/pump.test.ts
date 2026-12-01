@@ -278,9 +278,9 @@ describe("control pump ownership", () => {
     const f = fixture([]);
     const poll = vi.mocked(f.control.poll).getMockImplementation()!;
     let reentered: Promise<void> | undefined;
-    vi.mocked(f.control.poll).mockImplementationOnce(() => {
+    vi.mocked(f.control.poll).mockImplementationOnce((request, signal) => {
       reentered = f.pump.synchronize();
-      return poll();
+      return poll(request, signal);
     });
 
     const polling = f.pump.synchronize();
@@ -296,10 +296,10 @@ describe("control pump ownership", () => {
     const stop = new AbortController();
     const poll = vi.mocked(f.control.poll).getMockImplementation()!;
     let reentered: Promise<void> | undefined;
-    vi.mocked(f.control.poll).mockImplementationOnce(() => {
+    vi.mocked(f.control.poll).mockImplementationOnce((request, signal) => {
       reentered = f.pump.run(stop.signal);
       void reentered.catch(() => {});
-      return poll();
+      return poll(request, signal);
     });
 
     const running = f.pump.run(stop.signal);
@@ -366,10 +366,10 @@ describe("control pump ownership", () => {
     const f = fixture([]);
     const poll = vi.mocked(f.control.poll).getMockImplementation()!;
     let closing: Promise<void> | undefined;
-    vi.mocked(f.control.poll).mockImplementationOnce(() => {
+    vi.mocked(f.control.poll).mockImplementationOnce((request, signal) => {
       closing = f.pump.close();
       void closing.catch(() => {});
-      return poll();
+      return poll(request, signal);
     });
 
     await f.pump.synchronize();

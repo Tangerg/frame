@@ -204,7 +204,7 @@ for (const failure of ["lost acknowledgement", "invalid acknowledgement"]) {
     assert.equal(client.close(), closing);
     await assert.rejects(closing, { code: "outcome_unknown" });
     assert.equal(client.runtime.connection, "connected");
-    assert.deepEqual(await client.control.poll(), {
+    assert.deepEqual(await client.control.poll({ wait: false }), {
       authority,
       realm,
       plans: [],

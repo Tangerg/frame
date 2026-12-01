@@ -39,6 +39,10 @@ export class ControlPump {
   }
 
   synchronize(): Promise<void> {
+    return this.#poll(false);
+  }
+
+  #poll(wait: boolean): Promise<void> {
     if (this.#stopping.signal.aborted)
       return Promise.reject(new FrameError("closed", "control pump is closed"));
     if (this.#polling) return this.#polling;
@@ -47,30 +51,34 @@ export class ControlPump {
       this.#polling = undefined;
     });
     this.#flushProofs();
-    this.#synchronize().then(completion.resolve, completion.reject);
+    this.#synchronize(wait).then(completion.resolve, completion.reject);
     return this.#polling;
   }
 
-  async #synchronize(): Promise<void> {
+  async #synchronize(wait: boolean): Promise<void> {
     if (this.#stopping.signal.aborted) return;
-    await this.#runtime.poll((plans) => {
-      if (this.#stopping.signal.aborted) return;
-      for (const plan of plans) {
-        if (this.#preparations.has(plan.execution.id)) continue;
-        if (this.#preparations.size >= this.#preparationCapacity) break;
-        const preparation = this.#runtime
-          .prepare(plan)
-          .then(
-            () => {},
-            (error) => this.#report(error),
-          )
-          .finally(() => {
-            this.#preparations.delete(plan.execution.id);
-            this.#flushProofs();
-          });
-        this.#preparations.set(plan.execution.id, preparation);
-      }
-    });
+    await this.#runtime.poll(
+      (plans) => {
+        if (this.#stopping.signal.aborted) return;
+        for (const plan of plans) {
+          if (this.#preparations.has(plan.execution.id)) continue;
+          if (this.#preparations.size >= this.#preparationCapacity) break;
+          const preparation = this.#runtime
+            .prepare(plan)
+            .then(
+              () => {},
+              (error) => this.#report(error),
+            )
+            .finally(() => {
+              this.#preparations.delete(plan.execution.id);
+              this.#flushProofs();
+            });
+          this.#preparations.set(plan.execution.id, preparation);
+        }
+      },
+      wait,
+      this.#stopping.signal,
+    );
     this.#flushProofs();
   }
 
@@ -132,7 +140,7 @@ export class ControlPump {
         this.#runtime.connection !== "closed"
       ) {
         try {
-          await this.synchronize();
+          await this.#poll(true);
         } catch (error) {
           this.#report(error);
         }

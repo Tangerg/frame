@@ -34,7 +34,7 @@ func TestResumedRealmPreservesItsExactBoundedIdentity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			projection, err := e.bridge.Poll(e.ctx, credentials.Token)
+			projection, err := e.bridge.Poll(e.ctx, credentials.Token, browser.PollRequest{})
 			if err != nil || projection.Realm != test.realm {
 				t.Fatalf("resumed credential lost its Realm: %+v, %v", projection.Realm, err)
 			}

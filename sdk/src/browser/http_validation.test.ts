@@ -102,7 +102,7 @@ describe("control response admission", () => {
     { authority: { ...authority, epoch: 1 }, realm, plans: [], fences: [] },
   ])("rejects malformed nested poll fields: %j", async (body) => {
     const f = transport(body);
-    await expect(f.control.poll()).rejects.toMatchObject({
+    await expect(f.control.poll({ wait: false })).rejects.toMatchObject({
       code: "unavailable",
     });
     await f.lifetime.close();
@@ -123,7 +123,7 @@ describe("control response admission", () => {
     ).resolves.toBeUndefined();
     await acknowledged.lifetime.close();
     const polled = transport({ authority, realm, plans: [], fences: [] });
-    await expect(polled.control.poll()).resolves.toEqual({
+    await expect(polled.control.poll({ wait: false })).resolves.toEqual({
       authority,
       realm,
       plans: [],

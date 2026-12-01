@@ -1,3 +1,5 @@
+import { Agent, createServer, get } from "node:http";
+import { once } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 import {
   contribution,
@@ -1303,6 +1305,103 @@ describe("approved browser execution", () => {
       }
     },
   );
+
+  it("leaves an HTTP/1.1 connection for preparation and RPCs when eight grants share a two-socket origin", async () => {
+    const f = fixture({ reader });
+    const live = await f.runtime.prepare(
+      plan("shared", [
+        unit("source", "reader", [{ name: "files", contract: files.ref }]),
+      ]),
+    );
+    const pool = new Agent({ keepAlive: true, maxSockets: 2 });
+    const first = Promise.withResolvers<void>();
+    const prepared = Promise.withResolvers<void>();
+    let active = 0,
+      peak = 0;
+    const server = createServer((req, res) => {
+      if (req.url === "/prepare") {
+        prepared.resolve();
+        res.end("ready");
+        return;
+      }
+      if (req.url === "/other") {
+        res.end("independent");
+        return;
+      }
+      const id = req.url!.slice(1);
+      peak = Math.max(peak, ++active);
+      first.resolve();
+      void prepared.promise.then(() => {
+        --active;
+        res.end(JSON.stringify(f.grant("shared", live.objects, id)));
+      });
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const addr = server.address();
+    if (!addr || typeof addr === "string")
+      throw Error("HTTP listener has no port");
+    const read = (path: string, signal?: AbortSignal) =>
+      new Promise<string>((resolve, reject) => {
+        const deadline = AbortSignal.timeout(3000);
+        const request = get(
+          {
+            host: "127.0.0.1",
+            port: addr.port,
+            path,
+            agent: pool,
+            signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+          },
+          (response) => {
+            let body = "";
+            response.setEncoding("utf8").on("data", (chunk: string) => {
+              body += chunk;
+            });
+            response.on("error", reject).on("end", () => resolve(body));
+          },
+        );
+        request.on("error", reject);
+      });
+    const requestGrant = async (
+      id: string,
+      signal?: AbortSignal,
+    ): Promise<UseGrant> => JSON.parse(await read("/" + id, signal));
+    vi.mocked(f.control.acquire).mockImplementation((input, signal) =>
+      requestGrant(input.operationId, signal),
+    );
+    const uses = Promise.all(
+      Array.from({ length: 8 }, (_, index) =>
+        index % 2 === 0
+          ? f.runtime.acquireFrom((signal) =>
+              requestGrant("product-" + index, signal),
+            )
+          : f.runtime.acquire({
+              operationId: "portable-" + index,
+              snapshotId: "snapshot",
+              execution: live.identity,
+              selections: [],
+            }),
+      ),
+    );
+    try {
+      await first.promise;
+      expect(await read("/other")).toBe("independent");
+      expect(await read("/prepare")).toBe("ready");
+      const admitted = await uses;
+      expect(new Set(admitted.map((use) => use.id)).size).toBe(8);
+      expect(peak).toBe(1);
+      await Promise.all(admitted.map((use) => use.close()));
+    } finally {
+      prepared.resolve();
+      await Promise.allSettled([uses]);
+      pool.destroy();
+      const stopped = once(server, "close");
+      server.close();
+      server.closeAllConnections();
+      await stopped;
+      await f.runtime.close();
+    }
+  });
 
   it("shares an in-flight owner across acquire and accept", async () => {
     const f = fixture({ reader });

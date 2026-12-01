@@ -35,13 +35,13 @@ func TestControlResponsesMatchGeneratedSDK(t *testing.T) {
 		return sample.Body
 	}
 	plan, activated := e.beginActivation("component")
-	capture("poll", struct{}{})
+	capture("poll", browser.PollRequest{})
 	capture("admitPlan", plan)
 	capture("ready", e.readyReport(plan))
 	if err := <-activated; err != nil {
 		t.Fatal(err)
 	}
-	capture("poll", struct{}{})
+	capture("poll", browser.PollRequest{})
 	var snapshot browser.Snapshot
 	if err := json.Unmarshal(capture("snapshot", snapshotRequest(e.first.Ref().Name)), &snapshot); err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func TestControlResponsesMatchGeneratedSDK(t *testing.T) {
 	}
 	activated = beginBrowserActivation(e, "no-exports")
 	for {
-		projection, err := e.bridge.Poll(e.ctx, e.credentials.Token)
+		projection, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -87,7 +87,7 @@ func TestControlResponsesMatchGeneratedSDK(t *testing.T) {
 		}
 	}
 	var received browser.Poll
-	if err := json.Unmarshal(capture("poll", struct{}{}), &received); err != nil {
+	if err := json.Unmarshal(capture("poll", browser.PollRequest{}), &received); err != nil {
 		t.Fatal(err)
 	}
 	plan = received.Plans[0]

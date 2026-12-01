@@ -73,7 +73,7 @@ func TestControlHTTPRejectsInvalidShapeBeforeDispatch(t *testing.T) {
 	if response.Code != http.StatusOK || result.Mode != browser.Revalidated || len(result.Executions) != 0 {
 		t.Fatalf("malformed requests sealed the original Realm: status=%d body=%s", response.Code, response.Body.String())
 	}
-	if response := controlReply(t, e.bridge, credentials.Token, "poll", struct{}{}); response.Code != http.StatusOK {
+	if response := controlReply(t, e.bridge, credentials.Token, "poll", browser.PollRequest{}); response.Code != http.StatusOK {
 		t.Fatalf("valid empty input refused: status=%d body=%s", response.Code, response.Body.String())
 	}
 }

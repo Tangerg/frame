@@ -31,7 +31,7 @@ func TestReadyBelongsToTheOriginalRuntimeAdmission(t *testing.T) {
 	if _, err := e.bridge.Ready(e.ctx, e.credentials.Token, report); !errors.Is(err, sqlite.ErrConflict) {
 		t.Fatalf("another Ready identity replaced the original result: %v", err)
 	}
-	if poll, err := e.bridge.Poll(e.ctx, e.credentials.Token); err != nil || len(poll.Plans) != 0 {
+	if poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{}); err != nil || len(poll.Plans) != 0 {
 		t.Fatalf("accepted Ready returned to pending preparation: %+v, %v", poll, err)
 	}
 }
@@ -98,7 +98,7 @@ func TestReadyAcceptanceSurvivesRetirement(t *testing.T) {
 				t.Fatal(err)
 			}
 			for {
-				poll, err := e.bridge.Poll(e.ctx, e.credentials.Token)
+				poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 				if err != nil {
 					t.Fatal(err)
 				}

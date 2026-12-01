@@ -72,9 +72,7 @@ var controlMethods = []controlMethod{
 	requestMethod(withdrawMethod, mutates, (*Bridge).Withdraw),
 	requestMethod(proveMethod, mutates, (*Bridge).Prove),
 	requestMethod(reconnectMethod, mutates, (*Bridge).Reconnect),
-	requestMethod(pollMethod, observes, func(b *Bridge, ctx context.Context, token string, _ struct{}) (Poll, error) {
-		return b.Poll(ctx, token)
-	}),
+	requestMethod(pollMethod, observes, (*Bridge).Poll),
 }
 
 func (b *Bridge) dispatch(ctx context.Context, token string, request HTTPEnvelope) (any, error) {

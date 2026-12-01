@@ -424,7 +424,7 @@ export class Runtime {
       const grant = captureProtocol(
         "UseGrant",
         await admission.lifetime.run((owner) =>
-          channel.observe(
+          channel.acquire(
             (control, signal) => control.acquire(request, signal),
             owner,
           ),
@@ -450,6 +450,21 @@ export class Runtime {
       }
       return this.#materializeGrant(grant, entry, admission, channel, revision);
     });
+  }
+
+  /** Request a product-selected grant through this Realm's admission queue. */
+  async acquireFrom(
+    select: (signal: AbortSignal) => Promise<UseGrant>,
+    owner?: AbortSignal,
+  ): Promise<Use> {
+    this.#assertConnected();
+    const revision = this.#connectionRevision;
+    const grant = await this.#channel.acquire(
+      (_control, signal) => select(signal),
+      owner,
+    );
+    this.#assertRevision(revision);
+    return this.accept(grant);
   }
 
   async accept(received: UseGrant): Promise<Use> {
@@ -793,7 +808,11 @@ export class Runtime {
   }
 
   /** Scheduling stays in this observation's turn so an ACK cannot race its reservation. */
-  async poll(schedule: (plans: readonly LocalPlan[]) => void): Promise<void> {
+  async poll(
+    schedule: (plans: readonly LocalPlan[]) => void,
+    wait = false,
+    owner?: AbortSignal,
+  ): Promise<void> {
     if (this.#connection === "closed") return;
     let revision = this.#connectionRevision;
     let plans: LocalPlan[];
@@ -811,7 +830,10 @@ export class Runtime {
       const executionProjectionRevision = this.#executionProjectionRevision;
       const pending = captureProtocol(
         "Poll",
-        await this.#channel.observe((control, signal) => control.poll(signal)),
+        await this.#channel.observe(
+          (control, signal) => control.poll({ wait }, signal),
+          owner,
+        ),
       );
       // A replacement channel owns current admission. A late observation from
       // the retired channel cannot fence it or turn it back into a paused one.
@@ -824,6 +846,7 @@ export class Runtime {
       if (revision !== this.#connectionRevision) return;
       plans = this.#schedulablePlans(pending, executionProjectionRevision);
     } catch (error) {
+      if (owner?.aborted) return;
       if (revision !== this.#connectionRevision) return;
       this.disconnect();
       throw error;

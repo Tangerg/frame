@@ -86,7 +86,7 @@ export class UseAdmission {
     this.#requestDispatched = true;
     try {
       const request = this.#request;
-      return await channel.observe(
+      return await channel.acquire(
         (control, signal) => control.acquire(request, signal),
         this.lifetime.signal,
       );

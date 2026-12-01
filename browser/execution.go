@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
@@ -108,8 +109,9 @@ func (b *Bridge) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 		state, err := b.config.Store.RecordAttempt(ctx, attempt)
 		b.mu.Lock()
 		entry.recordApproval(state)
+		session.wakePollers()
 		if err != nil || state != framehost.Committed || session.sealed || ctx.Err() != nil {
-			entry.fence()
+			b.fenceLocked(entry)
 		}
 		b.mu.Unlock()
 		return err
@@ -295,19 +297,62 @@ func (b *Bridge) closeExecution(ctx context.Context, entry *browserExecution) (f
 func (b *Bridge) fence(entry *browserExecution) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	entry.fence()
+	b.fenceLocked(entry)
 }
 
-func (b *Bridge) Poll(ctx context.Context, token string) (Poll, error) {
+func (b *Bridge) fenceLocked(entry *browserExecution) {
+	if entry.isFenced() {
+		return
+	}
+	entry.fence()
+	if session := b.sessions.get(entry.plan.Realm.HostRealm()); session != nil {
+		session.wakePollers()
+	}
+}
+
+// Poll reads a complete pending projection. A waiting reader holds no bridge
+// lock while idle. Returning an empty snapshot periodically bounds an HTTP
+// observation even if no plan or fence is published.
+func (b *Bridge) Poll(ctx context.Context, token string, request PollRequest) (Poll, error) {
 	session, err := b.anySession(token)
 	if err != nil {
 		return Poll{}, err
 	}
-	if err := frame.ContextError(ctx); err != nil {
-		return Poll{}, err
+	var timeout <-chan time.Time
+	if request.Wait {
+		timer := time.NewTimer(15 * time.Second)
+		defer timer.Stop()
+		timeout = timer.C
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	for {
+		if err := frame.ContextError(ctx); err != nil {
+			return Poll{}, err
+		}
+		b.mu.Lock()
+		result := b.pendingLocked(session)
+		if !request.Wait || session.sealed || len(result.Plans) != 0 || len(result.Fences) != 0 {
+			b.mu.Unlock()
+			if err := b.checkResponse(result); err != nil {
+				return Poll{}, err
+			}
+			return result, nil
+		}
+		if session.changes == nil {
+			session.changes = make(chan struct{})
+		}
+		changes := session.changes
+		b.mu.Unlock()
+		select {
+		case <-changes:
+		case <-timeout:
+			request.Wait = false
+		case <-ctx.Done():
+			return Poll{}, frame.ContextError(ctx)
+		}
+	}
+}
+
+func (b *Bridge) pendingLocked(session *realmSession) Poll {
 	result := Poll{Authority: b.authority, Realm: session.realm, Plans: []LocalPlan{}, Fences: []ScopeRef{}}
 	fences := make(map[ScopeRef]bool)
 	for _, entry := range b.executions.all() {
@@ -330,10 +375,7 @@ func (b *Bridge) Poll(ctx context.Context, token string) (Poll, error) {
 	slices.SortFunc(result.Fences, func(a, b ScopeRef) int {
 		return cmp.Or(cmp.Compare(a.ScopeID, b.ScopeID), cmp.Compare(a.ScopeGeneration, b.ScopeGeneration))
 	})
-	if err := b.checkResponse(result); err != nil {
-		return Poll{}, err
-	}
-	return result, nil
+	return result
 }
 
 func (b *Bridge) validateCurrentPlan(ctx context.Context, token string, plan LocalPlan) error {

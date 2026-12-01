@@ -106,7 +106,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	}()
 	var plan browser.LocalPlan
 	for plan.Execution.ID == "" {
-		pending, err := bridge.Poll(ctx, credentials.Token)
+		pending, err := bridge.Poll(ctx, credentials.Token, browser.PollRequest{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -131,7 +131,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	if activation.Code != http.StatusConflict {
 		t.Fatalf("cancelled activation waiter returned %d", activation.Code)
 	}
-	pending, err := bridge.Poll(ctx, credentials.Token)
+	pending, err := bridge.Poll(ctx, credentials.Token, browser.PollRequest{})
 	if err != nil || len(pending.Plans) != 1 || pending.Plans[0].Execution != plan.Execution {
 		t.Fatalf("wait cancellation was mistaken for execution exit: %+v %v", pending, err)
 	}

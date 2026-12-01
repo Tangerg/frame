@@ -19,7 +19,7 @@ export interface ControlInputs {
   readonly withdraw: Withdrawal;
   readonly prove: CloseProof;
   readonly reconnect: ReconnectRequest;
-  readonly poll: Record<string, never>;
+  readonly poll: PollRequest;
 }
 
 export interface ControlOutputs {
@@ -347,6 +347,12 @@ function matchesWirePoll(value: unknown): value is Poll {
     (wireArray(value["fences"], (item: unknown) => matchesWireScopeRef(item)));
 }
 
+function matchesWirePollRequest(value: unknown): value is PollRequest {
+  return wireObject(value, ["wait"]) &&
+    Object.hasOwn(value, "wait") &&
+    (typeof value["wait"] === "boolean");
+}
+
 function matchesWirePreparedContribution(value: unknown): value is PreparedContribution {
   return wireObject(value, ["object", "metadataJson"]) &&
     Object.hasOwn(value, "object") &&
@@ -601,6 +607,7 @@ export interface ProtocolValues {
   readonly PlannedUnit: PlannedUnit;
   readonly PointSnapshot: PointSnapshot;
   readonly Poll: Poll;
+  readonly PollRequest: PollRequest;
   readonly PreparedContribution: PreparedContribution;
   readonly Profile: Profile;
   readonly ProofAcknowledgement: ProofAcknowledgement;
@@ -655,6 +662,7 @@ const protocolValues = {
   ["PlannedUnit"]: matchesWirePlannedUnit,
   ["PointSnapshot"]: matchesWirePointSnapshot,
   ["Poll"]: matchesWirePoll,
+  ["PollRequest"]: matchesWirePollRequest,
   ["PreparedContribution"]: matchesWirePreparedContribution,
   ["Profile"]: matchesWireProfile,
   ["ProofAcknowledgement"]: matchesWireProofAcknowledgement,
@@ -885,6 +893,10 @@ export interface Poll {
   readonly realm: Realm;
   readonly plans: readonly LocalPlan[];
   readonly fences: readonly ScopeRef[];
+}
+
+export interface PollRequest {
+  readonly wait: boolean;
 }
 
 export interface PreparedContribution {

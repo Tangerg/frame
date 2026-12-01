@@ -2,8 +2,11 @@ package document_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -125,9 +128,78 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 		ready.Readiness == nil || ready.Readiness.Title != "Original" || ready.Readiness.Source != task.Definition.Source ||
 		!slices.Equal(ready.TaskSettlements, []document.TaskSettlement{{ID: "retained", State: document.Completed}}) ||
 		!slices.ContainsFunc(ready.Diagnostics.Uses, func(record retirement.Use) bool {
-			return record.ID == use.ID() && record.HostRelease != nil && record.HostRelease.CloseID == proof.ID
+			return record.ID == use.ID() && record.Protection != nil && record.Protection.HostRelease != nil &&
+				record.Protection.HostRelease.CloseID == proof.ID
 		}) {
 		t.Fatalf("status lost retirement, settlement or the real query: %+v", ready)
+	}
+}
+
+func TestConverterUpdateShowsReleasedUseWithFailedSettlement(t *testing.T) {
+	app, config, ctx := application(t)
+	installation, ok := app.Host.Installation("converter")
+	if !ok {
+		t.Fatal("converter installation is missing")
+	}
+	grant, err := app.Host.Admission().OpenScope(ctx, "protected-use")
+	if err != nil {
+		t.Fatal(err)
+	}
+	use, err := app.Host.AcquireUnit(ctx, installation.Unit("converter"), framehost.UseConfig{
+		Owner: frame.NewLifetime(ctx), Scope: grant, Realm: "original-realm",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "blocked-by-protected-use"
+	blocked := beginUpdate(t, ctx, app, id, "2", document.ConverterBlocked)
+	if len(blocked.Diagnostics.Uses) != 1 || blocked.Diagnostics.Uses[0].ID != use.ID() ||
+		blocked.Diagnostics.Uses[0].Host == nil || blocked.Diagnostics.Uses[0].Host.Close != nil {
+		t.Fatalf("original active Use was not observed: %+v", blocked.Diagnostics)
+	}
+	db, err := sql.Open("sqlite", config.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	const settlementError = "settlement write unavailable"
+	if _, err := db.ExecContext(ctx, `CREATE TRIGGER fail_use_settlement BEFORE UPDATE ON frame_use_approvals BEGIN SELECT RAISE(ABORT,'`+settlementError+`'); END`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = db.Exec(`DROP TRIGGER IF EXISTS fail_use_settlement`) })
+	exit, err := use.Close(ctx)
+	if err == nil || exit.Released || !strings.Contains(err.Error(), settlementError) {
+		t.Fatalf("the original durable settlement did not fail: %+v %v", exit, err)
+	}
+	failed := waitConverterUpdate(t, ctx, app, id, document.ConverterBlocked)
+	if len(failed.Diagnostics.Uses) != 1 {
+		t.Fatalf("original Use was lost: %+v", failed.Diagnostics)
+	}
+	original := failed.Diagnostics.Uses[0]
+	if original.ID != use.ID() || original.Host == nil || original.Host.Close == nil ||
+		!original.Host.Close.Released || original.Host.Close.ID != exit.ID ||
+		!strings.Contains(original.Host.SettlementError, settlementError) ||
+		original.Protection == nil || original.Protection.HostRelease != nil {
+		t.Fatalf("physical release was confused with durable settlement: %+v", original)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	partial, err := app.ConverterUpdate(canceled, id)
+	if err != nil || len(partial.Diagnostics.Errors) == 0 || len(partial.Diagnostics.Uses) != 1 ||
+		partial.Diagnostics.Uses[0].Protection != nil || !reflect.DeepEqual(partial.Diagnostics.Uses[0].Host, original.Host) {
+		t.Fatalf("an unavailable durable read hid the original Host facts: %+v %v", partial.Diagnostics, err)
+	}
+	if _, err := db.ExecContext(ctx, `DROP TRIGGER fail_use_settlement`); err != nil {
+		t.Fatal(err)
+	}
+	if settled, err := use.Close(ctx); err != nil || !settled.Released || settled.ID != exit.ID {
+		t.Fatalf("could not settle the original close: %+v %v", settled, err)
+	}
+	final := waitConverterUpdate(t, ctx, app, id, document.ConverterBlocked)
+	if len(final.Diagnostics.Uses) != 1 || final.Diagnostics.Uses[0].ID != use.ID() || final.Diagnostics.Uses[0].Host != nil ||
+		final.Diagnostics.Uses[0].Protection == nil || final.Diagnostics.Uses[0].Protection.HostRelease == nil ||
+		final.Diagnostics.Uses[0].Protection.HostRelease.CloseID != exit.ID {
+		t.Fatalf("the same update lost the original settlement: %+v", final.Diagnostics)
 	}
 }
 

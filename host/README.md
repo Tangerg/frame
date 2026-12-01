@@ -104,6 +104,9 @@ never retries approval or invents its outcome from an error category.
 Lifetime. `Use.Close` joins both facts and reports a pending Use retirement if
 physical release has finished but settlement has failed or is still running.
 `Use.WaitRetired` joins full retirement without authorizing a settlement retry.
+`Host.ObserveUse` reads the original close and settlement error by Use ID while
+the Host still holds that Use. A durable approval's settled proof belongs to
+the execution protection store.
 
 `use_retirement.go` owns the complete Use close continuation, settlement retry
 coordination and retirement observation. A failed attempt returns its own retry

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/Tangerg/frame"
@@ -71,7 +72,17 @@ type Exit struct {
 }
 
 type Use struct {
-	ID          string              `json:"id"`
+	ID         string         `json:"id"`
+	Host       *UseActivity   `json:"host,omitempty"`
+	Protection *UseProtection `json:"protection,omitempty"`
+}
+
+type UseActivity struct {
+	Close           *frame.CloseOutcome `json:"close,omitempty"`
+	SettlementError string              `json:"settlementError,omitempty"`
+}
+
+type UseProtection struct {
 	ParentID    string              `json:"parentId,omitempty"`
 	ExecutionID string              `json:"executionId,omitempty"`
 	Instances   []string            `json:"instances"`
@@ -114,9 +125,9 @@ func Observe(ctx context.Context, h framehost.Host, store sqlite.Store, subject 
 	protection, err := store.ObserveProtection(ctx)
 	if err != nil {
 		view.Errors = append(view.Errors, ObservationError{ProtectionSource, Detail(err)})
-	} else {
-		view.observeProtection(protection, ids, realms)
 	}
+	view.observeExecutions(protection, ids, realms)
+	view.observeUses(h, protection.Uses, ids)
 	return view
 }
 
@@ -162,7 +173,7 @@ func (s *View) observeInstances(observations []framehost.InstanceObservation, or
 	return ids
 }
 
-func (s *View) observeProtection(observation sqlite.ProtectionObservation, ids map[string]bool, realms map[framehost.RealmID]bool) {
+func (s *View) observeExecutions(observation sqlite.ProtectionObservation, ids map[string]bool, realms map[framehost.RealmID]bool) {
 	proofs := make(map[string][]RecordedProof)
 	for _, proof := range observation.Proofs {
 		proofs[proof.AttemptID] = append(proofs[proof.AttemptID], RecordedProof{Scope: proof.Scope, ID: proof.ProofID})
@@ -178,17 +189,39 @@ func (s *View) observeProtection(observation sqlite.ProtectionObservation, ids m
 			Profile: attempt.Profile, State: record.State, RecordedProofs: proofs[attempt.ID], Exit: executionExit(record.Proof),
 		})
 	}
-	for _, record := range observation.Uses {
+}
+
+func (s *View) observeUses(h framehost.Host, records []sqlite.UseRecord, instances map[string]bool) {
+	uses := make(map[string]*UseProtection)
+	if s.UseConflict != nil {
+		uses[s.UseConflict.ID] = nil
+	}
+	for _, instance := range s.Instances {
+		for _, id := range instance.Uses {
+			uses[id] = nil
+		}
+	}
+	for _, record := range records {
 		approval := record.Approval
-		if !ids[approval.ExecutionID] && !slices.ContainsFunc(approval.Instances, func(id string) bool { return ids[id] }) &&
-			(s.UseConflict == nil || s.UseConflict.ID != approval.ID) {
+		_, original := uses[approval.ID]
+		if !original && !instances[approval.ExecutionID] &&
+			!slices.ContainsFunc(approval.Instances, func(id string) bool { return instances[id] }) {
 			continue
 		}
-		use := Use{ID: approval.ID, ParentID: approval.ParentID, ExecutionID: approval.ExecutionID, Instances: approval.Instances}
+		protection := &UseProtection{ParentID: approval.ParentID, ExecutionID: approval.ExecutionID, Instances: approval.Instances}
 		if record.Proof != nil {
-			use.HostRelease, use.RealmExit = record.Proof.Host, executionExit(record.Proof.Realm)
+			protection.HostRelease, protection.RealmExit = record.Proof.Host, executionExit(record.Proof.Realm)
 		}
-		s.Uses = append(s.Uses, use)
+		uses[approval.ID] = protection
+	}
+	for _, id := range slices.Sorted(maps.Keys(uses)) {
+		use := Use{ID: id, Protection: uses[id]}
+		if observed, found := h.ObserveUse(id); found {
+			use.Host = &UseActivity{Close: observed.Close, SettlementError: Detail(observed.SettlementError)}
+		}
+		if use.Host != nil || use.Protection != nil {
+			s.Uses = append(s.Uses, use)
+		}
 	}
 }
 

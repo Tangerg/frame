@@ -769,28 +769,22 @@ function matchesWireUnitRef(value: unknown): value is UnitRef {
 
 function matchesWireUse(value: unknown): value is Use {
   return (
-    wireObject(value, [
-      "id",
-      "parentId",
-      "executionId",
-      "instances",
-      "hostRelease",
-      "realmExit",
-    ]) &&
+    wireObject(value, ["id", "host", "protection"]) &&
     Object.hasOwn(value, "id") &&
     typeof value["id"] === "string" &&
-    (!Object.hasOwn(value, "parentId") ||
-      typeof value["parentId"] === "string") &&
-    (!Object.hasOwn(value, "executionId") ||
-      typeof value["executionId"] === "string") &&
-    Object.hasOwn(value, "instances") &&
-    wireArray(
-      value["instances"],
-      (item: unknown) => typeof item === "string",
-    ) &&
-    (!Object.hasOwn(value, "hostRelease") ||
-      matchesWireReleaseProof(value["hostRelease"])) &&
-    (!Object.hasOwn(value, "realmExit") || matchesWireExit(value["realmExit"]))
+    (!Object.hasOwn(value, "host") || matchesWireUseActivity(value["host"])) &&
+    (!Object.hasOwn(value, "protection") ||
+      matchesWireUseProtection(value["protection"]))
+  );
+}
+
+function matchesWireUseActivity(value: unknown): value is UseActivity {
+  return (
+    wireObject(value, ["close", "settlementError"]) &&
+    (!Object.hasOwn(value, "close") ||
+      matchesWireCloseOutcome(value["close"])) &&
+    (!Object.hasOwn(value, "settlementError") ||
+      typeof value["settlementError"] === "string")
   );
 }
 
@@ -803,6 +797,30 @@ function matchesWireUseConflict(value: unknown): value is UseConflict {
     matchesWireReleaseRef(value["dependency"]) &&
     Object.hasOwn(value, "binding") &&
     matchesWireBindingSnapshot(value["binding"])
+  );
+}
+
+function matchesWireUseProtection(value: unknown): value is UseProtection {
+  return (
+    wireObject(value, [
+      "parentId",
+      "executionId",
+      "instances",
+      "hostRelease",
+      "realmExit",
+    ]) &&
+    (!Object.hasOwn(value, "parentId") ||
+      typeof value["parentId"] === "string") &&
+    (!Object.hasOwn(value, "executionId") ||
+      typeof value["executionId"] === "string") &&
+    Object.hasOwn(value, "instances") &&
+    wireArray(
+      value["instances"],
+      (item: unknown) => typeof item === "string",
+    ) &&
+    (!Object.hasOwn(value, "hostRelease") ||
+      matchesWireReleaseProof(value["hostRelease"])) &&
+    (!Object.hasOwn(value, "realmExit") || matchesWireExit(value["realmExit"]))
   );
 }
 
@@ -1099,7 +1117,9 @@ export interface WireValues {
   readonly UnitID: UnitID;
   readonly UnitRef: UnitRef;
   readonly Use: Use;
+  readonly UseActivity: UseActivity;
   readonly UseConflict: UseConflict;
+  readonly UseProtection: UseProtection;
   readonly View: View;
   readonly apiFailure: apiFailure;
 }
@@ -1163,7 +1183,9 @@ const wireValues = {
   ["UnitID"]: matchesWireUnitID,
   ["UnitRef"]: matchesWireUnitRef,
   ["Use"]: matchesWireUse,
+  ["UseActivity"]: matchesWireUseActivity,
   ["UseConflict"]: matchesWireUseConflict,
+  ["UseProtection"]: matchesWireUseProtection,
   ["View"]: matchesWireView,
   ["apiFailure"]: matchesWireapiFailure,
 } as const;
@@ -1498,17 +1520,27 @@ export interface UnitRef {
 
 export interface Use {
   readonly id: string;
-  readonly parentId?: string;
-  readonly executionId?: string;
-  readonly instances: readonly string[];
-  readonly hostRelease?: ReleaseProof;
-  readonly realmExit?: Exit;
+  readonly host?: UseActivity;
+  readonly protection?: UseProtection;
+}
+
+export interface UseActivity {
+  readonly close?: CloseOutcome;
+  readonly settlementError?: string;
 }
 
 export interface UseConflict {
   readonly id: string;
   readonly dependency: ReleaseRef;
   readonly binding: BindingSnapshot;
+}
+
+export interface UseProtection {
+  readonly parentId?: string;
+  readonly executionId?: string;
+  readonly instances: readonly string[];
+  readonly hostRelease?: ReleaseProof;
+  readonly realmExit?: Exit;
 }
 
 export interface View {

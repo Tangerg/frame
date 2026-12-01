@@ -17,6 +17,30 @@ const (
 	retirementComplete
 )
 
+type UseObservation struct {
+	Close           *frame.CloseOutcome
+	SettlementError error
+}
+
+// ObserveUse keeps the original Lifetime's close separate from the outcome of
+// settling its durable approval. Observation cannot retry or release either.
+func (h *hostState) ObserveUse(id string) (UseObservation, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	use := h.uses[id]
+	if use == nil {
+		return UseObservation{}, false
+	}
+	var observed UseObservation
+	if failure := use.retirement.observeFailure(); failure != nil {
+		observed.SettlementError = failure.cause
+	}
+	if outcome, closing := use.lifetime.CloseOutcome(); closing {
+		observed.Close = &outcome
+	}
+	return observed, true
+}
+
 // Retry authority belongs to this failed attempt, not to its notification.
 type releaseFailure struct {
 	cause error

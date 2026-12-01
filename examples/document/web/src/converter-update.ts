@@ -1,4 +1,16 @@
-import type { ConverterUpdateView } from "./api.generated.ts";
+import type { CloseOutcome, ConverterUpdateView } from "./api.generated.ts";
+
+function closeDetails(subject: string, close: CloseOutcome): string[] {
+  const status = close.released
+    ? "resources released"
+    : `${close.activeWork} active Work`;
+  const details = [`${subject} · close ${close.id} · ${status}`];
+  if (close.pending.length)
+    details.push(`Awaiting release · ${close.pending.join(", ")}`);
+  for (const failure of close.failures)
+    details.push(`Cleanup ${failure.resource} · ${failure.detail}`);
+  return details;
+}
 
 export function converterUpdateDetails(update: ConverterUpdateView): string[] {
   const diagnostics = update.diagnostics;
@@ -46,15 +58,8 @@ export function converterUpdateDetails(update: ConverterUpdateView): string[] {
       );
     if (instance.uses?.length)
       details.push(`Uses holding ${instance.id} · ${instance.uses.join(", ")}`);
-    if (instance.close) {
-      details.push(
-        `Close ${instance.close.id} · ${instance.close.activeWork} active Work`,
-      );
-      if (instance.close.pending.length)
-        details.push(`Awaiting release · ${instance.close.pending.join(", ")}`);
-      for (const failure of instance.close.failures)
-        details.push(`Cleanup ${failure.resource} · ${failure.detail}`);
-    }
+    if (instance.close)
+      details.push(...closeDetails(`Instance ${instance.id}`, instance.close));
     if (instance.failure) details.push(instance.failure);
   }
   for (const instance of update.originalInstances ?? [])
@@ -74,15 +79,24 @@ export function converterUpdateDetails(update: ConverterUpdateView): string[] {
     );
   }
   for (const use of diagnostics.uses ?? []) {
-    if (use.hostRelease)
+    const subject = `Use ${use.id}`;
+    if (use.host?.close) details.push(...closeDetails(subject, use.host.close));
+    else if (use.host) details.push(`${subject} · held by Host`);
+    if (use.host?.settlementError)
       details.push(
-        `Use ${use.id} · settled with Host close ${use.hostRelease.closeId}`,
+        `${subject} · settlement error · ${use.host.settlementError}`,
       );
-    else if (use.realmExit)
+    const protection = use.protection;
+    if (!protection) continue;
+    if (protection.hostRelease)
       details.push(
-        `Use ${use.id} · settled with Realm exit ${use.realmExit.id}`,
+        `${subject} · settlement recorded for Host close ${protection.hostRelease.closeId}`,
       );
-    else details.push(`Use ${use.id} · settlement pending`);
+    else if (protection.realmExit)
+      details.push(
+        `${subject} · settlement recorded for Realm exit ${protection.realmExit.id}`,
+      );
+    else details.push(`${subject} · durable settlement pending`);
   }
   if (update.readiness) {
     details.push(

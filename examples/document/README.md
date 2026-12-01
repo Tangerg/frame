@@ -53,8 +53,10 @@ retired instance IDs, pending cleanup, original task settlement and any durable
 Use or execution proofs. An unsettled task also shows whether its original run
 is active, waiting for settlement or has an unknown outcome. A native instance's
 retirement comes from joining the Host's original retirement. Durable rows
-appear for executions that required durable protection. The replacement reports
-`ready` after the original instances retire and the captured document converts
+appear for executions that required durable protection. If Use resources have
+released but SQLite settlement failed, the status shows the original Host close
+ID and settlement error beside the pending durable approval. The replacement
+reports `ready` after the original instances retire and the captured document converts
 through the admitted new binding. The workbench pauses new task admission while
 applying, draining or checking a replacement, including while it is blocked.
 Admission stays paused after a committed update fails its readiness check.

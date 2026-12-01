@@ -112,6 +112,9 @@ func TestStatusJoinsTheOriginalUseAndItsDurableBusinessHolder(t *testing.T) {
 	if view.UseConflict == nil || view.UseConflict.ID != use.ID() || !reflect.DeepEqual(view.UseConflict.Binding, use.Binding()) {
 		t.Fatalf("status lost original admission: %+v", view.UseConflict)
 	}
+	if len(view.Uses) != 1 || view.Uses[0].ID != use.ID() || view.Uses[0].Host == nil || view.Uses[0].Protection != nil {
+		t.Fatalf("status lost the original in-memory Use: %+v", view.Uses)
+	}
 	providerView := instanceByID(t, view.Instances, providerID)
 	consumerView := instanceByID(t, view.Instances, consumerID)
 	if !slices.Equal(providerView.ConsumerInstances, []string{consumerID}) || !slices.Equal(consumerView.Uses, []string{use.ID()}) {

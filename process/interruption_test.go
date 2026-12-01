@@ -56,7 +56,7 @@ func TestStreamConsumerGoexitRejectsAnUnconfirmedFinalResult(t *testing.T) {
 		if err := decodeRequest(raw, &params); err != nil {
 			return nil, err
 		}
-		_ = right.acknowledge(ctx, wire.Methods.Chunk, chunkParams{params.Stream, params.Input})
+		_ = right.acknowledge(ctx, wire.Methods.Chunk, chunkParams{*params.Stream, params.Input})
 		return params.Input.Bytes(), nil
 	})
 	left.start()

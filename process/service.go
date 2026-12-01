@@ -17,7 +17,7 @@ type callParams struct {
 	Member    string         `json:"member"`
 	Input     value.JSON     `json:"input"`
 	CommandID jsontext.Value `json:"commandID,omitzero"`
-	Stream    string         `json:"stream,omitzero"`
+	Stream    *string        `json:"stream,omitzero"`
 }
 
 func (p callParams) invocation() (frame.Invocation, error) {
@@ -133,7 +133,7 @@ func (r *remote) invoke(ctx context.Context, invocation frame.Invocation, emit f
 				result = value.JSON{}
 			}
 		}()
-		params.Stream = token
+		params.Stream = &token
 		ctx = call.ctx
 	}
 	if err := r.peer.request(ctx, wire.Methods.Call, params, &result); err != nil {
@@ -156,16 +156,16 @@ func dispatchCall(ctx context.Context, conn *peer, services map[string]boundServ
 	}
 	method, ok := selected.contract.Method(params.Member)
 	invocation, err := params.invocation()
-	if err != nil || !ok || method.ValidateInvocation(invocation) != nil || method.Streaming() != (params.Stream != "") {
+	if err != nil || !ok || method.ValidateInvocation(invocation) != nil || method.Streaming() != (params.Stream != nil) {
 		return nil, mismatch()
 	}
 	var result value.JSON
-	if params.Stream != "" {
+	if params.Stream != nil {
 		implementation, ok := selected.service.(frame.StreamingService)
-		if !ok {
+		if !ok || !frame.ValidName(*params.Stream) {
 			return nil, mismatch()
 		}
-		result, err = sendStream(ctx, conn, implementation, method, params, invocation)
+		result, err = sendStream(ctx, conn, implementation, method, *params.Stream, invocation)
 	} else {
 		result, err = selected.service.Invoke(ctx, invocation)
 	}
@@ -180,7 +180,7 @@ func dispatchCall(ctx context.Context, conn *peer, services map[string]boundServ
 	return result.Bytes(), nil
 }
 
-func sendStream(ctx context.Context, conn *peer, source frame.StreamingService, method *frame.Method, params callParams, invocation frame.Invocation) (result value.JSON, err error) {
+func sendStream(ctx context.Context, conn *peer, source frame.StreamingService, method *frame.Method, token string, invocation frame.Invocation) (result value.JSON, err error) {
 	call := newStreamCall(ctx)
 	defer func() { err = call.finish(err) }()
 	return source.Stream(call.ctx, invocation, func(wait context.Context, chunk value.JSON) error {
@@ -188,7 +188,7 @@ func sendStream(ctx context.Context, conn *peer, source frame.StreamingService, 
 			if err := method.ValidateChunk(chunk.Bytes()); err != nil {
 				return err
 			}
-			return conn.acknowledge(delivery, wire.Methods.Chunk, chunkParams{params.Stream, chunk})
+			return conn.acknowledge(delivery, wire.Methods.Chunk, chunkParams{token, chunk})
 		})
 	})
 }

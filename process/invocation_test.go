@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -132,6 +133,46 @@ func TestTypedCommandHandlerReceivesOriginalIdentity(t *testing.T) {
 	}
 	if _, err := member.Command(t.Context(), service, "", "input"); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("empty command identity: %v", err)
+	}
+}
+
+func TestWireStreamTokenIsAdmittedBeforeDispatch(t *testing.T) {
+	config := frame.MethodConfig{Name: "read", Kind: frame.Query}
+	unary, err := frame.NewMethod[string, string](config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	streaming, err := frame.NewStreamingMethod[string, string, string](config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	plain := connectedService(t, unary.Descriptor(), frame.Handler(func(_ context.Context, invocation frame.Invocation) (value.JSON, error) {
+		calls.Add(1)
+		return invocation.Input(), nil
+	}))
+	stream := connectedService(t, streaming.Descriptor(), testStream{func(_ context.Context, input value.JSON, _ frame.Emit) (value.JSON, error) {
+		calls.Add(1)
+		return input, nil
+	}})
+	for _, tc := range []struct {
+		name, token string
+		service     *remote
+	}{
+		{"unary with empty token", "", plain},
+		{"stream with whitespace", "two words", stream},
+		{"stream over name budget", strings.Repeat("a", frame.MaxNameBytes+1), stream},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := calls.Load()
+			params := map[string]string{"handle": tc.service.handle, "member": config.Name, "input": "hello", "stream": tc.token}
+			var result value.JSON
+			err := tc.service.peer.request(t.Context(), wire.Methods.Call, params, &result)
+			problem, ok := errors.AsType[*Problem](err)
+			if !ok || problem.Code != wire.Errors.Contract || calls.Load() != before {
+				t.Fatalf("invalid stream reached dispatch: calls=%d, result=%s, error=%v", calls.Load(), result, err)
+			}
+		})
 	}
 }
 

@@ -80,6 +80,9 @@ the business caller's nonempty, valid Unicode identity within the portable
 profile's `maxCommandIDCharacters` limit. Relays carry that identity unchanged.
 The `call` request ID identifies a transport exchange and cannot replace it.
 
+Unary calls omit `stream`. Streaming calls carry a token that satisfies Frame's
+bounded name rules. Both endpoints validate the call before entering the handler.
+
 Each stream endpoint retains its first delivery failure for the whole call.
 Consumer rejection, invalid chunks, panic, goroutine exit without a return,
 overlapping deliveries or a final result

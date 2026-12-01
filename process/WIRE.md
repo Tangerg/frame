@@ -30,6 +30,10 @@ a framework rejection by returning one of the framework error codes. Neither
 cancellation nor unknown outcome authorizes replay; reconciliation uses the
 original business operation identity and owner.
 
+Preparation validates the approved imports before entering the author callback.
+After preparation or activation enters author code, failures retain dispatched
+outcome evidence even when their cause is another call's admission refusal.
+
 Each accepted request reserves an unknown reply before invoking its handler or
 classifying an error. A panic or goroutine exit in either leaves that reply
 intact. The worker releases its original call slot and attempts one reply with

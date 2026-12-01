@@ -109,7 +109,8 @@ it.each(["protocol close", "original lifetime"])(
     const signal = new AbortController().signal;
     const activation = host.request(wire.methods.activate, {}, signal);
     const rejected = expect(activation).rejects.toMatchObject({
-      code: wire.errors.closed,
+      code: wire.errors.unknown,
+      outcomeUnknown: true,
     });
     const lifetime = await entered.promise;
     let closing: Promise<unknown> | undefined;

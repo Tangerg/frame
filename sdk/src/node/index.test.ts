@@ -1057,6 +1057,32 @@ describe("stream delivery ownership", () => {
 });
 
 describe("post-dispatch failure evidence", () => {
+  it.each([wire.methods.prepare, wire.methods.activate])(
+    "%s cannot turn an author error into a pre-dispatch refusal",
+    async (phase) => {
+      let entered = 0;
+      const fail = () => {
+        entered++;
+        throw new ProcessError(wire.errors.closed, "original callback failed");
+      };
+      const unit = defineProcessUnit({
+        id: "lifecycle-failure",
+        imports: {},
+        exports: {},
+        setup({ onActivate }) {
+          if (phase === wire.methods.prepare) fail();
+          onActivate(fail);
+          return {};
+        },
+      });
+      await expect(connectUnit(unit)).rejects.toMatchObject({
+        code: wire.errors.unknown,
+        outcomeUnknown: true,
+      });
+      expect(entered).toBe(1);
+    },
+  );
+
   const commands = new Capability({
     protocol: PROTOCOL,
     reference: "commands",

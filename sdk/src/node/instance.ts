@@ -260,14 +260,41 @@ export class Instance<I extends Imports, E extends Exports> {
     return description;
   }
 
-  async #prepare(params: unknown, signal: AbortSignal) {
-    this.#expect("described");
+  async #advance(
+    before: Phase,
+    running: Phase,
+    complete: Phase,
+    signal: AbortSignal,
+    perform: () => Awaitable<void>,
+  ): Promise<true> {
+    this.#expect(before);
+    signal.throwIfAborted();
+    const admitted = this.lifetime.run(async () => {
+      this.#phase = running;
+      await perform();
+      signal.throwIfAborted();
+      this.#expect(running);
+      this.#phase = complete;
+    });
+    try {
+      await admitted;
+      return true;
+    } catch (cause) {
+      await this.lifetime.close();
+      throw ProcessError.afterDispatch(cause);
+    }
+  }
+
+  #prepare(params: unknown, signal: AbortSignal) {
     admitShape(params, shapes.preparation);
     const imports = this.#imports(params.imports);
-    this.#phase = "preparing";
-    try {
-      const handlers = await this.lifetime.run(() =>
-        this.unit.setup({
+    return this.#advance(
+      "described",
+      "preparing",
+      "prepared",
+      signal,
+      async () => {
+        const handlers = await this.unit.setup({
           imports,
           lifetime: this.lifetime,
           onActivate: (start) => {
@@ -276,59 +303,43 @@ export class Instance<I extends Imports, E extends Exports> {
               throw new TypeError("activation already registered");
             this.#activate = start;
           },
-        }),
-      );
-      if (
-        handlers === null ||
-        typeof handlers !== "object" ||
-        Array.isArray(handlers)
-      )
-        throw new TypeError("unit implementation must be an object");
-      const captured = { ...handlers };
-      exactFields(captured, Object.keys(this.unit.exports));
-      const table: Record<string, Record<string, Handler>> = Object.create(
-        null,
-      );
-      for (const [name, contract] of Object.entries(this.unit.exports)) {
-        table[name] = contract.implement(captured[name]!) as Record<
-          string,
-          Handler
-        >;
-      }
-      signal.throwIfAborted();
-      this.#expect("preparing");
-      this.#exports = Object.freeze(table);
-      this.#phase = "prepared";
-      return true;
-    } catch (error) {
-      await this.lifetime.close();
-      throw error;
-    }
+        });
+        if (
+          handlers === null ||
+          typeof handlers !== "object" ||
+          Array.isArray(handlers)
+        )
+          throw new TypeError("unit implementation must be an object");
+        const captured = { ...handlers };
+        exactFields(captured, Object.keys(this.unit.exports));
+        const table: Record<string, Record<string, Handler>> = Object.create(
+          null,
+        );
+        for (const [name, contract] of Object.entries(this.unit.exports)) {
+          table[name] = contract.implement(captured[name]!) as Record<
+            string,
+            Handler
+          >;
+        }
+        this.#exports = Object.freeze(table);
+      },
+    );
   }
 
-  async #activateUnit(params: unknown, signal: AbortSignal) {
-    this.#expect("prepared");
+  #activateUnit(params: unknown, signal: AbortSignal) {
     exactFields(params, []);
-    this.#phase = "activating";
-    try {
-      await this.lifetime.run(() =>
-        this.#activate?.({
-          start: (job) => {
-            this.#expect("activating", "active");
-            void this.lifetime.run(job).catch((error) => {
-              if (!this.lifetime.signal.aborted) this.peer.stop(error);
-            });
-          },
-        }),
-      );
-      signal.throwIfAborted();
-      this.#expect("activating");
-      this.#phase = "active";
-      return true;
-    } catch (error) {
-      await this.lifetime.close();
-      throw error;
-    }
+    return this.#advance("prepared", "activating", "active", signal, () => {
+      const activate = this.#activate;
+      this.#activate = undefined;
+      return activate?.({
+        start: (job) => {
+          this.#expect("activating", "active");
+          void this.lifetime.run(job).catch((error) => {
+            if (!this.lifetime.signal.aborted) this.peer.stop(error);
+          });
+        },
+      });
+    });
   }
 
   async #close(params: unknown) {

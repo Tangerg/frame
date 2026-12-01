@@ -122,28 +122,39 @@ func (s *server) hello(ctx context.Context, raw jsontext.Value) (jsontext.Value,
 	return json.Marshal(describe(hello{Protocol: protocol, MaxFrameBytes: limit}, string(s.unit.ID), s.unit.Exports, s.unit.Imports))
 }
 
-func (s *server) activateUnit(ctx context.Context, raw jsontext.Value) (jsontext.Value, error) {
-	if err := decodeRequest(raw, &struct{}{}); err != nil {
-		return nil, err
-	}
+func (s *server) advance(ctx context.Context, before, running, complete phase, perform func(context.Context) error) (jsontext.Value, error) {
 	work, err := s.life.Enter(ctx)
 	if err != nil {
 		return nil, lifetimeAdmissionError(err)
 	}
 	defer work.Finish()
-	if err := s.transition(work.Context(), prepared, activating); err != nil {
+	ctx = work.Context()
+	if err := s.transition(ctx, before, running); err != nil {
 		return nil, err
 	}
-	defer s.retireIncomplete(activating)
-	if s.activate != nil {
-		if err := s.activate(work.Context()); err != nil {
-			return nil, err
-		}
+	defer s.retireIncomplete(running)
+	err = perform(ctx)
+	if err == nil {
+		err = s.transition(ctx, running, complete)
 	}
-	if err := s.transition(work.Context(), activating, active); err != nil {
-		return nil, err
+	if err != nil {
+		return nil, errors.Join(frame.ErrOutcomeUnknown, err)
 	}
 	return jsontext.Value(acknowledged), nil
+}
+
+func (s *server) activateUnit(ctx context.Context, raw jsontext.Value) (jsontext.Value, error) {
+	if err := decodeRequest(raw, &struct{}{}); err != nil {
+		return nil, err
+	}
+	return s.advance(ctx, prepared, activating, active, func(ctx context.Context) error {
+		activate := s.activate
+		s.activate = nil
+		if activate != nil {
+			return activate(ctx)
+		}
+		return nil
+	})
 }
 
 func (s *server) call(ctx context.Context, raw jsontext.Value) (jsontext.Value, error) {
@@ -186,16 +197,7 @@ func (s *server) prepare(ctx context.Context, raw jsontext.Value) (jsontext.Valu
 	if request.Imports == nil || len(request.Imports) != len(s.unit.Imports) {
 		return nil, mismatch()
 	}
-	work, err := s.life.Enter(ctx)
-	if err != nil {
-		return nil, lifetimeAdmissionError(err)
-	}
-	defer work.Finish()
-	if err := s.transition(work.Context(), described, preparing); err != nil {
-		return nil, err
-	}
-	defer s.retireIncomplete(preparing)
-	setup := Setup{Lifetime: s.life, Imports: map[string][]Import{}}
+	setup := Setup{Lifetime: s.life, Imports: make(map[string][]Import, len(s.unit.Imports))}
 	for name, contract := range s.unit.Imports {
 		grants, ok := request.Imports[name]
 		if !ok || grants == nil {
@@ -210,29 +212,28 @@ func (s *server) prepare(ctx context.Context, raw jsontext.Value) (jsontext.Valu
 		}
 		setup.Imports[name] = imports
 	}
-	p, err := s.unit.Prepare(work.Context(), setup)
-	if err != nil {
-		return nil, err
-	}
-	if len(p.Exports) != len(s.unit.Exports) {
-		return nil, mismatch()
-	}
-	bound := make(map[string]boundService, len(p.Exports))
-	for name, contract := range s.unit.Exports {
-		svc := p.Exports[name]
-		if framevalue.IsNil(svc) {
-			return nil, mismatch()
+	return s.advance(ctx, described, preparing, prepared, func(ctx context.Context) error {
+		p, err := s.unit.Prepare(ctx, setup)
+		if err != nil {
+			return err
 		}
-		bound[name] = boundService{contract, svc}
-	}
-	s.mu.Lock()
-	s.bound = bound
-	s.activate = p.Activate
-	s.mu.Unlock()
-	if err := s.transition(work.Context(), preparing, prepared); err != nil {
-		return nil, err
-	}
-	return jsontext.Value(acknowledged), nil
+		if len(p.Exports) != len(s.unit.Exports) {
+			return mismatch()
+		}
+		bound := make(map[string]boundService, len(p.Exports))
+		for name, contract := range s.unit.Exports {
+			svc := p.Exports[name]
+			if framevalue.IsNil(svc) {
+				return mismatch()
+			}
+			bound[name] = boundService{contract, svc}
+		}
+		s.mu.Lock()
+		s.bound = bound
+		s.activate = p.Activate
+		s.mu.Unlock()
+		return nil
+	})
 }
 
 // Serve owns the duplex channel until disconnection and joins accepted plugin work.

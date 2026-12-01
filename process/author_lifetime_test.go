@@ -85,6 +85,62 @@ func TestPreparationDoesNotRunAfterItsLifetimeRetires(t *testing.T) {
 	}
 }
 
+func TestInvalidPreparationGrantLeavesTheOriginalUnitAdmissible(t *testing.T) {
+	life := frame.NewLifetime(t.Context())
+	t.Cleanup(func() { _, _ = life.Close(context.Background()) })
+	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
+	if err != nil {
+		t.Fatal(err)
+	}
+	contract, err := frame.NewCapability("test.original-import", method.Descriptor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls int
+	s := &server{state: described, life: life, unit: Unit{
+		Imports: map[string]*frame.Capability{"original": contract},
+		Prepare: func(_ context.Context, setup Setup) (Prepared, error) {
+			calls++
+			if bindings, ok := setup.Imports["original"]; !ok || len(bindings) != 0 {
+				t.Errorf("unexpected approved imports: %v", setup.Imports)
+			}
+			return Prepared{}, nil
+		},
+	}}
+	if _, err := s.prepare(t.Context(), []byte(`{"imports":{"different":[]}}`)); err == nil || responseProblem(err).Code != wire.Errors.Contract || calls != 0 {
+		t.Fatalf("foreign grant entered preparation: calls=%d, %v", calls, err)
+	}
+	if result, err := s.prepare(t.Context(), []byte(`{"imports":{"original":[]}}`)); err != nil || string(result) != acknowledged || calls != 1 {
+		t.Fatalf("the original unit refused valid preparation: calls=%d, result=%s, %v", calls, result, err)
+	}
+}
+
+func TestDispatchedLifecycleFailureCannotClaimAdmissionRejection(t *testing.T) {
+	for _, method := range []string{wire.Methods.Prepare, wire.Methods.Activate} {
+		t.Run(method, func(t *testing.T) {
+			life := frame.NewLifetime(t.Context())
+			t.Cleanup(func() { _, _ = life.Close(context.Background()) })
+			failure := &Problem{wire.Errors.Closed, "original callback failed after entry"}
+			calls := 0
+			s := &server{life: life, state: described, unit: Unit{Prepare: func(context.Context, Setup) (Prepared, error) {
+				calls++
+				return Prepared{}, failure
+			}}, activate: func(context.Context) error {
+				calls++
+				return failure
+			}}
+			payload := []byte(`{"imports":{}}`)
+			if method == wire.Methods.Activate {
+				s.state = prepared
+				payload = []byte(`{}`)
+			}
+			if _, err := s.handle(t.Context(), method, payload); !errors.Is(err, failure) || !errors.Is(err, frame.ErrOutcomeUnknown) || responseProblem(err).Code != wire.Errors.Unknown || calls != 1 {
+				t.Fatalf("dispatched lifecycle work claimed a refusal: calls=%d, %v", calls, err)
+			}
+		})
+	}
+}
+
 func TestActivationCannotAcknowledgeItsRetiredLifetime(t *testing.T) {
 	lifetime := frame.NewLifetime(t.Context())
 	s := &server{state: prepared, life: lifetime, activate: func(context.Context) error {

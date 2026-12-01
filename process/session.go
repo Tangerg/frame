@@ -197,6 +197,9 @@ func (a *wireConnection) Connect(ctx context.Context, ch io.ReadWriteCloser) ([]
 	if err := s.peer.acknowledge(ctx, wire.Methods.Prepare, a.grants); err != nil {
 		return nil, err
 	}
+	context.AfterFunc(s.peer.ctx, func() {
+		s.lifetime.Cancel(context.Cause(s.peer.ctx))
+	})
 	return a.values, nil
 }
 

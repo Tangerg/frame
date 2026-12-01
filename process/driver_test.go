@@ -292,6 +292,31 @@ func TestManagedCloseReportsCleanupAfterFailedPreparation(t *testing.T) {
 	}
 }
 
+func TestManagedChildExitRetiresItsOriginalHostInstance(t *testing.T) {
+	e := newEnvironment(t, false)
+	if _, err := e.host.Activate(e.ctx, e.ref); err != nil {
+		t.Fatal(err)
+	}
+	attempt := originalAttempt(t, e)
+	exited, err := e.runner.CloseAttempt(e.ctx, attempt)
+	if err != nil || exited.State != runner.Exited {
+		t.Fatalf("original child did not exit: %+v %v", exited, err)
+	}
+
+	wait, cancel := context.WithTimeout(e.ctx, 3*time.Second)
+	defer cancel()
+	if err := e.host.WaitRetired(wait, e.ref.InstallationID); err != nil {
+		t.Fatalf("child exited while its original Host instance stayed current: %v", err)
+	}
+	record, err := e.store.Attempt(e.ctx, attempt.AttemptID)
+	if err != nil || record.State != sqlite.AttemptReleased || !record.ExitProven() || record.Proof.ExitID != exited.ProofID {
+		t.Fatalf("retirement lost the original exit: %+v %v", record, err)
+	}
+	if _, err := e.host.Activate(e.ctx, e.ref); err != nil || e.source.programCalls.Load() != 2 {
+		t.Fatalf("original retirement prevented a fresh execution: creations=%d %v", e.source.programCalls.Load(), err)
+	}
+}
+
 func TestDisableDuringRealProcessSetupCannotPublishOrActivate(t *testing.T) {
 	e := newEnvironment(t, true)
 	result := make(chan error, 1)

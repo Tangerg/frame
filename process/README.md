@@ -16,6 +16,10 @@ retirement closes the channel and joins its accepted handlers. Only the original
 execution owner can prove program exit; the managed local Driver uses its
 Runner and durable proof path for that conclusion.
 
+When either stdio or an authenticated channel loses its peer, the conversation
+cancels the original Host instance. The Host withdraws its exports and retires
+that instance through the same resource graph.
+
 Supply the SQLite Store that is the Host's `Authority`. `Source` resolves
 the approved executable, arguments and optional contribution metadata; the Host supplies exact published descriptors. Configuration hashes
 exclude secret values; environment credentials are supplied only to the runner.

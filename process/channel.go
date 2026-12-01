@@ -57,15 +57,7 @@ func Connect(ctx context.Context, setup framehost.Setup, maxFrameBytes int, open
 		p.end(err)
 		return nil, err
 	}
-	lifetime := setup.Lifetime()
-	living := lifetime.Context()
-	go func() {
-		select {
-		case <-p.ctx.Done():
-			lifetime.BeginClose(context.Cause(p.ctx))
-		case <-living.Done():
-			p.end(context.Cause(living))
-		}
-	}()
+	living := setup.Lifetime().Context()
+	context.AfterFunc(living, func() { p.end(context.Cause(living)) })
 	return exports, nil
 }

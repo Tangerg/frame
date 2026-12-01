@@ -115,7 +115,7 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	d := &development{host: host, owner: t.Context(), realm: originalRealm,
 		build: authorBuild{directory: directory, state: t.TempDir(), npm: npm, diagnostics: gate}, emit: func(event) {}}
 	observed := value.Hash([]byte("original source"))
-	operation, err := d.reload(observed, requestedReload)
+	operation, err := d.reload(observedReload{revision: observed, run: (*development).reloadBrowser}, requestedReload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	if !errors.Is(err, context.Canceled) || waiting.Complete {
 		t.Fatalf("observer cancellation became completion: view=%+v error=%v", waiting, err)
 	}
-	joined, err := d.reload(value.Hash([]byte("changed source")), watchedReload)
+	joined, err := d.reload(observedReload{revision: value.Hash([]byte("changed source")), run: (*development).reloadBrowser}, watchedReload)
 	if err != nil || joined != operation {
 		t.Fatalf("pending update was redispatched: operation=%p joined=%p error=%v", operation, joined, err)
 	}

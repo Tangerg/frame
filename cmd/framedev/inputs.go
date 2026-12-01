@@ -33,11 +33,11 @@ type buildInput struct {
 
 type buildInputs map[string]buildInput
 
-func (b authorBuild) observedInputs() (value.Digest, error) {
+func (b authorBuild) observeReload() (observedReload, error) {
 	manifestPath := filepath.Join(b.directory, authorManifest)
 	manifest, err := browserauthor.ReadFile(manifestPath, browserauthor.MaxModuleBytes)
 	if err != nil {
-		return value.Digest{}, err
+		return observedReload{}, err
 	}
 	var project struct {
 		Framedev struct {
@@ -45,7 +45,7 @@ func (b authorBuild) observedInputs() (value.Digest, error) {
 		} `json:"framedev"`
 	}
 	if err := json.Unmarshal(manifest, &project); err != nil {
-		return value.Digest{}, fmt.Errorf("read %s: %w", manifestPath, err)
+		return observedReload{}, fmt.Errorf("read %s: %w", manifestPath, err)
 	}
 
 	roots := []string{
@@ -56,7 +56,7 @@ func (b authorBuild) observedInputs() (value.Digest, error) {
 	}
 	for _, name := range project.Framedev.BuildInputs {
 		if name == "" || filepath.IsAbs(name) || filepath.VolumeName(name) != "" {
-			return value.Digest{}, fmt.Errorf("%s: framedev.buildInputs requires a project-relative path, got %q", manifestPath, name)
+			return observedReload{}, fmt.Errorf("%s: framedev.buildInputs requires a project-relative path, got %q", manifestPath, name)
 		}
 		roots = append(roots, filepath.Join(b.directory, name))
 	}
@@ -64,24 +64,21 @@ func (b authorBuild) observedInputs() (value.Digest, error) {
 	inputs := buildInputs{manifestPath: {kind: inputFile}}
 	for _, root := range roots {
 		if err := inputs.collect(root, b.state); err != nil {
-			return value.Digest{}, fmt.Errorf("observe author input %s: %w", root, err)
+			return observedReload{}, fmt.Errorf("observe author input %s: %w", root, err)
 		}
 	}
-	return inputs.digest(map[string][]byte{manifestPath: manifest})
-}
-
-func (inputs buildInputs) digest(captured map[string][]byte) (value.Digest, error) {
 	digest := sha256.New()
 	for _, path := range slices.Sorted(maps.Keys(inputs)) {
 		input := inputs[path]
-		data, ready := captured[path]
+		var data []byte
 		switch {
-		case ready:
+		case path == manifestPath:
+			data = manifest
 		case input.kind == inputFile:
 			var err error
 			data, err = browserauthor.ReadFile(path, browserauthor.MaxModuleBytes)
 			if err != nil {
-				return value.Digest{}, fmt.Errorf("observe author input %s: %w", path, err)
+				return observedReload{}, fmt.Errorf("observe author input %s: %w", path, err)
 			}
 		case input.kind == inputLink:
 			data = []byte(input.target)
@@ -89,7 +86,7 @@ func (inputs buildInputs) digest(captured map[string][]byte) (value.Digest, erro
 		_, _ = fmt.Fprintf(digest, "%d:%s:%s:%d:", len(path), path, input.kind, len(data))
 		_, _ = digest.Write(data)
 	}
-	return value.DigestOf([sha256.Size]byte(digest.Sum(nil))), nil
+	return observedReload{revision: value.DigestOf([sha256.Size]byte(digest.Sum(nil))), run: (*development).reloadBrowser}, nil
 }
 
 func (inputs buildInputs) collect(root, state string) error {

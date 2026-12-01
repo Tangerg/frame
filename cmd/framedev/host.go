@@ -203,11 +203,16 @@ func (d *development) query(ctx context.Context) (*value.JSON, error) {
 		d.mu.Unlock()
 		return nil, errors.New("development update is in progress")
 	}
+	if d.process != nil {
+		installation, found := d.host.Installation(installationID)
+		d.mu.Unlock()
+		if !found {
+			return nil, errors.New("no installed development process")
+		}
+		return d.process.query(ctx, d.host, installation.Unit(processUnit))
+	}
 	realm := d.realm
 	d.mu.Unlock()
-	if d.process != nil {
-		return d.process.query(ctx, d.host)
-	}
 	if realm == nil {
 		return nil, errors.New("no callable development Realm")
 	}
@@ -272,9 +277,9 @@ func (d *development) close(ctx context.Context) (bool, error) {
 	return true, errors.Join(realmErr, err, serveErr)
 }
 
-func (d *development) observedInputs() (value.Digest, error) {
+func (d *development) observeReload() (observedReload, error) {
 	if d.process != nil {
-		return d.process.observedInputs()
+		return d.process.observeReload()
 	}
-	return d.build.observedInputs()
+	return d.build.observeReload()
 }

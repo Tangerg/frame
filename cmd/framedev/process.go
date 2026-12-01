@@ -59,6 +59,11 @@ type scriptCandidate struct {
 	entry  string
 }
 
+type scriptInput struct {
+	data     []byte
+	revision value.Digest
+}
+
 func runProcess(args []string) error {
 	flags := flag.NewFlagSet("framedev process", flag.ContinueOnError)
 	author := flags.String("author", ".", "author project directory")
@@ -169,8 +174,8 @@ func runProcess(args []string) error {
 		}
 	}
 	if err == nil {
-		var observed value.Digest
-		observed, err = p.observedInputs()
+		var observed observedReload
+		observed, err = p.observeReload()
 		if err == nil {
 			var d *development
 			d, err = openProcessDevelopment(p)
@@ -265,19 +270,23 @@ func openProcessDevelopment(p *processTarget) (_ *development, returned error) {
 	return &development{process: p, host: host, store: store, toolchain: p.toolchain, owner: owner, cancel: cancel, emit: eventEmitter()}, nil
 }
 
-func (p *processTarget) observedInputs() (value.Digest, error) {
-	files := buildInputs{}
-	if err := files.collect(p.entry, p.state); err != nil {
-		return value.Digest{}, err
+func (p *processTarget) observeReload() (observedReload, error) {
+	data, err := browserauthor.ReadFile(p.entry, browserauthor.MaxModuleBytes)
+	if errors.Is(err, os.ErrNotExist) {
+		return observedReload{run: func(*development, *reloadOperation) (reloadPhase, error) {
+			return buildFailed, err
+		}}, nil
 	}
-	return files.digest(nil)
+	if err != nil {
+		return observedReload{}, err
+	}
+	input := scriptInput{data: data, revision: value.Hash(data)}
+	return observedReload{revision: input.revision, run: func(d *development, op *reloadOperation) (reloadPhase, error) {
+		return d.reloadProcess(op, input)
+	}}, nil
 }
 
-func (p *processTarget) capture(ctx context.Context) (_ *scriptCandidate, returned error) {
-	data, err := browserauthor.ReadFile(p.entry, browserauthor.MaxModuleBytes)
-	if err != nil {
-		return nil, err
-	}
+func (p *processTarget) stage(ctx context.Context, input scriptInput) (_ *scriptCandidate, returned error) {
 	directory, err := os.MkdirTemp(p.state, "script-")
 	if err != nil {
 		return nil, err
@@ -288,7 +297,7 @@ func (p *processTarget) capture(ctx context.Context) (_ *scriptCandidate, return
 		}
 	}()
 	entry := filepath.Join(directory, filepath.Base(p.entry))
-	if err := os.WriteFile(entry, data, 0o400); err != nil {
+	if err := os.WriteFile(entry, input.data, 0o400); err != nil {
 		return nil, err
 	}
 	args := []string{"--check", entry}
@@ -302,29 +311,29 @@ func (p *processTarget) capture(ctx context.Context) (_ *scriptCandidate, return
 	}
 	unit := framehost.UnitDeclaration{ID: processUnit, Profile: framehost.LocalProcess,
 		Exports: []framehost.ExportDeclaration{{Name: p.export, Contract: p.contract.Ref()}}}
-	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash(data), Units: []framehost.Unit{{Declaration: unit}}})
+	plugin, err := framehost.Define(framehost.Definition{Revision: input.revision, Units: []framehost.Unit{{Declaration: unit}}})
 	if err != nil {
 		return nil, err
 	}
 	return &scriptCandidate{plugin: plugin, entry: entry}, nil
 }
 
-func (p *processTarget) Program(_ context.Context, binding framehost.UnitBinding) (process.Program, error) {
+func (p *processTarget) current() *scriptCandidate {
 	p.mu.Lock()
-	current := p.staged
-	p.mu.Unlock()
+	defer p.mu.Unlock()
+	return p.staged
+}
+
+func (p *processTarget) Program(_ context.Context, binding framehost.UnitBinding) (process.Program, error) {
+	current := p.current()
 	if current == nil || binding.Source.Release != current.plugin.Revision() {
 		return process.Program{}, framehost.ErrStaleBinding
 	}
 	return process.Program{Command: filepath.Join(p.state, scriptLauncherFile), ExecutableDigest: p.launcherDigest, Args: []string{p.interpreter, current.entry}, Directory: p.directory}, nil
 }
 
-func (p *processTarget) query(ctx context.Context, host framehost.Host) (*value.JSON, error) {
-	installation, found := host.Installation(installationID)
-	if !found {
-		return nil, errors.New("no installed development process")
-	}
-	root := framehost.UnitRef{ReleaseRef: framehost.ReleaseRef{InstallationID: installationID, Release: installation.Release}, UnitID: processUnit}.Export(p.export, p.contract.Ref())
+func (p *processTarget) query(ctx context.Context, host framehost.Host, unit framehost.UnitRef) (*value.JSON, error) {
+	root := unit.Export(p.export, p.contract.Ref())
 	plan, err := host.Plan(ctx, root)
 	if err != nil {
 		return nil, err
@@ -343,60 +352,61 @@ func (p *processTarget) query(ctx context.Context, host framehost.Host) (*value.
 	return &result, nil
 }
 
-func (d *development) reloadProcess(op *reloadOperation) (reloadPhase, error) {
+func (d *development) reloadProcess(op *reloadOperation, input scriptInput) (reloadPhase, error) {
 	p := d.process
-	next, err := p.capture(d.owner)
-	if err != nil {
-		return buildFailed, err
+	original := p.current()
+	next := original
+	if next == nil || next.plugin.Revision() != input.revision {
+		var err error
+		next, err = p.stage(d.owner, input)
+		if err != nil {
+			return buildFailed, err
+		}
 	}
-	release := next.plugin.Revision()
+	unit := framehost.UnitRef{ReleaseRef: framehost.ReleaseRef{InstallationID: installationID, Release: input.revision}, UnitID: processUnit}
 	op.mu.Lock()
-	op.view.Release = release
+	op.view.Release = unit.Release
 	op.mu.Unlock()
 	originals, err := d.installCandidate(op, next.plugin)
 	if err != nil {
-		return commitPhase(err), errors.Join(err, os.RemoveAll(filepath.Dir(next.entry)))
+		phase := commitPhase(err)
+		if next != original && phase == commitFailed {
+			err = errors.Join(err, os.RemoveAll(filepath.Dir(next.entry)))
+		}
+		return phase, err
 	}
-	p.mu.Lock()
-	old := p.staged
-	same := old != nil && old.plugin.Revision() == release
-	if !same {
-		p.staged = next
-	}
-	p.mu.Unlock()
 	phase := callable
-	if same {
-		if err := os.RemoveAll(filepath.Dir(next.entry)); err != nil {
-			return preparationFailed, err
-		}
-		if slices.ContainsFunc(d.host.Observations(), func(observed framehost.InstanceObservation) bool {
-			return observed.Source.Release == release && observed.State == framehost.Ready
-		}) {
-			phase = unchanged
-		}
+	if next == original && slices.ContainsFunc(d.host.Observations(), func(observed framehost.InstanceObservation) bool {
+		return observed.Source == unit && observed.State == framehost.Ready
+	}) {
+		phase = unchanged
 	}
+	var cleanupErr error
 	if phase != unchanged {
 		op.report(retiring)
-		for _, original := range originals {
-			if err := d.host.WaitInstanceRetired(d.owner, original); err != nil {
+		for _, id := range originals {
+			if err := d.host.WaitInstanceRetired(d.owner, id); err != nil {
 				return retirementFailed, errors.Join(frame.ErrUnconfirmedRelease, err)
 			}
 		}
-		if !same && old != nil {
-			if err := os.RemoveAll(filepath.Dir(old.entry)); err != nil {
-				return preparationFailed, err
+		if next != original {
+			p.mu.Lock()
+			p.staged = next
+			p.mu.Unlock()
+			if original != nil {
+				cleanupErr = os.RemoveAll(filepath.Dir(original.entry))
 			}
 		}
 		op.report(preparing)
 	}
 	ctx, cancel := context.WithTimeout(d.owner, readinessTimeout)
 	defer cancel()
-	result, err := p.query(ctx, d.host)
+	result, err := p.query(ctx, d.host, unit)
 	if err != nil {
-		return preparationFailed, err
+		return preparationFailed, errors.Join(err, cleanupErr)
 	}
 	op.mu.Lock()
 	op.view.Result = result
 	op.mu.Unlock()
-	return phase, nil
+	return phase, cleanupErr
 }

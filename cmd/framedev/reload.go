@@ -39,6 +39,11 @@ const (
 	watchedReload
 )
 
+type observedReload struct {
+	revision value.Digest
+	run      func(*development, *reloadOperation) (reloadPhase, error)
+}
+
 type reloadView struct {
 	ID                string                `json:"id"`
 	Complete          bool                  `json:"complete"`
@@ -74,16 +79,23 @@ func (o *reloadOperation) report(phase reloadPhase) {
 	o.emit(event{Kind: "operation", Operation: &view})
 }
 
-func (o *reloadOperation) snapshot() reloadView {
+func (o *reloadOperation) snapshot() (reloadView, error) {
 	o.mu.Lock()
+	defer o.mu.Unlock()
 	view := o.view
-	view.Complete = o.complete()
-	o.mu.Unlock()
 	view.OriginalInstances = slices.Clone(view.OriginalInstances)
-	if view.Complete {
-		view.Error = retirement.Detail(o.err)
-	}
-	return view
+	return view, o.err
+}
+
+func (o *reloadOperation) finish(phase reloadPhase, err error) {
+	detail := retirement.Detail(err)
+	o.mu.Lock()
+	o.view.Phase, o.view.Complete, o.view.Error = phase, true, detail
+	o.err = err
+	view := o.view
+	o.mu.Unlock()
+	o.emit(event{Kind: "operation", Operation: &view})
+	close(o.done)
 }
 
 func (o *reloadOperation) complete() bool {
@@ -98,27 +110,17 @@ func (o *reloadOperation) complete() bool {
 func (o *reloadOperation) wait(ctx context.Context) (reloadView, error) {
 	select {
 	case <-o.done:
-		return o.snapshot(), o.err
-	default:
-	}
-	select {
-	case <-o.done:
-		return o.snapshot(), o.err
+		return o.snapshot()
 	case <-ctx.Done():
-		select {
-		case <-o.done:
-			return o.snapshot(), o.err
-		default:
-			view := o.snapshot()
-			if view.Complete {
-				return view, o.err
-			}
-			return view, frame.ContextError(ctx)
+		view, err := o.snapshot()
+		if o.complete() {
+			return o.snapshot()
 		}
+		return view, errors.Join(frame.ContextError(ctx), err)
 	}
 }
 
-func (d *development) reload(observed value.Digest, trigger reloadTrigger) (*reloadOperation, error) {
+func (d *development) reload(observed observedReload, trigger reloadTrigger) (*reloadOperation, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closing {
@@ -128,10 +130,10 @@ func (d *development) reload(observed value.Digest, trigger reloadTrigger) (*rel
 		return d.operation, nil
 	}
 	if d.operation != nil {
-		if trigger == watchedReload && d.operation.view.ObservedInputs == observed {
+		previous, failure := d.operation.snapshot()
+		if trigger == watchedReload && previous.ObservedInputs == observed.revision {
 			return nil, nil
 		}
-		failure := d.operation.err
 		if failure != nil && framehost.InstallationConclusion(failure) != framehost.NotCommitted {
 			return nil, errors.New("original installation requires authority recovery; observe the existing operation")
 		}
@@ -143,28 +145,19 @@ func (d *development) reload(observed value.Digest, trigger reloadTrigger) (*rel
 	expected, _ := d.host.Installation(installationID)
 	op := &reloadOperation{
 		expected: expected, original: d.realm,
-		view: reloadView{ID: rand.Text(), Phase: building, ObservedInputs: observed, Toolchain: d.toolchain},
+		view: reloadView{ID: rand.Text(), Phase: building, ObservedInputs: observed.revision, Toolchain: d.toolchain},
 		done: make(chan struct{}), emit: d.emit,
 	}
 	d.operation = op
 	go func() {
-		phase, err := d.performReload(op)
-		op.mu.Lock()
-		op.view.Phase = phase
-		op.err = err
-		close(op.done)
-		op.mu.Unlock()
-		view := op.snapshot()
-		d.emit(event{Kind: "operation", Operation: &view})
+		op.report(building)
+		phase, err := observed.run(d, op)
+		op.finish(phase, err)
 	}()
 	return op, nil
 }
 
-func (d *development) performReload(op *reloadOperation) (reloadPhase, error) {
-	op.report(building)
-	if d.process != nil {
-		return d.reloadProcess(op)
-	}
+func (d *development) reloadBrowser(op *reloadOperation) (reloadPhase, error) {
 	next, err := d.build.build(d.owner)
 	if err != nil {
 		return buildFailed, err
@@ -276,7 +269,7 @@ func (d *development) watch(ctx context.Context) {
 			return
 		case <-ticker.C:
 		}
-		revision, err := d.observedInputs()
+		revision, err := d.observeReload()
 		if err != nil {
 			d.emit(event{Kind: "error", Error: err.Error()})
 			continue

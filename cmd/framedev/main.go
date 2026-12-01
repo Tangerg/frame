@@ -99,9 +99,9 @@ func run(args []string) error {
 		return err
 	}
 	build.state, err = filepath.EvalSymlinks(statePath)
-	var observed value.Digest
+	var observed observedReload
 	if err == nil {
-		observed, err = build.observedInputs()
+		observed, err = build.observeReload()
 	}
 	if err != nil {
 		if *state == "" {
@@ -131,7 +131,7 @@ func eventEmitter() func(event) {
 	}
 }
 
-func runDevelopment(d *development, observed value.Digest, once bool, statePath string, temporary bool) error {
+func runDevelopment(d *development, observed observedReload, once bool, statePath string, temporary bool) error {
 	emit := d.emit
 	operation, err := d.reload(observed, requestedReload)
 	if err != nil {
@@ -177,7 +177,7 @@ func runDevelopment(d *development, observed value.Digest, once bool, statePath 
 				emit(result)
 				continue
 			case "reload":
-				revision, err := d.observedInputs()
+				revision, err := d.observeReload()
 				if err == nil {
 					_, err = d.reload(revision, requestedReload)
 				}

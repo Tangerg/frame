@@ -36,13 +36,11 @@ func (d *development) status(ctx context.Context) event {
 	if operation == nil {
 		return event{Kind: "error", Error: "no development operation"}
 	}
-	view := operation.snapshot()
+	view, refusal := operation.snapshot()
 	subject := retirement.Subject{
 		Expected:          framehost.ReleaseRef{InstallationID: installationID, Release: operation.expected.Release},
 		OriginalInstances: view.OriginalInstances,
-	}
-	if view.Complete {
-		subject.Refusal = operation.err
+		Refusal:           refusal,
 	}
 	var diagnostics statusView
 	for _, realm := range []*realmProcess{operation.original, current} {

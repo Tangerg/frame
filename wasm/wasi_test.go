@@ -18,11 +18,17 @@ import (
 )
 
 func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
-	module := compileWASI(t)
+	module := compileWASI(t, "command")
 	limits := wasm.WASILimits{
 		Limits:        wasm.Limits{ModuleBytes: 8 << 20, MemoryPages: 256, InputBytes: 512, OutputBytes: 128, CallTimeout: time.Second},
 		TableElements: 16 << 10,
 	}
+	t.Run("incompatible import", func(t *testing.T) {
+		app := installGuest(t, compileWASI(t, "wrong-abi"), frame.Query, func(store distribution.Store) (*wasm.Driver, error) { return wasm.NewWASI(store, limits) })
+		if _, err := app.acquire(); !errors.Is(err, frame.ErrContractMismatch) {
+			t.Fatalf("prepare with an incompatible WASI import: %v", err)
+		}
+	})
 	app := installGuest(t, module, frame.Query, func(store distribution.Store) (*wasm.Driver, error) { return wasm.NewWASI(store, limits) })
 	use, err := app.acquire()
 	if err != nil {
@@ -55,6 +61,8 @@ func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 	}
 	if _, err := app.query(use, "output"); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("capacity admitted oversize stdout: %v", err)
+	} else if exit, ok := errors.AsType[*sys.ExitError](err); !ok || exit.ExitCode() != 4 {
+		t.Fatalf("stdout failure lost the command's exit status: %v", err)
 	}
 	if _, err := app.query(use, "loop"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("computation did not hit its deadline: %v", err)
@@ -90,10 +98,10 @@ func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 	})
 }
 
-func compileWASI(t *testing.T) []byte {
+func compileWASI(t *testing.T, guest string) []byte {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "command.wasm")
-	command := exec.CommandContext(t.Context(), "go", "build", "-o", path, "./testdata/command")
+	command := exec.CommandContext(t.Context(), "go", "build", "-o", path, "./testdata/"+guest)
 	command.Env = append(command.Environ(), "GOOS=wasip1", "GOARCH=wasm", "GOWORK=off")
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("compile wasi command: %v\n%s", err, output)

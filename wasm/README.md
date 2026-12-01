@@ -37,10 +37,12 @@ for WASI Preview 1. For example, a Go author builds it with:
 GOOS=wasip1 GOARCH=wasm go build -o command.wasm ./cmd/normalize
 ```
 
-The module exports `_start` and reads one JSON value from stdin. An exit with
-status zero must produce one JSON value on stdout. The driver validates that
+Preparation links the module against the installed WASI Preview 1 functions.
+An incompatible import fails acquisition before the Host exposes the service.
+For each query, `_start` reads one JSON value from stdin. An exit with status
+zero must produce one JSON value on stdout. The driver validates that
 value against the method's output schema. The original nonzero exit remains
-available as a wazero `sys.ExitError`.
+available as a wazero `sys.ExitError`, including when stdout also exceeds its budget.
 
 The command receives only its input over stdin, bounded stdout and discarded
 stderr. Its WASI environment contains no host arguments or environment,

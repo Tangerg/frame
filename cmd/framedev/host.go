@@ -16,6 +16,7 @@ import (
 	"github.com/Tangerg/frame/browser"
 	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
 	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/internal/workbenchhttp"
 	"github.com/Tangerg/frame/sqlite"
 	"github.com/Tangerg/frame/value"
 )
@@ -109,7 +110,7 @@ func openDevelopment(config options) (_ *development, returned error) {
 	}
 	d.bridge = bridge
 	d.owner, d.cancel = context.WithCancel(context.Background())
-	d.server = &http.Server{Handler: d.routes(modules), ReadHeaderTimeout: 5 * time.Second}
+	d.server = workbenchhttp.New(d.routes(modules))
 	go func() { d.serveError = d.server.Serve(listener); close(d.served) }()
 	return d, nil
 }

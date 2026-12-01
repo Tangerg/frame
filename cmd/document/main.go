@@ -27,6 +27,7 @@ import (
 	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/examples/document"
 	"github.com/Tangerg/frame/internal/localfile"
+	"github.com/Tangerg/frame/internal/workbenchhttp"
 )
 
 type command string
@@ -40,10 +41,7 @@ const (
 	commandGenerate command = "generate"
 )
 
-const (
-	shutdownTimeout   = 5 * time.Second
-	readHeaderTimeout = 5 * time.Second
-)
+const shutdownTimeout = 5 * time.Second
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -172,7 +170,7 @@ func serve(ctx context.Context, app *document.App, state, address, web string) e
 	if err != nil {
 		return err
 	}
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: readHeaderTimeout}
+	server := workbenchhttp.New(handler)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	fmt.Fprintf(os.Stderr, "Document workbench listening at http://%s; application token is in %s\n", listener.Addr(), tokenPath)

@@ -30,6 +30,7 @@ import (
 	"github.com/Tangerg/frame/examples/document"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/internal/localfile"
+	"github.com/Tangerg/frame/internal/workbenchhttp"
 	"github.com/Tangerg/frame/sqlite"
 )
 
@@ -41,9 +42,8 @@ type ActivityView struct {
 const activityPath = "/activity"
 
 const (
-	installationID    = framehost.InstallationID("author")
-	closeTimeout      = 10 * time.Second
-	readHeaderTimeout = 5 * time.Second
+	installationID = framehost.InstallationID("author")
+	closeTimeout   = 10 * time.Second
 )
 
 func main() {
@@ -123,7 +123,7 @@ func serve(state string, contracts document.Contracts, author browserauthor.Arti
 		return err
 	}
 	release := framehost.ReleaseRef{InstallationID: installed.ID, Release: installed.Release}
-	server := &http.Server{Handler: routes(host, bridge, modules, release, credentials), ReadHeaderTimeout: readHeaderTimeout}
+	server := workbenchhttp.New(routes(host, bridge, modules, release, credentials))
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	if err := json.NewEncoder(os.Stdout).Encode(browserauthor.Bootstrap{Origin: origin, Credentials: credentials}); err != nil {

@@ -41,7 +41,7 @@ func TestSetupPublicationAndReadinessCommitTogether(t *testing.T) {
 	}
 	declared := plan.plan.(*declaredPlan)
 	host.mu.Lock()
-	instance, _, err := host.planInstanceLocked(declared.binding, declared.binding.Units[0], "", declared.reads, nil, ScopeGrant{})
+	instance, _, err := host.planInstanceLocked(declared.binding, declared.binding.Units[0], "", declared.reads, nil, preparationScope{})
 	host.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)

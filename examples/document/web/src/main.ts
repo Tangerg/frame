@@ -1,4 +1,10 @@
-import type { TaskView } from "./api.generated.ts";
+import { FrameError } from "@frame/sdk";
+import {
+  ConverterRevisionValues,
+  type ConverterUpdateView,
+  type TaskView,
+} from "./api.generated.ts";
+import { converterUpdateDetails } from "./converter-update.ts";
 import { DocumentServer } from "./document-server.ts";
 import { PreviewConnection } from "./preview-connection.ts";
 import "./style.css";
@@ -13,6 +19,13 @@ class DocumentWorkbench {
   readonly #token = element<HTMLInputElement>("token");
   readonly #task = element<HTMLInputElement>("task");
   readonly #path = element<HTMLInputElement>("path");
+  readonly #converterRevision =
+    element<HTMLSelectElement>("converter-revision");
+  readonly #converterUpdateId = element<HTMLInputElement>(
+    "converter-update-id",
+  );
+  readonly #converterStatus = element("converter-update-status");
+  readonly #converterDetails = element("converter-update-details");
   readonly #download = element<HTMLButtonElement>("download-publication");
   readonly #server = new DocumentServer(
     window.location.href,
@@ -67,6 +80,43 @@ class DocumentWorkbench {
     });
     this.#action("reload", async () =>
       this.#preview.reload(() => window.location.reload()),
+    );
+    for (const revision of ConverterRevisionValues) {
+      const option = document.createElement("option");
+      option.value = revision;
+      option.textContent = revision;
+      this.#converterRevision.add(option);
+    }
+    this.#converterAction("start-converter-update", async () => {
+      const revision = ConverterRevisionValues.find(
+        (value) => value === this.#converterRevision.value,
+      );
+      if (!revision) throw new Error("Select a converter revision.");
+      const id = crypto.randomUUID();
+      try {
+        const update = await this.#server.request("beginConverterUpdate", {
+          id,
+          revision,
+          path: this.#path.value,
+        });
+        this.#converterUpdateId.value = update.id;
+        return update;
+      } catch (error) {
+        if (error instanceof FrameError && error.code === "outcome_unknown") {
+          this.#converterUpdateId.value = id;
+          this.#resetConverterView();
+        }
+        throw error;
+      }
+    });
+    this.#converterAction("continue-converter-update", () =>
+      this.#server.request("continueConverterUpdate", { id: this.#updateId() }),
+    );
+    this.#converterAction("observe-converter-update", () =>
+      this.#server.request("converterUpdate", { id: this.#updateId() }),
+    );
+    this.#converterUpdateId.addEventListener("input", () =>
+      this.#resetConverterView(),
     );
     window.addEventListener("beforeunload", (event) => {
       if (this.#preview.needsRelease) event.preventDefault();
@@ -133,6 +183,42 @@ class DocumentWorkbench {
   #taskId(): string {
     if (!this.#task.value) this.#task.value = crypto.randomUUID();
     return this.#task.value;
+  }
+
+  #updateId(): string {
+    const id = this.#converterUpdateId.value.trim();
+    if (!id) throw new Error("Enter the original update ID.");
+    return id;
+  }
+
+  #resetConverterView(): void {
+    this.#converterStatus.textContent = "Refresh to observe this update.";
+    this.#converterDetails.replaceChildren();
+  }
+
+  #converterAction(id: string, work: () => Promise<ConverterUpdateView>): void {
+    this.#action(id, async () => {
+      const controls = element<HTMLFieldSetElement>(
+        "converter-update-controls",
+      );
+      controls.disabled = true;
+      try {
+        const update = await work();
+        const conclusion = update.commit ? ` · ${update.commit}` : "";
+        const text = `Update ${update.id} · revision ${update.revision} · ${update.phase}${conclusion}`;
+        if (this.#converterStatus.textContent !== text)
+          this.#converterStatus.textContent = text;
+        this.#converterDetails.replaceChildren(
+          ...converterUpdateDetails(update).map((detail) => {
+            const row = document.createElement("li");
+            row.textContent = detail;
+            return row;
+          }),
+        );
+      } finally {
+        controls.disabled = false;
+      }
+    });
   }
 
   #report(error: unknown): void {

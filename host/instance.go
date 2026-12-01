@@ -256,8 +256,12 @@ func (i *unitInstance) validateCurrentLocked() error {
 	if h.lifetime.IsClosing() || !i.isCurrentLocked() || i.lifetime.IsClosing() {
 		return ErrStaleBinding
 	}
-	if i.startGrant.Valid() {
-		if err := h.admission.ValidateScope(i.startGrant); err != nil {
+	grant := i.startGrant
+	if i.preparation.grant.Valid() {
+		grant = i.preparation.grant
+	}
+	if grant.Valid() {
+		if err := h.admission.ValidateScope(grant); err != nil {
 			return err
 		}
 	}

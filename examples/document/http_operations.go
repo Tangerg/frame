@@ -19,9 +19,11 @@ type TaskRequest struct {
 	ID string `json:"id"`
 }
 
-type ConverterRequest struct {
-	Version string `json:"version"`
+type ConverterUpdateKey struct {
+	ID string `json:"id"`
 }
+
+const converterUpdatesPath = "/api/converter/updates"
 
 type ThemeView struct {
 	CSS string `json:"css"`
@@ -76,9 +78,12 @@ func applicationOperations() []applicationOperation {
 		applicationAcknowledgement("cancel", "/api/cancel", func(a *App, ctx context.Context, input TaskRequest) error {
 			return a.Cancel(ctx, input.ID)
 		}),
-		applicationAcknowledgement("replaceConverter", "/api/converter", func(a *App, ctx context.Context, input ConverterRequest) error {
-			_, err := a.ReplaceConverter(ctx, input.Version)
-			return err
+		applicationCommand("beginConverterUpdate", converterUpdatesPath, (*App).BeginConverterUpdate),
+		applicationQueryInput("converterUpdate", converterUpdatesPath, func(a *App, ctx context.Context, input ConverterUpdateKey) (ConverterUpdateView, error) {
+			return a.ConverterUpdate(ctx, input.ID)
+		}),
+		applicationCommand("continueConverterUpdate", converterUpdatesPath+"/continue", func(a *App, ctx context.Context, input ConverterUpdateKey) (ConverterUpdateView, error) {
+			return a.ContinueConverterUpdate(ctx, input.ID)
 		}),
 		applicationQuery("theme", "/api/theme", func(a *App, ctx context.Context) (ThemeView, error) {
 			theme, err := a.Theme(ctx)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/internal/retirement"
 	"github.com/Tangerg/frame/sqlite"
 	"github.com/Tangerg/frame/value"
 )
@@ -123,7 +124,7 @@ func TestStatusJoinsTheOriginalUseAndItsDurableBusinessHolder(t *testing.T) {
 
 	unavailable = true
 	failedRead := d.status(ctx)
-	if len(failedRead.Diagnostics.Errors) != 1 || failedRead.Diagnostics.Errors[0].Source != retentionSource ||
+	if len(failedRead.Diagnostics.Errors) != 1 || failedRead.Diagnostics.Errors[0].Source != retirement.RetentionSource ||
 		failedRead.Operation.Error != status.Operation.Error || d.host.Admission().RecoveryError() != nil {
 		t.Fatalf("a diagnostic failure changed the original update or admission: %+v", failedRead.Diagnostics)
 	}
@@ -252,9 +253,9 @@ func observedOperation(expected framehost.InstallationRecord, originalIDs []stri
 	return op
 }
 
-func instanceByID(t *testing.T, instances []instanceView, id string) instanceView {
+func instanceByID(t *testing.T, instances []retirement.Instance, id string) retirement.Instance {
 	t.Helper()
-	index := slices.IndexFunc(instances, func(instance instanceView) bool { return instance.ID == id })
+	index := slices.IndexFunc(instances, func(instance retirement.Instance) bool { return instance.ID == id })
 	if index < 0 {
 		t.Fatalf("status lost instance %s", id)
 	}

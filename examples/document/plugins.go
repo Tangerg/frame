@@ -14,26 +14,32 @@ import (
 )
 
 const (
-	fileReaderUnitID            framehost.UnitID = "files"
-	fileReadExportName                           = "read"
-	fileReaderRevision                           = "document/file-reader/1"
-	converterUnitID             framehost.UnitID = "converter"
-	converterRevisionPrefix                      = "document/converter/"
-	initialConverterRevision                     = "1"
-	updatedConverterRevision                     = "2"
-	fileImportSlot                               = "files"
-	markdownExportName                           = "markdown"
-	markdownFormat                               = "markdown"
-	defaultMarkdownPriority                      = 10
-	validationUnitID            framehost.UnitID = "validation"
-	validationRevision                           = "document/validation/1"
-	titleValidatorExportName                     = "title"
-	titleRuleName                                = "title"
-	defaultTitleValidationOrder                  = 10
+	fileReaderUnitID            framehost.UnitID  = "files"
+	fileReadExportName                            = "read"
+	fileReaderRevision                            = "document/file-reader/1"
+	converterUnitID             framehost.UnitID  = "converter"
+	converterRevisionPrefix                       = "document/converter/"
+	initialConverterRevision    ConverterRevision = "1"
+	updatedConverterRevision    ConverterRevision = "2"
+	fileImportSlot                                = "files"
+	markdownExportName                            = "markdown"
+	markdownFormat                                = "markdown"
+	defaultMarkdownPriority                       = 10
+	validationUnitID            framehost.UnitID  = "validation"
+	validationRevision                            = "document/validation/1"
+	titleValidatorExportName                      = "title"
+	titleRuleName                                 = "title"
+	defaultTitleValidationOrder                   = 10
 )
 
 type FileConfiguration struct {
 	Directory string `json:"directory"`
+}
+
+type ConverterRevision string
+
+func (ConverterRevision) JSONSchemaEnum() []string {
+	return []string{string(initialConverterRevision), string(updatedConverterRevision)}
 }
 
 type nativeReleases struct {
@@ -64,7 +70,7 @@ func (r nativeReleases) definitions() []*framehost.Plugin {
 	return []*framehost.Plugin{r.files, r.initialConverter, r.updatedConverter, r.validators}
 }
 
-func (r nativeReleases) converter(revision string) (*framehost.Plugin, error) {
+func (r nativeReleases) converter(revision ConverterRevision) (*framehost.Plugin, error) {
 	switch revision {
 	case initialConverterRevision:
 		return r.initialConverter, nil
@@ -100,7 +106,7 @@ func FilePlugin(contracts Contracts) (*framehost.Plugin, error) {
 	return framehost.Define(framehost.Definition{Revision: value.Hash([]byte(fileReaderRevision)), Units: []framehost.Unit{unit}})
 }
 
-func converterPlugin(contracts Contracts, revision string) (*framehost.Plugin, error) {
+func converterPlugin(contracts Contracts, revision ConverterRevision) (*framehost.Plugin, error) {
 	unit := framehost.Unit{
 		Declaration: framehost.UnitDeclaration{
 			ID:      converterUnitID,
@@ -139,7 +145,7 @@ func converterPlugin(contracts Contracts, revision string) (*framehost.Plugin, e
 			return []framehost.ExportValue{framehost.Contribute(markdownExportName, contracts.Converters, ConverterMetadata{Format: markdownFormat, Priority: defaultMarkdownPriority}, convert)}, nil
 		},
 	}
-	return framehost.Define(framehost.Definition{Revision: value.Hash([]byte(converterRevisionPrefix + revision)), Units: []framehost.Unit{unit}})
+	return framehost.Define(framehost.Definition{Revision: value.Hash([]byte(converterRevisionPrefix + string(revision))), Units: []framehost.Unit{unit}})
 }
 
 func ValidationPlugin(contracts Contracts) (*framehost.Plugin, error) {

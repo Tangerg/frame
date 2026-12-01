@@ -76,32 +76,33 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 	if !ok {
 		t.Fatal("converter installation missing")
 	}
-	if retiring, err := app.ReplaceConverter(ctx, "1"); err != nil || len(retiring) != 0 {
-		t.Fatalf("the current revision could not reuse its original definition: %v, %v", retiring, err)
+	unchanged := beginUpdate(t, ctx, app, "unchanged-converter", "1", document.ConverterReady)
+	if len(unchanged.OriginalInstances) != 0 || unchanged.Release != installed.Release {
+		t.Fatalf("the current revision did not reuse its original definition: %+v", unchanged)
 	}
-	retiring, refused := app.ReplaceConverter(ctx, "2")
-	conflict, found := errors.AsType[*framehost.RetainedDependencyConflict](refused)
 	want := framehost.RetainedDependency{
 		OwnerID:    settlement.ID.Owner,
 		Dependency: framehost.ReleaseRef{InstallationID: installed.ID, Release: installed.Release},
-	}
-	if !found || !errors.Is(refused, framehost.ErrInUse) || framehost.InstallationConclusion(refused) != framehost.NotCommitted || conflict.Retention() != want || len(retiring) != 0 {
-		t.Fatalf("waiting task did not expose its original converter retention: %v", refused)
 	}
 	token := strings.Repeat("a", 32)
 	handler, err := app.Handler(document.HTTPConfig{ApplicationToken: token})
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/converter", strings.NewReader(`{"version":"2"}`))
+	const updateID = "original-update"
+	request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/converter/updates", strings.NewReader(`{"id":"original-update","revision":"2","path":"hello.md"}`))
 	request.Header.Set("Authorization", "Bearer "+token)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
-	var failure struct {
-		Message string `json:"error"`
+	var started document.ConverterUpdateView
+	if err := json.Unmarshal(response.Body.Bytes(), &started); err != nil || response.Code != http.StatusOK || started.ID != updateID {
+		t.Fatalf("converter HTTP response lost the operation: %d %s (%v)", response.Code, response.Body, err)
 	}
-	if err := json.Unmarshal(response.Body.Bytes(), &failure); err != nil || response.Code != http.StatusConflict || failure.Message != refused.Error() {
-		t.Fatalf("converter HTTP response lost the original retention: %d %s (%v)", response.Code, response.Body, err)
+	refused := waitConverterUpdate(t, ctx, app, updateID, document.ConverterBlocked)
+	if refused.Commit != framehost.NotCommitted || refused.Diagnostics.RetainedConflict == nil ||
+		*refused.Diagnostics.RetainedConflict != want || len(refused.OriginalInstances) != 0 ||
+		len(refused.BlockingTasks) != 1 || refused.BlockingTasks[0].ID != "task-one" {
+		t.Fatalf("waiting task did not expose its original converter retention: %+v", refused)
 	}
 	task, err := app.Run(ctx, "task-one")
 	if err != nil || task.State != document.Completed || task.Result == nil {
@@ -110,15 +111,14 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 	if task.Result.Converted.Title != "Original" || !strings.Contains(task.Result.Converted.HTML, "Hello &lt;world&gt;") {
 		t.Fatalf("typed native file import/converter chain: %+v", task.Result)
 	}
-	retiring, err = app.ReplaceConverter(ctx, "2")
-	if err != nil || len(retiring) != 1 {
-		t.Fatalf("terminal business state retained reference: %v", err)
-	}
-	if err := app.Host.WaitInstanceRetired(ctx, retiring[0]); err != nil {
+	if _, err := app.ContinueConverterUpdate(ctx, updateID); err != nil {
 		t.Fatal(err)
 	}
-	if conflict.Retention() != want {
-		t.Fatal("settling the task rewrote an earlier refusal")
+	ready := waitConverterUpdate(t, ctx, app, updateID, document.ConverterReady)
+	if len(ready.OriginalInstances) != 1 || !slices.Equal(ready.RetiredInstances, ready.OriginalInstances) ||
+		ready.Readiness == nil || ready.Readiness.Title != "Original" || ready.Diagnostics.RetainedConflict == nil ||
+		*ready.Diagnostics.RetainedConflict != want {
+		t.Fatalf("the original update lost its readiness or earlier refusal: %+v", ready)
 	}
 	if err := os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte("# Changed"), 0600); err != nil {
 		t.Fatal(err)
@@ -204,8 +204,9 @@ func TestQueuedTaskRestoresExactGraphAndRejectsChangedSource(t *testing.T) {
 	if before != after {
 		t.Fatal("restoration selected a new graph")
 	}
-	if _, err := restored.ReplaceConverter(ctx, "2"); !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("restored task did not retain exact dependency: %v", err)
+	blocked := beginUpdate(t, ctx, restored, "restored-update", "2", document.ConverterBlocked)
+	if len(blocked.BlockingTasks) != 1 || blocked.BlockingTasks[0].ID != "retained" {
+		t.Fatalf("restored task did not retain exact dependency: %+v", blocked)
 	}
 	if err := os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte("# New revision"), 0600); err != nil {
 		t.Fatal(err)
@@ -214,9 +215,14 @@ func TestQueuedTaskRestoresExactGraphAndRejectsChangedSource(t *testing.T) {
 	if !errors.Is(err, document.ErrSourceChanged) || failed.State != document.Failed {
 		t.Fatalf("changed source was consumed: %+v %v", failed, err)
 	}
-	if _, err := restored.ReplaceConverter(ctx, "2"); err != nil {
+	if _, err := restored.ContinueConverterUpdate(ctx, blocked.ID); err != nil {
 		t.Fatal(err)
 	}
+	update := waitConverterUpdate(t, ctx, restored, blocked.ID, document.ConverterFailed)
+	if update.Commit != framehost.Committed || update.Readiness != nil || !strings.Contains(update.Failure, document.ErrSourceChanged.Error()) {
+		t.Fatalf("the readiness failure lost the actual commit: %+v", update)
+	}
+	beginUpdate(t, ctx, restored, "fresh-readiness-check", "2", document.ConverterReady)
 }
 
 func TestBootstrapResumesEachCommittedPrefix(t *testing.T) {

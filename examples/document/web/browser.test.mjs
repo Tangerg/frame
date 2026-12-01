@@ -225,6 +225,106 @@ test(
         /<h1>Frame browser<\/h1>/,
       );
       const original = await task("browser-original");
+
+      const blocker = "browser-update-blocker";
+      await page.locator("#task").fill(blocker);
+      await page.getByRole("button", { name: "Queue", exact: true }).click();
+      await page.waitForFunction(
+        (id) =>
+          document.querySelector("#status").textContent === id + ": queued",
+        blocker,
+      );
+      const updatePanel = page.locator("details.converter-update");
+      const summary = updatePanel.locator("summary");
+      await summary.focus();
+      await page.keyboard.press("Space");
+      assert.equal(await updatePanel.getAttribute("open"), "");
+      await updatePanel
+        .getByLabel("Target converter revision")
+        .selectOption("2");
+      const startUpdate = updatePanel.getByRole("button", {
+        name: "Start update",
+      });
+      await startUpdate.focus();
+      await page.keyboard.press("Enter");
+      const status = updatePanel.getByRole("status");
+      await page.waitForFunction(() =>
+        document
+          .querySelector("#converter-update-status")
+          .textContent.startsWith("Update "),
+      );
+      const originalID = updatePanel.getByLabel("Original update ID");
+      const updateId = await originalID.inputValue();
+      const observe = async (phase) => {
+        await page.waitForFunction(
+          async ({ id, phase }) => {
+            const response = await fetch(
+              "/api/converter/updates?id=" + encodeURIComponent(id),
+              {
+                headers: {
+                  Authorization:
+                    "Bearer " + document.querySelector("#token").value,
+                },
+              },
+            );
+            return response.ok && (await response.json()).phase === phase;
+          },
+          { id: updateId, phase },
+          { polling: 100, timeout: 15000 },
+        );
+        await updatePanel
+          .getByRole("button", { name: "Refresh update status" })
+          .click();
+        await page.waitForFunction(
+          ({ id, phase }) =>
+            document
+              .querySelector("#converter-update-status")
+              .textContent.includes(id) &&
+            document
+              .querySelector("#converter-update-status")
+              .textContent.includes(" · " + phase),
+          { id: updateId, phase },
+        );
+      };
+      await observe("blocked");
+      assert.match(await status.textContent(), /notCommitted/);
+      const details = updatePanel.locator("#converter-update-details");
+      assert.match(
+        await details.textContent(),
+        /Blocking task browser-update-blocker · queued/,
+      );
+      const path = page.getByLabel("Document path");
+      await path.fill("missing.md");
+      await startUpdate.click();
+      await page.waitForFunction(
+        () => document.querySelector("#error").textContent.length > 0,
+      );
+      assert.equal(await originalID.inputValue(), updateId);
+      assert.match(await status.textContent(), /blocked/);
+      await path.fill("hello.md");
+      await page.getByRole("button", { name: "Cancel idle task" }).click();
+      await page.waitForFunction(
+        (id) =>
+          document.querySelector("#status").textContent === id + ": cancelled",
+        blocker,
+      );
+      await updatePanel
+        .getByRole("button", { name: "Continue original update" })
+        .click();
+      await observe("ready");
+      assert.equal(await originalID.inputValue(), updateId);
+      assert.match(
+        await details.textContent(),
+        /Original task browser-update-blocker settled · cancelled/,
+      );
+      assert.match(await details.textContent(), /Retired original instance/);
+      assert.match(
+        await details.textContent(),
+        /Readiness confirmed by conversion of hello\.md · Frame browser/,
+      );
+      report.scenarios.originalConverterUpdate = "passed";
+      await page.locator("#task").fill("browser-original");
+
       await writeFile(
         join(documents, "hello.md"),
         "# Changed source\nThe completed result must not change.\n",

@@ -57,7 +57,7 @@ func (h *hostState) StartUnit(ctx context.Context, grant ScopeGrant, root UnitRe
 		if err != nil {
 			return err
 		}
-		preparation, err = h.planPreparation(admitted, "", grant, h.plannedBinding(plan))
+		preparation, err = h.planPreparation(admitted, "", preparationScope{grant: grant, start: root}, h.plannedBinding(plan))
 		if err != nil {
 			return err
 		}

@@ -44,6 +44,10 @@ function wireArray(
 
 const wireDigest = new RegExp("^[0-9a-f]{64}$");
 
+function matchesWireAttemptState(value: unknown): value is AttemptState {
+  return typeof value === "string";
+}
+
 function matchesWireAuthority(value: unknown): value is Authority {
   return (
     wireObject(value, ["id", "epoch"]) &&
@@ -70,6 +74,51 @@ function matchesWireBindingSnapshot(value: unknown): value is BindingSnapshot {
     (!Object.hasOwn(value, "selection") ||
       matchesWireDigest(value["selection"]))
   );
+}
+
+function matchesWireCloseFailure(value: unknown): value is CloseFailure {
+  return (
+    wireObject(value, ["resource", "detail"]) &&
+    Object.hasOwn(value, "resource") &&
+    typeof value["resource"] === "string" &&
+    Object.hasOwn(value, "detail") &&
+    typeof value["detail"] === "string"
+  );
+}
+
+function matchesWireCloseOutcome(value: unknown): value is CloseOutcome {
+  return (
+    wireObject(value, [
+      "id",
+      "released",
+      "pending",
+      "activeWork",
+      "failures",
+      "omittedFailures",
+    ]) &&
+    Object.hasOwn(value, "id") &&
+    wireInteger(value["id"], 0n, 18446744073709551615n) &&
+    Object.hasOwn(value, "released") &&
+    typeof value["released"] === "boolean" &&
+    Object.hasOwn(value, "pending") &&
+    wireArray(value["pending"], (item: unknown) => typeof item === "string") &&
+    Object.hasOwn(value, "activeWork") &&
+    wireInteger(
+      value["activeWork"],
+      -9223372036854775808n,
+      9223372036854775807n,
+    ) &&
+    Object.hasOwn(value, "failures") &&
+    wireArray(value["failures"], (item: unknown) =>
+      matchesWireCloseFailure(item),
+    ) &&
+    Object.hasOwn(value, "omittedFailures") &&
+    wireInteger(value["omittedFailures"], 0n, 18446744073709551615n)
+  );
+}
+
+function matchesWireCommitState(value: unknown): value is CommitState {
+  return typeof value === "string";
 }
 
 function matchesWireContractKind(value: unknown): value is ContractKind {
@@ -122,13 +171,118 @@ function matchesWireConverted(value: unknown): value is Converted {
   );
 }
 
-function matchesWireConverterRequest(
+function matchesWireConverterReadiness(
   value: unknown,
-): value is ConverterRequest {
+): value is ConverterReadiness {
   return (
-    wireObject(value, ["version"]) &&
-    Object.hasOwn(value, "version") &&
-    typeof value["version"] === "string"
+    wireObject(value, ["source", "title", "diagnostics"]) &&
+    Object.hasOwn(value, "source") &&
+    matchesWireDocumentRef(value["source"]) &&
+    Object.hasOwn(value, "title") &&
+    typeof value["title"] === "string" &&
+    Object.hasOwn(value, "diagnostics") &&
+    wireArray(value["diagnostics"], (item: unknown) =>
+      matchesWireDiagnostic(item),
+    )
+  );
+}
+
+function matchesWireConverterRevision(
+  value: unknown,
+): value is ConverterRevision {
+  return (
+    typeof value === "string" &&
+    ConverterRevisionValues.includes(value as ConverterRevision)
+  );
+}
+
+function matchesWireConverterUpdateKey(
+  value: unknown,
+): value is ConverterUpdateKey {
+  return (
+    wireObject(value, ["id"]) &&
+    Object.hasOwn(value, "id") &&
+    typeof value["id"] === "string"
+  );
+}
+
+function matchesWireConverterUpdatePhase(
+  value: unknown,
+): value is ConverterUpdatePhase {
+  return (
+    typeof value === "string" &&
+    ConverterUpdatePhaseValues.includes(value as ConverterUpdatePhase)
+  );
+}
+
+function matchesWireConverterUpdateRequest(
+  value: unknown,
+): value is ConverterUpdateRequest {
+  return (
+    wireObject(value, ["id", "revision", "path"]) &&
+    Object.hasOwn(value, "id") &&
+    typeof value["id"] === "string" &&
+    Object.hasOwn(value, "revision") &&
+    matchesWireConverterRevision(value["revision"]) &&
+    Object.hasOwn(value, "path") &&
+    typeof value["path"] === "string"
+  );
+}
+
+function matchesWireConverterUpdateView(
+  value: unknown,
+): value is ConverterUpdateView {
+  return (
+    wireObject(value, [
+      "id",
+      "revision",
+      "release",
+      "observedAt",
+      "phase",
+      "commit",
+      "originalInstances",
+      "retiredInstances",
+      "blockingTasks",
+      "taskSettlements",
+      "diagnostics",
+      "readiness",
+      "failure",
+    ]) &&
+    Object.hasOwn(value, "id") &&
+    typeof value["id"] === "string" &&
+    Object.hasOwn(value, "revision") &&
+    matchesWireConverterRevision(value["revision"]) &&
+    Object.hasOwn(value, "release") &&
+    matchesWireDigest(value["release"]) &&
+    Object.hasOwn(value, "observedAt") &&
+    typeof value["observedAt"] === "string" &&
+    Object.hasOwn(value, "phase") &&
+    matchesWireConverterUpdatePhase(value["phase"]) &&
+    (!Object.hasOwn(value, "commit") ||
+      matchesWireCommitState(value["commit"])) &&
+    (!Object.hasOwn(value, "originalInstances") ||
+      wireArray(
+        value["originalInstances"],
+        (item: unknown) => typeof item === "string",
+      )) &&
+    (!Object.hasOwn(value, "retiredInstances") ||
+      wireArray(
+        value["retiredInstances"],
+        (item: unknown) => typeof item === "string",
+      )) &&
+    (!Object.hasOwn(value, "blockingTasks") ||
+      wireArray(value["blockingTasks"], (item: unknown) =>
+        matchesWireTaskRetention(item),
+      )) &&
+    (!Object.hasOwn(value, "taskSettlements") ||
+      wireArray(value["taskSettlements"], (item: unknown) =>
+        matchesWireTaskSettlement(item),
+      )) &&
+    Object.hasOwn(value, "diagnostics") &&
+    matchesWireView(value["diagnostics"]) &&
+    (!Object.hasOwn(value, "readiness") ||
+      matchesWireConverterReadiness(value["readiness"])) &&
+    (!Object.hasOwn(value, "failure") || typeof value["failure"] === "string")
   );
 }
 
@@ -182,6 +336,48 @@ function matchesWireDocumentRef(value: unknown): value is DocumentRef {
   );
 }
 
+function matchesWireExecution(value: unknown): value is Execution {
+  return (
+    wireObject(value, [
+      "id",
+      "generation",
+      "source",
+      "realm",
+      "profile",
+      "state",
+      "recordedProofs",
+      "exit",
+    ]) &&
+    Object.hasOwn(value, "id") &&
+    typeof value["id"] === "string" &&
+    Object.hasOwn(value, "generation") &&
+    wireInteger(value["generation"], 0n, 18446744073709551615n) &&
+    Object.hasOwn(value, "source") &&
+    matchesWireUnitRef(value["source"]) &&
+    Object.hasOwn(value, "realm") &&
+    typeof value["realm"] === "string" &&
+    Object.hasOwn(value, "profile") &&
+    matchesWireProfile(value["profile"]) &&
+    Object.hasOwn(value, "state") &&
+    matchesWireAttemptState(value["state"]) &&
+    (!Object.hasOwn(value, "recordedProofs") ||
+      wireArray(value["recordedProofs"], (item: unknown) =>
+        matchesWireRecordedProof(item),
+      )) &&
+    (!Object.hasOwn(value, "exit") || matchesWireExit(value["exit"]))
+  );
+}
+
+function matchesWireExit(value: unknown): value is Exit {
+  return (
+    wireObject(value, ["id", "kind"]) &&
+    Object.hasOwn(value, "id") &&
+    typeof value["id"] === "string" &&
+    Object.hasOwn(value, "kind") &&
+    typeof value["kind"] === "string"
+  );
+}
+
 function matchesWireExportRef(value: unknown): value is ExportRef {
   return (
     wireObject(value, [
@@ -218,8 +414,85 @@ function matchesWireImportBinding(value: unknown): value is ImportBinding {
   );
 }
 
+function matchesWireImportDeclaration(
+  value: unknown,
+): value is ImportDeclaration {
+  return (
+    wireObject(value, ["slot", "contract", "optional"]) &&
+    Object.hasOwn(value, "slot") &&
+    typeof value["slot"] === "string" &&
+    Object.hasOwn(value, "contract") &&
+    matchesWireContractRef(value["contract"]) &&
+    Object.hasOwn(value, "optional") &&
+    typeof value["optional"] === "boolean"
+  );
+}
+
+function matchesWireImportFailure(value: unknown): value is ImportFailure {
+  return (
+    wireObject(value, ["consumer", "import", "providers"]) &&
+    Object.hasOwn(value, "consumer") &&
+    matchesWireUnitRef(value["consumer"]) &&
+    Object.hasOwn(value, "import") &&
+    matchesWireImportDeclaration(value["import"]) &&
+    Object.hasOwn(value, "providers") &&
+    wireArray(value["providers"], (item: unknown) => matchesWireExportRef(item))
+  );
+}
+
 function matchesWireInstallationID(value: unknown): value is InstallationID {
   return typeof value === "string";
+}
+
+function matchesWireInstance(value: unknown): value is Instance {
+  return (
+    wireObject(value, [
+      "id",
+      "generation",
+      "source",
+      "realm",
+      "state",
+      "consumerInstances",
+      "uses",
+      "close",
+      "failure",
+    ]) &&
+    Object.hasOwn(value, "id") &&
+    typeof value["id"] === "string" &&
+    Object.hasOwn(value, "generation") &&
+    wireInteger(value["generation"], 0n, 18446744073709551615n) &&
+    Object.hasOwn(value, "source") &&
+    matchesWireUnitRef(value["source"]) &&
+    (!Object.hasOwn(value, "realm") || matchesWireRealmID(value["realm"])) &&
+    Object.hasOwn(value, "state") &&
+    matchesWireInstanceState(value["state"]) &&
+    (!Object.hasOwn(value, "consumerInstances") ||
+      wireArray(
+        value["consumerInstances"],
+        (item: unknown) => typeof item === "string",
+      )) &&
+    (!Object.hasOwn(value, "uses") ||
+      wireArray(value["uses"], (item: unknown) => typeof item === "string")) &&
+    (!Object.hasOwn(value, "close") ||
+      matchesWireCloseOutcome(value["close"])) &&
+    (!Object.hasOwn(value, "failure") || typeof value["failure"] === "string")
+  );
+}
+
+function matchesWireInstanceState(value: unknown): value is InstanceState {
+  return typeof value === "string";
+}
+
+function matchesWireObservationError(
+  value: unknown,
+): value is ObservationError {
+  return (
+    wireObject(value, ["source", "detail"]) &&
+    Object.hasOwn(value, "source") &&
+    matchesWireSource(value["source"]) &&
+    Object.hasOwn(value, "detail") &&
+    typeof value["detail"] === "string"
+  );
 }
 
 function matchesWireOpenRealmRequest(
@@ -242,6 +515,10 @@ function matchesWirePreviewMetadata(value: unknown): value is PreviewMetadata {
     Object.hasOwn(value, "priority") &&
     wireInteger(value["priority"], -9223372036854775808n, 9223372036854775807n)
   );
+}
+
+function matchesWireProfile(value: unknown): value is Profile {
+  return typeof value === "string";
 }
 
 function matchesWirePublicationView(value: unknown): value is PublicationView {
@@ -278,6 +555,38 @@ function matchesWireRealm(value: unknown): value is Realm {
   );
 }
 
+function matchesWireRealmID(value: unknown): value is RealmID {
+  return typeof value === "string";
+}
+
+function matchesWireRecordedProof(value: unknown): value is RecordedProof {
+  return (
+    wireObject(value, ["scope", "id"]) &&
+    Object.hasOwn(value, "scope") &&
+    typeof value["scope"] === "string" &&
+    Object.hasOwn(value, "id") &&
+    typeof value["id"] === "string"
+  );
+}
+
+function matchesWireReleaseProof(value: unknown): value is ReleaseProof {
+  return (
+    wireObject(value, ["closeId"]) &&
+    Object.hasOwn(value, "closeId") &&
+    wireInteger(value["closeId"], 0n, 18446744073709551615n)
+  );
+}
+
+function matchesWireReleaseRef(value: unknown): value is ReleaseRef {
+  return (
+    wireObject(value, ["installationId", "release"]) &&
+    Object.hasOwn(value, "installationId") &&
+    matchesWireInstallationID(value["installationId"]) &&
+    Object.hasOwn(value, "release") &&
+    matchesWireDigest(value["release"])
+  );
+}
+
 function matchesWireResumeRealmRequest(
   value: unknown,
 ): value is ResumeRealmRequest {
@@ -290,6 +599,18 @@ function matchesWireResumeRealmRequest(
   );
 }
 
+function matchesWireRetainedDependency(
+  value: unknown,
+): value is RetainedDependency {
+  return (
+    wireObject(value, ["ownerId", "dependency"]) &&
+    Object.hasOwn(value, "ownerId") &&
+    typeof value["ownerId"] === "string" &&
+    Object.hasOwn(value, "dependency") &&
+    matchesWireReleaseRef(value["dependency"])
+  );
+}
+
 function matchesWireSealRealmRequest(
   value: unknown,
 ): value is SealRealmRequest {
@@ -298,6 +619,10 @@ function matchesWireSealRealmRequest(
     Object.hasOwn(value, "token") &&
     typeof value["token"] === "string"
   );
+}
+
+function matchesWireSource(value: unknown): value is Source {
+  return typeof value === "string";
 }
 
 function matchesWireSubmissionView(value: unknown): value is SubmissionView {
@@ -334,10 +659,34 @@ function matchesWireTaskResultView(value: unknown): value is TaskResultView {
   );
 }
 
+function matchesWireTaskRetention(value: unknown): value is TaskRetention {
+  return (
+    wireObject(value, ["id", "state", "dependency", "runStatus"]) &&
+    Object.hasOwn(value, "id") &&
+    typeof value["id"] === "string" &&
+    Object.hasOwn(value, "state") &&
+    matchesWireTaskState(value["state"]) &&
+    Object.hasOwn(value, "dependency") &&
+    matchesWireReleaseRef(value["dependency"]) &&
+    (!Object.hasOwn(value, "runStatus") ||
+      matchesWireTaskRunStatus(value["runStatus"]))
+  );
+}
+
 function matchesWireTaskRunStatus(value: unknown): value is TaskRunStatus {
   return (
     typeof value === "string" &&
     TaskRunStatusValues.includes(value as TaskRunStatus)
+  );
+}
+
+function matchesWireTaskSettlement(value: unknown): value is TaskSettlement {
+  return (
+    wireObject(value, ["id", "state"]) &&
+    Object.hasOwn(value, "id") &&
+    typeof value["id"] === "string" &&
+    Object.hasOwn(value, "state") &&
+    matchesWireTaskState(value["state"])
   );
 }
 
@@ -418,6 +767,90 @@ function matchesWireUnitRef(value: unknown): value is UnitRef {
   );
 }
 
+function matchesWireUse(value: unknown): value is Use {
+  return (
+    wireObject(value, [
+      "id",
+      "parentId",
+      "executionId",
+      "instances",
+      "hostRelease",
+      "realmExit",
+    ]) &&
+    Object.hasOwn(value, "id") &&
+    typeof value["id"] === "string" &&
+    (!Object.hasOwn(value, "parentId") ||
+      typeof value["parentId"] === "string") &&
+    (!Object.hasOwn(value, "executionId") ||
+      typeof value["executionId"] === "string") &&
+    Object.hasOwn(value, "instances") &&
+    wireArray(
+      value["instances"],
+      (item: unknown) => typeof item === "string",
+    ) &&
+    (!Object.hasOwn(value, "hostRelease") ||
+      matchesWireReleaseProof(value["hostRelease"])) &&
+    (!Object.hasOwn(value, "realmExit") || matchesWireExit(value["realmExit"]))
+  );
+}
+
+function matchesWireUseConflict(value: unknown): value is UseConflict {
+  return (
+    wireObject(value, ["id", "dependency", "binding"]) &&
+    Object.hasOwn(value, "id") &&
+    typeof value["id"] === "string" &&
+    Object.hasOwn(value, "dependency") &&
+    matchesWireReleaseRef(value["dependency"]) &&
+    Object.hasOwn(value, "binding") &&
+    matchesWireBindingSnapshot(value["binding"])
+  );
+}
+
+function matchesWireView(value: unknown): value is View {
+  return (
+    wireObject(value, [
+      "installation",
+      "expectedRelease",
+      "useConflict",
+      "retainedConflict",
+      "importFailure",
+      "instances",
+      "retained",
+      "executions",
+      "uses",
+      "errors",
+    ]) &&
+    Object.hasOwn(value, "installation") &&
+    matchesWireInstallationID(value["installation"]) &&
+    (!Object.hasOwn(value, "expectedRelease") ||
+      matchesWireDigest(value["expectedRelease"])) &&
+    (!Object.hasOwn(value, "useConflict") ||
+      matchesWireUseConflict(value["useConflict"])) &&
+    (!Object.hasOwn(value, "retainedConflict") ||
+      matchesWireRetainedDependency(value["retainedConflict"])) &&
+    (!Object.hasOwn(value, "importFailure") ||
+      matchesWireImportFailure(value["importFailure"])) &&
+    (!Object.hasOwn(value, "instances") ||
+      wireArray(value["instances"], (item: unknown) =>
+        matchesWireInstance(item),
+      )) &&
+    (!Object.hasOwn(value, "retained") ||
+      wireArray(value["retained"], (item: unknown) =>
+        matchesWireRetainedDependency(item),
+      )) &&
+    (!Object.hasOwn(value, "executions") ||
+      wireArray(value["executions"], (item: unknown) =>
+        matchesWireExecution(item),
+      )) &&
+    (!Object.hasOwn(value, "uses") ||
+      wireArray(value["uses"], (item: unknown) => matchesWireUse(item))) &&
+    (!Object.hasOwn(value, "errors") ||
+      wireArray(value["errors"], (item: unknown) =>
+        matchesWireObservationError(item),
+      ))
+  );
+}
+
 function matchesWireapiFailure(value: unknown): value is apiFailure {
   return (
     wireObject(value, ["code", "error", "task"]) &&
@@ -434,7 +867,9 @@ export interface HTTPInputs {
   readonly run: TaskRequest;
   readonly task: TaskRequest;
   readonly cancel: TaskRequest;
-  readonly replaceConverter: ConverterRequest;
+  readonly beginConverterUpdate: ConverterUpdateRequest;
+  readonly converterUpdate: ConverterUpdateKey;
+  readonly continueConverterUpdate: ConverterUpdateKey;
   readonly theme: void;
   readonly contracts: void;
   readonly openRealm: OpenRealmRequest;
@@ -449,7 +884,9 @@ export interface HTTPOutputs {
   readonly run: TaskView;
   readonly task: TaskView;
   readonly cancel: void;
-  readonly replaceConverter: void;
+  readonly beginConverterUpdate: ConverterUpdateView;
+  readonly converterUpdate: ConverterUpdateView;
+  readonly continueConverterUpdate: ConverterUpdateView;
   readonly theme: ThemeView;
   readonly contracts: ContractsView;
   readonly openRealm: Credentials;
@@ -464,7 +901,21 @@ export const httpOperations = {
   ["run"]: { method: "POST", path: "/api/run", status: 200 },
   ["task"]: { method: "GET", path: "/api/tasks", status: 200 },
   ["cancel"]: { method: "POST", path: "/api/cancel", status: 200 },
-  ["replaceConverter"]: { method: "POST", path: "/api/converter", status: 200 },
+  ["beginConverterUpdate"]: {
+    method: "POST",
+    path: "/api/converter/updates",
+    status: 200,
+  },
+  ["converterUpdate"]: {
+    method: "GET",
+    path: "/api/converter/updates",
+    status: 200,
+  },
+  ["continueConverterUpdate"]: {
+    method: "POST",
+    path: "/api/converter/updates/continue",
+    status: 200,
+  },
   ["theme"]: { method: "GET", path: "/api/theme", status: 200 },
   ["contracts"]: { method: "GET", path: "/api/contracts", status: 200 },
   ["openRealm"]: { method: "POST", path: "/api/realm/open", status: 200 },
@@ -483,7 +934,11 @@ const httpInputs = {
   ["run"]: (value: unknown) => matchesWireTaskRequest(value),
   ["task"]: (value: unknown) => matchesWireTaskRequest(value),
   ["cancel"]: (value: unknown) => matchesWireTaskRequest(value),
-  ["replaceConverter"]: (value: unknown) => matchesWireConverterRequest(value),
+  ["beginConverterUpdate"]: (value: unknown) =>
+    matchesWireConverterUpdateRequest(value),
+  ["converterUpdate"]: (value: unknown) => matchesWireConverterUpdateKey(value),
+  ["continueConverterUpdate"]: (value: unknown) =>
+    matchesWireConverterUpdateKey(value),
   ["theme"]: (value: unknown) => value === undefined,
   ["contracts"]: (value: unknown) => value === undefined,
   ["openRealm"]: (value: unknown) => matchesWireOpenRealmRequest(value),
@@ -513,9 +968,20 @@ const httpOutputs = {
     if (!(value === null)) throw new TypeError("invalid application response");
     return undefined;
   },
-  ["replaceConverter"]: (value: unknown) => {
-    if (!(value === null)) throw new TypeError("invalid application response");
-    return undefined;
+  ["beginConverterUpdate"]: (value: unknown) => {
+    if (!matchesWireConverterUpdateView(value))
+      throw new TypeError("invalid application response");
+    return value;
+  },
+  ["converterUpdate"]: (value: unknown) => {
+    if (!matchesWireConverterUpdateView(value))
+      throw new TypeError("invalid application response");
+    return value;
+  },
+  ["continueConverterUpdate"]: (value: unknown) => {
+    if (!matchesWireConverterUpdateView(value))
+      throw new TypeError("invalid application response");
+    return value;
   },
   ["theme"]: (value: unknown) => {
     if (!matchesWireThemeView(value))
@@ -575,74 +1041,130 @@ export function decodeHTTPOutput<K extends keyof HTTPOutputs>(
 }
 
 export interface WireValues {
+  readonly AttemptState: AttemptState;
   readonly Authority: Authority;
   readonly BindingSnapshot: BindingSnapshot;
+  readonly CloseFailure: CloseFailure;
+  readonly CloseOutcome: CloseOutcome;
+  readonly CommitState: CommitState;
   readonly ContractKind: ContractKind;
   readonly ContractMode: ContractMode;
   readonly ContractRef: ContractRef;
   readonly ContractsView: ContractsView;
   readonly Converted: Converted;
-  readonly ConverterRequest: ConverterRequest;
+  readonly ConverterReadiness: ConverterReadiness;
+  readonly ConverterRevision: ConverterRevision;
+  readonly ConverterUpdateKey: ConverterUpdateKey;
+  readonly ConverterUpdatePhase: ConverterUpdatePhase;
+  readonly ConverterUpdateRequest: ConverterUpdateRequest;
+  readonly ConverterUpdateView: ConverterUpdateView;
   readonly Credentials: Credentials;
   readonly Diagnostic: Diagnostic;
   readonly Digest: Digest;
   readonly DocumentRef: DocumentRef;
+  readonly Execution: Execution;
+  readonly Exit: Exit;
   readonly ExportRef: ExportRef;
   readonly ImportBinding: ImportBinding;
+  readonly ImportDeclaration: ImportDeclaration;
+  readonly ImportFailure: ImportFailure;
   readonly InstallationID: InstallationID;
+  readonly Instance: Instance;
+  readonly InstanceState: InstanceState;
+  readonly ObservationError: ObservationError;
   readonly OpenRealmRequest: OpenRealmRequest;
   readonly PreviewMetadata: PreviewMetadata;
+  readonly Profile: Profile;
   readonly PublicationView: PublicationView;
   readonly QueueRequest: QueueRequest;
   readonly Realm: Realm;
+  readonly RealmID: RealmID;
+  readonly RecordedProof: RecordedProof;
+  readonly ReleaseProof: ReleaseProof;
+  readonly ReleaseRef: ReleaseRef;
   readonly ResumeRealmRequest: ResumeRealmRequest;
+  readonly RetainedDependency: RetainedDependency;
   readonly SealRealmRequest: SealRealmRequest;
+  readonly Source: Source;
   readonly SubmissionView: SubmissionView;
   readonly TaskRequest: TaskRequest;
   readonly TaskResultView: TaskResultView;
+  readonly TaskRetention: TaskRetention;
   readonly TaskRunStatus: TaskRunStatus;
+  readonly TaskSettlement: TaskSettlement;
   readonly TaskState: TaskState;
   readonly TaskView: TaskView;
   readonly ThemeView: ThemeView;
   readonly UnitBinding: UnitBinding;
   readonly UnitID: UnitID;
   readonly UnitRef: UnitRef;
+  readonly Use: Use;
+  readonly UseConflict: UseConflict;
+  readonly View: View;
   readonly apiFailure: apiFailure;
 }
 
 const wireValues = {
+  ["AttemptState"]: matchesWireAttemptState,
   ["Authority"]: matchesWireAuthority,
   ["BindingSnapshot"]: matchesWireBindingSnapshot,
+  ["CloseFailure"]: matchesWireCloseFailure,
+  ["CloseOutcome"]: matchesWireCloseOutcome,
+  ["CommitState"]: matchesWireCommitState,
   ["ContractKind"]: matchesWireContractKind,
   ["ContractMode"]: matchesWireContractMode,
   ["ContractRef"]: matchesWireContractRef,
   ["ContractsView"]: matchesWireContractsView,
   ["Converted"]: matchesWireConverted,
-  ["ConverterRequest"]: matchesWireConverterRequest,
+  ["ConverterReadiness"]: matchesWireConverterReadiness,
+  ["ConverterRevision"]: matchesWireConverterRevision,
+  ["ConverterUpdateKey"]: matchesWireConverterUpdateKey,
+  ["ConverterUpdatePhase"]: matchesWireConverterUpdatePhase,
+  ["ConverterUpdateRequest"]: matchesWireConverterUpdateRequest,
+  ["ConverterUpdateView"]: matchesWireConverterUpdateView,
   ["Credentials"]: matchesWireCredentials,
   ["Diagnostic"]: matchesWireDiagnostic,
   ["Digest"]: matchesWireDigest,
   ["DocumentRef"]: matchesWireDocumentRef,
+  ["Execution"]: matchesWireExecution,
+  ["Exit"]: matchesWireExit,
   ["ExportRef"]: matchesWireExportRef,
   ["ImportBinding"]: matchesWireImportBinding,
+  ["ImportDeclaration"]: matchesWireImportDeclaration,
+  ["ImportFailure"]: matchesWireImportFailure,
   ["InstallationID"]: matchesWireInstallationID,
+  ["Instance"]: matchesWireInstance,
+  ["InstanceState"]: matchesWireInstanceState,
+  ["ObservationError"]: matchesWireObservationError,
   ["OpenRealmRequest"]: matchesWireOpenRealmRequest,
   ["PreviewMetadata"]: matchesWirePreviewMetadata,
+  ["Profile"]: matchesWireProfile,
   ["PublicationView"]: matchesWirePublicationView,
   ["QueueRequest"]: matchesWireQueueRequest,
   ["Realm"]: matchesWireRealm,
+  ["RealmID"]: matchesWireRealmID,
+  ["RecordedProof"]: matchesWireRecordedProof,
+  ["ReleaseProof"]: matchesWireReleaseProof,
+  ["ReleaseRef"]: matchesWireReleaseRef,
   ["ResumeRealmRequest"]: matchesWireResumeRealmRequest,
+  ["RetainedDependency"]: matchesWireRetainedDependency,
   ["SealRealmRequest"]: matchesWireSealRealmRequest,
+  ["Source"]: matchesWireSource,
   ["SubmissionView"]: matchesWireSubmissionView,
   ["TaskRequest"]: matchesWireTaskRequest,
   ["TaskResultView"]: matchesWireTaskResultView,
+  ["TaskRetention"]: matchesWireTaskRetention,
   ["TaskRunStatus"]: matchesWireTaskRunStatus,
+  ["TaskSettlement"]: matchesWireTaskSettlement,
   ["TaskState"]: matchesWireTaskState,
   ["TaskView"]: matchesWireTaskView,
   ["ThemeView"]: matchesWireThemeView,
   ["UnitBinding"]: matchesWireUnitBinding,
   ["UnitID"]: matchesWireUnitID,
   ["UnitRef"]: matchesWireUnitRef,
+  ["Use"]: matchesWireUse,
+  ["UseConflict"]: matchesWireUseConflict,
+  ["View"]: matchesWireView,
   ["apiFailure"]: matchesWireapiFailure,
 } as const;
 
@@ -655,6 +1177,8 @@ export function decodeWireValue<K extends keyof WireValues>(
   return value as WireValues[K];
 }
 
+export type AttemptState = string;
+
 export interface Authority {
   readonly id: string;
   readonly epoch: string;
@@ -666,6 +1190,22 @@ export interface BindingSnapshot {
   readonly units: readonly UnitBinding[];
   readonly selection?: Digest;
 }
+
+export interface CloseFailure {
+  readonly resource: string;
+  readonly detail: string;
+}
+
+export interface CloseOutcome {
+  readonly id: import("@frame/sdk/json").JSONNumber;
+  readonly released: boolean;
+  readonly pending: readonly string[];
+  readonly activeWork: import("@frame/sdk/json").JSONNumber;
+  readonly failures: readonly CloseFailure[];
+  readonly omittedFailures: import("@frame/sdk/json").JSONNumber;
+}
+
+export type CommitState = string;
 
 export const ContractKindValues = ["service", "point", "event"] as const;
 export type ContractKind = (typeof ContractKindValues)[number];
@@ -691,8 +1231,49 @@ export interface Converted {
   readonly title: string;
 }
 
-export interface ConverterRequest {
-  readonly version: string;
+export interface ConverterReadiness {
+  readonly source: DocumentRef;
+  readonly title: string;
+  readonly diagnostics: readonly Diagnostic[];
+}
+
+export const ConverterRevisionValues = ["1", "2"] as const;
+export type ConverterRevision = (typeof ConverterRevisionValues)[number];
+
+export interface ConverterUpdateKey {
+  readonly id: string;
+}
+
+export const ConverterUpdatePhaseValues = [
+  "applying",
+  "blocked",
+  "retiring",
+  "checking",
+  "ready",
+  "failed",
+] as const;
+export type ConverterUpdatePhase = (typeof ConverterUpdatePhaseValues)[number];
+
+export interface ConverterUpdateRequest {
+  readonly id: string;
+  readonly revision: ConverterRevision;
+  readonly path: string;
+}
+
+export interface ConverterUpdateView {
+  readonly id: string;
+  readonly revision: ConverterRevision;
+  readonly release: Digest;
+  readonly observedAt: string;
+  readonly phase: ConverterUpdatePhase;
+  readonly commit?: CommitState;
+  readonly originalInstances?: readonly string[];
+  readonly retiredInstances?: readonly string[];
+  readonly blockingTasks?: readonly TaskRetention[];
+  readonly taskSettlements?: readonly TaskSettlement[];
+  readonly diagnostics: View;
+  readonly readiness?: ConverterReadiness;
+  readonly failure?: string;
 }
 
 export interface Credentials {
@@ -715,6 +1296,22 @@ export interface DocumentRef {
   readonly revision: Digest;
 }
 
+export interface Execution {
+  readonly id: string;
+  readonly generation: import("@frame/sdk/json").JSONNumber;
+  readonly source: UnitRef;
+  readonly realm: string;
+  readonly profile: Profile;
+  readonly state: AttemptState;
+  readonly recordedProofs?: readonly RecordedProof[];
+  readonly exit?: Exit;
+}
+
+export interface Exit {
+  readonly id: string;
+  readonly kind: string;
+}
+
 export interface ExportRef {
   readonly installationId: InstallationID;
   readonly release: Digest;
@@ -730,7 +1327,38 @@ export interface ImportBinding {
   readonly providers: readonly ExportRef[];
 }
 
+export interface ImportDeclaration {
+  readonly slot: string;
+  readonly contract: ContractRef;
+  readonly optional: boolean;
+}
+
+export interface ImportFailure {
+  readonly consumer: UnitRef;
+  readonly import: ImportDeclaration;
+  readonly providers: readonly ExportRef[];
+}
+
 export type InstallationID = string;
+
+export interface Instance {
+  readonly id: string;
+  readonly generation: import("@frame/sdk/json").JSONNumber;
+  readonly source: UnitRef;
+  readonly realm?: RealmID;
+  readonly state: InstanceState;
+  readonly consumerInstances?: readonly string[];
+  readonly uses?: readonly string[];
+  readonly close?: CloseOutcome;
+  readonly failure?: string;
+}
+
+export type InstanceState = string;
+
+export interface ObservationError {
+  readonly source: Source;
+  readonly detail: string;
+}
 
 export interface OpenRealmRequest {
   readonly operationId: string;
@@ -741,6 +1369,8 @@ export interface PreviewMetadata {
   readonly format: string;
   readonly priority: import("@frame/sdk/json").JSONNumber;
 }
+
+export type Profile = string;
 
 export interface PublicationView {
   readonly digest: Digest;
@@ -759,14 +1389,37 @@ export interface Realm {
   readonly epoch: string;
 }
 
+export type RealmID = string;
+
+export interface RecordedProof {
+  readonly scope: string;
+  readonly id: string;
+}
+
+export interface ReleaseProof {
+  readonly closeId: import("@frame/sdk/json").JSONNumber;
+}
+
+export interface ReleaseRef {
+  readonly installationId: InstallationID;
+  readonly release: Digest;
+}
+
 export interface ResumeRealmRequest {
   readonly realm: Realm;
   readonly resumeToken: string;
 }
 
+export interface RetainedDependency {
+  readonly ownerId: string;
+  readonly dependency: ReleaseRef;
+}
+
 export interface SealRealmRequest {
   readonly token: string;
 }
+
+export type Source = string;
 
 export interface SubmissionView {
   readonly store: string;
@@ -784,12 +1437,24 @@ export interface TaskResultView {
   readonly publication?: PublicationView;
 }
 
+export interface TaskRetention {
+  readonly id: string;
+  readonly state: TaskState;
+  readonly dependency: ReleaseRef;
+  readonly runStatus?: TaskRunStatus;
+}
+
 export const TaskRunStatusValues = [
   "active",
   "settlement_pending",
   "outcome_unknown",
 ] as const;
 export type TaskRunStatus = (typeof TaskRunStatusValues)[number];
+
+export interface TaskSettlement {
+  readonly id: string;
+  readonly state: TaskState;
+}
 
 export const TaskStateValues = [
   "queued",
@@ -829,6 +1494,34 @@ export interface UnitRef {
   readonly installationId: InstallationID;
   readonly release: Digest;
   readonly unitId: UnitID;
+}
+
+export interface Use {
+  readonly id: string;
+  readonly parentId?: string;
+  readonly executionId?: string;
+  readonly instances: readonly string[];
+  readonly hostRelease?: ReleaseProof;
+  readonly realmExit?: Exit;
+}
+
+export interface UseConflict {
+  readonly id: string;
+  readonly dependency: ReleaseRef;
+  readonly binding: BindingSnapshot;
+}
+
+export interface View {
+  readonly installation: InstallationID;
+  readonly expectedRelease?: Digest;
+  readonly useConflict?: UseConflict;
+  readonly retainedConflict?: RetainedDependency;
+  readonly importFailure?: ImportFailure;
+  readonly instances?: readonly Instance[];
+  readonly retained?: readonly RetainedDependency[];
+  readonly executions?: readonly Execution[];
+  readonly uses?: readonly Use[];
+  readonly errors?: readonly ObservationError[];
 }
 
 export interface apiFailure {

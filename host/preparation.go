@@ -21,19 +21,35 @@ const (
 // needed to execute preparation. Its conclusion also ends an abandoned plan.
 // The channel only wakes waiters and cannot authorize serving.
 type unitPreparation struct {
-	status  preparationStatus
-	failure error
-	reads   []bindingRead
-	work    frame.Work
-	done    chan struct{}
+	status    preparationStatus
+	failure   error
+	reads     []bindingRead
+	grant     ScopeGrant
+	stopGrant func()
+	work      frame.Work
+	done      chan struct{}
 }
 
-func newUnitPreparation(lifetime frame.Lifetime, source UnitRef, reads []bindingRead) (unitPreparation, error) {
-	work, err := lifetime.Enter(lifetime.Context())
+func newUnitPreparation(lifetime frame.Lifetime, source UnitRef, reads []bindingRead, grant ScopeGrant) (unitPreparation, error) {
+	ctx := lifetime.Context()
+	var stopGrant func()
+	if grant.Valid() {
+		scoped, cancel := context.WithCancelCause(ctx)
+		stop := context.AfterFunc(grant.context, func() { cancel(ErrFenced) })
+		stopGrant = func() {
+			stop()
+			cancel(frame.ErrClosed)
+		}
+		ctx = scoped
+	}
+	work, err := lifetime.Enter(ctx)
 	if err != nil {
+		if stopGrant != nil {
+			stopGrant()
+		}
 		return unitPreparation{}, err
 	}
-	preparation := unitPreparation{status: preparationPending, work: work, done: make(chan struct{})}
+	preparation := unitPreparation{status: preparationPending, grant: grant, stopGrant: stopGrant, work: work, done: make(chan struct{})}
 	for _, read := range reads {
 		if read.unit == source {
 			preparation.reads = append(preparation.reads, read)
@@ -47,6 +63,11 @@ func (p *unitPreparation) complete(failure error) {
 		panic("host: preparation already completed")
 	}
 	p.reads = nil
+	p.grant = ScopeGrant{}
+	if p.stopGrant != nil {
+		p.stopGrant()
+		p.stopGrant = nil
+	}
 	p.failure = failure
 	if failure == nil {
 		p.status = preparationReady
@@ -110,7 +131,7 @@ func (i *unitInstance) prepareUnit() error {
 	if err != nil {
 		return err
 	}
-	return i.publishPrepared(exports, activate)
+	return i.publishPrepared(work.Context(), exports, activate)
 }
 
 // setupFuncLocked returns the native setup or the registered driver for the
@@ -171,22 +192,22 @@ func (i *unitInstance) validateImportsLocked() error {
 	return nil
 }
 
-func (i *unitInstance) publishPrepared(exports []ExportValue, activate func(context.Context) error) error {
+func (i *unitInstance) publishPrepared(ctx context.Context, exports []ExportValue, activate func(context.Context) error) error {
 	h := i.host
-	publications, err := h.prepareSetupExports(i.lifetime.Context(), i, exports)
+	publications, err := h.prepareSetupExports(ctx, i, exports)
 	if err != nil {
 		return err
 	}
 	if activate != nil {
-		err = i.validateCurrent(i.lifetime.Context())
+		err = i.validateCurrent(ctx)
 		if err == nil {
-			err = activate(i.lifetime.Context())
+			err = activate(ctx)
 		}
 		if err != nil {
 			return err
 		}
 	}
-	return h.admission.Admit(i.lifetime.Context(), func(context.Context) error {
+	return h.admission.Admit(ctx, func(context.Context) error {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		return i.publishSetupLocked(publications)

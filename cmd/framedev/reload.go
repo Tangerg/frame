@@ -10,6 +10,7 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/internal/retirement"
 	"github.com/Tangerg/frame/value"
 )
 
@@ -80,7 +81,7 @@ func (o *reloadOperation) snapshot() reloadView {
 	o.mu.Unlock()
 	view.OriginalInstances = slices.Clone(view.OriginalInstances)
 	if view.Complete {
-		view.Error = diagnosticText(o.err)
+		view.Error = retirement.Detail(o.err)
 	}
 	return view
 }

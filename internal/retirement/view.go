@@ -1,0 +1,207 @@
+package retirement
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/Tangerg/frame"
+	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/sqlite"
+	"github.com/Tangerg/frame/value"
+)
+
+type View struct {
+	Installation     framehost.InstallationID       `json:"installation"`
+	ExpectedRelease  value.Digest                   `json:"expectedRelease,omitzero"`
+	UseConflict      *UseConflict                   `json:"useConflict,omitempty"`
+	RetainedConflict *framehost.RetainedDependency  `json:"retainedConflict,omitempty"`
+	ImportFailure    *ImportFailure                 `json:"importFailure,omitempty"`
+	Instances        []Instance                     `json:"instances,omitempty"`
+	Retained         []framehost.RetainedDependency `json:"retained,omitempty"`
+	Executions       []Execution                    `json:"executions,omitempty"`
+	Uses             []Use                          `json:"uses,omitempty"`
+	Errors           []ObservationError             `json:"errors,omitempty"`
+}
+
+type UseConflict struct {
+	ID         string                    `json:"id"`
+	Dependency framehost.ReleaseRef      `json:"dependency"`
+	Binding    framehost.BindingSnapshot `json:"binding"`
+}
+
+type Instance struct {
+	ID                string                  `json:"id"`
+	Generation        uint64                  `json:"generation"`
+	Source            framehost.UnitRef       `json:"source"`
+	Realm             framehost.RealmID       `json:"realm,omitempty"`
+	State             framehost.InstanceState `json:"state"`
+	ConsumerInstances []string                `json:"consumerInstances,omitempty"`
+	Uses              []string                `json:"uses,omitempty"`
+	Close             *frame.CloseOutcome     `json:"close,omitempty"`
+	Failure           string                  `json:"failure,omitempty"`
+}
+
+type ImportFailure struct {
+	Consumer  framehost.UnitRef           `json:"consumer"`
+	Import    framehost.ImportDeclaration `json:"import"`
+	Providers []framehost.ExportRef       `json:"providers"`
+}
+
+type Execution struct {
+	ID             string              `json:"id"`
+	Generation     uint64              `json:"generation"`
+	Source         framehost.UnitRef   `json:"source"`
+	Realm          string              `json:"realm"`
+	Profile        framehost.Profile   `json:"profile"`
+	State          sqlite.AttemptState `json:"state"`
+	RecordedProofs []RecordedProof     `json:"recordedProofs,omitempty"`
+	Exit           *Exit               `json:"exit,omitempty"`
+}
+
+type RecordedProof struct {
+	Scope string `json:"scope"`
+	ID    string `json:"id"`
+}
+
+type Exit struct {
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+}
+
+type Use struct {
+	ID          string              `json:"id"`
+	ParentID    string              `json:"parentId,omitempty"`
+	ExecutionID string              `json:"executionId,omitempty"`
+	Instances   []string            `json:"instances"`
+	HostRelease *frame.ReleaseProof `json:"hostRelease,omitempty"`
+	RealmExit   *Exit               `json:"realmExit,omitempty"`
+}
+
+type Source string
+
+const (
+	RetentionSource  Source = "retention"
+	ProtectionSource Source = "protection"
+)
+
+type ObservationError struct {
+	Source Source `json:"source"`
+	Detail string `json:"detail"`
+}
+
+type Subject struct {
+	Expected          framehost.ReleaseRef
+	OriginalInstances []string
+	Realms            []framehost.RealmID
+	Refusal           error
+}
+
+func Observe(ctx context.Context, h framehost.Host, store sqlite.Store, subject Subject) View {
+	view := View{Installation: subject.Expected.InstallationID, ExpectedRelease: subject.Expected.Release}
+	view.observeRefusal(subject.Refusal)
+	realms := make(map[framehost.RealmID]bool, len(subject.Realms))
+	for _, realm := range subject.Realms {
+		realms[realm] = true
+	}
+	ids := view.observeInstances(h.Observations(), subject.OriginalInstances, realms)
+	held, err := h.Admission().Retained(ctx, subject.Expected.InstallationID)
+	view.Retained = held
+	if err != nil {
+		view.Errors = append(view.Errors, ObservationError{RetentionSource, Detail(err)})
+	}
+	protection, err := store.ObserveProtection(ctx)
+	if err != nil {
+		view.Errors = append(view.Errors, ObservationError{ProtectionSource, Detail(err)})
+	} else {
+		view.observeProtection(protection, ids, realms)
+	}
+	return view
+}
+
+func (s *View) observeRefusal(err error) {
+	if use, found := errors.AsType[*framehost.InstallationUseConflict](err); found {
+		s.UseConflict = &UseConflict{use.UseID(), use.Dependency(), use.Binding()}
+	}
+	if business, found := errors.AsType[*framehost.RetainedDependencyConflict](err); found {
+		s.RetainedConflict = new(business.Retention())
+	}
+	if binding, found := errors.AsType[framehost.ImportFailure](err); found {
+		s.ImportFailure = &ImportFailure{binding.Consumer(), binding.Import(), binding.Providers()}
+	}
+}
+
+func (s *View) observeInstances(observations []framehost.InstanceObservation, originals []string, realms map[framehost.RealmID]bool) map[string]bool {
+	ids := make(map[string]bool)
+	byID := make(map[string]framehost.InstanceObservation, len(observations))
+	pending := slices.Clone(originals)
+	for _, observed := range observations {
+		byID[observed.ID] = observed
+		if realms[observed.Realm] ||
+			(observed.Source.InstallationID == s.Installation && observed.Source.Release == s.ExpectedRelease) {
+			pending = append(pending, observed.ID)
+		}
+	}
+	for index := 0; index < len(pending); index++ {
+		id := pending[index]
+		if !ids[id] {
+			ids[id] = true
+			pending = append(pending, byID[id].ConsumerInstances...)
+		}
+	}
+	for _, observed := range observations {
+		if ids[observed.ID] {
+			s.Instances = append(s.Instances, Instance{
+				ID: observed.ID, Generation: observed.Generation, Source: observed.Source, Realm: observed.Realm,
+				State: observed.State, ConsumerInstances: observed.ConsumerInstances, Uses: observed.Uses,
+				Close: observed.Close, Failure: Detail(observed.Failure),
+			})
+		}
+	}
+	return ids
+}
+
+func (s *View) observeProtection(observation sqlite.ProtectionObservation, ids map[string]bool, realms map[framehost.RealmID]bool) {
+	proofs := make(map[string][]RecordedProof)
+	for _, proof := range observation.Proofs {
+		proofs[proof.AttemptID] = append(proofs[proof.AttemptID], RecordedProof{Scope: proof.Scope, ID: proof.ProofID})
+	}
+	for _, record := range observation.Attempts {
+		attempt := record.Attempt
+		if !ids[attempt.ID] && !realms[framehost.RealmID(attempt.Realm)] {
+			continue
+		}
+		ids[attempt.ID] = true
+		s.Executions = append(s.Executions, Execution{
+			ID: attempt.ID, Generation: attempt.Generation, Source: attempt.Source, Realm: attempt.Realm,
+			Profile: attempt.Profile, State: record.State, RecordedProofs: proofs[attempt.ID], Exit: executionExit(record.Proof),
+		})
+	}
+	for _, record := range observation.Uses {
+		approval := record.Approval
+		if !ids[approval.ExecutionID] && !slices.ContainsFunc(approval.Instances, func(id string) bool { return ids[id] }) &&
+			(s.UseConflict == nil || s.UseConflict.ID != approval.ID) {
+			continue
+		}
+		use := Use{ID: approval.ID, ParentID: approval.ParentID, ExecutionID: approval.ExecutionID, Instances: approval.Instances}
+		if record.Proof != nil {
+			use.HostRelease, use.RealmExit = record.Proof.Host, executionExit(record.Proof.Realm)
+		}
+		s.Uses = append(s.Uses, use)
+	}
+}
+
+func executionExit(proof *sqlite.ExitProof) *Exit {
+	if proof == nil {
+		return nil
+	}
+	return &Exit{ID: proof.ExitID, Kind: proof.Kind}
+}
+
+func Detail(err error) string {
+	if err == nil {
+		return ""
+	}
+	return frame.BoundedDiagnostic(fmt.Sprint(err))
+}

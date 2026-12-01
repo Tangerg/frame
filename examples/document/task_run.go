@@ -139,19 +139,27 @@ func (r *taskRun) release() {
 	r.work.Finish()
 }
 
-func (r *taskRun) project(task *Task) error {
-	r.mu.Lock()
-	exited, conclusion := r.exited(), r.conclusion
-	r.mu.Unlock()
-	task.RunStatus = TaskRunActive
-	if !exited {
-		return nil
+func (r *taskRun) observation() (TaskRunStatus, *taskConclusion) {
+	if r == nil {
+		return TaskOutcomeUnknown, nil
 	}
-	task.RunStatus = TaskOutcomeUnknown
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.exited() {
+		return TaskRunActive, nil
+	}
+	if r.conclusion == nil {
+		return TaskOutcomeUnknown, nil
+	}
+	return TaskSettlementPending, r.conclusion
+}
+
+func (r *taskRun) project(task *Task) error {
+	status, conclusion := r.observation()
+	task.RunStatus = status
 	if conclusion == nil {
 		return nil
 	}
-	task.RunStatus = TaskSettlementPending
 	task.Failure = conclusion.failure
 	if len(conclusion.payload) != 0 {
 		return json.Unmarshal(conclusion.payload, &task.Result)

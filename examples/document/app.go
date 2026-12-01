@@ -46,6 +46,7 @@ type App struct {
 	recoveryMu sync.Mutex
 	mu         sync.Mutex
 	runs       map[string]*taskRun
+	update     *converterUpdate
 }
 
 func Open(ctx context.Context, config Config) (_ *App, err error) {
@@ -301,20 +302,6 @@ func (a *App) plan(ctx context.Context) (framehost.BindingPlan, error) {
 		return framehost.BindingPlan{}, err
 	}
 	return framehost.Capture(snapshot, converter.Ref(), validation.Ref())
-}
-
-func (a *App) ReplaceConverter(ctx context.Context, version string) ([]string, error) {
-	expected, ok := a.Host.Installation(converterInstallationID)
-	if !ok {
-		return nil, framehost.ErrUnavailable
-	}
-	plugin, err := a.native.converter(version)
-	if err != nil {
-		return nil, err
-	}
-	return a.Host.Update(ctx, expected, framehost.InstallationConfig{
-		ID: expected.ID, Plugin: plugin, Configuration: expected.Configuration, Enabled: expected.Enabled,
-	})
 }
 
 func (a *App) Theme(ctx context.Context) (string, error) {

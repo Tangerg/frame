@@ -37,6 +37,10 @@ func (state TaskState) terminal() bool {
 	return state == Completed || state == Failed || state == Cancelled
 }
 
+func (state TaskState) awaitingRunSettlement() bool {
+	return state == Unsettled || state == Publishing
+}
+
 func (TaskState) JSONSchemaEnum() []string {
 	return []string{string(Queued), string(Unsettled), string(Publishing), string(Completed), string(Failed), string(Cancelled)}
 }
@@ -85,32 +89,52 @@ func taskSchema() sqlite.OwnerSchema {
 	}
 	taskTable := fmt.Sprintf(`CREATE TABLE document_tasks (id TEXT PRIMARY KEY,admission_sequence INTEGER NOT NULL UNIQUE,definition BLOB NOT NULL,state TEXT NOT NULL CHECK(state IN (%s)),run_epoch INTEGER NOT NULL DEFAULT 0,result BLOB,failure TEXT NOT NULL DEFAULT '')`, strings.Join(states, ","))
 	return sqlite.OwnerSchema{ID: taskOwnerID, Statements: []string{taskTable, `CREATE TABLE document_bootstrap (singleton INTEGER PRIMARY KEY CHECK(singleton=1))`}, References: func(ctx context.Context, tx sqlite.Reader, id framehost.InstallationID) ([]value.Digest, error) {
-		rows, err := tx.QueryContext(ctx, `SELECT definition FROM document_tasks WHERE state IN (?,?,?)`, Queued, Unsettled, Publishing)
+		tasks, err := retainedTasks(ctx, tx, id)
 		if err != nil {
 			return nil, err
 		}
-		defer rows.Close()
-		var releases []value.Digest
-		for rows.Next() {
-			var encoded []byte
-			if err := rows.Scan(&encoded); err != nil {
-				return nil, err
-			}
-			var definition TaskDefinition
-			if err := json.Unmarshal(encoded, &definition); err != nil {
-				return nil, err
-			}
-			if err := definition.Binding.Validate(); err != nil {
-				return nil, err
-			}
-			for _, dependency := range definition.Binding.Dependencies() {
-				if dependency.InstallationID == id {
-					releases = append(releases, dependency.Release)
-				}
+		releases := make([]value.Digest, 0, len(tasks))
+		for _, task := range tasks {
+			releases = append(releases, task.Dependency.Release)
+		}
+		return releases, nil
+	}}
+}
+
+type TaskRetention struct {
+	ID         string               `json:"id"`
+	State      TaskState            `json:"state"`
+	Dependency framehost.ReleaseRef `json:"dependency"`
+	RunStatus  TaskRunStatus        `json:"runStatus,omitempty"`
+}
+
+func retainedTasks(ctx context.Context, tx sqlite.Reader, id framehost.InstallationID) ([]TaskRetention, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT state,definition FROM document_tasks WHERE state IN (?,?,?) ORDER BY id`, Queued, Unsettled, Publishing)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var tasks []TaskRetention
+	for rows.Next() {
+		var encoded []byte
+		var state TaskState
+		if err := rows.Scan(&state, &encoded); err != nil {
+			return nil, err
+		}
+		var definition TaskDefinition
+		if err := json.Unmarshal(encoded, &definition); err != nil {
+			return nil, err
+		}
+		if err := definition.Binding.Validate(); err != nil {
+			return nil, err
+		}
+		for _, dependency := range definition.Binding.Dependencies() {
+			if dependency.InstallationID == id {
+				tasks = append(tasks, TaskRetention{ID: definition.ID, State: state, Dependency: dependency})
 			}
 		}
-		return releases, rows.Err()
-	}}
+	}
+	return tasks, rows.Err()
 }
 
 func (a *App) Reference(ctx context.Context, path string) (DocumentRef, error) {
@@ -141,6 +165,9 @@ func (a *App) Reference(ctx context.Context, path string) (DocumentRef, error) {
 func (a *App) captureTask(ctx context.Context, id string, source DocumentRef) (taskCapture, error) {
 	if framehost.InstallationID(id).Validate() != nil || !fs.ValidPath(source.Path) || source.Path == "." || source.Revision.Validate() != nil {
 		return taskCapture{}, frame.ErrInvalid
+	}
+	if err := a.allowNewTasks(); err != nil {
+		return taskCapture{}, err
 	}
 	plan, err := a.plan(ctx)
 	if err != nil {
@@ -206,6 +233,9 @@ func (a *App) CommitTask(ctx context.Context, prepared *PreparedTask) (sqlite.Se
 func (a *App) commitTask(ctx context.Context, prepared *PreparedTask) (sqlite.Settlement, error) {
 	capture := prepared.capture
 	return a.owner.CommitUnder(ctx, prepared.submission, capture.request, func(ctx context.Context, tx sqlite.Executor) ([]byte, error) {
+		if err := a.allowNewTasks(); err != nil {
+			return nil, err
+		}
 		if _, err := a.Host.ValidatePlanUnder(ctx, capture.plan); err != nil {
 			return nil, err
 		}
@@ -322,11 +352,8 @@ func (a *App) Task(ctx context.Context, id string) (Task, error) {
 		return Task{}, err
 	}
 	task, err := record.observe(a.Store.ID())
-	if err == nil && (task.State == Unsettled || task.State == Publishing) {
-		task.RunStatus = TaskOutcomeUnknown
-		if run := a.taskRun(id); run != nil {
-			err = run.project(&task)
-		}
+	if err == nil && task.State.awaitingRunSettlement() {
+		err = a.taskRun(id).project(&task)
 	}
 	return task, err
 }
@@ -359,7 +386,7 @@ func (a *App) Run(ctx context.Context, id string) (returned Task, returnErr erro
 	ownsSettlement := false
 	defer func() {
 		run.exit(ownsSettlement)
-		if returned.State == Unsettled || returned.State == Publishing {
+		if returned.State.awaitingRunSettlement() {
 			returnErr = errors.Join(returnErr, run.project(&returned))
 		}
 	}()
@@ -402,7 +429,7 @@ func (a *App) Run(ctx context.Context, id string) (returned Task, returnErr erro
 		return task, err
 	}
 	ownsSettlement = true
-	result, runErr := a.convert(ctx, task, use)
+	result, runErr := a.convert(ctx, task.Definition.Source, use)
 	finishCtx := context.WithoutCancel(ctx)
 	if runErr == nil && publisher != nil && len(result.Diagnostics) != 0 {
 		runErr = ErrPublicationRefused
@@ -431,11 +458,11 @@ func changedTask(result sql.Result, err error) error {
 	return nil
 }
 
-func (a *App) convert(ctx context.Context, task Task, use framehost.Use) (TaskResult, error) {
+func (a *App) convert(ctx context.Context, reference DocumentRef, use framehost.Use) (TaskResult, error) {
 	result := TaskResult{Diagnostics: []Diagnostic{}}
 	var runErr error
 	converted := false
-	for _, source := range task.Definition.Binding.Roots {
+	for _, source := range use.Sources() {
 		switch source.Contract {
 		case a.Contracts.Converters.Ref():
 			if converted {
@@ -445,7 +472,7 @@ func (a *App) convert(ctx context.Context, task Task, use framehost.Use) (TaskRe
 			converted = true
 			runErr = framehost.BorrowExport(ctx, use, source, func(ctx context.Context, converter Converter) error {
 				var err error
-				result.Converted, err = converter(ctx, task.Definition.Source)
+				result.Converted, err = converter(ctx, reference)
 				return err
 			})
 		case a.Contracts.Validators.Ref():

@@ -21,7 +21,7 @@ func (h *hostState) Activate(ctx context.Context, roots ...ExportRef) (BindingSn
 }
 
 func (h *hostState) ActivateIn(ctx context.Context, realm RealmID, roots ...ExportRef) (BindingSnapshot, error) {
-	plan, err := h.activate(ctx, realm, ScopeGrant{}, h.resolvedBinding(realm, roots))
+	plan, err := h.activate(ctx, realm, h.resolvedBinding(realm, roots))
 	if err != nil {
 		return BindingSnapshot{}, err
 	}
@@ -35,7 +35,7 @@ func (h *hostState) ActivatePlan(ctx context.Context, realm RealmID, plan Bindin
 	if !ok || declared.realm != realm {
 		return BindingSnapshot{}, frame.ErrInvalid
 	}
-	prepared, err := h.activate(ctx, realm, ScopeGrant{}, h.plannedBinding(declared))
+	prepared, err := h.activate(ctx, realm, h.plannedBinding(declared))
 	if err != nil {
 		return BindingSnapshot{}, err
 	}
@@ -99,11 +99,18 @@ type bindingPreparation struct {
 	created   []*unitInstance
 }
 
-func (h *hostState) activate(ctx context.Context, realm RealmID, grant ScopeGrant, bind activationBinding) (*capturedPlan, error) {
+// An acquisition authorizes preparation. Only an explicit Start owns its
+// root's lifetime after publication.
+type preparationScope struct {
+	grant ScopeGrant
+	start UnitRef
+}
+
+func (h *hostState) activate(ctx context.Context, realm RealmID, bind activationBinding) (*capturedPlan, error) {
 	var preparation *bindingPreparation
 	err := h.admission.Admit(ctx, func(admitted context.Context) error {
 		var err error
-		preparation, err = h.planPreparation(admitted, realm, grant, bind)
+		preparation, err = h.planPreparation(admitted, realm, preparationScope{}, bind)
 		return err
 	})
 	if err != nil {
@@ -112,12 +119,12 @@ func (h *hostState) activate(ctx context.Context, realm RealmID, grant ScopeGran
 	return preparation.prepare(ctx)
 }
 
-func (h *hostState) planPreparation(ctx context.Context, realm RealmID, grant ScopeGrant, bind activationBinding) (prepared *bindingPreparation, err error) {
+func (h *hostState) planPreparation(ctx context.Context, realm RealmID, scope preparationScope, bind activationBinding) (prepared *bindingPreparation, err error) {
 	if err := h.admission.CheckAdmitted(ctx); err != nil {
 		return nil, err
 	}
-	if grant.Valid() {
-		if err := h.admission.ValidateScope(grant); err != nil {
+	if scope.grant.Valid() {
+		if err := h.admission.ValidateScope(scope.grant); err != nil {
 			return nil, err
 		}
 	}
@@ -125,8 +132,8 @@ func (h *hostState) planPreparation(ctx context.Context, realm RealmID, grant Sc
 	if err != nil {
 		return nil, err
 	}
-	if grant.Valid() {
-		if err := h.admission.ValidateScope(grant); err != nil {
+	if scope.grant.Valid() {
+		if err := h.admission.ValidateScope(scope.grant); err != nil {
 			return nil, err
 		}
 	}
@@ -145,7 +152,7 @@ func (h *hostState) planPreparation(ctx context.Context, realm RealmID, grant Sc
 		return nil, frame.ErrClosed
 	}
 	for _, bound := range binding.Units {
-		instance, isNew, err := h.planInstanceLocked(binding, bound, realm, reads, preparation.instances, grant)
+		instance, isNew, err := h.planInstanceLocked(binding, bound, realm, reads, preparation.instances, scope)
 		if err != nil {
 			return nil, err
 		}
@@ -243,7 +250,7 @@ func (p *bindingPreparation) abandon(cause error) {
 	h.mu.Unlock()
 }
 
-func (h *hostState) planInstanceLocked(binding BindingSnapshot, bound UnitBinding, realm RealmID, reads []bindingRead, planned map[UnitRef]*unitInstance, grant ScopeGrant) (*unitInstance, bool, error) {
+func (h *hostState) planInstanceLocked(binding BindingSnapshot, bound UnitBinding, realm RealmID, reads []bindingRead, planned map[UnitRef]*unitInstance, scope preparationScope) (*unitInstance, bool, error) {
 	unit, installation, err := h.unitLocked(bound.Source)
 	if err != nil {
 		return nil, false, err
@@ -257,7 +264,7 @@ func (h *hostState) planInstanceLocked(binding BindingSnapshot, bound UnitBindin
 	}
 	key := instanceKey{source: bound.Source, realm: realm}
 	if current := h.instances[key]; current != nil {
-		if err := current.validateReuseLocked(bound, planned, grant); err != nil {
+		if err := current.validateReuseLocked(bound, planned, scope.grant); err != nil {
 			return nil, false, err
 		}
 		return current, false, nil
@@ -271,7 +278,12 @@ func (h *hostState) planInstanceLocked(binding BindingSnapshot, bound UnitBindin
 	}
 	h.nextGeneration++
 	lifetime := h.domain.NewLifetime(context.WithoutCancel(h.lifetime.Context()))
-	preparation, err := newUnitPreparation(lifetime, bound.Source, reads)
+	grant := scope.grant
+	var startGrant ScopeGrant
+	if bound.Source == scope.start {
+		startGrant, grant = grant, ScopeGrant{}
+	}
+	preparation, err := newUnitPreparation(lifetime, bound.Source, reads, grant)
 	if err != nil {
 		lifetime.BeginClose(err)
 		return nil, false, err
@@ -281,7 +293,7 @@ func (h *hostState) planInstanceLocked(binding BindingSnapshot, bound UnitBindin
 		id:            rand.Text(),
 		generation:    h.nextGeneration,
 		scope:         installation.scope,
-		startGrant:    grant,
+		startGrant:    startGrant,
 		realm:         realm,
 		unit:          unit.Declaration.Clone(),
 		binding:       bound.Clone(),

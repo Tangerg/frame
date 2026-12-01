@@ -18,7 +18,6 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/examples/document"
-	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/value"
 )
 
@@ -231,8 +230,10 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 	if response := get(app, "/api/publication?"+taskQuery, token); response.Code != http.StatusNotFound {
 		t.Fatalf("unsettled download status = %d", response.Code)
 	}
-	if _, err := app.ReplaceConverter(ctx, "2"); !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("unsettled publication dropped the original binding: %v", err)
+	blocked := beginUpdate(t, ctx, app, "unsettled-publication", "2", document.ConverterBlocked)
+	if len(blocked.BlockingTasks) != 1 || blocked.BlockingTasks[0].ID != taskID ||
+		blocked.BlockingTasks[0].State != document.Publishing || blocked.BlockingTasks[0].RunStatus != document.TaskOutcomeUnknown {
+		t.Fatalf("unsettled publication dropped the original binding: %+v", blocked)
 	}
 	if err := app.Cancel(ctx, taskID); !errors.Is(err, document.ErrTaskOutcomeUnknown) {
 		t.Fatalf("cancellation erased a dispatched publication: %v", err)
@@ -307,15 +308,7 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 		afterRead.Result.Publication.PublicationReceipt != *published || publisher.calls != 1 {
 		t.Fatal("a data-plane failure rewrote the business conclusion")
 	}
-	retiring, err := restored.ReplaceConverter(ctx, "2")
-	if err != nil {
-		t.Fatalf("a settled publication still retained the old converter: %v", err)
-	}
-	for _, id := range retiring {
-		if err := restored.Host.WaitInstanceRetired(ctx, id); err != nil {
-			t.Fatal(err)
-		}
-	}
+	beginUpdate(t, ctx, restored, "settled-publication", "2", document.ConverterReady)
 	if err := os.WriteFile(filepath.Join(config.DocumentsDirectory, "untitled.md"), []byte("Body without a title."), 0600); err != nil {
 		t.Fatal(err)
 	}

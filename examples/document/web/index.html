@@ -44,6 +44,46 @@
           ><button id="cancel" class="secondary">Cancel idle task</button>
         </div>
       </section>
+      <details class="converter-update">
+        <summary>Converter update</summary>
+        <fieldset id="converter-update-controls" class="task-controls">
+          <legend>Update controls</legend>
+          <label
+            >Target converter revision<select
+              id="converter-revision"
+              name="revision"
+            ></select
+          ></label>
+          <label
+            >Original update ID<input
+              id="converter-update-id"
+              name="updateId"
+              autocomplete="off"
+          /></label>
+          <div class="actions">
+            <button id="start-converter-update" type="button">
+              Start update
+            </button>
+            <button
+              id="continue-converter-update"
+              class="secondary"
+              type="button"
+            >
+              Continue original update
+            </button>
+            <button
+              id="observe-converter-update"
+              class="secondary"
+              type="button"
+            >
+              Refresh update status
+            </button>
+          </div>
+        </fieldset>
+        <p>Readiness checks use the document path selected above.</p>
+        <p id="converter-update-status" role="status">No update selected</p>
+        <ul id="converter-update-details"></ul>
+      </details>
       <div class="workspace">
         <section class="preview-panel">
           <h2>Preview</h2>

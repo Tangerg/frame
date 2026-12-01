@@ -109,7 +109,7 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			prepared, err := host.activate(ctx, "", ScopeGrant{}, host.plannedBinding(plan.plan.(*declaredPlan)))
+			prepared, err := host.activate(ctx, "", host.plannedBinding(plan.plan.(*declaredPlan)))
 			if err != nil {
 				t.Fatal(err)
 			}

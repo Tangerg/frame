@@ -283,7 +283,7 @@ func (h *hostState) acquireActivated(ctx context.Context, config UseConfig, reco
 	var preparation *bindingPreparation
 	err = h.admission.Admit(work.Context(), func(admitted context.Context) error {
 		var err error
-		preparation, err = h.planPreparation(admitted, config.Realm, config.Scope, bind)
+		preparation, err = h.planPreparation(admitted, config.Realm, preparationScope{grant: config.Scope}, bind)
 		if err != nil {
 			return err
 		}

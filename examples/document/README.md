@@ -36,21 +36,40 @@ resource driver. No universal JSON invocation emulates a native DOM contract.
 
 ## Replace the built-in converter
 
-The application captures the original installation record and calls
-`Host.Update` against it with the requested revision and existing settings.
-An `ErrInUse` from a queued task names the business owner and retained release.
-Run or cancel that task through its original operation, then issue a fresh
-update. A stale record means an independent decision won. Inspect the current
-record before deciding whether to replace it.
+Open **Converter update** in the workbench, select a revision and choose
+**Start update**. The workbench uses the current **Document path** to capture
+the source revision for a real conversion and validation against the replacement.
 
-`App.ReplaceConverter` returns the original instance IDs affected by an
-applied update. Go callers can join those IDs with `Host.WaitInstanceRetired`.
-The HTTP endpoint acknowledges the update. The new revision first proves it can
-serve when a subsequent task activates it and converts a real document.
-An installation update whose result requires recovery must be observed and
-reconciled before another decision. To roll back, request the known-good
-revision against the current record. Completed tasks keep their original
-conversion results.
+If the update is blocked, the status names the retained tasks and their exact
+releases, the original business owner or Use and the live instance holds.
+Run or cancel the blocking tasks through their original operations, then choose
+**Continue original update**. The same update ID keeps the installation record
+and source revision captured when the operation began. Use **Refresh update
+status** at any stage. The operation can be observed by ID after a lost HTTP
+reply while the workbench is running.
+
+The status reports the Host commit conclusion, the original affected and
+retired instance IDs, pending cleanup, original task settlement and any durable
+Use or execution proofs. An unsettled task also shows whether its original run
+is active, waiting for settlement or has an unknown outcome. A native instance's
+retirement comes from joining the Host's original retirement. Durable rows
+appear for executions that required durable protection. The replacement reports
+`ready` after the original instances retire and the captured document converts
+through the admitted new binding. The workbench pauses new task admission while
+applying, draining or checking a replacement, including while it is blocked.
+Admission stays paused after a committed update fails its readiness check.
+
+While blocked before commit, the old revision remains callable. A stale
+expected record ends that update. A recovery barrier requires reconciling the
+original authority before a new decision. To roll back or check a different
+document after a failed probe, start a new update. Completed tasks keep their
+original results.
+
+API callers can submit `{id, revision, path}` with `POST /api/converter/updates`,
+read the operation with `GET /api/converter/updates?id=...` and continue a
+blocked operation with `POST /api/converter/updates/continue` and `{id}`. The
+running workbench retains its latest update. The installed release, task
+receipts and execution protection have their own durable recovery paths.
 
 ## Run the CLI
 

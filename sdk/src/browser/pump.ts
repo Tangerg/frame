@@ -84,18 +84,21 @@ export class ControlPump {
 
   #flushProofs(): void {
     if (
-      this.#proofs ||
       this.#stopping.signal.aborted ||
       this.#runtime.connection === "paused" ||
       this.#runtime.pendingProofs.length === 0
     )
       return;
-    this.#proofs = this.#runtime
-      .flushProofs()
-      .catch((error) => this.#report(error))
-      .finally(() => {
-        this.#proofs = undefined;
-      });
+    const work = this.#runtime.flushProofs();
+    if (this.#proofs === work) return;
+    this.#proofs = work;
+    const settled = () => {
+      if (this.#proofs === work) this.#proofs = undefined;
+    };
+    void work.then(settled, (error) => {
+      settled();
+      this.#report(error);
+    });
   }
 
   #report(error: unknown): void {
@@ -133,6 +136,10 @@ export class ControlPump {
     this.#stopping.signal.addEventListener("abort", observeClose, {
       once: true,
     });
+    this.#runtime.observeProofs(
+      () => this.#flushProofs(),
+      this.#stopping.signal,
+    );
     if (signal?.aborted) stop();
     try {
       while (

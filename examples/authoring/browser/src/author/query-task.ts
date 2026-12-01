@@ -121,7 +121,7 @@ export class QueryTask<T> {
         const use = await this.#runtime!.acquire(this.#request);
         this.#use = use;
         use.lifetime.observeExit((outcome) => {
-          if (outcome.status === "released") this.#forget();
+          if (outcome.status === "released" && !this.#closing) this.#forget();
         });
         return use;
       })
@@ -161,6 +161,7 @@ export class QueryTask<T> {
           "query use has not released",
           { cause: outcome },
         );
+      await runtime.flushProofs();
     }
     this.#forget();
   }

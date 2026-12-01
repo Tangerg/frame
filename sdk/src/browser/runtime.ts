@@ -202,6 +202,10 @@ export class Runtime {
     return this.#outbox.pending;
   }
 
+  observeProofs(recorded: () => void, signal: AbortSignal): void {
+    this.#outbox.recorded.addEventListener("recorded", recorded, { signal });
+  }
+
   #assertConnected(): void {
     if (this.#connection !== "connected")
       throw new FrameError(

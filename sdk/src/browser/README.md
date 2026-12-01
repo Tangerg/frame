@@ -69,9 +69,10 @@ Run the pump under the application's bootstrap owner. `synchronize()` completes
 one control poll without waiting for module loading, setup or Ready delivery.
 The pump retains at most `preparationCapacity` preparation tasks, with one task
 per original execution; deferred plans remain in the Host's complete pending
-projection. Fences and proof delivery continue while setup is pending. Proof
-acknowledgements also run independently of polling. No timeout substitutes for
-resource release.
+projection. Recording local exit evidence wakes proof delivery even while the
+Host holds an idle poll. A custom pump can subscribe with
+`runtime.observeProofs(listener, signal)` and join delivery with
+`runtime.flushProofs()`.
 
 `onError` may return a promise. A synchronous exception or asynchronous rejection
 stops the pump through its original failure policy. Diagnostic observers do not

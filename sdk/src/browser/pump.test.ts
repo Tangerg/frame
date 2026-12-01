@@ -362,6 +362,42 @@ describe("control pump ownership", () => {
     expect(f.runtime.pendingProofs).toEqual([]);
   });
 
+  it("delivers local release evidence while the Host holds an idle poll", async () => {
+    const f = fixture([
+      defineUnit({
+        id: "original",
+        imports: {},
+        exports: {},
+        setup: () => ({}),
+      }),
+    ]);
+    const execution = await f.runtime.prepare(plan("original"));
+    const polling = Promise.withResolvers<void>();
+    const idle = Promise.withResolvers<Poll>();
+    vi.mocked(f.control.poll).mockImplementationOnce(async () => {
+      polling.resolve();
+      return idle.promise;
+    });
+    const recorded = Promise.withResolvers<CloseProof>();
+    const prove = vi.mocked(f.control.prove).getMockImplementation()!;
+    vi.mocked(f.control.prove).mockImplementationOnce(async (proof) => {
+      const acknowledgement = await prove(proof);
+      recorded.resolve(proof);
+      return acknowledgement;
+    });
+    const running = f.pump.run();
+    try {
+      await polling.promise;
+      await execution.close();
+      expect((await recorded.promise).execution).toEqual(execution.identity);
+      expect(f.control.poll).toHaveBeenCalledOnce();
+    } finally {
+      idle.resolve({ authority, realm, plans: [], fences: [] });
+      await f.pump.close();
+      await running;
+    }
+  });
+
   it("joins a pending poll when its control adapter closes the pump", async () => {
     const f = fixture([]);
     const poll = vi.mocked(f.control.poll).getMockImplementation()!;

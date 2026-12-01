@@ -35,7 +35,8 @@ selection error remains visible if cleanup also fails.
 If a Snapshot or acquisition acknowledgement is lost, call `run()` again on that
 same task. It retries the original request, shares an in-flight admission, and
 starts conversion only once. `task.close()` stops further conversion, closes its
-Snapshot, and resolves any uncertain acquisition before closing the original Use.
+Snapshot, resolves any uncertain acquisition, and waits for the Host to
+acknowledge the original Use's close proof.
 A failed close remains retryable on that task. Closing an uncertain admission
 does not run the Converter. Do not create another task to retry an unknown one.
 The application retains unsettled tasks and closes them before stopping its

@@ -36,6 +36,7 @@ type ProofReservation =
 
 /** Realm bootstrap owns delivery; proof delivery is outside plugin Lifetimes. */
 export class ProofOutbox {
+  readonly recorded = new EventTarget();
   readonly #capacity: number;
   readonly #reservations = new Map<string, ProofReservation>();
   #delivery?: ProofDelivery;
@@ -108,6 +109,7 @@ export class ProofOutbox {
     // Delivery follows evidence creation, not the earlier capacity reservation.
     this.#reservations.delete(reservation);
     this.#reservations.set(reservation, recorded);
+    this.recorded.dispatchEvent(new Event("recorded"));
   }
 
   get pending(): readonly CloseProof[] {

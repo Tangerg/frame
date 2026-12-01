@@ -74,7 +74,11 @@ func (s *PublicationStore) Publish(ctx context.Context, id value.Digest, content
 	if err != nil {
 		return PublicationReceipt{}, err
 	}
-	defer func() { err = errors.Join(err, s.root.Remove(staged)) }()
+	defer func() {
+		if cleanup := s.root.Remove(staged); !errors.Is(cleanup, os.ErrNotExist) {
+			err = errors.Join(err, cleanup)
+		}
+	}()
 	receipt, err := measurePublication(ctx, file, content)
 	if err == nil {
 		err = file.Sync()
@@ -82,10 +86,10 @@ func (s *PublicationStore) Publish(ctx context.Context, id value.Digest, content
 	if err := errors.Join(err, file.Close(), frame.ContextError(ctx)); err != nil {
 		return PublicationReceipt{}, err
 	}
-	if err := s.root.Link(staged, publicationFile(id)); err != nil {
+	if err := s.publish(staged, publicationFile(id)); err != nil {
 		return PublicationReceipt{}, err
 	}
-	return receipt, s.sync()
+	return receipt, nil
 }
 
 func (s *PublicationStore) Open(ctx context.Context, id value.Digest) (io.ReadCloser, error) {
@@ -108,15 +112,7 @@ func (s *PublicationStore) Receipt(ctx context.Context, id value.Digest) (_ Publ
 	if err != nil {
 		return PublicationReceipt{}, err
 	}
-	return receipt, s.sync()
-}
-
-func (s *PublicationStore) sync() error {
-	directory, err := s.root.Open(".")
-	if err != nil {
-		return err
-	}
-	return errors.Join(directory.Sync(), directory.Close())
+	return receipt, s.confirmPublication(publicationFile(id))
 }
 
 func publicationFile(id value.Digest) string { return id.String() + ".html" }

@@ -138,6 +138,13 @@ go run ./cmd/document -command serve \
   -web examples/document/web/dist
 ```
 
+On Windows, run the same build commands from PowerShell and serve from a user
+directory on NTFS:
+
+```powershell
+go run ./cmd/document -command serve -documents ./documents -state ./.frame-document -web examples/document/web/dist
+```
+
 The Go HTTP operations own methods, paths, request types and response types.
 `DocumentServer.request` selects one generated operation; it validates inputs
 before dispatch and admits the complete response at the HTTP boundary. Missing
@@ -147,8 +154,9 @@ segments, slashes and URL punctuation cannot select another route. Duplicate,
 unknown and missing query members are rejected before lookup. Generation first
 validates the complete projection, then atomically replaces the previous file.
 
-The default listener is `127.0.0.1:8088`. The server creates a mode-0600
-`application-token` file in its state directory and never logs its contents.
+The default listener is `127.0.0.1:8088`. The server stores `application-token`
+in its private state directory and never logs its contents. Unix sets mode
+0600; Windows uses the user directory's access control list.
 Enter that token in the workbench, connect the preview, and convert a document.
 The application token authorizes business commands and Realm bootstrap; the
 separate Realm credential authorizes only its original Frame control session.

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"runtime"
 	"strings"
 
 	"github.com/Tangerg/frame/internal/localfile"
@@ -72,6 +73,9 @@ func (s *stagedFiles) writeFile(ctx context.Context, name string, mode fs.FileMo
 		return err
 	}
 	_, writeErr := file.Write(data)
+	if writeErr == nil && runtime.GOOS == "windows" {
+		writeErr = file.Sync()
+	}
 	return errors.Join(writeErr, file.Close())
 }
 

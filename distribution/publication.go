@@ -33,7 +33,7 @@ func (s *storeAuthority) publishHeld(ctx context.Context, staged *staging, sourc
 		if err != nil {
 			return err
 		}
-		if err := s.lock.Sync(); err != nil {
+		if err := s.syncNamespace(); err != nil {
 			return err
 		}
 		// Publication and its original content claim are one admission. No
@@ -49,7 +49,7 @@ func (s *storeAuthority) publishStaged(staged *staging, destination string) erro
 	if err != nil || !os.SameFile(staged.identity, info) {
 		return errors.Join(ErrIntegrity, err)
 	}
-	if err := s.root.Rename(staged.name, destination); err != nil {
+	if err := s.renameRelease(staged.name, destination); err != nil {
 		return err
 	}
 	// Some filesystems require a writable source directory for rename.
@@ -58,7 +58,7 @@ func (s *storeAuthority) publishStaged(staged *staging, destination string) erro
 
 // The admission gate keeps the original cached root in place through repair.
 func (s *storeAuthority) resealCached(ctx context.Context, digest value.Digest, original fs.FileInfo) (err error) {
-	if !original.IsDir() || original.Mode()&specialFileModes != 0 || original.Mode().Perm() != sealedDirectoryMode && original.Mode().Perm() != privateDirectoryMode {
+	if !original.IsDir() || original.Mode()&specialFileModes != 0 || !matchesMode(original.Mode(), sealedDirectoryMode) && !matchesMode(original.Mode(), privateDirectoryMode) {
 		return ErrIntegrity
 	}
 	root, err := s.root.OpenRoot(digest.String())

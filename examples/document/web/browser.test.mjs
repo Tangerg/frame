@@ -152,6 +152,17 @@ test(
       assert.equal(await page.locator("iframe.document-preview").count(), 0);
       assert.equal(await page.locator("#error").textContent(), "");
     }
+    async function stopHost() {
+      if (process.platform === "win32") {
+        server.kill("SIGTERM");
+        const [, signal] = await exited;
+        assert.equal(signal, "SIGTERM", diagnostics);
+        return;
+      }
+      server.kill("SIGINT");
+      const [code] = await exited;
+      assert.equal(code, 0, diagnostics);
+    }
     async function writable(path) {
       await chmod(path, 0o700);
       for (const entry of await readdir(path, { withFileTypes: true }))
@@ -464,9 +475,7 @@ test(
       await released(fresh);
       report.scenarios.freshApprovalAfterOriginalExit = "passed";
       await fresh.close();
-      server.kill("SIGINT");
-      const [previewExit] = await exited;
-      assert.equal(previewExit, 0, diagnostics);
+      await stopHost();
       await start(address, join(state, "publications"));
 
       const publication = await context.newPage();
@@ -519,9 +528,7 @@ test(
       await context.close();
       await browser.close();
       browser = undefined;
-      server.kill("SIGINT");
-      const [code] = await exited;
-      assert.equal(code, 0, diagnostics);
+      await stopHost();
       assert.deepEqual(errors, []);
       report.completedAt = new Date().toISOString();
       report.status = "passed";

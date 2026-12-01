@@ -7,8 +7,9 @@ selection and execution remain with the Host and application.
 `Open` returns a `Store` value handle to one private directory authority. Copies,
 issued Leases and resource drivers retain that authority when the caller replaces
 its handle. The zero handle grants no access and its `Close` releases nothing.
-The authority owns an open directory root and an exclusive lock on that directory
-inode. A second process or authority cannot open the same original directory while
+The authority owns an open directory root and an exclusive lock. Unix locks the
+directory inode. Windows NTFS holds the original lock file without write or
+delete sharing. A second process or authority cannot open the same original directory while
 its owner is alive. Operations use root-relative filesystem APIs and reject a
 changed canonical parent, symlink or replacement root. Startup reclaims only
 private abandoned staging and retirement directories after obtaining that lock.
@@ -74,12 +75,11 @@ when publisher policy changes.
 
 Only regular files are accepted. Symbolic links, special files, traversal, absolute
 paths, platform-reserved names, duplicate destinations and case aliases are refused.
-Portable paths use ASCII to avoid filesystem-dependent Unicode aliases. Executable
-bits are explicit in the inventory; setuid, setgid and sticky bits are rejected.
-An input file with any execution bit must match `Artifact.Executable`. Staging
-normalizes that declaration to owner-only 0600 or 0700; publication derives
-0400 or 0500 from the same artifact declaration. Group/other execution bits are
-not retained as a separate cache permission policy.
+Portable paths use ASCII to avoid filesystem-dependent Unicode aliases. The
+manifest declares whether an artifact is executable. Inputs with Unix execute
+bits must match that declaration on Unix. Windows admits executability through
+the manifest and projects the cache seal through read-only attributes. Setuid,
+setgid and sticky bits are rejected.
 `Limits.MaxEntries` counts files, directories and their implicit ancestors. Directory
 imports and cache revalidation read bounded batches against that same inventory;
 they refuse excess entries before allocating or sorting the rest of a directory. Source
@@ -87,13 +87,15 @@ and expanded bytes, manifest bytes and compression ratio have explicit configura
 bounds. ZIP checksums and artifact hashes are both verified.
 Staging belongs to one installation operation and is removed unless atomically
 published. Validated content is read-only in the content-addressed cache.
-Each file is synchronized after its final seal. Descendant directories are sealed
+On Unix each file is synchronized after its final seal. Descendant directories are sealed
 and synchronized from the leaves upward, then the root's entries are synchronized
 before rename. Under admission, publication renames the root, seals and
 synchronizes that same inode, and synchronizes the cache parent before issuing
 its first lease. Sealing the root after rename supports macOS filesystems that
 refuse renaming a non-writable directory. A parent sync alone does not make child
-entries or permission changes durable. Readers refuse a release if its root or
+entries or permission changes durable. Windows flushes staged data before setting
+read-only attributes and uses write-through rename for cache publication and
+withdrawal. Readers refuse a release if its root or
 any descendant has noncanonical permissions. Reimport of the same trusted release revalidates the original tree
 and its trust projection before explicitly repairing the entire seal under
 admission, even when the root was already read-only. Acquire and leased reads

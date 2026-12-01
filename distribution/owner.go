@@ -31,7 +31,7 @@ func (s *storeAuthority) openOwner() (err error) {
 			return
 		}
 		if s.lock != nil {
-			err = errors.Join(err, unlockStore(s.lock))
+			err = errors.Join(err, s.lock.Close())
 		}
 		err = errors.Join(err, s.root.Close())
 	}()
@@ -49,7 +49,7 @@ func (s *storeAuthority) openOwner() (err error) {
 	if err := s.reclaimPrivate(); err != nil {
 		return err
 	}
-	return s.lock.Sync()
+	return s.syncNamespace()
 }
 
 // reclaimPrivate removes staging and retiring directories left by a previous
@@ -186,7 +186,7 @@ func (s *storeAuthority) closeOriginal() {
 		s.mu.Unlock()
 		err := s.root.Close()
 		if err == nil {
-			err = unlockStore(s.lock)
+			err = s.lock.Close()
 		}
 		s.mu.Lock()
 		s.closeErr = err
@@ -203,7 +203,7 @@ func (s *storeAuthority) openRelease(digest value.Digest) (*os.Root, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.IsDir() || info.Mode()&(fs.ModeSymlink|specialFileModes) != 0 || info.Mode().Perm() != sealedDirectoryMode {
+	if !info.IsDir() || info.Mode()&(fs.ModeSymlink|specialFileModes) != 0 || !matchesMode(info.Mode(), sealedDirectoryMode) {
 		return nil, ErrIntegrity
 	}
 	root, err := s.root.OpenRoot(name)

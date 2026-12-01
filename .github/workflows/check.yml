@@ -106,3 +106,29 @@ jobs:
       - name: Verify installed Windows Runner with an independent Go Host
         if: ${{ !cancelled() }}
         run: python scripts/go-consumer.py --managed-go
+  windows-workbench:
+    runs-on: windows-latest
+    env:
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Verify original archive authority and document recovery on NTFS
+        run: go test -count=1 -v ./distribution ./examples/document -run '^(TestWindowsStorePinsOriginalAuthority|TestCachedArchiveStillRequiresItsApprovedPublisher|TestReadAndDurableProtectionPreventCollection|TestQueuedTaskRestoresExactGraphAndRejectsChangedSource|TestPublishedArtifactSurvivesAReplyLossAndHostReopen)$'
+      - run: npm ci
+      - name: Verify the Windows workbench in Chromium
+        shell: pwsh
+        run: |
+          $env:FRAME_DOCUMENT_BINARY = Join-Path $env:RUNNER_TEMP 'frame-document.exe'
+          go build -o $env:FRAME_DOCUMENT_BINARY ./cmd/document
+          npm run build --workspace @frame/sdk
+          npm run build --workspace @frame/example-document-web
+          npm exec -- playwright install --no-shell chromium
+          $env:FRAME_CHROME_EXECUTABLE = node -p 'require("playwright").chromium.executablePath()'
+          npm run test:browser --workspace @frame/example-document-web

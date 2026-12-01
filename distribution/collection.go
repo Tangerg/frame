@@ -100,14 +100,14 @@ func (s *storeAuthority) withdraw(digest value.Digest, retiring string, placehol
 	if err := releaseRoot.Chmod(".", privateDirectoryMode); err != nil {
 		return nil, err
 	}
-	if err := s.root.Rename(name, retiring); err != nil {
+	if err := s.renameRelease(name, retiring); err != nil {
 		restoreErr := releaseRoot.Chmod(".", info.Mode().Perm())
 		if errors.Is(err, os.ErrNotExist) {
 			err = nil
 		}
 		return nil, errors.Join(err, restoreErr)
 	}
-	return info, s.lock.Sync()
+	return info, s.syncNamespace()
 }
 
 // Digests observes the content namespace. Each later Remove still checks the

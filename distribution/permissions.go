@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/internal/localfile"
@@ -17,9 +18,17 @@ const (
 	privateFileMode      = localfile.PrivateFileMode
 	sealedFileMode       = fs.FileMode(0o400)
 	ownerExecuteBit      = fs.FileMode(0o100)
+	ownerWriteBit        = fs.FileMode(0o200)
 	fileExecuteMask      = fs.FileMode(0o111)
 	specialFileModes     = fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky
 )
+
+func matchesMode(actual, expected fs.FileMode) bool {
+	if runtime.GOOS == "windows" {
+		return actual&ownerWriteBit == expected&ownerWriteBit
+	}
+	return actual.Perm() == expected.Perm()
+}
 
 type treeAdmission uint8
 
@@ -82,6 +91,9 @@ func sealReleaseContents(ctx context.Context, root *os.Root, manifest Manifest, 
 			return err
 		}
 	}
+	if runtime.GOOS == "windows" {
+		return nil
+	}
 	rootFile, err := root.Open(".")
 	if err != nil {
 		return err
@@ -103,6 +115,9 @@ func sealEntry(root *os.Root, name string, expected fs.FileInfo, mode fs.FileMod
 	opened, err := file.Stat()
 	if err != nil || !os.SameFile(expected, opened) || opened.Mode().Type() != expected.Mode().Type() {
 		return errors.Join(ErrIntegrity, err, file.Close())
+	}
+	if runtime.GOOS == "windows" {
+		return errors.Join(root.Chmod(name, mode), file.Close())
 	}
 	return errors.Join(file.Chmod(mode), file.Sync(), file.Close())
 }

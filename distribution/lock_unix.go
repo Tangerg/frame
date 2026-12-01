@@ -22,8 +22,5 @@ func lockStore(root *os.Root) (*os.File, error) {
 	return file, nil
 }
 
-func unlockStore(file *os.File) error {
-	// Closing the original descriptor releases its flock in the same physical
-	// operation. Do not expose an unlocked but still live directory handle.
-	return file.Close()
-}
+func (s *storeAuthority) renameRelease(from, to string) error { return s.root.Rename(from, to) }
+func (s *storeAuthority) syncNamespace() error                { return s.lock.Sync() }

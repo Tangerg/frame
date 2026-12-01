@@ -1,4 +1,4 @@
-//go:build !darwin && !dragonfly && !freebsd && !linux && !netbsd && !openbsd
+//go:build !darwin && !dragonfly && !freebsd && !linux && !netbsd && !openbsd && !windows
 
 package distribution
 
@@ -10,4 +10,5 @@ import (
 func lockStore(*os.Root) (*os.File, error) {
 	return nil, errors.New("distribution: this platform has no supported directory authority lock")
 }
-func unlockStore(file *os.File) error { return file.Close() }
+func (s *storeAuthority) renameRelease(from, to string) error { return s.root.Rename(from, to) }
+func (s *storeAuthority) syncNamespace() error                { return s.lock.Sync() }

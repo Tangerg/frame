@@ -29,6 +29,8 @@ func echoContract() (*frame.Method, *frame.Capability, error) {
 	return method, contract, err
 }
 
+const failPreparationEnv = "FRAME_PROCESS_FAIL_PREPARATION"
+
 func TestLocalProcessHelper(t *testing.T) {
 	directory := os.Getenv("FRAME_PROCESS_HELPER")
 	if directory == "" {
@@ -48,6 +50,14 @@ func TestLocalProcessHelper(t *testing.T) {
 				if os.Getenv("FRAME_PROCESS_WAIT") == "1" {
 					<-ctx.Done()
 					return process.Prepared{}, context.Cause(ctx)
+				}
+				if os.Getenv(failPreparationEnv) == "1" {
+					if _, err := setup.Lifetime.Cleanup("staged output", func() error {
+						return errors.New("staged output cleanup failed")
+					}); err != nil {
+						return process.Prepared{}, err
+					}
+					return process.Prepared{}, errors.New("staged output preparation failed")
 				}
 				echo := frame.Handler(func(ctx context.Context, invocation frame.Invocation) (value.JSON, error) {
 					if _, err := os.Stat(filepath.Join(directory, "activated")); err != nil {
@@ -264,6 +274,21 @@ func TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt(t *testing.
 	}
 	if e.source.programCalls.Load() != 1 {
 		t.Fatal("acquiring the original binding created a second process")
+	}
+}
+
+func TestManagedCloseReportsCleanupAfterFailedPreparation(t *testing.T) {
+	e := newConfiguredEnvironment(t, false, nil, errors.New("outcome_unknown"))
+	e.source.program.Env = append(e.source.program.Env, failPreparationEnv+"=1")
+	if _, err := e.host.Activate(e.ctx, e.ref); !errors.Is(err, frame.ErrOutcomeUnknown) {
+		t.Fatalf("failed preparation: %v", err)
+	}
+	if err := e.host.WaitRetired(e.ctx, "echo"); err != nil {
+		t.Fatal(err)
+	}
+	attempts, err := e.store.Attempts(e.ctx)
+	if err != nil || len(attempts) != 1 || !attempts[0].ExitProven() {
+		t.Fatalf("original child exit: %+v %v", attempts, err)
 	}
 }
 

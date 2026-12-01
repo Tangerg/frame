@@ -50,3 +50,24 @@ func TestReplyProjectionFailureRetainsItsOriginalCause(t *testing.T) {
 		})
 	}
 }
+
+func TestFalseLifecycleAcknowledgementHasUnknownOutcome(t *testing.T) {
+	local, remote := net.Pipe()
+	client := newPeer(local, wire.MaxFrameBytes, nil)
+	server := newPeer(remote, wire.MaxFrameBytes, func(context.Context, string, jsontext.Value) (jsontext.Value, error) {
+		return jsontext.Value("false"), nil
+	})
+	client.start()
+	server.start()
+	t.Cleanup(func() {
+		client.end(context.Canceled)
+		server.end(context.Canceled)
+		<-client.joined
+		<-server.joined
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	if err := client.acknowledge(ctx, wire.Methods.Close, struct{}{}); !errors.Is(err, frame.ErrOutcomeUnknown) {
+		t.Fatalf("invalid close reply lost its dispatch evidence: %v", err)
+	}
+}

@@ -67,8 +67,12 @@ protocol's preparation progress. Each sender waits for a chunk acknowledgement b
 the next one. Reader loops must continue processing messages during nested calls. Peers
 refuse excess frames and work rather than buffering without bounds.
 
-The close reply reports `outcome_unknown` for unconfirmed cleanup or a close
-failure. The Host's Runner supplies independent proof that the process exited.
+Preparation or activation failure replies can arrive while the original
+Lifetime is retiring. A negotiated Host can request close even when activation
+never began. The close reply joins that Lifetime and reports `outcome_unknown`
+for unconfirmed cleanup or a close failure. An absent or invalid acknowledgement
+after dispatch also leaves the close outcome unknown. The Host's Runner supplies
+independent proof that the process exited.
 
 The declared method determines query or command semantics. Queries must omit
 `commandID`; even an explicit empty string or null is refused. Commands require

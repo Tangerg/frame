@@ -8,6 +8,8 @@ Preparation and activation acknowledge only after their callbacks complete with
 uncancelled work and an open original Lifetime. Lifecycle phases track this
 progress; the Lifetime alone owns closure. Closing it during either callback
 cannot produce a successful activation or reopen the unit when the callback returns.
+A failed callback starts retirement and reports its own outcome. The close
+request observes the same retirement and joins its resources.
 
 Portable schema size constraints accept mathematical integers within the shared profile's exact nonnegative size range. Equivalent numeric spellings retain their original text in the capability identity.
 

@@ -28,7 +28,7 @@ func admissionClient(t *testing.T, life frame.Lifetime, callback bool, handler f
 	var receiver *peer
 	if callback {
 		session := &hostSession{lifetime: life, grants: bound}
-		session.active.Store(true)
+		session.acceptingImports.Store(true)
 		receiver = newPeer(right, wire.MaxFrameBytes, session.dispatch)
 		session.peer = receiver
 	} else {

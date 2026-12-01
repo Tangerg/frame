@@ -176,12 +176,6 @@ func (s *server) close(ctx context.Context, raw jsontext.Value) (jsontext.Value,
 	if err := decodeRequest(raw, &struct{}{}); err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	if s.state != active && s.state != activating {
-		s.mu.Unlock()
-		return nil, &Problem{wire.Errors.Invalid, "invalid lifecycle transition"}
-	}
-	s.mu.Unlock()
 	outcome, err := s.life.Close(ctx)
 	if err != nil || !outcome.Released {
 		return nil, errors.Join(frame.ErrOutcomeUnknown, err)

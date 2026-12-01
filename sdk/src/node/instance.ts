@@ -214,7 +214,7 @@ export class Instance<I extends Imports, E extends Exports> {
       case wire.methods.activate:
         return this.#activateUnit(params, signal);
       case wire.methods.close:
-        return this.#close(params);
+        return this.#close(params, signal);
       case wire.methods.chunk:
         return this.#chunk(params, signal);
       case wire.methods.call:
@@ -280,7 +280,7 @@ export class Instance<I extends Imports, E extends Exports> {
       await admitted;
       return true;
     } catch (cause) {
-      await this.lifetime.close();
+      this.lifetime.beginClose();
       throw ProcessError.afterDispatch(cause);
     }
   }
@@ -342,9 +342,9 @@ export class Instance<I extends Imports, E extends Exports> {
     });
   }
 
-  async #close(params: unknown) {
+  async #close(params: unknown, signal: AbortSignal) {
     exactFields(params, []);
-    const failure = closeFailure(await this.lifetime.close());
+    const failure = closeFailure(await this.lifetime.close(signal));
     if (failure) throw ProcessError.afterDispatch(failure);
     return true;
   }

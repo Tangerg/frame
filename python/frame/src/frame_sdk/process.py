@@ -176,8 +176,6 @@ class _Instance:
             return await self.call(params, cancelled)
         if method == methods["close"]:
             _shape(params, None)
-            if self.phase not in (_Phase.ACTIVE, _Phase.ACTIVATING):
-                raise _Refusal(WIRE["errors"]["closed"], "close requires activation")
             await self.life.close()
             return True
         if method == methods["chunk"]:

@@ -75,6 +75,10 @@ The runner's release proof covers its directly owned child. An application that
 allows plugins to start additional processes must provide a stronger execution
 profile with evidence for that larger resource set.
 
+Managed retirement requests a Lifetime close on a live, negotiated stdio
+connection, including after a failed preparation. Its reply supplies cleanup
+diagnostics. The Runner's separate exit proof settles durable protection.
+
 Go plugins call `ServeStdio` with a `process.Unit`. Setup receives exact imported
 services and a structured Lifetime. Preparation, activation and accepted calls
 belong to that Lifetime; retirement joins them before cleaning up their resources.

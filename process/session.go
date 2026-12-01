@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json/jsontext"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -68,18 +67,18 @@ type preparation struct {
 }
 
 type hostSession struct {
-	peer       *peer
-	active     atomic.Bool
-	lifetime   frame.Lifetime
-	grants     map[string]boundService
-	deliveries deliveries
+	peer             *peer
+	acceptingImports atomic.Bool
+	lifetime         frame.Lifetime
+	grants           map[string]boundService
+	deliveries       deliveries
 }
 
 func (s *hostSession) dispatch(ctx context.Context, method string, raw jsontext.Value) (jsontext.Value, error) {
 	if method == wire.Methods.Chunk {
 		return s.deliveries.receive(ctx, raw)
 	}
-	if method != wire.Methods.Call || !s.active.Load() {
+	if method != wire.Methods.Call || !s.acceptingImports.Load() {
 		return nil, &Problem{wire.Errors.Closed, "instance is not active"}
 	}
 	work, err := s.lifetime.Enter(ctx)
@@ -95,11 +94,12 @@ type localProtocol struct{}
 func (localProtocol) Profile() framehost.Profile { return framehost.LocalProcess }
 
 type wireConnection struct {
-	setup    framehost.Setup
-	session  *hostSession
-	expected description
-	grants   preparation
-	values   []framehost.ExportValue
+	setup      framehost.Setup
+	session    *hostSession
+	expected   description
+	grants     preparation
+	values     []framehost.ExportValue
+	negotiated bool
 }
 
 func (localProtocol) Prepare(setup framehost.Setup, metadata ExportMetadata, maxFrameBytes int) (Connection, error) {
@@ -140,7 +140,7 @@ func prepareConnection(setup framehost.Setup, metadata ExportMetadata, maxFrameB
 	if err := setup.OnActivate(s.activate); err != nil {
 		return nil, err
 	}
-	return &wireConnection{setup, s, expected, prepared, values}, nil
+	return &wireConnection{setup: setup, session: s, expected: expected, grants: prepared, values: values}, nil
 }
 
 // offer grants the child one handle per provider the Host bound to slot. A
@@ -190,6 +190,7 @@ func (a *wireConnection) Connect(ctx context.Context, ch io.ReadWriteCloser) ([]
 	if err := s.peer.reduceFrame(actual.MaxFrameBytes); err != nil {
 		return nil, err
 	}
+	a.negotiated = true
 	if err := a.setup.ValidateCurrent(ctx); err != nil {
 		return nil, err
 	}
@@ -201,28 +202,23 @@ func (a *wireConnection) Connect(ctx context.Context, ch io.ReadWriteCloser) ([]
 
 func (s *hostSession) activate(ctx context.Context) error {
 	// The activation callback can already use the exact reverse imports.
-	s.active.Store(true)
+	s.acceptingImports.Store(true)
 	err := s.peer.acknowledge(ctx, wire.Methods.Activate, struct{}{})
 	if err != nil {
-		s.active.Store(false)
+		s.acceptingImports.Store(false)
 	}
 	return err
 }
 
 func (a *wireConnection) Close(ctx context.Context) error {
-	return a.session.close(ctx)
-}
-
-func (s *hostSession) close(ctx context.Context) error {
-	wasActive := s.active.Swap(false)
+	s := a.session
+	s.acceptingImports.Store(false)
 	var err error
-	if wasActive && s.peer.ctx.Err() == nil {
+	// Preparation may have acquired resources before reverse imports opened.
+	if a.negotiated && s.peer.ctx.Err() == nil {
 		err = s.peer.acknowledge(ctx, wire.Methods.Close, struct{}{})
 	}
 	s.peer.end(io.EOF)
 	<-s.peer.joined
-	if errors.Is(err, io.EOF) {
-		return nil
-	}
 	return err
 }

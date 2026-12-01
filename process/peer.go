@@ -466,7 +466,7 @@ func (p *peer) acknowledge(ctx context.Context, method string, params any) error
 		return err
 	}
 	if !accepted {
-		return errors.New("process: lifecycle operation refused")
+		return fmt.Errorf("%w: invalid acknowledgement for %s", frame.ErrOutcomeUnknown, method)
 	}
 	return nil
 }

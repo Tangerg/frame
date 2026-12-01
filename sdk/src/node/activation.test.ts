@@ -165,6 +165,40 @@ it("preserves cleanup failures in the close reply and the original server result
   });
 });
 
+it("reports the activation failure while the original cleanup is still running", async () => {
+  const cleaning = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  onTestFinished(() => release.resolve());
+  const { host } = await preparedUnit(
+    async (lifetime) => {
+      lifetime.cleanup(async () => {
+        cleaning.resolve();
+        await release.promise;
+      });
+      throw new Error("activation failed after staging a resource");
+    },
+    (value) => value,
+  );
+  const signal = new AbortController().signal;
+  const activation = host
+    .request(wire.methods.activate, {}, signal)
+    .catch((error: unknown) => error);
+  await cleaning.promise;
+  try {
+    const reply = await Promise.race([
+      activation,
+      new Promise((resolve) => setImmediate(resolve)),
+    ]);
+    expect(reply).toMatchObject({ code: wire.errors.unknown });
+  } finally {
+    release.resolve();
+    await activation;
+  }
+  await expect(host.request(wire.methods.close, {}, signal)).resolves.toBe(
+    true,
+  );
+});
+
 it("returns a failed invocation to its caller without failing clean shutdown", async () => {
   const { host, serving, input } = await preparedUnit(
     async () => {},

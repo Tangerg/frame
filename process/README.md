@@ -61,7 +61,8 @@ manufacturing an exit from NotFound or a timeout.
 `Reconcile` advances the original close and consumes late terminal evidence only
 after the original protocol and attachment cleanup has completed. It refuses
 earlier calls before changing the attempt or acknowledging its result. It never
-repeats creation or protocol cleanup.
+repeats creation or protocol cleanup. Once SQLite accepts the exit proof,
+reconciliation resumes the handoff from that receipt.
 
 On Host restart, call `Recover` behind the recovery barrier before admitting any
 new work. It fences older creation epochs and retires old attempts. An absent

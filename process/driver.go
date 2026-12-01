@@ -323,6 +323,23 @@ func (e *execution) settle(ctx context.Context) error {
 	return e.driver.release(ctx, e.attempt, observed)
 }
 
+func (e *execution) resumeSettlement(ctx context.Context) error {
+	if e.approvalCommit != framehost.Committed {
+		return e.settle(ctx)
+	}
+	record, err := e.driver.config.Store.Attempt(ctx, e.attempt.ID)
+	if err != nil {
+		return err
+	}
+	switch record.State {
+	case sqlite.AttemptHandoff:
+		return e.driver.settleExitHandoff(ctx, e.attempt, *record.Proof)
+	case sqlite.AttemptReleased:
+		return nil
+	}
+	return e.settle(ctx)
+}
+
 func (d *Driver) forget(id string) {
 	d.mu.Lock()
 	delete(d.live, id)
@@ -344,10 +361,10 @@ func (d *Driver) release(ctx context.Context, attempt sqlite.Attempt, observed r
 	if err := d.config.Store.AcceptExit(ctx, attempt.ID, proof); err != nil {
 		return err
 	}
-	return d.acknowledgeExit(ctx, attempt, proof)
+	return d.settleExitHandoff(ctx, attempt, proof)
 }
 
-func (d *Driver) acknowledgeExit(ctx context.Context, attempt sqlite.Attempt, proof sqlite.ExitProof) error {
+func (d *Driver) settleExitHandoff(ctx context.Context, attempt sqlite.Attempt, proof sqlite.ExitProof) error {
 	var receipt runner.ExitReceipt
 	if err := framevalue.DecodeValue(proof.Evidence, &receipt, "runner exit receipt"); err != nil {
 		return errors.Join(runner.ErrUnknown, err)
@@ -378,7 +395,7 @@ func (d *Driver) Reconcile(ctx context.Context, id string) error {
 	if !e.cleanedUp {
 		return fmt.Errorf("%w: process reconciliation requires completed local cleanup", frame.ErrInvalid)
 	}
-	if err := e.settle(ctx); err != nil {
+	if err := e.resumeSettlement(ctx); err != nil {
 		return err
 	}
 	if err := e.resource.ConfirmReleased(nil); err != nil {
@@ -418,7 +435,7 @@ func (d *Driver) Recover(ctx context.Context) error {
 func (d *Driver) recoverAttempt(ctx context.Context, identity runner.Identity, record sqlite.AttemptRecord) error {
 	attempt := record.Attempt
 	if record.State == sqlite.AttemptHandoff {
-		return d.acknowledgeExit(ctx, attempt, *record.Proof)
+		return d.settleExitHandoff(ctx, attempt, *record.Proof)
 	}
 	if attempt.Epoch >= d.config.Store.Epoch() {
 		return runner.ErrUnknown

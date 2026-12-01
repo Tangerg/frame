@@ -21,8 +21,10 @@ import (
 
 type settlementRunner struct {
 	*runner.Server
-	launch func(context.Context, runner.LaunchRequest) (runner.LaunchResult, error)
-	calls  atomic.Int32
+	launch      func(context.Context, runner.LaunchRequest) (runner.LaunchResult, error)
+	acknowledge func(runner.ExitReceipt) error
+	calls       atomic.Int32
+	closeCalls  atomic.Int32
 }
 
 const capacityProfile framehost.Profile = "test-resource-capacity"
@@ -98,6 +100,21 @@ func (r *settlementRunner) Launch(ctx context.Context, request runner.LaunchRequ
 
 func (*settlementRunner) Attach(context.Context, runner.AttemptRef) (io.ReadWriteCloser, error) {
 	return nil, errors.New("fixture does not attach a refused launch")
+}
+
+func (r *settlementRunner) CloseAttempt(ctx context.Context, ref runner.AttemptRef) (runner.Observation, error) {
+	r.closeCalls.Add(1)
+	return r.Server.CloseAttempt(ctx, ref)
+}
+
+func (r *settlementRunner) AcknowledgeExit(ctx context.Context, receipt runner.ExitReceipt) error {
+	if err := r.Server.AcknowledgeExit(ctx, receipt); err != nil {
+		return err
+	}
+	if r.acknowledge != nil {
+		return r.acknowledge(receipt)
+	}
+	return nil
 }
 
 type settlementEnvironment struct {
@@ -296,6 +313,35 @@ func TestReconcileNeverReplacesAnUnknownLaunchWithAnUndispatchedRetry(t *testing
 		t.Fatalf("late original acceptance: %v", err)
 	}
 	e.assertRunnerExit(t, runner.Exited)
+}
+
+func TestReconcileContinuesTheStoredExitHandoff(t *testing.T) {
+	e := newSettlementEnvironment(t)
+	var receipts []runner.ExitReceipt
+	e.runner.acknowledge = func(receipt runner.ExitReceipt) error {
+		receipts = append(receipts, receipt)
+		if len(receipts) == 1 {
+			return errors.New("exit acknowledgement lost after the runner accepted it")
+		}
+		return nil
+	}
+	if _, err := e.host.ActivateUnit(t.Context(), "application", e.unit); err == nil {
+		t.Fatal("fixture activation unexpectedly attached")
+	}
+	if outcome, err := e.host.Close(t.Context()); outcome.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) {
+		t.Fatalf("lost acknowledgement released the original resource: %+v %v", outcome, err)
+	}
+	records, err := e.store.Attempts(t.Context())
+	if err != nil || len(records) != 1 || records[0].State != sqlite.AttemptHandoff || !records[0].ExitProven() {
+		t.Fatalf("lost acknowledgement discarded the accepted proof: %+v %v", records, err)
+	}
+	if err := e.driver.Reconcile(t.Context(), records[0].Attempt.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.assertRunnerExit(t, runner.Exited)
+	if e.runner.closeCalls.Load() != 1 || len(receipts) != 2 || receipts[0] != receipts[1] {
+		t.Fatalf("handoff recovery changed the original operation: close calls=%d, receipts=%+v", e.runner.closeCalls.Load(), receipts)
+	}
 }
 
 func TestCallerCancellationJoinsADispatchedCreation(t *testing.T) {

@@ -32,6 +32,16 @@ func mustTransport(t *testing.T, channel io.ReadWriteCloser, maximum int) *Trans
 	return transport
 }
 
+func connectToolClient(t *testing.T, ctx context.Context, channel io.ReadWriteCloser) *toolsConnection {
+	t.Helper()
+	c := new(toolsConnection)
+	if err := c.connect(ctx, newClient(), toolResultTransport{mustTransport(t, channel, 1<<20)}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close(context.Background()) })
+	return c
+}
+
 func TestTransportRequiresChannelAndBudget(t *testing.T) {
 	from, to := net.Pipe()
 	defer from.Close()

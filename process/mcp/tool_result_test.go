@@ -46,16 +46,12 @@ func toolWireService(t *testing.T, result string, form ToolResult, outputSchema 
 			}
 		}
 	}()
-	session, err := connect(ctx, client, 1<<20, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = session.Close() })
+	conn := connectToolClient(t, ctx, client)
 	method, err := frame.AdmitMethod(frame.MethodDescriptor{Name: "write", Kind: frame.Command, Input: []byte(`{"type":"object","additionalProperties":false}`), Output: []byte(outputSchema)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &toolService{connection: &toolsConnection{session: session}, members: map[string]*toolMember{"write": {method: method, result: form}}}
+	return &toolService{connection: conn, members: map[string]*toolMember{"write": {method: method, result: form}}}
 }
 
 func TestToolResultRequiresOriginalContentArray(t *testing.T) {

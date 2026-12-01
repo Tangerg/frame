@@ -34,13 +34,8 @@ func TestStandardToolRequestsCarryOnlyOriginalCommandIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer serverSession.Close()
-	clientSession, err := connect(ctx, clientPipe, 1<<20, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer clientSession.Close()
-	var service frame.Service = &toolService{connection: &toolsConnection{session: clientSession}, members: members}
+	t.Cleanup(func() { _ = serverSession.Close() })
+	var service frame.Service = &toolService{connection: connectToolClient(t, ctx, clientPipe), members: members}
 	input, err := value.ParseJSON([]byte(`{}`))
 	if err != nil {
 		t.Fatal(err)

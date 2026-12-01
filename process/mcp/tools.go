@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"sync/atomic"
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
@@ -67,7 +66,12 @@ func (p Tools) bind(setup framehost.Setup, metadata process.ExportMetadata, maxF
 	if len(unit.Imports) != 0 {
 		return nil, fmt.Errorf("%w: standard MCP tools cannot implement Frame imports", frame.ErrContractMismatch)
 	}
-	c := &toolsConnection{maxFrameBytes: maxFrameBytes, pages: p.MaxCatalogPages, required: make(toolRequirements)}
+	c := &toolsConnection{
+		sessionBinding: sessionBinding{lifetime: setup.Lifetime()},
+		maxFrameBytes:  maxFrameBytes,
+		pages:          p.MaxCatalogPages,
+		required:       make(toolRequirements),
+	}
 	for _, export := range unit.Exports {
 		contract, err := setup.Capability(export.Contract)
 		if err != nil {
@@ -91,12 +95,11 @@ func (p Tools) bind(setup framehost.Setup, metadata process.ExportMetadata, maxF
 }
 
 type toolsConnection struct {
+	sessionBinding
 	maxFrameBytes int
 	pages         int
 	required      toolRequirements
 	values        []framehost.ExportValue
-	session       *sdk.ClientSession
-	discovering   atomic.Bool
 }
 
 func (c *toolsConnection) Connect(ctx context.Context, channel io.ReadWriteCloser) ([]framehost.ExportValue, error) {
@@ -108,30 +111,28 @@ func (c *toolsConnection) Connect(ctx context.Context, channel io.ReadWriteClose
 }
 
 func (c *toolsConnection) open(ctx context.Context, transport sdk.Transport) ([]framehost.ExportValue, error) {
-	session, err := connectSession(ctx, transport, func(client *sdk.Client) {
-		client.AddSendingMiddleware(c.admitCatalogRequests)
-	})
-	if err != nil {
+	client := newClient()
+	if err := c.connect(ctx, client, transport); err != nil {
 		return nil, err
 	}
-	c.session = session
-	caps := session.InitializeResult().Capabilities
+	caps := c.session.InitializeResult().Capabilities
 	if caps == nil || caps.Tools == nil {
 		return nil, fmt.Errorf("%w: peer has no tools capability", frame.ErrContractMismatch)
 	}
 	if err := c.discover(ctx); err != nil {
 		return nil, err
 	}
+	client.AddSendingMiddleware(refuseCatalogRefresh)
 	return c.values, nil
 }
 
 const listToolsMethod = "tools/list"
 
-func (c *toolsConnection) admitCatalogRequests(next sdk.MethodHandler) sdk.MethodHandler {
+func refuseCatalogRefresh(next sdk.MethodHandler) sdk.MethodHandler {
 	return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
 		// An SDK header refresh must not reopen the bounded discovery or replay
 		// a command after its binding was admitted.
-		if method == listToolsMethod && !c.discovering.Load() {
+		if method == listToolsMethod {
 			return nil, fmt.Errorf("%w: MCP catalog discovery is closed", frame.ErrClosed)
 		}
 		return next(ctx, method, request)
@@ -140,8 +141,6 @@ func (c *toolsConnection) admitCatalogRequests(next sdk.MethodHandler) sdk.Metho
 
 // Discovery can verify or refuse the frozen contract, never add a callable name.
 func (c *toolsConnection) discover(ctx context.Context) error {
-	c.discovering.Store(true)
-	defer c.discovering.Store(false)
 	found := make(map[string]bool, len(c.required))
 	cursor := ""
 	for range c.pages {
@@ -161,13 +160,6 @@ func (c *toolsConnection) discover(ctx context.Context) error {
 		cursor = page.NextCursor
 	}
 	return fmt.Errorf("%w: MCP tools catalog exceeds %d pages", frame.ErrCapacity, c.pages)
-}
-
-func (c *toolsConnection) Close(context.Context) error {
-	if c.session != nil {
-		return c.session.Close()
-	}
-	return nil
 }
 
 type toolMember struct {

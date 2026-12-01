@@ -39,14 +39,9 @@ func TestInputRequiredCannotReplayAnInvocation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer serverSession.Close()
-			clientSession, err := connect(ctx, clientPipe, 1<<20, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer clientSession.Close()
+			t.Cleanup(func() { _ = serverSession.Close() })
 			service := &toolService{
-				connection: &toolsConnection{session: clientSession},
+				connection: connectToolClient(t, ctx, clientPipe),
 				members:    map[string]*toolMember{method.Name(): {method: method}},
 			}
 			input, err := value.ParseJSON([]byte(`{}`))

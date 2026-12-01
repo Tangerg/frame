@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -16,34 +15,6 @@ import (
 	framevalue "github.com/Tangerg/frame/value"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
-
-// clientImplementation is how this adapter introduces itself in MCP
-// initialization; servers may log it but grant nothing from it.
-var clientImplementation = sdk.Implementation{Name: "frame", Version: "1"}
-
-func connect(ctx context.Context, channel io.ReadWriteCloser, maximum int, configure func(*sdk.Client)) (*sdk.ClientSession, error) {
-	transport, err := NewTransport(channel, maximum)
-	if err != nil {
-		return nil, err
-	}
-	return connectSession(ctx, toolResultTransport{transport}, configure)
-}
-
-func connectSession(ctx context.Context, transport sdk.Transport, configure func(*sdk.Client)) (*sdk.ClientSession, error) {
-	implementation := clientImplementation
-	client := sdk.NewClient(&implementation, &sdk.ClientOptions{
-		Capabilities:   &sdk.ClientCapabilities{},
-		MultiRoundTrip: &sdk.MultiRoundTripOptions{Disabled: true},
-	})
-	if configure != nil {
-		configure(client)
-	}
-	session, err := client.Connect(ctx, transport, nil)
-	if err != nil {
-		return nil, errors.Join(err, frame.ContextError(ctx))
-	}
-	return session, nil
-}
 
 // Transport carries one MCP session over the stream a process driver attached
 // for one execution, under this package's wire profile. Each inbound frame is

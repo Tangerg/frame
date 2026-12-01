@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -162,6 +163,56 @@ func TestApprovedToolPreservesOriginalReplyAndCommandOverHTTPS(t *testing.T) {
 				t.Fatalf("original client release: %+v %v", report, err)
 			}
 		})
+	}
+}
+
+func TestExpiredHTTPSessionRetiresItsHostInstance(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	method, tool := catalogContract(t, frame.Query)
+	capability, err := frame.NewCapability("remote.lookup", method.Descriptor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := sdk.NewServer(&sdk.Implementation{Name: "stateful-peer", Version: "1"}, &sdk.ServerOptions{
+		SupportedProtocolVersions: []string{"2025-11-25"},
+	})
+	server.AddTool(tool, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		return &sdk.CallToolResult{StructuredContent: json.RawMessage(`{"accepted":true}`)}, nil
+	})
+	endpoint := httptest.NewTLSServer(sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil))
+	defer endpoint.Close()
+	host, export, scope := installHTTP(t, ctx, Tools{MaxCatalogPages: 1}, capability, endpoint.URL, endpoint.Client(), 4096)
+	plan, err := host.Plan(ctx, export)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func() error {
+		return host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
+			return framehost.BorrowExport(ctx, use, export, func(ctx context.Context, service frame.Service) error {
+				_, err := service.Invoke(ctx, catalogInvocation(t, method))
+				return err
+			})
+		})
+	}
+	if err := call(); err != nil {
+		t.Fatal(err)
+	}
+	sessions := slices.Collect(server.Sessions())
+	if len(sessions) != 1 {
+		t.Fatalf("expected one stateful session, got %d", len(sessions))
+	}
+	if err := sessions[0].Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := call(); !errors.Is(err, frame.ErrOutcomeUnknown) || !errors.Is(err, sdk.ErrSessionMissing) {
+		t.Fatalf("call on expired session lost its original outcome: %v", err)
+	}
+	if err := host.WaitRetired(ctx, export.InstallationID); err != nil {
+		t.Fatalf("expired SDK session remained published: %v", err)
+	}
+	if err := call(); err != nil {
+		t.Fatalf("new use could not bind a fresh session: %v", err)
 	}
 }
 

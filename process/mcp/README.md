@@ -39,8 +39,9 @@ application owns the HTTPS URL, TLS trust and authentication. The driver
 blocks redirects and bounds JSON bodies and SSE events. The MCP SDK negotiates
 the session and processes JSON and SSE responses to the original POST.
 Standalone SSE, reconnect and multi-round input are disabled in these profiles.
-Host retirement joins the original local session. The remote application owns
-any remote work and its settlement.
+Host retirement joins the original local session. When the SDK reports that the
+session has ended, the Host retires its binding. A new use can then establish
+a new session. The remote application owns any remote work and its settlement.
 
 ## Read one approved text resource
 

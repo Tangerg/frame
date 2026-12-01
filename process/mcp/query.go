@@ -21,9 +21,9 @@ type queryMapping interface {
 type queryHandler func(context.Context, *sdk.ClientSession, value.JSON) (value.JSON, error)
 
 type queryConnection struct {
+	sessionBinding
 	maximum int
 	mapping queryMapping
-	session *sdk.ClientSession
 	values  []framehost.ExportValue
 }
 
@@ -38,7 +38,7 @@ func bindQueries(setup framehost.Setup, metadata process.ExportMetadata, maximum
 	if len(unit.Imports) != 0 {
 		return nil, fmt.Errorf("%w: mcp queries require an export-only unit", frame.ErrContractMismatch)
 	}
-	c := &queryConnection{maximum: maximum, mapping: mapping}
+	c := &queryConnection{sessionBinding: sessionBinding{lifetime: setup.Lifetime()}, maximum: maximum, mapping: mapping}
 	for _, export := range unit.Exports {
 		capability, err := setup.Capability(export.Contract)
 		if err != nil {
@@ -69,22 +69,13 @@ func (c *queryConnection) Connect(ctx context.Context, channel io.ReadWriteClose
 }
 
 func (c *queryConnection) open(ctx context.Context, transport sdk.Transport) ([]framehost.ExportValue, error) {
-	session, err := connectSession(ctx, transport, nil)
-	if err != nil {
+	if err := c.connect(ctx, newClient(), transport); err != nil {
 		return nil, err
 	}
-	c.session = session
-	if caps := session.InitializeResult().Capabilities; caps == nil || !c.mapping.advertised(caps) {
+	if caps := c.session.InitializeResult().Capabilities; caps == nil || !c.mapping.advertised(caps) {
 		return nil, fmt.Errorf("%w: peer omitted the approved mcp capability", frame.ErrContractMismatch)
 	}
 	return c.values, nil
-}
-
-func (c *queryConnection) Close(context.Context) error {
-	if c.session == nil {
-		return nil
-	}
-	return c.session.Close()
 }
 
 type approvedQuery struct {

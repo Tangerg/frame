@@ -429,12 +429,12 @@ test(
       assert.equal(blocked.operation.id, refused.operation.id);
       const { useConflict, instances, realms, uses } = blocked.diagnostics;
       assert.equal(useConflict.dependency.release, recovered.operation.release);
-      assert.ok(
-        uses.some(
-          ({ id, hostRelease, realmExit }) =>
-            id === useConflict.id && !hostRelease && !realmExit,
-        ),
-      );
+      const originalUse = uses.find(({ id }) => id === useConflict.id);
+      assert.ok(originalUse.host);
+      assert.equal(originalUse.host.close, undefined);
+      assert.ok(originalUse.protection);
+      assert.equal(originalUse.protection.hostRelease, undefined);
+      assert.equal(originalUse.protection.realmExit, undefined);
       const converter = instances.find(
         ({ source }) => source.unitId === "converter",
       );

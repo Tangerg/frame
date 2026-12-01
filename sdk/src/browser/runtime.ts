@@ -835,7 +835,7 @@ export class Runtime {
       const pending = captureProtocol(
         "Poll",
         await this.#channel.observe(
-          (control, signal) => control.poll({ wait }, signal),
+          (control, signal) => control.poll(wait ? { wait } : {}, signal),
           owner,
         ),
       );

@@ -349,8 +349,7 @@ function matchesWirePoll(value: unknown): value is Poll {
 
 function matchesWirePollRequest(value: unknown): value is PollRequest {
   return wireObject(value, ["wait"]) &&
-    Object.hasOwn(value, "wait") &&
-    (typeof value["wait"] === "boolean");
+    (!Object.hasOwn(value, "wait") || (typeof value["wait"] === "boolean"));
 }
 
 function matchesWirePreparedContribution(value: unknown): value is PreparedContribution {
@@ -896,7 +895,7 @@ export interface Poll {
 }
 
 export interface PollRequest {
-  readonly wait: boolean;
+  readonly wait?: boolean;
 }
 
 export interface PreparedContribution {

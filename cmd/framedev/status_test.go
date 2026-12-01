@@ -1,0 +1,262 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/Tangerg/frame"
+	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/sqlite"
+	"github.com/Tangerg/frame/value"
+)
+
+func TestStatusJoinsTheOriginalUseAndItsDurableBusinessHolder(t *testing.T) {
+	const ownerID = "business.documents"
+	retentionUnavailable := errors.New("business rows unavailable")
+	unavailable := false
+	schema := sqlite.OwnerSchema{
+		ID:         ownerID,
+		Statements: []string{`CREATE TABLE retained_documents (installation TEXT PRIMARY KEY, release TEXT)`},
+		References: func(ctx context.Context, read sqlite.Reader, id framehost.InstallationID) ([]value.Digest, error) {
+			if unavailable {
+				return nil, retentionUnavailable
+			}
+			rows, err := read.QueryContext(ctx, `SELECT release FROM retained_documents WHERE installation=?`, id)
+			if err != nil {
+				return nil, err
+			}
+			defer rows.Close()
+			var releases []value.Digest
+			for rows.Next() {
+				var release value.Digest
+				if err := rows.Scan(&release); err != nil {
+					return nil, err
+				}
+				releases = append(releases, release)
+			}
+			return releases, rows.Err()
+		},
+	}
+	d := statusDevelopment(t, schema)
+	ctx := t.Context()
+	input, err := framehost.NewContract[string]("diagnostics.provider", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.host.Register(input); err != nil {
+		t.Fatal(err)
+	}
+	var providerID, consumerID string
+	provider := framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "provider", Profile: framehost.NativeGo,
+			Exports: []framehost.ExportDeclaration{{Name: "input", Contract: input.Ref()}},
+		},
+		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+			providerID = setup.InstanceID()
+			return []framehost.ExportValue{framehost.Provide("input", input, "source")}, nil
+		},
+	}
+	expected := installForStatus(t, d.host, installationID, provider)
+	consumer := framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "consumer", Profile: framehost.NativeGo,
+			Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: input.Ref()}},
+		},
+		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+			consumerID = setup.InstanceID()
+			_, err := framehost.Import(setup, "input", input)
+			return nil, err
+		},
+	}
+	application := installForStatus(t, d.host, "dependent", consumer)
+	owner, err := d.store.Owner(ownerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.host.Admission().RegisterUseOwner(owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO retained_documents VALUES(?,?)`, expected.ID, expected.Release)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	scope, err := d.host.Admission().OpenScope(ctx, "diagnostic-consumer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	use, err := d.host.AcquireUnit(ctx, application.Unit(consumer.Declaration.ID), framehost.UseConfig{
+		Owner: frame.NewLifetime(ctx), Scope: scope,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("replacement")), Units: []framehost.Unit{provider}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := framehost.InstallationConfig{ID: expected.ID, Plugin: plugin, Enabled: true}
+	_, refused := d.host.Update(ctx, expected, replacement)
+	if !errors.Is(refused, framehost.ErrInUse) {
+		t.Fatalf("expected original Use to refuse replacement: %v", refused)
+	}
+	d.operation = observedOperation(expected, nil, refused)
+	status := d.status(ctx)
+	view := status.Diagnostics
+	if view.UseConflict == nil || view.UseConflict.ID != use.ID() || !reflect.DeepEqual(view.UseConflict.Binding, use.Binding()) {
+		t.Fatalf("status lost original admission: %+v", view.UseConflict)
+	}
+	providerView := instanceByID(t, view.Instances, providerID)
+	consumerView := instanceByID(t, view.Instances, consumerID)
+	if !slices.Equal(providerView.ConsumerInstances, []string{consumerID}) || !slices.Equal(consumerView.Uses, []string{use.ID()}) {
+		t.Fatalf("status lost original holds: %+v, %+v", providerView, consumerView)
+	}
+	retained := framehost.RetainedDependency{OwnerID: ownerID, Dependency: framehost.ReleaseRef{InstallationID: expected.ID, Release: expected.Release}}
+	if !slices.Equal(view.Retained, []framehost.RetainedDependency{retained}) {
+		t.Fatalf("status lost committed business row: %+v", view.Retained)
+	}
+
+	unavailable = true
+	failedRead := d.status(ctx)
+	if len(failedRead.Diagnostics.Errors) != 1 || failedRead.Diagnostics.Errors[0].Source != retentionSource ||
+		failedRead.Operation.Error != status.Operation.Error || d.host.Admission().RecoveryError() != nil {
+		t.Fatalf("a diagnostic failure changed the original update or admission: %+v", failedRead.Diagnostics)
+	}
+	unavailable = false
+	if outcome, err := use.Close(ctx); err != nil || !outcome.Released {
+		t.Fatalf("original Use did not close: %+v %v", outcome, err)
+	}
+	if after := d.status(ctx).Diagnostics.UseConflict; !reflect.DeepEqual(after, view.UseConflict) {
+		t.Fatalf("original refusal changed after the Use closed: %+v", after)
+	}
+	_, refused = d.host.Update(ctx, expected, replacement)
+	d.operation = observedOperation(expected, nil, refused)
+	view = d.status(ctx).Diagnostics
+	if view.RetainedConflict == nil || *view.RetainedConflict != retained || view.UseConflict != nil {
+		t.Fatalf("status did not identify the durable refusal: %+v", view)
+	}
+}
+
+func TestStatusKeepsWorkAndDurableExitHandoffDistinct(t *testing.T) {
+	d := statusDevelopment(t)
+	ctx := t.Context()
+	var setup framehost.Setup
+	expected := installForStatus(t, d.host, installationID, framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "worker", Profile: framehost.NativeGo},
+		Setup: func(_ context.Context, current framehost.Setup) ([]framehost.ExportValue, error) {
+			setup = current
+			return nil, nil
+		},
+	})
+	if _, err := d.host.ActivateUnit(ctx, "", expected.Unit("worker")); err != nil {
+		t.Fatal(err)
+	}
+	work, err := setup.Lifetime().Hold()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer work.Finish()
+	attempt := sqlite.NewAttempt(setup, "original-owner")
+	state, err := d.store.RecordAttempt(ctx, attempt)
+	if state != framehost.Committed || err != nil {
+		t.Fatalf("record attempt: %v %v", state, err)
+	}
+	d.operation = observedOperation(expected, []string{attempt.ID}, nil)
+	if err := d.host.RetireInstance(ctx, attempt.ID); err != nil {
+		t.Fatal(err)
+	}
+	exit := setup.Lifetime().BeginClose(frame.ErrClosed)
+	blocked := d.status(ctx).Diagnostics
+	instance := instanceByID(t, blocked.Instances, attempt.ID)
+	if instance.Close == nil || instance.Close.ActiveWork != 1 || instance.Close.Released ||
+		len(blocked.Executions) != 1 || blocked.Executions[0].State != sqlite.AttemptApproved || blocked.Executions[0].Exit != nil {
+		t.Fatalf("active Work was confused with durable settlement: %+v", blocked)
+	}
+	work.Finish()
+	if outcome, err := exit.WaitReleased(ctx); !outcome.Released || err != nil {
+		t.Fatalf("original lifetime did not release: %+v %v", outcome, err)
+	}
+	if err := d.host.WaitInstanceRetired(ctx, attempt.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	proof := sqlite.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: "original-exit", Kind: "runner", Evidence: []byte("original evidence")}
+	if err := d.store.AcceptExit(ctx, attempt.ID, proof); err != nil {
+		t.Fatal(err)
+	}
+	handoff := d.status(ctx).Diagnostics
+	if len(handoff.Instances) != 0 || len(handoff.Executions) != 1 || handoff.Executions[0].State != sqlite.AttemptHandoff ||
+		handoff.Executions[0].Exit == nil || handoff.Executions[0].Exit.ID != proof.ExitID {
+		t.Fatalf("handoff lost exit evidence or was shown as settled: %+v", handoff)
+	}
+	if err := d.store.ReleaseAttempt(ctx, attempt.ID, proof); err != nil {
+		t.Fatal(err)
+	}
+	released := d.status(ctx).Diagnostics.Executions[0]
+	if released.State != sqlite.AttemptReleased || released.ID != handoff.Executions[0].ID || !reflect.DeepEqual(released.Exit, handoff.Executions[0].Exit) {
+		t.Fatalf("settlement changed original identity: %+v", released)
+	}
+}
+
+func statusDevelopment(t *testing.T, owners ...sqlite.OwnerSchema) *development {
+	t.Helper()
+	store, err := sqlite.Open(t.Context(), sqlite.Config{
+		Path: filepath.Join(t.TempDir(), "status.db"), Owners: owners, Admission: framehost.NewAdmission(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	h, err := framehost.New(t.Context(), framehost.Config{Authority: store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := h.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	return &development{host: h, store: store}
+}
+
+func installForStatus(t *testing.T, h framehost.Host, id framehost.InstallationID, unit framehost.Unit) framehost.InstallationRecord {
+	t.Helper()
+	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(id)), Units: []framehost.Unit{unit}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := h.Install(t.Context(), framehost.InstallationConfig{ID: id, Plugin: plugin, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return record
+}
+
+func observedOperation(expected framehost.InstallationRecord, originalIDs []string, refusal error) *reloadOperation {
+	phase := callable
+	if refusal != nil {
+		phase = commitPhase(refusal)
+	}
+	op := &reloadOperation{expected: expected, err: refusal, done: make(chan struct{}), view: reloadView{ID: "original-update", Phase: phase}}
+	op.observeCommit(originalIDs, refusal)
+	close(op.done)
+	return op
+}
+
+func instanceByID(t *testing.T, instances []instanceView, id string) instanceView {
+	t.Helper()
+	index := slices.IndexFunc(instances, func(instance instanceView) bool { return instance.ID == id })
+	if index < 0 {
+		t.Fatalf("status lost instance %s", id)
+	}
+	return instances[index]
+}

@@ -85,10 +85,11 @@ pipes, with the original `exec.Cmd.Wait` owning program exit. Building the wheel
 and fetching its dependencies need package-index access. Runtime tests use no
 external service. `make check` includes this gate.
 
-`make test-dev` runs the actual `framedev` command against an isolated copy of the
-browser author project with an installed SDK tarball. It includes lockfile and
-client edits, saves during a build, no-op reload, build failure, preparation
-failure and repair. `make example` includes the same path after the process
+`make test-dev` runs the actual `framedev` command against independent document
+and image author projects with an installed SDK tarball. The workflows cover
+source edits, build and preparation failures, a retained Use, and observation
+of the original Runtime exit and durable settlement. `make example` includes
+the same path after the process
 conformance checks. The development workflow needs Node 24+, the npm registry
 for build dependencies, and loopback TCP for the original Browser Bridge.
 

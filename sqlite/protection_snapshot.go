@@ -14,6 +14,48 @@ type protectionSnapshot struct {
 	uses     []UseRecord
 }
 
+type RecordedExitProof struct {
+	AttemptID string
+	Scope     string
+	ProofID   string
+}
+
+type ProtectionObservation struct {
+	Attempts []AttemptRecord
+	Uses     []UseRecord
+	Proofs   []RecordedExitProof
+}
+
+// ObserveProtection reads independent execution and Use settlement alongside
+// any proof already recorded for them, in the same committed view.
+func (s *storeAuthority) ObserveProtection(ctx context.Context) (ProtectionObservation, error) {
+	var result ProtectionObservation
+	err := s.Read(ctx, func(tx Reader) error {
+		snapshot, err := readProtectionSnapshot(ctx, tx)
+		if err != nil {
+			return err
+		}
+		result.Attempts, result.Uses = snapshot.attempts, snapshot.uses
+		rows, err := tx.QueryContext(ctx, `SELECT attempt_id,scope,proof_id FROM frame_exit_proofs ORDER BY attempt_id,scope`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var proof RecordedExitProof
+			if err := rows.Scan(&proof.AttemptID, &proof.Scope, &proof.ProofID); err != nil {
+				return err
+			}
+			result.Proofs = append(result.Proofs, proof)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return ProtectionObservation{}, err
+	}
+	return result, nil
+}
+
 func readProtectionSnapshot(ctx context.Context, tx Reader) (protectionSnapshot, error) {
 	attempts, err := scanRecords(ctx, tx, attemptRecords+" ORDER BY id", protectedRecord.attempt)
 	if err != nil {

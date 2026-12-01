@@ -41,8 +41,7 @@ func TestInterruptedAdmissionReadAndRecoveryRequireRecovery(t *testing.T) {
 					t.Fatal(err)
 				}
 				read := func() error {
-					_, err := admission.Retained(ctx, "original")
-					return err
+					return admission.CheckUnused(ctx, "original")
 				}
 				apply := func() error { return admission.Under(ctx, read) }
 				if boundary.restore {

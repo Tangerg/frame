@@ -30,8 +30,8 @@ type registeredUseOwner struct {
 // RetainedDependency identifies the original business owner that still requires
 // an exact release. It is a fresh read projection, not another retention record.
 type RetainedDependency struct {
-	OwnerID    string
-	Dependency ReleaseRef
+	OwnerID    string     `json:"ownerId"`
+	Dependency ReleaseRef `json:"dependency"`
 }
 
 type AdmissionLimits struct {
@@ -298,9 +298,9 @@ func (a *admissionState) registerUseOwners(owners []UseOwner) error {
 	return nil
 }
 
-// Retained performs fresh reads without entering the gate again. Destructive
-// commands call it from admission; diagnostic reads may call it directly.
-// An unavailable owner cannot prove the absence of retained dependencies.
+// Retained observes the current business records even during recovery. Only
+// the destructive decision that relies on absence may turn a read failure
+// into a recovery barrier.
 func (a *admissionState) Retained(ctx context.Context, id InstallationID) ([]RetainedDependency, error) {
 	if err := frame.ContextError(ctx); err != nil {
 		return nil, err
@@ -308,11 +308,15 @@ func (a *admissionState) Retained(ctx context.Context, id InstallationID) ([]Ret
 	if err := id.Validate(); err != nil {
 		return nil, err
 	}
+	return a.readRetained(ctx, id)
+}
+
+func (a *admissionState) readRetained(ctx context.Context, id InstallationID) ([]RetainedDependency, error) {
 	var result []RetainedDependency
 	for _, owner := range a.sortedOwners() {
-		values, err := a.held(ctx, owner, id)
+		values, err := heldReleases(ctx, owner, id)
 		if err != nil {
-			return nil, err
+			return result, err
 		}
 		for _, value := range values {
 			result = append(result, RetainedDependency{OwnerID: owner.id, Dependency: value})
@@ -332,28 +336,15 @@ func (a *admissionState) sortedOwners() []registeredUseOwner {
 	return owners
 }
 
-// held reads one owner. Any answer it cannot trust requires recovery, except a
-// failure caused only by this request's own cancellation.
-func (a *admissionState) held(ctx context.Context, owner registeredUseOwner, id InstallationID) ([]ReleaseRef, error) {
-	returned := false
-	defer func() {
-		if !returned {
-			a.RequireRecovery(fmt.Errorf("%w: retained dependency read from %s interrupted", ErrRecoveryRequired, owner.id))
-		}
-	}()
+func heldReleases(ctx context.Context, owner registeredUseOwner, id InstallationID) ([]ReleaseRef, error) {
 	values, err := owner.source.Held(ctx, id)
-	returned = true
 	if err != nil {
-		failure := fmt.Errorf("host: read retained dependencies from %s: %w", owner.id, err)
-		if onlyRequestCancellation(ctx, err) {
-			return nil, failure
-		}
-		return nil, a.untrusted(failure)
+		return nil, fmt.Errorf("host: read retained dependencies from %s: %w", owner.id, err)
 	}
 	dependencies := make([]ReleaseRef, 0, len(values))
 	for _, release := range values {
 		if err := release.Validate(); err != nil {
-			return nil, a.untrusted(fmt.Errorf("%w: retained release from %s: %w", frame.ErrInvalid, owner.id, err))
+			return nil, fmt.Errorf("%w: retained release from %s: %w", frame.ErrInvalid, owner.id, err)
 		}
 		dependencies = append(dependencies, ReleaseRef{InstallationID: id, Release: release})
 	}
@@ -394,9 +385,19 @@ func (a *admissionState) CheckUnused(ctx context.Context, id InstallationID) err
 	a.mu.Lock()
 	a.ownersSealed = true
 	a.mu.Unlock()
-	retained, err := a.Retained(ctx, id)
+	returned := false
+	defer func() {
+		if !returned {
+			a.RequireRecovery(fmt.Errorf("host: retained dependency check for %s interrupted", id))
+		}
+	}()
+	retained, err := a.readRetained(ctx, id)
+	returned = true
 	if err != nil {
-		return err
+		if onlyRequestCancellation(ctx, err) {
+			return err
+		}
+		return a.untrusted(err)
 	}
 	if len(retained) != 0 {
 		return &RetainedDependencyConflict{retention: retained[0]}

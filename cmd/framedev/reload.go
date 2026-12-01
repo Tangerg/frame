@@ -53,23 +53,16 @@ type reloadView struct {
 	Error             string                `json:"error,omitempty"`
 }
 
-type retirementView struct {
-	ID                string                  `json:"id"`
-	Source            framehost.UnitRef       `json:"source"`
-	State             framehost.InstanceState `json:"state"`
-	ConsumerInstances []string                `json:"consumerInstances,omitempty"`
-	Uses              []string                `json:"uses,omitempty"`
-	Close             *frame.CloseOutcome     `json:"close,omitempty"`
-}
-
 // This is one application use case, not a second Host or execution ledger.
 // Observers can leave; completion still belongs to the same operation.
 type reloadOperation struct {
-	mu   sync.Mutex
-	view reloadView
-	done chan struct{}
-	err  error
-	emit func(event)
+	expected framehost.InstallationRecord
+	original *realmProcess
+	mu       sync.Mutex
+	view     reloadView
+	done     chan struct{}
+	err      error
+	emit     func(event)
 }
 
 func (o *reloadOperation) report(phase reloadPhase) {
@@ -86,8 +79,8 @@ func (o *reloadOperation) snapshot() reloadView {
 	view.Complete = o.complete()
 	o.mu.Unlock()
 	view.OriginalInstances = slices.Clone(view.OriginalInstances)
-	if view.Complete && o.err != nil {
-		view.Error = o.err.Error()
+	if view.Complete {
+		view.Error = diagnosticText(o.err)
 	}
 	return view
 }
@@ -145,13 +138,16 @@ func (d *development) reload(observed value.Digest, trigger reloadTrigger) (*rel
 			return nil, errors.New("original Realm retirement is unconfirmed; rejoin shutdown")
 		}
 	}
-	op := &reloadOperation{view: reloadView{ID: rand.Text(), Phase: building, ObservedInputs: observed, Toolchain: d.build.toolchain}, done: make(chan struct{}), emit: d.emit}
-	d.operation = op
 	// Capture the original expected record before potentially slow build work.
-	expected, installed := d.host.Installation(installationID)
-	oldRealm := d.realm
+	expected, _ := d.host.Installation(installationID)
+	op := &reloadOperation{
+		expected: expected, original: d.realm,
+		view: reloadView{ID: rand.Text(), Phase: building, ObservedInputs: observed, Toolchain: d.build.toolchain},
+		done: make(chan struct{}), emit: d.emit,
+	}
+	d.operation = op
 	go func() {
-		phase, err := d.performReload(op, expected, installed, oldRealm)
+		phase, err := d.performReload(op)
 		op.mu.Lock()
 		op.view.Phase = phase
 		op.err = err
@@ -163,7 +159,7 @@ func (d *development) reload(observed value.Digest, trigger reloadTrigger) (*rel
 	return op, nil
 }
 
-func (d *development) performReload(op *reloadOperation, expected framehost.InstallationRecord, installed bool, oldRealm *realmProcess) (reloadPhase, error) {
+func (d *development) performReload(op *reloadOperation) (reloadPhase, error) {
 	op.report(building)
 	next, err := d.build.build(d.owner)
 	if err != nil {
@@ -174,6 +170,8 @@ func (d *development) performReload(op *reloadOperation, expected framehost.Inst
 	op.view.Release = release
 	op.view.ClientDigest = next.clientDigest
 	op.mu.Unlock()
+	expected, oldRealm := op.expected, op.original
+	installed := expected.ID != ""
 	desired := framehost.InstallationConfig{ID: installationID, Plugin: next.artifact.Plugin(), Configuration: expected.Configuration, Enabled: true}
 	sameRelease := installed && expected.Release == release
 	var originals []string
@@ -257,30 +255,6 @@ func commitPhase(err error) reloadPhase {
 	default:
 		return commitFailed
 	}
-}
-
-func (d *development) status() event {
-	observedAt := time.Now().UTC()
-	d.mu.Lock()
-	operation := d.operation
-	d.mu.Unlock()
-	if operation == nil {
-		return event{Kind: "error", Error: "no development operation"}
-	}
-	view := operation.snapshot()
-	result := event{Kind: "status", Operation: &view, ObservedAt: observedAt}
-	if len(view.OriginalInstances) == 0 && view.OriginalRealm == "" {
-		return result
-	}
-	for _, observation := range d.host.Observations() {
-		if (view.OriginalRealm != "" && observation.Realm == view.OriginalRealm) || slices.Contains(view.OriginalInstances, observation.ID) {
-			result.Retirements = append(result.Retirements, retirementView{
-				ID: observation.ID, Source: observation.Source, State: observation.State,
-				ConsumerInstances: observation.ConsumerInstances, Uses: observation.Uses, Close: observation.Close,
-			})
-		}
-	}
-	return result
 }
 
 func (d *development) watch(ctx context.Context) {

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+	"time"
 
 	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/browser"
@@ -76,6 +77,7 @@ func (e *realmRefusal) Error() string { return e.message }
 type realmProcess struct {
 	credentials browser.Credentials
 	candidate   candidate
+	pid         int
 	input       io.WriteCloser
 	mu          sync.Mutex
 	sequence    uint32
@@ -85,6 +87,8 @@ type realmProcess struct {
 	prepared    bool
 	waited      chan struct{}
 	waitError   error
+	process     *os.ProcessState
+	waitedAt    time.Time
 	readDone    chan struct{}
 }
 
@@ -121,10 +125,15 @@ func startRealm(node, script string, candidate candidate, credentials browser.Cr
 	}
 	_ = writer.Close()
 	p := &realmProcess{
-		credentials: credentials, candidate: candidate, input: input,
+		credentials: credentials, candidate: candidate, input: input, pid: command.Process.Pid,
 		pending: make(map[uint32]pendingRequest), waited: make(chan struct{}), readDone: make(chan struct{}),
 	}
-	go func() { p.waitError = command.Wait(); close(p.waited) }()
+	go func() {
+		p.waitError = command.Wait()
+		p.process = command.ProcessState
+		p.waitedAt = time.Now().UTC()
+		close(p.waited)
+	}()
 	go p.read(reader)
 	return p, nil
 }

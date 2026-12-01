@@ -245,7 +245,7 @@ record and preserve the original proof and outstanding runner acknowledgement.
 The encoded request remains the original approval; the SQL identity is only its
 lookup projection. Replay, delegated admission, reconstruction and settlement all
 verify the same request digest, matching identity and complete domain invariants.
-An approved record cannot carry exit evidence, and a settled record must carry
+An approved row cannot carry the final exit proof, and a settled record must carry
 complete proof for its original execution and Realm. Corruption discovered while
 advancing protection raises the Host's recovery barrier before the transaction can
 change its conclusion. Attempt epochs live only in their original request.
@@ -258,6 +258,9 @@ before excluding terminal records. Pending-attempt queries use that same complet
 record admission. Reopening validates all protection records before advancing the
 epoch or discarding old control replies; a terminal label without matching proof
 cannot bypass recovery or release dependencies.
+`ObserveProtection` reads attempts, Use approvals and the identities of recorded
+scope proofs in the same committed view. An execution proof may already be
+recorded while its attempt or Use settlements are still pending.
 `Attempts` and `ExecutionDependencies` remain separate from business `Held`
 queries. An idle Ready process may be retired by Host policy; its bytes and setup
 dependencies remain protected until actual exit is proved. A runner crash, lost

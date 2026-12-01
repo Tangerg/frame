@@ -185,8 +185,10 @@ Either is enough to explain the refusal after the blocker has finished.
 
 The decision reports an in-memory Use before consulting storage. Once durable
 retention is reached, it reports one blocker from the original owner read.
-Reading `Admission.Retained` again would observe a new moment and could require
-recovery if an owner cannot give a trusted answer.
+`Admission.Retained` reads the current business records without modifying
+admission. It reports unavailable owners as read failures. Only the destructive
+`CheckUnused` decision can require recovery when it cannot establish that the
+installation is unused.
 
 Setup copies share one private call. Typed slot bindings and returned exports
 feed its complete result; the author convenience wrapper owns no separate

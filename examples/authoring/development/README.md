@@ -59,9 +59,24 @@ While watching, type a command followed by Enter:
 | `quit`   | Join the current operation, original client cleanup, original child process, Host, HTTP server and Store. Ctrl-C and SIGTERM use the same path. |
 
 The `status` command returns a `status` event with the original operation ID
-and the UTC `observedAt` time when the read began. Operation progress continues
-to emit `operation` events. The status is a read-only observation of the
-operation and its current retirement blockers.
+and the UTC `observedAt` time when the read began. Its `diagnostics` collects
+observations from their original owners.
+
+| Field                                                                 | Evidence                                                                                                                                                                                                                                                                                                    |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `expectedRelease`, `useConflict`, `retainedConflict`, `importFailure` | The release the operation expected and any structured details captured in its original refusal. The Use refusal includes the original admitted binding.                                                                                                                                                     |
+| `instances`                                                           | Live Host instances, direct consumer instance IDs, Use IDs and the original Lifetime close outcome. `close.activeWork` counts outstanding Work and `close.pending` names resources awaiting confirmation.                                                                                                   |
+| `retained`                                                            | Original business owner IDs and exact releases read from the owners registered with Admission.                                                                                                                                                                                                              |
+| `realms`                                                              | Current and original Realm identities, the coordinator child PID, pending requests and its actual `wait` result when observed.                                                                                                                                                                              |
+| `executions`                                                          | Durable attempt state, recorded Runtime proof identities and the final exit ID and kind when accepted. `approved` with an execution proof recorded can still be waiting for settlement. `handoff` means exit is proven and the runner acknowledgement is pending. `released` means the attempt has settled. |
+| `uses`                                                                | Durable Use approvals linked to their execution or affected instances. `hostRelease` or `realmExit` identifies the original proof after settlement.                                                                                                                                                         |
+| `errors`                                                              | Sources whose current records could not be fully read. The result of the original update stays in `operation`.                                                                                                                                                                                              |
+
+The Host, Realm and Store are read at their own observation points. SQLite
+reads attempt state, Use settlement and recorded proofs together. A coordinator
+child's exit and Runtime proof are separate facts. After an instance leaves the
+Host's live observations, its durable records still appear for the original
+operation. Status has no update or release authority.
 
 The watcher hashes `src`, `build.mjs`, `package.json`, `tsconfig.json` and the
 selected npm lockfile. It polls every 300 ms and observes edits during a build
@@ -121,8 +136,8 @@ commands. The same command can stage the document sources.
 5. The application joins each instance named by the Host update through
    `WaitInstanceRetired`, and any remaining instances in the sealed original
    Realm. A client-only replacement joins the original Realm without retiring
-   installations. While waiting, `status` projects direct holds and original
-   Lifetime close evidence for these instances.
+   installations. `status` can trace the affected consumers and Uses while
+   the original owners finish their close and durable settlement.
 6. After the old identities retire, a fresh authenticated Realm prepares the
    author's Units through the existing activation API. The module
    source serves the captured bytes at a release-addressed URL, and the Runtime
@@ -178,6 +193,8 @@ build failure preserving old output, a second save while a build is running,
 failed preparation, repair and confirmed shutdown during a blocked conversion.
 The image project inspects a PNG, replaces the original inspector and reports an
 invalid image through its normal query path.
+The document project also observes a refused update during an open Use and
+follows original child exit and SQLite settlement after a successful update.
 The Go tests also cover an independent update during build, immutable module and client
 delivery and a real child acknowledging cleanup before a diagnostic exit.
 

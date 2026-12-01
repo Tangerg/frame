@@ -22,12 +22,12 @@ import (
 )
 
 type event struct {
-	Kind        string           `json:"kind"`
-	Operation   *reloadView      `json:"operation,omitempty"`
-	ObservedAt  time.Time        `json:"observedAt,omitzero"`
-	Result      *value.JSON      `json:"result,omitempty"`
-	Error       string           `json:"error,omitempty"`
-	Retirements []retirementView `json:"retirements,omitempty"`
+	Kind        string      `json:"kind"`
+	Operation   *reloadView `json:"operation,omitempty"`
+	ObservedAt  time.Time   `json:"observedAt,omitzero"`
+	Result      *value.JSON `json:"result,omitempty"`
+	Error       string      `json:"error,omitempty"`
+	Diagnostics *statusView `json:"diagnostics,omitempty"`
 }
 
 func main() {
@@ -146,7 +146,10 @@ func run(args []string) error {
 		case command := <-commands:
 			switch command {
 			case "status":
-				emit(d.status())
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				result := d.status(ctx)
+				cancel()
+				emit(result)
 				continue
 			case "reload":
 				revision, err := d.build.observedInputs()

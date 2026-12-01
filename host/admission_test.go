@@ -72,7 +72,7 @@ func TestInvalidUseOwnerReleaseRequiresRecovery(t *testing.T) {
 	if err := admission.RegisterUseOwner(owner); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := admission.Retained(t.Context(), "original"); !errors.Is(err, frame.ErrInvalid) || !errors.Is(err, framehost.ErrRecoveryRequired) {
+	if err := admission.CheckUnused(t.Context(), "original"); !errors.Is(err, frame.ErrInvalid) || !errors.Is(err, framehost.ErrRecoveryRequired) {
 		t.Fatalf("invalid required owner release was accepted: %v", err)
 	}
 	if err := admission.RecoveryError(); !errors.Is(err, framehost.ErrRecoveryRequired) {
@@ -105,7 +105,7 @@ func TestUseOwnerCancellationDoesNotHideConcurrentFailure(t *testing.T) {
 			if err := admission.RegisterUseOwner(owner); err != nil {
 				t.Fatal(err)
 			}
-			_, err := admission.Retained(ctx, "original")
+			err := admission.CheckUnused(ctx, "original")
 			if !errors.Is(err, context.Canceled) || !errors.Is(err, requestCause) {
 				t.Fatalf("request cancellation was lost: %v", err)
 			}

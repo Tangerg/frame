@@ -149,6 +149,14 @@ test(
         () => diagnostics,
       );
     const command = (text) => host.stdin.write(text + "\n");
+    const observe = () => {
+      const after = events.length;
+      command("status");
+      return until(
+        () => events.slice(after).find(({ kind }) => kind === "status"),
+        () => diagnostics,
+      );
+    };
     let completed = false;
     try {
       const first = await terminal("callable");
@@ -293,6 +301,40 @@ test(
         "preparing",
         "callable",
       ]);
+      const settled = await observe();
+      const originalRealm = settled.diagnostics.realms.find(
+        ({ id }) => id === second.operation.originalRealm,
+      );
+      assert.equal(originalRealm.wait.exitCode, 0);
+      assert.ok(
+        Date.parse(originalRealm.wait.observedAt) <=
+          Date.parse(settled.observedAt),
+      );
+      const retired = settled.diagnostics.executions.filter(
+        ({ realm }) => realm === originalRealm.id,
+      );
+      assert.deepEqual(
+        retired.map(({ id }) => id).sort(),
+        [...second.operation.originalInstances].sort(),
+      );
+      for (const execution of retired) {
+        assert.equal(execution.state, "released");
+        assert.ok(execution.exit.id);
+        assert.ok(
+          execution.recordedProofs.some(({ scope }) => scope === "execution"),
+        );
+      }
+      const repeated = await observe();
+      assert.deepEqual(
+        repeated.diagnostics.realms.find(({ id }) => id === originalRealm.id),
+        originalRealm,
+      );
+      assert.deepEqual(
+        repeated.diagnostics.executions.filter(
+          ({ realm }) => realm === originalRealm.id,
+        ),
+        retired,
+      );
 
       after = events.length;
       const brokenPreparation = updated.replace(
@@ -374,6 +416,35 @@ test(
               event.error?.includes("query already in progress"),
             ),
         () => diagnostics,
+      );
+      after = events.length;
+      await save(
+        sourcePath,
+        updated.replace('"Reloaded " + title', '"Waiting " + title'),
+      );
+      const refused = await terminal("commit_failed", after);
+      const blocked = await observe();
+      assert.equal(blocked.operation.id, refused.operation.id);
+      const { useConflict, instances, realms, uses } = blocked.diagnostics;
+      assert.equal(useConflict.dependency.release, recovered.operation.release);
+      assert.ok(
+        uses.some(
+          ({ id, hostRelease, realmExit }) =>
+            id === useConflict.id && !hostRelease && !realmExit,
+        ),
+      );
+      const converter = instances.find(
+        ({ source }) => source.unitId === "converter",
+      );
+      const provider = instances.find(
+        ({ source }) => source.unitId === "files",
+      );
+      assert.ok(provider.consumerInstances.includes(converter.id));
+      assert.ok(converter.uses.includes(useConflict.id));
+      assert.ok(
+        realms.some(({ requests }) =>
+          requests.some(({ method }) => method === "query"),
+        ),
       );
       command("quit");
       const [code] = await exited;

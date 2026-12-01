@@ -23,6 +23,21 @@ export interface CloseOutcome {
   readonly omittedFailures: number;
 }
 
+export function closeFailure(outcome: CloseOutcome): FrameError | undefined {
+  if (outcome.status === "unconfirmed")
+    return new FrameError(
+      "close_unconfirmed",
+      "resource release is unconfirmed",
+      {
+        cause: outcome,
+      },
+    );
+  if (outcome.failures.length > 0 || outcome.omittedFailures > 0)
+    return new FrameError("close_failed", "lifetime close reported failures", {
+      cause: outcome,
+    });
+}
+
 export interface LifetimeLimits {
   readonly tasks: number;
   readonly resources: number;
@@ -293,10 +308,22 @@ export class Lifetime {
   }
 
   run<T>(task: (signal: AbortSignal) => Awaitable<T>): Promise<T> {
+    return this.#startWork(task, (error) => this.#record("task", error));
+  }
+
+  // The caller owns the result. Close must join the work without reporting it again.
+  withWork<T>(work: (signal: AbortSignal) => Awaitable<T>): Promise<T> {
+    return this.#startWork(work);
+  }
+
+  #startWork<T>(
+    work: (signal: AbortSignal) => Awaitable<T>,
+    onFailure?: (error: unknown) => void,
+  ): Promise<T> {
     this.assertOpen();
     if (this.#tasks.size >= this.#limits.tasks)
       throw new FrameError("capacity", "lifetime task capacity reached");
-    // Register before invoking user code: reentrant Close must see this task.
+    // Register before invoking user code: reentrant Close must see this work.
     let resolve!: (value: T | PromiseLike<T>) => void;
     let reject!: (error: unknown) => void;
     const owned = new Promise<T>((yes, no) => {
@@ -310,11 +337,11 @@ export class Lifetime {
       },
       (error: unknown) => {
         this.#tasks.delete(owned);
-        this.#record("task", error);
+        onFailure?.(error);
       },
     );
     try {
-      resolve(task(this.signal));
+      resolve(work(this.signal));
     } catch (error) {
       reject(error);
     }
@@ -365,10 +392,7 @@ export class Lifetime {
     } catch (reason) {
       result = { status: "rejected", reason };
     }
-    const releaseFailure = resourceCloseFailure(
-      await acquired.close(),
-      result.status === "rejected",
-    );
+    const releaseFailure = closeFailure(await acquired.close());
     if (result.status === "rejected") {
       if (releaseFailure)
         throw new AggregateError(
@@ -564,16 +588,16 @@ class AcquiredValue<T> implements Acquired<T> {
       lifetime.label,
     );
     try {
-      await lifetime.run(async (signal) => {
+      await lifetime.withWork(async (signal) => {
         owned.value = { value: await create(signal, cleanup) };
       });
       if (lifetime.closing)
         throw new FrameError("closed", "resource arrived after its use closed");
     } catch (error) {
-      const closeFailure = resourceCloseFailure(await lifetime.close(), true);
-      if (closeFailure)
+      const releaseFailure = closeFailure(await lifetime.close());
+      if (releaseFailure)
         throw new AggregateError(
-          [error, closeFailure],
+          [error, releaseFailure],
           "resource acquisition and close failed",
         );
       throw error;
@@ -588,7 +612,7 @@ class AcquiredValue<T> implements Acquired<T> {
     if (state.status === "released" || !state.value)
       throw new FrameError("closed", "acquired value is closed");
     const value = state.value.value;
-    return state.lifetime.run((signal) => work(value, signal));
+    return state.lifetime.withWork((signal) => work(value, signal));
   };
 
   readonly close = (signal?: AbortSignal): Promise<CloseOutcome> =>
@@ -602,27 +626,4 @@ class AcquiredValue<T> implements Acquired<T> {
       ? this.#state.exit
       : this.#state.lifetime.beginClose();
   }
-}
-
-function resourceCloseFailure(
-  outcome: CloseOutcome,
-  taskFailureReported: boolean,
-): FrameError | undefined {
-  // A rejected borrow already reports its task error directly to the caller.
-  const additionalFailure = outcome.failures.some(
-    (failure) => !taskFailureReported || failure.phase !== "task",
-  );
-  if (
-    outcome.status === "released" &&
-    !additionalFailure &&
-    outcome.omittedFailures === 0
-  )
-    return undefined;
-  return new FrameError(
-    outcome.status === "unconfirmed" ? "close_unconfirmed" : "close_failed",
-    outcome.status === "unconfirmed"
-      ? "borrowed resource release is unconfirmed"
-      : "borrowed resource cleanup failed",
-    { cause: outcome },
-  );
 }

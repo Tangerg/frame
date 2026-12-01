@@ -152,6 +152,27 @@ describe("structured lifetime", () => {
     ]);
   });
 
+  it("returns a borrowed operation's error without recording it as a close failure", async () => {
+    const owner = new Lifetime("owner");
+    const acquired = await owner.acquire(
+      "borrow",
+      () => 42,
+      () => {},
+    );
+    const error = new Error("borrower failed");
+    await expect(
+      acquired.with(() => {
+        throw error;
+      }),
+    ).rejects.toBe(error);
+    expect(await acquired.close()).toMatchObject({
+      status: "released",
+      failures: [],
+      omittedFailures: 0,
+    });
+    await owner.wait();
+  });
+
   it("retains only actual provider dependencies when one consumer cannot exit", async () => {
     const provider = new Lifetime("provider");
     const consumer = new Lifetime("consumer");

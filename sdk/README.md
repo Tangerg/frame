@@ -87,8 +87,10 @@ contributions use a separate, explicitly admitted publication and withdrawal.
 
 ## Ownership
 
-`Lifetime.run` registers work before invoking it. `branch` creates an owned
-child. `cleanup` registers LIFO resource release before acquisition starts.
+`Lifetime.run` starts owned work whose failures belong in the close report.
+`Lifetime.withWork` joins a caller's operation to the same lifetime and returns
+its failure to that caller. Both register work before invoking it.
+`branch` creates an owned child. `cleanup` registers LIFO resource release before acquisition starts.
 `dependsOn` records an already approved actual resource dependency; it performs
 no discovery or resolution. Closing broadcasts cancellation to all children,
 joins admitted work, then releases dependents before their providers.

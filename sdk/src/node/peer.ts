@@ -77,6 +77,10 @@ const maxRequestSequence = 0xffffffffffffffffn;
 const maxRequestSequenceDigits = maxRequestSequence.toString().length;
 const frameDelimiter = "\n";
 const frameDelimiterBytes = Buffer.byteLength(frameDelimiter);
+const disconnected = new ProcessError(
+  wire.errors.closed,
+  "process channel closed",
+);
 
 function sequence(id: unknown): bigint {
   if (
@@ -115,7 +119,7 @@ export class Peer {
     this.#limit = bytes;
   }
 
-  stop(reason: unknown): void {
+  stop(reason: unknown = disconnected): void {
     if (this.signal.aborted) return;
     const failure = new ProcessError(
       wire.errors.unknown,
@@ -343,12 +347,14 @@ export class Peer {
         throw new TypeError("truncated process frame");
     } catch (error) {
       this.stop(error);
-      throw error;
     } finally {
-      this.stop(new ProcessError(wire.errors.closed, "process channel closed"));
+      this.stop();
       await Promise.allSettled(this.#active);
       this.output.off("error", interrupted);
     }
+    // Destroying the input may interrupt its reader after another action ends
+    // the peer. All observers still receive the original terminal reason.
+    if (this.signal.reason !== disconnected) throw this.signal.reason;
   }
 }
 

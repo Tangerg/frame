@@ -24,7 +24,7 @@ const readings = new Capability({
 async function preparedUnit(
   activate: (lifetime: Lifetime) => Promise<void>,
   read: Handlers<typeof readings>["read"],
-): Promise<Peer> {
+) {
   const input = new PassThrough();
   const output = new PassThrough();
   const serving = serve(
@@ -52,7 +52,7 @@ async function preparedUnit(
     signal,
   );
   await host.request(wire.methods.prepare, { imports: {} }, signal);
-  return host;
+  return { host, serving, input };
 }
 
 it("admits exported calls only after the original activation completes", async () => {
@@ -60,7 +60,7 @@ it("admits exported calls only after the original activation completes", async (
   const finish = Promise.withResolvers<void>();
   onTestFinished(() => finish.resolve());
   let calls = 0;
-  const host = await preparedUnit(
+  const { host } = await preparedUnit(
     async () => {
       entered.resolve();
       await finish.promise;
@@ -99,7 +99,7 @@ it.each(["protocol close", "original lifetime"])(
     const entered = Promise.withResolvers<Lifetime>();
     const finish = Promise.withResolvers<void>();
     onTestFinished(() => finish.resolve());
-    const host = await preparedUnit(
+    const { host } = await preparedUnit(
       async (lifetime) => {
         entered.resolve(lifetime);
         await finish.promise;
@@ -130,3 +130,61 @@ it.each(["protocol close", "original lifetime"])(
     if (closing) await expect(closing).resolves.toBe(true);
   },
 );
+
+it("preserves cleanup failures in the close reply and the original server result", async () => {
+  const { host, serving, input } = await preparedUnit(
+    async (lifetime) => {
+      lifetime.cleanup(() => ({
+        status: "released",
+        error: new Error("cleanup failed after releasing"),
+      }));
+    },
+    (value) => value,
+  );
+  const signal = new AbortController().signal;
+  await host.request(wire.methods.activate, {}, signal);
+  const [reply] = await Promise.allSettled([
+    host.request(wire.methods.close, {}, signal),
+  ]);
+  input.end();
+  const [close] = await Promise.allSettled([serving]);
+
+  expect(reply).toMatchObject({
+    status: "rejected",
+    reason: { code: wire.errors.unknown, outcomeUnknown: true },
+  });
+  expect(close).toMatchObject({
+    status: "rejected",
+    reason: {
+      code: "close_failed",
+      cause: {
+        status: "released",
+        failures: [{ phase: "cleanup", category: "exception" }],
+      },
+    },
+  });
+});
+
+it("returns a failed invocation to its caller without failing clean shutdown", async () => {
+  const { host, serving, input } = await preparedUnit(
+    async () => {},
+    () => {
+      throw new Error("request failed");
+    },
+  );
+  const signal = new AbortController().signal;
+  await host.request(wire.methods.activate, {}, signal);
+  await expect(
+    host.request(
+      wire.methods.call,
+      { handle: "readings", member: "read", input: 7 },
+      signal,
+    ),
+  ).rejects.toMatchObject({ code: wire.errors.unknown });
+
+  await expect(host.request(wire.methods.close, {}, signal)).resolves.toBe(
+    true,
+  );
+  input.end();
+  await expect(serving).resolves.toBeUndefined();
+});

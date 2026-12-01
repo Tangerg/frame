@@ -91,8 +91,15 @@ including when a value getter dispatches another request. A dispatched call keep
 its capacity until its original reply or channel shutdown; cancelling its waiter
 does not free that capacity.
 On channel loss, the peer settles pending calls with the transport failure
-before notifying unit lifetimes. The reader discards frames buffered after that
-shutdown.
+before notifying unit lifetimes. The original terminal reason also reaches
+`serve`. The reader discards frames buffered after that shutdown.
+
+The close reply waits for accepted work and reports an unknown outcome if
+release is unconfirmed or the original Lifetime reports failures. `serve`
+returns the bounded close failure when the channel ends and preserves any
+transport failure alongside it. Individual invocation failures belong to
+their request replies. Failures from work started by activation belong to
+the unit's close report.
 
 Each streaming call owns its accepted chunk deliveries. Consumer errors, invalid
 chunks, overlapping emits and an early final result remain failures for that

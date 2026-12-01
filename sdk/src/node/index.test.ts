@@ -308,7 +308,7 @@ async function connectUnit<
     params: unknown,
     signal: AbortSignal,
   ) => Promise<unknown> = async () => true,
-): Promise<Peer> {
+) {
   const input = new PassThrough();
   const output = new PassThrough();
   const serving = serve(unit, { input, output });
@@ -316,16 +316,10 @@ async function connectUnit<
   const running = host.run((method, params, signal) =>
     dispatch(host, method, params, signal),
   );
+  const settled = Promise.allSettled([serving, running]);
   onTestFinished(async () => {
-    host.stop(new Error("test completed"));
-    // Both peers own their streams; explicitly stopping one interrupts the
-    // other's async iterator after the assertions have completed.
-    for (const result of await Promise.allSettled([serving, running])) {
-      if (result.status === "rejected")
-        expect(result.reason).toMatchObject({
-          code: "ERR_STREAM_PREMATURE_CLOSE",
-        });
-    }
+    input.end();
+    await settled;
   });
   await host.request(
     wire.methods.hello,
@@ -341,7 +335,7 @@ async function connectUnit<
     new AbortController().signal,
   );
   await host.request(wire.methods.activate, {}, new AbortController().signal);
-  return host;
+  return { host, settled };
 }
 
 it("prepares callable handlers from one private capture of the exported service tables", async () => {
@@ -363,7 +357,7 @@ it("prepares callable handlers from one private capture of the exported service 
       return members;
     },
   };
-  const peer = await connectUnit(
+  const { host: peer } = await connectUnit(
     defineProcessUnit({
       id: "captured-handlers",
       imports: {},
@@ -435,7 +429,7 @@ it("dispatches composed methods with their admitted handler table as receiver", 
       return this.part(value);
     },
   };
-  const peer = await connectUnit(
+  const { host: peer } = await connectUnit(
     defineProcessUnit({
       id: "composed-handlers",
       imports: {},
@@ -458,7 +452,7 @@ it("joins an imported stream's local consumer before unit cleanup", async () => 
   const finish = Promise.withResolvers<void>();
   let client!: Client<typeof numbers>;
   let cleaned = false;
-  const peer = await connectUnit(
+  const { host: peer } = await connectUnit(
     defineProcessUnit({
       id: "consumer",
       imports: { numbers },
@@ -621,7 +615,7 @@ describe("query and command invocation identity", () => {
   it("validates invocation kind before entering handlers and preserves original identity", async () => {
     const received: (string | undefined)[] = [];
     const chunks: unknown[] = [];
-    const host = await connectUnit(
+    const { host } = await connectUnit(
       defineProcessUnit({
         id: "receiver",
         imports: {},
@@ -858,7 +852,7 @@ describe("stream delivery ownership", () => {
       const beginFailure = Promise.withResolvers<void>();
       const dispatched = Promise.withResolvers<void>();
       let client!: Client<typeof numbers>;
-      const host = await connectUnit(
+      const { host, settled } = await connectUnit(
         defineProcessUnit({
           id: "failed-background-diagnostic",
           imports: { numbers },
@@ -897,6 +891,17 @@ describe("stream delivery ownership", () => {
       await closed;
       expect(host.input.destroyed).toBe(true);
       expect(host.output.destroyed).toBe(true);
+      const [server] = await settled;
+      expect(server).toMatchObject({
+        status: "rejected",
+        reason: {
+          code: "close_failed",
+          cause: {
+            status: "released",
+            failures: [expect.objectContaining({ phase: "task" })],
+          },
+        },
+      });
     },
   );
 
@@ -959,7 +964,7 @@ describe("stream delivery ownership", () => {
   });
 
   it("retains a failed emit when the local producer catches it and returns success", async () => {
-    const host = await connectUnit(
+    const { host } = await connectUnit(
       defineProcessUnit({
         id: "producer",
         imports: {},
@@ -1004,7 +1009,7 @@ describe("stream delivery ownership", () => {
     const entered = Promise.withResolvers<void>();
     let emitLater!: () => Promise<void>;
     let chunks = 0;
-    const host = await connectUnit(
+    const { host } = await connectUnit(
       defineProcessUnit({
         id: "producer",
         imports: {},
@@ -1105,7 +1110,7 @@ describe("post-dispatch failure evidence", () => {
     "does not classify handler error $code with outcome $outcome as non-dispatch after an effect",
     async ({ code, outcome }) => {
       let effects = 0;
-      const host = await connectUnit(
+      const { host } = await connectUnit(
         defineProcessUnit({
           id: "mutation",
           imports: {},

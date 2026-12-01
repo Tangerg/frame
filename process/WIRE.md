@@ -55,7 +55,7 @@ cancellation racing after admission retains the original unknown-outcome rules.
 | Host → child | activate | empty object | true |
 | Either | call | handle, member, input; commands require commandID; streaming calls include a stream token | final value |
 | Either | chunk | stream, value | true once consumed |
-| Host → child | close | empty object | true after owned work joins |
+| Host → child | close | empty object | true after a clean Lifetime close |
 
 A source is the exact Frame ExportRef. Grants for a Point export also carry its registered service reference in `valueContract`; all other grants omit this field. Only the host projects bindings. A missing optional
 provider is an empty slot array. No-export units use an empty export object. A handle is
@@ -66,6 +66,9 @@ original Lifetime starts closing. The Lifetime owns closure independently of the
 protocol's preparation progress. Each sender waits for a chunk acknowledgement before sending
 the next one. Reader loops must continue processing messages during nested calls. Peers
 refuse excess frames and work rather than buffering without bounds.
+
+The close reply reports `outcome_unknown` for unconfirmed cleanup or a close
+failure. The Host's Runner supplies independent proof that the process exited.
 
 The declared method determines query or command semantics. Queries must omit
 `commandID`; even an explicit empty string or null is refused. Commands require

@@ -15,12 +15,12 @@ function connectedPeer() {
   const peer = new Peer(input, output);
   const running = peer.run(async () => true).catch((error: unknown) => error);
   onTestFinished(async () => {
-    peer.stop(new Error("test finished"));
-    expect(await running).toMatchObject({ code: "ERR_STREAM_PREMATURE_CLOSE" });
+    peer.stop();
+    await running;
   });
   const reply = (id: string, result: unknown) =>
     input.write(JSON.stringify({ id, result }) + "\n");
-  return { peer, frames, reply };
+  return { peer, frames, reply, running };
 }
 
 describe("process request admission", () => {
@@ -48,11 +48,11 @@ describe("process request admission", () => {
         outcomeUnknown: false,
       }),
     );
-    expect(await running).toMatchObject({ code: "ERR_STREAM_PREMATURE_CLOSE" });
+    expect(await running).toBe(failure);
   });
 
   it("settles the original channel loss before notifying caller lifetimes", async () => {
-    const { peer } = connectedPeer();
+    const { peer, running } = connectedPeer();
     const caller = new AbortController();
     peer.signal.addEventListener(
       "abort",
@@ -68,6 +68,7 @@ describe("process request admission", () => {
       cause: failure,
     });
     expect(caller.signal.aborted).toBe(true);
+    expect(await running).toBe(failure);
   });
 
   it("settles pending calls with the incoming frame failure", async () => {

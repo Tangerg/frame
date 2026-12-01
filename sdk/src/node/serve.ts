@@ -1,5 +1,6 @@
 /// <reference types="node" preserve="true" />
 import type { Readable, Writable } from "node:stream";
+import { closeFailure } from "../lifetime.js";
 import { Instance } from "./instance.js";
 import { Peer } from "./peer.js";
 import {
@@ -21,11 +22,17 @@ export async function serve<I extends Imports, E extends Exports>(
   peer.signal.addEventListener("abort", () => instance.lifetime.beginClose(), {
     once: true,
   });
-  try {
-    await peer.run((name, params, signal) =>
-      instance.dispatch(name, params, signal),
-    );
-  } finally {
-    await instance.lifetime.close();
+  const [transport] = await Promise.allSettled([
+    peer.run((name, params, signal) => instance.dispatch(name, params, signal)),
+  ]);
+  const failure = closeFailure(await instance.lifetime.close());
+  if (transport.status === "rejected") {
+    if (failure)
+      throw new AggregateError(
+        [transport.reason, failure],
+        "process transport and cleanup failed",
+      );
+    throw transport.reason;
   }
+  if (failure) throw failure;
 }

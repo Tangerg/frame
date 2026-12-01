@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Lifetime, type Awaitable } from "../index.js";
+import { closeFailure, Lifetime, type Awaitable } from "../lifetime.js";
 import type { ContractKind, ContractMode } from "../protocol.generated.js";
 import { validDigest, validName } from "../identity.js";
 import {
@@ -131,7 +131,7 @@ export class Instance<I extends Imports, E extends Exports> {
                 }
               };
               try {
-                return await this.lifetime.run(() =>
+                return await this.lifetime.withWork(() =>
                   call ? call.run(invoke) : invoke(signal),
                 );
               } finally {
@@ -269,7 +269,7 @@ export class Instance<I extends Imports, E extends Exports> {
   ): Promise<true> {
     this.#expect(before);
     signal.throwIfAborted();
-    const admitted = this.lifetime.run(async () => {
+    const admitted = this.lifetime.withWork(async () => {
       this.#phase = running;
       await perform();
       signal.throwIfAborted();
@@ -334,8 +334,8 @@ export class Instance<I extends Imports, E extends Exports> {
       return activate?.({
         start: (job) => {
           this.#expect("activating", "active");
-          void this.lifetime.run(job).catch((error) => {
-            if (!this.lifetime.signal.aborted) this.peer.stop(error);
+          void this.lifetime.run(job).catch(() => {
+            if (!this.lifetime.signal.aborted) this.peer.stop();
           });
         },
       });
@@ -344,12 +344,8 @@ export class Instance<I extends Imports, E extends Exports> {
 
   async #close(params: unknown) {
     exactFields(params, []);
-    const outcome = await this.lifetime.close();
-    if (outcome.status !== "released")
-      throw new ProcessError(
-        wire.errors.unknown,
-        "resource release unconfirmed",
-      );
+    const failure = closeFailure(await this.lifetime.close());
+    if (failure) throw ProcessError.afterDispatch(failure);
     return true;
   }
 
@@ -406,7 +402,7 @@ export class Instance<I extends Imports, E extends Exports> {
   async #call(params: unknown, signal: AbortSignal): Promise<unknown> {
     const { operation, handler, receiver, input, stream, commandID } =
       this.#boundCall(params);
-    return this.lifetime.run(async (lifetimeSignal) => {
+    return this.lifetime.withWork(async (lifetimeSignal) => {
       const active = AbortSignal.any([lifetimeSignal, signal]);
       const call = operation.admitChunk ? new StreamCall(active) : undefined;
       const invoke = async (running: AbortSignal) => {

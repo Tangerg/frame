@@ -3,8 +3,9 @@ import os
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import Mock
 
-from frame_sdk import CallContext, Capability, Prepared, ProcessError, Remote, Unit, serve
+from frame_sdk import CallContext, Capability, Prepared, ProcessError, Remote, Unit, parse_json, serve, stringify_json
 from frame_sdk._peer import Peer, _Refusal
 from frame_sdk._profile import CONTRACT, WIRE, WIRE_PROFILE
 from frame_sdk.process import _Instance, _Phase
@@ -122,6 +123,37 @@ class InstalledProcessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(failure.exception.code, "closed")
         self.assertTrue(await self.request("close", {}))
         self.assertTrue(await self.request("close", {}))
+
+
+class EagerSchedulingTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        loop = asyncio.get_running_loop()
+        self.addCleanup(loop.set_task_factory, loop.get_task_factory())
+        loop.set_task_factory(asyncio.eager_task_factory)
+
+    async def test_immediate_handshake_reaches_its_caller(self):
+        reader = asyncio.StreamReader()
+        writer = Mock(spec=asyncio.StreamWriter)
+        replies = asyncio.Queue()
+        writer.write.side_effect = replies.put_nowait
+        serving = asyncio.create_task(serve(Unit("immediate", {}, {}, lambda _: Prepared({})), reader, writer))
+        try:
+            request = {"id": "1", "method": WIRE["methods"]["hello"],
+                       "params": {"protocol": WIRE_PROFILE["protocol"], "maxFrameBytes": WIRE["maxFrameBytes"]}}
+            reader.feed_data(stringify_json(request).encode() + b"\n")
+            reply = parse_json(await asyncio.wait_for(replies.get(), 1))
+            self.assertEqual((reply["id"], reply["result"]["unit"]), ("1", "immediate"))
+        finally:
+            reader.feed_eof()
+            await serving
+
+    async def test_buffered_eof_joins_both_io_tasks(self):
+        reader = asyncio.StreamReader()
+        reader.feed_eof()
+        peer = Peer(reader, Mock(spec=asyncio.StreamWriter), None)
+        peer.start()
+        await asyncio.wait_for(peer.join(), 1)
+        self.assertTrue(peer.done.is_set())
 
 
 class ServingOwnershipTests(unittest.IsolatedAsyncioTestCase):

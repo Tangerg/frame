@@ -73,8 +73,9 @@ class Peer:
         self._reader = self._writer = None
 
     def start(self) -> None:
-        self._reader = asyncio.create_task(self._read())
-        self._writer = asyncio.create_task(self._write())
+        # Buffered EOF can retire both tasks on the reader's first turn.
+        self._reader = asyncio.Task(self._read(), eager_start=False)
+        self._writer = asyncio.Task(self._write(), eager_start=False)
 
     def end(self, cause: BaseException | None = None) -> None:
         if self.done.is_set():
@@ -184,7 +185,8 @@ class Peer:
             self.send(_failure(message["id"], ProcessError(WIRE["errors"]["capacity"], "too many active calls")))
             return
         event = asyncio.Event()
-        task = asyncio.create_task(self._respond(message, event))
+        # A synchronous handler can finish and release its slot on its first turn.
+        task = asyncio.Task(self._respond(message, event), eager_start=False)
         self._running[message["id"]] = (event, task)
 
     async def _respond(self, request: dict, cancelled: asyncio.Event) -> None:

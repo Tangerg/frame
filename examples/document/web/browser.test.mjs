@@ -266,37 +266,25 @@ test(
       );
       const originalID = updatePanel.getByLabel("Original update ID");
       const updateId = await originalID.inputValue();
-      const observe = async (phase) => {
-        await page.waitForFunction(
-          async ({ id, phase }) => {
-            const response = await fetch(
-              "/api/converter/updates?id=" + encodeURIComponent(id),
-              {
-                headers: {
-                  Authorization:
-                    "Bearer " + document.querySelector("#token").value,
-                },
-              },
+      const refresh = updatePanel.getByRole("button", {
+        name: "Refresh update status",
+      });
+      const observe = (phase) =>
+        t.waitFor(
+          async () => {
+            await refresh.click();
+            await page.waitForFunction(
+              () =>
+                !document.querySelector("#converter-update-controls").disabled,
             );
-            return response.ok && (await response.json()).phase === phase;
+            const text = await status.textContent();
+            assert.ok(
+              text.includes(updateId) && text.includes(" · " + phase),
+              text,
+            );
           },
-          { id: updateId, phase },
-          { polling: 100, timeout: 15000 },
+          { timeout: 15000 },
         );
-        await updatePanel
-          .getByRole("button", { name: "Refresh update status" })
-          .click();
-        await page.waitForFunction(
-          ({ id, phase }) =>
-            document
-              .querySelector("#converter-update-status")
-              .textContent.includes(id) &&
-            document
-              .querySelector("#converter-update-status")
-              .textContent.includes(" · " + phase),
-          { id: updateId, phase },
-        );
-      };
       await observe("blocked");
       assert.match(await status.textContent(), /notCommitted/);
       const details = updatePanel.locator("#converter-update-details");

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
   appendFile,
+  mkdir,
   mkdtemp,
   readFile,
   rename,
@@ -475,9 +476,29 @@ test(
       developmentBinary(work),
       installAuthor(work, "image"),
     ]);
+    const shared = join(work, "shared");
+    await mkdir(shared);
+    const axes = join(shared, "axes.ts");
+    const axisSetting = (transpose) =>
+      `export const transpose: boolean = ${transpose};\n`;
+    await writeFile(axes, axisSetting(false));
+    const manifestPath = join(author, "package.json");
+    const manifest = await readJSON(manifestPath);
+    manifest.framedev = { buildInputs: ["../shared"] };
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    const plugin = join(author, "src", "plugins.ts");
+    const original = await readFile(plugin, "utf8");
+    await writeFile(
+      plugin,
+      'import { transpose } from "../../shared/axes";\n' +
+        original.replace(
+          "return { width, height };",
+          "return transpose ? { width: height, height: width } : { width, height };",
+        ),
+    );
     const host = spawn(
       binary,
-      ["-realm", "realm.mjs", "-state", join(work, "state")],
+      ["-realm", "realm.mjs", "-state", join(shared, "state")],
       { cwd: author, stdio: ["pipe", "pipe", "pipe"] },
     );
     const exited = once(host, "exit");
@@ -504,26 +525,54 @@ test(
       assert.deepEqual(first.operation.result, { width: 3, height: 2 });
 
       let after = events.length;
+      host.stdin.write("reload\n");
+      const same = await next(
+        after,
+        ({ operation }) =>
+          operation?.complete && operation.phase === "unchanged",
+      );
+      assert.equal(
+        same.operation.observedInputs,
+        first.operation.observedInputs,
+      );
+
+      after = events.length;
       host.stdin.write("query\n");
       const query = await next(after, ({ kind }) => kind === "query");
       assert.deepEqual(query.result, first.operation.result);
 
-      const plugin = join(author, "src", "plugins.ts");
-      const original = await readFile(plugin, "utf8");
       const save = join(work, "inspector-save");
       after = events.length;
-      await writeFile(
-        save,
-        original.replace(
-          "return { width, height };",
-          "return { width: height, height: width };",
-        ),
-      );
-      await rename(save, plugin);
+      await writeFile(save, axisSetting(true));
+      await rename(save, axes);
       const replacement = await callable(after);
+      assert.notEqual(
+        replacement.operation.observedInputs,
+        first.operation.observedInputs,
+      );
       assert.notEqual(replacement.operation.release, first.operation.release);
       assert.equal(replacement.operation.originalInstances.length, 1);
       assert.deepEqual(replacement.operation.result, { width: 2, height: 3 });
+
+      after = events.length;
+      await rm(axes);
+      await next(
+        after,
+        ({ operation }) =>
+          operation?.complete && operation.phase === "build_failed",
+      );
+      after = events.length;
+      host.stdin.write("query\n");
+      const preserved = await next(after, ({ kind }) => kind === "query");
+      assert.deepEqual(preserved.result, replacement.operation.result);
+      after = events.length;
+      await writeFile(save, axisSetting(true));
+      await rename(save, axes);
+      await next(
+        after,
+        ({ operation }) =>
+          operation?.complete && operation.phase === "unchanged",
+      );
 
       after = events.length;
       const image = join(author, "src", "assets", "sample.png");

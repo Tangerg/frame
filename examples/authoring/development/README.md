@@ -79,7 +79,23 @@ Host's live observations, its durable records still appear for the original
 operation. Status has no update or release authority.
 
 The watcher hashes `src`, `build.mjs`, `package.json`, `tsconfig.json` and the
-selected npm lockfile. It polls every 300 ms and observes edits during a build
+selected npm lockfile. List any additional sources consumed by your build in
+the project's `package.json`.
+
+```json
+{
+  "framedev": {
+    "buildInputs": ["../shared/src", "config/render.json"]
+  }
+}
+```
+
+Use paths relative to the author project. Directories are read recursively.
+Edits to the list and additions, removals, and edits of the declared inputs
+trigger builds. The development state directory is excluded. Declare source
+inputs so the build's own outputs cannot schedule another build.
+
+The watcher polls every 300 ms and observes edits during a build
 again after that operation ends. The operation's `observedInputs` digest names
 what it read before dispatch. `toolchain` records the Node and npm versions
 observed at session startup and the development Host's platform. `release`

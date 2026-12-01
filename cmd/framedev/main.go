@@ -61,6 +61,10 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	authorPath, err = filepath.EvalSymlinks(authorPath)
+	if err != nil {
+		return err
+	}
 	realmPath, err := filepath.Abs(*realm)
 	if err != nil {
 		return err
@@ -78,10 +82,6 @@ func run(args []string) error {
 		return err
 	}
 	build := authorBuild{directory: authorPath, lockfile: lockfilePath, npm: npm, diagnostics: os.Stderr}
-	observed, err := build.observedInputs()
-	if err != nil {
-		return err
-	}
 	if err := build.observeToolchain(node); err != nil {
 		return err
 	}
@@ -92,7 +92,17 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	build.state = statePath
+	build.state, err = filepath.EvalSymlinks(statePath)
+	var observed value.Digest
+	if err == nil {
+		observed, err = build.observedInputs()
+	}
+	if err != nil {
+		if *state == "" {
+			err = errors.Join(err, os.RemoveAll(statePath))
+		}
+		return err
+	}
 	var writes sync.Mutex
 	emit := func(value event) {
 		writes.Lock()

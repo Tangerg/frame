@@ -2,11 +2,9 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -107,43 +105,6 @@ func (b authorBuild) build(ctx context.Context) (_ candidate, returned error) {
 		return candidate{}, fmt.Errorf("author build: %w", err)
 	}
 	return captureCandidate(output)
-}
-
-// Only author inputs trigger builds. Generated output cannot feed the watch loop.
-func (b authorBuild) observedInputs() (value.Digest, error) {
-	digest := sha256.New()
-	inputs := []string{
-		filepath.Join(b.directory, "src"),
-		filepath.Join(b.directory, "build.mjs"),
-		filepath.Join(b.directory, "package.json"),
-		filepath.Join(b.directory, "tsconfig.json"),
-		b.lockfile,
-	}
-	for _, input := range inputs {
-		err := filepath.WalkDir(input, func(path string, entry fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if entry.IsDir() {
-				return nil
-			}
-			data, err := browserauthor.ReadFile(path, browserauthor.MaxModuleBytes)
-			if err != nil {
-				return err
-			}
-			relative, err := filepath.Rel(b.directory, path)
-			if err != nil {
-				return err
-			}
-			_, _ = fmt.Fprintf(digest, "%d:%s:%d:", len(relative), relative, len(data))
-			_, _ = digest.Write(data)
-			return nil
-		})
-		if err != nil {
-			return value.Digest{}, fmt.Errorf("observe author input %s: %w", input, err)
-		}
-	}
-	return value.DigestOf([sha256.Size]byte(digest.Sum(nil))), nil
 }
 
 func freshState(path string) (string, error) {

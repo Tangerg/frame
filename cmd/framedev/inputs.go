@@ -15,6 +15,23 @@ import (
 )
 
 const authorManifest = "package.json"
+const authorLockfile = "package-lock.json"
+
+type inputKind string
+
+const (
+	inputFile      inputKind = "file"
+	inputDirectory inputKind = "directory"
+	inputLink      inputKind = "link"
+	inputMissing   inputKind = "missing"
+)
+
+type buildInput struct {
+	kind   inputKind
+	target string
+}
+
+type buildInputs map[string]buildInput
 
 func (b authorBuild) observedInputs() (value.Digest, error) {
 	manifestPath := filepath.Join(b.directory, authorManifest)
@@ -44,51 +61,70 @@ func (b authorBuild) observedInputs() (value.Digest, error) {
 		roots = append(roots, filepath.Join(b.directory, name))
 	}
 
-	files := map[string]bool{manifestPath: true}
+	inputs := buildInputs{manifestPath: {kind: inputFile}}
 	for _, root := range roots {
-		if relative, err := filepath.Rel(b.state, root); err == nil && filepath.IsLocal(relative) {
-			continue
-		}
-		err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-			if path == b.state {
-				return fs.SkipDir
-			}
-			if err != nil {
-				if path == root && errors.Is(err, fs.ErrNotExist) {
-					files[path] = false
-					return nil
-				}
-				return err
-			}
-			if !entry.IsDir() {
-				files[path] = true
-			}
-			return nil
-		})
-		if err != nil {
+		if err := inputs.collect(root, b.state); err != nil {
 			return value.Digest{}, fmt.Errorf("observe author input %s: %w", root, err)
 		}
 	}
 
 	digest := sha256.New()
-	for _, path := range slices.Sorted(maps.Keys(files)) {
-		relative, err := filepath.Rel(b.directory, path)
-		if err != nil {
-			return value.Digest{}, err
-		}
-		if !files[path] {
-			_, _ = fmt.Fprintf(digest, "%d:%s:missing:", len(relative), relative)
-			continue
-		}
-		data := manifest
-		if path != manifestPath {
+	for _, path := range slices.Sorted(maps.Keys(inputs)) {
+		input := inputs[path]
+		var data []byte
+		switch {
+		case path == manifestPath:
+			data = manifest
+		case input.kind == inputFile:
 			data, err = browserauthor.ReadFile(path, browserauthor.MaxModuleBytes)
 			if err != nil {
 				return value.Digest{}, fmt.Errorf("observe author input %s: %w", path, err)
 			}
+		case input.kind == inputLink:
+			data = []byte(input.target)
 		}
-		_, _ = fmt.Fprintf(digest, "%d:%s:%d:", len(relative), relative, len(data))
+		_, _ = fmt.Fprintf(digest, "%d:%s:%s:%d:", len(path), path, input.kind, len(data))
 		_, _ = digest.Write(data)
 	}
 	return value.DigestOf([sha256.Size]byte(digest.Sum(nil))), nil
+}
+
+func (inputs buildInputs) collect(root, state string) error {
+	if _, observed := inputs[root]; observed {
+		return nil
+	}
+	path, err := filepath.EvalSymlinks(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		inputs[root] = buildInput{kind: inputMissing}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if relative, err := filepath.Rel(state, path); err == nil && filepath.IsLocal(relative) {
+		return nil
+	}
+	if root != path {
+		inputs[root] = buildInput{kind: inputLink, target: path}
+	}
+	return filepath.WalkDir(path, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if _, observed := inputs[path]; observed || path == state {
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		switch {
+		case entry.IsDir():
+			inputs[path] = buildInput{kind: inputDirectory}
+		case entry.Type()&fs.ModeSymlink != 0:
+			return inputs.collect(path, state)
+		default:
+			inputs[path] = buildInput{kind: inputFile}
+		}
+		return nil
+	})
 }

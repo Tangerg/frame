@@ -9,6 +9,7 @@ import {
   readFile,
   rename,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -125,8 +126,8 @@ test(
     }
     const host = spawn(
       binary,
-      ["-author", ".", "-realm", realm, "-state", join(work, "state")],
-      { cwd: author, stdio: ["pipe", "pipe", "pipe"] },
+      ["-author", author, "-realm", realm, "-state", join(work, "state")],
+      { cwd: work, stdio: ["pipe", "pipe", "pipe"] },
     );
     const exited = once(host, "exit");
     let diagnostics = "";
@@ -478,19 +479,20 @@ test(
     ]);
     const shared = join(work, "shared");
     await mkdir(shared);
+    await symlink(shared, join(author, "shared"), "junction");
     const axes = join(shared, "axes.ts");
     const axisSetting = (transpose) =>
       `export const transpose: boolean = ${transpose};\n`;
     await writeFile(axes, axisSetting(false));
     const manifestPath = join(author, "package.json");
     const manifest = await readJSON(manifestPath);
-    manifest.framedev = { buildInputs: ["../shared"] };
+    manifest.framedev = { buildInputs: ["shared"] };
     await writeFile(manifestPath, JSON.stringify(manifest));
     const plugin = join(author, "src", "plugins.ts");
     const original = await readFile(plugin, "utf8");
     await writeFile(
       plugin,
-      'import { transpose } from "../../shared/axes";\n' +
+      'import { transpose } from "../shared/axes";\n' +
         original.replace(
           "return { width, height };",
           "return transpose ? { width: height, height: width } : { width, height };",

@@ -41,7 +41,7 @@ func run(args []string) error {
 	flags := flag.NewFlagSet("framedev", flag.ContinueOnError)
 	generate := flags.String("generate", "", "write the development application wire projection")
 	author := flags.String("author", ".", "browser author project directory")
-	lockfile := flags.String("lockfile", "package-lock.json", "npm lockfile used to install the author build dependencies")
+	lockfile := flags.String("lockfile", "", "npm lockfile used to install the author build dependencies (default: package-lock.json in the author project)")
 	realm := flags.String("realm", "examples/authoring/development/realm.mjs", "development application Realm program")
 	state := flags.String("state", "", "empty private state directory (default: a new temporary directory)")
 	once := flags.Bool("once", false, "build, prepare, query and close once")
@@ -77,9 +77,12 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	lockfilePath, err := filepath.Abs(*lockfile)
-	if err != nil {
-		return err
+	lockfilePath := filepath.Join(authorPath, authorLockfile)
+	if *lockfile != "" {
+		lockfilePath, err = filepath.Abs(*lockfile)
+		if err != nil {
+			return err
+		}
 	}
 	build := authorBuild{directory: authorPath, lockfile: lockfilePath, npm: npm, diagnostics: os.Stderr}
 	if err := build.observeToolchain(node); err != nil {

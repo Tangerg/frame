@@ -19,13 +19,13 @@ From the repository root, with the Go version declared in `go.mod` and Node 24+:
 ```sh
 npm ci
 npm run build
-GOWORK=off go run ./cmd/framedev -author examples/authoring/browser
+GOWORK=off go run ./cmd/framedev -author examples/authoring/browser -lockfile package-lock.json
 ```
 
 For the Chromium loop, set the executable before running the same command:
 
 ```sh
-FRAME_CHROME_EXECUTABLE=/path/to/chromium GOWORK=off go run ./cmd/framedev -author examples/authoring/browser
+FRAME_CHROME_EXECUTABLE=/path/to/chromium GOWORK=off go run ./cmd/framedev -author examples/authoring/browser -lockfile package-lock.json
 ```
 
 Edit `examples/authoring/browser/src/plugins.ts`, for example changing the
@@ -37,14 +37,14 @@ bootstrap pipe, not those events or artifact URLs.
 
 The command accepts these optional flags:
 
-| Flag                  | Meaning                                                                                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `-author <directory>` | A browser author project. Defaults to the working directory.                                                                                     |
-| `-lockfile <path>`    | The npm lockfile used to install the build dependencies. Defaults to `package-lock.json` in the working directory.                               |
-| `-realm <path>`       | The trusted application Realm program; defaults to `examples/authoring/development/realm.mjs`. Keep its generated contract projection beside it. |
-| `-state <directory>`  | An empty private directory for this session's SQLite authority. Existing session recovery is outside this example.                               |
-| `-once`               | Build, prepare, run the readiness query, release the original Realm and Host, then exit.                                                         |
-| `-generate <path>`    | Generate the application's TypeScript pipe DTOs and method/limit values without opening state.                                                   |
+| Flag                  | Meaning                                                                                                                                                                  |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `-author <directory>` | A browser author project. Defaults to the working directory.                                                                                                             |
+| `-lockfile <path>`    | The npm lockfile used to install the build dependencies. Defaults to `package-lock.json` in the author project. An explicit path is resolved from the working directory. |
+| `-realm <path>`       | The trusted application Realm program; defaults to `examples/authoring/development/realm.mjs`. Keep its generated contract projection beside it.                         |
+| `-state <directory>`  | An empty private directory for this session's SQLite authority. Existing session recovery is outside this example.                                                       |
+| `-once`               | Build, prepare, run the readiness query, release the original Realm and Host, then exit.                                                                                 |
+| `-generate <path>`    | Generate the application's TypeScript pipe DTOs and method/limit values without opening state.                                                                           |
 
 The default state directory is temporary and is removed only after confirmed
 shutdown. An explicit state directory remains available for inspection.
@@ -90,7 +90,8 @@ the project's `package.json`.
 }
 ```
 
-Use paths relative to the author project. Directories are read recursively.
+Use paths relative to the author project. Directories and linked workspace
+directories are read recursively, with each resolved input read once.
 Edits to the list and additions, removals, and edits of the declared inputs
 trigger builds. The development state directory is excluded. Declare source
 inputs so the build's own outputs cannot schedule another build.

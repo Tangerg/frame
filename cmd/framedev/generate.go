@@ -15,7 +15,7 @@ import (
 
 func writeDevelopmentWire(path string) error {
 	var output bytes.Buffer
-	if err := browser.WriteTypeScriptTypes(&output, reflect.TypeFor[bootstrap](), reflect.TypeFor[realmRequest](), reflect.TypeFor[realmReply]()); err != nil {
+	if err := browser.WriteTypeScriptTypes(&output, reflect.TypeFor[bootstrap](), reflect.TypeFor[realmLocation](), reflect.TypeFor[realmRequest](), reflect.TypeFor[realmReply]()); err != nil {
 		return err
 	}
 	methods, err := json.Marshal(struct {

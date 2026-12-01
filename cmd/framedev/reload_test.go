@@ -228,6 +228,7 @@ func TestRealmCloseRetainsAcknowledgedExit(t *testing.T) {
 	_, _, captured := candidateFixture(t)
 	script := filepath.Join(t.TempDir(), "realm")
 	code := `read -r bootstrap
+printf '%s\n' '{"documentInProcess":true}'
 read -r request
 printf '%s\n' '{"id":1,"method":"close"}'
 exit 7
@@ -254,5 +255,41 @@ exit 7
 	case <-witnessed:
 	default:
 		t.Fatal("original document exit was not reported")
+	}
+}
+
+func TestUnexpectedCoordinatorExitProvesOnlyAnInProcessDocument(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		location string
+		released bool
+	}{
+		{"Node document", `{"documentInProcess":true}`, true},
+		{"external document", `{"documentInProcess":false}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			script := filepath.Join(t.TempDir(), "coordinator")
+			code := "read -r bootstrap\nprintf '%s\\n' '" + tc.location + "'\nexit 7\n"
+			if err := os.WriteFile(script, []byte(code), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var witnessed atomic.Bool
+			realm, err := startRealm("/bin/sh", script, candidate{}, browser.Credentials{}, func(context.Context) error {
+				witnessed.Store(true)
+				return nil
+			}, io.Discard)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := realm.open(bootstrap{}); err != nil {
+				t.Fatal(err)
+			}
+			<-realm.waited
+			released, err := realm.close(t.Context())
+			exit, ok := errors.AsType[*exec.ExitError](err)
+			if !ok || exit.ExitCode() != 7 || released != tc.released || witnessed.Load() != tc.released {
+				t.Fatalf("witnessed=%v released=%v err=%v", witnessed.Load(), released, err)
+			}
+		})
 	}
 }

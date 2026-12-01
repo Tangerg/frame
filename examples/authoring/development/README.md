@@ -176,6 +176,9 @@ staged Node entry can resolve its installed package dependencies.
    acknowledgement, joins the original Node child's `Cmd.Wait` and stops serving
    the retired Realm's artifact. A diagnostic from that wait stays attached to
    the completed retirement.
+   Before executing author code, the trusted Realm program reports whether the
+   document runs in its own process. For an in-process document, an observed
+   process exit also proves destruction after an abrupt stop.
    In Chromium mode, the coordinator closes the browser only after the original
    Runtime proofs have settled. A failed proof keeps the same page available to
    retry release.
@@ -218,8 +221,8 @@ registry, execution state machine, deployment database or provider selector.
 
 An unconfirmed shutdown emits `shutdown_unconfirmed`, retains state and keeps the
 same application owners alive. Fix a recoverable cleanup problem and interrupt
-again to join them. Abruptly killing the Realm cannot manufacture its missing
-Browser Runtime proof. This example deliberately does not claim crash recovery,
+again to join them. Killing the Chromium coordinator leaves its external
+document's release unconfirmed. This example deliberately does not claim crash recovery,
 zero downtime, overlapping native instances or process-tree containment. Native
 Go plugin development still uses rebuilding and restarting its application.
 

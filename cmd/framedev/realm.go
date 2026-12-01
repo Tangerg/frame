@@ -47,6 +47,11 @@ type realmRequest struct {
 	Method realmMethod `json:"method"`
 }
 
+// The trusted launcher identifies the document location before running author code.
+type realmLocation struct {
+	DocumentInProcess bool `json:"documentInProcess"`
+}
+
 type realmReply struct {
 	ID     uint32      `json:"id"`
 	Method realmMethod `json:"method"`
@@ -72,8 +77,7 @@ type realmRefusal struct{ message string }
 
 func (e *realmRefusal) Error() string { return e.message }
 
-// One child hosts one browser-js Runtime and one exact Realm. Its original
-// process Wait witnesses destruction of that exact execution environment.
+// The coordinator can host the document itself or control it in another process.
 type realmProcess struct {
 	credentials  browser.Credentials
 	candidate    candidate
@@ -85,6 +89,8 @@ type realmProcess struct {
 	readError    error
 	closing      *realmClose
 	prepared     bool
+	located      chan struct{}
+	location     realmLocation
 	waited       chan struct{}
 	waitError    error
 	destroyError error
@@ -127,12 +133,13 @@ func startRealm(node, script string, candidate candidate, credentials browser.Cr
 	_ = writer.Close()
 	p := &realmProcess{
 		credentials: credentials, candidate: candidate, input: input, pid: command.Process.Pid,
-		pending: make(map[uint32]pendingRequest), waited: make(chan struct{}), readDone: make(chan struct{}),
+		pending: make(map[uint32]pendingRequest), located: make(chan struct{}), waited: make(chan struct{}), readDone: make(chan struct{}),
 	}
 	go func() {
 		p.waitError = command.Wait()
 		p.process = command.ProcessState
-		if p.process != nil {
+		<-p.located
+		if p.process != nil && p.location.DocumentInProcess {
 			p.destroyError = destroyed(context.Background())
 		}
 		p.waitedAt = time.Now().UTC()
@@ -157,15 +164,15 @@ func (p *realmProcess) read(output *os.File) {
 	defer close(p.readDone)
 	defer output.Close()
 	reader := bufio.NewReaderSize(output, maximumRealmReplyBytes)
-	var err error
-	for {
-		var data []byte
+	data, err := reader.ReadSlice('\n')
+	if err == nil {
+		err = value.DecodeValue(data, &p.location, "development document location")
+	}
+	close(p.located)
+	for err == nil {
 		data, err = reader.ReadSlice('\n')
-		if err != nil {
-			break
-		}
-		if err = p.deliver(data); err != nil {
-			break
+		if err == nil {
+			err = p.deliver(data)
 		}
 	}
 	p.mu.Lock()
@@ -266,7 +273,9 @@ func writeRealmRequest(output io.Writer, request any) error {
 func (p *realmProcess) close(ctx context.Context) (bool, error) {
 	select {
 	case <-p.waited:
-		return p.process != nil && p.destroyError == nil, errors.Join(p.waitError, p.destroyError)
+		if p.location.DocumentInProcess {
+			return p.process != nil && p.destroyError == nil, errors.Join(p.waitError, p.destroyError)
+		}
 	default:
 	}
 	p.mu.Lock()
@@ -296,7 +305,7 @@ func (p *realmProcess) close(ctx context.Context) (bool, error) {
 			}
 			<-p.waited
 			<-p.readDone
-			closing.released = p.process != nil && p.destroyError == nil
+			closing.released = p.process != nil && p.destroyError == nil && (err == nil || p.location.DocumentInProcess)
 			closing.err = errors.Join(err, closeErr, p.waitError, p.destroyError)
 		}()
 	}

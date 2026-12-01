@@ -6,9 +6,8 @@ import {
 
 // This is the application Realm, not a process-profile plugin or a second Host.
 // The author client owns its query, original proofs and Runtime shutdown.
-async function openSession(bootstrap) {
+async function openSession(bootstrap, executable) {
   const clientURL = new URL(bootstrap.clientPath, bootstrap.origin).href;
-  const executable = process.env.FRAME_CHROME_EXECUTABLE;
   if (executable) {
     const { openChromium } = await import("./chromium.mjs");
     return await openChromium(executable, clientURL, bootstrap);
@@ -92,7 +91,9 @@ async function serve() {
   const opening = await input.next();
   if (opening.done) return;
   const bootstrap = JSON.parse(opening.value);
-  const session = await openSession(bootstrap);
+  const executable = process.env.FRAME_CHROME_EXECUTABLE;
+  await writeReply(encodeReply({ documentInProcess: !executable }));
+  const session = await openSession(bootstrap, executable);
   for await (const line of input) {
     const request = JSON.parse(line);
     // Close joins the original client while an admitted query may still be running.

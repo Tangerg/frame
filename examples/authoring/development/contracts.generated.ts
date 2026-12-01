@@ -27,6 +27,10 @@ export interface bootstrap {
   readonly clientPath: string;
 }
 
+export interface realmLocation {
+  readonly documentInProcess: boolean;
+}
+
 export const realmMethodValues = ["prepare", "query", "close"] as const;
 export type realmMethod = (typeof realmMethodValues)[number];
 

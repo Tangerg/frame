@@ -217,7 +217,8 @@ exact environment, it calls `Document.Destroyed`. The Bridge fences the Realm,
 records destruction for its ID and epoch, and settles its local executions and
 Uses. A reconstructed Bridge finishes any settlement interrupted after the
 observation was committed. The development host binds this handle to the Wait
-of its dedicated child process. Browser navigation, socket loss, and missed
+of a child that hosts the original document in its own process. Its Chromium
+coordinator relies on the original page's close acknowledgement. Browser navigation, socket loss, and missed
 heartbeats carry no such evidence. `Bridge.Retained` lists the outstanding
 Realm, execution, Use, and release identities. Business operation outcomes
 remain with their own receipts.

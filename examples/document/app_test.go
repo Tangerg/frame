@@ -76,6 +76,9 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 	if !ok {
 		t.Fatal("converter installation missing")
 	}
+	if retiring, err := app.ReplaceConverter(ctx, "1"); err != nil || len(retiring) != 0 {
+		t.Fatalf("the current revision could not reuse its original definition: %v, %v", retiring, err)
+	}
 	retiring, refused := app.ReplaceConverter(ctx, "2")
 	conflict, found := errors.AsType[*framehost.RetainedDependencyConflict](refused)
 	want := framehost.RetainedDependency{

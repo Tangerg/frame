@@ -239,7 +239,9 @@ type Definition struct {
 // Plugin is a reusable declaration. Host installation operations capture it,
 // so replacing the caller's handle cannot change an admitted release.
 // Constructing a declaration never starts code.
-type Plugin struct {
+type Plugin struct{ *pluginDefinition }
+
+type pluginDefinition struct {
 	revision framevalue.Digest
 	units    []Unit
 }
@@ -248,7 +250,7 @@ func Define(definition Definition) (*Plugin, error) {
 	if err := definition.Revision.Validate(); err != nil {
 		return nil, err
 	}
-	plugin := &Plugin{revision: definition.Revision, units: slices.Clone(definition.Units)}
+	plugin := &Plugin{&pluginDefinition{revision: definition.Revision, units: slices.Clone(definition.Units)}}
 	seen := make(map[UnitID]bool)
 	for i, unit := range plugin.units {
 		if err := unit.Declaration.Validate(); err != nil {
@@ -269,11 +271,40 @@ func Define(definition Definition) (*Plugin, error) {
 	return plugin, nil
 }
 
-func (p *Plugin) Revision() framevalue.Digest { return p.revision }
+func (p *Plugin) Revision() framevalue.Digest {
+	if p.pluginDefinition == nil {
+		return framevalue.Digest{}
+	}
+	return p.revision
+}
+
 func (p *Plugin) Units() []UnitDeclaration {
+	if p.pluginDefinition == nil {
+		return nil
+	}
 	result := make([]UnitDeclaration, len(p.units))
 	for i, unit := range p.units {
 		result[i] = unit.Declaration.Clone()
 	}
 	return result
+}
+
+func (p Plugin) unit(id UnitID) (Unit, bool) {
+	for _, unit := range p.units {
+		if unit.Declaration.ID == id {
+			return unit, true
+		}
+	}
+	return Unit{}, false
+}
+
+func (p Plugin) matchesDefinition(other Plugin) bool {
+	if p.pluginDefinition == other.pluginDefinition {
+		return true
+	}
+	// Only the original definition can identify a native closure. For driver
+	// units, the exact release and immutable declarations identify the input.
+	return p.revision == other.revision && slices.EqualFunc(p.units, other.units, func(left, right Unit) bool {
+		return left.Setup == nil && right.Setup == nil && left.Declaration.equal(right.Declaration)
+	})
 }

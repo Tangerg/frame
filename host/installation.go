@@ -69,7 +69,7 @@ func (c InstallationConfig) capture() (*installed, error) {
 		return nil, frame.ErrInvalid
 	}
 	plugin := *c.Plugin
-	if err := plugin.revision.Validate(); err != nil {
+	if err := plugin.Revision().Validate(); err != nil {
 		return nil, err
 	}
 	return &installed{
@@ -455,12 +455,18 @@ func (h *hostState) confirmInstallation(ctx context.Context, id InstallationID) 
 	return nil
 }
 
-// A caller supplies the release digest of a native Plugin, so two Plugins can
-// claim one release. Every installation of a release must declare the same units.
 func (h *hostState) checkReleaseLocked(plugin Plugin) error {
 	for _, original := range h.installations {
-		if original.plugin.revision == plugin.revision && !sameUnitDeclarations(original.plugin.Units(), plugin.Units()) {
-			return fmt.Errorf("%w: release declarations changed", frame.ErrContractMismatch)
+		if original.plugin.revision == plugin.revision && !original.plugin.matchesDefinition(plugin) {
+			return fmt.Errorf("%w: release definition changed", frame.ErrContractMismatch)
+		}
+	}
+	for _, original := range h.allInstances {
+		if original.plugin.revision != plugin.revision || original.plugin.matchesDefinition(plugin) {
+			continue
+		}
+		if outcome, _ := original.lifetime.CloseOutcome(); !outcome.Released {
+			return fmt.Errorf("%w: release definition changed while the original instance is still resident", frame.ErrContractMismatch)
 		}
 	}
 	return nil
@@ -487,13 +493,12 @@ func (h *hostState) validateUnitsLocked(units []UnitDeclaration) error {
 
 func (t *installationTransition) acceptsRestoration(restored *installed) bool {
 	for _, expected := range []*installed{t.before, t.after} {
-		if restored == nil && expected == nil || restored != nil && expected != nil && restored.record.equal(expected.record) {
+		if restored == nil && expected == nil {
 			return true
+		}
+		if restored != nil && expected != nil && restored.record.equal(expected.record) {
+			return restored.plugin.matchesDefinition(expected.plugin)
 		}
 	}
 	return false
-}
-
-func sameUnitDeclarations(a, b []UnitDeclaration) bool {
-	return slices.EqualFunc(a, b, UnitDeclaration.equal)
 }

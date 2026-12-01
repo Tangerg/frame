@@ -36,6 +36,45 @@ type FileConfiguration struct {
 	Directory string `json:"directory"`
 }
 
+type nativeReleases struct {
+	files, initialConverter, updatedConverter, validators *framehost.Plugin
+}
+
+func newNativeReleases(contracts Contracts) (nativeReleases, error) {
+	files, err := FilePlugin(contracts)
+	if err != nil {
+		return nativeReleases{}, err
+	}
+	initial, err := converterPlugin(contracts, initialConverterRevision)
+	if err != nil {
+		return nativeReleases{}, err
+	}
+	updated, err := converterPlugin(contracts, updatedConverterRevision)
+	if err != nil {
+		return nativeReleases{}, err
+	}
+	validators, err := ValidationPlugin(contracts)
+	if err != nil {
+		return nativeReleases{}, err
+	}
+	return nativeReleases{files: files, initialConverter: initial, updatedConverter: updated, validators: validators}, nil
+}
+
+func (r nativeReleases) definitions() []*framehost.Plugin {
+	return []*framehost.Plugin{r.files, r.initialConverter, r.updatedConverter, r.validators}
+}
+
+func (r nativeReleases) converter(revision string) (*framehost.Plugin, error) {
+	switch revision {
+	case initialConverterRevision:
+		return r.initialConverter, nil
+	case updatedConverterRevision:
+		return r.updatedConverter, nil
+	default:
+		return nil, frame.ErrInvalid
+	}
+}
+
 func FilePlugin(contracts Contracts) (*framehost.Plugin, error) {
 	unit := framehost.Unit{
 		Declaration: framehost.UnitDeclaration{
@@ -61,10 +100,7 @@ func FilePlugin(contracts Contracts) (*framehost.Plugin, error) {
 	return framehost.Define(framehost.Definition{Revision: value.Hash([]byte(fileReaderRevision)), Units: []framehost.Unit{unit}})
 }
 
-func ConverterPlugin(contracts Contracts, revision string) (*framehost.Plugin, error) {
-	if revision != initialConverterRevision && revision != updatedConverterRevision {
-		return nil, frame.ErrInvalid
-	}
+func converterPlugin(contracts Contracts, revision string) (*framehost.Plugin, error) {
 	unit := framehost.Unit{
 		Declaration: framehost.UnitDeclaration{
 			ID:      converterUnitID,

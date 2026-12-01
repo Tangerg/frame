@@ -15,10 +15,9 @@ func (h *hostState) unitLocked(ref UnitRef) (Unit, *installed, error) {
 	if installation == nil || !installation.record.Enabled || installation.record.Release != ref.Release {
 		return Unit{}, nil, ErrUnavailable
 	}
-	for _, unit := range installation.plugin.units {
-		if unit.Declaration.ID == ref.UnitID {
-			return unit, installation, nil
-		}
+	unit, found := installation.plugin.unit(ref.UnitID)
+	if found {
+		return unit, installation, nil
 	}
 	return Unit{}, nil, ErrUnavailable
 }

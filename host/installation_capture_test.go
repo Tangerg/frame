@@ -2,12 +2,126 @@ package host_test
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
+	"testing/synctest"
 
+	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/value"
 )
+
+func TestNativeReleaseKeepsOneOriginalDefinition(t *testing.T) {
+	store := newRestorationStore()
+	h := testHost(t, framehost.Config{Authority: installationAuthority(store)})
+	contract, err := framehost.NewContract[string]("native.definition", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Register(contract); err != nil {
+		t.Fatal(err)
+	}
+	release := value.Hash([]byte("native-definition"))
+	define := func(result string) *framehost.Plugin {
+		t.Helper()
+		plugin, err := framehost.Define(framehost.Definition{Revision: release, Units: []framehost.Unit{{
+			Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "read", Contract: contract.Ref()}}},
+			Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+				return []framehost.ExportValue{framehost.Provide("read", contract, result)}, nil
+			},
+		}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return plugin
+	}
+	original, replacement := define("original"), define("replacement")
+	alias := *original
+	first, err := h.Install(t.Context(), framehost.InstallationConfig{ID: "first", Plugin: original, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := h.Install(t.Context(), framehost.InstallationConfig{ID: "second", Plugin: &alias, Enabled: true})
+	if err != nil {
+		t.Fatalf("another installation could not reuse the original definition: %v", err)
+	}
+	if _, err := h.Install(t.Context(), framehost.InstallationConfig{ID: "third", Plugin: replacement}); !errors.Is(err, frame.ErrContractMismatch) {
+		t.Errorf("another implementation claimed the original release: %v", err)
+	}
+	if _, err := h.Update(t.Context(), first, framehost.InstallationConfig{ID: first.ID, Plugin: replacement, Enabled: true}); !errors.Is(err, frame.ErrContractMismatch) {
+		t.Errorf("an update accepted a different definition as a no-op: %v", err)
+	}
+	store.setRecords(first, second)
+	if err := h.Restore(t.Context(), []*framehost.Plugin{original, replacement}); !errors.Is(err, frame.ErrContractMismatch) {
+		t.Errorf("restoration selected between two definitions of one release: %v", err)
+	}
+	if err := h.Restore(t.Context(), []*framehost.Plugin{replacement}); !errors.Is(err, frame.ErrContractMismatch) {
+		t.Errorf("restoration replaced the original code under the same release: %v", err)
+	}
+	if err := h.Restore(t.Context(), []*framehost.Plugin{original, &alias}); err != nil {
+		t.Fatalf("restoration refused copies of the original definition: %v", err)
+	}
+}
+
+func TestRetiringInstanceRetainsItsReleaseDefinition(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := testHost(t, framehost.Config{})
+		release := value.Hash([]byte("native-worker"))
+		declaration := framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo}
+		var resource frame.ResourceHandle
+		original, err := framehost.Define(framehost.Definition{Revision: release, Units: []framehost.Unit{{
+			Declaration: declaration,
+			Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+				var err error
+				resource, err = setup.Own(frame.Resource{Name: "worker", Close: func(context.Context) (frame.ReleaseState, error) {
+					return frame.ResourceUnconfirmed, nil
+				}})
+				return nil, err
+			},
+		}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		replacement, err := framehost.Define(framehost.Definition{Revision: release, Units: []framehost.Unit{{
+			Declaration: declaration,
+			Setup:       func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil },
+		}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		record, err := h.Install(t.Context(), framehost.InstallationConfig{ID: "original", Plugin: original, Enabled: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		grant, err := h.Admission().OpenScope(t.Context(), "worker-owner")
+		if err != nil {
+			t.Fatal(err)
+		}
+		running, err := h.StartUnit(t.Context(), grant, record.Unit(declaration.ID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := resource.ConfirmReleased(nil); err != nil {
+				t.Error(err)
+			}
+			if err := h.WaitInstanceRetired(t.Context(), running.ID()); err != nil {
+				t.Error(err)
+			}
+		}()
+		if err := h.Uninstall(t.Context(), record.ID); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if _, err := h.Install(t.Context(), framehost.InstallationConfig{ID: "replacement", Plugin: replacement}); !errors.Is(err, frame.ErrContractMismatch) {
+			t.Errorf("another definition claimed a release still in use: %v", err)
+		}
+		if _, err := h.Install(t.Context(), framehost.InstallationConfig{ID: "reinstalled", Plugin: original}); err != nil {
+			t.Errorf("the original definition could not be reinstalled: %v", err)
+		}
+	})
+}
 
 func TestInstallationRetainsItsCapturedPlugin(t *testing.T) {
 	for _, operation := range []string{"install", "update", "replace", "restore"} {

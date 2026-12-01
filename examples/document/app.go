@@ -37,6 +37,7 @@ type App struct {
 	Content    distribution.Store
 	Bridge     *browser.Bridge
 	Contracts  Contracts
+	native     nativeReleases
 	owner      sqlite.Owner
 	lifetime   frame.Lifetime
 	scope      framehost.ScopeGrant
@@ -58,6 +59,10 @@ func Open(ctx context.Context, config Config) (_ *App, err error) {
 	if err != nil {
 		return nil, err
 	}
+	native, err := newNativeReleases(contracts)
+	if err != nil {
+		return nil, err
+	}
 	admission := framehost.NewAdmission()
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: config.Database, Admission: admission, Owners: []sqlite.OwnerSchema{taskSchema()}, MaxRequestBytes: maximumTaskBytes, MaxSubmissionsPerOwner: config.MaxSubmissionsPerOwner})
 	if err != nil {
@@ -73,7 +78,7 @@ func Open(ctx context.Context, config Config) (_ *App, err error) {
 		return nil, err
 	}
 	lifetime := frame.NewLifetime(context.Background())
-	a := &App{Store: store, Contracts: contracts, owner: owner, lifetime: lifetime, runs: make(map[string]*taskRun)}
+	a := &App{Store: store, Contracts: contracts, native: native, owner: owner, lifetime: lifetime, runs: make(map[string]*taskRun)}
 	if !value.IsNil(config.Publisher) {
 		a.publisher = config.Publisher
 	}
@@ -149,31 +154,6 @@ func (a *App) retainsRelease(ctx context.Context, release value.Digest) (bool, e
 	return slices.ContainsFunc(dependencies, func(dependency framehost.ReleaseRef) bool { return dependency.Release == release }), nil
 }
 
-type catalog struct {
-	files, converter, secondConverter, validators *framehost.Plugin
-}
-
-func newCatalog(contracts Contracts) (catalog, error) {
-	files, err := FilePlugin(contracts)
-	if err != nil {
-		return catalog{}, err
-	}
-	converter, err := ConverterPlugin(contracts, initialConverterRevision)
-	if err != nil {
-		return catalog{}, err
-	}
-	second, err := ConverterPlugin(contracts, updatedConverterRevision)
-	if err != nil {
-		return catalog{}, err
-	}
-	validators, err := ValidationPlugin(contracts)
-	return catalog{files: files, converter: converter, secondConverter: second, validators: validators}, err
-}
-
-func (c catalog) definitions() []*framehost.Plugin {
-	return []*framehost.Plugin{c.files, c.converter, c.secondConverter, c.validators}
-}
-
 func (a *App) restore(ctx context.Context, directory string, trustPreview func(value.Digest)) error {
 	records, err := a.Store.RecoverInstallations(ctx)
 	if err != nil {
@@ -186,15 +166,11 @@ func (a *App) restore(ctx context.Context, directory string, trustPreview func(v
 	if err != nil {
 		return err
 	}
-	plugins, err := newCatalog(a.Contracts)
-	if err != nil {
-		return err
-	}
 	preview, err := a.restorePreview(ctx, records, initialized, trustPreview)
 	if err != nil {
 		return err
 	}
-	definitions := plugins.definitions()
+	definitions := a.native.definitions()
 	if preview != nil {
 		definitions = append(definitions, preview)
 	}
@@ -210,7 +186,7 @@ func (a *App) restore(ctx context.Context, directory string, trustPreview func(v
 	if initialized {
 		return nil
 	}
-	return a.bootstrap(ctx, directory, plugins, preview)
+	return a.bootstrap(ctx, directory, preview)
 }
 
 func (a *App) initialized(ctx context.Context) (bool, error) {
@@ -243,7 +219,7 @@ func (a *App) restorePreview(ctx context.Context, records []framehost.Installati
 
 // bootstrap installs the initial plugins once; the bootstrap row records that
 // a restart must restore rather than install them again.
-func (a *App) bootstrap(ctx context.Context, directory string, plugins catalog, preview *framehost.Plugin) error {
+func (a *App) bootstrap(ctx context.Context, directory string, preview *framehost.Plugin) error {
 	directory, err := filepath.Abs(directory)
 	if err != nil {
 		return err
@@ -253,9 +229,9 @@ func (a *App) bootstrap(ctx context.Context, directory string, plugins catalog, 
 		return err
 	}
 	for _, installation := range []framehost.InstallationConfig{
-		{ID: fileInstallationID, Plugin: plugins.files, Configuration: configuration, Enabled: true},
-		{ID: converterInstallationID, Plugin: plugins.converter, Enabled: true},
-		{ID: validatorInstallationID, Plugin: plugins.validators, Enabled: true},
+		{ID: fileInstallationID, Plugin: a.native.files, Configuration: configuration, Enabled: true},
+		{ID: converterInstallationID, Plugin: a.native.initialConverter, Enabled: true},
+		{ID: validatorInstallationID, Plugin: a.native.validators, Enabled: true},
 		{ID: previewInstallationID, Plugin: preview, Enabled: true},
 	} {
 		if _, installed := a.Host.Installation(installation.ID); installed {
@@ -332,7 +308,7 @@ func (a *App) ReplaceConverter(ctx context.Context, version string) ([]string, e
 	if !ok {
 		return nil, framehost.ErrUnavailable
 	}
-	plugin, err := ConverterPlugin(a.Contracts, version)
+	plugin, err := a.native.converter(version)
 	if err != nil {
 		return nil, err
 	}

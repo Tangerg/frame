@@ -24,10 +24,10 @@ func (h *hostState) Restore(ctx context.Context, plugins []*Plugin) error {
 			return frame.ErrInvalid
 		}
 		captured := *plugin
-		if err := captured.revision.Validate(); err != nil {
+		if err := captured.Revision().Validate(); err != nil {
 			return err
 		}
-		if existing, found := definitions[captured.revision]; found && !sameUnitDeclarations(existing.Units(), captured.Units()) {
+		if existing, found := definitions[captured.revision]; found && !existing.matchesDefinition(captured) {
 			return frame.ErrContractMismatch
 		}
 		definitions[captured.revision] = captured

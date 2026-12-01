@@ -287,7 +287,7 @@ func (h *hostState) planInstanceLocked(binding BindingSnapshot, bound UnitBindin
 		binding:       bound.Clone(),
 		snapshot:      snapshot,
 		configuration: bytes.Clone(installation.record.Configuration),
-		setup:         unit.Setup,
+		plugin:        installation.plugin,
 		lifetime:      lifetime,
 		preparation:   preparation,
 		closeReady:    make(chan struct{}),

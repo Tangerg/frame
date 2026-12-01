@@ -117,7 +117,8 @@ func (i *unitInstance) prepareUnit() error {
 // unit's profile. A driver never chooses another implementation.
 func (i *unitInstance) setupFuncLocked() (SetupFunc, error) {
 	if i.unit.Profile == NativeGo {
-		return i.setup, nil
+		unit, _ := i.plugin.unit(i.unit.ID)
+		return unit.Setup, nil
 	}
 	driver := i.host.drivers[i.unit.Profile].Driver
 	if driver == nil {

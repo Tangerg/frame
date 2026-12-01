@@ -104,7 +104,7 @@ type unitInstance struct {
 	binding       UnitBinding
 	snapshot      BindingSnapshot
 	configuration []byte
-	setup         SetupFunc
+	plugin        Plugin
 	lifetime      frame.Lifetime
 	resource      frame.ResourceHandle
 	providerHolds heldInstances
@@ -337,7 +337,7 @@ func (i *unitInstance) beginRetireLocked() {
 		h.mu.Lock()
 		delete(h.allInstances, i.id)
 		i.exports = nil
-		i.setup = nil
+		i.plugin = Plugin{}
 		i.configuration = nil
 		i.closeCauses = nil
 		i.startClaims = nil

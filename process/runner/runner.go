@@ -120,6 +120,7 @@ func (s *Server) Identity(_ context.Context) (Identity, error) {
 type Config struct {
 	Directory             string
 	CgroupRoot            string
+	WindowsJobs           bool
 	MaxAttempts           int
 	MaxExecutableBytes    int64
 	MaxControlConnections int
@@ -128,7 +129,7 @@ type Config struct {
 
 type process struct {
 	command    *exec.Cmd
-	cgroup     *cgroup
+	group      processGroup
 	kill       func() error
 	stdin      io.WriteCloser
 	stdout     io.ReadCloser
@@ -239,6 +240,9 @@ func (c Config) resolve() (Config, error) {
 			return c, err
 		}
 	}
+	if c.WindowsJobs && !supportsWindowsJobs {
+		return c, errWindowsJobUnavailable
+	}
 	directory, err := filepath.Abs(c.Directory)
 	if err != nil {
 		return c, err
@@ -335,9 +339,9 @@ func (s *Server) Launch(ctx context.Context, request LaunchRequest) (_ LaunchRes
 	if err := s.verifyDirectory(); err != nil {
 		return s.failedStart(request.AttemptID, "authority directory replaced before process creation", err)
 	}
-	live, reason, err := spawn(filepath.Join(s.config.Directory, path), request, s.config.CgroupRoot)
-	if err != nil {
-		return s.failedStart(request.AttemptID, reason, err)
+	live, reason, spawnErr := spawn(filepath.Join(s.config.Directory, path), request, s.config)
+	if live == nil {
+		return s.failedStart(request.AttemptID, reason, spawnErr)
 	}
 	started = true
 	s.processes[request.AttemptID] = live
@@ -346,14 +350,14 @@ func (s *Server) Launch(ctx context.Context, request LaunchRequest) (_ LaunchRes
 	record := s.journal.Attempts[request.AttemptID]
 	record.Observation = observation
 	s.journal.Attempts[request.AttemptID] = record
-	persistErr := s.persist()
-	if persistErr != nil {
+	launchErr := errors.Join(spawnErr, s.persist())
+	if launchErr != nil {
 		s.requireNewEpoch()
-		persistErr = errors.Join(persistErr, live.requestClose())
+		launchErr = errors.Join(launchErr, live.requestClose())
 	}
 	go s.wait(request.AttemptID, live, path)
-	if persistErr != nil {
-		return LaunchResult{Observation: observation}, errors.Join(ErrUnknown, persistErr)
+	if launchErr != nil {
+		return LaunchResult{Observation: observation}, errors.Join(ErrUnknown, launchErr)
 	}
 	return LaunchResult{Observation: observation}, nil
 }
@@ -374,7 +378,7 @@ func (s *Server) admitLaunchLocked(ctx context.Context, request LaunchRequest) e
 // Diagnostics must not fill a pipe and stall a process before Attach, and a
 // stderr copy pipe would make Wait depend on descriptors inherited by
 // descendants. On failure it returns the persisted reason.
-func spawn(path string, request LaunchRequest, cgroupRoot string) (*process, string, error) {
+func spawn(path string, request LaunchRequest, config Config) (*process, string, error) {
 	command := exec.Command(path, request.Args...)
 	// A nil Env would inherit the runner's environment.
 	command.Env = append([]string{}, request.Env...)
@@ -389,17 +393,17 @@ func spawn(path string, request LaunchRequest, cgroupRoot string) (*process, str
 		return nil, "stdout creation failed", err
 	}
 	command.Stdout = stdoutWriter
-	var group *cgroup
-	if cgroupRoot != "" {
-		group, err = createCgroup(cgroupRoot)
-		if err != nil {
-			return nil, "cgroup creation failed", errors.Join(err, stdin.Close(), stdout.Close(), stdoutWriter.Close())
-		}
-		group.configure(command)
-	}
-	err = command.Start()
-	_ = stdoutWriter.Close()
+	group, err := config.createGroup()
 	if err != nil {
+		return nil, "process group creation failed", errors.Join(err, stdin.Close(), stdout.Close(), stdoutWriter.Close())
+	}
+	if group != nil {
+		err = group.start(command)
+	} else {
+		err = command.Start()
+	}
+	_ = stdoutWriter.Close()
+	if command.Process == nil {
 		_ = stdin.Close()
 		_ = stdout.Close()
 		if group != nil {
@@ -407,11 +411,11 @@ func spawn(path string, request LaunchRequest, cgroupRoot string) (*process, str
 		}
 		return nil, "process creation failed", err
 	}
-	live := &process{command: command, cgroup: group, kill: func() error { return requestChildTermination(command) }, stdin: stdin, stdout: stdout, done: make(chan struct{})}
+	live := &process{command: command, group: group, kill: func() error { return requestChildTermination(command) }, stdin: stdin, stdout: stdout, done: make(chan struct{})}
 	if group != nil {
-		live.kill = group.kill
+		live.kill = func() error { return group.kill(command) }
 	}
-	return live, "", nil
+	return live, "", err
 }
 
 func (s *Server) replayLaunch(request LaunchRequest, digest framevalue.Digest) (Observation, bool, error) {
@@ -505,19 +509,19 @@ func (s *Server) wait(id string, live *process, path string) {
 	err := live.command.Wait()
 	_ = live.stdin.Close()
 	exited := live.command.ProcessState != nil
-	conclusion := "direct child wait completed"
-	if exited && live.cgroup != nil {
-		err = live.cgroup.awaitEmpty()
+	conclusion := directExit
+	if exited && live.group != nil {
+		err = live.group.awaitEmpty()
 		exited = err == nil
-		conclusion = "cgroup released after direct child exit"
+		conclusion = live.group.conclusion()
 	}
 	var cleanupErr error
 	if exited {
 		cleanupErr = s.releaseExecutable(path)
 	}
 	s.mu.Lock()
-	if exited && live.cgroup != nil {
-		cleanupErr = errors.Join(cleanupErr, live.cgroup.remove())
+	if exited && live.group != nil {
+		cleanupErr = errors.Join(cleanupErr, live.group.remove())
 	}
 	item := s.journal.Attempts[id]
 	if exited {

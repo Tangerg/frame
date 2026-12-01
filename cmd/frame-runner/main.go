@@ -18,9 +18,10 @@ import (
 func main() {
 	directory := flag.String(runner.DirectoryFlag, "", "private runner state directory")
 	cgroup := flag.String("cgroup-root", "", "delegated Linux cgroup v2 directory for descendant containment")
+	windowsJobs := flag.Bool("windows-jobs", false, "use an original Windows Job Object for each launched process tree")
 	socket := flag.String(runner.SocketFlag, "", "private local control endpoint path")
 	flag.Parse()
-	if err := run(runner.Config{Directory: *directory, CgroupRoot: *cgroup}, *socket); err != nil {
+	if err := run(runner.Config{Directory: *directory, CgroupRoot: *cgroup, WindowsJobs: *windowsJobs}, *socket); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

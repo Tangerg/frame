@@ -34,7 +34,7 @@ func validateCgroupRoot(path string) error {
 	return nil
 }
 
-func createCgroup(root string) (*cgroup, error) {
+func createCgroup(root string) (processGroup, error) {
 	path, err := os.MkdirTemp(root, "frame-")
 	if err != nil {
 		return nil, err
@@ -46,11 +46,12 @@ func createCgroup(root string) (*cgroup, error) {
 	return &cgroup{path: path, directory: directory}, nil
 }
 
-func (c *cgroup) configure(command *exec.Cmd) {
+func (c *cgroup) start(command *exec.Cmd) error {
 	command.SysProcAttr = &syscall.SysProcAttr{UseCgroupFD: true, CgroupFD: int(c.directory.Fd())}
+	return command.Start()
 }
 
-func (c *cgroup) kill() error {
+func (c *cgroup) kill(*exec.Cmd) error {
 	file, err := c.open("cgroup.kill", unix.O_WRONLY)
 	if err != nil {
 		return err
@@ -58,6 +59,8 @@ func (c *cgroup) kill() error {
 	_, err = io.WriteString(file, "1")
 	return errors.Join(err, file.Close())
 }
+
+func (*cgroup) conclusion() string { return "cgroup released after direct child exit" }
 
 func (c *cgroup) awaitEmpty() error {
 	events, err := c.open("cgroup.events", unix.O_RDONLY)

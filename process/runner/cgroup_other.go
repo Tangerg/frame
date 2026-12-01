@@ -2,18 +2,9 @@
 
 package runner
 
-import (
-	"errors"
-	"os/exec"
-)
+import "errors"
 
 var errCgroupUnavailable = errors.New("runner: cgroup v2 containment requires Linux")
 
-type cgroup struct{}
-
-func validateCgroupRoot(string) error      { return errCgroupUnavailable }
-func createCgroup(string) (*cgroup, error) { return nil, errCgroupUnavailable }
-func (*cgroup) configure(*exec.Cmd)        {}
-func (*cgroup) kill() error                { return errCgroupUnavailable }
-func (*cgroup) awaitEmpty() error          { return errCgroupUnavailable }
-func (*cgroup) remove() error              { return errCgroupUnavailable }
+func validateCgroupRoot(string) error           { return errCgroupUnavailable }
+func createCgroup(string) (processGroup, error) { return nil, errCgroupUnavailable }

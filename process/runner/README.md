@@ -205,9 +205,13 @@ runner creates one group for each attempt and starts the original child in it
 with `CLONE_INTO_CGROUP`. Close requests use `cgroup.kill`. Terminal evidence and
 executable release require both the original Wait and the kernel's empty-group
 observation. The configured directory must allow the runner to create groups and
-use those kernel operations. Platforms without this profile refuse the option.
+use those kernel operations. On Windows, `-windows-jobs` creates one Job Object
+per attempt. The runner assigns the suspended original child before resuming it,
+requests shutdown through the Job Object, and retains the executable until the
+kernel reports zero active processes in the original job. Other systems use the
+direct-child proof.
 
-Group membership is the boundary. Delegation must prevent plugins from moving
+Group membership is the boundary. Linux delegation must prevent plugins from moving
 themselves or other members out of the group if those plugins are allowed access
 to cgroup management. This execution profile still runs the executable with its
 ordinary OS privileges. The original runner must survive to observe and publish

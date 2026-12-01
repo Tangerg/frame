@@ -180,7 +180,7 @@ func TestFailedExecutableIsTerminalAndNeverStartsOnRetry(t *testing.T) {
 
 func executableSnapshots(t *testing.T, server *Server) []string {
 	t.Helper()
-	paths, err := filepath.Glob(filepath.Join(server.config.Directory, "executable-*"))
+	paths, err := filepath.Glob(filepath.Join(server.config.Directory, executableSnapshotPrefix+"*"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,6 +236,10 @@ func TestChildWaitOwnsExecutableReleaseAndReportsCleanupFailure(t *testing.T) {
 			paths := executableSnapshots(t, server)
 			if len(paths) != 1 {
 				t.Fatalf("running child does not retain its snapshot: %v", paths)
+			}
+			program := filepath.Join(paths[0], filepath.Base(request.Command))
+			if info, err := os.Stat(program); err != nil || !info.Mode().IsRegular() {
+				t.Fatalf("snapshot lost the approved executable name: %s, %v", program, err)
 			}
 			if refuseRemoval {
 				if err := os.Rename(paths[0], paths[0]+".held"); err != nil {

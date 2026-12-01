@@ -94,9 +94,10 @@ Program paths, arguments and environment entries must be valid UTF-8 without NUL
 The request owns this admission through `LaunchRequest.Validate`. Both the driver
 and runner validate before recording their respective responsibility, and the
 control encoder never replaces malformed bytes with a different character.
-It copies and verifies the executable into a private read-only snapshot before
-creation. The runner executes the snapshot and passes the declared command
-path as `argv[0]`, so multi-call binaries select the approved operation.
+Before launch, the runner verifies a read-only copy in a private directory.
+The copy retains the declared program's basename and the child receives the
+declared command path as `argv[0]`. Multi-call binaries can use either name to
+select the approved operation. Windows adds `.exe` to extensionless filenames.
 There is no PATH lookup or shell interpretation. Environment values are
 not persisted or included in the journal digest; credential revisions identify a
 changed injection. Only explicitly supplied environment variables enter the child.

@@ -67,7 +67,7 @@ func TestLaunchCancellationDuringSnapshotSettlesOriginalAttempt(t *testing.T) {
 				return
 			}
 			for _, entry := range entries {
-				if strings.HasPrefix(entry.Name(), "executable-") {
+				if strings.HasPrefix(entry.Name(), executableSnapshotPrefix) {
 					cancel(cause)
 					observed <- nil
 					return
@@ -97,7 +97,7 @@ func TestLaunchCancellationDuringSnapshotSettlesOriginalAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), "executable-") {
+		if strings.HasPrefix(entry.Name(), executableSnapshotPrefix) {
 			t.Fatalf("cancelled preparation retained snapshot %q", entry.Name())
 		}
 	}

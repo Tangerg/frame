@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 
 	"github.com/Tangerg/frame/internal/localfile"
@@ -31,18 +32,24 @@ func (s *Server) snapshotExecutable(request LaunchRequest) (_ string, err error)
 	if info.Size() > s.config.MaxExecutableBytes {
 		return "", errors.New("runner: invalid executable")
 	}
-	name := executableSnapshotPrefix + rand.Text()
-	if runtime.GOOS == "windows" {
+	directory := executableSnapshotPrefix + rand.Text()
+	if err := s.directory.Mkdir(directory, localfile.PrivateDirectoryMode); err != nil {
+		return "", err
+	}
+	// Some multi-call programs select their operation from the executable on disk.
+	name := filepath.Base(request.Command)
+	if runtime.GOOS == "windows" && filepath.Ext(name) == "" {
 		name += ".exe"
 	}
-	file, err := s.directory.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR, localfile.PrivateFileMode)
+	path := filepath.Join(directory, name)
+	file, err := s.directory.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, localfile.PrivateFileMode)
 	if err != nil {
-		return "", err
+		return "", errors.Join(err, s.directory.Remove(directory))
 	}
 	defer func() {
 		err = errors.Join(err, file.Close())
 		if err != nil {
-			err = errors.Join(err, s.releaseExecutable(name))
+			err = errors.Join(err, s.releaseExecutable(path))
 		}
 	}()
 	hash := sha256.New()
@@ -59,11 +66,11 @@ func (s *Server) snapshotExecutable(request LaunchRequest) (_ string, err error)
 	if err := file.Sync(); err != nil {
 		return "", err
 	}
-	return name, nil
+	return path, nil
 }
 
 func (s *Server) releaseExecutable(path string) error {
-	if err := s.directory.Remove(path); err != nil {
+	if err := errors.Join(s.directory.Remove(path), s.directory.Remove(filepath.Dir(path))); err != nil {
 		return fmt.Errorf("runner: executable snapshot cleanup failed: %w", err)
 	}
 	return nil

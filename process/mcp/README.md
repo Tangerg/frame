@@ -1,26 +1,60 @@
-# MCP process protocols
+# MCP profiles
 
-A host can run a third-party MCP server as a Frame plugin by registering a process driver with a protocol from `github.com/Tangerg/frame/process/mcp`. Ordinary Frame plugins continue to use their own execution profiles. The MCP endpoint runs over stdio on the child that Frame's runner launched for this binding.
+A host registers MCP capabilities from `github.com/Tangerg/frame/process/mcp`.
+Managed stdio uses the child launched by the Runner for the original binding.
+The HTTPS driver opens a session at an endpoint supplied by the application.
 
-| Remote server implements | Unit profile | Protocol to register |
+| MCP operation | Managed stdio | Streamable HTTPS |
 | --- | --- | --- |
-| Standard MCP tools | `mcp.ToolsProfile` | `mcp.Tools` |
-| Approved MCP text resources | `mcp.TextResourcesProfile` | `mcp.TextResources` |
-| Application-defined MCP methods | The application's profile | Its own `process.Protocol` over `mcp.Transport` |
+| Approved tools | `ToolsProfile` with `Tools` | `HTTPToolsProfile` |
+| Approved text resources | `TextResourcesProfile` with `TextResources` | `HTTPTextResourcesProfile` |
+| Approved prompts | `PromptsProfile` with `Prompts` | `HTTPPromptsProfile` |
+| Application-defined methods | `process.Protocol` over `mcp.Transport` | |
+
+## Read one approved prompt
+
+Declare a portable unary query whose `Target` names the exact prompt. The input
+schema describes the approved object of string arguments. The negotiated peer
+must advertise prompts. The adapter sends one `prompts/get` for the declared
+name and validates the returned description and messages against the method's
+output schema. The host owns the selection of prompts. Catalog discovery,
+list-change events and additional input rounds grant no new calls.
+
+For stdio, register a managed `process.Driver` with `Protocol: mcp.Prompts{}`.
+It keeps the original Runner exit and durable handoff semantics. For HTTPS,
+register an `mcp.NewHTTP` driver with the matching profile:
+
+```go
+driver, err := mcp.NewHTTP(mcp.HTTPConfig{
+    Protocol: mcp.Prompts{},
+    Targets: []mcp.HTTPTarget{{Unit: approvedUnit, Endpoint: endpoint, Client: authenticatedClient}},
+    MaxFrameBytes: 1 << 20,
+    PrepareTimeout: 5 * time.Second,
+})
+```
+
+`approvedUnit` identifies the exact installation, release and unit. Its archive
+entry contains only the portable declaration and approved exports. The
+application owns the HTTPS URL, TLS trust and authentication. The driver
+blocks redirects and bounds JSON bodies and SSE events. The MCP SDK negotiates
+the session and processes JSON and SSE responses to the original POST.
+Standalone SSE, reconnect and multi-round input are disabled in these profiles.
+Host retirement joins the original local session. The remote application owns
+any remote work and its settlement.
 
 ## Read one approved text resource
 
-Register `mcp.TextResources{}` in the same managed process driver configuration.
+Select `mcp.TextResources{}` in the managed process or HTTPS driver configuration.
 Declare a method with `frame.NewMethod[struct{}, string]`, `Kind: frame.Query`
 and an absolute resource URI in `Target`. The negotiated MCP session must declare
-resources. The method uses `resources/read` on stdio and accepts exactly one
+resources. The method uses `resources/read` and accepts exactly one
 text item with that URI. The caller supplies an empty object. The descriptor
 owns the URI and the host keeps authority over the binding.
 
 This profile covers individually approved text resources. Resource catalogs,
 templates, subscriptions and multi-round input remain application policies.
 An invalid reply preserves an unknown dispatched outcome. The managed runner
-still owns the original child exit.
+owns original child exit for stdio.
 
 ## Register a standard tools server
 
@@ -40,6 +74,10 @@ if err := host.RegisterDriver(driver); err != nil {
 }
 ```
 
+For a network peer, set `HTTPConfig.Protocol` to `mcp.Tools` and declare the
+unit's profile as `mcp.HTTPToolsProfile`. The same approved tool catalog,
+result projection, call identity and output rules apply to each transport.
+
 Publish a portable service contract whose member names match the allowed MCP tool names. Declare its Frame export with profile `mcp.ToolsProfile` on the unit. For example, a unit named `backend` can export `documents`, a service with the single method `lookup`. Only `lookup` becomes callable through that service. Other exports can have their own sets of members. The standard profile takes no Frame imports.
 
 Before launching the child, the adapter combines all requirements for each global
@@ -49,7 +87,7 @@ those members without imposing its envelope schema on the tool. Any query view
 requires the shared tool to advertise read-only operation. Conflicting local
 declarations fail preparation and identify the contributing exports.
 
-At activation the adapter reads the catalog up to the configured page limit. Every declared tool must appear exactly once. Its input schema must match the Frame input schema, including the object root. Member input and output schemas use Frame's portable admission rules. Object key order and whitespace do not affect the comparison. A query requires the tool's `readOnlyHint`. Trust in the executable belongs to the host. A server can misdescribe its own behavior.
+During preparation the adapter reads the catalog up to the configured page limit. Every declared tool must appear exactly once. Its input schema must match the Frame input schema, including the object root. Member input and output schemas use Frame's portable admission rules. Object key order and whitespace do not affect the comparison. A query requires the tool's `readOnlyHint`. Trust in the executable or endpoint belongs to the host. A server can misdescribe its own behavior.
 
 ## Call a tool
 
@@ -94,7 +132,15 @@ protocol := mcp.Tools{
 }
 ```
 
-The host freezes this choice before the child starts. A server cannot change it by adding or removing its output schema. An MCP `isError` response produces a `*mcp.ToolError`. Its `Result` retains the response content for the caller. A missing or invalid successful reply, or a canceled call after dispatch, carries `frame.ErrOutcomeUnknown`. The SDK's automatic multi-round-trip middleware is disabled, and input-required results retain an unknown outcome. The adapter closes catalog discovery after the original bounded admission. Its SDK sending boundary refuses later `tools/list` requests, including the SDK's implicit header-mismatch refresh. Stdio has no HTTP headers to refresh, so this path never expands the catalog budget or repeats `tools/call`. The original `HeaderMismatch` error remains inspectable with `errors.As`, alongside `frame.ErrOutcomeUnknown`; the original command ID is unchanged. Only the original runner's terminal evidence releases a durable process attempt.
+The host freezes this choice before connecting. An MCP `isError` response
+produces a `*mcp.ToolError` with the original response content. A missing or
+invalid successful reply, additional input request or canceled dispatched call
+carries `frame.ErrOutcomeUnknown`. The adapter admits discovery once within its
+configured budget. Its sending boundary refuses later `tools/list` requests,
+including the SDK's implicit header-mismatch refresh. The original
+`HeaderMismatch` remains inspectable alongside `frame.ErrOutcomeUnknown` and
+the adapter preserves the original command identity. For stdio, the Runner's
+original terminal evidence releases the durable process attempt.
 
 Envelope results and tool errors retain the original response envelope, including
 extension fields and exact numbers. The adapter validates the original required
@@ -150,4 +196,8 @@ that transfer. Cancellation before transfer leaves the stream available.
 Closing the session closes its attached channel. The driver owns launch and
 exit proof, and the host protocol owns its business outcomes.
 
-The standard tools profile supports unary calls. Frame streaming methods and reverse imports require another protocol. MCP prompts, resource browsing, multi-round elicitation and network transports are outside this profile. List-change notifications do not grant methods or change an approved Frame binding. See the [MCP tools specification](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) and the [executable integration test](tools_test.go).
+The tools profiles support unary calls. Applications own
+resource browsing, elicitation, Frame streaming methods and reverse imports.
+List-change notifications leave the approved binding unchanged. See the
+[MCP tools specification](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
+and the [executable integration test](tools_test.go).

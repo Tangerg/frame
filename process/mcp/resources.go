@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 
 	"github.com/Tangerg/frame"
@@ -16,98 +15,45 @@ import (
 
 const TextResourcesProfile framehost.Profile = "mcp-text-resources"
 
-// TextResources maps a unary query to one exact resource named by its
-// descriptor's target. The caller cannot supply a URI to the remote server.
+// TextResources maps a unary query to the resource URI in its approved contract.
 type TextResources struct{}
 
 func (TextResources) Profile() framehost.Profile { return TextResourcesProfile }
 
-func (TextResources) Prepare(setup framehost.Setup, metadata process.ExportMetadata, maximum int) (process.Connection, error) {
-	if !setup.Valid() {
-		return nil, frame.ErrInvalid
-	}
-	if err := process.ValidateFrameLimit(maximum); err != nil {
-		return nil, err
-	}
-	unit := setup.Unit()
-	if len(unit.Imports) != 0 {
-		return nil, fmt.Errorf("%w: mcp text resources cannot implement Frame imports", frame.ErrContractMismatch)
-	}
-	connection := &resourceConnection{maximum: maximum}
-	for _, declaration := range unit.Exports {
-		capability, err := setup.Capability(declaration.Contract)
-		if err != nil {
-			return nil, err
-		}
-		service := &resourceService{connection: connection, members: make(map[string]resourceMember)}
-		for _, descriptor := range capability.Descriptor().Methods {
-			method, _ := capability.Method(descriptor.Name)
-			locator, err := url.Parse(descriptor.Target)
-			if err != nil || !locator.IsAbs() {
-				return nil, fmt.Errorf("%w: mcp resource %q needs an absolute target URI", frame.ErrContractMismatch, descriptor.Name)
-			}
-			expected, err := frame.NewMethod[struct{}, string](frame.MethodConfig{Name: descriptor.Name, Kind: frame.Query, Target: descriptor.Target})
-			if err != nil {
-				return nil, err
-			}
-			if expected.Identity() != method.Identity() {
-				return nil, fmt.Errorf("%w: mcp resource %q must be an empty-object query returning text", frame.ErrContractMismatch, descriptor.Name)
-			}
-			service.members[descriptor.Name] = resourceMember{uri: descriptor.Target, method: method}
-		}
-		connection.values = append(connection.values, metadata.Export(declaration, service))
-	}
-	return connection, nil
+func (TextResources) httpProfile() framehost.Profile { return HTTPTextResourcesProfile }
+
+func (p TextResources) bind(setup framehost.Setup, metadata process.ExportMetadata, maximum int) (boundSession, error) {
+	return bindQueries(setup, metadata, maximum, p)
 }
 
-type resourceConnection struct {
-	maximum int
-	values  []framehost.ExportValue
-	session *sdk.ClientSession
+func (p TextResources) Prepare(setup framehost.Setup, metadata process.ExportMetadata, maximum int) (process.Connection, error) {
+	return p.bind(setup, metadata, maximum)
 }
 
-func (c *resourceConnection) Connect(ctx context.Context, channel io.ReadWriteCloser) ([]framehost.ExportValue, error) {
-	session, err := connect(ctx, channel, c.maximum, nil)
+func (TextResources) advertised(capabilities *sdk.ServerCapabilities) bool {
+	return capabilities.Resources != nil
+}
+
+func (TextResources) approve(method *frame.Method) (queryHandler, error) {
+	descriptor := method.Descriptor()
+	uri, err := url.Parse(descriptor.Target)
+	if err != nil || !uri.IsAbs() {
+		return nil, fmt.Errorf("%w: mcp resource %q requires an absolute target URI", frame.ErrContractMismatch, descriptor.Name)
+	}
+	expected, err := frame.NewMethod[struct{}, string](frame.MethodConfig{Name: descriptor.Name, Kind: frame.Query, Target: descriptor.Target})
 	if err != nil {
 		return nil, err
 	}
-	c.session = session
-	capabilities := session.InitializeResult().Capabilities
-	if capabilities == nil || capabilities.Resources == nil {
-		return nil, fmt.Errorf("%w: peer has no mcp resources capability", frame.ErrContractMismatch)
+	if expected.Identity() != method.Identity() {
+		return nil, fmt.Errorf("%w: mcp resource %q requires an empty-object query returning text", frame.ErrContractMismatch, descriptor.Name)
 	}
-	return c.values, nil
+	return textResource(descriptor.Target).read, nil
 }
 
-func (c *resourceConnection) Close(context.Context) error {
-	if c.session != nil {
-		return c.session.Close()
-	}
-	return nil
-}
+type textResource string
 
-type resourceMember struct {
-	uri    string
-	method *frame.Method
-}
-
-type resourceService struct {
-	connection *resourceConnection
-	members    map[string]resourceMember
-}
-
-func (s *resourceService) Invoke(ctx context.Context, invocation frame.Invocation) (value.JSON, error) {
-	member, found := s.members[invocation.Member()]
-	if !found {
-		return value.JSON{}, frame.ErrContractMismatch
-	}
-	if err := member.method.ValidateInvocation(invocation); err != nil {
-		return value.JSON{}, errors.Join(frame.ErrContractMismatch, err)
-	}
-	if err := frame.ContextError(ctx); err != nil {
-		return value.JSON{}, err
-	}
-	reply, err := s.connection.session.ReadResource(ctx, &sdk.ReadResourceParams{URI: member.uri})
+func (uri textResource) read(ctx context.Context, session *sdk.ClientSession, _ value.JSON) (value.JSON, error) {
+	reply, err := session.ReadResource(ctx, &sdk.ReadResourceParams{URI: string(uri)})
 	if err != nil {
 		return value.JSON{}, errors.Join(frame.ErrOutcomeUnknown, err, frame.ContextError(ctx))
 	}
@@ -115,7 +61,7 @@ func (s *resourceService) Invoke(ctx context.Context, invocation frame.Invocatio
 		return value.JSON{}, fmt.Errorf("%w: mcp read requires one text result", frame.ErrOutcomeUnknown)
 	}
 	content := reply.Contents[0]
-	if content.URI != member.uri || content.Blob != nil {
+	if content.URI != string(uri) || content.Blob != nil {
 		return value.JSON{}, fmt.Errorf("%w: mcp resource result differs from its admitted target", frame.ErrOutcomeUnknown)
 	}
 	result, err := value.EncodeJSON(content.Text)

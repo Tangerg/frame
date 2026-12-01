@@ -32,7 +32,7 @@ These guides describe the source in this checkout.
 | Python author | [Python SDK](python/frame/README.md) · [Document analysis plugin](examples/authoring/python/README.md) | Use exact JSON, approved query and command slots and acknowledged streaming through the original session. |
 | Local plugin development | [Development workflow](examples/authoring/development/README.md) | Build an isolated browser candidate, commit through the original Host record and join the retired Realm. |
 | Remote service integrator | [Authenticated connection](remote/README.md) | Configure exact targets with separate mTLS credentials and retain the original peer for each admitted session. |
-| MCP host integrator | [Tools and text resources](process/mcp/README.md) | Choose a protocol at composition and bind approved operations to verified peer exports. |
+| MCP host integrator | [Tools, text resources and prompts](process/mcp/README.md) | Bind approved operations through managed stdio or a configured HTTPS session. |
 | Browser and React author | [Browser exercise](examples/authoring/browser) · [React adapter](sdk/src/react/README.md) | Native objects remain in their original realm and are held for the duration of their use. |
 | Wasm author | [Pure transforms](wasm/README.md) | Expose one portable query with a bounded guest and no host imports. |
 | Distribution or operations | [Archive tools](cmd/frame/README.md) · [Archive format](distribution/README.md) · [Runner](process/runner/README.md) · [SQLite](sqlite/README.md) | Content identity, installation authority, real process exit and business settlement have separate owners. |

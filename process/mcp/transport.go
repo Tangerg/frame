@@ -26,6 +26,10 @@ func connect(ctx context.Context, channel io.ReadWriteCloser, maximum int, confi
 	if err != nil {
 		return nil, err
 	}
+	return connectSession(ctx, toolResultTransport{transport}, configure)
+}
+
+func connectSession(ctx context.Context, transport sdk.Transport, configure func(*sdk.Client)) (*sdk.ClientSession, error) {
 	implementation := clientImplementation
 	client := sdk.NewClient(&implementation, &sdk.ClientOptions{
 		Capabilities:   &sdk.ClientCapabilities{},
@@ -34,7 +38,7 @@ func connect(ctx context.Context, channel io.ReadWriteCloser, maximum int, confi
 	if configure != nil {
 		configure(client)
 	}
-	session, err := client.Connect(ctx, toolResultTransport{transport}, nil)
+	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
 		return nil, errors.Join(err, frame.ContextError(ctx))
 	}

@@ -80,12 +80,18 @@ func (c *resultConnection) Read(ctx context.Context) (jsonrpc.Message, error) {
 		delete(c.projections, response.ID)
 		c.mu.Unlock()
 		if projection != nil {
-			projection.mu.Lock()
-			projection.raw = append(json.RawMessage(nil), response.Result...)
-			projection.mu.Unlock()
+			projection.observe(response.Result)
 		}
 	}
 	return message, err
+}
+
+func (p *toolResultProjection) observe(raw json.RawMessage) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.raw == nil {
+		p.raw = append(json.RawMessage(nil), raw...)
+	}
 }
 
 func (c *resultConnection) DropResponse(id jsonrpc.ID) {

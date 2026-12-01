@@ -22,17 +22,21 @@ func TestTextResourcePeer(t *testing.T) {
 	if os.Getenv(resourceFixture) != "1" {
 		return
 	}
+	if err := policyServer().Run(context.Background(), &sdk.StdioTransport{}); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+func policyServer() *sdk.Server {
 	server := sdk.NewServer(&sdk.Implementation{Name: "policy-source", Version: "1"}, nil)
 	for _, uri := range []string{approvedResource, mismatchedResource} {
 		server.AddResource(&sdk.Resource{URI: uri, Name: "policy"}, func(_ context.Context, request *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
 			return &sdk.ReadResourceResult{Contents: []*sdk.ResourceContents{{URI: approvedResource, Text: retainedResourceText}}}, nil
 		})
 	}
-	if err := server.Run(context.Background(), &sdk.StdioTransport{}); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	os.Exit(0)
+	return server
 }
 
 func TestTextResourceUsesExactApprovedTargetOnManagedStdio(t *testing.T) {

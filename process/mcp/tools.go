@@ -53,7 +53,13 @@ func (p Tools) resultOf(export framehost.ExportDeclaration, member string) (Tool
 
 func (Tools) Profile() framehost.Profile { return ToolsProfile }
 
+func (Tools) httpProfile() framehost.Profile { return HTTPToolsProfile }
+
 func (p Tools) Prepare(setup framehost.Setup, metadata process.ExportMetadata, maxFrameBytes int) (process.Connection, error) {
+	return p.bind(setup, metadata, maxFrameBytes)
+}
+
+func (p Tools) bind(setup framehost.Setup, metadata process.ExportMetadata, maxFrameBytes int) (boundSession, error) {
 	if !setup.Valid() || maxFrameBytes <= 0 || p.MaxCatalogPages <= 0 {
 		return nil, fmt.Errorf("%w: MCP tools requires a setup and positive limits", frame.ErrInvalid)
 	}
@@ -95,7 +101,15 @@ type toolsConnection struct {
 }
 
 func (c *toolsConnection) Connect(ctx context.Context, channel io.ReadWriteCloser) ([]framehost.ExportValue, error) {
-	session, err := connect(ctx, channel, c.maxFrameBytes, func(client *sdk.Client) {
+	transport, err := NewTransport(channel, c.maxFrameBytes)
+	if err != nil {
+		return nil, err
+	}
+	return c.open(ctx, toolResultTransport{transport})
+}
+
+func (c *toolsConnection) open(ctx context.Context, transport sdk.Transport) ([]framehost.ExportValue, error) {
+	session, err := connectSession(ctx, transport, func(client *sdk.Client) {
 		client.AddSendingMiddleware(c.admitCatalogRequests)
 	})
 	if err != nil {
@@ -116,8 +130,8 @@ const listToolsMethod = "tools/list"
 
 func (c *toolsConnection) admitCatalogRequests(next sdk.MethodHandler) sdk.MethodHandler {
 	return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
-		// HTTP header refresh has no meaning on stdio and must not reopen the
-		// bounded discovery or replay a command after its binding was admitted.
+		// An SDK header refresh must not reopen the bounded discovery or replay
+		// a command after its binding was admitted.
 		if method == listToolsMethod && !c.discovering.Load() {
 			return nil, fmt.Errorf("%w: MCP catalog discovery is closed", frame.ErrClosed)
 		}

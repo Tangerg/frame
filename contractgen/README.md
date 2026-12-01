@@ -28,6 +28,12 @@ destinations return `ErrInvalid` before publication. Filesystem failures retain
 their original causes so callers can distinguish invalid requests from an
 unavailable destination. A Go package name must be a non-blank identifier.
 
+A host can supply `GenerateConfig.Decode` to return a `Publication`. The
+service supplies method shapes. The host supplies the published descriptor,
+identity and metadata. All outputs use the same staging and alias checks.
+Generated type names use Scope's declaration provenance while schema references
+and contract identities retain their published keys.
+
 The generator resolves local JSON Pointer references, including escaped names,
 nested subschemas and structural recursion, into one projection graph shared by
 both renderers. Object openness, required fields, composition and reference

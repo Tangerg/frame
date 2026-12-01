@@ -39,7 +39,7 @@ func TestStreamingFeatureProjectsChunkAndFinalContracts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	artifacts, err := buildFeature(data)
+	artifacts, err := buildFeature(data, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestFeatureCapabilityJSONPreservesIntegerSchemaLexemes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	artifacts, err := buildFeature(data)
+	artifacts, err := buildFeature(data, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,11 +81,11 @@ func TestFeatureCapabilityJSONPreservesIntegerSchemaLexemes(t *testing.T) {
 	if !strings.Contains(original, "18446744073709551615") {
 		t.Fatal("uint64 schema bound lost its exact lexeme")
 	}
-	if original != string(artifacts.capability.Identity().Bytes()) {
+	if original != string(artifacts.publication.Identity.Bytes()) {
 		t.Fatal("generated capability differs from its canonical owner encoding")
 	}
 	contract, err := frame.ParseCapability([]byte(original))
-	if err != nil || contract.Identity() != artifacts.capability.Identity() {
+	if err != nil || contract.Identity() != artifacts.publication.Identity {
 		t.Fatalf("generated capability source changed identity: %v", err)
 	}
 }
@@ -115,7 +115,7 @@ func TestFeatureGenerationPreservesGenericOwnerReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := buildFeature(data); err != nil {
+	if _, err := buildFeature(data, nil); err != nil {
 		t.Fatalf("generic owner references cannot be generated: %v", err)
 	}
 }
@@ -130,7 +130,7 @@ func TestFeatureGenerationReusesTheAdmittedSchemas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	generated, err := buildFeature(data)
+	generated, err := buildFeature(data, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestFeatureGenerationReusesTheAdmittedSchemas(t *testing.T) {
 		t.Fatalf("generated surface lost contract: %+v\n%s", generated.methods, generated.typescript)
 	}
 	contract, err := frame.ParseCapability(data)
-	if err != nil || generated.capability.Identity() != contract.Identity() || !strings.Contains(generated.typescript, contract.Identity().Digest().String()) {
+	if err != nil || generated.publication.Identity != contract.Identity() || !strings.Contains(generated.typescript, contract.Identity().Digest().String()) {
 		t.Fatalf("generator changed canonical capability identity: %v", err)
 	}
 	original, err := jsonschema.Parse(descriptor.Input)
@@ -176,7 +176,7 @@ func TestFeatureGenerationRefusesDuplicatesAndExternalSchemas(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := buildFeature(data); err == nil {
+		if _, err := buildFeature(data, nil); err == nil {
 			t.Fatalf("invalid feature contract admitted: %s", data)
 		}
 	}
@@ -259,7 +259,7 @@ func TestFeatureNumericTypesKeepExactJSONRepresentationAcrossSchemaForms(t *test
 				if err != nil {
 					t.Fatal(err)
 				}
-				generated, err := buildFeature(descriptor)
+				generated, err := buildFeature(descriptor, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -272,7 +272,7 @@ func TestFeatureNumericTypesKeepExactJSONRepresentationAcrossSchemaForms(t *test
 }
 
 func TestFeatureGenerationRefusesFormerBareMethodArray(t *testing.T) {
-	if _, err := buildFeature([]byte(`[]`)); err == nil {
+	if _, err := buildFeature([]byte(`[]`), nil); err == nil {
 		t.Fatal("former generator input was accepted")
 	}
 }
@@ -295,7 +295,7 @@ func TestFeatureGoProjectionPreservesTypedFramesAndIntegerBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	artifacts, err := buildFeature(descriptor)
+	artifacts, err := buildFeature(descriptor, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func TestFeatureGoProjectionPreservesTypedFramesAndIntegerBounds(t *testing.T) {
 				t.Fatal(err)
 			}
 			published, err := frame.ParseCapability([]byte(encoded))
-			if err != nil || published.Identity() != artifacts.capability.Identity() {
+			if err != nil || published.Identity() != artifacts.publication.Identity {
 				t.Fatalf("Go projection changed the published contract: %v", err)
 			}
 			member, _ := published.Method(method.Name())

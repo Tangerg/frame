@@ -2,7 +2,6 @@ package contractgen
 
 import (
 	"encoding/hex"
-	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"go/format"
@@ -65,11 +64,7 @@ func (f *featureArtifacts) goProjection(output featureGoOptions) ([]byte, error)
 		}
 		fmt.Fprintf(&body, "type %s %s\n\n", projectedName, value)
 	}
-	descriptor, err := json.Marshal(f.capability.Descriptor(), json.Deterministic(true))
-	if err != nil {
-		return nil, err
-	}
-	fmt.Fprintf(&body, "const %s = %s\n\n", emitter.capability, strconv.Quote(string(descriptor)))
+	fmt.Fprintf(&body, "const %s = %s\n\n", emitter.capability, strconv.Quote(f.publication.Descriptor.String()))
 	for _, method := range f.methods {
 		fmt.Fprintf(&body, "const %s = %s\n", emitter.methods[method.Name], strconv.Quote(method.Name))
 		body.WriteString("\n")

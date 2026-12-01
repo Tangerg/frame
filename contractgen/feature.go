@@ -31,7 +31,7 @@ type featureArtifacts struct {
 	stringEnums map[string][]string
 	methods     []featureMethod
 	typescript  string
-	capability  *frame.Capability
+	publication Publication
 	projection  *projection
 }
 
@@ -78,13 +78,22 @@ func (d schemaDefinition) compare(other schemaDefinition) int {
 	return cmp.Or(strings.Compare(d.root, other.root), strings.Compare(d.name, other.name))
 }
 
-func buildFeature(data []byte) (*featureArtifacts, error) {
-	contract, err := frame.ParseCapability(data)
+func buildFeature(data []byte, decode func([]byte) (Publication, error)) (*featureArtifacts, error) {
+	if decode == nil {
+		decode = portablePublication
+	}
+	publication, err := decode(data)
 	if err != nil {
 		return nil, fmt.Errorf("%w: capability: %w", ErrInvalid, err)
 	}
-	descriptors := contract.Descriptor().Methods
-	artifacts := &featureArtifacts{definitions: make(map[string]jsontext.Value), stringEnums: make(map[string][]string), capability: contract}
+	if publication.Service == nil || publication.Descriptor.Validate() != nil || publication.Identity.Validate() != nil {
+		return nil, fmt.Errorf("%w: a publication requires its method service, descriptor and identity", ErrInvalid)
+	}
+	if _, reserved := publication.Metadata["contract"]; reserved {
+		return nil, fmt.Errorf("%w: contract metadata is derived from the published identity", ErrInvalid)
+	}
+	descriptors := publication.Service.Descriptor().Methods
+	artifacts := &featureArtifacts{definitions: make(map[string]jsontext.Value), stringEnums: make(map[string][]string), publication: publication}
 	roots, renamed, err := featureNames(descriptors)
 	if err != nil {
 		return nil, err
@@ -166,10 +175,14 @@ func (f *featureArtifacts) renderTypeScript() string {
 		line("  %s: { kind: %s, target: %s%s },", RuntimePropertyKey(method.Name), TypeScriptStringLiteral(string(method.Kind)), TypeScriptStringLiteral(method.Target), stream)
 	}
 	line("} as const;")
-	descriptor := f.capability.Descriptor()
-	identity := f.capability.Identity()
-	line("export const %s = { protocol: %s, reference: %s, contract: %s } as const;", capabilityConstant, TypeScriptStringLiteral(descriptor.Protocol), TypeScriptStringLiteral(descriptor.Reference), TypeScriptStringLiteral(identity.Digest().String()))
-	line("export const %s = %s;", capabilityJSONConstant, TypeScriptStringLiteral(string(identity.Bytes())))
+	metadata := make([]string, 0, len(f.publication.Metadata)+1)
+	for _, key := range slices.Sorted(maps.Keys(f.publication.Metadata)) {
+		metadata = append(metadata, RuntimePropertyKey(key)+": "+TypeScriptStringLiteral(f.publication.Metadata[key]))
+	}
+	identity := f.publication.Identity
+	metadata = append(metadata, "contract: "+TypeScriptStringLiteral(identity.Digest().String()))
+	line("export const %s = { %s } as const;", capabilityConstant, strings.Join(metadata, ", "))
+	line("export const %s = %s;", capabilityJSONConstant, TypeScriptStringLiteral(identity.String()))
 	return output.String()
 }
 
@@ -217,7 +230,8 @@ func featureNames(descriptors []frame.MethodDescriptor) (map[string]string, map[
 	if err != nil {
 		return nil, nil, err
 	}
-	owners, err := definitionOwners(keys)
+	labels := definitionLabels(keys)
+	owners, err := definitionOwners(keys, labels)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -226,8 +240,8 @@ func featureNames(descriptors []frame.MethodDescriptor) (map[string]string, map[
 	qualified := make(map[string]int, len(keys))
 	for key, owner := range owners {
 		if owner == key {
-			sharing[typeName(key.name)]++
-			qualified[key.name]++
+			sharing[typeName(labels[key.name])]++
+			qualified[labels[key.name]]++
 		}
 	}
 	renamed := make(map[schemaDefinition]string, len(keys))
@@ -235,11 +249,12 @@ func featureNames(descriptors []frame.MethodDescriptor) (map[string]string, map[
 		if owners[key] != key {
 			continue
 		}
-		name := goFeatureIdentifier(typeName(key.name))
-		if sharing[typeName(key.name)] > 1 {
-			name = goFeatureIdentifier(key.name)
+		label := labels[key.name]
+		name := goFeatureIdentifier(typeName(label))
+		if sharing[typeName(label)] > 1 {
+			name = goFeatureIdentifier(label)
 		}
-		if qualified[key.name] > 1 {
+		if qualified[label] > 1 {
 			name = key.root + name
 		}
 		renamed[key] = symbols.claim(name)
@@ -253,7 +268,7 @@ func featureNames(descriptors []frame.MethodDescriptor) (map[string]string, map[
 // An unexported encoding with one referring definition belongs to that
 // definition's ultimate owner. Resolve ownership before allocating symbols so
 // an intermediate alias cannot acquire a name through map iteration order.
-func definitionOwners(definitions map[schemaDefinition]jsontext.Value) (map[schemaDefinition]schemaDefinition, error) {
+func definitionOwners(definitions map[schemaDefinition]jsontext.Value, labels map[string]string) (map[schemaDefinition]schemaDefinition, error) {
 	encodedBy := make(map[schemaDefinition][]schemaDefinition)
 	for key, body := range definitions {
 		name, referenced, err := pureDefinitionReference(body)
@@ -267,7 +282,8 @@ func definitionOwners(definitions map[schemaDefinition]jsontext.Value) (map[sche
 	}
 	parents := make(map[schemaDefinition]schemaDefinition)
 	for target, encoders := range encodedBy {
-		initial, _ := utf8.DecodeRuneInString(target.name[strings.IndexByte(target.name, '.')+1:])
+		label := labels[target.name]
+		initial, _ := utf8.DecodeRuneInString(label[strings.IndexByte(label, '.')+1:])
 		if len(encoders) == 1 && definitions[target] != nil && unicode.IsLower(initial) {
 			parents[target] = encoders[0]
 		}
@@ -579,7 +595,7 @@ func (f *featureArtifacts) schemaJSON() ([]byte, error) {
 
 func (f *featureArtifacts) methodsJSON() ([]byte, error) { return encodeFeature(f.methods) }
 func (f *featureArtifacts) capabilityJSON() ([]byte, error) {
-	return encodeFeature(f.capability.Descriptor())
+	return encodeFeature(f.publication.Descriptor.Bytes())
 }
 func (f *featureArtifacts) typeScript() string { return f.typescript }
 
@@ -593,8 +609,8 @@ func (f *featureArtifacts) reference() string {
 		}
 		fmt.Fprintf(&reference, "| `%s` | %s | %s | %s |\n", method.Name, method.Kind, method.Target, description)
 	}
-	descriptor := f.capability.Descriptor()
-	fmt.Fprintf(&reference, "\nCapability `%s` exposes the declared methods. Required backend protocol: `%s`.\n\n`capability.generated.json` preserves the canonical callable contract; `schema.json` and the method references are presentation projections.\n", descriptor.Reference, descriptor.Protocol)
+	descriptor := f.publication.Service.Descriptor()
+	fmt.Fprintf(&reference, "\nCapability `%s` exposes the declared methods. The published contract digest is `%s`.\n\n`capability.generated.json` preserves the published descriptor. `schema.json` and the method references are presentation projections.\n", descriptor.Reference, f.publication.Identity.Digest())
 	return reference.String()
 }
 

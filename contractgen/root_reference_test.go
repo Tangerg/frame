@@ -34,7 +34,7 @@ func TestExpandedRootKeepsAddressedSubschemas(t *testing.T) {
 	if _, err := frame.ParseCapability(data); err != nil {
 		t.Fatalf("original contract: %v", err)
 	}
-	feature, err := buildFeature(data)
+	feature, err := buildFeature(data, nil)
 	if err != nil {
 		t.Fatalf("root projection lost an addressed subschema: %v", err)
 	}

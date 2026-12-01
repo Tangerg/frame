@@ -10,17 +10,44 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/internal/localfile"
 	framevalue "github.com/Tangerg/frame/value"
 )
 
 type GoOutput struct{ Path, Package, Prefix string }
 
+// Publication separates callable methods from the descriptor and identity
+// published by their host. Metadata contains the host's TypeScript fields;
+// the contract digest always comes from Identity.
+type Publication struct {
+	Service    *frame.Capability
+	Descriptor framevalue.JSON
+	Identity   framevalue.JSON
+	Metadata   map[string]string
+}
+
+func portablePublication(data []byte) (Publication, error) {
+	service, err := frame.ParseCapability(data)
+	if err != nil {
+		return Publication{}, err
+	}
+	descriptor := service.Descriptor()
+	encoded, err := framevalue.EncodeJSON(descriptor)
+	if err != nil {
+		return Publication{}, err
+	}
+	return Publication{Service: service, Descriptor: encoded, Identity: service.Identity(),
+		Metadata: map[string]string{"protocol": descriptor.Protocol, "reference": descriptor.Reference}}, nil
+}
+
 // GenerateConfig selects the projections of one published capability
 // descriptor. An empty directory requests none of that directory's files.
 type GenerateConfig struct {
 	// Source is a descriptor path, or StandardInput.
-	Source              string
+	Source string
+	// Decode admits a host-owned descriptor. Nil selects the portable Frame format.
+	Decode              func([]byte) (Publication, error)
 	ArtifactDirectory   string
 	TypeScriptDirectory string
 	Go                  []GoOutput
@@ -57,11 +84,11 @@ func Generate(config GenerateConfig) error {
 		outputs = append(outputs, artifact{path, body})
 		return nil
 	}
-	input, err := readDescriptor(config.Source)
+	input, file, err := readDescriptor(config.Source)
 	if err != nil {
 		return err
 	}
-	feature, err := buildFeature(input)
+	feature, err := buildFeature(input, config.Decode)
 	if err != nil {
 		return err
 	}
@@ -90,20 +117,25 @@ func Generate(config GenerateConfig) error {
 			return err
 		}
 	}
-	return publishArtifacts(config.Source, outputs)
+	return publishArtifacts(config.Source, file, outputs)
 }
 
-func readDescriptor(source string) ([]byte, error) {
+func readDescriptor(source string) ([]byte, os.FileInfo, error) {
 	reader := os.Stdin
 	if source != StandardInput {
 		file, err := os.Open(source)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		defer file.Close()
 		reader = file
 	}
-	return io.ReadAll(io.LimitReader(reader, int64(framevalue.PortableLimits().MaxDescriptorBytes)+1))
+	file, err := reader.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	data, err := io.ReadAll(io.LimitReader(reader, int64(framevalue.PortableLimits().MaxDescriptorBytes)+1))
+	return data, file, err
 }
 
 type artifact struct {
@@ -126,8 +158,8 @@ type stagedArtifact struct {
 
 // Generated files can span filesystems. Stage beside each destination and retain
 // its original inode until all renames succeed, so an ordinary failure is reversible.
-func publishArtifacts(source string, outputs []artifact) (err error) {
-	stages, err := planStages(source, outputs)
+func publishArtifacts(source string, input os.FileInfo, outputs []artifact) (err error) {
+	stages, err := planStages(source, input, outputs)
 	if err != nil {
 		return err
 	}
@@ -148,14 +180,7 @@ func publishArtifacts(source string, outputs []artifact) (err error) {
 
 // planStages resolves each output to a distinct regular file that is neither
 // the descriptor input, another output, nor the parent of another output.
-func planStages(source string, outputs []artifact) ([]stagedArtifact, error) {
-	var input os.FileInfo
-	if source != StandardInput {
-		var err error
-		if input, err = os.Stat(source); err != nil {
-			return nil, err
-		}
-	}
+func planStages(source string, input os.FileInfo, outputs []artifact) ([]stagedArtifact, error) {
 	targets := make(map[string]bool, len(outputs))
 	stages := make([]stagedArtifact, 0, len(outputs))
 	for _, output := range outputs {

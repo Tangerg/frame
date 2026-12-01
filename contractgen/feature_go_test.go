@@ -45,7 +45,7 @@ func TestGoStringEnumsOnlyPublishAdmittedStringLiterals(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			feature, err := buildFeature(data)
+			feature, err := buildFeature(data, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -100,7 +100,7 @@ func TestGoProjectionPreservesPublishedStringEnumOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	feature, err := buildFeature(data)
+	feature, err := buildFeature(data, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestGoProjectionPreservesCollidingEnumValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	feature, err := buildFeature(data)
+	feature, err := buildFeature(data, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

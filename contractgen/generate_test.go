@@ -192,7 +192,7 @@ func TestPublicationAdmitsEveryPhysicalDestinationBeforeReplacingFiles(t *testin
 		{{first, []byte("new")}, {directory, []byte("cannot replace directory")}},
 		{{first, []byte("new")}, {filepath.Join(first, "child.go"), []byte("invalid descendant")}},
 	} {
-		if err := publishArtifacts("-", outputs); err == nil {
+		if err := publishArtifacts("-", nil, outputs); err == nil {
 			t.Fatal("admitted colliding or unwritable targets")
 		}
 		content, err := os.ReadFile(first)
@@ -203,7 +203,7 @@ func TestPublicationAdmitsEveryPhysicalDestinationBeforeReplacingFiles(t *testin
 	if err := os.Remove(hardlink); err != nil {
 		t.Fatal(err)
 	}
-	if err := publishArtifacts("-", []artifact{{first, []byte("new")}, {hardlink, []byte("separate")}}); err != nil {
+	if err := publishArtifacts("-", nil, []artifact{{first, []byte("new")}, {hardlink, []byte("separate")}}); err != nil {
 		t.Fatal(err)
 	}
 }

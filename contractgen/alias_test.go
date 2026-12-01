@@ -46,14 +46,14 @@ func TestGeneratedAliasChainsHaveOneDeterministicOwner(t *testing.T) {
 	var typescript string
 	var goSource, schema []byte
 	for iteration := range 24 {
-		feature, err := buildFeature(data)
+		feature, err := buildFeature(data, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(feature.definitions) != 3 || string(feature.definitions["Public"]) != `{"type":"string"}` {
 			t.Fatalf("aliases acquired competing representations: %v", feature.definitions)
 		}
-		if feature.capability.Identity() != contract.Identity() {
+		if feature.publication.Identity != contract.Identity() {
 			t.Fatal("projection changed the published capability identity")
 		}
 		generatedGo, err := feature.goProjection(featureGoOptions{Package: "consumer"})

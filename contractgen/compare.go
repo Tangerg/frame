@@ -57,7 +57,7 @@ func CompareFiles(before, after string) (ContractDiff, error) {
 }
 
 func readCapability(source string) (*frame.Capability, error) {
-	bytes, err := readDescriptor(source)
+	bytes, _, err := readDescriptor(source)
 	if err != nil {
 		return nil, err
 	}

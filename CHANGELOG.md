@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.7.0 — 2026-12-01
+
+- Hosts can run bounded WebAssembly transforms and WASI Preview 1 commands.
+  Preparation links and instantiates the guest before the service becomes callable.
+- The Python SDK supports streaming in both directions over managed POSIX stdio.
+  `framedev` reloads standalone Node and Python plugins and independent browser
+  author projects. Browser authors can run their readiness query in Chromium.
+- The distribution store supports Windows NTFS. The managed Go stdio Runner
+  supports Windows named pipes. Applications can opt into Linux cgroup v2 or
+  Windows Job Objects to join an entire execution tree on shutdown.
+- The MCP adapter supports approved tools, text resources and prompts over
+  managed stdio and Streamable HTTPS. Remote Frame units can each use their
+  own mTLS endpoint and credentials.
+- `frame contract diff` compares portable descriptors. `frame verify` can check
+  archive signatures against an application's pinned Ed25519 publisher key.
+- **Breaking.** Host updates return the affected instance IDs. Archive drivers
+  receive the exact unit reference during validation. Remote configuration and
+  MCP tool declarations change how callers specify their targets.
+- The Buildcheck example binds each patch to the source revision it checked.
+  The document workbench can rejoin a converter update and download the artifact
+  recorded by the original publication.
+
+See the [v0.7.0 upgrade guide](docs/releases/v0.7.0.md) for the changed Go APIs,
+author project layout and installation commands.
+
 ## v0.6.0 — 2026-11-30
 
 Upgrade guidance is in [the v0.6.0 release notes](docs/releases/v0.6.0.md).

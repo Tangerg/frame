@@ -2,17 +2,14 @@
 
 `tangerg-frame` is the Python distribution; applications import `frame_sdk`.
 The SDK implements Frame's managed local-process conversation for queries and
-commands. Python 3.12 or later is required. The current repository's wheel
-supports unary and streaming calls in both directions.
+commands. The wheel requires Python 3.12 or later and supports unary and
+streaming calls in both directions over local stdio on POSIX.
 
-Download the wheel and `SHA256SUMS` from the
-[v0.6.0 release](https://github.com/Tangerg/frame/releases/tag/v0.6.0) for unary
-calls. Verify
-the wheel against its recorded checksum and install it into the plugin's
-Python environment.
+Download the wheel and `SHA256SUMS`, verify the wheel against its recorded
+checksum and install it into the plugin's Python environment. [v0.7.0 downloads](https://github.com/Tangerg/frame/releases/tag/v0.7.0)
 
 ```sh
-python3 -m pip install ./tangerg_frame-0.6.0-py3-none-any.whl
+python3 -m pip install ./tangerg_frame-0.7.0-py3-none-any.whl
 ```
 
 Configure the Host with that environment's Python executable and the plugin

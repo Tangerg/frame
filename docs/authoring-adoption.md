@@ -158,10 +158,11 @@ has separate [published-consumer evidence](https://github.com/Tangerg/frame/acti
 That run downloaded the release SDK tarball and Python wheel, verified both
 archives against their checksums, and consumed the v0.6.0 Go module through
 the public proxy and checksum service. Its installed `frame new` generated and
-tested the independent native document project. The independent Buildcheck
-exercise and packed SDK development loop in the table qualify the current
-repository and its committed candidates. They need their own evidence at the
-release tag that first includes them.
+tested the independent native document project.
+
+For v0.7.0 the published-consumer workflow also exercises the independent
+Buildcheck policy project and the installed `framedev` with the released SDK
+tarball. The tagged run records its outcome. [v0.7.0 published consumers](https://github.com/Tangerg/frame/actions/workflows/published.yml?query=branch%3Av0.7.0).
 
 The [development guide](../DEVELOPMENT.md) gives the commands for a working
 tree, committed candidate and exact release tag. Record the platform, artifact

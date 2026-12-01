@@ -57,41 +57,38 @@ default is projected from the SDK release manifest. The generated project runs
 the original author's actual conversion, resource cleanup and failed-setup
 recovery tests through the public module.
 
-## Install v0.6.0
+## Install v0.7.0
 
-v0.6.0 adds independent Go author projects, a Python SDK, an authenticated remote
-driver and a controlled browser author development loop. The
-[upgrade guide](https://github.com/Tangerg/frame/blob/v0.6.0/docs/releases/v0.6.0.md)
-covers the Go API and binding changes
-from v0.5.0.
+v0.7.0 adds bounded WebAssembly transforms and WASI commands, duplex streaming
+for Python plugins, standalone process hot reload and managed Go execution on
+Windows. MCP hosts can bind approved tools, text resources and prompts over
+stdio or Streamable HTTPS. The upgrade guide covers changes to Go host and
+driver interfaces and MCP tool declarations. [Upgrade from v0.6.0](https://github.com/Tangerg/frame/blob/v0.7.0/docs/releases/v0.7.0.md)
 
 Install the Go module in an application:
 
 ```sh
-go get github.com/Tangerg/frame@v0.6.0
+go get github.com/Tangerg/frame@v0.7.0
 ```
 
 Install the command-line tools when needed:
 
 ```sh
-go install github.com/Tangerg/frame/cmd/frame@v0.6.0
-go install github.com/Tangerg/frame/cmd/frame-runner@v0.6.0
+go install github.com/Tangerg/frame/cmd/frame@v0.7.0
+go install github.com/Tangerg/frame/cmd/frame-runner@v0.7.0
 ```
 
-Download the SDK archives and `SHA256SUMS` from the
-[v0.6.0 release](https://github.com/Tangerg/frame/releases/tag/v0.6.0). Verify
-the archives against those checksums before installing them in your project.
+Download the SDK archives and `SHA256SUMS`. Verify the archives against those
+checksums before installing them in your project. [v0.7.0 downloads](https://github.com/Tangerg/frame/releases/tag/v0.7.0)
 
 ```sh
-npm install ./frame-sdk-0.6.0.tgz
-python3 -m pip install ./tangerg_frame-0.6.0-py3-none-any.whl
+npm install ./frame-sdk-0.7.0.tgz
+python3 -m pip install ./tangerg_frame-0.7.0-py3-none-any.whl
 ```
 
 The tarball includes native, Node, browser and React entries. The wheel requires
-Python 3.12 or later and supports local stdio query and command calls on POSIX.
-See the [TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.6.0/sdk/README.md),
-[Python SDK guide](https://github.com/Tangerg/frame/blob/v0.6.0/python/frame/README.md)
-and [changelog](https://github.com/Tangerg/frame/blob/v0.6.0/CHANGELOG.md) for that tag.
+Python 3.12 or later and supports unary and streaming calls in both directions
+over local stdio on POSIX. [TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.7.0/sdk/README.md) · [Python SDK guide](https://github.com/Tangerg/frame/blob/v0.7.0/python/frame/README.md) · [Changelog](https://github.com/Tangerg/frame/blob/v0.7.0/CHANGELOG.md)
 
 ## Repository
 

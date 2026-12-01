@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	framehost "github.com/Tangerg/frame/host"
@@ -20,7 +21,14 @@ type RecordedExitProof struct {
 	ProofID   string
 }
 
+// RealmState contains no session or resume credential.
+type RealmState struct {
+	ID, Epoch string
+	Destroyed bool
+}
+
 type ProtectionObservation struct {
+	Realms   []RealmState
 	Attempts []AttemptRecord
 	Uses     []UseRecord
 	Proofs   []RecordedExitProof
@@ -36,6 +44,20 @@ func (s *storeAuthority) ObserveProtection(ctx context.Context) (ProtectionObser
 			return err
 		}
 		result.Attempts, result.Uses = snapshot.attempts, snapshot.uses
+		realms, err := tx.QueryContext(ctx, `SELECT id,epoch,destroyed FROM frame_realms ORDER BY id,epoch`)
+		if err != nil {
+			return err
+		}
+		for realms.Next() {
+			var realm RealmState
+			if err := realms.Scan(&realm.ID, &realm.Epoch, &realm.Destroyed); err != nil {
+				return errors.Join(err, realms.Close())
+			}
+			result.Realms = append(result.Realms, realm)
+		}
+		if err := errors.Join(realms.Err(), realms.Close()); err != nil {
+			return err
+		}
 		rows, err := tx.QueryContext(ctx, `SELECT attempt_id,scope,proof_id FROM frame_exit_proofs ORDER BY attempt_id,scope`)
 		if err != nil {
 			return err

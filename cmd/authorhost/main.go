@@ -105,7 +105,7 @@ func serve(state string, contracts document.Contracts, author browserauthor.Arti
 	defer listener.Close()
 	origin := "http://" + listener.Addr().String()
 	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return author })
-	bridge, err := browser.NewBridge(browser.BridgeConfig{Host: host, Store: store, Source: modules, Points: []framehost.ContractRef{contracts.Converters.Ref(), contracts.Validators.Ref()}, PublicConfiguration: func(context.Context, framehost.Setup) ([]byte, error) {
+	bridge, err := browser.NewBridge(context.Background(), browser.BridgeConfig{Host: host, Store: store, Source: modules, Points: []framehost.ContractRef{contracts.Converters.Ref(), contracts.Validators.Ref()}, PublicConfiguration: func(context.Context, framehost.Setup) ([]byte, error) {
 		return json.Marshal(browserauthor.SourceConfiguration{AssetBase: origin + "/documents/"})
 	}})
 	if err != nil {

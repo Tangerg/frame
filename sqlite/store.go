@@ -123,7 +123,7 @@ CREATE TABLE frame_installations (id TEXT PRIMARY KEY,record BLOB NOT NULL);
 CREATE TABLE frame_use_approvals (id TEXT PRIMARY KEY,request BLOB NOT NULL,execution_id TEXT GENERATED ALWAYS AS (json_extract(CAST(request AS TEXT),'` + useExecutionPath + `')) VIRTUAL,request_digest TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('` + string(useApproved) + `','` + string(useReleased) + `')),proof BLOB);
 CREATE INDEX frame_use_approvals_by_state ON frame_use_approvals(state,id);
 CREATE INDEX frame_uses_by_execution ON frame_use_approvals(execution_id,id);
-CREATE TABLE frame_realms (id TEXT NOT NULL,epoch TEXT NOT NULL,operation_id TEXT NOT NULL UNIQUE,resume_verifier TEXT NOT NULL,history_bytes INTEGER GENERATED ALWAYS AS (length(CAST(id AS BLOB))+length(CAST(epoch AS BLOB))+length(CAST(operation_id AS BLOB))+length(CAST(resume_verifier AS BLOB))) VIRTUAL,PRIMARY KEY(id,epoch));
+CREATE TABLE frame_realms (id TEXT NOT NULL,epoch TEXT NOT NULL,operation_id TEXT NOT NULL UNIQUE,resume_verifier TEXT NOT NULL,destroyed INTEGER NOT NULL DEFAULT 0 CHECK(destroyed IN (0,1)),history_bytes INTEGER GENERATED ALWAYS AS (length(CAST(id AS BLOB))+length(CAST(epoch AS BLOB))+length(CAST(operation_id AS BLOB))+length(CAST(resume_verifier AS BLOB))) VIRTUAL,PRIMARY KEY(id,epoch));
 CREATE TABLE frame_exit_proofs (attempt_id TEXT NOT NULL REFERENCES frame_attempts(id),scope TEXT NOT NULL,proof_id TEXT NOT NULL,evidence BLOB NOT NULL,PRIMARY KEY(attempt_id,proof_id),UNIQUE(attempt_id,scope));
 ` + realmReceiptSchema
 

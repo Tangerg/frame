@@ -27,7 +27,7 @@ func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bridge, err := browser.NewBridge(browser.BridgeConfig{Host: host, Store: store, Source: testModules{}, MaxMessageBytes: 6500})
+	bridge, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Store: store, Source: testModules{}, MaxMessageBytes: 6500})
 	if err != nil {
 		t.Fatal(err)
 	}

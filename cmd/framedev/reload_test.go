@@ -235,7 +235,8 @@ exit 7
 	if err := os.WriteFile(script, []byte(code), 0600); err != nil {
 		t.Fatal(err)
 	}
-	realm, err := startRealm("/bin/sh", script, captured, browser.Credentials{}, io.Discard)
+	witnessed := make(chan struct{})
+	realm, err := startRealm("/bin/sh", script, captured, browser.Credentials{}, func(context.Context) error { close(witnessed); return nil }, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,5 +249,10 @@ exit 7
 		if !released || !ok || exit.ExitCode() != 7 {
 			t.Fatalf("original retirement returned released=%v, err=%v", released, err)
 		}
+	}
+	select {
+	case <-witnessed:
+	default:
+		t.Fatal("original document exit was not reported")
 	}
 }

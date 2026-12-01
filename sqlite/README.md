@@ -10,6 +10,12 @@ exclusive file lock. Windows opens the original NTFS sidecar without write or
 delete sharing. The database uses WAL, synchronous FULL, foreign keys and
 committed reads. The profile requires a reliable local filesystem.
 
+The Realm record stores a trusted document host's terminal destruction
+observation under the original ID and epoch. An authority reopening this schema
+can finish releasing the exact browser obligations covered by that observation.
+The addition changes the storage schema. Start a fresh data directory when
+upgrading an earlier build and keep the original directory with that build.
+
 `Open` accepts the complete current set of `OwnerSchema` declarations. A different
 schema requires a fresh data directory. The declaration identity encodes sorted
 owner identities and each statement boundary; SQL comments cannot impersonate

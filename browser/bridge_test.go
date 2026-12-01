@@ -104,7 +104,7 @@ func openBridgeEnvironment(t *testing.T, storeConfig sqlite.Config, cleanup bool
 	if configure != nil {
 		configure(&config)
 	}
-	bridge, err := browser.NewBridge(config)
+	bridge, err := browser.NewBridge(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,6 +154,11 @@ func (e *bridgeEnvironment) beginActivation(id string) (browser.LocalPlan, <-cha
 	if _, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: framehost.InstallationID(id), Plugin: e.plugin, Configuration: []byte(`{"privateCredential":"must-not-reach-js"}`), Enabled: true}); err != nil {
 		e.t.Fatal(err)
 	}
+	return e.beginInstalledActivation(id)
+}
+
+func (e *bridgeEnvironment) beginInstalledActivation(id string) (browser.LocalPlan, <-chan error) {
+	e.t.Helper()
 	root := framehost.ExportRef{InstallationID: framehost.InstallationID(id), Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
 	done := make(chan error, 1)
 	go func() {
@@ -570,6 +575,13 @@ func TestBridgeRecoveryHelper(t *testing.T) {
 	e := openBridge(t, path, false)
 	plan := e.start("old")
 	_, grant := e.acquire(plan, "old-unknown-ack")
+	if os.Getenv("FRAME_BRIDGE_DESTROYED") == "1" {
+		// The host observed its dedicated child exit, then crashed before its
+		// in-memory resources could finish retiring.
+		if err := e.store.MarkRealmDestroyed(e.ctx, plan.Realm.ID, plan.Realm.Epoch); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := json.NewEncoder(os.Stdout).Encode(recoveryFixture{Credentials: e.credentials, Plan: plan, Grant: grant}); err != nil {
 		os.Exit(4)
 	}
@@ -619,5 +631,100 @@ func TestHostReconstructionAcceptsOriginalProofWithoutRecreation(t *testing.T) {
 	ack, err := e.bridge.Prove(e.ctx, credentials.Token, proof)
 	if err != nil || !ack.Recorded || ack.Authority != credentials.Authority {
 		t.Fatalf("repeated original proof: %+v %v", ack, err)
+	}
+}
+
+func TestDocumentDestructionReleasesOnlyItsOriginalRealm(t *testing.T) {
+	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
+	ordinary := e.start("shared")
+	_, ordinaryUse := e.acquire(ordinary, "ordinary-use")
+	credentials, document, err := e.bridge.OpenDocument(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owned := *e
+	owned.credentials, owned.plans = credentials, nil
+	local, done := owned.beginInstalledActivation("shared")
+	if result, err := owned.bridge.Ready(owned.ctx, credentials.Token, owned.readyReport(local)); err != nil || result.Decision != browser.Accepted {
+		t.Fatalf("document ready: %+v %v", result, err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	_, localUse := owned.acquire(local, "local-use")
+	if err := e.bridge.SealRealm(e.ctx, credentials.Token); err != nil {
+		t.Fatal(err)
+	}
+	assertRetained := func(expected map[string]browser.Realm) {
+		t.Helper()
+		obligations, err := e.bridge.Retained(e.ctx)
+		if err != nil || len(obligations) != len(expected) {
+			t.Fatalf("outstanding obligations: %+v, %v", obligations, err)
+		}
+		for _, obligation := range obligations {
+			id := obligation.UseID
+			if id == "" {
+				id = obligation.ExecutionID
+			}
+			if expected[id] != obligation.Realm || len(obligation.Releases) != 1 || obligation.Releases[0].InstallationID != "shared" || obligation.Releases[0].Release != e.plugin.Revision() {
+				t.Fatalf("unexpected retained obligation: %+v", obligation)
+			}
+			delete(expected, id)
+		}
+	}
+	assertRetained(map[string]browser.Realm{local.Execution.ID: local.Realm, localUse.ID: local.Realm, ordinary.Execution.ID: ordinary.Realm, ordinaryUse.ID: ordinary.Realm})
+	for range 2 {
+		if err := document.Destroyed(e.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.bridge.ResumeRealm(e.ctx, credentials.Realm, credentials.ResumeToken); !errors.Is(err, framehost.ErrFenced) {
+		t.Fatalf("destroyed document resumed: %v", err)
+	}
+	assertRetained(map[string]browser.Realm{ordinary.Execution.ID: ordinary.Realm, ordinaryUse.ID: ordinary.Realm})
+	if err := e.bridge.ValidateUse(e.ctx, e.credentials.Token, ordinaryUse); err != nil {
+		t.Fatalf("same installation lost its independent live Use: %v", err)
+	}
+	if err := e.host.WaitInstanceRetired(e.ctx, local.Execution.ID); err != nil {
+		t.Fatal(err)
+	}
+	record, err := e.store.Attempt(e.ctx, local.Execution.ID)
+	if err != nil || !record.ExitProven() || record.Proof.Kind != "browser-document-destroyed" {
+		t.Fatalf("wrong original proof: %+v %v", record, err)
+	}
+	var witnessed browser.Realm
+	if err := json.Unmarshal(record.Proof.Evidence, &witnessed); err != nil || witnessed != local.Realm {
+		t.Fatalf("wrong document generation: %+v %v", witnessed, err)
+	}
+}
+
+func TestReconstructionSettlesWitnessedDestruction(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "store.db")
+	command := exec.Command(os.Args[0], "-test.run=^TestBridgeRecoveryHelper$")
+	command.Env = append(os.Environ(), "FRAME_BRIDGE_CRASH_DB="+path, "FRAME_BRIDGE_DESTROYED=1")
+	output, err := command.Output()
+	if err != nil {
+		t.Fatalf("original host: %v %s", err, output)
+	}
+	var original recoveryFixture
+	if err := json.Unmarshal(output, &original); err != nil {
+		t.Fatal(err)
+	}
+
+	e := openBridge(t, path, true)
+	if _, err := e.bridge.OpenRealm(e.ctx, "open-test", original.Credentials.ResumeToken); !errors.Is(err, framehost.ErrFenced) {
+		t.Fatalf("replayed original opening of a destroyed Realm: %v", err)
+	}
+	outstanding, err := e.bridge.Retained(e.ctx)
+	if err != nil || len(outstanding) != 0 {
+		t.Fatalf("retained after reconstructing a destroyed document: %+v %v", outstanding, err)
+	}
+	attempt, err := e.store.Attempt(e.ctx, original.Plan.Execution.ID)
+	if err != nil || !attempt.ExitProven() || attempt.Proof.Kind != "browser-document-destroyed" {
+		t.Fatalf("reconstructed original execution: %+v %v", attempt, err)
+	}
+	uses, err := e.store.ExecutionUses(e.ctx, original.Plan.Execution.ID)
+	if err != nil || len(uses) != 1 || uses[0].Approval.ID != original.Grant.ID || !uses[0].Released() {
+		t.Fatalf("reconstructed original Use: %+v %v", uses, err)
 	}
 }

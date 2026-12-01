@@ -85,7 +85,7 @@ type browserRoute struct {
 	original framehost.EventRoute
 }
 
-func NewBridge(config BridgeConfig) (*Bridge, error) {
+func NewBridge(ctx context.Context, config BridgeConfig) (*Bridge, error) {
 	if !config.Host.Valid() || framevalue.IsNil(config.Source) || config.Host.Durable() != framehost.Durable(config.Store) {
 		return nil, frame.ErrInvalid
 	}
@@ -109,7 +109,7 @@ func NewBridge(config BridgeConfig) (*Bridge, error) {
 	if err := validateConfiguredPoints(config.Points); err != nil {
 		return nil, err
 	}
-	return &Bridge{
+	bridge := &Bridge{
 		config:       config,
 		authority:    Authority{ID: config.Store.ID(), Epoch: strconv.FormatUint(config.Store.Epoch(), 10)},
 		signer:       newRealmSigner(),
@@ -121,7 +121,9 @@ func NewBridge(config BridgeConfig) (*Bridge, error) {
 		snapshots:    make(map[string]*snapshotLease),
 		uses:         make(map[string]*browserUse),
 		routes:       newBoundedTable[string, browserRoute]("event routes", config.MaxRoutes),
-	}, nil
+	}
+	if err := bridge.recoverDocuments(ctx); err != nil { return nil, err }
+ return bridge, nil
 }
 
 func validateConfiguredPoints(points []framehost.ContractRef) error {

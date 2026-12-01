@@ -56,7 +56,7 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 			})
 			author := authorFixture(t)
 			modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return author })
-			bridge, err := browser.NewBridge(browser.BridgeConfig{
+			bridge, err := browser.NewBridge(t.Context(), browser.BridgeConfig{
 				Host: host, Store: store,
 				Source: modules,
 			})

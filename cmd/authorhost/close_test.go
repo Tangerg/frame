@@ -59,7 +59,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	})
 	author := authorFixture(t)
 	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return author })
-	bridge, err := browser.NewBridge(browser.BridgeConfig{Host: host, Store: store, Source: modules})
+	bridge, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Store: store, Source: modules})
 	if err != nil {
 		t.Fatal(err)
 	}

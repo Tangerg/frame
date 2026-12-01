@@ -56,7 +56,7 @@ func openReceiptBridge(t *testing.T) receiptBridge {
 	if err := host.Register(point); err != nil {
 		t.Fatal(err)
 	}
-	bridge, err := browser.NewBridge(browser.BridgeConfig{Host: host, Store: store, Source: receiptModules{}, Points: []framehost.ContractRef{point.Ref()}, MaxPending: 1, MaxRealms: 2})
+	bridge, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Store: store, Source: receiptModules{}, Points: []framehost.ContractRef{point.Ref()}, MaxPending: 1, MaxRealms: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -76,7 +76,7 @@ func TestRefusedPreparationRetainsNoRuntimeOrRealmObligation(t *testing.T) {
 
 func TestSealedEmptyRealmReturnsLiveCapacity(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
-	b, err := browser.NewBridge(browser.BridgeConfig{Host: e.host, Store: e.store, Source: testModules{}, MaxRealms: 1})
+	b, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Store: e.store, Source: testModules{}, MaxRealms: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func (s *foreignSource) Module(context.Context, framehost.UnitBinding) (browser.
 func TestPrepareRefusesForeignHostBeforeSource(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "original.sqlite"), true)
 	source := new(foreignSource)
-	b, err := browser.NewBridge(browser.BridgeConfig{Host: e.host, Store: e.store, Source: source})
+	b, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Store: e.store, Source: source})
 	if err != nil {
 		t.Fatal(err)
 	}

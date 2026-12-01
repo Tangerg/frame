@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 
 	"github.com/Tangerg/frame"
@@ -53,7 +54,7 @@ func (s *storeAuthority) RealmCredential(ctx context.Context, id, epoch string) 
 	}
 	credential := RealmCredential{ID: id, Epoch: epoch}
 	err := s.Read(ctx, func(tx Reader) error {
-		return tx.QueryRowContext(ctx, `SELECT operation_id,resume_verifier FROM frame_realms WHERE id=? AND epoch=?`, id, epoch).Scan(&credential.OperationID, &credential.ResumeVerifier)
+		return tx.QueryRowContext(ctx, `SELECT operation_id,resume_verifier FROM frame_realms WHERE id=? AND epoch=? AND destroyed=0`, id, epoch).Scan(&credential.OperationID, &credential.ResumeVerifier)
 	})
 	return credential, err
 }
@@ -63,8 +64,28 @@ func (s *storeAuthority) RealmOperation(ctx context.Context, operationID string)
 		return RealmCredential{}, frame.ErrInvalid
 	}
 	credential := RealmCredential{OperationID: operationID}
+	var destroyed bool
 	err := s.Read(ctx, func(tx Reader) error {
-		return tx.QueryRowContext(ctx, `SELECT id,epoch,resume_verifier FROM frame_realms WHERE operation_id=?`, operationID).Scan(&credential.ID, &credential.Epoch, &credential.ResumeVerifier)
+		return tx.QueryRowContext(ctx, `SELECT id,epoch,resume_verifier,destroyed FROM frame_realms WHERE operation_id=?`, operationID).Scan(&credential.ID, &credential.Epoch, &credential.ResumeVerifier, &destroyed)
 	})
+	if err == nil && destroyed {
+		return RealmCredential{}, framehost.ErrFenced
+	}
 	return credential, err
+}
+
+// MarkRealmDestroyed records the trusted host's terminal observation. Only a
+// host that owned the original document may supply this evidence.
+func (s *storeAuthority) MarkRealmDestroyed(ctx context.Context, id, epoch string) error {
+	return s.transaction(ctx, func(tx Executor) error {
+		result, err := tx.ExecContext(ctx, `UPDATE frame_realms SET destroyed=1 WHERE id=? AND epoch=?`, id, epoch)
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err == nil && count == 0 {
+			return sql.ErrNoRows
+		}
+		return err
+	})
 }

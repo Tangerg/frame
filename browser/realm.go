@@ -228,6 +228,10 @@ func (b *Bridge) SealRealm(ctx context.Context, token string) error {
 	if err != nil {
 		return err
 	}
+	return b.retireSealed(ctx, b.fenceSession(session))
+}
+
+func (b *Bridge) fenceSession(session *realmSession) []*browserExecution {
 	b.mu.Lock()
 	b.sealSessionLocked(session)
 	var entries []*browserExecution
@@ -242,6 +246,10 @@ func (b *Bridge) SealRealm(ctx context.Context, token string) error {
 	if session.application.Valid() {
 		session.application.BeginClose(framehost.ErrFenced)
 	}
+	return entries
+}
+
+func (b *Bridge) retireSealed(ctx context.Context, entries []*browserExecution) error {
 	var failures []error
 	for _, entry := range entries {
 		if err := b.config.Host.RetireInstance(ctx, entry.attempt.ID); err != nil && !errors.Is(err, framehost.ErrUnavailable) {

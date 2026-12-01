@@ -73,23 +73,24 @@ type realmRefusal struct{ message string }
 func (e *realmRefusal) Error() string { return e.message }
 
 // One child hosts one browser-js Runtime and one exact Realm. Its original
-// process Wait never substitutes for that Runtime's Host release proofs.
+// process Wait witnesses destruction of that exact execution environment.
 type realmProcess struct {
-	credentials browser.Credentials
-	candidate   candidate
-	pid         int
-	input       io.WriteCloser
-	mu          sync.Mutex
-	sequence    uint32
-	pending     map[uint32]pendingRequest
-	readError   error
-	closing     *realmClose
-	prepared    bool
-	waited      chan struct{}
-	waitError   error
-	process     *os.ProcessState
-	waitedAt    time.Time
-	readDone    chan struct{}
+	credentials  browser.Credentials
+	candidate    candidate
+	pid          int
+	input        io.WriteCloser
+	mu           sync.Mutex
+	sequence     uint32
+	pending      map[uint32]pendingRequest
+	readError    error
+	closing      *realmClose
+	prepared     bool
+	waited       chan struct{}
+	waitError    error
+	destroyError error
+	process      *os.ProcessState
+	waitedAt     time.Time
+	readDone     chan struct{}
 }
 
 func (p *realmProcess) matches(next candidate) bool {
@@ -104,7 +105,7 @@ func (p *realmProcess) matches(next candidate) bool {
 	}
 }
 
-func startRealm(node, script string, candidate candidate, credentials browser.Credentials, diagnostics io.Writer) (*realmProcess, error) {
+func startRealm(node, script string, candidate candidate, credentials browser.Credentials, destroyed func(context.Context) error, diagnostics io.Writer) (*realmProcess, error) {
 	command := exec.Command(node, script)
 	command.Stderr = diagnostics
 	input, err := command.StdinPipe()
@@ -131,6 +132,9 @@ func startRealm(node, script string, candidate candidate, credentials browser.Cr
 	go func() {
 		p.waitError = command.Wait()
 		p.process = command.ProcessState
+		if p.process != nil {
+			p.destroyError = destroyed(context.Background())
+		}
 		p.waitedAt = time.Now().UTC()
 		close(p.waited)
 	}()
@@ -260,6 +264,11 @@ func writeRealmRequest(output io.Writer, request any) error {
 }
 
 func (p *realmProcess) close(ctx context.Context) (bool, error) {
+	select {
+	case <-p.waited:
+		return p.process != nil && p.destroyError == nil, errors.Join(p.waitError, p.destroyError)
+	default:
+	}
 	p.mu.Lock()
 	closing := p.closing
 	if closing != nil {
@@ -277,7 +286,7 @@ func (p *realmProcess) close(ctx context.Context) (bool, error) {
 		go func() {
 			defer close(closing.done)
 			_, err := p.request(context.Background(), closeRealm)
-			if err != nil {
+			if _, refused := errors.AsType[*realmRefusal](err); refused {
 				closing.err = fmt.Errorf("original Realm cleanup: %w", err)
 				return
 			}
@@ -287,8 +296,8 @@ func (p *realmProcess) close(ctx context.Context) (bool, error) {
 			}
 			<-p.waited
 			<-p.readDone
-			closing.released = true
-			closing.err = errors.Join(closeErr, p.waitError)
+			closing.released = p.process != nil && p.destroyError == nil
+			closing.err = errors.Join(err, closeErr, p.waitError, p.destroyError)
 		}()
 	}
 	p.mu.Unlock()

@@ -208,8 +208,19 @@ A Bridge admits only Setup values from its original Host. A plan returned by Pol
 remains unstarted until `AdmitPlan` transfers responsibility to its reserved
 Runtime owner. The Host settles an unadmitted plan with its original
 `not-admitted` proof and retries it if persistence fails. An admitted execution
-still requires its execution owner's proof. A bounded browser scheduler can
+requires its execution owner's proof or its document host's witnessed destruction. A bounded browser scheduler can
 defer plans without acquiring cleanup duties for work it has not admitted.
+
+A host that owns the original execution environment may call `OpenDocument`
+and pass only its Credentials to the page. After observing destruction of that
+exact environment, it calls `Document.Destroyed`. The Bridge fences the Realm,
+records destruction for its ID and epoch, and settles its local executions and
+Uses. A reconstructed Bridge finishes any settlement interrupted after the
+observation was committed. The development host binds this handle to the Wait
+of its dedicated child process. Browser navigation, socket loss, and missed
+heartbeats carry no such evidence. `Bridge.Retained` lists the outstanding
+Realm, execution, Use, and release identities. Business operation outcomes
+remain with their own receipts.
 
 The original execution enters the local cleanup set before attempt persistence.
 `Poll` exposes it only after the transaction confirms approval; local retention

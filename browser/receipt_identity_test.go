@@ -16,7 +16,7 @@ func TestSharedStoreReservesSnapshotForItsOriginalRealm(t *testing.T) {
 		config.MaxPending = 1
 		config.Points = config.Points[:1]
 	})
-	other, err := browser.NewBridge(browser.BridgeConfig{Host: e.host, Store: e.store, Source: testModules{}, Points: []framehost.ContractRef{e.first.Ref()}, MaxPending: 1})
+	other, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Store: e.store, Source: testModules{}, Points: []framehost.ContractRef{e.first.Ref()}, MaxPending: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

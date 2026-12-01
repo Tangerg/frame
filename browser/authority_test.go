@@ -28,7 +28,7 @@ func TestBridgeRequiresTheOriginalDurableAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer host.Close(t.Context())
-	if _, err = browser.NewBridge(browser.BridgeConfig{Host: host, Store: b, Source: testModules{}}); err == nil {
+	if _, err = browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Store: b, Source: testModules{}}); err == nil {
 		t.Fatal("substituted an unrelated store at the same epoch")
 	}
 }
@@ -51,7 +51,7 @@ func TestStoreHandleReplacementCannotRetargetTheHostAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer host.Close(t.Context())
-	bridge, err := browser.NewBridge(browser.BridgeConfig{Host: host, Store: original, Source: testModules{}})
+	bridge, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Store: original, Source: testModules{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestStoreHandleReplacementCannotRetargetTheHostAuthority(t *testing.T) {
 	if host.Durable() != framehost.Durable(copied) {
 		t.Fatal("copy no longer denotes the Host's original durable authority")
 	}
-	if _, err := browser.NewBridge(browser.BridgeConfig{Host: host, Store: copied, Source: testModules{}}); err != nil {
+	if _, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Store: copied, Source: testModules{}}); err != nil {
 		t.Fatalf("original authority cannot compose its browser driver: %v", err)
 	}
 	credentials, err := bridge.OpenRealm(t.Context(), "open-original", "0123456789abcdef0123456789abcdef")

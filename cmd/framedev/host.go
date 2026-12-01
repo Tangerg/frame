@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -99,7 +98,7 @@ func openDevelopment(config options) (_ *development, returned error) {
 	origin := "http://" + listener.Addr().String()
 	d := &development{host: host, store: store, build: config.build, toolchain: config.build.toolchain, node: config.node, realmScript: config.realmScript, origin: origin, assets: assets, emit: config.emit, served: make(chan struct{})}
 	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return d.currentCandidate().artifact })
-	bridge, err := browser.NewBridge(browser.BridgeConfig{Host: host, Store: store, Source: modules, Points: points, PublicConfiguration: func(context.Context, framehost.Setup) ([]byte, error) {
+	bridge, err := browser.NewBridge(context.Background(), browser.BridgeConfig{Host: host, Store: store, Source: modules, Points: points, PublicConfiguration: func(context.Context, framehost.Setup) ([]byte, error) {
 		return json.Marshal(d.sourceConfiguration())
 	}})
 	if err != nil {
@@ -179,13 +178,13 @@ func (d *development) sourceConfiguration() browserauthor.SourceConfiguration {
 }
 
 func (d *development) openRealm(candidate candidate) (*realmProcess, error) {
-	credentials, err := d.bridge.OpenRealm(d.owner, rand.Text(), rand.Text()+rand.Text())
+	credentials, document, err := d.bridge.OpenDocument(d.owner)
 	if err != nil {
 		return nil, err
 	}
-	realm, err := startRealm(d.node, d.realmScript, candidate, credentials, d.build.diagnostics)
+	realm, err := startRealm(d.node, d.realmScript, candidate, credentials, document.Destroyed, d.build.diagnostics)
 	if err != nil {
-		return nil, errors.Join(err, d.bridge.SealRealm(context.Background(), credentials.Token))
+		return nil, errors.Join(err, document.Destroyed(context.Background()))
 	}
 	d.mu.Lock()
 	d.realm = realm

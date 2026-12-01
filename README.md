@@ -34,7 +34,7 @@ These guides describe the source in this checkout.
 | Remote service integrator | [Authenticated connection](remote/README.md) | Configure exact targets with separate mTLS credentials and retain the original peer for each admitted session. |
 | MCP host integrator | [Tools, text resources and prompts](process/mcp/README.md) | Bind approved operations through managed stdio or a configured HTTPS session. |
 | Browser and React author | [Browser exercise](examples/authoring/browser) · [React adapter](sdk/src/react/README.md) | Native objects remain in their original realm and are held for the duration of their use. |
-| Wasm author | [Pure transforms](wasm/README.md) | Expose one portable query with a bounded guest and no host imports. |
+| Wasm author | [Transforms and WASI commands](wasm/README.md) | Expose one portable query through a bounded, isolated WebAssembly guest. |
 | Distribution or operations | [Archive tools](cmd/frame/README.md) · [Archive format](distribution/README.md) · [Runner](process/runner/README.md) · [SQLite](sqlite/README.md) | Content identity, installation authority, real process exit and business settlement have separate owners. |
 
 For a rejected declaration plan, [Host import diagnostics](host/README.md)

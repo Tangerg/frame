@@ -1,8 +1,13 @@
-# Wasm transform
+# Isolated WebAssembly guests
 
-The `wasm-transform` driver runs pure WebAssembly queries in a dedicated
-wazero interpreter. Register the driver with the Host that owns the contract
-and use the same distribution Store for archive installation and preparation.
+Frame supports a pure transform ABI and a WASI Preview 1 command ABI through
+the same wazero interpreter. Both run one portable unary query per guest.
+Register the requested driver with the Host that owns the contract and use
+the same distribution Store for archive installation and preparation.
+
+## Pure transform
+
+`wasm.New` registers the `wasm-transform` profile.
 Publisher policy, installation, the exact binding and Use remain with their
 original owners.
 
@@ -22,6 +27,30 @@ The caller writes the admitted JSON bytes into the allocated range. The result
 packs the output offset into the upper 32 bits and the byte count into the lower
 32 bits. Frame validates the bounded returned JSON against the output contract.
 
+## WASI command
+
+`wasm.NewWASI` registers `wasm-wasi-command`. An archive unit declares one core
+module and one portable service export with a unary query. Compile the command
+for WASI Preview 1. For example, a Go author builds it with:
+
+```sh
+GOOS=wasip1 GOARCH=wasm go build -o command.wasm ./cmd/normalize
+```
+
+The module exports `_start` and reads one JSON value from stdin. An exit with
+status zero must produce one JSON value on stdout. The driver validates that
+value against the method's output schema. The original nonzero exit remains
+available as a wazero `sys.ExitError`.
+
+The command receives only its input over stdin, bounded stdout and discarded
+stderr. Its WASI environment contains no host arguments or environment,
+preopened directories, sockets or custom host functions. The runtime uses
+its default virtual clocks and random source. A module can declare one fixed
+function table within the configured `WASILimits.TableElements` budget. The
+engine disallows table growth and the driver rejects guest start sections.
+
+## Budgets and release
+
 The Host supplies positive limits for module bytes, per-invocation linear
 memory pages, input and output JSON bytes, and elapsed guest-call time. Every
 call instantiates fresh memory and globals. Wazero interrupts execution when the
@@ -33,5 +62,7 @@ memory limit covers guest linear memory, and the call timeout covers guest
 execution. OS-level memory, aggregate CPU budgets, and isolation from engine
 defects require an additional process boundary in public multi-tenant deployments.
 
-The WAT fixtures in `testdata` can be assembled with WABT's `wat2wasm`.
-`go test -race ./wasm` installs their archives through the public Host path.
+`go test -race ./wasm` installs and executes the archives through the public
+Host path. The suite runs WAT transform fixtures and builds a real Go WASI
+command. It verifies the file, environment and network boundary alongside
+timeout, memory, function table and JSON limits.

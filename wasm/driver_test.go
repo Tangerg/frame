@@ -131,6 +131,17 @@ func (a application) query(use framehost.Use, input string) (output string, err 
 
 func newApplication(t *testing.T, guest string, outputBytes uint32, kind frame.MethodKind) application {
 	t.Helper()
+	module, err := os.ReadFile(filepath.Join("testdata", guest+".wasm"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return installGuest(t, module, kind, func(store distribution.Store) (*wasm.Driver, error) {
+		return wasm.New(store, wasm.Limits{ModuleBytes: 4096, MemoryPages: 1, InputBytes: guestInputLimit, OutputBytes: outputBytes, CallTimeout: 150 * time.Millisecond})
+	})
+}
+
+func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor func(distribution.Store) (*wasm.Driver, error)) application {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	t.Cleanup(cancel)
 	method, err := frame.NewTypedMethod[string, string](frame.MethodConfig{Name: exportName, Kind: kind})
@@ -165,7 +176,7 @@ func newApplication(t *testing.T, guest string, outputBytes uint32, kind frame.M
 			t.Error(err)
 		}
 	})
-	driver, err := wasm.New(store, wasm.Limits{ModuleBytes: 4096, MemoryPages: 1, InputBytes: guestInputLimit, OutputBytes: outputBytes, CallTimeout: 150 * time.Millisecond})
+	driver, err := driverFor(store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,10 +193,6 @@ func newApplication(t *testing.T, guest string, outputBytes uint32, kind frame.M
 		t.Fatal(err)
 	}
 	root := t.TempDir()
-	module, err := os.ReadFile(filepath.Join("testdata", guest+".wasm"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	if err := os.WriteFile(filepath.Join(root, guestEntry), module, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +201,7 @@ func newApplication(t *testing.T, guest string, outputBytes uint32, kind frame.M
 		Package: "examples.wasm", Version: "1", Contracts: []framehost.ContractRef{contract.Ref()},
 		Artifacts: []distribution.Artifact{{Path: guestEntry, Digest: value.Hash(module), Size: int64(len(module))}},
 		Units: []distribution.Unit{{
-			ID: unitID, Profile: wasm.Profile, Module: &distribution.Module{Entry: guestEntry},
+			ID: unitID, Profile: driver.Profile(), Module: &distribution.Module{Entry: guestEntry},
 			Exports: []framehost.ExportDeclaration{{Name: exportName, Contract: contract.Ref()}},
 		}},
 	}, &archive)

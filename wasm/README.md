@@ -4,6 +4,9 @@ Frame supports a pure transform ABI and a WASI Preview 1 command ABI through
 the same wazero interpreter. Both run one portable unary query per guest.
 Register the requested driver with the Host that owns the contract and use
 the same distribution Store for archive installation and preparation.
+For either profile, the driver instantiates and closes an anonymous guest before
+the Host publishes the service. Imports must link and the initial data must fit
+in memory. Guest entry points run only when a caller invokes the query.
 
 ## Pure transform
 

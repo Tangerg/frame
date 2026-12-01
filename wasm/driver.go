@@ -137,6 +137,15 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 	if err != nil {
 		return nil, err
 	}
+	// Start sections are forbidden and no exported function runs here. Only
+	// the runtime can prove that imports link and initial memory and tables fit.
+	guest, err := runtime.InstantiateModule(ctx, compiled, isolatedGuest())
+	if err != nil {
+		return nil, fmt.Errorf("%w: instantiate approved module: %w", frame.ErrContractMismatch, err)
+	}
+	if err := guest.Close(ctx); err != nil {
+		return nil, err
+	}
 	service := &guestQuery{method: methods[0], inputBytes: d.limits.InputBytes, timeout: d.limits.CallTimeout, execute: execute}
 	return []framehost.ExportValue{{Name: export.Name, Contract: export.Contract, Value: service}}, nil
 }

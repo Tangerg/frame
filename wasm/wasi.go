@@ -28,15 +28,6 @@ func bindWASI(ctx context.Context, runtime wazero.Runtime, compiled wazero.Compi
 	if _, err := wasi_snapshot_preview1.Instantiate(ctx, runtime); err != nil {
 		return nil, err
 	}
-	// Only Preview 1 is installed. Linking in this runtime checks the actual ABI
-	// before publication, with both the core start section and _start disabled.
-	guest, err := runtime.InstantiateModule(ctx, compiled, isolatedGuest())
-	if err != nil {
-		return nil, fmt.Errorf("%w: link wasi command: %w", frame.ErrContractMismatch, err)
-	}
-	if err := guest.Close(ctx); err != nil {
-		return nil, err
-	}
 	return (wasiCommand{runtime, compiled, outputBytes}).execute, nil
 }
 

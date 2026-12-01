@@ -104,6 +104,13 @@ func TestGuestDeniesHostImportCommandAndOversizeOutput(t *testing.T) {
 	})
 }
 
+func TestTransformRejectsDataOutsideInitialMemory(t *testing.T) {
+	app := newApplication(t, "insufficient-initial-memory", 32, frame.Query)
+	if _, err := app.acquire(); !errors.Is(err, frame.ErrContractMismatch) {
+		t.Fatalf("acquire transform with insufficient initial memory: %v", err)
+	}
+}
+
 type application struct {
 	ctx    context.Context
 	host   framehost.Host
@@ -142,8 +149,8 @@ func newApplication(t *testing.T, guest string, outputBytes uint32, kind frame.M
 
 func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor func(distribution.Store) (*wasm.Driver, error)) application {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	t.Cleanup(cancel)
+	ctx := t.Context()
+	cleanup := context.WithoutCancel(ctx)
 	method, err := frame.NewTypedMethod[string, string](frame.MethodConfig{Name: exportName, Kind: kind})
 	if err != nil {
 		t.Fatal(err)
@@ -168,11 +175,11 @@ func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor 
 	var imported value.Digest
 	t.Cleanup(func() {
 		if imported.Validate() == nil {
-			if err := store.Remove(ctx, imported); err != nil {
+			if err := store.Remove(cleanup, imported); err != nil {
 				t.Error(err)
 			}
 		}
-		if err := store.Close(ctx); err != nil {
+		if err := store.Close(cleanup); err != nil {
 			t.Error(err)
 		}
 	})
@@ -185,7 +192,7 @@ func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if _, err := host.Close(ctx); err != nil {
+		if _, err := host.Close(cleanup); err != nil {
 			t.Error(err)
 		}
 	})
@@ -228,7 +235,7 @@ func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor 
 	}
 	owner := frame.NewLifetime(context.Background())
 	t.Cleanup(func() {
-		if _, err := owner.Close(ctx); err != nil {
+		if _, err := owner.Close(cleanup); err != nil {
 			t.Error(err)
 		}
 	})

@@ -10,6 +10,7 @@ The second round starts at the verified first-round candidate `9ff8c4a`.
 It uses that candidate's persisted formats and public contracts as its baseline.
 The third round uses `6981303` as its stored-data and public-contract baseline.
 The fourth round starts at `57a4fd2`.
+The fifth round starts at `9c004d2`.
 
 ## Module dependencies
 
@@ -373,6 +374,20 @@ both types. The source graph used to point from those owners back into
 Runtime through type imports. The scoped Oxlint rule checks the dependency
 direction, including type-only imports.
 
+### A29. Stage distribution files through the bounded transfer
+
+Archive extraction and directory import now stream into the private staging
+tree. The input boundary owns cancellation and limit classification. The
+path inventory admits names at traversal, so staging can remove its second
+lookup of the same path. Verified tree validation, trust and publication
+still consume only the completed stage.
+
+The existing publication benchmark measured about 12.9 MB/op before and
+9.26 MB/op after for the 16-file, 1 MiB fixture. The 4-file, 16 KiB fixture
+increased from about 322 KB/op to 420 KB/op with the standard copy buffers.
+Each individual staged transfer now has bounded working storage regardless
+of artifact size. The samples did not establish a timing improvement.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -472,6 +487,7 @@ Dotted edges in the SDK diagram are type imports or re-exports.
 | A26 | Complete | Check the Runner's shared transfer edge, the browser author routes and the operator projection packages. The gate rejects a SQLite import in a Windows-only author file on macOS. |
 | A27 | Complete | Validate Queue identity before accessing the source and use one decoder for persisted definitions. Derive retained states from the task vocabulary and test original admission, replacement and reopen. |
 | A28 | Complete | Move execution and Use handles to their owners and remove the Runtime back edges. Verify public declarations, browser behavior, collection of released handles and a forbidden type import. |
+| A29 | Complete | Stream bounded archive and directory inputs into private staging. Reproduce the old whole-file buffering, verify chunk order and compare the existing publication benchmark. |
 
 ## Verification log
 

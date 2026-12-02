@@ -44,10 +44,8 @@ func (s *staging) discard() error {
 	return errors.Join(s.root.Close(), s.store.removePrivate(s.name, s.identity))
 }
 
-func (s *stagedFiles) writeFile(ctx context.Context, name string, mode fs.FileMode, reader io.Reader) error {
-	if !s.paths.ownsFile(name) {
-		return fmt.Errorf("%w: file path has not been admitted", ErrInvalid)
-	}
+// writeFile is used after archive or directory traversal admits the path.
+func (s *stagedFiles) writeFile(ctx context.Context, name string, mode fs.FileMode, reader io.Reader) (err error) {
 	if mode.Type() != 0 || mode&specialFileModes != 0 {
 		return ErrInvalid
 	}
@@ -58,11 +56,6 @@ func (s *stagedFiles) writeFile(ctx context.Context, name string, mode fs.FileMo
 	if isReleaseMetadata(name) {
 		limit = min(limit, s.limits.MaxManifestBytes)
 	}
-	data, err := readBounded(ctx, reader, limit)
-	if err != nil {
-		return err
-	}
-	s.bytes += int64(len(data))
 	stagedMode := privateFileMode
 	if mode.Perm()&fileExecuteMask != 0 {
 		stagedMode |= ownerExecuteBit
@@ -71,11 +64,16 @@ func (s *stagedFiles) writeFile(ctx context.Context, name string, mode fs.FileMo
 	if err != nil {
 		return err
 	}
-	_, writeErr := file.Write(data)
-	if writeErr == nil {
-		writeErr = flushStaged(file)
+	defer func() { err = errors.Join(err, file.Close()) }()
+	size, err := copyBounded(ctx, file, reader, limit)
+	if err != nil {
+		return err
 	}
-	return errors.Join(writeErr, file.Close())
+	if err := flushStaged(file); err != nil {
+		return err
+	}
+	s.bytes += size
+	return nil
 }
 
 // copyRegular stages the bytes and mode of the file it opened; the release

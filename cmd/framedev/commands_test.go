@@ -21,13 +21,13 @@ func TestCommandReadingReportsOnlyAFailedRead(t *testing.T) {
 		{"failed read", failingInput{errors.New("terminal detached")}, 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			commands := make(chan string, 1)
+			commands := make(chan command, 1)
 			var reported []event
 			readCommands(test.input, commands, make(chan struct{}), func(value event) { reported = append(reported, value) })
 			if len(reported) != test.events {
 				t.Fatalf("reported %d read failures, want %d: %+v", len(reported), test.events, reported)
 			}
-			if test.events == 1 && (reported[0].Kind != "error" || !strings.Contains(reported[0].Error, "terminal detached")) {
+			if test.events == 1 && (reported[0].Kind != errorEvent || !strings.Contains(reported[0].Error, "terminal detached")) {
 				t.Fatalf("read failure lost its cause: %+v", reported[0])
 			}
 		})

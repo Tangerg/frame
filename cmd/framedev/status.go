@@ -35,7 +35,7 @@ func (d *development) status(ctx context.Context) event {
 	operation, current := d.operation, d.realm
 	d.mu.Unlock()
 	if operation == nil {
-		return event{Kind: "error", Error: "no development operation"}
+		return event{Kind: errorEvent, Error: "no development operation"}
 	}
 	view, refusal := operation.snapshot()
 	subject := retirement.Subject{
@@ -55,7 +55,7 @@ func (d *development) status(ctx context.Context) event {
 		}
 	}
 	diagnostics.View = retirement.Observe(ctx, d.host, d.store, subject)
-	return event{Kind: "status", Operation: &view, ObservedAt: observedAt, Diagnostics: &diagnostics}
+	return event{Kind: statusEvent, Operation: &view, ObservedAt: observedAt, Diagnostics: &diagnostics}
 }
 
 func (p *realmProcess) observation() realmView {

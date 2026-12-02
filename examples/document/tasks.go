@@ -383,9 +383,8 @@ func (a *App) Run(ctx context.Context, id string) (returned Task, returnErr erro
 	if !original {
 		return run.resume(ctx)
 	}
-	ownsSettlement := false
 	defer func() {
-		run.exit(ownsSettlement)
+		run.exit()
 		if returned.State.awaitingRunSettlement() {
 			returnErr = errors.Join(returnErr, run.project(&returned))
 		}
@@ -428,7 +427,6 @@ func (a *App) Run(ctx context.Context, id string) (returned Task, returnErr erro
 	if err := run.start(ctx, task.Definition.Binding); err != nil {
 		return task, err
 	}
-	ownsSettlement = true
 	result, runErr := a.convert(ctx, task.Definition.Source, use)
 	finishCtx := context.WithoutCancel(ctx)
 	if runErr == nil && publisher != nil && len(result.Diagnostics) != 0 {
@@ -437,7 +435,7 @@ func (a *App) Run(ctx context.Context, id string) (returned Task, returnErr erro
 	if runErr == nil && publisher != nil {
 		runErr = a.stagePublication(finishCtx, task, run.epoch, result)
 		if runErr == nil {
-			ownsSettlement = false
+			run.enter(runPublishing)
 			return a.dispatchPublication(ctx, task, publisher, result.Converted.HTML)
 		}
 	}

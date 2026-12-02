@@ -68,6 +68,18 @@ func (s *taskSettlement) committed() bool {
 	}
 }
 
+// runPhase records who must settle a run's task when its execution exits.
+type runPhase uint8
+
+const (
+	// runClaimed has not started the task, so nothing awaits settlement.
+	runClaimed runPhase = iota
+	// runStarted owns the settlement of the task it started.
+	runStarted
+	// runPublishing handed settlement to the publication it staged.
+	runPublishing
+)
+
 // Execution exit and durable settlement are separate facts. The original work
 // keeps the Store alive while a known result or explicit decision awaits storage.
 type taskRun struct {
@@ -77,6 +89,7 @@ type taskRun struct {
 	work          frame.Work
 	executionDone chan struct{}
 	mu            sync.Mutex
+	phase         runPhase
 	conclusion    *taskConclusion
 	settlement    *taskSettlement
 }
@@ -103,17 +116,28 @@ func (a *App) claimTaskRun(ctx context.Context, id string) (*taskRun, bool, fram
 }
 
 func (r *taskRun) start(ctx context.Context, binding framehost.BindingSnapshot) error {
-	return r.app.owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
+	err := r.app.owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
 		if err := r.app.Host.ValidateBindingUnder(ctx, binding); err != nil {
 			return err
 		}
 		return changedTask(tx.ExecContext(ctx, `UPDATE document_tasks SET state=?,run_epoch=? WHERE id=? AND state=?`, Unsettled, r.epoch, r.id, Queued))
 	})
+	if err == nil {
+		r.enter(runStarted)
+	}
+	return err
 }
 
-func (r *taskRun) exit(ownsSettlement bool) {
+func (r *taskRun) enter(phase runPhase) {
 	r.mu.Lock()
-	released := !ownsSettlement || r.settlement.committed()
+	r.phase = phase
+	r.mu.Unlock()
+}
+
+// exit keeps a started run registered until its own settlement commits.
+func (r *taskRun) exit() {
+	r.mu.Lock()
+	released := r.phase != runStarted || r.settlement.committed()
 	close(r.executionDone)
 	r.mu.Unlock()
 	if released {

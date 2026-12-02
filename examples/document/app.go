@@ -164,12 +164,20 @@ func (a *App) restore(ctx context.Context, directory string, trustPreview func(v
 	if err != nil {
 		return err
 	}
-	preview, err := a.restorePreview(ctx, records, initialized, trustPreview)
-	if err != nil {
+	if err := a.restorePreview(ctx, records); err != nil {
 		return err
 	}
+	if !initialized && a.preview.Digest.IsZero() {
+		if a.preview, err = buildPreview(ctx, a.Content, a.Contracts, trustPreview); err != nil {
+			return err
+		}
+	}
 	definitions := a.native.definitions()
-	if preview != nil {
+	var preview *framehost.Plugin
+	if !a.preview.Digest.IsZero() {
+		if preview, err = previewDefinition(a.preview); err != nil {
+			return err
+		}
 		definitions = append(definitions, preview)
 	}
 	if err := a.Host.Restore(ctx, definitions); err != nil {
@@ -195,24 +203,15 @@ func (a *App) initialized(ctx context.Context) (bool, error) {
 	return initialized, err
 }
 
-func (a *App) restorePreview(ctx context.Context, records []framehost.InstallationRecord, initialized bool, trustPreview func(value.Digest)) (*framehost.Plugin, error) {
+// restorePreview reopens the preview release an installation still records.
+func (a *App) restorePreview(ctx context.Context, records []framehost.InstallationRecord) error {
+	index := slices.IndexFunc(records, func(record framehost.InstallationRecord) bool { return record.ID == previewInstallationID })
+	if index < 0 {
+		return nil
+	}
 	var err error
-	for _, record := range records {
-		if record.ID == previewInstallationID {
-			if a.preview, err = a.Content.Inspect(ctx, record.Release); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if a.preview.Digest.IsZero() && !initialized {
-		if a.preview, err = buildPreview(ctx, a.Content, a.Contracts, trustPreview); err != nil {
-			return nil, err
-		}
-	}
-	if a.preview.Digest.IsZero() {
-		return nil, nil
-	}
-	return previewDefinition(a.preview)
+	a.preview, err = a.Content.Inspect(ctx, records[index].Release)
+	return err
 }
 
 // bootstrap installs the initial plugins once; the bootstrap row records that

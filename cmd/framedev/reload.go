@@ -76,7 +76,7 @@ func (o *reloadOperation) report(phase reloadPhase) {
 	o.view.Phase = phase
 	view := o.view
 	o.mu.Unlock()
-	o.emit(event{Kind: "operation", Operation: &view})
+	o.emit(event{Kind: operationEvent, Operation: &view})
 }
 
 func (o *reloadOperation) snapshot() (reloadView, error) {
@@ -94,7 +94,7 @@ func (o *reloadOperation) finish(phase reloadPhase, err error) {
 	o.err = err
 	view := o.view
 	o.mu.Unlock()
-	o.emit(event{Kind: "operation", Operation: &view})
+	o.emit(event{Kind: operationEvent, Operation: &view})
 	close(o.done)
 }
 
@@ -271,13 +271,13 @@ func (d *development) watch(ctx context.Context) {
 		}
 		revision, err := d.observeReload()
 		if err != nil {
-			d.emit(event{Kind: "error", Error: err.Error()})
+			d.emit(errorEventOf(err))
 			continue
 		}
 		operation, err := d.reload(revision, watchedReload)
 		if err != nil {
 			if !errors.Is(err, frame.ErrClosed) {
-				d.emit(event{Kind: "error", Error: err.Error()})
+				d.emit(errorEventOf(err))
 			}
 			return
 		}

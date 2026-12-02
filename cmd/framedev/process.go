@@ -77,7 +77,8 @@ func runProcess(args []string) error {
 	method := flags.String("query", "", "approved unary query used for readiness")
 	input := flags.String("input", "null", "JSON input to the readiness query")
 	requestedState := flags.String("state", "", "empty directory inside the author project (default: a new private directory)")
-	once := flags.Bool("once", false, "prepare, query and join one process")
+	var mode runMode
+	flags.Var(&mode, "once", "prepare, query and join one process")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -128,7 +129,7 @@ func runProcess(args []string) error {
 	if err != nil {
 		return state.release(err)
 	}
-	return runDevelopment(d, observed, *once, state)
+	return runDevelopment(d, observed, mode, state)
 }
 
 func processInterpreter(language, requested string) (string, error) {

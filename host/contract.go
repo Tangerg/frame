@@ -76,7 +76,8 @@ func (r ContractRef) Key() ContractKey {
 	return ContractKey{Kind: r.Kind, Name: r.Name, Version: r.Version}
 }
 
-type contractDefinition struct {
+type declaration struct {
+	goTypes        goContractTypes
 	ref            ContractRef
 	descriptor     []byte
 	valueContract  ContractRef
@@ -87,11 +88,6 @@ type contractDefinition struct {
 type goContractTypes struct {
 	value    reflect.Type
 	metadata reflect.Type
-}
-
-type declaration struct {
-	*contractDefinition
-	goTypes goContractTypes
 }
 
 // Declaration can only be produced by the typed constructors. Ref values
@@ -182,7 +178,7 @@ func pointDeclaration(ref ContractRef, descriptor []byte) (*declaration, error) 
 	if err != nil {
 		return nil, fmt.Errorf("point metadata: %w", err)
 	}
-	return &declaration{contractDefinition: &contractDefinition{ref: ref, descriptor: bytes.Clone(descriptor), valueContract: shape.ValueContract, metadataSchema: &schema}}, nil
+	return &declaration{ref: ref, descriptor: bytes.Clone(descriptor), valueContract: shape.ValueContract, metadataSchema: &schema}, nil
 }
 
 func NewPortablePoint[M, V any](name, version string, metadataSchema []byte, value Contract[V]) (Point[M, V], error) {
@@ -225,7 +221,7 @@ func nativeDeclaration(name, version string, kind ContractKind, valueType, metad
 	if err := ref.Validate(); err != nil {
 		return nil, err
 	}
-	return &declaration{contractDefinition: &contractDefinition{ref: ref, descriptor: identity.Bytes()}, goTypes: goContractTypes{value: valueType, metadata: metadataType}}, nil
+	return &declaration{ref: ref, descriptor: identity.Bytes(), goTypes: goContractTypes{value: valueType, metadata: metadataType}}, nil
 }
 
 func NewContract[T any](name, version string) (Contract[T], error) {
@@ -245,10 +241,9 @@ func NewPortableContract[T any](version string, capability *frame.Capability) (C
 	if err := ref.Validate(); err != nil {
 		return Contract[T]{}, err
 	}
-	definition := &contractDefinition{ref: ref, descriptor: identity.Bytes(), capability: captured}
 	return Contract[T]{value: &declaration{
-		contractDefinition: definition,
-		goTypes:            goContractTypes{value: reflect.TypeFor[T]()},
+		ref: ref, descriptor: identity.Bytes(), capability: captured,
+		goTypes: goContractTypes{value: reflect.TypeFor[T]()},
 	}}, nil
 }
 

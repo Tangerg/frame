@@ -12,6 +12,7 @@ The third round uses `6981303` as its stored-data and public-contract baseline.
 The fourth round starts at `57a4fd2`.
 The fifth round starts at `9c004d2`.
 The sixth round starts at `9247c90`.
+The seventh round starts at `1e98eee`.
 
 ## Module dependencies
 
@@ -502,6 +503,22 @@ path built a full catalog projection merely to recover each selected identity.
 The Host race suite checks revalidation of captured empty and populated
 Points, provenance and the independence of Uses acquired from one plan.
 
+### A38. Register one immutable declaration per contract key
+
+A Host indexes one declaration by kind, name and version. Lookup checks the
+complete reference, including mode and the digest established by the
+constructor or descriptor admission. A typed registration can supply the local
+Go binding of an existing descriptor. Replacing the entry leaves an in-flight
+reader with the exact declaration it captured. An incoming descriptor carries
+no authority to erase a typed binding.
+
+A registration batch stages its touched keys and publishes them together after
+every conflict check succeeds. Export preparation, metadata validation and
+Event delivery read that same entry. This removes the digest and local-type
+indexes, the embedded definition and a second byte comparison of descriptors
+whose identity has already been admitted. Cloning the whole registry for each
+batch would also provide atomicity, at a cost proportional to unrelated keys.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -641,6 +658,7 @@ cycles. The 11 Python SDK modules have 25 local edges and zero cycles.
 | A35 | Complete | Share ZIP entry admission and exact artifact verification. Remove the offline verifier's writable copy and compare the two measured fixtures. |
 | A36 | Complete | Remove the live copy of the proof ID and the second retirement path. Keep each confirmed original Use through settlement. |
 | A37 | Complete | Give each captured Point one revision and candidate entry. Freeze selection membership and retain only the original identities an exact plan uses. |
+| A38 | Complete | Collapse the three Host declaration indexes. Check batch rollback, exact reference lookup, local type admission and metadata capture. |
 
 ## Verification log
 

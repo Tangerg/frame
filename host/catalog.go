@@ -297,7 +297,6 @@ func (h *hostState) prepareSetupExports(ctx context.Context, instance *unitInsta
 func (h *hostState) prepareExport(ctx context.Context, instance *unitInstance, export ExportValue) (*preparedExport, error) {
 	h.mu.Lock()
 	definition := h.contracts.lookup(export.Contract)
-	types := h.contracts.goTypes[export.Contract]
 	driver := h.drivers[instance.unit.Profile]
 	h.mu.Unlock()
 	if definition == nil {
@@ -314,17 +313,17 @@ func (h *hostState) prepareExport(ctx context.Context, instance *unitInstance, e
 		if export.Value == nil {
 			return nil, fmt.Errorf("%w: nil actual export", frame.ErrContractMismatch)
 		}
-		if types.value == nil {
+		if definition.goTypes.value == nil {
 			return nil, fmt.Errorf("%w: export has no local type binding", frame.ErrContractMismatch)
 		}
-		if !reflect.TypeOf(export.Value).AssignableTo(types.value) {
+		if !reflect.TypeOf(export.Value).AssignableTo(definition.goTypes.value) {
 			return nil, frame.ErrContractMismatch
 		}
 	}
 	if err := instance.validateCurrent(ctx); err != nil {
 		return nil, err
 	}
-	metadata, err := definition.prepareMetadata(types.metadata, export.Metadata)
+	metadata, err := definition.prepareMetadata(export.Metadata)
 	if err != nil {
 		return nil, err
 	}

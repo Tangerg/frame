@@ -132,7 +132,7 @@ func New(ctx context.Context, config Config) (_ Host, err error) {
 		durable:             durable,
 		readAcceptedBinding: config.ReadAcceptedBinding,
 		drivers:             make(map[Profile]registeredDriver),
-		contracts:           newContractRegistry(),
+		contracts:           make(contractRegistry),
 		installations:       make(map[InstallationID]*installed),
 		instances:           make(map[instanceKey]*unitInstance),
 		allInstances:        make(map[string]*unitInstance),

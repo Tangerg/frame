@@ -79,6 +79,11 @@ func TestContractBatchRejectsConflictsWithoutPartialRegistration(t *testing.T) {
 			if err := host.Register(test.second, test.second); err != nil {
 				t.Fatalf("failed batch retained its first declaration: %v", err)
 			}
+			if test.first.Ref() != test.second.Ref() {
+				if _, err := host.ContractDescriptor(test.first.Ref()); !errors.Is(err, frame.ErrContractMismatch) {
+					t.Fatalf("nominal key admitted an unregistered reference: %v", err)
+				}
+			}
 			if err := host.Register(test.first); !errors.Is(err, frame.ErrContractMismatch) {
 				t.Fatalf("sequential registration differs from batch admission: %v", err)
 			}

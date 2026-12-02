@@ -233,7 +233,7 @@ func (d *eventDelivery) finish() {
 func (h *hostState) enterRoute(ctx context.Context, token EventRoute, event *declaration) (*eventDelivery, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !h.contracts.matches(event) {
+	if admitted := h.contracts.lookup(event.ref); admitted == nil || admitted.goTypes != event.goTypes {
 		return nil, frame.ErrContractMismatch
 	}
 	route, err := h.liveRouteLocked(token)

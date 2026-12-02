@@ -19,8 +19,8 @@ type PreparedMetadata struct {
 
 func (m PreparedMetadata) JSON() framevalue.JSON { return m.value }
 
-func (m PreparedMetadata) forContract(definition *contractDefinition, metadataType reflect.Type) (framevalue.JSON, error) {
-	if m.contract != definition.ref || m.projectionType != metadataType {
+func (m PreparedMetadata) forContract(definition *declaration) (framevalue.JSON, error) {
+	if m.contract != definition.ref || m.projectionType != definition.goTypes.metadata {
 		return framevalue.JSON{}, frame.ErrContractMismatch
 	}
 	return m.value, nil
@@ -193,7 +193,7 @@ func (c *metadataClone) cloneCollection(value reflect.Value) (reflect.Value, err
 	return result, nil
 }
 
-func (c *contractDefinition) validateMetadata(metadataType reflect.Type, value framevalue.JSON) error {
+func (c *declaration) validateMetadata(value framevalue.JSON) error {
 	if err := value.Validate(); err != nil {
 		return err
 	}
@@ -202,6 +202,7 @@ func (c *contractDefinition) validateMetadata(metadataType reflect.Type, value f
 			return fmt.Errorf("point metadata: %w", err)
 		}
 	}
+	metadataType := c.goTypes.metadata
 	if metadataType == nil || metadataType == reflect.TypeFor[framevalue.JSON]() {
 		return nil
 	}
@@ -209,9 +210,9 @@ func (c *contractDefinition) validateMetadata(metadataType reflect.Type, value f
 	return framevalue.DecodeValue(value.Bytes(), destination.Interface(), "metadata")
 }
 
-func (c *contractDefinition) prepareMetadata(metadataType reflect.Type, metadata any) (publicationMetadata, error) {
+func (c *declaration) prepareMetadata(metadata any) (publicationMetadata, error) {
 	if prepared, ok := metadata.(PreparedMetadata); ok {
-		document, err := prepared.forContract(c, metadataType)
+		document, err := prepared.forContract(c)
 		return wireMetadata{document}, err
 	}
 	if c.metadataSchema != nil {
@@ -219,12 +220,12 @@ func (c *contractDefinition) prepareMetadata(metadataType reflect.Type, metadata
 		if err != nil {
 			return nil, err
 		}
-		return c.wireMetadata(metadataType, document)
+		return c.wireMetadata(document)
 	}
 	if document, ok := metadata.(framevalue.JSON); ok {
-		return c.wireMetadata(metadataType, document)
+		return c.wireMetadata(document)
 	}
-	if metadataType != nil {
+	if metadataType := c.goTypes.metadata; metadataType != nil {
 		if metadata == nil {
 			if metadataType.Kind() != reflect.Interface {
 				return nil, frame.ErrContractMismatch
@@ -240,8 +241,8 @@ func (c *contractDefinition) prepareMetadata(metadataType reflect.Type, metadata
 	return nativeMetadata{snapshot}, nil
 }
 
-func (c *contractDefinition) wireMetadata(metadataType reflect.Type, document framevalue.JSON) (publicationMetadata, error) {
-	if err := c.validateMetadata(metadataType, document); err != nil {
+func (c *declaration) wireMetadata(document framevalue.JSON) (publicationMetadata, error) {
+	if err := c.validateMetadata(document); err != nil {
 		return nil, err
 	}
 	return wireMetadata{document}, nil

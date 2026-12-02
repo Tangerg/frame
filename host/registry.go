@@ -4,80 +4,62 @@ import (
 	"bytes"
 	json "encoding/json/v2"
 	"errors"
+	"maps"
 
 	"github.com/Tangerg/frame"
 	framevalue "github.com/Tangerg/frame/value"
 )
 
-// Contract identity is global; Go types describe only this Host's local view.
-// Descriptor registration cannot replace or suppress that separate binding.
-// Host.mu guards both admissions.
-type contractRegistry struct {
-	declarations map[ContractRef]*contractDefinition
-	digests      map[ContractKey]ContractRef
-	goTypes      map[ContractRef]goContractTypes
+// Each nominal key admits one exact descriptor and an optional Host-local type
+// binding. Entries are immutable so metadata preparation can use one outside Host.mu.
+type contractRegistry map[ContractKey]*declaration
+
+func (r contractRegistry) lookup(ref ContractRef) *declaration {
+	admitted := r[ref.Key()]
+	if admitted == nil || admitted.ref != ref {
+		return nil
+	}
+	return admitted
 }
 
-func newContractRegistry() contractRegistry {
-	return contractRegistry{declarations: make(map[ContractRef]*contractDefinition), digests: make(map[ContractKey]ContractRef), goTypes: make(map[ContractRef]goContractTypes)}
-}
-
-func (r *contractRegistry) lookup(ref ContractRef) *contractDefinition { return r.declarations[ref] }
-
-func (r *contractRegistry) admit(definitions []*declaration) error {
-	batch := newContractRegistry()
+func (r contractRegistry) admit(definitions ...*declaration) error {
+	pending := make(contractRegistry, len(definitions))
 	for _, definition := range definitions {
-		if r.conflicts(definition) || batch.conflicts(definition) {
+		key := definition.ref.Key()
+		admitted := pending[key]
+		if admitted == nil {
+			admitted = r[key]
+		}
+		switch {
+		case admitted == nil:
+			pending[key] = definition
+		case admitted.ref != definition.ref:
+			return frame.ErrContractMismatch
+		case admitted.goTypes.value == nil && definition.goTypes.value != nil:
+			pending[key] = definition
+		case definition.goTypes.value != nil && admitted.goTypes != definition.goTypes:
 			return frame.ErrContractMismatch
 		}
-		batch.add(definition)
 	}
-	for _, definition := range definitions {
-		r.add(definition)
-	}
+	maps.Copy(r, pending)
 	return nil
-}
-
-func (r *contractRegistry) conflicts(definition *declaration) bool {
-	if ref, exists := r.digests[definition.ref.Key()]; exists && ref != definition.ref {
-		return true
-	}
-	if admitted := r.lookup(definition.ref); admitted != nil && !bytes.Equal(admitted.descriptor, definition.descriptor) {
-		return true
-	}
-	local, bound := r.goTypes[definition.ref]
-	return bound && definition.goTypes.value != nil && local != definition.goTypes
-}
-
-func (r *contractRegistry) add(definition *declaration) {
-	if r.lookup(definition.ref) == nil {
-		r.declarations[definition.ref] = definition.contractDefinition
-		r.digests[definition.ref.Key()] = definition.ref
-	}
-	if definition.goTypes.value != nil {
-		r.goTypes[definition.ref] = definition.goTypes
-	}
-}
-
-func (r *contractRegistry) matches(definition *declaration) bool {
-	admitted := r.lookup(definition.ref)
-	return admitted != nil && bytes.Equal(admitted.descriptor, definition.descriptor) && r.goTypes[definition.ref] == definition.goTypes
 }
 
 func (h *hostState) Register(declarations ...Declaration) error {
 	definitions := make([]*declaration, 0, len(declarations))
 	for _, token := range declarations {
-		if token.definition() == nil {
+		definition := token.definition()
+		if definition == nil {
 			return frame.ErrInvalid
 		}
-		definitions = append(definitions, token.definition())
+		definitions = append(definitions, definition)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.lifetime.IsClosing() {
 		return frame.ErrClosed
 	}
-	return h.contracts.admit(definitions)
+	return h.contracts.admit(definitions...)
 }
 
 // RegisterDescriptor admits a declaration whose native implementation lives in
@@ -92,7 +74,7 @@ func (h *hostState) RegisterDescriptor(ref ContractRef, descriptor []byte) error
 	if h.lifetime.IsClosing() {
 		return frame.ErrClosed
 	}
-	return h.contracts.admit([]*declaration{definition})
+	return h.contracts.admit(definition)
 }
 
 func descriptorDeclaration(ref ContractRef, descriptor []byte) (*declaration, error) {
@@ -108,7 +90,7 @@ func descriptorDeclaration(ref ContractRef, descriptor []byte) (*declaration, er
 	if err := framevalue.CheckDescriptor(descriptor); err != nil {
 		return nil, errors.Join(frame.ErrContractMismatch, err)
 	}
-	definition := &declaration{contractDefinition: &contractDefinition{ref: ref, descriptor: bytes.Clone(descriptor)}}
+	definition := &declaration{ref: ref, descriptor: bytes.Clone(descriptor)}
 	if ref.Kind != ServiceKind || ref.Mode != PortableMode || bytes.TrimSpace(descriptor)[0] != '{' {
 		return definition, nil
 	}
@@ -132,7 +114,7 @@ func descriptorDeclaration(ref ContractRef, descriptor []byte) (*declaration, er
 	return definition, nil
 }
 
-func (r *contractRegistry) valueDefinition(ref ContractRef) *contractDefinition {
+func (r contractRegistry) valueDefinition(ref ContractRef) *declaration {
 	definition := r.lookup(ref)
 	if definition != nil && ref.Kind == PointKind {
 		definition = r.lookup(definition.valueContract)
@@ -183,13 +165,12 @@ func (h *hostState) PrepareMetadata(contract ContractRef, data []byte) (Prepared
 	}
 	h.mu.Lock()
 	definition := h.contracts.lookup(contract)
-	types := h.contracts.goTypes[contract]
 	h.mu.Unlock()
 	if definition == nil {
 		return PreparedMetadata{}, frame.ErrContractMismatch
 	}
-	if err := definition.validateMetadata(types.metadata, value); err != nil {
+	if err := definition.validateMetadata(value); err != nil {
 		return PreparedMetadata{}, err
 	}
-	return PreparedMetadata{contract: contract, projectionType: types.metadata, value: value}, nil
+	return PreparedMetadata{contract: contract, projectionType: definition.goTypes.metadata, value: value}, nil
 }

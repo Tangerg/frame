@@ -79,30 +79,15 @@ func assertPureValues(t *testing.T, directory string) {
 	}
 }
 
-func TestCoreCannotDependOnAdaptersOrPublisherTools(t *testing.T) {
-	entries, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
-			continue
-		}
-		file, err := parser.ParseFile(token.NewFileSet(), entry.Name(), nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, imported := range file.Imports {
-			name := strings.Trim(imported.Path.Value, `"`)
-			if strings.HasPrefix(name, modulePath+"/") && name != modulePath+"/value" {
-				t.Errorf("core %s imports adapter or publisher tool %s", entry.Name(), name)
-			}
-		}
+func TestOwnersCannotDependOnAdaptersOrPublisherTools(t *testing.T) {
+	for _, owner := range []struct{ name, directory string }{{"core", "."}, {"host", "host"}} {
+		t.Run(owner.name, func(t *testing.T) { assertNoAdapterImports(t, owner.directory) })
 	}
 }
 
-func TestHostCannotDependOnAdaptersOrPublisherTools(t *testing.T) {
-	entries, err := os.ReadDir("host")
+func assertNoAdapterImports(t *testing.T, directory string) {
+	t.Helper()
+	entries, err := os.ReadDir(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +95,7 @@ func TestHostCannotDependOnAdaptersOrPublisherTools(t *testing.T) {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
 			continue
 		}
-		path := filepath.Join("host", entry.Name())
+		path := filepath.Join(directory, entry.Name())
 		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
 		if err != nil {
 			t.Fatal(err)
@@ -118,7 +103,7 @@ func TestHostCannotDependOnAdaptersOrPublisherTools(t *testing.T) {
 		for _, imported := range file.Imports {
 			name := strings.Trim(imported.Path.Value, `"`)
 			if strings.HasPrefix(name, modulePath+"/") && name != modulePath+"/value" {
-				t.Errorf("Host owner %s imports adapter or publisher %s", path, name)
+				t.Errorf("%s imports adapter or publisher tool %s", path, name)
 			}
 		}
 	}

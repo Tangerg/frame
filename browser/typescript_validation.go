@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Tangerg/frame/contractgen"
+	"github.com/Tangerg/frame/internal/tsliteral"
 	framevalue "github.com/Tangerg/frame/value"
 )
 
@@ -25,11 +25,11 @@ func (e *typeScriptEmitter) writeProtocolDecoders() error {
 	names := slices.Sorted(maps.Keys(e.types))
 	e.WriteString("export interface ProtocolValues {\n")
 	for _, name := range names {
-		fmt.Fprintf(e, "  readonly %s: %s;\n", contractgen.PropertyKey(name), name)
+		fmt.Fprintf(e, "  readonly %s: %s;\n", tsliteral.PropertyKey(name), name)
 	}
 	e.WriteString("}\n\nconst protocolValues = {\n")
 	for _, name := range names {
-		fmt.Fprintf(e, "  %s: matchesWire%s,\n", contractgen.RuntimePropertyKey(name), name)
+		fmt.Fprintf(e, "  %s: matchesWire%s,\n", tsliteral.ComputedKey(name), name)
 	}
 	e.WriteString(`} as const;
 
@@ -50,7 +50,7 @@ export function decodeProtocolValue<K extends keyof ProtocolValues>(name: K, val
 				return err
 			}
 		}
-		fmt.Fprintf(e, "  %s: (value: unknown) => %s,\n", contractgen.RuntimePropertyKey(string(method.name)), check)
+		fmt.Fprintf(e, "  %s: (value: unknown) => %s,\n", tsliteral.ComputedKey(string(method.name)), check)
 	}
 	e.WriteString(`} as const;
 
@@ -129,7 +129,7 @@ function wireInteger(value: unknown, minimum: bigint, maximum: bigint): boolean 
 		if err := e.reserveValues("wire validation", "wireDigest"); err != nil {
 			return err
 		}
-		fmt.Fprintf(e, "const wireDigest = new RegExp(%s);\n\n", contractgen.TypeScriptStringLiteral(framevalue.DigestPattern()))
+		fmt.Fprintf(e, "const wireDigest = new RegExp(%s);\n\n", tsliteral.String(framevalue.DigestPattern()))
 	}
 	e.WriteString(matchers.String())
 	return nil
@@ -201,11 +201,11 @@ func (e *typeScriptEmitter) validateWireFields(model reflect.Type, value string)
 	names := make([]string, len(fields))
 	checks := make([]string, 0, len(fields)+1)
 	for i, field := range fields {
-		names[i] = contractgen.TypeScriptStringLiteral(field.Name)
+		names[i] = tsliteral.String(field.Name)
 	}
 	checks = append(checks, "wireObject("+value+", ["+strings.Join(names, ", ")+"])")
 	for _, field := range fields {
-		name := contractgen.TypeScriptStringLiteral(field.Name)
+		name := tsliteral.String(field.Name)
 		check, err := e.validateWireType(field.Type, value+"["+name+"]")
 		if err != nil {
 			return "", err

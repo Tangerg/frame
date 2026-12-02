@@ -29,7 +29,8 @@ flowchart TD
   remote["Remote and optional MCP"] --> runners
   browser["Browser Bridge"] --> host
   browser --> stores
-  browser --> generate["Contract publication"]
+  browser --> lexical["TypeScript literal emission"]
+  generate["Contract publication"] --> lexical
   generate --> core
   browser <-->|Generated browser control| sdk["Browser SDK and React adapter"]
   runners <-->|Frame wire| peers["Node and Python SDKs"]
@@ -43,7 +44,7 @@ flowchart TD
 | `distribution`, `sqlite` | The content Store and authority Store are separate. Both consume Host contracts. SQLite also provides a standalone scoped Database. |
 | `process/runner`, `process` | Runner owns local child identity and physical exit. The process driver coordinates the admitted conversation with that runner and SQLite. `process.Connect` binds an already authenticated channel. |
 | `process/mcp`, `remote`, `wasm` | MCP translates SDK tools, prompts and resources. Remote authenticates exact targets before handing their channel to process. Wasm validates and runs a bounded guest with its own exit contract. |
-| `browser`, `contractgen` | Browser owns bridge operations and Go response types. Browser projection uses the publisher's descriptor renderer. Contract publication depends on kernel/value definitions and has generation consumers. |
+| `browser`, `contractgen` | Browser owns its bridge operations and Go response projections. Contract publication owns descriptor projections over kernel/value definitions. Both use one TypeScript literal emitter. |
 | `sdk/src`, `python/frame` | Native SDK primitives support Node and browser transport-specific entries. React adapts browser Use. The Python entry composes contract, Lifetime, stream and peer implementations. Both process SDKs consume the Go-derived portable and process profiles. |
 | `cmd`, `examples`, `internal`, `scripts`, `conformance` | Commands compose owners. Examples supply product rules and demonstrate public contracts. Internal packages supply bounded I/O, local file handling, shutdown and retirement observation to their callers. Scripts generate and qualify consumption artifacts. Tagged conformance joins implementations through real processes. |
 
@@ -67,7 +68,7 @@ flowchart TD
 | --- | --- |
 | UI and design | [Workbench chrome](../examples/document/web/src/style.css) and [plugin-owned document theme](../examples/document/assets/theme.css) serve different surfaces. [Preview connection](../examples/document/web/src/preview-connection.ts) owns local connection state and the DOM reads its status. |
 | Domain and state | Host, Lifetime and the document task distinguish live work, durable settlement and what an observer can see. A SQLite scoped executor obtains its connection from its live grant. |
-| API and portable data | [Document operations](../examples/document/http_operations.go) drive HTTP registration and generated client operations. [Process wire](../process/wire.json) and portable schema have Go owners and generated consumers. Browser HTTP DTO projection brings publisher code into the bridge package. |
+| API and portable data | [Document operations](../examples/document/http_operations.go) drive HTTP registration and generated client operations. [Process wire](../process/wire.json) and portable schema have Go owners and generated consumers. Browser and capability projections share lexical rules and each owns its source model. |
 | Storage, caches and files | Distribution verifies cached bytes against the manifest. SQLite leases cursors and connection policy to the original transaction. Bounded whole-input reads share the byte limit mechanism. |
 | Configuration | Constructors own capacities and business composition roots supply targets, credentials and scopes. `go.mod` owns the Go version and module path. The SDK manifest owns the coordinated release and minimum SDK Node version. |
 | Errors, recovery and access | [Process wire errors](../process/wire.json) and [browser failure categories](../browser/failure.go) serve separate protocols. Post-dispatch uncertainty and original exit replay remain distinct. mTLS, publisher trust and workbench bearer policy live at their respective boundaries. |
@@ -121,6 +122,19 @@ and then runs the same test stage that standalone `npm test` uses. Standalone
 Using a cache with freshness rules would add state to a sequential pipeline
 that already knows exactly when its output was built.
 
+### A07. Separate browser projection from capability publishing
+
+The bridge and publisher share JSON-safe TypeScript strings and property-key
+rules through `internal/tsliteral`. Its computed keys keep names such as
+`__proto__` as own properties. All source renderers use this one implementation.
+The four public `contractgen` functions delegate to it to preserve caller APIs.
+The architecture test pins the browser package's dependency direction.
+
+Moving the entire browser projector would require a public API migration.
+Duplicating the lexical functions would let two emitters drift on Unicode and
+runtime keys. Extracting the shared syntax removes the publisher dependency
+while keeping each projection with the model it publishes.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -131,7 +145,8 @@ that already knows exactly when its output was built.
 | A04 | Complete | Use the built SDK for typechecking, workspace tests and packed consumer checks in one verification run. |
 | A05 | Decision needed | SQLite hashes the original DDL. The v0.8 schema changed identity during the preceding cleanup. Choose supported upgrade versions and a data/evidence migration policy before changing reopen behavior. |
 | A06 | Decision needed | Python ordinary handlers propagate interpreter exit while stream delivery converts it to an unknown result. Decide the fatal-callback contract before changing process-visible behavior. |
-| A07 | Design needed | Browser's public TypeScript generation functions couple the bridge package to publishing. Inventory external callers and settle package ownership before changing the public surface. |
+| A07 | Complete | Remove the bridge's dependency on capability publication and retain the Go projection APIs. Verify exact generated files and independent consumers. |
+| A08 | Decision needed | A custom `contractgen.GenerateConfig.Decode` receives a capped prefix of oversized input. Define whether host-owned descriptors share the portable byte limit before changing accepted inputs or callback behavior. |
 
 ## Verification log
 
@@ -151,3 +166,6 @@ that already knows exactly when its output was built.
 - A04 ran `npm run check` and standalone `npm test`. Each built the SDK once
   and ran 479 SDK tests and both workspace suites. The check also verified
   the independently installed SDK tarball.
+- A07 passed the browser, contract publisher, document and generator command
+  race suites. The browser dependency closure no longer contains
+  `contractgen`, and `go generate ./...` produced byte-identical tracked files.

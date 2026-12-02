@@ -5,10 +5,10 @@ import (
 	json "encoding/json/v2"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/Tangerg/frame/internal/tsliteral"
 	framevalue "github.com/Tangerg/frame/value"
 )
 
@@ -48,7 +48,7 @@ func (t *typeScript) Definition(name string, node *projectionNode) string {
 		var out strings.Builder
 		fmt.Fprintf(&out, "export interface %s {\n", name)
 		for _, name := range t.propertyNames(node) {
-			fmt.Fprintf(&out, "  %s%s: %s;\n", PropertyKey(name), node.optionalMark(name), t.TypeOf(node.object.property(name)))
+			fmt.Fprintf(&out, "  %s%s: %s;\n", tsliteral.PropertyKey(name), node.optionalMark(name), t.TypeOf(node.object.property(name)))
 		}
 		out.WriteString("}\n\n")
 		return out.String()
@@ -66,7 +66,7 @@ func (t *typeScript) expression(node *projectionNode, inherited framevalue.Schem
 		return tsNever
 	}
 	if node.kind == framevalue.SchemaTypeString && node.stringValues != nil {
-		return unionOf(QuoteAll(node.stringValues))
+		return unionOf(tsliteral.Strings(node.stringValues))
 	}
 	if len(node.kinds) > 0 {
 		branches := make([]string, len(node.kinds))
@@ -154,7 +154,7 @@ func (t *typeScript) object(node *projectionNode) string {
 	}
 	var fields []string
 	for _, name := range t.propertyNames(node) {
-		fields = append(fields, fmt.Sprintf("%s%s: %s", PropertyKey(name), node.optionalMark(name), t.TypeOf(node.object.property(name))))
+		fields = append(fields, fmt.Sprintf("%s%s: %s", tsliteral.PropertyKey(name), node.optionalMark(name), t.TypeOf(node.object.property(name))))
 	}
 	object := "{ " + strings.Join(fields, "; ") + " }"
 	switch {
@@ -209,7 +209,7 @@ func (t *typeScript) literalType(raw jsontext.Value) string {
 		}
 		var fields []string
 		for _, name := range slices.Sorted(maps.Keys(values)) {
-			fields = append(fields, PropertyKey(name)+": "+t.literalType(values[name]))
+			fields = append(fields, tsliteral.PropertyKey(name)+": "+t.literalType(values[name]))
 		}
 		return "{ " + strings.Join(fields, "; ") + " }"
 	default:
@@ -217,33 +217,24 @@ func (t *typeScript) literalType(raw jsontext.Value) string {
 	}
 }
 
-var identifier = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
-
-// JSON escapes preserve JavaScript string values; Go's \a and \U escapes do not.
+// TypeScriptStringLiteral quotes a string using JSON-safe JavaScript escapes.
 func TypeScriptStringLiteral(value string) string {
-	encoded, err := json.Marshal(value, jsontext.EscapeForJS(true))
-	if err != nil {
-		panic(fmt.Errorf("contractgen: invalid typescript string: %w", err))
-	}
-	return string(encoded)
-}
-func PropertyKey(name string) string {
-	if identifier.MatchString(name) {
-		return name
-	}
-	return TypeScriptStringLiteral(name)
+	return tsliteral.String(value)
 }
 
-// Computed keys preserve own data members even for JavaScript prototype names.
-func RuntimePropertyKey(name string) string {
-	return "[" + TypeScriptStringLiteral(name) + "]"
+// PropertyKey emits a TypeScript property name.
+func PropertyKey(name string) string {
+	return tsliteral.PropertyKey(name)
 }
+
+// RuntimePropertyKey preserves own data members in a runtime object literal.
+func RuntimePropertyKey(name string) string {
+	return tsliteral.ComputedKey(name)
+}
+
+// QuoteAll quotes each value as a TypeScript string literal.
 func QuoteAll(values []string) []string {
-	out := make([]string, len(values))
-	for i, value := range values {
-		out[i] = TypeScriptStringLiteral(value)
-	}
-	return out
+	return tsliteral.Strings(values)
 }
 
 // The TypeScript top and bottom types absorb or vanish in unions and

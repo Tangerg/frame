@@ -11,7 +11,7 @@ import (
 	"unicode"
 
 	"github.com/Tangerg/frame"
-	"github.com/Tangerg/frame/contractgen"
+	"github.com/Tangerg/frame/internal/tsliteral"
 	framevalue "github.com/Tangerg/frame/value"
 )
 
@@ -215,9 +215,9 @@ func (e *typeScriptEmitter) writeProtocol() error {
 	if err := e.reserveValues("control protocol", "PROTOCOL", "MAX_NAME_BYTES", "DIGEST_PATTERN", "CONTROL_ERROR_CODES", "CONTROL_MUTATIONS"); err != nil {
 		return err
 	}
-	fmt.Fprintf(e, "export const PROTOCOL = %s as const;\n\n", contractgen.TypeScriptStringLiteral(Protocol))
+	fmt.Fprintf(e, "export const PROTOCOL = %s as const;\n\n", tsliteral.String(Protocol))
 	fmt.Fprintf(e, "export const MAX_NAME_BYTES = %d as const;\n\n", frame.MaxNameBytes)
-	fmt.Fprintf(e, "export const DIGEST_PATTERN = %s as const;\n\n", contractgen.TypeScriptStringLiteral(framevalue.DigestPattern()))
+	fmt.Fprintf(e, "export const DIGEST_PATTERN = %s as const;\n\n", tsliteral.String(framevalue.DigestPattern()))
 	if err := e.writeMethodMap("ControlInputs", func(method controlMethod) reflect.Type { return method.input }); err != nil {
 		return err
 	}
@@ -226,12 +226,12 @@ func (e *typeScriptEmitter) writeProtocol() error {
 	}
 	e.WriteString("export const CONTROL_ERROR_CODES = [\n")
 	for _, problem := range controlProblems {
-		fmt.Fprintf(e, "  %s,\n", contractgen.TypeScriptStringLiteral(problem.code))
+		fmt.Fprintf(e, "  %s,\n", tsliteral.String(problem.code))
 	}
 	e.WriteString("] as const;\n\nexport const CONTROL_MUTATIONS = [\n")
 	for _, method := range controlMethods {
 		if method.effect == mutates {
-			fmt.Fprintf(e, "  %s,\n", contractgen.TypeScriptStringLiteral(string(method.name)))
+			fmt.Fprintf(e, "  %s,\n", tsliteral.String(string(method.name)))
 		}
 	}
 	e.WriteString("] as const;\n\n")
@@ -245,7 +245,7 @@ func (e *typeScriptEmitter) writeMethodMap(name string, message func(controlMeth
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(e, "  readonly %s: %s;\n", contractgen.PropertyKey(string(method.name)), spelling)
+		fmt.Fprintf(e, "  readonly %s: %s;\n", tsliteral.PropertyKey(string(method.name)), spelling)
 	}
 	e.WriteString("}\n\n")
 	return nil
@@ -275,7 +275,7 @@ func (e *typeScriptEmitter) finish(out io.Writer) error {
 // writeEnum emits the runtime values of an enum and derives its type from
 // them, so TypeScript code checks membership against the same Go-owned list.
 func (e *typeScriptEmitter) writeEnum(name string, values []string) {
-	quoted := contractgen.QuoteAll(values)
+	quoted := tsliteral.Strings(values)
 	list := name + enumValuesSuffix
 	if declaration := fmt.Sprintf("export const %s = [%s] as const;", list, strings.Join(quoted, ", ")); len(declaration) <= maxInlineLine {
 		e.WriteString(declaration + "\n")
@@ -313,7 +313,7 @@ func (e *typeScriptEmitter) writeDeclaration(name string, declaration typeScript
 		if field.Optional {
 			marker = "?"
 		}
-		fmt.Fprintf(e, "  readonly %s%s: %s;\n", contractgen.PropertyKey(field.Name), marker, spelling)
+		fmt.Fprintf(e, "  readonly %s%s: %s;\n", tsliteral.PropertyKey(field.Name), marker, spelling)
 	}
 	e.WriteString("}\n\n")
 	return nil

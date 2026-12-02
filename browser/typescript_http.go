@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame"
-	"github.com/Tangerg/frame/contractgen"
+	"github.com/Tangerg/frame/internal/tsliteral"
 	framevalue "github.com/Tangerg/frame/value"
 )
 
@@ -121,7 +121,7 @@ func (e *typeScriptEmitter) writeHTTPOperations(operations []HTTPOperation) erro
 				return err
 			}
 		}
-		fmt.Fprintf(&inputs, "  %s: (value: unknown) => %s,\n", contractgen.RuntimePropertyKey(operation.Name), inputCheck)
+		fmt.Fprintf(&inputs, "  %s: (value: unknown) => %s,\n", tsliteral.ComputedKey(operation.Name), inputCheck)
 		outputCheck, result := "value === null", "undefined"
 		if operation.Output != nil {
 			var err error
@@ -131,7 +131,7 @@ func (e *typeScriptEmitter) writeHTTPOperations(operations []HTTPOperation) erro
 			}
 			result = "value"
 		}
-		fmt.Fprintf(&outputs, "  %s: (value: unknown) => {\n    if (!(%s)) throw new TypeError(\"invalid application response\");\n    return %s;\n  },\n", contractgen.RuntimePropertyKey(operation.Name), outputCheck, result)
+		fmt.Fprintf(&outputs, "  %s: (value: unknown) => {\n    if (!(%s)) throw new TypeError(\"invalid application response\");\n    return %s;\n  },\n", tsliteral.ComputedKey(operation.Name), outputCheck, result)
 	}
 	if err := e.writeWireMatchers(); err != nil {
 		return err
@@ -146,13 +146,13 @@ func (e *typeScriptEmitter) writeHTTPOperations(operations []HTTPOperation) erro
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(e, "  readonly %s: %s;\n", contractgen.PropertyKey(operation.Name), spelling)
+			fmt.Fprintf(e, "  readonly %s: %s;\n", tsliteral.PropertyKey(operation.Name), spelling)
 		}
 		e.WriteString("}\n\n")
 	}
 	e.WriteString("export const httpOperations = {\n")
 	for _, operation := range operations {
-		fmt.Fprintf(e, "  %s: { method: %s, path: %s, status: %d },\n", contractgen.RuntimePropertyKey(operation.Name), contractgen.TypeScriptStringLiteral(operation.Method), contractgen.TypeScriptStringLiteral(operation.Path), operation.SuccessStatus)
+		fmt.Fprintf(e, "  %s: { method: %s, path: %s, status: %d },\n", tsliteral.ComputedKey(operation.Name), tsliteral.String(operation.Method), tsliteral.String(operation.Path), operation.SuccessStatus)
 	}
 	fmt.Fprintf(e, "} as const;\n\nconst httpInputs = {\n%s} as const;\n\nconst httpOutputs = {\n%s} as const;\n\n", inputs.String(), outputs.String())
 	e.WriteString(`export function httpRequestPath<K extends keyof HTTPInputs>(operation: K, input: NoInfer<HTTPInputs[K]>): string {
@@ -179,11 +179,11 @@ func (e *typeScriptEmitter) writeValueDecoders() {
 	names := slices.Sorted(maps.Keys(e.types))
 	e.WriteString("export interface WireValues {\n")
 	for _, name := range names {
-		fmt.Fprintf(e, "  readonly %s: %s;\n", contractgen.PropertyKey(name), name)
+		fmt.Fprintf(e, "  readonly %s: %s;\n", tsliteral.PropertyKey(name), name)
 	}
 	e.WriteString("}\n\nconst wireValues = {\n")
 	for _, name := range names {
-		fmt.Fprintf(e, "  %s: matchesWire%s,\n", contractgen.RuntimePropertyKey(name), name)
+		fmt.Fprintf(e, "  %s: matchesWire%s,\n", tsliteral.ComputedKey(name), name)
 	}
 	e.WriteString(`} as const;
 

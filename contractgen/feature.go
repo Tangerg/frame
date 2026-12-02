@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/internal/tsliteral"
 	framevalue "github.com/Tangerg/frame/value"
 )
 
@@ -147,19 +148,19 @@ func (f *featureArtifacts) renderTypeScript() string {
 	}
 	line("export interface %s {", methodInputs)
 	for _, method := range f.methods {
-		line("  %s: %s;", TypeScriptStringLiteral(method.Name), typeName(method.Input))
+		line("  %s: %s;", tsliteral.String(method.Name), typeName(method.Input))
 	}
 	line("}")
 	line("export interface %s {", methodOutputs)
 	for _, method := range f.methods {
-		line("  %s: %s;", TypeScriptStringLiteral(method.Name), typeName(method.Output))
+		line("  %s: %s;", tsliteral.String(method.Name), typeName(method.Output))
 	}
 	line("}")
 	if slices.ContainsFunc(f.methods, func(method featureMethod) bool { return method.Stream != "" }) {
 		line("export interface %s {", methodChunks)
 		for _, method := range f.methods {
 			if method.Stream != "" {
-				line("  %s: %s;", TypeScriptStringLiteral(method.Name), typeName(method.Stream))
+				line("  %s: %s;", tsliteral.String(method.Name), typeName(method.Stream))
 			}
 		}
 		line("}")
@@ -170,17 +171,17 @@ func (f *featureArtifacts) renderTypeScript() string {
 		if method.Stream != "" {
 			stream = ", streaming: true"
 		}
-		line("  %s: { kind: %s, target: %s%s },", RuntimePropertyKey(method.Name), TypeScriptStringLiteral(string(method.Kind)), TypeScriptStringLiteral(method.Target), stream)
+		line("  %s: { kind: %s, target: %s%s },", tsliteral.ComputedKey(method.Name), tsliteral.String(string(method.Kind)), tsliteral.String(method.Target), stream)
 	}
 	line("} as const;")
 	metadata := make([]string, 0, len(f.publication.Metadata)+1)
 	for _, key := range slices.Sorted(maps.Keys(f.publication.Metadata)) {
-		metadata = append(metadata, RuntimePropertyKey(key)+": "+TypeScriptStringLiteral(f.publication.Metadata[key]))
+		metadata = append(metadata, tsliteral.ComputedKey(key)+": "+tsliteral.String(f.publication.Metadata[key]))
 	}
 	identity := f.publication.Identity
-	metadata = append(metadata, "contract: "+TypeScriptStringLiteral(identity.Digest().String()))
+	metadata = append(metadata, "contract: "+tsliteral.String(identity.Digest().String()))
 	line("export const %s = { %s } as const;", capabilityConstant, strings.Join(metadata, ", "))
-	line("export const %s = %s;", capabilityJSONConstant, TypeScriptStringLiteral(identity.String()))
+	line("export const %s = %s;", capabilityJSONConstant, tsliteral.String(identity.String()))
 	return output.String()
 }
 

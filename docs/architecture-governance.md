@@ -244,3 +244,19 @@ observer failure policy.
 - `make example` passed the Go/Node streaming and managed reload exercises.
   The browser workflow script passed against the real Go hosts and Chromium,
   including lost acknowledgement recovery and durable Realm release.
+
+## Final candidate verification
+
+- `go generate ./...` left the committed protocol, descriptor and SDK
+  projections byte-identical.
+- `make check` passed at `7437cd5` with Go race, vet and lint, 479 SDK tests,
+  both installed tarball consumers, 28 Python wheel tests, Go/Python
+  interoperability, the managed Python reload and the vulnerability scan.
+- The independent module consumer passed on the shipped sources at `0d6ceed`.
+  Linux amd64 and Windows amd64 built the same sources.
+- A fresh source archive of `0d6ceed` passed `make example` and the full browser
+  workflow script with Chromium. Those runs exercised Go/Node duplex calls,
+  browser recovery, durable Realm release and authenticated artifact download.
+- A temporary store from `b2ae8cf` was refused by the new store format before
+  its epoch advanced. The baseline reopened the original task. The candidate
+  completed a separate task in a fresh directory.

@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -53,33 +52,6 @@ const (
 	shutdownTimeout = 15 * time.Second
 )
 
-// runMode decides when a development session ends on its own. It is the value
-// of the -once flag.
-type runMode uint8
-
-const (
-	// interactiveRun watches sources and reads commands until quit or interrupt.
-	interactiveRun runMode = iota
-	// singleRun ends once the initial reload has concluded.
-	singleRun
-)
-
-func (m *runMode) Set(text string) error {
-	once, err := strconv.ParseBool(text)
-	if err != nil {
-		return err
-	}
-	*m = interactiveRun
-	if once {
-		*m = singleRun
-	}
-	return nil
-}
-
-func (m runMode) String() string { return strconv.FormatBool(m == singleRun) }
-
-func (runMode) IsBoolFlag() bool { return true }
-
 // readCommands forwards input lines until the input ends or stop closes. A read
 // failure also ends the commands, so it is reported as an error event.
 func readCommands(input io.Reader, commands chan<- command, stop <-chan struct{}, emit func(event)) {
@@ -96,7 +68,7 @@ func readCommands(input io.Reader, commands chan<- command, stop <-chan struct{}
 	}
 }
 
-func runDevelopment(d *development, observed observedReload, mode runMode, state developmentState) error {
+func runDevelopment(d *development, observed observedReload, once bool, state developmentState) error {
 	operation, err := d.reload(observed, requestedReload)
 	if err != nil {
 		return err
@@ -108,10 +80,9 @@ func runDevelopment(d *development, observed observedReload, mode runMode, state
 	defer stopWatch()
 	commands := make(chan command)
 	var initialDone <-chan struct{}
-	switch mode {
-	case singleRun:
+	if once {
 		initialDone = operation.done
-	case interactiveRun:
+	} else {
 		go d.watch(watching)
 		go readCommands(os.Stdin, commands, watching.Done(), d.emit)
 	}

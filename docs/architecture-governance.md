@@ -245,6 +245,13 @@ dependency's existing range admits the patched version, so the lockfile is
 the only package input changed. A clean install and audit then reported zero
 known vulnerabilities in the dependency tree.
 
+### A17. Use the standard boolean flag for one-shot development
+
+Browser and process author commands use Go's flag package to admit `-once`.
+The shared session loop uses that choice to wait for the initial operation
+or to start the interactive watcher and command reader. A custom bool
+parser and a private mode enum are gone.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -265,6 +272,7 @@ known vulnerabilities in the dependency tree.
 | A14 | Complete | Enforce stable import direction for execution, distribution and contract publication in the existing Go architecture test. |
 | A15 | Complete | Remove fixture-wide deadlines from Host capacity and document bootstrap. Both packages passed three consecutive race runs. |
 | A16 | Complete | Refresh the locked test dependency and verify a clean install and npm audit. |
+| A17 | Complete | Delete the custom boolean parser. Both author commands produced one readiness result and confirmed shutdown in one-shot mode. |
 
 ## Verification log
 

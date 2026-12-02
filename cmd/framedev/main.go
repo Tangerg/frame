@@ -32,8 +32,7 @@ func run(args []string) error {
 	lockfile := flags.String("lockfile", "", "npm lockfile used to install the author build dependencies (default: package-lock.json in the author project)")
 	realm := flags.String("realm", "examples/authoring/development/realm.mjs", "development application Realm program")
 	requestedState := flags.String("state", "", "empty private state directory (default: a new temporary directory)")
-	var mode runMode
-	flags.Var(&mode, "once", "build, prepare, query and close once")
+	once := flags.Bool("once", false, "build, prepare, query and close once")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -88,7 +87,7 @@ func run(args []string) error {
 	if err != nil {
 		return state.release(err)
 	}
-	return runDevelopment(d, observed, mode, state)
+	return runDevelopment(d, observed, *once, state)
 }
 
 func (b authorBuild) open(state developmentState, node, realm string) (*development, observedReload, error) {

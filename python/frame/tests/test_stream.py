@@ -1,10 +1,13 @@
 import asyncio
+from pathlib import Path
+import sys
 import unittest
 
 from frame_sdk import Capability, Prepared, ProcessError, Remote, Unit, parse_json
 from frame_sdk._peer import Peer
-from frame_sdk._profile import CONTRACT, WIRE
+from frame_sdk._profile import CONTRACT, WIRE, WIRE_PROFILE
 from frame_sdk.process import _Instance, _Phase
+from relay_worker import SECTIONS
 
 
 class ReceivedStreams(unittest.IsolatedAsyncioTestCase):
@@ -53,15 +56,54 @@ class ReceivedStreams(unittest.IsolatedAsyncioTestCase):
             release.set()
             await asyncio.gather(original, return_exceptions=True)
 
-    async def test_a_successful_final_cannot_overwrite_invalid_chunk(self):
-        def consume(_value, _context):
-            self.fail("an invalid chunk reached the author callback")
 
-        instance, peer, original, request = await self.open_stream(consume)
-        self.send_chunk(peer, request, 42)
-        with self.assertRaises(ProcessError) as failure:
-            await asyncio.wait_for(original, 1)
-        self.assertEqual(failure.exception.code, WIRE["errors"]["unknown"])
-        peer._deliver({"id": request["id"], "result": "late success"})
-        await instance.life.close()
-        self.assertFalse(instance._streams)
+class RelayedStreamTests(unittest.IsolatedAsyncioTestCase):
+    """The relay worker consumes a stream this test serves as its Host."""
+
+    async def asyncSetUp(self):
+        self.child = await asyncio.create_subprocess_exec(sys.executable, str(Path(__file__).with_name("relay_worker.py")),
+                                                        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                                                        stderr=asyncio.subprocess.PIPE)
+        self.replies = []
+        self.peer = Peer(self.child.stdout, self.child.stdin, self.serve_sections)
+        self.peer.start()
+        self.never = asyncio.Event()
+
+    async def asyncTearDown(self):
+        self.peer.end()
+        try:
+            await asyncio.wait_for(self.peer.join(), 5)
+            await asyncio.wait_for(self.child.wait(), 5)
+        except TimeoutError:
+            self.child.kill()
+            await self.child.wait()
+            raise
+        diagnostics = (await self.child.stderr.read()).decode()
+        self.assertEqual(self.child.returncode, 0, diagnostics)
+
+    async def serve_sections(self, method, params, cancelled):
+        self.assertEqual(method, WIRE["methods"]["call"])
+        chunks, final = self.replies.pop(0)
+        for chunk in chunks:
+            try:
+                await self.peer.request(WIRE["methods"]["chunk"], {"stream": params["stream"], "value": chunk}, self.never)
+            except ProcessError:
+                pass
+        return final
+
+    async def request(self, method, params):
+        return await asyncio.wait_for(self.peer.request(method, params, self.never), 5)
+
+    async def relay(self):
+        return await self.request("call", {"handle": "relay", "member": "relay", "input": "document"})
+
+    async def test_a_late_success_cannot_overwrite_an_invalid_chunk(self):
+        await self.request("hello", {"protocol": WIRE_PROFILE["protocol"], "maxFrameBytes": WIRE["maxFrameBytes"]})
+        contract = {"name": "test.sections", "version": "1", "digest": SECTIONS.identity, "kind": "service", "mode": "portable"}
+        source = {"installationId": "provider", "release": "a" * 64, "unitId": "provider", "export": "sections", "contract": contract}
+        self.assertTrue(await self.request("prepare", {"imports": {"sections": [{"handle": "sections", "source": source}]}}))
+        self.assertTrue(await self.request("activate", {}))
+        self.replies = [([42], "late success"), (["first"], "done")]
+        self.assertEqual(await self.relay(), WIRE["errors"]["unknown"])
+        self.assertEqual(await self.relay(), "first,done")
+        self.assertTrue(await self.request("close", {}))

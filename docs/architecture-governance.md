@@ -723,6 +723,15 @@ structures to update. A reentrant storage read now has a test that registers
 another owner during enumeration and observes it only on the next query.
 With 32 empty owners the benchmark fell from 1,152 bytes per read to zero.
 
+### A52. Publish the watch close reason when detaching its Host
+
+The catalog already detaches the subscription from its Host exactly once,
+under the Host lock. Publishing the terminal reason before that atomic store
+lets any copied handle read the reason, even while the last delivered
+revision is still buffered. The separate private completion channel had no
+waiters and duplicated this transition. The public change stream still
+delivers buffered revisions and closes on that same transition.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -923,6 +932,7 @@ compares its complete wire representation with the original grant.
 | A49 | Complete | Admit the wire type graph once per decode and use its fields for projections. Check custom codecs, pointers, recursive inputs and unchanged destinations on refusal. |
 | A50 | Complete | Share frozen bindings through Host catalog selection, preparation and Use acquisition. Check nested mutation isolation, exact provider identity and the two-Point acquisition benchmark. |
 | A51 | Complete | Publish one ordered registration per owner batch. Exercise reentrant storage reads, sealed and full registrations, stable IDs and partial read failures. |
+| A52 | Complete | Delete the extra watch completion channel. Check the overflow reason before and after draining, the exact buffered revision, copied handles and subscription capacity. |
 
 ## Verification log
 

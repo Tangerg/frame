@@ -24,10 +24,8 @@ type catalogWatch struct {
 	host      atomic.Pointer[hostState]
 	contracts []ContractRef
 	changes   chan Change
-	// reason is written once before ended and changes close, so a reader that
-	// observes the closed stream also observes why it ended.
+	// Detaching the host publishes the final reason to all copied handles.
 	reason   error
-	ended    chan struct{}
 	stop     func() bool
 	resource frame.ResourceHandle
 }
@@ -54,7 +52,7 @@ func (h *hostState) Watch(ctx context.Context, points ...ContractRef) (Snapshot,
 		if err != nil {
 			return err
 		}
-		watch = &catalogWatch{contracts: slices.Clone(points), changes: make(chan Change, h.limits.WatchBuffer), ended: make(chan struct{})}
+		watch = &catalogWatch{contracts: slices.Clone(points), changes: make(chan Change, h.limits.WatchBuffer)}
 		watch.host.Store(h)
 		resource, err := h.lifetime.Own(frame.Resource{
 			Name:   watchResourceName,
@@ -110,12 +108,10 @@ func (w Watch) Err() error {
 	if w.subscription == nil {
 		return frame.ErrInvalid
 	}
-	select {
-	case <-w.subscription.ended:
-		return w.subscription.reason
-	default:
+	if w.subscription.host.Load() != nil {
 		return nil
 	}
+	return w.subscription.reason
 }
 
 func (w *catalogWatch) close(err error) {
@@ -137,22 +133,21 @@ func (w *catalogWatch) deliverLocked(change Change) {
 	}
 }
 
-// closeLocked keeps changes already delivered; the reason follows them.
+// Buffered revisions remain readable after the subscription ends.
 func (w *catalogWatch) closeLocked(err error) {
 	host := w.host.Load()
 	if host == nil {
 		return
 	}
+	w.reason = err
 	w.host.Store(nil)
+	close(w.changes)
 	delete(host.catalog.watches, w)
 	if w.stop != nil {
 		w.stop()
 		w.stop = nil
 	}
 	w.contracts = nil
-	w.reason = err
-	close(w.ended)
-	close(w.changes)
 	_ = w.resource.ConfirmReleased(nil)
 	w.resource = frame.ResourceHandle{}
 }

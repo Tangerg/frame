@@ -84,19 +84,30 @@ func TestWatchOverflowRequiresResnapshot(t *testing.T) {
 	if _, err := host.Activate(ctx, source("watch", plugin, "main", "initial", point.Ref())); err != nil {
 		t.Fatal(err)
 	}
-	_, watch, err := host.Watch(ctx, point.Ref())
+	initial, watch, err := host.Watch(ctx, point.Ref())
 	if err != nil {
 		t.Fatal(err)
+	}
+	revision, err := initial.Revision(point.Ref())
+	if err != nil || watch.Err() != nil {
+		t.Fatalf("opening watch: revision=%d, err=%v, watch=%v", revision, err, watch.Err())
 	}
 	for _, name := range []string{"one", "two"} {
 		if _, err := host.Publish(ctx, name, preparePublication(t, host, setup.InstanceID(), framehost.Contribute(name, point, name, name))); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for range watch.Changes() {
+	if err := watch.Err(); !errors.Is(err, framehost.ErrResyncRequired) {
+		t.Fatalf("overflow reason unavailable before draining: %v", err)
+	}
+	watch.Close()
+	if change, open := <-watch.Changes(); !open || change.Contract != point.Ref() || change.Revision != revision+1 {
+		t.Fatalf("buffered revision lost on overflow: %+v, open=%v", change, open)
+	}
+	if _, open := <-watch.Changes(); open {
+		t.Fatal("overflow did not close the stream")
 	}
 	if err := watch.Err(); !errors.Is(err, framehost.ErrResyncRequired) {
 		t.Fatalf("revision gap silently dropped: %v", err)
 	}
-	watch.Close()
 }

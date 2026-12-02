@@ -8,7 +8,16 @@ import (
 	"github.com/Tangerg/frame/value"
 )
 
-const realmReceiptSchema = `CREATE TABLE frame_realm_receipts(operation_id TEXT PRIMARY KEY,request_digest TEXT NOT NULL,reserved_bytes INTEGER NOT NULL CHECK(reserved_bytes>0),receipt BLOB,history_bytes INTEGER GENERATED ALWAYS AS (length(CAST(operation_id AS BLOB))+length(CAST(request_digest AS BLOB))+CASE WHEN receipt IS NULL THEN reserved_bytes ELSE length(receipt) END) VIRTUAL,CHECK(receipt IS NULL OR length(receipt)<=reserved_bytes));`
+const realmReceiptSchema = `CREATE TABLE frame_realm_receipts (
+  operation_id TEXT PRIMARY KEY,
+  request_digest TEXT NOT NULL,
+  reserved_bytes INTEGER NOT NULL CHECK(reserved_bytes>0),
+  receipt BLOB,
+  history_bytes INTEGER GENERATED ALWAYS AS (
+    length(CAST(operation_id AS BLOB))+length(CAST(request_digest AS BLOB))+CASE WHEN receipt IS NULL THEN reserved_bytes ELSE length(receipt) END
+  ) VIRTUAL,
+  CHECK(receipt IS NULL OR length(receipt)<=reserved_bytes)
+);`
 
 // A reservation admits the largest possible reply before an operation can act.
 // The row owns both pending capacity and the eventual reply, so completion never

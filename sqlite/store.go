@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
@@ -113,19 +114,86 @@ func wireMember[T any](goName string) string {
 }
 
 var schema = `
-CREATE TABLE frame_meta (singleton INTEGER PRIMARY KEY CHECK(singleton=1),store_id TEXT NOT NULL,schema_digest TEXT NOT NULL,epoch INTEGER NOT NULL CHECK(epoch>0));
-CREATE TABLE frame_owners (id TEXT PRIMARY KEY,next_sequence INTEGER NOT NULL DEFAULT 0,compacted_through INTEGER NOT NULL DEFAULT 0 CHECK(compacted_through<=next_sequence));
-CREATE TABLE frame_submissions (owner_id TEXT NOT NULL REFERENCES frame_owners(id),sequence INTEGER NOT NULL,digest TEXT NOT NULL,request BLOB NOT NULL,state TEXT NOT NULL CHECK(state IN ('` + string(submissionPrepared) + `','` + string(submissionCommitted) + `','` + string(submissionNotCommitted) + `','` + string(submissionCommittedSynchronized) + `','` + string(submissionNotCommittedSynchronized) + `')),evidence BLOB,CHECK(state IN ('` + string(submissionCommitted) + `','` + string(submissionCommittedSynchronized) + `') OR evidence IS NULL),PRIMARY KEY(owner_id,sequence));
-CREATE TABLE frame_evidence_references (owner_id TEXT NOT NULL,sequence INTEGER NOT NULL,holder TEXT NOT NULL,PRIMARY KEY(owner_id,sequence,holder),FOREIGN KEY(owner_id,sequence) REFERENCES frame_submissions(owner_id,sequence));
-CREATE TABLE frame_attempts (id TEXT PRIMARY KEY,request BLOB NOT NULL,request_digest TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('` + string(AttemptApproved) + `','` + string(AttemptHandoff) + `','` + string(AttemptReleased) + `')),proof BLOB);
+CREATE TABLE frame_meta (
+  singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+  store_id TEXT NOT NULL,
+  schema_digest TEXT NOT NULL,
+  epoch INTEGER NOT NULL CHECK(epoch>0)
+);
+CREATE TABLE frame_owners (
+  id TEXT PRIMARY KEY,
+  next_sequence INTEGER NOT NULL DEFAULT 0,
+  compacted_through INTEGER NOT NULL DEFAULT 0 CHECK(compacted_through<=next_sequence)
+);
+CREATE TABLE frame_submissions (
+  owner_id TEXT NOT NULL REFERENCES frame_owners(id),
+  sequence INTEGER NOT NULL,
+  digest TEXT NOT NULL,
+  request BLOB NOT NULL,
+  state TEXT NOT NULL CHECK(state IN (` + sqlStrings(submissionPrepared, submissionCommitted, submissionNotCommitted, submissionCommittedSynchronized, submissionNotCommittedSynchronized) + `)),
+  evidence BLOB,
+  CHECK(state IN (` + sqlStrings(submissionCommitted, submissionCommittedSynchronized) + `) OR evidence IS NULL),
+  PRIMARY KEY(owner_id,sequence)
+);
+CREATE TABLE frame_evidence_references (
+  owner_id TEXT NOT NULL,
+  sequence INTEGER NOT NULL,
+  holder TEXT NOT NULL,
+  PRIMARY KEY(owner_id,sequence,holder),
+  FOREIGN KEY(owner_id,sequence) REFERENCES frame_submissions(owner_id,sequence)
+);
+CREATE TABLE frame_attempts (
+  id TEXT PRIMARY KEY,
+  request BLOB NOT NULL,
+  request_digest TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN (` + sqlStrings(AttemptApproved, AttemptHandoff, AttemptReleased) + `)),
+  proof BLOB
+);
 CREATE INDEX frame_attempts_by_state ON frame_attempts(state,id);
-CREATE TABLE frame_installations (id TEXT PRIMARY KEY,record BLOB NOT NULL);
-CREATE TABLE frame_use_approvals (id TEXT PRIMARY KEY,request BLOB NOT NULL,execution_id TEXT GENERATED ALWAYS AS (json_extract(CAST(request AS TEXT),'` + useExecutionPath + `')) VIRTUAL,request_digest TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('` + string(useApproved) + `','` + string(useReleased) + `')),proof BLOB);
+CREATE TABLE frame_installations (
+  id TEXT PRIMARY KEY,
+  record BLOB NOT NULL
+);
+CREATE TABLE frame_use_approvals (
+  id TEXT PRIMARY KEY,
+  request BLOB NOT NULL,
+  execution_id TEXT GENERATED ALWAYS AS (json_extract(CAST(request AS TEXT),'` + useExecutionPath + `')) VIRTUAL,
+  request_digest TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN (` + sqlStrings(useApproved, useReleased) + `)),
+  proof BLOB
+);
 CREATE INDEX frame_use_approvals_by_state ON frame_use_approvals(state,id);
 CREATE INDEX frame_uses_by_execution ON frame_use_approvals(execution_id,id);
-CREATE TABLE frame_realms (id TEXT NOT NULL,epoch TEXT NOT NULL,operation_id TEXT NOT NULL UNIQUE,resume_verifier TEXT NOT NULL,destroyed INTEGER NOT NULL DEFAULT 0 CHECK(destroyed IN (0,1)),history_bytes INTEGER GENERATED ALWAYS AS (length(CAST(id AS BLOB))+length(CAST(epoch AS BLOB))+length(CAST(operation_id AS BLOB))+length(CAST(resume_verifier AS BLOB))) VIRTUAL,PRIMARY KEY(id,epoch));
-CREATE TABLE frame_exit_proofs (attempt_id TEXT NOT NULL REFERENCES frame_attempts(id),scope TEXT NOT NULL,proof_id TEXT NOT NULL,evidence BLOB NOT NULL,PRIMARY KEY(attempt_id,proof_id),UNIQUE(attempt_id,scope));
+CREATE TABLE frame_realms (
+  id TEXT NOT NULL,
+  epoch TEXT NOT NULL,
+  operation_id TEXT NOT NULL UNIQUE,
+  resume_verifier TEXT NOT NULL,
+  destroyed INTEGER NOT NULL DEFAULT 0 CHECK(destroyed IN (0,1)),
+  history_bytes INTEGER GENERATED ALWAYS AS (
+    length(CAST(id AS BLOB))+length(CAST(epoch AS BLOB))+length(CAST(operation_id AS BLOB))+length(CAST(resume_verifier AS BLOB))
+  ) VIRTUAL,
+  PRIMARY KEY(id,epoch)
+);
+CREATE TABLE frame_exit_proofs (
+  attempt_id TEXT NOT NULL REFERENCES frame_attempts(id),
+  scope TEXT NOT NULL,
+  proof_id TEXT NOT NULL,
+  evidence BLOB NOT NULL,
+  PRIMARY KEY(attempt_id,proof_id),
+  UNIQUE(attempt_id,scope)
+);
 ` + realmReceiptSchema
+
+// sqlStrings renders closed state values as an SQL list; the values are
+// package constants, never caller input.
+func sqlStrings[T ~string](values ...T) string {
+	quoted := make([]string, len(values))
+	for i, value := range values {
+		quoted[i] = "'" + string(value) + "'"
+	}
+	return strings.Join(quoted, ",")
+}
 
 func schemaShape(ctx context.Context, statements []string) (framevalue.Digest, error) {
 	database, err := openDatabase(memoryDatabase)

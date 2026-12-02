@@ -8,7 +8,7 @@ formats, packed consumers, and persisted state. The
 This record tracks decisions, evidence and work still open.
 The second round starts at the verified first-round candidate `9ff8c4a`.
 It uses that candidate's persisted formats and public contracts as its baseline.
-The third round starts at `6981303` and follows the same contracts.
+The third round uses `6981303` as its stored-data and public-contract baseline.
 
 ## Module dependencies
 
@@ -71,6 +71,7 @@ flowchart TD
 | Local child, remote conversation, browser Realm, Wasm guest | Original runner, transferred session, original document/supervisor, or guest runtime respectively | Journal and exit receipts, session shutdown, Realm proof, durable attempt state |
 | Artifact bytes and publisher decision | Verified content Store and application trust callback | Immutable manifest, pinned release digest, read lease |
 | Durable approvals, commits and references | Original Store transaction and business owner | Settlement, receipt, recovery barrier, read model, compaction watermark |
+| Document source revision | Original file setup owns the root and its admitted reader hashes the bytes | `DocumentRef` in the workbench, queued task and conversion |
 | Document and buildcheck results | Document task and publication owners; build engine's captured revision | Task view, downloadable receipt, patch and diagnostics |
 | Preview connection and borrow | Original preview connection, session and Runtime Use | Snapshot reply, cleanup operation ID, rendered preview |
 | Project reload and converter update | Original `framedev` reload operation and document application update | Development JSON events and workbench status |
@@ -314,8 +315,8 @@ the same file method and have been removed.
 The Go source scan covered 34 packages and 132 direct module edges shared by
 macOS arm64, Linux amd64 and Windows amd64. The direct static import scans of
 the SDK and browser application TypeScript sources and the Python package
-found no cycles. Go compilation and the architecture import test enforce
-cyclic and disallowed Go dependencies in the standard gate.
+found no cycles. Go compilation rejects package cycles. The architecture
+import test rejects dependency edges outside the recorded owner boundaries.
 
 A single line reader for Frame, MCP and Runner was considered during the
 transport review. Frame's process peer admits a smaller negotiated ceiling
@@ -329,6 +330,20 @@ the original Browser Bridge session, mTLS credentials to Remote target
 admission and publisher verification to the distribution Store. The
 workbench and developer command continue to read execution and settlement
 evidence through the existing retirement view.
+
+## Third-round scan
+
+The active Go graph still has 34 packages and 132 direct module edges on the
+three supported build targets checked earlier. The changes concentrate on
+behavior within existing owners and use the current import checks.
+
+| Boundary reviewed | Verified ownership |
+| --- | --- |
+| Host graph construction and restoration | Declaration planning selects providers and records reads. The exact binding validates frozen edges and supplies preparation order. |
+| SQLite installation ledger | The original transaction validates and advances each settlement. Stored states, recovery and compaction retain their existing evidence. |
+| Browser protocol and SDK | The Go control problem defines whether its response establishes refusal. The generator supplies the browser SDK with that fact. The Realm still owns pending work and revalidation. |
+| Document workbench and native author | The enabled file setup owns the original source root. Reference capture, exact revision reads and the project scaffold share the bounded reader. |
+| OS authority and release diagnostics | Platform rules acquire the original authority. Its database owner drains operations and closes the handle. Publication and process exit keep their own owners and diagnostics. |
 
 ## Work queue
 
@@ -446,3 +461,25 @@ evidence through the existing retirement view.
   command reopened that Store and read the completed task.
 - A clean lockfile install reported zero advisories in `npm audit`. The
   Go vulnerability scan also reported zero findings.
+
+## Third-round candidate verification
+
+- `go generate ./...` left the committed tree clean at `2e0fa34`. The SDK
+  refusal list now changes with the Go control problem definitions.
+- `make check` passed on macOS arm64 with Go race, vet and lint, 479 SDK
+  tests, the workspace suites, both installed tarball consumers, 28 Python
+  wheel tests, real Go/Python interoperability and the managed Python reload.
+  The Go vulnerability scan and `npm audit` each reported zero findings.
+- Both branches opened the same temporary SQLite store. The `6981303`
+  document command and the candidate each completed a task queued by the
+  other. Both directions preserved the task definition, binding and
+  submission identity and returned the same completed result.
+- The independent Go module consumer installed committed `2e0fa34` and ran
+  the external host and both native author projects. Its managed Go run
+  also observed the original execution after recovery across a restart.
+- `make example` passed the tagged Go/Node suite, the packed Node reload
+  and both independent packed-author development workflows in Chromium.
+  The separate browser workflow ran seven real Chromium scenarios,
+  including lost proof acknowledgement, Host exit and authenticated publication.
+- Linux amd64 and Windows amd64 cross-builds passed. Native execution
+  checks for those platforms remain in their CI jobs.

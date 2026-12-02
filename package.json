@@ -16,8 +16,8 @@
     "test": "npm run build && vitest run sdk --pool forks --execArgv=--expose-gc --maxWorkers=2 && npm run test:unit --workspaces --if-present",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run check:pack",
     "check:pack": "node --test scripts/check-pack.test.mjs && node scripts/check-pack.mjs",
-    "lint": "oxlint --deny-warnings sdk/src examples/authoring/browser/src examples/authoring/development examples/authoring/image/src examples/document/web/src scripts",
-    "format:check": "prettier --check \"sdk/src/**/*.{ts,tsx}\" \"scripts/*.mjs\" \"examples/authoring/development/*.{mjs,ts}\" \"examples/authoring/image/src/*.ts\""
+    "lint": "oxlint --deny-warnings sdk/src examples/authoring/development examples/authoring/image/src scripts && npm run lint --workspaces --if-present",
+    "format:check": "prettier --check \"sdk/src/**/*.{ts,tsx}\" \"scripts/*.mjs\" \"examples/authoring/development/*.{mjs,ts}\" \"examples/authoring/image/src/*.ts\" && npm run format:check --workspaces --if-present"
   },
   "devDependencies": {
     "@types/node": "26.6.5",

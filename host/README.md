@@ -96,8 +96,8 @@ that policy; notification channels cannot authorize another attempt.
 `ExecutionProtection.ApproveUse` returns the original `CommitState` and an error
 separately. `NotCommitted` creates no durable settlement obligation; an ordinary
 refusal does not fence admission. `Committed` still requires settlement when an
-error prevents publication. An indeterminate or invalid conclusion, panic or
-Goexit requires recovery and settlement of that same original approval. The Host
+error prevents publication. An indeterminate or invalid conclusion or a panic
+requires recovery and settlement of that same original approval. The Host
 never retries approval or invents its outcome from an error category.
 
 `Use.Lifetime().CloseOutcome()` reads physical exit evidence from the original
@@ -196,7 +196,7 @@ installation is unused.
 Setup copies share one private call. Typed slot bindings and returned exports
 feed its complete result; the author convenience wrapper owns no separate
 staging lifetime. One seal ends both export staging and activation registration,
-including error, panic and Goexit. Whole-result validation rejects duplicate
+including error and panic. Whole-result validation rejects duplicate
 exports before activation or publication. Host membership remains a separate
 admission check; sealing itself needs only the call's lock.
 

@@ -138,9 +138,9 @@ submission evidence, not a plugin's business receipt. Actual business results st
 with their original owner. An optional synchronization callback updates the local
 authority after a confirmed commit and before admission reopens. Its failure
 preserves the committed conclusion and raises the recovery barrier.
-These obligations also survive `runtime.Goexit`: an entered mutation settles its
-original rolled-back intent before admission returns, and an interrupted
-post-commit synchronization keeps admission fenced until the owner restores it.
+These obligations also survive a panic: an entered mutation settles its original
+rolled-back intent before admission returns, and an interrupted post-commit
+synchronization keeps admission fenced until the owner restores it.
 
 `framehost.Committed` and `framehost.NotCommitted` are terminal. Repeating the same identity returns its
 original conclusion; changing its request is a conflict. Context cancellation is
@@ -226,7 +226,7 @@ authorizes recreating an old identity.
 
 Installation control receipts have no external recovery holder. The installation
 call owns its private intent from preparation onward and concludes it on every
-exit, including cancellation before mutation, panic and `runtime.Goexit`. A
+exit, including cancellation before mutation and panic. A
 rejected intent releases capacity only after its original submission has settled
 and synchronized; an unresolved or committed receipt remains available for its
 original recovery and confirmation. This cleanup never infers rejection for a

@@ -55,7 +55,7 @@ func (s *storeAuthority) CommitInstallation(ctx context.Context, change framehos
 }
 
 // The installation call owns its private intent even before mutation enters.
-// Every unsuccessful return, panic and Goexit must conclude that same intent.
+// Every unsuccessful return and panic must conclude that same intent.
 type installationCommit struct {
 	owner   Owner
 	id      SubmissionID

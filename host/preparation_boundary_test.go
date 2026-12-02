@@ -25,13 +25,6 @@ type panickingMetadataDecoder struct{ value.JSON }
 
 func (*panickingMetadataDecoder) UnmarshalJSON([]byte) error { panic(metadataFailure) }
 
-type exitingMetadataEncoder struct{ value.JSON }
-
-func (exitingMetadataEncoder) MarshalJSON() ([]byte, error) {
-	runtime.Goexit()
-	return nil, nil
-}
-
 func TestMetadataCallbacksConcludeOriginalPreparation(t *testing.T) {
 	encoded, err := value.ParseJSON([]byte(`"metadata"`))
 	if err != nil {
@@ -42,9 +35,6 @@ func TestMetadataCallbacksConcludeOriginalPreparation(t *testing.T) {
 	})
 	t.Run("decoder panic", func(t *testing.T) {
 		testMetadataPreparationFailure(t, panickingMetadataDecoder{encoded}, metadataFailure)
-	})
-	t.Run("encoder goexit", func(t *testing.T) {
-		testMetadataPreparationFailure(t, exitingMetadataEncoder{encoded}, nil)
 	})
 }
 
@@ -80,7 +70,7 @@ func testMetadataPreparationFailure[M any](t *testing.T, metadata M, cause error
 		},
 	})
 	_, err := host.Activate(testContext(t), source("provider", plugin, "main", "member", point.Ref()))
-	if err == nil || errors.Is(err, context.DeadlineExceeded) || cause != nil && !errors.Is(err, cause) {
+	if !errors.Is(err, cause) {
 		t.Fatalf("metadata callback lost original preparation result: %v", err)
 	}
 	if err := host.WaitRetired(testContext(t), "provider"); err != nil {
@@ -169,37 +159,5 @@ func TestScopeFencedDuringSetupRefusesMetadataCallback(t *testing.T) {
 	use, err := host.AcquireUnit(testContext(t), framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: grant})
 	if use.Valid() || err == nil || encodes.Load() != 0 {
 		t.Fatalf("fenced preparation ran metadata code: use=%v, encodes=%d, error=%v", use, encodes.Load(), err)
-	}
-}
-
-type exitingPanicDiagnostic struct{ formatted *atomic.Int64 }
-
-func (p exitingPanicDiagnostic) String() string {
-	p.formatted.Add(1)
-	runtime.Goexit()
-	return ""
-}
-
-func TestPreparationPanicCannotExecuteItsDiagnosticPayload(t *testing.T) {
-	host := testHost(t, framehost.Config{})
-	var formatted, cleanups atomic.Int64
-	plugin := installNative(t, host, "provider", framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
-		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-			if _, err := setup.Cleanup("original provider", func() error { cleanups.Add(1); return nil }); err != nil {
-				return nil, err
-			}
-			panic(exitingPanicDiagnostic{formatted: &formatted})
-		},
-	})
-	_, err := host.ActivateUnit(testContext(t), "", framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"})
-	if err == nil || errors.Is(err, context.DeadlineExceeded) || formatted.Load() != 0 {
-		t.Fatalf("panic diagnostic escaped original preparation: formatted=%d, error=%v", formatted.Load(), err)
-	}
-	if err := host.WaitRetired(testContext(t), "provider"); err != nil {
-		t.Fatal(err)
-	}
-	if cleanups.Load() != 1 {
-		t.Fatalf("diagnostic interrupted original retirement: %d", cleanups.Load())
 	}
 }

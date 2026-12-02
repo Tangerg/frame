@@ -367,8 +367,8 @@ func (p *peer) respond(ctx context.Context, cancel context.CancelFunc, request i
 	defer p.workers.Done()
 	defer cancel()
 	var reply any = failureMessage{ID: request.id, Error: unknownProblem()}
-	// Handler and diagnostic methods may panic or call Goexit. Only a fully
-	// classified reply replaces the default; completion invokes neither again.
+	// A handler panic still answers the original request with an unknown
+	// outcome, so its call slot is released.
 	defer func() {
 		_ = recover()
 		p.mu.Lock()

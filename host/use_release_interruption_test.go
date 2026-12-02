@@ -30,26 +30,13 @@ func (p *interruptedUseRelease) SettleUse(context.Context, string, frame.Release
 	return nil
 }
 
-func TestUseReleaseGoexitPreservesUnsettledProtection(t *testing.T) {
-	protection := &interruptedUseRelease{release: func() error { runtime.Goexit(); return nil }}
-	testInterruptedUseRelease(t, protection, nil)
-}
-
-func TestUseReleasePanicPreservesOriginalCause(t *testing.T) {
+func TestUseReleasePanicPreservesUnsettledProtection(t *testing.T) {
 	cause := errors.New("original release failure")
 	protection := &interruptedUseRelease{release: func() error { panic(cause) }}
-	testInterruptedUseRelease(t, protection, cause)
-}
-
-func testInterruptedUseRelease(t *testing.T, protection *interruptedUseRelease, cause error) {
-	t.Helper()
 	host, owner, use := acquireProtectedUse(t, protection)
 	outcome, err := use.Close(testContext(t))
-	if outcome.Released || err == nil || errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("interrupted release lost its settlement conclusion: %+v, %v", outcome, err)
-	}
-	if cause != nil && !errors.Is(err, cause) {
-		t.Fatalf("interrupted release lost its original cause: %v", err)
+	if outcome.Released || !errors.Is(err, cause) {
+		t.Fatalf("interrupted release lost its settlement conclusion or cause: %+v, %v", outcome, err)
 	}
 	if err := host.Admission().RecoveryError(); !errors.Is(err, framehost.ErrRecoveryRequired) {
 		t.Fatalf("interrupted durable release left admission open: %v", err)

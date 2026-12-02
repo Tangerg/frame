@@ -210,8 +210,8 @@ confirmed completion or a newly recorded failure.
 Event routes derive distinct participants from the original sender and receiver
 Uses. A shared borrow reserves one resource and one delivery interval. A delivery
 pairs each original Use with its actual Work, checking both before and after the
-application callback; a composed context is only a notification. Refused entry,
-panic and Goexit release the delivery's own intervals without changing another
+application callback; a composed context is only a notification. Refused entry
+and panic release the delivery's own intervals without changing another
 caller's capacity or replacing the route.
 
 The SDK's `Lifetime` owns resource acquisition as well as release. Creators
@@ -303,8 +303,8 @@ The original interruption still propagates; missing acknowledgement cannot prove
 that a durable change did not occur.
 
 An interrupted business retention read or restoration callback also establishes
-that barrier before admission is released. Panic and Goexit propagate to their
-original caller; only a completed restoration can reopen admission.
+that barrier before admission is released. A panic propagates to its original
+caller; only a completed restoration can reopen admission.
 
 The Host retains that original transition's request and admitted scope revision
 until restoration projects its durable conclusion. Recovering a committed enable
@@ -521,7 +521,7 @@ Every Setup handle refers to the original private call. Typed slot bindings and
 returned exports contribute to that same call's result; the author convenience
 wrapper allocates no separate staging owner. One seal closes export staging and
 activation registration together and drops their mutable references, including
-error, panic and Goexit. It uses the call's lock independently of Host membership.
+on error and panic. It uses the call's lock independently of Host membership.
 A retained or replaced public handle cannot redirect that conclusion. Complete
 export validation rejects duplicate names across both inputs before activation
 or publication.
@@ -555,15 +555,18 @@ callback closes every copy before finishing the original work; an independently
 open Use cannot prolong an expired Access.
 
 Setup, activation, metadata codecs and driver export validation share the original
-preparation's failure boundary, including panic and `runtime.Goexit`. Failed
-preparation retires its own resources and never publishes partial exports.
-Resource cleanup that exits without returning settles
-as unconfirmed; only an original ResourceHandle proof can then establish release.
-Cancellation callbacks are joined separately so one Goexit cannot abandon the
-remaining cancellations or the original retirement.
+preparation's failure boundary, including panic. Failed preparation retires its
+own resources and never publishes partial exports. Resource cleanup that panics
+settles as unconfirmed; only an original ResourceHandle proof can then establish
+release. A panicking cancellation callback cannot abandon the remaining
+cancellations or the original retirement.
 
-A protected Use keeps its original settlement when `SettleUse` panics or exits
-without returning. The failure fences admission and is reported to the waiting
+Frame recovers plugin panics at these boundaries because a host such as net/http
+keeps running after one. It does not defend against `runtime.Goexit` or against
+diagnostic methods that panic: both are programming errors of trusted code.
+
+A protected Use keeps its original settlement when `SettleUse` panics or fails.
+The failure fences admission and is reported to the waiting
 close. Only a later explicit `Use.Close` or `Host.Close` requests another settlement
 attempt; enclosing resource cleanup only joins the original attempt. A failure
 that first occurs during one Close cannot make that same Close silently retry.
@@ -606,9 +609,6 @@ then inspect `causes.Err()` after observing the original close. The Lifetime is
 the only writer. Concurrent observers share its current local capability.
 An error raised by a local callback panic remains in that original cause chain;
 bounded terminal diagnostics do not replace its inspectable identity.
-Formatting those diagnostics is joined separately because an Error method may
-itself call Goexit. An interrupted projection cannot change the original cleanup
-conclusion or discard a ResourceHandle's release proof.
 Use retirement retains its one original observation through durable settlement
 and reference release; a retry after physical exit cannot create an empty
 replacement observation. It drops that retention at full retirement. A scoped

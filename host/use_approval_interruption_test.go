@@ -3,7 +3,6 @@ package host_test
 import (
 	"context"
 	"errors"
-	"runtime"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -90,7 +89,7 @@ func TestUseApprovalConclusionOwnsSettlement(t *testing.T) {
 }
 
 func TestInterruptedUseApprovalKeepsOriginalSettlement(t *testing.T) {
-	for _, interruption := range []string{"error", "panic", "goexit"} {
+	for _, interruption := range []string{"error", "panic"} {
 		t.Run(interruption, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				approvalFailure := errors.New("original approval acknowledgement lost")
@@ -100,11 +99,8 @@ func TestInterruptedUseApprovalKeepsOriginalSettlement(t *testing.T) {
 					failure:  settlementFailure,
 					releases: make(chan recordedUseRelease, 3),
 					approve: func() (framehost.CommitState, error) {
-						switch interruption {
-						case "panic":
+						if interruption == "panic" {
 							panic(approvalFailure)
-						case "goexit":
-							runtime.Goexit()
 						}
 						return framehost.CommitIndeterminate, approvalFailure
 					},

@@ -164,7 +164,7 @@ func (o Owner) commit(ctx context.Context, id SubmissionID, request []byte, muta
 	return o.synchronize(attempt.settlement, synchronize, confirm)
 }
 
-// execute runs the mutation once. A panic or Goexit inside it still settles
+// execute runs the mutation once. A panic inside it still settles
 // the original submission before the interruption propagates.
 func (m *submissionMutation) execute(ctx context.Context, mutate func(context.Context, Executor) ([]byte, error)) error {
 	returned := false

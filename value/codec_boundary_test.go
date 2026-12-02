@@ -5,7 +5,6 @@ import (
 	json "encoding/json/v2"
 	"errors"
 	"reflect"
-	"runtime"
 	"testing"
 
 	"github.com/Tangerg/frame/value"
@@ -176,32 +175,6 @@ func TestEnumConstructionRejectsInvalidDeclarations(t *testing.T) {
 	t.Run("empty published enum", rejectLossyType[emptyPhase])
 	if err := value.ValidateType(reflect.TypeFor[panickingPhase]()); !errors.Is(err, errBoundaryCodec) {
 		t.Fatalf("enum declaration panic lost its original cause: %v", err)
-	}
-}
-
-type exitingDiagnostic struct{}
-
-func (exitingDiagnostic) Error() string {
-	runtime.Goexit()
-	return ""
-}
-
-type failingModel struct{ boundaryCodec }
-
-func (failingModel) JSONSchemaModel() any { panic(exitingDiagnostic{}) }
-
-func TestEncodingModelFailureDoesNotInvokePanicDiagnostics(t *testing.T) {
-	done := make(chan struct{})
-	var returned bool
-	var failure error
-	go func() {
-		defer close(done)
-		_, failure = value.EncodingModel(reflect.TypeFor[failingModel]())
-		returned = true
-	}()
-	<-done
-	if !returned || !errors.Is(failure, exitingDiagnostic{}) {
-		t.Fatal("formatting the panic diagnostic interrupted declaration failure")
 	}
 }
 

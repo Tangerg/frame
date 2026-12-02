@@ -103,7 +103,7 @@ func (b *Bridge) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 	projectionHeld = false
 	b.mu.Unlock()
 	// The original entry owns non-delivery before storage can commit. This
-	// barrier also opens on panic or Goexit, so retirement cannot lose its owner.
+	// barrier also opens on panic, so retirement cannot lose its owner.
 	approvalErr := func() error {
 		defer close(entry.approvalDone)
 		state, err := b.config.Store.RecordAttempt(ctx, attempt)

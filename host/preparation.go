@@ -2,7 +2,6 @@ package host
 
 import (
 	"context"
-	"errors"
 
 	"github.com/Tangerg/frame"
 )
@@ -79,19 +78,17 @@ func (p *unitPreparation) complete(failure error) {
 	close(p.done)
 }
 
+// Codecs and driver validation share the original preparation's panic boundary
+// before anything becomes visible.
 func (i *unitInstance) prepare() {
-	err := errors.New("host: preparation exited without returning")
-	// Codecs and driver validation share the original preparation's failure
-	// boundary, including panic and Goexit, before anything becomes visible.
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			err = frame.CallbackPanicError("preparation", recovered)
-		}
-		if err != nil {
-			i.failPreparation(err)
+			i.failPreparation(frame.CallbackPanicError("preparation", recovered))
 		}
 	}()
-	err = i.prepareUnit()
+	if err := i.prepareUnit(); err != nil {
+		i.failPreparation(err)
+	}
 }
 
 func (i *unitInstance) prepareUnit() error {

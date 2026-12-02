@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/Tangerg/frame"
@@ -219,88 +218,76 @@ func TestRejectedInstallationReclaimsItsPrivateSubmissionCapacity(t *testing.T) 
 }
 
 func TestInterruptedInstallationProjectionReleasesReceiptBeforeHostRecovery(t *testing.T) {
-	for _, interruption := range []string{"panic", "goexit"} {
-		t.Run(interruption, func(t *testing.T) {
-			admission := framehost.NewAdmission()
-			config := testConfig(filepath.Join(t.TempDir(), "private-receipts.db"), admission)
-			config.MaxSubmissionsPerOwner = 1
-			cause := errors.New("installation projection panicked")
-			interrupts := true
-			config.Owners[0].ProjectInstallation = func(context.Context, Executor, framehost.InstallationChange) error {
-				if interrupts {
-					if interruption == "goexit" {
-						runtime.Goexit()
-					}
-					panic(cause)
-				}
-				return nil
-			}
-			store, err := Open(t.Context(), config)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
-			host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer host.Close(context.Background())
-			plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash(nil)})
-			if err != nil {
-				t.Fatal(err)
-			}
-			installation := framehost.InstallationConfig{ID: "example", Plugin: plugin}
-			for range 3 {
-				finished := make(chan any, 1)
-				returned := false
-				go func() {
-					defer func() { finished <- recover() }()
-					_, _ = host.Install(t.Context(), installation)
-					returned = true
-				}()
-				recovered := <-finished
-				if returned {
-					t.Fatal("interrupted installation returned normally")
-				}
-				if interruption == "panic" {
-					failure, ok := recovered.(error)
-					if !ok || !errors.Is(failure, cause) {
-						t.Fatalf("projection panic lost its original cause: %v", recovered)
-					}
-				} else if recovered != nil {
-					t.Fatalf("Goexit acquired an unrelated panic: %v", recovered)
-				}
-				records, err := store.Installations(t.Context())
-				if err != nil || len(records) != 0 {
-					t.Fatalf("rolled-back projection retained installation facts: records=%v error=%v", records, err)
-				}
-				var receipts int
-				if err := store.Read(t.Context(), func(reader Reader) error {
-					return reader.QueryRowContext(t.Context(), `SELECT count(*) FROM frame_submissions WHERE owner_id=?`, store.control.id).Scan(&receipts)
-				}); err != nil || receipts != 0 {
-					t.Fatalf("settled interruption retained its private receipt before recovery: count=%d error=%v", receipts, err)
-				}
-				if !errors.Is(admission.RecoveryError(), framehost.ErrRecoveryRequired) {
-					t.Fatalf("interrupted Host boundary remained open: %v", admission.RecoveryError())
-				}
-				// The Host did not observe SQLite's rollback acknowledgement. Restore the
-				// original store's facts before allowing another installation attempt.
-				records, err = store.RecoverInstallations(t.Context())
-				if err != nil || len(records) != 0 {
-					t.Fatalf("recovery changed the original rollback: records=%v error=%v", records, err)
-				}
-				if err := host.Restore(t.Context(), nil); err != nil {
-					t.Fatal(err)
-				}
-				if err := admission.Recover(t.Context(), func() error { return nil }); err != nil {
-					t.Fatal(err)
-				}
-			}
-			interrupts = false
-			if _, err := host.Install(t.Context(), installation); err != nil {
-				t.Fatalf("settled interruption still occupies the private receipt budget: %v", err)
-			}
-		})
+	admission := framehost.NewAdmission()
+	config := testConfig(filepath.Join(t.TempDir(), "private-receipts.db"), admission)
+	config.MaxSubmissionsPerOwner = 1
+	cause := errors.New("installation projection panicked")
+	interrupts := true
+	config.Owners[0].ProjectInstallation = func(context.Context, Executor, framehost.InstallationChange) error {
+		if interrupts {
+			panic(cause)
+		}
+		return nil
+	}
+	store, err := Open(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close(context.Background())
+	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash(nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	installation := framehost.InstallationConfig{ID: "example", Plugin: plugin}
+	for range 3 {
+		finished := make(chan any, 1)
+		returned := false
+		go func() {
+			defer func() { finished <- recover() }()
+			_, _ = host.Install(t.Context(), installation)
+			returned = true
+		}()
+		recovered := <-finished
+		if returned {
+			t.Fatal("interrupted installation returned normally")
+		}
+		if failure, ok := recovered.(error); !ok || !errors.Is(failure, cause) {
+			t.Fatalf("projection panic lost its original cause: %v", recovered)
+		}
+		records, err := store.Installations(t.Context())
+		if err != nil || len(records) != 0 {
+			t.Fatalf("rolled-back projection retained installation facts: records=%v error=%v", records, err)
+		}
+		var receipts int
+		if err := store.Read(t.Context(), func(reader Reader) error {
+			return reader.QueryRowContext(t.Context(), `SELECT count(*) FROM frame_submissions WHERE owner_id=?`, store.control.id).Scan(&receipts)
+		}); err != nil || receipts != 0 {
+			t.Fatalf("settled interruption retained its private receipt before recovery: count=%d error=%v", receipts, err)
+		}
+		if !errors.Is(admission.RecoveryError(), framehost.ErrRecoveryRequired) {
+			t.Fatalf("interrupted Host boundary remained open: %v", admission.RecoveryError())
+		}
+		// The Host did not observe SQLite's rollback acknowledgement. Restore the
+		// original store's facts before allowing another installation attempt.
+		records, err = store.RecoverInstallations(t.Context())
+		if err != nil || len(records) != 0 {
+			t.Fatalf("recovery changed the original rollback: records=%v error=%v", records, err)
+		}
+		if err := host.Restore(t.Context(), nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := admission.Recover(t.Context(), func() error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	interrupts = false
+	if _, err := host.Install(t.Context(), installation); err != nil {
+		t.Fatalf("settled interruption still occupies the private receipt budget: %v", err)
 	}
 }
 

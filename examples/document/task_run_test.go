@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -42,64 +41,52 @@ func installDocumentValidator(t *testing.T, app *document.App, metadata document
 
 func TestInterruptedTaskCanBeSettledAfterItsOriginalRunExits(t *testing.T) {
 	panicCause := errors.New("validator interrupted")
-	for _, interruption := range []struct {
-		name string
-		run  func()
-		want any
-	}{
-		{"panic", func() { panic(panicCause) }, panicCause},
-		{"goexit", runtime.Goexit, nil},
-	} {
-		t.Run(interruption.name, func(t *testing.T) {
-			app, _, ctx := application(t)
-			var calls atomic.Int32
-			installRunValidator(t, app, func(context.Context, document.Converted) ([]document.Diagnostic, error) {
-				calls.Add(1)
-				interruption.run()
-				return nil, nil
-			})
-			const id = "interrupted-task"
-			if _, _, err := app.Queue(ctx, id, "hello.md"); err != nil {
-				t.Fatal(err)
-			}
-			done := make(chan struct{})
-			recovered := make(chan any, 1)
-			go func() {
-				defer close(done)
-				defer func() { recovered <- recover() }()
-				_, _ = app.Run(ctx, id)
-			}()
-			select {
-			case <-done:
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
-			if got := <-recovered; got != interruption.want {
-				t.Fatalf("interruption propagation = %v, want %v", got, interruption.want)
-			}
-			task, err := app.Task(ctx, id)
-			if err != nil || task.State != document.Unsettled || task.RunStatus != document.TaskOutcomeUnknown {
-				t.Fatalf("original execution exit: %+v, %v", task, err)
-			}
-			if _, err := app.Run(ctx, id); !errors.Is(err, document.ErrTaskOutcomeUnknown) || calls.Load() != 1 {
-				t.Fatalf("replayed an unknown outcome: calls=%d, %v", calls.Load(), err)
-			}
-			closing, cancel := context.WithCancel(ctx)
-			cancel()
-			if err := app.Close(closing); !errors.Is(err, frame.ErrUnconfirmedRelease) {
-				t.Fatalf("shutdown discarded pending settlement: %v", err)
-			}
-			if err := app.Cancel(ctx, id); err != nil {
-				t.Fatalf("original run cannot settle after shutdown starts: %v", err)
-			}
-			task, err = app.Task(ctx, id)
-			if err != nil || task.State != document.Cancelled || task.RunStatus != "" {
-				t.Fatalf("explicit cancellation: %+v, %v", task, err)
-			}
-			if err := app.Close(ctx); err != nil {
-				t.Fatal(err)
-			}
-		})
+	app, _, ctx := application(t)
+	var calls atomic.Int32
+	installRunValidator(t, app, func(context.Context, document.Converted) ([]document.Diagnostic, error) {
+		calls.Add(1)
+		panic(panicCause)
+	})
+	const id = "interrupted-task"
+	if _, _, err := app.Queue(ctx, id, "hello.md"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	recovered := make(chan any, 1)
+	go func() {
+		defer close(done)
+		defer func() { recovered <- recover() }()
+		_, _ = app.Run(ctx, id)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if got := <-recovered; got != panicCause {
+		t.Fatalf("interruption propagation = %v, want %v", got, panicCause)
+	}
+	task, err := app.Task(ctx, id)
+	if err != nil || task.State != document.Unsettled || task.RunStatus != document.TaskOutcomeUnknown {
+		t.Fatalf("original execution exit: %+v, %v", task, err)
+	}
+	if _, err := app.Run(ctx, id); !errors.Is(err, document.ErrTaskOutcomeUnknown) || calls.Load() != 1 {
+		t.Fatalf("replayed an unknown outcome: calls=%d, %v", calls.Load(), err)
+	}
+	closing, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := app.Close(closing); !errors.Is(err, frame.ErrUnconfirmedRelease) {
+		t.Fatalf("shutdown discarded pending settlement: %v", err)
+	}
+	if err := app.Cancel(ctx, id); err != nil {
+		t.Fatalf("original run cannot settle after shutdown starts: %v", err)
+	}
+	task, err = app.Task(ctx, id)
+	if err != nil || task.State != document.Cancelled || task.RunStatus != "" {
+		t.Fatalf("explicit cancellation: %+v, %v", task, err)
+	}
+	if err := app.Close(ctx); err != nil {
+		t.Fatal(err)
 	}
 }
 

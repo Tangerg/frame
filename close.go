@@ -2,8 +2,6 @@ package frame
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -196,28 +194,22 @@ func (l *lifetimeRecord) closeResource(entry *resourceEntry) {
 	closeResource := entry.resource.Close
 	ctx := context.WithoutCancel(l.ctx)
 	l.mu.Unlock()
-	state := ResourceUnconfirmed
-	err := errors.New("frame: resource close exited without returning")
-	// Callback exit ends cleanup even without a return value. Release still
-	// requires the original callback's conclusion or a ResourceHandle proof.
-	defer func() {
-		detail := closeFailureDetail(err)
-		l.mu.Lock()
-		entry.cleanup = cleanupFinished
-		l.closing.running--
-		if state == ResourceReleased {
-			entry.released = true
-		}
-		if err != nil {
-			l.recordFailureLocked(entry.resource.Name, detail, err)
-		}
-		if entry.released {
-			l.forgetResourceLocked(entry)
-		}
-		l.signalLocked()
-		l.mu.Unlock()
-	}()
-	state, err = invokeResourceClose(ctx, closeResource)
+	state, err := invokeResourceClose(ctx, closeResource)
+	detail := closeFailureDetail(err)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	entry.cleanup = cleanupFinished
+	l.closing.running--
+	if state == ResourceReleased {
+		entry.released = true
+	}
+	if err != nil {
+		l.recordFailureLocked(entry.resource.Name, detail, err)
+	}
+	if entry.released {
+		l.forgetResourceLocked(entry)
+	}
+	l.signalLocked()
 }
 
 func (l *lifetimeRecord) recordFailureLocked(name, detail string, cause error) {
@@ -328,20 +320,13 @@ func (l *lifetimeRecord) Close(ctx context.Context) (CloseOutcome, error) {
 
 var closeSequence atomic.Uint64
 
-// Error formatting may call back into its resource owner or call Goexit. Its
-// projection cannot hold the state lock or abandon the original close evidence.
+// Callers format outside the state lock: an error's Error method may call back
+// into the resource owner that holds this Lifetime.
 func closeFailureDetail(err error) string {
 	if err == nil {
 		return ""
 	}
-	var detail string
-	if failure := InvokeCallback("close diagnostic", func() error {
-		detail = fmt.Sprint(err)
-		return nil
-	}); failure != nil {
-		detail = failure.Error()
-	}
-	return BoundedDiagnostic(detail)
+	return BoundedDiagnostic(err.Error())
 }
 
 func BoundedDiagnostic(text string) string {

@@ -226,8 +226,8 @@ remain with their own receipts.
 The original execution enters the local cleanup set before attempt persistence.
 `Poll` exposes it only after the transaction confirms approval; local retention
 does not authorize Runtime creation. Resource close, Realm sealing and admission
-cleanup all join the same approval completion barrier, including panic and
-Goexit. A definite refusal releases the local reservation directly. An uncertain
+cleanup all join the same approval completion barrier, including on panic. A
+definite refusal releases the local reservation directly. An uncertain
 approval settles the original complete request through `SettleAttempt`, without
 a separate lookup that guesses which stored request wins. The execution retains
 its original resource and commit conclusion directly, without a registration

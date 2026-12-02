@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -98,101 +97,33 @@ func (f *controlFailure) Error() string {
 func (f *controlFailure) Unwrap() error { return f.cause }
 
 func (f *controlFailure) Is(target error) bool {
-	if target == nil || !reflect.ValueOf(target).Comparable() {
-		return false
-	}
-	for _, category := range receiptFailures {
-		if target == category.err {
-			return slices.Contains(f.codes, category.code)
-		}
-	}
-	return false
+	index := slices.IndexFunc(receiptFailures, func(category failureCategory) bool { return category.err == target })
+	return index >= 0 && slices.Contains(f.codes, receiptFailures[index].code)
 }
 
 func unknownControlFailure() *controlFailure {
 	return &controlFailure{codes: []string{unknownReceiptFailure}, cause: sqlite.ErrIndeterminate}
 }
 
+// captureControlFailure fixes the receipt categories once; a failure without a
+// known category has an unknown outcome.
 func captureControlFailure(err error) error {
 	if err == nil {
 		return nil
 	}
-	if captured, ok := err.(*controlFailure); ok && captured != nil {
+	if captured, ok := err.(*controlFailure); ok {
 		return captured
 	}
-	failure := unknownControlFailure()
-	failure.cause = err
-	done := make(chan struct{})
-	// Goexit cannot be recovered by its caller. This one diagnostic child is
-	// always joined: cancellation never detaches it or repeats business work.
-	go func() {
-		defer func() {
-			_ = recover()
-			close(done)
-		}()
-		failure.capture()
-	}()
-	<-done
-	return failure
-}
-
-func (f *controlFailure) capture() {
-	matched := make([]bool, len(receiptFailures))
-	pending := []error{f.cause}
-	// A captured owner ends its branch; errors.Is would continue into its raw
-	// cause after a negative match and execute previously captured diagnostics.
-	for len(pending) > 0 {
-		current := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-		if current == nil {
-			continue
-		}
-		if captured, ok := current.(*controlFailure); ok && captured != nil {
-			f.adopt(captured, matched)
-			continue
-		}
-		matchReceiptFailures(current, matched)
-		pending = append(pending, causesInStackOrder(current)...)
-	}
-	if codes := selectedFailureCodes(matched); len(codes) > 0 {
-		f.codes = codes
-	}
-}
-
-func (f *controlFailure) adopt(captured *controlFailure, matched []bool) {
-	for index, category := range receiptFailures {
-		if !slices.Contains(captured.codes, category.code) {
-			continue
-		}
-		matched[index] = true
-		if !slices.Contains(f.codes, category.code) {
-			f.codes = append(f.codes, category.code)
+	var codes []string
+	for _, category := range receiptFailures {
+		if errors.Is(err, category.err) {
+			codes = append(codes, category.code)
 		}
 	}
-}
-
-func matchReceiptFailures(err error, matched []bool) {
-	equatable := reflect.ValueOf(err).Comparable()
-	matcher, hasMatcher := err.(interface{ Is(error) bool })
-	for index, category := range receiptFailures {
-		if !matched[index] && (equatable && err == category.err || hasMatcher && matcher.Is(category.err)) {
-			matched[index] = true
-		}
+	if len(codes) == 0 {
+		codes = []string{unknownReceiptFailure}
 	}
-}
-
-// causesInStackOrder reverses joined causes so a stack pops them in order.
-func causesInStackOrder(err error) []error {
-	switch wrapped := err.(type) {
-	case interface{ Unwrap() []error }:
-		causes := slices.Clone(wrapped.Unwrap())
-		slices.Reverse(causes)
-		return causes
-	case interface{ Unwrap() error }:
-		return []error{wrapped.Unwrap()}
-	default:
-		return nil
-	}
+	return &controlFailure{codes: codes, cause: err}
 }
 
 func captureReceiptFailures(err error) []string {

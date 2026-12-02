@@ -2,18 +2,25 @@ package frame
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"slices"
 )
 
 func CallbackPanicError(callback string, value any) error {
-	// Formatting an arbitrary panic value could reenter plugin code or Goexit.
-	diagnostic := fmt.Errorf("frame: %s panicked", callback)
 	if cause, ok := value.(error); ok {
-		return errors.Join(diagnostic, cause)
+		return fmt.Errorf("frame: %s panicked: %w", callback, cause)
 	}
-	return diagnostic
+	return fmt.Errorf("frame: %s panicked: %v", callback, value)
+}
+
+// InvokeCallback turns a plugin callback's panic into its error, so one failing
+// plugin cannot abandon the caller's remaining cleanup or settlement.
+func InvokeCallback(name string, callback func() error) (err error) {
+	defer func() {
+		if value := recover(); value != nil {
+			err = CallbackPanicError(name, value)
+		}
+	}()
+	return callback()
 }
 
 func invokeCancel(cancel func(error), cause error) error {
@@ -23,39 +30,13 @@ func invokeCancel(cancel func(error), cause error) error {
 	})
 }
 
-func InvokeCallback(name string, callback func() error) error {
-	if callback == nil {
-		return ErrInvalid
-	}
-	// Goexit cannot be recovered. Join the original callback's goroutine so
-	// its exit cannot abandon the caller's remaining cleanup or settlement.
-	done := make(chan struct{})
-	var err error
-	go func() {
-		defer close(done)
-		err = fmt.Errorf("frame: %s exited without returning", name)
-		defer func() {
-			if value := recover(); value != nil {
-				err = CallbackPanicError(name, value)
-			}
-		}()
-		err = callback()
-	}()
-	<-done
-	return err
-}
-
+// Only ResourceReleased proves release; a panic or any other state leaves the
+// resource pending until its owner confirms it.
 func invokeResourceClose(ctx context.Context, closeResource func(context.Context) (ReleaseState, error)) (state ReleaseState, err error) {
-	state = ResourceUnconfirmed
 	defer func() {
 		if value := recover(); value != nil {
-			state = ResourceUnconfirmed
-			err = CallbackPanicError("resource close", value)
+			state, err = ResourceUnconfirmed, CallbackPanicError("resource close", value)
 		}
 	}()
-	state, err = closeResource(ctx)
-	if !slices.Contains(state.JSONSchemaEnum(), string(state)) {
-		return ResourceUnconfirmed, errors.Join(err, fmt.Errorf("%w: resource close state", ErrInvalid))
-	}
-	return state, err
+	return closeResource(ctx)
 }

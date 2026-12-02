@@ -146,7 +146,6 @@ func analyze(ctx context.Context, source SourceRevision, analyzers []framehost.M
 	results := make([]outcome, len(analyzers))
 	var joined sync.WaitGroup
 	for i, analyzer := range analyzers {
-		results[i].err = errors.New("buildcheck: analyzer exited without returning")
 		joined.Add(1)
 		go func() {
 			defer func() {

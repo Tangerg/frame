@@ -3,7 +3,6 @@ package host_test
 import (
 	"context"
 	"errors"
-	"runtime"
 	"sync/atomic"
 	"testing"
 
@@ -11,11 +10,11 @@ import (
 	framehost "github.com/Tangerg/frame/host"
 )
 
-func TestCancellationGoexitDoesNotAbandonOriginalRetirement(t *testing.T) {
+func TestCancellationPanicDoesNotAbandonOriginalRetirement(t *testing.T) {
 	lifetime := frame.NewLifetime(context.Background())
 	var canceled, closed atomic.Int64
 	for _, resource := range []frame.Resource{
-		{Name: "interrupted cancellation", Cancel: func(error) { runtime.Goexit() }, Close: func(context.Context) (frame.ReleaseState, error) {
+		{Name: "interrupted cancellation", Cancel: func(error) { panic("cancellation interrupted") }, Close: func(context.Context) (frame.ReleaseState, error) {
 			closed.Add(1)
 			return frame.ResourceReleased, nil
 		}},
@@ -34,13 +33,12 @@ func TestCancellationGoexitDoesNotAbandonOriginalRetirement(t *testing.T) {
 	}
 }
 
-func TestCleanupGoexitSettlesWithoutInventingReleaseProof(t *testing.T) {
+func TestCleanupPanicSettlesWithoutInventingReleaseProof(t *testing.T) {
 	lifetime := frame.NewLifetime(context.Background())
 	var calls atomic.Int64
 	resource, err := lifetime.Own(frame.Resource{Name: "interrupted cleanup", Close: func(context.Context) (frame.ReleaseState, error) {
 		calls.Add(1)
-		runtime.Goexit()
-		return frame.ResourceReleased, nil
+		panic("cleanup interrupted")
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -56,44 +54,6 @@ func TestCleanupGoexitSettlesWithoutInventingReleaseProof(t *testing.T) {
 	outcome, err = closing.WaitReleased(testContext(t))
 	if !outcome.Released || calls.Load() != 1 || !errors.Is(err, frame.ErrCloseFailed) {
 		t.Fatalf("original release proof could not finish cleanup: %+v, %v, calls=%d", outcome, err, calls.Load())
-	}
-}
-
-func TestPreparationGoexitRetiresItsOriginalInstance(t *testing.T) {
-	for _, phase := range []string{"setup", "activation"} {
-		t.Run(phase, func(t *testing.T) {
-			host, err := framehost.New(context.Background(), framehost.Config{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			var closed atomic.Int64
-			plugin := installNative(t, host, phase, framehost.Unit{
-				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
-				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-					if _, err := setup.Cleanup("original resource", func() error { closed.Add(1); return nil }); err != nil {
-						return nil, err
-					}
-					if phase == "activation" {
-						return nil, setup.OnActivate(func(context.Context) error { runtime.Goexit(); return nil })
-					}
-					runtime.Goexit()
-					return nil, nil
-				},
-			})
-			_, err = host.ActivateUnit(testContext(t), "", framehost.UnitRef{InstallationID: framehost.InstallationID(phase), Release: plugin.Revision(), UnitID: "main"})
-			if err == nil || errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("interrupted %s did not conclude preparation: %v", phase, err)
-			}
-			if err := host.WaitRetired(testContext(t), framehost.InstallationID(phase)); err != nil {
-				t.Fatal(err)
-			}
-			if closed.Load() != 1 {
-				t.Fatalf("interrupted preparation retained its original resource: %d", closed.Load())
-			}
-			if outcome, err := host.Close(testContext(t)); err != nil || !outcome.Released {
-				t.Fatalf("interrupted preparation blocked host retirement: %+v, %v", outcome, err)
-			}
-		})
 	}
 }
 
@@ -131,9 +91,13 @@ func TestPreparationPanicRetainsOriginalErrorCause(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			host := testHost(t, framehost.Config{})
 			original := errors.New("original preparation failure")
+			var closed atomic.Int64
 			plugin := installNative(t, host, phase, framehost.Unit{
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+					if _, err := setup.Cleanup("original resource", func() error { closed.Add(1); return nil }); err != nil {
+						return nil, err
+					}
 					if phase == "activation" {
 						return nil, setup.OnActivate(func(context.Context) error { panic(original) })
 					}
@@ -143,6 +107,12 @@ func TestPreparationPanicRetainsOriginalErrorCause(t *testing.T) {
 			_, err := host.ActivateUnit(testContext(t), "", framehost.UnitRef{InstallationID: framehost.InstallationID(phase), Release: plugin.Revision(), UnitID: "main"})
 			if !errors.Is(err, original) {
 				t.Fatalf("%s panic lost its original cause: %v", phase, err)
+			}
+			if err := host.WaitRetired(testContext(t), framehost.InstallationID(phase)); err != nil {
+				t.Fatal(err)
+			}
+			if closed.Load() != 1 {
+				t.Fatalf("interrupted preparation retained its original resource: %d", closed.Load())
 			}
 		})
 	}

@@ -19,6 +19,10 @@
   `Artifact`. The browser author example no longer exports `ReadFile`.
 - `framedev` reports a failed read of its command input as an error event
   instead of silently ignoring further commands.
+- Frame still recovers plugin panics at its callback boundaries, but no longer
+  defends against `runtime.Goexit` or against error methods that panic.
+  `frame.InvokeCallback` runs the callback on the caller's goroutine, and
+  resource close states other than `released` simply leave the resource pending.
 
 ## v0.8.1 — 2026-12-02
 

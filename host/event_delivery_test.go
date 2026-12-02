@@ -296,44 +296,32 @@ func TestEventDeliveryReadsOriginalParticipantCancellation(t *testing.T) {
 
 func TestInterruptedEventDeliveryReleasesItsOriginalIntervals(t *testing.T) {
 	cause := errors.New("original event callback interrupted")
-	for _, interruption := range []struct {
-		name       string
-		run        func()
-		panicValue any
-	}{
-		{name: "panic", run: func() { panic(cause) }, panicValue: cause},
-		{name: "goexit", run: runtime.Goexit},
-	} {
-		t.Run(interruption.name, func(t *testing.T) {
-			ctx := testContext(t)
-			fixture := newEventDeliveryFixture(t)
-			sender, receiver := fixture.acquire(t), fixture.acquire(t)
-			route, err := fixture.host.NewEventRoute(ctx, sender, receiver, fixture.source, fixture.receiver)
-			if err != nil {
-				t.Fatal(err)
-			}
-			completed := make(chan any, 1)
-			go func() {
-				defer func() { completed <- recover() }()
-				_ = framehost.DeliverEvent(ctx, fixture.host, route, fixture.event, "payload", func(context.Context, string) error {
-					interruption.run()
-					return nil
-				})
-				t.Error("interrupted callback returned normally")
-			}()
-			select {
-			case recovered := <-completed:
-				if recovered != interruption.panicValue {
-					t.Fatalf("original callback interruption changed: %v", recovered)
-				}
-			case <-ctx.Done():
-				t.Fatal("original callback did not finish")
-			}
-			for _, use := range []framehost.Use{sender, receiver} {
-				if outcome, err := use.Close(ctx); !outcome.Released || err != nil {
-					t.Fatalf("interrupted delivery retained its original Use: %+v, %v", outcome, err)
-				}
-			}
+	ctx := testContext(t)
+	fixture := newEventDeliveryFixture(t)
+	sender, receiver := fixture.acquire(t), fixture.acquire(t)
+	route, err := fixture.host.NewEventRoute(ctx, sender, receiver, fixture.source, fixture.receiver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	completed := make(chan any, 1)
+	go func() {
+		defer func() { completed <- recover() }()
+		_ = framehost.DeliverEvent(ctx, fixture.host, route, fixture.event, "payload", func(context.Context, string) error {
+			panic(cause)
 		})
+		t.Error("interrupted callback returned normally")
+	}()
+	select {
+	case recovered := <-completed:
+		if recovered != cause {
+			t.Fatalf("original callback interruption changed: %v", recovered)
+		}
+	case <-ctx.Done():
+		t.Fatal("original callback did not finish")
+	}
+	for _, use := range []framehost.Use{sender, receiver} {
+		if outcome, err := use.Close(ctx); !outcome.Released || err != nil {
+			t.Fatalf("interrupted delivery retained its original Use: %+v, %v", outcome, err)
+		}
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -285,38 +284,27 @@ func TestRestorationConfirmsItsProjectionToTheAuthority(t *testing.T) {
 
 func TestInterruptedRestorationReadFencesOriginalAdmission(t *testing.T) {
 	failure := errors.New("test: interrupted installation read")
-	for _, interrupt := range []struct {
-		name       string
-		run        func()
-		panicValue any
-	}{
-		{"panic", func() { panic(failure) }, failure},
-		{"goexit", runtime.Goexit, nil},
-	} {
-		t.Run(interrupt.name, func(t *testing.T) {
-			store := newRestorationStore()
-			host := testHost(t, framehost.Config{Authority: installationAuthority(store)})
-			plugin := installNative(t, host, "worker")
-			store.read = func(context.Context) error { interrupt.run(); return nil }
-			done := make(chan any, 1)
-			go func() {
-				defer func() { done <- recover() }()
-				err := host.Restore(t.Context(), []*framehost.Plugin{plugin})
-				t.Errorf("original storage interruption returned normally: %v", err)
-			}()
-			if recovered := <-done; recovered != interrupt.panicValue {
-				t.Fatalf("original read interruption changed: %v", recovered)
-			}
-			if err := host.Admission().Under(t.Context(), func() error {
-				t.Error("interrupted restoration left normal admission open")
-				return nil
-			}); !errors.Is(err, framehost.ErrRecoveryRequired) {
-				t.Fatalf("original admission was not fenced: %v", err)
-			}
-			if outcome, err := host.Close(t.Context()); !outcome.Released || outcome.ActiveWork != 0 || err != nil {
-				t.Fatalf("interrupted original read stranded Host work: %+v %v", outcome, err)
-			}
-		})
+	store := newRestorationStore()
+	host := testHost(t, framehost.Config{Authority: installationAuthority(store)})
+	plugin := installNative(t, host, "worker")
+	store.read = func(context.Context) error { panic(failure) }
+	done := make(chan any, 1)
+	go func() {
+		defer func() { done <- recover() }()
+		err := host.Restore(t.Context(), []*framehost.Plugin{plugin})
+		t.Errorf("original storage interruption returned normally: %v", err)
+	}()
+	if recovered := <-done; recovered != failure {
+		t.Fatalf("original read interruption changed: %v", recovered)
+	}
+	if err := host.Admission().Under(t.Context(), func() error {
+		t.Error("interrupted restoration left normal admission open")
+		return nil
+	}); !errors.Is(err, framehost.ErrRecoveryRequired) {
+		t.Fatalf("original admission was not fenced: %v", err)
+	}
+	if outcome, err := host.Close(t.Context()); !outcome.Released || outcome.ActiveWork != 0 || err != nil {
+		t.Fatalf("interrupted original read stranded Host work: %+v %v", outcome, err)
 	}
 }
 

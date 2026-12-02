@@ -3,7 +3,6 @@ package host_test
 import (
 	"context"
 	"errors"
-	"runtime"
 	"sync/atomic"
 	"testing"
 
@@ -193,13 +192,11 @@ func TestInterruptedSetupSealsItsWholeResult(t *testing.T) {
 			name = "typed"
 		}
 		for _, interruption := range []struct {
-			name          string
-			run           func() error
-			expectedCause error
+			name string
+			run  func() error
 		}{
-			{name: "error", run: func() error { return cause }, expectedCause: cause},
-			{name: "panic", run: func() error { panic(cause) }, expectedCause: cause},
-			{name: "goexit", run: func() error { runtime.Goexit(); return nil }},
+			{name: "error", run: func() error { return cause }},
+			{name: "panic", run: func() error { panic(cause) }},
 		} {
 			t.Run(name+"/"+interruption.name, func(t *testing.T) {
 				ctx := testContext(t)
@@ -241,7 +238,7 @@ func TestInterruptedSetupSealsItsWholeResult(t *testing.T) {
 				}
 				plugin := installNative(t, host, "interrupted-result", unit)
 				_, err = host.Activate(ctx, source("interrupted-result", plugin, "main", "value", contract.Ref()))
-				if err == nil || errors.Is(err, context.DeadlineExceeded) || interruption.expectedCause != nil && !errors.Is(err, interruption.expectedCause) {
+				if !errors.Is(err, cause) {
 					t.Fatalf("original interruption did not conclude preparation: %v", err)
 				}
 				if err := host.WaitRetired(ctx, "interrupted-result"); err != nil {

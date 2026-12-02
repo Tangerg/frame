@@ -131,17 +131,7 @@ func (s *connectionScope) restrict(policy modernc.AuthorizerFn, apply func() err
 	s.writePolicy = policy
 	err = s.authorize(policy)
 	s.mu.Unlock()
-	defer func() {
-		recovered := recover()
-		restoreErr := s.restoreWritePolicy(previous)
-		if recovered != nil {
-			if restoreErr != nil {
-				panic(errors.Join(panicError(recovered), restoreErr))
-			}
-			panic(recovered)
-		}
-		err = errors.Join(err, restoreErr)
-	}()
+	defer func() { err = concludeCallback(recover(), err, s.restoreWritePolicy(previous)) }()
 	if err != nil {
 		return err
 	}

@@ -45,17 +45,7 @@ func newTransactionAccess(scope *connectionScope) *transactionAccess {
 }
 
 func (a *transactionAccess) run(apply func() error) (err error) {
-	defer func() {
-		recovered := recover()
-		closeErr := a.seal()
-		if recovered != nil {
-			if closeErr != nil {
-				panic(errors.Join(panicError(recovered), closeErr))
-			}
-			panic(recovered)
-		}
-		err = errors.Join(err, closeErr)
-	}()
+	defer func() { err = concludeCallback(recover(), err, a.seal()) }()
 	return apply()
 }
 
@@ -117,17 +107,7 @@ func (a *transactionAccess) read(ctx context.Context, read func(*connectionScope
 	if err != nil {
 		return err
 	}
-	defer func() {
-		recovered := recover()
-		releaseErr := scope.releaseRead()
-		if recovered != nil {
-			if releaseErr != nil {
-				panic(errors.Join(panicError(recovered), releaseErr))
-			}
-			panic(recovered)
-		}
-		err = errors.Join(err, releaseErr)
-	}()
+	defer func() { err = concludeCallback(recover(), err, scope.releaseRead()) }()
 	return read(scope)
 }
 

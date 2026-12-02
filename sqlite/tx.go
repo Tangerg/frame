@@ -110,6 +110,19 @@ func (d *databaseOwner) runIndependentTx(ctx context.Context, mode transactionMo
 	return err
 }
 
+// concludeCallback settles a callback after its cleanup ran. A callback panic
+// survives unchanged unless cleanup also failed, which must not be hidden by
+// the unwinding panic.
+func concludeCallback(recovered any, err, cleanup error) error {
+	if recovered == nil {
+		return errors.Join(err, cleanup)
+	}
+	if cleanup != nil {
+		panic(errors.Join(panicError(recovered), cleanup))
+	}
+	panic(recovered)
+}
+
 func panicError(recovered any) error {
 	if err, ok := recovered.(error); ok {
 		return err

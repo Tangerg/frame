@@ -344,6 +344,14 @@ Go Host. That close unnecessarily claims an operation receipt. The test also
 loses a successful capture and its first close acknowledgement and observes
 the same ID on both cleanup requests.
 
+### A26. Check the author route and operator projection boundaries
+
+The Go import gate permits the Runner to use the shared bounded transfer.
+The browser author boundary may use the browser and Host contracts. It does
+not own the Store. The retirement view reads Host and SQLite evidence and
+the shared workbench HTTP server only uses the standard library. The same
+gate checks these edges across build tags.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -408,6 +416,7 @@ behavior within existing owners and use the current import checks.
 | A23 | Complete | Migrate executable snapshots and publications to the shared complete-input limit. Verify exact and oversized input, cancellation and fail-closed cleanup. |
 | A24 | Complete | Share realm route mounting, input admission, credential check and generated declarations across both browser author commands. Verify rejection before decode and original Realm exit. |
 | A25 | Complete | Drop the pending preview snapshot on a definitive refusal. Reproduce the extra close on the baseline and verify recovery still closes an original lease after lost acknowledgement. |
+| A26 | Complete | Check the Runner's shared transfer edge, the browser author routes and the operator projection packages. The gate rejects a SQLite import in a Windows-only author file on macOS. |
 
 ## Verification log
 

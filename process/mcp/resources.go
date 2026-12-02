@@ -22,12 +22,16 @@ func (TextResources) Profile() framehost.Profile { return TextResourcesProfile }
 
 func (TextResources) httpProfile() framehost.Profile { return HTTPTextResourcesProfile }
 
-func (p TextResources) bind(setup framehost.Setup, metadata process.ExportMetadata, maximum int) (boundSession, error) {
+func (p TextResources) bind(setup framehost.Setup, metadata process.ExportMetadata, maximum int) (*sessionBinding, error) {
 	return bindQueries(setup, metadata, maximum, p)
 }
 
 func (p TextResources) Prepare(setup framehost.Setup, metadata process.ExportMetadata, maximum int) (process.Connection, error) {
-	return p.bind(setup, metadata, maximum)
+	session, err := p.bind(setup, metadata, maximum)
+	if err != nil {
+		return nil, err
+	}
+	return session, nil
 }
 
 func (TextResources) advertised(capabilities *sdk.ServerCapabilities) bool {

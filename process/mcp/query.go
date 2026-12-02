@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
@@ -20,19 +19,20 @@ type queryMapping interface {
 
 type queryHandler func(context.Context, *sdk.ClientSession, value.JSON) (value.JSON, error)
 
-type queryConnection struct {
-	sessionBinding
-	maximum int
-	mapping queryMapping
-	values  []framehost.ExportValue
-}
-
-func bindQueries(setup framehost.Setup, metadata process.ExportMetadata, maximum int, mapping queryMapping) (boundSession, error) {
+func bindQueries(setup framehost.Setup, metadata process.ExportMetadata, maximum int, mapping queryMapping) (*sessionBinding, error) {
 	unit := setup.Unit()
 	if len(unit.Imports) != 0 {
 		return nil, fmt.Errorf("%w: mcp queries require an export-only unit", frame.ErrContractMismatch)
 	}
-	c := &queryConnection{sessionBinding: sessionBinding{lifetime: setup.Lifetime()}, maximum: maximum, mapping: mapping}
+	c := &sessionBinding{
+		lifetime: setup.Lifetime(), maximum: maximum,
+		admit: func(_ context.Context, _ *sdk.Client, session *sdk.ClientSession) error {
+			if caps := session.InitializeResult().Capabilities; caps == nil || !mapping.advertised(caps) {
+				return fmt.Errorf("%w: peer omitted the approved mcp capability", frame.ErrContractMismatch)
+			}
+			return nil
+		},
+	}
 	for _, export := range unit.Exports {
 		capability, err := setup.Capability(export.Contract)
 		if err != nil {
@@ -54,31 +54,13 @@ func bindQueries(setup framehost.Setup, metadata process.ExportMetadata, maximum
 	return c, nil
 }
 
-func (c *queryConnection) Connect(ctx context.Context, channel io.ReadWriteCloser) ([]framehost.ExportValue, error) {
-	transport, err := NewTransport(channel, c.maximum)
-	if err != nil {
-		return nil, err
-	}
-	return c.open(ctx, transport)
-}
-
-func (c *queryConnection) open(ctx context.Context, transport sdk.Transport) ([]framehost.ExportValue, error) {
-	if err := c.connect(ctx, newClient(), transport); err != nil {
-		return nil, err
-	}
-	if caps := c.session.InitializeResult().Capabilities; caps == nil || !c.mapping.advertised(caps) {
-		return nil, fmt.Errorf("%w: peer omitted the approved mcp capability", frame.ErrContractMismatch)
-	}
-	return c.values, nil
-}
-
 type approvedQuery struct {
 	method *frame.Method
 	invoke queryHandler
 }
 
 type queryService struct {
-	connection *queryConnection
+	connection *sessionBinding
 	members    map[string]approvedQuery
 }
 

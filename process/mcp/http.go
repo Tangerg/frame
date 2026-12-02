@@ -48,12 +48,7 @@ type HTTPDriver struct {
 // HTTPProtocol freezes the approved operations before the transport is opened.
 type HTTPProtocol interface {
 	httpProfile() framehost.Profile
-	bind(framehost.Setup, process.ExportMetadata, int) (boundSession, error)
-}
-
-type boundSession interface {
-	process.Connection
-	open(context.Context, sdk.Transport) ([]framehost.ExportValue, error)
+	bind(framehost.Setup, process.ExportMetadata, int) (*sessionBinding, error)
 }
 
 type httpTarget struct {

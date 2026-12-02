@@ -1,7 +1,9 @@
 package mcp
 
 import (
+	"context"
 	json "encoding/json/v2"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -10,6 +12,58 @@ import (
 	"github.com/Tangerg/frame/value"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
+
+type toolCatalog struct {
+	pages    int
+	required toolRequirements
+}
+
+func (c toolCatalog) admit(ctx context.Context, client *sdk.Client, session *sdk.ClientSession) error {
+	if caps := session.InitializeResult().Capabilities; caps == nil || caps.Tools == nil {
+		return fmt.Errorf("%w: peer has no tools capability", frame.ErrContractMismatch)
+	}
+	if err := c.discover(ctx, session); err != nil {
+		return err
+	}
+	client.AddSendingMiddleware(refuseCatalogRefresh)
+	return nil
+}
+
+const listToolsMethod = "tools/list"
+
+func refuseCatalogRefresh(next sdk.MethodHandler) sdk.MethodHandler {
+	return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
+		// An SDK header refresh must not reopen the bounded discovery or replay
+		// a command after its binding was admitted.
+		if method == listToolsMethod {
+			return nil, fmt.Errorf("%w: MCP catalog discovery is closed", frame.ErrClosed)
+		}
+		return next(ctx, method, request)
+	}
+}
+
+// Discovery can verify or refuse the frozen contract, never add a callable name.
+func (c toolCatalog) discover(ctx context.Context, session *sdk.ClientSession) error {
+	found := make(map[string]bool, len(c.required))
+	cursor := ""
+	for range c.pages {
+		page, err := session.ListTools(ctx, &sdk.ListToolsParams{Cursor: cursor})
+		if err != nil {
+			return errors.Join(err, frame.ContextError(ctx))
+		}
+		if err := c.required.bindPage(page.Tools, found); err != nil {
+			return err
+		}
+		if page.NextCursor == "" {
+			return c.required.requireAll(found)
+		}
+		if page.NextCursor == cursor {
+			return fmt.Errorf("%w: repeated MCP tools cursor", frame.ErrContractMismatch)
+		}
+		cursor = page.NextCursor
+	}
+	return fmt.Errorf("%w: MCP tools catalog exceeds %d pages", frame.ErrCapacity, c.pages)
+}
 
 type toolSchema struct {
 	value  value.JSON

@@ -48,7 +48,8 @@ func connectCatalogOverPipe(t *testing.T, ctx context.Context, server *sdk.Serve
 	if err := required.admit("service", member); err != nil {
 		t.Fatal(err)
 	}
-	connection := &toolsConnection{maxFrameBytes: 1 << 20, pages: pages, required: required}
+	catalog := toolCatalog{pages: pages, required: required}
+	connection := &sessionBinding{maximum: 1 << 20, admit: catalog.admit}
 	t.Cleanup(func() { _ = connection.Close(ctx) })
 	_, err = connection.Connect(ctx, clientPipe)
 	return &toolService{connection: connection, members: map[string]*toolMember{method.Name(): member}}, err

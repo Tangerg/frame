@@ -32,10 +32,10 @@ func mustTransport(t *testing.T, channel io.ReadWriteCloser, maximum int) *Trans
 	return transport
 }
 
-func connectToolClient(t *testing.T, ctx context.Context, channel io.ReadWriteCloser) *toolsConnection {
+func connectToolClient(t *testing.T, ctx context.Context, channel io.ReadWriteCloser) *sessionBinding {
 	t.Helper()
-	c := new(toolsConnection)
-	if err := c.connect(ctx, newClient(), mustTransport(t, channel, 1<<20)); err != nil {
+	c := &sessionBinding{maximum: 1 << 20, admit: func(context.Context, *sdk.Client, *sdk.ClientSession) error { return nil }}
+	if _, err := c.Connect(ctx, channel); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Close(context.Background()) })

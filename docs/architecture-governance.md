@@ -388,6 +388,19 @@ increased from about 322 KB/op to 420 KB/op with the standard copy buffers.
 Each individual staged transfer now has bounded working storage regardless
 of artifact size. The samples did not establish a timing improvement.
 
+### A30. Give supported MCP profiles one session owner
+
+Tools, prompts and text resources build the same session binding. It opens
+the approved transport, runs the profile's admission and owns the SDK
+client's terminal observation and join. The tools catalog retains its
+bounded page discovery, schema matching and refresh guard. Query profiles
+keep their exact targets and validate the advertised capability.
+
+Stdio and HTTPS need distinct transport admission. They now use the same
+session implementation after that boundary. The two specialized connection
+implementations and their internal interface have been removed. Twice-run
+race suites exercised both transports, replay behavior and session release.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -488,6 +501,7 @@ Dotted edges in the SDK diagram are type imports or re-exports.
 | A27 | Complete | Validate Queue identity before accessing the source and use one decoder for persisted definitions. Derive retained states from the task vocabulary and test original admission, replacement and reopen. |
 | A28 | Complete | Move execution and Use handles to their owners and remove the Runtime back edges. Verify public declarations, browser behavior, collection of released handles and a forbidden type import. |
 | A29 | Complete | Stream bounded archive and directory inputs into private staging. Reproduce the old whole-file buffering, verify chunk order and compare the existing publication benchmark. |
+| A30 | Complete | Use one session owner for tools, prompts and text resources. Verify stdio and HTTPS, bounded discovery, no implicit refresh and actual session exit. |
 
 ## Verification log
 

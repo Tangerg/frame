@@ -21,12 +21,16 @@ func (Prompts) Profile() framehost.Profile { return PromptsProfile }
 
 func (Prompts) httpProfile() framehost.Profile { return HTTPPromptsProfile }
 
-func (p Prompts) bind(setup framehost.Setup, metadata process.ExportMetadata, maximum int) (boundSession, error) {
+func (p Prompts) bind(setup framehost.Setup, metadata process.ExportMetadata, maximum int) (*sessionBinding, error) {
 	return bindQueries(setup, metadata, maximum, p)
 }
 
 func (p Prompts) Prepare(setup framehost.Setup, metadata process.ExportMetadata, maximum int) (process.Connection, error) {
-	return p.bind(setup, metadata, maximum)
+	session, err := p.bind(setup, metadata, maximum)
+	if err != nil {
+		return nil, err
+	}
+	return session, nil
 }
 
 func (Prompts) advertised(capabilities *sdk.ServerCapabilities) bool {

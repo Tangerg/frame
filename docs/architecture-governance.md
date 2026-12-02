@@ -475,6 +475,19 @@ Across three measurements, the 1 MiB verification fixture took a median of
 6.15 ms before and 1.45 ms after, with allocations falling from 5.55 MB to
 4.95 MB per operation. The 16 KiB fixture took 1.12 ms before and 0.185 ms after.
 
+### A36. Join the original Uses selected by an observed browser exit
+
+Durable exit evidence owns the proof identity. The Bridge tracks only whether
+the proof has closed local Use admission. It keeps the original live owners
+selected for confirmation through the durable settlement pass. The old
+second lookup, proof identity assignment and resource confirmation are gone.
+
+A parent still fences live descendants before it reads durable records.
+Confirmation of all covered live owners still occurs before the first join,
+so a parent's settlement can wait for its descendants. The focused race
+suite passed three runs, covering descendant fencing, an unobserved child
+grant, replay and recovery without another execution.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -597,6 +610,7 @@ local edges and zero type or runtime cycles. The 11 Python SDK modules have
 | A33 | Complete | Carry the decoded application failure into the preview owner. Clear a refused first opening and retain an earlier unknown operation after a refused retry. |
 | A34 | Complete | Create each development state directory once. Refuse existing targets and verify process state placement before touching the path. |
 | A35 | Complete | Share ZIP entry admission and exact artifact verification. Remove the offline verifier's writable copy and compare the two measured fixtures. |
+| A36 | Complete | Remove the live copy of the proof ID and the second retirement path. Keep each confirmed original Use through settlement. |
 
 ## Verification log
 

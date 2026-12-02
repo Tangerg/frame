@@ -77,7 +77,7 @@ func (b *Bridge) planExecution(session *realmSession, binding framehost.BindingS
 	var entry *browserExecution
 	if parentUseID := operation.parentID; parentUseID != "" {
 		parent := b.uses[parentUseID]
-		if parent != nil && parent.grant.Realm == session.realm && !parent.released() {
+		if parent != nil && parent.grant.Realm == session.realm && !parent.exitObserved {
 			entry = b.executions.get(parent.grant.Execution.ID)
 		}
 	} else {

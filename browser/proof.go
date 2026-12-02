@@ -197,7 +197,7 @@ func (b *Bridge) releaseUseTree(ctx context.Context, id string, attempt sqlite.A
 		}
 		// A child can finish and leave the operation journal while SQLite is read.
 		// Fence its live owner first, then join admissions before taking that read.
-		b.markReleasedLocked(covered, proof.ExitID)
+		b.observeUseExitsLocked(covered)
 		pending := b.unjoinedLocked(joined, func(operation *controlOperation) bool { return covered[operation.parentID] })
 		b.mu.Unlock()
 		if len(pending) == 0 {
@@ -244,10 +244,10 @@ func coverDelegated(covered map[string]bool, delegations []useDelegation, attemp
 	return nil
 }
 
-func (b *Bridge) markReleasedLocked(uses map[string]bool, exitID string) {
+func (b *Bridge) observeUseExitsLocked(uses map[string]bool) {
 	for id := range uses {
 		if live := b.uses[id]; live != nil {
-			live.releasedBy = exitID
+			live.exitObserved = true
 		}
 	}
 }
@@ -278,19 +278,22 @@ func awaitOperations(ctx context.Context, operations []*controlOperation) error 
 // join its children regardless of the order of the durable records.
 func (b *Bridge) releaseCovered(ctx context.Context, covered map[string]bool, records []sqlite.UseRecord, attempt sqlite.Attempt, proof sqlite.ExitProof) error {
 	b.mu.Lock()
-	var resources []frame.ResourceHandle
+	b.observeUseExitsLocked(covered)
+	originals := make(map[string]*browserUse)
 	for id := range covered {
 		if live := b.uses[id]; live != nil {
-			resources = append(resources, live.resource)
+			originals[id] = live
 		}
 	}
 	b.mu.Unlock()
-	if err := confirmAll(resources); err != nil {
-		return err
+	for _, original := range originals {
+		if err := original.resource.ConfirmReleased(nil); err != nil {
+			return err
+		}
 	}
 	for _, record := range records {
 		if covered[record.Approval.ID] {
-			if err := b.releaseUse(ctx, record, attempt, proof); err != nil {
+			if err := b.settleUse(ctx, record, originals[record.Approval.ID], attempt, proof); err != nil {
 				return err
 			}
 		}
@@ -298,33 +301,15 @@ func (b *Bridge) releaseCovered(ctx context.Context, covered map[string]bool, re
 	return nil
 }
 
-func confirmAll(resources []frame.ResourceHandle) error {
-	for _, resource := range resources {
-		if err := resource.ConfirmReleased(nil); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (b *Bridge) releaseUse(ctx context.Context, record sqlite.UseRecord, attempt sqlite.Attempt, proof sqlite.ExitProof) error {
+func (b *Bridge) settleUse(ctx context.Context, record sqlite.UseRecord, original *browserUse, attempt sqlite.Attempt, proof sqlite.ExitProof) error {
 	id := record.Approval.ID
-	b.mu.Lock()
-	retained := b.uses[id]
-	if retained != nil {
-		retained.releasedBy = proof.ExitID
-	}
-	b.mu.Unlock()
-	if retained != nil {
-		if err := retained.resource.ConfirmReleased(nil); err != nil {
-			return err
-		}
+	if original != nil {
 		// The proof can arrive after an initial unconfirmed close. Join that same
 		// exit's terminal evidence before asking the Use to settle durable protection.
-		if outcome, err := retained.use.Lifetime().BeginClose(frame.ErrClosed).WaitReleased(ctx); !outcome.Released {
+		if outcome, err := original.use.Lifetime().BeginClose(frame.ErrClosed).WaitReleased(ctx); !outcome.Released {
 			return errors.Join(frame.ErrUnconfirmedRelease, err)
 		}
-		outcome, err := retained.use.Close(ctx)
+		outcome, err := original.use.Close(ctx)
 		if !outcome.Released {
 			return errors.Join(frame.ErrUnconfirmedRelease, err)
 		}
@@ -380,9 +365,6 @@ func (b *Bridge) releaseExecution(ctx context.Context, attempt sqlite.Attempt, p
 			served[record.Approval.ID] = true
 		}
 	}
-	b.mu.Lock()
-	b.markReleasedLocked(served, proof.ExitID)
-	b.mu.Unlock()
 	if err := b.releaseCovered(ctx, served, records, attempt, proof); err != nil {
 		return err
 	}

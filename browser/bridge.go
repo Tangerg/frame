@@ -68,16 +68,13 @@ type Bridge struct {
 	routes       boundedTable[string, browserRoute]
 }
 
-// browserUse is a Use granted to a Realm. releasedBy names the exit proof
-// that released it; until then the Realm may still use and delegate it.
+// An observed exit closes admission before the original Use joins settlement.
 type browserUse struct {
-	grant      UseGrant
-	use        framehost.Use
-	resource   frame.ResourceHandle
-	releasedBy string
+	grant        UseGrant
+	use          framehost.Use
+	resource     frame.ResourceHandle
+	exitObserved bool
 }
-
-func (u *browserUse) released() bool { return u.releasedBy != "" }
 
 type browserRoute struct {
 	grant    RouteGrant

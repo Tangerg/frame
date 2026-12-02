@@ -77,7 +77,7 @@ func (b *Bridge) useConfig(session *realmSession, entry *browserExecution, paren
 	if parentID != "" {
 		b.mu.Lock()
 		parent := b.uses[parentID]
-		valid := parent != nil && parent.grant.Realm == session.realm && parent.grant.Execution == entry.plan.Execution && parent.grant.ScopeRef == entry.plan.ScopeRef && !parent.released()
+		valid := parent != nil && parent.grant.Realm == session.realm && parent.grant.Execution == entry.plan.Execution && parent.grant.ScopeRef == entry.plan.ScopeRef && !parent.exitObserved
 		b.mu.Unlock()
 		if !valid {
 			return framehost.UseConfig{}, framehost.ErrStaleBinding
@@ -125,9 +125,9 @@ func (b *Bridge) acquireUse(ctx context.Context, session *realmSession, entry *b
 	retained := &browserUse{grant: copyWire(grant), use: use}
 	resource, err := use.Lifetime().Own(frame.Resource{Name: useResourcePrefix + use.ID(), Cancel: func(error) { b.fence(entry) }, Close: func(context.Context) (frame.ReleaseState, error) {
 		b.mu.Lock()
-		released := retained.released()
+		exitObserved := retained.exitObserved
 		b.mu.Unlock()
-		if released {
+		if exitObserved {
 			return frame.ResourceReleased, nil
 		}
 		b.fence(entry)
@@ -158,7 +158,7 @@ func (b *Bridge) ValidateUse(ctx context.Context, token string, grant UseGrant) 
 	}
 	b.mu.Lock()
 	retained := b.uses[grant.ID]
-	valid := retained != nil && retained.grant.Realm == session.realm && sameWire(retained.grant, grant) && !retained.released()
+	valid := retained != nil && retained.grant.Realm == session.realm && sameWire(retained.grant, grant) && !retained.exitObserved
 	b.mu.Unlock()
 	if !valid {
 		return framehost.ErrStaleBinding
@@ -201,7 +201,7 @@ func (b *Bridge) Route(ctx context.Context, token string, grant UseGrant, source
 	route = RouteGrant{ID: original.ID(), Use: grant, Source: source, Receiver: receiver}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.uses[grant.ID] != retained || retained.released() {
+	if b.uses[grant.ID] != retained || retained.exitObserved {
 		return RouteGrant{}, frame.ErrClosed
 	}
 	b.routes.commit(route.ID, browserRoute{grant: copyWire(route), original: original})

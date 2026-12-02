@@ -91,11 +91,11 @@ func TestUseProofFencesLiveDescendantsBeforeReadingProjection(t *testing.T) {
 		t.Fatal("closed projection unexpectedly succeeded")
 	}
 	for _, id := range []string{"parent", "child", "grandchild"} {
-		if !bridge.uses[id].released() {
+		if !bridge.uses[id].exitObserved {
 			t.Errorf("%s can admit descendants while the release projection is unavailable", id)
 		}
 	}
-	if bridge.uses["unrelated"].released() {
+	if bridge.uses["unrelated"].exitObserved {
 		t.Fatal("parent proof fenced an unrelated Use")
 	}
 }

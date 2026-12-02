@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- `select` freezes every child of decoded metadata, including children of an
+  object the decoder already froze.
+- **Breaking.** The browser SDK admits each import kind once.
+  `RuntimeOptions.remote` receives a `RemoteImportBinding` whose `remote`
+  member is always present.
+- The Python `Unit` accepts any mapping for `imports` and `exports`, including
+  another unit's published view, and keeps its own read-only copy.
+- `make check` fails with the affected file names when gofmt reports a file or
+  cannot parse one. The root npm lint and format checks run each example
+  workspace's own checks.
+
 ## v0.8.1 — 2026-12-02
 
 The Node SDK now exports the same `digestJSON`, `compareTokens`, and `exactFields` functions that Frame uses to admit and identify portable contracts. Hosts can reuse them when they add their own descriptor fields.

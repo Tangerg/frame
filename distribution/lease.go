@@ -1,8 +1,10 @@
 package distribution
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"path/filepath"
 	"sync"
 
@@ -66,7 +68,15 @@ func (l Lease) Read(ctx context.Context, name string) ([]byte, error) {
 	if claim.store == nil {
 		return nil, frame.ErrClosed
 	}
-	return claim.store.readArtifact(ctx, claim.release, name)
+	artifact, found := claim.release.Manifest.Artifact(name)
+	if !found {
+		return nil, ErrInvalid
+	}
+	content := bytes.NewBuffer([]byte{})
+	if err := claim.store.copyArtifact(ctx, claim.release.Digest, artifact, content); err != nil {
+		return nil, err
+	}
+	return content.Bytes(), nil
 }
 
 // Executable returns only a verified executable in the immutable leased tree.
@@ -81,10 +91,11 @@ func (l Lease) Executable(ctx context.Context, name string) (string, error) {
 	if claim.store == nil {
 		return "", frame.ErrClosed
 	}
-	if artifact, found := claim.release.Manifest.Artifact(name); !found || !artifact.Executable {
+	artifact, found := claim.release.Manifest.Artifact(name)
+	if !found || !artifact.Executable {
 		return "", ErrInvalid
 	}
-	if _, err := claim.store.readArtifact(ctx, claim.release, name); err != nil {
+	if err := claim.store.copyArtifact(ctx, claim.release.Digest, artifact, io.Discard); err != nil {
 		return "", err
 	}
 	return filepath.Join(claim.store.directory, claim.release.Digest.String(), filepath.FromSlash(name)), nil
@@ -138,27 +149,20 @@ func (l Lease) Directory() (string, error) {
 	return claim.store.Path(claim.release.Digest)
 }
 
-func (s *storeAuthority) readArtifact(ctx context.Context, release Release, name string) ([]byte, error) {
+func (s *storeAuthority) copyArtifact(ctx context.Context, release value.Digest, artifact Artifact, output io.Writer) error {
 	done, err := s.beginOperation(leaseOperation)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer done()
-	artifact, found := release.Manifest.Artifact(name)
-	if !found {
-		return nil, ErrInvalid
-	}
-	root, err := s.openRelease(release.Digest)
+	root, err := s.openRelease(release)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer root.Close()
-	content, err := readRegular(ctx, root, name, artifact.Size)
+	content, err := captureArtifact(ctx, root, artifact.Path, artifact.Size, output)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if err := artifact.verify(content, sealedTree); err != nil {
-		return nil, err
-	}
-	return content.data, nil
+	return artifact.verify(content, sealedTree)
 }

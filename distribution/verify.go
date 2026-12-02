@@ -1,8 +1,10 @@
 package distribution
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 
@@ -99,11 +101,11 @@ func validateTree(ctx context.Context, root *os.Root, limits Limits, admission t
 }
 
 func readReleaseMetadata(ctx context.Context, root *os.Root, limit int64) (Release, error) {
-	manifestFile, err := readRegular(ctx, root, ManifestName, limit)
-	if err != nil {
+	var manifest bytes.Buffer
+	if _, _, err := transferRegular(ctx, root, ManifestName, limit, &manifest); err != nil {
 		return Release{}, err
 	}
-	return parseRelease(manifestFile.data)
+	return parseRelease(manifest.Bytes())
 }
 
 type artifactVerifier struct {
@@ -142,7 +144,7 @@ func (v *artifactVerifier) visit(name string, entry fs.DirEntry) error {
 	if !ok {
 		return ErrIntegrity
 	}
-	content, err := readRegular(v.ctx, v.root, name, artifact.Size)
+	content, err := captureArtifact(v.ctx, v.root, name, artifact.Size, io.Discard)
 	if err != nil {
 		return err
 	}
@@ -164,11 +166,11 @@ func (v *artifactVerifier) account(info fs.FileInfo) error {
 	return nil
 }
 
-func (a Artifact) verify(content fileSnapshot, admission treeAdmission) error {
+func (a Artifact) verify(content artifactCapture, admission treeAdmission) error {
 	if admission == sealedTree && !modesMatch(content.mode, a.fileMode(sealedTree)) {
 		return ErrIntegrity
 	}
-	if int64(len(content.data)) != a.Size || value.Hash(content.data) != a.Digest {
+	if content.size != a.Size || content.digest != a.Digest {
 		return ErrIntegrity
 	}
 	if enforcesExecutableBit && (content.mode.Perm()&fileExecuteMask != 0) != a.Executable {

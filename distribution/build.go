@@ -2,16 +2,17 @@ package distribution
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"slices"
 	"time"
 
 	"github.com/Tangerg/frame"
-	"github.com/Tangerg/frame/value"
 )
 
 // Author sources remain mutable, so the inventory and deterministic archive
@@ -26,7 +27,7 @@ func Build(ctx context.Context, source string, manifest Manifest, output io.Writ
 	defer input.Close()
 	limits := DefaultLimits()
 	manifest.Artifacts = slices.Clone(manifest.Artifacts)
-	contents := releaseContents{files: make(map[string][]byte, len(manifest.Artifacts)+1), limits: limits}
+	contents := releaseContents{files: make(map[string]archiveFile, len(manifest.Artifacts)+1), limits: limits}
 	if err := contents.readArtifacts(ctx, input, manifest.Artifacts); err != nil {
 		return Release{}, err
 	}
@@ -41,16 +42,21 @@ func Build(ctx context.Context, source string, manifest Manifest, output io.Writ
 	if err := contents.addManifest(canonical.Bytes()); err != nil {
 		return Release{}, err
 	}
-	if err := contents.writeArchive(ctx, output, release.Manifest.Artifacts); err != nil {
+	if err := contents.writeArchive(ctx, output); err != nil {
 		return Release{}, err
 	}
 	return release, nil
 }
 
 type releaseContents struct {
-	files  map[string][]byte
+	files  map[string]archiveFile
 	total  int64
 	limits Limits
+}
+
+type archiveFile struct {
+	data []byte
+	mode fs.FileMode
 }
 
 func (c *releaseContents) readArtifacts(ctx context.Context, input *os.Root, artifacts []Artifact) error {
@@ -62,14 +68,15 @@ func (c *releaseContents) readArtifacts(ctx context.Context, input *os.Root, art
 		if err := paths.admitBounded(artifact.Path, fileEntry, c.limits.MaxEntries); err != nil {
 			return err
 		}
-		content, err := readRegular(ctx, input, artifact.Path, c.limits.MaxExpandedBytes-c.total)
+		var data bytes.Buffer
+		content, err := captureArtifact(ctx, input, artifact.Path, c.limits.MaxExpandedBytes-c.total, &data)
 		if err != nil {
 			return err
 		}
-		c.total += int64(len(content.data))
-		artifacts[i].Digest = value.Hash(content.data)
-		artifacts[i].Size = int64(len(content.data))
-		c.files[artifact.Path] = content.data
+		c.total += content.size
+		artifacts[i].Digest = content.digest
+		artifacts[i].Size = content.size
+		c.files[artifact.Path] = archiveFile{data: data.Bytes(), mode: artifact.fileMode(unsealedTree)}
 	}
 	return nil
 }
@@ -80,7 +87,7 @@ func (c *releaseContents) addManifest(data []byte) error {
 		return ErrCapacity
 	}
 	c.total += size
-	c.files[ManifestName] = data
+	c.files[ManifestName] = archiveFile{data: data, mode: privateFileMode}
 	return nil
 }
 
@@ -88,7 +95,7 @@ func (c *releaseContents) addManifest(data []byte) error {
 // so equal contents always produce equal archive bytes.
 var zipEpoch = time.Date(1980, time.January, 1, 0, 0, 0, 0, time.UTC)
 
-func (c *releaseContents) writeArchive(ctx context.Context, output io.Writer, artifacts []Artifact) (err error) {
+func (c *releaseContents) writeArchive(ctx context.Context, output io.Writer) (err error) {
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, frame.ContextError(ctx))
@@ -101,20 +108,14 @@ func (c *releaseContents) writeArchive(ctx context.Context, output io.Writer, ar
 		}
 		// Stored entries avoid a package tool producing an archive that its own
 		// expansion-ratio policy would reject for highly compressible resources.
+		file := c.files[name]
 		header := &zip.FileHeader{Name: name, Method: zip.Store, Modified: zipEpoch}
-		mode := privateFileMode
-		for _, artifact := range artifacts {
-			if artifact.Path == name {
-				mode = artifact.fileMode(unsealedTree)
-				break
-			}
-		}
-		header.SetMode(mode)
+		header.SetMode(file.mode)
 		writer, err := archive.CreateHeader(header)
 		if err != nil {
 			return errors.Join(err, archive.Close())
 		}
-		if _, err := writer.Write(c.files[name]); err != nil {
+		if _, err := writer.Write(file.data); err != nil {
 			return errors.Join(err, archive.Close())
 		}
 	}

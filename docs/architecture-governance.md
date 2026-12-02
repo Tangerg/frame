@@ -414,6 +414,20 @@ published output path. The CI regression forces that failure after archive
 assembly. A managed Go consumer also verified successful publication and
 refusal to reuse that output path.
 
+### A32. Capture artifact facts during one bounded transfer
+
+The distribution package derives digest, size and mode from one opened
+artifact. Store verification and executable validation stream through the
+digest, while build and read retain the bytes required by their results.
+Build uses the captured mode when it writes each archive entry. The
+executable lease uses its original selected artifact through validation.
+
+Verified acquisition allocated about 4.44 MB/op before and 0.76 MB/op after
+for the 16-file, 1 MiB fixture. The 4-file, 16 KiB fixture went from 163 KB/op
+to 117 KB/op. The samples did not establish a timing improvement. The public
+CLI produced identical ZIP bytes, inspection output and published receipts
+for a multi-artifact release built from the same input.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -516,6 +530,7 @@ Dotted edges in the SDK diagram are type imports or re-exports.
 | A29 | Complete | Stream bounded archive and directory inputs into private staging. Reproduce the old whole-file buffering, verify chunk order and compare the existing publication benchmark. |
 | A30 | Complete | Use one session owner for tools, prompts and text resources. Verify stdio and HTTPS, bounded discovery, no implicit refresh and actual session exit. |
 | A31 | Complete | Publish only a qualified retained Go candidate. The independent consumer job exercises failed installation, and the managed consumer verified the published proxy. |
+| A32 | Complete | Use one artifact capture for archive, byte reads and streaming verification. Verify the affected race suites, exact ZIP output and verified acquisition allocations. |
 
 ## Verification log
 

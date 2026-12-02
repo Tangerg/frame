@@ -2,6 +2,7 @@ package distribution
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"io/fs"
@@ -10,43 +11,50 @@ import (
 	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/internal/localfile"
+	"github.com/Tangerg/frame/value"
 )
 
-// Bytes and permissions come from the same opened file, so an executable flag
-// is always checked against the content that was read.
-type fileSnapshot struct {
-	data []byte
-	mode fs.FileMode
+// A capture measures the bytes and mode of the same opened file.
+type artifactCapture struct {
+	digest value.Digest
+	size   int64
+	mode   fs.FileMode
 }
 
-func readRegular(ctx context.Context, root *os.Root, name string, limit int64) (_ fileSnapshot, err error) {
+func captureArtifact(ctx context.Context, root *os.Root, name string, limit int64, output io.Writer) (artifactCapture, error) {
+	digest := sha256.New()
+	size, mode, err := transferRegular(ctx, root, name, limit, io.MultiWriter(output, digest))
+	if err != nil {
+		return artifactCapture{}, err
+	}
+	return artifactCapture{digest: value.DigestOf([sha256.Size]byte(digest.Sum(nil))), size: size, mode: mode}, nil
+}
+
+func transferRegular(ctx context.Context, root *os.Root, name string, limit int64, output io.Writer) (_ int64, _ fs.FileMode, err error) {
 	if !validPath(name) {
-		return fileSnapshot{}, ErrInvalid
+		return 0, 0, ErrInvalid
 	}
 	// A symbolic link is never an artifact, even when it resolves inside root.
 	if info, err := root.Lstat(name); err != nil || !info.Mode().IsRegular() {
-		return fileSnapshot{}, errors.Join(ErrIntegrity, err)
+		return 0, 0, errors.Join(ErrIntegrity, err)
 	}
 	file, err := localfile.OpenRegularIn(root, name)
 	if err != nil {
-		return fileSnapshot{}, err
+		return 0, 0, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	opened, err := file.Stat()
 	if err != nil {
-		return fileSnapshot{}, err
+		return 0, 0, err
 	}
 	if opened.Size() > limit {
-		return fileSnapshot{}, ErrIntegrity
+		return 0, 0, ErrIntegrity
 	}
 	if opened.Mode()&specialFileModes != 0 {
-		return fileSnapshot{}, ErrInvalid
+		return 0, 0, ErrInvalid
 	}
-	data, err := readBounded(ctx, file, limit)
-	if err != nil {
-		return fileSnapshot{}, err
-	}
-	return fileSnapshot{data: data, mode: opened.Mode()}, nil
+	size, err := copyBounded(ctx, output, file, limit)
+	return size, opened.Mode(), err
 }
 
 type contextReader struct {

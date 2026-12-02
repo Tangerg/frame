@@ -48,7 +48,7 @@ func TestCompressionRatioIncludesRemainder(t *testing.T) {
 		expanded, compressed uint64
 		allowed              bool
 	}{{199, 100, true}, {200, 100, true}, {201, 100, false}, {0, 0, true}, {1, 0, false}} {
-		if got := limits.admitsExpansion(item.expanded, item.compressed); got != item.allowed {
+		if got := limits.admitsCompressionRatio(item.expanded, item.compressed); got != item.allowed {
 			t.Fatalf("%d/%d: admitted %t", item.expanded, item.compressed, got)
 		}
 	}

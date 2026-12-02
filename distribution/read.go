@@ -22,8 +22,14 @@ type artifactCapture struct {
 }
 
 func captureArtifact(ctx context.Context, root *os.Root, name string, limit int64, output io.Writer) (artifactCapture, error) {
+	return measureArtifact(output, func(writer io.Writer) (int64, fs.FileMode, error) {
+		return transferRegular(ctx, root, name, limit, writer)
+	})
+}
+
+func measureArtifact(output io.Writer, transfer func(io.Writer) (int64, fs.FileMode, error)) (artifactCapture, error) {
 	digest := sha256.New()
-	size, mode, err := transferRegular(ctx, root, name, limit, io.MultiWriter(output, digest))
+	size, mode, err := transfer(io.MultiWriter(output, digest))
 	if err != nil {
 		return artifactCapture{}, err
 	}

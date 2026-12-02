@@ -1,7 +1,6 @@
 package distribution
 
 import (
-	"archive/zip"
 	"context"
 	"errors"
 	"fmt"
@@ -9,27 +8,17 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"strings"
 
 	"github.com/Tangerg/frame/internal/localfile"
 )
 
 type staging struct {
-	stagedFiles
 	store    *storeAuthority
 	name     string
 	identity fs.FileInfo
-}
-
-type stagedFiles struct {
-	root   *os.Root
-	limits Limits
-	paths  pathInventory
-	bytes  int64
-}
-
-func newStagedFiles(root *os.Root, limits Limits) stagedFiles {
-	return stagedFiles{root: root, limits: limits, paths: pathInventory{}}
+	root     *os.Root
+	limits   Limits
+	bytes    int64
 }
 
 func (s *storeAuthority) stage() (*staging, error) {
@@ -37,7 +26,7 @@ func (s *storeAuthority) stage() (*staging, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &staging{store: s, name: name, identity: identity, stagedFiles: newStagedFiles(root, s.limits)}, nil
+	return &staging{store: s, name: name, identity: identity, root: root, limits: s.limits}, nil
 }
 
 func (s *staging) discard() error {
@@ -45,7 +34,7 @@ func (s *staging) discard() error {
 }
 
 // writeFile is used after archive or directory traversal admits the path.
-func (s *stagedFiles) writeFile(ctx context.Context, name string, mode fs.FileMode, reader io.Reader) (err error) {
+func (s *staging) writeFile(ctx context.Context, name string, mode fs.FileMode, reader io.Reader) (err error) {
 	if mode.Type() != 0 || mode&specialFileModes != 0 {
 		return ErrInvalid
 	}
@@ -78,7 +67,7 @@ func (s *stagedFiles) writeFile(ctx context.Context, name string, mode fs.FileMo
 
 // copyRegular stages the bytes and mode of the file it opened; the release
 // digest is computed from exactly those bytes.
-func (s *stagedFiles) copyRegular(ctx context.Context, input *os.Root, name string, entry fs.DirEntry) error {
+func (s *staging) copyRegular(ctx context.Context, input *os.Root, name string, entry fs.DirEntry) error {
 	if !entry.Type().IsRegular() {
 		return fmt.Errorf("%w: only regular files are accepted", ErrInvalid)
 	}
@@ -93,30 +82,11 @@ func (s *stagedFiles) copyRegular(ctx context.Context, input *os.Root, name stri
 	return errors.Join(err, file.Close())
 }
 
-func (s *stagedFiles) extract(ctx context.Context, archive *zip.Reader) error {
-	for _, entry := range archive.File {
-		name := strings.TrimSuffix(entry.Name, "/")
-		if entry.Mode().Type() != 0 && entry.Mode().Type() != fs.ModeDir {
-			return ErrInvalid
-		}
-		kind := fileEntry
-		if entry.Mode().IsDir() {
-			kind = directoryEntry
-		}
-		if err := s.paths.admitBounded(name, kind, s.limits.MaxEntries); err != nil {
-			return err
-		}
-		if kind == directoryEntry {
-			continue
-		}
-		if !s.limits.admitsExpansion(entry.UncompressedSize64, entry.CompressedSize64) {
-			return ErrCapacity
-		}
-		input, err := entry.Open()
-		if err != nil {
-			return err
-		}
-		if err := errors.Join(s.writeFile(ctx, name, entry.Mode(), input), input.Close()); err != nil {
+func (s *staging) extract(ctx context.Context, archive releaseArchive) error {
+	for _, entry := range archive.files {
+		if err := withArchiveEntry(entry, func(input io.Reader) error {
+			return s.writeFile(ctx, entry.Name, entry.Mode(), input)
+		}); err != nil {
 			return err
 		}
 	}

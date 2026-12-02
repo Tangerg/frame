@@ -47,13 +47,15 @@ Native objects cannot be declared as process imports or exports.
 
 `VerifyArchive(ctx, path, expected, limits)` returns the archive digest and
 validated release from one captured input. Supply an expected digest pointer
-to pin those bytes before verification. The result is suitable for offline
+to pin those bytes before verification. It validates the archive's entries
+directly, without extracting files. The result is suitable for offline
 inspection and for an application's separate publisher decision.
 
 `ImportDirectory` first snapshots the directory into private staging and validates
 that snapshot. Editing the source afterward cannot change the installed release.
-`ImportArchive` requires the exact archive digest. Both return the Lease that holds
-the published release until the caller closes it. A consumer-controlled HTTPS
+`ImportArchive` records the captured archive digest and matches any supplied
+pin. Both return the Lease that holds the published release until the caller
+closes it. A consumer-controlled HTTPS
 fetcher may supply a private local file; this package does not select network sources.
 
 `Open` requires an application Trust function, which receives the verified

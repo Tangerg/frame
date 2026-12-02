@@ -17,11 +17,8 @@ func TestStagingWritesEachChunkBeforeReadingTheNext(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	staged := newStagedFiles(root, DefaultLimits())
+	staged := &staging{root: root, limits: DefaultLimits()}
 	const name = "artifact.txt"
-	if err := staged.paths.admit(name, fileEntry); err != nil {
-		t.Fatal(err)
-	}
 	reader := io.MultiReader(strings.NewReader("original"), stagingRead(func([]byte) (int, error) {
 		data, err := root.ReadFile(name)
 		if err != nil || string(data) != "original" {

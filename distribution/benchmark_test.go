@@ -17,6 +17,15 @@ func BenchmarkArchiveAdmission(b *testing.B) {
 		name := fmt.Sprintf("%d-files-%d-bytes", shape.files, shape.files*shape.bytesPerFile)
 		b.Run(name, func(b *testing.B) {
 			path, archive, release := archiveFixture(b, shape.files, shape.bytesPerFile)
+			b.Run("verify-archive", func(b *testing.B) {
+				b.SetBytes(int64(shape.files * shape.bytesPerFile))
+				b.ReportAllocs()
+				for b.Loop() {
+					if _, err := VerifyArchive(b.Context(), path, &archive, DefaultLimits()); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
 			b.Run("publish", func(b *testing.B) {
 				ctx := b.Context()
 				store := storeFixture(b, nil)

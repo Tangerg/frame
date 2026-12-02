@@ -319,6 +319,9 @@ func TestArchivePathsAliasesAndSymlinksAreRefusedBeforeTrust(t *testing.T) {
 			})
 			file := filepath.Join(t.TempDir(), "bad.zip")
 			_ = os.WriteFile(file, data, 0600)
+			if _, err := VerifyArchive(t.Context(), file, nil, DefaultLimits()); err == nil {
+				t.Fatal("unsafe or undeclared archive passed verification")
+			}
 			if _, err := store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil); err == nil {
 				t.Fatal("unsafe or undeclared archive was accepted")
 			}
@@ -336,6 +339,9 @@ func TestArchivePathsAliasesAndSymlinksAreRefusedBeforeTrust(t *testing.T) {
 	})
 	file := filepath.Join(t.TempDir(), "symlink.zip")
 	_ = os.WriteFile(file, data, 0600)
+	if _, err := VerifyArchive(t.Context(), file, nil, DefaultLimits()); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("symlink archive verification: %v", err)
+	}
 	if _, err := store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil); err == nil {
 		t.Fatal("symlink archive accepted")
 	}
@@ -349,7 +355,22 @@ func TestArchiveDigestLimitsAndTrust(t *testing.T) {
 	if _, err := store.ImportArchive(context.Background(), file, new(framevalue.Hash([]byte("different"))), nil); !errors.Is(err, ErrIntegrity) {
 		t.Fatalf("digest: %v", err)
 	}
-	store.limits.MaxExpandedBytes = 4
+	reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var expanded int64
+	for _, entry := range reader.File {
+		expanded += int64(entry.UncompressedSize64)
+	}
+	store.limits.MaxExpandedBytes = expanded
+	if _, err := VerifyArchive(t.Context(), file, nil, store.limits); err != nil {
+		t.Fatalf("exact expanded size: %v", err)
+	}
+	store.limits.MaxExpandedBytes--
+	if _, err := VerifyArchive(t.Context(), file, nil, store.limits); !errors.Is(err, ErrCapacity) {
+		t.Fatalf("expanded size verification: %v", err)
+	}
 	if _, err := store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil); !errors.Is(err, ErrCapacity) {
 		t.Fatalf("size: %v", err)
 	}

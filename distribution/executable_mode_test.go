@@ -60,10 +60,12 @@ func TestExecutableInventoryOwnsPublishedPermissions(t *testing.T) {
 				if err := os.WriteFile(archive, changed.Bytes(), privateFileMode); err != nil {
 					t.Fatal(err)
 				}
-				lease, err := store.ImportArchive(t.Context(), archive, new(value.Hash(changed.Bytes())), nil)
+				digest := value.Hash(changed.Bytes())
+				verified, verifyErr := VerifyArchive(t.Context(), archive, &digest, DefaultLimits())
+				lease, err := store.ImportArchive(t.Context(), archive, &digest, nil)
 				if (mode&fileExecuteMask != 0) != executable {
-					if !errors.Is(err, ErrIntegrity) {
-						t.Fatalf("mismatched executable declaration admitted: %v", err)
+					if !errors.Is(verifyErr, ErrIntegrity) || !errors.Is(err, ErrIntegrity) {
+						t.Fatalf("mismatched executable declaration: verification %v, import %v", verifyErr, err)
 					}
 					return
 				}
@@ -72,6 +74,9 @@ func TestExecutableInventoryOwnsPublishedPermissions(t *testing.T) {
 				}
 				defer lease.Close()
 				release := lease.Snapshot()
+				if verifyErr != nil || verified.Release.Digest != release.Digest {
+					t.Fatalf("verification and import disagree on the release: %+v, %v", verified, verifyErr)
+				}
 				path := filepath.Join(store.directory, release.Digest.String(), "theme.css")
 				info, err := os.Stat(path)
 				if err != nil {

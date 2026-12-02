@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/value"
 )
 
@@ -38,7 +37,8 @@ func (s *storeAuthority) ImportDirectory(ctx context.Context, directory string, 
 		return Lease{}, err
 	}
 	defer func() { err = errors.Join(err, staged.discard()) }()
-	err = staged.paths.walk(ctx, input, staged.limits.MaxEntries, func(name string, entry fs.DirEntry) error {
+	paths := pathInventory{}
+	err = paths.walk(ctx, input, staged.limits.MaxEntries, func(name string, entry fs.DirEntry) error {
 		if entry.IsDir() {
 			return nil
 		}
@@ -60,11 +60,7 @@ func (s *storeAuthority) ImportArchive(ctx context.Context, fileName string, exp
 		return Lease{}, err
 	}
 	defer done()
-	data, digest, err := captureArchive(ctx, fileName, s.limits.MaxArchiveBytes, expected)
-	if err != nil {
-		return Lease{}, err
-	}
-	archive, err := s.limits.openArchive(data)
+	archive, err := readArchive(ctx, fileName, expected, s.limits)
 	if err != nil {
 		return Lease{}, err
 	}
@@ -82,36 +78,5 @@ func (s *storeAuthority) ImportArchive(ctx context.Context, fileName string, exp
 	if err := staged.extract(ctx, archive); err != nil {
 		return Lease{}, err
 	}
-	return s.publishHeld(ctx, staged, Source{Location: fileName, ArchiveDigest: digest}, inspect)
-}
-
-func captureArchive(ctx context.Context, fileName string, limit int64, expected *value.Digest) (_ []byte, _ value.Digest, err error) {
-	var pin value.Digest
-	if expected != nil {
-		pin = *expected
-		if pin.Validate() != nil {
-			return nil, value.Digest{}, ErrInvalid
-		}
-	}
-	file, err := localfile.OpenRegular(fileName)
-	if err != nil {
-		return nil, value.Digest{}, err
-	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, value.Digest{}, err
-	}
-	if info.Size() > limit {
-		return nil, value.Digest{}, ErrCapacity
-	}
-	data, err := readBounded(ctx, file, limit)
-	if err != nil {
-		return nil, value.Digest{}, err
-	}
-	digest := value.Hash(data)
-	if expected != nil && digest != pin {
-		return nil, value.Digest{}, ErrIntegrity
-	}
-	return data, digest, nil
+	return s.publishHeld(ctx, staged, Source{Location: fileName, ArchiveDigest: archive.digest}, inspect)
 }

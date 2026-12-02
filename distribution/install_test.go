@@ -26,6 +26,23 @@ func (*analyzerDriver) ValidateArchiveUnit(_ framehost.UnitRef, unit Unit) error
 	return nil
 }
 
+func TestVerifyArchiveDoesNotNeedTemporaryStorage(t *testing.T) {
+	_, _, data, release := packageFixture(t)
+	archive := filepath.Join(t.TempDir(), "example.zip")
+	if err := os.WriteFile(archive, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(t.TempDir(), "missing")
+	for _, variable := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(variable, missing)
+	}
+	digest := value.Hash(data)
+	verified, err := VerifyArchive(t.Context(), archive, &digest, DefaultLimits())
+	if err != nil || verified.ArchiveDigest != digest || verified.Release.Digest != release.Digest {
+		t.Fatalf("archive verification needs a private staging directory: %+v, %v", verified, err)
+	}
+}
+
 func TestExternalProfileArchiveNeedsItsHostDriver(t *testing.T) {
 	ctx := t.Context()
 	root := t.TempDir()

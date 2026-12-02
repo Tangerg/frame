@@ -457,6 +457,24 @@ directory creation. The baseline accepted a second claim while the first
 directory was empty and created process state outside the project before
 refusing the session. Both cases passed under the race suite after migration.
 
+### A35. Verify captured archives without a writable staging tree
+
+Verification and import share entry admission over the same digest-pinned ZIP.
+The archive owner admits paths, compression and total size before decoding any
+entries. Standalone verification reads the manifest and measures each artifact
+directly. The Store stages the admitted entries, verifies the actual tree,
+consults publisher policy and seals the original directory before publication.
+Both readers use the same exact manifest inventory and artifact comparison.
+
+The baseline needed a writable temporary directory even to return a verify
+receipt. The new regression runs with a missing temporary directory. The
+expanded-size boundary, invalid paths and executable mode agreement run through
+both entry points, alongside the CLI and Wasm race suites.
+
+Across three measurements, the 1 MiB verification fixture took a median of
+6.15 ms before and 1.45 ms after, with allocations falling from 5.55 MB to
+4.95 MB per operation. The 16 KiB fixture took 1.12 ms before and 0.185 ms after.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -578,6 +596,7 @@ local edges and zero type or runtime cycles. The 11 Python SDK modules have
 | A32 | Complete | Use one artifact capture for archive, byte reads and streaming verification. Verify the affected race suites, exact ZIP output and verified acquisition allocations. |
 | A33 | Complete | Carry the decoded application failure into the preview owner. Clear a refused first opening and retain an earlier unknown operation after a refused retry. |
 | A34 | Complete | Create each development state directory once. Refuse existing targets and verify process state placement before touching the path. |
+| A35 | Complete | Share ZIP entry admission and exact artifact verification. Remove the offline verifier's writable copy and compare the two measured fixtures. |
 
 ## Verification log
 

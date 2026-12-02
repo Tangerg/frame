@@ -3,10 +3,114 @@ package distribution
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
+	"io"
+	"io/fs"
 	"math"
+	"strings"
+
+	"github.com/Tangerg/frame/internal/localfile"
+	"github.com/Tangerg/frame/value"
 )
+
+type releaseArchive struct {
+	digest   value.Digest
+	manifest *zip.File
+	files    []*zip.File
+}
+
+func readArchive(ctx context.Context, name string, expected *value.Digest, limits Limits) (releaseArchive, error) {
+	data, digest, err := captureArchive(ctx, name, limits.MaxArchiveBytes, expected)
+	if err != nil {
+		return releaseArchive{}, err
+	}
+	reader, err := limits.openArchive(data)
+	if err != nil {
+		return releaseArchive{}, err
+	}
+	archive := releaseArchive{digest: digest, files: make([]*zip.File, 0, len(reader.File))}
+	paths := pathInventory{}
+	remaining := uint64(limits.MaxExpandedBytes)
+	for _, entry := range reader.File {
+		name := strings.TrimSuffix(entry.Name, "/")
+		mode := entry.Mode()
+		kind := fileEntry
+		switch mode.Type() {
+		case fs.ModeDir:
+			kind = directoryEntry
+		case 0:
+			if mode&specialFileModes != 0 {
+				return releaseArchive{}, ErrInvalid
+			}
+		default:
+			return releaseArchive{}, ErrInvalid
+		}
+		if err := paths.admitBounded(name, kind, limits.MaxEntries); err != nil {
+			return releaseArchive{}, err
+		}
+		if kind == directoryEntry {
+			continue
+		}
+		size := entry.UncompressedSize64
+		if size > remaining || !limits.admitsCompressionRatio(size, entry.CompressedSize64) {
+			return releaseArchive{}, ErrCapacity
+		}
+		remaining -= size
+		if isReleaseMetadata(name) {
+			if size > uint64(limits.MaxManifestBytes) {
+				return releaseArchive{}, ErrCapacity
+			}
+			archive.manifest = entry
+		}
+		archive.files = append(archive.files, entry)
+	}
+	if archive.manifest == nil {
+		return releaseArchive{}, errors.Join(ErrIntegrity, fs.ErrNotExist)
+	}
+	return archive, nil
+}
+
+func withArchiveEntry(entry *zip.File, read func(io.Reader) error) (err error) {
+	input, err := entry.Open()
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, input.Close()) }()
+	return read(input)
+}
+
+func captureArchive(ctx context.Context, fileName string, limit int64, expected *value.Digest) (_ []byte, _ value.Digest, err error) {
+	var pin value.Digest
+	if expected != nil {
+		pin = *expected
+		if pin.Validate() != nil {
+			return nil, value.Digest{}, ErrInvalid
+		}
+	}
+	file, err := localfile.OpenRegular(fileName)
+	if err != nil {
+		return nil, value.Digest{}, err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, value.Digest{}, err
+	}
+	if info.Size() > limit {
+		return nil, value.Digest{}, ErrCapacity
+	}
+	data, err := readBounded(ctx, file, limit)
+	if err != nil {
+		return nil, value.Digest{}, err
+	}
+	digest := value.Hash(data)
+	if expected != nil && digest != pin {
+		return nil, value.Digest{}, ErrIntegrity
+	}
+	return data, digest, nil
+}
 
 // The release format uses single-disk ZIP32. Inspect the physical directory
 // before archive/zip allocates one object for each untrusted entry.
@@ -72,10 +176,7 @@ func (l Limits) checkDirectory(directory []byte, expected int) error {
 	return nil
 }
 
-func (l Limits) admitsExpansion(expanded, compressed uint64) bool {
-	if expanded > uint64(l.MaxExpandedBytes) {
-		return false
-	}
+func (l Limits) admitsCompressionRatio(expanded, compressed uint64) bool {
 	if compressed == 0 {
 		return expanded == 0
 	}

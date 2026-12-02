@@ -232,7 +232,8 @@ observer failure policy.
 - A09 traced the original 10-second Host expiry in the first full race run.
   With cleanup owning the fixture, the remote suite passed three race runs
   with its existing per-operation deadlines.
-- A10 passed the browser author workspace's 11 unit tests, typecheck and formatting.
+- A10 passed the browser author workspace's 10 unit tests, typecheck, formatting
+  and lint. The workspace exercises observer rejection with native Promises.
 - Candidate `make check` passed on macOS arm64, including Go race tests, vet
   and lint, npm workspace and packed SDK checks, Python wheel interoperability,
   and the vulnerability scan.

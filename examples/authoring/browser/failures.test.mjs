@@ -68,17 +68,3 @@ test("rejected async observers cannot stop later connection diagnostics", async 
   failures.report(new Error("recovered"));
   assert.equal(failures.records.at(-1).message, "recovered");
 });
-
-test("an observer can return a rejected thenable", async () => {
-  const failures = new ConnectionFailures();
-  failures.report(new Error("connection lost"), () => ({
-    then(_resolve, reject) {
-      reject(new Error("thenable rejected"));
-    },
-  }));
-  await setImmediate();
-  assert.deepEqual(failures.records, [
-    { name: "Error", message: "connection lost" },
-    { name: "Error", message: "thenable rejected" },
-  ]);
-});

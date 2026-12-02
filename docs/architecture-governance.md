@@ -48,6 +48,15 @@ flowchart TD
 | `sdk/src`, `python/frame` | Native SDK primitives support Node and browser transport-specific entries. React adapts browser Use. The Python entry composes contract, Lifetime, stream and peer implementations. Both process SDKs consume the Go-derived portable and process profiles. |
 | `cmd`, `examples`, `internal`, `scripts`, `conformance` | Commands compose owners. Examples supply product rules and demonstrate public contracts. Internal packages supply bounded I/O, local file handling, shutdown and retirement observation to their callers. Scripts generate and qualify consumption artifacts. Tagged conformance joins implementations through real processes. |
 
+## Technology choices
+
+| Area | Implementation and configuration source |
+| --- | --- |
+| Go services and persistence | The standard library supplies HTTP, TLS, filesystem handles and subprocess APIs. `modernc.org/sqlite` supplies transactions and authorizers. The Go module records the toolchain and library versions. |
+| Isolated execution | Wazero hosts the Wasm profile. Runner build tags select Unix or Windows process and file primitives. The MCP SDK is confined to its adapter. |
+| TypeScript and browser | Native DOM and fetch serve the example workbenches. React is an optional presentation adapter. TypeScript, Vite, Vitest and Playwright are pinned by the npm workspace and lockfile. |
+| Python authoring | asyncio drives managed stdio, jsonschema validates portable values, and the wheel declares its dependencies in `python/frame/pyproject.toml`. The checked-in profiles come from Go. |
+
 ## State ownership
 
 | Fact | Authority that can advance it | Projection or evidence |
@@ -185,3 +194,13 @@ coupling and postpone the same failure.
 - A09 traced the original 10-second Host expiry in the first full race run.
   With cleanup owning the fixture, the remote suite passed three race runs
   with its existing per-operation deadlines.
+- Candidate `make check` passed on macOS arm64, including Go race tests, vet
+  and lint, npm workspace and packed SDK checks, Python wheel interoperability,
+  and the vulnerability scan.
+- `python3 scripts/go-consumer.py` installed the committed candidate's commands
+  and passed the independent host and native author suites.
+- Linux amd64 and Windows amd64 cross-builds passed. The native Windows and
+  Linux-specific lifecycle jobs remain in CI.
+- `make example` passed the Go/Node streaming and managed reload exercises.
+  The browser workflow script passed against the real Go hosts and Chromium,
+  including lost acknowledgement recovery and durable Realm release.

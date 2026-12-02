@@ -72,7 +72,7 @@ flowchart TD
 | Configuration | Constructors own capacities and business composition roots supply targets, credentials and scopes. `go.mod` owns the Go version and module path. The SDK manifest owns the coordinated release and minimum SDK Node version. |
 | Errors, recovery and access | [Process wire errors](../process/wire.json) and [browser failure categories](../browser/failure.go) serve separate protocols. Post-dispatch uncertainty and original exit replay remain distinct. mTLS, publisher trust and workbench bearer policy live at their respective boundaries. |
 | Diagnostics | [Retirement view](../internal/retirement/view.go) projects original Host and Store evidence to the workbench and developer command. `framedev` emits its event vocabulary and consumers observe the same operation ID. |
-| Build and qualification | The [verification jobs](../.github/workflows/check.yml) check generation drift, isolated module and tarball consumers, wheel interoperability and platform-specific lifecycle evidence. Root npm verification builds the same SDK for typechecking and then again for tests. |
+| Build and qualification | The [verification jobs](../.github/workflows/check.yml) check generation drift, isolated module and tarball consumers, wheel interoperability and platform-specific lifecycle evidence. Root npm verification shares one build across its stages. |
 
 ## Decisions
 
@@ -113,6 +113,14 @@ Keeping a second executor behind an interface would preserve two fields for
 the same grant. Expiring the whole connection instead would revoke siblings
 that still hold their own read grant. Each callback expires its own grant.
 
+### A04. Share one SDK build across npm verification
+
+The root `check` command builds through the existing typecheck entry point
+and then runs the same test stage that standalone `npm test` uses. Standalone
+`npm test` owns its own build. The pack check takes the verified build as input.
+Using a cache with freshness rules would add state to a sequential pipeline
+that already knows exactly when its output was built.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -120,7 +128,7 @@ that still hold their own read grant. Each callback expires its own grant.
 | A01 | Complete | Consolidate Go source import checks and enforce the Runner, persistence and composition boundaries. Check macOS plus the Linux and Windows import graph. |
 | A02 | Complete | Migrate archive, local file and application/CLI buffered reads. Cover exact, excess and maximum limits, I/O failure and cancellation. |
 | A03 | Complete | Use one connection scope for each SQLite callback and remove its redundant executor field and shutdown guard. |
-| A04 | Ready | Run the npm verification graph with one SDK build while keeping independently runnable entry points. Check both packed consumers and workspace tests. |
+| A04 | Complete | Use the built SDK for typechecking, workspace tests and packed consumer checks in one verification run. |
 | A05 | Decision needed | SQLite hashes the original DDL. The v0.8 schema changed identity during the preceding cleanup. Choose supported upgrade versions and a data/evidence migration policy before changing reopen behavior. |
 | A06 | Decision needed | Python ordinary handlers propagate interpreter exit while stream delivery converts it to an unknown result. Decide the fatal-callback contract before changing process-visible behavior. |
 | A07 | Design needed | Browser's public TypeScript generation functions couple the bridge package to publishing. Inventory external callers and settle package ownership before changing the public surface. |
@@ -140,3 +148,6 @@ that still hold their own read grant. Each callback expires its own grant.
   document packages passed the focused race suite after migration.
 - A03 passed the SQLite, Host, browser, process and document race suites,
   including escaped rows, overlapping readers and original commit recovery.
+- A04 ran `npm run check` and standalone `npm test`. Each built the SDK once
+  and ran 479 SDK tests and both workspace suites. The check also verified
+  the independently installed SDK tarball.

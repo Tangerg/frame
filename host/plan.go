@@ -154,7 +154,7 @@ func (h *hostState) validatePlanLocked(plan admissionPlan) error {
 }
 
 func (p *declaredPlan) validateLocked(h *hostState) error {
-	if err := h.validateBindingLocked(p.binding); err != nil {
+	if _, err := h.validateBindingLocked(p.binding); err != nil {
 		return err
 	}
 	for _, bound := range p.binding.Units {

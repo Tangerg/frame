@@ -75,6 +75,11 @@ func TestCanonicalBindingRetainsSharedProviderIdentity(t *testing.T) {
 	owner, scope := ownerAndScope(t, host)
 	use, err := host.AcquireRecord(ctx, "saved", framehost.UseConfig{Owner: owner, Scope: scope})
 	must(err)
+	restored, err := use.Binding().Canonical()
+	must(err)
+	if restored != encoded {
+		t.Fatal("preparing the saved graph changed its routing evidence")
+	}
 	snapshot, err := host.Snapshot(ctx, point.Ref())
 	must(err)
 	candidates, err := framehost.Candidates(snapshot, point)

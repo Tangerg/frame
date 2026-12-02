@@ -81,11 +81,12 @@ func (h *hostState) acceptedBinding(recordID string, grant ScopeGrant) activatio
 		if err != nil {
 			return BindingSnapshot{}, nil, err
 		}
-		if err := h.ValidateBindingUnder(admitted, accepted); err != nil {
+		ordered, err := h.bindingOrderUnder(admitted, accepted)
+		if err != nil {
 			return BindingSnapshot{}, nil, err
 		}
-		binding, err := accepted.reachable(accepted.Roots, accepted.UnitRoots)
-		return binding, nil, err
+		accepted.Units = ordered
+		return accepted.Clone(), nil, nil
 	}
 }
 

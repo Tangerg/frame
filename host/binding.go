@@ -364,20 +364,56 @@ func (b BindingSnapshot) sameIdentity(other BindingSnapshot) (bool, error) {
 }
 
 func (b BindingSnapshot) Validate() error {
+	_, err := b.providerOrder()
+	return err
+}
+
+func (b BindingSnapshot) providerOrder() ([]UnitBinding, error) {
+	ordered, err := b.walkProviders()
+	if err != nil {
+		return nil, err
+	}
+	if len(ordered) != len(b.Units) {
+		return nil, fmt.Errorf("%w: binding includes unreachable units", frame.ErrInvalid)
+	}
+	return ordered, nil
+}
+
+// reachable projects a subset in preparation order. Root and slot choices
+// still belong to the original binding.
+func (b BindingSnapshot) reachable(roots []ExportRef, unitRoots []UnitRef) (BindingSnapshot, error) {
+	b.Roots, b.UnitRoots = roots, unitRoots
+	ordered, err := b.walkProviders()
+	if err != nil {
+		return BindingSnapshot{}, err
+	}
+	b.Units = ordered
+	return b.Clone(), nil
+}
+
+func (b BindingSnapshot) walkProviders() ([]UnitBinding, error) {
 	units := make(map[UnitRef]UnitBinding, len(b.Units))
 	for _, unit := range b.Units {
-		if err := unit.validate(); err != nil {
-			return err
-		}
 		if _, found := units[unit.Source]; found {
-			return fmt.Errorf("%w: duplicate bound unit", frame.ErrInvalid)
+			return nil, fmt.Errorf("%w: duplicate bound unit", frame.ErrInvalid)
 		}
 		units[unit.Source] = unit
 	}
 	if err := b.validateRoots(units); err != nil {
-		return err
+		return nil, err
 	}
-	return b.validateReachability(units)
+	walk := providerWalk{units: units, visits: make(map[UnitRef]visitState, len(units))}
+	for _, root := range b.Roots {
+		if err := walk.visit(root.UnitRef); err != nil {
+			return nil, err
+		}
+	}
+	for _, root := range b.UnitRoots {
+		if err := walk.visit(root); err != nil {
+			return nil, err
+		}
+	}
+	return walk.ordered, nil
 }
 
 func (b UnitBinding) validate() error {
@@ -425,26 +461,6 @@ func (b BindingSnapshot) validateRoots(units map[UnitRef]UnitBinding) error {
 	return nil
 }
 
-// validateReachability requires every bound unit to be reachable from a root
-// through acyclic provider edges.
-func (b BindingSnapshot) validateReachability(units map[UnitRef]UnitBinding) error {
-	walk := providerWalk{units: units, visits: make(map[UnitRef]visitState)}
-	for _, root := range b.Roots {
-		if err := walk.visit(root.UnitRef); err != nil {
-			return err
-		}
-	}
-	for _, root := range b.UnitRoots {
-		if err := walk.visit(root); err != nil {
-			return err
-		}
-	}
-	if len(walk.visits) != len(units) {
-		return fmt.Errorf("%w: binding includes unreachable units", frame.ErrInvalid)
-	}
-	return nil
-}
-
 type visitState uint8
 
 const (
@@ -453,11 +469,12 @@ const (
 )
 
 type providerWalk struct {
-	units  map[UnitRef]UnitBinding
-	visits map[UnitRef]visitState
+	units   map[UnitRef]UnitBinding
+	visits  map[UnitRef]visitState
+	ordered []UnitBinding
 }
 
-func (w providerWalk) visit(ref UnitRef) error {
+func (w *providerWalk) visit(ref UnitRef) error {
 	switch w.visits[ref] {
 	case onProviderPath:
 		return fmt.Errorf("%w: %s", ErrDependencyCycle, ref)
@@ -467,6 +484,9 @@ func (w providerWalk) visit(ref UnitRef) error {
 	unit, found := w.units[ref]
 	if !found {
 		return fmt.Errorf("%w: bound provider unit missing", frame.ErrInvalid)
+	}
+	if err := unit.validate(); err != nil {
+		return err
 	}
 	w.visits[ref] = onProviderPath
 	for _, imp := range unit.Imports {
@@ -480,6 +500,7 @@ func (w providerWalk) visit(ref UnitRef) error {
 		}
 	}
 	w.visits[ref] = providersVisited
+	w.ordered = append(w.ordered, unit)
 	return nil
 }
 

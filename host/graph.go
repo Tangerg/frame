@@ -320,77 +320,41 @@ func (r *bindingResolution) providers(ref UnitRef, unit UnitDeclaration, require
 	return slices.Clone(providers), nil
 }
 
-// reachable projects the units reachable from roots, each after all of its
-// providers, so instances can be planned in a single pass.
-func (b BindingSnapshot) reachable(roots []ExportRef, unitRoots []UnitRef) (BindingSnapshot, error) {
-	units := make(map[UnitRef]UnitBinding, len(b.Units))
-	for _, unit := range b.Units {
-		units[unit.Source] = unit
-	}
-	result := BindingSnapshot{Roots: slices.Clone(roots), UnitRoots: slices.Clone(unitRoots), Selection: b.Selection}
-	seen := make(map[UnitRef]bool)
-	var visit func(UnitRef) error
-	visit = func(ref UnitRef) error {
-		if seen[ref] {
-			return nil
-		}
-		unit, found := units[ref]
-		if !found {
-			return fmt.Errorf("%w: incomplete exact graph", frame.ErrInvalid)
-		}
-		seen[ref] = true
-		for _, requirement := range unit.Imports {
-			for _, provider := range requirement.Providers {
-				if err := visit(provider.UnitRef); err != nil {
-					return err
-				}
-			}
-		}
-		result.Units = append(result.Units, unit.Clone())
-		return nil
-	}
-	for _, root := range roots {
-		if err := visit(root.UnitRef); err != nil {
-			return BindingSnapshot{}, err
-		}
-	}
-	for _, root := range unitRoots {
-		if err := visit(root); err != nil {
-			return BindingSnapshot{}, err
-		}
-	}
-	return result, result.Validate()
-}
-
 // ValidateBindingUnder checks an original durable identity against current
 // installation authority. It never chooses a new provider or updates absence.
 func (h *hostState) ValidateBindingUnder(ctx context.Context, binding BindingSnapshot) error {
+	_, err := h.bindingOrderUnder(ctx, binding)
+	return err
+}
+
+func (h *hostState) bindingOrderUnder(ctx context.Context, binding BindingSnapshot) ([]UnitBinding, error) {
 	if err := h.admission.CheckAdmitted(ctx); err != nil {
-		return err
+		return nil, err
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.validateBindingLocked(binding)
 }
 
-func (h *hostState) validateBindingLocked(binding BindingSnapshot) error {
-	if err := binding.Validate(); err != nil {
-		return err
+func (h *hostState) validateBindingLocked(binding BindingSnapshot) ([]UnitBinding, error) {
+	ordered, err := binding.providerOrder()
+	if err != nil {
+		return nil, err
 	}
 	if h.lifetime.IsClosing() {
-		return frame.ErrClosed
+		return nil, frame.ErrClosed
 	}
 	for _, unit := range binding.Units {
 		if err := h.validateUnitBindingLocked(unit); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	for _, root := range binding.Roots {
 		if err := h.exportLocked(root); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return ordered, nil
 }
 
 func (h *hostState) validateUnitBindingLocked(unit UnitBinding) error {

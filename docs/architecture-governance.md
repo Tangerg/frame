@@ -8,6 +8,7 @@ formats, packed consumers, and persisted state. The
 This record tracks decisions, evidence and work still open.
 The second round starts at the verified first-round candidate `9ff8c4a`.
 It uses that candidate's persisted formats and public contracts as its baseline.
+The third round starts at `6981303` and follows the same contracts.
 
 ## Module dependencies
 
@@ -253,6 +254,20 @@ The shared session loop uses that choice to wait for the initial operation
 or to start the interactive watcher and command reader. A custom bool
 parser and a private mode enum are gone.
 
+### A18. Validate and order exact provider graphs together
+
+The binding's provider walk validates reached units and orders each after
+its providers. Validation requires every stored unit to be reached. A setup
+or capture projection uses the same walk from its selected roots and copies
+the reachable result. Accepted-record preparation uses the order returned
+by the original admission check. Persisted binding identity still comes from
+the canonical document, whose ordering serves serialization.
+
+Declaration resolution still chooses providers and captures the candidate
+reads as part of planning. A generic traversal for both paths would have to
+expose those decisions as callbacks. The shared walk consumes only frozen
+edges and handles validation and projection without another graph model.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -295,6 +310,7 @@ evidence through the existing retirement view.
 | A15 | Complete | Remove fixture-wide deadlines from Host capacity and document bootstrap. Both packages passed three consecutive race runs. |
 | A16 | Complete | Refresh the locked test dependency and verify a clean install and npm audit. |
 | A17 | Complete | Delete the custom boolean parser. Both author commands produced one readiness result and confirmed shutdown in one-shot mode. |
+| A18 | Complete | Use one exact provider walk for validation, projection and recovery order. Test restored and shared bindings through Host, browser and document admission. |
 
 ## Verification log
 

@@ -107,7 +107,7 @@ func (c *toolsConnection) Connect(ctx context.Context, channel io.ReadWriteClose
 	if err != nil {
 		return nil, err
 	}
-	return c.open(ctx, toolResultTransport{transport})
+	return c.open(ctx, transport)
 }
 
 func (c *toolsConnection) open(ctx context.Context, transport sdk.Transport) ([]framehost.ExportValue, error) {
@@ -206,16 +206,14 @@ func (s *toolService) Invoke(ctx context.Context, invocation frame.Invocation) (
 			return value.JSON{}, err
 		}
 	}
-	projection := new(toolResultProjection)
-	defer projection.release()
-	result, err := s.connection.session.CallTool(context.WithValue(ctx, toolResultProjectionKey{}, projection), params)
+	result, err := s.connection.session.CallTool(ctx, params)
 	if err != nil {
 		return value.JSON{}, errors.Join(frame.ErrOutcomeUnknown, err, frame.ContextError(ctx))
 	}
 	if result.NeedsInput() {
 		return value.JSON{}, fmt.Errorf("%w: MCP tool requested an unsupported input round", frame.ErrOutcomeUnknown)
 	}
-	reply, err := projection.admit()
+	reply, err := admitToolResult(result.Raw())
 	if err != nil {
 		return value.JSON{}, errors.Join(frame.ErrOutcomeUnknown, err)
 	}

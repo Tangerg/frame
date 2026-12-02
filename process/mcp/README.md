@@ -147,8 +147,8 @@ Envelope results and tool errors retain the original response envelope, includin
 extension fields and exact numbers. The adapter validates the original required
 `content` array before returning a result; null or absent content cannot become
 an empty successful reply through SDK normalization. The SDK owns request IDs,
-dispatch and completion. A per-call wire projection observes the same first
-response without generating requests or substituting a later response.
+dispatch and completion; the adapter reads the received object from
+`CallToolResult.Raw` in the Scope fork of the SDK.
 
 An already cancelled local context is rejected before SDK handoff and retains
 only its cancellation cause. Once the SDK owns the request, a cancelled wait

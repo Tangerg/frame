@@ -147,10 +147,6 @@ func (t boundedHTTP) RoundTrip(request *http.Request) (*http.Response, error) {
 	if request.ContentLength > t.maximum {
 		return nil, fmt.Errorf("%w: mcp http request exceeds its frame limit", frame.ErrCapacity)
 	}
-	observation, err := observeHTTPRequest(request)
-	if err != nil {
-		return nil, err
-	}
 	response, err := t.transport.RoundTrip(request)
 	if err != nil {
 		return nil, err
@@ -158,9 +154,6 @@ func (t boundedHTTP) RoundTrip(request *http.Request) (*http.Response, error) {
 	contentType, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	if contentType != eventStreamMediaType || response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		response.Body = http.MaxBytesReader(nil, response.Body, t.maximum)
-	}
-	if observation != nil {
-		observation.attach(response, contentType, t.maximum)
 	}
 	return response, nil
 }

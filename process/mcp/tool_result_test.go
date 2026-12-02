@@ -7,13 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/value"
-	"github.com/Tangerg/go-sdk/jsonrpc"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
 
@@ -41,7 +39,7 @@ func toolWireService(t *testing.T, result string, form ToolResult, outputSchema 
 				_, _ = fmt.Fprintf(peer, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"error\":{\"code\":-32601,\"message\":\"unsupported\"}}\n", request.ID)
 			case "initialize":
 				_, _ = fmt.Fprintf(peer, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"raw-tool\",\"version\":\"1\"}}}\n", request.ID)
-			case callToolMethod:
+			case "tools/call":
 				_, _ = fmt.Fprintf(peer, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":%s}\n", request.ID, result)
 			}
 		}
@@ -127,93 +125,3 @@ func TestToolErrorRetainsOriginalEnvelope(t *testing.T) {
 		t.Fatalf("tool error lost original result: %v", err)
 	}
 }
-
-type projectionPeer struct {
-	reads  chan jsonrpc.Message
-	writes chan jsonrpc.Message
-}
-
-func (p *projectionPeer) Read(ctx context.Context) (jsonrpc.Message, error) {
-	select {
-	case message := <-p.reads:
-		return message, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-func (p *projectionPeer) Write(_ context.Context, message jsonrpc.Message) error {
-	p.writes <- message
-	return nil
-}
-func (*projectionPeer) Close() error      { return nil }
-func (*projectionPeer) SessionID() string { return "" }
-
-func TestToolProjectionFollowsOriginalResponseIdentity(t *testing.T) {
-	peer := &projectionPeer{reads: make(chan jsonrpc.Message, 3), writes: make(chan jsonrpc.Message, 2)}
-	connection := &resultConnection{Connection: peer}
-	first, second := new(toolResultProjection), new(toolResultProjection)
-	defer first.release()
-	defer second.release()
-	firstID, _ := jsonrpc.MakeID("first")
-	secondID, _ := jsonrpc.MakeID("second")
-	var writes sync.WaitGroup
-	for _, request := range []struct {
-		id         jsonrpc.ID
-		projection *toolResultProjection
-	}{{firstID, first}, {secondID, second}} {
-		writes.Go(func() {
-			message := &jsonrpc.Request{ID: request.id, Method: callToolMethod}
-			if err := connection.Write(context.WithValue(t.Context(), toolResultProjectionKey{}, request.projection), message); err != nil {
-				t.Error(err)
-			}
-		})
-	}
-	writes.Wait()
-	firstResult, secondResult := json.RawMessage(`{"content":[],"runId":"first"}`), json.RawMessage(`{"content":[],"runId":"second"}`)
-	for _, response := range []*jsonrpc.Response{
-		{ID: secondID, Result: secondResult},
-		{ID: firstID, Result: firstResult},
-		{ID: firstID, Result: secondResult},
-	} {
-		peer.reads <- response
-		if observed, err := connection.Read(t.Context()); err != nil || observed != response {
-			t.Fatalf("projection changed SDK message: %v %v", observed, err)
-		}
-	}
-	for _, check := range []struct {
-		projection *toolResultProjection
-		want       json.RawMessage
-	}{{first, firstResult}, {second, secondResult}} {
-		got, err := check.projection.admit()
-		want, _ := value.ParseJSON(check.want)
-		if err != nil || got != want {
-			t.Fatalf("projection chose another response: %s %v", got.String(), err)
-		}
-	}
-	if len(connection.projections) != 0 {
-		t.Fatal("observed responses retained a second request lifecycle")
-	}
-}
-
-func TestToolProjectionRetiresWithItsSDKCall(t *testing.T) {
-	peer := &projectionPeer{reads: make(chan jsonrpc.Message, 1), writes: make(chan jsonrpc.Message, 1)}
-	connection := &resultConnection{Connection: peer}
-	projection := new(toolResultProjection)
-	id, _ := jsonrpc.MakeID("cancelled")
-	if err := connection.Write(context.WithValue(t.Context(), toolResultProjectionKey{}, projection), &jsonrpc.Request{ID: id, Method: callToolMethod}); err != nil {
-		t.Fatal(err)
-	}
-	projection.release()
-	if len(connection.projections) != 0 {
-		t.Fatal("returned SDK call retained a pending projection")
-	}
-	peer.reads <- &jsonrpc.Response{ID: id, Result: json.RawMessage(`{"content":[]}`)}
-	if _, err := connection.Read(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := projection.admit(); err == nil {
-		t.Fatal("late response revived a retired call")
-	}
-}
-
-var _ sdk.Connection = (*projectionPeer)(nil)

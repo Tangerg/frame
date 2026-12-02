@@ -19,10 +19,16 @@ func TestObjectRepresentationCannotChangeRequestIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := ParseJSON([]byte(` { "z":"\u0073ame", "a": {"b":2,"a":1} } `))
+	const spelling = ` { "z":"\u0073ame", "a": {"b":2,"a":1} } `
+	input := []byte(spelling)
+	c, err := ParseJSON(input)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if string(input) != spelling {
+		t.Fatalf("parsing rewrote the caller's input: %s", input)
+	}
+	clear(input)
 	if a != b || a != c || a.Digest() != c.Digest() {
 		t.Fatalf("equivalent inputs changed identity: %s, %s, %s", a.String(), b.String(), c.String())
 	}

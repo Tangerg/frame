@@ -732,6 +732,17 @@ revision is still buffered. The separate private completion channel had no
 waiters and duplicated this transition. The public change stream still
 delivers buffered revisions and closes on that same transition.
 
+### A53. Format canonical JSON into its own destination
+
+The standard formatter can read the caller's bytes and append the canonical
+document to a fresh destination. That removes the protective copy needed by
+in-place formatting. Object ordering, shortest string escapes and exact
+numeric lexemes still come from the same formatter and options. A test
+checks that parsing leaves the input spelling intact and that overwriting
+the input afterwards cannot change the admitted value or its digest.
+For an indented document fixture the allocated bytes fell from 224 to 160.
+An already compact document kept the same two allocations.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -933,6 +944,7 @@ compares its complete wire representation with the original grant.
 | A50 | Complete | Share frozen bindings through Host catalog selection, preparation and Use acquisition. Check nested mutation isolation, exact provider identity and the two-Point acquisition benchmark. |
 | A51 | Complete | Publish one ordered registration per owner batch. Exercise reentrant storage reads, sealed and full registrations, stable IDs and partial read failures. |
 | A52 | Complete | Delete the extra watch completion channel. Check the overflow reason before and after draining, the exact buffered revision, copied handles and subscription capacity. |
+| A53 | Complete | Remove the mutable input copy from canonical JSON capture. Check caller-owned bytes, exact numeric spellings, invalid documents and identity after re-admission. |
 
 ## Verification log
 

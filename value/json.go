@@ -16,11 +16,11 @@ const Null = "null"
 type JSON struct{ document string }
 
 func ParseJSON(data []byte) (JSON, error) {
-	value := jsontext.Value(append([]byte(nil), data...))
-	if err := value.Format(jsontext.ReorderRawObjects(true)); err != nil {
+	formatted, err := jsontext.AppendFormat(nil, data, jsontext.ReorderRawObjects(true))
+	if err != nil {
 		return JSON{}, err
 	}
-	return JSON{document: string(value)}, nil
+	return JSON{document: string(formatted)}, nil
 }
 
 func EncodeJSON[T any](value T) (JSON, error) {

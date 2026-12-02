@@ -179,7 +179,11 @@ class _Instance:
             return await self.call(params, cancelled)
         if method == methods["close"]:
             _shape(params, None)
-            await self.life.close()
+            try:
+                await self.life.close()
+            except BaseExceptionGroup as error:
+                # Cleanup cancellation is retained in Lifetime's failure group.
+                raise _unknown() from error
             return True
         if method == methods["chunk"]:
             return await self.chunk(params, cancelled)

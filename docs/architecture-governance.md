@@ -131,6 +131,14 @@ and then runs the same test stage that standalone `npm test` uses. Standalone
 Using a cache with freshness rules would add state to a sequential pipeline
 that already knows exactly when its output was built.
 
+### A06. Keep interpreter exits outside request settlement
+
+The Python request worker sends a reply after classifying a result, refusal,
+ordinary exception or cooperative cancellation. Stream cleanup still joins
+the admitted callback, and an interpreter exit propagates through that cleanup.
+The subprocess regression observes both a unary exit status and a streaming
+interrupt. Ordinary late stream completions still preserve the original failure.
+
 ### A07. Separate browser projection from capability publishing
 
 The bridge and publisher share JSON-safe TypeScript strings and property-key
@@ -161,7 +169,7 @@ coupling and postpone the same failure.
 | A03 | Complete | Use one connection scope for each SQLite callback and remove its redundant executor field and shutdown guard. |
 | A04 | Complete | Use the built SDK for typechecking, workspace tests and packed consumer checks in one verification run. |
 | A05 | Decision needed | SQLite hashes the original DDL. The v0.8 schema changed identity during the preceding cleanup. Choose supported upgrade versions and a data/evidence migration policy before changing reopen behavior. |
-| A06 | Decision needed | Python ordinary handlers propagate interpreter exit while stream delivery converts it to an unknown result. Decide the fatal-callback contract before changing process-visible behavior. |
+| A06 | Complete | Let interpreter exit pass through request and stream execution. Use real subprocess exit and late stream failure checks. |
 | A07 | Complete | Remove the bridge's dependency on capability publication. Keep literal emission private to the generators and retain the complete projection entry points. |
 | A08 | Complete | Admit a complete bounded source before any contract decoder runs. Both descriptor dialects share the portable input limit. |
 | A09 | Complete | Separate remote fixture lifetime from per-operation waits and exercise the full remote race suite. |
@@ -186,6 +194,9 @@ coupling and postpone the same failure.
 - A04 ran `npm run check` and standalone `npm test`. Each built the SDK once
   and ran 479 SDK tests and both workspace suites. The check also verified
   the independently installed SDK tarball.
+- A06 reproduced the swallowed stream interrupt in a real child before the
+  fix. The installed wheel then passed 28 tests, including both process-exit
+  cases, alongside the Go interoperability and Python reload suites.
 - A07 passed the browser, contract publisher, document and generator command
   race suites. The browser dependency closure no longer contains
   `contractgen`, and `go generate ./...` produced byte-identical tracked files.

@@ -40,9 +40,9 @@
 - The TypeScript SDK classifies failures with plain `instanceof` and error-code
   checks; a proxy or accessor that throws during inspection is no longer
   absorbed. `isErrorCode` is removed from the errors module.
-- Python request handlers catch `Exception`, so `SystemExit` and
-  `KeyboardInterrupt` raised in a handler are no longer reported as an unknown
-  wire outcome.
+- Python lets `SystemExit` and `KeyboardInterrupt` from handlers and stream
+  consumers reach the interpreter. The worker sends a reply only for a
+  concluded request.
 - **Breaking.** The SQLite store relies on modernc's release semantics. It no
   longer retains connections whose close might be "unconfirmed", tracks cursor
   releases through a driver wrapper, or keeps a statement-policy failure state.

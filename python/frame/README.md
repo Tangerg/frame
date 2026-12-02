@@ -98,6 +98,10 @@ its exception cause. Protocol messages use binary stdin/stdout. Write diagnostic
 to stderr. A `close` acknowledgment proves local protocol cleanup only. The
 Host's original runner or execution owner must still observe the original child's exit.
 
+`SystemExit` and `KeyboardInterrupt` raised by a handler or stream consumer
+reach the interpreter. Ordinary exceptions leave the dispatched call with an
+unknown outcome. The runner observes process exit through the original child.
+
 ## Streaming
 
 A method with a `stream` schema emits each chunk by awaiting

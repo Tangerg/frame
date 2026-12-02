@@ -192,7 +192,6 @@ class Peer:
 
     async def _respond(self, request: dict, cancelled: asyncio.Event) -> None:
         identity = request["id"]
-        reply = _failure(identity, _unknown())
         try:
             result = await self.dispatch(request["method"], request["params"], cancelled)
             reply = {"id": identity, "result": result}
@@ -201,15 +200,14 @@ class Peer:
         except _Refusal as error:
             reply = _failure(identity, error)
         except Exception:
-            # A handler failure leaves the request with an unknown outcome.
-            pass
+            reply = _failure(identity, _unknown())
         finally:
             self._running.pop(identity)
-            if not self.done.is_set():
-                try:
-                    self.send(reply)
-                except Exception as error:
-                    self.end(error)
+        if not self.done.is_set():
+            try:
+                self.send(reply)
+            except Exception as error:
+                self.end(error)
 
     async def request(self, method: str, params: dict, cancelled: asyncio.Event) -> object:
         if cancelled.is_set() or asyncio.current_task().cancelling():

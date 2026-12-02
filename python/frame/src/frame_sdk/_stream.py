@@ -52,7 +52,7 @@ class StreamCall:
             await work()
             if self.cancellation.is_set() or (wait is not None and wait.is_set()):
                 raise asyncio.CancelledError
-        except BaseException as error:
+        except (asyncio.CancelledError, Exception) as error:
             raise self._fail(error)
         finally:
             if forward is not None:
@@ -62,8 +62,11 @@ class StreamCall:
 
     @asynccontextmanager
     async def run(self):
+        request_error = None
         try:
             yield
+        except (asyncio.CancelledError, Exception) as error:
+            request_error = error
         finally:
             self._closed = True
             if pending := self._pending:
@@ -73,5 +76,7 @@ class StreamCall:
                         await asyncio.shield(pending)
                     except asyncio.CancelledError:
                         continue
-            if self._failure is not None:
-                raise self._failure
+        if self._failure is not None:
+            raise self._failure
+        if request_error is not None:
+            raise request_error

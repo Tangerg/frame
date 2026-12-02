@@ -114,7 +114,7 @@ class Lifetime:
         while self._cleanups:
             try:
                 await self._cleanups.pop()()
-            except BaseException as error:
+            except (asyncio.CancelledError, Exception) as error:
                 self._errors.append(error)
         if self._errors:
             return BaseExceptionGroup("lifetime work or cleanup failed", self._errors)

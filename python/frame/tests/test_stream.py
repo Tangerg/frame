@@ -1,5 +1,6 @@
 import asyncio
 from pathlib import Path
+import signal
 import sys
 import unittest
 
@@ -65,6 +66,7 @@ class RelayedStreamTests(unittest.IsolatedAsyncioTestCase):
                                                         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                                                         stderr=asyncio.subprocess.PIPE)
         self.replies = []
+        self.exit_code = 0
         self.peer = Peer(self.child.stdout, self.child.stdin, self.serve_sections)
         self.peer.start()
         self.never = asyncio.Event()
@@ -79,7 +81,7 @@ class RelayedStreamTests(unittest.IsolatedAsyncioTestCase):
             await self.child.wait()
             raise
         diagnostics = (await self.child.stderr.read()).decode()
-        self.assertEqual(self.child.returncode, 0, diagnostics)
+        self.assertEqual(self.child.returncode, self.exit_code, diagnostics)
 
     async def serve_sections(self, method, params, cancelled):
         self.assertEqual(method, WIRE["methods"]["call"])
@@ -94,16 +96,36 @@ class RelayedStreamTests(unittest.IsolatedAsyncioTestCase):
     async def request(self, method, params):
         return await asyncio.wait_for(self.peer.request(method, params, self.never), 5)
 
-    async def relay(self):
-        return await self.request("call", {"handle": "relay", "member": "relay", "input": "document"})
+    async def relay(self, value="document"):
+        return await self.request("call", {"handle": "relay", "member": "relay", "input": value})
 
-    async def test_a_late_success_cannot_overwrite_an_invalid_chunk(self):
+    async def start(self):
         await self.request("hello", {"protocol": WIRE_PROFILE["protocol"], "maxFrameBytes": WIRE["maxFrameBytes"]})
         contract = {"name": "test.sections", "version": "1", "digest": SECTIONS.identity, "kind": "service", "mode": "portable"}
         source = {"installationId": "provider", "release": "a" * 64, "unitId": "provider", "export": "sections", "contract": contract}
         self.assertTrue(await self.request("prepare", {"imports": {"sections": [{"handle": "sections", "source": source}]}}))
         self.assertTrue(await self.request("activate", {}))
+
+    async def test_a_late_success_cannot_overwrite_an_invalid_chunk(self):
+        await self.start()
         self.replies = [([42], "late success"), (["first"], "done")]
         self.assertEqual(await self.relay(), WIRE["errors"]["unknown"])
         self.assertEqual(await self.relay(), "first,done")
         self.assertTrue(await self.request("close", {}))
+
+    async def test_interpreter_exit_from_a_handler_reaches_the_process(self):
+        await self.start()
+        self.exit_code = 7
+        with self.assertRaises(ProcessError) as failure:
+            await self.relay("exit-handler")
+        self.assertTrue(failure.exception.outcome_unknown)
+        self.assertEqual(await asyncio.wait_for(self.child.wait(), 5), self.exit_code)
+
+    async def test_interpreter_interrupt_from_a_consumer_reaches_the_process(self):
+        await self.start()
+        self.exit_code = -signal.SIGINT
+        self.replies = [(["chunk"], "late success")]
+        with self.assertRaises(ProcessError) as failure:
+            await self.relay("interrupt-consumer")
+        self.assertTrue(failure.exception.outcome_unknown)
+        self.assertEqual(await asyncio.wait_for(self.child.wait(), 5), self.exit_code)

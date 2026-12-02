@@ -812,3 +812,37 @@ cycles. The 11 Python SDK modules have 25 local edges and zero cycles.
 - The public distribution CLI produced identical ZIP bytes, stored receipts
   and inspection JSON for a fixed multi-artifact input. Both ZIPs had SHA-256
   `3bf48a8e073fb9069f06f7792a3f609fee35aef7983fb60acf42a7b92839c351`.
+
+## Sixth-round candidate verification
+
+- `go generate ./...` left committed `5258ea6` clean. The independent
+  consumer's failed-installation regression passed.
+- `make check` passed on macOS arm64 with Go 1.27.4, Node 24.22.2 and Python
+  3.14. It ran Go race, vet and lint, 479 SDK tests, 25 workbench unit
+  tests, both packed SDK consumers and 28 installed Python wheel tests.
+  Go and Python interoperability and installed Python reload also passed.
+  The Go vulnerability scan and npm audit each found zero vulnerabilities.
+- The initial local runs hit disk exhaustion and concurrent eviction of the
+  shared Go cache. The generation check and full gate passed after capacity
+  returned and qualification moved to a task-local Go cache.
+- The `9247c90` and `5258ea6` document commands ran each other's queued tasks
+  in one temporary SQLite store. The original definitions, bindings,
+  submission identities and completed results matched.
+- Both CLI builds produced the same package receipt and identical archive
+  bytes with SHA-256
+  `ca28c88690df7ddef5f25d0da255d5932d30eb3871ca555f2802a30d527f96af`.
+  The candidate verified those bytes and returned the original verification
+  receipt with a missing temporary directory.
+- The Linux amd64 and Windows amd64 cross-builds passed. Platform CI covers
+  native lifecycle scenarios.
+- The independent managed Go consumer installed the Runner from committed
+  `5258ea6` and recovered the original execution after restart.
+- `make example` passed from a source archive of the candidate. It exercised
+  Go and Node interoperability, the packed process reload and both independent
+  author workflows in Chromium. The browser workflow passed eight real
+  workbench scenarios against the Go Host.
+- The independent development consumer installed the candidate commands and
+  passed the external Host, both native author projects, the packed Node
+  reload and both Chromium author workflows. Its first browser workflow hit
+  the existing 120-second timeout during concurrent qualification. The same
+  workflow took 34.4 seconds in the serial rerun with the original test limits.

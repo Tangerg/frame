@@ -3,10 +3,11 @@ package browser_test
 import (
 	"context"
 	"errors"
-	"github.com/Tangerg/frame/browser"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/Tangerg/frame/browser"
 )
 
 func TestWaitingPollIsCancellableAndDeliversTheOriginalPlanAndFence(t *testing.T) {

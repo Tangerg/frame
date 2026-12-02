@@ -4,6 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
 	frame "github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/browser"
 	"github.com/Tangerg/frame/call"
@@ -13,11 +19,6 @@ import (
 	"github.com/Tangerg/frame/process/runner"
 	"github.com/Tangerg/frame/sqlite"
 	"github.com/Tangerg/frame/value"
-	"os"
-	"path/filepath"
-	"slices"
-	"strings"
-	"testing"
 )
 
 var _ func(*browser.Bridge, context.Context, string, browser.ReadyReport) (browser.DecisionResult, error) = (*browser.Bridge).Ready

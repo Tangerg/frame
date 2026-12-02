@@ -67,7 +67,7 @@ func Open(ctx context.Context, config Config) (_ *App, err error) {
 	admission := framehost.NewAdmission()
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: config.Database, Admission: admission, Owners: []sqlite.OwnerSchema{taskSchema()}, MaxRequestBytes: maximumTaskBytes, MaxSubmissionsPerOwner: config.MaxSubmissionsPerOwner})
 	if err != nil {
-		return nil, errors.Join(err, store.Close())
+		return nil, err
 	}
 	defer func() {
 		if err != nil {
@@ -78,17 +78,25 @@ func Open(ctx context.Context, config Config) (_ *App, err error) {
 	if err != nil {
 		return nil, err
 	}
-	lifetime := frame.NewLifetime(context.Background())
-	a := &App{Store: store, Contracts: contracts, native: native, owner: owner, lifetime: lifetime, publisher: config.Publisher, runs: make(map[string]*taskRun)}
-	host, err := framehost.New(context.Background(), framehost.Config{ReadAcceptedBinding: a.readQueuedBinding, Lifetime: lifetime, Authority: store, UseOwners: []framehost.UseOwner{owner}})
-	if err != nil {
+	a := &App{Store: store, Contracts: contracts, native: native, owner: owner, lifetime: frame.NewLifetime(context.Background()), publisher: config.Publisher, runs: make(map[string]*taskRun)}
+	if err := a.openHost(ctx, admission, config); err != nil {
 		return nil, err
+	}
+	return a, nil
+}
+
+// openHost composes the Host, its content store and drivers over the opened
+// Store, then restores the documents. A failure closes what it opened.
+func (a *App) openHost(ctx context.Context, admission framehost.Admission, config Config) (err error) {
+	host, err := framehost.New(context.Background(), framehost.Config{ReadAcceptedBinding: a.readQueuedBinding, Lifetime: a.lifetime, Authority: a.Store, UseOwners: []framehost.UseOwner{a.owner}})
+	if err != nil {
+		return err
 	}
 	a.Host = host
 	var trust previewTrust
 	content, err := distribution.Open(distribution.Config{Directory: config.ContentDirectory, Admission: admission, Trust: trust.check, Retained: a.retainsRelease})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	a.Content = content
 	defer func() {
@@ -102,26 +110,24 @@ func Open(ctx context.Context, config Config) (_ *App, err error) {
 	}()
 	resources, err := distribution.NewResourceDriver(content)
 	if err != nil {
-		return nil, err
+		return err
 	}
+	contracts := a.Contracts
 	if err := host.Register(contracts.Files, contracts.Converters, contracts.Validators, contracts.Previews, contracts.Theme); err != nil {
-		return nil, err
+		return err
 	}
 	if err := host.RegisterDriver(resources); err != nil {
-		return nil, err
+		return err
 	}
-	bridge, err := browser.NewBridge(ctx, browser.BridgeConfig{Host: host, Store: store, Source: moduleSource{store: content}, Points: []framehost.ContractRef{contracts.Previews.Ref()}})
+	bridge, err := browser.NewBridge(ctx, browser.BridgeConfig{Host: host, Store: a.Store, Source: moduleSource{store: content}, Points: []framehost.ContractRef{contracts.Previews.Ref()}})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	a.Bridge = bridge
 	if err := host.RegisterDriver(bridge); err != nil {
-		return nil, err
+		return err
 	}
-	if err := a.restore(ctx, config.DocumentsDirectory, trust.pin); err != nil {
-		return nil, err
-	}
-	return a, nil
+	return a.restore(ctx, config.DocumentsDirectory, trust.pin)
 }
 
 type previewTrust struct{ archive value.Digest }

@@ -3,11 +3,44 @@ package distribution
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"os"
 	"testing"
 
 	framehost "github.com/Tangerg/frame/host"
 	framevalue "github.com/Tangerg/frame/value"
 )
+
+func TestWithdrawalPreservesAnOccupiedRetirementName(t *testing.T) {
+	store := storeFixture(t, nil)
+	_, _, archive, _ := packageFixture(t)
+	release := installArchive(t, store, archive)
+	name := retiringDirectoryPrefix + "occupied"
+	if err := store.root.Mkdir(name, privateDirectoryMode); err != nil {
+		t.Fatal(err)
+	}
+	original, err := store.root.Lstat(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = store.admission.Under(t.Context(), func() error {
+		withdrawn, err := store.withdraw(release.Digest, name)
+		if withdrawn != nil {
+			t.Fatal("refused withdrawal surrendered the original tree")
+		}
+		return err
+	})
+	if !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("occupied retirement destination: %v", err)
+	}
+	current, err := store.root.Lstat(name)
+	if err != nil || !os.SameFile(original, current) {
+		t.Fatalf("retirement destination was replaced: %v", err)
+	}
+	if _, err := store.Inspect(t.Context(), release.Digest); err != nil {
+		t.Fatalf("refused withdrawal changed the immutable release: %v", err)
+	}
+}
 
 func TestInvalidatedRetentionReadCannotWithdrawRelease(t *testing.T) {
 	for _, boundary := range []struct {

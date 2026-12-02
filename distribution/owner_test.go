@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -164,6 +165,15 @@ func TestRefusedRemovalReleasesDrainingStoreWithoutALease(t *testing.T) {
 	removed := make(chan error, 1)
 	go func() { removed <- store.Remove(t.Context(), framevalue.Hash([]byte("retained"))) }()
 	<-entered
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), retiringDirectoryPrefix) {
+			t.Fatalf("unapproved removal created %s", entry.Name())
+		}
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := store.Close(ctx); !errors.Is(err, context.Canceled) {

@@ -2,6 +2,7 @@ package distribution
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"io"
 	"io/fs"
@@ -13,7 +14,7 @@ import (
 	"github.com/Tangerg/frame/value"
 )
 
-func (s *storeAuthority) Remove(ctx context.Context, digest value.Digest) (err error) {
+func (s *storeAuthority) Remove(ctx context.Context, digest value.Digest) error {
 	done, err := s.beginOperation(newOperation)
 	if err != nil {
 		return err
@@ -22,14 +23,9 @@ func (s *storeAuthority) Remove(ctx context.Context, digest value.Digest) (err e
 	if digest.Validate() != nil {
 		return ErrInvalid
 	}
-	retiring, temporary, identity, err := s.privateDirectory(retiringDirectoryPrefix)
-	if err != nil {
-		return err
-	}
-	// Physical deletion follows withdrawal from the public namespace. A later
-	// publication of the same digest cannot be mistaken for this old tree.
-	defer func() { err = errors.Join(err, temporary.Close(), s.removePrivate(retiring, identity)) }()
-	return s.admission.Under(ctx, func() error {
+	retiring := retiringDirectoryPrefix + rand.Text()
+	var withdrawn fs.FileInfo
+	err = s.admission.Under(ctx, func() error {
 		if err := s.ensureUnused(ctx, digest); err != nil {
 			return err
 		}
@@ -39,12 +35,15 @@ func (s *storeAuthority) Remove(ctx context.Context, digest value.Digest) (err e
 		if err := s.admission.RecoveryError(); err != nil {
 			return err
 		}
-		withdrawn, err := s.withdraw(digest, retiring, identity)
-		if withdrawn != nil {
-			identity = withdrawn
-		}
+		var err error
+		withdrawn, err = s.withdraw(digest, retiring)
 		return err
 	})
+	if withdrawn != nil {
+		// Only the tree moved by this operation may be deleted after admission.
+		err = errors.Join(err, s.removePrivate(retiring, withdrawn))
+	}
+	return err
 }
 
 func (s *storeAuthority) ensureUnused(ctx context.Context, digest value.Digest) error {
@@ -64,10 +63,9 @@ func (s *storeAuthority) ensureUnused(ctx context.Context, digest value.Digest) 
 	return nil
 }
 
-// withdraw renames a public release over the private retiring placeholder. It
-// returns the identity now held at retiring once the rename has happened, even
-// when the following durability sync fails.
-func (s *storeAuthority) withdraw(digest value.Digest, retiring string, placeholder fs.FileInfo) (withdrawn fs.FileInfo, err error) {
+// A successful rename transfers the original directory identity to the caller,
+// even if the following namespace sync fails.
+func (s *storeAuthority) withdraw(digest value.Digest, retiring string) (withdrawn fs.FileInfo, err error) {
 	name := digest.String()
 	info, err := s.root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
@@ -88,11 +86,11 @@ func (s *storeAuthority) withdraw(digest value.Digest, retiring string, placehol
 	if err != nil || !os.SameFile(info, opened) {
 		return nil, errors.Join(ErrIntegrity, err)
 	}
-	current, err := s.root.Lstat(retiring)
-	if err != nil || !os.SameFile(placeholder, current) {
-		return nil, errors.Join(ErrIntegrity, err)
-	}
-	if err := s.root.Remove(retiring); err != nil {
+	// The Store lock excludes other authorities, and admission serializes names
+	// created by this one. A pre-existing private tree belongs to its own removal.
+	if _, err := s.root.Lstat(retiring); err == nil {
+		return nil, &fs.PathError{Op: "withdraw", Path: retiring, Err: fs.ErrExist}
+	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
 	// Older macOS filesystems require the renamed directory to be writable.

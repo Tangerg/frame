@@ -642,6 +642,21 @@ allocations and 21,032 bytes per document. Existing codec boundary tests
 also cover overflow, custom decoders and a rejected shape leaving its
 destination untouched.
 
+### A47. Withdraw only an authorized content tree
+
+The exclusive Store and its admission gate serialize retirement names. After
+checking leases, retention and recovery, the Store renames the original
+directory to a fresh unoccupied sibling. Only that successful rename passes
+an inode identity to cleanup outside the gate. A namespace sync failure still
+returns both the failure and that cleanup obligation.
+
+Previously every removal created, opened and later deleted a placeholder,
+even while the retention policy was still deciding. The held-retention test
+observed that directory on the previous implementation. A separate test
+checks that an occupied destination and the original release both survive a
+refusal. Staging now claims its own random name with one exclusive directory
+creation. The shared prefix parameter and arbitrary 32-attempt loop are gone.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -811,7 +826,7 @@ their different admission and handoff contracts.
 | A44 | Complete | Admit the complete Runner control before starting its daemon. Reproduce an oversized launch and verify nondispatch and original authority lifetime. |
 | A45 | Complete | Retain the original browser grant inside the Bridge, detach caller-owned lists and validate routes against their live Use. Check mutation, replay and exit. |
 | A46 | Complete | Reuse the exact-number decoder during shape admission and retain the public numeric-document benchmark. |
-| A47 | In progress | Move content retirement behind actual retention approval and remove the temporary placeholder and collision retry budget. |
+| A47 | Complete | Move content retirement behind retention approval. Check the private namespace during a refused removal, an occupied destination, crash recovery and lease protection. |
 
 ## Verification log
 

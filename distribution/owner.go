@@ -2,7 +2,6 @@ package distribution
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"io"
 	"io/fs"
@@ -15,10 +14,9 @@ import (
 )
 
 const (
-	directoryReadBatch       = 256
-	privateDirectoryAttempts = 32
-	stagingDirectoryPrefix   = ".stage-"
-	retiringDirectoryPrefix  = ".retiring-"
+	directoryReadBatch      = 256
+	stagingDirectoryPrefix  = ".stage-"
+	retiringDirectoryPrefix = ".retiring-"
 )
 
 func (s *storeAuthority) openOwner() (err error) {
@@ -196,31 +194,6 @@ func (s *storeAuthority) openRelease(digest value.Digest) (*os.Root, error) {
 		return nil, errors.Join(ErrIntegrity, err, root.Close())
 	}
 	return root, nil
-}
-
-func (s *storeAuthority) privateDirectory(prefix string) (string, *os.Root, fs.FileInfo, error) {
-	for range privateDirectoryAttempts {
-		name := prefix + rand.Text()
-		if err := s.root.Mkdir(name, privateDirectoryMode); errors.Is(err, os.ErrExist) {
-			continue
-		} else if err != nil {
-			return "", nil, nil, err
-		}
-		info, err := s.root.Lstat(name)
-		if err != nil {
-			return "", nil, nil, err
-		}
-		root, err := s.root.OpenRoot(name)
-		if err != nil {
-			return "", nil, nil, errors.Join(err, s.root.Remove(name))
-		}
-		opened, err := root.Stat(".")
-		if err != nil || !info.IsDir() || !os.SameFile(info, opened) {
-			return "", nil, nil, errors.Join(ErrIntegrity, err, root.Close())
-		}
-		return name, root, info, nil
-	}
-	return "", nil, nil, ErrCapacity
 }
 
 func (s *storeAuthority) removePrivate(name string, original fs.FileInfo) error {

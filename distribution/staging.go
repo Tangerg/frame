@@ -2,6 +2,7 @@ package distribution
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -22,9 +23,21 @@ type staging struct {
 }
 
 func (s *storeAuthority) stage() (*staging, error) {
-	name, root, identity, err := s.privateDirectory(stagingDirectoryPrefix)
+	name := stagingDirectoryPrefix + rand.Text()
+	if err := s.root.Mkdir(name, privateDirectoryMode); err != nil {
+		return nil, err
+	}
+	identity, err := s.root.Lstat(name)
 	if err != nil {
 		return nil, err
+	}
+	root, err := s.root.OpenRoot(name)
+	if err != nil {
+		return nil, errors.Join(err, s.root.Remove(name))
+	}
+	opened, err := root.Stat(".")
+	if err != nil || !identity.IsDir() || !os.SameFile(identity, opened) {
+		return nil, errors.Join(ErrIntegrity, err, root.Close())
 	}
 	return &staging{store: s, name: name, identity: identity, root: root, limits: s.limits}, nil
 }

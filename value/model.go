@@ -39,7 +39,11 @@ func EncodingEnum(target reflect.Type) (*StringEnum, error) {
 // A codec's explicit model owns its wire shape. Its private Go representation
 // must never become a competing declaration in generated consumers.
 func EncodingModel(target reflect.Type) (reflect.Type, error) {
-	return validateType(target, make(map[reflect.Type]bool))
+	shapes, err := admitTypes(target)
+	if err != nil {
+		return nil, err
+	}
+	return shapes[target].model, nil
 }
 
 func encodingOf(target reflect.Type) (wireEncoding, error) {

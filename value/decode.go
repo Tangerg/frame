@@ -18,10 +18,11 @@ func DecodeValue(raw jsontext.Value, dst any, path string) error {
 		return fmt.Errorf("%s: destination must be a non-nil pointer", path)
 	}
 	target := destination.Type().Elem()
-	if err := ValidateType(target); err != nil {
+	shapes, err := admitTypes(target)
+	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	if err := validateValueShape(raw, target, ""); err != nil {
+	if err := shapes.validate(raw, target, ""); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	value := reflect.New(target)
@@ -44,21 +45,15 @@ func (e *ShapeError) Error() string {
 
 // Admit the complete declared wire model before any codec can run. A codec's
 // private representation cannot waive a sibling's presence or its own model.
-func validateValueShape(raw jsontext.Value, target reflect.Type, path string) error {
-	encoding, err := encodingOf(target)
-	if err != nil {
-		return err
-	}
-	model := encoding.model
-	for target.Kind() == reflect.Pointer {
-		target = target.Elem()
-	}
-	if encoding.enumeration != nil {
+func (shapes typeShapes) validate(raw jsontext.Value, target reflect.Type, path string) error {
+	shape := shapes[target]
+	model := shape.model
+	if shape.enumeration != nil {
 		var member string
 		if err := json.Unmarshal(raw, &member); err != nil {
 			return fmt.Errorf("decode %s: %w", path, err)
 		}
-		if !encoding.enumeration.contains(member) {
+		if !shape.enumeration.contains(member) {
 			return &ShapeError{Field: path, Detail: "is not a declared enum value"}
 		}
 	}
@@ -77,36 +72,24 @@ func validateValueShape(raw jsontext.Value, target reflect.Type, path string) er
 		}
 		return nil
 	}
-	if customDecoder(target) {
-		declared, err := encodingModel(target)
-		if err != nil {
-			return err
-		}
-		return validateValueShape(raw, declared, path)
-	}
-
-	switch target.Kind() {
+	switch model.Kind() {
 	case reflect.Struct:
-		return validateStructShape(raw, target, path)
+		return shapes.validateStruct(raw, shape.fields, path)
 	case reflect.Slice, reflect.Array:
-		return validateSequenceShape(raw, target, path)
+		return shapes.validateSequence(raw, model, path)
 	case reflect.Map:
-		return validateMapShape(raw, target.Elem(), path)
+		return shapes.validateMap(raw, model.Elem(), path)
 	}
-	if err := json.Unmarshal(raw, reflect.New(target).Interface(), numberDecoding); err != nil {
+	if err := json.Unmarshal(raw, reflect.New(model).Interface(), numberDecoding); err != nil {
 		return fmt.Errorf("decode %s: %w", path, err)
 	}
 	return nil
 }
 
-func validateStructShape(raw jsontext.Value, target reflect.Type, path string) error {
+func (shapes typeShapes) validateStruct(raw jsontext.Value, fields []Field, path string) error {
 	var object map[string]jsontext.Value
 	if err := json.Unmarshal(raw, &object); err != nil {
 		return fmt.Errorf("decode %s: %w", path, err)
-	}
-	fields, err := declaredFields(target, make(map[reflect.Type]bool))
-	if err != nil {
-		return err
 	}
 	for _, name := range slices.Sorted(maps.Keys(object)) {
 		if !slices.ContainsFunc(fields, func(field Field) bool { return field.Name == name }) {
@@ -121,14 +104,14 @@ func validateStructShape(raw jsontext.Value, target reflect.Type, path string) e
 			}
 			continue
 		}
-		if err := validateValueShape(value, field.Type, fieldPath(path, field.Name)); err != nil {
+		if err := shapes.validate(value, field.Type, fieldPath(path, field.Name)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func validateSequenceShape(raw jsontext.Value, target reflect.Type, path string) error {
+func (shapes typeShapes) validateSequence(raw jsontext.Value, target reflect.Type, path string) error {
 	var values []jsontext.Value
 	if err := json.Unmarshal(raw, &values); err != nil {
 		return fmt.Errorf("decode %s: %w", path, err)
@@ -137,20 +120,20 @@ func validateSequenceShape(raw jsontext.Value, target reflect.Type, path string)
 		return &ShapeError{Field: path, Detail: fmt.Sprintf("must contain exactly %d values", target.Len())}
 	}
 	for index, value := range values {
-		if err := validateValueShape(value, target.Elem(), fmt.Sprintf("%s[%d]", path, index)); err != nil {
+		if err := shapes.validate(value, target.Elem(), fmt.Sprintf("%s[%d]", path, index)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func validateMapShape(raw jsontext.Value, element reflect.Type, path string) error {
+func (shapes typeShapes) validateMap(raw jsontext.Value, element reflect.Type, path string) error {
 	var values map[string]jsontext.Value
 	if err := json.Unmarshal(raw, &values); err != nil {
 		return fmt.Errorf("decode %s: %w", path, err)
 	}
 	for _, key := range slices.Sorted(maps.Keys(values)) {
-		if err := validateValueShape(values[key], element, MapPath(path, key)); err != nil {
+		if err := shapes.validate(values[key], element, MapPath(path, key)); err != nil {
 			return err
 		}
 	}

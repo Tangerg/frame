@@ -12,65 +12,75 @@ import (
 // Generated projections cannot reproduce shadowing or custom field encodings.
 // Admit one explicit declaration before any consumer walks its field graph.
 func ValidateType(target reflect.Type) error {
-	_, err := validateType(target, make(map[reflect.Type]bool))
+	_, err := admitTypes(target)
 	return err
 }
 
-func validateType(target reflect.Type, visited map[reflect.Type]bool) (reflect.Type, error) {
-	encoding, err := encodingOf(target)
-	if err != nil {
-		return nil, err
-	}
-	model := encoding.model
-	if visited[model] {
-		return model, nil
-	}
-	visited[model] = true
-	if !opaqueType(model) {
-		if err := validateShape(model, visited); err != nil {
-			return nil, err
-		}
-	}
-	return model, nil
+type typeShape struct {
+	wireEncoding
+	fields []Field
 }
 
-func validateShape(target reflect.Type, visited map[reflect.Type]bool) error {
-	switch target.Kind() {
-	case reflect.Slice, reflect.Array:
-		if target.Elem().Kind() == reflect.Uint8 {
-			return fmt.Errorf("value: %s requires an explicit string or array encoding", target)
-		}
-		_, err := validateType(target.Elem(), visited)
+// A declaration is frozen for one admission. Recursive fields can refer to a
+// shape as soon as its model is known.
+type typeShapes map[reflect.Type]typeShape
+
+func admitTypes(target reflect.Type) (typeShapes, error) {
+	shapes := make(typeShapes)
+	if err := shapes.admit(target); err != nil {
+		return nil, err
+	}
+	return shapes, nil
+}
+
+func (shapes typeShapes) admit(target reflect.Type) error {
+	if _, seen := shapes[target]; seen {
+		return nil
+	}
+	encoding, err := encodingOf(target)
+	if err != nil {
 		return err
-	case reflect.Map:
-		if target.Key().Kind() != reflect.String {
-			return fmt.Errorf("value: %s requires string object keys", target)
-		}
-		if customEncoder(target.Key()) || customDecoder(target.Key()) ||
-			target.Key().Implements(reflect.TypeFor[stringEnumerator]()) || reflect.PointerTo(target.Key()).Implements(reflect.TypeFor[stringEnumerator]()) {
-			return fmt.Errorf("value: %s requires string keys without custom codecs or enums", target)
-		}
-		_, err := validateType(target.Elem(), visited)
-		return err
-	case reflect.Struct:
-		fields, err := declaredFields(target, make(map[reflect.Type]bool))
+	}
+	model := encoding.model
+	shape := typeShape{wireEncoding: encoding}
+	if model.Kind() == reflect.Struct {
+		shape.fields, err = declaredFields(model, make(map[reflect.Type]bool))
 		if err != nil {
 			return err
 		}
-		for _, field := range fields {
-			if _, err := validateType(field.Type, visited); err != nil {
-				return fmt.Errorf("value: field %s.%s: %w", target, field.Name, err)
+	}
+	shapes[target] = shape
+	switch model.Kind() {
+	case reflect.Slice, reflect.Array:
+		if model.Elem().Kind() == reflect.Uint8 {
+			return fmt.Errorf("value: %s requires an explicit string or array encoding", model)
+		}
+		return shapes.admit(model.Elem())
+	case reflect.Map:
+		key := model.Key()
+		if key.Kind() != reflect.String {
+			return fmt.Errorf("value: %s requires string object keys", model)
+		}
+		if customEncoder(key) || customDecoder(key) ||
+			key.Implements(reflect.TypeFor[stringEnumerator]()) || reflect.PointerTo(key).Implements(reflect.TypeFor[stringEnumerator]()) {
+			return fmt.Errorf("value: %s requires string keys without custom codecs or enums", model)
+		}
+		return shapes.admit(model.Elem())
+	case reflect.Struct:
+		for _, field := range shape.fields {
+			if err := shapes.admit(field.Type); err != nil {
+				return fmt.Errorf("value: field %s.%s: %w", model, field.Name, err)
 			}
 		}
 		return nil
-	case reflect.Bool, reflect.String,
+	case reflect.Interface, reflect.Bool, reflect.String,
 		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		return nil
 	case reflect.Float32, reflect.Float64:
-		return fmt.Errorf("value: %s cannot represent exact JSON numbers; use value.Number", target)
+		return fmt.Errorf("value: %s cannot represent exact JSON numbers; use value.Number", model)
 	default:
-		return fmt.Errorf("value: unsupported value type %s", target)
+		return fmt.Errorf("value: unsupported value type %s", model)
 	}
 }
 

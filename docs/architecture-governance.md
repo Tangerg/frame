@@ -14,6 +14,7 @@ The fifth round starts at `9c004d2`.
 The sixth round starts at `9247c90`.
 The seventh round starts at `1e98eee`.
 The eighth round starts at `a66d701`.
+The ninth round starts at `82c63e7`.
 
 ## Module dependencies
 
@@ -673,6 +674,25 @@ the transaction. A close and reopen test confirms those distinct conditions,
 replays an original Realm proof and refuses both a different exit and a later
 Host proof. The rollback and corruption cases exercise both entry points.
 
+### A49. Use the admitted wire model throughout a typed read
+
+Each decode resolves the destination's type graph before invoking any codec.
+The same graph supplies field names, element types and the intersection of
+all declared enum constraints while traversing the document. Its lifetime
+is one call. A process-wide reflection cache would give declarations a new
+lifetime and would require coordination across callers.
+
+Field and member-set projections also use the admitted model. The previous
+implementation inspected private Go fields after admitting a custom codec
+and panicked for a valid object codec. Pointers to an object now expose that
+object's fields. A string-encoded digest has no object fields. The checked-in
+wire generators already request their published models.
+
+The baseline consulted a digest's model 3 times for a singleton and 65
+times for 32 digests. The regression observes one call for either input.
+Recursive values, intersecting enums, exact numbers and refusing a whole
+document before invoking its first codec retain their behavior.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -870,6 +890,7 @@ compares its complete wire representation with the original grant.
 | A46 | Complete | Reuse the exact-number decoder during shape admission and retain the public numeric-document benchmark. |
 | A47 | Complete | Move content retirement behind retention approval. Check the private namespace during a refused removal, an occupied destination, crash recovery and lease protection. |
 | A48 | Complete | Give a stored Use one release transition. Check original proof replay, conflicting proof sources, Host absence and recovery of the original Realm in a later epoch. |
+| A49 | Complete | Admit the wire type graph once per decode and use its fields for projections. Check custom codecs, pointers, recursive inputs and unchanged destinations on refusal. |
 
 ## Verification log
 

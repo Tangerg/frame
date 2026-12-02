@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Go field projections (`value.Fields` and `value.ShapeOf`) follow the
+  declared wire model of a codec or pointer. Callers inspecting private Go
+  layouts can use `reflect.Type` directly.
+
 - **Breaking for `framedev -state`.** Use a new directory under an existing
   parent. Creating that directory claims the session's state. Process mode
   requires a path inside the author project before it creates anything.

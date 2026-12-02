@@ -5,6 +5,7 @@ import (
 	json "encoding/json/v2"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/Tangerg/frame/value"
@@ -33,6 +34,18 @@ func (boundaryCodec) MarshalJSON() ([]byte, error) {
 	return []byte(boundaryRecordJSON), nil
 }
 func (*boundaryCodec) UnmarshalJSON([]byte) error { return errBoundaryCodec }
+
+func TestFieldProjectionUsesTheCodecsWireModel(t *testing.T) {
+	record := reflect.TypeFor[boundaryRecord]()
+	for _, target := range []reflect.Type{reflect.TypeFor[boundaryCodec](), reflect.TypeFor[*boundaryCodec](), reflect.PointerTo(record)} {
+		if got, want := value.Fields(target), value.Fields(record); !slices.Equal(got, want) {
+			t.Errorf("fields of %s = %v, want %v", target, got, want)
+		}
+	}
+	if fields := value.Fields(reflect.TypeFor[value.Digest]()); len(fields) != 0 {
+		t.Errorf("string-encoded digest has object members: %v", fields)
+	}
+}
 
 func TestDecodeValueUsesThePublishedEnumVocabulary(t *testing.T) {
 	descriptor, err := value.SchemaFor[boundaryPhase]()
@@ -114,6 +127,36 @@ type wrappedPhase struct{ inner narrowedPhase }
 func (wrappedPhase) JSONSchemaModel() any              { return narrowedPhase{} }
 func (v wrappedPhase) MarshalJSON() ([]byte, error)    { return json.Marshal(v.inner.value) }
 func (v *wrappedPhase) UnmarshalJSON(raw []byte) error { return json.Unmarshal(raw, &v.inner.value) }
+
+type observedDigest struct{ value.Digest }
+
+var digestModelReads int
+
+func (d observedDigest) JSONSchemaModel() any {
+	digestModelReads++
+	return d.Digest.JSONSchemaModel()
+}
+
+func TestDecodeReadsTypeDeclarationsIndependentlyOfArrayLength(t *testing.T) {
+	digest := value.Hash([]byte("release"))
+	for _, n := range []int{1, 32} {
+		raw, err := json.Marshal(slices.Repeat([]value.Digest{digest}, n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded []observedDigest
+		digestModelReads = 0
+		if err := value.DecodeValue(raw, &decoded, "releases"); err != nil {
+			t.Fatal(err)
+		}
+		if len(decoded) != n || slices.ContainsFunc(decoded, func(d observedDigest) bool { return d.Digest != digest }) {
+			t.Fatalf("decoded release digests: %v", decoded)
+		}
+		if digestModelReads != 1 {
+			t.Errorf("read the same type declaration %d times for %d digests", digestModelReads, n)
+		}
+	}
+}
 
 func checkComposedEnum[T any](t *testing.T) {
 	t.Helper()

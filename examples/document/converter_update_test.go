@@ -235,6 +235,8 @@ func beginUpdate(t *testing.T, ctx context.Context, app *document.App, id string
 
 func waitConverterUpdate(t *testing.T, ctx context.Context, app *document.App, id string, phase document.ConverterUpdatePhase) document.ConverterUpdateView {
 	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
 	for {

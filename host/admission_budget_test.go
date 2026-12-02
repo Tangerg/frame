@@ -194,7 +194,7 @@ func TestUseOwnerCapacityDoesNotEvictOriginalBusinessReferences(t *testing.T) {
 }
 
 func TestInstallationScopeCapacityIsCheckedBeforeTheDurableMutation(t *testing.T) {
-	ctx := testContext(t)
+	ctx := t.Context()
 	admission, err := framehost.NewAdmissionWithLimits(framehost.AdmissionLimits{MaxScopes: 1})
 	if err != nil {
 		t.Fatal(err)

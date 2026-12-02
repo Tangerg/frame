@@ -22,8 +22,7 @@ import (
 
 func application(t *testing.T) (*document.App, document.Config, context.Context) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	t.Cleanup(cancel)
+	ctx := t.Context()
 	directory := t.TempDir()
 	t.Cleanup(func() {
 		_ = filepath.WalkDir(directory, func(path string, entry fs.DirEntry, err error) error {

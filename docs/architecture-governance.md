@@ -229,6 +229,14 @@ The same source walk applies to platform-specific files. The compiler checks
 actual Go package cycles, and the artifact workflows exercise the SDK entry
 points in independent consumers.
 
+### A15. Scope verification deadlines to the operation under test
+
+The first full race run exhausted fixture-wide timers while the Host capacity
+test was arranging its Store and the document bootstrap test reopened a Store.
+Both cases passed independently. The capacity test and document fixture now
+use the test context. The converter observer and explicit shutdown waits keep
+their own deadlines.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -247,6 +255,7 @@ points in independent consumers.
 | A12 | Complete | Delete the workbench's separate snapshot cache and queue. Exercise lost capture, close and acquisition acknowledgements against the real Host. |
 | A13 | Complete | Package a single stdio profile and use the canonical size limit. The digest and shapes matched the baseline. Node's installed tarball, Python's installed wheel and both real Go interoperability suites passed. |
 | A14 | Complete | Enforce stable import direction for execution, distribution and contract publication in the existing Go architecture test. |
+| A15 | Complete | Remove fixture-wide deadlines from Host capacity and document bootstrap. Both packages passed three consecutive race runs. |
 
 ## Verification log
 

@@ -22,6 +22,8 @@ groups the SDK implementations and delivery programs at their public boundaries.
 `GOWORK=off go list -f '{{.ImportPath}} {{join .Imports " "}}' ./...` gives the
 direct Go imports. The initial review compared its results for macOS, Linux and
 Windows and inspected the SDK entry-point and relative-import graphs.
+The [internal import graph](architecture-imports.md) lists each package or
+source file and its direct dependencies in the eighth-round candidate.
 
 ```mermaid
 flowchart TD
@@ -790,6 +792,32 @@ The queue below records the five migrations. The final review found no
 additional shared mechanism among the transport readers that would preserve
 their different admission and handoff contracts.
 
+## Eighth-round scan
+
+The [source graph](architecture-imports.md) covers 34 Go packages with 134
+internal edges, 118 JavaScript and TypeScript files with 323 edges, and 22
+Python files with 42 edges. The three Go platform graphs have identical
+edges. All these graphs are acyclic and agree with the previous candidate.
+Within the wider scan, the non-test SDK and example JavaScript and TypeScript
+sources account for 68 files and 201 edges, and the installed Python SDK
+sources account for 11 modules and 25 edges.
+
+| Boundary reviewed | Owner and disposition |
+| --- | --- |
+| Content storage, leases and collection | The original Store counts admitted I/O and leases. Its final claim releases the directory. Its successful public-to-private rename identifies the tree that cleanup can delete. Retention still belongs to the application. |
+| Runner API, configuration and failure handling | The client admits the entire control before asking the configured daemon to start. The Runner owns the actual process and its exit. A refused launch returns the original nondispatch evidence. |
+| Browser authorization, routes and UI | The Bridge owns the live Use and immutable grant. Routes refer to it. Receipts can reproduce a grant while the Host still decides whether it can be used. The workbench and React adapter consume the authorized projection. |
+| Portable data and generated contracts | The value package owns exact-number decoding. Each published descriptor owns its generated projection. Numeric input, round trips and generated artifacts exercise those boundaries. |
+| Durable state and recovery | SQLite owns admission to the release transaction, the original approval and its first proof. Host close and delegated Realm recovery enter with different evidence. An observer can replay the stored result. |
+| Diagnostics, policy and delivery | The development commands own their event order and exit diagnostics. The application supplies bearer policy, trust and runtime targets. The installed SDKs and independent author projects exercise these contracts outside the checkout. |
+
+The six decisions close the duplicate implementations identified in this
+round. The review also traced the remaining browser wire copies. Local plans
+contain nested slices and pointers, and snapshots contain independently
+mutable candidate lists. Their public boundaries still need to detach the
+captured data. When a caller presents a grant for authorization, the Bridge
+compares its complete wire representation with the original grant.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -1078,3 +1106,41 @@ their different admission and handoff contracts.
   Host termination and authorized large downloads. The independent
   development consumer installed the committed commands and repeated the
   external Host, packed Node reload and both Chromium author workflows.
+
+## Eighth-round candidate verification
+
+- The baseline race suite passed at `a66d701`. At `cd53a96`,
+  `go generate ./...` left the worktree clean and the failed-installation
+  consumer regression passed. `make check` passed on macOS arm64 with Go
+  1.27.4, Node 24.22.2 and Python 3.14.2. It ran the Go race suite, vet,
+  lint, 479 SDK tests, 25 workbench unit tests, packed SDK consumers, 28
+  installed Python tests, Go/Python interoperability and installed Python
+  reload. The Go vulnerability scan and npm audit each reported zero findings.
+- The former oversized managed launch attempted to start a missing Runner.
+  The former refused collection created a visible private directory while
+  retention was deciding. Both baseline observations have regressions.
+  The distribution, SQLite and browser packages passed three race runs of
+  their full suites during the respective migrations.
+- The two revisions each queued a document task that the other ran in the
+  same SQLite store. The original command read the same definition, binding,
+  submission and completed result. In separate reopened stores, each revision
+  replayed the other's Host and Realm Use proofs and refused a replacement
+  from the other authority.
+- Both mixed Host/Runner pairs completed original cancellation, physical
+  child exit and recovery after restart. The independent managed Go consumer
+  installed the Runner from `cd53a96` and recovered its original execution.
+- Each browser build produced and replayed the other build's exact receipt
+  bytes for a populated grant, empty grant, accepted publication and refused
+  publication. Each reconstructed the original grant token from the same
+  signer. A two-artifact CLI fixture produced identical ZIPs, package
+  receipts and cross-verification reports. Its archive SHA-256 was
+  `e92a3558ae601bd48be2fe8f06af3b64846f2a5525c6fa4f4d56dbf3c3a0bff4`.
+- `make example` and the real browser workflows passed from a clean source
+  archive. Chromium 156 completed both independent author projects and all
+  eight workbench scenarios. The independent development consumer installed
+  the committed commands and repeated the external Host, native author
+  projects, packed Node reload and both Chromium author workflows.
+- All packages cross-built for Linux amd64 and Windows amd64. The Windows
+  Runner, distribution and SQLite test binaries also compiled. Native Linux
+  cgroup and Windows process and filesystem execution remain platform CI
+  checks.

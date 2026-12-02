@@ -549,6 +549,21 @@ query and a second reload returning the first operation's ID. The regression
 checks both commands and the order of their events. Closing the channel before
 writing would let one-shot shutdown overtake the terminal event.
 
+### A41. Encode Runner controls from their admitted payloads
+
+Each envelope declares its wire members once. The sender supplies the typed
+request or result and error code to one JSON encoder. The receiver reads the
+original JSON members before admitting the operation-specific type and
+evidence. A successful acknowledgment has its wire value directly.
+
+The former sender encoded the payload and sometimes the error separately,
+then passed those bytes through another encoder. Nine request variants and
+seven replies captured from both revisions were byte-identical, including
+a refused launch carrying its original observation. Three 200 ms samples of
+a 16 KiB launch argument reduced median allocation from 37,308 to 18,824
+bytes per call. The exact request boundary and the receiver's rejection of
+missing, null and mismatched evidence remain under the Runner control tests.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -691,6 +706,7 @@ cycles. The 11 Python SDK modules have 25 local edges and zero cycles.
 | A38 | Complete | Collapse the three Host declaration indexes. Check batch rollback, exact reference lookup, local type admission and metadata capture. |
 | A39 | Complete | Audit the complete retained ledger and collect pending settlements on demand. Exercise late corruption, original evidence and the existing crash and compaction suites. |
 | A40 | Complete | Admit immediate queries and new reloads once the original reload completes. Reproduce both failures with a held terminal writer and verify event order. |
+| A41 | Complete | Drop intermediate JSON buffers from both Runner senders. Check exact request size, closed control variants and byte-identical request and reply fixtures. |
 
 ## Verification log
 

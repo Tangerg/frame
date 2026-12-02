@@ -113,11 +113,7 @@ func TestControlDecoderRejectsInvalidOperationIdentities(t *testing.T) {
 		attachControlRequest{ref}, attachStreamRequest{ref},
 	} {
 		t.Run(string(request.method()), func(t *testing.T) {
-			params, err := json.Marshal(request)
-			if err != nil {
-				t.Fatal(err)
-			}
-			data, err := json.Marshal(controlRequestWire{Operation: request.method(), Params: params})
+			data, err := json.Marshal(controlRequestWire[controlRequest]{Operation: request.method(), Params: request})
 			if err != nil {
 				t.Fatal(err)
 			}

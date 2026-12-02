@@ -43,7 +43,7 @@ func TestControlRequestsHaveClosedOperationParameters(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(decoded, test.request) {
 				t.Fatalf("request changed across wire: %+v %v", decoded, err)
 			}
-			var envelope controlRequestWire
+			var envelope controlRequestWire[jsontext.Value]
 			if err := json.Unmarshal(encoded, &envelope); err != nil {
 				t.Fatal(err)
 			}
@@ -64,7 +64,7 @@ func TestControlRequestsHaveClosedOperationParameters(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					mutated, err := json.Marshal(controlRequestWire{Operation: envelope.Operation, Params: data})
+					mutated, err := json.Marshal(controlRequestWire[jsontext.Value]{Operation: envelope.Operation, Params: data})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -122,11 +122,7 @@ func TestControlResponseEvidenceRequiresEveryNonNullMember(t *testing.T) {
 				if replacement != nil {
 					object[field] = replacement
 				}
-				result, err := json.Marshal(object)
-				if err != nil {
-					t.Fatal(err)
-				}
-				response, err := json.Marshal(controlResponseWire{Result: result})
+				response, err := json.Marshal(controlResponseWire[map[string]jsontext.Value, string]{Result: object})
 				if err != nil {
 					t.Fatal(err)
 				}

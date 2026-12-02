@@ -13,23 +13,25 @@ import (
 
 type controlResult interface{ controlResult() }
 
-type controlAcknowledgment struct{}
+type controlAcknowledgment bool
+
+const acknowledgedResult controlAcknowledgment = true
 
 func (controlAcknowledgment) controlResult() {}
 func (Observation) controlResult()           {}
 func (Identity) controlResult()              {}
 func (AbsenceProof) controlResult()          {}
 
-type controlResponseWire struct {
-	Result jsontext.Value `json:"result,omitempty"`
-	Error  jsontext.Value `json:"error,omitempty"`
+type controlResponseWire[R, E any] struct {
+	Result R `json:"result,omitempty"`
+	Error  E `json:"error,omitempty"`
 }
 
 func acknowledged(err error) (controlResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	return controlAcknowledgment{}, nil
+	return acknowledgedResult, nil
 }
 
 func (s *Server) writeAcknowledgment(writer net.Conn, err error) error {
@@ -44,24 +46,9 @@ func (s *Server) writeReply(writer net.Conn, response controlResult, failure err
 	if err := writer.SetWriteDeadline(time.Now().Add(s.config.ControlTimeout)); err != nil {
 		return err
 	}
-	var wire controlResponseWire
-	if response != nil {
-		var result any = response
-		if _, ok := response.(controlAcknowledgment); ok {
-			result = true
-		}
-		data, err := json.Marshal(result)
-		if err != nil {
-			return err
-		}
-		wire.Result = data
-	}
+	wire := controlResponseWire[controlResult, string]{Result: response}
 	if failure != nil {
-		data, err := json.Marshal(errorCode(failure))
-		if err != nil {
-			return err
-		}
-		wire.Error = data
+		wire.Error = errorCode(failure)
 	}
 	data, err := json.Marshal(wire)
 	if err != nil {
@@ -71,7 +58,7 @@ func (s *Server) writeReply(writer net.Conn, response controlResult, failure err
 }
 
 func decodeResponse(data []byte, method controlMethod) (controlResult, error) {
-	var wire *controlResponseWire
+	var wire *controlResponseWire[jsontext.Value, jsontext.Value]
 	if err := json.Unmarshal(data, &wire, json.RejectUnknownMembers(true)); err != nil {
 		return nil, errors.Join(frame.ErrInvalid, err)
 	}
@@ -109,7 +96,7 @@ func decodeControlResult(data []byte, method controlMethod) (controlResult, erro
 		if err != nil || !result {
 			return nil, errors.Join(frame.ErrInvalid, err)
 		}
-		return controlAcknowledgment{}, nil
+		return acknowledgedResult, nil
 	case methodIdentity:
 		identity, err := decodeControlValue[Identity](data)
 		if err != nil || !frame.ValidName(identity.ID) || identity.Epoch == 0 && !identity.Fenced {

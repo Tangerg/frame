@@ -13,9 +13,9 @@ type controlRequest interface {
 	Validate() error
 }
 
-type controlRequestWire struct {
-	Operation controlMethod  `json:"operation"`
-	Params    jsontext.Value `json:"params"`
+type controlRequestWire[P any] struct {
+	Operation controlMethod `json:"operation"`
+	Params    P             `json:"params"`
 }
 
 type identityRequest struct{}
@@ -63,7 +63,7 @@ func readRequest(reader *bufio.Reader) (controlRequest, error) {
 	if err != nil {
 		return nil, err
 	}
-	wire, err := decodeControlValue[controlRequestWire](line)
+	wire, err := decodeControlValue[controlRequestWire[jsontext.Value]](line)
 	if err != nil {
 		return nil, err
 	}
@@ -106,11 +106,7 @@ func encodeRequest(request controlRequest) ([]byte, error) {
 	if err := request.Validate(); err != nil {
 		return nil, err
 	}
-	params, err := json.Marshal(request)
-	if err != nil {
-		return nil, err
-	}
-	data, err := json.Marshal(controlRequestWire{Operation: request.method(), Params: params})
+	data, err := json.Marshal(controlRequestWire[controlRequest]{Operation: request.method(), Params: request})
 	if err != nil {
 		return nil, err
 	}

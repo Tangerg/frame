@@ -137,16 +137,8 @@ func stringModel(target reflect.Type) bool {
 	return target.Kind() == reflect.String && target != reflect.TypeFor[jsonv1.Number]()
 }
 
-func enumMembers(target reflect.Type) (members []string, err error) {
-	defer func() {
-		if cause := recover(); cause != nil {
-			err = fmt.Errorf("value: enum vocabulary for %s panicked", target)
-			if failure, ok := cause.(error); ok {
-				err = errors.Join(err, failure)
-			}
-		}
-	}()
-	members = reflect.Zero(target).Interface().(stringEnumerator).JSONSchemaEnum()
+func enumMembers(target reflect.Type) ([]string, error) {
+	members := reflect.Zero(target).Interface().(stringEnumerator).JSONSchemaEnum()
 	if len(members) == 0 {
 		return nil, fmt.Errorf("value: enum vocabulary for %s must not be empty", target)
 	}
@@ -158,15 +150,7 @@ func enumMembers(target reflect.Type) (members []string, err error) {
 	return members, nil
 }
 
-func encodingModel(target reflect.Type) (model reflect.Type, err error) {
-	defer func() {
-		if cause := recover(); cause != nil {
-			err = fmt.Errorf("value: encoding model for %s panicked", target)
-			if problem, ok := cause.(error); ok {
-				err = errors.Join(err, problem)
-			}
-		}
-	}()
+func encodingModel(target reflect.Type) (reflect.Type, error) {
 	modelValue := reflect.Zero(target).Interface().(schemaModeler).JSONSchemaModel()
 	if modelValue == nil {
 		return nil, fmt.Errorf("value: encoding model for %s must be a non-nil value", target)

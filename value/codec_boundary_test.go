@@ -150,10 +150,6 @@ type pointerPhase string
 
 func (*pointerPhase) JSONSchemaEnum() []string { return []string{"ready"} }
 
-type panickingPhase string
-
-func (panickingPhase) JSONSchemaEnum() []string { panic(errBoundaryCodec) }
-
 type emptyPhase string
 
 func (emptyPhase) JSONSchemaEnum() []string { return nil }
@@ -173,9 +169,6 @@ func TestEnumConstructionRejectsInvalidDeclarations(t *testing.T) {
 		}
 	}
 	t.Run("empty published enum", rejectLossyType[emptyPhase])
-	if err := value.ValidateType(reflect.TypeFor[panickingPhase]()); !errors.Is(err, errBoundaryCodec) {
-		t.Fatalf("enum declaration panic lost its original cause: %v", err)
-	}
 }
 
 func FuzzDecodeValueAgreesWithItsDeclaredModel(f *testing.F) {

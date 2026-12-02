@@ -3,7 +3,6 @@ package browser
 import (
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
-	"errors"
 	"math"
 	"os"
 	"os/exec"
@@ -189,30 +188,22 @@ func TestTypeScriptProjectionUsesTheCustomCodecsEncodingModel(t *testing.T) {
 
 type nilWireModel struct{ modeledWireCode }
 type recursiveWireModel struct{ modeledWireCode }
-type panickingWireModel struct{ modeledWireCode }
 type numericWireEnum int
 
 func (nilWireModel) JSONSchemaModel() any        { return nil }
 func (recursiveWireModel) JSONSchemaModel() any  { return recursiveWireModel{} }
-func (panickingWireModel) JSONSchemaModel() any  { panic(errWireModel) }
 func (numericWireEnum) JSONSchemaEnum() []string { return []string{"one"} }
-
-var errWireModel = errors.New("wire model failed")
 
 func TestTypeScriptProjectionRejectsInvalidModelsWithoutPublishing(t *testing.T) {
 	for _, root := range []reflect.Type{
 		reflect.TypeFor[nilWireModel](),
 		reflect.TypeFor[recursiveWireModel](),
-		reflect.TypeFor[panickingWireModel](),
 		reflect.TypeFor[numericWireEnum](),
 	} {
 		var out strings.Builder
 		err := WriteTypeScriptTypes(&out, root)
 		if err == nil || out.Len() != 0 {
 			t.Fatalf("invalid model %s published a projection: %s, %v", root, out.String(), err)
-		}
-		if root == reflect.TypeFor[panickingWireModel]() && !errors.Is(err, errWireModel) {
-			t.Fatalf("model panic lost its cause: %v", err)
 		}
 	}
 }

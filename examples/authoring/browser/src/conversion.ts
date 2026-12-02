@@ -1,13 +1,14 @@
 import { sameContract, type Acquired } from "@frame/sdk";
-import {
-  compareJSONNumbers,
-  isJSONInteger,
-  isJSONNumber,
-} from "@frame/sdk/json";
+import { compareJSONNumbers } from "@frame/sdk/json";
 import { select, type Use } from "@frame/sdk/browser";
 import type { AcquireRequest, Snapshot } from "@frame/sdk/protocol";
 import type { Query } from "./author/query-task";
-import type { Converted, Diagnostic, DocumentRef } from "./contracts.generated";
+import {
+  decodeWireValue,
+  type Converted,
+  type Diagnostic,
+  type DocumentRef,
+} from "./contracts.generated";
 import { converters, validators, markdownFormat } from "./contracts";
 
 const markdownSelectionRule = "author.markdown/1";
@@ -39,19 +40,7 @@ function documentSelections(snapshot: Snapshot): AcquireRequest["selections"] {
       choices
         .filter((entry) => entry.metadata.format === markdownFormat)
         .slice(0, 1),
-    (value) => {
-      const metadata = value as { format?: unknown; priority?: unknown };
-      if (
-        typeof metadata.format !== "string" ||
-        !isJSONNumber(metadata.priority) ||
-        !isJSONInteger(metadata.priority)
-      )
-        throw new TypeError("invalid Converter metadata");
-      return {
-        format: metadata.format,
-        priority: metadata.priority,
-      };
-    },
+    (value) => decodeWireValue("ConverterMetadata", value),
   );
   const validation = select(
     snapshot,
@@ -61,16 +50,7 @@ function documentSelections(snapshot: Snapshot): AcquireRequest["selections"] {
       [...choices].sort((left, right) =>
         compareJSONNumbers(left.metadata.order, right.metadata.order),
       ),
-    (value) => {
-      const metadata = value as { name?: unknown; order?: unknown };
-      if (
-        typeof metadata.name !== "string" ||
-        !isJSONNumber(metadata.order) ||
-        !isJSONInteger(metadata.order)
-      )
-        throw new TypeError("invalid Validator metadata");
-      return { name: metadata.name, order: metadata.order };
-    },
+    (value) => decodeWireValue("ValidatorMetadata", value),
   );
   if (conversion.candidates.length !== 1 || validation.candidates.length === 0)
     throw new Error("the author composition requires both Points");

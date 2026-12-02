@@ -213,9 +213,6 @@ func (v *View) WithReader(ctx context.Context, read func(context.Context, io.Rea
 	if v == nil || v.resource == nil {
 		return frame.ErrInvalid
 	}
-	if read == nil {
-		return errors.New("authoring: resource reader is required")
-	}
 	resource := v.resource
 	work, err := resource.use.Enter(ctx)
 	if err != nil {

@@ -463,9 +463,6 @@ func (o Owner) Update(ctx context.Context, apply func(context.Context, Executor)
 	if err := o.validate(); err != nil {
 		return err
 	}
-	if apply == nil {
-		return errors.New("sqlite: business update is required")
-	}
 	return o.store.admission.Admit(ctx, func(admitted context.Context) error {
 		state, err := o.store.transact(admitted, writeTransaction, func(tx Executor) error {
 			return o.withinSchema(tx, func(grant Executor) error { return apply(admitted, grant) })

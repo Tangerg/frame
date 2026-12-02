@@ -302,9 +302,6 @@ func (s Store) Admission() framehost.Admission {
 // Recovery and diagnostics may read without reopening admission. Mutations
 // require an Owner so they cannot bypass the recovery barrier.
 func (s *storeAuthority) Read(ctx context.Context, query func(Reader) error) error {
-	if query == nil {
-		return errors.New("sqlite: query is required")
-	}
 	_, err := s.transact(ctx, readTransaction, func(tx Executor) error { return query(readAccess{access: tx}) }, nil)
 	return err
 }

@@ -206,24 +206,6 @@ func TestStandaloneRollbackPreservesCallbackAndCancellationCauses(t *testing.T) 
 	}
 }
 
-func TestStandaloneRejectsNilCallbacksAtNestedBoundary(t *testing.T) {
-	database, err := OpenSchema(t.Context(), ":memory:", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer database.Close()
-	if err := database.RunInTx(t.Context(), func(ctx context.Context) error {
-		for _, err := range []error{database.RunInTx(ctx, nil), database.RunReadSnapshot(ctx, nil), database.RunIndependentTx(ctx, nil)} {
-			if !errors.Is(err, frame.ErrInvalid) {
-				t.Fatalf("nil callback was admitted: %v", err)
-			}
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func (d *databaseOwner) isClosing() bool {
 	d.lifecycleMu.Lock()
 	defer d.lifecycleMu.Unlock()

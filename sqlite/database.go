@@ -108,7 +108,7 @@ func (d *databaseOwner) transactionFailure() error {
 }
 
 func (d Database) Read(ctx context.Context, query func(Reader) error) error {
-	if d.databaseOwner == nil || query == nil {
+	if d.databaseOwner == nil {
 		return frame.ErrInvalid
 	}
 	return d.RunReadSnapshot(ctx, func(ctx context.Context) error {

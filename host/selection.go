@@ -196,9 +196,6 @@ func Select[M, V any](snapshot Snapshot, point Point[M, V], rule string, candida
 }
 
 func SelectOne[M, V any](snapshot Snapshot, point Point[M, V], rule string, choose func([]Candidate[M, V]) (Candidate[M, V], error)) (Selection[M, V], error) {
-	if choose == nil {
-		return Selection[M, V]{}, frame.ErrInvalid
-	}
 	return SelectMany(snapshot, point, rule, func(candidates []Candidate[M, V]) ([]Candidate[M, V], error) {
 		chosen, err := choose(candidates)
 		return []Candidate[M, V]{chosen}, err
@@ -206,9 +203,6 @@ func SelectOne[M, V any](snapshot Snapshot, point Point[M, V], rule string, choo
 }
 
 func SelectMany[M, V any](snapshot Snapshot, point Point[M, V], rule string, choose func([]Candidate[M, V]) ([]Candidate[M, V], error)) (Selection[M, V], error) {
-	if choose == nil {
-		return Selection[M, V]{}, frame.ErrInvalid
-	}
 	candidates, err := Candidates(snapshot, point)
 	if err != nil {
 		return Selection[M, V]{}, err

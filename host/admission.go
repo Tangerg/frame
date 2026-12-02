@@ -144,9 +144,6 @@ func (a *admissionState) acquire(ctx context.Context) (func(), error) {
 // Under accepts trusted bounded work. It must not invoke a plugin, perform
 // network I/O or reenter this admission boundary.
 func (a *admissionState) Under(ctx context.Context, apply func() error) error {
-	if apply == nil {
-		return frame.ErrInvalid
-	}
 	return a.Admit(ctx, func(context.Context) error { return apply() })
 }
 
@@ -231,9 +228,6 @@ func (a *admissionState) recoveryErrorLocked() error {
 // Recover only clears the barrier it observed. A new failure raised during
 // restoration cannot be erased by an older recovery completing late.
 func (a *admissionState) Recover(ctx context.Context, restore func() error) error {
-	if restore == nil {
-		return frame.ErrInvalid
-	}
 	return a.Maintenance(ctx, func(context.Context) error {
 		a.mu.Lock()
 		observed := a.recovery

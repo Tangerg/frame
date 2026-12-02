@@ -34,7 +34,7 @@ func (d Database) Executor(ctx context.Context) Executor {
 // Nested writers join the exact database's original transaction. Taking a
 // second connection here could deadlock owners with a single-slot pool.
 func (d Database) RunInTx(ctx context.Context, fn func(context.Context) error) error {
-	if d.databaseOwner == nil || fn == nil {
+	if d.databaseOwner == nil {
 		return frame.ErrInvalid
 	}
 	if err := frame.ContextError(ctx); err != nil {
@@ -57,7 +57,7 @@ func (d Database) RunInTx(ctx context.Context, fn func(context.Context) error) e
 // Reads join an ambient transaction for the same database. The callback must not
 // mutate; RunInTx refuses to promote this snapshot to a write-set.
 func (d Database) RunReadSnapshot(ctx context.Context, read func(context.Context) error) error {
-	if d.databaseOwner == nil || read == nil {
+	if d.databaseOwner == nil {
 		return frame.ErrInvalid
 	}
 	if err := frame.ContextError(ctx); err != nil {
@@ -87,9 +87,6 @@ func (d Database) RunIndependentTx(ctx context.Context, fn func(context.Context)
 }
 
 func (d *databaseOwner) runIndependentTx(ctx context.Context, mode transactionMode, fn func(context.Context) error) error {
-	if fn == nil {
-		return frame.ErrInvalid
-	}
 	if err := frame.ContextError(ctx); err != nil {
 		return err
 	}

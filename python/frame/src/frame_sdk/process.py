@@ -31,9 +31,12 @@ class Unit:
             raise ValueError("unit requires an identity and prepare callback")
         for field in ("imports", "exports"):
             values = getattr(self, field)
-            if type(values) is not dict or any(not valid_name(name) or type(capability) is not Capability for name, capability in values.items()):
+            if not isinstance(values, Mapping):
                 raise ValueError("unit capabilities must be published before serving")
-            object.__setattr__(self, field, MappingProxyType(dict(values)))
+            captured = dict(values)
+            if any(not valid_name(name) or type(capability) is not Capability for name, capability in captured.items()):
+                raise ValueError("unit capabilities must be published before serving")
+            object.__setattr__(self, field, MappingProxyType(captured))
 
 
 @dataclass(frozen=True)

@@ -125,6 +125,31 @@ class InstalledProcessTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.request("close", {}))
 
 
+class UnitDeclarationTests(unittest.TestCase):
+    def setUp(self):
+        self.capability = Capability({"protocol": CONTRACT["protocol"], "reference": "test.declared", "methods": [
+            {"name": "echo", "kind": "query", "description": "", "input": {"type": "string"}, "output": {"type": "string"}}]})
+
+    def test_accepts_any_mapping_including_a_published_unit_view(self):
+        first = Unit("first", {}, {"service": self.capability}, lambda _: Prepared({}))
+        second = Unit("second", first.imports, first.exports, lambda _: Prepared({}))
+        self.assertEqual(dict(second.exports), {"service": self.capability})
+
+    def test_publishes_a_copy_the_caller_cannot_change(self):
+        exports = {"service": self.capability}
+        unit = Unit("owned", {}, exports, lambda _: Prepared({}))
+        exports["late"] = self.capability
+        self.assertEqual(list(unit.exports), ["service"])
+        with self.assertRaises(TypeError):
+            unit.exports["late"] = self.capability
+
+    def test_rejects_a_value_that_is_not_a_mapping(self):
+        with self.assertRaises(ValueError):
+            Unit("listed", [], {}, lambda _: Prepared({}))
+        with self.assertRaises(ValueError):
+            Unit("unpublished", {}, {"service": object()}, lambda _: Prepared({}))
+
+
 class EagerSchedulingTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         loop = asyncio.get_running_loop()

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"runtime"
 
 	"github.com/Tangerg/frame/value"
 )
@@ -125,7 +124,7 @@ func (v *artifactVerifier) visit(name string, entry fs.DirEntry) error {
 		return ErrInvalid
 	}
 	if info.IsDir() {
-		if v.admission == sealedTree && !matchesMode(info.Mode(), sealedDirectoryMode) {
+		if v.admission == sealedTree && !modesMatch(info.Mode(), sealedDirectoryMode) {
 			return ErrIntegrity
 		}
 		return nil
@@ -134,7 +133,7 @@ func (v *artifactVerifier) visit(name string, entry fs.DirEntry) error {
 		return err
 	}
 	if isReleaseMetadata(name) {
-		if v.admission == sealedTree && !matchesMode(info.Mode(), sealedFileMode) {
+		if v.admission == sealedTree && !modesMatch(info.Mode(), sealedFileMode) {
 			return ErrIntegrity
 		}
 		return nil
@@ -166,13 +165,13 @@ func (v *artifactVerifier) account(info fs.FileInfo) error {
 }
 
 func (a Artifact) verify(content fileSnapshot, admission treeAdmission) error {
-	if admission == sealedTree && !matchesMode(content.mode, a.fileMode(sealedTree)) {
+	if admission == sealedTree && !modesMatch(content.mode, a.fileMode(sealedTree)) {
 		return ErrIntegrity
 	}
 	if int64(len(content.data)) != a.Size || value.Hash(content.data) != a.Digest {
 		return ErrIntegrity
 	}
-	if runtime.GOOS != "windows" && (content.mode.Perm()&fileExecuteMask != 0) != a.Executable {
+	if enforcesExecutableBit && (content.mode.Perm()&fileExecuteMask != 0) != a.Executable {
 		return ErrIntegrity
 	}
 	return nil

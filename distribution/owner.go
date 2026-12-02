@@ -200,7 +200,7 @@ func (s *storeAuthority) openRelease(digest value.Digest) (*os.Root, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.IsDir() || info.Mode()&(fs.ModeSymlink|specialFileModes) != 0 || !matchesMode(info.Mode(), sealedDirectoryMode) {
+	if !info.IsDir() || info.Mode()&(fs.ModeSymlink|specialFileModes) != 0 || !modesMatch(info.Mode(), sealedDirectoryMode) {
 		return nil, ErrIntegrity
 	}
 	root, err := s.root.OpenRoot(name)

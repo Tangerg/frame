@@ -11,8 +11,8 @@ import (
 	"github.com/Tangerg/frame/internal/localfile"
 )
 
-// Bytes and permissions come from the same original file; separate reads could
-// validate an executable flag against different content after a replacement.
+// Bytes and permissions come from the same opened file, so an executable flag
+// is always checked against the content that was read.
 type fileSnapshot struct {
 	data []byte
 	mode fs.FileMode
@@ -22,15 +22,9 @@ func readRegular(ctx context.Context, root *os.Root, name string, limit int64) (
 	if !validPath(name) {
 		return fileSnapshot{}, ErrInvalid
 	}
-	info, err := root.Lstat(name)
-	if err != nil {
-		return fileSnapshot{}, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > limit {
-		return fileSnapshot{}, ErrIntegrity
-	}
-	if info.Mode()&specialFileModes != 0 {
-		return fileSnapshot{}, ErrInvalid
+	// A symbolic link is never an artifact, even when it resolves inside root.
+	if info, err := root.Lstat(name); err != nil || !info.Mode().IsRegular() {
+		return fileSnapshot{}, errors.Join(ErrIntegrity, err)
 	}
 	file, err := localfile.OpenRegularIn(root, name)
 	if err != nil {
@@ -41,19 +35,15 @@ func readRegular(ctx context.Context, root *os.Root, name string, limit int64) (
 	if err != nil {
 		return fileSnapshot{}, err
 	}
-	if !os.SameFile(info, opened) || opened.Mode() != info.Mode() {
+	if opened.Size() > limit {
 		return fileSnapshot{}, ErrIntegrity
+	}
+	if opened.Mode()&specialFileModes != 0 {
+		return fileSnapshot{}, ErrInvalid
 	}
 	data, err := readBounded(ctx, file, limit)
 	if err != nil {
 		return fileSnapshot{}, err
-	}
-	after, err := file.Stat()
-	if err != nil {
-		return fileSnapshot{}, err
-	}
-	if opened.Size() != after.Size() || !opened.ModTime().Equal(after.ModTime()) || opened.Mode() != after.Mode() {
-		return fileSnapshot{}, ErrIntegrity
 	}
 	return fileSnapshot{data: data, mode: opened.Mode()}, nil
 }

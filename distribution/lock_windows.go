@@ -30,11 +30,3 @@ func lockStore(root *os.Root) (*os.File, error) {
 	}
 	return lock, nil
 }
-
-func (s *storeAuthority) renameRelease(from, to string) error {
-	return localfile.RenameWriteThrough(s.root, from, to)
-}
-
-// Windows publishes namespace moves using write-through rename. Startup only
-// removes abandoned private files, which can be reclaimed again if needed.
-func (*storeAuthority) syncNamespace() error { return nil }

@@ -21,6 +21,3 @@ func lockStore(root *os.Root) (*os.File, error) {
 	}
 	return file, nil
 }
-
-func (s *storeAuthority) renameRelease(from, to string) error { return s.root.Rename(from, to) }
-func (s *storeAuthority) syncNamespace() error                { return s.lock.Sync() }

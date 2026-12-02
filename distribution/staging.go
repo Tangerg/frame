@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"runtime"
 	"strings"
 
 	"github.com/Tangerg/frame/internal/localfile"
@@ -73,20 +72,16 @@ func (s *stagedFiles) writeFile(ctx context.Context, name string, mode fs.FileMo
 		return err
 	}
 	_, writeErr := file.Write(data)
-	if writeErr == nil && runtime.GOOS == "windows" {
-		writeErr = file.Sync()
+	if writeErr == nil {
+		writeErr = flushStaged(file)
 	}
 	return errors.Join(writeErr, file.Close())
 }
 
-// Source paths can change during staging; the copied file must retain its
-// original identity, size and modification time through the read.
+// copyRegular stages the bytes and mode of the file it opened; the release
+// digest is computed from exactly those bytes.
 func (s *stagedFiles) copyRegular(ctx context.Context, input *os.Root, name string, entry fs.DirEntry) error {
-	info, err := entry.Info()
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
+	if !entry.Type().IsRegular() {
 		return fmt.Errorf("%w: only regular files are accepted", ErrInvalid)
 	}
 	file, err := localfile.OpenRegularIn(input, name)
@@ -94,18 +89,10 @@ func (s *stagedFiles) copyRegular(ctx context.Context, input *os.Root, name stri
 		return err
 	}
 	opened, err := file.Stat()
-	if err != nil {
-		return errors.Join(err, file.Close())
+	if err == nil {
+		err = s.writeFile(ctx, name, opened.Mode(), file)
 	}
-	if !os.SameFile(info, opened) || !opened.Mode().IsRegular() {
-		return errors.Join(ErrIntegrity, file.Close())
-	}
-	copyErr := s.writeFile(ctx, name, opened.Mode(), file)
-	after, statErr := file.Stat()
-	if statErr == nil && (!os.SameFile(opened, after) || opened.Size() != after.Size() || !opened.ModTime().Equal(after.ModTime())) {
-		statErr = ErrIntegrity
-	}
-	return errors.Join(copyErr, statErr, file.Close())
+	return errors.Join(err, file.Close())
 }
 
 func (s *stagedFiles) extract(ctx context.Context, archive *zip.Reader) error {

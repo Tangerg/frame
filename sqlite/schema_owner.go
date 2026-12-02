@@ -147,7 +147,7 @@ func (s *storeAuthority) admitSchema(ctx context.Context, owners []OwnerSchema) 
 func admitSchemaStatements(ctx context.Context, connection *sql.Conn, admission *schemaAdmission, statements []string) (err error) {
 	register := func(policy modernc.AuthorizerFn) error {
 		return connection.Raw(func(driver any) error {
-			return driver.(*cursorConnection).RegisterAuthorizer(policy)
+			return driver.(modernc.AuthorizerRegisterer).RegisterAuthorizer(policy)
 		})
 	}
 	defer func() { err = errors.Join(err, register(nil)) }()

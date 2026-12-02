@@ -104,7 +104,9 @@ func (d *databaseOwner) runIndependentTx(ctx context.Context, mode transactionMo
 		return fn(scoped)
 	}, d.requireRecovery)
 	if state == framehost.CommitIndeterminate {
-		d.startClose()
+		// The barrier already refuses new transactions; shutdown proceeds once
+		// those still admitted have finished.
+		go func() { _ = d.close() }()
 		return errors.Join(ErrIndeterminate, err)
 	}
 	return err

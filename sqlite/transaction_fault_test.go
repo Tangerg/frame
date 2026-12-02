@@ -45,6 +45,20 @@ func (c *faultConnection) RegisterAuthorizer(authorizer modernc.AuthorizerFn) er
 	return nil
 }
 
+// sqliteConnection is every driver capability the database/sql pool and the
+// Store's statement policy use on a modernc connection.
+type sqliteConnection interface {
+	driver.Conn
+	driver.ConnBeginTx
+	driver.ConnPrepareContext
+	driver.ExecerContext
+	driver.QueryerContext
+	driver.Pinger
+	driver.SessionResetter
+	driver.Validator
+	modernc.AuthorizerRegisterer
+}
+
 type faultConnector struct {
 	driver *modernc.Driver
 	dsn    string
@@ -120,7 +134,7 @@ func installTransactionFault(t *testing.T, store Store, fault transactionFault) 
 	if err := store.db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	store.db = sql.OpenDB(cursorConnector{Connector: &faultConnector{driver: &modernc.Driver{}, dsn: storeDataSource(path), fault: fault}})
+	store.db = sql.OpenDB(&faultConnector{driver: &modernc.Driver{}, dsn: storeDataSource(path), fault: fault})
 	store.db.SetMaxOpenConns(1)
 	store.db.SetMaxIdleConns(1)
 	if err := store.db.PingContext(t.Context()); err != nil {
@@ -398,85 +412,6 @@ func TestPrepareResponseLossPreservesOneIssuedIntent(t *testing.T) {
 	next, err := owner.Prepare(t.Context(), []byte("next"))
 	if err != nil || next.Sequence != id.Sequence+1 {
 		t.Fatalf("allocation acknowledgement created a sequence hole: %+v error=%v", next, err)
-	}
-}
-
-func TestUnconfirmedCloseAdvancesOnlyTheOriginalConnection(t *testing.T) {
-	store, owner, admission := testStore(t)
-	request := []byte("original-close")
-	id, err := owner.Prepare(t.Context(), request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var opens, closeAttempts, released atomic.Int64
-	var completionFailed, disposalAllowed atomic.Bool
-	path := installTransactionFault(t, store, transactionFault{
-		opened: func() { opens.Add(1) },
-		beforeExec: func(query string) error {
-			if query == "COMMIT" && completionFailed.CompareAndSwap(false, true) || query == "ROLLBACK" {
-				return errors.New("transaction completion unconfirmed")
-			}
-			return nil
-		},
-		beforeClose: func() error {
-			closeAttempts.Add(1)
-			if !disposalAllowed.Load() {
-				return errors.New("original connection remains open")
-			}
-			return nil
-		},
-		afterClose: func() { released.Add(1) },
-	})
-	defer disposalAllowed.Store(true)
-	settlement, err := owner.Commit(t.Context(), id, request, func(ctx context.Context, tx Executor) ([]byte, error) {
-		return insertFaultDocument(ctx, tx, "discarded")
-	}, nil)
-	if !errors.Is(err, ErrIndeterminate) || settlement.State != framehost.CommitIndeterminate || len(settlement.Evidence) != 0 || settlement.Synchronized {
-		t.Fatalf("unconfirmed commit exposed a speculative conclusion: %+v error=%v", settlement, err)
-	}
-	if err := store.Close(); !errors.Is(err, ErrIndeterminate) {
-		t.Fatalf("unconfirmed original close: %v", err)
-	}
-	if lock, err := acquireAuthority(path); err == nil {
-		_ = releaseAuthority(lock)
-		t.Fatal("an unconfirmed close relinquished the original authority")
-	}
-	if opens.Load() != 1 || released.Load() != 0 || closeAttempts.Load() != 2 {
-		t.Fatalf("close replaced or prematurely released its original connection: opens=%d attempts=%d released=%d", opens.Load(), closeAttempts.Load(), released.Load())
-	}
-	disposalAllowed.Store(true)
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if opens.Load() != 1 || released.Load() != 1 || closeAttempts.Load() != 3 {
-		t.Fatalf("terminal close reran cleanup or replaced its connection: opens=%d attempts=%d released=%d", opens.Load(), closeAttempts.Load(), released.Load())
-	}
-	if admission.RecoveryError() == nil {
-		t.Fatal("connection release cleared the original recovery requirement")
-	}
-	lock, err := acquireAuthority(path)
-	if err != nil {
-		t.Fatalf("confirmed original release retained the authority: %v", err)
-	}
-	if err := releaseAuthority(lock); err != nil {
-		t.Fatal(err)
-	}
-	reopened, err := Open(t.Context(), testConfig(path, framehost.NewAdmission()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reopened.Close()
-	assertFaultDocumentCount(t, reopened, 0)
-	original, _ := reopened.Owner("documents")
-	if err := original.RecoverPrepared(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	settlement, err = original.Settlement(t.Context(), id, request)
-	if err != nil || settlement.State != framehost.NotCommitted {
-		t.Fatalf("original release did not settle its exact uncommitted intent: %+v error=%v", settlement, err)
 	}
 }
 

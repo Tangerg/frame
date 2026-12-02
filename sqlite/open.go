@@ -27,10 +27,7 @@ type pragmaRequirement struct {
 
 const authorityLockSuffix = ".frame-lock"
 
-// Open returns a sealed Store together with an error only when its original
-// cleanup is unconfirmed. That Store permits Close and identity diagnostics,
-// not database work.
-func Open(ctx context.Context, config Config) (result Store, err error) {
+func Open(ctx context.Context, config Config) (_ Store, err error) {
 	if !config.Admission.Valid() || config.Path == "" || config.Path == memoryDatabase {
 		return Store{}, errors.New("sqlite: a file path and the host admission are required")
 	}
@@ -55,11 +52,6 @@ func Open(ctx context.Context, config Config) (result Store, err error) {
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, store.Close())
-			select {
-			case <-store.closeDone:
-			default:
-				result = store
-			}
 		}
 	}()
 	if err := store.resolveLimits(); err != nil {

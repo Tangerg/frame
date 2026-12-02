@@ -20,7 +20,7 @@ const (
 	primaryResultMask = 0xff
 )
 
-func OpenSchema(ctx context.Context, path string, statements []string) (result Database, err error) {
+func OpenSchema(ctx context.Context, path string, statements []string) (_ Database, err error) {
 	dsn := fmt.Sprintf(
 		"file:%s?_txlock=immediate&_pragma=foreign_keys(ON)&_pragma=busy_timeout(%d)",
 		url.PathEscape(filepath.ToSlash(path)), busyTimeout/time.Millisecond,
@@ -37,11 +37,6 @@ func OpenSchema(ctx context.Context, path string, statements []string) (result D
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, database.Close())
-			select {
-			case <-database.closeDone:
-			default:
-				result = database
-			}
 		}
 	}()
 

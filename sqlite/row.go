@@ -30,7 +30,7 @@ func (r *Row) Err() error {
 
 func (r *Row) Scan(dest ...any) (err error) {
 	if r.cursor != nil {
-		defer func() { err = errors.Join(err, r.cursor.close()) }()
+		defer r.cursor.close()
 	}
 	if err := r.Err(); err != nil {
 		return err

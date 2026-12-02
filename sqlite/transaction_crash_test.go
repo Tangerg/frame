@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,7 +23,6 @@ type transactionCut struct {
 	IDs      []SubmissionID        `json:"ids,omitempty"`
 	State    framehost.CommitState `json:"state,omitempty"`
 	Recovery bool                  `json:"recovery,omitempty"`
-	CloseErr string                `json:"closeError,omitempty"`
 }
 
 func startTransactionCut(t *testing.T, phase string) (string, transactionCut, func()) {
@@ -69,16 +67,10 @@ func startTransactionCut(t *testing.T, phase string) (string, transactionCut, fu
 	return path, cut, kill
 }
 
-func TestUnconfirmedDisposalRetainsAuthorityUntilOriginalProcessExit(t *testing.T) {
-	path, cut, kill := startTransactionCut(t, "unconfirmed-disposal")
-	if cut.State != framehost.CommitIndeterminate || !cut.Recovery || cut.CloseErr == "" || len(cut.IDs) != 1 {
-		t.Errorf("unconfirmed original transaction was reported as settled: %+v", cut)
-	}
-	// The old connection can still commit. Its Store must retain the real file
-	// authority even when closing the database/sql wrapper returns an error.
-	if lock, err := acquireAuthority(path); err == nil {
-		_ = releaseAuthority(lock)
-		t.Error("unconfirmed connection disposal released the original authority")
+func TestUnresolvedCommitRecoversItsOriginalIntentAfterRestart(t *testing.T) {
+	path, cut, kill := startTransactionCut(t, "unresolved-commit")
+	if cut.State != framehost.CommitIndeterminate || !cut.Recovery || len(cut.IDs) != 1 {
+		t.Errorf("unresolved original transaction was reported as settled: %+v", cut)
 	}
 	kill()
 	admission := framehost.NewAdmission()
@@ -100,7 +92,7 @@ func TestUnconfirmedDisposalRetainsAuthorityUntilOriginalProcessExit(t *testing.
 	if len(cut.IDs) != 1 {
 		t.Fatal("child did not report its original issued intent")
 	}
-	settlement, err := owner.Settlement(t.Context(), cut.IDs[0], []byte("unconfirmed-disposal"))
+	settlement, err := owner.Settlement(t.Context(), cut.IDs[0], []byte("unresolved-commit"))
 	if err != nil || settlement.State != framehost.NotCommitted {
 		t.Fatalf("original connection committed after process exit: %+v error=%v", settlement, err)
 	}
@@ -114,7 +106,7 @@ func TestUnconfirmedDisposalRetainsAuthorityUntilOriginalProcessExit(t *testing.
 	if err := admission.Recover(t.Context(), func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	_, err = owner.Commit(t.Context(), cut.IDs[0], []byte("unconfirmed-disposal"), func(context.Context, Executor) ([]byte, error) {
+	_, err = owner.Commit(t.Context(), cut.IDs[0], []byte("unresolved-commit"), func(context.Context, Executor) ([]byte, error) {
 		t.Fatal("the unresolved original transaction replayed after recovery")
 		return nil, nil
 	}, nil)
@@ -256,7 +248,7 @@ func TestSQLiteTransactionCutChild(t *testing.T) {
 		_, err = owner.Prepare(t.Context(), []byte(phase))
 		t.Fatalf("Prepare returned before the selected crash cut: %v", err)
 	}
-	if phase == "unconfirmed-disposal" {
+	if phase == "unresolved-commit" {
 		id, err := owner.Prepare(t.Context(), []byte(phase))
 		if err != nil {
 			t.Fatal(err)
@@ -269,7 +261,6 @@ func TestSQLiteTransactionCutChild(t *testing.T) {
 				}
 				return nil
 			},
-			beforeClose: func() error { return errors.New("original SQLite connection disposal is unconfirmed") },
 		})
 		settlement, err := owner.Commit(t.Context(), id, []byte(phase), func(ctx context.Context, tx Executor) ([]byte, error) {
 			return insertFaultDocument(ctx, tx, "still-uncommitted")
@@ -280,11 +271,8 @@ func TestSQLiteTransactionCutChild(t *testing.T) {
 		cut.State = settlement.State
 		cut.Recovery = errors.Is(admission.RecoveryError(), framehost.ErrRecoveryRequired)
 		if err := store.Close(); err != nil {
-			cut.CloseErr = err.Error()
+			t.Fatal(err)
 		}
-		owner, store = Owner{}, Store{}
-		runtime.GC()
-		runtime.GC()
 		pause()
 	}
 	if !strings.HasPrefix(phase, "compact-") {

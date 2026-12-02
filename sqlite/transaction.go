@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"slices"
 
@@ -39,31 +40,37 @@ func (m transactionMode) beginStatement() string {
 	return "BEGIN IMMEDIATE"
 }
 
-// A failed BEGIN acknowledgement cannot prove whether a transaction exists.
-// Disposing its original connection settles either case without inventing a
-// rollback failure. Later phases retain their rollback and commit evidence.
-func (d *databaseOwner) settleFailedTransaction(connection *sql.Conn, scope *connectionScope, phase transactionPhase, err error, unresolvedCommit func(error)) (bool, framehost.CommitState, error) {
+// settleFailedTransaction concludes a transaction that did not commit. A failed
+// BEGIN acknowledgement cannot prove whether a transaction exists, and a failed
+// ROLLBACK leaves one open, so in both cases the physical connection is
+// discarded instead of returning to the pool. A COMMIT that failed and also
+// cannot roll back has an indeterminate outcome.
+func settleFailedTransaction(connection *sql.Conn, phase transactionPhase, err error, unresolvedCommit func(error)) (framehost.CommitState, error) {
+	if phase == transactionBeginning {
+		discardConnection(connection)
+		return framehost.NotCommitted, nil
+	}
+	_, rollbackErr := connection.ExecContext(context.Background(), `ROLLBACK`)
+	if rollbackErr == nil {
+		return framehost.NotCommitted, nil
+	}
 	state := framehost.NotCommitted
-	var rollbackErr error
-	if phase != transactionBeginning {
-		_, rollbackErr = connection.ExecContext(context.Background(), `ROLLBACK`)
-		if rollbackErr == nil && scope.failure() == nil {
-			return true, state, err
-		}
-		if rollbackErr != nil && phase == transactionCommitting {
-			state = framehost.CommitIndeterminate
-			if unresolvedCommit != nil {
-				unresolvedCommit(errors.Join(err, rollbackErr))
-			}
+	// The fence precedes the release so a queued transaction that receives the
+	// pool slot cannot act on an unknown commit.
+	if phase == transactionCommitting {
+		state = framehost.CommitIndeterminate
+		if unresolvedCommit != nil {
+			unresolvedCommit(errors.Join(err, rollbackErr))
 		}
 	}
-	returnable := true
-	if released, closeErr := closeOriginalConnection(connection); !released {
-		returnable = false
-		d.retainUnconfirmedConnection(connection, errors.Join(rollbackErr, closeErr))
-		err = errors.Join(err, ErrIndeterminate, closeErr)
-	}
-	return returnable, state, errors.Join(err, rollbackErr)
+	discardConnection(connection)
+	return state, rollbackErr
+}
+
+// discardConnection makes database/sql close the physical connection when it is
+// released instead of reusing it.
+func discardConnection(connection *sql.Conn) {
+	_ = connection.Raw(func(any) error { return driver.ErrBadConn })
 }
 
 func (d *databaseOwner) transaction(ctx context.Context, apply func(Executor) error) error {
@@ -72,12 +79,11 @@ func (d *databaseOwner) transaction(ctx context.Context, apply func(Executor) er
 }
 
 func (d *databaseOwner) transact(ctx context.Context, mode transactionMode, apply func(Executor) error, unresolvedCommit func(error)) (state framehost.CommitState, err error) {
-	state = framehost.NotCommitted
 	if err := frame.ContextError(ctx); err != nil {
-		return state, err
+		return framehost.NotCommitted, err
 	}
 	if err := d.admitTransaction(); err != nil {
-		return state, err
+		return framehost.NotCommitted, err
 	}
 	defer d.transactions.Done()
 	defer func() {
@@ -87,68 +93,61 @@ func (d *databaseOwner) transact(ctx context.Context, mode transactionMode, appl
 	}()
 	connection, err := d.db.Conn(ctx)
 	if err != nil {
-		return state, err
+		return framehost.NotCommitted, err
 	}
-	returnConnection := true
 	defer func() {
-		if !returnConnection {
-			return
-		}
 		if closeErr := connection.Close(); !errors.Is(closeErr, sql.ErrConnDone) {
 			err = errors.Join(err, closeErr)
 		}
 	}()
 	// A queued transaction may have been admitted before the original failed.
-	// Normal Close joins that work; an unconfirmed outcome refuses its callback.
+	// Normal Close joins that work; a recovery barrier refuses its callback.
 	if err := d.transactionFailure(); err != nil {
-		return state, err
+		return framehost.NotCommitted, err
 	}
 	phase := transactionBeginning
-	scope := newConnectionScope(connection, connection)
 	defer func() {
+		if phase == transactionSettled {
+			return
+		}
 		recovered := recover()
-		scope.seal()
-		if phase != transactionSettled {
-			returnConnection, state, err = d.settleFailedTransaction(connection, scope, phase, err, unresolvedCommit)
-			err = scope.include(errors.Join(err, frame.ContextError(ctx)))
-		}
-		if recovered != nil {
-			if phase != transactionSettled && err != nil {
-				panic(errors.Join(panicError(recovered), err))
-			}
-			panic(recovered)
-		}
+		err = errors.Join(err, frame.ContextError(ctx))
+		var settleErr error
+		state, settleErr = settleFailedTransaction(connection, phase, err, unresolvedCommit)
+		err = concludeCallback(recovered, err, settleErr)
 	}()
-	// A failed acknowledgement can follow a successful BEGIN. This owner must
-	// settle or close that same connection before it can return to the pool.
 	if err := beginTransaction(ctx, connection, mode); err != nil {
-		return state, errors.Join(err, frame.ContextError(ctx))
+		return framehost.NotCommitted, err
 	}
 	phase = transactionActive
+	if err := runScoped(ctx, connection, mode, apply); err != nil {
+		return framehost.NotCommitted, err
+	}
+	if err := frame.ContextError(ctx); err != nil {
+		return framehost.NotCommitted, err
+	}
+	phase = transactionCommitting
+	if _, err := connection.ExecContext(context.Background(), `COMMIT`); err != nil {
+		return framehost.NotCommitted, err
+	}
+	phase = transactionSettled
+	return framehost.Committed, nil
+}
+
+// runScoped hands apply the transaction's scoped executor and removes that
+// scope's authority before the transaction concludes, including on panic.
+func runScoped(ctx context.Context, connection *sql.Conn, mode transactionMode, apply func(Executor) error) (err error) {
+	scope := newConnectionScope(connection)
+	defer func() { err = concludeCallback(recover(), err, scope.seal()) }()
 	if err := scope.enter(); err != nil {
-		return state, err
+		return err
 	}
 	access := newTransactionAccess(scope)
 	body := func() error { return access.run(func() error { return apply(access) }) }
 	if mode == readTransaction {
-		err = access.read(ctx, func(*connectionScope) error { return body() })
-	} else {
-		err = body()
+		return access.read(ctx, func(*connectionScope) error { return body() })
 	}
-	scope.seal()
-	err = scope.include(errors.Join(err, frame.ContextError(ctx)))
-	if err != nil {
-		return state, err
-	}
-	if err = frame.ContextError(ctx); err != nil {
-		return state, err
-	}
-	phase = transactionCommitting
-	if _, err = connection.ExecContext(context.Background(), `COMMIT`); err != nil {
-		return state, err
-	}
-	phase = transactionSettled
-	return framehost.Committed, nil
+	return body()
 }
 
 func databaseCorrupt(err error) bool {

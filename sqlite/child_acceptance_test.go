@@ -512,12 +512,6 @@ func TestDurableChildCommitCutProcess(t *testing.T) {
 			}
 			return nil
 		},
-		beforeClose: func() error {
-			if phase == "commit-unconfirmed" {
-				return errors.New("original child transaction connection is still live")
-			}
-			return nil
-		},
 	})
 	settlement, err := f.owner.Commit(t.Context(), id, request, f.accept(plan, string(request)), nil)
 	if phase == "commit-unconfirmed" && errors.Is(err, ErrIndeterminate) && settlement.State == framehost.CommitIndeterminate && errors.Is(f.admission.RecoveryError(), framehost.ErrRecoveryRequired) {

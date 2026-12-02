@@ -144,18 +144,22 @@ synchronization keeps admission fenced until the owner restores it.
 
 `framehost.Committed` and `framehost.NotCommitted` are terminal. Repeating the same identity returns its
 original conclusion; changing its request is a conflict. Context cancellation is
-checked before COMMIT. Cleanup responsibility starts before BEGIN or an authorizer
-change is attempted, since a failed acknowledgement does not prove that the
-change failed. A failed BEGIN disposes its original connection and preserves
-the caller's cancellation cause, whether BEGIN ran or not. Transaction rollback or connection disposal is joined
-before the owner releases admission. An unresolved connection or storage error
-raises RecoveryRequired instead of authorizing a retry.
+checked before COMMIT. A failed BEGIN cannot prove whether a transaction exists,
+so its connection is discarded rather than returned to the pool; the caller's
+cancellation cause is preserved either way. A failed ROLLBACK also discards its
+connection. Rollback or disposal is joined before the owner releases admission.
+An unresolved commit or storage error raises RecoveryRequired instead of
+authorizing a retry.
 
-Statement-policy restoration failures belong to that original connection owner,
-including nested standalone read scopes. Catching a callback panic or ignoring its returned
-error cannot clear this cleanup obligation: the owner refuses COMMIT and discards
-the uncertain connection after rollback. Propagated panics retain both their
-original cause and any policy-restoration diagnostics.
+The statement policy is a SQLite authorizer on the transaction's connection.
+The transaction removes it before COMMIT or rollback, including when its
+callback panics; a propagated panic keeps its original cause.
+
+The store relies on modernc's release semantics: `sqlite3_close_v2`,
+`sqlite3_set_authorizer` and statement finalization release their resource
+whenever they return. A finalize error repeats the statement's last evaluation
+error, which `Rows.Err` already reports, so cursor and connection releases are
+not tracked as separate unconfirmed outcomes.
 
 Overlapping `RunReadSnapshot` callbacks share read leases on their original
 connection, including scopes entered with an already read-only context. Only the
@@ -166,24 +170,16 @@ returns, its owner refuses new read leases and joins those already admitted befo
 COMMIT or rollback. Accepted callbacks must finish their own work; cancellation
 does not let transaction settlement bypass them.
 
-`Close` seals new Store or standalone Database transactions and joins those already
-admitted. A failed rollback cannot return its original connection to the pool.
-The database owner retains that exact connection and any authority lock until the original driver confirms
-release. Repeated `Close` calls join or advance the same shutdown; a later
-`database/sql.Close` returning nil is not release evidence. Standalone commit
-acknowledgement loss fences admission before the original connection is released.
-Transactions already queued for that connection refuse their callbacks. The
-application must reconcile the original business operation and open a new Database.
-If release remains
-unconfirmed, the outstanding shutdown keeps the owner alive until the process
-exits, even when a caller drops its handle.
+`Close` seals new Store or standalone Database transactions, joins those already
+admitted, then closes the pool and releases the authority lock. Repeated `Close`
+calls return the result of that one shutdown. Standalone commit acknowledgement
+loss fences admission before the original connection is released. Transactions
+already queued for that connection refuse their callbacks. The application must
+reconcile the original business operation and open a new Database.
 
-If initialization fails and its cleanup is also unconfirmed, `Open` or
-`OpenSchema` returns the sealed Store or Database together with an error. Callers
-must preserve that cleanup handle and call `Close`; it is not a partially usable
-database. Normal initialization failures whose resources were released return a
-zero Store value or nil Database pointer; closing either is safe. An indeterminate
-business commit reports `Indeterminate`, without speculative committed evidence.
+A failed `Open` or `OpenSchema` releases what it acquired and returns a zero
+Store or Database; closing either is safe. An indeterminate business commit
+reports `Indeterminate`, without speculative committed evidence.
 
 `Settlement` reads the original conclusion. `RecoverPrepared` may settle remaining
 Prepared intents only after this Store has acquired exclusive authority and old
@@ -212,8 +208,8 @@ operation.
 ## Evidence retention
 
 Protection writes have no submission journal. Their original transaction fences
-admission when COMMIT is unknown; unconfirmed connection disposal and corrupt
-stored evidence also require recovery. A confirmed rollback after cancellation
+admission when COMMIT is unknown; corrupt stored evidence also requires
+recovery. A confirmed rollback after cancellation
 or a statement failure leaves the Store writable for the business owner's
 terminal receipt. An error category alone cannot establish commit uncertainty.
 
@@ -295,8 +291,7 @@ outcome as the business operation's final conclusion.
 approval callback has ended, including when its
 commit acknowledgement was lost. Its write transaction either persists the
 original release proof or confirms that the approval did not commit. An absent
-row is conclusive only behind that transaction's writer barrier. An unconfirmed
-original connection seals the Store and cannot be mistaken for absent approval.
+row is conclusive only behind that transaction's writer barrier.
 
 `Config.MaxRequestBytes` defaults to 1 MiB and bounds business submissions and
 the protection records a driver asks the Store to accept. Exit proofs are not

@@ -8,11 +8,11 @@ import (
 	"sync"
 
 	"github.com/Tangerg/frame"
+	modernc "modernc.org/sqlite"
 )
 
-// Database owns standalone transactions and the original physical connections.
-// Its pool is private so callers cannot discard an unconfirmed release or issue
-// cursors outside a transaction's lifetime.
+// Database owns standalone transactions and its physical connections. Its pool
+// is private so callers cannot issue statements outside a transaction's lifetime.
 type Database struct{ *databaseOwner }
 
 // Valid reports whether the handle names an opened database; the zero Database does not.
@@ -22,31 +22,58 @@ func (d Database) Close() error {
 	if !d.Valid() {
 		return nil
 	}
-	return d.databaseOwner.close()
+	return d.close()
 }
 
 func (s Store) Close() error {
 	if !s.Valid() {
 		return nil
 	}
-	return s.databaseOwner.close()
+	return s.close()
 }
 
 type databaseOwner struct {
-	db               *sql.DB
-	lock             *os.File
-	onFailure        func(error)
-	lifecycleMu      sync.Mutex
-	transactions     sync.WaitGroup
-	closing          bool
-	failure          error
-	databaseSealed   bool
-	databaseCloseErr error
-	unconfirmed      []*sql.Conn
-	closeOnce        sync.Once
-	closeRequests    chan chan error
-	closeDone        chan struct{}
-	closeErr         error
+	db           *sql.DB
+	lock         *os.File
+	onFailure    func(error)
+	lifecycleMu  sync.Mutex
+	transactions sync.WaitGroup
+	closing      bool
+	failure      error
+	closeOnce    sync.Once
+	closeErr     error
+}
+
+// openDatabase is the one path to a SQLite pool.
+func openDatabase(dsn string) (*sql.DB, error) {
+	connector, err := modernc.NewConnector(dsn)
+	if err != nil {
+		return nil, err
+	}
+	return sql.OpenDB(connector), nil
+}
+
+// memoryDatabase is SQLite's private in-memory database: schema admission
+// rehearses statements there, and a durable Store refuses it.
+const memoryDatabase = ":memory:"
+
+// close refuses new transactions, joins the admitted ones, and then closes the
+// pool and releases the store's authority lock. Every caller observes the
+// result of that one shutdown.
+func (d *databaseOwner) close() error {
+	d.closeOnce.Do(func() {
+		d.lifecycleMu.Lock()
+		d.closing = true
+		d.lifecycleMu.Unlock()
+		d.transactions.Wait()
+		if d.db != nil {
+			d.closeErr = d.db.Close()
+		}
+		if d.lock != nil {
+			d.closeErr = errors.Join(d.closeErr, releaseAuthority(d.lock))
+		}
+	})
+	return d.closeErr
 }
 
 func (d *databaseOwner) admitTransaction() error {

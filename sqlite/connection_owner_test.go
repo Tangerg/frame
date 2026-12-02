@@ -3,9 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"database/sql/driver"
 	"errors"
-	"path/filepath"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -13,110 +11,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame"
-	modernc "modernc.org/sqlite"
 )
-
-type trackedConnector struct {
-	*faultConnector
-	original *faultConnection
-	opened   int
-}
-
-func (c *trackedConnector) Connect(ctx context.Context) (driver.Conn, error) {
-	connection, err := c.faultConnector.Connect(ctx)
-	if err == nil {
-		c.original = connection.(*faultConnection)
-		c.opened++
-	}
-	return connection, err
-}
-
-func TestStandaloneRetainsOriginalConnectionUntilPhysicalClose(t *testing.T) {
-	for _, phase := range []string{"begin", "commit", "rollback", "policy"} {
-		t.Run(phase, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "original.db")
-			seed, err := OpenSchema(t.Context(), path, []string{`CREATE TABLE facts (value TEXT)`})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := seed.Close(); err != nil {
-				t.Fatal(err)
-			}
-			boundaryCause := errors.New("original transaction boundary failed")
-			closeCause := errors.New("original physical close failed")
-			var allowClose atomic.Bool
-			fault := transactionFault{}
-			switch phase {
-			case "begin":
-				fault.beforeExec = func(query string) error {
-					if query == "BEGIN IMMEDIATE" {
-						return boundaryCause
-					}
-					return nil
-				}
-			case "commit":
-				fault.afterExec = func(query string) error {
-					if query == "COMMIT" {
-						return boundaryCause
-					}
-					return nil
-				}
-			case "rollback":
-				fault.beforeExec = func(query string) error {
-					if query == "ROLLBACK" {
-						return boundaryCause
-					}
-					return nil
-				}
-			case "policy":
-				fault = statementPolicyRestoreFault(false, boundaryCause)
-			}
-			fault.beforeClose = func() error {
-				if !allowClose.Load() {
-					return closeCause
-				}
-				return nil
-			}
-			connector := &trackedConnector{faultConnector: &faultConnector{driver: &modernc.Driver{}, dsn: storeDataSource(path), fault: fault}}
-			database := Database{databaseOwner: &databaseOwner{db: sql.OpenDB(cursorConnector{Connector: connector})}}
-			database.db.SetMaxOpenConns(1)
-			t.Cleanup(func() {
-				allowClose.Store(true)
-				if err := database.Close(); err != nil {
-					t.Error(err)
-				}
-			})
-			err = database.RunInTx(t.Context(), func(ctx context.Context) error {
-				if phase == "policy" {
-					_ = database.RunReadSnapshot(ctx, func(context.Context) error { return nil })
-				}
-				if phase == "rollback" {
-					return boundaryCause
-				}
-				return nil
-			})
-			if !errors.Is(err, boundaryCause) || !errors.Is(err, closeCause) || !errors.Is(err, ErrIndeterminate) {
-				t.Fatalf("cleanup lost original evidence: %v", err)
-			}
-			if err := database.RunInTx(t.Context(), func(context.Context) error { t.Fatal("sealed database admitted work"); return nil }); !errors.Is(err, frame.ErrClosed) {
-				t.Fatalf("unconfirmed owner remained open: %v", err)
-			}
-			if err := database.Close(); !errors.Is(err, closeCause) {
-				t.Fatalf("close replaced original failure: %v", err)
-			}
-			if connector.opened != 1 || connector.original.sqliteConnection.Ping(t.Context()) != nil || len(database.unconfirmed) != 1 {
-				t.Fatal("original physical connection was replaced or abandoned")
-			}
-			allowClose.Store(true)
-			if err := database.Close(); err != nil {
-				t.Fatal(err)
-			}
-			if !connector.original.closed || connector.opened != 1 || len(database.unconfirmed) != 0 {
-				t.Fatal("close did not settle the original connection")
-			}
-		})
-	}
-}
 
 func TestStandaloneCloseJoinsAdmittedTransaction(t *testing.T) {
 	database, err := OpenSchema(t.Context(), ":memory:", []string{`CREATE TABLE facts (value TEXT)`})
@@ -135,9 +30,11 @@ func TestStandaloneCloseJoinsAdmittedTransaction(t *testing.T) {
 		})
 	}()
 	<-entered
-	database.startClose()
 	closing := make(chan error, 1)
 	go func() { closing <- database.Close() }()
+	for !database.isClosing() {
+		runtime.Gosched()
+	}
 	if err := database.RunReadSnapshot(t.Context(), func(context.Context) error { t.Error("new read entered closing database"); return nil }); !errors.Is(err, frame.ErrClosed) {
 		t.Errorf("closing admission: %v", err)
 	}
@@ -325,4 +222,10 @@ func TestStandaloneRejectsNilCallbacksAtNestedBoundary(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func (d *databaseOwner) isClosing() bool {
+	d.lifecycleMu.Lock()
+	defer d.lifecycleMu.Unlock()
+	return d.closing
 }

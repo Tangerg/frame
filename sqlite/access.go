@@ -3,29 +3,26 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"sync"
 
 	modernc "modernc.org/sqlite"
 )
-
-var errCursorCloseUnconfirmed = errors.New("sqlite: cursor release could not be confirmed")
 
 type sqlExecutor interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
+// A Close error repeats the statement's last evaluation error; finalize has
+// still released the cursor, so only the statement error matters to callers.
 type ownedCursor struct {
-	rows    *sql.Rows
-	cancel  context.CancelFunc
-	release *cursorRelease
+	rows   *sql.Rows
+	cancel context.CancelFunc
 }
 
-func (c *ownedCursor) close() error {
+func (c *ownedCursor) close() {
 	_ = c.rows.Close()
 	c.cancel()
-	return c.release.result()
 }
 
 // A callback receives authority over this connection for its original transaction
@@ -37,40 +34,32 @@ type transactionAccess struct {
 	cursors  []*ownedCursor
 	done     chan struct{}
 	once     sync.Once
-	closeErr error
 }
 
 func newTransactionAccess(scope *connectionScope) *transactionAccess {
-	return &transactionAccess{executor: scope.executor, scope: scope, done: make(chan struct{})}
+	return &transactionAccess{executor: scope.connection, scope: scope, done: make(chan struct{})}
 }
 
-func (a *transactionAccess) run(apply func() error) (err error) {
-	defer func() { err = concludeCallback(recover(), err, a.seal()) }()
+func (a *transactionAccess) run(apply func() error) error {
+	defer a.seal()
 	return apply()
 }
 
-func (a *transactionAccess) seal() error {
+func (a *transactionAccess) seal() {
 	a.once.Do(func() {
 		a.mu.Lock()
 		a.executor = nil
 		close(a.done)
-		scope := a.scope
 		a.scope = nil
 		cursors := a.cursors
 		a.cursors = nil
 		a.mu.Unlock()
 		// Modernc does not observe query cancellation during Rows.Next. Close
-		// joins that original call before its connection regains broader authority;
-		// canceling first could also hide Close's error behind context.Canceled.
+		// joins that original call before its connection regains broader authority.
 		for _, cursor := range cursors {
-			a.closeErr = errors.Join(a.closeErr, cursor.close())
-		}
-		if a.closeErr != nil {
-			a.closeErr = errors.Join(errCursorCloseUnconfirmed, a.closeErr)
-			scope.requireDiscard(a.closeErr)
+			cursor.close()
 		}
 	})
-	return a.closeErr
 }
 
 func (a *transactionAccess) validate() error {
@@ -143,14 +132,13 @@ func (a *transactionAccess) query(ctx context.Context, statement string, args ..
 }
 
 func queryCursor(ctx context.Context, executor sqlExecutor, statement string, args ...any) (*ownedCursor, error) {
-	release := &cursorRelease{done: make(chan struct{})}
-	child, cancel := context.WithCancel(context.WithValue(ctx, cursorReleaseKey{}, release))
+	child, cancel := context.WithCancel(ctx)
 	rows, err := executor.QueryContext(child, statement, args...)
 	if err != nil {
 		cancel()
 		return nil, err
 	}
-	return &ownedCursor{rows: rows, cancel: cancel, release: release}, nil
+	return &ownedCursor{rows: rows, cancel: cancel}, nil
 }
 
 func (a *transactionAccess) QueryRowContext(ctx context.Context, statement string, args ...any) *Row {

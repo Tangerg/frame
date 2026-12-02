@@ -217,26 +217,6 @@ func (t *typeScript) literalType(raw jsontext.Value) string {
 	}
 }
 
-// TypeScriptStringLiteral quotes a string using JSON-safe JavaScript escapes.
-func TypeScriptStringLiteral(value string) string {
-	return tsliteral.String(value)
-}
-
-// PropertyKey emits a TypeScript property name.
-func PropertyKey(name string) string {
-	return tsliteral.PropertyKey(name)
-}
-
-// RuntimePropertyKey preserves own data members in a runtime object literal.
-func RuntimePropertyKey(name string) string {
-	return tsliteral.ComputedKey(name)
-}
-
-// QuoteAll quotes each value as a TypeScript string literal.
-func QuoteAll(values []string) []string {
-	return tsliteral.Strings(values)
-}
-
 // The TypeScript top and bottom types absorb or vanish in unions and
 // intersections.
 const (

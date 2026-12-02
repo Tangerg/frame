@@ -1,4 +1,4 @@
-package contractgen
+package tsliteral
 
 import (
 	json "encoding/json/v2"
@@ -22,9 +22,9 @@ func TestTypeScriptStringLiteralsPreserveJSONValues(t *testing.T) {
 	} {
 		t.Run(value.name, func(t *testing.T) {
 			literals := []string{
-				TypeScriptStringLiteral(value.text),
+				String(value.text),
 				PropertyKey(value.text),
-				QuoteAll([]string{value.text})[0],
+				Strings([]string{value.text})[0],
 			}
 			for _, literal := range literals {
 				var decoded string
@@ -50,7 +50,7 @@ func TestTypeScriptStringEmissionRefusesInvalidUnicode(t *testing.T) {
 		name string
 		call func()
 	}{
-		{name: "literal", call: func() { TypeScriptStringLiteral(invalid) }},
+		{name: "literal", call: func() { String(invalid) }},
 		{name: "property", call: func() { PropertyKey(invalid) }},
 	} {
 		t.Run(emission.name, func(t *testing.T) {

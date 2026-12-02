@@ -135,8 +135,8 @@ that already knows exactly when its output was built.
 
 The bridge and publisher share JSON-safe TypeScript strings and property-key
 rules through `internal/tsliteral`. Its computed keys keep names such as
-`__proto__` as own properties. All source renderers use this one implementation.
-The four public `contractgen` functions delegate to it to preserve caller APIs.
+`__proto__` as own properties. All renderers and syntax tests use this one
+implementation. The `contractgen` projection APIs expose complete generation.
 The architecture test pins the browser package's dependency direction.
 
 Moving the entire browser projector would require a public API migration.
@@ -162,7 +162,7 @@ coupling and postpone the same failure.
 | A04 | Complete | Use the built SDK for typechecking, workspace tests and packed consumer checks in one verification run. |
 | A05 | Decision needed | SQLite hashes the original DDL. The v0.8 schema changed identity during the preceding cleanup. Choose supported upgrade versions and a data/evidence migration policy before changing reopen behavior. |
 | A06 | Decision needed | Python ordinary handlers propagate interpreter exit while stream delivery converts it to an unknown result. Decide the fatal-callback contract before changing process-visible behavior. |
-| A07 | Complete | Remove the bridge's dependency on capability publication and retain the Go projection APIs. Verify exact generated files and independent consumers. |
+| A07 | Complete | Remove the bridge's dependency on capability publication. Keep literal emission private to the generators and retain the complete projection entry points. |
 | A08 | Complete | Admit a complete bounded source before any contract decoder runs. Both descriptor dialects share the portable input limit. |
 | A09 | Complete | Separate remote fixture lifetime from per-operation waits and exercise the full remote race suite. |
 

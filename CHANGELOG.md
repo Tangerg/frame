@@ -4,6 +4,9 @@
 
 - **Breaking.** Contract generation applies the portable descriptor byte limit
   before invoking a custom decoder.
+- **Breaking.** The TypeScript literal emitters are private to Frame's
+  generators. `contractgen.TypeScriptStringLiteral`, `PropertyKey`,
+  `RuntimePropertyKey` and `QuoteAll` have been removed.
 - `select` freezes every child of decoded metadata, including children of an
   object the decoder already froze.
 - **Breaking.** The browser SDK admits each import kind once.

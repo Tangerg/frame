@@ -13,7 +13,7 @@ var identifier = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
 func String(value string) string {
 	encoded, err := json.Marshal(value, jsontext.EscapeForJS(true))
 	if err != nil {
-		panic(fmt.Errorf("contractgen: invalid typescript string: %w", err))
+		panic(fmt.Errorf("typescript: invalid string literal: %w", err))
 	}
 	return string(encoded)
 }

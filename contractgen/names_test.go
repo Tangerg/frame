@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Tangerg/frame/internal/tsliteral"
 )
 
 func TestGeneratedNamespacesPreserveLegalContractNames(t *testing.T) {
@@ -67,7 +69,7 @@ for(const method of JSON.parse(CAPABILITY_JSON).methods) {
   assert.equal(method.output.$defs.JSONNumber.type,"string");
   assert.equal(method.output.properties.JSONNumber.$ref,"#/$defs/JSONNumber");
 }
-`, TypeScriptStringLiteral(module))
+`, tsliteral.String(module))
 	command = exec.CommandContext(t.Context(), "node", "--input-type=module")
 	command.Stdin = strings.NewReader(runtime)
 	if output, err := command.CombinedOutput(); err != nil {

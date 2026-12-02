@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Breaking for `framedev -state`.** Use a new directory under an existing
+  parent. Creating that directory claims the session's state. Process mode
+  requires a path inside the author project before it creates anything.
+
 - **Breaking for Go source.** Browser author hosts mount activation and seal
   with `browserauthor.MountRealm` and project their contracts with
   `browserauthor.RealmOperations`. The HTTP methods, paths and models are the

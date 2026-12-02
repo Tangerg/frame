@@ -75,7 +75,7 @@ func runProcess(args []string) error {
 	name := flags.String("export", "worker", "name exported by the worker unit")
 	method := flags.String("query", "", "approved unary query used for readiness")
 	input := flags.String("input", "null", "JSON input to the readiness query")
-	requestedState := flags.String("state", "", "empty directory inside the author project (default: a new private directory)")
+	requestedState := flags.String("state", "", "new directory under an existing parent inside the author project (default: a private directory in the project)")
 	once := flags.Bool("once", false, "prepare, query and join one process")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -184,14 +184,7 @@ func readinessProbe(descriptorPath, version, method, input string) (framehost.Co
 }
 
 func (p *processTarget) open(state developmentState) (*development, observedReload, error) {
-	resolved, err := filepath.EvalSymlinks(state.path)
-	if err != nil {
-		return nil, observedReload{}, err
-	}
-	if relative, err := filepath.Rel(p.directory, resolved); err != nil || relative == "." || !filepath.IsLocal(relative) {
-		return nil, observedReload{}, errors.New("development state must be inside the author project")
-	}
-	p.state = resolved
+	p.state = state.path
 	observed, err := p.observeReload()
 	if err != nil {
 		return nil, observedReload{}, err

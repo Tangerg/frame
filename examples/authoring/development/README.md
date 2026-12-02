@@ -42,7 +42,7 @@ The command accepts these optional flags:
 | `-author <directory>` | A browser author project. Defaults to the working directory.                                                                                                             |
 | `-lockfile <path>`    | The npm lockfile used to install the build dependencies. Defaults to `package-lock.json` in the author project. An explicit path is resolved from the working directory. |
 | `-realm <path>`       | The trusted application Realm program; defaults to `examples/authoring/development/realm.mjs`. Keep its generated contract projection beside it.                         |
-| `-state <directory>`  | An empty private directory for this session's SQLite authority. Existing session recovery is outside this example.                                                       |
+| `-state <directory>`  | A new private directory under an existing parent for this session's SQLite authority.                                                                                    |
 | `-once`               | Build, prepare, run the readiness query, release the original Realm and Host, then exit.                                                                                 |
 | `-generate <path>`    | Generate the application's TypeScript pipe DTOs and method/limit values without opening state.                                                                           |
 
@@ -154,8 +154,8 @@ The readiness query runs through the Host's approved Use. `status` reports the
 original attempt and settlement, `query` performs a fresh read, and `quit`
 joins the current worker, Runner and Host. `-once` runs the same path through
 shutdown. Process state defaults to a private directory under the author
-project. An explicit empty `-state` must also be within that project so the
-staged Node entry can resolve its installed package dependencies.
+project. An explicit `-state` names a new directory under an existing parent
+in that project so the staged Node entry can resolve its installed dependencies.
 
 ## Browser ownership and update sequence
 

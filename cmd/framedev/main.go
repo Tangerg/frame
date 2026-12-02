@@ -31,7 +31,7 @@ func run(args []string) error {
 	author := flags.String("author", ".", "browser author project directory")
 	lockfile := flags.String("lockfile", "", "npm lockfile used to install the author build dependencies (default: package-lock.json in the author project)")
 	realm := flags.String("realm", "examples/authoring/development/realm.mjs", "development application Realm program")
-	requestedState := flags.String("state", "", "empty private state directory (default: a new temporary directory)")
+	requestedState := flags.String("state", "", "new private directory under an existing parent (default: a temporary directory)")
 	once := flags.Bool("once", false, "build, prepare, query and close once")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -91,11 +91,7 @@ func run(args []string) error {
 }
 
 func (b authorBuild) open(state developmentState, node, realm string) (*development, observedReload, error) {
-	var err error
-	b.state, err = filepath.EvalSymlinks(state.path)
-	if err != nil {
-		return nil, observedReload{}, err
-	}
+	b.state = state.path
 	observed, err := b.observeReload()
 	if err != nil {
 		return nil, observedReload{}, err

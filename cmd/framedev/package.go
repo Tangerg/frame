@@ -115,26 +115,38 @@ type developmentState struct {
 	temporary bool
 }
 
-// claimState takes the requested empty directory, or creates a temporary one
-// in parent when none was requested.
-func claimState(requested, parent, pattern string) (developmentState, error) {
+// The successful creation is the only claim to a development state directory.
+// Process state has to stay in the project so its staged script can import from it.
+func claimState(requested, project, pattern string) (developmentState, error) {
+	parent := project
+	switch {
+	case requested != "":
+		requested = filepath.Clean(requested)
+		parent = filepath.Dir(requested)
+	case parent == "":
+		parent = os.TempDir()
+	}
+	parent, err := filepath.Abs(parent)
+	if err != nil {
+		return developmentState{}, err
+	}
+	parent, err = filepath.EvalSymlinks(parent)
+	if err != nil {
+		return developmentState{}, err
+	}
 	if requested == "" {
 		path, err := os.MkdirTemp(parent, pattern)
 		return developmentState{path: path, temporary: true}, err
 	}
-	path, err := filepath.Abs(requested)
-	if err != nil {
-		return developmentState{}, err
+	path := filepath.Join(parent, filepath.Base(requested))
+	if project != "" {
+		relative, err := filepath.Rel(project, path)
+		if err != nil || relative == "." || !filepath.IsLocal(relative) {
+			return developmentState{}, errors.New("development state must be inside the author project")
+		}
 	}
-	if err := os.MkdirAll(path, localfile.PrivateDirectoryMode); err != nil {
-		return developmentState{}, err
-	}
-	entries, err := os.ReadDir(path)
-	if err != nil {
-		return developmentState{}, err
-	}
-	if len(entries) != 0 {
-		return developmentState{}, errors.New("framedev requires an empty state directory")
+	if err := os.Mkdir(path, localfile.PrivateDirectoryMode); err != nil {
+		return developmentState{}, fmt.Errorf("claim new development state: %w", err)
 	}
 	return developmentState{path: path}, nil
 }

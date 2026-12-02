@@ -11,6 +11,7 @@ It uses that candidate's persisted formats and public contracts as its baseline.
 The third round uses `6981303` as its stored-data and public-contract baseline.
 The fourth round starts at `57a4fd2`.
 The fifth round starts at `9c004d2`.
+The sixth round starts at `9247c90`.
 
 ## Module dependencies
 
@@ -443,6 +444,19 @@ The new regression reproduced an unload guard after the first refusal.
 Its companion verifies that a refused retry keeps the earlier opening ID and
 releases its Realm through the existing proof path.
 
+### A34. Claim author state when the directory is created
+
+Browser and process development share one directory claim. A requested path
+needs an existing parent and is created exclusively. A temporary path is
+still created by the operating system. Browser and process setup receive the
+resolved claim and use it directly.
+
+Process state must live inside the project because the staged Node module
+resolves the project's installed packages. Path admission now happens before
+directory creation. The baseline accepted a second claim while the first
+directory was empty and created process state outside the project before
+refusing the session. Both cases passed under the race suite after migration.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -563,6 +577,7 @@ local edges and zero type or runtime cycles. The 11 Python SDK modules have
 | A31 | Complete | Publish only a qualified retained Go candidate. The independent consumer job exercises failed installation, and the managed consumer verified the published proxy. |
 | A32 | Complete | Use one artifact capture for archive, byte reads and streaming verification. Verify the affected race suites, exact ZIP output and verified acquisition allocations. |
 | A33 | Complete | Carry the decoded application failure into the preview owner. Clear a refused first opening and retain an earlier unknown operation after a refused retry. |
+| A34 | Complete | Create each development state directory once. Refuse existing targets and verify process state placement before touching the path. |
 
 ## Verification log
 

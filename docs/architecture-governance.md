@@ -657,6 +657,20 @@ checks that an occupied destination and the original release both survive a
 refusal. Staging now claims its own random name with one exclusive directory
 creation. The shared prefix parameter and arbitrary 32-attempt loop are gone.
 
+### A48. Record the first release of a stored Use in one transaction
+
+Host retirement and delegated Realm recovery both settle the same approval
+row. Both now call one transaction to validate the original record, compare
+the exact bytes on replay, and write the first release proof. The existing
+proof type identifies which authority supplied it.
+
+The Host's completed close can settle an absent row. Realm recovery requires
+the original approval from an earlier Host epoch, for that Realm and execution.
+The two public entry points check their respective evidence before opening
+the transaction. A close and reopen test confirms those distinct conditions,
+replays an original Realm proof and refuses both a different exit and a later
+Host proof. The rollback and corruption cases exercise both entry points.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -827,6 +841,7 @@ their different admission and handoff contracts.
 | A45 | Complete | Retain the original browser grant inside the Bridge, detach caller-owned lists and validate routes against their live Use. Check mutation, replay and exit. |
 | A46 | Complete | Reuse the exact-number decoder during shape admission and retain the public numeric-document benchmark. |
 | A47 | Complete | Move content retirement behind retention approval. Check the private namespace during a refused removal, an occupied destination, crash recovery and lease protection. |
+| A48 | Complete | Give a stored Use one release transition. Check original proof replay, conflicting proof sources, Host absence and recovery of the original Realm in a later epoch. |
 
 ## Verification log
 

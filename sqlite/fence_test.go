@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"path/filepath"
 	"testing"
 
 	"github.com/Tangerg/frame"
@@ -22,11 +23,58 @@ func TestRefusedProtectionWritesDoNotFenceTheStore(t *testing.T) {
 		t.Fatalf("use without its parent: %v", err)
 	}
 	unknown := ExitProof{AttemptID: "execution", Realm: "realm", ExitID: "exit", Kind: "test", Evidence: []byte("{}")}
+	if err := store.SettleUse(ctx, "unknown", frame.ReleaseProof{CloseID: 1}); err != nil {
+		t.Fatalf("completed Host close with no stored use: %v", err)
+	}
 	if err := store.ReleaseRealmUse(ctx, "unknown", "realm", "execution", unknown); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("release of an unknown use: %v", err)
 	}
 	if err := a.RecoveryError(); err != nil {
 		t.Fatalf("a refused write fenced the store: %v", err)
+	}
+}
+
+func TestRecoveredRealmUseRetainsItsFirstReleaseProof(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "store.db")
+	store, err := Open(ctx, testConfig(path, framehost.NewAdmission()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	attempt := protectedAttempt(t, store)
+	approval := protectedUse(t, store, attempt)
+	proof := attempt.LocalExit("original-exit", "execution exited")
+	release := func(p ExitProof) error {
+		return store.ReleaseRealmUse(ctx, approval.ID, approval.Realm, attempt.ID, p)
+	}
+	if err := release(proof); !errors.Is(err, ErrConflict) {
+		t.Fatalf("current Host approval was eligible for recovery: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err = Open(ctx, testConfig(path, framehost.NewAdmission()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := release(proof); err != nil {
+		t.Fatal(err)
+	}
+	other := proof
+	other.ExitID = "another-exit"
+	if err := release(other); !errors.Is(err, ErrConflict) {
+		t.Fatalf("another Realm proof replaced the original: %v", err)
+	}
+	if err := store.SettleUse(ctx, approval.ID, frame.ReleaseProof{CloseID: 1}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a Host close replaced the Realm proof: %v", err)
+	}
+	if err := release(proof); err != nil {
+		t.Fatalf("original Realm proof failed to replay: %v", err)
 	}
 }
 

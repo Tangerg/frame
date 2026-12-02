@@ -125,36 +125,7 @@ func (s *storeAuthority) SettleUse(ctx context.Context, id string, proof frame.R
 	if !frame.ValidName(id) || proof.CloseID == 0 {
 		return frame.ErrInvalid
 	}
-	encoded, err := json.Marshal(UseProof{Host: &proof})
-	if err != nil {
-		return err
-	}
-	return s.admission.Maintenance(ctx, func(ctx context.Context) error {
-		_, err := s.protectionTransaction(ctx, func(tx Executor) error {
-			row, err := readProtectionRow(ctx, tx, useByID, id)
-			// The original approval has finished, and this write transaction
-			// excludes every earlier writer. Absence is therefore conclusive.
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			record, err := row.use()
-			if err != nil {
-				return err
-			}
-			if record.Released() {
-				if !bytes.Equal(row.proof, encoded) {
-					return ErrConflict
-				}
-				return nil
-			}
-			_, err = tx.ExecContext(ctx, `UPDATE frame_use_approvals SET state=?,proof=? WHERE id=?`, useReleased, encoded, id)
-			return err
-		})
-		return err
-	})
+	return s.recordUseRelease(ctx, id, UseProof{Host: &proof})
 }
 
 // ReleaseRealmUse settles an original delegated use after Host reconstruction.
@@ -164,13 +135,22 @@ func (s *storeAuthority) ReleaseRealmUse(ctx context.Context, id string, realm f
 	if !frame.ValidName(id) || realm.Validate() != nil || !proof.proves(executionID) || proof.Realm != string(realm) {
 		return frame.ErrInvalid
 	}
-	encoded, err := json.Marshal(UseProof{Realm: &proof})
+	return s.recordUseRelease(ctx, id, UseProof{Realm: &proof})
+}
+
+func (s *storeAuthority) recordUseRelease(ctx context.Context, id string, proof UseProof) error {
+	encoded, err := json.Marshal(proof)
 	if err != nil {
 		return err
 	}
 	return s.admission.Maintenance(ctx, func(ctx context.Context) error {
 		_, err := s.protectionTransaction(ctx, func(tx Executor) error {
 			row, err := readProtectionRow(ctx, tx, useByID, id)
+			// The original Host has finished its approval. In this write
+			// transaction absence is conclusive. Realm recovery needs the row.
+			if proof.Host != nil && errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
 			if err != nil {
 				return err
 			}
@@ -179,7 +159,8 @@ func (s *storeAuthority) ReleaseRealmUse(ctx context.Context, id string, realm f
 				return err
 			}
 			approval := record.Approval
-			if approval.Realm != realm || approval.ExecutionID != executionID || approval.Epoch >= s.epoch {
+			if exit := proof.Realm; exit != nil && (approval.Epoch >= s.epoch ||
+				approval.ExecutionID != exit.AttemptID || string(approval.Realm) != exit.Realm) {
 				return ErrConflict
 			}
 			if record.Released() {

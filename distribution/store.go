@@ -98,7 +98,6 @@ type storeAuthority struct {
 	phase      storePhase
 	closeDone  chan struct{}
 	closeErr   error
-	changed    chan struct{}
 }
 
 // Release is a verified release: Digest is its Manifest's Identity.
@@ -115,7 +114,6 @@ func Open(config Config) (Store, error) {
 	if err != nil {
 		return Store{}, err
 	}
-	config.Limits = limits
 	directory, err := filepath.Abs(config.Directory)
 	if err != nil {
 		return Store{}, err
@@ -127,7 +125,7 @@ func Open(config Config) (Store, error) {
 	if err != nil {
 		return Store{}, err
 	}
-	store := &storeAuthority{directory: directory, admission: config.Admission, limits: config.Limits, trust: config.Trust, retained: config.Retained, leases: map[value.Digest]int{}, changed: make(chan struct{}), closeDone: make(chan struct{})}
+	store := &storeAuthority{directory: directory, admission: config.Admission, limits: limits, trust: config.Trust, retained: config.Retained, leases: map[value.Digest]int{}, closeDone: make(chan struct{})}
 	if err := store.openOwner(); err != nil {
 		return Store{}, err
 	}

@@ -120,7 +120,7 @@ func (l Lease) Close() error {
 	if store.leases[digest] == 0 {
 		delete(store.leases, digest)
 	}
-	store.notifyLocked()
+	store.releaseIfDrainedLocked()
 	return nil
 }
 

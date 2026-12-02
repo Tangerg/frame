@@ -13,6 +13,7 @@ The fourth round starts at `57a4fd2`.
 The fifth round starts at `9c004d2`.
 The sixth round starts at `9247c90`.
 The seventh round starts at `1e98eee`.
+The eighth round starts at `a66d701`.
 
 ## Module dependencies
 
@@ -582,6 +583,20 @@ read happened. The stdio peer checks a limit negotiated during the session,
 and MCP validates whole JSON-RPC objects before delivering bytes to its SDK.
 Those readers retain their own transport contracts.
 
+### A43. Release the content directory when its final claim exits
+
+The Store mutex already protects its phase, accepted I/O count and release
+leases. Starting shutdown or releasing the last operation or lease can now
+observe the drained state and start the one directory close. The close result
+is still delivered on the original completion channel. A cancelled waiter
+cannot stop the release.
+
+The former close worker waited for a broadcast after every I/O or lease
+release, replacing a channel even while the Store was open. The public
+`Store.Path` benchmark went from 36 to 35 allocations per call. Existing
+tests exercise a successful import that issues a lease while draining. The
+refused-removal regression covers the final operation leaving without a lease.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -747,6 +762,8 @@ their different admission and handoff contracts.
 | A40 | Complete | Admit immediate queries and new reloads once the original reload completes. Reproduce both failures with a held terminal writer and verify event order. |
 | A41 | Complete | Drop intermediate JSON buffers from both Runner senders. Check exact request size, closed control variants and byte-identical request and reply fixtures. |
 | A42 | Complete | Remove the development Realm's maximum-size allocation and Runner's extra read at the line boundary. Check buffered payload handoff, exact size, EOF and reader failure. |
+| A43 | Complete | Release the directory at the final claim. Check admitted I/O, lease handoff, refused removal, cancelled waits and exclusive reopen. |
+| A44 | In progress | Admit the complete Runner control before starting its daemon. Reproduce an oversized launch and verify nondispatch and original authority lifetime. |
 
 ## Verification log
 

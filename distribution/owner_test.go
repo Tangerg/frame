@@ -146,6 +146,45 @@ func TestCloseJoinsAcceptedIOAndLeasesAfterItsOnlyWaiterCancels(t *testing.T) {
 	}
 }
 
+func TestRefusedRemovalReleasesDrainingStoreWithoutALease(t *testing.T) {
+	directory := t.TempDir()
+	entered, resume := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(resume) })
+	t.Cleanup(release)
+	config := ownerConfig(directory)
+	config.Retained = func(context.Context, framevalue.Digest) (bool, error) {
+		close(entered)
+		<-resume
+		return true, nil
+	}
+	store, err := Open(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	removed := make(chan error, 1)
+	go func() { removed <- store.Remove(t.Context(), framevalue.Hash([]byte("retained"))) }()
+	<-entered
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := store.Close(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("close during retention check: %v", err)
+	}
+	release()
+	if err := <-removed; !errors.Is(err, framehost.ErrInUse) {
+		t.Fatalf("retained release removal: %v", err)
+	}
+	select {
+	case <-store.closeDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("final operation left the directory locked")
+	}
+	successor, err := Open(ownerConfig(directory))
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeStore(t, successor)
+}
+
 func TestOriginalDirectoryReplacementAndParentSymlinkFenceEveryAccess(t *testing.T) {
 	for _, replacement := range []string{"directory", "parent-symlink"} {
 		t.Run(replacement, func(t *testing.T) {

@@ -139,14 +139,9 @@ func (s *storeAuthority) beginOperation(origin ioOrigin) (func(), error) {
 	return func() {
 		s.mu.Lock()
 		s.operations--
-		s.notifyLocked()
+		s.releaseIfDrainedLocked()
 		s.mu.Unlock()
 	}, nil
-}
-
-func (s *storeAuthority) notifyLocked() {
-	close(s.changed)
-	s.changed = make(chan struct{})
 }
 
 // The Store owns shutdown independently of every caller waiting for it. A
@@ -158,40 +153,29 @@ func (s *storeAuthority) Close(ctx context.Context) error {
 	s.mu.Lock()
 	if s.phase == storeOpen {
 		s.phase = storeDraining
-		go s.closeOriginal()
+		s.releaseIfDrainedLocked()
 	}
-	done := s.closeDone
 	s.mu.Unlock()
 	select {
 	case <-ctx.Done():
 		return frame.ContextError(ctx)
-	case <-done:
+	case <-s.closeDone:
 		return s.closeErr
 	}
 }
 
-func (s *storeAuthority) closeOriginal() {
-	for {
-		s.mu.Lock()
-		if s.operations != 0 || len(s.leases) != 0 {
-			changed := s.changed
-			s.mu.Unlock()
-			<-changed
-			continue
-		}
-		s.phase = storeReleasing
-		s.mu.Unlock()
-		err := s.root.Close()
-		if err == nil {
-			err = s.lock.Close()
-		}
-		s.mu.Lock()
-		s.closeErr = err
-		close(s.closeDone)
-		s.notifyLocked()
-		s.mu.Unlock()
+func (s *storeAuthority) releaseIfDrainedLocked() {
+	if s.phase != storeDraining || s.operations != 0 || len(s.leases) != 0 {
 		return
 	}
+	s.phase = storeReleasing
+	go func() {
+		s.closeErr = s.root.Close()
+		if s.closeErr == nil {
+			s.closeErr = s.lock.Close()
+		}
+		close(s.closeDone)
+	}()
 }
 
 func (s *storeAuthority) openRelease(digest value.Digest) (*os.Root, error) {

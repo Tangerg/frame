@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -15,20 +14,6 @@ import (
 	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/value"
 )
-
-func TestExecutableLimitRejectsOverflowBeforeCreatingAuthority(t *testing.T) {
-	directory := filepath.Join(t.TempDir(), "authority")
-	server, err := Open(Config{Directory: directory, MaxExecutableBytes: math.MaxInt64})
-	if server != nil {
-		_ = server.Close()
-	}
-	if !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("executable limit can overflow its bounded reader: %v", err)
-	}
-	if _, err := os.Stat(directory); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("invalid capacity created an authority directory: %v", err)
-	}
-}
 
 func TestLaunchRejectsUnrepresentableProgramBeforeReservation(t *testing.T) {
 	executable, err := os.Executable()

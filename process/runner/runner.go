@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -224,10 +223,6 @@ func (c Config) resolve() (Config, error) {
 	}
 	if c.MaxExecutableBytes, err = frame.ResolveLimit("runner executable bytes", c.MaxExecutableBytes, defaultMaxExecutableBytes); err != nil {
 		return c, err
-	}
-	// Snapshotting reads one byte past the limit to detect an oversized executable.
-	if c.MaxExecutableBytes == math.MaxInt64 {
-		return c, fmt.Errorf("%w: runner executable bytes limit", frame.ErrInvalid)
 	}
 	if c.ControlTimeout, err = frame.ResolveLimit("runner control timeout", c.ControlTimeout, defaultControlTimeout); err != nil {
 		return c, err

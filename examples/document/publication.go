@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/sqlite"
 	"github.com/Tangerg/frame/value"
@@ -131,13 +132,12 @@ func (r publicationReader) Read(chunk []byte) (int, error) {
 
 func measurePublication(ctx context.Context, output io.Writer, input io.Reader) (PublicationReceipt, error) {
 	digest := sha256.New()
-	bounded := io.LimitReader(publicationReader{input, ctx}, maximumConvertedHTMLBytes+1)
-	size, err := io.Copy(io.MultiWriter(output, digest), bounded)
+	size, err := boundedio.Copy(io.MultiWriter(output, digest), publicationReader{input, ctx}, maximumConvertedHTMLBytes)
+	if err == boundedio.ErrTooLarge {
+		return PublicationReceipt{}, frame.ErrCapacity
+	}
 	if err != nil {
 		return PublicationReceipt{}, err
-	}
-	if size > maximumConvertedHTMLBytes {
-		return PublicationReceipt{}, frame.ErrCapacity
 	}
 	return PublicationReceipt{Digest: value.DigestOf([sha256.Size]byte(digest.Sum(nil))), Bytes: size}, nil
 }

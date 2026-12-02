@@ -1,31 +1,37 @@
 package boundedio
 
 import (
+	"bytes"
 	"errors"
 	"io"
 )
 
 var ErrTooLarge = errors.New("input exceeds its read limit")
 
-// ReadAll admits a complete input of at most limit bytes. It reads beyond the
-// admitted range only to distinguish exact length from truncation.
+// ReadAll returns the complete input if it fits in limit bytes.
 func ReadAll(reader io.Reader, limit int64) ([]byte, error) {
-	if limit < 0 {
-		return nil, ErrTooLarge
-	}
-	data, err := io.ReadAll(io.LimitReader(reader, limit))
-	if err != nil {
+	var data bytes.Buffer
+	if _, err := Copy(&data, reader, limit); err != nil {
 		return nil, err
 	}
-	if int64(len(data)) < limit {
-		return data, nil
+	return data.Bytes(), nil
+}
+
+// Copy transfers a complete input of at most limit bytes. A probe distinguishes
+// exact length from truncation without writing any bytes beyond the limit.
+func Copy(writer io.Writer, reader io.Reader, limit int64) (int64, error) {
+	if limit < 0 {
+		return 0, ErrTooLarge
 	}
-	// A separate probe also admits math.MaxInt64 without overflowing the limit.
+	written, err := io.Copy(writer, io.LimitReader(reader, limit))
+	if err != nil || written < limit {
+		return written, err
+	}
 	var extra [1]byte
 	if n, err := io.ReadFull(reader, extra[:]); n != 0 {
-		return nil, ErrTooLarge
+		return written, ErrTooLarge
 	} else if !errors.Is(err, io.EOF) {
-		return nil, err
+		return written, err
 	}
-	return data, nil
+	return written, nil
 }

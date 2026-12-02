@@ -9,6 +9,7 @@ This record tracks decisions, evidence and work still open.
 The second round starts at the verified first-round candidate `9ff8c4a`.
 It uses that candidate's persisted formats and public contracts as its baseline.
 The third round uses `6981303` as its stored-data and public-contract baseline.
+The fourth round starts at `57a4fd2`.
 
 ## Module dependencies
 
@@ -113,9 +114,8 @@ the bounded I/O error, and the CLI derives its capacity category from that cause
 
 Keeping the mechanism in distribution would give unrelated commands an archive
 dependency. A shared reader that also owned paths and cancellation would force
-those policies on callers that receive an arbitrary `io.Reader`. The scaffold's
-native source read stays self-contained for installation into an independent
-module. HTTP request bounds and streaming writes have separate contracts.
+those policies on callers that receive an arbitrary `io.Reader`. HTTP request
+bounds and incremental transport frames have separate contracts.
 
 ### A03. Use one SQLite transaction scope to authorize an executor
 
@@ -310,6 +310,15 @@ transaction pool. Platform files govern acquisition, including the Unix
 sidecar and Windows sharing rules. Their three release wrappers all called
 the same file method and have been removed.
 
+### A23. Use one complete-input byte limit for reads and copies
+
+Buffered reads, Runner executable snapshots and document publication copies
+all use the same bounded transfer. When the input fills the limit, the transfer
+probes for another byte without writing it. Each caller still owns what to do
+with partially staged bytes and how to report admission failure. The Runner
+can remove its separate overflow refusal because the copy no longer adds one
+to the configured limit.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -371,6 +380,7 @@ behavior within existing owners and use the current import checks.
 | A20 | Complete | Remove the handwritten SDK refusal list. Verify generated controls and browser recovery for refusal and unknown outcomes. |
 | A21 | Complete | Remove direct workbench file access and the author's duplicate source reader. The new tests reproduced disabled source access and directory replacement on the baseline. Both cases passed after the migration, with exact revision, cancellation and scaffold checks. |
 | A22 | Complete | Delete the platform-specific SQLite release forwarding. Verify original authority and transaction shutdown. |
+| A23 | Complete | Migrate executable snapshots and publications to the shared complete-input limit. Verify exact and oversized input, cancellation and fail-closed cleanup. |
 
 ## Verification log
 

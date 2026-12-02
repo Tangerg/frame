@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/internal/localfile"
 	framevalue "github.com/Tangerg/frame/value"
 )
@@ -48,11 +49,10 @@ func (s *Server) snapshotExecutable(request LaunchRequest) (_ string, err error)
 		}
 	}()
 	hash := sha256.New()
-	n, err := io.Copy(io.MultiWriter(file, hash), io.LimitReader(input, s.config.MaxExecutableBytes+1))
-	if err != nil {
+	if _, err := boundedio.Copy(io.MultiWriter(file, hash), input, s.config.MaxExecutableBytes); err != nil {
 		return "", err
 	}
-	if n > s.config.MaxExecutableBytes || framevalue.DigestOf([sha256.Size]byte(hash.Sum(nil))) != request.ExecutableDigest {
+	if framevalue.DigestOf([sha256.Size]byte(hash.Sum(nil))) != request.ExecutableDigest {
 		return "", errors.New("runner: executable digest mismatch")
 	}
 	if err := file.Chmod(executableSnapshotMode); err != nil {

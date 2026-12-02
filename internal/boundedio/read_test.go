@@ -1,6 +1,7 @@
 package boundedio_test
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"math"
@@ -37,5 +38,14 @@ func TestReadAllPreservesReadAndProbeFailures(t *testing.T) {
 		if err != cause || data != nil {
 			t.Fatalf("limit %d returned %q instead of the failure: %v", limit, data, err)
 		}
+	}
+}
+
+func TestCopyKeepsTheProbeOutOfTheDestination(t *testing.T) {
+	var output bytes.Buffer
+	input := strings.NewReader("abcde")
+	written, err := boundedio.Copy(&output, input, 3)
+	if err != boundedio.ErrTooLarge || written != 3 || output.String() != "abc" || input.Len() != 1 {
+		t.Fatalf("copy wrote %q (%d bytes) with %d input bytes left: %v", output.String(), written, input.Len(), err)
 	}
 }

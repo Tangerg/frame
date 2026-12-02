@@ -250,7 +250,7 @@ func (c *Client) Identity(ctx context.Context) (Identity, error) {
 }
 
 func (c *Client) Fence(ctx context.Context, epoch uint64) error {
-	_, err := c.control(ctx, fenceRequest{Epoch: epoch})
+	_, _, err := c.request(ctx, fenceRequest{Epoch: epoch})
 	return err
 }
 func (c *Client) Launch(ctx context.Context, request LaunchRequest) (LaunchResult, error) {
@@ -262,14 +262,14 @@ func (c *Client) Launch(ctx context.Context, request LaunchRequest) (LaunchResul
 	return LaunchResult{Observation: observation}, err
 }
 func (c *Client) Inspect(ctx context.Context, id string) (Observation, error) {
-	return c.control(ctx, inspectRequest{AttemptID: id})
+	return c.observe(ctx, inspectRequest{AttemptID: id})
 }
 func (c *Client) CloseAttempt(ctx context.Context, ref AttemptRef) (Observation, error) {
-	return c.control(ctx, closeRequest{ref})
+	return c.observe(ctx, closeRequest{ref})
 }
 
 func (c *Client) AcknowledgeExit(ctx context.Context, receipt ExitReceipt) error {
-	_, err := c.control(ctx, acknowledgeExitRequest{receipt})
+	_, _, err := c.request(ctx, acknowledgeExitRequest{receipt})
 	return err
 }
 
@@ -285,7 +285,9 @@ func (c *Client) ProveAbsent(ctx context.Context, request AttemptRef) (AbsencePr
 	return proof, nil
 }
 
-func (c *Client) control(ctx context.Context, request controlRequest) (Observation, error) {
+// observe keeps an attempt observation the runner returned beside a failure;
+// the response decoder admits no other result alongside one.
+func (c *Client) observe(ctx context.Context, request controlRequest) (Observation, error) {
 	response, _, err := c.request(ctx, request)
 	observation, _ := response.(Observation)
 	return observation, err

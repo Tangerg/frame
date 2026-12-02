@@ -217,6 +217,18 @@ One profile keeps the digest and the values it describes together across
 generation, packaging and installation. A vocabulary-only copy is no longer
 needed in either SDK.
 
+### A14. Enforce direction across execution and publishing packages
+
+The existing Go import check now covers distribution, contract publishing and
+the local process, remote, MCP and Wasm adapters. Local process consumes the
+Runner and durable attempt owner. Remote and MCP use the process contract.
+Wasm uses its own guest runtime. Contract publishing remains independent of
+execution and the workbenches.
+
+The same source walk applies to platform-specific files. The compiler checks
+actual Go package cycles, and the artifact workflows exercise the SDK entry
+points in independent consumers.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -234,6 +246,7 @@ needed in either SDK.
 | A11 | Complete | Centralize browser replay admission and acquisition handoff. Verify Realm fences, cross-kind conflicts, original receipts and repeated close. |
 | A12 | Complete | Delete the workbench's separate snapshot cache and queue. Exercise lost capture, close and acquisition acknowledgements against the real Host. |
 | A13 | Complete | Package a single stdio profile and use the canonical size limit. The digest and shapes matched the baseline. Node's installed tarball, Python's installed wheel and both real Go interoperability suites passed. |
+| A14 | Complete | Enforce stable import direction for execution, distribution and contract publication in the existing Go architecture test. |
 
 ## Verification log
 

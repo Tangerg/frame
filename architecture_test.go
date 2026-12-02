@@ -66,12 +66,18 @@ var ownerDependencies = map[string][]string{
 	"browser":            {".", "host", "sqlite", "value", "internal/tsliteral"},
 	"value":              {},
 	"call":               {".", "value"},
+	"contractgen":        {".", "value", "internal/boundedio", "internal/localfile", "internal/tsliteral"},
+	"distribution":       {".", "host", "value", "internal/boundedio", "internal/localfile"},
 	"host":               {".", "value"},
 	"internal/boundedio": {},
 	"internal/localfile": {"internal/boundedio"},
 	"internal/tsliteral": {},
+	"process":            {".", "distribution", "host", "process/runner", "sqlite", "value"},
+	"process/mcp":        {".", "distribution", "host", "process", "value"},
 	"process/runner":     {".", "value", "internal/localfile"},
+	"remote":             {".", "distribution", "host", "process", "value"},
 	"sqlite":             {".", "host", "value", "internal/localfile"},
+	"wasm":               {".", "distribution", "host", "value"},
 }
 
 func withinPackage(path, root string) bool {

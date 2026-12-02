@@ -7,7 +7,9 @@ JavaScript objects, admitted work, resource dependencies, and release evidence.
 It does not contain another catalog, resolver, package manager.
 
 Only a Host-approved `absent` import supplies `undefined` to an optional slot.
-The `remote` adapter must return a non-null implementation for every selected
+Plan admission checks each import's kind once; the `remote` adapter receives a
+`RemoteImportBinding` whose approved `remote` source is always present.
+The adapter must return a non-null implementation for every selected
 provider, including an optional slot whose provider is present. Missing remote
 implementations are refused before consumer setup; adapter failure cannot turn
 the Host's selected provider into another absence decision.

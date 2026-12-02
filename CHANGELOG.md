@@ -12,6 +12,13 @@
 - `make check` fails with the affected file names when gofmt reports a file or
   cannot parse one. The root npm lint and format checks run each example
   workspace's own checks.
+- **Breaking.** The SQLite store's schema declaration lists one column per
+  line. Its text is part of the store identity, so a store created by v0.8
+  needs a fresh data directory.
+- `distribution.Manifest` finds a unit with `Unit` and an artifact with
+  `Artifact`. The browser author example no longer exports `ReadFile`.
+- `framedev` reports a failed read of its command input as an error event
+  instead of silently ignoring further commands.
 
 ## v0.8.1 — 2026-12-02
 

@@ -25,7 +25,7 @@ func DecodeValue(raw jsontext.Value, dst any, path string) error {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	value := reflect.New(target)
-	if err := json.Unmarshal(raw, value.Interface(), json.RejectUnknownMembers(true), Numbers()); err != nil {
+	if err := json.Unmarshal(raw, value.Interface(), json.RejectUnknownMembers(true), numberDecoding); err != nil {
 		return fmt.Errorf("decode %s: %w", path, err)
 	}
 	destination.Elem().Set(value.Elem())
@@ -72,7 +72,7 @@ func validateValueShape(raw jsontext.Value, target reflect.Type, path string) er
 		if raw.Kind() != '0' {
 			return &ShapeError{Field: path, Detail: "must be a number"}
 		}
-		if err := json.Unmarshal(raw, new(jsonv1.Number), Numbers()); err != nil {
+		if err := json.Unmarshal(raw, new(jsonv1.Number), numberDecoding); err != nil {
 			return fmt.Errorf("decode %s: %w", path, err)
 		}
 		return nil
@@ -93,7 +93,7 @@ func validateValueShape(raw jsontext.Value, target reflect.Type, path string) er
 	case reflect.Map:
 		return validateMapShape(raw, target.Elem(), path)
 	}
-	if err := json.Unmarshal(raw, reflect.New(target).Interface(), Numbers()); err != nil {
+	if err := json.Unmarshal(raw, reflect.New(target).Interface(), numberDecoding); err != nil {
 		return fmt.Errorf("decode %s: %w", path, err)
 	}
 	return nil

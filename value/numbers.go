@@ -25,6 +25,9 @@ func Numbers() json.Options {
 	))
 }
 
+// The standard library caches type dispatch on each registered set of decoders.
+var numberDecoding = Numbers()
+
 func decodeNumber(decoder *jsontext.Decoder, target *any) error {
 	if decoder.PeekKind() != '0' {
 		// Read no token first: v2 treats an unsupported call that consumed input

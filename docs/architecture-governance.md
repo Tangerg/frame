@@ -627,6 +627,21 @@ samples gave a median of 54 allocations and 15,386 bytes per read before
 the change and one allocation and 4,864 bytes afterwards. Mutating a returned
 grant or event route cannot change the original or its replay.
 
+### A46. Reuse exact-number decoding rules during shape admission
+
+The value package uses the same private decoder options when checking scalar
+fields, decoding their enclosing document and compiling bounded schema input.
+The standard library's decoder set caches its type dispatch concurrently.
+Previously every scalar built a fresh set and discarded that cache.
+`Numbers()` continues to construct separate options for external consumers.
+
+The public `DecodeValue` benchmark combines 32 unsigned integers, exponent
+notation and an opaque identifier above the exact IEEE-754 range. In three
+200 ms runs the median fell from 895 allocations and 46,703 bytes to 453
+allocations and 21,032 bytes per document. Existing codec boundary tests
+also cover overflow, custom decoders and a rejected shape leaving its
+destination untouched.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -795,7 +810,8 @@ their different admission and handoff contracts.
 | A43 | Complete | Release the directory at the final claim. Check admitted I/O, lease handoff, refused removal, cancelled waits and exclusive reopen. |
 | A44 | Complete | Admit the complete Runner control before starting its daemon. Reproduce an oversized launch and verify nondispatch and original authority lifetime. |
 | A45 | Complete | Retain the original browser grant inside the Bridge, detach caller-owned lists and validate routes against their live Use. Check mutation, replay and exit. |
-| A46 | In progress | Measure construction of the exact-number decoder for every admitted scalar and reuse the owner policy where verified. |
+| A46 | Complete | Reuse the exact-number decoder during shape admission and retain the public numeric-document benchmark. |
+| A47 | In progress | Move content retirement behind actual retention approval and remove the temporary placeholder and collision retry budget. |
 
 ## Verification log
 

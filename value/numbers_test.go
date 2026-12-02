@@ -3,10 +3,26 @@ package value_test
 import (
 	jsonv1 "encoding/json"
 	json "encoding/json/v2"
+	"strings"
 	"testing"
 
 	"github.com/Tangerg/frame/value"
 )
+
+func BenchmarkDecodeNumericDocument(b *testing.B) {
+	type document struct {
+		Sequence []uint64 `json:"sequence"`
+		Token    any      `json:"token"`
+	}
+	raw := []byte(`{"sequence":[` + strings.Repeat("18446744073709551615,", 31) + `1e3],"token":9007199254740993}`)
+	b.ReportAllocs()
+	for b.Loop() {
+		var decoded document
+		if err := value.DecodeValue(raw, &decoded, "document"); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
 
 // TestNumbersKeepEveryLiteralItDecoded pins the reason this option exists: the
 // values Runtime routes through an any are tool-call identifiers and schema

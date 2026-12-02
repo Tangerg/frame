@@ -31,42 +31,6 @@ const numbers = new Capability({
   ],
 });
 
-const diagnosticFailures = [
-  {
-    name: "Error.name",
-    fail() {
-      return Object.defineProperty(new Error("consumer failed"), "name", {
-        get() {
-          throw new Error("diagnostic getter failed");
-        },
-      });
-    },
-  },
-  {
-    name: "ProcessError.code",
-    fail() {
-      return new Proxy(new ProcessError(wire.errors.unknown, "failed"), {
-        get() {
-          throw new Error("diagnostic getter failed");
-        },
-      });
-    },
-  },
-  {
-    name: "a throwing prototype",
-    fail() {
-      return new Proxy(
-        {},
-        {
-          getPrototypeOf() {
-            throw new Error("diagnostic prototype failed");
-          },
-        },
-      );
-    },
-  },
-];
-
 describe("local process author", () => {
   it("keeps a captured setup method on its original class instance", async () => {
     class Unit implements ProcessUnit<{}, {}> {
@@ -803,107 +767,101 @@ describe("stream delivery ownership", () => {
     });
   });
 
-  it.each(diagnosticFailures)(
-    "retains the first consumer failure when $name inspection throws",
-    async ({ fail }) => {
-      let client!: Client<typeof numbers>;
-      const failure = fail();
-      await connectUnit(
-        defineProcessUnit({
-          id: "failed-diagnostic",
-          imports: { numbers },
-          exports: {},
-          setup({ imports }) {
-            client = imports.numbers;
-            return {};
-          },
-        }),
-        serviceBinding("numbers", numbers),
-        async (peer, _method, params, signal) => {
-          exactFields(params, ["handle", "member", "input", "stream"]);
-          await peer
-            .request(
-              wire.methods.chunk,
-              { stream: params.stream, value: params.input },
-              signal,
-            )
-            .catch(() => {});
-          return params.input;
+  it("retains the first consumer failure as the cause of an unknown outcome", async () => {
+    let client!: Client<typeof numbers>;
+    const failure = new Error("consumer failed");
+    await connectUnit(
+      defineProcessUnit({
+        id: "failed-diagnostic",
+        imports: { numbers },
+        exports: {},
+        setup({ imports }) {
+          client = imports.numbers;
+          return {};
         },
-      );
-      const result = await client
-        .count(7, {
-          onChunk() {
-            throw failure;
-          },
-        })
-        .catch((error: unknown) => error);
-      expect(result).toBeInstanceOf(ProcessError);
-      const error = result as ProcessError;
-      expect(error.outcomeUnknown).toBe(true);
-      expect(error.cause === failure).toBe(true);
-      expect(Object.isFrozen(error)).toBe(true);
-    },
-  );
+      }),
+      serviceBinding("numbers", numbers),
+      async (peer, _method, params, signal) => {
+        exactFields(params, ["handle", "member", "input", "stream"]);
+        await peer
+          .request(
+            wire.methods.chunk,
+            { stream: params.stream, value: params.input },
+            signal,
+          )
+          .catch(() => {});
+        return params.input;
+      },
+    );
+    const result = await client
+      .count(7, {
+        onChunk() {
+          throw failure;
+        },
+      })
+      .catch((error: unknown) => error);
+    expect(result).toBeInstanceOf(ProcessError);
+    const error = result as ProcessError;
+    expect(error.outcomeUnknown).toBe(true);
+    expect(error.cause === failure).toBe(true);
+    expect(Object.isFrozen(error)).toBe(true);
+  });
 
-  it.each(diagnosticFailures)(
-    "closes the original streams when a background job throws $name",
-    async ({ fail }) => {
-      const beginFailure = Promise.withResolvers<void>();
-      const dispatched = Promise.withResolvers<void>();
-      let client!: Client<typeof numbers>;
-      const { host, settled } = await connectUnit(
-        defineProcessUnit({
-          id: "failed-background-diagnostic",
-          imports: { numbers },
-          exports: {},
-          setup({ imports, onActivate }) {
-            client = imports.numbers;
-            onActivate((work) => {
-              work.start(async () => {
-                await beginFailure.promise;
-                throw fail();
-              });
+  it("closes the original streams when a background job throws", async () => {
+    const beginFailure = Promise.withResolvers<void>();
+    const dispatched = Promise.withResolvers<void>();
+    let client!: Client<typeof numbers>;
+    const { host, settled } = await connectUnit(
+      defineProcessUnit({
+        id: "failed-background-diagnostic",
+        imports: { numbers },
+        exports: {},
+        setup({ imports, onActivate }) {
+          client = imports.numbers;
+          onActivate((work) => {
+            work.start(async () => {
+              await beginFailure.promise;
+              throw new Error("background job failed");
             });
-            return {};
-          },
-        }),
-        serviceBinding("numbers", numbers),
-        async (_peer, _method, _params, signal) => {
-          dispatched.resolve();
-          if (!signal.aborted)
-            await new Promise<void>((resolve) =>
-              signal.addEventListener("abort", () => resolve(), { once: true }),
-            );
-          return 7;
+          });
+          return {};
         },
-      );
-      const closed = new Promise<void>((resolve) =>
-        host.signal.addEventListener("abort", () => resolve(), { once: true }),
-      );
-      const pending = client.count(7, { onChunk() {} });
-      const rejected = expect(pending).rejects.toMatchObject({
-        outcomeUnknown: true,
-      });
-      await dispatched.promise;
-      beginFailure.resolve();
-      await rejected;
-      await closed;
-      expect(host.input.destroyed).toBe(true);
-      expect(host.output.destroyed).toBe(true);
-      const [server] = await settled;
-      expect(server).toMatchObject({
-        status: "rejected",
-        reason: {
-          code: "close_failed",
-          cause: {
-            status: "released",
-            failures: [expect.objectContaining({ phase: "task" })],
-          },
+      }),
+      serviceBinding("numbers", numbers),
+      async (_peer, _method, _params, signal) => {
+        dispatched.resolve();
+        if (!signal.aborted)
+          await new Promise<void>((resolve) =>
+            signal.addEventListener("abort", () => resolve(), { once: true }),
+          );
+        return 7;
+      },
+    );
+    const closed = new Promise<void>((resolve) =>
+      host.signal.addEventListener("abort", () => resolve(), { once: true }),
+    );
+    const pending = client.count(7, { onChunk() {} });
+    const rejected = expect(pending).rejects.toMatchObject({
+      outcomeUnknown: true,
+    });
+    await dispatched.promise;
+    beginFailure.resolve();
+    await rejected;
+    await closed;
+    expect(host.input.destroyed).toBe(true);
+    expect(host.output.destroyed).toBe(true);
+    const [server] = await settled;
+    expect(server).toMatchObject({
+      status: "rejected",
+      reason: {
+        code: "close_failed",
+        cause: {
+          status: "released",
+          failures: [expect.objectContaining({ phase: "task" })],
         },
-      });
-    },
-  );
+      },
+    });
+  });
 
   it("joins an accepted consumer when a remote final result overtakes its acknowledgement", async () => {
     const entered = Promise.withResolvers<void>();

@@ -10,10 +10,6 @@ const errorCodes = Object.freeze([
 
 export type ErrorCode = (typeof errorCodes)[number];
 
-export function isErrorCode(value: unknown): value is ErrorCode {
-  return errorCodes.some((code) => code === value);
-}
-
 export class FrameError extends Error {
   readonly code: ErrorCode;
 

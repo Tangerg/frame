@@ -24,15 +24,10 @@ export class ProcessError extends Error {
   }
 
   static afterDispatch(cause: unknown): ProcessError {
-    let cancelled = false;
-    try {
-      cancelled =
-        cause instanceof ProcessError
-          ? cause.code === wire.errors.cancelled
-          : cause instanceof Error && cause.name === "AbortError";
-    } catch {
-      // Diagnostics cannot prevent recording the original failure or closing its peer.
-    }
+    const cancelled =
+      cause instanceof ProcessError
+        ? cause.code === wire.errors.cancelled
+        : cause instanceof Error && cause.name === "AbortError";
     if (cancelled) return ProcessError.cancelledAfterDispatch(cause);
     return new ProcessError(
       wire.errors.unknown,

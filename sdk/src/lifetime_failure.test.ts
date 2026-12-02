@@ -2,53 +2,12 @@ import { describe, expect, it } from "vitest";
 import { FrameError } from "./errors.js";
 import { Lifetime, type CloseOutcome } from "./lifetime.js";
 
-const diagnosticFailures = [
-  {
-    name: "prototype inspection",
-    thrown: () =>
-      new Proxy(
-        {},
-        {
-          getPrototypeOf() {
-            throw new Error("diagnostic inspection failed");
-          },
-        },
-      ),
-  },
-  {
-    name: "proxied error code",
-    thrown: () =>
-      new Proxy(new FrameError("capacity", "resource failed"), {
-        get(target, key, receiver) {
-          if (key === "code") throw new Error("diagnostic inspection failed");
-          return Reflect.get(target, key, receiver);
-        },
-      }),
-  },
-  {
-    name: "own error code",
-    thrown: () =>
-      Object.defineProperty(
-        new FrameError("capacity", "resource failed"),
-        "code",
-        {
-          get() {
-            throw new Error("diagnostic inspection failed");
-          },
-        },
-      ),
-  },
-  {
-    name: "plain thrown value",
-    thrown: () => ({
-      get code() {
-        throw new Error("diagnostic inspection failed");
-      },
-    }),
-  },
+const nonErrorFailures = [
+  { name: "plain thrown value", thrown: () => ({ reason: "resource failed" }) },
+  { name: "thrown string", thrown: () => "resource failed" },
 ];
 
-describe.each(diagnosticFailures)(
+describe.each(nonErrorFailures)(
   "bounded lifetime failures: $name",
   ({ thrown }) => {
     it("settles failed cleanup and retains the original late-release authority", async () => {
@@ -101,24 +60,6 @@ describe.each(diagnosticFailures)(
     });
   },
 );
-
-it("retains only recognized error codes after a mutable FrameError changes its code", async () => {
-  const owner = new Lifetime("diagnostic categories");
-  owner.cleanup(() => ({
-    status: "released",
-    error: Object.defineProperty(
-      new FrameError("capacity", "resource failed"),
-      "code",
-      {
-        value: { retained: new Uint8Array(1024) },
-      },
-    ),
-  }));
-  expect(await owner.close()).toMatchObject({
-    status: "released",
-    failures: [{ phase: "cleanup", category: "exception" }],
-  });
-});
 
 it("preserves recognized FrameError categories without retaining their payloads", async () => {
   const owner = new Lifetime("known diagnostic");

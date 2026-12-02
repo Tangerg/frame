@@ -1,4 +1,4 @@
-import { FrameError, isErrorCode, type ErrorCode } from "./errors.js";
+import { FrameError, type ErrorCode } from "./errors.js";
 import { observeCallback } from "./callback-observation.js";
 import type { ReleaseState } from "./protocol.generated.js";
 
@@ -73,16 +73,8 @@ function failure(phase: Failure["phase"], error: unknown): Failure {
 }
 
 function failureCategory(error: unknown): Failure["category"] {
-  try {
-    if (error instanceof FrameError) {
-      const code = error.code;
-      return isErrorCode(code) ? code : "exception";
-    }
-    return error instanceof Error ? "exception" : "thrown_value";
-  } catch {
-    // Thrown proxies and accessors cannot interrupt the original resource's exit.
-    return "thrown_value";
-  }
+  if (error instanceof FrameError) return error.code;
+  return error instanceof Error ? "exception" : "thrown_value";
 }
 
 function abortReason(signal: AbortSignal): unknown {

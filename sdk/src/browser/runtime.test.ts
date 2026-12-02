@@ -393,7 +393,7 @@ it("retries the original withdrawal after retiring its publication observation",
 });
 
 it.each(["request failure", "malformed acknowledgement"] as const)(
-  "retains an observable publication when %s cannot be inspected",
+  "retains an observable publication after an uncertain %s",
   async (phase) => {
     const contributor = defineUnit({
       id: "contributor",
@@ -411,14 +411,7 @@ it.each(["request failure", "malformed acknowledgement"] as const)(
         ]),
       ]),
     );
-    const thrown = new Proxy(
-      {},
-      {
-        getPrototypeOf() {
-          throw new Error("diagnostic inspection failed");
-        },
-      },
-    );
+    const thrown = new Error("acknowledgement lost");
     if (phase === "request failure") {
       vi.mocked(f.control.publish).mockRejectedValueOnce(thrown);
     } else {

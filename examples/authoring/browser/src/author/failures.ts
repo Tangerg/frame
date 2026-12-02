@@ -34,25 +34,16 @@ export class ConnectionFailures {
   }
 
   record(error: unknown): void {
-    let record: ConnectionFailure = {
-      name: "ThrownValue",
-      message: "the operation threw a value without readable diagnostics",
-    };
-    try {
-      if (error instanceof Error) {
-        const { name, message } = error;
-        if (typeof name === "string" && typeof message === "string")
-          record = {
-            name: failureText(name),
-            message: failureText(message),
+    const record: ConnectionFailure =
+      error instanceof Error
+        ? { name: failureText(error.name), message: failureText(error.message) }
+        : {
+            name: "ThrownValue",
+            message: "the operation threw a value without readable diagnostics",
           };
-      }
-    } catch {
-      // A thrown proxy or accessor cannot take over the control pump's exit.
-    }
     if (this.#records.length === maximumFailures) {
       this.#records.shift();
-      this.#omitted = Math.min(this.#omitted + 1, Number.MAX_SAFE_INTEGER);
+      this.#omitted++;
     }
     this.#records.push(Object.freeze(record));
   }

@@ -174,6 +174,14 @@ operation's deadline with the Host let that timer retire later requests while
 the fixture was still using the Host. Extending the timeout would preserve that
 coupling and postpone the same failure.
 
+### A10. Keep diagnostics within the author client's trust model
+
+The browser author client reads ordinary Error fields and keeps bounded UTF-8
+text diagnostics. Its application observer remains optional. Synchronous
+throws and rejected results are recorded by that application's observer
+boundary using native Promise handling. The control pump keeps its own
+observer failure policy.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -187,6 +195,7 @@ coupling and postpone the same failure.
 | A07 | Complete | Remove the bridge's dependency on capability publication. Keep literal emission private to the generators and retain the complete projection entry points. |
 | A08 | Complete | Admit a complete bounded source before any contract decoder runs. Both descriptor dialects share the portable input limit. |
 | A09 | Complete | Separate remote fixture lifetime from per-operation waits and exercise the full remote race suite. |
+| A10 | Complete | Remove hostile value inspection and counter saturation from the browser author example. Check ordinary errors, observer failures and long outages. |
 
 ## Verification log
 
@@ -223,6 +232,7 @@ coupling and postpone the same failure.
 - A09 traced the original 10-second Host expiry in the first full race run.
   With cleanup owning the fixture, the remote suite passed three race runs
   with its existing per-operation deadlines.
+- A10 passed the browser author workspace's 11 unit tests, typecheck and formatting.
 - Candidate `make check` passed on macOS arm64, including Go race tests, vet
   and lint, npm workspace and packed SDK checks, Python wheel interoperability,
   and the vulnerability scan.

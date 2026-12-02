@@ -33,7 +33,6 @@ const (
 	scriptLauncherFile  = "launch"
 	readinessTimeout    = 10 * time.Second
 	processCloseTimeout = 5 * time.Second
-	processFrameLimit   = 1 << 20
 )
 
 type processTarget struct {
@@ -258,7 +257,7 @@ func openProcessDevelopment(p *processTarget) (_ *development, returned error) {
 	if err := host.Register(p.contract); err != nil {
 		return nil, err
 	}
-	driver, err := process.New(process.Config{Runner: client, Store: store, Source: p, CloseTimeout: processCloseTimeout, MaxFrameBytes: processFrameLimit})
+	driver, err := process.New(process.Config{Runner: client, Store: store, Source: p, CloseTimeout: processCloseTimeout, MaxFrameBytes: process.MaxFrameBytes()})
 	if err != nil {
 		return nil, err
 	}

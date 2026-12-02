@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The Node and Python SDKs package one generated process profile containing the
+  vocabulary, message shapes and protocol identity. Go callers can read the
+  published byte ceiling with `process.MaxFrameBytes`.
 - **Breaking.** Contract generation applies the portable descriptor byte limit
   before invoking a custom decoder.
 - **Breaking.** The TypeScript literal emitters are private to Frame's

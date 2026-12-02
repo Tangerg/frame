@@ -205,6 +205,18 @@ The removed snapshot helper cached capture replies and serialized its own
 calls. The workbench's actions never consumed those guarantees. Recovery now
 lives at the same boundary as selection and release.
 
+### A13. Package one process wire profile per SDK
+
+The Go process package combines the vocabulary and limits from `wire.json`
+with the shapes of its message types. The generated profile carries both
+projections and their existing digest. Node and Python consume that one
+artifact. The Go programs that want the published ceiling read it from
+`process.MaxFrameBytes`; application-specific budgets remain configurable.
+
+One profile keeps the digest and the values it describes together across
+generation, packaging and installation. A vocabulary-only copy is no longer
+needed in either SDK.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -221,6 +233,7 @@ lives at the same boundary as selection and release.
 | A10 | Complete | Remove hostile value inspection and counter saturation from the browser author example. Check ordinary errors, observer failures and long outages. |
 | A11 | Complete | Centralize browser replay admission and acquisition handoff. Verify Realm fences, cross-kind conflicts, original receipts and repeated close. |
 | A12 | Complete | Delete the workbench's separate snapshot cache and queue. Exercise lost capture, close and acquisition acknowledgements against the real Host. |
+| A13 | Complete | Package a single stdio profile and use the canonical size limit. The digest and shapes matched the baseline. Node's installed tarball, Python's installed wheel and both real Go interoperability suites passed. |
 
 ## Verification log
 

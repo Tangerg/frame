@@ -70,20 +70,21 @@ type WireShapes struct {
 	Cancelled   framevalue.Shape `json:"cancelled"`
 }
 
-// WireProfile is the projection the Node SDK reads to speak this protocol.
+// WireProfile is the projection portable peers read to speak this protocol.
 // Protocol identifies the exact conversation, the wire document's names and
 // limits together with every message shape. Peers compare it at hello, so a
 // change to either owner refuses an older peer without a maintained version.
 type WireProfile struct {
 	Protocol framevalue.Digest `json:"protocol"`
 	Shapes   WireShapes        `json:"shapes"`
+	Wire     WireSpecification `json:"wire"`
 }
 
 var (
 	shapes   = wireShapes()
 	protocol = func() framevalue.Digest {
 		identity, err := framevalue.EncodeJSON(struct {
-			Wire   wireSpecification `json:"wire"`
+			Wire   WireSpecification `json:"wire"`
 			Shapes WireShapes        `json:"shapes"`
 		}{wire, shapes})
 		if err != nil {
@@ -94,7 +95,9 @@ var (
 )
 
 // CurrentWireProfile returns a fresh projection; changing it cannot change admission.
-func CurrentWireProfile() WireProfile { return WireProfile{Protocol: protocol, Shapes: wireShapes()} }
+func CurrentWireProfile() WireProfile {
+	return WireProfile{Protocol: protocol, Shapes: wireShapes(), Wire: wire}
+}
 
 func wireShapes() WireShapes {
 	return WireShapes{

@@ -667,7 +667,7 @@ See the [MCP guide](../process/mcp/README.md) for protocol-specific requirements
 | `portable.Protocol`, `portable.ValidToken` | `frame.CapabilityProtocol`, `frame.ValidName` |
 | `process.Service`, `Handler`, `StreamingService`, `Emit`, `Implement`, `Implementation`, `ErrOutcomeUnknown` | Root `frame` package |
 | `process.Member`, `process.NewMember` | `frame.TypedMethod`, `frame.NewTypedMethod` |
-| `frame/protocol/process` | The local wire specification lives in `process/wire.json`; Go and Node consume that file |
+| `frame/protocol/process` | Go reads `process/wire.json` and projects it together with the Go message shapes and protocol identity for Node and Python |
 | `@frame/browser`, `@frame/node`, `@frame/react` | `@frame/sdk/browser`, `@frame/sdk/node`, `@frame/sdk/react` from one tarball |
 | SDK `acquire(owner, label, create)` and `AcquiredResource` wrappers | `owner.acquire(label, create, release)`; creators return resources directly |
 | SDK `withResource(owner, label, create, work)` | `owner.withResource(label, create, release, work)` |

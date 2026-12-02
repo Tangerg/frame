@@ -1,6 +1,8 @@
 import { type Awaitable } from "../index.js";
 import { ProcessError } from "./peer.js";
-import wire from "./wire.json" with { type: "json" };
+import profile from "./wire-profile.generated.json" with { type: "json" };
+
+const { wire } = profile;
 
 // Each call owns its accepted deliveries and first failure. A producer's final
 // result cannot revoke a rejection or bypass a consumer still using the chunk.

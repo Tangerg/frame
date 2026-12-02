@@ -17,7 +17,7 @@ func projectionDirectory(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	for _, path := range []string{"sdk/package.json", "process/wire.json", "go.mod"} {
+	for _, path := range []string{"sdk/package.json", "go.mod"} {
 		data, err := os.ReadFile(filepath.Join("..", path))
 		if err != nil {
 			t.Fatal(err)

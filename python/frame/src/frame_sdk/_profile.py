@@ -10,7 +10,7 @@ def _read(name: str) -> dict:
 
 CONTRACT = _read("contract-profile.generated.json")
 WIRE_PROFILE = _read("wire-profile.generated.json")
-WIRE = _read("wire.json")
+WIRE = WIRE_PROFILE["wire"]
 IDENTITY = _read("identity.generated.json")
 LIMITS = CONTRACT["limits"]
 

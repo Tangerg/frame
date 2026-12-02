@@ -7,6 +7,7 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/process"
 	"github.com/Tangerg/frame/remote"
 	"github.com/Tangerg/frame/value"
 )
@@ -61,11 +62,8 @@ func Open(ctx context.Context, address string, credentials remote.ClientTLS, lab
 		return nil, err
 	}
 	target := framehost.UnitRef{ReleaseRef: framehost.ReleaseRef{InstallationID: framehost.InstallationID(inspectorUnit), Release: worker.Revision()}, UnitID: inspectorUnit}
-	const (
-		prepareTimeout = 10 * time.Second
-		maxFrameBytes  = 1 << 20
-	)
-	driver, err := remote.New(remote.Config{Targets: []remote.Target{{Unit: target, Address: address, TLS: credentials}}, MaxFrameBytes: maxFrameBytes, PrepareTimeout: prepareTimeout})
+	const prepareTimeout = 10 * time.Second
+	driver, err := remote.New(remote.Config{Targets: []remote.Target{{Unit: target, Address: address, TLS: credentials}}, MaxFrameBytes: process.MaxFrameBytes(), PrepareTimeout: prepareTimeout})
 	if err != nil {
 		return nil, err
 	}

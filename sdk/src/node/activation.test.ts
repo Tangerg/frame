@@ -5,7 +5,8 @@ import { Peer } from "./peer.js";
 import { PROTOCOL, type Handlers } from "./contract.js";
 import type { Lifetime } from "../lifetime.js";
 import profile from "./wire-profile.generated.json" with { type: "json" };
-import wire from "./wire.json" with { type: "json" };
+
+const { wire } = profile;
 
 const readings = new Capability({
   protocol: PROTOCOL,

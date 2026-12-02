@@ -43,10 +43,6 @@ func generate(root string) error {
 	if err != nil {
 		return err
 	}
-	wire, err := os.ReadFile(filepath.Join(root, "process/wire.json"))
-	if err != nil {
-		return err
-	}
 	version, err := sdkVersion(root)
 	if err != nil {
 		return err
@@ -78,7 +74,6 @@ func generate(root string) error {
 		{"process/wire-profile.generated.json", append(encodedWire, '\n')},
 		{"python/frame/src/frame_sdk/profiles/contract-profile.generated.json", append(encodedProfile, '\n')},
 		{"python/frame/src/frame_sdk/profiles/wire-profile.generated.json", append(encodedWire, '\n')},
-		{"python/frame/src/frame_sdk/profiles/wire.json", wire},
 		{"python/frame/src/frame_sdk/profiles/identity.generated.json", append(identity, '\n')},
 		{"python/frame/src/frame_sdk/_version.py", fmt.Appendf(nil, "# Generated from sdk/package.json; do not edit.\n__version__ = %q\n", version)},
 		{"cmd/frame/version.generated.go", fmt.Appendf(nil,

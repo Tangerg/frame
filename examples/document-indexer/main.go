@@ -221,7 +221,7 @@ func run(ctx context.Context, entry string) (answer string, returned error) {
 	if err != nil {
 		return "", err
 	}
-	driver, err := process.New(process.Config{Runner: client, Store: store, Source: program, CloseTimeout: closeTimeout, MaxFrameBytes: maxFrameBytes})
+	driver, err := process.New(process.Config{Runner: client, Store: store, Source: program, CloseTimeout: closeTimeout, MaxFrameBytes: process.MaxFrameBytes()})
 	if err != nil {
 		return "", err
 	}
@@ -269,7 +269,6 @@ const (
 	closeTimeout    = 5 * time.Second
 	shutdownTimeout = 10 * time.Second
 	runTimeout      = 30 * time.Second
-	maxFrameBytes   = 1 << 20
 )
 
 func main() {

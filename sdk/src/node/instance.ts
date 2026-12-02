@@ -20,7 +20,6 @@ import {
   type ProcessUnit,
 } from "./unit.js";
 import profile from "./wire-profile.generated.json" with { type: "json" };
-import wire from "./wire.json" with { type: "json" };
 
 type Phase =
   "new" | "described" | "preparing" | "prepared" | "activating" | "active";
@@ -29,7 +28,7 @@ type Handler = (
   context: CallContext<unknown>,
 ) => Awaitable<unknown>;
 
-const { shapes } = profile;
+const { shapes, wire } = profile;
 // A process unit binds only portable services and their Points; these typed
 // constants keep the comparisons checked against the generated vocabulary.
 const portableMode: ContractMode = "portable";

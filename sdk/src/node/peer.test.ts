@@ -1,7 +1,9 @@
 import { PassThrough, Writable } from "node:stream";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { Peer } from "./peer.js";
-import wire from "./wire.json" with { type: "json" };
+import profile from "./wire-profile.generated.json" with { type: "json" };
+
+const { wire } = profile;
 
 function connectedPeer() {
   const input = new PassThrough();

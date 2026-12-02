@@ -14,7 +14,8 @@ import { PROTOCOL, exactFields, type ServiceContract } from "./contract.js";
 import { Peer } from "./peer.js";
 import { PORTABLE_LIMITS } from "./limits.js";
 import profile from "./wire-profile.generated.json" with { type: "json" };
-import wire from "./wire.json" with { type: "json" };
+
+const { wire } = profile;
 
 const numbers = new Capability({
   protocol: PROTOCOL,

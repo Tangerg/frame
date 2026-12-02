@@ -10,9 +10,8 @@ import (
 //go:embed wire.json
 var document []byte
 
-// wireSpecification is the Go projection of wire.json, the one document Go and
-// the Node SDK both read for protocol names and limits.
-type wireSpecification struct {
+// WireSpecification projects the limits and vocabulary declared in wire.json.
+type WireSpecification struct {
 	MaxFrameBytes int `json:"maxFrameBytes"`
 	MaxInFlight   int `json:"maxInFlight"`
 	Methods       struct {
@@ -51,10 +50,13 @@ func (e wireErrors) publishes(code string) bool {
 	return false
 }
 
-var wire = func() wireSpecification {
-	var spec wireSpecification
+var wire = func() WireSpecification {
+	var spec WireSpecification
 	if err := framevalue.DecodeValue(document, &spec, "wire"); err != nil {
 		panic(err)
 	}
 	return spec
 }()
+
+// MaxFrameBytes is the largest frame, including its terminator, this profile admits.
+func MaxFrameBytes() int { return wire.MaxFrameBytes }

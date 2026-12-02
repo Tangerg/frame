@@ -4,7 +4,8 @@ import { Capability, defineProcessUnit, serve, type Client } from "./index.js";
 import { Peer } from "./peer.js";
 import { PROTOCOL } from "./contract.js";
 import profile from "./wire-profile.generated.json" with { type: "json" };
-import wire from "./wire.json" with { type: "json" };
+
+const { wire } = profile;
 
 const bounded = {
   type: "object",

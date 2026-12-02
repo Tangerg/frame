@@ -28,9 +28,6 @@ type queryConnection struct {
 }
 
 func bindQueries(setup framehost.Setup, metadata process.ExportMetadata, maximum int, mapping queryMapping) (boundSession, error) {
-	if err := process.ValidateFrameLimit(maximum); err != nil {
-		return nil, err
-	}
 	unit := setup.Unit()
 	if len(unit.Imports) != 0 {
 		return nil, fmt.Errorf("%w: mcp queries require an export-only unit", frame.ErrContractMismatch)

@@ -59,8 +59,8 @@ func (p Tools) Prepare(setup framehost.Setup, metadata process.ExportMetadata, m
 }
 
 func (p Tools) bind(setup framehost.Setup, metadata process.ExportMetadata, maxFrameBytes int) (boundSession, error) {
-	if maxFrameBytes <= 0 || p.MaxCatalogPages <= 0 {
-		return nil, fmt.Errorf("%w: MCP tools requires positive limits", frame.ErrInvalid)
+	if p.MaxCatalogPages <= 0 {
+		return nil, fmt.Errorf("%w: MCP tools requires a positive catalog page limit", frame.ErrInvalid)
 	}
 	unit := setup.Unit()
 	if len(unit.Imports) != 0 {

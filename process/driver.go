@@ -91,18 +91,14 @@ type execution struct {
 }
 
 func New(config Config) (*Driver, error) {
-	if config.Runner == nil || !config.Store.Valid() || config.Source == nil || config.CloseTimeout <= 0 || config.MaxFrameBytes <= 0 {
-		return nil, fmt.Errorf("%w: process driver requires runner, store, source and explicit limits", frame.ErrInvalid)
+	if config.Runner == nil || !config.Store.Valid() || config.Source == nil || config.CloseTimeout <= 0 {
+		return nil, fmt.Errorf("%w: process driver requires runner, store, source and a close timeout", frame.ErrInvalid)
+	}
+	if err := ValidateFrameLimit(config.MaxFrameBytes); err != nil {
+		return nil, err
 	}
 	if config.Protocol == nil {
-		local := localProtocol{}
-		if err := ValidateFrameLimit(config.MaxFrameBytes); err != nil {
-			return nil, err
-		}
-		config.Protocol = local
-	}
-	if config.Protocol == nil {
-		return nil, fmt.Errorf("%w: missing process protocol", frame.ErrInvalid)
+		config.Protocol = localProtocol{}
 	}
 	name := config.Protocol.Profile()
 	if err := name.Validate(); err != nil {

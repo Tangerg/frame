@@ -34,7 +34,7 @@ func (b *Bridge) Publish(ctx context.Context, token string, request PublicationR
 		if session.sealed || !entry.serves(session.realm, request.Execution) || !entry.hasReady() {
 			return framehost.ErrUnavailable
 		}
-		if !request.Object.membershipOf(entry.plan.Units[0]) {
+		if !request.Object.membershipOf(entry.unit()) {
 			return frame.ErrContractMismatch
 		}
 		if err := b.checkPublicationCapacity(entry.plan, request); err != nil {

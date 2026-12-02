@@ -424,7 +424,7 @@ func (b *Bridge) Ready(ctx context.Context, token string, report ReadyReport) (D
 	if err := b.validateCurrentPlan(ctx, token, entry.plan); err != nil {
 		return DecisionResult{}, err
 	}
-	exports, err := b.readyExports(entry.plan.Units[0], report)
+	exports, err := b.readyExports(entry.unit(), report)
 	if problem, rejected := errors.AsType[readyProblem](err); rejected {
 		return problem.decision(), nil
 	}

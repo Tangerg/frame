@@ -5,6 +5,7 @@ export {
   type Use,
   type EventRoute,
 } from "./runtime.js";
+export type { AdmittedImport, RemoteImportBinding } from "./execution.js";
 export type { PublicationHandle } from "./publication.js";
 export { RealmModules, type ModuleLease } from "./modules.js";
 export { select, type Choice } from "./selection.js";

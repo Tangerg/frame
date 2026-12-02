@@ -12,7 +12,7 @@ import {
   type ControlChannel,
 } from "./control.js";
 
-import { sameAuthority } from "./identity.js";
+import { sameAuthority, sameExecution, sameRealm } from "./identity.js";
 import { observePromise } from "../promise-observation.js";
 import { captureProtocol } from "../protocol-capture.js";
 
@@ -128,10 +128,8 @@ export class PreparationAdmission {
     }
     if (
       !sameAuthority(result.authority, channel.authority) ||
-      result.realm.id !== this.#plan.realm.id ||
-      result.realm.epoch !== this.#plan.realm.epoch ||
-      result.execution.id !== this.#plan.execution.id ||
-      result.execution.generation !== this.#plan.execution.generation
+      !sameRealm(result.realm, this.#plan.realm) ||
+      !sameExecution(result.execution, this.#plan.execution)
     )
       throw new FrameError(
         "outcome_unknown",

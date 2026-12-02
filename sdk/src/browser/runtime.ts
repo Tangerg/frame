@@ -17,7 +17,7 @@ import type {
   Authority,
   CloseProof,
   Execution,
-  Import,
+  LocalExport,
   LocalPlan,
   ObjectRef,
   PlannedUnit,
@@ -38,6 +38,7 @@ import {
   sameExecution,
   sameObject,
   sameRealm,
+  sameScope,
 } from "./identity.js";
 import {
   Publication,
@@ -48,7 +49,9 @@ import { ProofOutbox } from "./outbox.js";
 import { UseAdmission } from "./admission.js";
 import {
   ExecutionResources,
+  type AdmittedUnit,
   type ObjectResource,
+  type RemoteImportBinding,
   type UnitResource,
 } from "./execution.js";
 
@@ -62,7 +65,10 @@ export interface RuntimeOptions {
   readonly control: HostControl;
   readonly proofCapacity: number;
   load(unit: PlannedUnit, lifetime: Lifetime, plan: LocalPlan): Awaitable<Unit>;
-  remote(binding: Import, lifetime: Lifetime): Awaitable<NonNullable<unknown>>;
+  remote(
+    binding: RemoteImportBinding,
+    lifetime: Lifetime,
+  ): Awaitable<NonNullable<unknown>>;
 }
 
 export interface ExecutionHandle {
@@ -316,7 +322,7 @@ export class Runtime {
 
   async #prepareUnit(
     entry: ExecutionResources,
-    unit: PlannedUnit,
+    unit: AdmittedUnit,
     revision: number,
   ): Promise<void> {
     const owner = entry.unit(unit.instance.id)!.lifetime;
@@ -348,7 +354,7 @@ export class Runtime {
   }
 
   async #bindImports(
-    unit: PlannedUnit,
+    unit: AdmittedUnit,
     definition: Unit,
     owner: Lifetime,
     live: () => void,
@@ -380,7 +386,7 @@ export class Runtime {
           );
         imports[binding.slot] = undefined;
       } else if (binding.kind === "local") {
-        imports[binding.slot] = this.#localImport(binding.local!);
+        imports[binding.slot] = this.#localImport(binding.local);
       } else {
         const implementation = await owner.run(() =>
           this.#remote(binding, owner),
@@ -397,7 +403,7 @@ export class Runtime {
     return imports;
   }
 
-  #localImport(local: NonNullable<Import["local"]>): unknown {
+  #localImport(local: LocalExport): unknown {
     const object = [...this.#objects.values()].find(
       (candidate) =>
         candidate.reference.export.instanceId === local.instanceId &&
@@ -545,8 +551,7 @@ export class Runtime {
     if (
       !sameAuthority(entry.plan.authority, grant.authority) ||
       !sameRealm(grant.realm, this.#realm) ||
-      grant.scopeId !== entry.plan.scopeId ||
-      grant.scopeGeneration !== entry.plan.scopeGeneration
+      !sameScope(grant, entry.plan)
     )
       throw new FrameError(
         "permission_denied",
@@ -797,8 +802,7 @@ export class Runtime {
           !result.executions.some(
             (approved) =>
               sameExecution(approved.execution, entry.plan.execution) &&
-              approved.scopeId === entry.plan.scopeId &&
-              approved.scopeGeneration === entry.plan.scopeGeneration,
+              sameScope(approved, entry.plan),
           )
         )
           entry.lifetime.beginClose();
@@ -879,11 +883,7 @@ export class Runtime {
         ? pending.plans.filter(
             (plan) =>
               this.#admissible(plan) &&
-              !pending.fences.some(
-                (fence) =>
-                  fence.scopeId === plan.scopeId &&
-                  fence.scopeGeneration === plan.scopeGeneration,
-              ),
+              !pending.fences.some((fence) => sameScope(fence, plan)),
           )
         : [];
     const observed = new Set(plans.map((plan) => plan.execution.id));
@@ -899,13 +899,9 @@ export class Runtime {
   }
 
   fence(scopeId: string, scopeGeneration: string): void {
-    for (const entry of this.#executions.values()) {
-      if (
-        entry.plan.scopeId === scopeId &&
-        entry.plan.scopeGeneration === scopeGeneration
-      )
-        entry.lifetime.beginClose();
-    }
+    const fenced = { scopeId, scopeGeneration };
+    for (const entry of this.#executions.values())
+      if (sameScope(entry.plan, fenced)) entry.lifetime.beginClose();
   }
 
   flushProofs(): Promise<void> {

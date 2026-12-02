@@ -480,7 +480,9 @@ it.each(["load", "remote"] as const)(
         if (phase === "load") await prepareResource(owner);
         return definition;
       },
-      remote: async (_binding, owner) => {
+      remote: async (binding, owner) => {
+        // Admission narrows the kind, so the approved source needs no assertion.
+        expect(binding.remote.source.export).toBe("dependency");
         if (phase === "remote") await prepareResource(owner);
         return {};
       },

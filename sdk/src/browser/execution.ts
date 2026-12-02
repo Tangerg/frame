@@ -10,11 +10,13 @@ import { canonicalJSON } from "../json.js";
 import type {
   Execution,
   Import,
+  LocalExport,
   LocalPlan,
   ObjectRef,
   PlanAdmissionDecision,
   PlannedUnit,
   PreparedContribution,
+  RemoteImport,
 } from "../protocol.generated.js";
 import { ControlOperation, type ControlChannel } from "./control.js";
 import type { ExecutionHandle } from "./runtime.js";
@@ -31,7 +33,7 @@ interface OwnedObject {
 export type ObjectResource = Readonly<OwnedObject>;
 
 export interface UnitResource {
-  readonly unit: PlannedUnit;
+  readonly unit: AdmittedUnit;
   readonly lifetime: Lifetime;
 }
 
@@ -53,50 +55,63 @@ function executionView(
   });
 }
 
-function checkImport(
-  binding: Import,
-  planned: ReadonlyMap<string, PlannedUnit>,
-  external: ReadonlyMap<string, UnitResource>,
-): PlannedUnit | undefined {
+type ImportSlot = Pick<Import, "slot" | "contract">;
+
+// Admission settles which optional wire member each kind carries, so later
+// readers branch on kind alone.
+export type AdmittedImport =
+  | (ImportSlot & { readonly kind: "local"; readonly local: LocalExport })
+  | (ImportSlot & { readonly kind: "remote"; readonly remote: RemoteImport })
+  | (ImportSlot & { readonly kind: "absent" });
+
+type LocalImportBinding = Extract<AdmittedImport, { kind: "local" }>;
+export type RemoteImportBinding = Extract<AdmittedImport, { kind: "remote" }>;
+
+export interface AdmittedUnit extends Omit<PlannedUnit, "imports"> {
+  readonly imports: readonly AdmittedImport[];
+}
+
+function admitImport(binding: Import): AdmittedImport {
+  const { slot, contract } = binding;
   switch (binding.kind) {
-    case "local":
-      return localProvider(binding, planned, external);
-    case "remote":
+    case "local": {
+      const local = binding.local;
+      if (!local || binding.remote || !sameContract(contract, local.contract))
+        throw new FrameError(
+          "contract_mismatch",
+          "local import differs from its approved contract",
+        );
+      return Object.freeze({ slot, contract, kind: "local", local });
+    }
+    case "remote": {
+      const remote = binding.remote;
       if (
-        !binding.remote ||
+        !remote ||
         binding.local ||
-        binding.contract.mode !== "portable" ||
-        !sameContract(binding.remote.source.contract, binding.contract)
+        contract.mode !== "portable" ||
+        !sameContract(remote.source.contract, contract)
       )
         throw new FrameError(
           "contract_mismatch",
           "remote import requires an exact portable binding",
         );
-      return undefined;
+      return Object.freeze({ slot, contract, kind: "remote", remote });
+    }
     case "absent":
       if (binding.local || binding.remote)
         throw new FrameError("invalid_plan", "invalid import kind");
-      return undefined;
+      return Object.freeze({ slot, contract, kind: "absent" });
     default:
       throw new FrameError("invalid_plan", "invalid import kind");
   }
 }
 
-function localProvider(
-  binding: Import,
+function checkLocalProvider(
+  binding: LocalImportBinding,
   planned: ReadonlyMap<string, PlannedUnit>,
   external: ReadonlyMap<string, UnitResource>,
-): PlannedUnit {
-  const local = binding.local;
-  if (
-    !local ||
-    binding.remote ||
-    !sameContract(binding.contract, local.contract)
-  )
-    throw new FrameError(
-      "contract_mismatch",
-      "local import differs from its approved contract",
-    );
+): void {
+  const { local } = binding;
   const provider =
     planned.get(local.instanceId) ?? external.get(local.instanceId)?.unit;
   const exported = provider?.exports.some(
@@ -104,18 +119,17 @@ function localProvider(
       entry.name === local.name &&
       sameContract(entry.contract, binding.contract),
   );
-  if (!provider || !exported)
+  if (!exported)
     throw new FrameError(
       "invalid_plan",
       "local import does not identify an exact planned export",
     );
-  return provider;
 }
 
 function orderUnits(
   plan: LocalPlan,
   external: ReadonlyMap<string, UnitResource>,
-): readonly PlannedUnit[] {
+): readonly AdmittedUnit[] {
   const byId = new Map(plan.units.map((unit) => [unit.instance.id, unit]));
   if (!plan.units.length || byId.size !== plan.units.length)
     throw new FrameError(
@@ -124,7 +138,7 @@ function orderUnits(
     );
   const visiting = new Set<string>();
   const visited = new Set<string>();
-  const ordered: PlannedUnit[] = [];
+  const ordered: AdmittedUnit[] = [];
   const visit = (unit: PlannedUnit): void => {
     const id = unit.instance.id;
     if (visiting.has(id))
@@ -135,16 +149,21 @@ function orderUnits(
     if (visited.has(id)) return;
     visiting.add(id);
     const slots = new Set<string>();
+    const imports: AdmittedImport[] = [];
     for (const binding of unit.imports) {
       if (slots.has(binding.slot))
         throw new FrameError("invalid_plan", "import slot was approved twice");
       slots.add(binding.slot);
-      const provider = checkImport(binding, byId, external);
-      if (provider && byId.has(provider.instance.id)) visit(provider);
+      const admitted = admitImport(binding);
+      imports.push(admitted);
+      if (admitted.kind !== "local") continue;
+      checkLocalProvider(admitted, byId, external);
+      const provider = byId.get(admitted.local.instanceId);
+      if (provider) visit(provider);
     }
     visiting.delete(id);
     visited.add(id);
-    ordered.push(unit);
+    ordered.push(Object.freeze({ ...unit, imports: Object.freeze(imports) }));
   };
   for (const unit of plan.units) visit(unit);
   return ordered;
@@ -191,7 +210,7 @@ export class ExecutionResources {
   readonly lifetime: Lifetime;
   readonly admission: PreparationAdmission;
   readonly view: ExecutionHandle;
-  readonly ordered: readonly PlannedUnit[];
+  readonly ordered: readonly AdmittedUnit[];
   readonly #fingerprint: string;
   readonly #reservation: string;
   readonly #outbox: ProofOutbox;
@@ -288,7 +307,7 @@ export class ExecutionResources {
     for (const owned of this.#units.values()) {
       for (const binding of owned.unit.imports) {
         if (binding.kind !== "local") continue;
-        const provider = this.#instanceIndex.get(binding.local!.instanceId);
+        const provider = this.#instanceIndex.get(binding.local.instanceId);
         if (!provider)
           throw new FrameError("stale_binding", "approved provider has exited");
         owned.lifetime.dependsOn(provider.lifetime);

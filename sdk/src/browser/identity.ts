@@ -4,6 +4,7 @@ import type {
   Execution,
   ObjectRef,
   Realm,
+  ScopeRef,
 } from "../protocol.generated.js";
 
 export function sameAuthority(left: Authority, right: Authority): boolean {
@@ -16,6 +17,13 @@ export function sameRealm(left: Realm, right: Realm): boolean {
 
 export function sameExecution(left: Execution, right: Execution): boolean {
   return left.id === right.id && left.generation === right.generation;
+}
+
+export function sameScope(left: ScopeRef, right: ScopeRef): boolean {
+  return (
+    left.scopeId === right.scopeId &&
+    left.scopeGeneration === right.scopeGeneration
+  );
 }
 
 export function sameObject(left: ObjectRef, right: ObjectRef): boolean {

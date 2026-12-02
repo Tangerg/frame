@@ -134,7 +134,9 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol process.Protocol
 	t.Cleanup(func() {
 		cancel()
 		_ = listener.Close()
-		<-served
+		if err := <-served; !errors.Is(err, context.Canceled) {
+			t.Errorf("runner stopped serving before its fixture: %v", err)
+		}
 		if err := server.Close(); err != nil {
 			t.Error(err)
 		}

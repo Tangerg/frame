@@ -68,7 +68,9 @@ func serveFixture(t *testing.T) (*Server, *Client, context.Context) {
 	t.Cleanup(func() {
 		cancel()
 		_ = listener.Close()
-		<-done
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Errorf("runner stopped serving before its fixture: %v", err)
+		}
 		if err := server.Close(); err != nil {
 			t.Error(err)
 		}

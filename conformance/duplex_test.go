@@ -123,12 +123,14 @@ func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
 		t.Fatal(err)
 	}
 	control, stop := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { defer close(done); _ = server.Serve(control, listener) }()
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(control, listener) }()
 	t.Cleanup(func() {
 		stop()
 		_ = listener.Close()
-		<-done
+		if err := <-served; !errors.Is(err, context.Canceled) {
+			t.Errorf("runner stopped serving before its fixture: %v", err)
+		}
 	})
 	gate := framehost.NewAdmission()
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(directory, "db"), Admission: gate})
@@ -235,8 +237,9 @@ func TestNodeRelaysStreamingAndCancelsOriginalGoCall(t *testing.T) {
 			}
 			child, cancel := context.WithCancel(ctx)
 			defer cancel()
+			wait := queryInvocation(t, "wait", input)
 			response := make(chan error, 1)
-			go func() { _, err := relay.Invoke(child, queryInvocation(t, "wait", input)); response <- err }()
+			go func() { _, err := relay.Invoke(child, wait); response <- err }()
 			select {
 			case <-original.started:
 			case <-ctx.Done():

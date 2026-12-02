@@ -1,5 +1,6 @@
 """Portable pattern and format predicates projected from the Go profile."""
 
+import calendar
 import re
 
 from ._profile import CONTRACT, LIMITS
@@ -81,13 +82,20 @@ def compile_pattern(source: str) -> re.Pattern:
     return re.compile("".join(expression), re.ASCII)
 
 
+_HOURS_PER_DAY = 24
+_MINUTES_PER_HOUR = 60
+_SECONDS_PER_MINUTE = 60
+_MINUTES_PER_DAY = _HOURS_PER_DAY * _MINUTES_PER_HOUR
+
+
 def _date(text: str) -> bool:
     if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", text) is None:
         return False
     year, month, day = map(int, text.split("-"))
-    days = [31, 29 if year % 4 == 0 and (year % 100 != 0 or year % 400 == 0) else 28,
-            31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-    return 1 <= month <= 12 and 1 <= day <= days[month - 1]
+    # datetime.date starts at year 1; RFC 3339 and Go also admit year 0000.
+    if not 1 <= month <= 12:
+        return False
+    return 1 <= day <= calendar.mdays[month] + (month == 2 and calendar.isleap(year))
 
 
 def _time(text: str) -> bool:
@@ -95,15 +103,16 @@ def _time(text: str) -> bool:
     if found is None:
         return False
     hour, minute, second = map(int, found.group(1, 2, 3))
-    if hour >= 24 or minute >= 60 or second > 60:
+    if hour >= _HOURS_PER_DAY or minute >= _MINUTES_PER_HOUR or second > _SECONDS_PER_MINUTE:
         return False
-    utc = hour * 60 + minute
+    utc = hour * _MINUTES_PER_HOUR + minute
     if found[4]:
-        oh, om = int(found[5]), int(found[6])
-        if oh >= 24 or om >= 60:
+        offset_hour, offset_minute = int(found[5]), int(found[6])
+        if offset_hour >= _HOURS_PER_DAY or offset_minute >= _MINUTES_PER_HOUR:
             return False
-        utc += (1 if found[4] == "-" else -1) * (oh * 60 + om)
-    return second < 60 or utc % 1440 == 1439
+        utc += (1 if found[4] == "-" else -1) * (offset_hour * _MINUTES_PER_HOUR + offset_minute)
+    # RFC 3339 permits a leap second only at the end of a UTC day.
+    return second < _SECONDS_PER_MINUTE or utc % _MINUTES_PER_DAY == _MINUTES_PER_DAY - 1
 
 
 def _pointer(text: str) -> bool:

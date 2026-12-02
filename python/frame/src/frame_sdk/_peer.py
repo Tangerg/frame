@@ -7,6 +7,7 @@ from ._profile import WIRE, wire_shape
 from .json import parse_json, stringify_json
 
 _MAX_REQUEST_ID = (1 << 64) - 1
+_READ_CHUNK_BYTES = 1 << 12
 _REQUEST_ID_DIGITS = len(str(_MAX_REQUEST_ID))
 
 
@@ -127,7 +128,7 @@ class Peer:
         partial = bytearray()
         try:
             while not self.done.is_set():
-                chunk = await self.reader.read(4096)
+                chunk = await self.reader.read(_READ_CHUNK_BYTES)
                 if not chunk:
                     if partial:
                         raise ValueError("unterminated process frame")

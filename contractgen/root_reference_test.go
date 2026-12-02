@@ -65,7 +65,7 @@ func TestExpandedRootKeepsAddressedSubschemas(t *testing.T) {
 	directory := t.TempDir()
 	for name, body := range map[string][]byte{
 		"types.go":             goSource,
-		"methods.generated.ts": []byte(feature.typescript),
+		"methods.generated.ts": []byte(feature.renderTypeScript()),
 		"consumer_test.go": []byte(`package consumer
 import("testing"; json "encoding/json/v2")
 func TestRoundTrip(t *testing.T) {

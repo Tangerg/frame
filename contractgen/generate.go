@@ -109,7 +109,7 @@ func Generate(config GenerateConfig) error {
 		outputs = append(outputs, artifact{filepath.Join(config.ArtifactDirectory, referenceFile), []byte(feature.reference())})
 	}
 	if config.TypeScriptDirectory != "" {
-		outputs = append(outputs, artifact{filepath.Join(config.TypeScriptDirectory, typeScriptFile), []byte(feature.typeScript())})
+		outputs = append(outputs, artifact{filepath.Join(config.TypeScriptDirectory, typeScriptFile), []byte(feature.renderTypeScript())})
 	}
 	for _, output := range config.Go {
 		body, err := feature.goProjection(featureGoOptions{Package: output.Package, Prefix: output.Prefix})

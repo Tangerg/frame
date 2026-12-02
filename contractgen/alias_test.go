@@ -65,10 +65,10 @@ func TestGeneratedAliasChainsHaveOneDeterministicOwner(t *testing.T) {
 			t.Fatal(err)
 		}
 		if iteration == 0 {
-			typescript, goSource, schema = feature.typescript, generatedGo, generatedSchema
+			typescript, goSource, schema = feature.renderTypeScript(), generatedGo, generatedSchema
 			continue
 		}
-		if typescript != feature.typescript || !bytes.Equal(goSource, generatedGo) || !bytes.Equal(schema, generatedSchema) {
+		if typescript != feature.renderTypeScript() || !bytes.Equal(goSource, generatedGo) || !bytes.Equal(schema, generatedSchema) {
 			t.Fatal("one descriptor generated different projection namespaces")
 		}
 	}

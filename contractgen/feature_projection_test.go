@@ -43,7 +43,7 @@ func TestStreamingFeatureProjectsChunkAndFinalContracts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if artifacts.methods[0].Stream == "" || !strings.Contains(artifacts.typescript, "export interface MethodChunks") || !strings.Contains(artifacts.typescript, "streaming: true") {
+	if artifacts.methods[0].Stream == "" || !strings.Contains(artifacts.renderTypeScript(), "export interface MethodChunks") || !strings.Contains(artifacts.renderTypeScript(), "streaming: true") {
 		t.Fatal("stream declaration lost chunk contract")
 	}
 	generated, err := artifacts.goProjection(featureGoOptions{Package: "model"})
@@ -69,7 +69,7 @@ func TestFeatureCapabilityJSONPreservesIntegerSchemaLexemes(t *testing.T) {
 		t.Fatal(err)
 	}
 	prefix := "export const CAPABILITY_JSON = "
-	_, encoded, found := strings.Cut(artifacts.typescript, prefix)
+	_, encoded, found := strings.Cut(artifacts.renderTypeScript(), prefix)
 	if !found {
 		t.Fatal("canonical capability source omitted")
 	}
@@ -134,11 +134,11 @@ func TestFeatureGenerationReusesTheAdmittedSchemas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(generated.methods) != 1 || generated.methods[0].Name != descriptor.Name || !strings.Contains(generated.typescript, `"open" | "resolved"`) || !strings.Contains(generated.typescript, "revision: JSONNumber;") || !strings.Contains(generated.typescript, "accepted: boolean;") {
-		t.Fatalf("generated surface lost contract: %+v\n%s", generated.methods, generated.typescript)
+	if len(generated.methods) != 1 || generated.methods[0].Name != descriptor.Name || !strings.Contains(generated.renderTypeScript(), `"open" | "resolved"`) || !strings.Contains(generated.renderTypeScript(), "revision: JSONNumber;") || !strings.Contains(generated.renderTypeScript(), "accepted: boolean;") {
+		t.Fatalf("generated surface lost contract: %+v\n%s", generated.methods, generated.renderTypeScript())
 	}
 	contract, err := frame.ParseCapability(data)
-	if err != nil || generated.publication.Identity != contract.Identity() || !strings.Contains(generated.typescript, contract.Identity().Digest().String()) {
+	if err != nil || generated.publication.Identity != contract.Identity() || !strings.Contains(generated.renderTypeScript(), contract.Identity().Digest().String()) {
 		t.Fatalf("generator changed canonical capability identity: %v", err)
 	}
 	original, err := jsonschema.Parse(descriptor.Input)
@@ -263,8 +263,8 @@ func TestFeatureNumericTypesKeepExactJSONRepresentationAcrossSchemaForms(t *test
 				if err != nil {
 					t.Fatal(err)
 				}
-				if !strings.Contains(generated.typescript, `import type { JSONNumber } from "@frame/sdk/json";`) {
-					t.Fatalf("numeric projection lacks its type import: %s", generated.typescript)
+				if !strings.Contains(generated.renderTypeScript(), `import type { JSONNumber } from "@frame/sdk/json";`) {
+					t.Fatalf("numeric projection lacks its type import: %s", generated.renderTypeScript())
 				}
 			})
 		}

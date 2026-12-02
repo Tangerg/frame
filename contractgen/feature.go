@@ -30,7 +30,6 @@ type featureArtifacts struct {
 	definitions map[string]jsontext.Value
 	stringEnums map[string][]string
 	methods     []featureMethod
-	typescript  string
 	publication Publication
 	projection  *projection
 }
@@ -124,7 +123,6 @@ func buildFeature(data []byte, decode func([]byte) (Publication, error)) (*featu
 		}
 		node.stringValues = members
 	}
-	artifacts.typescript = artifacts.renderTypeScript()
 	return artifacts, nil
 }
 
@@ -597,7 +595,6 @@ func (f *featureArtifacts) methodsJSON() ([]byte, error) { return encodeFeature(
 func (f *featureArtifacts) capabilityJSON() ([]byte, error) {
 	return encodeFeature(f.publication.Descriptor.Bytes())
 }
-func (f *featureArtifacts) typeScript() string { return f.typescript }
 
 func (f *featureArtifacts) reference() string {
 	var reference strings.Builder

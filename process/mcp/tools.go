@@ -200,14 +200,10 @@ func (s *toolService) Invoke(ctx context.Context, invocation frame.Invocation) (
 	if err := member.method.ValidateInvocation(invocation); err != nil {
 		return value.JSON{}, errors.Join(frame.ErrContractMismatch, err)
 	}
-	raw := invocation.Input().Bytes()
-	if len(raw) == 0 || raw[0] != '{' {
-		return value.JSON{}, fmt.Errorf("%w: MCP tool arguments must be an object", frame.ErrContractMismatch)
-	}
 	if err := frame.ContextError(ctx); err != nil {
 		return value.JSON{}, err
 	}
-	params := &sdk.CallToolParams{Name: name, Arguments: json.RawMessage(raw)}
+	params := &sdk.CallToolParams{Name: name, Arguments: json.RawMessage(invocation.Input().Bytes())}
 	if invocation.Kind() == frame.Command {
 		if err := params.Meta.Set(commandIDMetadataKey, invocation.CommandID()); err != nil {
 			return value.JSON{}, err

@@ -71,15 +71,16 @@ flowchart TD
 | Artifact bytes and publisher decision | Verified content Store and application trust callback | Immutable manifest, pinned release digest, read lease |
 | Durable approvals, commits and references | Original Store transaction and business owner | Settlement, receipt, recovery barrier, read model, compaction watermark |
 | Document and buildcheck results | Document task and publication owners; build engine's captured revision | Task view, downloadable receipt, patch and diagnostics |
-| Workbench controls and project reload | Original frontend action/preview Lifetime and `framedev` reload operation | DOM status, converter update view, development JSON events |
+| Preview connection and borrow | Original preview connection, session and Runtime Use | Snapshot reply, cleanup operation ID, rendered preview |
+| Project reload and converter update | Original `framedev` reload operation and document application update | Development JSON events and workbench status |
 
 ## Review inventory
 
 | Area | Evidence and disposition |
 | --- | --- |
-| UI and design | [Workbench chrome](../examples/document/web/src/style.css) and [plugin-owned document theme](../examples/document/assets/theme.css) serve different surfaces. [Preview connection](../examples/document/web/src/preview-connection.ts) owns local connection state and the DOM reads its status. |
+| UI and design | [Workbench chrome](../examples/document/web/src/style.css) and [plugin-owned document theme](../examples/document/assets/theme.css) serve different surfaces. [Preview connection](../examples/document/web/src/preview-connection.ts) owns the Realm opening. The [preview session](../examples/document/web/src/preview-session.ts) owns the current application borrow. |
 | Domain and state | Host, Lifetime and the document task distinguish live work, durable settlement and what an observer can see. A SQLite scoped executor obtains its connection from its live grant. |
-| API and portable data | [Document operations](../examples/document/http_operations.go) drive HTTP registration and generated client operations. [Process wire](../process/wire.json) and portable schema have Go owners and generated consumers. Browser and capability projections share lexical rules and each owns its source model. |
+| API and portable data | [Document operations](../examples/document/http_operations.go) drive HTTP registration and generated client operations. The [generated process profile](../process/wire-profile.generated.json) carries its vocabulary, Go message shapes and digest together for Node and Python. Browser and capability projections share lexical rules and each owns its source model. |
 | Storage, caches and files | Distribution verifies cached bytes against the manifest. SQLite leases cursors and connection policy to the original transaction. Bounded whole-input reads share the byte limit mechanism. |
 | Configuration | Constructors own capacities and business composition roots supply targets, credentials and scopes. `go.mod` owns the Go version and module path. The SDK manifest owns the coordinated release and minimum SDK Node version. |
 | Errors, recovery and access | [Process wire errors](../process/wire.json) and [browser failure categories](../browser/failure.go) serve separate protocols. Post-dispatch uncertainty and original exit replay remain distinct. mTLS, publisher trust and workbench bearer policy live at their respective boundaries. |
@@ -252,6 +253,27 @@ The shared session loop uses that choice to wait for the initial operation
 or to start the interactive watcher and command reader. A custom bool
 parser and a private mode enum are gone.
 
+## Second-round scan
+
+The Go source scan covered 34 packages and 132 direct module edges shared by
+macOS arm64, Linux amd64 and Windows amd64. The direct static import scans of
+the SDK and browser application TypeScript sources and the Python package
+found no cycles. Go compilation and the architecture import test enforce
+cyclic and disallowed Go dependencies in the standard gate.
+
+A single line reader for Frame, MCP and Runner was considered during the
+transport review. Frame's process peer admits a smaller negotiated ceiling
+before a terminator arrives. The Runner control reply passes its buffered
+reader to the attached byte stream. MCP admits one strict JSON-RPC object
+before SDK decoding. Revisit reuse when another adapter needs an existing
+framing contract.
+
+The authentication and observability review traced Realm credentials to
+the original Browser Bridge session, mTLS credentials to Remote target
+admission and publisher verification to the distribution Store. The
+workbench and developer command continue to read execution and settlement
+evidence through the existing retirement view.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -337,3 +359,29 @@ parser and a private mode enum are gone.
 - A temporary store from `b2ae8cf` was refused by the new store format before
   its epoch advanced. The baseline reopened the original task. The candidate
   completed a separate task in a fresh directory.
+
+## Second-round candidate verification
+
+- `make check` passed at `5aaf7a1` on macOS arm64 with Go 1.27.4, Node
+  24.22.2 and Python 3.14. It ran Go race, vet and lint, 479 SDK tests,
+  the workspace suites, installed SDK consumers, 28 installed wheel tests,
+  Go/Python interoperability, the managed Python reload and the Go
+  vulnerability scan.
+- `go generate ./...` left the committed tree clean. The Node and Python
+  projections use the same generated profile. Its protocol digest and
+  every message shape matched `9ff8c4a`.
+- The live browser and process `framedev -once` commands each produced one
+  readiness result and confirmed shutdown.
+- `make example` passed the managed Go/Node conversation and standalone
+  Node and browser-author reloads. The live Go/browser workflows passed,
+  including seven real Chromium scenarios. The independent packed author
+  also completed its reload workflow in Chromium.
+- The independent Go module consumer installed the commands and verified its
+  host and both native author projects from committed `5aaf7a1`.
+- Linux amd64 and Windows amd64 cross-builds passed. Their native Runner
+  and containment scenarios are covered by the platform CI jobs.
+- A task queued by the document command at `9ff8c4a` completed under the
+  candidate with the same binding and submission identity. The earlier
+  command reopened that Store and read the completed task.
+- A clean lockfile install reported zero advisories in `npm audit`. The
+  Go vulnerability scan also reported zero findings.

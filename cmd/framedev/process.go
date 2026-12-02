@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame"
-	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
 	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/process"
 	"github.com/Tangerg/frame/process/runner"
 	"github.com/Tangerg/frame/sqlite"
@@ -27,6 +27,7 @@ const (
 	processCommand      = "process"
 	nodeRuntime         = "node"
 	pythonRuntime       = "python"
+	pythonExecutable    = "python3"
 	processUnit         = "worker"
 	scriptLauncher      = "#!/bin/sh\nexec \"$@\"\n"
 	scriptLauncherFile  = "launch"
@@ -75,7 +76,7 @@ func runProcess(args []string) error {
 	name := flags.String("export", "worker", "name exported by the worker unit")
 	method := flags.String("query", "", "approved unary query used for readiness")
 	input := flags.String("input", "null", "JSON input to the readiness query")
-	state := flags.String("state", "", "empty directory inside the author project (default: a new private directory)")
+	requestedState := flags.String("state", "", "empty directory inside the author project (default: a new private directory)")
 	once := flags.Bool("once", false, "prepare, query and join one process")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -90,22 +91,7 @@ func runProcess(args []string) error {
 	if runtime.GOOS == "windows" {
 		return errors.New("framedev process requires a POSIX interpreter launcher")
 	}
-	defaultExecutable := nodeRuntime
-	switch *language {
-	case nodeRuntime:
-	case pythonRuntime:
-		defaultExecutable = "python3"
-	default:
-		return errors.New("framedev process requires -runtime node or python")
-	}
-	if *interpreter != "" {
-		defaultExecutable = *interpreter
-	}
-	executable, err := exec.LookPath(defaultExecutable)
-	if err != nil {
-		return err
-	}
-	executable, err = filepath.Abs(executable)
+	executable, err := processInterpreter(*language, *interpreter)
 	if err != nil {
 		return err
 	}
@@ -117,31 +103,8 @@ func runProcess(args []string) error {
 	if err != nil {
 		return err
 	}
-	contractBytes, err := browserauthor.ReadFile(filepath.Join(directory, *descriptor), browserauthor.MaxModuleBytes)
+	contract, probe, err := readinessProbe(filepath.Join(directory, *descriptor), *version, *method, *input)
 	if err != nil {
-		return err
-	}
-	capability, err := frame.ParseCapability(contractBytes)
-	if err != nil {
-		return err
-	}
-	contract, err := framehost.NewPortableContract[frame.Service](*version, capability)
-	if err != nil {
-		return err
-	}
-	data, err := value.ParseJSON([]byte(*input))
-	if err != nil {
-		return err
-	}
-	probe, err := frame.NewQueryInvocation(*method, data)
-	if err != nil {
-		return err
-	}
-	query, found := capability.Method(*method)
-	if !found || query.Streaming() {
-		return frame.ErrContractMismatch
-	}
-	if err := query.ValidateInvocation(probe); err != nil {
 		return err
 	}
 	p := &processTarget{directory: directory, diagnostics: os.Stderr,
@@ -157,37 +120,85 @@ func runProcess(args []string) error {
 	} else {
 		p.toolchain.Python = runtimeVersion
 	}
-	var statePath string
-	if *state == "" {
-		statePath, err = os.MkdirTemp(directory, ".frame-process-")
-	} else {
-		statePath, err = freshState(*state)
-	}
+	state, err := claimState(*requestedState, directory, ".frame-process-")
 	if err != nil {
 		return err
 	}
-	p.state, err = filepath.EvalSymlinks(statePath)
-	if err == nil {
-		relative, relErr := filepath.Rel(directory, p.state)
-		if relErr != nil || relative == "." || !filepath.IsLocal(relative) {
-			err = errors.New("development state must be inside the author project")
-		}
+	d, observed, err := p.open(state)
+	if err != nil {
+		return state.release(err)
 	}
-	if err == nil {
-		var observed observedReload
-		observed, err = p.observeReload()
-		if err == nil {
-			var d *development
-			d, err = openProcessDevelopment(p)
-			if err == nil {
-				return runDevelopment(d, observed, *once, statePath, *state == "")
-			}
-		}
+	return runDevelopment(d, observed, *once, state)
+}
+
+func processInterpreter(language, requested string) (string, error) {
+	var executable string
+	switch language {
+	case nodeRuntime:
+		executable = nodeRuntime
+	case pythonRuntime:
+		executable = pythonExecutable
+	default:
+		return "", errors.New("framedev process requires -runtime node or python")
 	}
-	if *state == "" {
-		err = errors.Join(err, os.RemoveAll(statePath))
+	if requested != "" {
+		executable = requested
 	}
-	return err
+	executable, err := exec.LookPath(executable)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(executable)
+}
+
+// readinessProbe admits the readiness query against its contract before any
+// process starts, so a query the contract cannot serve never launches one.
+func readinessProbe(descriptorPath, version, method, input string) (framehost.Contract[frame.Service], frame.Invocation, error) {
+	descriptor, err := localfile.ReadRegular(descriptorPath, maxAuthorInputBytes)
+	if err != nil {
+		return framehost.Contract[frame.Service]{}, frame.Invocation{}, err
+	}
+	capability, err := frame.ParseCapability(descriptor)
+	if err != nil {
+		return framehost.Contract[frame.Service]{}, frame.Invocation{}, err
+	}
+	contract, err := framehost.NewPortableContract[frame.Service](version, capability)
+	if err != nil {
+		return framehost.Contract[frame.Service]{}, frame.Invocation{}, err
+	}
+	data, err := value.ParseJSON([]byte(input))
+	if err != nil {
+		return framehost.Contract[frame.Service]{}, frame.Invocation{}, err
+	}
+	probe, err := frame.NewQueryInvocation(method, data)
+	if err != nil {
+		return framehost.Contract[frame.Service]{}, frame.Invocation{}, err
+	}
+	query, found := capability.Method(method)
+	if !found || query.Streaming() {
+		return framehost.Contract[frame.Service]{}, frame.Invocation{}, frame.ErrContractMismatch
+	}
+	if err := query.ValidateInvocation(probe); err != nil {
+		return framehost.Contract[frame.Service]{}, frame.Invocation{}, err
+	}
+	return contract, probe, nil
+}
+
+func (p *processTarget) open(state developmentState) (*development, observedReload, error) {
+	resolved, err := filepath.EvalSymlinks(state.path)
+	if err != nil {
+		return nil, observedReload{}, err
+	}
+	if relative, err := filepath.Rel(p.directory, resolved); err != nil || relative == "." || !filepath.IsLocal(relative) {
+		return nil, observedReload{}, errors.New("development state must be inside the author project")
+	}
+	p.state = resolved
+	observed, err := p.observeReload()
+	if err != nil {
+		return nil, observedReload{}, err
+	}
+	d, err := openProcessDevelopment(p)
+	return d, observed, err
 }
 
 func openProcessDevelopment(p *processTarget) (_ *development, returned error) {
@@ -271,7 +282,7 @@ func openProcessDevelopment(p *processTarget) (_ *development, returned error) {
 }
 
 func (p *processTarget) observeReload() (observedReload, error) {
-	data, err := browserauthor.ReadFile(p.entry, browserauthor.MaxModuleBytes)
+	data, err := localfile.ReadRegular(p.entry, maxAuthorInputBytes)
 	if errors.Is(err, os.ErrNotExist) {
 		return observedReload{run: func(*development, *reloadOperation) (reloadPhase, error) {
 			return buildFailed, err

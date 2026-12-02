@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -17,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
+	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/value"
 )
 
@@ -46,7 +47,7 @@ func run(args []string) error {
 	author := flags.String("author", ".", "browser author project directory")
 	lockfile := flags.String("lockfile", "", "npm lockfile used to install the author build dependencies (default: package-lock.json in the author project)")
 	realm := flags.String("realm", "examples/authoring/development/realm.mjs", "development application Realm program")
-	state := flags.String("state", "", "empty private state directory (default: a new temporary directory)")
+	requestedState := flags.String("state", "", "empty private state directory (default: a new temporary directory)")
 	once := flags.Bool("once", false, "build, prepare, query and close once")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -91,33 +92,32 @@ func run(args []string) error {
 	if err := build.observeToolchain(node); err != nil {
 		return err
 	}
-	if _, err := browserauthor.ReadFile(realmPath, browserauthor.MaxModuleBytes); err != nil {
+	if _, err := localfile.ReadRegular(realmPath, maxAuthorInputBytes); err != nil {
 		return err
 	}
-	statePath, err := freshState(*state)
+	state, err := claimState(*requestedState, "", "frame-development-")
 	if err != nil {
 		return err
 	}
-	build.state, err = filepath.EvalSymlinks(statePath)
-	var observed observedReload
-	if err == nil {
-		observed, err = build.observeReload()
-	}
+	d, observed, err := build.open(state, node, realmPath)
 	if err != nil {
-		if *state == "" {
-			err = errors.Join(err, os.RemoveAll(statePath))
-		}
-		return err
+		return state.release(err)
 	}
-	emit := eventEmitter()
-	d, err := openDevelopment(options{build: build, node: node, realmScript: realmPath, emit: emit})
+	return runDevelopment(d, observed, *once, state)
+}
+
+func (b authorBuild) open(state developmentState, node, realm string) (*development, observedReload, error) {
+	var err error
+	b.state, err = filepath.EvalSymlinks(state.path)
 	if err != nil {
-		if *state == "" {
-			err = errors.Join(err, os.RemoveAll(statePath))
-		}
-		return err
+		return nil, observedReload{}, err
 	}
-	return runDevelopment(d, observed, *once, statePath, *state == "")
+	observed, err := b.observeReload()
+	if err != nil {
+		return nil, observedReload{}, err
+	}
+	d, err := openDevelopment(options{build: b, node: node, realmScript: realm, emit: eventEmitter()})
+	return d, observed, err
 }
 
 func eventEmitter() func(event) {
@@ -131,7 +131,23 @@ func eventEmitter() func(event) {
 	}
 }
 
-func runDevelopment(d *development, observed observedReload, once bool, statePath string, temporary bool) error {
+// readCommands forwards input lines until the input ends or stop closes. A read
+// failure also ends the commands, so it is reported as an error event.
+func readCommands(input io.Reader, commands chan<- string, stop <-chan struct{}, emit func(event)) {
+	scanner := bufio.NewScanner(input)
+	for scanner.Scan() {
+		select {
+		case commands <- scanner.Text():
+		case <-stop:
+			return
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		emit(event{Kind: "error", Error: "read commands: " + err.Error()})
+	}
+}
+
+func runDevelopment(d *development, observed observedReload, once bool, state developmentState) error {
 	emit := d.emit
 	operation, err := d.reload(observed, requestedReload)
 	if err != nil {
@@ -147,16 +163,7 @@ func runDevelopment(d *development, observed observedReload, once bool, statePat
 	}
 	commands := make(chan string)
 	if !once {
-		go func() {
-			scanner := bufio.NewScanner(os.Stdin)
-			for scanner.Scan() {
-				select {
-				case commands <- scanner.Text():
-				case <-watching.Done():
-					return
-				}
-			}
-		}()
+		go readCommands(os.Stdin, commands, watching.Done(), emit)
 	}
 	var initialDone <-chan struct{}
 	if once {
@@ -209,7 +216,7 @@ func runDevelopment(d *development, observed observedReload, once bool, statePat
 		cancel()
 		if !released {
 			emit(event{Kind: "shutdown_unconfirmed", Error: err.Error()})
-			fmt.Fprintf(os.Stderr, "State retained at %s; restore the original resource and interrupt again to rejoin shutdown.\n", statePath)
+			fmt.Fprintf(os.Stderr, "State retained at %s; restore the original resource and interrupt again to rejoin shutdown.\n", state.path)
 			initialDone = nil
 			continue
 		}
@@ -218,9 +225,6 @@ func runDevelopment(d *development, observed observedReload, once bool, statePat
 			closed.Error = err.Error()
 		}
 		emit(closed)
-		if temporary {
-			return errors.Join(operationError, err, os.RemoveAll(statePath))
-		}
-		return errors.Join(operationError, err)
+		return state.release(errors.Join(operationError, err))
 	}
 }

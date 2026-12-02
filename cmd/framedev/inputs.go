@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
+	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/value"
 )
 
@@ -31,11 +31,15 @@ type buildInput struct {
 	target string
 }
 
+// maxAuthorInputBytes bounds each author source file framedev reads: scripts,
+// descriptors, manifests and build inputs. Browser modules keep their own limit.
+const maxAuthorInputBytes = 16 << 20
+
 type buildInputs map[string]buildInput
 
 func (b authorBuild) observeReload() (observedReload, error) {
 	manifestPath := filepath.Join(b.directory, authorManifest)
-	manifest, err := browserauthor.ReadFile(manifestPath, browserauthor.MaxModuleBytes)
+	manifest, err := localfile.ReadRegular(manifestPath, maxAuthorInputBytes)
 	if err != nil {
 		return observedReload{}, err
 	}
@@ -76,7 +80,7 @@ func (b authorBuild) observeReload() (observedReload, error) {
 			data = manifest
 		case input.kind == inputFile:
 			var err error
-			data, err = browserauthor.ReadFile(path, browserauthor.MaxModuleBytes)
+			data, err = localfile.ReadRegular(path, maxAuthorInputBytes)
 			if err != nil {
 				return observedReload{}, fmt.Errorf("observe author input %s: %w", path, err)
 			}

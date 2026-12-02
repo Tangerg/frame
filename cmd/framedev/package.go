@@ -40,7 +40,7 @@ func captureCandidate(directory string) (candidate, error) {
 	if err != nil {
 		return candidate{}, err
 	}
-	client, err := browserauthor.ReadFile(filepath.Join(directory, clientFile), browserauthor.MaxModuleBytes)
+	client, err := localfile.ReadRegular(filepath.Join(directory, clientFile), browserauthor.MaxModuleBytes)
 	if err != nil {
 		return candidate{}, err
 	}
@@ -108,23 +108,40 @@ func (b authorBuild) build(ctx context.Context) (_ candidate, returned error) {
 	return captureCandidate(output)
 }
 
-func freshState(path string) (string, error) {
-	if path == "" {
-		return os.MkdirTemp("", "frame-development-")
+// developmentState is the private directory a run owns. A temporary directory
+// is removed once shutdown confirms release; a requested one is kept.
+type developmentState struct {
+	path      string
+	temporary bool
+}
+
+// claimState takes the requested empty directory, or creates a temporary one
+// in parent when none was requested.
+func claimState(requested, parent, pattern string) (developmentState, error) {
+	if requested == "" {
+		path, err := os.MkdirTemp(parent, pattern)
+		return developmentState{path: path, temporary: true}, err
 	}
-	path, err := filepath.Abs(path)
+	path, err := filepath.Abs(requested)
 	if err != nil {
-		return "", err
+		return developmentState{}, err
 	}
 	if err := os.MkdirAll(path, localfile.PrivateDirectoryMode); err != nil {
-		return "", err
+		return developmentState{}, err
 	}
 	entries, err := os.ReadDir(path)
 	if err != nil {
-		return "", err
+		return developmentState{}, err
 	}
 	if len(entries) != 0 {
-		return "", errors.New("framedev requires an empty state directory")
+		return developmentState{}, errors.New("framedev requires an empty state directory")
 	}
-	return path, nil
+	return developmentState{path: path}, nil
+}
+
+func (s developmentState) release(err error) error {
+	if !s.temporary {
+		return err
+	}
+	return errors.Join(err, os.RemoveAll(s.path))
 }

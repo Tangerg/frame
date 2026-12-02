@@ -426,6 +426,20 @@ modules have 25 local import edges and no cycles.
 | Browser execution, Use and dependency direction | Runtime composes the resource owners. Execution and Use supply the handles they own. Go and SDK checks enforce their recorded import boundaries. |
 | Configuration, diagnostics and release qualification | The SDK manifest supplies the version. Hosts compose credentials and execution settings. Retirement reads owner evidence. The installed consumer suites qualify commands and SDKs from their actual artifacts. |
 
+```mermaid
+flowchart TD
+  entry["Browser SDK entry"] --> runtime["Runtime"]
+  entry -.-> execution["Execution resources"]
+  entry -.-> use["Use admission and handle"]
+  runtime --> execution
+  runtime --> use
+  runtime --> publication["Publication"]
+  use -.-> execution
+  publication -.-> execution
+```
+
+Dotted edges in the SDK diagram are type imports or re-exports.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -570,3 +584,33 @@ modules have 25 local import edges and no cycles.
   including lost proof acknowledgement, Host exit and authenticated publication.
 - Linux amd64 and Windows amd64 cross-builds passed. Native execution
   checks for those platforms remain in their CI jobs.
+
+## Fourth-round candidate verification
+
+- `go generate ./...` left committed `3223f45` clean. The author client
+  projection groups the two shared operations and retains their HTTP methods,
+  paths, request models and response status.
+- `make check` passed on macOS arm64 with Go 1.27.4, Node 24.22.2 and Python
+  3.14. It ran Go race, vet and lint, 479 SDK tests, both packed SDK consumers,
+  28 wheel tests and real Go/Python interoperability and reload. The Go
+  vulnerability scan and npm audit both reported zero findings.
+- The initial parallel qualification exhausted temporary disk space. The
+  Runner return test passed three repeated race runs at `57a4fd2` and six at
+  `3223f45`. The complete gate passed after the build and artifact checks
+  were serialized.
+- The `57a4fd2` and fourth-round document commands both opened the same
+  temporary SQLite store. Each completed a task queued by the other and
+  preserved the definition, exact binding, submission ID and result.
+- `make example` passed the tagged Go/Node suite, the packed Node process
+  reload and both packed-author development workflows in Chromium.
+  The browser workflow passed all seven workbench scenarios, including
+  module download recovery, lost proof acknowledgement and authenticated
+  publication download. Its Go-backed DOM suite also observed definitive
+  snapshot refusal and replayed a lost acknowledgement with the original ID.
+- The independent Go module consumer installed the commands and ran both
+  native author projects from committed `3223f45`. The installed `framedev`
+  passed the browser and image author loops and a packed Node process reload.
+  The managed Go consumer recovered the original execution with the installed
+  Runner after restart.
+- Linux amd64 and Windows amd64 cross-builds passed. Platform CI covers
+  native lifecycle scenarios.

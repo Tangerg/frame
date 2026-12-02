@@ -293,7 +293,7 @@ func (o Owner) applySynchronization(settlement Settlement, apply func(Settlement
 }
 
 func (o Owner) readSettlement(ctx context.Context, tx Reader, id SubmissionID, request []byte) (Settlement, error) {
-	result, stored, _, err := o.readSubmission(ctx, tx, id)
+	result, stored, err := o.readSubmission(ctx, tx, id)
 	if err != nil {
 		return Settlement{}, err
 	}
@@ -364,19 +364,30 @@ func (o Owner) Confirm(ctx context.Context, id SubmissionID) error {
 }
 
 func (o Owner) confirm(ctx context.Context, id SubmissionID) error {
-	return o.store.transaction(ctx, func(tx Executor) error { return o.confirmIn(ctx, tx, id) })
+	return o.store.transaction(ctx, func(tx Executor) error {
+		settlement, _, err := o.readSubmission(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		return o.confirmIn(ctx, tx, settlement)
+	})
 }
 
-func (o Owner) confirmIn(ctx context.Context, tx Executor, id SubmissionID) error {
-	_, _, state, err := o.readSubmission(ctx, tx, id)
-	if err != nil {
-		return err
+// confirmIn advances the settlement already validated in this transaction.
+func (o Owner) confirmIn(ctx context.Context, tx Executor, settlement Settlement) error {
+	if settlement.Synchronized {
+		return nil
 	}
-	next, err := state.confirm()
-	if err != nil {
-		return err
+	var next submissionState
+	switch settlement.State {
+	case framehost.Committed:
+		next = submissionCommittedSynchronized
+	case framehost.NotCommitted:
+		next = submissionNotCommittedSynchronized
+	default:
+		return ErrUnsettled
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE frame_submissions SET state=? WHERE owner_id=? AND sequence=?`, next, o.id, id.Sequence)
+	_, err := tx.ExecContext(ctx, `UPDATE frame_submissions SET state=? WHERE owner_id=? AND sequence=?`, next, o.id, settlement.ID.Sequence)
 	return err
 }
 
@@ -389,7 +400,7 @@ func (o Owner) RetainEvidence(ctx context.Context, id SubmissionID, holder strin
 	}
 	return o.store.admission.Under(ctx, func() error {
 		return o.store.transaction(ctx, func(tx Executor) error {
-			if _, _, _, err := o.readSubmission(ctx, tx, id); err != nil {
+			if _, _, err := o.readSubmission(ctx, tx, id); err != nil {
 				return err
 			}
 			_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO frame_evidence_references(owner_id,sequence,holder) VALUES(?,?,?)`, o.id, id.Sequence, holder)

@@ -11,6 +11,28 @@ import (
 	"github.com/Tangerg/frame/value"
 )
 
+func TestInstallationConfirmationAdvancesOnlyItsOriginalReceipt(t *testing.T) {
+	store, _, admission := testStore(t)
+	ctx := t.Context()
+	err := admission.Admit(ctx, func(admitted context.Context) error {
+		for _, id := range []framehost.InstallationID{"first", "second"} {
+			record := framehost.InstallationRecord{ID: id, Release: value.Hash([]byte(id))}
+			state, err := store.CommitInstallation(admitted, framehost.InstallationChange{After: &record})
+			if state != framehost.Committed || err != nil {
+				t.Fatalf("stage installation %s: %s, %v", id, state, err)
+			}
+		}
+		return store.ConfirmInstallation(admitted, "second")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := store.control.Pending(ctx)
+	if err != nil || len(pending) != 1 || pending[0].State != framehost.Committed || string(pending[0].Evidence) != "first" {
+		t.Fatalf("confirmation affected unrelated evidence: %+v, %v", pending, err)
+	}
+}
+
 func TestCanceledInstallationPreparationReleasesItsPrivateReceipt(t *testing.T) {
 	admission := framehost.NewAdmission()
 	config := testConfig(filepath.Join(t.TempDir(), "private-receipts.db"), admission)

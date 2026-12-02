@@ -37,19 +37,6 @@ func (s submissionState) synchronized() bool {
 	return s == submissionCommittedSynchronized || s == submissionNotCommittedSynchronized
 }
 
-func (s submissionState) confirm() (submissionState, error) {
-	switch s {
-	case submissionCommitted, submissionCommittedSynchronized:
-		return submissionCommittedSynchronized, nil
-	case submissionNotCommitted, submissionNotCommittedSynchronized:
-		return submissionNotCommittedSynchronized, nil
-	case submissionPrepared:
-		return s, ErrUnsettled
-	default:
-		return s, errors.Join(ErrIndeterminate, errors.New("sqlite: invalid stored submission state"))
-	}
-}
-
 // Exit may be proven before the runner acknowledges it, so handoff must
 // survive reconstruction without resurrecting execution protection.
 type AttemptState string

@@ -31,19 +31,19 @@ func (r submissionRecord) settlement(id SubmissionID) (Settlement, error) {
 	return Settlement{ID: id, State: state, Digest: r.digest, Evidence: r.evidence, Synchronized: r.state.synchronized()}, nil
 }
 
-func (o Owner) scanSubmission(row submissionScanner) (Settlement, []byte, submissionState, error) {
+func (o Owner) scanSubmission(row submissionScanner) (Settlement, []byte, error) {
 	var record submissionRecord
 	if err := row.Scan(&record.sequence, &record.digest, &record.request, &record.state, &record.evidence); err != nil {
 		if errors.Is(err, sql.ErrNoRows) || errors.Is(err, value.ErrInvalidDigest) {
 			err = o.corruptSubmission(err)
 		}
-		return Settlement{}, nil, record.state, err
+		return Settlement{}, nil, err
 	}
 	result, err := record.settlement(SubmissionID{Store: o.store.id, Owner: o.id})
 	if err != nil {
 		err = o.corruptSubmission(err)
 	}
-	return result, record.request, record.state, err
+	return result, record.request, err
 }
 
 type submissionRange struct {
@@ -84,13 +84,13 @@ func (o Owner) readSubmissionRange(ctx context.Context, tx Reader) (submissionRa
 	return submissionRange{issued: uint64(issued), compacted: uint64(compacted)}, nil
 }
 
-func (o Owner) readSubmission(ctx context.Context, tx Reader, id SubmissionID) (Settlement, []byte, submissionState, error) {
+func (o Owner) readSubmission(ctx context.Context, tx Reader, id SubmissionID) (Settlement, []byte, error) {
 	retained, err := o.readSubmissionRange(ctx, tx)
 	if err != nil {
-		return Settlement{}, nil, "", err
+		return Settlement{}, nil, err
 	}
 	if err := retained.require(id.Sequence); err != nil {
-		return Settlement{}, nil, "", err
+		return Settlement{}, nil, err
 	}
 	return o.scanSubmission(tx.QueryRowContext(ctx, `SELECT sequence,digest,request,state,evidence FROM frame_submissions WHERE owner_id=? AND sequence=?`, o.id, id.Sequence))
 }
@@ -136,7 +136,7 @@ func (o Owner) readLedger(ctx context.Context, tx Reader) (submissionLedger, err
 	defer rows.Close()
 	var records []Settlement
 	for rows.Next() {
-		record, _, _, err := o.scanSubmission(rows)
+		record, _, err := o.scanSubmission(rows)
 		if err != nil {
 			return submissionLedger{}, err
 		}

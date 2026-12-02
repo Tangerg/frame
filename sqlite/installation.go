@@ -159,29 +159,24 @@ func (s *storeAuthority) ConfirmInstallation(ctx context.Context, id framehost.I
 		return err
 	}
 	if err := s.transaction(ctx, func(tx Executor) error {
-		if _, err := s.control.readLedger(ctx, tx); err != nil {
-			return err
-		}
-		rows, err := tx.QueryContext(ctx, `SELECT sequence FROM frame_submissions WHERE owner_id=? AND state=? AND evidence=? ORDER BY sequence`, s.control.id, submissionCommitted, []byte(id))
+		ledger, err := s.control.readLedger(ctx, tx)
 		if err != nil {
 			return err
 		}
-		var sequences []uint64
-		for rows.Next() {
-			var sequence uint64
-			if err := rows.Scan(&sequence); err != nil {
-				_ = rows.Close()
-				return err
+		var original Settlement
+		for _, settlement := range ledger.records {
+			if settlement.State != framehost.Committed || settlement.Synchronized || string(settlement.Evidence) != string(id) {
+				continue
 			}
-			sequences = append(sequences, sequence)
+			if original.ID.Sequence != 0 {
+				return ErrUnsettled
+			}
+			original = settlement
 		}
-		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-			return err
-		}
-		if len(sequences) != 1 {
+		if original.ID.Sequence == 0 {
 			return ErrUnsettled
 		}
-		return s.control.confirmIn(ctx, tx, SubmissionID{Store: s.id, Owner: s.control.id, Sequence: sequences[0]})
+		return s.control.confirmIn(ctx, tx, original)
 	}); err != nil {
 		return err
 	}
@@ -238,7 +233,7 @@ func (s *storeAuthority) ConfirmRestoredInstallations(ctx context.Context) error
 		}
 		for _, settlement := range ledger.records {
 			if settlement.State != framehost.CommitIndeterminate {
-				if err := s.control.confirmIn(ctx, tx, settlement.ID); err != nil {
+				if err := s.control.confirmIn(ctx, tx, settlement); err != nil {
 					return err
 				}
 			}

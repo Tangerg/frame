@@ -268,6 +268,18 @@ reads as part of planning. A generic traversal for both paths would have to
 expose those decisions as callbacks. The shared walk consumes only frozen
 edges and handles validation and projection without another graph model.
 
+### A19. Confirm the settlement already read by the transaction
+
+Installation confirmation identifies the original pending receipt directly
+in the validated settlement ledger. Normal confirmation and restoration
+advance the exact settlement in that same transaction through a single
+state transition. An already synchronized receipt requires no further
+state write. A later transaction starts from a fresh ledger read.
+
+The previous sequence query and per-receipt reread repeated work already
+completed under the same transaction. This migration keeps the retained
+interval checks and requires a single matching receipt before confirmation.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -311,6 +323,7 @@ evidence through the existing retirement view.
 | A16 | Complete | Refresh the locked test dependency and verify a clean install and npm audit. |
 | A17 | Complete | Delete the custom boolean parser. Both author commands produced one readiness result and confirmed shutdown in one-shot mode. |
 | A18 | Complete | Use one exact provider walk for validation, projection and recovery order. Test restored and shared bindings through Host, browser and document admission. |
+| A19 | Complete | Remove duplicate installation receipt queries and confirm validated settlements directly. Exercise original receipts, corruption fencing, and recovery. |
 
 ## Verification log
 

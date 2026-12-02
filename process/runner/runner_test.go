@@ -40,7 +40,7 @@ func launchFixture(t *testing.T, owner interface {
 	}
 	environment := []string{"FRAME_RUNNER_HELPER=echo", "FRAME_RUNNER_COUNT=" + filepath.Join(directory, "created")}
 	if runtime.GOOS == "windows" {
-		environment = append(environment, windowsSystemRootKey+"="+os.Getenv(windowsSystemRootKey))
+		environment = append(environment, "SystemRoot="+os.Getenv("SystemRoot"))
 	}
 	return LaunchRequest{AttemptRef: AttemptRef{AttemptID: id, Epoch: epoch, RunnerID: authority.ID}, Command: executable, ExecutableDigest: framevalue.Hash(data), Configuration: framevalue.Hash([]byte(directory)), Args: []string{"-test.run=^TestRunnerProcessHelper$"}, Env: environment, Directory: directory}
 }

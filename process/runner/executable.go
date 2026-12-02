@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 
 	"github.com/Tangerg/frame/internal/localfile"
 	framevalue "github.com/Tangerg/frame/value"
@@ -37,11 +36,7 @@ func (s *Server) snapshotExecutable(request LaunchRequest) (_ string, err error)
 		return "", err
 	}
 	// Some multi-call programs select their operation from the executable on disk.
-	name := filepath.Base(request.Command)
-	if runtime.GOOS == "windows" && filepath.Ext(name) == "" {
-		name += ".exe"
-	}
-	path := filepath.Join(directory, name)
+	path := filepath.Join(directory, executableName(filepath.Base(request.Command)))
 	file, err := s.directory.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, localfile.PrivateFileMode)
 	if err != nil {
 		return "", errors.Join(err, s.directory.Remove(directory))

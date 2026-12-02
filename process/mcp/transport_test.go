@@ -42,7 +42,7 @@ func connectToolClient(t *testing.T, ctx context.Context, channel io.ReadWriteCl
 	return c
 }
 
-func TestTransportRequiresChannelAndBudget(t *testing.T) {
+func TestTransportRequiresAFrameBudget(t *testing.T) {
 	from, to := net.Pipe()
 	defer from.Close()
 	defer to.Close()
@@ -51,8 +51,6 @@ func TestTransportRequiresChannelAndBudget(t *testing.T) {
 		channel io.ReadWriteCloser
 		maximum int
 	}{
-		{name: "missing channel", maximum: 1 << 10},
-		{name: "typed nil channel", channel: (*net.TCPConn)(nil), maximum: 1 << 10},
 		{name: "zero budget", channel: from},
 		{name: "negative budget", channel: from, maximum: -1},
 	} {

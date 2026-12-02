@@ -3,8 +3,6 @@ package frame
 import (
 	"context"
 	"fmt"
-
-	framevalue "github.com/Tangerg/frame/value"
 )
 
 // workKind separates a Lifetime's own work, which closing cancels, from a
@@ -65,7 +63,7 @@ func (l *lifetimeRecord) enter(ctx context.Context, kind workKind) (Work, error)
 }
 
 func (l *lifetimeRecord) AwaitUnheld(ctx context.Context) error {
-	if l == nil || framevalue.IsNil(ctx) {
+	if l == nil {
 		return ErrInvalid
 	}
 	for {

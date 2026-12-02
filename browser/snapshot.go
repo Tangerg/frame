@@ -10,7 +10,6 @@ import (
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/sqlite"
-	"github.com/Tangerg/frame/value"
 )
 
 // The receipt prevents recapture after this lease has been consumed or closed.
@@ -222,9 +221,6 @@ func (b *Bridge) snapshotPoints(names []string) ([]framehost.ContractRef, error)
 // A close that arrives before capture reserves the original identity as closed.
 // Otherwise a delayed request could create a lease after cleanup was acknowledged.
 func (b *Bridge) CloseSnapshot(ctx context.Context, token, snapshotID string) error {
-	if value.IsNil(ctx) {
-		return frame.ErrInvalid
-	}
 	session, err := b.anySession(token)
 	if err != nil {
 		return err

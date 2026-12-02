@@ -23,9 +23,6 @@ type guestQuery struct {
 var errGuestOutputLimit = fmt.Errorf("%w: wasm output bytes", frame.ErrCapacity)
 
 func (q *guestQuery) Invoke(ctx context.Context, invocation frame.Invocation) (value.JSON, error) {
-	if value.IsNil(ctx) {
-		return value.JSON{}, frame.ErrInvalid
-	}
 	if err := frame.ContextError(ctx); err != nil {
 		return value.JSON{}, err
 	}

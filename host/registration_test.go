@@ -9,33 +9,10 @@ import (
 	framehost "github.com/Tangerg/frame/host"
 )
 
-type absentDriver struct{ framehost.Driver }
-
-func TestRegistrationRejectsTypedNilCollaborators(t *testing.T) {
-	host := testHost(t, framehost.Config{})
-	if err := host.RegisterDriver((*absentDriver)(nil)); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("typed nil driver admitted: %v", err)
-	}
-	if err := host.Register((*framehost.Contract[string])(nil)); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("typed nil declaration admitted: %v", err)
-	}
-	if err := host.Admission().RegisterUseOwner((*retainedUseOwner)(nil)); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("typed nil business owner admitted: %v", err)
-	}
-	for _, config := range []framehost.Config{
-		{Authority: (*durableDouble)(nil)},
-		{Drivers: []framehost.Driver{(*absentDriver)(nil)}},
-	} {
-		if host, err := framehost.New(t.Context(), config); host.Valid() || !errors.Is(err, frame.ErrInvalid) {
-			t.Fatalf("host retained an absent collaborator: %v, %v", host, err)
-		}
-	}
-}
-
 func TestFailedHostConstructionDoesNotRegisterPartialBusinessOwners(t *testing.T) {
 	admission := framehost.NewAdmission()
 	owner := &diagnosticUseOwner{id: "consumer.original"}
-	if host, err := framehost.New(t.Context(), framehost.Config{Authority: admission, UseOwners: []framehost.UseOwner{owner, nil}}); host.Valid() || !errors.Is(err, frame.ErrInvalid) {
+	if host, err := framehost.New(t.Context(), framehost.Config{Authority: admission, UseOwners: []framehost.UseOwner{owner, &diagnosticUseOwner{}}}); host.Valid() || !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("invalid construction was accepted: %v, %v", host, err)
 	}
 	if err := admission.RegisterUseOwner(owner); err != nil {
@@ -43,25 +20,23 @@ func TestFailedHostConstructionDoesNotRegisterPartialBusinessOwners(t *testing.T
 	}
 }
 
-func TestActualExportsRejectTypedNilValues(t *testing.T) {
-	for _, value := range []any{(*int)(nil), (func())(nil), (map[string]string)(nil), ([]string)(nil), (chan int)(nil)} {
-		host := testHost(t, framehost.Config{})
-		contract, err := framehost.NewContract[any]("example.present", "1")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := host.Register(contract); err != nil {
-			t.Fatal(err)
-		}
-		plugin := installNative(t, host, "absent-value", framehost.Unit{
-			Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "actual", Contract: contract.Ref()}}},
-			Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-				return []framehost.ExportValue{framehost.Provide("actual", contract, value)}, nil
-			},
-		})
-		if _, err := host.Activate(t.Context(), source("absent-value", plugin, "main", "actual", contract.Ref())); !errors.Is(err, frame.ErrContractMismatch) {
-			t.Fatalf("typed nil %T was published as an actual service: %v", value, err)
-		}
+func TestActualExportsRejectNilValues(t *testing.T) {
+	host := testHost(t, framehost.Config{})
+	contract, err := framehost.NewContract[any]("example.present", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.Register(contract); err != nil {
+		t.Fatal(err)
+	}
+	plugin := installNative(t, host, "absent-value", framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "actual", Contract: contract.Ref()}}},
+		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+			return []framehost.ExportValue{framehost.Provide[any]("actual", contract, nil)}, nil
+		},
+	})
+	if _, err := host.Activate(t.Context(), source("absent-value", plugin, "main", "actual", contract.Ref())); !errors.Is(err, frame.ErrContractMismatch) {
+		t.Fatalf("nil was published as an actual service: %v", err)
 	}
 }
 

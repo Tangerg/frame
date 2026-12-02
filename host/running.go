@@ -7,7 +7,6 @@ import (
 	"sync"
 
 	"github.com/Tangerg/frame"
-	framevalue "github.com/Tangerg/frame/value"
 )
 
 // RunningUnit is one start handle of an instance. Only the final handle
@@ -151,7 +150,7 @@ func (r RunningUnit) ID() string {
 }
 
 func (r RunningUnit) Stop(ctx context.Context) error {
-	if framevalue.IsNil(ctx) || r.claim == nil {
+	if r.claim == nil {
 		return frame.ErrInvalid
 	}
 	retired := r.claim.stop()

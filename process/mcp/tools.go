@@ -189,9 +189,6 @@ type ToolError struct{ Result value.JSON }
 func (*ToolError) Error() string { return "mcp tool reported an error" }
 
 func (s *toolService) Invoke(ctx context.Context, invocation frame.Invocation) (value.JSON, error) {
-	if value.IsNil(ctx) {
-		return value.JSON{}, frame.ErrInvalid
-	}
 	name := invocation.Member()
 	member := s.members[name]
 	if member == nil {

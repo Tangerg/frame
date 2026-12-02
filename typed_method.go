@@ -78,7 +78,7 @@ func (m TypedMethod[Input, Output]) Command(ctx context.Context, service Service
 
 func (m TypedMethod[Input, Output]) call(ctx context.Context, service Service, input Input, invocationOf func(string, framevalue.JSON) (Invocation, error)) (Output, error) {
 	var output Output
-	if m.method == nil || framevalue.IsNil(service) {
+	if m.method == nil {
 		return output, ErrInvalid
 	}
 	if err := ContextError(ctx); err != nil {

@@ -67,7 +67,7 @@ func (b *Bridge) credentials(realm Realm, resumeToken string) Credentials {
 // the exact operation after a lost response recovers its original Realm, even
 // after Host reconstruction; no raw resume credential is persisted.
 func (b *Bridge) OpenRealm(ctx context.Context, operationID, resumeToken string) (Credentials, error) {
-	if framevalue.IsNil(ctx) || !frame.ValidName(operationID) || len(resumeToken) < minResumeTokenBytes || len(resumeToken) > maxResumeTokenBytes {
+	if !frame.ValidName(operationID) || len(resumeToken) < minResumeTokenBytes || len(resumeToken) > maxResumeTokenBytes {
 		return Credentials{}, frame.ErrInvalid
 	}
 	verifier := framevalue.Hash([]byte(resumeToken))
@@ -221,9 +221,6 @@ func (b *Bridge) anySession(token string) (*realmSession, error) {
 // Already admitted plans remain protected until their original exit is proven.
 // Other windows using the same installation retain their independent scopes.
 func (b *Bridge) SealRealm(ctx context.Context, token string) error {
-	if framevalue.IsNil(ctx) {
-		return frame.ErrInvalid
-	}
 	session, err := b.anySession(token)
 	if err != nil {
 		return err

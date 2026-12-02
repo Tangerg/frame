@@ -153,7 +153,6 @@ func TestAdmissionProofRequiresAnActiveUncancelledContext(t *testing.T) {
 		name string
 		ctx  context.Context
 	}{
-		{name: "missing context"},
 		{name: "unadmitted context", ctx: context.Background()},
 	} {
 		t.Run(test.name, func(t *testing.T) {

@@ -9,7 +9,6 @@ import (
 	"slices"
 
 	"github.com/Tangerg/frame"
-	framevalue "github.com/Tangerg/frame/value"
 )
 
 type preparedExport struct {
@@ -307,7 +306,7 @@ func (h *hostState) prepareExport(ctx context.Context, instance *unitInstance, e
 			return nil, err
 		}
 	} else if export.Contract.Kind != EventKind {
-		if framevalue.IsNil(export.Value) {
+		if export.Value == nil {
 			return nil, fmt.Errorf("%w: nil actual export", frame.ErrContractMismatch)
 		}
 		if types.value == nil {

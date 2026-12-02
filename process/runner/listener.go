@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 
 	"github.com/Tangerg/frame"
-	framevalue "github.com/Tangerg/frame/value"
 )
 
 // Publication and removal share the Server's directory authority. The socket
@@ -95,7 +94,7 @@ func (s *Server) Listen(socket string) (net.Listener, error) {
 
 func (s *Server) admitServe(ctx context.Context, listener net.Listener) (context.Context, *controlListener, error) {
 	owned, ok := listener.(*controlListener)
-	if framevalue.IsNil(ctx) || !ok || owned == nil || owned.owner != s {
+	if !ok || owned == nil || owned.owner != s {
 		return nil, nil, frame.ErrInvalid
 	}
 	s.mu.Lock()

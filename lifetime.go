@@ -4,8 +4,6 @@ import (
 	"context"
 	"sync"
 	"weak"
-
-	framevalue "github.com/Tangerg/frame/value"
 )
 
 type LifetimeLimits struct {
@@ -58,9 +56,6 @@ func NewLifetime(parent context.Context) Lifetime {
 // Limits count resources until their original release is proved, including
 // resources whose cleanup returned without a release conclusion.
 func NewLifetimeWithLimits(parent context.Context, limits LifetimeLimits) (Lifetime, error) {
-	if framevalue.IsNil(parent) {
-		return Lifetime{}, ErrInvalid
-	}
 	var err error
 	if limits.MaxWork, err = ResolveLimit("lifetime work", limits.MaxWork, defaultLifetimeWork); err != nil {
 		return Lifetime{}, err

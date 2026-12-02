@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/Tangerg/frame"
-	framevalue "github.com/Tangerg/frame/value"
 )
 
 // Slots bind an author's language type to the same declaration inspected by the host.
@@ -44,18 +43,14 @@ type OutputSlot interface{ exportDeclaration() ExportDeclaration }
 func Imports(slots ...ImportSlot) []ImportDeclaration {
 	out := make([]ImportDeclaration, len(slots))
 	for i, s := range slots {
-		if !framevalue.IsNil(s) {
-			out[i] = s.importDeclaration()
-		}
+		out[i] = s.importDeclaration()
 	}
 	return out
 }
 func Exports(slots ...OutputSlot) []ExportDeclaration {
 	out := make([]ExportDeclaration, len(slots))
 	for i, s := range slots {
-		if !framevalue.IsNil(s) {
-			out[i] = s.exportDeclaration()
-		}
+		out[i] = s.exportDeclaration()
 	}
 	return out
 }

@@ -6,7 +6,6 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/value"
 )
 
 // Connect opens one authenticated channel for the original Setup. The opener
@@ -48,9 +47,6 @@ func Connect(ctx context.Context, setup framehost.Setup, maxFrameBytes int, open
 	channel, err := open(ctx)
 	if err != nil {
 		return nil, err
-	}
-	if value.IsNil(channel) {
-		return nil, frame.ErrInvalid
 	}
 	exports, err := connection.Connect(ctx, channel)
 	if err != nil {

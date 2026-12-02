@@ -5,7 +5,6 @@ import (
 	"sync"
 
 	"github.com/Tangerg/frame"
-	framevalue "github.com/Tangerg/frame/value"
 )
 
 type retirementState uint8
@@ -209,7 +208,7 @@ func (u *useBorrow) retire(diagnostic error) {
 }
 
 func (u Use) Close(ctx context.Context) (frame.CloseOutcome, error) {
-	if framevalue.IsNil(ctx) || u.borrow == nil {
+	if u.borrow == nil {
 		return frame.CloseOutcome{}, frame.ErrInvalid
 	}
 	borrow := u.borrow
@@ -234,7 +233,7 @@ func (u *useBorrow) close(ctx context.Context, observed *releaseFailure) (frame.
 // WaitRetired joins the original exit, including stable execution-protection
 // settlement and removal of Host references. It never starts a second cleanup.
 func (u Use) WaitRetired(ctx context.Context) (frame.CloseOutcome, error) {
-	if framevalue.IsNil(ctx) || u.borrow == nil {
+	if u.borrow == nil {
 		return frame.CloseOutcome{}, frame.ErrInvalid
 	}
 	borrow := u.borrow

@@ -152,9 +152,6 @@ func (s *storeAuthority) notifyLocked() {
 // The Store owns shutdown independently of every caller waiting for it. A
 // cancelled wait must not strand the original directory lock after leases exit.
 func (s *storeAuthority) Close(ctx context.Context) error {
-	if value.IsNil(ctx) {
-		return frame.ErrInvalid
-	}
 	if s == nil {
 		return nil
 	}

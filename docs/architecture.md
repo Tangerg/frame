@@ -223,9 +223,9 @@ React mounting composes this capability for its root instead of maintaining a
 partially initialized root or a parallel cleanup path. Binding and mount callbacks
 are captured once with their original receivers.
 
-Lifecycle wait boundaries reject missing contexts, including typed nils, before
-starting an exit or changing admission. A cancelled valid context abandons only
-its caller's wait; completed release evidence remains with the original owner.
+A cancelled context abandons only its caller's wait; completed release evidence
+remains with the original owner. Like the standard library, Frame requires a
+non-nil context and does not check for one.
 
 A portable contract retains its admitted `Capability` beside the immutable
 identity document. `NewPortableContract` captures the original model, and

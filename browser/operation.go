@@ -136,7 +136,7 @@ type receiptLookup struct {
 // Reserve receipt lookups alongside live operations before entering the single
 // SQLite connection. Concurrent observations of the same identity share a read.
 func (b *Bridge) operationLocked(ctx context.Context, id string) (*controlOperation, error) {
-	if value.IsNil(ctx) || !frame.ValidName(id) {
+	if !frame.ValidName(id) {
 		return nil, frame.ErrInvalid
 	}
 	for {

@@ -53,7 +53,7 @@ func Open(ctx context.Context, config Config) (_ *App, err error) {
 	if config.Database == "" || config.ContentDirectory == "" || config.DocumentsDirectory == "" {
 		return nil, errors.New("document: database, content and document directories are required")
 	}
-	if !value.IsNil(config.Publisher) && config.Publisher.Identity().Validate() != nil {
+	if config.Publisher != nil && config.Publisher.Identity().Validate() != nil {
 		return nil, frame.ErrInvalid
 	}
 	contracts, err := NewContracts()
@@ -79,10 +79,7 @@ func Open(ctx context.Context, config Config) (_ *App, err error) {
 		return nil, err
 	}
 	lifetime := frame.NewLifetime(context.Background())
-	a := &App{Store: store, Contracts: contracts, native: native, owner: owner, lifetime: lifetime, runs: make(map[string]*taskRun)}
-	if !value.IsNil(config.Publisher) {
-		a.publisher = config.Publisher
-	}
+	a := &App{Store: store, Contracts: contracts, native: native, owner: owner, lifetime: lifetime, publisher: config.Publisher, runs: make(map[string]*taskRun)}
 	host, err := framehost.New(context.Background(), framehost.Config{ReadAcceptedBinding: a.readQueuedBinding, Lifetime: lifetime, Authority: store, UseOwners: []framehost.UseOwner{owner}})
 	if err != nil {
 		return nil, err
@@ -344,9 +341,6 @@ func (a *App) ActivatePreview(ctx context.Context, credentials browser.Credentia
 }
 
 func (a *App) Close(ctx context.Context) error {
-	if value.IsNil(ctx) {
-		return frame.ErrInvalid
-	}
 	causes := a.lifetime.ObserveCloseCauses()
 	a.lifetime.BeginClose(frame.ErrClosed)
 	if err := a.settleTaskRuns(ctx); err != nil {

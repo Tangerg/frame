@@ -267,9 +267,6 @@ func (a *admissionState) RegisterUseOwner(owner UseOwner) error {
 func (a *admissionState) registerUseOwners(owners []UseOwner) error {
 	pending := make(map[string]registeredUseOwner, len(owners))
 	for _, owner := range owners {
-		if framevalue.IsNil(owner) {
-			return frame.ErrInvalid
-		}
 		id := owner.ID()
 		if !frame.ValidName(id) {
 			return frame.ErrInvalid

@@ -8,7 +8,6 @@ import (
 	"slices"
 
 	"github.com/Tangerg/frame"
-	framevalue "github.com/Tangerg/frame/value"
 )
 
 type InstanceState string
@@ -419,9 +418,6 @@ func (h *hostState) RetireInstance(ctx context.Context, id string) error {
 // WaitInstanceRetired joins exactly the original instance and does not wait for
 // other Units or later generations of the same installation.
 func (h *hostState) WaitInstanceRetired(ctx context.Context, id string) error {
-	if framevalue.IsNil(ctx) {
-		return frame.ErrInvalid
-	}
 	h.mu.Lock()
 	instance := h.allInstances[id]
 	h.mu.Unlock()
@@ -432,9 +428,6 @@ func (h *hostState) WaitInstanceRetired(ctx context.Context, id string) error {
 }
 
 func (h *hostState) WaitRetired(ctx context.Context, id InstallationID) error {
-	if framevalue.IsNil(ctx) {
-		return frame.ErrInvalid
-	}
 	h.mu.Lock()
 	var instances []*unitInstance
 	for _, instance := range h.allInstances {

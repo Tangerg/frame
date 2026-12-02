@@ -12,7 +12,6 @@ import (
 	"github.com/Tangerg/frame/distribution"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/process"
-	"github.com/Tangerg/frame/value"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
 
@@ -66,7 +65,7 @@ func NewHTTP(config HTTPConfig) (*HTTPDriver, error) {
 	if err := process.ValidateFrameLimit(config.MaxFrameBytes); err != nil {
 		return nil, err
 	}
-	if config.PrepareTimeout <= 0 || value.IsNil(config.Protocol) {
+	if config.PrepareTimeout <= 0 || config.Protocol == nil {
 		return nil, fmt.Errorf("%w: mcp http requires a protocol and preparation timeout", frame.ErrInvalid)
 	}
 	d := &HTTPDriver{protocol: config.Protocol, targets: make(map[framehost.UnitRef]httpTarget, len(config.Targets)), maximum: config.MaxFrameBytes, timeout: config.PrepareTimeout}
@@ -109,7 +108,7 @@ func (d *HTTPDriver) ValidateArchiveUnit(ref framehost.UnitRef, unit distributio
 }
 
 func (d *HTTPDriver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-	if value.IsNil(ctx) || !setup.Valid() {
+	if !setup.Valid() {
 		return nil, frame.ErrInvalid
 	}
 	if setup.Unit().Profile != d.Profile() {

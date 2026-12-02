@@ -43,22 +43,6 @@ func TestCancellationPreservesCategoryAndCauseWithoutDiagnostics(t *testing.T) {
 	if frame.ContextError(t.Context()) != nil {
 		t.Fatal("active context reported cancellation")
 	}
-	var missing context.Context
-	if !errors.Is(frame.ContextError(missing), frame.ErrInvalid) {
-		t.Fatal("nil context was admitted")
-	}
-}
-
-type absentContext struct{ context.Context }
-
-func TestContextErrorRejectsTypedNilBeforeCallingItsMethods(t *testing.T) {
-	var missing *absentContext
-	if err := frame.ContextError(missing); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("typed nil context admitted: %v", err)
-	}
-	if _, err := frame.NewLifetimeWithLimits(missing, frame.LifetimeLimits{}); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("typed nil parent admitted: %v", err)
-	}
 }
 
 func TestContextErrorWithoutCustomCauseIsTheCategoryAlone(t *testing.T) {

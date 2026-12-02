@@ -12,39 +12,6 @@ import (
 	"github.com/Tangerg/frame"
 )
 
-func TestLifetimeWaitersRejectMissingContexts(t *testing.T) {
-	for _, held := range []bool{false, true} {
-		owner := frame.NewLifetime(context.Background())
-		t.Cleanup(func() {
-			if _, err := owner.Close(context.Background()); err != nil {
-				t.Error(err)
-			}
-		})
-		if held {
-			hold, err := owner.Hold()
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer hold.Finish()
-		}
-		exit := owner.BeginClose(frame.ErrClosed)
-		for _, wait := range []struct {
-			name string
-			call func(context.Context) error
-		}{
-			{"holds", owner.AwaitUnheld},
-			{"settlement", func(ctx context.Context) error { _, err := exit.Wait(ctx); return err }},
-			{"release", func(ctx context.Context) error { _, err := exit.WaitReleased(ctx); return err }},
-		} {
-			for _, ctx := range []context.Context{nil, (*absentContext)(nil)} {
-				if err := wait.call(ctx); !errors.Is(err, frame.ErrInvalid) {
-					t.Errorf("%s wait admitted missing context (held=%t): %v", wait.name, held, err)
-				}
-			}
-		}
-	}
-}
-
 func TestLifetimeCloseKeepsOriginalCancellation(t *testing.T) {
 	previous := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(previous)
@@ -167,21 +134,6 @@ func TestCompletedReleaseWinsOverWaitCancellation(t *testing.T) {
 	for _, wait := range []func(context.Context) (frame.CloseOutcome, error){exit.Wait, exit.WaitReleased} {
 		if outcome, err := wait(ctx); err != nil || !outcome.Released {
 			t.Fatalf("wait cancellation replaced original release evidence: %+v, %v", outcome, err)
-		}
-	}
-}
-
-func TestLifetimeRejectsAnInvalidCloseBeforeStartingExit(t *testing.T) {
-	for _, ctx := range []context.Context{nil, (*absentContext)(nil)} {
-		owner := frame.NewLifetime(context.Background())
-		if _, err := owner.Close(ctx); !errors.Is(err, frame.ErrInvalid) {
-			t.Errorf("invalid close admitted: %v", err)
-		}
-		if owner.IsClosing() {
-			t.Error("invalid wait context started the original exit")
-		}
-		if _, err := owner.Close(context.Background()); err != nil {
-			t.Fatal(err)
 		}
 	}
 }

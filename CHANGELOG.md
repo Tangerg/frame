@@ -23,6 +23,9 @@
   defends against `runtime.Goexit` or against error methods that panic.
   `frame.InvokeCallback` runs the callback on the caller's goroutine, and
   resource close states other than `released` simply leave the resource pending.
+- **Breaking.** `value.IsNil` is removed. Frame no longer inspects contexts or
+  collaborators for typed nils: a nil context is a caller error, as in the
+  standard library, and required collaborators are checked with `== nil`.
 
 ## v0.8.1 — 2026-12-02
 

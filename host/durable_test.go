@@ -71,7 +71,6 @@ func TestHostRejectsUnissuedAuthorityBeforeDriverCallbacks(t *testing.T) {
 	}{
 		{"unissued admission", framehost.Admission{}},
 		{"unissued store", sqlite.Store{}},
-		{"typed nil durable", (*durableDouble)(nil)},
 		{"durable without epoch", zeroEpochDurable{protectionAuthority(acceptedProtection{}).(durableDouble)}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

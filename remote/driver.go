@@ -14,7 +14,6 @@ import (
 	"github.com/Tangerg/frame/distribution"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/process"
-	"github.com/Tangerg/frame/value"
 )
 
 const Profile framehost.Profile = "remote-tls"
@@ -111,7 +110,7 @@ func (d *Driver) ValidateArchiveUnit(ref framehost.UnitRef, unit distribution.Un
 }
 
 func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-	if d == nil || value.IsNil(ctx) || !setup.Valid() {
+	if d == nil || !setup.Valid() {
 		return nil, frame.ErrInvalid
 	}
 	if setup.Unit().Profile != Profile {

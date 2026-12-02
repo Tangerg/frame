@@ -5,7 +5,6 @@ import (
 	"sync"
 
 	"github.com/Tangerg/frame"
-	framevalue "github.com/Tangerg/frame/value"
 )
 
 // Access borrows every selected member under one admitted work interval.
@@ -179,7 +178,7 @@ func exportValue[V any](use *useBorrow, source ExportRef) (V, bool) {
 // WithUse acquires plan for one callback under a private owner, then closes
 // that Use and reports its retirement with the callback's result.
 func (h *hostState) WithUse(ctx context.Context, grant ScopeGrant, plan BindingPlan, call func(Use) error) (err error) {
-	if framevalue.IsNil(ctx) || h == nil || !plan.Valid() || call == nil {
+	if h == nil || !plan.Valid() || call == nil {
 		return frame.ErrInvalid
 	}
 	owner := frame.NewLifetime(context.WithoutCancel(ctx))

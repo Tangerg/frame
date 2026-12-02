@@ -82,10 +82,7 @@ func NewServer(config ServerConfig) (*Server, error) {
 // returning joins its accepted handlers but does not stop the listener, another
 // session, or business work owned outside that Lifetime.
 func (s *Server) Serve(ctx context.Context, connection net.Conn, unit process.Unit) error {
-	if value.IsNil(connection) {
-		return frame.ErrInvalid
-	}
-	if s == nil || s.tls == nil || value.IsNil(ctx) {
+	if s == nil || s.tls == nil {
 		return errors.Join(frame.ErrInvalid, connection.Close())
 	}
 	secured := channel{tls.Server(connection, s.tls)}
@@ -112,7 +109,7 @@ func (c channel) Close() error {
 
 func captureIdentity(identity tls.Certificate) (tls.Certificate, error) {
 	signer, ok := identity.PrivateKey.(crypto.Signer)
-	if len(identity.Certificate) == 0 || !ok || value.IsNil(signer) {
+	if len(identity.Certificate) == 0 || !ok {
 		return tls.Certificate{}, fmt.Errorf("%w: remote identity requires a certificate and signer", frame.ErrInvalid)
 	}
 	identity.Certificate = slices.Clone(identity.Certificate)

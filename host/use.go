@@ -10,7 +10,6 @@ import (
 	"slices"
 
 	"github.com/Tangerg/frame"
-	framevalue "github.com/Tangerg/frame/value"
 )
 
 type UseConfig struct {
@@ -164,7 +163,7 @@ func (h *hostState) validateUseLocked(use *useBorrow) error {
 }
 
 func (h *hostState) Acquire(ctx context.Context, plan BindingPlan, config UseConfig) (Use, error) {
-	if framevalue.IsNil(ctx) || !plan.Valid() {
+	if !plan.Valid() {
 		return Use{}, frame.ErrInvalid
 	}
 	config, err := h.useConfig(config)
@@ -191,7 +190,7 @@ func (h *hostState) AcquireChild(ctx context.Context, parent Use, plan BindingPl
 // AcquireRecord restores the original owner's committed graph without rerunning
 // selection. A serialized plan snapshot alone cannot authorize this path.
 func (h *hostState) AcquireRecord(ctx context.Context, recordID string, config UseConfig) (Use, error) {
-	if framevalue.IsNil(ctx) || h.readAcceptedBinding == nil || !frame.ValidName(recordID) {
+	if h.readAcceptedBinding == nil || !frame.ValidName(recordID) {
 		return Use{}, frame.ErrInvalid
 	}
 	config, err := h.useConfig(config)
@@ -202,9 +201,6 @@ func (h *hostState) AcquireRecord(ctx context.Context, recordID string, config U
 }
 
 func (h *hostState) AcquireUnit(ctx context.Context, root UnitRef, config UseConfig) (Use, error) {
-	if framevalue.IsNil(ctx) {
-		return Use{}, frame.ErrInvalid
-	}
 	config, err := h.useConfig(config)
 	if err != nil {
 		return Use{}, err

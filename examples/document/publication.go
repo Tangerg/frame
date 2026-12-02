@@ -66,7 +66,7 @@ func (s *PublicationStore) Identity() value.Digest { return s.identity }
 func (s *PublicationStore) Close() error { return s.root.Close() }
 
 func (s *PublicationStore) Publish(ctx context.Context, id value.Digest, content io.Reader) (_ PublicationReceipt, err error) {
-	if id.Validate() != nil || value.IsNil(content) {
+	if id.Validate() != nil {
 		return PublicationReceipt{}, frame.ErrInvalid
 	}
 	staged := ".publishing-" + rand.Text()

@@ -12,7 +12,6 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
-	framevalue "github.com/Tangerg/frame/value"
 )
 
 // Unit's contracts are published by the author before a host supplies any grants.
@@ -217,7 +216,7 @@ func (s *server) prepare(ctx context.Context, raw jsontext.Value) (jsontext.Valu
 		bound := make(map[string]boundService, len(p.Exports))
 		for name, contract := range s.unit.Exports {
 			svc := p.Exports[name]
-			if framevalue.IsNil(svc) {
+			if svc == nil {
 				return mismatch()
 			}
 			bound[name] = boundService{contract, svc}
@@ -232,10 +231,7 @@ func (s *server) prepare(ctx context.Context, raw jsontext.Value) (jsontext.Valu
 
 // Serve owns the duplex channel until disconnection and joins accepted plugin work.
 func Serve(ctx context.Context, channel io.ReadWriteCloser, unit Unit) error {
-	if framevalue.IsNil(channel) {
-		return frame.ErrInvalid
-	}
-	if framevalue.IsNil(ctx) || unit.ID.Validate() != nil || unit.Prepare == nil {
+	if unit.ID.Validate() != nil || unit.Prepare == nil {
 		return errors.Join(frame.ErrInvalid, channel.Close())
 	}
 	unit.Imports = maps.Clone(unit.Imports)

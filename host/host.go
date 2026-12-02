@@ -8,7 +8,6 @@ import (
 	"sync"
 
 	"github.com/Tangerg/frame"
-	framevalue "github.com/Tangerg/frame/value"
 )
 
 // AcceptedBindingReader reads a currently authorized business record under
@@ -156,7 +155,7 @@ func (c Config) authority() (Admission, Durable, error) {
 	if c.Authority == nil {
 		return NewAdmission(), nil, nil
 	}
-	if framevalue.IsNil(c.Authority) || !c.Authority.Admission().Valid() {
+	if !c.Authority.Admission().Valid() {
 		return Admission{}, nil, fmt.Errorf("%w: authority requires an issued admission", frame.ErrInvalid)
 	}
 	durable, persistent := c.Authority.(Durable)
@@ -169,9 +168,6 @@ func (c Config) authority() (Admission, Durable, error) {
 func (h *hostState) Admission() Admission { return h.admission }
 
 func (h *hostState) RegisterDriver(driver Driver) error {
-	if framevalue.IsNil(driver) {
-		return frame.ErrInvalid
-	}
 	profile := driver.Profile()
 	if err := profile.Validate(); err != nil {
 		return err
@@ -248,7 +244,7 @@ func (h *hostState) Observations() []InstanceObservation {
 }
 
 func (h *hostState) Close(ctx context.Context) (frame.CloseOutcome, error) {
-	if h == nil || framevalue.IsNil(ctx) {
+	if h == nil {
 		return frame.CloseOutcome{}, frame.ErrInvalid
 	}
 	type releaseRetry struct {

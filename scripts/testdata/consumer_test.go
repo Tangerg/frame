@@ -35,7 +35,6 @@ var _ func(*browser.Bridge, context.Context, string, string, framehost.BindingPl
 var _ func(frame.Lifetime, error) frame.Close = frame.Lifetime.BeginClose
 var _ func(*frame.CloseCauses, ...error) error = (*frame.CloseCauses).Join
 var _ func(context.Context) error = frame.ContextError
-var _ func(any) bool = value.IsNil
 var _ interface{ Validate() error } = runner.AttemptRef{}
 var _ interface{ Validate() error } = runner.ExitReceipt{}
 var _ error = runner.ErrUnavailable
@@ -62,21 +61,13 @@ func TestCallingEvidence(t *testing.T) {
 		t.Fatal("calling refusal lost conflict identity")
 	}
 }
-func TestContextAndValueBoundaries(t *testing.T) {
+func TestContextErrorKeepsItsCause(t *testing.T) {
 	cause := errors.New("original cancellation")
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(cause)
 	failure := frame.ContextError(ctx)
 	if !errors.Is(failure, context.Canceled) || !errors.Is(failure, cause) {
 		t.Fatalf("cancellation facts changed: %v", failure)
-	}
-	var missing context.Context
-	if !errors.Is(frame.ContextError(missing), frame.ErrInvalid) {
-		t.Fatal("nil context admitted")
-	}
-	var absent *int
-	if !value.IsNil(absent) || value.IsNil(new(int)) {
-		t.Fatal("typed nil admission changed")
 	}
 }
 func TestStringEnumProjection(t *testing.T) {

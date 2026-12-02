@@ -89,9 +89,6 @@ type queryService struct {
 }
 
 func (s *queryService) Invoke(ctx context.Context, invocation frame.Invocation) (value.JSON, error) {
-	if value.IsNil(ctx) {
-		return value.JSON{}, frame.ErrInvalid
-	}
 	member, found := s.members[invocation.Member()]
 	if !found {
 		return value.JSON{}, frame.ErrContractMismatch

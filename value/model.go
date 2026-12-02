@@ -168,7 +168,7 @@ func encodingModel(target reflect.Type) (model reflect.Type, err error) {
 		}
 	}()
 	modelValue := reflect.Zero(target).Interface().(schemaModeler).JSONSchemaModel()
-	if IsNil(modelValue) {
+	if modelValue == nil {
 		return nil, fmt.Errorf("value: encoding model for %s must be a non-nil value", target)
 	}
 	return reflect.TypeOf(modelValue), nil

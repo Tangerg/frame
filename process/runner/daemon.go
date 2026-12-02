@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame"
-	framevalue "github.com/Tangerg/frame/value"
 )
 
 // DaemonConfig identifies a separately packaged runner executable and its
@@ -194,9 +193,6 @@ func (d *Daemon) ProveAbsent(ctx context.Context, request AttemptRef) (AbsencePr
 // A later call advances the same shutdown if the daemon retained an unconfirmed
 // release; cancellation abandons only this caller's wait.
 func (d *Daemon) Close(ctx context.Context) error {
-	if framevalue.IsNil(ctx) {
-		return frame.ErrInvalid
-	}
 	d.mu.Lock()
 	d.closing = true
 	started := d.started

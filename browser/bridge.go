@@ -10,7 +10,6 @@ import (
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/sqlite"
-	framevalue "github.com/Tangerg/frame/value"
 )
 
 type ModuleSource interface {
@@ -86,10 +85,7 @@ type browserRoute struct {
 }
 
 func NewBridge(ctx context.Context, config BridgeConfig) (*Bridge, error) {
-	if !config.Host.Valid() || framevalue.IsNil(config.Source) || config.Host.Durable() != framehost.Durable(config.Store) {
-		return nil, frame.ErrInvalid
-	}
-	if config.Remote != nil && framevalue.IsNil(config.Remote) {
+	if !config.Host.Valid() || config.Source == nil || config.Host.Durable() != framehost.Durable(config.Store) {
 		return nil, frame.ErrInvalid
 	}
 	var err error

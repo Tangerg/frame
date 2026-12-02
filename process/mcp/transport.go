@@ -12,7 +12,6 @@ import (
 	"sync"
 
 	"github.com/Tangerg/frame"
-	framevalue "github.com/Tangerg/frame/value"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
 
@@ -49,8 +48,8 @@ func (a *streamAttachment) take() io.ReadWriteCloser {
 // NewTransport binds the attached channel to the frame budget the driver passed
 // to [process.Protocol.Prepare].
 func NewTransport(channel io.ReadWriteCloser, maxFrameBytes int) (*Transport, error) {
-	if framevalue.IsNil(channel) || maxFrameBytes <= 0 {
-		return nil, fmt.Errorf("%w: transport requires an attached channel and a positive frame budget", frame.ErrInvalid)
+	if maxFrameBytes <= 0 {
+		return nil, fmt.Errorf("%w: transport requires a positive frame budget", frame.ErrInvalid)
 	}
 	return &Transport{attachment: &streamAttachment{channel: channel, maximum: maxFrameBytes}}, nil
 }

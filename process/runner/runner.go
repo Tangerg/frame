@@ -464,9 +464,6 @@ func (s *Server) CloseAttempt(ctx context.Context, ref AttemptRef) (Observation,
 	if err := ref.Validate(); err != nil {
 		return Observation{}, err
 	}
-	if framevalue.IsNil(ctx) {
-		return Observation{}, frame.ErrInvalid
-	}
 	s.mu.Lock()
 	observation, err := s.inspect(ref.AttemptID)
 	if err != nil {

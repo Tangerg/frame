@@ -26,29 +26,6 @@ type testMetadata struct {
 }
 type testModules struct{}
 
-type missingRealmContext struct{ context.Context }
-
-func TestRealmRejectsMissingSealContextBeforeFencing(t *testing.T) {
-	e := openBridge(t, filepath.Join(t.TempDir(), "frame.db"), true)
-	credentials, err := e.bridge.OpenRealm(e.ctx, "original", "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := e.bridge.SealRealm((*missingRealmContext)(nil), credentials.Token); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("missing wait context admitted: %v", err)
-	}
-	request := snapshotRequest(e.first.Ref().Name)
-	if _, err := e.bridge.Snapshot((*missingRealmContext)(nil), credentials.Token, request); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("missing snapshot context admitted: %v", err)
-	}
-	if _, err := e.bridge.Snapshot(e.ctx, credentials.Token, request); err != nil {
-		t.Fatalf("invalid context fenced the original realm: %v", err)
-	}
-	if err := e.bridge.CloseSnapshot(e.ctx, credentials.Token, request.OperationID); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func (testModules) Module(context.Context, framehost.UnitBinding) (browser.Artifact, error) {
 	return browser.Artifact{Path: "/plugins/test.js", Digest: value.Hash([]byte("test-module"))}, nil
 }

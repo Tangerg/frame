@@ -67,7 +67,7 @@ func (r *contractRegistry) matches(definition *declaration) bool {
 func (h *hostState) Register(declarations ...Declaration) error {
 	definitions := make([]*declaration, 0, len(declarations))
 	for _, token := range declarations {
-		if framevalue.IsNil(token) || token.definition() == nil {
+		if token.definition() == nil {
 			return frame.ErrInvalid
 		}
 		definitions = append(definitions, token.definition())

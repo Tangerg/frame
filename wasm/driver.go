@@ -10,7 +10,6 @@ import (
 	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/distribution"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/value"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 )
@@ -86,7 +85,7 @@ func (d *Driver) validateDeclaration(unit framehost.UnitDeclaration) error {
 }
 
 func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-	if value.IsNil(ctx) || !setup.Valid() {
+	if !setup.Valid() {
 		return nil, frame.ErrInvalid
 	}
 	unit := setup.Unit()

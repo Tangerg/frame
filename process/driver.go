@@ -91,7 +91,7 @@ type execution struct {
 }
 
 func New(config Config) (*Driver, error) {
-	if framevalue.IsNil(config.Runner) || !config.Store.Valid() || framevalue.IsNil(config.Source) || config.CloseTimeout <= 0 || config.MaxFrameBytes <= 0 {
+	if config.Runner == nil || !config.Store.Valid() || config.Source == nil || config.CloseTimeout <= 0 || config.MaxFrameBytes <= 0 {
 		return nil, fmt.Errorf("%w: process driver requires runner, store, source and explicit limits", frame.ErrInvalid)
 	}
 	if config.Protocol == nil {
@@ -101,7 +101,7 @@ func New(config Config) (*Driver, error) {
 		}
 		config.Protocol = local
 	}
-	if framevalue.IsNil(config.Protocol) {
+	if config.Protocol == nil {
 		return nil, fmt.Errorf("%w: missing process protocol", frame.ErrInvalid)
 	}
 	name := config.Protocol.Profile()
@@ -136,7 +136,7 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 	if err != nil {
 		return nil, err
 	}
-	if framevalue.IsNil(connection) {
+	if connection == nil {
 		return nil, fmt.Errorf("%w: missing protocol connection", frame.ErrInvalid)
 	}
 	realm, err := d.currentRunner(ctx, setup.Epoch())

@@ -18,24 +18,6 @@ func ownerConfig(directory string) Config {
 	return Config{Directory: directory, Admission: framehost.NewAdmission(), Trust: func(context.Context, Source, Release) error { return nil }, Retained: func(context.Context, framevalue.Digest) (bool, error) { return false, nil }}
 }
 
-type missingCloseContext struct{ context.Context }
-
-func TestStoreRejectsMissingCloseContextBeforeDraining(t *testing.T) {
-	_, _, archive, _ := packageFixture(t)
-	store := storeFixture(t, nil)
-	release := installArchive(t, store, archive)
-	if err := store.Close((*missingCloseContext)(nil)); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("missing wait context admitted: %v", err)
-	}
-	lease, err := store.Acquire(t.Context(), release.Digest)
-	if err != nil {
-		t.Fatalf("invalid close drained the store: %v", err)
-	}
-	if err := lease.Close(); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func closeStore(t *testing.T, store Store) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

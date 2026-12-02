@@ -188,13 +188,11 @@ func TestTypeScriptProjectionUsesTheCustomCodecsEncodingModel(t *testing.T) {
 }
 
 type nilWireModel struct{ modeledWireCode }
-type nilSliceWireModel struct{ modeledWireCode }
 type recursiveWireModel struct{ modeledWireCode }
 type panickingWireModel struct{ modeledWireCode }
 type numericWireEnum int
 
 func (nilWireModel) JSONSchemaModel() any        { return nil }
-func (nilSliceWireModel) JSONSchemaModel() any   { return []string(nil) }
 func (recursiveWireModel) JSONSchemaModel() any  { return recursiveWireModel{} }
 func (panickingWireModel) JSONSchemaModel() any  { panic(errWireModel) }
 func (numericWireEnum) JSONSchemaEnum() []string { return []string{"one"} }
@@ -204,7 +202,6 @@ var errWireModel = errors.New("wire model failed")
 func TestTypeScriptProjectionRejectsInvalidModelsWithoutPublishing(t *testing.T) {
 	for _, root := range []reflect.Type{
 		reflect.TypeFor[nilWireModel](),
-		reflect.TypeFor[nilSliceWireModel](),
 		reflect.TypeFor[recursiveWireModel](),
 		reflect.TypeFor[panickingWireModel](),
 		reflect.TypeFor[numericWireEnum](),

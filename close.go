@@ -7,8 +7,6 @@ import (
 	"sync/atomic"
 	"unicode/utf8"
 	"weak"
-
-	framevalue "github.com/Tangerg/frame/value"
 )
 
 const (
@@ -258,7 +256,7 @@ func (c *closeOperation) ReleaseProof() (ReleaseProof, error) {
 // to an explicit CloseCauses observation, so retaining this terminal operation
 // cannot retain arbitrary plugin objects through an error chain.
 func (c *closeOperation) Wait(ctx context.Context) (CloseOutcome, error) {
-	if c == nil || framevalue.IsNil(ctx) {
+	if c == nil {
 		return CloseOutcome{}, ErrInvalid
 	}
 	for {
@@ -285,7 +283,7 @@ func (c *closeOperation) Wait(ctx context.Context) (CloseOutcome, error) {
 }
 
 func (c *closeOperation) WaitReleased(ctx context.Context) (CloseOutcome, error) {
-	if c == nil || framevalue.IsNil(ctx) {
+	if c == nil {
 		return CloseOutcome{}, ErrInvalid
 	}
 	for {
@@ -310,7 +308,7 @@ func (c *closeOperation) WaitReleased(ctx context.Context) (CloseOutcome, error)
 }
 
 func (l *lifetimeRecord) Close(ctx context.Context) (CloseOutcome, error) {
-	if l == nil || framevalue.IsNil(ctx) {
+	if l == nil {
 		return CloseOutcome{}, ErrInvalid
 	}
 	causes := l.ObserveCloseCauses()

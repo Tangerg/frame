@@ -10,22 +10,7 @@ import (
 	"github.com/Tangerg/frame/value"
 )
 
-type missingHostContext struct{ context.Context }
-
-func TestHostWaitersRejectMissingContexts(t *testing.T) {
-	host, err := framehost.New(t.Context(), framehost.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer host.Close(context.Background())
-	for _, ctx := range []context.Context{nil, (*missingHostContext)(nil)} {
-		if err := host.WaitRetired(ctx, "installation"); !errors.Is(err, frame.ErrInvalid) {
-			t.Errorf("retirement wait admitted missing context: %v", err)
-		}
-		if err := host.WaitInstanceRetired(ctx, "instance"); !errors.Is(err, frame.ErrInvalid) {
-			t.Errorf("instance wait admitted missing context: %v", err)
-		}
-	}
+func TestUnissuedHostRefusesClose(t *testing.T) {
 	if _, err := (framehost.Host{}).Close(t.Context()); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("unissued Host admitted close: %v", err)
 	}
@@ -100,12 +85,6 @@ func TestHostCapturesTheIssuedApplicationLifetime(t *testing.T) {
 	owner = frame.Lifetime{}
 	if owner.Valid() {
 		t.Fatal("replacement handle stayed issued")
-	}
-	if _, err := host.Close((*missingHostContext)(nil)); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("missing wait context admitted: %v", err)
-	}
-	if original.IsClosing() {
-		t.Fatal("invalid close advanced the original Host lifetime")
 	}
 	if outcome, err := host.Close(t.Context()); err != nil || !outcome.Released {
 		t.Fatal(outcome, err)

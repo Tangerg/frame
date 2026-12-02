@@ -1,6 +1,7 @@
 package contractgen
 
 import (
+	"bytes"
 	json "encoding/json/v2"
 	"errors"
 	"go/parser"
@@ -10,7 +11,43 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame"
+	framevalue "github.com/Tangerg/frame/value"
 )
+
+func TestGenerateAdmitsTheCompleteSourceBeforeCallingItsDecoder(t *testing.T) {
+	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
+	if err != nil {
+		t.Fatal(err)
+	}
+	descriptor, err := featureDescriptor(method.Descriptor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	maximum := framevalue.PortableLimits().MaxDescriptorBytes
+	atLimit := append(descriptor, bytes.Repeat([]byte(" "), maximum-len(descriptor))...)
+	for _, excess := range []int{0, 2} {
+		path := filepath.Join(t.TempDir(), "source.json")
+		data := append(bytes.Clone(atLimit), bytes.Repeat([]byte(" "), excess)...)
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		decoded := false
+		err := Generate(GenerateConfig{Source: path, Decode: func(input []byte) (Publication, error) {
+			decoded = true
+			if !bytes.Equal(input, data) {
+				t.Errorf("decoder received %d of %d source bytes", len(input), len(data))
+			}
+			return portablePublication(input)
+		}})
+		if excess == 0 {
+			if err != nil || !decoded {
+				t.Fatalf("descriptor at its limit: decoded=%t, err=%v", decoded, err)
+			}
+		} else if decoded || !errors.Is(err, ErrInvalid) || !errors.Is(err, framevalue.ErrLimit) {
+			t.Fatalf("over-limit descriptor: decoded=%t, err=%v", decoded, err)
+		}
+	}
+}
 
 func TestInvalidGoOutputPreservesEveryDestination(t *testing.T) {
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})

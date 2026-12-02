@@ -30,7 +30,8 @@ unavailable destination. A Go package name must be a non-blank identifier.
 
 A host can supply `GenerateConfig.Decode` to return a `Publication`. The
 service supplies method shapes. The host supplies the published descriptor,
-identity and metadata. All outputs use the same staging and alias checks.
+identity and metadata. Both decoders receive a complete source within the
+portable descriptor byte limit. All outputs use the same staging and alias checks.
 Generated type names use Scope's declaration provenance while schema references
 and contract identities retain their published keys.
 

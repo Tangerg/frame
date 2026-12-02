@@ -6,11 +6,11 @@ package contractgen
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 
 	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/internal/localfile"
 	framevalue "github.com/Tangerg/frame/value"
 )
@@ -134,7 +134,11 @@ func readDescriptor(source string) ([]byte, os.FileInfo, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	data, err := io.ReadAll(io.LimitReader(reader, int64(framevalue.PortableLimits().MaxDescriptorBytes)+1))
+	maximum := framevalue.PortableLimits().MaxDescriptorBytes
+	data, err := boundedio.ReadAll(reader, int64(maximum))
+	if err == boundedio.ErrTooLarge {
+		return nil, nil, fmt.Errorf("%w: capability: %w", ErrInvalid, framevalue.NewLimitError("descriptor bytes", maximum))
+	}
 	return data, file, err
 }
 

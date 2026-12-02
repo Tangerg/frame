@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Breaking.** Contract generation applies the portable descriptor byte limit
+  before invoking a custom decoder.
 - `select` freezes every child of decoded metadata, including children of an
   object the decoder already froze.
 - **Breaking.** The browser SDK admits each import kind once.

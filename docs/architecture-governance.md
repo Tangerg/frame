@@ -163,7 +163,7 @@ coupling and postpone the same failure.
 | A05 | Decision needed | SQLite hashes the original DDL. The v0.8 schema changed identity during the preceding cleanup. Choose supported upgrade versions and a data/evidence migration policy before changing reopen behavior. |
 | A06 | Decision needed | Python ordinary handlers propagate interpreter exit while stream delivery converts it to an unknown result. Decide the fatal-callback contract before changing process-visible behavior. |
 | A07 | Complete | Remove the bridge's dependency on capability publication and retain the Go projection APIs. Verify exact generated files and independent consumers. |
-| A08 | Decision needed | A custom `contractgen.GenerateConfig.Decode` receives a capped prefix of oversized input. Define whether host-owned descriptors share the portable byte limit before changing accepted inputs or callback behavior. |
+| A08 | Complete | Admit a complete bounded source before any contract decoder runs. Both descriptor dialects share the portable input limit. |
 | A09 | Complete | Separate remote fixture lifetime from per-operation waits and exercise the full remote race suite. |
 
 ## Verification log
@@ -189,8 +189,8 @@ coupling and postpone the same failure.
 - A07 passed the browser, contract publisher, document and generator command
   race suites. The browser dependency closure no longer contains
   `contractgen`, and `go generate ./...` produced byte-identical tracked files.
-- A08 reproduced prefix admission through a caller-supplied published-dialect
-  decoder.
+- A08 reproduced prefix delivery to a custom decoder. Boundary coverage
+  exercises an exact-limit source and refusal before decoding oversized input.
 - A09 traced the original 10-second Host expiry in the first full race run.
   With cleanup owning the fixture, the remote suite passed three race runs
   with its existing per-operation deadlines.

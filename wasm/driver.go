@@ -85,9 +85,6 @@ func (d *Driver) validateDeclaration(unit framehost.UnitDeclaration) error {
 }
 
 func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-	if !setup.Valid() {
-		return nil, frame.ErrInvalid
-	}
 	unit := setup.Unit()
 	if err := d.validateDeclaration(unit); err != nil {
 		return nil, err

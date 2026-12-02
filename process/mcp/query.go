@@ -28,9 +28,6 @@ type queryConnection struct {
 }
 
 func bindQueries(setup framehost.Setup, metadata process.ExportMetadata, maximum int, mapping queryMapping) (boundSession, error) {
-	if !setup.Valid() {
-		return nil, frame.ErrInvalid
-	}
 	if err := process.ValidateFrameLimit(maximum); err != nil {
 		return nil, err
 	}

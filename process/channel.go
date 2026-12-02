@@ -13,9 +13,6 @@ import (
 // aborts the transport and joins local handlers without waiting for proof from
 // the independently owned peer.
 func Connect(ctx context.Context, setup framehost.Setup, maxFrameBytes int, open func(context.Context) (io.ReadWriteCloser, error)) ([]framehost.ExportValue, error) {
-	if !setup.Valid() || open == nil {
-		return nil, frame.ErrInvalid
-	}
 	if err := ValidateFrameLimit(maxFrameBytes); err != nil {
 		return nil, err
 	}

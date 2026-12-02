@@ -110,9 +110,6 @@ func (d *Driver) ValidateArchiveUnit(ref framehost.UnitRef, unit distribution.Un
 }
 
 func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-	if d == nil || !setup.Valid() {
-		return nil, frame.ErrInvalid
-	}
 	if setup.Unit().Profile != Profile {
 		return nil, frame.ErrContractMismatch
 	}

@@ -129,9 +129,6 @@ func (s Setup) bind(value ExportValue) error {
 // opener transfers ownership only on success; on failure it owns its rollback.
 func AcquireResource[T any](setup Setup, name string, open func(context.Context) (T, error), closeResource func(T) error) (T, frame.ResourceHandle, error) {
 	var value T
-	if !setup.Valid() || open == nil || closeResource == nil {
-		return value, frame.ResourceHandle{}, frame.ErrInvalid
-	}
 	work, err := setup.Lifetime().Enter(setup.Context())
 	if err != nil {
 		return value, frame.ResourceHandle{}, err

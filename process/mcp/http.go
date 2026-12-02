@@ -108,9 +108,6 @@ func (d *HTTPDriver) ValidateArchiveUnit(ref framehost.UnitRef, unit distributio
 }
 
 func (d *HTTPDriver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-	if !setup.Valid() {
-		return nil, frame.ErrInvalid
-	}
 	if setup.Unit().Profile != d.Profile() {
 		return nil, frame.ErrContractMismatch
 	}

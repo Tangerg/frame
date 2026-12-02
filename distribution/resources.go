@@ -42,9 +42,6 @@ func NewResourceDriver(store Store) (ResourceDriver, error) {
 func (ResourceDriver) Profile() framehost.Profile { return framehost.StaticResource }
 
 func (d ResourceDriver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-	if !setup.Valid() {
-		return nil, ErrInvalid
-	}
 	lease, _, err := framehost.AcquireResource(setup, contentResourceName,
 		func(context.Context) (Lease, error) {
 			return d.store.Acquire(ctx, setup.Binding().Source.Release)

@@ -30,25 +30,25 @@ func (o Owner) CompactSettledUnder(ctx context.Context) error {
 
 func (o Owner) compact(ctx context.Context, requestedThrough *uint64) error {
 	return o.store.transaction(ctx, func(tx Executor) error {
-		ledger, err := o.readLedger(ctx, tx)
+		ledger, err := o.scanLedger(ctx, tx, nil)
 		if err != nil {
 			return err
 		}
-		if requestedThrough != nil && (*requestedThrough < ledger.bounds.compacted || *requestedThrough > ledger.bounds.issued) {
+		if requestedThrough != nil && (*requestedThrough < ledger.compacted || *requestedThrough > ledger.issued) {
 			return ErrUnknownSubmission
 		}
 		var unheldThrough uint64
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MIN(sequence)-1,?) FROM frame_evidence_references WHERE owner_id=?`, ledger.bounds.issued, o.id).Scan(&unheldThrough); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MIN(sequence)-1,?) FROM frame_evidence_references WHERE owner_id=?`, ledger.issued, o.id).Scan(&unheldThrough); err != nil {
 			return err
 		}
-		through := min(ledger.synchronizedThrough(), unheldThrough)
+		through := min(ledger.synchronizedThrough, unheldThrough)
 		if requestedThrough != nil {
 			if *requestedThrough > through {
 				return ErrUnsettled
 			}
 			through = *requestedThrough
 		}
-		if through == ledger.bounds.compacted {
+		if through == ledger.compacted {
 			return nil
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM frame_submissions WHERE owner_id=? AND sequence<=?`, o.id, through); err != nil {

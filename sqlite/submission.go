@@ -328,7 +328,7 @@ func (o Owner) RecoverPrepared(ctx context.Context) error {
 	}
 	return o.store.admission.Maintenance(ctx, func(ctx context.Context) error {
 		return o.store.transaction(ctx, func(tx Executor) error {
-			if _, err := o.readLedger(ctx, tx); err != nil {
+			if _, err := o.scanLedger(ctx, tx, nil); err != nil {
 				return err
 			}
 			_, err := tx.ExecContext(ctx, `UPDATE frame_submissions SET state=? WHERE owner_id=? AND state=?`, submissionNotCommitted, o.id, submissionPrepared)
@@ -342,16 +342,9 @@ func (o Owner) Pending(ctx context.Context) (settlements []Settlement, err error
 		return nil, err
 	}
 	err = o.store.Read(ctx, func(tx Reader) error {
-		ledger, err := o.readLedger(ctx, tx)
-		if err != nil {
-			return err
-		}
-		for _, item := range ledger.records {
-			if !item.Synchronized {
-				settlements = append(settlements, item)
-			}
-		}
-		return nil
+		var err error
+		settlements, err = o.pendingSubmissions(ctx, tx)
+		return err
 	})
 	return settlements, err
 }

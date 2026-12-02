@@ -159,13 +159,13 @@ func (s *storeAuthority) ConfirmInstallation(ctx context.Context, id framehost.I
 		return err
 	}
 	if err := s.transaction(ctx, func(tx Executor) error {
-		ledger, err := s.control.readLedger(ctx, tx)
+		pending, err := s.control.pendingSubmissions(ctx, tx)
 		if err != nil {
 			return err
 		}
 		var original Settlement
-		for _, settlement := range ledger.records {
-			if settlement.State != framehost.Committed || settlement.Synchronized || string(settlement.Evidence) != string(id) {
+		for _, settlement := range pending {
+			if settlement.State != framehost.Committed || string(settlement.Evidence) != string(id) {
 				continue
 			}
 			if original.ID.Sequence != 0 {
@@ -227,11 +227,11 @@ func (s *storeAuthority) ConfirmRestoredInstallations(ctx context.Context) error
 		return err
 	}
 	if err := s.transaction(ctx, func(tx Executor) error {
-		ledger, err := s.control.readLedger(ctx, tx)
+		pending, err := s.control.pendingSubmissions(ctx, tx)
 		if err != nil {
 			return err
 		}
-		for _, settlement := range ledger.records {
+		for _, settlement := range pending {
 			if settlement.State != framehost.CommitIndeterminate {
 				if err := s.control.confirmIn(ctx, tx, settlement); err != nil {
 					return err

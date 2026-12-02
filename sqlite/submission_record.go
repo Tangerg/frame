@@ -111,48 +111,58 @@ func (o Owner) retainedSubmissions(ctx context.Context, tx Reader) (uint64, erro
 }
 
 type submissionLedger struct {
-	bounds  submissionRange
-	records []Settlement
+	submissionRange
+	synchronizedThrough uint64
 }
 
-func (l submissionLedger) synchronizedThrough() uint64 {
-	for _, record := range l.records {
-		if !record.Synchronized {
-			return record.ID.Sequence - 1
-		}
+func (o Owner) pendingSubmissions(ctx context.Context, tx Reader) ([]Settlement, error) {
+	var pending []Settlement
+	if _, err := o.scanLedger(ctx, tx, &pending); err != nil {
+		return nil, err
 	}
-	return l.bounds.issued
+	return pending, nil
 }
 
-func (o Owner) readLedger(ctx context.Context, tx Reader) (submissionLedger, error) {
+// All rows prove the retained sequence and the original request digests.
+// Only pending settlements have evidence to deliver during recovery.
+func (o Owner) scanLedger(ctx context.Context, tx Reader, pending *[]Settlement) (submissionLedger, error) {
 	retained, err := o.readSubmissionRange(ctx, tx)
 	if err != nil {
 		return submissionLedger{}, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT sequence,digest,request,state,evidence FROM frame_submissions WHERE owner_id=? ORDER BY sequence`, o.id)
+	rows, err := tx.QueryContext(ctx, `SELECT sequence,digest,request,state,
+		CASE WHEN state=? THEN NULL ELSE evidence END
+		FROM frame_submissions WHERE owner_id=? ORDER BY sequence`, submissionCommittedSynchronized, o.id)
 	if err != nil {
 		return submissionLedger{}, err
 	}
 	defer rows.Close()
-	var records []Settlement
+	ledger := submissionLedger{submissionRange: retained, synchronizedThrough: retained.issued}
+	var count, first, last uint64
 	for rows.Next() {
 		record, _, err := o.scanSubmission(rows)
 		if err != nil {
 			return submissionLedger{}, err
 		}
-		records = append(records, record)
+		last = record.ID.Sequence
+		if count == 0 {
+			first = last
+		}
+		count++
+		if !record.Synchronized {
+			ledger.synchronizedThrough = min(ledger.synchronizedThrough, last-1)
+			if pending != nil {
+				*pending = append(*pending, record)
+			}
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return submissionLedger{}, err
 	}
-	var first, last uint64
-	if len(records) != 0 {
-		first, last = records[0].ID.Sequence, records[len(records)-1].ID.Sequence
-	}
-	if err := retained.verify(uint64(len(records)), first, last); err != nil {
+	if err := retained.verify(count, first, last); err != nil {
 		return submissionLedger{}, o.corruptSubmission(err)
 	}
-	return submissionLedger{bounds: retained, records: records}, nil
+	return ledger, nil
 }
 
 func (o Owner) corruptSubmission(err error) error {

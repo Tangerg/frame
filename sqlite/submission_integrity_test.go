@@ -159,3 +159,37 @@ func TestUnissuedAndCompactedIdentitiesDoNotFenceAdmission(t *testing.T) {
 		t.Fatalf("compacted interval prevented issuing new evidence: %v", err)
 	}
 }
+
+func TestPendingValidatesSynchronizedRowsAfterTheFirstPendingIntent(t *testing.T) {
+	store, owner, admission := testStore(t)
+	ctx := t.Context()
+	request := []byte("original request")
+	first, err := owner.Prepare(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := owner.Prepare(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Commit(ctx, second, request, func(context.Context, Executor) ([]byte, error) {
+		return []byte("original evidence"), nil
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := owner.Pending(ctx)
+	if err != nil || len(pending) != 1 || pending[0].ID != first {
+		t.Fatalf("unexpected pending submissions: %+v, %v", pending, err)
+	}
+	original, err := owner.Settlement(ctx, second, request)
+	if err != nil || string(original.Evidence) != "original evidence" {
+		t.Fatalf("synchronized receipt lost its evidence: %+v, %v", original, err)
+	}
+	if _, err := store.db.ExecContext(ctx, `UPDATE frame_submissions SET request=? WHERE owner_id=? AND sequence=?`, []byte("changed"), second.Owner, second.Sequence); err != nil {
+		t.Fatal(err)
+	}
+	pending, err = owner.Pending(ctx)
+	if !errors.Is(err, ErrIndeterminate) || pending != nil || admission.RecoveryError() == nil {
+		t.Fatalf("corrupt synchronized row returned a partial ledger: %+v, %v", pending, err)
+	}
+}

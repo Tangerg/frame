@@ -519,6 +519,23 @@ indexes, the embedded definition and a second byte comparison of descriptors
 whose identity has already been admitted. Cloning the whole registry for each
 batch would also provide atomicity, at a cost proportional to unrelated keys.
 
+### A39. Stream the retained ledger and return only pending settlements
+
+The ordered scan validates every retained sequence, request digest and state.
+It records the synchronized prefix while reading. Reopen, recovery and
+compaction consume those bounds. Installation confirmation and the public
+pending query collect only unsettled or unsynchronized records, after the full
+scan succeeds. A confirmed commit's opaque evidence stays in SQLite until
+someone requests that original receipt. A noncommitted row still exposes any
+illegal evidence to the integrity check.
+
+A SQL filter on pending states alone would omit corrupted synchronized rows.
+Keeping the former full receipt slice also made unrelated callers retain every
+evidence payload. On a temporary Store with 128 synchronized 64 KiB receipts
+and one pending intent, three 200 ms samples of public `Owner.Pending` gave
+median allocations of 16,897,516 and 78,974 bytes per call before and after.
+Median time fell from 4.88 ms to 0.155 ms on the local arm64 machine.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -659,6 +676,7 @@ cycles. The 11 Python SDK modules have 25 local edges and zero cycles.
 | A36 | Complete | Remove the live copy of the proof ID and the second retirement path. Keep each confirmed original Use through settlement. |
 | A37 | Complete | Give each captured Point one revision and candidate entry. Freeze selection membership and retain only the original identities an exact plan uses. |
 | A38 | Complete | Collapse the three Host declaration indexes. Check batch rollback, exact reference lookup, local type admission and metadata capture. |
+| A39 | Complete | Audit the complete retained ledger and collect pending settlements on demand. Exercise late corruption, original evidence and the existing crash and compaction suites. |
 
 ## Verification log
 

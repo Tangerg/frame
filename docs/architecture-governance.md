@@ -237,6 +237,14 @@ Both cases passed independently. The capacity test and document fixture now
 use the test context. The converter observer and explicit shutdown waits keep
 their own deadlines.
 
+### A16. Keep the test dependency within its declared range
+
+The lockfile's WebSocket library is used by the DOM test environment. The npm
+audit reported one high-severity advisory for the locked version. The
+dependency's existing range admits the patched version, so the lockfile is
+the only package input changed. A clean install and audit then reported zero
+known vulnerabilities in the dependency tree.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -256,6 +264,7 @@ their own deadlines.
 | A13 | Complete | Package a single stdio profile and use the canonical size limit. The digest and shapes matched the baseline. Node's installed tarball, Python's installed wheel and both real Go interoperability suites passed. |
 | A14 | Complete | Enforce stable import direction for execution, distribution and contract publication in the existing Go architecture test. |
 | A15 | Complete | Remove fixture-wide deadlines from Host capacity and document bootstrap. Both packages passed three consecutive race runs. |
+| A16 | Complete | Refresh the locked test dependency and verify a clean install and npm audit. |
 
 ## Verification log
 

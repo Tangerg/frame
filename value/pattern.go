@@ -99,8 +99,12 @@ const variableWidthSyntax = "*+?|()}"
 // derives it from the Go compiler once.
 var patternSyntax = sync.OnceValue(ProfilePatternSyntax)
 
-func (p PatternSyntax) setEscape(name byte) bool {
-	return slices.ContainsFunc(p.Escapes, func(escape PatternEscape) bool { return escape.Set && escape.Name == string(name) })
+func (p PatternSyntax) lookup(name byte) (PatternEscape, bool) {
+	index := slices.IndexFunc(p.Escapes, func(escape PatternEscape) bool { return escape.Name == string(name) })
+	if index < 0 {
+		return PatternEscape{}, false
+	}
+	return p.Escapes[index], true
 }
 
 // patternScanner walks a pattern once. repeatable records whether the atom
@@ -145,19 +149,21 @@ func (s *patternScanner) escape() error {
 	if s.index == len(s.pattern) {
 		return errors.New("portable: incomplete pattern escape")
 	}
-	position, escape := s.index, s.pattern[s.index]
+	position, name := s.index, s.pattern[s.index]
 	s.index++
-	if s.inClass && patternSyntax().setEscape(escape) && s.rangeEndpoint(position) {
-		return errors.New("portable: character class escapes cannot be range endpoints")
-	}
-	if escape == 'x' {
+	if name == 'x' {
 		return s.hexEscape()
 	}
-	boundary := escape == 'b' || escape == 'B'
-	if s.inClass && boundary || !strings.ContainsRune(patternEscapes+patternLiteralEscapes, rune(escape)) && (!s.inClass || escape != '-') {
+	atom, published := patternSyntax().lookup(name)
+	switch {
+	case published && s.inClass && atom.Set && s.rangeEndpoint(position):
+		return errors.New("portable: character class escapes cannot be range endpoints")
+	case published && s.inClass && !atom.Class,
+		!published && !strings.ContainsRune(patternLiteralEscapes, rune(name)) && (!s.inClass || name != '-'):
 		return errors.New("portable: unsupported pattern escape")
 	}
-	s.repeatable = !boundary
+	// Only a published non-class escape is an assertion, which consumes no input.
+	s.repeatable = !published || atom.Class
 	return nil
 }
 

@@ -280,6 +280,14 @@ The previous sequence query and per-receipt reread repeated work already
 completed under the same transaction. This migration keeps the retained
 interval checks and requires a single matching receipt before confirmation.
 
+### A20. Generate browser refusal categories from the protocol owner
+
+Each Go control problem defines whether it proves that its own request was
+refused. The TypeScript SDK projects that classification from the same
+generator that publishes the codes and message shapes. HTTP status alone
+lacks this information. A stale binding and an unconfirmed exit both use
+status 409 and carry different settlement evidence.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -324,6 +332,7 @@ evidence through the existing retirement view.
 | A17 | Complete | Delete the custom boolean parser. Both author commands produced one readiness result and confirmed shutdown in one-shot mode. |
 | A18 | Complete | Use one exact provider walk for validation, projection and recovery order. Test restored and shared bindings through Host, browser and document admission. |
 | A19 | Complete | Remove duplicate installation receipt queries and confirm validated settlements directly. Exercise original receipts, corruption fencing, and recovery. |
+| A20 | Complete | Remove the handwritten SDK refusal list. Verify generated controls and browser recovery for refusal and unknown outcomes. |
 
 ## Verification log
 

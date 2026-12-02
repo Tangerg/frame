@@ -15,12 +15,13 @@ import (
 
 func TestFailureVocabularyPreservesReceiptAndHTTPMeaning(t *testing.T) {
 	for _, test := range []struct {
-		cause error
-		code  string
+		cause   error
+		code    string
+		refuses bool
 	}{
-		{framehost.ErrStaleBinding, "stale_binding"},
-		{frame.ErrContractMismatch, "contract_mismatch"},
-		{frame.ErrUnconfirmedRelease, "close_unconfirmed"},
+		{framehost.ErrStaleBinding, "stale_binding", true},
+		{frame.ErrContractMismatch, "contract_mismatch", true},
+		{frame.ErrUnconfirmedRelease, "close_unconfirmed", false},
 	} {
 		t.Run(test.code, func(t *testing.T) {
 			captured := captureControlFailure(test.cause)
@@ -33,7 +34,7 @@ func TestFailureVocabularyPreservesReceiptAndHTTPMeaning(t *testing.T) {
 				t.Fatalf("receipt lost its original category: %v", err)
 			}
 			problem := classifyProblem(restored)
-			if problem.code != test.code || problem.status != http.StatusConflict {
+			if problem.code != test.code || problem.status != http.StatusConflict || problem.refuses != test.refuses {
 				t.Fatalf("HTTP changed the receipt category: %+v", problem)
 			}
 		})

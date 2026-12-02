@@ -35,14 +35,15 @@ const (
 type httpProblemKind struct {
 	code, message string
 	status        int
+	refuses       bool
 }
 
 var (
-	deniedProblem      = httpProblemKind{"permission_denied", "the original Realm is not authorized for this operation", http.StatusForbidden}
-	invalidProblem     = httpProblemKind{"invalid_plan", "the control request does not match its original identity", http.StatusBadRequest}
-	capacityProblem    = httpProblemKind{capacityFailure, "the configured capacity is exhausted", http.StatusTooManyRequests}
-	uncertainProblem   = httpProblemKind{unknownReceiptFailure, "observe the original operation to resolve its outcome", http.StatusServiceUnavailable}
-	unavailableProblem = httpProblemKind{unavailableFailure, "the original control operation is unavailable", http.StatusServiceUnavailable}
+	deniedProblem      = httpProblemKind{code: "permission_denied", message: "the original Realm is not authorized for this operation", status: http.StatusForbidden, refuses: true}
+	invalidProblem     = httpProblemKind{code: "invalid_plan", message: "the control request does not match its original identity", status: http.StatusBadRequest, refuses: true}
+	capacityProblem    = httpProblemKind{code: capacityFailure, message: "the configured capacity is exhausted", status: http.StatusTooManyRequests, refuses: true}
+	uncertainProblem   = httpProblemKind{code: unknownReceiptFailure, message: "observe the original operation to resolve its outcome", status: http.StatusServiceUnavailable}
+	unavailableProblem = httpProblemKind{code: unavailableFailure, message: "the original control operation is unavailable", status: http.StatusServiceUnavailable}
 )
 
 type failureCategory struct {
@@ -59,10 +60,10 @@ var receiptFailures = []failureCategory{
 	{invalidFailure, frame.ErrInvalid, invalidProblem},
 	{conflictFailure, sqlite.ErrConflict, invalidProblem},
 	{capacityFailure, frame.ErrCapacity, capacityProblem},
-	{contractMismatchFailure, frame.ErrContractMismatch, httpProblemKind{contractMismatchFailure, "the exact contract does not match", http.StatusConflict}},
-	{staleBindingFailure, framehost.ErrStaleBinding, httpProblemKind{staleBindingFailure, "the original binding is no longer current", http.StatusConflict}},
-	{closedFailure, frame.ErrClosed, httpProblemKind{closedFailure, "the original owner is closed", http.StatusConflict}},
-	{closeUnconfirmedFailure, frame.ErrUnconfirmedRelease, httpProblemKind{closeUnconfirmedFailure, "the original exit has not yet been confirmed", http.StatusConflict}},
+	{contractMismatchFailure, frame.ErrContractMismatch, httpProblemKind{code: contractMismatchFailure, message: "the exact contract does not match", status: http.StatusConflict, refuses: true}},
+	{staleBindingFailure, framehost.ErrStaleBinding, httpProblemKind{code: staleBindingFailure, message: "the original binding is no longer current", status: http.StatusConflict, refuses: true}},
+	{closedFailure, frame.ErrClosed, httpProblemKind{code: closedFailure, message: "the original owner is closed", status: http.StatusConflict, refuses: true}},
+	{closeUnconfirmedFailure, frame.ErrUnconfirmedRelease, httpProblemKind{code: closeUnconfirmedFailure, message: "the original exit has not yet been confirmed", status: http.StatusConflict}},
 	{unavailableFailure, framehost.ErrUnavailable, unavailableProblem},
 	{inUseFailure, framehost.ErrInUse, unavailableProblem},
 	{ambiguousFailure, framehost.ErrAmbiguous, unavailableProblem},

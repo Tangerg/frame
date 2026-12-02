@@ -212,7 +212,7 @@ func (e *typeScriptEmitter) renderModel(t reflect.Type) (string, error) {
 }
 
 func (e *typeScriptEmitter) writeProtocol() error {
-	if err := e.reserveValues("control protocol", "PROTOCOL", "MAX_NAME_BYTES", "DIGEST_PATTERN", "CONTROL_ERROR_CODES", "CONTROL_MUTATIONS"); err != nil {
+	if err := e.reserveValues("control protocol", "PROTOCOL", "MAX_NAME_BYTES", "DIGEST_PATTERN", "CONTROL_ERROR_CODES", "CONTROL_REFUSAL_CODES", "CONTROL_MUTATIONS"); err != nil {
 		return err
 	}
 	fmt.Fprintf(e, "export const PROTOCOL = %s as const;\n\n", tsliteral.String(Protocol))
@@ -228,7 +228,13 @@ func (e *typeScriptEmitter) writeProtocol() error {
 	for _, problem := range controlProblems {
 		fmt.Fprintf(e, "  %s,\n", tsliteral.String(problem.code))
 	}
-	e.WriteString("] as const;\n\nexport const CONTROL_MUTATIONS = [\n")
+	e.WriteString("] as const;\n\nexport const CONTROL_REFUSAL_CODES = Object.freeze([\n")
+	for _, problem := range controlProblems {
+		if problem.refuses {
+			fmt.Fprintf(e, "  %s,\n", tsliteral.String(problem.code))
+		}
+	}
+	e.WriteString("] as const);\n\nexport const CONTROL_MUTATIONS = [\n")
 	for _, method := range controlMethods {
 		if method.effect == mutates {
 			fmt.Fprintf(e, "  %s,\n", tsliteral.String(string(method.name)))

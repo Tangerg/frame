@@ -3,7 +3,8 @@ import type {
   ControlInputs,
   ControlOutputs,
 } from "../protocol.generated.js";
-import { FrameError, type ErrorCode } from "../errors.js";
+import { CONTROL_REFUSAL_CODES } from "../protocol.generated.js";
+import { FrameError } from "../errors.js";
 import { captureProtocol } from "../protocol-capture.js";
 import { observePromise } from "../promise-observation.js";
 
@@ -112,16 +113,10 @@ export class ControlOperation<T> {
   }
 }
 
-const REFUSAL_CODES: ReadonlySet<ErrorCode> = new Set([
-  "permission_denied",
-  "invalid_plan",
-  "contract_mismatch",
-  "stale_binding",
-  "capacity",
-  "closed",
-]);
-
 // A refusal excludes effects from this call, not from earlier uncertain dispatches.
 export function isControlRefusal(error: unknown): boolean {
-  return error instanceof FrameError && REFUSAL_CODES.has(error.code);
+  return (
+    error instanceof FrameError &&
+    CONTROL_REFUSAL_CODES.some((code) => code === error.code)
+  );
 }

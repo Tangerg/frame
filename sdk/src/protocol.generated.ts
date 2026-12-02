@@ -50,6 +50,15 @@ export const CONTROL_ERROR_CODES = [
   "unavailable",
 ] as const;
 
+export const CONTROL_REFUSAL_CODES = Object.freeze([
+  "permission_denied",
+  "invalid_plan",
+  "capacity",
+  "contract_mismatch",
+  "stale_binding",
+  "closed",
+] as const);
+
 export const CONTROL_MUTATIONS = [
   "admitPlan",
   "ready",

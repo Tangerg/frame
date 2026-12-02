@@ -419,14 +419,16 @@ refusal to reuse that output path.
 The distribution package derives digest, size and mode from one opened
 artifact. Store verification and executable validation stream through the
 digest, while build and read retain the bytes required by their results.
-Build uses the captured mode when it writes each archive entry. The
-executable lease uses its original selected artifact through validation.
+Build records the declared archive mode alongside the captured bytes and
+uses that value in each ZIP header. The executable lease uses its original
+selected artifact through validation.
 
 Verified acquisition allocated about 4.44 MB/op before and 0.76 MB/op after
 for the 16-file, 1 MiB fixture. The 4-file, 16 KiB fixture went from 163 KB/op
-to 117 KB/op. The samples did not establish a timing improvement. The public
-CLI produced identical ZIP bytes, inspection output and published receipts
-for a multi-artifact release built from the same input.
+to 117 KB/op. Its median acquisition time rose from 0.46 ms to 0.62 ms in
+the three samples. The public CLI produced identical ZIP bytes, inspection
+output and published receipts for a multi-artifact release built from the
+same input.
 
 ### A33. Clear a preview opening refused at application admission
 
@@ -507,6 +509,22 @@ flowchart TD
 ```
 
 Dotted edges in the SDK diagram are type imports or re-exports.
+
+## Fifth-round scan
+
+The three checked Go targets still have the same 34 packages and 133 direct
+module edges. Scanning the 57 SDK and browser application sources found 196
+local edges and zero type or runtime cycles. The 11 Python SDK modules have
+25 local edges and zero cycles.
+
+| Boundary reviewed | Verified ownership |
+| --- | --- |
+| Archive admission and cached files | The path inventory admits entry names. Bounded I/O admits bytes. A capture measures the opened artifact, and the Store advances publication and lease state. |
+| MCP grants and supervision | One binding owns connection, the terminal observer and close. Each profile owns the proof of its approved capabilities. Stdio and HTTPS supply their admitted transports. |
+| Workbench credentials and UI | The Go API admits the bearer credential. The generated failure provides its code. The preview connection owns the original opening, and rendering and release observe that state. |
+| Configuration and diagnostics | The module and SDK manifests still supply release inputs. The workbench retains decoded application failures and the underlying cause of an unobserved reply. |
+| Installed Go consumers and CI | The independent consumer owns qualification and exposes the requested proxy after verification. CI exercises failed installation after building its candidate archive. |
+| Durable storage and execution | SQLite owns durable grants and settlement. The original Host, Runner, Realm and guest runtime each own their live execution and exit evidence. |
 
 ## Work queue
 
@@ -687,3 +705,32 @@ Dotted edges in the SDK diagram are type imports or re-exports.
   Runner after restart.
 - Linux amd64 and Windows amd64 cross-builds passed. Platform CI covers
   native lifecycle scenarios.
+
+## Fifth-round candidate verification
+
+- `go generate ./...` left committed `2c924f0` clean. The independent Go
+  consumer regression also passed before the full check.
+- `make check` passed on macOS arm64 with Go 1.27.4, Node 24.22.2 and Python
+  3.14. It ran Go race, vet and lint, 479 SDK tests, 25 workbench unit
+  tests, both packed SDK consumers and 28 installed Python wheel tests.
+  Real Go/Python interoperability and Python reload passed. The Go
+  vulnerability scan and npm audit each found zero vulnerabilities.
+- `make example` passed real Go/Node interoperability, the packed Node
+  reload and both independent packed-author loops in Chromium. The separate
+  Go-backed browser suite passed eight workbench scenarios, including initial
+  credential refusal, lost proof acknowledgement and authenticated
+  publication download.
+- Document commands built from `9c004d2` and `2c924f0` each ran a task
+  queued by the other in the same temporary SQLite store. The original
+  definition, exact binding, submission and completed result matched.
+- The independent consumer installed the commands from committed `2c924f0`
+  and passed the external Host, both native author projects, two Chromium
+  author workflows and packed Node reload. Its managed Go check recovered
+  the original execution after restart. The verified local proxy was
+  published after qualification and retained its files after a second
+  request to the same path was rejected.
+- The Linux amd64 and Windows amd64 cross-builds passed. Platform CI covers
+  native lifecycle scenarios.
+- The public distribution CLI produced identical ZIP bytes, stored receipts
+  and inspection JSON for a fixed multi-artifact input. Both ZIPs had SHA-256
+  `3bf48a8e073fb9069f06f7792a3f609fee35aef7983fb60acf42a7b92839c351`.

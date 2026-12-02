@@ -1,6 +1,7 @@
 import { FrameError, Point, type Lifetime } from "@frame/sdk";
 import {
   ControlPump,
+  isControlRefusal,
   readResponseBytes,
   RealmModules,
   Runtime,
@@ -239,16 +240,22 @@ export class PreviewSession {
   async #capture(): Promise<Snapshot> {
     const operationId = crypto.randomUUID();
     this.#preview = { status: "snapshot", id: operationId };
-    const snapshot = await this.#runtime.control.snapshot({
-      operationId,
-      points: [this.#point.ref.name],
-    });
-    if (snapshot.id !== operationId)
-      throw new FrameError(
-        "outcome_unknown",
-        "preview capture returned another snapshot identity",
-      );
-    return snapshot;
+    try {
+      const snapshot = await this.#runtime.control.snapshot({
+        operationId,
+        points: [this.#point.ref.name],
+      });
+      if (snapshot.id !== operationId)
+        throw new FrameError(
+          "outcome_unknown",
+          "preview capture returned another snapshot identity",
+        );
+      return snapshot;
+    } catch (error) {
+      // A fresh ID has no earlier dispatch that could still own a lease.
+      if (isControlRefusal(error)) this.#preview = undefined;
+      throw error;
+    }
   }
 
   async #closeSnapshot(): Promise<void> {

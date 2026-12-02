@@ -122,6 +122,8 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
   let themeSignal;
   const previewExecutions = new Set();
   let releasedPreviewUses = 0;
+  let refusedSnapshot;
+  let closedRefusedSnapshot = false;
   let lostSnapshot;
   const snapshotCloses = [];
   let loseAcquire = false;
@@ -153,13 +155,31 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
         else themeSignal.addEventListener("abort", cancel, { once: true });
       });
     }
+    const message =
+      url.pathname === "/frame/control" ? JSON.parse(init.body) : undefined;
+    if (message?.method === "snapshot" && !refusedSnapshot) {
+      refusedSnapshot = message.input.operationId;
+      const refusal = await originalFetch(url, {
+        ...init,
+        body: JSON.stringify({
+          ...message,
+          input: { ...message.input, points: [] },
+        }),
+      });
+      assert.equal(refusal.status, 400);
+      return refusal;
+    }
+    if (
+      message?.method === "closeSnapshot" &&
+      message.input === refusedSnapshot
+    )
+      closedRefusedSnapshot = true;
     const reply = await originalFetch(url, init);
     if (url.pathname === "/api/preview/activate" && activationRequests === 2) {
       assert.equal(reply.ok, true);
       throw new Error("activation acknowledgement lost after host commit");
     }
-    if (url.pathname === "/frame/control" && reply.ok) {
-      const message = JSON.parse(init.body);
+    if (message && reply.ok) {
       if (message.method === "ready")
         previewExecutions.add(message.input.execution.id);
       if (message.method === "snapshot" && !lostSnapshot) {
@@ -167,7 +187,11 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
         assert.equal((await reply.json()).id, lostSnapshot);
         throw new Error("snapshot acknowledgement lost after host commit");
       }
-      if (message.method === "closeSnapshot" && snapshotCloses.length < 2) {
+      if (
+        message.method === "closeSnapshot" &&
+        message.input === lostSnapshot &&
+        snapshotCloses.length < 2
+      ) {
         snapshotCloses.push(message.input);
         if (snapshotCloses.length === 1)
           throw new Error(
@@ -234,8 +258,19 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
   element("task").value = "workflow-original";
   element("convert").click();
   await until(
-    () => !element("convert").disabled && !!lostSnapshot,
+    () => !element("convert").disabled && !!refusedSnapshot,
     () => element("error").textContent + diagnostics,
+  );
+  assert.match(element("error").textContent, /the control request/);
+  element("run").click();
+  await until(
+    () => !element("run").disabled && !!lostSnapshot,
+    () => element("error").textContent + diagnostics,
+  );
+  assert.equal(
+    closedRefusedSnapshot,
+    false,
+    "refusal left no snapshot to close",
   );
   assert.match(element("error").textContent, /control transport/);
   for (const observed of [1, 2]) {

@@ -332,6 +332,18 @@ wire its own authorization and route table. The two commands only supply their
 different target lookup. The standalone activity route keeps its own operation
 and uses the same credential check.
 
+### A25. Keep snapshot cleanup evidence only for an admitted capture
+
+The workbench records the new snapshot ID before dispatch. The generated
+control refusal classification can prove that this first request never
+created its lease. Such a refusal clears the pending state. A missing reply
+keeps the original identity for the existing close and replay path.
+
+The live workbench test reproduces a close for a refused capture against the
+Go Host. That close unnecessarily claims an operation receipt. The test also
+loses a successful capture and its first close acknowledgement and observes
+the same ID on both cleanup requests.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -395,6 +407,7 @@ behavior within existing owners and use the current import checks.
 | A22 | Complete | Delete the platform-specific SQLite release forwarding. Verify original authority and transaction shutdown. |
 | A23 | Complete | Migrate executable snapshots and publications to the shared complete-input limit. Verify exact and oversized input, cancellation and fail-closed cleanup. |
 | A24 | Complete | Share realm route mounting, input admission, credential check and generated declarations across both browser author commands. Verify rejection before decode and original Realm exit. |
+| A25 | Complete | Drop the pending preview snapshot on a definitive refusal. Reproduce the extra close on the baseline and verify recovery still closes an original lease after lost acknowledgement. |
 
 ## Verification log
 

@@ -190,8 +190,6 @@ class Peer:
         self._running[message["id"]] = (event, task)
 
     async def _respond(self, request: dict, cancelled: asyncio.Event) -> None:
-        # Reserve the failure before user code; diagnostics cannot execute again
-        # while retiring work or publishing the final response.
         identity = request["id"]
         reply = _failure(identity, _unknown())
         try:
@@ -201,14 +199,15 @@ class Peer:
             reply = _failure(identity, ProcessError(WIRE["errors"]["cancelled"], "request cancelled"))
         except _Refusal as error:
             reply = _failure(identity, error)
-        except BaseException:
+        except Exception:
+            # A handler failure leaves the request with an unknown outcome.
             pass
         finally:
             self._running.pop(identity)
             if not self.done.is_set():
                 try:
                     self.send(reply)
-                except BaseException as error:
+                except Exception as error:
                     self.end(error)
 
     async def request(self, method: str, params: dict, cancelled: asyncio.Event) -> object:
@@ -231,7 +230,7 @@ class Peer:
             if not future.done():
                 try:
                     self.send({"method": WIRE["methods"]["cancel"], "params": {"id": identity}})
-                except BaseException as send_error:
+                except Exception as send_error:
                     self.end(send_error)
                 # Keep this request's slot until its original response or EOF.
                 raise ProcessError(WIRE["errors"]["cancelled"], "request cancelled after dispatch") from error

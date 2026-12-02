@@ -149,9 +149,9 @@ class _Instance:
         with self.life._admit(cancelled):
             try:
                 yield
-            except (asyncio.CancelledError, StreamFailure):
+            except StreamFailure:
                 raise
-            except BaseException as error:
+            except Exception as error:
                 if cancelled.is_set():
                     raise asyncio.CancelledError from error
                 raise _unknown() from error

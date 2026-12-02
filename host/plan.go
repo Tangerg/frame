@@ -113,11 +113,11 @@ func Capture(snapshot Snapshot, selections ...SelectionRef) (BindingPlan, error)
 			ids = append(ids, member.id)
 			plan.includeMember(member.boundMember)
 			graph.Roots = append(graph.Roots, member.source)
-			for _, unit := range member.binding.Units {
+			for _, unit := range member.units {
 				if previous, exists := units[unit.Source]; exists && !previous.equal(unit) {
 					return BindingPlan{}, fmt.Errorf("%w: incompatible setup bindings", frame.ErrInvalid)
 				}
-				units[unit.Source] = unit.Clone()
+				units[unit.Source] = unit
 			}
 		}
 		plan.selections[selection.id] = ids

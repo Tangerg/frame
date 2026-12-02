@@ -18,7 +18,7 @@ func TestCanonicalBindingRetainsSharedProviderIdentity(t *testing.T) {
 	ctx := testContext(t)
 	var accepted framehost.BindingSnapshot
 	host := testHost(t, framehost.Config{ReadAcceptedBinding: func(context.Context, string, framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
-		return accepted.Clone(), nil
+		return accepted, nil
 	}})
 	a, err := framehost.NewContract[string]("a", "1")
 	must(err)
@@ -86,9 +86,37 @@ func TestCanonicalBindingRetainsSharedProviderIdentity(t *testing.T) {
 	must(err)
 	selected, err := framehost.Select(snapshot, point, "all", candidates...)
 	must(err)
-	_, err = framehost.Capture(snapshot, selected.Ref())
+	captured, err := framehost.Capture(snapshot, selected.Ref())
 	if len(candidates) != 2 || err != nil {
 		t.Fatalf("canonical shared binding was rejected: members=%d error=%v", len(candidates), err)
+	}
+	projection, err := captured.Snapshot()
+	must(err)
+	captureID, err := projection.Identity()
+	must(err)
+	for _, exposed := range []framehost.BindingSnapshot{accepted, original, use.Binding(), projection} {
+		exposed.Roots[0] = framehost.ExportRef{}
+		for _, unit := range exposed.Units {
+			for _, slot := range unit.Imports {
+				slot.Providers[0] = framehost.ExportRef{}
+			}
+		}
+	}
+	restored, err = use.Binding().Canonical()
+	must(err)
+	if restored != encoded {
+		t.Fatal("mutating a business record or public binding changed an acquired Use")
+	}
+	again, err := framehost.Capture(snapshot, selected.Ref())
+	must(err)
+	for _, check := range []framehost.BindingPlan{captured, again} {
+		binding, err := check.Snapshot()
+		must(err)
+		id, err := binding.Identity()
+		must(err)
+		if id != captureID {
+			t.Fatal("mutating a public binding changed a captured provider")
+		}
 	}
 	_, err = use.Close(ctx)
 	must(err)

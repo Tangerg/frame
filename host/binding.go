@@ -379,8 +379,8 @@ func (b BindingSnapshot) providerOrder() ([]UnitBinding, error) {
 	return ordered, nil
 }
 
-// reachable projects a subset in preparation order. Root and slot choices
-// still belong to the original binding.
+// reachable projects a Host-owned graph in preparation order. Its roots and
+// provider slots stay frozen through setup, capture and acquisition.
 func (b BindingSnapshot) reachable(roots []ExportRef, unitRoots []UnitRef) (BindingSnapshot, error) {
 	b.Roots, b.UnitRoots = roots, unitRoots
 	ordered, err := b.walkProviders()
@@ -388,7 +388,7 @@ func (b BindingSnapshot) reachable(roots []ExportRef, unitRoots []UnitRef) (Bind
 		return BindingSnapshot{}, err
 	}
 	b.Units = ordered
-	return b.Clone(), nil
+	return b, nil
 }
 
 func (b BindingSnapshot) walkProviders() ([]UnitBinding, error) {

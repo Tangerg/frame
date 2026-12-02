@@ -307,7 +307,7 @@ func (h *hostState) acquirePrepared(ctx context.Context, plan *capturedPlan, con
 		executionID:    config.ExecutionID,
 		scope:          config.Scope,
 		realm:          config.Realm,
-		binding:        plan.binding.Clone(),
+		binding:        plan.binding,
 		lifetime:       lifetime,
 		owner:          config.Owner,
 		initialized:    make(chan struct{}),

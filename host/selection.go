@@ -30,7 +30,8 @@ type pointSnapshot struct {
 type snapshotMember struct {
 	boundMember
 	metadata publicationMetadata
-	binding  BindingSnapshot
+	// Candidates retain frozen routing data without retaining the execution.
+	units []UnitBinding
 }
 
 type boundMember struct {

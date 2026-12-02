@@ -69,7 +69,7 @@ func (h *hostState) plannedBinding(plan *declaredPlan) activationBinding {
 		if err := h.validatePlanLocked(plan); err != nil {
 			return BindingSnapshot{}, nil, err
 		}
-		return plan.binding.Clone(), plan.reads, nil
+		return plan.binding, plan.reads, nil
 	}
 }
 
@@ -225,7 +225,7 @@ func (p *bindingPreparation) captureLocked() (*capturedPlan, error) {
 			return nil, err
 		}
 	}
-	plan := &capturedPlan{planHeader: planHeader{owner: p.host.domain, realm: p.realm, binding: p.binding.Clone()}}
+	plan := &capturedPlan{planHeader: planHeader{owner: p.host.domain, realm: p.realm, binding: p.binding}}
 	for _, source := range p.binding.Roots {
 		instance := p.instances[source.UnitRef]
 		export, err := instance.exports.bound(source)
@@ -298,7 +298,7 @@ func (p *bindingPreparation) planInstanceLocked(bound UnitBinding, reads []bindi
 		startGrant:    startGrant,
 		realm:         realm,
 		unit:          unit.Declaration.Clone(),
-		binding:       bound.Clone(),
+		binding:       bound,
 		snapshot:      snapshot,
 		configuration: bytes.Clone(installation.record.Configuration),
 		plugin:        installation.plugin,

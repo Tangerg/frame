@@ -693,6 +693,22 @@ times for 32 digests. The regression observes one call for either input.
 Recursive values, intersecting enums, exact numbers and refusing a whole
 document before invoking its first codec retain their behavior.
 
+### A50. Share frozen binding data inside the Host
+
+A declared plan owns its resolved roots and provider choices. Restoration
+detaches the graph received from the business record. From those two entry
+points the Host only reads binding data during preparation, publication,
+selection and acquisition. A catalog member keeps the frozen units needed
+for capture. The selected roots and execution identities belong to the
+capture. Holding a candidate does not grant or retain a running execution.
+
+The alternative of interning whole graphs would require a new index and
+lifetime. Sharing these existing values removes copies at seven internal
+handoffs. Setup, plan, activation, Use and durable approval boundaries still
+give callers their own mutable data. A test mutates graph roots and nested
+providers returned to callers and the business record itself, then checks
+the original Use and two captures against their original identities.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -891,6 +907,7 @@ compares its complete wire representation with the original grant.
 | A47 | Complete | Move content retirement behind retention approval. Check the private namespace during a refused removal, an occupied destination, crash recovery and lease protection. |
 | A48 | Complete | Give a stored Use one release transition. Check original proof replay, conflicting proof sources, Host absence and recovery of the original Realm in a later epoch. |
 | A49 | Complete | Admit the wire type graph once per decode and use its fields for projections. Check custom codecs, pointers, recursive inputs and unchanged destinations on refusal. |
+| A50 | Complete | Share frozen bindings through Host catalog selection, preparation and Use acquisition. Check nested mutation isolation, exact provider identity and the two-Point acquisition benchmark. |
 
 ## Verification log
 

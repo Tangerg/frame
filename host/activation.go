@@ -232,7 +232,7 @@ func (p *bindingPreparation) captureLocked() (*capturedPlan, error) {
 		if err != nil {
 			return nil, err
 		}
-		plan.includeMember(export.snapshotIn(p.realm))
+		plan.includeMember(export.memberBinding(p.realm))
 	}
 	for _, source := range p.binding.UnitRoots {
 		instance := p.instances[source]

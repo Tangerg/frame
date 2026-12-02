@@ -488,6 +488,20 @@ so a parent's settlement can wait for its descendants. The focused race
 suite passed three runs, covering descendant fencing, an unobserved child
 grant, replay and recovery without another execution.
 
+### A37. Freeze catalog reads and selected member identities once
+
+One Point snapshot contains its revision and candidates. Native candidate
+reads, browser projections and selection admission read that same entry.
+Capture validates the original selection provenance, then retains its read
+revisions, selected member identities and exact graph. The captured plan
+releases the full snapshot and per-member metadata and graph projections.
+
+Every Use reads the same immutable selection membership from its plan. The
+previous acquisition rebuilt the member IDs for each Use, and the preparation
+path built a full catalog projection merely to recover each selected identity.
+The Host race suite checks revalidation of captured empty and populated
+Points, provenance and the independence of Uses acquired from one plan.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -571,6 +585,21 @@ local edges and zero type or runtime cycles. The 11 Python SDK modules have
 | Installed Go consumers and CI | The independent consumer owns qualification and exposes the requested proxy after verification. CI exercises failed installation after building its candidate archive. |
 | Durable storage and execution | SQLite owns durable grants and settlement. The original Host, Runner, Realm and guest runtime each own their live execution and exit evidence. |
 
+## Sixth-round scan
+
+The source scan found the same 34 Go packages and 133 direct module edges
+across macOS arm64, Linux amd64 and Windows amd64. The 57 SDK and browser
+application sources have 196 local import edges and zero type or runtime
+cycles. The 11 Python SDK modules have 25 local edges and zero cycles.
+
+| Boundary reviewed | Verified ownership |
+| --- | --- |
+| Development state and workflow | The directory creation claims one session. Process author state stays within the project. The installed tools retain their original reload and shutdown operations. |
+| Archive evidence, trust and cache | Archive admission owns portable paths and compressed input limits. The manifest owns artifact facts. The Store owns publisher approval and sealed physical storage. |
+| Browser Use and durable settlement | The durable proof keeps its identity. The Bridge observes the original exit and stops admitting descendants. Host Use owns completion of its resource and approval. |
+| Host catalog, native and browser consumers | The catalog owns publications and revisions. A snapshot presents captured facts to both consumers. An exact plan admits a selection and a Use protects its real implementations. |
+| API, UI and SDK tooling | HTTP operations and their generated projections supply the application protocol. The Runtime owns authenticated control and the workbench presents its observation. Build and package checks exercise those same declarations. |
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -611,6 +640,7 @@ local edges and zero type or runtime cycles. The 11 Python SDK modules have
 | A34 | Complete | Create each development state directory once. Refuse existing targets and verify process state placement before touching the path. |
 | A35 | Complete | Share ZIP entry admission and exact artifact verification. Remove the offline verifier's writable copy and compare the two measured fixtures. |
 | A36 | Complete | Remove the live copy of the proof ID and the second retirement path. Keep each confirmed original Use through settlement. |
+| A37 | Complete | Give each captured Point one revision and candidate entry. Freeze selection membership and retain only the original identities an exact plan uses. |
 
 ## Verification log
 

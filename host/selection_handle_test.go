@@ -155,6 +155,33 @@ func TestSnapshotCopiesRetainCandidateProvenance(t *testing.T) {
 	}
 }
 
+func TestOnePlanKeepsItsSelectionAcrossIndependentUses(t *testing.T) {
+	fixture := newSelectionHandles(t)
+	ctx := testContext(t)
+	owner, scope := ownerAndScope(t, fixture.host)
+	plan := fixture.plans[0]
+	first, err := fixture.host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close(ctx)
+	if err := fixture.host.With(ctx, scope, plan, func(access framehost.Access) error {
+		if _, err := first.Close(ctx); err != nil {
+			return err
+		}
+		members, err := fixture.selections[0].Members(access)
+		if err != nil {
+			return err
+		}
+		if len(members) != 1 || members[0].Source != fixture.sources[0] {
+			t.Errorf("another Use's exit changed the captured selection: %+v", members)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestReplacingSnapshotCannotRewriteExistingSelection(t *testing.T) {
 	fixture := newSelectionHandles(t)
 	original := fixture.snapshot

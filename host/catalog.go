@@ -230,8 +230,13 @@ func (u *unitExports) withdraw() {
 
 func (p *publication) snapshotIn(realm RealmID) snapshotMember {
 	return snapshotMember{
-		id: p.id, source: p.source, metadata: p.metadata,
-		instanceID: p.instance.id, binding: p.instance.snapshot.Clone(),
+		boundMember: p.memberBinding(realm), metadata: p.metadata, binding: p.instance.snapshot.Clone(),
+	}
+}
+
+func (p *publication) memberBinding(realm RealmID) boundMember {
+	return boundMember{
+		id: p.id, source: p.source, instanceID: p.instance.id,
 		reconstructionError: p.reconstructionErrorIn(realm),
 	}
 }

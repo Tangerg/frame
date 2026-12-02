@@ -315,7 +315,7 @@ func (h *hostState) acquirePrepared(ctx context.Context, plan *capturedPlan, con
 		approvalCommit: NotCommitted,
 		host:           h,
 		members:        make(map[string]*publication),
-		selections:     make(map[string][]string),
+		selections:     plan.selections,
 	}
 	published := false
 	defer func() {
@@ -397,13 +397,6 @@ func (h *hostState) attachPlanMembers(use *useBorrow, plan *capturedPlan) error 
 	}
 	if err := h.validateUseOwnerLocked(use.owner, slices.Values(instances)); err != nil {
 		return err
-	}
-	for _, selection := range plan.selections {
-		ids := make([]string, 0, len(selection.members))
-		for _, member := range selection.members {
-			ids = append(ids, member.id)
-		}
-		use.selections[selection.id] = ids
 	}
 	for _, instance := range instances {
 		if err := use.holdLocked(instance); err != nil {

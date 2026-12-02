@@ -17,23 +17,26 @@ type Snapshot struct{ *catalogSnapshot }
 func (s Snapshot) Valid() bool { return s.catalogSnapshot != nil }
 
 type catalogSnapshot struct {
-	owner   *frame.LifetimeDomain
-	reads   []pointRead
-	members map[ContractRef][]snapshotMember
-	realm   RealmID
+	owner  *frame.LifetimeDomain
+	points map[ContractRef]pointSnapshot
+	realm  RealmID
 }
 
-type pointRead struct {
-	ref      ContractRef
+type pointSnapshot struct {
 	revision uint64
+	members  []snapshotMember
 }
 
 type snapshotMember struct {
+	boundMember
+	metadata publicationMetadata
+	binding  BindingSnapshot
+}
+
+type boundMember struct {
 	id                  string
 	source              ExportRef
-	metadata            publicationMetadata
 	instanceID          string
-	binding             BindingSnapshot
 	reconstructionError error
 }
 
@@ -91,12 +94,12 @@ func (h *hostState) SnapshotIn(ctx context.Context, realm RealmID, points ...Con
 // snapshotLocked reads native members only from the requested realm; a
 // portable member can be called from any realm.
 func (h *hostState) snapshotLocked(realm RealmID, points []ContractRef) (Snapshot, error) {
-	result := &catalogSnapshot{owner: h.domain, members: make(map[ContractRef][]snapshotMember, len(points)), realm: realm}
+	result := &catalogSnapshot{owner: h.domain, points: make(map[ContractRef]pointSnapshot, len(points)), realm: realm}
 	for _, point := range points {
 		if h.contracts.lookup(point) == nil {
 			return Snapshot{}, frame.ErrContractMismatch
 		}
-		if _, duplicate := result.members[point]; duplicate {
+		if _, duplicate := result.points[point]; duplicate {
 			return Snapshot{}, fmt.Errorf("%w: duplicate snapshot contract", frame.ErrInvalid)
 		}
 		members := []snapshotMember{}
@@ -106,49 +109,49 @@ func (h *hostState) snapshotLocked(realm RealmID, points []ContractRef) (Snapsho
 			}
 			members = append(members, value.snapshotIn(realm))
 		}
-		result.reads = append(result.reads, pointRead{ref: point, revision: h.catalog.revision(point)})
-		result.members[point] = members
+		result.points[point] = pointSnapshot{revision: h.catalog.revision(point), members: members}
 	}
 	return Snapshot{result}, nil
 }
 
-func (s *catalogSnapshot) Candidates(contract ContractRef) ([]CandidateRef, error) {
+func (s *catalogSnapshot) point(contract ContractRef) (pointSnapshot, error) {
 	if s == nil {
-		return nil, frame.ErrInvalid
+		return pointSnapshot{}, frame.ErrInvalid
 	}
-	members, found := s.members[contract]
+	point, found := s.points[contract]
 	if !found {
-		return nil, frame.ErrContractMismatch
+		return pointSnapshot{}, frame.ErrContractMismatch
 	}
-	result := make([]CandidateRef, len(members))
-	for i, member := range members {
+	return point, nil
+}
+
+func (s *catalogSnapshot) Candidates(contract ContractRef) ([]CandidateRef, error) {
+	point, err := s.point(contract)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]CandidateRef, len(point.members))
+	for i, member := range point.members {
 		result[i] = CandidateRef{snapshot: s, member: member}
 	}
 	return result, nil
 }
 
 func (s *catalogSnapshot) Revision(contract ContractRef) (uint64, error) {
-	if s == nil {
-		return 0, frame.ErrInvalid
-	}
-	for _, read := range s.reads {
-		if read.ref == contract {
-			return read.revision, nil
-		}
-	}
-	return 0, frame.ErrContractMismatch
+	point, err := s.point(contract)
+	return point.revision, err
 }
 
 func Candidates[M, V any](snapshot Snapshot, point Point[M, V]) ([]Candidate[M, V], error) {
-	if !snapshot.Valid() || point.value == nil {
+	if point.value == nil {
 		return nil, frame.ErrInvalid
 	}
-	members, found := snapshot.members[point.Ref()]
-	if !found {
-		return nil, frame.ErrContractMismatch
+	captured, err := snapshot.point(point.Ref())
+	if err != nil {
+		return nil, err
 	}
-	result := make([]Candidate[M, V], len(members))
-	for i, member := range members {
+	result := make([]Candidate[M, V], len(captured.members))
+	for i, member := range captured.members {
 		metadata, err := readMetadata[M](member.metadata)
 		if err != nil {
 			return nil, err
@@ -165,8 +168,8 @@ func SelectRefs(snapshot Snapshot, contract ContractRef, rule string, candidates
 	if err := validateName("selection rule", rule); err != nil {
 		return SelectionRef{}, err
 	}
-	if _, exists := snapshot.members[contract]; !exists {
-		return SelectionRef{}, frame.ErrContractMismatch
+	if _, err := snapshot.point(contract); err != nil {
+		return SelectionRef{}, err
 	}
 	selection := SelectionRef{id: rand.Text(), snapshot: snapshot.catalogSnapshot, contract: contract, rule: rule, members: []snapshotMember{}}
 	chosen := make(map[string]bool, len(candidates))

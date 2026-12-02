@@ -4,7 +4,6 @@ import (
 	"context"
 	json "encoding/json/v2"
 	"fmt"
-	"slices"
 
 	"github.com/Tangerg/frame"
 	framevalue "github.com/Tangerg/frame/value"
@@ -43,15 +42,16 @@ type declaredPlan struct {
 
 type capturedPlan struct {
 	planHeader
-	catalogReads []pointRead
-	members      []snapshotMember
-	selections   []SelectionRef
+	catalogReads map[ContractRef]uint64
+	members      []boundMember
+	// Uses share the immutable member IDs selected at capture.
+	selections map[string][]string
 	// Roots name exact executions; their original holds own the provider graph.
 	// The binding is its routing projection, not a second instance selector.
 	roots map[string]UnitRef
 }
 
-func (p *capturedPlan) includeMember(member snapshotMember) {
+func (p *capturedPlan) includeMember(member boundMember) {
 	p.members = append(p.members, member)
 	p.includeRoot(member.instanceID, member.source.UnitRef)
 }
@@ -92,7 +92,14 @@ func Capture(snapshot Snapshot, selections ...SelectionRef) (BindingPlan, error)
 	if !snapshot.Valid() {
 		return BindingPlan{}, frame.ErrInvalid
 	}
-	plan := &capturedPlan{planHeader: planHeader{owner: snapshot.owner, realm: snapshot.realm}, catalogReads: slices.Clone(snapshot.reads), selections: slices.Clone(selections)}
+	plan := &capturedPlan{
+		planHeader:   planHeader{owner: snapshot.owner, realm: snapshot.realm},
+		catalogReads: make(map[ContractRef]uint64, len(snapshot.points)),
+		selections:   make(map[string][]string, len(selections)),
+	}
+	for ref, point := range snapshot.points {
+		plan.catalogReads[ref] = point.revision
+	}
 	var graph BindingSnapshot
 	units := make(map[UnitRef]UnitBinding)
 	rules := make([]selectionRule, 0, len(selections))
@@ -101,8 +108,10 @@ func Capture(snapshot Snapshot, selections ...SelectionRef) (BindingPlan, error)
 			return BindingPlan{}, frame.ErrInvalid
 		}
 		rules = append(rules, selectionRule{Contract: selection.contract, Rule: selection.rule})
+		ids := make([]string, 0, len(selection.members))
 		for _, member := range selection.members {
-			plan.includeMember(member)
+			ids = append(ids, member.id)
+			plan.includeMember(member.boundMember)
 			graph.Roots = append(graph.Roots, member.source)
 			for _, unit := range member.binding.Units {
 				if previous, exists := units[unit.Source]; exists && !previous.equal(unit) {
@@ -111,6 +120,7 @@ func Capture(snapshot Snapshot, selections ...SelectionRef) (BindingPlan, error)
 				units[unit.Source] = unit.Clone()
 			}
 		}
+		plan.selections[selection.id] = ids
 	}
 	for _, unit := range units {
 		graph.Units = append(graph.Units, unit)
@@ -195,8 +205,8 @@ func (p *declaredPlan) validateLocked(h *hostState) error {
 // A captured plan stays admissible only while every catalog read, member and
 // instance it names is unchanged and still serving.
 func (p *capturedPlan) validateLocked(h *hostState) error {
-	for _, read := range p.catalogReads {
-		if h.catalog.revision(read.ref) != read.revision {
+	for ref, revision := range p.catalogReads {
+		if h.catalog.revision(ref) != revision {
 			return ErrStaleBinding
 		}
 	}

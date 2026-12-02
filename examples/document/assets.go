@@ -109,17 +109,16 @@ func (s moduleSource) Module(ctx context.Context, binding framehost.UnitBinding)
 	if err != nil {
 		return browser.Artifact{}, err
 	}
-	for _, unit := range release.Manifest.Units {
-		if unit.ID == binding.Source.UnitID && unit.Profile == framehost.BrowserJS && unit.Module != nil {
-			for _, artifact := range release.Manifest.Artifacts {
-				if artifact.Path == unit.Module.Entry {
-					location := url.URL{Path: artifactPathPrefix + release.Digest.String() + "/" + artifact.Path}
-					return browser.Artifact{Path: location.String(), Digest: artifact.Digest}, nil
-				}
-			}
-		}
+	unit, found := release.Manifest.Unit(binding.Source.UnitID)
+	if !found || unit.Profile != framehost.BrowserJS || unit.Module == nil {
+		return browser.Artifact{}, framehost.ErrUnavailable
 	}
-	return browser.Artifact{}, framehost.ErrUnavailable
+	artifact, found := release.Manifest.Artifact(unit.Module.Entry)
+	if !found {
+		return browser.Artifact{}, framehost.ErrUnavailable
+	}
+	location := url.URL{Path: artifactPathPrefix + release.Digest.String() + "/" + artifact.Path}
+	return browser.Artifact{Path: location.String(), Digest: artifact.Digest}, nil
 }
 
 func (a *App) artifact(ctx context.Context, path string) ([]byte, string, error) {

@@ -56,7 +56,7 @@ func (d ResourceDriver) Prepare(ctx context.Context, setup framehost.Setup) ([]f
 	}
 	declaration := setup.Unit()
 	manifest := lease.Snapshot().Manifest
-	declared, found := manifest.unit(declaration.ID)
+	declared, found := manifest.Unit(declaration.ID)
 	if !found || declared.Profile != framehost.StaticResource || len(declaration.Imports) != 0 || !slices.Equal(declared.Exports, declaration.Exports) {
 		return nil, frame.ErrContractMismatch
 	}
@@ -70,15 +70,6 @@ func (d ResourceDriver) Prepare(ctx context.Context, setup framehost.Setup) ([]f
 		values = append(values, framehost.ExportValue{Name: export.Name, Contract: export.Contract, Metadata: metadata, Value: resources})
 	}
 	return values, nil
-}
-
-func (m Manifest) unit(id framehost.UnitID) (Unit, bool) {
-	for _, unit := range m.Units {
-		if unit.ID == id {
-			return unit, true
-		}
-	}
-	return Unit{}, false
 }
 
 func (m Manifest) contributionMetadata(unit framehost.UnitID, export string) (any, error) {

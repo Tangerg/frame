@@ -81,14 +81,7 @@ func (l Lease) Executable(ctx context.Context, name string) (string, error) {
 	if claim.store == nil {
 		return "", frame.ErrClosed
 	}
-	var executable bool
-	for _, artifact := range claim.release.Manifest.Artifacts {
-		if artifact.Path == name {
-			executable = artifact.Executable
-			break
-		}
-	}
-	if !executable {
+	if artifact, found := claim.release.Manifest.Artifact(name); !found || !artifact.Executable {
 		return "", ErrInvalid
 	}
 	if _, err := claim.store.readArtifact(ctx, claim.release, name); err != nil {
@@ -151,14 +144,8 @@ func (s *storeAuthority) readArtifact(ctx context.Context, release Release, name
 		return nil, err
 	}
 	defer done()
-	var found *Artifact
-	for _, artifact := range release.Manifest.Artifacts {
-		if artifact.Path == name {
-			found = &artifact
-			break
-		}
-	}
-	if found == nil {
+	artifact, found := release.Manifest.Artifact(name)
+	if !found {
 		return nil, ErrInvalid
 	}
 	root, err := s.openRelease(release.Digest)
@@ -166,11 +153,11 @@ func (s *storeAuthority) readArtifact(ctx context.Context, release Release, name
 		return nil, err
 	}
 	defer root.Close()
-	content, err := readRegular(ctx, root, name, found.Size)
+	content, err := readRegular(ctx, root, name, artifact.Size)
 	if err != nil {
 		return nil, err
 	}
-	if err := found.verify(content, sealedTree); err != nil {
+	if err := artifact.verify(content, sealedTree); err != nil {
 		return nil, err
 	}
 	return content.data, nil

@@ -83,3 +83,22 @@ func TestParseManifestValidatesItsArtifactAndContractInventory(t *testing.T) {
 		})
 	}
 }
+
+func TestManifestFindsUnitsAndArtifactsByIdentity(t *testing.T) {
+	manifest := Manifest{
+		Artifacts: []Artifact{{Path: "bin/tool", Executable: true}},
+		Units:     []Unit{{ID: "main"}},
+	}
+	if unit, found := manifest.Unit("main"); !found || unit.ID != "main" {
+		t.Fatalf("declared unit was not found: %+v", unit)
+	}
+	if artifact, found := manifest.Artifact("bin/tool"); !found || !artifact.Executable {
+		t.Fatalf("declared artifact was not found: %+v", artifact)
+	}
+	if _, found := manifest.Unit("other"); found {
+		t.Fatal("undeclared unit was found")
+	}
+	if _, found := manifest.Artifact("bin/other"); found {
+		t.Fatal("undeclared artifact was found")
+	}
+}

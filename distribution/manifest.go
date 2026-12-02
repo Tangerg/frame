@@ -93,6 +93,22 @@ type Manifest struct {
 	Dependencies  []Dependency            `json:"dependencies,omitempty"`
 }
 
+func (m Manifest) Unit(id framehost.UnitID) (Unit, bool) {
+	index := slices.IndexFunc(m.Units, func(unit Unit) bool { return unit.ID == id })
+	if index < 0 {
+		return Unit{}, false
+	}
+	return m.Units[index], true
+}
+
+func (m Manifest) Artifact(path string) (Artifact, bool) {
+	index := slices.IndexFunc(m.Artifacts, func(artifact Artifact) bool { return artifact.Path == path })
+	if index < 0 {
+		return Artifact{}, false
+	}
+	return m.Artifacts[index], true
+}
+
 // Dependency pins another package to its exact release.
 type Dependency struct {
 	Package string            `json:"package"`

@@ -157,19 +157,18 @@ func (d *Driver) readModule(ctx context.Context, ref framehost.UnitRef) (_ []byt
 	}
 	defer func() { err = errors.Join(err, lease.Close()) }()
 	manifest := lease.Snapshot().Manifest
-	index := slices.IndexFunc(manifest.Units, func(unit distribution.Unit) bool { return unit.ID == ref.UnitID })
-	if index < 0 {
+	unit, found := manifest.Unit(ref.UnitID)
+	if !found {
 		return nil, framehost.ErrUnavailable
 	}
-	unit := manifest.Units[index]
 	if err := d.ValidateArchiveUnit(ref, unit); err != nil {
 		return nil, err
 	}
-	index = slices.IndexFunc(manifest.Artifacts, func(artifact distribution.Artifact) bool { return artifact.Path == unit.Module.Entry })
-	if index < 0 {
+	module, found := manifest.Artifact(unit.Module.Entry)
+	if !found {
 		return nil, distribution.ErrInvalid
 	}
-	if manifest.Artifacts[index].Size > int64(d.limits.ModuleBytes) {
+	if module.Size > int64(d.limits.ModuleBytes) {
 		return nil, fmt.Errorf("%w: wasm module bytes", frame.ErrCapacity)
 	}
 	return lease.Read(ctx, unit.Module.Entry)

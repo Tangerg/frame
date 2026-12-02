@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -22,12 +23,17 @@ func writeRequest(writer io.Writer, request controlRequest) error {
 	return writeControl(writer, data)
 }
 
-func TestControlRequestLimitIncludesLineFeed(t *testing.T) {
-	req := launchControlRequest{LaunchRequest{
+func controlLaunchFixture(t *testing.T, arg string) LaunchRequest {
+	t.Helper()
+	return LaunchRequest{
 		AttemptRef: AttemptRef{AttemptID: "attempt", Epoch: 1, RunnerID: "runner"},
-		Command:    "/approved/program", ExecutableDigest: value.Hash(nil), Configuration: value.Hash(nil),
-		Args: []string{""}, Env: []string{},
-	}}
+		Command:    filepath.Join(t.TempDir(), "program"), ExecutableDigest: value.Hash(nil), Configuration: value.Hash(nil),
+		Args: []string{arg}, Env: []string{"SystemRoot=C:\\Windows"},
+	}
+}
+
+func TestControlRequestLimitIncludesLineFeed(t *testing.T) {
+	req := launchControlRequest{controlLaunchFixture(t, "")}
 	encoded, err := encodeRequest(req)
 	if err != nil {
 		t.Fatal(err)

@@ -597,6 +597,21 @@ release, replacing a channel even while the Store was open. The public
 tests exercise a successful import that issues a lease while draining. The
 refused-removal regression covers the final operation leaving without a lease.
 
+### A44. Admit the complete control before starting a Runner
+
+Direct and auto-starting clients now use the same command methods and encode
+the same complete request before dialing. A daemon joins its single startup
+at that boundary. Its readiness channel identifies the original startup, and
+the closing state starts its one shutdown. The eight duplicate command
+implementations, the started flag and two once guards are gone.
+
+The former daemon validated a launch's fields before startup and delegated
+its size check to the direct client afterwards. A valid launch over the wire
+limit consequently attempted to execute the configured Runner. The regression
+uses an absent executable and verifies a capacity refusal with the original
+request's nondispatch proof. The two-connection attachment joins startup once,
+and both controls retain their own wire acknowledgments.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -763,7 +778,7 @@ their different admission and handoff contracts.
 | A41 | Complete | Drop intermediate JSON buffers from both Runner senders. Check exact request size, closed control variants and byte-identical request and reply fixtures. |
 | A42 | Complete | Remove the development Realm's maximum-size allocation and Runner's extra read at the line boundary. Check buffered payload handoff, exact size, EOF and reader failure. |
 | A43 | Complete | Release the directory at the final claim. Check admitted I/O, lease handoff, refused removal, cancelled waits and exclusive reopen. |
-| A44 | In progress | Admit the complete Runner control before starting its daemon. Reproduce an oversized launch and verify nondispatch and original authority lifetime. |
+| A44 | Complete | Admit the complete Runner control before starting its daemon. Reproduce an oversized launch and verify nondispatch and original authority lifetime. |
 
 ## Verification log
 

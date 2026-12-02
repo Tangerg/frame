@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,6 +42,17 @@ func TestInvalidLaunchIsRejectedBeforeStartingDaemon(t *testing.T) {
 	result, err := daemon.Launch(t.Context(), request)
 	if !errors.Is(err, frame.ErrInvalid) || !result.NotDispatched(request) {
 		t.Fatalf("invalid launch reached daemon startup: %+v %v", result, err)
+	}
+}
+
+func TestOversizedLaunchIsRejectedBeforeStartingDaemon(t *testing.T) {
+	client, daemon := unavailableControls(t)
+	request := controlLaunchFixture(t, strings.Repeat("x", maxControlBytes))
+	for _, launch := range []func(context.Context, LaunchRequest) (LaunchResult, error){client.Launch, daemon.Launch} {
+		result, err := launch(t.Context(), request)
+		if !errors.Is(err, frame.ErrCapacity) || !result.NotDispatched(request) {
+			t.Fatalf("oversized launch reached an external control effect: %v", err)
+		}
 	}
 }
 

@@ -52,7 +52,8 @@ func TestDaemonCloseCanAdvanceItsRetainedOriginalShutdown(t *testing.T) {
 		_ = command.Wait()
 		t.Fatal(err)
 	}
-	original.started, original.command, original.exited = true, command, make(chan struct{})
+	original.command, original.exited = command, make(chan struct{})
+	original.ready = make(chan struct{})
 	close(original.ready)
 	go func() { original.exitErr = command.Wait(); close(original.exited) }()
 	t.Cleanup(func() { _ = command.Process.Kill(); <-original.exited })

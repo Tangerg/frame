@@ -3,7 +3,6 @@ package runner
 import (
 	"context"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,21 +21,21 @@ type DaemonConfig struct {
 	StartTimeout time.Duration
 }
 
+// A private embedded name exposes Client operations without exposing a replaceable client.
+type daemonClient = Client
+
 // Daemon joins one original startup. The process remains the authority after
 // this client or its Host exits; a later Host connects to its original journal.
 type Daemon struct {
+	*daemonClient
 	config        DaemonConfig
-	client        *Client
-	once          sync.Once
 	ready         chan struct{}
 	err           error
 	mu            sync.Mutex
-	started       bool
 	closing       bool
 	command       *exec.Cmd
 	exited        chan struct{}
 	exitErr       error
-	closeOnce     sync.Once
 	closeRequests chan chan error
 	closeDone     chan struct{}
 	closeErr      error
@@ -63,30 +62,26 @@ func NewDaemon(config DaemonConfig) (*Daemon, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Daemon{config: config, client: client, ready: make(chan struct{}), closeRequests: make(chan chan error), closeDone: make(chan struct{})}, nil
+	daemon := &Daemon{daemonClient: client, config: config, closeRequests: make(chan chan error), closeDone: make(chan struct{})}
+	client.daemon = daemon
+	return daemon, nil
 }
 
-func (d *Daemon) connect(ctx context.Context, request controlRequest) error {
-	if err := frame.ContextError(ctx); err != nil {
-		return err
-	}
-	if err := request.Validate(); err != nil {
-		return err
-	}
+func (d *Daemon) ensureStarted(ctx context.Context) error {
 	d.mu.Lock()
 	if d.closing {
 		d.mu.Unlock()
 		return frame.ErrClosed
 	}
-	d.once.Do(func() {
-		d.started = true
+	if d.ready == nil {
+		d.ready = make(chan struct{})
 		go func() {
 			owner, cancel := context.WithTimeout(context.WithoutCancel(ctx), d.config.StartTimeout)
 			defer cancel()
 			d.err = d.start(owner)
 			close(d.ready)
 		}()
-	})
+	}
 	d.mu.Unlock()
 	select {
 	case <-ctx.Done():
@@ -97,7 +92,8 @@ func (d *Daemon) connect(ctx context.Context, request controlRequest) error {
 }
 
 func (d *Daemon) start(ctx context.Context) error {
-	_, err := d.client.Identity(ctx)
+	direct := Client{socket: d.socket}
+	_, err := direct.Identity(ctx)
 	if err == nil {
 		return nil
 	}
@@ -106,7 +102,7 @@ func (d *Daemon) start(ctx context.Context) error {
 	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ECONNREFUSED) {
 		return err
 	}
-	command := exec.Command(d.config.Executable, "--"+DirectoryFlag, d.config.Directory, "--"+SocketFlag, d.client.socket)
+	command := exec.Command(d.config.Executable, "--"+DirectoryFlag, d.config.Directory, "--"+SocketFlag, d.socket)
 	if err := detachDaemon(command); err != nil {
 		return err
 	}
@@ -119,7 +115,7 @@ func (d *Daemon) start(ctx context.Context) error {
 	ticker := time.NewTicker(readinessPollInterval)
 	defer ticker.Stop()
 	for {
-		_, err := d.client.Identity(ctx)
+		_, err := direct.Identity(ctx)
 		if err == nil {
 			return nil
 		}
@@ -136,78 +132,25 @@ func (d *Daemon) start(ctx context.Context) error {
 	}
 }
 
-func (d *Daemon) Identity(ctx context.Context) (Identity, error) {
-	if err := d.connect(ctx, identityRequest{}); err != nil {
-		return Identity{}, err
-	}
-	return d.client.Identity(ctx)
-}
-func (d *Daemon) Fence(ctx context.Context, epoch uint64) error {
-	if err := d.connect(ctx, fenceRequest{Epoch: epoch}); err != nil {
-		return err
-	}
-	return d.client.Fence(ctx, epoch)
-}
-func (d *Daemon) Launch(ctx context.Context, request LaunchRequest) (LaunchResult, error) {
-	if err := d.connect(ctx, launchControlRequest{request}); err != nil {
-		return request.notDispatched(), err
-	}
-	return d.client.Launch(ctx, request)
-}
-func (d *Daemon) Attach(ctx context.Context, ref AttemptRef) (io.ReadWriteCloser, error) {
-	if err := d.connect(ctx, attachControlRequest{ref}); err != nil {
-		return nil, err
-	}
-	return d.client.Attach(ctx, ref)
-}
-func (d *Daemon) Inspect(ctx context.Context, id string) (Observation, error) {
-	if err := d.connect(ctx, inspectRequest{AttemptID: id}); err != nil {
-		return Observation{}, err
-	}
-	return d.client.Inspect(ctx, id)
-}
-func (d *Daemon) CloseAttempt(ctx context.Context, ref AttemptRef) (Observation, error) {
-	if err := d.connect(ctx, closeRequest{ref}); err != nil {
-		return Observation{}, err
-	}
-	return d.client.CloseAttempt(ctx, ref)
-}
-
-func (d *Daemon) AcknowledgeExit(ctx context.Context, receipt ExitReceipt) error {
-	if err := d.connect(ctx, acknowledgeExitRequest{receipt}); err != nil {
-		return err
-	}
-	return d.client.AcknowledgeExit(ctx, receipt)
-}
-
-func (d *Daemon) ProveAbsent(ctx context.Context, request AttemptRef) (AbsenceProof, error) {
-	if err := d.connect(ctx, proveAbsentRequest{request}); err != nil {
-		return AbsenceProof{}, err
-	}
-	return d.client.ProveAbsent(ctx, request)
-}
-
 // Close stops only the daemon this object actually created, after joining its
 // startup. A connected pre-existing authority is left with its original owner.
 // Consumers order this after all Host resources have actual release proof.
 // A later call advances the same shutdown if the daemon retained an unconfirmed
 // release; cancellation abandons only this caller's wait.
 func (d *Daemon) Close(ctx context.Context) error {
-	d.mu.Lock()
-	d.closing = true
-	started := d.started
-	d.mu.Unlock()
 	result := make(chan error, 1)
-	first := false
-	d.closeOnce.Do(func() {
-		first = true
+	d.mu.Lock()
+	first := !d.closing
+	if first {
+		d.closing = true
 		go func() {
-			if started {
+			if d.ready != nil {
 				d.closeErr = d.closeOriginal(result)
 			}
 			close(d.closeDone)
 		}()
-	})
+	}
+	d.mu.Unlock()
 	if !first {
 		select {
 		case <-d.closeDone:

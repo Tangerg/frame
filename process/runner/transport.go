@@ -205,7 +205,10 @@ func (s *Server) attachableProcess(ref AttemptRef) (*process, error) {
 	return live, nil
 }
 
-type Client struct{ socket string }
+type Client struct {
+	socket string
+	daemon *Daemon
+}
 
 func NewClient(socket string) (*Client, error) {
 	if err := validateSocketPath(socket); err != nil {
@@ -301,11 +304,24 @@ const (
 	controlNotDispatched
 )
 
-func (c *Client) request(ctx context.Context, request controlRequest) (controlResult, controlDispatch, error) {
+func (c *Client) prepareRequest(ctx context.Context, request controlRequest) ([]byte, error) {
 	if err := frame.ContextError(ctx); err != nil {
-		return nil, controlNotDispatched, err
+		return nil, err
 	}
 	data, err := encodeRequest(request)
+	if err != nil {
+		return nil, err
+	}
+	if c != nil && c.daemon != nil {
+		if err := c.daemon.ensureStarted(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return data, nil
+}
+
+func (c *Client) request(ctx context.Context, request controlRequest) (controlResult, controlDispatch, error) {
+	data, err := c.prepareRequest(ctx, request)
 	if err != nil {
 		return nil, controlNotDispatched, err
 	}
@@ -363,7 +379,12 @@ func (a *clientAttachment) Close() error {
 }
 
 func (c *Client) Attach(ctx context.Context, ref AttemptRef) (result io.ReadWriteCloser, err error) {
-	control, _, err := c.openAttachmentConnection(ctx, attachControlRequest{ref})
+	request := attachControlRequest{ref}
+	data, err := c.prepareRequest(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	control, _, err := c.openAttachmentConnection(ctx, request.method(), data)
 	if err != nil {
 		return nil, err
 	}
@@ -381,18 +402,19 @@ func (c *Client) Attach(ctx context.Context, ref AttemptRef) (result io.ReadWrit
 			}
 		}
 	}()
-	stream, reader, err := c.openAttachmentConnection(ctx, attachStreamRequest{ref})
+	streamRequest := attachStreamRequest{ref}
+	data, err = encodeRequest(streamRequest)
+	if err != nil {
+		return nil, err
+	}
+	stream, reader, err := c.openAttachmentConnection(ctx, streamRequest.method(), data)
 	if err != nil {
 		return nil, err
 	}
 	return &clientAttachment{stream: stream, reader: reader, control: control}, nil
 }
 
-func (c *Client) openAttachmentConnection(ctx context.Context, request controlRequest) (net.Conn, *bufio.Reader, error) {
-	data, err := encodeRequest(request)
-	if err != nil {
-		return nil, nil, err
-	}
+func (c *Client) openAttachmentConnection(ctx context.Context, method controlMethod, data []byte) (net.Conn, *bufio.Reader, error) {
 	connection, err := c.dial(ctx)
 	if err != nil {
 		return nil, nil, errors.Join(err, frame.ContextError(ctx))
@@ -406,7 +428,7 @@ func (c *Client) openAttachmentConnection(ctx context.Context, request controlRe
 	reader := bufio.NewReader(connection)
 	line, err := readLine(reader)
 	if err == nil {
-		_, err = decodeResponse(line, request.method())
+		_, err = decodeResponse(line, method)
 	}
 	stop()
 	if cause := frame.ContextError(ctx); cause != nil {

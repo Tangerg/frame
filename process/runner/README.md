@@ -158,10 +158,11 @@ carry their epoch and complete attempts object, with valid observations
 no newer than the retained epoch. Missing or null fields are rejected before
 restoration or persistence; a malformed file is not repaired into an empty history.
 
-Each control request composes its original values' validation before encoding,
-decoding or daemon startup. Invalid identities cannot initiate a connection or
-create an authority. `AttemptRef` owns attempt identity constraints; `ExitReceipt`
-owns terminal receipt validity. The process driver checks only the receipt's
+The client validates and encodes the complete control request, including its
+newline and byte limit, before dialing or starting a daemon. The receiver
+validates the decoded request before dispatch. `AttemptRef` owns attempt
+identity constraints. `ExitReceipt` owns terminal receipt validity.
+The process driver checks only the receipt's
 association with its original durable attempt, without defining terminal states.
 The private control response is one result variant admitted against the requested
 operation: acknowledgment, identity, observation or absence proof. Acknowledgments

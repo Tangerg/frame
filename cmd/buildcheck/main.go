@@ -7,10 +7,10 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 
 	"github.com/Tangerg/frame/examples/buildcheck"
+	"github.com/Tangerg/frame/internal/boundedio"
 )
 
 func main() {
@@ -25,12 +25,12 @@ func main() {
 const maxInputBytes = 4 << 20
 
 func run(apply bool) error {
-	data, err := io.ReadAll(io.LimitReader(os.Stdin, maxInputBytes+1))
+	data, err := boundedio.ReadAll(os.Stdin, maxInputBytes)
+	if err == boundedio.ErrTooLarge {
+		return fmt.Errorf("buildcheck: input exceeds %d bytes", maxInputBytes)
+	}
 	if err != nil {
 		return err
-	}
-	if len(data) > maxInputBytes {
-		return fmt.Errorf("buildcheck: input exceeds %d bytes", maxInputBytes)
 	}
 	source := buildcheck.NewSource(string(data))
 	engine, err := buildcheck.New(context.Background(), source)

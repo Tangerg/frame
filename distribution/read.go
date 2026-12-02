@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/internal/localfile"
 )
 
@@ -64,24 +65,9 @@ func (r contextReader) Read(buffer []byte) (int, error) {
 	return n, err
 }
 func readBounded(ctx context.Context, reader io.Reader, limit int64) ([]byte, error) {
-	if limit < 0 {
+	data, err := boundedio.ReadAll(contextReader{ctx, reader}, limit)
+	if err == boundedio.ErrTooLarge {
 		return nil, ErrCapacity
 	}
-	reader = contextReader{ctx, reader}
-	data, err := io.ReadAll(io.LimitReader(reader, limit))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) < limit {
-		return data, nil
-	}
-	// Probe separately so the full positive int64 range cannot overflow into
-	// a negative LimitedReader bound and silently discard the original bytes.
-	var extra [1]byte
-	if n, err := io.ReadFull(reader, extra[:]); n != 0 {
-		return nil, ErrCapacity
-	} else if !errors.Is(err, io.EOF) {
-		return nil, err
-	}
-	return data, nil
+	return data, err
 }

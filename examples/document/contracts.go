@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"slices"
@@ -16,6 +15,7 @@ import (
 	"github.com/Tangerg/frame/browser"
 	"github.com/Tangerg/frame/distribution"
 	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/value"
 )
@@ -122,12 +122,12 @@ func loadDocument(ctx context.Context, root *os.Root, path string) (Document, er
 	if err := frame.ContextError(ctx); err != nil {
 		return Document{}, err
 	}
-	data, err := io.ReadAll(io.LimitReader(file, maximumDocumentBytes+1))
+	data, err := boundedio.ReadAll(file, maximumDocumentBytes)
+	if err == boundedio.ErrTooLarge {
+		return Document{}, frame.ErrCapacity
+	}
 	if err != nil {
 		return Document{}, err
-	}
-	if len(data) > maximumDocumentBytes {
-		return Document{}, frame.ErrCapacity
 	}
 	if err := frame.ContextError(ctx); err != nil {
 		return Document{}, err

@@ -45,7 +45,7 @@ flowchart TD
 | `process/mcp`, `remote`, `wasm` | MCP translates SDK tools, prompts and resources. Remote authenticates exact targets before handing their channel to process. Wasm validates and runs a bounded guest with its own exit contract. |
 | `browser`, `contractgen` | Browser owns bridge operations and Go response types. Browser projection uses the publisher's descriptor renderer. Contract publication depends on kernel/value definitions and has generation consumers. |
 | `sdk/src`, `python/frame` | Native SDK primitives support Node and browser transport-specific entries. React adapts browser Use. The Python entry composes contract, Lifetime, stream and peer implementations. Both process SDKs consume the Go-derived portable and process profiles. |
-| `cmd`, `examples`, `internal`, `scripts`, `conformance` | Commands compose owners. Examples supply product rules and demonstrate public contracts. Internal packages supply local file handling, shutdown and retirement observation to their callers. Scripts generate and qualify consumption artifacts. Tagged conformance joins implementations through real processes. |
+| `cmd`, `examples`, `internal`, `scripts`, `conformance` | Commands compose owners. Examples supply product rules and demonstrate public contracts. Internal packages supply bounded I/O, local file handling, shutdown and retirement observation to their callers. Scripts generate and qualify consumption artifacts. Tagged conformance joins implementations through real processes. |
 
 ## State ownership
 
@@ -68,7 +68,7 @@ flowchart TD
 | UI and design | [Workbench chrome](../examples/document/web/src/style.css) and [plugin-owned document theme](../examples/document/assets/theme.css) serve different surfaces. [Preview connection](../examples/document/web/src/preview-connection.ts) owns local connection state and the DOM reads its status. |
 | Domain and state | Host, Lifetime and the document task distinguish live work, durable settlement and what an observer can see. A SQLite scoped executor still represents the same admitted connection in two fields. |
 | API and portable data | [Document operations](../examples/document/http_operations.go) drive HTTP registration and generated client operations. [Process wire](../process/wire.json) and portable schema have Go owners and generated consumers. Browser HTTP DTO projection brings publisher code into the bridge package. |
-| Storage, caches and files | Distribution verifies cached bytes against the manifest. SQLite leases cursors and connection policy to the original transaction. Bounded whole-input reads in distribution and local CLI paths duplicate the same limit check with different overflow behavior. |
+| Storage, caches and files | Distribution verifies cached bytes against the manifest. SQLite leases cursors and connection policy to the original transaction. Bounded whole-input reads share the byte limit mechanism. |
 | Configuration | Constructors own capacities and business composition roots supply targets, credentials and scopes. `go.mod` owns the Go version and module path. The SDK manifest owns the coordinated release and minimum SDK Node version. |
 | Errors, recovery and access | [Process wire errors](../process/wire.json) and [browser failure categories](../browser/failure.go) serve separate protocols. Post-dispatch uncertainty and original exit replay remain distinct. mTLS, publisher trust and workbench bearer policy live at their respective boundaries. |
 | Diagnostics | [Retirement view](../internal/retirement/view.go) projects original Host and Store evidence to the workbench and developer command. `framedev` emits its event vocabulary and consumers observe the same operation ID. |
@@ -89,12 +89,25 @@ graph in a golden file would require updates even for legitimate edges. The AST
 test enforces only boundaries that already have established owners and reports
 the import site when a rule fails.
 
+### A02. Admit complete buffered inputs in one place
+
+`internal/boundedio` owns the byte-boundary algorithm. A one-byte probe after an
+exact-limit read keeps the full `int64` range available. Distribution retains
+context and capacity classification. Local file and CLI callers retain their
+file checks, limits and diagnostics.
+
+Keeping the mechanism in distribution would give unrelated commands an archive
+dependency. A shared reader that also owned paths and cancellation would force
+those policies on callers that receive an arbitrary `io.Reader`. The scaffold's
+native source read stays self-contained for installation into an independent
+module. HTTP request bounds and streaming writes have separate contracts.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
 | --- | --- | --- |
 | A01 | Complete | Consolidate Go source import checks and enforce the Runner, persistence and composition boundaries. Check macOS plus the Linux and Windows import graph. |
-| A02 | Ready | Unify bounded whole-input reads and preserve each caller's error, file and context policy. Prove exact-limit, over-limit and maximum-limit reads. |
+| A02 | Complete | Migrate archive, local file and application/CLI buffered reads. Cover exact, excess and maximum limits, I/O failure and cancellation. |
 | A03 | Ready | Give scoped SQLite access one connection membership. Prove cursor closure, nested read restrictions and original grant expiration. |
 | A04 | Ready | Run the npm verification graph with one SDK build while keeping independently runnable entry points. Check both packed consumers and workspace tests. |
 | A05 | Decision needed | SQLite hashes the original DDL. The v0.8 schema changed identity during the preceding cleanup. Choose supported upgrade versions and a data/evidence migration policy before changing reopen behavior. |
@@ -111,3 +124,6 @@ the import site when a rule fails.
 - macOS, Linux and Windows `go list` produced identical direct module edges.
 - A01 passed the architecture test under `-race`. A temporary Windows-only
   Runner import of SQLite failed at its import site on macOS.
+- A02 reproduced a successful empty read at `math.MaxInt64` before the
+  migration. The bounded I/O, local file, distribution, affected command and
+  document packages passed the focused race suite after migration.

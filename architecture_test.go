@@ -62,12 +62,14 @@ func TestArchitecture(t *testing.T) {
 }
 
 var ownerDependencies = map[string][]string{
-	".":              {"value"},
-	"value":          {},
-	"call":           {".", "value"},
-	"host":           {".", "value"},
-	"process/runner": {".", "value", "internal/localfile"},
-	"sqlite":         {".", "host", "value", "internal/localfile"},
+	".":                  {"value"},
+	"value":              {},
+	"call":               {".", "value"},
+	"host":               {".", "value"},
+	"internal/boundedio": {},
+	"internal/localfile": {"internal/boundedio"},
+	"process/runner":     {".", "value", "internal/localfile"},
+	"sqlite":             {".", "host", "value", "internal/localfile"},
 }
 
 func withinPackage(path, root string) bool {

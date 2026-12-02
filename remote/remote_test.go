@@ -175,7 +175,8 @@ const prepareTimeout = 5 * time.Second
 func newApplication(t testing.TB, c contracts, address string, client remote.ClientTLS, timeout time.Duration, service frame.Service) application {
 	t.Helper()
 	gate := framehost.NewAdmission()
-	h, err := framehost.New(waitContext(t), framehost.Config{Authority: gate})
+	// Cleanup owns the Host lifetime. Each operation gets its own wait deadline.
+	h, err := framehost.New(context.Background(), framehost.Config{Authority: gate})
 	if err != nil {
 		t.Fatal(err)
 	}

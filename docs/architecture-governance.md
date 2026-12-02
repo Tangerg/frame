@@ -135,6 +135,14 @@ Duplicating the lexical functions would let two emitters drift on Unicode and
 runtime keys. Extracting the shared syntax removes the publisher dependency
 while keeping each projection with the model it publishes.
 
+### A09. Give the remote test Host its own lifetime
+
+The remote fixture closes its Host and Use owner during test cleanup. Each
+request or cleanup wait keeps its existing deadline. Sharing the first
+operation's deadline with the Host let that timer retire later requests while
+the fixture was still using the Host. Extending the timeout would preserve that
+coupling and postpone the same failure.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -147,6 +155,7 @@ while keeping each projection with the model it publishes.
 | A06 | Decision needed | Python ordinary handlers propagate interpreter exit while stream delivery converts it to an unknown result. Decide the fatal-callback contract before changing process-visible behavior. |
 | A07 | Complete | Remove the bridge's dependency on capability publication and retain the Go projection APIs. Verify exact generated files and independent consumers. |
 | A08 | Decision needed | A custom `contractgen.GenerateConfig.Decode` receives a capped prefix of oversized input. Define whether host-owned descriptors share the portable byte limit before changing accepted inputs or callback behavior. |
+| A09 | Complete | Separate remote fixture lifetime from per-operation waits and exercise the full remote race suite. |
 
 ## Verification log
 
@@ -163,9 +172,16 @@ while keeping each projection with the model it publishes.
   document packages passed the focused race suite after migration.
 - A03 passed the SQLite, Host, browser, process and document race suites,
   including escaped rows, overlapping readers and original commit recovery.
+  A document job queued by `b2ae8cf` completed under the candidate with its
+  original binding and submission. The baseline then reopened the final result.
 - A04 ran `npm run check` and standalone `npm test`. Each built the SDK once
   and ran 479 SDK tests and both workspace suites. The check also verified
   the independently installed SDK tarball.
 - A07 passed the browser, contract publisher, document and generator command
   race suites. The browser dependency closure no longer contains
   `contractgen`, and `go generate ./...` produced byte-identical tracked files.
+- A08 reproduced prefix admission through a caller-supplied published-dialect
+  decoder.
+- A09 traced the original 10-second Host expiry in the first full race run.
+  With cleanup owning the fixture, the remote suite passed three race runs
+  with its existing per-operation deadlines.

@@ -1,6 +1,7 @@
 """Frame profile admission and bounded traversal with jsonschema assertions."""
 
 from dataclasses import dataclass, field
+import operator
 import re
 from urllib.parse import unquote
 
@@ -13,6 +14,16 @@ from .json import JSONNumber, capture_json, digest_json, equal_json, measure
 
 _APPLICATORS = {"$ref", "allOf", "anyOf", "oneOf", "not", "if", "then", "else",
                 "properties", "patternProperties", "additionalProperties", "propertyNames", "items", "contains"}
+
+
+# Exact fractions keep every bound comparison free of binary rounding.
+_NUMERIC_BOUNDS = {
+    "minimum": operator.ge,
+    "maximum": operator.le,
+    "exclusiveMinimum": operator.gt,
+    "exclusiveMaximum": operator.lt,
+    "multipleOf": lambda value, divisor: (value / divisor).denominator == 1,
+}
 
 
 class SchemaMismatch(ValueError):
@@ -141,59 +152,7 @@ class Schema:
                     if keywords[key].get("value") == "size":
                         node.schema[key] = int(value)
 
-        def fail():
-            yield ValidationError("value does not satisfy its portable schema")
-
-        def numeric(keyword):
-            def validate(_validator, bound, instance, _schema):
-                if type(instance) is not JSONNumber:
-                    return
-                a, b = instance.fraction, bound.fraction
-                valid = {"minimum": lambda: a >= b, "maximum": lambda: a <= b,
-                         "exclusiveMinimum": lambda: a > b, "exclusiveMaximum": lambda: a < b,
-                         "multipleOf": lambda: (a / b).denominator == 1}[keyword]()
-                if not valid:
-                    yield from fail()
-            return validate
-
-        def constant(_validator, expected, instance, _schema):
-            if not equal_json(instance, expected):
-                yield from fail()
-
-        def enum(_validator, options, instance, _schema):
-            if not any(equal_json(instance, option) for option in options):
-                yield from fail()
-
-        def unique(_validator, required, instance, _schema):
-            if required and type(instance) is list and any(equal_json(a, b) for i, a in enumerate(instance) for b in instance[:i]):
-                yield from fail()
-
-        def pattern(_validator, source, instance, _schema):
-            if type(instance) is str and patterns[source].search(instance) is None:
-                yield from fail()
-
-        def string_format(_validator, name, instance, _schema):
-            if type(instance) is str and not valid_format(name, instance):
-                yield from fail()
-
-        hooks = {"enum": enum, "const": constant, "uniqueItems": unique,
-                 "pattern": pattern, "format": string_format}
-        for keyword in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"):
-            hooks[keyword] = numeric(keyword)
-        checker = Draft202012Validator.TYPE_CHECKER.redefine_many({
-            "number": lambda _c, v: type(v) is JSONNumber,
-            "integer": lambda _c, v: type(v) is JSONNumber and v.fraction.denominator == 1,
-            "boolean": lambda _c, v: type(v) is bool,
-            "object": lambda _c, v: type(v) is dict,
-        })
-        engine = validators.extend(Draft202012Validator, hooks, type_checker=checker)
-        for key, declaration in keywords.items():
-            # Draft202012's if validator evaluates its then/else siblings.
-            if not declaration.get("annotation") and key not in engine.VALIDATORS and key not in ("then", "else"):
-                raise ValueError("unsupported schema profile assertion: " + key)
-            if declaration.get("children") and not declaration.get("annotation") and key not in _APPLICATORS:
-                raise ValueError("unsupported schema profile applicator: " + key)
-        self._validator = engine(document)
+        self._validator = _engine(keywords, patterns)(document)
         self._document, self._targets, self._patterns = document, targets, patterns
 
     def admit(self, value: object) -> object:
@@ -206,6 +165,62 @@ class Schema:
         if not _matches(self._validator, self._document, captured, self._targets, self._patterns):
             raise SchemaMismatch("value does not satisfy its schema")
         return captured
+
+
+def _mismatch():
+    yield ValidationError("value does not satisfy its portable schema")
+
+
+def _numeric(holds):
+    def validate(_validator, bound, instance, _schema):
+        if type(instance) is JSONNumber and not holds(instance.fraction, bound.fraction):
+            yield from _mismatch()
+    return validate
+
+
+def _constant(_validator, expected, instance, _schema):
+    if not equal_json(instance, expected):
+        yield from _mismatch()
+
+
+def _enum(_validator, options, instance, _schema):
+    if not any(equal_json(instance, option) for option in options):
+        yield from _mismatch()
+
+
+def _unique(_validator, required, instance, _schema):
+    if required and type(instance) is list and any(equal_json(a, b) for i, a in enumerate(instance) for b in instance[:i]):
+        yield from _mismatch()
+
+
+def _string_format(_validator, name, instance, _schema):
+    if type(instance) is str and not valid_format(name, instance):
+        yield from _mismatch()
+
+
+_TYPES = Draft202012Validator.TYPE_CHECKER.redefine_many({
+    "number": lambda _c, v: type(v) is JSONNumber,
+    "integer": lambda _c, v: type(v) is JSONNumber and v.fraction.denominator == 1,
+    "boolean": lambda _c, v: type(v) is bool,
+    "object": lambda _c, v: type(v) is dict,
+})
+
+
+def _engine(keywords, patterns):
+    def pattern(_validator, source, instance, _schema):
+        if type(instance) is str and patterns[source].search(instance) is None:
+            yield from _mismatch()
+
+    hooks = {"enum": _enum, "const": _constant, "uniqueItems": _unique, "pattern": pattern, "format": _string_format}
+    hooks.update((keyword, _numeric(holds)) for keyword, holds in _NUMERIC_BOUNDS.items())
+    engine = validators.extend(Draft202012Validator, hooks, type_checker=_TYPES)
+    for key, declaration in keywords.items():
+        # Draft202012's if validator evaluates its then/else siblings.
+        if not declaration.get("annotation") and key not in engine.VALIDATORS and key not in ("then", "else"):
+            raise ValueError("unsupported schema profile assertion: " + key)
+        if declaration.get("children") and not declaration.get("annotation") and key not in _APPLICATORS:
+            raise ValueError("unsupported schema profile applicator: " + key)
+    return engine
 
 
 def _matches(validator, document, value, targets, patterns) -> bool:

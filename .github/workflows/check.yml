@@ -37,7 +37,9 @@ jobs:
       - name: Verify generated outputs in a clean checkout
         run: test -z "$(git status --porcelain --untracked-files=all)"
       - name: Verify independent Go module consumer
-        run: python3 scripts/go-consumer.py
+        run: |
+          python3 scripts/go-consumer.test.py
+          python3 scripts/go-consumer.py
       - run: make check
       - run: make example
       - name: Verify original Linux cgroup release

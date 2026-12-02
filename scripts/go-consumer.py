@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterator
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -21,9 +23,21 @@ def install_fixture(root: Path, commit: str, consumer: Path, source: str) -> Non
     (consumer / source).write_bytes(data)
 
 
+@contextmanager
+def verification_workspace(destination: Path | None) -> Iterator[Path]:
+    parent = destination.parent if destination else None
+    if parent is not None:
+        parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="frame-go-consumer-", dir=parent) as scratch:
+        workspace = Path(scratch)
+        yield workspace
+        if destination is not None:
+            (workspace / "proxy").rename(destination)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--proxy", type=Path, help="retain unpublished module distribution here")
+    parser.add_argument("--proxy", type=Path, help="new directory for the verified local module proxy")
     parser.add_argument("--version", help="Go module version to verify (defaults to the committed SDK version)")
     parser.add_argument("--public", action="store_true", help="consume the tag through proxy.golang.org with checksum verification")
     profile = parser.add_mutually_exclusive_group()
@@ -43,15 +57,17 @@ def main() -> None:
         parser.error("public consumption requires HEAD at the exact published tag")
     if (args.published_sdk is not None) != (args.public and args.development):
         parser.error("--published-sdk is required exactly for --public --development")
+    destination = args.proxy.absolute() if args.proxy else None
+    if destination is not None and destination.exists():
+        parser.error("--proxy requires a new directory for the verified candidate")
     manifest = git(root, "show", commit + ":go.mod") + "\n"
     module = re.search(r"^module ([^\s]+)$", manifest, re.M).group(1)
     toolchain = re.search(r"^go ([\d.]+)$", manifest, re.M).group(1)
     escaped = re.sub(r"[A-Z]", lambda match: "!" + match[0].lower(), module)
     archive_prefix = f"{module}@{version}/"
 
-    with tempfile.TemporaryDirectory(prefix="frame-go-consumer-") as tmp:
-        temp = Path(tmp)
-        proxy = args.proxy.resolve() if args.proxy else temp / "proxy"
+    with verification_workspace(destination) as temp:
+        proxy = temp / "proxy"
         module_archive = temp / "source.zip"
         if not args.public:
             versions = proxy / escaped / "@v"

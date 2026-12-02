@@ -47,7 +47,8 @@ All six commands are installed from that module artifact with their documented
 executable names. The buildcheck and document generator run outside the checkout.
 The installed `frame new` creates the native document author project. The Go
 import policy author project is copied from the module artifact and tested in a
-second independent module. `--proxy <directory>` retains the module for local distribution.
+second independent module. `--proxy <new-directory>` retains the qualified
+candidate for local distribution after the requested checks pass.
 The script always packages committed `HEAD`. `--version` labels that candidate in
 the temporary proxy. Add `--development` to build the SDK and exercise the
 installed `framedev` with author fixtures from the same committed source archive.

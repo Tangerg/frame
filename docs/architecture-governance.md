@@ -401,6 +401,19 @@ session implementation after that boundary. The two specialized connection
 implementations and their internal interface have been removed. Twice-run
 race suites exercised both transports, replay behavior and session release.
 
+### A31. Publish the retained Go candidate after qualification
+
+The consumer always builds and tests a temporary local proxy. When `--proxy`
+requests a retained output, the verified directory is renamed to the chosen
+destination after the final requested check. Its staging and destination
+share a parent filesystem. The destination identifies one candidate and is
+new when requested.
+
+Previously an install failure could leave a complete-looking proxy at the
+published output path. The CI regression forces that failure after archive
+assembly. A managed Go consumer also verified successful publication and
+refusal to reuse that output path.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -502,6 +515,7 @@ Dotted edges in the SDK diagram are type imports or re-exports.
 | A28 | Complete | Move execution and Use handles to their owners and remove the Runtime back edges. Verify public declarations, browser behavior, collection of released handles and a forbidden type import. |
 | A29 | Complete | Stream bounded archive and directory inputs into private staging. Reproduce the old whole-file buffering, verify chunk order and compare the existing publication benchmark. |
 | A30 | Complete | Use one session owner for tools, prompts and text resources. Verify stdio and HTTPS, bounded discovery, no implicit refresh and actual session exit. |
+| A31 | Complete | Publish only a qualified retained Go candidate. The independent consumer job exercises failed installation, and the managed consumer verified the published proxy. |
 
 ## Verification log
 

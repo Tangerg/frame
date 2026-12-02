@@ -110,7 +110,7 @@ func (a *App) claimTaskRun(ctx context.Context, id string) (*taskRun, bool, fram
 	if err != nil {
 		return nil, false, framehost.ScopeGrant{}, err
 	}
-	run := &taskRun{app: a, id: id, epoch: a.Store.Epoch(), work: work, executionDone: make(chan struct{})}
+	run := &taskRun{app: a, id: id, epoch: a.Store.Epoch(), work: work, executionDone: make(chan struct{}), phase: runClaimed}
 	a.runs[id] = run
 	return run, true, a.scope, nil
 }

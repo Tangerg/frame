@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { callbackFailures } from "./callback-observation.test.fixture.js";
 import { FrameError } from "./errors.js";
 import { Lifetime, type CloseOutcome } from "./lifetime.js";
 
@@ -87,54 +88,7 @@ it("uses the exact lifetime limits captured before validation", async () => {
 });
 
 describe("exit observation", () => {
-  const observers = [
-    {
-      name: "synchronous exception",
-      fail(error: Error): unknown {
-        throw error;
-      },
-    },
-    {
-      name: "async rejection",
-      async fail(error: Error) {
-        await Promise.resolve();
-        throw error;
-      },
-    },
-    {
-      name: "thenable rejection",
-      fail(error: Error): unknown {
-        return new Proxy(
-          {},
-          {
-            get(_target, key) {
-              if (key !== "then") return undefined;
-              return (_resolve: unknown, reject: (error: unknown) => void) => {
-                reject(error);
-                reject(new Error("duplicate settlement"));
-                throw new Error("throw after settlement");
-              };
-            },
-          },
-        );
-      },
-    },
-    {
-      name: "throwing then getter",
-      fail(error: Error): unknown {
-        return new Proxy(
-          {},
-          {
-            get() {
-              throw error;
-            },
-          },
-        );
-      },
-    },
-  ];
-
-  it.each(observers)(
+  it.each(callbackFailures)(
     "isolates $name without changing release evidence",
     async ({ fail }) => {
       const owner = new Lifetime("observed resource");

@@ -757,6 +757,16 @@ accepted, cancels another observer and checks the first receives the
 original grant after completion. Existing receipt tests exercise detached
 grant objects, publication refusals, interruption and archive uncertainty.
 
+### A55. Share callback failure inputs across SDK contract tests
+
+Lifetime and the browser control pump use the same callback observer.
+Their tests repeated all four failure inputs, including the sequence of
+rejections from one thenable. A test-only fixture next to the observer now
+owns those inputs. The pump suite still checks shutdown and error delivery.
+The Lifetime suite checks the original release evidence and late observers.
+All 34 tests in the two suites passed before and after the migration.
+The published SDK tarballs were byte-identical and contained no test fixture.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -960,6 +970,7 @@ compares its complete wire representation with the original grant.
 | A52 | Complete | Delete the extra watch completion channel. Check the overflow reason before and after draining, the exact buffered revision, copied handles and subscription capacity. |
 | A53 | Complete | Remove the mutable input copy from canonical JSON capture. Check caller-owned bytes, exact numeric spellings, invalid documents and identity after re-admission. |
 | A54 | Complete | Read settled replay results from their control operation. Check concurrent waits, cancellation, original delivery, durable replay and mutable public projections. |
+| A55 | Complete | Migrate both SDK callback suites to one test fixture while retaining their consumer-specific assertions. Compare packed SDKs and rerun both suites. |
 
 ## Verification log
 

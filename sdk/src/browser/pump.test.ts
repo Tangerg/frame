@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { callbackFailures } from "../callback-observation.test.fixture.js";
 import { defineUnit, type Lifetime, type Unit } from "../index.js";
 import {
   PROTOCOL,
@@ -121,71 +122,29 @@ function fixture(units: readonly Unit[], preparationCapacity = 2) {
 }
 
 describe("control pump ownership", () => {
-  it.each([
-    {
-      name: "synchronous exception",
-      fail(error: Error): unknown {
-        throw error;
-      },
-    },
-    {
-      name: "async rejection",
-      async fail(error: Error) {
-        await Promise.resolve();
-        throw error;
-      },
-    },
-    {
-      name: "thenable rejection",
-      fail(error: Error): unknown {
-        return new Proxy(
-          {},
-          {
-            get(_target, key) {
-              if (key !== "then") return undefined;
-              return (_resolve: unknown, reject: (error: unknown) => void) => {
-                reject(error);
-                reject(new Error("duplicate settlement"));
-                throw new Error("throw after settlement");
-              };
-            },
-          },
-        );
-      },
-    },
-    {
-      name: "throwing then getter",
-      fail(error: Error): unknown {
-        return new Proxy(
-          {},
-          {
-            get() {
-              throw error;
-            },
-          },
-        );
-      },
-    },
-  ])("stops on an error observer's $name", async ({ fail }) => {
-    const f = fixture([]);
-    const failure = new Error("diagnostic observer failed");
-    const polling = new Error("control poll failed");
-    vi.mocked(f.control.poll).mockRejectedValueOnce(polling);
-    const onError = vi.fn((error: unknown) => {
-      expect(error).toBe(polling);
-      return fail(failure);
-    });
-    const pump = new ControlPump(f.runtime, {
-      intervalMilliseconds: 1,
-      preparationCapacity: 1,
-      onError,
-    });
+  it.each(callbackFailures)(
+    "stops on an error observer's $name",
+    async ({ fail }) => {
+      const f = fixture([]);
+      const failure = new Error("diagnostic observer failed");
+      const polling = new Error("control poll failed");
+      vi.mocked(f.control.poll).mockRejectedValueOnce(polling);
+      const onError = vi.fn((error: unknown) => {
+        expect(error).toBe(polling);
+        return fail(failure);
+      });
+      const pump = new ControlPump(f.runtime, {
+        intervalMilliseconds: 1,
+        preparationCapacity: 1,
+        onError,
+      });
 
-    await expect(pump.run()).rejects.toMatchObject({ errors: [failure] });
-    await expect(pump.close()).rejects.toMatchObject({ errors: [failure] });
-    expect(onError).toHaveBeenCalledOnce();
-    expect(f.runtime.connection).toBe("closed");
-  });
+      await expect(pump.run()).rejects.toMatchObject({ errors: [failure] });
+      await expect(pump.close()).rejects.toMatchObject({ errors: [failure] });
+      expect(onError).toHaveBeenCalledOnce();
+      expect(f.runtime.connection).toBe("closed");
+    },
+  );
 
   it("allows an error observer to return the original pump close", async () => {
     const f = fixture([]);

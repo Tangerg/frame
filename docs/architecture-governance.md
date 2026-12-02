@@ -302,6 +302,13 @@ both operations. Go consumers move to methods on the rooted reader. Existing
 durable task bindings still resolve the same native contract and use its
 exact revision check.
 
+### A22. Release the SQLite authority through its held file
+
+Database shutdown closes the original lock handle after joining the
+transaction pool. Platform files govern acquisition, including the Unix
+sidecar and Windows sharing rules. Their three release wrappers all called
+the same file method and have been removed.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -348,6 +355,7 @@ evidence through the existing retirement view.
 | A19 | Complete | Remove duplicate installation receipt queries and confirm validated settlements directly. Exercise original receipts, corruption fencing, and recovery. |
 | A20 | Complete | Remove the handwritten SDK refusal list. Verify generated controls and browser recovery for refusal and unknown outcomes. |
 | A21 | Complete | Remove direct workbench file access and the author's duplicate source reader. The new tests reproduced disabled source access and directory replacement on the baseline. Both cases passed after the migration, with exact revision, cancellation and scaffold checks. |
+| A22 | Complete | Delete the platform-specific SQLite release forwarding. Verify original authority and transaction shutdown. |
 
 ## Verification log
 

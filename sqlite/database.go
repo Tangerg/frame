@@ -70,7 +70,7 @@ func (d *databaseOwner) close() error {
 			d.closeErr = d.db.Close()
 		}
 		if d.lock != nil {
-			d.closeErr = errors.Join(d.closeErr, releaseAuthority(d.lock))
+			d.closeErr = errors.Join(d.closeErr, d.lock.Close())
 		}
 	})
 	return d.closeErr

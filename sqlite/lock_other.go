@@ -10,5 +10,3 @@ import (
 func acquireAuthority(string) (*os.File, error) {
 	return nil, errors.New("sqlite: this platform has no supported authority lock")
 }
-
-func releaseAuthority(file *os.File) error { return file.Close() }

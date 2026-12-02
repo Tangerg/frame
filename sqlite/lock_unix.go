@@ -33,10 +33,6 @@ func acquireAuthority(path string) (*os.File, error) {
 	return file, nil
 }
 
-func releaseAuthority(file *os.File) error {
-	return file.Close()
-}
-
 func openAuthorityFile(path string) (*os.File, error) {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, localfile.PrivateFileMode)
 	if err != nil {

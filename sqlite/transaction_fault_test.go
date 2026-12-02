@@ -456,7 +456,7 @@ func TestStoreCloseJoinsAnInFlightOriginalCommit(t *testing.T) {
 	case <-wait.Done():
 	}
 	if lock, err := acquireAuthority(path); err == nil {
-		_ = releaseAuthority(lock)
+		_ = lock.Close()
 		t.Fatal("in-flight original COMMIT lost its file authority")
 	}
 	unblock()

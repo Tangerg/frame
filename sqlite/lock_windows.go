@@ -24,5 +24,3 @@ func acquireAuthority(path string) (*os.File, error) {
 	}
 	return lock, nil
 }
-
-func releaseAuthority(file *os.File) error { return file.Close() }

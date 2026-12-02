@@ -347,10 +347,22 @@ the same ID on both cleanup requests.
 ### A26. Check the author route and operator projection boundaries
 
 The Go import gate permits the Runner to use the shared bounded transfer.
-The browser author boundary may use the browser and Host contracts. It does
-not own the Store. The retirement view reads Host and SQLite evidence and
+The browser author boundary may use the browser and Host contracts.
+The retirement view reads Host and SQLite evidence and
 the shared workbench HTTP server only uses the standard library. The same
 gate checks these edges across build tags.
+
+### A27. Admit task intent before I/O and read its definition through one model
+
+Both task creation paths validate a task name before capturing a binding.
+Queue validates before file access, and explicit preparation admits the
+caller-provided source revision. The task name uses the kernel's name rule
+directly. The Host installation identity belongs to installations.
+
+Task observations and installation retention decode and validate the same
+stored definition. The retention query selects nonterminal states from the
+same vocabulary as the SQLite schema and HTTP projection. This keeps the
+range filter in SQLite and avoids loading finished task definitions.
 
 ## Second-round scan
 
@@ -417,6 +429,7 @@ behavior within existing owners and use the current import checks.
 | A24 | Complete | Share realm route mounting, input admission, credential check and generated declarations across both browser author commands. Verify rejection before decode and original Realm exit. |
 | A25 | Complete | Drop the pending preview snapshot on a definitive refusal. Reproduce the extra close on the baseline and verify recovery still closes an original lease after lost acknowledgement. |
 | A26 | Complete | Check the Runner's shared transfer edge, the browser author routes and the operator projection packages. The gate rejects a SQLite import in a Windows-only author file on macOS. |
+| A27 | Complete | Validate Queue identity before accessing the source and use one decoder for persisted definitions. Derive retained states from the task vocabulary and test original admission, replacement and reopen. |
 
 ## Verification log
 

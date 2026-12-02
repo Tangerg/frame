@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/examples/document"
 	framehost "github.com/Tangerg/frame/host"
 )
@@ -64,6 +65,13 @@ func TestReferenceRequiresTheAdmittedFileReader(t *testing.T) {
 	}
 	if _, err := app.Reference(ctx, "hello.md"); !errors.Is(err, framehost.ErrUnavailable) {
 		t.Fatalf("disabled file authority still supplied a reference: %v", err)
+	}
+}
+
+func TestQueueRejectsInvalidTaskIdentityBeforeSourceLookup(t *testing.T) {
+	app, _, ctx := application(t)
+	if _, _, err := app.Queue(ctx, "", "missing.md"); !errors.Is(err, frame.ErrInvalid) {
+		t.Fatalf("invalid task identity reached source lookup: %v", err)
 	}
 }
 

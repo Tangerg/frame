@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 
 	"github.com/Tangerg/frame"
@@ -44,6 +45,14 @@ func (TaskState) JSONSchemaEnum() []string {
 	return []string{string(Queued), string(Unsettled), string(Publishing), string(Completed), string(Failed), string(Cancelled)}
 }
 
+func taskStateSQL(states []string) string {
+	literals := make([]string, 0, len(states))
+	for _, state := range states {
+		literals = append(literals, "'"+strings.ReplaceAll(state, "'", "''")+"'")
+	}
+	return strings.Join(literals, ",")
+}
+
 type TaskDefinition struct {
 	ID          string                    `json:"id"`
 	Source      DocumentRef               `json:"source"`
@@ -51,6 +60,18 @@ type TaskDefinition struct {
 	Binding     framehost.BindingSnapshot `json:"binding"`
 	Publication *PublicationIntent        `json:"publication,omitempty"`
 }
+
+func readTaskDefinition(encoded []byte) (TaskDefinition, error) {
+	var definition TaskDefinition
+	if err := json.Unmarshal(encoded, &definition); err != nil {
+		return TaskDefinition{}, err
+	}
+	if err := definition.Binding.Validate(); err != nil {
+		return TaskDefinition{}, err
+	}
+	return definition, nil
+}
+
 type TaskResult struct {
 	Converted   Converted           `json:"converted"`
 	Diagnostics []Diagnostic        `json:"diagnostics"`
@@ -82,11 +103,8 @@ type taskCapture struct {
 }
 
 func taskSchema() sqlite.OwnerSchema {
-	states := TaskState("").JSONSchemaEnum()
-	for i, state := range states {
-		states[i] = "'" + strings.ReplaceAll(state, "'", "''") + "'"
-	}
-	taskTable := fmt.Sprintf(`CREATE TABLE document_tasks (id TEXT PRIMARY KEY,admission_sequence INTEGER NOT NULL UNIQUE,definition BLOB NOT NULL,state TEXT NOT NULL CHECK(state IN (%s)),run_epoch INTEGER NOT NULL DEFAULT 0,result BLOB,failure TEXT NOT NULL DEFAULT '')`, strings.Join(states, ","))
+	states := taskStateSQL(TaskState("").JSONSchemaEnum())
+	taskTable := `CREATE TABLE document_tasks (id TEXT PRIMARY KEY,admission_sequence INTEGER NOT NULL UNIQUE,definition BLOB NOT NULL,state TEXT NOT NULL CHECK(state IN (` + states + `)),run_epoch INTEGER NOT NULL DEFAULT 0,result BLOB,failure TEXT NOT NULL DEFAULT '')`
 	return sqlite.OwnerSchema{ID: taskOwnerID, Statements: []string{taskTable, `CREATE TABLE document_bootstrap (singleton INTEGER PRIMARY KEY CHECK(singleton=1))`}, References: func(ctx context.Context, tx sqlite.Reader, id framehost.InstallationID) ([]value.Digest, error) {
 		tasks, err := retainedTasks(ctx, tx, id)
 		if err != nil {
@@ -108,7 +126,8 @@ type TaskRetention struct {
 }
 
 func retainedTasks(ctx context.Context, tx sqlite.Reader, id framehost.InstallationID) ([]TaskRetention, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT state,definition FROM document_tasks WHERE state IN (?,?,?) ORDER BY id`, Queued, Unsettled, Publishing)
+	states := slices.DeleteFunc(TaskState("").JSONSchemaEnum(), func(name string) bool { return TaskState(name).terminal() })
+	rows, err := tx.QueryContext(ctx, `SELECT state,definition FROM document_tasks WHERE state IN (`+taskStateSQL(states)+`) ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -120,11 +139,8 @@ func retainedTasks(ctx context.Context, tx sqlite.Reader, id framehost.Installat
 		if err := rows.Scan(&state, &encoded); err != nil {
 			return nil, err
 		}
-		var definition TaskDefinition
-		if err := json.Unmarshal(encoded, &definition); err != nil {
-			return nil, err
-		}
-		if err := definition.Binding.Validate(); err != nil {
+		definition, err := readTaskDefinition(encoded)
+		if err != nil {
 			return nil, err
 		}
 		for _, dependency := range definition.Binding.Dependencies() {
@@ -158,9 +174,6 @@ func (a *App) Reference(ctx context.Context, path string) (DocumentRef, error) {
 }
 
 func (a *App) captureTask(ctx context.Context, id string, source DocumentRef) (taskCapture, error) {
-	if framehost.InstallationID(id).Validate() != nil || !fs.ValidPath(source.Path) || source.Path == "." || source.Revision.Validate() != nil {
-		return taskCapture{}, frame.ErrInvalid
-	}
 	if err := a.allowNewTasks(); err != nil {
 		return taskCapture{}, err
 	}
@@ -184,6 +197,9 @@ func (a *App) captureTask(ctx context.Context, id string, source DocumentRef) (t
 }
 
 func (a *App) PrepareTask(ctx context.Context, id string, source DocumentRef) (*PreparedTask, error) {
+	if !frame.ValidName(id) || !fs.ValidPath(source.Path) || source.Path == "." || source.Revision.Validate() != nil {
+		return nil, frame.ErrInvalid
+	}
 	capture, err := a.captureTask(ctx, id, source)
 	if err != nil {
 		return nil, err
@@ -257,6 +273,9 @@ func (a *App) taskForPath(ctx context.Context, id, path string) (Task, error) {
 }
 
 func (a *App) Queue(ctx context.Context, id, path string) (task Task, submission sqlite.SubmissionID, err error) {
+	if !frame.ValidName(id) {
+		return Task{}, sqlite.SubmissionID{}, frame.ErrInvalid
+	}
 	if original, err := a.taskForPath(ctx, id, path); !errors.Is(err, sql.ErrNoRows) {
 		return original, original.Submission, err
 	}
@@ -316,17 +335,16 @@ func scanTaskRecord(row *sqlite.Row) (taskRecord, error) {
 }
 
 func (r taskRecord) observe(storeID string) (Task, error) {
+	definition, err := readTaskDefinition(r.definition)
+	if err != nil {
+		return Task{}, err
+	}
 	task := Task{
 		Submission: sqlite.SubmissionID{Store: storeID, Owner: taskOwnerID, Sequence: r.sequence},
+		Definition: definition,
 		State:      r.state,
 		RunEpoch:   r.epoch,
 		Failure:    r.failure,
-	}
-	if err := json.Unmarshal(r.definition, &task.Definition); err != nil {
-		return Task{}, err
-	}
-	if err := task.Definition.Binding.Validate(); err != nil {
-		return Task{}, err
 	}
 	if r.state != Publishing && len(r.result) != 0 {
 		if err := json.Unmarshal(r.result, &task.Result); err != nil {

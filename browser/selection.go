@@ -39,7 +39,7 @@ func (b *Bridge) Acquire(ctx context.Context, token string, request AcquireReque
 		return UseGrant{}, err
 	}
 	if replay {
-		return b.awaitGrant(ctx, operation)
+		return operation.replayGrant(ctx)
 	}
 	defer func() { returned = b.finish(ctx, operation, returned) }()
 	if err := b.reserveReceipt(ctx, operation); err != nil {
@@ -148,7 +148,7 @@ func (b *Bridge) acquireUse(ctx context.Context, session *realmSession, entry *b
 	b.uses[use.ID()] = retained
 	operation.acceptGrant(grant)
 	b.mu.Unlock()
-	return grant.detached(), nil
+	return operation.grantResult()
 }
 
 // The object list is the only mutable part of a grant. Empty lists project as [].

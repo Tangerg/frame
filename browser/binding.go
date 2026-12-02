@@ -48,7 +48,7 @@ func (b *Bridge) AcquirePlan(ctx context.Context, token, operationID string, pla
 		return UseGrant{}, err
 	}
 	if replay {
-		return b.awaitGrant(ctx, operation)
+		return operation.replayGrant(ctx)
 	}
 	defer func() { returned = b.finish(ctx, operation, returned) }()
 	if err := b.reserveReceipt(ctx, operation); err != nil {

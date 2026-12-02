@@ -47,7 +47,7 @@ func (b *Bridge) Publish(ctx context.Context, token string, request PublicationR
 		return PublicationResult{}, err
 	}
 	if replay {
-		return b.awaitPublication(ctx, operation)
+		return operation.replayPublication(ctx)
 	}
 	// A metadata decoder may panic or exit this goroutine before producing a
 	// result. Only a completed publication can replace this failure.
@@ -70,9 +70,8 @@ func (b *Bridge) Publish(ctx context.Context, token string, request PublicationR
 		operation.acceptPublication(Publication{ID: published.ID, OperationID: operation.id, Revision: strconv.FormatUint(published.Revision, 10), Object: request.Object})
 		b.publications[published.ID] = operation
 	}
-	result, failure := operation.publicationResult()
 	b.mu.Unlock()
-	return result, failure
+	return operation.publicationResult()
 }
 
 func (o ObjectRef) membershipOf(unit PlannedUnit) bool {
@@ -95,15 +94,6 @@ func (b *Bridge) publishObject(ctx context.Context, request PublicationRequest) 
 	return b.config.Host.Publish(ctx, request.OperationID, prepared)
 }
 
-func (b *Bridge) awaitPublication(ctx context.Context, operation *controlOperation) (PublicationResult, error) {
-	if err := operation.wait(ctx); err != nil {
-		return PublicationResult{}, err
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return operation.publicationResult()
-}
-
 func (b *Bridge) Publication(ctx context.Context, token, operationID string) (PublicationResult, error) {
 	session, err := b.anySession(token)
 	if err != nil {
@@ -120,7 +110,7 @@ func (b *Bridge) Publication(ctx context.Context, token, operationID string) (Pu
 		return PublicationResult{Decision: Unknown}, nil
 	}
 	b.mu.Unlock()
-	return b.awaitPublication(ctx, operation)
+	return operation.replayPublication(ctx)
 }
 
 func (b *Bridge) Withdraw(ctx context.Context, token string, request Withdrawal) (DecisionResult, error) {

@@ -743,6 +743,20 @@ the input afterwards cannot change the admitted value or its digest.
 For an indented document fixture the allocated bytes fell from 224 to 160.
 An already compact document kept the same two allocations.
 
+### A54. Replay the original control operation's settled result
+
+A grant or publication replay waits for the original archive attempt to
+finish, then reads the immutable business result. A cancelled observer
+can stop waiting independently. The original response and its replays
+use the same projection. The Bridge still locks session, publication
+and lease membership. Reacquiring that lock solely to read a completed
+operation imposed an unrelated dependency on every replay.
+
+The concurrent replay test holds the archive open after a grant is
+accepted, cancels another observer and checks the first receives the
+original grant after completion. Existing receipt tests exercise detached
+grant objects, publication refusals, interruption and archive uncertainty.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -945,6 +959,7 @@ compares its complete wire representation with the original grant.
 | A51 | Complete | Publish one ordered registration per owner batch. Exercise reentrant storage reads, sealed and full registrations, stable IDs and partial read failures. |
 | A52 | Complete | Delete the extra watch completion channel. Check the overflow reason before and after draining, the exact buffered revision, copied handles and subscription capacity. |
 | A53 | Complete | Remove the mutable input copy from canonical JSON capture. Check caller-owned bytes, exact numeric spellings, invalid documents and identity after re-admission. |
+| A54 | Complete | Read settled replay results from their control operation. Check concurrent waits, cancellation, original delivery, durable replay and mutable public projections. |
 
 ## Verification log
 

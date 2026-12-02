@@ -1,11 +1,41 @@
 package browser
 
 import (
+	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 
 	"github.com/Tangerg/frame/sqlite"
 )
+
+func TestGrantReplayWaitsForTheOriginalArchive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		operation := &controlOperation{controlRequestIdentity: controlRequestIdentity{Kind: acquireOperation}, done: make(chan struct{})}
+		operation.acceptGrant(UseGrant{ID: "original"})
+		completed := make(chan UseGrant, 1)
+		go func() {
+			grant, err := operation.replayGrant(t.Context())
+			if err != nil {
+				t.Error(err)
+			}
+			completed <- grant
+		}()
+		synctest.Wait()
+		if len(completed) != 0 {
+			t.Fatal("replay returned before the archive attempt completed")
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := operation.replayGrant(ctx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled observer: %v", err)
+		}
+		close(operation.done)
+		if grant := <-completed; grant.ID != "original" {
+			t.Fatalf("replay lost the original grant: %+v", grant)
+		}
+	})
+}
 
 func TestReceiptRejectsContradictoryBusinessResults(t *testing.T) {
 	realm := Realm{ID: "realm", Epoch: "epoch"}
@@ -122,9 +152,9 @@ func TestInterruptedOperationCannotBecomeSuccessful(t *testing.T) {
 				t.Fatal(err)
 			}
 			if kind == publishOperation {
-				_, err = restored.publicationResult()
+				_, err = restored.replayPublication(t.Context())
 			} else {
-				_, err = restored.grantResult()
+				_, err = restored.replayGrant(t.Context())
 			}
 			if !errors.Is(err, sqlite.ErrIndeterminate) {
 				t.Fatalf("unfinished operation restored as success: %v", err)

@@ -34,7 +34,8 @@ type controlRequestIdentity struct {
 }
 
 // The immutable business result and the original receipt reservation have
-// separate owners. done joins the first archive attempt, including uncertainty.
+// separate owners. Closing done publishes the settled result after the first
+// archive attempt, including when delivery was uncertain.
 type controlOperation struct {
 	controlRequestIdentity
 	id                 string
@@ -118,15 +119,6 @@ func (o *controlOperation) wait(ctx context.Context) error {
 	case <-o.done:
 		return nil
 	}
-}
-
-func (b *Bridge) awaitGrant(ctx context.Context, operation *controlOperation) (UseGrant, error) {
-	if err := operation.wait(ctx); err != nil {
-		return UseGrant{}, err
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return operation.grantResult()
 }
 
 func (r controlReceipt) operation(id string, key *realmSigner) (*controlOperation, error) {

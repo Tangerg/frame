@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"context"
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/sqlite"
@@ -60,6 +61,13 @@ func (o *controlOperation) conclude(failure error) error {
 	return failure
 }
 
+func (o *controlOperation) replayGrant(ctx context.Context) (UseGrant, error) {
+	if err := o.wait(ctx); err != nil {
+		return UseGrant{}, err
+	}
+	return o.grantResult()
+}
+
 func (o *controlOperation) grantResult() (UseGrant, error) {
 	switch result := o.result.(type) {
 	case acquiredUse:
@@ -69,6 +77,13 @@ func (o *controlOperation) grantResult() (UseGrant, error) {
 	default:
 		return UseGrant{}, framehost.ErrUnavailable
 	}
+}
+
+func (o *controlOperation) replayPublication(ctx context.Context) (PublicationResult, error) {
+	if err := o.wait(ctx); err != nil {
+		return PublicationResult{}, err
+	}
+	return o.publicationResult()
 }
 
 func (o *controlOperation) publicationResult() (PublicationResult, error) {

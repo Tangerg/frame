@@ -162,3 +162,30 @@ it("admits the exact values represented by the inferred structural types", () =>
   ] as const)
     expect(() => shapes.method(name).admitInput(input)).toThrow();
 });
+
+it("keeps method and capability identity independent of description prose", () => {
+  const descriptor = (description: string, input: unknown) => ({
+    protocol: PROTOCOL,
+    reference: "projection.prose",
+    methods: [
+      {
+        name: "read",
+        kind: "query" as const,
+        description,
+        input,
+        output: true,
+      },
+    ],
+  });
+  const original = new Capability(descriptor("", { type: "string" }));
+  const described = new Capability(descriptor("Read.", { type: "string" }));
+  const reshaped = new Capability(descriptor("", { type: "number" }));
+  expect(described.identity).toBe(original.identity);
+  expect(described.method("read").identity).toBe(
+    original.method("read").identity,
+  );
+  expect(reshaped.identity).not.toBe(original.identity);
+  expect(reshaped.method("read").identity).not.toBe(
+    original.method("read").identity,
+  );
+});

@@ -6,6 +6,7 @@ import {
   admitShape,
   exactFields,
   type CallContext,
+  type Method,
   type RequestOptions,
   type ServiceContract,
 } from "./contract.js";
@@ -34,6 +35,10 @@ const { shapes } = profile;
 const portableMode: ContractMode = "portable";
 const serviceKind: ContractKind = "service";
 const pointKind: ContractKind = "point";
+
+function mismatchedReceiver(): TypeError {
+  return new TypeError("stream receiver differs from the declared method");
+}
 
 function checkPortableRef(
   value: unknown,
@@ -83,65 +88,77 @@ export class Instance<I extends Imports, E extends Exports> {
           const method = service.method(descriptor.name);
           return [
             descriptor.name,
-            async (input: unknown, options: RequestOptions = {}) => {
-              this.#expect("activating", "active");
-              const commandID = options.commandID;
-              const wait = options.signal;
-              const onChunk = options.onChunk;
-              const captured = method.admitInvocation(input, commandID);
-              const signal =
-                wait === undefined
-                  ? this.lifetime.signal
-                  : AbortSignal.any([this.lifetime.signal, wait]);
-              if (
-                method.admitChunk
-                  ? typeof onChunk !== "function"
-                  : onChunk !== undefined
-              )
-                throw new TypeError(
-                  "stream receiver differs from the declared method",
-                );
-              const stream = onChunk ? randomUUID() : undefined;
-              const call = stream ? new StreamCall(signal) : undefined;
-              if (stream && call && onChunk) {
-                this.#streams.set(stream, (chunk, wait) =>
-                  call.deliver(wait, async () => {
-                    await Reflect.apply(onChunk, options, [
-                      method.admitChunk!(chunk),
-                    ]);
-                  }),
-                );
-              }
-              const invoke = async (active: AbortSignal) => {
-                const result = await this.peer.request(
-                  wire.methods.call,
-                  {
-                    handle,
-                    member: descriptor.name,
-                    input: captured,
-                    stream,
-                    commandID,
-                  },
-                  active,
-                );
-                try {
-                  return method.admitOutput(result);
-                } catch (cause) {
-                  throw ProcessError.afterDispatch(cause);
-                }
-              };
-              try {
-                return await this.lifetime.withWork(() =>
-                  call ? call.run(invoke) : invoke(signal),
-                );
-              } finally {
-                if (stream) this.#streams.delete(stream);
-              }
-            },
+            (input: unknown, options: RequestOptions = {}) =>
+              this.#request(handle, method, input, options),
           ];
         }),
       ),
     );
+  }
+
+  async #request(
+    handle: string,
+    method: Method,
+    input: unknown,
+    options: RequestOptions,
+  ): Promise<unknown> {
+    this.#expect("activating", "active");
+    const { commandID, signal: wait, onChunk } = options;
+    const captured = method.admitInvocation(input, commandID);
+    const signal =
+      wait === undefined
+        ? this.lifetime.signal
+        : AbortSignal.any([this.lifetime.signal, wait]);
+    const invoke = async (active: AbortSignal, stream?: string) => {
+      const result = await this.peer.request(
+        wire.methods.call,
+        {
+          handle,
+          member: method.descriptor.name,
+          input: captured,
+          stream,
+          commandID,
+        },
+        active,
+      );
+      try {
+        return method.admitOutput(result);
+      } catch (cause) {
+        throw ProcessError.afterDispatch(cause);
+      }
+    };
+    const admitChunk = method.admitChunk;
+    if (!admitChunk) {
+      if (onChunk !== undefined) throw mismatchedReceiver();
+      return this.lifetime.withWork(() => invoke(signal));
+    }
+    if (typeof onChunk !== "function") throw mismatchedReceiver();
+    return this.#stream(
+      signal,
+      (chunk) => Reflect.apply(onChunk, options, [admitChunk(chunk)]),
+      invoke,
+    );
+  }
+
+  async #stream<T>(
+    signal: AbortSignal,
+    consume: (chunk: unknown) => Awaitable<void>,
+    invoke: (active: AbortSignal, stream: string) => Promise<T>,
+  ): Promise<T> {
+    const stream = randomUUID();
+    const call = new StreamCall(signal);
+    this.#streams.set(stream, (chunk, wait) =>
+      call.deliver(wait, async () => {
+        await consume(chunk);
+      }),
+    );
+    try {
+      return await this.lifetime.withWork(() =>
+        call.run((active) => invoke(active, stream)),
+      );
+    } finally {
+      this.#streams.delete(stream);
+    }
   }
 
   #imports(raw: unknown): Imported<I> {

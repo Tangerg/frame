@@ -62,6 +62,11 @@ export function exactFields(
     throw new Error("plugin: invalid protocol members");
 }
 
+// Presentation prose does not change callable identity. Exact schemas do.
+function identityDescriptor(descriptor: MethodDescriptor): MethodDescriptor {
+  return { ...descriptor, description: "" };
+}
+
 function admitMethodDescriptor(
   value: unknown,
 ): asserts value is MethodDescriptor {
@@ -99,7 +104,7 @@ export class Method {
     this.admitOutput = compileSchema(descriptor.output);
     if (Object.hasOwn(descriptor, "stream"))
       this.admitChunk = compileSchema(descriptor.stream);
-    this.identity = digestJSON({ ...descriptor, description: "" });
+    this.identity = digestJSON(identityDescriptor(descriptor));
     Object.freeze(this);
   }
 
@@ -280,10 +285,7 @@ export class Capability<
     });
     this.identity = digestJSON({
       ...this.descriptor,
-      methods: methods.map((method) => ({
-        ...method.descriptor,
-        description: "",
-      })),
+      methods: methods.map((method) => identityDescriptor(method.descriptor)),
     });
     Object.freeze(this);
   }

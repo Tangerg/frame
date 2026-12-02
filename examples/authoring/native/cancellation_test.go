@@ -17,6 +17,10 @@ func TestAuthoredSourceAndValidationPreserveCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
+	reader, err := document.NewFileReader(root, maxSourceBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
 	cause := errors.New("caller stopped the document task")
 	for _, deadline := range []bool{false, true} {
 		ctx, cancel := context.WithCancelCause(t.Context())
@@ -30,7 +34,7 @@ func TestAuthoredSourceAndValidationPreserveCancellation(t *testing.T) {
 			cancel(cause)
 		}
 		defer cancel(nil)
-		_, sourceError := readSource(ctx, root, reference)
+		_, sourceError := reader.Read(ctx, reference)
 		validator := validationRule{violatedBy: func(document.Converted) bool { t.Fatal("cancelled validation ran"); return false }}
 		_, validationError := validator.validate(ctx, document.Converted{})
 		for _, err := range []error{sourceError, validationError} {

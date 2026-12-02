@@ -54,6 +54,19 @@ func application(t *testing.T) (*document.App, document.Config, context.Context)
 	return app, config, ctx
 }
 
+func TestReferenceRequiresTheAdmittedFileReader(t *testing.T) {
+	app, _, ctx := application(t)
+	if _, err := app.Reference(ctx, "hello.md"); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Host.Disable(ctx, "files"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Reference(ctx, "hello.md"); !errors.Is(err, framehost.ErrUnavailable) {
+		t.Fatalf("disabled file authority still supplied a reference: %v", err)
+	}
+}
+
 func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.T) {
 	app, config, ctx := application(t)
 	reference, err := app.Reference(ctx, "hello.md")

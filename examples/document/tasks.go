@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"strings"
 
 	"github.com/Tangerg/frame"
@@ -138,28 +137,24 @@ func retainedTasks(ctx context.Context, tx sqlite.Reader, id framehost.Installat
 }
 
 func (a *App) Reference(ctx context.Context, path string) (DocumentRef, error) {
-	records, err := a.Store.Installations(ctx)
-	if err != nil {
-		return DocumentRef{}, err
-	}
-	var configuration FileConfiguration
-	for _, record := range records {
-		if record.ID == fileInstallationID {
-			if err := json.Unmarshal(record.Configuration, &configuration); err != nil {
-				return DocumentRef{}, err
-			}
-		}
-	}
-	if configuration.Directory == "" {
+	record, found := a.Host.Installation(fileInstallationID)
+	if !found || !record.Enabled {
 		return DocumentRef{}, framehost.ErrUnavailable
 	}
-	root, err := os.OpenRoot(configuration.Directory)
+	root := record.Unit(fileReaderUnitID).Export(fileReadExportName, a.Contracts.Files.Ref())
+	plan, err := a.Host.Plan(ctx, root)
 	if err != nil {
 		return DocumentRef{}, err
 	}
-	defer root.Close()
-	source, err := loadDocument(ctx, root, path)
-	return source.Ref, err
+	var reference DocumentRef
+	err = a.Host.WithUse(ctx, a.currentScope(), plan, func(use framehost.Use) error {
+		return framehost.BorrowExport(ctx, use, root, func(ctx context.Context, files FileReader) error {
+			var err error
+			reference, err = files.Reference(ctx, path)
+			return err
+		})
+	})
+	return reference, err
 }
 
 func (a *App) captureTask(ctx context.Context, id string, source DocumentRef) (taskCapture, error) {

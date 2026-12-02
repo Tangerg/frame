@@ -1,5 +1,5 @@
 // Package native demonstrates an authored document plugin using Frame's public
-// contracts. It does not use the document workbench's built-in implementations.
+// contracts with its own converter, validation and source configuration.
 package native
 
 import (
@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -19,7 +18,6 @@ import (
 	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/examples/document"
 	framehost "github.com/Tangerg/frame/host"
-	framevalue "github.com/Tangerg/frame/value"
 )
 
 const (
@@ -34,7 +32,7 @@ const (
 	templateFileMode           fs.FileMode = 0o600
 )
 
-//go:embed plugins.go release.go source_flags_*.go
+//go:embed plugins.go release.go
 var pluginSources embed.FS
 
 type Configuration struct {
@@ -83,10 +81,11 @@ func filesUnit(contracts document.Contracts) framehost.UnitSpec {
 		if err != nil {
 			return err
 		}
-		read := document.FileReader(func(ctx context.Context, ref document.DocumentRef) (document.Document, error) {
-			return readSource(ctx, root, ref)
-		})
-		return readOut.Bind(setup, read)
+		reader, err := document.NewFileReader(root, maxSourceBytes)
+		if err != nil {
+			return err
+		}
+		return readOut.Bind(setup, reader)
 	}}
 }
 
@@ -108,7 +107,7 @@ func converterUnit(contracts document.Contracts) framehost.UnitSpec {
 		}
 		// Loading a missing or stale template fails after a real resource
 		// was acquired. Its original Setup still owns the workspace.
-		template, err := files(setup.Context(), config.Template)
+		template, err := files.Read(setup.Context(), config.Template)
 		if err != nil {
 			return err
 		}
@@ -125,7 +124,7 @@ func converterUnit(contracts document.Contracts) framehost.UnitSpec {
 
 func uppercaseConverter(files document.FileReader, preparedTemplate string) document.Converter {
 	return func(ctx context.Context, ref document.DocumentRef) (document.Converted, error) {
-		source, err := files(ctx, ref)
+		source, err := files.Read(ctx, ref)
 		if err != nil {
 			return document.Converted{}, err
 		}
@@ -178,42 +177,4 @@ func (r validationRule) validate(ctx context.Context, value document.Converted) 
 		return []document.Diagnostic{{Rule: r.metadata.Name, Message: r.message}}, nil
 	}
 	return nil, nil
-}
-
-func readSource(ctx context.Context, root *os.Root, ref document.DocumentRef) (_ document.Document, err error) {
-	if !fs.ValidPath(ref.Path) || ref.Path == "." || ref.Revision.Validate() != nil {
-		return document.Document{}, errors.New("authoring: exact source identity is required")
-	}
-	if err := frame.ContextError(ctx); err != nil {
-		return document.Document{}, err
-	}
-	file, err := root.OpenFile(ref.Path, os.O_RDONLY|sourceOpenFlags, 0)
-	if err != nil {
-		return document.Document{}, err
-	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-	info, err := file.Stat()
-	if err != nil {
-		return document.Document{}, err
-	}
-	if !info.Mode().IsRegular() {
-		return document.Document{}, &fs.PathError{Op: "read source", Path: ref.Path, Err: fs.ErrInvalid}
-	}
-	if info.Size() > maxSourceBytes {
-		return document.Document{}, errors.New("authoring: source byte budget exceeded")
-	}
-	data, err := io.ReadAll(io.LimitReader(file, maxSourceBytes+1))
-	if err != nil {
-		return document.Document{}, err
-	}
-	if len(data) > maxSourceBytes {
-		return document.Document{}, errors.New("authoring: source byte budget exceeded")
-	}
-	if framevalue.Hash(data) != ref.Revision {
-		return document.Document{}, document.ErrSourceChanged
-	}
-	if err := frame.ContextError(ctx); err != nil {
-		return document.Document{}, err
-	}
-	return document.Document{Ref: ref, Text: string(data)}, nil
 }

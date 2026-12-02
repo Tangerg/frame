@@ -7,20 +7,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"slices"
 
-	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/browser"
 	"github.com/Tangerg/frame/distribution"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/internal/boundedio"
-	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/value"
 )
 
-var ErrSourceChanged = errors.New("document: source revision changed")
 var ErrTaskFinished = errors.New("document: task is already terminal")
 
 type DocumentRef struct {
@@ -52,7 +46,6 @@ type PreviewMetadata struct {
 	Format   string `json:"format"`
 	Priority int    `json:"priority"`
 }
-type FileReader func(context.Context, DocumentRef) (Document, error)
 type Converter func(context.Context, DocumentRef) (Converted, error)
 type Validator func(context.Context, Converted) ([]Diagnostic, error)
 
@@ -85,54 +78,6 @@ func NewContracts() (Contracts, error) {
 	}
 	contracts.Theme, err = framehost.NewContract[*distribution.Resources]("documents.theme", "1")
 	return contracts, err
-}
-
-func readDocument(ctx context.Context, root *os.Root, reference DocumentRef) (Document, error) {
-	if reference.Revision.Validate() != nil {
-		return Document{}, errors.New("document: exact source identity is required")
-	}
-	source, err := loadDocument(ctx, root, reference.Path)
-	if err != nil {
-		return Document{}, err
-	}
-	if source.Ref.Revision != reference.Revision {
-		return Document{}, ErrSourceChanged
-	}
-	return source, nil
-}
-
-const maximumDocumentBytes = 4 << 20
-
-func loadDocument(ctx context.Context, root *os.Root, path string) (Document, error) {
-	if !fs.ValidPath(path) || path == "." {
-		return Document{}, frame.ErrInvalid
-	}
-	file, err := localfile.OpenRegularIn(root, path)
-	if err != nil {
-		return Document{}, err
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return Document{}, err
-	}
-	if info.Size() > maximumDocumentBytes {
-		return Document{}, frame.ErrCapacity
-	}
-	if err := frame.ContextError(ctx); err != nil {
-		return Document{}, err
-	}
-	data, err := boundedio.ReadAll(file, maximumDocumentBytes)
-	if err == boundedio.ErrTooLarge {
-		return Document{}, frame.ErrCapacity
-	}
-	if err != nil {
-		return Document{}, err
-	}
-	if err := frame.ContextError(ctx); err != nil {
-		return Document{}, err
-	}
-	return Document{Ref: DocumentRef{Path: path, Revision: value.Hash(data)}, Text: string(data)}, nil
 }
 
 // Selection rules name the consumer policies a capture applies. A rule name

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Breaking for Go source.** Document file consumers call `FileReader.Read`
+  for a retained reference and `FileReader.Reference` to capture a revision.
+  A provider constructs the reader with its opened root and byte budget using
+  `document.NewFileReader`. The workbench captures revisions through the
+  active installation. Existing task bindings retain their native contract
+  identity and stored format.
 - The Node and Python SDKs package one generated process profile containing the
   vocabulary, message shapes and protocol identity. Go callers can read the
   published byte ceiling with `process.MaxFrameBytes`.

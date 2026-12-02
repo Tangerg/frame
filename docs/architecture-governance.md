@@ -288,6 +288,20 @@ generator that publishes the codes and message shapes. HTTP status alone
 lacks this information. A stale binding and an unconfirmed exit both use
 status 409 and carry different settlement evidence.
 
+### A21. Capture document revisions through the admitted file reader
+
+The workbench used to reopen the directory named in a SQLite installation
+record. A disabled file installation could still supply a reference. Both
+reference capture and exact reads now use the root owned by the original
+file setup and borrowed through Host. The native author sample shares the
+same bounded reader with its own byte budget.
+
+An extra lookup service would give the file owner two contracts and change
+installed unit declarations. The existing native file contract can provide
+both operations. Go consumers move to methods on the rooted reader. Existing
+durable task bindings still resolve the same native contract and use its
+exact revision check.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -333,6 +347,7 @@ evidence through the existing retirement view.
 | A18 | Complete | Use one exact provider walk for validation, projection and recovery order. Test restored and shared bindings through Host, browser and document admission. |
 | A19 | Complete | Remove duplicate installation receipt queries and confirm validated settlements directly. Exercise original receipts, corruption fencing, and recovery. |
 | A20 | Complete | Remove the handwritten SDK refusal list. Verify generated controls and browser recovery for refusal and unknown outcomes. |
+| A21 | Complete | Remove direct workbench file access and the author's duplicate source reader. The new tests reproduced disabled source access and directory replacement on the baseline. Both cases passed after the migration, with exact revision, cancellation and scaffold checks. |
 
 ## Verification log
 

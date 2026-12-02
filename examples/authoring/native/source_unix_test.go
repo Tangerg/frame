@@ -26,9 +26,13 @@ func TestSourceRejectsFIFOWithoutWaitingForWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
+	reader, err := document.NewFileReader(root, maxSourceBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
 	result := make(chan error, 1)
 	go func() {
-		_, err := readSource(ctx, root, document.DocumentRef{Path: "source.fifo", Revision: value.Hash(nil)})
+		_, err := reader.Read(ctx, document.DocumentRef{Path: "source.fifo", Revision: value.Hash(nil)})
 		result <- err
 	}()
 	select {

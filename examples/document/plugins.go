@@ -3,7 +3,6 @@ package document
 import (
 	"context"
 	json "encoding/json/v2"
-	"errors"
 	"html"
 	"os"
 	"strings"
@@ -17,6 +16,7 @@ const (
 	fileReaderUnitID            framehost.UnitID  = "files"
 	fileReadExportName                            = "read"
 	fileReaderRevision                            = "document/file-reader/1"
+	maximumDocumentBytes                          = 4 << 20
 	converterUnitID             framehost.UnitID  = "converter"
 	converterRevisionPrefix                       = "document/converter/"
 	initialConverterRevision    ConverterRevision = "1"
@@ -93,14 +93,17 @@ func FilePlugin(contracts Contracts) (*framehost.Plugin, error) {
 			if err := json.Unmarshal(setup.Configuration(), &configuration); err != nil {
 				return nil, err
 			}
-			root, err := os.OpenRoot(configuration.Directory)
+			root, _, err := framehost.AcquireResource(setup, "document files", func(context.Context) (*os.Root, error) {
+				return os.OpenRoot(configuration.Directory)
+			}, (*os.Root).Close)
 			if err != nil {
 				return nil, err
 			}
-			if _, err := setup.Cleanup("document files", root.Close); err != nil {
-				return nil, errors.Join(err, root.Close())
+			reader, err := NewFileReader(root, maximumDocumentBytes)
+			if err != nil {
+				return nil, err
 			}
-			return []framehost.ExportValue{framehost.Provide(fileReadExportName, contracts.Files, FileReader(func(ctx context.Context, ref DocumentRef) (Document, error) { return readDocument(ctx, root, ref) }))}, nil
+			return []framehost.ExportValue{framehost.Provide(fileReadExportName, contracts.Files, reader)}, nil
 		},
 	}
 	return framehost.Define(framehost.Definition{Revision: value.Hash([]byte(fileReaderRevision)), Units: []framehost.Unit{unit}})
@@ -120,7 +123,7 @@ func converterPlugin(contracts Contracts, revision ConverterRevision) (*framehos
 				return nil, err
 			}
 			convert := Converter(func(ctx context.Context, reference DocumentRef) (Converted, error) {
-				document, err := files(ctx, reference)
+				document, err := files.Read(ctx, reference)
 				if err != nil {
 					return Converted{}, err
 				}

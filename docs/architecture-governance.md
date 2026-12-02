@@ -319,6 +319,19 @@ with partially staged bytes and how to report admission failure. The Runner
 can remove its separate overflow refusal because the copy no longer adds one
 to the configured limit.
 
+### A24. Mount both author commands from the same Realm operations
+
+The browser author package owns the activation and seal routes, their request
+models, credential admission and response status. Both `authorhost` and
+`framedev` mount those operations. The generator projects the declarations from
+that same table. Each request captures one Realm and release, so its credential
+check and dispatch refer to the same target during a reload.
+
+Keeping individual handler functions would still require each command to
+wire its own authorization and route table. The two commands only supply their
+different target lookup. The standalone activity route keeps its own operation
+and uses the same credential check.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -381,6 +394,7 @@ behavior within existing owners and use the current import checks.
 | A21 | Complete | Remove direct workbench file access and the author's duplicate source reader. The new tests reproduced disabled source access and directory replacement on the baseline. Both cases passed after the migration, with exact revision, cancellation and scaffold checks. |
 | A22 | Complete | Delete the platform-specific SQLite release forwarding. Verify original authority and transaction shutdown. |
 | A23 | Complete | Migrate executable snapshots and publications to the shared complete-input limit. Verify exact and oversized input, cancellation and fail-closed cleanup. |
+| A24 | Complete | Share realm route mounting, input admission, credential check and generated declarations across both browser author commands. Verify rejection before decode and original Realm exit. |
 
 ## Verification log
 

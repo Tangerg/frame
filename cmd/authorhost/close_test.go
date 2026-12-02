@@ -86,7 +86,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	view := installed.Unit("view")
 	handler := routes(host, bridge, modules, view.ReleaseRef, credentials)
 	for _, token := range []string{"", other.Token} {
-		request := httptest.NewRequestWithContext(ctx, http.MethodPost, sealRealmHTTP.Path, strings.NewReader("{}"))
+		request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/realm/seal", strings.NewReader("not-json"))
 		request.Header.Set("Authorization", "Bearer "+token)
 		reply := httptest.NewRecorder()
 		handler.ServeHTTP(reply, request)
@@ -96,7 +96,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	}
 	activationContext, cancelActivation := context.WithCancel(ctx)
 	defer cancelActivation()
-	request := httptest.NewRequestWithContext(activationContext, http.MethodPost, activationHTTP.Path, strings.NewReader(`{"unit":"view"}`))
+	request := httptest.NewRequestWithContext(activationContext, http.MethodPost, "/activate", strings.NewReader(`{"unit":"view"}`))
 	request.Header.Set("Authorization", "Bearer "+credentials.Token)
 	activation := httptest.NewRecorder()
 	activated := make(chan struct{})
@@ -135,7 +135,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	if err != nil || len(pending.Plans) != 1 || pending.Plans[0].Execution != plan.Execution {
 		t.Fatalf("wait cancellation was mistaken for execution exit: %+v %v", pending, err)
 	}
-	invalidSeal := httptest.NewRequestWithContext(ctx, http.MethodPost, sealRealmHTTP.Path, strings.NewReader(`{"token":"`+other.Token+`"}`))
+	invalidSeal := httptest.NewRequestWithContext(ctx, http.MethodPost, "/realm/seal", strings.NewReader(`{"token":"`+other.Token+`"}`))
 	invalidSeal.Header.Set("Authorization", "Bearer "+credentials.Token)
 	refused := httptest.NewRecorder()
 	handler.ServeHTTP(refused, invalidSeal)
@@ -143,7 +143,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 		t.Fatalf("seal accepted undeclared input: %d %s", refused.Code, refused.Body)
 	}
 	for range 2 {
-		request := httptest.NewRequestWithContext(ctx, http.MethodPost, sealRealmHTTP.Path, strings.NewReader(`{}`))
+		request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/realm/seal", strings.NewReader(`{}`))
 		request.Header.Set("Authorization", "Bearer "+credentials.Token)
 		reply := httptest.NewRecorder()
 		handler.ServeHTTP(reply, request)

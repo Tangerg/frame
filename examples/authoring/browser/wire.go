@@ -1,6 +1,7 @@
 package browserauthor
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -12,10 +13,7 @@ import (
 )
 
 const (
-	ControlPath  = "/frame/control"
-	activatePath = "/activate"
-	sealPath     = "/realm/seal"
-
+	ControlPath     = "/frame/control"
 	MaxRequestBytes = 4096
 )
 
@@ -32,41 +30,71 @@ type ActivationRequest struct {
 	Unit host.UnitID `json:"unit"`
 }
 
-func ActivationHTTP() browser.HTTPOperation {
-	return browser.HTTPOperation{
-		Name: "activate", Method: http.MethodPost, Path: activatePath,
-		SuccessStatus: http.StatusNoContent, Input: reflect.TypeFor[ActivationRequest](),
+type RealmTarget struct {
+	Credentials browser.Credentials
+	Release     host.ReleaseRef
+}
+
+func RequireRealmCredential(w http.ResponseWriter, r *http.Request, token string) bool {
+	if token != "" && r.Header.Get("Authorization") == "Bearer "+token {
+		return true
+	}
+	http.Error(w, "application credential required", http.StatusForbidden)
+	return false
+}
+
+type realmOperation struct {
+	browser.HTTPOperation
+	serve func(http.ResponseWriter, *http.Request, host.Host, *browser.Bridge, RealmTarget)
+}
+
+var realmOperations = []realmOperation{
+	realmCommand("activate", "/activate", func(ctx context.Context, h host.Host, _ *browser.Bridge, target RealmTarget, input ActivationRequest) error {
+		_, err := h.ActivateUnit(ctx, target.Credentials.Realm.HostRealm(), host.UnitRef{ReleaseRef: target.Release, UnitID: input.Unit})
+		return err
+	}),
+	realmCommand("sealRealm", "/realm/seal", func(ctx context.Context, _ host.Host, bridge *browser.Bridge, target RealmTarget, _ struct{}) error {
+		return bridge.SealRealm(ctx, target.Credentials.Token)
+	}),
+}
+
+func RealmOperations() []browser.HTTPOperation {
+	operations := make([]browser.HTTPOperation, 0, len(realmOperations))
+	for _, operation := range realmOperations {
+		operations = append(operations, operation.HTTPOperation)
+	}
+	return operations
+}
+
+// MountRealm captures the target once per request. Authentication and dispatch
+// use that same Realm and release even if the development Host replaces it.
+func MountRealm(mux *http.ServeMux, h host.Host, bridge *browser.Bridge, current func() RealmTarget) {
+	for _, operation := range realmOperations {
+		mux.HandleFunc(operation.Method+" "+operation.Path, func(w http.ResponseWriter, r *http.Request) {
+			target := current()
+			if RequireRealmCredential(w, r, target.Credentials.Token) {
+				operation.serve(w, r, h, bridge, target)
+			}
+		})
 	}
 }
 
-func SealHTTP() browser.HTTPOperation {
-	return browser.HTTPOperation{
-		Name: "sealRealm", Method: http.MethodPost, Path: sealPath,
-		SuccessStatus: http.StatusNoContent, Input: reflect.TypeFor[struct{}](),
+func realmCommand[I any](name, path string, run func(context.Context, host.Host, *browser.Bridge, RealmTarget, I) error) realmOperation {
+	operation := browser.HTTPOperation{
+		Name: name, Method: http.MethodPost, Path: path,
+		SuccessStatus: http.StatusNoContent, Input: reflect.TypeFor[I](),
 	}
-}
-
-func Activate(w http.ResponseWriter, r *http.Request, h host.Host, realm host.RealmID, release host.ReleaseRef) {
-	var input ActivationRequest
-	if !readRequest(w, r, &input) {
-		return
-	}
-	if _, err := h.ActivateUnit(r.Context(), realm, host.UnitRef{ReleaseRef: release, UnitID: input.Unit}); err != nil {
-		http.Error(w, err.Error(), http.StatusConflict)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func Seal(w http.ResponseWriter, r *http.Request, bridge *browser.Bridge, token string) {
-	if !readRequest(w, r, &struct{}{}) {
-		return
-	}
-	if err := bridge.SealRealm(r.Context(), token); err != nil {
-		http.Error(w, err.Error(), http.StatusConflict)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	return realmOperation{operation, func(w http.ResponseWriter, r *http.Request, h host.Host, bridge *browser.Bridge, target RealmTarget) {
+		var input I
+		if !readRequest(w, r, &input) {
+			return
+		}
+		if err := run(r.Context(), h, bridge, target, input); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		w.WriteHeader(operation.SuccessStatus)
+	}}
 }
 
 func readRequest(w http.ResponseWriter, r *http.Request, target any) bool {

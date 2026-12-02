@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Breaking for Go source.** Browser author hosts mount activation and seal
+  with `browserauthor.MountRealm` and project their contracts with
+  `browserauthor.RealmOperations`. The HTTP methods, paths and models are the
+  same.
 - **Breaking for Go source.** Document file consumers call `FileReader.Read`
   for a retained reference and `FileReader.Reference` to capture a revision.
   A provider constructs the reader with its opened root and byte budget using

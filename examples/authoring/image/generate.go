@@ -41,7 +41,7 @@ func generate() error {
 		return err
 	}
 	var output bytes.Buffer
-	if err := browser.WriteTypeScriptHTTP(&output, []browser.HTTPOperation{browserauthor.ActivationHTTP(), browserauthor.SealHTTP()},
+	if err := browser.WriteTypeScriptHTTP(&output, browserauthor.RealmOperations(),
 		reflect.TypeFor[Dimensions](), reflect.TypeFor[ImageFormat](),
 		reflect.TypeFor[browserauthor.SourceConfiguration](), reflect.TypeFor[browserauthor.Bootstrap](),
 	); err != nil {

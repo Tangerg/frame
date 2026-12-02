@@ -290,26 +290,26 @@ function matchesWireValidatorMetadata(
 
 export interface HTTPInputs {
   readonly activate: ActivationRequest;
-  readonly activity: void;
   readonly sealRealm: Record<string, never>;
+  readonly activity: void;
 }
 
 export interface HTTPOutputs {
   readonly activate: void;
-  readonly activity: ActivityView;
   readonly sealRealm: void;
+  readonly activity: ActivityView;
 }
 
 export const httpOperations = {
   ["activate"]: { method: "POST", path: "/activate", status: 204 },
-  ["activity"]: { method: "GET", path: "/activity", status: 200 },
   ["sealRealm"]: { method: "POST", path: "/realm/seal", status: 204 },
+  ["activity"]: { method: "GET", path: "/activity", status: 200 },
 } as const;
 
 const httpInputs = {
   ["activate"]: (value: unknown) => matchesWireActivationRequest(value),
-  ["activity"]: (value: unknown) => value === undefined,
   ["sealRealm"]: (value: unknown) => wireObject(value, []),
+  ["activity"]: (value: unknown) => value === undefined,
 } as const;
 
 const httpOutputs = {
@@ -317,14 +317,14 @@ const httpOutputs = {
     if (!(value === null)) throw new TypeError("invalid application response");
     return undefined;
   },
+  ["sealRealm"]: (value: unknown) => {
+    if (!(value === null)) throw new TypeError("invalid application response");
+    return undefined;
+  },
   ["activity"]: (value: unknown) => {
     if (!matchesWireActivityView(value))
       throw new TypeError("invalid application response");
     return value;
-  },
-  ["sealRealm"]: (value: unknown) => {
-    if (!(value === null)) throw new TypeError("invalid application response");
-    return undefined;
   },
 } as const;
 

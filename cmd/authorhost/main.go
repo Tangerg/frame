@@ -39,7 +39,10 @@ type ActivityView struct {
 	Cancelled int64 `json:"cancelled"`
 }
 
-const activityPath = "/activity"
+var activityHTTP = browser.HTTPOperation{
+	Name: "activity", Method: http.MethodGet, Path: "/activity",
+	SuccessStatus: http.StatusOK, Output: reflect.TypeFor[ActivityView](),
+}
 
 const (
 	installationID = framehost.InstallationID("author")
@@ -163,22 +166,14 @@ func routes(host framehost.Host, bridge *browser.Bridge, modules browserauthor.M
 		_, _ = io.WriteString(w, "A document without a title.\n")
 	})
 	mux.HandleFunc("GET /documents/wait.md", activity.wait)
-	application := func(next http.HandlerFunc) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			if r.Header.Get("Authorization") != "Bearer "+credentials.Token {
-				http.Error(w, "application credential required", http.StatusForbidden)
-				return
-			}
-			next(w, r)
+	browserauthor.MountRealm(mux, host, bridge, func() browserauthor.RealmTarget {
+		return browserauthor.RealmTarget{Credentials: credentials, Release: release}
+	})
+	mux.HandleFunc(activityHTTP.Method+" "+activityHTTP.Path, func(w http.ResponseWriter, r *http.Request) {
+		if browserauthor.RequireRealmCredential(w, r, credentials.Token) {
+			activity.report(w, r)
 		}
-	}
-	mux.HandleFunc(activationHTTP.Method+" "+activationHTTP.Path, application(func(w http.ResponseWriter, r *http.Request) {
-		browserauthor.Activate(w, r, host, credentials.Realm.HostRealm(), release)
-	}))
-	mux.HandleFunc(sealRealmHTTP.Method+" "+sealRealmHTTP.Path, application(func(w http.ResponseWriter, r *http.Request) {
-		browserauthor.Seal(w, r, bridge, credentials.Token)
-	}))
-	mux.HandleFunc(activityHTTP.Method+" "+activityHTTP.Path, application(activity.report))
+	})
 	return mux
 }
 
@@ -203,7 +198,7 @@ func (a *activity) report(w http.ResponseWriter, _ *http.Request) {
 
 func writeContracts(path string, contracts document.Contracts) error {
 	var output bytes.Buffer
-	if err := browser.WriteTypeScriptHTTP(&output, []browser.HTTPOperation{activationHTTP, activityHTTP, sealRealmHTTP},
+	if err := browser.WriteTypeScriptHTTP(&output, append(browserauthor.RealmOperations(), activityHTTP),
 		reflect.TypeFor[document.Document](), reflect.TypeFor[document.Converted](),
 		reflect.TypeFor[document.Diagnostic](), reflect.TypeFor[document.ConverterMetadata](),
 		reflect.TypeFor[document.ValidatorMetadata](), reflect.TypeFor[browserauthor.Declaration](),

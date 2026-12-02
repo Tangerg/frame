@@ -85,7 +85,7 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 			requestContext, cancelRequest := context.WithCancel(ctx)
 			defer cancelRequest()
 			request := httptest.NewRequestWithContext(
-				requestContext, http.MethodPost, activationHTTP.Path, strings.NewReader(tc.body),
+				requestContext, http.MethodPost, "/activate", strings.NewReader(tc.body),
 			)
 			request.Header.Set("Authorization", "Bearer "+credentials.Token)
 			response := httptest.NewRecorder()

@@ -151,26 +151,14 @@ func (d *development) routes(modules browserauthor.ModuleSource) http.Handler {
 			assets.ServeHTTP(w, r)
 		})
 	}
-	application := func(next func(http.ResponseWriter, *http.Request, *realmProcess)) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			d.mu.Lock()
-			realm := d.realm
-			d.mu.Unlock()
-			if realm == nil || r.Header.Get("Authorization") != "Bearer "+realm.credentials.Token {
-				http.Error(w, "application credential required", http.StatusForbidden)
-				return
-			}
-			next(w, r, realm)
+	browserauthor.MountRealm(mux, d.host, d.bridge, func() browserauthor.RealmTarget {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if d.realm == nil {
+			return browserauthor.RealmTarget{}
 		}
-	}
-	activate := browserauthor.ActivationHTTP()
-	mux.HandleFunc(activate.Method+" "+activate.Path, application(func(w http.ResponseWriter, r *http.Request, realm *realmProcess) {
-		browserauthor.Activate(w, r, d.host, realm.credentials.Realm.HostRealm(), realm.release())
-	}))
-	seal := browserauthor.SealHTTP()
-	mux.HandleFunc(seal.Method+" "+seal.Path, application(func(w http.ResponseWriter, r *http.Request, realm *realmProcess) {
-		browserauthor.Seal(w, r, d.bridge, realm.credentials.Token)
-	}))
+		return browserauthor.RealmTarget{Credentials: d.realm.credentials, Release: d.realm.release()}
+	})
 	return mux
 }
 

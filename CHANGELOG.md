@@ -26,6 +26,31 @@
 - **Breaking.** `value.IsNil` is removed. Frame no longer inspects contexts or
   collaborators for typed nils: a nil context is a caller error, as in the
   standard library, and required collaborators are checked with `== nil`.
+- A panicking `JSONSchemaEnum` or `JSONSchemaModel` method now panics through
+  type validation instead of becoming a declaration error, as `encoding/json`
+  does for a panicking codec.
+- The MCP adapter reads each tool result from `CallToolResult.Raw` in the Scope
+  SDK fork (v1.9.0-scope.2) instead of observing the SDK's stdio connection and
+  replaying and parsing its HTTP traffic.
+- The TypeScript SDK classifies failures with plain `instanceof` and error-code
+  checks; a proxy or accessor that throws during inspection is no longer
+  absorbed. `isErrorCode` is removed from the errors module.
+- Python request handlers catch `Exception`, so `SystemExit` and
+  `KeyboardInterrupt` raised in a handler are no longer reported as an unknown
+  wire outcome.
+- **Breaking.** The SQLite store relies on modernc's release semantics. It no
+  longer retains connections whose close might be "unconfirmed", tracks cursor
+  releases through a driver wrapper, or keeps a statement-policy failure state.
+  `Close` performs one shutdown that every caller observes, and a failed `Open`
+  or `OpenSchema` returns a zero value. A failed BEGIN or ROLLBACK still
+  discards its connection.
+- Selection, admission, SQLite transaction and read entry points no longer
+  return `ErrInvalid` for a nil callback they invoke immediately, and drivers
+  no longer refuse a zero `Setup`. Callbacks stored for later are still checked.
+- `process.New` validates `MaxFrameBytes` against the wire limit for every
+  protocol, not only the local one.
+- `framedev` names its event kinds and commands; the JSON event stream is
+  unchanged.
 
 ## v0.8.1 — 2026-12-02
 

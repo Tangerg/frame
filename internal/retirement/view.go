@@ -116,7 +116,7 @@ func Observe(ctx context.Context, h framehost.Host, store sqlite.Store, subject 
 	for _, realm := range subject.Realms {
 		realms[realm] = true
 	}
-	ids := view.observeInstances(h.Observations(), subject.OriginalInstances, realms)
+	instances := view.observeInstances(h.Observations(), subject.OriginalInstances, realms)
 	held, err := h.Admission().Retained(ctx, subject.Expected.InstallationID)
 	view.Retained = held
 	if err != nil {
@@ -126,8 +126,11 @@ func Observe(ctx context.Context, h framehost.Host, store sqlite.Store, subject 
 	if err != nil {
 		view.Errors = append(view.Errors, ObservationError{ProtectionSource, Detail(err)})
 	}
-	view.observeExecutions(protection, ids, realms)
-	view.observeUses(h, protection.Uses, ids)
+	// A durable execution can outlive its Host instance; its Uses still belong
+	// to this view through the execution it was matched by.
+	related := maps.Clone(instances)
+	maps.Copy(related, view.observeExecutions(protection, instances, realms))
+	view.observeUses(h, protection.Uses, related)
 	return view
 }
 
@@ -173,25 +176,27 @@ func (s *View) observeInstances(observations []framehost.InstanceObservation, or
 	return ids
 }
 
-func (s *View) observeExecutions(observation sqlite.ProtectionObservation, ids map[string]bool, realms map[framehost.RealmID]bool) {
+func (s *View) observeExecutions(observation sqlite.ProtectionObservation, instances map[string]bool, realms map[framehost.RealmID]bool) map[string]bool {
+	executions := make(map[string]bool)
 	proofs := make(map[string][]RecordedProof)
 	for _, proof := range observation.Proofs {
 		proofs[proof.AttemptID] = append(proofs[proof.AttemptID], RecordedProof{Scope: proof.Scope, ID: proof.ProofID})
 	}
 	for _, record := range observation.Attempts {
 		attempt := record.Attempt
-		if !ids[attempt.ID] && !realms[framehost.RealmID(attempt.Realm)] {
+		if !instances[attempt.ID] && !realms[framehost.RealmID(attempt.Realm)] {
 			continue
 		}
-		ids[attempt.ID] = true
+		executions[attempt.ID] = true
 		s.Executions = append(s.Executions, Execution{
 			ID: attempt.ID, Generation: attempt.Generation, Source: attempt.Source, Realm: attempt.Realm,
 			Profile: attempt.Profile, State: record.State, RecordedProofs: proofs[attempt.ID], Exit: executionExit(record.Proof),
 		})
 	}
+	return executions
 }
 
-func (s *View) observeUses(h framehost.Host, records []sqlite.UseRecord, instances map[string]bool) {
+func (s *View) observeUses(h framehost.Host, records []sqlite.UseRecord, related map[string]bool) {
 	uses := make(map[string]*UseProtection)
 	if s.UseConflict != nil {
 		uses[s.UseConflict.ID] = nil
@@ -204,8 +209,8 @@ func (s *View) observeUses(h framehost.Host, records []sqlite.UseRecord, instanc
 	for _, record := range records {
 		approval := record.Approval
 		_, original := uses[approval.ID]
-		if !original && !instances[approval.ExecutionID] &&
-			!slices.ContainsFunc(approval.Instances, func(id string) bool { return instances[id] }) {
+		if !original && !related[approval.ExecutionID] &&
+			!slices.ContainsFunc(approval.Instances, func(id string) bool { return related[id] }) {
 			continue
 		}
 		protection := &UseProtection{ParentID: approval.ParentID, ExecutionID: approval.ExecutionID, Instances: approval.Instances}

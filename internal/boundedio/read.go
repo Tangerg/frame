@@ -1,6 +1,7 @@
 package boundedio
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"io"
@@ -34,4 +35,31 @@ func Copy(writer io.Writer, reader io.Reader, limit int64) (int64, error) {
 		return written, err
 	}
 	return written, nil
+}
+
+// ReadLine returns one whole line, including its newline, within limit bytes.
+// Bytes after the newline belong to the next operation on the same reader.
+func ReadLine(reader *bufio.Reader, limit int) ([]byte, error) {
+	var line []byte
+	for {
+		if _, err := reader.Peek(1); err != nil {
+			return nil, err
+		}
+		// Inspect what this read supplied before asking a peer for more data.
+		// A full budget without a newline already rules out a complete frame.
+		buffered, _ := reader.Peek(reader.Buffered())
+		body, _, terminated := bytes.Cut(buffered, []byte{'\n'})
+		if len(body) >= limit-len(line) {
+			return nil, ErrTooLarge
+		}
+		size := len(body)
+		if terminated {
+			size++
+		}
+		line = append(line, buffered[:size]...)
+		_, _ = reader.Discard(size)
+		if terminated {
+			return line, nil
+		}
+	}
 }

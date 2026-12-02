@@ -16,6 +16,7 @@ import (
 	"github.com/Tangerg/frame/browser"
 	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
 	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/value"
 )
 
@@ -163,14 +164,14 @@ func (p *realmProcess) release() framehost.ReleaseRef {
 func (p *realmProcess) read(output *os.File) {
 	defer close(p.readDone)
 	defer output.Close()
-	reader := bufio.NewReaderSize(output, maximumRealmReplyBytes)
-	data, err := reader.ReadSlice('\n')
+	reader := bufio.NewReader(output)
+	data, err := boundedio.ReadLine(reader, maximumRealmReplyBytes)
 	if err == nil {
 		err = value.DecodeValue(data, &p.location, "development document location")
 	}
 	close(p.located)
 	for err == nil {
-		data, err = reader.ReadSlice('\n')
+		data, err = boundedio.ReadLine(reader, maximumRealmReplyBytes)
 		if err == nil {
 			err = p.deliver(data)
 		}

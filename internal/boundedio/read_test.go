@@ -1,6 +1,7 @@
 package boundedio_test
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"io"
@@ -47,5 +48,36 @@ func TestCopyKeepsTheProbeOutOfTheDestination(t *testing.T) {
 	written, err := boundedio.Copy(&output, input, 3)
 	if err != boundedio.ErrTooLarge || written != 3 || output.String() != "abc" || input.Len() != 1 {
 		t.Fatalf("copy wrote %q (%d bytes) with %d input bytes left: %v", output.String(), written, input.Len(), err)
+	}
+}
+
+func TestReadLinePreservesTheBufferedTail(t *testing.T) {
+	first := strings.Repeat("x", 40) + "\r\n"
+	reader := bufio.NewReaderSize(strings.NewReader(first+"payload\nunterminated"), 16)
+	line, err := boundedio.ReadLine(reader, len(first))
+	if err != nil || string(line) != first {
+		t.Fatalf("exact fragmented line: %q, %v", line, err)
+	}
+	next, err := boundedio.ReadLine(reader, len("payload\n"))
+	if err != nil || string(next) != "payload\n" || string(line) != first {
+		t.Fatalf("buffered tail or original line changed: %q, %q, %v", next, line, err)
+	}
+	if partial, err := boundedio.ReadLine(reader, 20); err != io.EOF || partial != nil {
+		t.Fatalf("unterminated tail: %q, %v", partial, err)
+	}
+}
+
+func TestReadLineReservesTheTerminatorBeforeReadingAgain(t *testing.T) {
+	cause := errors.New("unexpected additional read")
+	for _, size := range []int{3, 16, 21} {
+		input := io.MultiReader(strings.NewReader(strings.Repeat("x", size)), iotest.ErrReader(cause))
+		line, err := boundedio.ReadLine(bufio.NewReaderSize(input, 16), size)
+		if err != boundedio.ErrTooLarge || line != nil {
+			t.Fatalf("unterminated %d-byte budget: %q, %v", size, line, err)
+		}
+	}
+	reader := bufio.NewReader(io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(cause)))
+	if line, err := boundedio.ReadLine(reader, 10); err != cause || line != nil {
+		t.Fatalf("source failure: %q, %v", line, err)
 	}
 }

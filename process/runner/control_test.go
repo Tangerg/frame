@@ -8,6 +8,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/value"
@@ -43,6 +44,14 @@ func TestControlRequestLimitIncludesLineFeed(t *testing.T) {
 	req.Args[0] += "x"
 	if err = writeRequest(&wire, req); !errors.Is(err, frame.ErrCapacity) || wire.Len() != 0 {
 		t.Fatalf("oversized request sent: %d, %v", wire.Len(), err)
+	}
+}
+
+func TestControlReaderRefusesAnImpossibleLineBeforeTheNextRead(t *testing.T) {
+	nextRead := errors.New("unexpected read beyond the control limit")
+	input := io.MultiReader(strings.NewReader(strings.Repeat("x", maxControlBytes)), iotest.ErrReader(nextRead))
+	if _, err := readLine(bufio.NewReader(input)); !errors.Is(err, frame.ErrCapacity) {
+		t.Fatalf("full control line without space for its terminator: %v", err)
 	}
 }
 

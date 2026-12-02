@@ -564,6 +564,24 @@ a 16 KiB launch argument reduced median allocation from 37,308 to 18,824
 bytes per call. The exact request boundary and the receiver's rejection of
 missing, null and mismatched evidence remain under the Runner control tests.
 
+### A42. Read development and Runner lines from the bytes received
+
+Both readers require one complete newline-terminated message and retain any
+following bytes for the next operation. The shared bounded reader inspects the
+available buffer and reserves one byte for the terminator. Runner maps size
+refusal to its control capacity error. The development Realm reports the
+bounded input error. A short read that ends without a complete line still
+returns the underlying EOF or read failure.
+
+The old development reader allocated its full 16 MiB admission ceiling for
+each Realm. In three 200 ms samples of reading a real file containing the
+startup announcement, median allocation fell from 16,784,998 to 9,274 bytes.
+The old Runner also read again after an unterminated request had filled the
+entire budget. Its regression uses a reader that reports whether that extra
+read happened. The stdio peer checks a limit negotiated during the session,
+and MCP validates whole JSON-RPC objects before delivering bytes to its SDK.
+Those readers retain their own transport contracts.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -707,6 +725,7 @@ cycles. The 11 Python SDK modules have 25 local edges and zero cycles.
 | A39 | Complete | Audit the complete retained ledger and collect pending settlements on demand. Exercise late corruption, original evidence and the existing crash and compaction suites. |
 | A40 | Complete | Admit immediate queries and new reloads once the original reload completes. Reproduce both failures with a held terminal writer and verify event order. |
 | A41 | Complete | Drop intermediate JSON buffers from both Runner senders. Check exact request size, closed control variants and byte-identical request and reply fixtures. |
+| A42 | Complete | Remove the development Realm's maximum-size allocation and Runner's extra read at the line boundary. Check buffered payload handoff, exact size, EOF and reader failure. |
 
 ## Verification log
 

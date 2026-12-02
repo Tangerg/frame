@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/internal/boundedio"
 )
 
 const (
@@ -419,20 +420,11 @@ func (c *Client) openAttachmentConnection(ctx context.Context, request controlRe
 }
 
 func readLine(reader *bufio.Reader) ([]byte, error) {
-	var result []byte
-	for {
-		fragment, err := reader.ReadSlice('\n')
-		if len(result)+len(fragment) > maxControlBytes {
-			return nil, frame.ErrCapacity
-		}
-		result = append(result, fragment...)
-		if err == nil {
-			return result, nil
-		}
-		if !errors.Is(err, bufio.ErrBufferFull) {
-			return nil, err
-		}
+	line, err := boundedio.ReadLine(reader, maxControlBytes)
+	if err == boundedio.ErrTooLarge {
+		return nil, frame.ErrCapacity
 	}
+	return line, err
 }
 
 func writeControl(writer io.Writer, data []byte) error {

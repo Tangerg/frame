@@ -709,6 +709,20 @@ give callers their own mutable data. A test mutates graph roots and nested
 providers returned to callers and the business record itself, then checks
 the original Use and two captures against their original identities.
 
+### A51. Publish the ordered business owners at registration
+
+Admission captures an owner's ID when it registers and publishes a fresh,
+ordered slice after validating the entire batch. Retention queries take
+that slice under the lock and call the owners after releasing it. An
+unused check captures and seals the same registration in one critical
+section. Every query still reads the owners' current business records.
+
+The earlier map repeated the registered ID and required a copy and sort on
+every read. Keeping a sorted index alongside that map would leave two
+structures to update. A reentrant storage read now has a test that registers
+another owner during enumeration and observes it only on the next query.
+With 32 empty owners the benchmark fell from 1,152 bytes per read to zero.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -908,6 +922,7 @@ compares its complete wire representation with the original grant.
 | A48 | Complete | Give a stored Use one release transition. Check original proof replay, conflicting proof sources, Host absence and recovery of the original Realm in a later epoch. |
 | A49 | Complete | Admit the wire type graph once per decode and use its fields for projections. Check custom codecs, pointers, recursive inputs and unchanged destinations on refusal. |
 | A50 | Complete | Share frozen bindings through Host catalog selection, preparation and Use acquisition. Check nested mutation isolation, exact provider identity and the two-Point acquisition benchmark. |
+| A51 | Complete | Publish one ordered registration per owner batch. Exercise reentrant storage reads, sealed and full registrations, stable IDs and partial read failures. |
 
 ## Verification log
 

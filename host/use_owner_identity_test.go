@@ -2,6 +2,8 @@ package host_test
 
 import (
 	"context"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -13,6 +15,37 @@ type observedUseOwner struct {
 	admission framehost.Admission
 	id        string
 	reads     atomic.Int32
+}
+
+func TestRetentionReadKeepsItsOwnersWhileAnotherOwnerRegisters(t *testing.T) {
+	admission := framehost.NewAdmission()
+	releases := []value.Digest{value.Hash(nil)}
+	registerFirst := sync.OnceValue(func() error {
+		return admission.RegisterUseOwner(&diagnosticUseOwner{id: "a-first", values: releases})
+	})
+	original := &retainedUseOwner{read: func(context.Context, framehost.InstallationID) ([]value.Digest, error) {
+		return releases, registerFirst()
+	}}
+	if err := admission.RegisterUseOwner(original); err != nil {
+		t.Fatal(err)
+	}
+	if err := admission.RegisterUseOwner(&diagnosticUseOwner{id: "z-last", values: releases}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range [][]string{{original.ID(), "z-last"}, {"a-first", original.ID(), "z-last"}} {
+		rows, err := admission.Retained(t.Context(), "installation")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, row := range rows {
+			got = append(got, row.OwnerID)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("retained owners = %v, want %v", got, want)
+		}
+	}
 }
 
 func (o *observedUseOwner) ID() string {

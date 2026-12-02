@@ -53,7 +53,7 @@ type admissionState struct {
 	limits AdmissionLimits
 
 	mu           sync.Mutex
-	owners       map[string]registeredUseOwner
+	owners       []registeredUseOwner
 	ownersSealed bool
 	scopes       map[scopeKey]*scopeState
 	recovery     *recoveryReport
@@ -114,7 +114,6 @@ func NewAdmissionWithLimits(limits AdmissionLimits) (Admission, error) {
 	return Admission{&admissionState{
 		slot:   make(chan struct{}, 1),
 		limits: limits,
-		owners: make(map[string]registeredUseOwner),
 		scopes: make(map[scopeKey]*scopeState),
 	}}, nil
 }
@@ -259,7 +258,10 @@ func (a *admissionState) RegisterUseOwner(owner UseOwner) error {
 }
 
 func (a *admissionState) registerUseOwners(owners []UseOwner) error {
-	pending := make(map[string]registeredUseOwner, len(owners))
+	if len(owners) == 0 {
+		return nil
+	}
+	pending := make(map[string]UseOwner, len(owners))
 	for _, owner := range owners {
 		id := owner.ID()
 		if !frame.ValidName(id) {
@@ -268,24 +270,29 @@ func (a *admissionState) registerUseOwners(owners []UseOwner) error {
 		if _, exists := pending[id]; exists {
 			return fmt.Errorf("%w: duplicate use owner %s", frame.ErrInvalid, id)
 		}
-		pending[id] = registeredUseOwner{id: id, source: owner}
+		pending[id] = owner
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if len(pending) != 0 && a.ownersSealed {
+	if a.ownersSealed {
 		return fmt.Errorf("%w: business owners already sealed", frame.ErrClosed)
 	}
-	for id := range pending {
-		if _, exists := a.owners[id]; exists {
-			return fmt.Errorf("%w: duplicate use owner %s", frame.ErrInvalid, id)
+	for _, registered := range a.owners {
+		if _, exists := pending[registered.id]; exists {
+			return fmt.Errorf("%w: duplicate use owner %s", frame.ErrInvalid, registered.id)
 		}
 	}
 	if len(a.owners)+len(pending) > a.limits.MaxUseOwners {
 		return fmt.Errorf("%w: use owners", frame.ErrCapacity)
 	}
-	for id, owner := range pending {
-		a.owners[id] = owner
+	// A storage read can still be traversing the previous registration.
+	next := make([]registeredUseOwner, len(a.owners), len(a.owners)+len(pending))
+	copy(next, a.owners)
+	for id, source := range pending {
+		next = append(next, registeredUseOwner{id: id, source: source})
 	}
+	slices.SortFunc(next, func(x, y registeredUseOwner) int { return cmp.Compare(x.id, y.id) })
+	a.owners = next
 	return nil
 }
 
@@ -299,12 +306,15 @@ func (a *admissionState) Retained(ctx context.Context, id InstallationID) ([]Ret
 	if err := id.Validate(); err != nil {
 		return nil, err
 	}
-	return a.readRetained(ctx, id)
+	a.mu.Lock()
+	owners := a.owners
+	a.mu.Unlock()
+	return readRetained(ctx, owners, id)
 }
 
-func (a *admissionState) readRetained(ctx context.Context, id InstallationID) ([]RetainedDependency, error) {
+func readRetained(ctx context.Context, owners []registeredUseOwner, id InstallationID) ([]RetainedDependency, error) {
 	var result []RetainedDependency
-	for _, owner := range a.sortedOwners() {
+	for _, owner := range owners {
 		values, err := heldReleases(ctx, owner, id)
 		if err != nil {
 			return result, err
@@ -314,17 +324,6 @@ func (a *admissionState) readRetained(ctx context.Context, id InstallationID) ([
 		}
 	}
 	return result, nil
-}
-
-func (a *admissionState) sortedOwners() []registeredUseOwner {
-	a.mu.Lock()
-	owners := make([]registeredUseOwner, 0, len(a.owners))
-	for _, owner := range a.owners {
-		owners = append(owners, owner)
-	}
-	a.mu.Unlock()
-	slices.SortFunc(owners, func(x, y registeredUseOwner) int { return cmp.Compare(x.id, y.id) })
-	return owners
 }
 
 func heldReleases(ctx context.Context, owner registeredUseOwner, id InstallationID) ([]ReleaseRef, error) {
@@ -375,6 +374,7 @@ func (a *admissionState) CheckUnused(ctx context.Context, id InstallationID) err
 	}
 	a.mu.Lock()
 	a.ownersSealed = true
+	owners := a.owners
 	a.mu.Unlock()
 	returned := false
 	defer func() {
@@ -382,7 +382,7 @@ func (a *admissionState) CheckUnused(ctx context.Context, id InstallationID) err
 			a.RequireRecovery(fmt.Errorf("host: retained dependency check for %s interrupted", id))
 		}
 	}()
-	retained, err := a.readRetained(ctx, id)
+	retained, err := readRetained(ctx, owners, id)
 	returned = true
 	if err != nil {
 		if onlyRequestCancellation(ctx, err) {

@@ -250,7 +250,7 @@ func observedOperation(expected framehost.InstallationRecord, originalIDs []stri
 	if refusal != nil {
 		phase = commitPhase(refusal)
 	}
-	op := &reloadOperation{expected: expected, done: make(chan struct{}), view: reloadView{ID: "original-update"}, emit: func(event) {}}
+	op := &reloadOperation{expected: expected, reported: make(chan struct{}), view: reloadView{ID: "original-update"}, emit: func(event) {}}
 	op.observeCommit(originalIDs, refusal)
 	op.finish(phase, refusal)
 	return op

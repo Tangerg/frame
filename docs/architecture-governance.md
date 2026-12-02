@@ -536,6 +536,19 @@ and one pending intent, three 200 ms samples of public `Owner.Pending` gave
 median allocations of 16,897,516 and 78,974 bytes per call before and after.
 Median time fell from 4.88 ms to 0.155 ms on the local arm64 machine.
 
+### A40. Admit development commands from the completed reload
+
+The operation records its result before emitting the terminal event. Query and
+reload now consult that recorded completion under the operation lock. The
+reporting channel joins the writer for shutdown and orders the next operation's
+first event after its predecessor. An observer's deadline belongs to that wait.
+
+The earlier admission check used the writer's return as permission to accept
+the next command. Holding that writer after delivery reproduced a rejected
+query and a second reload returning the first operation's ID. The regression
+checks both commands and the order of their events. Closing the channel before
+writing would let one-shot shutdown overtake the terminal event.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -677,6 +690,7 @@ cycles. The 11 Python SDK modules have 25 local edges and zero cycles.
 | A37 | Complete | Give each captured Point one revision and candidate entry. Freeze selection membership and retain only the original identities an exact plan uses. |
 | A38 | Complete | Collapse the three Host declaration indexes. Check batch rollback, exact reference lookup, local type admission and metadata capture. |
 | A39 | Complete | Audit the complete retained ledger and collect pending settlements on demand. Exercise late corruption, original evidence and the existing crash and compaction suites. |
+| A40 | Complete | Admit immediate queries and new reloads once the original reload completes. Reproduce both failures with a held terminal writer and verify event order. |
 
 ## Verification log
 

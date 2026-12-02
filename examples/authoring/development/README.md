@@ -72,6 +72,9 @@ observations from their original owners.
 | `uses`                                                                | The original Use's `host.close` shows physical release and `host.settlementError` shows an outstanding write failure. `protection.hostRelease` or `protection.realmExit` identifies the proof recorded in SQLite.                                                                                         |
 | `errors`                                                              | Sources whose current records could not be fully read. The result of the original update stays in `operation`.                                                                                                                                                                                              |
 
+A terminal operation event admits the next command immediately. Consecutive
+reloads emit their progress in order, and shutdown joins the last report.
+
 The Host, Realm and Store are read at their own observation points. SQLite
 reads attempt state, Use settlement and recorded proofs together. A coordinator
 child's exit and Runtime proof are separate facts. After an instance leaves the

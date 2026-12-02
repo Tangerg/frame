@@ -122,7 +122,8 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	<-gate.entered
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	waiting, err := operation.wait(canceled)
+	err = operation.waitReported(canceled)
+	waiting, _ := operation.snapshot()
 	if !errors.Is(err, context.Canceled) || waiting.Complete {
 		t.Fatalf("observer cancellation became completion: view=%+v error=%v", waiting, err)
 	}
@@ -136,7 +137,10 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 		t.Fatal(err)
 	}
 	release()
-	result, err := operation.wait(t.Context())
+	if err := operation.waitReported(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	result, err := operation.snapshot()
 	if !errors.Is(err, framehost.ErrStaleBinding) || result.Phase != commitFailed || result.ID != waiting.ID || result.ObservedInputs != observed {
 		t.Fatalf("reload replaced its original expected record: view=%+v error=%v", result, err)
 	}
@@ -292,4 +296,59 @@ func TestUnexpectedCoordinatorExitProvesOnlyAnInProcessDocument(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTerminalReloadEventAdmitsCommandsBeforeItsWriterReturns(t *testing.T) {
+	host, err := framehost.New(t.Context(), framehost.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close(context.Background())
+	firstRevision := value.Hash([]byte("first revision"))
+	nextRevision := value.Hash([]byte("second revision"))
+	terminal := make(chan struct{})
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	firstReported := make(chan struct{})
+	nextReported := make(chan struct{})
+	queryFailure := errors.New("query reached the original Realm")
+	d := &development{
+		host: host, realm: &realmProcess{prepared: true, readError: queryFailure},
+		emit: func(e event) {
+			view := e.Operation
+			switch {
+			case view.ObservedInputs == firstRevision && view.Complete:
+				close(terminal)
+				<-release
+				close(firstReported)
+			case view.ObservedInputs == nextRevision && view.Phase == building:
+				select {
+				case <-firstReported:
+				default:
+					t.Error("next reload reported progress before the preceding terminal event")
+				}
+			case view.ObservedInputs == nextRevision && view.Complete:
+				close(nextReported)
+			}
+		},
+	}
+	run := func(*development, *reloadOperation) (reloadPhase, error) { return callable, nil }
+	first, err := d.reload(observedReload{revision: firstRevision, run: run}, requestedReload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-terminal
+	defer func() {
+		unblock()
+		<-firstReported
+	}()
+	if _, err := d.query(t.Context()); !errors.Is(err, queryFailure) {
+		t.Errorf("terminal event did not admit the query: %v", err)
+	}
+	next, err := d.reload(observedReload{revision: nextRevision, run: run}, requestedReload)
+	if err != nil || next == first {
+		t.Fatalf("terminal event lost the next request: same operation=%v, error=%v", next == first, err)
+	}
+	unblock()
+	<-nextReported
 }

@@ -214,7 +214,7 @@ func (d *development) close(ctx context.Context) (bool, error) {
 	operation := d.operation
 	d.mu.Unlock()
 	if operation != nil {
-		if _, err := operation.wait(ctx); err != nil && ctx.Err() != nil {
+		if err := operation.waitReported(ctx); err != nil {
 			return false, err
 		}
 	}

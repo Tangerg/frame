@@ -81,7 +81,7 @@ func runDevelopment(d *development, observed observedReload, once bool, state de
 	commands := make(chan command)
 	var initialDone <-chan struct{}
 	if once {
-		initialDone = operation.done
+		initialDone = operation.reported
 	} else {
 		go d.watch(watching)
 		go readCommands(os.Stdin, commands, watching.Done(), d.emit)
@@ -90,7 +90,7 @@ func runDevelopment(d *development, observed observedReload, once bool, state de
 	for {
 		select {
 		case <-initialDone:
-			_, operationError = operation.wait(context.Background())
+			_, operationError = operation.snapshot()
 		case <-signals:
 		case received := <-commands:
 			if received != quitCommand {

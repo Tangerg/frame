@@ -66,7 +66,7 @@ type reloadOperation struct {
 	original *realmProcess
 	mu       sync.Mutex
 	view     reloadView
-	done     chan struct{}
+	reported chan struct{}
 	err      error
 	emit     func(event)
 }
@@ -95,28 +95,22 @@ func (o *reloadOperation) finish(phase reloadPhase, err error) {
 	view := o.view
 	o.mu.Unlock()
 	o.emit(event{Kind: operationEvent, Operation: &view})
-	close(o.done)
+	close(o.reported)
 }
 
 func (o *reloadOperation) complete() bool {
-	select {
-	case <-o.done:
-		return true
-	default:
-		return false
-	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.view.Complete
 }
 
-func (o *reloadOperation) wait(ctx context.Context) (reloadView, error) {
+// Shutdown joins the final event write before it can emit the closed event.
+func (o *reloadOperation) waitReported(ctx context.Context) error {
 	select {
-	case <-o.done:
-		return o.snapshot()
+	case <-o.reported:
+		return nil
 	case <-ctx.Done():
-		view, err := o.snapshot()
-		if o.complete() {
-			return o.snapshot()
-		}
-		return view, errors.Join(frame.ContextError(ctx), err)
+		return frame.ContextError(ctx)
 	}
 }
 
@@ -126,12 +120,13 @@ func (d *development) reload(observed observedReload, trigger reloadTrigger) (*r
 	if d.closing {
 		return nil, frame.ErrClosed
 	}
-	if d.operation != nil && !d.operation.complete() {
-		return d.operation, nil
-	}
-	if d.operation != nil {
-		previous, failure := d.operation.snapshot()
-		if trigger == watchedReload && previous.ObservedInputs == observed.revision {
+	previous := d.operation
+	if previous != nil {
+		view, failure := previous.snapshot()
+		if !view.Complete {
+			return previous, nil
+		}
+		if trigger == watchedReload && view.ObservedInputs == observed.revision {
 			return nil, nil
 		}
 		if failure != nil && framehost.InstallationConclusion(failure) != framehost.NotCommitted {
@@ -145,11 +140,14 @@ func (d *development) reload(observed observedReload, trigger reloadTrigger) (*r
 	expected, _ := d.host.Installation(installationID)
 	op := &reloadOperation{
 		expected: expected, original: d.realm,
-		view: reloadView{ID: rand.Text(), Phase: building, ObservedInputs: observed.revision, Toolchain: d.toolchain},
-		done: make(chan struct{}), emit: d.emit,
+		view:     reloadView{ID: rand.Text(), Phase: building, ObservedInputs: observed.revision, Toolchain: d.toolchain},
+		reported: make(chan struct{}), emit: d.emit,
 	}
 	d.operation = op
 	go func() {
+		if previous != nil {
+			<-previous.reported
+		}
 		op.report(building)
 		phase, err := observed.run(d, op)
 		op.finish(phase, err)
@@ -282,7 +280,7 @@ func (d *development) watch(ctx context.Context) {
 			return
 		}
 		if operation != nil {
-			_, _ = operation.wait(ctx)
+			_ = operation.waitReported(ctx)
 		}
 	}
 }

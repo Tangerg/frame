@@ -524,10 +524,10 @@ batch would also provide atomicity, at a cost proportional to unrelated keys.
 The ordered scan validates every retained sequence, request digest and state.
 It records the synchronized prefix while reading. Reopen, recovery and
 compaction consume those bounds. Installation confirmation and the public
-pending query collect only unsettled or unsynchronized records, after the full
-scan succeeds. A confirmed commit's opaque evidence stays in SQLite until
-someone requests that original receipt. A noncommitted row still exposes any
-illegal evidence to the integrity check.
+pending query collect unsynchronized records and expose them only after the
+complete scan succeeds. A confirmed commit's opaque evidence stays in SQLite
+until someone requests that original receipt. A noncommitted row still exposes
+any illegal evidence to the integrity check.
 
 A SQL filter on pending states alone would omit corrupted synchronized rows.
 Keeping the former full receipt slice also made unrelated callers retain every
@@ -569,9 +569,9 @@ missing, null and mismatched evidence remain under the Runner control tests.
 Both readers require one complete newline-terminated message and retain any
 following bytes for the next operation. The shared bounded reader inspects the
 available buffer and reserves one byte for the terminator. Runner maps size
-refusal to its control capacity error. The development Realm reports the
-bounded input error. A short read that ends without a complete line still
-returns the underlying EOF or read failure.
+refusal to its control capacity error. The development Realm reports
+`input exceeds its read limit` for an oversized line. A short read that ends
+without a complete line still returns the underlying EOF or read failure.
 
 The old development reader allocated its full 16 MiB admission ceiling for
 each Realm. In three 200 ms samples of reading a real file containing the
@@ -679,6 +679,27 @@ cycles. The 11 Python SDK modules have 25 local edges and zero cycles.
 | Browser Use and durable settlement | The durable proof keeps its identity. The Bridge observes the original exit and stops admitting descendants. Host Use owns completion of its resource and approval. |
 | Host catalog, native and browser consumers | The catalog owns publications and revisions. A snapshot presents captured facts to both consumers. An exact plan admits a selection and a Use protects its real implementations. |
 | API, UI and SDK tooling | HTTP operations and their generated projections supply the application protocol. The Runtime owns authenticated control and the workbench presents its observation. Build and package checks exercise those same declarations. |
+
+## Seventh-round scan
+
+The source graph has 34 Go packages and 134 direct internal imports on each
+of macOS arm64, Linux amd64 and Windows amd64, with zero cycles. The one new
+edge connects `framedev` to the bounded I/O package already used by Runner.
+The 57 SDK and browser application sources still have 196 local imports
+including type edges. The 11 Python SDK modules have 25 local imports. Both
+graphs remain acyclic.
+
+| Boundary reviewed | Owner and verification |
+| --- | --- |
+| Host contracts, selection and permissions | The Host admits one exact declaration per nominal key. Its optional Go binding is local to that Host. Conflicting batches leave the registry intact, and metadata and Events use the captured declaration. |
+| Durable submissions, recovery and compaction | SQLite owns sequence continuity, request integrity and the synchronized prefix. The pending view exposes rows after validation. The original receipt remains readable until authorized compaction. |
+| Development state, event output and queries | The reload operation owns completion. Admission reads its recorded result. The terminal event writer owns delivery order and shutdown joins it. A held writer exercises the interval between these facts. |
+| Control protocols and diagnostics | Runner owns its typed messages, deadlines and capacity error. The development Realm shares whole-line admission with Runner. The process peer owns its negotiated chunk limit and MCP owns JSON-RPC framing. |
+| Application UI, SDKs, configuration and CI | The application retains its bearer policy, generated API and workbench view. The SDK entry points and manifests still define consumption and release. Packed and installed consumers exercise each boundary. |
+
+The queue below records the five migrations. The final review found no
+additional shared mechanism among the transport readers that would preserve
+their different admission and handoff contracts.
 
 ## Work queue
 
@@ -931,3 +952,34 @@ cycles. The 11 Python SDK modules have 25 local edges and zero cycles.
   reload and both Chromium author workflows. Its first browser workflow hit
   the existing 120-second timeout during concurrent qualification. The same
   workflow took 34.4 seconds in the serial rerun with the original test limits.
+
+## Seventh-round candidate verification
+
+- `go generate ./...` left committed `673d753` clean. The independent
+  consumer's failed-installation regression passed. On macOS arm64,
+  `make check` passed Go race, vet and lint, 479 SDK tests, 25 workbench unit
+  tests, the packed SDK consumers, 28 installed Python wheel tests, Go/Python
+  interoperability and installed Python reload. Both the Go vulnerability
+  scan and npm audit reported zero findings.
+- Independent Hosts admitted distinct Go bindings for the same descriptor
+  after an earlier conflicting batch was refused. The case passed three
+  times with the race detector. The held terminal writer regression reproduced
+  both old admission failures. The full unterminated control regression
+  reproduced the old extra read. The candidate passes both regressions.
+- The `1e98eee` and `673d753` document commands each completed a task queued
+  by the other in the same temporary SQLite store. The originating command
+  recovered the same task definition, exact binding, submission and result.
+- Nine Runner requests and seven replies had identical wire bytes on both
+  revisions. Their capture had SHA-256
+  `290321c4bb298b6b0d92ad4326aa47f1445a0a60f26c043b557b58748763a871`.
+  Both mixed Host/Runner pairs passed original-request cancellation, physical
+  child exit and recovery after restart. The independent managed Go consumer
+  also installed the candidate Runner and recovered the original execution.
+- Linux amd64 and Windows amd64 cross-builds passed. Native lifecycle tests
+  for those platforms remain in their CI jobs.
+- `make example` and the browser workflow passed from a clean source archive
+  of the candidate. Chromium 156 exercised both independent author projects
+  and all eight workbench scenarios, including lost-acknowledgment recovery,
+  Host termination and authorized large downloads. The independent
+  development consumer installed the committed commands and repeated the
+  external Host, packed Node reload and both Chromium author workflows.

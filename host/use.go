@@ -477,7 +477,17 @@ func (h *hostState) protectUse(admitted context.Context, use *useBorrow) error {
 		instanceIDs = append(instanceIDs, hold.instance.id)
 	}
 	slices.Sort(instanceIDs)
-	approval := UseApproval{ID: use.id, ParentID: use.parentID, ExecutionID: use.executionID, Instances: instanceIDs, Realm: use.realm, Scope: use.scope.WireID(), ScopeGeneration: use.scope.Generation(), Epoch: h.Epoch(), Binding: use.binding.Clone()}
+	approval := UseApproval{
+		ID:              use.id,
+		ParentID:        use.parentID,
+		ExecutionID:     use.executionID,
+		Instances:       instanceIDs,
+		Realm:           use.realm,
+		Scope:           use.scope.WireID(),
+		ScopeGeneration: use.scope.Generation(),
+		Epoch:           h.Epoch(),
+		Binding:         use.binding.Clone(),
+	}
 	if err := approval.Validate(); err != nil {
 		return err
 	}

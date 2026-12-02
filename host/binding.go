@@ -311,8 +311,7 @@ func (b UnitBinding) Clone() UnitBinding {
 }
 
 func (b UnitBinding) canonical() UnitBinding {
-	b = b.Clone()
-	slices.SortFunc(b.Imports, func(a, b ImportBinding) int { return cmp.Compare(a.Slot, b.Slot) })
+	b.Imports = slices.SortedFunc(slices.Values(b.Imports), func(a, b ImportBinding) int { return cmp.Compare(a.Slot, b.Slot) })
 	return b
 }
 
@@ -508,8 +507,8 @@ func (b BindingSnapshot) Canonical() (framevalue.JSON, error) {
 	if err := b.Validate(); err != nil {
 		return framevalue.JSON{}, err
 	}
-	value := b.Clone()
-	slices.SortFunc(value.Units, func(a, b UnitBinding) int { return a.Source.compare(b.Source) })
+	value := b
+	value.Units = slices.SortedFunc(slices.Values(b.Units), func(a, b UnitBinding) int { return a.Source.compare(b.Source) })
 	for i := range value.Units {
 		value.Units[i] = value.Units[i].canonical()
 	}

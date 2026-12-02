@@ -26,8 +26,10 @@ func (t Target) Validate() error {
 // Origin is consumer-defined evidence and grants no framework permission.
 type Origin string
 
-// Invocation is immutable calling-owner evidence. It contains no credentials,
-// callback permissions, mutable execution state or business result.
+// Invocation is calling-owner evidence. It contains no credentials, callback
+// permissions, execution state or business result. It is passed by value, so a
+// receiver's copy cannot change the caller's evidence; the receiver validates
+// the copy it holds before relying on it.
 type Invocation struct {
 	ID     string `json:"id"`
 	Origin Origin `json:"origin"`

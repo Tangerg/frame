@@ -152,7 +152,7 @@ func (h *hostState) planPreparation(ctx context.Context, realm RealmID, scope pr
 		return nil, frame.ErrClosed
 	}
 	for _, bound := range binding.Units {
-		instance, isNew, err := h.planInstanceLocked(binding, bound, realm, reads, preparation.instances, scope)
+		instance, isNew, err := preparation.planInstanceLocked(bound, reads, scope)
 		if err != nil {
 			return nil, err
 		}
@@ -250,12 +250,13 @@ func (p *bindingPreparation) abandon(cause error) {
 	h.mu.Unlock()
 }
 
-func (h *hostState) planInstanceLocked(binding BindingSnapshot, bound UnitBinding, realm RealmID, reads []bindingRead, planned map[UnitRef]*unitInstance, scope preparationScope) (*unitInstance, bool, error) {
+func (p *bindingPreparation) planInstanceLocked(bound UnitBinding, reads []bindingRead, scope preparationScope) (*unitInstance, bool, error) {
+	h := p.host
 	unit, installation, err := h.unitLocked(bound.Source)
 	if err != nil {
 		return nil, false, err
 	}
-	realm, err = h.realmLocked(unit.Declaration, realm)
+	realm, err := h.realmLocked(unit.Declaration, p.realm)
 	if err != nil {
 		return nil, false, err
 	}
@@ -264,7 +265,7 @@ func (h *hostState) planInstanceLocked(binding BindingSnapshot, bound UnitBindin
 	}
 	key := instanceKey{source: bound.Source, realm: realm}
 	if current := h.instances[key]; current != nil {
-		if err := current.validateReuseLocked(bound, planned, scope.grant); err != nil {
+		if err := current.validateReuseLocked(bound, p.instances, scope.grant); err != nil {
 			return nil, false, err
 		}
 		return current, false, nil
@@ -272,7 +273,7 @@ func (h *hostState) planInstanceLocked(binding BindingSnapshot, bound UnitBindin
 	if h.overlappingInstanceLocked(key) {
 		return nil, false, fmt.Errorf("%w: original unit has not proved resource release", ErrInUse)
 	}
-	snapshot, err := binding.setupOf(bound.Source, unit.Declaration)
+	snapshot, err := p.binding.setupOf(bound.Source, unit.Declaration)
 	if err != nil {
 		return nil, false, err
 	}
@@ -307,7 +308,7 @@ func (h *hostState) planInstanceLocked(binding BindingSnapshot, bound UnitBindin
 		closeCauses:   lifetime.ObserveCloseCauses(),
 	}
 	instance.exports = newUnitExports(&h.catalog, instance, h.limits.MaxPublicationOperations)
-	providers, err := instance.holdProvidersLocked(planned)
+	providers, err := instance.holdProvidersLocked(p.instances)
 	if err == nil {
 		err = h.registerInstanceLocked(instance, providers)
 	}

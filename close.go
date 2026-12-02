@@ -61,9 +61,8 @@ func (l *lifetimeRecord) BeginClose(cause error) Close {
 	for item := range l.work {
 		work = append(work, item)
 	}
-	resources := slices.Clone(l.resources)
-	cancellations := make([]func(error), 0, len(resources))
-	for _, resource := range resources {
+	cancellations := make([]func(error), 0, len(l.resources))
+	for _, resource := range l.resources {
 		if resource.resource.Cancel != nil {
 			cancellations = append(cancellations, resource.resource.Cancel)
 		}

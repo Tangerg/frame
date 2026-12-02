@@ -245,7 +245,11 @@ func NewPortableContract[T any](version string, capability *frame.Capability) (C
 	if err := ref.Validate(); err != nil {
 		return Contract[T]{}, err
 	}
-	return Contract[T]{value: &declaration{contractDefinition: &contractDefinition{ref: ref, descriptor: identity.Bytes(), capability: captured}, goTypes: goContractTypes{value: reflect.TypeFor[T]()}}}, nil
+	definition := &contractDefinition{ref: ref, descriptor: identity.Bytes(), capability: captured}
+	return Contract[T]{value: &declaration{
+		contractDefinition: definition,
+		goTypes:            goContractTypes{value: reflect.TypeFor[T]()},
+	}}, nil
 }
 
 func NewPoint[M, V any](name, version string) (Point[M, V], error) {

@@ -9,8 +9,6 @@ import (
 	"github.com/Tangerg/frame/internal/boundedio"
 )
 
-var ErrTooLarge = errors.New("localfile: file exceeds its read limit")
-
 // ReadRegular reads at most limit bytes, probing one more so that a longer
 // file is refused rather than truncated.
 func ReadRegular(path string, limit int64) ([]byte, error) {
@@ -21,7 +19,7 @@ func ReadRegular(path string, limit int64) ([]byte, error) {
 	defer file.Close()
 	data, err := boundedio.ReadAll(file, limit)
 	if err == boundedio.ErrTooLarge {
-		return nil, fmt.Errorf("%w: %s exceeds %d bytes", ErrTooLarge, path, limit)
+		return nil, fmt.Errorf("localfile: %s exceeds %d bytes: %w", path, limit, err)
 	}
 	return data, err
 }

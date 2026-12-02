@@ -103,8 +103,8 @@ the import site when a rule fails.
 
 `internal/boundedio` owns the byte-boundary algorithm. A one-byte probe after an
 exact-limit read keeps the full `int64` range available. Distribution retains
-context and capacity classification. Local file and CLI callers retain their
-file checks, limits and diagnostics.
+context and capacity classification. Local file reads attach path context to
+the bounded I/O error, and the CLI derives its capacity category from that cause.
 
 Keeping the mechanism in distribution would give unrelated commands an archive
 dependency. A shared reader that also owned paths and cancellation would force

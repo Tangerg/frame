@@ -19,6 +19,7 @@ import (
 	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/contractgen"
 	"github.com/Tangerg/frame/distribution"
+	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/value"
 )
@@ -27,7 +28,7 @@ import (
 // category the CLI's callers branch on.
 func boundedFile(path string, limit int64) ([]byte, error) {
 	data, err := localfile.ReadRegular(path, limit)
-	if errors.Is(err, localfile.ErrTooLarge) {
+	if errors.Is(err, boundedio.ErrTooLarge) {
 		return nil, errors.Join(distribution.ErrCapacity, err)
 	}
 	return data, err

@@ -77,8 +77,9 @@ type browserUse struct {
 }
 
 type browserRoute struct {
-	grant    RouteGrant
-	original framehost.EventRoute
+	use              *browserUse
+	source, receiver LocalExport
+	original         framehost.EventRoute
 }
 
 func NewBridge(ctx context.Context, config BridgeConfig) (*Bridge, error) {

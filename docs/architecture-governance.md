@@ -612,6 +612,21 @@ uses an absent executable and verifies a capacity refusal with the original
 request's nondispatch proof. The two-connection attachment joins startup once,
 and both controls retain their own wire acknowledgments.
 
+### A45. Keep the original browser grant with its Use
+
+The Bridge creates one grant and retains its immutable object list for the
+live Use and its completed acquisition. A caller or receipt receives a
+detached list. Publications contain only value fields and copy directly.
+Event routes retain the original Use and their two admitted endpoints.
+Validation compares the presented grant outside the Bridge mutex and checks
+the original Use is still live before consulting the Host.
+
+Encoding and decoding JSON to copy these values rebuilt objects already
+admitted by the Host. For a 32-object grant replay, three 200 ms benchmark
+samples gave a median of 54 allocations and 15,386 bytes per read before
+the change and one allocation and 4,864 bytes afterwards. Mutating a returned
+grant or event route cannot change the original or its replay.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -779,6 +794,8 @@ their different admission and handoff contracts.
 | A42 | Complete | Remove the development Realm's maximum-size allocation and Runner's extra read at the line boundary. Check buffered payload handoff, exact size, EOF and reader failure. |
 | A43 | Complete | Release the directory at the final claim. Check admitted I/O, lease handoff, refused removal, cancelled waits and exclusive reopen. |
 | A44 | Complete | Admit the complete Runner control before starting its daemon. Reproduce an oversized launch and verify nondispatch and original authority lifetime. |
+| A45 | Complete | Retain the original browser grant inside the Bridge, detach caller-owned lists and validate routes against their live Use. Check mutation, replay and exit. |
+| A46 | In progress | Measure construction of the exact-number decoder for every admitted scalar and reuse the owner policy where verified. |
 
 ## Verification log
 

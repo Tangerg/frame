@@ -316,7 +316,7 @@ func (b *Bridge) settleUse(ctx context.Context, record sqlite.UseRecord, origina
 		b.mu.Lock()
 		delete(b.uses, id)
 		for routeID, route := range b.routes.all() {
-			if route.grant.Use.ID == id {
+			if route.use.grant.ID == id {
 				b.routes.remove(routeID)
 			}
 		}
@@ -389,7 +389,7 @@ func (b *Bridge) forgetExecutionLocked(attempt sqlite.Attempt, entry *browserExe
 		}
 	}
 	for id, route := range b.routes.all() {
-		if route.grant.Use.Execution.ID == attempt.ID {
+		if route.use.grant.Execution.ID == attempt.ID {
 			b.routes.remove(id)
 		}
 	}

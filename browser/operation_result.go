@@ -26,14 +26,14 @@ func (o *controlOperation) acceptGrant(grant UseGrant) {
 	if o.result != nil || (o.Kind != acquireOperation && o.Kind != acquirePlanOperation) {
 		panic("browser: acquisition result already settled or wrong operation kind")
 	}
-	o.result = acquiredUse{grant: copyWire(grant)}
+	o.result = acquiredUse{grant: grant}
 }
 
 func (o *controlOperation) acceptPublication(publication Publication) {
 	if o.result != nil || o.Kind != publishOperation {
 		panic("browser: publication result already settled or wrong operation kind")
 	}
-	o.result = publishedObject{publication: copyWire(publication)}
+	o.result = publishedObject{publication: publication}
 }
 
 func (o *controlOperation) rejectPublication(problem string) {
@@ -63,7 +63,7 @@ func (o *controlOperation) conclude(failure error) error {
 func (o *controlOperation) grantResult() (UseGrant, error) {
 	switch result := o.result.(type) {
 	case acquiredUse:
-		return copyWire(result.grant), nil
+		return result.grant.detached(), nil
 	case failedOperation:
 		return UseGrant{}, result.cause
 	default:
@@ -74,8 +74,7 @@ func (o *controlOperation) grantResult() (UseGrant, error) {
 func (o *controlOperation) publicationResult() (PublicationResult, error) {
 	switch result := o.result.(type) {
 	case publishedObject:
-		publication := copyWire(result.publication)
-		return PublicationResult{Decision: Accepted, Publication: &publication}, nil
+		return PublicationResult{Decision: Accepted, Publication: &result.publication}, nil
 	case publicationRefusal:
 		return PublicationResult{Decision: Rejected, Problem: result.problem}, nil
 	case failedOperation:
@@ -103,7 +102,7 @@ func (o *controlOperation) receipt() controlReceipt {
 	receipt := controlReceipt{controlRequestIdentity: o.controlRequestIdentity}
 	switch result := o.result.(type) {
 	case acquiredUse:
-		grant := copyWire(result.grant)
+		grant := result.grant.detached()
 		grant.ApprovalToken = ""
 		receipt.Grant = &grant
 	case publishedObject, publicationRefusal:
@@ -157,7 +156,7 @@ func (r controlReceipt) acquired(id string, key *realmSigner) (operationResult, 
 	if r.Grant == nil || r.Publication != nil || r.Grant.Realm != r.Realm || r.Grant.OperationID != id || !frame.ValidName(r.Grant.ID) || r.Grant.ApprovalToken != "" {
 		return nil, sqlite.ErrConflict
 	}
-	grant := copyWire(*r.Grant)
+	grant := r.Grant.detached()
 	grant.ApprovalToken = key.approval(grant.ID)
 	return acquiredUse{grant: grant}, nil
 }
@@ -172,7 +171,7 @@ func (r controlReceipt) published(id string) (operationResult, error) {
 		if publication == nil || publication.OperationID != id || !frame.ValidName(publication.ID) || r.Publication.Problem != "" {
 			return nil, sqlite.ErrConflict
 		}
-		return publishedObject{publication: copyWire(*publication)}, nil
+		return publishedObject{publication: *publication}, nil
 	case Rejected:
 		if r.Publication.Publication != nil || r.Publication.Problem == "" {
 			return nil, sqlite.ErrConflict

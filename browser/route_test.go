@@ -3,6 +3,7 @@ package browser_test
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -100,6 +101,15 @@ func TestRouteGrantsEventDeliveryWithinItsOriginalUse(t *testing.T) {
 	forged.Receiver.Name = "forged"
 	if err := e.bridge.ValidateRoute(e.ctx, e.credentials.Token, forged); !errors.Is(err, framehost.ErrStaleBinding) {
 		t.Fatalf("relabelled route was accepted: %v", err)
+	}
+	original := route
+	original.Use.Objects = slices.Clone(route.Use.Objects)
+	route.Use.Objects[0].ObjectID = "changed"
+	if err := e.bridge.ValidateRoute(e.ctx, e.credentials.Token, route); !errors.Is(err, framehost.ErrStaleBinding) {
+		t.Fatalf("route admitted a different object: %v", err)
+	}
+	if err := e.bridge.ValidateRoute(e.ctx, e.credentials.Token, original); err != nil {
+		t.Fatalf("caller mutation changed the issued route: %v", err)
 	}
 }
 

@@ -122,7 +122,7 @@ func (b *Bridge) acquireUse(ctx context.Context, session *realmSession, entry *b
 		use.Lifetime().BeginClose(err)
 		return UseGrant{}, err
 	}
-	retained := &browserUse{grant: copyWire(grant), use: use}
+	retained := &browserUse{grant: grant, use: use}
 	resource, err := use.Lifetime().Own(frame.Resource{Name: useResourcePrefix + use.ID(), Cancel: func(error) { b.fence(entry) }, Close: func(context.Context) (frame.ReleaseState, error) {
 		b.mu.Lock()
 		exitObserved := retained.exitObserved
@@ -148,7 +148,13 @@ func (b *Bridge) acquireUse(ctx context.Context, session *realmSession, entry *b
 	b.uses[use.ID()] = retained
 	operation.acceptGrant(grant)
 	b.mu.Unlock()
-	return grant, nil
+	return grant.detached(), nil
+}
+
+// The object list is the only mutable part of a grant. Empty lists project as [].
+func (g UseGrant) detached() UseGrant {
+	g.Objects = append([]ObjectRef{}, g.Objects...)
+	return g
 }
 
 func (b *Bridge) ValidateUse(ctx context.Context, token string, grant UseGrant) error {
@@ -158,7 +164,16 @@ func (b *Bridge) ValidateUse(ctx context.Context, token string, grant UseGrant) 
 	}
 	b.mu.Lock()
 	retained := b.uses[grant.ID]
-	valid := retained != nil && retained.grant.Realm == session.realm && sameWire(retained.grant, grant) && !retained.exitObserved
+	b.mu.Unlock()
+	if retained == nil || retained.grant.Realm != session.realm || !sameWire(retained.grant, grant) {
+		return framehost.ErrStaleBinding
+	}
+	return b.validateOriginalUse(ctx, session, retained)
+}
+
+func (b *Bridge) validateOriginalUse(ctx context.Context, session *realmSession, retained *browserUse) error {
+	b.mu.Lock()
+	valid := retained.grant.Realm == session.realm && b.uses[retained.grant.ID] == retained && !retained.exitObserved
 	b.mu.Unlock()
 	if !valid {
 		return framehost.ErrStaleBinding
@@ -204,7 +219,7 @@ func (b *Bridge) Route(ctx context.Context, token string, grant UseGrant, source
 	if b.uses[grant.ID] != retained || retained.exitObserved {
 		return RouteGrant{}, frame.ErrClosed
 	}
-	b.routes.commit(route.ID, browserRoute{grant: copyWire(route), original: original})
+	b.routes.commit(route.ID, browserRoute{use: retained, source: source, receiver: receiver, original: original})
 	committed = true
 	return route, nil
 }
@@ -239,10 +254,14 @@ func (b *Bridge) ValidateRoute(ctx context.Context, token string, route RouteGra
 	b.mu.Lock()
 	original, exists := b.routes.lookup(route.ID)
 	b.mu.Unlock()
-	if !exists || !sameWire(original.grant, route) {
+	if !exists || original.source != route.Source || original.receiver != route.Receiver || !sameWire(original.use.grant, route.Use) {
 		return framehost.ErrStaleBinding
 	}
-	if err := b.ValidateUse(ctx, token, route.Use); err != nil {
+	session, err := b.liveSession(token)
+	if err != nil {
+		return err
+	}
+	if err := b.validateOriginalUse(ctx, session, original.use); err != nil {
 		return err
 	}
 	return b.config.Host.ValidateEventRoute(ctx, original.original)

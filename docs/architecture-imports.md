@@ -1,7 +1,8 @@
 # Internal import graph
 
-This snapshot records direct imports between tracked sources at `cd53a96`.
-The same edges were present at `a66d701`. Runtime relationships across processes
+This snapshot records direct imports between tracked sources at `bf1e0e3`.
+The only additions since `82c63e7` are a callback test fixture and two imports
+from existing test suites. Runtime relationships across processes
 and languages appear in the [architecture map](architecture-governance.md#module-dependencies).
 Enforced Go import directions are defined by the [architecture test](../architecture_test.go).
 
@@ -79,7 +80,7 @@ relative to the importing file.
 | [sdk/src/browser/preparation.ts](../sdk/src/browser/preparation.ts) | `./control.ts`, `./identity.ts`, `../index.ts`, `../promise-observation.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
 | [sdk/src/browser/publication.test.ts](../sdk/src/browser/publication.test.ts) | `./publication.ts`, `../protocol.generated.ts` |
 | [sdk/src/browser/publication.ts](../sdk/src/browser/publication.ts) | `./control.ts`, `./execution.ts`, `./identity.ts`, `./outbox.ts`, `../contracts.ts`, `../errors.ts`, `../json.ts`, `../lifetime.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/pump.test.ts](../sdk/src/browser/pump.test.ts) | `./control.ts`, `./pump.ts`, `./runtime.ts`, `../index.ts`, `../protocol.generated.ts` |
+| [sdk/src/browser/pump.test.ts](../sdk/src/browser/pump.test.ts) | `./control.ts`, `./pump.ts`, `./runtime.ts`, `../callback-observation.test.fixture.ts`, `../index.ts`, `../protocol.generated.ts` |
 | [sdk/src/browser/pump.ts](../sdk/src/browser/pump.ts) | `./runtime.ts`, `../callback-observation.ts`, `../index.ts` |
 | [sdk/src/browser/response.ts](../sdk/src/browser/response.ts) | — |
 | [sdk/src/browser/runtime.test.fixture.ts](../sdk/src/browser/runtime.test.fixture.ts) | `./control.ts`, `./runtime.ts`, `../index.ts`, `../protocol.generated.ts` |
@@ -90,6 +91,7 @@ relative to the importing file.
 | [sdk/src/browser/trust.test.ts](../sdk/src/browser/trust.test.ts) | `./trust.ts` |
 | [sdk/src/browser/trust.ts](../sdk/src/browser/trust.ts) | — |
 | [sdk/src/browser/use.ts](../sdk/src/browser/use.ts) | `./control.ts`, `./execution.ts`, `./identity.ts`, `../index.ts`, `../json.ts`, `../protocol.generated.ts` |
+| [sdk/src/callback-observation.test.fixture.ts](../sdk/src/callback-observation.test.fixture.ts) | — |
 | [sdk/src/callback-observation.ts](../sdk/src/callback-observation.ts) | — |
 | [sdk/src/contracts.test.ts](../sdk/src/contracts.test.ts) | `./contracts.ts`, `./index.ts`, `./protocol.generated.ts`, `./unit.ts` |
 | [sdk/src/contracts.ts](../sdk/src/contracts.ts) | `./errors.ts`, `./identity.ts`, `./protocol.generated.ts` |
@@ -100,7 +102,7 @@ relative to the importing file.
 | [sdk/src/json.ts](../sdk/src/json.ts) | — |
 | [sdk/src/lifetime.test.ts](../sdk/src/lifetime.test.ts) | `./lifetime.ts` |
 | [sdk/src/lifetime.ts](../sdk/src/lifetime.ts) | `./callback-observation.ts`, `./errors.ts`, `./protocol.generated.ts` |
-| [sdk/src/lifetime_failure.test.ts](../sdk/src/lifetime_failure.test.ts) | `./errors.ts`, `./lifetime.ts` |
+| [sdk/src/lifetime_failure.test.ts](../sdk/src/lifetime_failure.test.ts) | `./callback-observation.test.fixture.ts`, `./errors.ts`, `./lifetime.ts` |
 | [sdk/src/node/activation.test.ts](../sdk/src/node/activation.test.ts) | `../lifetime.ts`, `./contract.ts`, `./index.ts`, `./peer.ts` |
 | [sdk/src/node/contract.test.ts](../sdk/src/node/contract.test.ts) | `../json.ts`, `./contract.ts` |
 | [sdk/src/node/contract.ts](../sdk/src/node/contract.ts) | `../identity.ts`, `../index.ts`, `../json.ts`, `./limits.ts`, `./schema.ts` |

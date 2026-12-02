@@ -24,7 +24,7 @@ groups the SDK implementations and delivery programs at their public boundaries.
 direct Go imports. The initial review compared its results for macOS, Linux and
 Windows and inspected the SDK entry-point and relative-import graphs.
 The [internal import graph](architecture-imports.md) lists each package or
-source file and its direct dependencies in the eighth-round candidate.
+source file and its direct dependencies in the ninth-round candidate.
 
 ```mermaid
 flowchart TD
@@ -75,6 +75,9 @@ flowchart TD
 | Contract shape, identity and bounds | `value`, `frame.Method`, `frame.Capability`; the application owns its publication descriptor | Generated Go, TypeScript and Python declarations, schema and wire profiles |
 | Saved installation and enabled generation | Original Host transition through its configured durable authority | Catalog membership, captured release and SQLite installation records |
 | Provider choice and permission to use it | Application selects policy; Host freezes slots, admits and revalidates against current scope | Binding plan, Setup imports, local browser plan, remote/process handles |
+| Registered business owners | Admission publishes the ordered registrations and seals them before relying on an absence | Each retention read captures its owner set and queries their current records |
+| Catalog subscription and missed revisions | The Host catalog detaches the original watch on close or overflow | Buffered changes, the final reason and copied watch handles |
+| Browser control result and delivery | The original operation settles the grant, publication, refusal or failure. Its receipt reservation records delivery | Detached returned values and replay after the original archive attempt |
 | In-flight work and resource release | Original Lifetime interval and close operation | Wait results, close outcomes, resource and Use proof acknowledgements |
 | Local child, remote conversation, browser Realm, Wasm guest | Original runner, transferred session, original document/supervisor, or guest runtime respectively | Journal and exit receipts, session shutdown, Realm proof, durable attempt state |
 | Artifact bytes and publisher decision | Verified content Store and application trust callback | Immutable manifest, pinned release digest, read lease |
@@ -912,6 +915,39 @@ mutable candidate lists. Their public boundaries still need to detach the
 captured data. When a caller presents a grant for authorization, the Bridge
 compares its complete wire representation with the original grant.
 
+## Ninth-round scan
+
+The import map at `bf1e0e3` covers 34 Go packages and 134 internal edges on
+each of macOS arm64, Linux amd64 and Windows amd64. The JavaScript and
+TypeScript graph has 119 sources and 325 edges. The Python graph has 22
+sources and 42 edges. All three graphs are acyclic. Only the shared callback
+test fixture and its two consumers changed the recorded edges.
+
+| Area | Ownership and outcome |
+| --- | --- |
+| Domain rules, schemas and public API | The value package admits a typed wire model and uses it for decoding and field projection. The contract and browser generators still emit their checked-in files byte for byte. |
+| Binding and catalog state | Resolution freezes external choices, and restoration detaches the business record. Setup and selection can share immutable provider slots. The Host separately rechecks installations, grants and execution membership at admission. |
+| Data access, caching and recovery | Admission snapshots the registered readers. Each reader consults the original business record. The SQLite transaction, first release proof and receipt reservation own their respective durable transitions. |
+| Authentication, errors and retries | The signer reissues the original browser grant token. Live Realm, lease and Use checks still belong to the Bridge and Host. Repeated control requests can read their settled result independently. |
+| Workbench, SDK and diagnostics | The workbench connection owns reconnect, and its session owns the borrowed preview. Lifetime and the control pump apply different policies when observing the same callback failure. Their test matrix now has one owner. The retirement view and development command continue to project original operation evidence. |
+| Configuration, package boundaries and tooling | The Go module and SDK manifest select the toolchain and supported runtime. Commands compose concrete drivers and application policy. Generation drift, import rules, packed consumers and native CI exercise those boundaries. |
+
+A duplicate-body scan examined 2,108 production Go functions. The one
+identical pair of 100 or more formatted bytes was the public MCP prompt and
+resource preparation methods. Both need to return a nil connection interface
+when binding fails. HTTPS opens the concrete session, while the common
+query admission already lives in `bindQueries`. An extra conversion helper
+would move a Go return convention into another layer.
+
+In the final JS/TS tree, 18 of 19 identical function-body groups of at
+least 130 characters came from generated contracts. The remaining group is
+a reconnect response in two test hosts with different Realm identities.
+Python's 217 functions contained no repeated normalized bodies at that
+size. These comparisons supplemented the call and state review. The
+remaining projections, distinct test hosts and transport adapters have
+specific callers and contracts. The scan identified no further high-value
+migration at this baseline.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -1245,3 +1281,56 @@ compares its complete wire representation with the original grant.
   Runner, distribution and SQLite test binaries also compiled. Native Linux
   cgroup and Windows process and filesystem execution remain platform CI
   checks.
+
+## Ninth-round candidate verification
+
+The baseline Go race suite passed at `82c63e7`. At code candidate `bf1e0e3`,
+`go generate ./...` left a clean checkout and the failed-install consumer
+regression passed. On macOS arm64, `make check` passed with Go 1.27.4,
+Node 24.22.2 and Python 3.14.2. It ran the Go race suite, vet and lint,
+479 SDK tests, 25 workbench tests, installed tarball consumers, 28 installed
+Python tests, Go/Python interoperability and Python reload. Go vulnerability
+scanning and npm audit each reported zero findings. The packed SDK also
+passed its minimum-runtime check on Node 24.22.1.
+
+| Public operation on macOS arm64 | Previous allocations/op | Current allocations/op | Previous bytes/op | Current bytes/op |
+| --- | ---: | ---: | ---: | ---: |
+| Decode a numeric document | 453 | 372 | 21,039 | 11,414 |
+| Decode 32 release digests | 342 | 212 | 26,271 | 9,539 |
+| Select and acquire across two Points, four candidates each | 166 | 138 | 27,383 | 21,190 |
+| Select and acquire across two Points, 32 candidates each | 340 | 144 | 107,950 | 64,716 |
+| Query 32 registered owners with empty records | 1 | 0 | 1,152 | 0 |
+
+The table gives medians of three runs of each workload. The codec and JSON
+identity fuzz targets ran 45,258 and 75,958 inputs during their respective
+changes. The Host package passed three race runs during the binding and
+registration changes. Watch tests passed 25 race runs, and targeted
+browser replay tests passed 20. As independent negative controls, temporary
+source overlays separately exposed a private Use binding, dropped the watch
+close reason and returned a grant before its archive attempt finished.
+Each corresponding regression failed on the altered implementation.
+
+- Each revision queued a document task that the other ran from the same
+  SQLite state. The original CLI read the exact completed task, including
+  the original submission, definition, binding and converted result.
+- The two revisions exchanged Host and Realm Use proofs across reopened
+  authorities. Each accepted the original proof and refused its replacement.
+  Four browser receipt shapes replayed in both directions with identical
+  bytes, grants, signer-derived tokens and publication decisions.
+- Both Host/Runner version pairings passed the independent managed Go
+  fixture. The installed Runner from `bf1e0e3` also completed original child
+  shutdown and recovery. The external development consumer installed the
+  committed commands and exercised both independent native author projects,
+  packed Node reload and both Chromium author workflows.
+- The release CLIs produced identical ZIPs, packaging reports and crossed
+  verification reports for two artifacts. The archive SHA-256 was
+  `d65745a34daf0821955703221b1331d450f623b424692e80de7673c25f8ee008`.
+  The SDK fixture migration produced identical 83-entry tarballs, SHA-256
+  `17789f316b9e8c2b5ef0037b6eb6f6423ce80e465895e2de39ca77b67ac7dd6d`.
+- A clean source archive passed `make example`, Go/Node interoperability
+  and the live browser workflows. Chromium 156 passed all eight workbench
+  scenarios, including recovery after Host termination and lost proof
+  acknowledgement. All packages cross-built for Linux and Windows amd64.
+  The Windows Runner, distribution and SQLite tests also cross-compiled.
+  Native Linux cgroup and Windows process and filesystem behavior require
+  their respective platform CI jobs.

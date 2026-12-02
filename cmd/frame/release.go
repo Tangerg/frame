@@ -23,15 +23,12 @@ import (
 	"github.com/Tangerg/frame/value"
 )
 
+// boundedFile reports an oversized input with the distribution capacity
+// category the CLI's callers branch on.
 func boundedFile(path string, limit int64) ([]byte, error) {
-	file, err := localfile.OpenRegular(path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, limit+1))
-	if int64(len(data)) > limit {
-		return nil, distribution.ErrCapacity
+	data, err := localfile.ReadRegular(path, limit)
+	if errors.Is(err, localfile.ErrTooLarge) {
+		return nil, errors.Join(distribution.ErrCapacity, err)
 	}
 	return data, err
 }

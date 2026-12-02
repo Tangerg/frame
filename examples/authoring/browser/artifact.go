@@ -2,8 +2,6 @@ package browserauthor
 
 import (
 	"crypto/sha256"
-	"fmt"
-	"io"
 
 	"github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/internal/localfile"
@@ -35,11 +33,11 @@ func (a Artifact) Release() value.Digest { return a.plugin.Revision() }
 func (a Artifact) Plugin() *host.Plugin  { return new(a.plugin) }
 
 func ReadArtifact(declarationPath, modulePath string) (Artifact, error) {
-	declaration, err := ReadFile(declarationPath, maxDeclarationBytes)
+	declaration, err := localfile.ReadRegular(declarationPath, maxDeclarationBytes)
 	if err != nil {
 		return Artifact{}, err
 	}
-	module, err := ReadFile(modulePath, MaxModuleBytes)
+	module, err := localfile.ReadRegular(modulePath, MaxModuleBytes)
 	if err != nil {
 		return Artifact{}, err
 	}
@@ -62,17 +60,4 @@ func ReadArtifact(declarationPath, modulePath string) (Artifact, error) {
 		return Artifact{}, err
 	}
 	return Artifact{plugin: *plugin, module: string(module), moduleDigest: value.Hash(module)}, nil
-}
-
-func ReadFile(path string, limit int64) ([]byte, error) {
-	file, err := localfile.OpenRegular(path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, limit+1))
-	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("%s exceeds %d bytes", path, limit)
-	}
-	return data, err
 }

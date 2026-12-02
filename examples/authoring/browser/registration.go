@@ -30,7 +30,7 @@ func WriteRegistrations(path string, declarations ...host.Declaration) error {
 }
 
 func RegisterContracts(path string, h host.Host) ([]host.ContractRef, error) {
-	data, err := ReadFile(path, maxDeclarationBytes)
+	data, err := localfile.ReadRegular(path, maxDeclarationBytes)
 	if err != nil {
 		return nil, err
 	}

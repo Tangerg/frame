@@ -2,9 +2,28 @@ package localfile
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 )
+
+var ErrTooLarge = errors.New("localfile: file exceeds its read limit")
+
+// ReadRegular reads at most limit bytes, probing one more so that a longer
+// file is refused rather than truncated.
+func ReadRegular(path string, limit int64) ([]byte, error) {
+	file, err := OpenRegular(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("%w: %s exceeds %d bytes", ErrTooLarge, path, limit)
+	}
+	return data, err
+}
 
 func OpenRegular(path string) (*os.File, error) {
 	return regular(os.OpenFile(path, os.O_RDONLY|nonblocking, 0))

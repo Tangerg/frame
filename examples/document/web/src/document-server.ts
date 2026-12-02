@@ -10,9 +10,20 @@ import {
   type HTTPOutputs,
   type Credentials,
   type PublicationView,
+  type WireValues,
 } from "./api.generated.ts";
 
 const maximumApplicationResponseBytes = 32 * 1024 * 1024;
+
+export class ApplicationFailure extends Error {
+  readonly code: WireValues["apiFailure"]["code"];
+
+  constructor(failure: WireValues["apiFailure"]) {
+    super(failure.error);
+    this.name = "ApplicationFailure";
+    this.code = failure.code;
+  }
+}
 
 export class DocumentServer {
   readonly #transport = new Lifetime("document HTTP transport");
@@ -68,7 +79,7 @@ export class DocumentServer {
             { cause },
           );
         }
-        throw new Error(failure.error);
+        throw new ApplicationFailure(failure);
       }
       try {
         if (response.status !== contract.status)

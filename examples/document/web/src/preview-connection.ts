@@ -1,6 +1,6 @@
 import { Lifetime } from "@frame/sdk";
 import type { Converted, Credentials } from "./api.generated.ts";
-import { DocumentServer } from "./document-server.ts";
+import { ApplicationFailure, DocumentServer } from "./document-server.ts";
 import { PreviewSession } from "./preview-session.ts";
 import { SerialActions } from "./serial-actions.ts";
 
@@ -87,29 +87,36 @@ export class PreviewConnection {
   }
 
   async #connect(signal: AbortSignal): Promise<string> {
-    if (this.#state.status === "resident")
-      return this.#state.session.reconnect(signal);
-    if (this.#state.status === "released")
+    const state = this.#state;
+    if (state.status === "resident") return state.session.reconnect(signal);
+    if (state.status === "released")
       throw new Error("reload this page before opening another Realm");
-    if (this.#state.status === "idle") {
-      this.#state = {
-        status: "opening",
-        request: {
-          operationId: crypto.randomUUID(),
-          resumeToken: crypto.randomUUID() + crypto.randomUUID(),
-        },
-      };
-    }
-    if (this.#state.status === "opening") {
-      const credentials = await this.#server.request(
-        "openRealm",
-        this.#state.request,
-        signal,
-      );
+    let credentials: Credentials;
+    if (state.status === "opened") {
+      credentials = state.credentials;
+    } else {
+      const firstOpen = state.status === "idle";
+      const request = firstOpen
+        ? {
+            operationId: crypto.randomUUID(),
+            resumeToken: crypto.randomUUID() + crypto.randomUUID(),
+          }
+        : state.request;
+      this.#state = { status: "opening", request };
+      try {
+        credentials = await this.#server.request("openRealm", request, signal);
+      } catch (error) {
+        if (
+          firstOpen &&
+          error instanceof ApplicationFailure &&
+          error.code === "unauthenticated"
+        )
+          this.#state = { status: "idle" };
+        throw error;
+      }
       signal.throwIfAborted();
       this.#state = { status: "opened", credentials };
     }
-    const { credentials } = this.#state;
     const contracts = await this.#server.request(
       "contracts",
       undefined,

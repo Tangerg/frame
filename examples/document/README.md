@@ -175,8 +175,9 @@ Realm or module cache in the same JavaScript environment. Enter the application
 token again after reloading to obtain a fresh approval.
 
 `PreviewConnection` owns the mutually exclusive idle, opening, opened, resident
-and released states. An uncertain opening retains its original operation; an
-acknowledged opening survives contract discovery failure. `PreviewSession` owns
+and released states. An initial credential refusal leaves the connection idle.
+An uncertain opening retains its original operation. An acknowledged opening
+survives contract discovery failure. `PreviewSession` owns
 the original preview acquisition, snapshot and native Use. Connection recovery
 and preview mounting compose `SerialActions` with the same action Lifetime, so
 release seals both queues before waiting for their actual work. The workbench

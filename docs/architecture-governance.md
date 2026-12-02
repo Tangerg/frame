@@ -428,6 +428,19 @@ to 117 KB/op. The samples did not establish a timing improvement. The public
 CLI produced identical ZIP bytes, inspection output and published receipts
 for a multi-artifact release built from the same input.
 
+### A33. Clear a preview opening refused at application admission
+
+The workbench preserves the generated application failure's code when the
+HTTP boundary decodes it. The Go admission handler returns
+`unauthenticated` before dispatch. A refusal on the first opening restores
+the idle state, so the UI stops requiring a Realm proof for that attempt.
+A later refusal leaves an earlier uncertain operation available for replay and
+release. Transport and decode failures keep their original causes.
+
+The new regression reproduced an unload guard after the first refusal.
+Its companion verifies that a refused retry keeps the earlier opening ID and
+releases its Realm through the existing proof path.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -531,6 +544,7 @@ Dotted edges in the SDK diagram are type imports or re-exports.
 | A30 | Complete | Use one session owner for tools, prompts and text resources. Verify stdio and HTTPS, bounded discovery, no implicit refresh and actual session exit. |
 | A31 | Complete | Publish only a qualified retained Go candidate. The independent consumer job exercises failed installation, and the managed consumer verified the published proxy. |
 | A32 | Complete | Use one artifact capture for archive, byte reads and streaming verification. Verify the affected race suites, exact ZIP output and verified acquisition allocations. |
+| A33 | Complete | Carry the decoded application failure into the preview owner. Clear a refused first opening and retain an earlier unknown operation after a refused retry. |
 
 ## Verification log
 

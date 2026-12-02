@@ -185,6 +185,27 @@ test(
       const context = await browser.newContext();
       const page = await context.newPage();
       await openWorkbench(page);
+      const tokenInput = page.locator("#token");
+      const originalToken = await tokenInput.inputValue();
+      await tokenInput.fill("unrecognized");
+      const [refusal] = await Promise.all([
+        page.waitForResponse("**/api/realm/open"),
+        page.locator("#connect").click(),
+      ]);
+      assert.equal(refusal.status(), 401);
+      await page.waitForFunction(
+        () =>
+          document.querySelector("#error").textContent ===
+          "application authentication required",
+      );
+      assert.equal(
+        await page.evaluate(() =>
+          window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+        ),
+        true,
+      );
+      await tokenInput.fill(originalToken);
+      report.scenarios.initialCredentialRefusalLeavesNoRealm = "passed";
       await page.route(
         "**/frame/artifacts/*/preview.js",
         (route) => route.fulfill({ status: 503 }),

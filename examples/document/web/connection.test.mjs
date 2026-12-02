@@ -136,6 +136,13 @@ async function until(predicate, message) {
   }
 }
 
+function refusedApplicationCredential() {
+  return Response.json(
+    { code: "unauthenticated", error: "application authentication required" },
+    { status: 401 },
+  );
+}
+
 test("connection recovery retries activation in the original Realm and exposes an unavailable preview", async (t) => {
   await withApplication(
     t,
@@ -296,6 +303,69 @@ test("release resolves an uncertain opening with its original identity before se
       );
       assert.equal(element("connect").disabled, true);
       assert.equal(element("reload").disabled, false);
+    },
+  );
+});
+
+test("a refused first opening leaves no Realm to release", async (t) => {
+  let authorized = false;
+  await withApplication(
+    t,
+    (_, next) => (authorized ? next() : refusedApplicationCredential()),
+    async ({ click, element, requests }) => {
+      await click("connect");
+      assert.equal(
+        element("error").textContent,
+        "application authentication required",
+      );
+      const event = new window.Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      assert.equal(event.defaultPrevented, false);
+      authorized = true;
+      await click("close");
+      assert.match(element("connection-state").textContent, /released/);
+      assert.deepEqual(
+        requests
+          .filter(({ path }) => path.startsWith("/api/realm/"))
+          .map(({ path }) => path),
+        ["/api/realm/open"],
+      );
+    },
+  );
+});
+
+test("a credential refusal during retry retains the uncertain opening", async (t) => {
+  let opens = 0;
+  await withApplication(
+    t,
+    (request, next) => {
+      if (request.path === "/api/realm/open") {
+        opens++;
+        if (opens === 1) throw new TypeError("opening reply lost");
+        if (opens === 2) return refusedApplicationCredential();
+      }
+      return next();
+    },
+    async ({ click, element, requests }) => {
+      await click("connect");
+      assert.match(element("error").textContent, /response was not observed/);
+      await click("connect");
+      assert.equal(
+        element("error").textContent,
+        "application authentication required",
+      );
+      await click("close");
+      assert.match(element("connection-state").textContent, /released/);
+      const openings = requests.filter(
+        ({ path }) => path === "/api/realm/open",
+      );
+      assert.equal(openings.length, 3);
+      assert.deepEqual(openings[1].body, openings[0].body);
+      assert.deepEqual(openings[2].body, openings[0].body);
+      assert.equal(
+        requests.filter(({ path }) => path === "/api/realm/seal").length,
+        1,
+      );
     },
   );
 });

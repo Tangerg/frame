@@ -129,15 +129,15 @@ test("a malformed query response is refused at the HTTP boundary", async (t) => 
   });
 });
 
-test("application failures retain their validated message", async (t) => {
+test("application failures retain their validated code and message", async (t) => {
   const { client } = await application(t, () => ({
     status: 409,
     body: { code: "conflict", error: "original task is unsettled" },
   }));
-  await assert.rejects(
-    client.request("run", { id: "original-task" }),
-    /original task is unsettled/,
-  );
+  await assert.rejects(client.request("run", { id: "original-task" }), {
+    code: "conflict",
+    message: "original task is unsettled",
+  });
 });
 
 test("application transport failures preserve their original cause and outcome classification", async (t) => {

@@ -39,13 +39,10 @@ func (b *Bridge) Acquire(ctx context.Context, token string, request AcquireReque
 		return UseGrant{}, err
 	}
 	if replay {
-		if err := operation.repeats(identity); err != nil {
-			return UseGrant{}, err
-		}
 		return b.awaitGrant(ctx, operation)
 	}
-	defer func() { returned = b.finish(ctx, request.OperationID, operation, returned) }()
-	if err := b.reserveReceipt(ctx, request.OperationID, operation); err != nil {
+	defer func() { returned = b.finish(ctx, operation, returned) }()
+	if err := b.reserveReceipt(ctx, operation); err != nil {
 		return UseGrant{}, err
 	}
 	if err := b.takeLease(session, entry, request.SnapshotID, lease); err != nil {
@@ -55,15 +52,7 @@ func (b *Bridge) Acquire(ctx context.Context, token string, request AcquireReque
 	if err != nil {
 		return UseGrant{}, err
 	}
-	config, err := b.useConfig(session, entry, request.ParentUseID)
-	if err != nil {
-		return UseGrant{}, err
-	}
-	use, err := b.config.Host.Acquire(ctx, plan, config)
-	if err != nil {
-		return UseGrant{}, err
-	}
-	return b.deliverUse(ctx, session, entry, use, request.OperationID, operation)
+	return b.acquireUse(ctx, session, entry, plan, operation)
 }
 
 // takeLease consumes the Snapshot lease exactly once, including for an
@@ -99,8 +88,16 @@ func (b *Bridge) useConfig(session *realmSession, entry *browserExecution, paren
 	return config, nil
 }
 
-func (b *Bridge) deliverUse(ctx context.Context, session *realmSession, entry *browserExecution, use framehost.Use, operationID string, operation *controlOperation) (UseGrant, error) {
-	grant := UseGrant{OperationID: operationID, ParentUseID: operation.parentID, ID: use.ID(), ApprovalToken: b.signer.approval(use.ID()), Authority: b.authority, Realm: session.realm, Execution: entry.plan.Execution, ScopeRef: entry.plan.ScopeRef, Objects: []ObjectRef{}}
+func (b *Bridge) acquireUse(ctx context.Context, session *realmSession, entry *browserExecution, plan framehost.BindingPlan, operation *controlOperation) (UseGrant, error) {
+	config, err := b.useConfig(session, entry, operation.parentID)
+	if err != nil {
+		return UseGrant{}, err
+	}
+	use, err := b.config.Host.Acquire(ctx, plan, config)
+	if err != nil {
+		return UseGrant{}, err
+	}
+	grant := UseGrant{OperationID: operation.id, ParentUseID: operation.parentID, ID: use.ID(), ApprovalToken: b.signer.approval(use.ID()), Authority: b.authority, Realm: session.realm, Execution: entry.plan.Execution, ScopeRef: entry.plan.ScopeRef, Objects: []ObjectRef{}}
 	for _, source := range use.Sources() {
 		err := framehost.BorrowExport(ctx, use, source, func(_ context.Context, object Object) error {
 			grant.Objects = append(grant.Objects, object.Reference)

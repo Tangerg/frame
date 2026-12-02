@@ -42,7 +42,7 @@ func TestArchiveRetryKeepsOneControlSlot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := bridge.reserveReceipt(ctx, originalID, original); err != nil {
+	if err := bridge.reserveReceipt(ctx, original); err != nil {
 		t.Fatal(err)
 	}
 	// An interrupted archive leaves the original result and its durable reservation.

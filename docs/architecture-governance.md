@@ -6,6 +6,8 @@ formats, packed consumers, and persisted state. The
 [changelog](../CHANGELOG.md#unreleased) records earlier compatibility changes.
 [Architecture](architecture.md) defines operation and recovery semantics.
 This record tracks decisions, evidence and work still open.
+The second round starts at the verified first-round candidate `9ff8c4a`.
+It uses that candidate's persisted formats and public contracts as its baseline.
 
 ## Module dependencies
 
@@ -182,6 +184,15 @@ throws and rejected results are recorded by that application's observer
 boundary using native Promise handling. The control pump keeps its own
 observer failure policy.
 
+### A11. Admit replay through the original browser control operation
+
+One replay rule covers the operation kind, Realm and request digest before a
+caller can observe a result. Snapshot capture and close share a lease identity
+and use the same rule when close reloads an archived operation. The operation
+owns its ID for receipt reservation, completion and result delivery. Both
+acquisition paths hand their admitted plan to the same Host borrow and grant
+delivery.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -196,6 +207,7 @@ observer failure policy.
 | A08 | Complete | Admit a complete bounded source before any contract decoder runs. Both descriptor dialects share the portable input limit. |
 | A09 | Complete | Separate remote fixture lifetime from per-operation waits and exercise the full remote race suite. |
 | A10 | Complete | Remove hostile value inspection and counter saturation from the browser author example. Check ordinary errors, observer failures and long outages. |
+| A11 | Complete | Centralize browser replay admission and acquisition handoff. Verify Realm fences, cross-kind conflicts, original receipts and repeated close. |
 
 ## Verification log
 

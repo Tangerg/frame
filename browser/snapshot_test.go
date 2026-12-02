@@ -305,6 +305,14 @@ func TestBridgeSnapshotClosePreservesAcquiredUseAndReplay(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	plan := e.start("snapshot-use")
 	request, grant := e.acquire(plan, "original-acquire")
+	if err := e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, request.OperationID); !errors.Is(err, sqlite.ErrConflict) {
+		t.Fatalf("snapshot close accepted an acquisition identity: %v", err)
+	}
+	reused := request
+	reused.OperationID = request.SnapshotID
+	if _, err := e.bridge.Acquire(e.ctx, e.credentials.Token, reused); !errors.Is(err, sqlite.ErrConflict) {
+		t.Fatalf("acquisition accepted a snapshot identity: %v", err)
+	}
 	if _, err := e.bridge.Snapshot(e.ctx, e.credentials.Token, browser.SnapshotRequest{OperationID: request.SnapshotID, Points: []string{e.first.Ref().Name, e.second.Ref().Name}}); !errors.Is(err, frame.ErrClosed) {
 		t.Fatalf("consumed capture was recreated: %v", err)
 	}

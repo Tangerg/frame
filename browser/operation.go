@@ -37,6 +37,7 @@ type controlRequestIdentity struct {
 // separate owners. done joins the first archive attempt, including uncertainty.
 type controlOperation struct {
 	controlRequestIdentity
+	id                 string
 	execution          string
 	parentID           string
 	result             operationResult
@@ -53,10 +54,16 @@ func (b *Bridge) begin(ctx context.Context, id string, request controlRequestIde
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	original, err := b.operationLocked(ctx, id)
-	if err != nil || original != nil {
-		return original, original != nil, err
+	if err != nil {
+		return nil, false, err
 	}
-	operation = &controlOperation{controlRequestIdentity: request, done: make(chan struct{})}
+	if original != nil {
+		if err := request.admitReplay(original.controlRequestIdentity); err != nil {
+			return nil, false, err
+		}
+		return original, true, nil
+	}
+	operation = &controlOperation{id: id, controlRequestIdentity: request, done: make(chan struct{})}
 	if err := admitLocked(operation); err != nil {
 		return nil, false, err
 	}
@@ -64,14 +71,25 @@ func (b *Bridge) begin(ctx context.Context, id string, request controlRequestIde
 	return operation, false, nil
 }
 
-func (o *controlOperation) repeats(request controlRequestIdentity) error {
-	if o.controlRequestIdentity != request {
+func (request controlRequestIdentity) admitReplay(original controlRequestIdentity) error {
+	if request.Kind == snapshotOperation || request.Kind == closeSnapshotOperation {
+		if original.Realm != request.Realm {
+			return framehost.ErrFenced
+		}
+		// Closing and capturing observe the same lease identity. A close can
+		// claim that identity before a delayed capture reaches the Bridge.
+		if original.Kind == closeSnapshotOperation ||
+			request.Kind == closeSnapshotOperation && original.Kind == snapshotOperation {
+			return nil
+		}
+	}
+	if original != request {
 		return sqlite.ErrConflict
 	}
 	return nil
 }
 
-func (b *Bridge) finish(ctx context.Context, id string, operation *controlOperation, failure error) error {
+func (b *Bridge) finish(ctx context.Context, operation *controlOperation, failure error) error {
 	failure = captureControlFailure(failure)
 	b.mu.Lock()
 	failure = operation.conclude(failure)
@@ -81,7 +99,7 @@ func (b *Bridge) finish(ctx context.Context, id string, operation *controlOperat
 		return errors.Join(failure, sqlite.ErrIndeterminate, err)
 	}
 	b.mu.Lock()
-	delete(b.operations, id)
+	delete(b.operations, operation.id)
 	b.mu.Unlock()
 	return failure
 }
@@ -116,7 +134,7 @@ func (r controlReceipt) operation(id string, key *realmSigner) (*controlOperatio
 	if err != nil {
 		return nil, err
 	}
-	o := &controlOperation{controlRequestIdentity: r.controlRequestIdentity, result: result, done: make(chan struct{})}
+	o := &controlOperation{id: id, controlRequestIdentity: r.controlRequestIdentity, result: result, done: make(chan struct{})}
 	close(o.done)
 	return o, nil
 }
@@ -220,7 +238,7 @@ func (o *controlOperation) archive(ctx context.Context) error {
 	return o.receiptReservation.Record(ctx, data)
 }
 
-func (b *Bridge) reserveReceipt(ctx context.Context, id string, operation *controlOperation) error {
+func (b *Bridge) reserveReceipt(ctx context.Context, operation *controlOperation) error {
 	receipt := operation.receipt()
 	identity, err := requestDigest(receipt.controlRequestIdentity)
 	if err != nil {
@@ -240,6 +258,6 @@ func (b *Bridge) reserveReceipt(ctx context.Context, id string, operation *contr
 		}
 		maximum += b.config.MaxMessageBytes
 	}
-	operation.receiptReservation, err = b.config.Store.ReserveRealmReceipt(ctx, id, identity, maximum)
+	operation.receiptReservation, err = b.config.Store.ReserveRealmReceipt(ctx, operation.id, identity, maximum)
 	return err
 }

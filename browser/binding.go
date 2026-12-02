@@ -48,13 +48,10 @@ func (b *Bridge) AcquirePlan(ctx context.Context, token, operationID string, pla
 		return UseGrant{}, err
 	}
 	if replay {
-		if err := operation.repeats(identity); err != nil {
-			return UseGrant{}, err
-		}
 		return b.awaitGrant(ctx, operation)
 	}
-	defer func() { returned = b.finish(ctx, operationID, operation, returned) }()
-	if err := b.reserveReceipt(ctx, operationID, operation); err != nil {
+	defer func() { returned = b.finish(ctx, operation, returned) }()
+	if err := b.reserveReceipt(ctx, operation); err != nil {
 		return UseGrant{}, err
 	}
 	// A child must enter through its parent's exact grant before any new
@@ -64,29 +61,21 @@ func (b *Bridge) AcquirePlan(ctx context.Context, token, operationID string, pla
 			return UseGrant{}, err
 		}
 	}
-	entry, err := b.planExecution(session, binding, parentUseID, operation)
+	entry, err := b.planExecution(session, binding, operation)
 	if err != nil {
 		return UseGrant{}, err
 	}
-	config, err := b.useConfig(session, entry, parentUseID)
-	if err != nil {
-		return UseGrant{}, err
-	}
-	use, err := b.config.Host.Acquire(ctx, plan, config)
-	if err != nil {
-		return UseGrant{}, err
-	}
-	return b.deliverUse(ctx, session, entry, use, operationID, operation)
+	return b.acquireUse(ctx, session, entry, plan, operation)
 }
 
 // planExecution finds the execution that provides a plan's root: the parent
 // grant's execution for a child, otherwise the Realm's one ready execution of
 // the root unit and configuration.
-func (b *Bridge) planExecution(session *realmSession, binding framehost.BindingSnapshot, parentUseID string, operation *controlOperation) (*browserExecution, error) {
+func (b *Bridge) planExecution(session *realmSession, binding framehost.BindingSnapshot, operation *controlOperation) (*browserExecution, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	var entry *browserExecution
-	if parentUseID != "" {
+	if parentUseID := operation.parentID; parentUseID != "" {
 		parent := b.uses[parentUseID]
 		if parent != nil && parent.grant.Realm == session.realm && !parent.released() {
 			entry = b.executions.get(parent.grant.Execution.ID)

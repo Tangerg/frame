@@ -9,7 +9,6 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/sqlite"
 )
 
 // The receipt prevents recapture after this lease has been consumed or closed.
@@ -112,7 +111,7 @@ func (b *Bridge) Snapshot(ctx context.Context, token string, request SnapshotReq
 		return Snapshot{}, err
 	}
 	if replay {
-		return b.replaySnapshot(ctx, request.OperationID, identity, operation)
+		return b.replaySnapshot(ctx, operation)
 	}
 	// Metadata codecs may panic or exit this goroutine. Only a completed capture
 	// and response copy can replace this failure with a successful receipt.
@@ -120,14 +119,14 @@ func (b *Bridge) Snapshot(ctx context.Context, token string, request SnapshotReq
 	defer func() {
 		if returned != nil {
 			b.mu.Lock()
-			if b.snapshots[request.OperationID] == pending {
-				delete(b.snapshots, request.OperationID)
+			if b.snapshots[operation.id] == pending {
+				delete(b.snapshots, operation.id)
 			}
 			b.mu.Unlock()
 		}
-		returned = b.finish(ctx, request.OperationID, operation, returned)
+		returned = b.finish(ctx, operation, returned)
 	}()
-	if err := b.reserveReceipt(ctx, request.OperationID, operation); err != nil {
+	if err := b.reserveReceipt(ctx, operation); err != nil {
 		return Snapshot{}, err
 	}
 	lease, err := b.captureLease(ctx, session.realm, request)
@@ -136,10 +135,10 @@ func (b *Bridge) Snapshot(ctx context.Context, token string, request SnapshotReq
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if session.sealed || b.snapshots[request.OperationID] != pending {
+	if session.sealed || b.snapshots[operation.id] != pending {
 		return Snapshot{}, framehost.ErrFenced
 	}
-	b.snapshots[request.OperationID] = lease
+	b.snapshots[operation.id] = lease
 	pending = lease
 	return copyWire(lease.capture.projection), nil
 }
@@ -160,17 +159,7 @@ func (b *Bridge) captureLease(ctx context.Context, realm Realm, request Snapshot
 	return lease, b.checkResponse(lease.capture.projection)
 }
 
-// replaySnapshot observes the original capture of id. A close that already
-// claimed id answers every later capture with ErrClosed.
-func (b *Bridge) replaySnapshot(ctx context.Context, id string, request controlRequestIdentity, operation *controlOperation) (Snapshot, error) {
-	if err := operation.ownsSnapshot(request.Realm); err != nil {
-		return Snapshot{}, err
-	}
-	if operation.Kind == snapshotOperation {
-		if err := operation.repeats(request); err != nil {
-			return Snapshot{}, err
-		}
-	}
+func (b *Bridge) replaySnapshot(ctx context.Context, operation *controlOperation) (Snapshot, error) {
 	if err := operation.wait(ctx); err != nil {
 		return Snapshot{}, err
 	}
@@ -179,21 +168,11 @@ func (b *Bridge) replaySnapshot(ctx context.Context, id string, request controlR
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	lease := b.snapshots[id]
-	if !lease.capturedFor(request.Realm) {
+	lease := b.snapshots[operation.id]
+	if !lease.capturedFor(operation.Realm) {
 		return Snapshot{}, frame.ErrClosed
 	}
 	return copyWire(lease.capture.projection), nil
-}
-
-func (o *controlOperation) ownsSnapshot(realm Realm) error {
-	if o.Realm != realm {
-		return framehost.ErrFenced
-	}
-	if o.Kind != snapshotOperation && o.Kind != closeSnapshotOperation {
-		return sqlite.ErrConflict
-	}
-	return nil
 }
 
 func (b *Bridge) snapshotPoints(names []string) ([]framehost.ContractRef, error) {
@@ -241,13 +220,10 @@ func (b *Bridge) CloseSnapshot(ctx context.Context, token, snapshotID string) er
 		case err != nil:
 			return err
 		case !replay:
-			if err := b.reserveReceipt(ctx, snapshotID, operation); err != nil {
-				return errors.Join(err, b.finish(ctx, snapshotID, operation, nil))
+			if err := b.reserveReceipt(ctx, operation); err != nil {
+				return errors.Join(err, b.finish(ctx, operation, nil))
 			}
-			return b.finish(ctx, snapshotID, operation, nil)
-		}
-		if err := operation.ownsSnapshot(session.realm); err != nil {
-			return err
+			return b.finish(ctx, operation, nil)
 		}
 		if err := operation.wait(ctx); err != nil {
 			return err
@@ -264,7 +240,7 @@ func (b *Bridge) CloseSnapshot(ctx context.Context, token, snapshotID string) er
 			// claim that now-unowned identity before acknowledging terminal cleanup.
 			continue
 		}
-		if err := original.ownsSnapshot(session.realm); err != nil {
+		if err := identity.admitReplay(original.controlRequestIdentity); err != nil {
 			b.mu.Unlock()
 			return err
 		}

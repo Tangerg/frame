@@ -47,16 +47,13 @@ func (b *Bridge) Publish(ctx context.Context, token string, request PublicationR
 		return PublicationResult{}, err
 	}
 	if replay {
-		if err := operation.repeats(identity); err != nil {
-			return PublicationResult{}, err
-		}
 		return b.awaitPublication(ctx, operation)
 	}
 	// A metadata decoder may panic or exit this goroutine before producing a
 	// result. Only a completed publication can replace this failure.
 	returned = fmt.Errorf("%w: publication interrupted", framehost.ErrUnavailable)
-	defer func() { returned = b.finish(ctx, request.OperationID, operation, returned) }()
-	if err := b.reserveReceipt(ctx, request.OperationID, operation); err != nil {
+	defer func() { returned = b.finish(ctx, operation, returned) }()
+	if err := b.reserveReceipt(ctx, operation); err != nil {
 		return PublicationResult{}, err
 	}
 	published, err := b.publishObject(ctx, request)
@@ -70,7 +67,7 @@ func (b *Bridge) Publish(ctx context.Context, token string, request PublicationR
 	if problem != "" {
 		operation.rejectPublication(problem)
 	} else {
-		operation.acceptPublication(Publication{ID: published.ID, OperationID: request.OperationID, Revision: strconv.FormatUint(published.Revision, 10), Object: request.Object})
+		operation.acceptPublication(Publication{ID: published.ID, OperationID: operation.id, Revision: strconv.FormatUint(published.Revision, 10), Object: request.Object})
 		b.publications[published.ID] = operation
 	}
 	result, failure := operation.publicationResult()

@@ -8,11 +8,17 @@ export interface Choice<M> {
   readonly metadata: M;
 }
 
-function frozen<T>(value: T): T {
-  if (value && typeof value === "object" && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const child of Object.values(value)) frozen(child);
-  }
+// A decoder may return a graph that is already partly frozen or cyclic, so
+// isFrozen cannot stand in for "already visited".
+function freezeGraph<T>(value: T): T {
+  const visited = new Set<object>();
+  const freeze = (node: unknown): void => {
+    if (node === null || typeof node !== "object" || visited.has(node)) return;
+    visited.add(node);
+    Object.freeze(node);
+    for (const child of Object.values(node)) freeze(child);
+  };
+  freeze(value);
   return value;
 }
 
@@ -38,7 +44,7 @@ export function select<M, V>(
     captured.candidates.map((candidate) =>
       Object.freeze({
         candidate,
-        metadata: frozen(decode(parseJSON(candidate.metadataJson))),
+        metadata: freezeGraph(decode(parseJSON(candidate.metadataJson))),
       }),
     ),
   );

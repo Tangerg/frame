@@ -148,3 +148,20 @@ it("freezes a decoded metadata graph without treating a cycle as another value",
   );
   expect(selection.candidates).toEqual(["original-token"]);
 });
+
+it("freezes the children of an already frozen decoded parent", () => {
+  const { point, snapshot } = fixture();
+  const options = { priority: 1 };
+  const metadata = Object.freeze({ priority: 1, options });
+  select(
+    snapshot,
+    point,
+    "native-metadata",
+    (choices) => {
+      expect(choices[0]!.metadata).toBe(metadata);
+      expect(Object.isFrozen(options)).toBe(true);
+      return choices;
+    },
+    () => metadata,
+  );
+});

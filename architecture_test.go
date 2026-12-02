@@ -6,38 +6,52 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"golang.org/x/mod/modfile"
 )
 
-const modulePath = "github.com/Tangerg/frame"
+func TestArchitecture(t *testing.T) {
+	manifest, err := os.ReadFile("go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	module := modfile.ModulePath(manifest)
+	if module == "" {
+		t.Fatal("go.mod does not declare a module")
+	}
 
-func TestFrameworkSourceTestsAndCommandsDoNotImportConsumers(t *testing.T) {
-	err := filepath.WalkDir(".", func(path string, entry fs.DirEntry, err error) error {
+	files := token.NewFileSet()
+	err = filepath.WalkDir(".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if entry.IsDir() && (entry.Name() == "node_modules" || entry.Name() == ".git" || entry.Name() == "testdata" || entry.Name() == "dist") {
-			return filepath.SkipDir
-		}
-		if entry.IsDir() || !strings.HasSuffix(path, ".go") {
+		if entry.IsDir() {
+			switch entry.Name() {
+			case ".git", "node_modules", "testdata", "dist", "out":
+				return filepath.SkipDir
+			}
 			return nil
 		}
-		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		file, err := parser.ParseFile(files, path, nil, parser.ImportsOnly)
 		if err != nil {
 			return err
 		}
+		dir := filepath.ToSlash(filepath.Dir(path))
+		test := strings.HasSuffix(path, "_test.go")
 		for _, imported := range file.Imports {
-			name := strings.Trim(imported.Path.Value, `"`)
-			dir := filepath.ToSlash(filepath.Dir(path))
-			mcpSDK := strings.HasPrefix(name, "github.com/modelcontextprotocol/") || strings.HasPrefix(name, "github.com/Tangerg/go-sdk/")
-			switch {
-			case name == "github.com/Tangerg/flame" || strings.HasPrefix(name, "github.com/Tangerg/flame/") || name == "github.com/Tangerg/qimu" || strings.HasPrefix(name, "github.com/Tangerg/qimu/"):
-				t.Errorf("%s imports the host or its former framework %s", path, name)
-			case mcpSDK && dir != "process/mcp":
-				t.Errorf("%s imports protocol SDK %s outside its adapter", path, name)
-			case name == modulePath+"/process/mcp" && !strings.HasPrefix(dir, "examples/") && dir != "process/mcp" && !strings.HasPrefix(dir, "conformance"):
-				t.Errorf("%s makes the optional MCP adapter a dependency", path)
+			target, err := strconv.Unquote(imported.Path.Value)
+			if err != nil {
+				return err
+			}
+			if rule := importViolation(module, dir, target, test); rule != "" {
+				t.Errorf("%s imports %s: %s", files.Position(imported.Pos()), target, rule)
 			}
 		}
 		return nil
@@ -47,64 +61,55 @@ func TestFrameworkSourceTestsAndCommandsDoNotImportConsumers(t *testing.T) {
 	}
 }
 
-func TestValuesCannotImportHostOrExecutionCapabilities(t *testing.T) {
-	for _, directory := range []string{"value", "call"} {
-		t.Run(directory, func(t *testing.T) { assertPureValues(t, directory) })
-	}
+var ownerDependencies = map[string][]string{
+	".":              {"value"},
+	"value":          {},
+	"call":           {".", "value"},
+	"host":           {".", "value"},
+	"process/runner": {".", "value", "internal/localfile"},
+	"sqlite":         {".", "host", "value", "internal/localfile"},
 }
 
-func assertPureValues(t *testing.T, directory string) {
-	t.Helper()
-	entries, err := os.ReadDir(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
-			continue
-		}
-		path := filepath.Join(directory, entry.Name())
-		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, imported := range file.Imports {
-			name := strings.Trim(imported.Path.Value, `"`)
-			frameworkCapability := strings.HasPrefix(name, modulePath+"/") && name != modulePath+"/value" || name == modulePath && directory != "call"
-			externalCapability := name == "os" || name == "io/fs" || name == "database/sql" || name == "net" || strings.HasPrefix(name, "net/") && name != "net/url" && name != "net/netip"
-			if frameworkCapability || externalCapability {
-				t.Errorf("pure value %s imports capability %s", path, name)
-			}
-		}
-	}
+func withinPackage(path, root string) bool {
+	return path == root || strings.HasPrefix(path, root+"/")
 }
 
-func TestOwnersCannotDependOnAdaptersOrPublisherTools(t *testing.T) {
-	for _, owner := range []struct{ name, directory string }{{"core", "."}, {"host", "host"}} {
-		t.Run(owner.name, func(t *testing.T) { assertNoAdapterImports(t, owner.directory) })
+func importViolation(module, dir, target string, test bool) string {
+	switch {
+	case withinPackage(target, "github.com/Tangerg/flame"), withinPackage(target, "github.com/Tangerg/qimu"):
+		return "Frame is independent of its consumers and former framework"
+	case strings.HasPrefix(target, "github.com/modelcontextprotocol/"), strings.HasPrefix(target, "github.com/Tangerg/go-sdk/"):
+		if !withinPackage(dir, "process/mcp") {
+			return "the MCP SDK belongs to its adapter"
+		}
+	case target == module+"/process/mcp":
+		if !withinPackage(dir, "process/mcp") && !withinPackage(dir, "examples") && !withinPackage(dir, "conformance") {
+			return "MCP is an optional adapter"
+		}
 	}
+	if test {
+		return ""
+	}
+
+	dependency, local := strings.CutPrefix(target, module+"/")
+	if target == module {
+		dependency, local = ".", true
+	}
+	if local {
+		if withinPackage(dependency, "examples") && !withinPackage(dir, "examples") && !withinPackage(dir, "cmd") {
+			return "only examples and commands compose example applications"
+		}
+		if allowed, governed := ownerDependencies[dir]; governed && !slices.Contains(allowed, dependency) {
+			return "dependency crosses the owner's boundary"
+		}
+	}
+	if (dir == "value" || dir == "call") && outsidePureValues(target) {
+		return "external I/O belongs to an execution or storage boundary"
+	}
+	return ""
 }
 
-func assertNoAdapterImports(t *testing.T, directory string) {
-	t.Helper()
-	entries, err := os.ReadDir(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
-			continue
-		}
-		path := filepath.Join(directory, entry.Name())
-		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, imported := range file.Imports {
-			name := strings.Trim(imported.Path.Value, `"`)
-			if strings.HasPrefix(name, modulePath+"/") && name != modulePath+"/value" {
-				t.Errorf("%s imports adapter or publisher tool %s", path, name)
-			}
-		}
-	}
+func outsidePureValues(target string) bool {
+	return withinPackage(target, "os") || withinPackage(target, "io/fs") || target == "database/sql" ||
+		withinPackage(target, "net") && target != "net/url" && target != "net/netip"
 }

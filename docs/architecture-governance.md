@@ -1,0 +1,113 @@
+# Architecture governance
+
+The review starts at commit `b2ae8cf`, following the three unreleased cleanup
+rounds after v0.8.1. The working baseline is that commit's public APIs, wire
+formats, packed consumers, and persisted state. The
+[changelog](../CHANGELOG.md#unreleased) records earlier compatibility changes.
+[Architecture](architecture.md) defines operation and recovery semantics.
+This record tracks decisions, evidence and work still open.
+
+## Module dependencies
+
+An arrow points from a consumer to an owner it imports or calls. The diagram
+groups the SDK implementations and delivery programs at their public boundaries.
+`GOWORK=off go list -f '{{.ImportPath}} {{join .Imports " "}}' ./...` gives the
+direct Go imports. The initial review compared its results for macOS, Linux and
+Windows and inspected the SDK entry-point and relative-import graphs.
+
+```mermaid
+flowchart TD
+  commands["Commands and example applications"] --> host["Host"]
+  commands --> runners["Managed drivers"]
+  host --> core["Frame kernel"]
+  core --> value["Value and schema"]
+  call["Calling identity"] --> core
+  runners --> host
+  runners --> stores["Distribution and SQLite"]
+  stores --> host
+  runners --> child["Runner and OS child ownership"]
+  remote["Remote and optional MCP"] --> runners
+  browser["Browser Bridge"] --> host
+  browser --> stores
+  browser --> generate["Contract publication"]
+  generate --> core
+  browser <-->|Generated browser control| sdk["Browser SDK and React adapter"]
+  runners <-->|Frame wire| peers["Node and Python SDKs"]
+  commands --> browser
+```
+
+| Module | Public entry and dependency direction |
+| --- | --- |
+| `value`, root `frame`, `call` | `value` owns pure JSON, codec models, schema and digests. The kernel owns methods, calls and lifetimes and imports `value`. `call` expresses calling identity and provenance over kernel values. |
+| `host` | `Host`, `Admission`, `Setup`, `Use` and the catalog layer over the kernel. Concrete execution and persistence implementations enter through application composition. |
+| `distribution`, `sqlite` | The content Store and authority Store are separate. Both consume Host contracts. SQLite also provides a standalone scoped Database. |
+| `process/runner`, `process` | Runner owns local child identity and physical exit. The process driver coordinates the admitted conversation with that runner and SQLite. `process.Connect` binds an already authenticated channel. |
+| `process/mcp`, `remote`, `wasm` | MCP translates SDK tools, prompts and resources. Remote authenticates exact targets before handing their channel to process. Wasm validates and runs a bounded guest with its own exit contract. |
+| `browser`, `contractgen` | Browser owns bridge operations and Go response types. Browser projection uses the publisher's descriptor renderer. Contract publication depends on kernel/value definitions and has generation consumers. |
+| `sdk/src`, `python/frame` | Native SDK primitives support Node and browser transport-specific entries. React adapts browser Use. The Python entry composes contract, Lifetime, stream and peer implementations. Both process SDKs consume the Go-derived portable and process profiles. |
+| `cmd`, `examples`, `internal`, `scripts`, `conformance` | Commands compose owners. Examples supply product rules and demonstrate public contracts. Internal packages supply local file handling, shutdown and retirement observation to their callers. Scripts generate and qualify consumption artifacts. Tagged conformance joins implementations through real processes. |
+
+## State ownership
+
+| Fact | Authority that can advance it | Projection or evidence |
+| --- | --- | --- |
+| Contract shape, identity and bounds | `value`, `frame.Method`, `frame.Capability`; the application owns its publication descriptor | Generated Go, TypeScript and Python declarations, schema and wire profiles |
+| Saved installation and enabled generation | Original Host transition through its configured durable authority | Catalog membership, captured release and SQLite installation records |
+| Provider choice and permission to use it | Application selects policy; Host freezes slots, admits and revalidates against current scope | Binding plan, Setup imports, local browser plan, remote/process handles |
+| In-flight work and resource release | Original Lifetime interval and close operation | Wait results, close outcomes, resource and Use proof acknowledgements |
+| Local child, remote conversation, browser Realm, Wasm guest | Original runner, transferred session, original document/supervisor, or guest runtime respectively | Journal and exit receipts, session shutdown, Realm proof, durable attempt state |
+| Artifact bytes and publisher decision | Verified content Store and application trust callback | Immutable manifest, pinned release digest, read lease |
+| Durable approvals, commits and references | Original Store transaction and business owner | Settlement, receipt, recovery barrier, read model, compaction watermark |
+| Document and buildcheck results | Document task and publication owners; build engine's captured revision | Task view, downloadable receipt, patch and diagnostics |
+| Workbench controls and project reload | Original frontend action/preview Lifetime and `framedev` reload operation | DOM status, converter update view, development JSON events |
+
+## Review inventory
+
+| Area | Evidence and disposition |
+| --- | --- |
+| UI and design | [Workbench chrome](../examples/document/web/src/style.css) and [plugin-owned document theme](../examples/document/assets/theme.css) serve different surfaces. [Preview connection](../examples/document/web/src/preview-connection.ts) owns local connection state and the DOM reads its status. |
+| Domain and state | Host, Lifetime and the document task distinguish live work, durable settlement and what an observer can see. A SQLite scoped executor still represents the same admitted connection in two fields. |
+| API and portable data | [Document operations](../examples/document/http_operations.go) drive HTTP registration and generated client operations. [Process wire](../process/wire.json) and portable schema have Go owners and generated consumers. Browser HTTP DTO projection brings publisher code into the bridge package. |
+| Storage, caches and files | Distribution verifies cached bytes against the manifest. SQLite leases cursors and connection policy to the original transaction. Bounded whole-input reads in distribution and local CLI paths duplicate the same limit check with different overflow behavior. |
+| Configuration | Constructors own capacities and business composition roots supply targets, credentials and scopes. `go.mod` owns the Go version and module path. The SDK manifest owns the coordinated release and minimum SDK Node version. |
+| Errors, recovery and access | [Process wire errors](../process/wire.json) and [browser failure categories](../browser/failure.go) serve separate protocols. Post-dispatch uncertainty and original exit replay remain distinct. mTLS, publisher trust and workbench bearer policy live at their respective boundaries. |
+| Diagnostics | [Retirement view](../internal/retirement/view.go) projects original Host and Store evidence to the workbench and developer command. `framedev` emits its event vocabulary and consumers observe the same operation ID. |
+| Build and qualification | The [verification jobs](../.github/workflows/check.yml) check generation drift, isolated module and tarball consumers, wheel interoperability and platform-specific lifecycle evidence. Root npm verification builds the same SDK for typechecking and then again for tests. |
+
+## Decisions
+
+### A01. Check dependency direction on all Go source files
+
+One AST pass applies owner-specific rules to production imports and global
+consumer/MCP rules to tests as well. Reading the source includes build-tagged
+files on every development platform. The Go compiler remains responsible for
+cycles. Tests and command composition retain their distinct access to examples.
+The exact allowlists are in [TestArchitecture](../architecture_test.go).
+
+A compiler-only graph check would see one build at a time. Freezing the entire
+graph in a golden file would require updates even for legitimate edges. The AST
+test enforces only boundaries that already have established owners and reports
+the import site when a rule fails.
+
+## Work queue
+
+| ID | Status | Scope and verification |
+| --- | --- | --- |
+| A01 | Complete | Consolidate Go source import checks and enforce the Runner, persistence and composition boundaries. Check macOS plus the Linux and Windows import graph. |
+| A02 | Ready | Unify bounded whole-input reads and preserve each caller's error, file and context policy. Prove exact-limit, over-limit and maximum-limit reads. |
+| A03 | Ready | Give scoped SQLite access one connection membership. Prove cursor closure, nested read restrictions and original grant expiration. |
+| A04 | Ready | Run the npm verification graph with one SDK build while keeping independently runnable entry points. Check both packed consumers and workspace tests. |
+| A05 | Decision needed | SQLite hashes the original DDL. The v0.8 schema changed identity during the preceding cleanup. Choose supported upgrade versions and a data/evidence migration policy before changing reopen behavior. |
+| A06 | Decision needed | Python ordinary handlers propagate interpreter exit while stream delivery converts it to an unknown result. Decide the fatal-callback contract before changing process-visible behavior. |
+| A07 | Design needed | Browser's public TypeScript generation functions couple the bridge package to publishing. Inventory external callers and settle package ownership before changing the public surface. |
+
+## Verification log
+
+- Baseline `go test -race ./...` passed on macOS arm64.
+- Baseline `npm run check` passed with Node 24, with 479 SDK tests and both
+  independent tarball consumers.
+- Baseline `make test-python` passed with 26 wheel tests, real Go/Python
+  interoperability and the installed Python plugin reload.
+- macOS, Linux and Windows `go list` produced identical direct module edges.
+- A01 passed the architecture test under `-race`. A temporary Windows-only
+  Runner import of SQLite failed at its import site on macOS.

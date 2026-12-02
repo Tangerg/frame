@@ -1,5 +1,7 @@
 # Contracts, owners and operation results
 
+[Architecture review, decisions and work queue](architecture-governance.md)
+
 A service defines behavior. A point describes a collection of contributions to which a host may apply a policy. Multiple hosts can share the same service identity while collecting, decorating or selecting its implementations differently. A unit can consume imports without exporting a service. Go native implementations run as part of the host build. Portable process implementations must agree on the same published descriptors and wire profile.
 
 | Fact | Authority | Lifetime |

@@ -4,6 +4,7 @@ import {
   Lifetime,
   Point,
   sameContract,
+  type CloseOutcome,
   type Unit,
 } from "../index.js";
 import { canonicalJSON } from "../json.js";
@@ -19,7 +20,6 @@ import type {
   RemoteImport,
 } from "../protocol.generated.js";
 import { ControlOperation, type ControlChannel } from "./control.js";
-import type { ExecutionHandle } from "./runtime.js";
 import { sameObject } from "./identity.js";
 import { PreparationAdmission, ReadySubmission } from "./preparation.js";
 import { ProofOutbox } from "./outbox.js";
@@ -35,6 +35,13 @@ export type ObjectResource = Readonly<OwnedObject>;
 export interface UnitResource {
   readonly unit: AdmittedUnit;
   readonly lifetime: Lifetime;
+}
+
+export interface ExecutionHandle {
+  readonly identity: Execution;
+  readonly objects: readonly ObjectRef[];
+  close(signal?: AbortSignal): Promise<CloseOutcome>;
+  wait(signal?: AbortSignal): Promise<CloseOutcome>;
 }
 
 // Terminal handles must not retain Realm indexes or authenticated control callbacks.

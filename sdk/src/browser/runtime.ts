@@ -7,7 +7,6 @@ import {
   sameContract,
   type Awaitable,
   type CloseOutcome,
-  type Contract,
   type Setup,
   type Unit,
 } from "../index.js";
@@ -19,7 +18,6 @@ import type {
   Execution,
   LocalExport,
   LocalPlan,
-  ObjectRef,
   PlannedUnit,
   Poll,
   Realm,
@@ -46,10 +44,11 @@ import {
   type PublicationHandle,
 } from "./publication.js";
 import { ProofOutbox } from "./outbox.js";
-import { UseAdmission } from "./admission.js";
+import { UseAdmission, type Use } from "./use.js";
 import {
   ExecutionResources,
   type AdmittedUnit,
+  type ExecutionHandle,
   type ObjectResource,
   type RemoteImportBinding,
   type UnitResource,
@@ -71,67 +70,9 @@ export interface RuntimeOptions {
   ): Awaitable<NonNullable<unknown>>;
 }
 
-export interface ExecutionHandle {
-  readonly identity: Execution;
-  readonly objects: readonly ObjectRef[];
-  close(signal?: AbortSignal): Promise<CloseOutcome>;
-  wait(signal?: AbortSignal): Promise<CloseOutcome>;
-}
-
-export interface Use {
-  readonly id: string;
-  readonly objects: readonly ObjectRef[];
-  readonly lifetime: Lifetime;
-  with<T, R>(
-    reference: ObjectRef,
-    contract: Contract<T>,
-    work: (value: T, signal: AbortSignal) => Awaitable<R>,
-  ): Promise<R>;
-  close(signal?: AbortSignal): Promise<CloseOutcome>;
-  wait(signal?: AbortSignal): Promise<CloseOutcome>;
-}
-
 export interface EventRoute<T> {
   dispatch(payload: T): Promise<void>;
   close(signal?: AbortSignal): Promise<CloseOutcome>;
-}
-
-function useView(
-  grant: UseGrant,
-  owner: Lifetime,
-  objects: ReadonlyMap<string, ObjectResource>,
-  admission: () => void,
-): Use {
-  let admit: (() => void) | undefined = admission;
-  owner.observeExit((outcome) => {
-    if (outcome.status === "released") admit = undefined;
-  });
-  return Object.freeze({
-    id: grant.id,
-    objects: grant.objects,
-    lifetime: owner,
-    with: <T, R>(
-      reference: ObjectRef,
-      contract: Contract<T>,
-      work: (value: T, signal: AbortSignal) => Awaitable<R>,
-    ) => {
-      owner.assertOpen();
-      admit!();
-      const object = objects.get(reference.objectId);
-      if (
-        !object ||
-        !sameObject(reference, object.reference) ||
-        !sameContract(contract.ref, reference.export.contract)
-      )
-        throw new FrameError(
-          "permission_denied",
-          "value is outside this use grant",
-        );
-      return owner.run((signal) => work(object.value as T, signal));
-    },
-    close: (signal?: AbortSignal) => owner.close(signal),
-    wait: (signal?: AbortSignal) => owner.wait(signal),
-  });
 }
 
 function eventRouteView<T>(
@@ -590,8 +531,9 @@ export class Runtime {
       );
     const closing = revision !== this.#connectionRevision || owner.closing;
     const objects = new Map<string, ObjectResource>();
-    const use = useView(grant, owner, objects, () => this.#assertConnected());
-    admission.materialize(grant, use);
+    const use = admission.materialize(grant, objects, () =>
+      this.#assertConnected(),
+    );
     this.#uses.set(grant.id, admission);
     this.#observeUseExit(entry, owner, admission.reservation, grant);
     owner.observeExit((outcome) => {

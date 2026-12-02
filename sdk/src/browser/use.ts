@@ -1,17 +1,76 @@
-import { FrameError, type Lifetime } from "../index.js";
+import {
+  FrameError,
+  sameContract,
+  type Awaitable,
+  type CloseOutcome,
+  type Contract,
+  type Lifetime,
+} from "../index.js";
 import { canonicalJSON } from "../json.js";
 import type {
   AcquireRequest,
   Execution,
+  ObjectRef,
   UseGrant,
 } from "../protocol.generated.js";
-import type { Use } from "./runtime.js";
-import { sameExecution } from "./identity.js";
+import type { ObjectResource } from "./execution.js";
+import { sameExecution, sameObject } from "./identity.js";
 import {
   ControlOperation,
   isControlRefusal,
   type ControlChannel,
 } from "./control.js";
+
+export interface Use {
+  readonly id: string;
+  readonly objects: readonly ObjectRef[];
+  readonly lifetime: Lifetime;
+  with<T, R>(
+    reference: ObjectRef,
+    contract: Contract<T>,
+    work: (value: T, signal: AbortSignal) => Awaitable<R>,
+  ): Promise<R>;
+  close(signal?: AbortSignal): Promise<CloseOutcome>;
+  wait(signal?: AbortSignal): Promise<CloseOutcome>;
+}
+
+function useView(
+  grant: UseGrant,
+  owner: Lifetime,
+  objects: ReadonlyMap<string, ObjectResource>,
+  admission: () => void,
+): Use {
+  let admit: (() => void) | undefined = admission;
+  owner.observeExit((outcome) => {
+    if (outcome.status === "released") admit = undefined;
+  });
+  return Object.freeze({
+    id: grant.id,
+    objects: grant.objects,
+    lifetime: owner,
+    with: <T, R>(
+      reference: ObjectRef,
+      contract: Contract<T>,
+      work: (value: T, signal: AbortSignal) => Awaitable<R>,
+    ) => {
+      owner.assertOpen();
+      admit!();
+      const object = objects.get(reference.objectId);
+      if (
+        !object ||
+        !sameObject(reference, object.reference) ||
+        !sameContract(contract.ref, reference.export.contract)
+      )
+        throw new FrameError(
+          "permission_denied",
+          "value is outside this use grant",
+        );
+      return owner.run((signal) => work(object.value as T, signal));
+    },
+    close: (signal?: AbortSignal) => owner.close(signal),
+    wait: (signal?: AbortSignal) => owner.wait(signal),
+  });
+}
 
 // Both acquisition entrances observe one original operation. A terminal owner
 // remains here until its proof is acknowledged; historical receipts alone never
@@ -112,11 +171,16 @@ export class UseAdmission {
     this.#grant ??= grant;
   }
 
-  materialize(grant: UseGrant, use: Use): void {
+  materialize(
+    grant: UseGrant,
+    objects: ReadonlyMap<string, ObjectResource>,
+    admit: () => void,
+  ): Use {
     if (this.#use)
       throw new FrameError("invalid_plan", "use is already materialized");
     this.rememberGrant(grant);
-    this.#use = use;
+    this.#use = useView(grant, this.lifetime, objects, admit);
+    return this.#use;
   }
 
   resolve(channel: ControlChannel, work: () => Promise<Use>): Promise<Use> {

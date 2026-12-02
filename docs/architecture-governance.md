@@ -364,13 +364,22 @@ stored definition. The retention query selects nonterminal states from the
 same vocabulary as the SQLite schema and HTTP projection. This keeps the
 range filter in SQLite and avoids loading finished task definitions.
 
+### A28. Keep browser handle types and construction with their owners
+
+Execution resources declare the handle they construct. The Use admission
+module owns its grant, the original handle and the handle's access check.
+Runtime coordinates those owners and the browser SDK entry point exposes
+both types. The source graph used to point from those owners back into
+Runtime through type imports. The scoped Oxlint rule checks the dependency
+direction, including type-only imports.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
-macOS arm64, Linux amd64 and Windows amd64. The direct static import scans of
-the SDK and browser application TypeScript sources and the Python package
-found no cycles. Go compilation rejects package cycles. The architecture
-import test rejects dependency edges outside the recorded owner boundaries.
+macOS arm64, Linux amd64 and Windows amd64. Go compilation rejects package
+cycles. The architecture import test rejects dependency edges outside the
+recorded owner boundaries. The fourth-round scan below checks both value and
+type imports in the SDK and browser applications.
 
 A single line reader for Frame, MCP and Runner was considered during the
 transport review. Frame's process peer admits a smaller negotiated ceiling
@@ -398,6 +407,24 @@ behavior within existing owners and use the current import checks.
 | Browser protocol and SDK | The Go control problem defines whether its response establishes refusal. The generator supplies the browser SDK with that fact. The Realm still owns pending work and revalidation. |
 | Document workbench and native author | The enabled file setup owns the original source root. Reference capture, exact revision reads and the project scaffold share the bounded reader. |
 | OS authority and release diagnostics | Platform rules acquire the original authority. Its database owner drains operations and closes the handle. Publication and process exit keep their own owners and diagnostics. |
+
+## Fourth-round scan
+
+The Go graph contains 34 packages and 133 direct module edges on macOS arm64,
+Linux amd64 and Windows amd64. The single new edge connects the Runner to
+the complete-input limit. A source AST scan covered 57 SDK and browser
+application files and 196 local TypeScript or JavaScript imports, including
+type-only imports. Both cycles through Runtime disappeared. The 11 Python SDK
+modules have 25 local import edges and no cycles.
+
+| Boundary reviewed | Verified ownership |
+| --- | --- |
+| Input, publication and staged executable copies | The bounded transfer owns byte admission. The Runner and the document publisher own staging cleanup and original receipts. |
+| Browser author application API and credentials | Shared Realm operations own mounting and client projection. Each Host supplies one exact target. |
+| Workbench UI and recovery | PreviewSession presents one snapshot lease. The generated control protocol classifies explicit refusal. The preview plugin owns its theme. |
+| Document task identity and data access | Queue admits the task name before lookup. The persisted task definition owns its binding. The state vocabulary supplies the retention query and schema. |
+| Browser execution, Use and dependency direction | Runtime composes the resource owners. Execution and Use supply the handles they own. Go and SDK checks enforce their recorded import boundaries. |
+| Configuration, diagnostics and release qualification | The SDK manifest supplies the version. Hosts compose credentials and execution settings. Retirement reads owner evidence. The installed consumer suites qualify commands and SDKs from their actual artifacts. |
 
 ## Work queue
 
@@ -430,6 +457,7 @@ behavior within existing owners and use the current import checks.
 | A25 | Complete | Drop the pending preview snapshot on a definitive refusal. Reproduce the extra close on the baseline and verify recovery still closes an original lease after lost acknowledgement. |
 | A26 | Complete | Check the Runner's shared transfer edge, the browser author routes and the operator projection packages. The gate rejects a SQLite import in a Windows-only author file on macOS. |
 | A27 | Complete | Validate Queue identity before accessing the source and use one decoder for persisted definitions. Derive retained states from the task vocabulary and test original admission, replacement and reopen. |
+| A28 | Complete | Move execution and Use handles to their owners and remove the Runtime back edges. Verify public declarations, browser behavior, collection of released handles and a forbidden type import. |
 
 ## Verification log
 

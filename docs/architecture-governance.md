@@ -66,7 +66,7 @@ flowchart TD
 | Area | Evidence and disposition |
 | --- | --- |
 | UI and design | [Workbench chrome](../examples/document/web/src/style.css) and [plugin-owned document theme](../examples/document/assets/theme.css) serve different surfaces. [Preview connection](../examples/document/web/src/preview-connection.ts) owns local connection state and the DOM reads its status. |
-| Domain and state | Host, Lifetime and the document task distinguish live work, durable settlement and what an observer can see. A SQLite scoped executor still represents the same admitted connection in two fields. |
+| Domain and state | Host, Lifetime and the document task distinguish live work, durable settlement and what an observer can see. A SQLite scoped executor obtains its connection from its live grant. |
 | API and portable data | [Document operations](../examples/document/http_operations.go) drive HTTP registration and generated client operations. [Process wire](../process/wire.json) and portable schema have Go owners and generated consumers. Browser HTTP DTO projection brings publisher code into the bridge package. |
 | Storage, caches and files | Distribution verifies cached bytes against the manifest. SQLite leases cursors and connection policy to the original transaction. Bounded whole-input reads share the byte limit mechanism. |
 | Configuration | Constructors own capacities and business composition roots supply targets, credentials and scopes. `go.mod` owns the Go version and module path. The SDK manifest owns the coordinated release and minimum SDK Node version. |
@@ -102,13 +102,24 @@ those policies on callers that receive an arbitrary `io.Reader`. The scaffold's
 native source read stays self-contained for installation into an independent
 module. HTTP request bounds and streaming writes have separate contracts.
 
+### A03. Use one SQLite transaction scope to authorize an executor
+
+The callback's scope owns its admitted connection. The executor uses that
+scope for statements, child reads and policy changes, and clears it when the
+callback returns. The existing Row signal observes expiration while the scope
+joins cursors before returning authority to its parent.
+
+Keeping a second executor behind an interface would preserve two fields for
+the same grant. Expiring the whole connection instead would revoke siblings
+that still hold their own read grant. Each callback expires its own grant.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
 | --- | --- | --- |
 | A01 | Complete | Consolidate Go source import checks and enforce the Runner, persistence and composition boundaries. Check macOS plus the Linux and Windows import graph. |
 | A02 | Complete | Migrate archive, local file and application/CLI buffered reads. Cover exact, excess and maximum limits, I/O failure and cancellation. |
-| A03 | Ready | Give scoped SQLite access one connection membership. Prove cursor closure, nested read restrictions and original grant expiration. |
+| A03 | Complete | Use one connection scope for each SQLite callback and remove its redundant executor field and shutdown guard. |
 | A04 | Ready | Run the npm verification graph with one SDK build while keeping independently runnable entry points. Check both packed consumers and workspace tests. |
 | A05 | Decision needed | SQLite hashes the original DDL. The v0.8 schema changed identity during the preceding cleanup. Choose supported upgrade versions and a data/evidence migration policy before changing reopen behavior. |
 | A06 | Decision needed | Python ordinary handlers propagate interpreter exit while stream delivery converts it to an unknown result. Decide the fatal-callback contract before changing process-visible behavior. |
@@ -127,3 +138,5 @@ module. HTTP request bounds and streaming writes have separate contracts.
 - A02 reproduced a successful empty read at `math.MaxInt64` before the
   migration. The bounded I/O, local file, distribution, affected command and
   document packages passed the focused race suite after migration.
+- A03 passed the SQLite, Host, browser, process and document race suites,
+  including escaped rows, overlapping readers and original commit recovery.

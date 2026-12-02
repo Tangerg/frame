@@ -8,11 +8,6 @@ import (
 	modernc "modernc.org/sqlite"
 )
 
-type sqlExecutor interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}
-
 // A Close error repeats the statement's last evaluation error; finalize has
 // still released the cursor, so only the statement error matters to callers.
 type ownedCursor struct {
@@ -28,16 +23,14 @@ func (c *ownedCursor) close() {
 // A callback receives authority over this connection for its original transaction
 // only. In particular a *sql.DB cannot stand in for an already admitted write-set.
 type transactionAccess struct {
-	executor sqlExecutor
-	scope    *connectionScope
-	mu       sync.RWMutex
-	cursors  []*ownedCursor
-	done     chan struct{}
-	once     sync.Once
+	mu      sync.RWMutex
+	scope   *connectionScope
+	cursors []*ownedCursor
+	done    chan struct{}
 }
 
 func newTransactionAccess(scope *connectionScope) *transactionAccess {
-	return &transactionAccess{executor: scope.connection, scope: scope, done: make(chan struct{})}
+	return &transactionAccess{scope: scope, done: make(chan struct{})}
 }
 
 func (a *transactionAccess) run(apply func() error) error {
@@ -46,26 +39,23 @@ func (a *transactionAccess) run(apply func() error) error {
 }
 
 func (a *transactionAccess) seal() {
-	a.once.Do(func() {
-		a.mu.Lock()
-		a.executor = nil
-		close(a.done)
-		a.scope = nil
-		cursors := a.cursors
-		a.cursors = nil
-		a.mu.Unlock()
-		// Modernc does not observe query cancellation during Rows.Next. Close
-		// joins that original call before its connection regains broader authority.
-		for _, cursor := range cursors {
-			cursor.close()
-		}
-	})
+	a.mu.Lock()
+	a.scope = nil
+	close(a.done)
+	cursors := a.cursors
+	a.cursors = nil
+	a.mu.Unlock()
+	// Modernc does not observe query cancellation during Rows.Next. Close
+	// joins that original call before its connection regains broader authority.
+	for _, cursor := range cursors {
+		cursor.close()
+	}
 }
 
 func (a *transactionAccess) validate() error {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	if a.executor == nil {
+	if a.scope == nil {
 		return sql.ErrTxDone
 	}
 	return nil
@@ -74,11 +64,12 @@ func (a *transactionAccess) validate() error {
 func (a *transactionAccess) withPolicy(policy modernc.AuthorizerFn, apply func(Executor) error) error {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	if a.executor == nil {
+	scope := a.scope
+	if scope == nil {
 		return sql.ErrTxDone
 	}
-	return a.scope.restrict(policy, func() error {
-		child := newTransactionAccess(a.scope)
+	return scope.restrict(policy, func() error {
+		child := newTransactionAccess(scope)
 		return child.run(func() error { return apply(child) })
 	})
 }
@@ -87,7 +78,7 @@ func (a *transactionAccess) read(ctx context.Context, read func(*connectionScope
 	// A child joins the original connection before its parent can return the grant.
 	a.mu.RLock()
 	scope := a.scope
-	if a.executor == nil {
+	if scope == nil {
 		err = sql.ErrTxDone
 	} else {
 		err = scope.acquireRead(ctx)
@@ -103,10 +94,10 @@ func (a *transactionAccess) read(ctx context.Context, read func(*connectionScope
 func (a *transactionAccess) ExecContext(ctx context.Context, statement string, args ...any) (sql.Result, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	if a.executor == nil {
+	if a.scope == nil {
 		return nil, sql.ErrTxDone
 	}
-	return a.executor.ExecContext(ctx, statement, args...)
+	return a.scope.connection.ExecContext(ctx, statement, args...)
 }
 
 func (a *transactionAccess) QueryContext(ctx context.Context, statement string, args ...any) (*sql.Rows, error) {
@@ -120,25 +111,18 @@ func (a *transactionAccess) QueryContext(ctx context.Context, statement string, 
 func (a *transactionAccess) query(ctx context.Context, statement string, args ...any) (*ownedCursor, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.executor == nil {
+	if a.scope == nil {
 		return nil, sql.ErrTxDone
 	}
-	cursor, err := queryCursor(ctx, a.executor, statement, args...)
-	if err != nil {
-		return nil, err
-	}
-	a.cursors = append(a.cursors, cursor)
-	return cursor, nil
-}
-
-func queryCursor(ctx context.Context, executor sqlExecutor, statement string, args ...any) (*ownedCursor, error) {
 	child, cancel := context.WithCancel(ctx)
-	rows, err := executor.QueryContext(child, statement, args...)
+	rows, err := a.scope.connection.QueryContext(child, statement, args...)
 	if err != nil {
 		cancel()
 		return nil, err
 	}
-	return &ownedCursor{rows: rows, cancel: cancel}, nil
+	cursor := &ownedCursor{rows: rows, cancel: cancel}
+	a.cursors = append(a.cursors, cursor)
+	return cursor, nil
 }
 
 func (a *transactionAccess) QueryRowContext(ctx context.Context, statement string, args ...any) *Row {

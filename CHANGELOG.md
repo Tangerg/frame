@@ -17,9 +17,9 @@
 - `make check` fails with the affected file names when gofmt reports a file or
   cannot parse one. The root npm lint and format checks run each example
   workspace's own checks.
-- **Breaking.** The SQLite store's schema declaration lists one column per
-  line. Its text is part of the store identity, so a store created by v0.8
-  needs a fresh data directory.
+- **Breaking.** SQLite stores record each owner's admitted write set alongside
+  the owner. Reopening checks the installed catalog and the stored grants.
+  Earlier stores require a fresh data directory for the new format.
 - `distribution.Manifest` finds a unit with `Unit` and an artifact with
   `Artifact`. The browser author example no longer exports `ReadFile`.
 - `framedev` reports a failed read of its command input as an error event

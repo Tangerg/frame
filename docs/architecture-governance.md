@@ -131,6 +131,20 @@ and then runs the same test stage that standalone `npm test` uses. Standalone
 Using a cache with freshness rules would add state to a sequential pipeline
 that already knows exactly when its output was built.
 
+### A05. Validate the installed SQLite catalog and owner grants
+
+SQLite owns the installed table, index, view and trigger definitions. Frame
+compares the catalog with the rehearsed declarations and preserves literal
+values and adjacent SQL bytes. Layout at structural boundaries and comments
+can change. Rehearsal runs in memory. Seed statements affect persistent data
+only when the Store is created. [SQLite schema table](https://www.sqlite.org/schematab.html)
+
+An owner row records its admitted table and view write set. This detects grant
+reassignment even when the installed catalog is identical. The earlier source
+digest bundled layout, bootstrap instructions and grants into one value.
+The new store format records the grants next to their owner and uses a fresh
+data directory for earlier stores.
+
 ### A06. Keep interpreter exits outside request settlement
 
 The Python request worker sends a reply after classifying a result, refusal,
@@ -168,7 +182,7 @@ coupling and postpone the same failure.
 | A02 | Complete | Migrate archive, local file and application/CLI buffered reads. Cover exact, excess and maximum limits, I/O failure and cancellation. |
 | A03 | Complete | Use one connection scope for each SQLite callback and remove its redundant executor field and shutdown guard. |
 | A04 | Complete | Use the built SDK for typechecking, workspace tests and packed consumer checks in one verification run. |
-| A05 | Decision needed | SQLite hashes the original DDL. The v0.8 schema changed identity during the preceding cleanup. Choose supported upgrade versions and a data/evidence migration policy before changing reopen behavior. |
+| A05 | Complete | Use the installed catalog and persisted owner grants to admit Store reopen. Verify layout changes, exact constraints and unauthorized grant reassignment. |
 | A06 | Complete | Let interpreter exit pass through request and stream execution. Use real subprocess exit and late stream failure checks. |
 | A07 | Complete | Remove the bridge's dependency on capability publication. Keep literal emission private to the generators and retain the complete projection entry points. |
 | A08 | Complete | Admit a complete bounded source before any contract decoder runs. Both descriptor dialects share the portable input limit. |
@@ -189,11 +203,15 @@ coupling and postpone the same failure.
   document packages passed the focused race suite after migration.
 - A03 passed the SQLite, Host, browser, process and document race suites,
   including escaped rows, overlapping readers and original commit recovery.
-  A document job queued by `b2ae8cf` completed under the candidate with its
-  original binding and submission. The baseline then reopened the final result.
+  Before A05 changed the storage format, a document job queued by `b2ae8cf`
+  completed under the checkpoint with its original binding and submission.
 - A04 ran `npm run check` and standalone `npm test`. Each built the SDK once
   and ran 479 SDK tests and both workspace suites. The check also verified
   the independently installed SDK tarball.
+- A05 reproduced the old layout refusal and verified acceptance of the same
+  catalog with reformatted columns and different seed SQL. Changing a literal
+  or moving a table to a different owner refused the Store. A CLI fixture
+  verified that refusal of the old format left its epoch and task intact.
 - A06 reproduced the swallowed stream interrupt in a real child before the
   fix. The installed wheel then passed 28 tests, including both process-exit
   cases, alongside the Go interoperability and Python reload suites.

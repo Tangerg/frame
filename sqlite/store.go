@@ -117,11 +117,11 @@ var schema = `
 CREATE TABLE frame_meta (
   singleton INTEGER PRIMARY KEY CHECK(singleton=1),
   store_id TEXT NOT NULL,
-  schema_digest TEXT NOT NULL,
   epoch INTEGER NOT NULL CHECK(epoch>0)
 );
 CREATE TABLE frame_owners (
   id TEXT PRIMARY KEY,
+  write_set BLOB NOT NULL,
   next_sequence INTEGER NOT NULL DEFAULT 0,
   compacted_through INTEGER NOT NULL DEFAULT 0 CHECK(compacted_through<=next_sequence)
 );
@@ -210,13 +210,12 @@ func schemaShape(ctx context.Context, statements []string) (framevalue.Digest, e
 	return readSchemaShape(ctx, database)
 }
 
-// schemaObject is one sqlite_master entry; the shape digest covers exactly
-// these columns, so an equal digest means an equal installed schema.
+// schemaObject records the installed catalog definition and its ownership name.
 type schemaObject struct {
-	Type  string `json:"type"`
-	Name  string `json:"name"`
-	Table string `json:"table"`
-	SQL   string `json:"sql"`
+	Type  string   `json:"type"`
+	Name  string   `json:"name"`
+	Table string   `json:"table"`
+	SQL   []string `json:"sql"`
 }
 
 func readSchemaShape(ctx context.Context, executor interface {
@@ -230,9 +229,11 @@ func readSchemaShape(ctx context.Context, executor interface {
 	var objects []schemaObject
 	for rows.Next() {
 		var object schemaObject
-		if err := rows.Scan(&object.Type, &object.Name, &object.Table, &object.SQL); err != nil {
+		var statement string
+		if err := rows.Scan(&object.Type, &object.Name, &object.Table, &statement); err != nil {
 			return framevalue.Digest{}, err
 		}
+		object.SQL = schemaLayout(statement)
 		objects = append(objects, object)
 	}
 	if err := rows.Err(); err != nil {

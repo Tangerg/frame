@@ -1,10 +1,10 @@
 package sqlite
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -61,8 +61,7 @@ func Open(ctx context.Context, config Config) (_ Store, err error) {
 	for index := range owners {
 		owners[index].Statements = slices.Clone(owners[index].Statements)
 	}
-	digest, err := store.registerOwners(owners)
-	if err != nil {
+	if err := store.registerOwners(owners); err != nil {
 		return Store{}, err
 	}
 	expectedShape, err := store.admitSchema(ctx, owners)
@@ -72,7 +71,7 @@ func Open(ctx context.Context, config Config) (_ Store, err error) {
 	if err := store.openDatabase(ctx, path); err != nil {
 		return Store{}, err
 	}
-	if err := store.openEpoch(ctx, owners, digest, expectedShape); err != nil {
+	if err := store.openEpoch(ctx, owners, expectedShape); err != nil {
 		return Store{}, err
 	}
 	return store, nil
@@ -90,30 +89,17 @@ func (s *storeAuthority) resolveLimits() error {
 	return err
 }
 
-// SQL may contain any comment or statement separator. Structured encoding
-// preserves the owner and statement boundaries that grant write authority.
-type ownerSchemaIdentity struct {
-	ID         string   `json:"id"`
-	Statements []string `json:"statements"`
-}
-
-func (s *storeAuthority) registerOwners(owners []OwnerSchema) (framevalue.Digest, error) {
-	declarations := struct {
-		Frame  string
-		Owners []ownerSchemaIdentity
-	}{Frame: schema}
+func (s *storeAuthority) registerOwners(owners []OwnerSchema) error {
 	for _, owner := range owners {
 		if !frame.ValidName(owner.ID) || strings.HasPrefix(owner.ID, reservedOwnerPrefix) || owner.References == nil {
-			return framevalue.Digest{}, errors.New("sqlite: owner requires an identity and a reference reader")
+			return errors.New("sqlite: owner requires an identity and a reference reader")
 		}
 		if _, duplicate := s.owners[owner.ID]; duplicate {
-			return framevalue.Digest{}, errors.New("sqlite: duplicate owner")
+			return errors.New("sqlite: duplicate owner")
 		}
 		s.owners[owner.ID] = Owner{store: s, id: owner.ID, references: owner.References, projectInstallation: owner.ProjectInstallation}
-		declarations.Owners = append(declarations.Owners, ownerSchemaIdentity{owner.ID, append([]string{}, owner.Statements...)})
 	}
-	encoded, err := json.Marshal(declarations)
-	return framevalue.Hash(encoded), err
+	return nil
 }
 
 func databasePath(requested string) (string, error) {
@@ -179,23 +165,23 @@ func storeDataSource(path string) string {
 	)
 }
 
-func (s *storeAuthority) openEpoch(ctx context.Context, owners []OwnerSchema, digest, expectedShape framevalue.Digest) error {
+func (s *storeAuthority) openEpoch(ctx context.Context, owners []OwnerSchema, expectedShape framevalue.Digest) error {
 	return s.transaction(ctx, func(tx Executor) error {
 		actualShape, err := readSchemaShape(ctx, tx)
 		if err != nil {
 			return err
 		}
 		if actualShape.IsZero() {
-			return s.createSchema(ctx, tx, owners, digest)
+			return s.createSchema(ctx, tx, owners)
 		}
 		if actualShape != expectedShape {
 			return errors.New("sqlite: incompatible database schema; open a fresh data directory")
 		}
-		return s.resumeEpoch(ctx, tx, digest)
+		return s.resumeEpoch(ctx, tx)
 	})
 }
 
-func (s *storeAuthority) createSchema(ctx context.Context, tx Executor, owners []OwnerSchema, digest framevalue.Digest) error {
+func (s *storeAuthority) createSchema(ctx context.Context, tx Executor, owners []OwnerSchema) error {
 	if _, err := tx.ExecContext(ctx, schema); err != nil {
 		return err
 	}
@@ -205,10 +191,10 @@ func (s *storeAuthority) createSchema(ctx context.Context, tx Executor, owners [
 	}
 	s.id = hex.EncodeToString(random[:])
 	s.epoch = 1
-	if _, err := tx.ExecContext(ctx, `INSERT INTO frame_meta VALUES(1,?,?,1)`, s.id, digest); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO frame_meta(singleton,store_id,epoch) VALUES(1,?,1)`, s.id); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO frame_owners(id) VALUES(?)`, s.control.id); err != nil {
+	if err := s.control.insertSchemaGrant(ctx, tx); err != nil {
 		return err
 	}
 	for _, owner := range owners {
@@ -217,20 +203,16 @@ func (s *storeAuthority) createSchema(ctx context.Context, tx Executor, owners [
 				return err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO frame_owners(id) VALUES(?)`, owner.ID); err != nil {
+		if err := s.owners[owner.ID].insertSchemaGrant(ctx, tx); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *storeAuthority) resumeEpoch(ctx context.Context, tx Executor, digest framevalue.Digest) error {
-	var storedDigest framevalue.Digest
-	if err := tx.QueryRowContext(ctx, `SELECT store_id,schema_digest,epoch FROM frame_meta WHERE singleton=1`).Scan(&s.id, &storedDigest, &s.epoch); err != nil {
+func (s *storeAuthority) resumeEpoch(ctx context.Context, tx Executor) error {
+	if err := tx.QueryRowContext(ctx, `SELECT store_id,epoch FROM frame_meta WHERE singleton=1`).Scan(&s.id, &s.epoch); err != nil {
 		return fmt.Errorf("sqlite: incompatible schema: %w", err)
-	}
-	if storedDigest != digest {
-		return errors.New("sqlite: incompatible owner schema; open a fresh data directory")
 	}
 	if err := s.validateRegisteredOwners(ctx, tx); err != nil {
 		return err
@@ -263,7 +245,7 @@ func (s *storeAuthority) resumeEpoch(ctx context.Context, tx Executor, digest fr
 }
 
 func (s *storeAuthority) validateRegisteredOwners(ctx context.Context, tx Reader) error {
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM frame_owners`)
+	rows, err := tx.QueryContext(ctx, `SELECT id,write_set FROM frame_owners`)
 	if err != nil {
 		return err
 	}
@@ -271,11 +253,23 @@ func (s *storeAuthority) validateRegisteredOwners(ctx context.Context, tx Reader
 	count := 0
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		var stored []byte
+		if err := rows.Scan(&id, &stored); err != nil {
 			return err
 		}
-		if _, declared := s.owners[id]; !declared && id != s.control.id {
+		owner, declared := s.owners[id]
+		if id == s.control.id {
+			owner, declared = s.control, true
+		}
+		if !declared {
 			return errors.New("sqlite: incompatible persisted owner set")
+		}
+		expected, err := owner.schema.encode()
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(stored, expected) {
+			return fmt.Errorf("sqlite: persisted schema grant differs for owner %q", id)
 		}
 		count++
 	}

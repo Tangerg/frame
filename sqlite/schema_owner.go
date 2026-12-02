@@ -3,8 +3,11 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	json "encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	framevalue "github.com/Tangerg/frame/value"
@@ -23,6 +26,19 @@ const (
 // a second list of tables. Once Open returns, it cannot acquire new relations.
 type schemaWriteSet struct {
 	relations map[string]struct{}
+}
+
+func (s schemaWriteSet) encode() ([]byte, error) {
+	return json.Marshal(slices.Sorted(maps.Keys(s.relations)))
+}
+
+func (o Owner) insertSchemaGrant(ctx context.Context, tx Executor) error {
+	grant, err := o.schema.encode()
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO frame_owners(id,write_set) VALUES(?,?)`, o.id, grant)
+	return err
 }
 
 func (s schemaWriteSet) contains(name string) bool {
@@ -125,10 +141,7 @@ func (s *storeAuthority) admitSchema(ctx context.Context, owners []OwnerSchema) 
 	if err != nil {
 		return shape, err
 	}
-	s.control.schema = schemaWriteSet{relations: make(map[string]struct{}, len(existing.relations))}
-	for name := range existing.relations {
-		s.control.schema.relations[name] = struct{}{}
-	}
+	s.control.schema = schemaWriteSet{relations: maps.Clone(existing.relations)}
 	for _, declaration := range owners {
 		admission := &schemaAdmission{existing: existing, writes: schemaWriteSet{relations: make(map[string]struct{})}, indexes: make(map[string]struct{})}
 		if err := admitSchemaStatements(ctx, connection, admission, declaration.Statements); err != nil {

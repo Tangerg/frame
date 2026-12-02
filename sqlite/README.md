@@ -13,14 +13,19 @@ committed reads. The profile requires a reliable local filesystem.
 The Realm record stores a trusted document host's terminal destruction
 observation under the original ID and epoch. An authority reopening this schema
 can finish releasing the exact browser obligations covered by that observation.
-The addition changes the storage schema. Start a fresh data directory when
-upgrading an earlier build and keep the original directory with that build.
 
-`Open` accepts the complete current set of `OwnerSchema` declarations. A different
-schema requires a fresh data directory. The declaration identity encodes sorted
-owner identities and each statement boundary; SQL comments cannot impersonate
-another owner declaration. Reopening also checks the persisted owner set. Each
-owner supplies its original business tables and a trusted reference query that
+`Open` accepts the complete current set of `OwnerSchema` declarations. Reopening
+compares the installed SQLite catalog with a rehearsal of those declarations
+and verifies the stored table and view write set of each owner. The catalog
+comparison ignores comments and layout at structural SQL boundaries while
+preserving quoted values, adjacent SQL bytes, and virtual table arguments.
+Initialization statements supply new stores with starting facts. An existing
+store keeps its committed business data.
+
+The current format stores write sets in `frame_owners`. Start a fresh data
+directory with this format and keep earlier directories with their original build.
+
+Each owner supplies its original business tables and a trusted reference query that
 answers with the release digests the queried installation still needs; the Host
 owns the installation side of each dependency and its canonical order.
 Register the resulting `Owner` with the same

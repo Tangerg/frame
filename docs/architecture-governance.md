@@ -193,6 +193,18 @@ owns its ID for receipt reservation, completion and result delivery. Both
 acquisition paths hand their admitted plan to the same Host borrow and grant
 delivery.
 
+### A12. Keep the preview's current borrow in its session
+
+The preview session serializes its mount and recovery actions. Its current
+snapshot ID, acquisition request and mounted Use are successive states of the
+same borrow. A lost capture or close reply retains the original Snapshot ID.
+An uncertain grant retains the original request and settles it before the
+session can start another selection.
+
+The removed snapshot helper cached capture replies and serialized its own
+calls. The workbench's actions never consumed those guarantees. Recovery now
+lives at the same boundary as selection and release.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -208,6 +220,7 @@ delivery.
 | A09 | Complete | Separate remote fixture lifetime from per-operation waits and exercise the full remote race suite. |
 | A10 | Complete | Remove hostile value inspection and counter saturation from the browser author example. Check ordinary errors, observer failures and long outages. |
 | A11 | Complete | Centralize browser replay admission and acquisition handoff. Verify Realm fences, cross-kind conflicts, original receipts and repeated close. |
+| A12 | Complete | Delete the workbench's separate snapshot cache and queue. Exercise lost capture, close and acquisition acknowledgements against the real Host. |
 
 ## Verification log
 

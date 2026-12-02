@@ -122,6 +122,8 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
   let themeSignal;
   const previewExecutions = new Set();
   let releasedPreviewUses = 0;
+  let lostSnapshot;
+  const snapshotCloses = [];
   let loseAcquire = false;
   let lostRequest, lostGrant;
   let replayed = false,
@@ -160,6 +162,18 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
       const message = JSON.parse(init.body);
       if (message.method === "ready")
         previewExecutions.add(message.input.execution.id);
+      if (message.method === "snapshot" && !lostSnapshot) {
+        lostSnapshot = message.input.operationId;
+        assert.equal((await reply.json()).id, lostSnapshot);
+        throw new Error("snapshot acknowledgement lost after host commit");
+      }
+      if (message.method === "closeSnapshot" && snapshotCloses.length < 2) {
+        snapshotCloses.push(message.input);
+        if (snapshotCloses.length === 1)
+          throw new Error(
+            "snapshot close acknowledgement lost after host commit",
+          );
+      }
       if (message.method === "acquire" && loseAcquire) {
         loseAcquire = false;
         lostRequest = message.input;
@@ -220,8 +234,26 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
   element("task").value = "workflow-original";
   element("convert").click();
   await until(
+    () => !element("convert").disabled && !!lostSnapshot,
+    () => element("error").textContent + diagnostics,
+  );
+  assert.match(element("error").textContent, /control transport/);
+  for (const observed of [1, 2]) {
+    element("reconnect").click();
+    await until(
+      () =>
+        !element("reconnect").disabled && snapshotCloses.length === observed,
+      () => element("error").textContent + diagnostics,
+    );
+    assert.equal(snapshotCloses[observed - 1], lostSnapshot);
+    if (observed === 1)
+      assert.match(element("error").textContent, /control transport/);
+    else assert.equal(element("error").textContent, "");
+  }
+  element("run").click();
+  await until(
     () =>
-      !element("convert").disabled &&
+      !element("run").disabled &&
       element("error").textContent === "theme failure",
     () => element("error").textContent + diagnostics,
   );

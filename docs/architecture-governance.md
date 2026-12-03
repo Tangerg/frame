@@ -1745,3 +1745,19 @@ Admitting 16 input/output pairs reduced internal JSON text decodes from 32 to ze
   The large-payload SDK test exceeded its five-second deadline under concurrent
   compiler load on both revisions. It passed at the original deadline in
   isolation and in the final candidate gate.
+
+## Thirteenth-round decisions and verification
+
+- A71–A77 remove four parallel lock implementations, six hash-and-convert
+  sequences, three consumerless exports, three duplicate error categories,
+  five capacity translations and the impossible archive driver checks. Each
+  removed duplication now has an architecture rule or a compile-time assertion
+  where a regression would otherwise pass silently.
+- Relative to `52c86f9`, implementation fell by 45 lines and tests grew by 154,
+  mostly lock contention and Digester coverage at their new owner. Generation
+  left the tree clean. On macOS arm64 the full Go race suite, vet, the pinned
+  linter, the import map check, `npm run check`, `make example`, the external
+  Go consumer and all eight real Chromium scenarios passed. Windows, Linux and
+  FreeBSD were checked by cross-compiled vet, not by running their tests.
+- The Python SDK and every file it reads were unchanged in this round, so the
+  wheel check was not rerun.

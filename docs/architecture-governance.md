@@ -781,6 +781,15 @@ the public method constructor used to rescan each field and encode and check
 each nested method a second time. Tests cover raw field size at both entry
 points and two individually valid methods whose combined envelope is too large.
 
+### A57. Query portable schema vocabulary at its owner
+
+Go schema admission and contract publication both read individual keyword
+rules from `value.LookupSchemaKeyword`. Each result is a small value.
+`ProfileSchema` materializes a detached map for consumers publishing the
+complete dialect. This removes the profile field from both the admission graph
+and the generator's reference scope, along with a scope-only constructor.
+Mutating an exported profile cannot change the next profile or schema verdict.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -1019,6 +1028,7 @@ migration at this baseline.
 | A54 | Complete | Read settled replay results from their control operation. Check concurrent waits, cancellation, original delivery, durable replay and mutable public projections. |
 | A55 | Complete | Migrate both SDK callback suites to one test fixture while retaining their consumer-specific assertions. Compare packed SDKs and rerun both suites. |
 | A56 | Complete | Remove repeated nested method admission and check raw and aggregate budgets through both public constructors. |
+| A57 | Complete | Replace private full-profile copies with keyword lookup and exercise mutation isolation and the shared dialect corpus. |
 
 ## Verification log
 

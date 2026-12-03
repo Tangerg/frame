@@ -1,5 +1,7 @@
 package value
 
+import "maps"
+
 const SchemaDialect = "https://json-schema.org/draft/2020-12/schema"
 
 type SchemaChildren string
@@ -44,7 +46,7 @@ const (
 )
 
 // Schema keywords of the portable dialect. Every package that reads or rewrites
-// a schema uses these names; ProfileSchema declares their meaning.
+// a schema uses these names; the keyword table declares their meaning.
 const (
 	KeywordSchema               = "$schema"
 	KeywordComment              = "$comment"
@@ -108,58 +110,65 @@ type SchemaProfile struct {
 	Keywords map[string]SchemaKeyword `json:"keywords"`
 }
 
-// Runtime adapters consume this declaration so admitting a keyword cannot
-// silently give Go and Node different traversal or resource budgets.
+// LookupSchemaKeyword returns the portable traversal and value rules for one keyword.
+func LookupSchemaKeyword(name string) (SchemaKeyword, bool) {
+	keyword, ok := schemaKeywords[name]
+	return keyword, ok
+}
+
+// ProfileSchema returns a detached projection for tools and SDKs.
 func ProfileSchema() SchemaProfile {
 	return SchemaProfile{
-		Dialect: SchemaDialect,
-		Types:   []SchemaType{SchemaTypeNull, SchemaTypeBoolean, SchemaTypeObject, SchemaTypeArray, SchemaTypeNumber, SchemaTypeInteger, SchemaTypeString},
-		Keywords: map[string]SchemaKeyword{
-			KeywordSchema:               {Value: SchemaValueString, Annotation: true},
-			KeywordComment:              {Value: SchemaValueString, Annotation: true},
-			KeywordDefs:                 {Children: SchemaChildrenMap, Annotation: true},
-			KeywordDefinitions:          {Children: SchemaChildrenMap, Annotation: true},
-			KeywordTitle:                {Value: SchemaValueString, Annotation: true},
-			KeywordDescription:          {Value: SchemaValueString, Annotation: true},
-			KeywordDefault:              {Annotation: true},
-			KeywordExamples:             {Value: SchemaValueArray, Annotation: true},
-			KeywordReadOnly:             {Value: SchemaValueBoolean, Annotation: true},
-			KeywordWriteOnly:            {Value: SchemaValueBoolean, Annotation: true},
-			KeywordDeprecated:           {Value: SchemaValueBoolean, Annotation: true},
-			KeywordContentEncoding:      {Value: SchemaValueString, Annotation: true},
-			KeywordContentMediaType:     {Value: SchemaValueString, Annotation: true},
-			KeywordProperties:           {Children: SchemaChildrenMap, Edge: SchemaEdgeDescend},
-			KeywordPatternProperties:    {Children: SchemaChildrenMap, Edge: SchemaEdgeDescend},
-			KeywordAdditionalProperties: {Children: SchemaChildrenSchema, Edge: SchemaEdgeDescend},
-			KeywordItems:                {Children: SchemaChildrenSchema, Edge: SchemaEdgeDescend},
-			KeywordContains:             {Children: SchemaChildrenSchema, Edge: SchemaEdgeDescend},
-			KeywordPropertyNames:        {Children: SchemaChildrenSchema, Edge: SchemaEdgeDescend},
-			KeywordNot:                  {Children: SchemaChildrenSchema, Edge: SchemaEdgeSame},
-			KeywordIf:                   {Children: SchemaChildrenSchema, Edge: SchemaEdgeSame},
-			KeywordThen:                 {Children: SchemaChildrenSchema, Edge: SchemaEdgeSame},
-			KeywordElse:                 {Children: SchemaChildrenSchema, Edge: SchemaEdgeSame},
-			KeywordAllOf:                {Children: SchemaChildrenArray, Edge: SchemaEdgeSame},
-			KeywordAnyOf:                {Children: SchemaChildrenArray, Edge: SchemaEdgeSame},
-			KeywordOneOf:                {Children: SchemaChildrenArray, Edge: SchemaEdgeSame},
-			KeywordRef:                  {Value: SchemaValueString},
-			KeywordType:                 {Value: SchemaValueTypes},
-			KeywordEnum:                 {Value: SchemaValueEnum},
-			KeywordConst:                {},
-			KeywordRequired:             {Value: SchemaValueRequired},
-			KeywordMinimum:              {Value: SchemaValueNumber},
-			KeywordMaximum:              {Value: SchemaValueNumber},
-			KeywordExclusiveMinimum:     {Value: SchemaValueNumber},
-			KeywordExclusiveMaximum:     {Value: SchemaValueNumber},
-			KeywordMultipleOf:           {Value: SchemaValuePositiveNumber},
-			KeywordMinLength:            {Value: SchemaValueSize},
-			KeywordMaxLength:            {Value: SchemaValueSize},
-			KeywordPattern:              {Value: SchemaValueString},
-			KeywordFormat:               {Value: SchemaValueString},
-			KeywordMinItems:             {Value: SchemaValueSize},
-			KeywordMaxItems:             {Value: SchemaValueSize},
-			KeywordUniqueItems:          {Value: SchemaValueBoolean},
-			KeywordMinProperties:        {Value: SchemaValueSize},
-			KeywordMaxProperties:        {Value: SchemaValueSize},
-		},
+		Dialect:  SchemaDialect,
+		Types:    []SchemaType{SchemaTypeNull, SchemaTypeBoolean, SchemaTypeObject, SchemaTypeArray, SchemaTypeNumber, SchemaTypeInteger, SchemaTypeString},
+		Keywords: maps.Clone(schemaKeywords),
 	}
+}
+
+var schemaKeywords = map[string]SchemaKeyword{
+	KeywordSchema:               {Value: SchemaValueString, Annotation: true},
+	KeywordComment:              {Value: SchemaValueString, Annotation: true},
+	KeywordDefs:                 {Children: SchemaChildrenMap, Annotation: true},
+	KeywordDefinitions:          {Children: SchemaChildrenMap, Annotation: true},
+	KeywordTitle:                {Value: SchemaValueString, Annotation: true},
+	KeywordDescription:          {Value: SchemaValueString, Annotation: true},
+	KeywordDefault:              {Annotation: true},
+	KeywordExamples:             {Value: SchemaValueArray, Annotation: true},
+	KeywordReadOnly:             {Value: SchemaValueBoolean, Annotation: true},
+	KeywordWriteOnly:            {Value: SchemaValueBoolean, Annotation: true},
+	KeywordDeprecated:           {Value: SchemaValueBoolean, Annotation: true},
+	KeywordContentEncoding:      {Value: SchemaValueString, Annotation: true},
+	KeywordContentMediaType:     {Value: SchemaValueString, Annotation: true},
+	KeywordProperties:           {Children: SchemaChildrenMap, Edge: SchemaEdgeDescend},
+	KeywordPatternProperties:    {Children: SchemaChildrenMap, Edge: SchemaEdgeDescend},
+	KeywordAdditionalProperties: {Children: SchemaChildrenSchema, Edge: SchemaEdgeDescend},
+	KeywordItems:                {Children: SchemaChildrenSchema, Edge: SchemaEdgeDescend},
+	KeywordContains:             {Children: SchemaChildrenSchema, Edge: SchemaEdgeDescend},
+	KeywordPropertyNames:        {Children: SchemaChildrenSchema, Edge: SchemaEdgeDescend},
+	KeywordNot:                  {Children: SchemaChildrenSchema, Edge: SchemaEdgeSame},
+	KeywordIf:                   {Children: SchemaChildrenSchema, Edge: SchemaEdgeSame},
+	KeywordThen:                 {Children: SchemaChildrenSchema, Edge: SchemaEdgeSame},
+	KeywordElse:                 {Children: SchemaChildrenSchema, Edge: SchemaEdgeSame},
+	KeywordAllOf:                {Children: SchemaChildrenArray, Edge: SchemaEdgeSame},
+	KeywordAnyOf:                {Children: SchemaChildrenArray, Edge: SchemaEdgeSame},
+	KeywordOneOf:                {Children: SchemaChildrenArray, Edge: SchemaEdgeSame},
+	KeywordRef:                  {Value: SchemaValueString},
+	KeywordType:                 {Value: SchemaValueTypes},
+	KeywordEnum:                 {Value: SchemaValueEnum},
+	KeywordConst:                {},
+	KeywordRequired:             {Value: SchemaValueRequired},
+	KeywordMinimum:              {Value: SchemaValueNumber},
+	KeywordMaximum:              {Value: SchemaValueNumber},
+	KeywordExclusiveMinimum:     {Value: SchemaValueNumber},
+	KeywordExclusiveMaximum:     {Value: SchemaValueNumber},
+	KeywordMultipleOf:           {Value: SchemaValuePositiveNumber},
+	KeywordMinLength:            {Value: SchemaValueSize},
+	KeywordMaxLength:            {Value: SchemaValueSize},
+	KeywordPattern:              {Value: SchemaValueString},
+	KeywordFormat:               {Value: SchemaValueString},
+	KeywordMinItems:             {Value: SchemaValueSize},
+	KeywordMaxItems:             {Value: SchemaValueSize},
+	KeywordUniqueItems:          {Value: SchemaValueBoolean},
+	KeywordMinProperties:        {Value: SchemaValueSize},
+	KeywordMaxProperties:        {Value: SchemaValueSize},
 }

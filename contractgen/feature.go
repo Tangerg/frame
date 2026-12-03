@@ -369,7 +369,7 @@ func (f *featureArtifacts) addSchema(root string, raw jsontext.Value, names map[
 	for name := range definitions {
 		renamed[name] = names[schemaDefinition{root: root, name: name}]
 	}
-	scope := newDefinitionScope(renamed, root)
+	scope := definitionScope{renamed: renamed, root: root}
 	projected, err := scope.definitions(definitions)
 	if err != nil {
 		return err
@@ -461,11 +461,6 @@ func detachDefinitions(raw jsontext.Value) (map[string]jsontext.Value, map[strin
 type definitionScope struct {
 	renamed map[string]string
 	root    string
-	profile framevalue.SchemaProfile
-}
-
-func newDefinitionScope(renamed map[string]string, root string) definitionScope {
-	return definitionScope{renamed: renamed, root: root, profile: framevalue.ProfileSchema()}
 }
 
 func (s definitionScope) definitions(local map[string]jsontext.Value) (map[string]jsontext.Value, error) {
@@ -503,7 +498,8 @@ func (s definitionScope) schema(raw jsontext.Value) (jsontext.Value, error) {
 		node[framevalue.KeywordRef] = updated
 	}
 	for key, child := range node {
-		updated, err := s.children(child, s.profile.Keywords[key].Children)
+		keyword, _ := framevalue.LookupSchemaKeyword(key)
+		updated, err := s.children(child, keyword.Children)
 		if err != nil {
 			return nil, err
 		}

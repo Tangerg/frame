@@ -47,3 +47,22 @@ func TestSharedSchemaProfileCorpus(t *testing.T) {
 		})
 	}
 }
+
+func TestSchemaProfileEditsStayWithItsCaller(t *testing.T) {
+	profile := value.ProfileSchema()
+	delete(profile.Keywords, value.KeywordNot)
+	profile.Keywords["custom"] = value.SchemaKeyword{}
+	profile.Types[0] = value.SchemaTypeString
+
+	not, known := value.LookupSchemaKeyword(value.KeywordNot)
+	if !known || not.Children != value.SchemaChildrenSchema || not.Edge != value.SchemaEdgeSame {
+		t.Fatal("profile edit changed not traversal")
+	}
+	if _, known := value.LookupSchemaKeyword("custom"); known || value.ProfileSchema().Types[0] != value.SchemaTypeNull {
+		t.Fatal("profile edit changed the portable dialect")
+	}
+	schema, err := value.AdmitSchema([]byte(`{"not":{"type":"string"}}`))
+	if err != nil || schema.Validate([]byte(`"text"`)) == nil {
+		t.Fatalf("profile edit changed schema admission: %v", err)
+	}
+}

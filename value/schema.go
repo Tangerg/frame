@@ -43,7 +43,7 @@ func newSchemaDocument(raw []byte) (*schemaDocument, error) {
 	if err != nil {
 		return nil, err
 	}
-	document := &schemaDocument{graph: schemaGraph{limits: PortableLimits(), profile: ProfileSchema(), paths: make(map[string]int)}}
+	document := &schemaDocument{graph: schemaGraph{limits: PortableLimits(), paths: make(map[string]int)}}
 	if _, err := document.graph.visit(value, ""); err != nil {
 		return nil, err
 	}
@@ -131,7 +131,6 @@ const (
 // structural recursion.
 type schemaGraph struct {
 	limits     PortableProfileLimits
-	profile    SchemaProfile
 	nodes      []schemaNode
 	paths      map[string]int
 	references []schemaReference
@@ -159,7 +158,7 @@ func (g *schemaGraph) visit(value any, path string) (int, error) {
 }
 
 func (g *schemaGraph) visitKeyword(index int, key string, field any, path string) error {
-	keyword, supported := g.profile.Keywords[key]
+	keyword, supported := LookupSchemaKeyword(key)
 	if !supported {
 		return fmt.Errorf("portable: unsupported schema keyword %q", key)
 	}
@@ -178,7 +177,7 @@ func (g *schemaGraph) visitKeyword(index int, key string, field any, path string
 	case KeywordRef:
 		return g.reference(index, field)
 	case KeywordSchema:
-		if field != g.profile.Dialect {
+		if field != SchemaDialect {
 			return errors.New("portable: unsupported schema dialect")
 		}
 	case KeywordPattern:

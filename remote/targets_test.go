@@ -45,7 +45,7 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 	}
 	var archive bytes.Buffer
 	release, err := distribution.Build(ctx, t.TempDir(), distribution.Manifest{
-		Package: "remote.workers", Version: "1", Contracts: []framehost.ContractRef{contracts.ref.Ref()},
+		Package: "remote.workers", Version: "1",
 		Units: []distribution.Unit{{ID: unitID, Profile: remote.Profile, Exports: []distribution.Export{{ExportDeclaration: framehost.ExportDeclaration{Name: output, Contract: contracts.ref.Ref()}}}}},
 	}, &archive)
 	if err != nil {

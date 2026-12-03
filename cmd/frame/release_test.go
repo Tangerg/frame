@@ -218,7 +218,6 @@ func TestArchiveInspectionDoesNotClaimHostBindingsOrRuntimeSupport(t *testing.T)
 	manifest := distribution.Manifest{
 		Package: "example.consumer", Version: "1",
 		Artifacts: []distribution.Artifact{{Path: "plugin", Executable: true}},
-		Contracts: []framehost.ContractRef{dependency},
 		Units: []distribution.Unit{
 			{
 				ID: "consumer", Profile: framehost.LocalProcess,

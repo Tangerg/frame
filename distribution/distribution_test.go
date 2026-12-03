@@ -170,7 +170,6 @@ func TestBuildDeterministicAndResourceNeedsNoMethods(t *testing.T) {
 
 func TestBuildReturnsTheDetachedManifestItArchived(t *testing.T) {
 	directory, manifest, _, _ := packageFixture(t)
-	manifest.Contracts = []framehost.ContractRef{}
 	manifest.Units[0].Exports = []Export{}
 	var out bytes.Buffer
 	built, err := Build(t.Context(), directory, manifest, &out)
@@ -200,7 +199,7 @@ func TestRepeatedImportUsesOneCanonicalRelease(t *testing.T) {
 	if err := json.Unmarshal(data, &input); err != nil {
 		t.Fatal(err)
 	}
-	input["contracts"] = json.RawMessage(`[]`)
+	input["dependencies"] = json.RawMessage(`[]`)
 	data, err = json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)

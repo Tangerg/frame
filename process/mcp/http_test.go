@@ -296,7 +296,6 @@ func installHTTP(t *testing.T, ctx context.Context, protocol Protocol, capabilit
 	})
 	var archive bytes.Buffer
 	_, err = distribution.Build(ctx, t.TempDir(), distribution.Manifest{Package: "mcp", Version: "1",
-		Contracts: []framehost.ContractRef{contract.Ref()},
 		Units: []distribution.Unit{{ID: unit, Profile: protocol.HTTPProfile(),
 			Exports: []distribution.Export{{ExportDeclaration: framehost.ExportDeclaration{Name: export, Contract: contract.Ref()}}}}},
 	}, &archive)

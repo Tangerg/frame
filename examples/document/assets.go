@@ -68,7 +68,6 @@ func buildPreview(ctx context.Context, store distribution.Store, contracts Contr
 		Package:   previewPackageName,
 		Version:   previewPackageVersion,
 		Artifacts: []distribution.Artifact{{Path: previewModulePath}, {Path: themeResourcePath}},
-		Contracts: []framehost.ContractRef{contracts.Previews.Ref(), contracts.Theme.Ref()},
 		Units: []distribution.Unit{
 			{ID: previewUnitID, Profile: framehost.BrowserJS, Exports: []distribution.Export{{ExportDeclaration: framehost.ExportDeclaration{Name: previewExportName, Contract: contracts.Previews.Ref()}}}, Module: &distribution.Module{Entry: previewModulePath}},
 			{ID: themeUnitID, Profile: framehost.StaticResource, Exports: []distribution.Export{{ExportDeclaration: framehost.ExportDeclaration{Name: themeExportName, Contract: contracts.Theme.Ref()}}}, Resources: []string{themeResourcePath}},

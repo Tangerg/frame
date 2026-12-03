@@ -205,7 +205,7 @@ func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor 
 	}
 	var archive bytes.Buffer
 	_, err = distribution.Build(ctx, root, distribution.Manifest{
-		Package: "examples.wasm", Version: "1", Contracts: []framehost.ContractRef{contract.Ref()},
+		Package: "examples.wasm", Version: "1",
 		Artifacts: []distribution.Artifact{{Path: guestEntry, Digest: value.Hash(module), Size: int64(len(module))}},
 		Units: []distribution.Unit{{
 			ID: unitID, Profile: driver.Profile(), Module: &distribution.Module{Entry: guestEntry},

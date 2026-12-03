@@ -32,7 +32,7 @@ func (u Unit) snapshot() Unit {
 
 func (r Release) snapshot() Release {
 	r.Manifest.Artifacts = slices.Clone(r.Manifest.Artifacts)
-	r.Manifest.Contracts = slices.Clone(r.Manifest.Contracts)
+	r.Manifest.AdditionalContracts = slices.Clone(r.Manifest.AdditionalContracts)
 	r.Manifest.Dependencies = slices.Clone(r.Manifest.Dependencies)
 	r.Manifest.Units = slices.Clone(r.Manifest.Units)
 	for i, u := range r.Manifest.Units {

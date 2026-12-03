@@ -18,7 +18,7 @@ func TestContractRoleIsPartOfNominalIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest := Manifest{Package: "example.report", Version: "1", Contracts: []framehost.ContractRef{service, point},
+	manifest := Manifest{Package: "example.report", Version: "1", AdditionalContracts: []framehost.ContractRef{service},
 		Units: []Unit{{ID: "report", Profile: framehost.NativeGo, Exports: []Export{{
 			ExportDeclaration: framehost.ExportDeclaration{Name: "report", Contract: point}, Metadata: metadata,
 		}}}},
@@ -28,11 +28,24 @@ func TestContractRoleIsPartOfNominalIdentity(t *testing.T) {
 	}
 	changed := service
 	changed.Digest = value.Hash([]byte("changed service"))
-	manifest.Contracts = append(manifest.Contracts, changed)
+	manifest.AdditionalContracts = nil
+	manifest.Units[0].Imports = []framehost.ImportRequirement{{Slot: "reader", Contract: service}}
+	manifest.Units = append(manifest.Units, Unit{ID: "provider", Profile: framehost.NativeGo,
+		Exports: []Export{{ExportDeclaration: framehost.ExportDeclaration{Name: "read", Contract: service}}},
+	})
+	if err := manifest.Validate(); err != nil {
+		t.Fatalf("the same service may appear in several units: %v", err)
+	}
+	manifest.Units[1].Exports[0].Contract = changed
 	if err := manifest.Validate(); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("one nominal service version admitted two descriptors: %v", err)
 	}
-	manifest.Contracts = manifest.Contracts[:2]
+	manifest.Units[1].Exports[0].Contract = service
+	manifest.AdditionalContracts = []framehost.ContractRef{point}
+	if err := manifest.Validate(); !errors.Is(err, frame.ErrInvalid) {
+		t.Fatalf("a unit contract was also admitted as additional: %v", err)
+	}
+	manifest.AdditionalContracts = nil
 	manifest.Units[0].Exports[0].Contract = service
 	if err := manifest.Validate(); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("a service export was relabeled as a point contribution: %v", err)
@@ -45,7 +58,7 @@ func TestExplicitNullPointMetadataSurvivesAuthorEncoding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest := Manifest{Package: "example.actions", Version: "1", Artifacts: []Artifact{}, Contracts: []framehost.ContractRef{point},
+	manifest := Manifest{Package: "example.actions", Version: "1", Artifacts: []Artifact{},
 		Units: []Unit{{ID: "actions", Profile: framehost.NativeGo, Exports: []Export{{
 			ExportDeclaration: framehost.ExportDeclaration{Name: "action", Contract: point}, Metadata: metadata,
 		}}}},
@@ -91,7 +104,7 @@ func TestManifestParsingValidatesItsArtifactAndContractInventory(t *testing.T) {
 		{name: "duplicate contract", contracts: []framehost.ContractRef{contract.Ref(), contract.Ref()}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			manifest := Manifest{Package: "inventory.package", Version: "1", Artifacts: test.artifacts, Contracts: test.contracts, Units: []Unit{}}
+			manifest := Manifest{Package: "inventory.package", Version: "1", Artifacts: test.artifacts, AdditionalContracts: test.contracts, Units: []Unit{}}
 			if manifest.Artifacts == nil {
 				manifest.Artifacts = []Artifact{}
 			}

@@ -79,12 +79,12 @@ type Unit struct {
 // Manifest is a release's one declaration. Its release digest is Identity, a
 // derivation the manifest never stores beside itself.
 type Manifest struct {
-	Package      string                  `json:"package"`
-	Version      string                  `json:"version"`
-	Artifacts    []Artifact              `json:"artifacts"`
-	Contracts    []framehost.ContractRef `json:"contracts,omitempty"`
-	Units        []Unit                  `json:"units"`
-	Dependencies []Dependency            `json:"dependencies,omitempty"`
+	Package             string                  `json:"package"`
+	Version             string                  `json:"version"`
+	Artifacts           []Artifact              `json:"artifacts"`
+	AdditionalContracts []framehost.ContractRef `json:"additionalContracts,omitempty"`
+	Units               []Unit                  `json:"units"`
+	Dependencies        []Dependency            `json:"dependencies,omitempty"`
 }
 
 func (m Manifest) Unit(id framehost.UnitID) (Unit, bool) {
@@ -159,10 +159,7 @@ func (m Manifest) Validate() error {
 	if err != nil {
 		return err
 	}
-	contracts, err := indexContracts(m.Contracts)
-	if err != nil {
-		return err
-	}
+	contracts := make(releaseContracts)
 	units := make(map[framehost.UnitID]bool, len(m.Units))
 	for _, unit := range m.Units {
 		if units[unit.ID] {
@@ -172,6 +169,15 @@ func (m Manifest) Validate() error {
 			return fmt.Errorf("unit %q: %w", unit.ID, err)
 		}
 		units[unit.ID] = true
+	}
+	for _, ref := range m.AdditionalContracts {
+		if err := ref.Validate(); err != nil {
+			return errors.Join(frame.ErrInvalid, err)
+		}
+		if _, exists := contracts[ref.Key()]; exists {
+			return fmt.Errorf("%w: additional contract %s is already declared", frame.ErrInvalid, ref)
+		}
+		contracts[ref.Key()] = ref
 	}
 	return nil
 }
@@ -191,24 +197,15 @@ func indexArtifacts(declared []Artifact) (map[string]Artifact, error) {
 	return artifacts, nil
 }
 
-func indexContracts(declared []framehost.ContractRef) (map[framehost.ContractRef]struct{}, error) {
-	contracts := map[framehost.ContractRef]struct{}{}
-	nominal := map[framehost.ContractKey]framehost.ContractRef{}
-	for _, contract := range declared {
-		if err := contract.Validate(); err != nil {
-			return nil, errors.Join(frame.ErrInvalid, err)
-		}
-		if _, ok := contracts[contract]; ok {
-			return nil, fmt.Errorf("%w: duplicate contract %q", frame.ErrInvalid, contract.Name)
-		}
-		key := contract.Key()
-		if prior, ok := nominal[key]; ok && prior != contract {
-			return nil, fmt.Errorf("%w: conflicting contract version %q", frame.ErrInvalid, contract.Name)
-		}
-		nominal[key] = contract
-		contracts[contract] = struct{}{}
+type releaseContracts map[framehost.ContractKey]framehost.ContractRef
+
+func (c releaseContracts) reference(ref framehost.ContractRef) error {
+	key := ref.Key()
+	if prior, ok := c[key]; ok && prior != ref {
+		return fmt.Errorf("%w: conflicting contract version %s", frame.ErrInvalid, ref)
 	}
-	return contracts, nil
+	c[key] = ref
+	return nil
 }
 
 // Declaration is the Host declaration of this unit; the Host owns the
@@ -224,7 +221,7 @@ func (u Unit) Declaration() framehost.UnitDeclaration {
 	return d
 }
 
-func (u Unit) validate(contracts map[framehost.ContractRef]struct{}, artifacts map[string]Artifact) error {
+func (u Unit) validate(contracts releaseContracts, artifacts map[string]Artifact) error {
 	if err := u.Declaration().Validate(); err != nil {
 		return errors.Join(frame.ErrInvalid, err)
 	}
@@ -253,17 +250,15 @@ func (u Unit) validate(contracts map[framehost.ContractRef]struct{}, artifacts m
 	return err
 }
 
-// validateContracts requires every slot and export to name a contract the
-// manifest itself publishes.
-func (u Unit) validateContracts(contracts map[framehost.ContractRef]struct{}) error {
+func (u Unit) validateContracts(contracts releaseContracts) error {
 	for _, imported := range u.Imports {
-		if _, exists := contracts[imported.Contract]; !exists {
-			return fmt.Errorf("%w: import slot %q names an undeclared contract", frame.ErrInvalid, imported.Slot)
+		if err := contracts.reference(imported.Contract); err != nil {
+			return err
 		}
 	}
 	for _, export := range u.Exports {
-		if _, exists := contracts[export.Contract]; !exists {
-			return fmt.Errorf("%w: export %q names an undeclared contract", frame.ErrInvalid, export.Name)
+		if err := contracts.reference(export.Contract); err != nil {
+			return err
 		}
 		if export.Metadata != (framevalue.JSON{}) && export.Contract.Kind != framehost.PointKind {
 			return fmt.Errorf("%w: export %q metadata requires a point", frame.ErrInvalid, export.Name)

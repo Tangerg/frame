@@ -75,7 +75,6 @@ func TestStaticPointPublishesItsArchivedExportMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	source, manifest, _, _ := packageFixture(t)
-	manifest.Contracts = []framehost.ContractRef{point.Ref()}
 	manifest.Units[0].Exports = []Export{{ExportDeclaration: framehost.ExportDeclaration{Name: "theme", Contract: point.Ref()}, Metadata: metadata}}
 	var archive bytes.Buffer
 	if _, err := Build(ctx, source, manifest, &archive); err != nil {

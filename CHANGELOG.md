@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking for package authors.** The unit's imports and exports now carry
+  the published contract references. Replace the manifest's `contracts` field
+  with `additionalContracts` only for separately attested references absent
+  from every unit. Rebuild and approve archives that used the old field.
+
 - **Breaking for Go hosts and drivers.** Execution attempts are Host vocabulary:
   use `host.Attempt`, `host.NewAttempt`, `host.ExitProof`, `host.AttemptRecord`,
   `host.AttemptState` and `host.MaxExitEvidenceBytes` instead of the `sqlite`

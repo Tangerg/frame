@@ -40,7 +40,16 @@ The manifest contains independent Units with typed process variants, browser mod
 entries and their module imports, static resources and contract references.
 One release may contain all three. Pure resources need no methods or process. A
 release import does not invent an InstallationID; the Host later supplies exact
-providers in a BindingSnapshot. Every exported and imported contract must be listed.
+providers in a BindingSnapshot. Each import and export declares its exact contract.
+Across the release, every use of a nominal kind, name and version must agree on
+the mode and digest. A publisher can attest an otherwise unreferenced contract,
+such as a Point's underlying service, in `additionalContracts`.
+
+To migrate a source manifest, remove the old top-level `contracts`. Move only
+entries absent from every unit's imports and exports to `additionalContracts`.
+Rebuild the archive, verify the new digest, update dependent release pins and
+obtain publisher approval and signatures for the rebuilt artifact.
+
 Native objects cannot be declared as process imports or exports.
 
 A Point export owns its optional `metadata` JSON value next to its `name` and

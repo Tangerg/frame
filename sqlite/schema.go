@@ -14,8 +14,6 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-// A database whose schema shape differs from the declared one is never
-// migrated in place, for the framework's own tables or an application's.
 var errIncompatibleSchema = errors.New("sqlite: incompatible database schema; open a fresh data directory")
 
 const (

@@ -310,8 +310,6 @@ func (b *Bridge) fenceLocked(entry *browserExecution) {
 	}
 }
 
-// pollWaitLimit is how long a waiting Poll may hold its HTTP request before it
-// returns an empty projection.
 const pollWaitLimit = 15 * time.Second
 
 // Poll reads a complete pending projection. A waiting reader holds no bridge

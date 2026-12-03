@@ -35,16 +35,12 @@ def run(arguments, directory: Path, environment: dict) -> None:
     subprocess.run([str(value) for value in arguments], cwd=directory, env=environment, check=True)
 
 
-def build_wheel(root: Path, directory: Path, environment: dict) -> Path:
-    build = directory / "build-env"
-    venv.create(build, with_pip=True, symlinks=True)
-    builder = build / "bin/python"
-    run([builder, "-m", "pip", "install", "setuptools==84.2.1", "wheel==0.48.0"], directory, environment)
+def build_wheel(python: Path, root: Path, directory: Path, environment: dict) -> Path:
     source = directory / "source"
     shutil.copytree(root / "python/frame", source,
                     ignore=shutil.ignore_patterns("__pycache__", "*.egg-info", "build", "dist"))
     wheels = directory / "candidate"
-    run([builder, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation", "--wheel-dir", wheels, source], directory, environment)
+    run([python, "-m", "pip", "wheel", "--no-deps", "--wheel-dir", wheels, source], directory, environment)
     wheel, = wheels.glob("*.whl")
     return wheel
 
@@ -68,14 +64,14 @@ def main() -> None:
     environment.update(PYTHONNOUSERSITE="1", PYTHONDONTWRITEBYTECODE="1", GOWORK="off")
     with tempfile.TemporaryDirectory(prefix="frame-python-consumer-") as temporary:
         directory = Path(temporary)
-        if args.wheel is None:
-            wheel = build_wheel(root, directory, environment)
-        else:
-            wheel = directory / args.wheel.name
-            shutil.copyfile(args.wheel, wheel)
         consumer = directory / "consumer-env"
         venv.create(consumer, with_pip=True, symlinks=True)
         python = consumer / "bin/python"
+        if args.wheel is None:
+            wheel = build_wheel(python, root, directory, environment)
+        else:
+            wheel = directory / args.wheel.name
+            shutil.copyfile(args.wheel, wheel)
         wheels = directory / "wheels"
         print(f"Python wheel: {wheel.name}; sha256={hashlib.sha256(wheel.read_bytes()).hexdigest()}", flush=True)
         run([python, "-m", "pip", "wheel", "--wheel-dir", wheels, wheel], directory, environment)

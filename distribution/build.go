@@ -55,6 +55,9 @@ func Capture(ctx context.Context, source string, manifest Manifest, limits Limit
 	if err != nil {
 		return Package{}, err
 	}
+	if err := frame.ContextError(ctx); err != nil {
+		return Package{}, err
+	}
 	input, err := os.OpenRoot(source)
 	if err != nil {
 		return Package{}, err

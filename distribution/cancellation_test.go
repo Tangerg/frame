@@ -31,6 +31,10 @@ func TestDistributionCancellationPreservesCategoryAndCause(t *testing.T) {
 				run  func() error
 			}{
 				{"bounded read", func() error { _, err := readBounded(ctx, strings.NewReader("kept"), 4); return err }},
+				{"manifest-only capture", func() error {
+					_, err := Capture(ctx, source, Manifest{Package: "metadata", Version: "1"}, Limits{})
+					return err
+				}},
 				{"build", func() error { _, err := Build(ctx, source, manifest, io.Discard); return err }},
 				{"directory import", func() error { _, err := store.ImportDirectory(ctx, source, nil); return err }},
 				{"cache inspection", func() error { _, err := store.Inspect(ctx, release.Digest); return err }},

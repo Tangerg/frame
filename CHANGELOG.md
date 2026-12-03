@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking for package authors.** Put Point metadata on the matching
+  `units[].exports[]` entry. Go authors use `distribution.Export` with a Host
+  export declaration and an optional `value.JSON`. Rebuild packages that used
+  the former contribution array before installing them with this version.
+
 - **Breaking for browser control clients.** Control version 2 sends one
   `{object, metadataJson?}` entry per prepared export in `ReadyReport.objects`.
   A Point supplies its JSON metadata, including `"null"` for a null value.

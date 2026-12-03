@@ -298,7 +298,7 @@ func installHTTP(t *testing.T, ctx context.Context, protocol HTTPProtocol, capab
 	_, err = distribution.Build(ctx, t.TempDir(), distribution.Manifest{Package: "mcp", Version: "1",
 		Contracts: []framehost.ContractRef{contract.Ref()},
 		Units: []distribution.Unit{{ID: unit, Profile: protocol.httpProfile(),
-			Exports: []framehost.ExportDeclaration{{Name: export, Contract: contract.Ref()}}}},
+			Exports: []distribution.Export{{ExportDeclaration: framehost.ExportDeclaration{Name: export, Contract: contract.Ref()}}}}},
 	}, &archive)
 	if err != nil {
 		t.Fatal(err)

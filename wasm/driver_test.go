@@ -209,7 +209,7 @@ func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor 
 		Artifacts: []distribution.Artifact{{Path: guestEntry, Digest: value.Hash(module), Size: int64(len(module))}},
 		Units: []distribution.Unit{{
 			ID: unitID, Profile: driver.Profile(), Module: &distribution.Module{Entry: guestEntry},
-			Exports: []framehost.ExportDeclaration{{Name: exportName, Contract: contract.Ref()}},
+			Exports: []distribution.Export{{ExportDeclaration: framehost.ExportDeclaration{Name: exportName, Contract: contract.Ref()}}},
 		}},
 	}, &archive)
 	if err != nil {

@@ -171,7 +171,7 @@ func TestBuildDeterministicAndResourceNeedsNoMethods(t *testing.T) {
 func TestBuildReturnsTheDetachedManifestItArchived(t *testing.T) {
 	directory, manifest, _, _ := packageFixture(t)
 	manifest.Contracts = []framehost.ContractRef{}
-	manifest.Units[0].Exports = []framehost.ExportDeclaration{}
+	manifest.Units[0].Exports = []Export{}
 	var out bytes.Buffer
 	built, err := Build(t.Context(), directory, manifest, &out)
 	if err != nil {

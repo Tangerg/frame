@@ -71,8 +71,8 @@ func buildPreview(ctx context.Context, store distribution.Store, contracts Contr
 		Artifacts: []distribution.Artifact{{Path: previewModulePath}, {Path: themeResourcePath}},
 		Contracts: []framehost.ContractRef{contracts.Previews.Ref(), contracts.Theme.Ref()},
 		Units: []distribution.Unit{
-			{ID: previewUnitID, Profile: framehost.BrowserJS, Exports: []framehost.ExportDeclaration{{Name: previewExportName, Contract: contracts.Previews.Ref()}}, Module: &distribution.Module{Entry: previewModulePath}},
-			{ID: themeUnitID, Profile: framehost.StaticResource, Exports: []framehost.ExportDeclaration{{Name: themeExportName, Contract: contracts.Theme.Ref()}}, Resources: []string{themeResourcePath}},
+			{ID: previewUnitID, Profile: framehost.BrowserJS, Exports: []distribution.Export{{ExportDeclaration: framehost.ExportDeclaration{Name: previewExportName, Contract: contracts.Previews.Ref()}}}, Module: &distribution.Module{Entry: previewModulePath}},
+			{ID: themeUnitID, Profile: framehost.StaticResource, Exports: []distribution.Export{{ExportDeclaration: framehost.ExportDeclaration{Name: themeExportName, Contract: contracts.Theme.Ref()}}}, Resources: []string{themeResourcePath}},
 		},
 	}
 	var archive bytes.Buffer
@@ -97,7 +97,7 @@ func previewDefinition(release distribution.Release) (*framehost.Plugin, error) 
 		if len(unit.Imports) != 0 {
 			return nil, errors.New("document: built-in preview has no imports")
 		}
-		units = append(units, framehost.Unit{Declaration: framehost.UnitDeclaration{ID: unit.ID, Profile: unit.Profile, Exports: unit.Exports}})
+		units = append(units, framehost.Unit{Declaration: unit.Declaration()})
 	}
 	return framehost.Define(framehost.Definition{Revision: release.Digest, Units: units})
 }

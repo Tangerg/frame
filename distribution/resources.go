@@ -54,26 +54,17 @@ func (d ResourceDriver) Prepare(ctx context.Context, setup framehost.Setup) ([]f
 	declaration := setup.Unit()
 	manifest := lease.Snapshot().Manifest
 	declared, found := manifest.Unit(declaration.ID)
-	if !found || declared.Profile != framehost.StaticResource || len(declaration.Imports) != 0 || !slices.Equal(declared.Exports, declaration.Exports) {
+	if !found || declared.Profile != framehost.StaticResource || len(declaration.Imports) != 0 || !slices.Equal(declared.Declaration().Exports, declaration.Exports) {
 		return nil, frame.ErrContractMismatch
 	}
 	resources := &Resources{lease: lease, files: slices.Clone(declared.Resources)}
 	values := make([]framehost.ExportValue, 0, len(declaration.Exports))
-	for _, export := range declaration.Exports {
-		metadata, err := manifest.contributionMetadata(declaration.ID, export.Name)
-		if err != nil {
-			return nil, err
+	for _, export := range declared.Exports {
+		var metadata any
+		if export.Metadata != (framevalue.JSON{}) {
+			metadata = export.Metadata
 		}
 		values = append(values, framehost.ExportValue{Name: export.Name, Contract: export.Contract, Metadata: metadata, Value: resources})
 	}
 	return values, nil
-}
-
-func (m Manifest) contributionMetadata(unit framehost.UnitID, export string) (any, error) {
-	for _, contribution := range m.Contributions {
-		if contribution.Unit == unit && contribution.Export == export {
-			return framevalue.ParseJSON(contribution.Metadata)
-		}
-	}
-	return nil, nil
 }

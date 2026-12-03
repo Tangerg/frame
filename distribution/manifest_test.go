@@ -14,7 +14,15 @@ func TestContractRoleIsPartOfNominalIdentity(t *testing.T) {
 	service := framehost.ContractRef{Name: "example/report", Version: "1", Digest: value.Hash([]byte("service")), Kind: framehost.ServiceKind, Mode: framehost.PortableMode}
 	point := service
 	point.Kind, point.Digest = framehost.PointKind, value.Hash([]byte("point"))
-	manifest := Manifest{Package: "example.report", Version: "1", Contracts: []framehost.ContractRef{service, point}, Units: []Unit{{ID: "report", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "report", Contract: point}}}}, Contributions: []Contribution{{Unit: "report", Export: "report", Point: point, Key: "report"}}}
+	metadata, err := value.EncodeJSON("report")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := Manifest{Package: "example.report", Version: "1", Contracts: []framehost.ContractRef{service, point},
+		Units: []Unit{{ID: "report", Profile: framehost.NativeGo, Exports: []Export{{
+			ExportDeclaration: framehost.ExportDeclaration{Name: "report", Contract: point}, Metadata: metadata,
+		}}}},
+	}
 	if err := manifest.Validate(); err != nil {
 		t.Fatalf("service and consuming point cannot share their nominal name: %v", err)
 	}
@@ -31,9 +39,17 @@ func TestContractRoleIsPartOfNominalIdentity(t *testing.T) {
 	}
 }
 
-func TestExplicitNullContributionMetadataSurvivesAuthorEncoding(t *testing.T) {
+func TestExplicitNullPointMetadataSurvivesAuthorEncoding(t *testing.T) {
 	point := framehost.ContractRef{Name: "example/actions", Version: "1", Digest: value.Hash([]byte("point")), Kind: framehost.PointKind, Mode: framehost.PortableMode}
-	manifest := Manifest{Package: "example.actions", Version: "1", Artifacts: []Artifact{}, Contracts: []framehost.ContractRef{point}, Units: []Unit{{ID: "actions", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "action", Contract: point}}}}, Contributions: []Contribution{{Unit: "actions", Export: "action", Point: point, Key: "action", Metadata: []byte("null")}}}
+	metadata, err := value.ParseJSON([]byte(value.Null))
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := Manifest{Package: "example.actions", Version: "1", Artifacts: []Artifact{}, Contracts: []framehost.ContractRef{point},
+		Units: []Unit{{ID: "actions", Profile: framehost.NativeGo, Exports: []Export{{
+			ExportDeclaration: framehost.ExportDeclaration{Name: "action", Contract: point}, Metadata: metadata,
+		}}}},
+	}
 	original, err := manifest.Identity()
 	if err != nil {
 		t.Fatal(err)
@@ -47,8 +63,13 @@ func TestExplicitNullContributionMetadataSurvivesAuthorEncoding(t *testing.T) {
 		t.Fatal(err)
 	}
 	actual, err := decoded.Manifest.Identity()
-	if err != nil || original != actual || string(decoded.Manifest.Contributions[0].Metadata) != "null" {
+	if err != nil || original != actual || decoded.Manifest.Units[0].Exports[0].Metadata != metadata {
 		t.Fatalf("the author writer changed explicit null to omission: %s, %v", encoded, err)
+	}
+	manifest.Units[0].Exports[0].Metadata = value.JSON{}
+	omitted, err := manifest.Identity()
+	if err != nil || original == omitted {
+		t.Fatalf("omitted and explicit null metadata must identify distinct releases: %v", err)
 	}
 }
 

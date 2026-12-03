@@ -38,9 +38,5 @@ func (r Release) snapshot() Release {
 	for i, u := range r.Manifest.Units {
 		r.Manifest.Units[i] = u.snapshot()
 	}
-	r.Manifest.Contributions = slices.Clone(r.Manifest.Contributions)
-	for i, c := range r.Manifest.Contributions {
-		r.Manifest.Contributions[i].Metadata = slices.Clone(c.Metadata)
-	}
 	return r
 }

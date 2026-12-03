@@ -37,11 +37,21 @@ dependency changes the release identity. The package command accepts no separate
 dependency file.
 
 The manifest contains independent Units with typed process variants, browser module
-entries and fixed imports, static resources, contract references and contributions.
+entries and their module imports, static resources and contract references.
 One release may contain all three. Pure resources need no methods or process. A
 release import does not invent an InstallationID; the Host later supplies exact
 providers in a BindingSnapshot. Every exported and imported contract must be listed.
 Native objects cannot be declared as process imports or exports.
+
+A Point export owns its optional `metadata` JSON value next to its `name` and
+`contract`. Omission and explicit JSON null have distinct release identities.
+The static resource driver publishes that value with the same export. To rebuild
+an older package with a top-level `contributions` array, match each entry to its
+unit and export and move the metadata there, preserving number spellings. The
+export name identifies the member. Give genuinely distinct members distinct
+exports before rebuilding. Remove the old array, run `frame package` and
+`frame verify`, then approve and sign the rebuilt release as required by the
+application. Keep original signed archives with their original pins.
 
 ## Sources and validation
 

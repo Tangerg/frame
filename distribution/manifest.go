@@ -3,7 +3,6 @@
 package distribution
 
 import (
-	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -60,35 +59,32 @@ type Module struct {
 	Imports []ModuleImport `json:"imports,omitempty"`
 }
 
+// Export attaches optional Point metadata to the unit export that owns it.
+type Export struct {
+	framehost.ExportDeclaration
+	Metadata framevalue.JSON `json:"metadata,omitzero"`
+}
+
 type Unit struct {
 	ID                    framehost.UnitID              `json:"id"`
 	Profile               framehost.Profile             `json:"profile"`
 	Imports               []framehost.ImportDeclaration `json:"imports,omitempty"`
-	Exports               []framehost.ExportDeclaration `json:"exports,omitempty"`
+	Exports               []Export                      `json:"exports,omitempty"`
 	Variants              []Variant                     `json:"variants,omitempty"`
 	Module                *Module                       `json:"module,omitempty"`
 	Resources             []string                      `json:"resources,omitempty"`
 	RequestedCapabilities []string                      `json:"requestedCapabilities,omitempty"`
 }
 
-type Contribution struct {
-	Unit     framehost.UnitID      `json:"unit"`
-	Export   string                `json:"export"`
-	Point    framehost.ContractRef `json:"point"`
-	Key      string                `json:"key"`
-	Metadata jsontext.Value        `json:"metadata,omitzero"`
-}
-
 // Manifest is a release's one declaration. Its release digest is Identity, a
 // derivation the manifest never stores beside itself.
 type Manifest struct {
-	Package       string                  `json:"package"`
-	Version       string                  `json:"version"`
-	Artifacts     []Artifact              `json:"artifacts"`
-	Contracts     []framehost.ContractRef `json:"contracts,omitempty"`
-	Units         []Unit                  `json:"units"`
-	Contributions []Contribution          `json:"contributions,omitempty"`
-	Dependencies  []Dependency            `json:"dependencies,omitempty"`
+	Package      string                  `json:"package"`
+	Version      string                  `json:"version"`
+	Artifacts    []Artifact              `json:"artifacts"`
+	Contracts    []framehost.ContractRef `json:"contracts,omitempty"`
+	Units        []Unit                  `json:"units"`
+	Dependencies []Dependency            `json:"dependencies,omitempty"`
 }
 
 func (m Manifest) Unit(id framehost.UnitID) (Unit, bool) {
@@ -167,17 +163,17 @@ func (m Manifest) Validate() error {
 	if err != nil {
 		return err
 	}
-	units := make(map[framehost.UnitID]Unit, len(m.Units))
+	units := make(map[framehost.UnitID]bool, len(m.Units))
 	for _, unit := range m.Units {
-		if _, exists := units[unit.ID]; exists {
+		if units[unit.ID] {
 			return fmt.Errorf("%w: duplicate unit %q", frame.ErrInvalid, unit.ID)
 		}
 		if err := unit.validate(contracts, artifacts); err != nil {
 			return fmt.Errorf("unit %q: %w", unit.ID, err)
 		}
-		units[unit.ID] = unit
+		units[unit.ID] = true
 	}
-	return validateContributions(m.Contributions, units, contracts)
+	return nil
 }
 
 func indexArtifacts(declared []Artifact) (map[string]Artifact, error) {
@@ -218,7 +214,14 @@ func indexContracts(declared []framehost.ContractRef) (map[framehost.ContractRef
 // Declaration is the Host declaration of this unit; the Host owns the
 // validity of its identity, slots and exports.
 func (u Unit) Declaration() framehost.UnitDeclaration {
-	return framehost.UnitDeclaration{ID: u.ID, Profile: u.Profile, Imports: slices.Clone(u.Imports), Exports: slices.Clone(u.Exports)}
+	d := framehost.UnitDeclaration{ID: u.ID, Profile: u.Profile, Imports: slices.Clone(u.Imports)}
+	if u.Exports != nil {
+		d.Exports = make([]framehost.ExportDeclaration, len(u.Exports))
+		for i, export := range u.Exports {
+			d.Exports[i] = export.ExportDeclaration
+		}
+	}
+	return d
 }
 
 func (u Unit) validate(contracts map[framehost.ContractRef]struct{}, artifacts map[string]Artifact) error {
@@ -261,6 +264,9 @@ func (u Unit) validateContracts(contracts map[framehost.ContractRef]struct{}) er
 	for _, export := range u.Exports {
 		if _, exists := contracts[export.Contract]; !exists {
 			return fmt.Errorf("%w: export %q names an undeclared contract", frame.ErrInvalid, export.Name)
+		}
+		if export.Metadata != (framevalue.JSON{}) && export.Contract.Kind != framehost.PointKind {
+			return fmt.Errorf("%w: export %q metadata requires a point", frame.ErrInvalid, export.Name)
 		}
 	}
 	return nil
@@ -348,51 +354,6 @@ func (u Unit) profileShape() (bool, error) {
 		return false, nil
 	}
 	return true, nil
-}
-
-func validateContributions(declared []Contribution, units map[framehost.UnitID]Unit, contracts map[framehost.ContractRef]struct{}) error {
-	type contributionKey struct {
-		unit       framehost.UnitID
-		point, key string
-	}
-	keys := map[contributionKey]struct{}{}
-	type resourceSlot struct {
-		unit   framehost.UnitID
-		export string
-	}
-	resourceExports := map[resourceSlot]bool{}
-	for _, contribution := range declared {
-		unit, ok := units[contribution.Unit]
-		if !ok || !frame.ValidName(contribution.Key) || !frame.ValidName(contribution.Export) {
-			return fmt.Errorf("%w: contribution %q of unit %q", frame.ErrInvalid, contribution.Key, contribution.Unit)
-		}
-		if _, ok := contracts[contribution.Point]; !ok || contribution.Point.Kind != framehost.PointKind {
-			return fmt.Errorf("%w: contribution %q point", frame.ErrInvalid, contribution.Key)
-		}
-		if !slices.ContainsFunc(unit.Exports, func(export framehost.ExportDeclaration) bool {
-			return export.Name == contribution.Export && export.Contract == contribution.Point
-		}) {
-			return fmt.Errorf("%w: contribution %q export %q", frame.ErrInvalid, contribution.Key, contribution.Export)
-		}
-		if unit.Profile == framehost.StaticResource {
-			slot := resourceSlot{unit.ID, contribution.Export}
-			if len(contribution.Metadata) == 0 || resourceExports[slot] {
-				return fmt.Errorf("%w: static resource contribution %q requires one metadata value", frame.ErrInvalid, contribution.Export)
-			}
-			resourceExports[slot] = true
-		}
-		key := contributionKey{contribution.Unit, contribution.Point.Name, contribution.Key}
-		if _, ok := keys[key]; ok {
-			return fmt.Errorf("%w: duplicate contribution %q", frame.ErrInvalid, contribution.Key)
-		}
-		keys[key] = struct{}{}
-		if len(contribution.Metadata) != 0 {
-			if _, err := framevalue.ParseJSON(contribution.Metadata); err != nil {
-				return errors.Join(frame.ErrInvalid, err)
-			}
-		}
-	}
-	return nil
 }
 
 // Canonical preserves all declaration order. Artifact order is a set and is

@@ -2656,5 +2656,43 @@
         "valid": false
       }
     ]
+  },
+  {
+    "admitted": false,
+    "digest": "d89ca1d229cb757f2168c61f9b033c28097dd72656109faba4a4d8a20d6811f3",
+    "name": "unreferenced definitions still declare schemas",
+    "schema": {
+      "type": "string",
+      "$defs": {
+        "unused": {
+          "type": "business"
+        }
+      }
+    },
+    "values": []
+  },
+  {
+    "admitted": true,
+    "digest": "a06437f11968b99957530a9e5967df14e11f2c22cec7ee1910bd6f675731eb74",
+    "name": "schema keywords inside a constant are application data",
+    "schema": {
+      "const": {
+        "type": "business",
+        "$ref": "invoice"
+      }
+    },
+    "values": [
+      {
+        "value": {
+          "type": "business",
+          "$ref": "invoice"
+        },
+        "valid": true
+      },
+      {
+        "value": {},
+        "valid": false
+      }
+    ]
   }
 ]

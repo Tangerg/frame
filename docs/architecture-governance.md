@@ -790,6 +790,16 @@ complete dialect. This removes the profile field from both the admission graph
 and the generator's reference scope, along with a scope-only constructor.
 Mutating an exported profile cannot change the next profile or schema verdict.
 
+### A58. Admit Node schema keywords on the resolved graph
+
+The Node SDK indexes schema positions to resolve references and bound the
+engine's work before compilation. Keyword admission now consumes those
+indexed nodes directly. The previous second recursive traversal rediscovered
+every child and repeated object, boolean and enum checks. The index includes
+unreferenced definitions and excludes application values in annotations and
+constants. The Go, Node and installed Python SDK suites exercise those two
+boundaries using the same corpus.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -1029,6 +1039,7 @@ migration at this baseline.
 | A55 | Complete | Migrate both SDK callback suites to one test fixture while retaining their consumer-specific assertions. Compare packed SDKs and rerun both suites. |
 | A56 | Complete | Remove repeated nested method admission and check raw and aggregate budgets through both public constructors. |
 | A57 | Complete | Replace private full-profile copies with keyword lookup and exercise mutation isolation and the shared dialect corpus. |
+| A58 | Complete | Delete the second recursive schema walk and qualify both schema positions and literal data across languages. |
 
 ## Verification log
 

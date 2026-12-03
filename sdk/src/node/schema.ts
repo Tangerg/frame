@@ -160,11 +160,6 @@ function admitChoiceConstraints(key: string, field: unknown): void {
       new Set(field).size !== field.length)
   )
     throw new Error("plugin: schema required members are invalid");
-  if (
-    keywords[key]!.value === "enum" &&
-    (!Array.isArray(field) || field.length === 0)
-  )
-    throw new Error("plugin: schema enum is invalid");
   if (keywords[key]!.value === "types") {
     const types = Array.isArray(field) ? field : [field];
     if (
@@ -199,10 +194,10 @@ function admitAnnotations(
   }
 }
 
-function admitSchema(value: unknown, patterns: Map<string, RegExp>): void {
-  if (typeof value === "boolean") return;
-  if (!schemaObject(value))
-    throw new Error("plugin: schema must be an object or boolean");
+function admitSchemaKeywords(
+  value: RecordValue,
+  patterns: Map<string, RegExp>,
+): void {
   for (const [key, field] of Object.entries(value)) {
     if (!Object.hasOwn(keywords, key))
       throw new Error(`plugin: unsupported schema keyword ${key}`);
@@ -210,8 +205,6 @@ function admitSchema(value: unknown, patterns: Map<string, RegExp>): void {
       for (const name of Object.keys(field as RecordValue))
         patterns.set(name, compilePattern(name));
     }
-    for (const child of subschemas(key, field))
-      admitSchema(child.value, patterns);
     admitNumericConstraints(value, key, field);
     admitChoiceConstraints(key, field);
     admitAnnotations(key, field, patterns);
@@ -358,7 +351,7 @@ export function compileSchema(source: unknown): (value: unknown) => unknown {
 }
 
 interface SchemaNode {
-  schema: unknown;
+  schema: boolean | RecordValue;
   same: number[];
   descend: number[];
   local: number;
@@ -379,10 +372,11 @@ class SchemaGraph {
   constructor(document: unknown) {
     const nodes = schemaNodes(document);
     this.#budget = schemaWork(nodes);
-    admitSchema(document, this.#patterns);
     for (const node of nodes) {
+      const schema = node.schema;
+      if (typeof schema === "boolean") continue;
+      admitSchemaKeywords(schema, this.#patterns);
       if (node.reference === undefined) continue;
-      const schema = node.schema as RecordValue;
       delete schema.$ref;
       schema.allOf = [
         ...((schema.allOf as unknown[] | undefined) ?? []),
@@ -439,6 +433,8 @@ function schemaNodes(document: unknown): SchemaNode[] {
   const paths = new Map<string, number>();
   const references: { source: number; path: string }[] = [];
   function visit(value: unknown, path: string): number {
+    if (typeof value !== "boolean" && !schemaObject(value))
+      throw new Error("portable: schema must be an object or boolean");
     const index = nodes.length;
     const node: SchemaNode = {
       schema: value,
@@ -450,8 +446,6 @@ function schemaNodes(document: unknown): SchemaNode[] {
     nodes.push(node);
     paths.set(path, index);
     if (typeof value === "boolean") return index;
-    if (!schemaObject(value))
-      throw new Error("portable: schema must be an object or boolean");
     for (const [key, field] of Object.entries(value)) {
       if (key === "$ref") {
         references.push({

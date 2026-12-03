@@ -10,8 +10,9 @@ const output = outputDirectory
   ? resolve(outputDirectory)
   : join(directory, "dist");
 await mkdir(output, { recursive: true });
+const moduleEntry = "plugin.mjs";
 for (const [entry, file] of [
-  ["plugins.ts", "plugin.mjs"],
+  ["plugins.ts", moduleEntry],
   ["client.ts", "client.mjs"],
 ]) {
   await build({
@@ -30,23 +31,25 @@ for (const [entry, file] of [
     },
   });
 }
-const { units } = await import(pathToFileURL(join(output, "plugin.mjs")).href);
+const { units } = await import(pathToFileURL(join(output, moduleEntry)).href);
 const { name, version } = JSON.parse(
   await readFile(join(directory, "package.json"), "utf8"),
 );
 const manifest = {
   package: name,
   version,
-  artifacts: [{ path: "plugin.mjs" }],
+  artifacts: [{ path: moduleEntry }],
   units: units.map((unit) => ({
     id: unit.id,
     profile: "browser-js",
-    module: { entry: "plugin.mjs" },
-    imports: Object.entries(unit.imports).map(([slot, contract]) => ({
-      slot,
-      contract: "contract" in contract ? contract.contract.ref : contract.ref,
-      optional: "optional" in contract && contract.optional,
-    })),
+    module: { entry: moduleEntry },
+    imports: Object.entries(unit.imports).map(
+      ([slot, { contract, optional }]) => ({
+        slot,
+        contract: contract.ref,
+        optional,
+      }),
+    ),
     exports: Object.entries(unit.exports).map(([name, contract]) => ({
       name,
       contract: contract.ref,

@@ -40,7 +40,7 @@ export interface Setup<R extends Imports> {
   readonly lifetime: Lifetime;
 }
 
-export interface Unit<
+export interface UnitDefinition<
   R extends Imports = Imports,
   P extends Exports = Exports,
 > {
@@ -50,8 +50,20 @@ export interface Unit<
   setup(context: Setup<R>): Awaitable<Exported<P>>;
 }
 
+type CapturedSlot<T> =
+  T extends Optional<infer C>
+    ? Optional<C>
+    : { readonly contract: T; readonly optional: false };
+
+export interface Unit<
+  R extends Imports = Imports,
+  P extends Exports = Exports,
+> extends Omit<UnitDefinition<R, P>, "imports"> {
+  readonly imports: { readonly [K in keyof R]: CapturedSlot<R[K]> };
+}
+
 export function defineUnit<const R extends Imports, const P extends Exports>(
-  definition: Unit<R, P>,
+  definition: UnitDefinition<R, P>,
 ): Unit<R, P> {
   const id = definition.id;
   const declaredImports = { ...definition.imports };
@@ -60,12 +72,13 @@ export function defineUnit<const R extends Imports, const P extends Exports>(
   identity(id, "unit id");
   if (typeof setup !== "function")
     throw new TypeError("unit setup must be a function");
-  const imports: Record<string, Service<unknown> | Optional<Service<unknown>>> =
-    Object.create(null);
+  const imports: Record<string, CapturedSlot<Imports[string]>> = Object.create(
+    null,
+  );
   for (const [name, declared] of Object.entries(declaredImports)) {
     identity(name, "unit slot");
     if (declared instanceof Service) {
-      imports[name] = declared;
+      imports[name] = Object.freeze({ contract: declared, optional: false });
       continue;
     }
     const contract = declared.contract;
@@ -85,7 +98,7 @@ export function defineUnit<const R extends Imports, const P extends Exports>(
   }
   return Object.freeze({
     id,
-    imports: Object.freeze(imports) as R,
+    imports: Object.freeze(imports) as Unit<R, P>["imports"],
     exports,
     setup: setup.bind(definition),
   });

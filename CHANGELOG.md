@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking for browser Unit consumers.** Read each captured import as
+  `unit.imports[slot].contract` and `unit.imports[slot].optional`.
+  Authors still pass a bare service or `optional(service)` to `defineUnit`.
+  Rebuild browser plugins and their Host clients together.
+
 - **Breaking for Node process authors.** Pass the Unit definition directly to
   `serve({ id, imports, exports, setup })`. The session captures the original
   setup receiver and normalizes required, optional and collection imports once.

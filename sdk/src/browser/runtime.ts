@@ -7,6 +7,7 @@ import {
   sameContract,
   type Awaitable,
   type CloseOutcome,
+  type Imports,
   type Setup,
   type Unit,
 } from "../index.js";
@@ -271,7 +272,7 @@ export class Runtime {
     live();
     entry.verifyDefinition(definition);
     const imports = await this.#bindImports(unit, definition, owner, live);
-    const context: Setup<typeof definition.imports> = Object.freeze({
+    const context: Setup<Imports> = Object.freeze({
       imports: Object.freeze(imports),
       configuration: parseJSON(unit.configurationJson),
       lifetime: owner,
@@ -306,14 +307,19 @@ export class Runtime {
           "contract_mismatch",
           "module is missing an approved import slot",
         );
-      const token = "contract" in declared ? declared.contract : declared;
-      if (!sameContract(token.ref, binding.contract))
+      const { contract, optional } = declared;
+      const ref = contract?.ref;
+      if (
+        !ref ||
+        typeof optional !== "boolean" ||
+        !sameContract(ref, binding.contract)
+      )
         throw new FrameError(
           "contract_mismatch",
           "import slot contract differs from the approved binding",
         );
       if (binding.kind === "absent") {
-        if (!("optional" in declared && declared.optional))
+        if (!optional)
           throw new FrameError(
             "contract_mismatch",
             "required import was approved as absent",

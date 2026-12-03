@@ -82,7 +82,7 @@ it("retains each declaration field and slot from its validated capture", () => {
   });
   expect(unit).toEqual({
     id: "captured",
-    imports: sourceImports,
+    imports: { input: { contract: service, optional: false } },
     exports: sourceExports,
     setup: expect.any(Function),
   });
@@ -95,6 +95,7 @@ it("retains each declaration field and slot from its validated capture", () => {
   expect(unit.imports).not.toBe(sourceImports);
   expect(unit.exports).not.toBe(sourceExports);
   expect(Object.isFrozen(unit.imports)).toBe(true);
+  expect(Object.isFrozen(unit.imports.input)).toBe(true);
   expect(Object.isFrozen(unit.exports)).toBe(true);
 });
 

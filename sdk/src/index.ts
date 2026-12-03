@@ -24,6 +24,7 @@ export {
 export {
   defineUnit,
   type Unit,
+  type UnitDefinition,
   type Setup,
   type Imports,
   type Exports,

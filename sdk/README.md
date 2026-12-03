@@ -12,6 +12,11 @@ Public control messages and executable response decoders are generated from
 `frame/browser` Go types. They share the original fields, omission rules, enum
 values and encoding models.
 
+`defineUnit` accepts a bare service for a required import and `optional(service)`
+for an optional one. Each import of the resulting `Unit` exposes its captured
+`contract` and boolean `optional`. Use `UnitDefinition` when typing an author's
+input declaration.
+
 ## Installation and entry points
 
 Use the Realm's acquisition queue for product-selected components and Frame's

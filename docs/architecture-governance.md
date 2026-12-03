@@ -887,6 +887,8 @@ projects one outcome at return. `Wait` may return stationary missing proof.
 `WaitReleased` continues until physical release or cancellation of the wait.
 Both keep the owner's settled result ahead of a cancelled observer and return
 a detached snapshot when the observer leaves early.
+An independent mutation made both waits return stationary missing proof. The
+release-proof test now distinguishes that mistake from observer cancellation.
 
 ### A67. Check the combined Go package graph for cycles
 

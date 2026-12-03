@@ -239,6 +239,11 @@ func TestReleaseProofRequiresTheOriginalCloseToRelease(t *testing.T) {
 	if proof, err := closing.ReleaseProof(); proof.CloseID != 0 || !errors.Is(err, frame.ErrUnconfirmedRelease) {
 		t.Fatalf("unconfirmed close issued release proof: %+v, %v", proof, err)
 	}
+	wait, cancel := context.WithCancel(ctx)
+	cancel()
+	if pending, err := closing.WaitReleased(wait); pending.ID != first.ID || pending.Released || !errors.Is(err, context.Canceled) {
+		t.Fatalf("waiting for the original proof: %+v, %v", pending, err)
+	}
 	if err := resource.ConfirmReleased(errors.New("release diagnostic")); err != nil {
 		t.Fatal(err)
 	}

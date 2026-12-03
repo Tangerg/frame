@@ -139,6 +139,11 @@ func validateConfiguredPoints(points []framehost.ContractRef) error {
 	return nil
 }
 
+var (
+	_ framehost.RealmDriver     = (*Bridge)(nil)
+	_ framehost.ExportValidator = (*Bridge)(nil)
+)
+
 func (*Bridge) Profile() framehost.Profile { return framehost.BrowserJS }
 func (*Bridge) RealmBound() bool           { return true }
 func (b *Bridge) Authority() Authority     { return b.authority }

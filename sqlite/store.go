@@ -249,6 +249,10 @@ func readSchemaShape(ctx context.Context, executor interface {
 	return framevalue.Hash(data), nil
 }
 
+// The Host detects durability by this interface; a drifted method would
+// silently demote the Store to a volatile authority.
+var _ framehost.Durable = Store{}
+
 func (s Store) ID() string {
 	if !s.Valid() {
 		return ""

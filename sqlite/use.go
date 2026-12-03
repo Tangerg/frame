@@ -12,8 +12,6 @@ import (
 	"github.com/Tangerg/frame/value"
 )
 
-var _ framehost.ExecutionProtection = Store{}
-
 func (s *storeAuthority) ApproveUse(ctx context.Context, approval framehost.UseApproval) (framehost.CommitState, error) {
 	if err := s.admission.CheckAdmitted(ctx); err != nil {
 		return framehost.NotCommitted, err

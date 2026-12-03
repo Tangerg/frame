@@ -12,8 +12,6 @@ import (
 	framehost "github.com/Tangerg/frame/host"
 )
 
-var _ framehost.InstallationStore = Store{}
-
 func (s *storeAuthority) CommitInstallation(ctx context.Context, change framehost.InstallationChange) (state framehost.CommitState, err error) {
 	if err := s.admission.CheckAdmitted(ctx); err != nil {
 		return framehost.NotCommitted, err

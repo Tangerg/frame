@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking for SQLite stores.** A Use stays protected while its proof is SQL
+  `NULL`. Settlement writes only its original Host or Realm proof. Convert a
+  backup with [the offline migration](sqlite/README.md#migrate-the-use-release-proof)
+  before opening an existing authority with this version.
+
 - **Breaking for browser control peers.** Send the original Lifetime's
   `closeId` on exit and echo it in the durable acknowledgement. A close can
   settle one scope on its execution. Drain pending proofs with the original

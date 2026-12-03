@@ -110,7 +110,7 @@ func (s *storeAuthority) RecordAttempt(ctx context.Context, attempt Attempt) (fr
 	state := framehost.NotCommitted
 	err = s.admission.Under(ctx, func() error {
 		var err error
-		state, err = recordProtection(ctx, s, attemptByID, attempt.ID, encoded, protectedRecord.attempt, func(tx Executor) error {
+		state, err = recordProtection(ctx, s, attemptByID, attempt.ID, encoded, (*protectedRecord).attempt, func(tx Executor) error {
 			return insertAttempt(ctx, tx, attempt, encoded)
 		})
 		return err
@@ -123,11 +123,11 @@ func insertAttempt(ctx context.Context, tx Executor, attempt Attempt, encoded []
 	return err
 }
 
-const attemptRecords = `SELECT id,request,request_digest,state,proof FROM frame_attempts`
+const attemptRecords = `SELECT id,request,request_digest,proof,state FROM frame_attempts`
 const attemptByID = attemptRecords + ` WHERE id=?`
 
 func (s *storeAuthority) Attempts(ctx context.Context) ([]AttemptRecord, error) {
-	return readRecords(ctx, s, attemptRecords+" ORDER BY id", protectedRecord.attempt)
+	return readRecords(ctx, s, attemptRecords+" ORDER BY id", (*protectedRecord).attempt)
 }
 func (s *storeAuthority) PendingAttempts(ctx context.Context) ([]AttemptRecord, error) {
 	records, err := s.Attempts(ctx)
@@ -137,13 +137,16 @@ func (s *storeAuthority) PendingAttempts(ctx context.Context) ([]AttemptRecord, 
 	return slices.DeleteFunc(records, func(record AttemptRecord) bool { return !record.State.pending() }), nil
 }
 func (s *storeAuthority) Attempt(ctx context.Context, id string) (AttemptRecord, error) {
-	return readRecord(ctx, s, attemptByID, protectedRecord.attempt, id)
+	return readRecord(ctx, s, attemptByID, (*protectedRecord).attempt, id)
 }
 
 // attempt decodes this row as an attempt; any inconsistency is corruption.
-func (r protectedRecord) attempt() (record AttemptRecord, err error) {
+func (r *protectedRecord) attempt(row rowScanner) (record AttemptRecord, err error) {
+	var state AttemptState
+	if err := r.scan(row, &state); err != nil {
+		return record, err
+	}
 	defer func() { err = corruptProtection(err) }()
-	state := AttemptState(r.state)
 	if err := state.validate(); err != nil {
 		return record, err
 	}
@@ -158,12 +161,12 @@ func (r protectedRecord) attempt() (record AttemptRecord, err error) {
 	}
 	record.State = state
 	if state == AttemptApproved {
-		if len(r.proof) != 0 {
+		if r.proof.Valid {
 			return record, errors.New("sqlite: approved attempt has exit proof")
 		}
 		return record, nil
 	}
-	if err := json.Unmarshal(r.proof, &record.Proof, json.RejectUnknownMembers(true)); err != nil {
+	if err := json.Unmarshal(r.proof.V, &record.Proof, json.RejectUnknownMembers(true)); err != nil {
 		return record, err
 	}
 	if !record.ExitProven() {
@@ -243,7 +246,8 @@ type attemptRelease struct {
 }
 
 func (r attemptRelease) apply(ctx context.Context, tx Executor) error {
-	row, err := readProtectionRow(ctx, tx, attemptByID, r.proof.AttemptID)
+	var row protectedRecord
+	record, err := row.attempt(tx.QueryRowContext(ctx, attemptByID, r.proof.AttemptID))
 	if errors.Is(err, sql.ErrNoRows) && r.original != nil {
 		return nil
 	}
@@ -253,10 +257,6 @@ func (r attemptRelease) apply(ctx context.Context, tx Executor) error {
 	if r.original != nil && !bytes.Equal(row.request, r.original) {
 		return ErrConflict
 	}
-	record, err := row.attempt()
-	if err != nil {
-		return err
-	}
 	if record.Attempt.Realm != r.proof.Realm {
 		return ErrConflict
 	}
@@ -264,7 +264,7 @@ func (r attemptRelease) apply(ctx context.Context, tx Executor) error {
 	if err != nil {
 		return err
 	}
-	if record.State != AttemptApproved && !bytes.Equal(row.proof, r.encoded) {
+	if record.State != AttemptApproved && !bytes.Equal(row.proof.V, r.encoded) {
 		return ErrConflict
 	}
 	if next == record.State {

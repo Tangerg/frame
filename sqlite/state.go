@@ -75,19 +75,3 @@ func (s AttemptState) afterProof(target AttemptState) (AttemptState, error) {
 	}
 	return target, nil
 }
-
-type useState string
-
-const (
-	useApproved useState = "approved"
-	useReleased useState = "released"
-)
-
-func (s useState) validate() error {
-	switch s {
-	case useApproved, useReleased:
-		return nil
-	default:
-		return errors.New("sqlite: invalid stored use state")
-	}
-}

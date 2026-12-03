@@ -3,6 +3,7 @@ package sqlite
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 
 	"github.com/Tangerg/frame"
@@ -20,14 +21,19 @@ func corruptProtection(cause error) error {
 }
 
 type protectedRecord struct {
-	id             string
-	request, proof []byte
-	state          string
+	id      string
+	request []byte
+	proof   sql.Null[[]byte]
 }
 
-func (r *protectedRecord) scan(row interface{ Scan(...any) error }) error {
+type rowScanner interface{ Scan(...any) error }
+
+type protectionDecoder[T any] func(*protectedRecord, rowScanner) (T, error)
+
+func (r *protectedRecord) scan(row rowScanner, extra ...any) error {
 	var digest string
-	if err := row.Scan(&r.id, &r.request, &digest, &r.state, &r.proof); err != nil {
+	columns := []any{&r.id, &r.request, &digest, &r.proof}
+	if err := row.Scan(append(columns, extra...)...); err != nil {
 		return err
 	}
 	if value.Hash(r.request).String() != digest {
@@ -39,17 +45,14 @@ func (r *protectedRecord) scan(row interface{ Scan(...any) error }) error {
 // recordProtection stores one protection request under its identity. A replay
 // of the identical original request confirms it; any other stored request under
 // that identity is a conflict, and a corrupt one fences the store.
-func recordProtection[T any](ctx context.Context, s *storeAuthority, query, id string, request []byte, decode func(protectedRecord) (T, error), insert func(Executor) error) (framehost.CommitState, error) {
+func recordProtection[T any](ctx context.Context, s *storeAuthority, query, id string, request []byte, decode protectionDecoder[T], insert func(Executor) error) (framehost.CommitState, error) {
 	if len(request) > s.maxRequestBytes {
 		return framehost.NotCommitted, frame.ErrCapacity
 	}
 	return s.protectionTransaction(ctx, func(tx Executor) error {
 		return recordOnce(func() (bool, error) {
-			row, err := readProtectionRow(ctx, tx, query, id)
-			if err != nil {
-				return false, err
-			}
-			if _, err := decode(row); err != nil {
+			var row protectedRecord
+			if _, err := decode(&row, tx.QueryRowContext(ctx, query, id)); err != nil {
 				return false, err
 			}
 			return bytes.Equal(row.request, request), nil
@@ -57,20 +60,12 @@ func recordProtection[T any](ctx context.Context, s *storeAuthority, query, id s
 	})
 }
 
-func readProtectionRow(ctx context.Context, tx Reader, query, id string) (protectedRecord, error) {
-	var row protectedRecord
-	err := row.scan(tx.QueryRowContext(ctx, query, id))
-	return row, err
-}
-
-func readRecord[T any](ctx context.Context, store *storeAuthority, query string, decode func(protectedRecord) (T, error), id string) (T, error) {
+func readRecord[T any](ctx context.Context, store *storeAuthority, query string, decode protectionDecoder[T], id string) (T, error) {
 	var result T
 	err := store.Read(ctx, func(tx Reader) error {
-		row, err := readProtectionRow(ctx, tx, query, id)
-		if err != nil {
-			return err
-		}
-		result, err = decode(row)
+		var row protectedRecord
+		var err error
+		result, err = decode(&row, tx.QueryRowContext(ctx, query, id))
 		return err
 	})
 	if err != nil {
@@ -80,7 +75,7 @@ func readRecord[T any](ctx context.Context, store *storeAuthority, query string,
 	return result, nil
 }
 
-func readRecords[T any](ctx context.Context, store *storeAuthority, query string, decode func(protectedRecord) (T, error), args ...any) ([]T, error) {
+func readRecords[T any](ctx context.Context, store *storeAuthority, query string, decode protectionDecoder[T], args ...any) ([]T, error) {
 	var records []T
 	err := store.Read(ctx, func(tx Reader) error {
 		var err error
@@ -93,7 +88,7 @@ func readRecords[T any](ctx context.Context, store *storeAuthority, query string
 	return records, nil
 }
 
-func scanRecords[T any](ctx context.Context, tx Reader, query string, decode func(protectedRecord) (T, error), args ...any) ([]T, error) {
+func scanRecords[T any](ctx context.Context, tx Reader, query string, decode protectionDecoder[T], args ...any) ([]T, error) {
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -102,10 +97,7 @@ func scanRecords[T any](ctx context.Context, tx Reader, query string, decode fun
 	var records []T
 	for rows.Next() {
 		var row protectedRecord
-		if err := row.scan(rows); err != nil {
-			return nil, err
-		}
-		record, err := decode(row)
+		record, err := decode(&row, rows)
 		if err != nil {
 			return nil, err
 		}

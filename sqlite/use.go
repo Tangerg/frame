@@ -26,18 +26,15 @@ func (s *storeAuthority) ApproveUse(ctx context.Context, approval framehost.UseA
 	if err != nil {
 		return framehost.NotCommitted, err
 	}
-	return recordProtection(ctx, s, useByID, approval.ID, encoded, protectedRecord.use, func(tx Executor) error {
+	return recordProtection(ctx, s, useByID, approval.ID, encoded, (*protectedRecord).use, func(tx Executor) error {
 		return insertUse(ctx, tx, approval, encoded)
 	})
 }
 
 func insertUse(ctx context.Context, tx Executor, approval framehost.UseApproval, encoded []byte) error {
 	if approval.ParentID != "" {
-		row, err := readProtectionRow(ctx, tx, useByID, approval.ParentID)
-		if err != nil {
-			return err
-		}
-		parent, err := row.use()
+		var row protectedRecord
+		parent, err := row.use(tx.QueryRowContext(ctx, useByID, approval.ParentID))
 		if err != nil {
 			return err
 		}
@@ -45,7 +42,7 @@ func insertUse(ctx context.Context, tx Executor, approval framehost.UseApproval,
 			return frame.ErrClosed
 		}
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO frame_use_approvals(id,request,request_digest,state) VALUES(?,?,?,?)`, approval.ID, encoded, value.Hash(encoded), useApproved)
+	_, err := tx.ExecContext(ctx, `INSERT INTO frame_use_approvals(id,request,request_digest) VALUES(?,?,?)`, approval.ID, encoded, value.Hash(encoded))
 	return err
 }
 
@@ -73,26 +70,25 @@ func (p *UseProof) proves(approval framehost.UseApproval) bool {
 	return p.Realm.proves(approval.ExecutionID) && p.Realm.Realm == string(approval.Realm)
 }
 
-const useRecords = `SELECT id,request,request_digest,state,proof FROM frame_use_approvals`
+const useRecords = `SELECT id,request,request_digest,proof FROM frame_use_approvals`
 const useByID = useRecords + ` WHERE id=?`
 
 func (s *storeAuthority) Uses(ctx context.Context) ([]UseRecord, error) {
-	return readRecords(ctx, s, useRecords+" ORDER BY id", protectedRecord.use)
+	return readRecords(ctx, s, useRecords+" ORDER BY id", (*protectedRecord).use)
 }
 func (s *storeAuthority) Use(ctx context.Context, id string) (UseRecord, error) {
-	return readRecord(ctx, s, useByID, protectedRecord.use, id)
+	return readRecord(ctx, s, useByID, (*protectedRecord).use, id)
 }
 func (s *storeAuthority) ExecutionUses(ctx context.Context, id string) ([]UseRecord, error) {
-	return readRecords(ctx, s, useRecords+` WHERE execution_id=? ORDER BY id`, protectedRecord.use, id)
+	return readRecords(ctx, s, useRecords+` WHERE execution_id=? ORDER BY id`, (*protectedRecord).use, id)
 }
 
 // use decodes this row as a Use approval; any inconsistency is corruption.
-func (r protectedRecord) use() (record UseRecord, err error) {
-	defer func() { err = corruptProtection(err) }()
-	state := useState(r.state)
-	if err := state.validate(); err != nil {
+func (r *protectedRecord) use(row rowScanner) (record UseRecord, err error) {
+	if err := r.scan(row); err != nil {
 		return record, err
 	}
+	defer func() { err = corruptProtection(err) }()
 	if err := json.Unmarshal(r.request, &record.Approval, json.RejectUnknownMembers(true)); err != nil {
 		return record, err
 	}
@@ -102,14 +98,11 @@ func (r protectedRecord) use() (record UseRecord, err error) {
 	if record.Approval.ID != r.id {
 		return record, errors.New("sqlite: execution use identity mismatch")
 	}
-	if state == useApproved {
-		if len(r.proof) != 0 {
-			return record, errors.New("sqlite: approved use has release proof")
-		}
+	if !r.proof.Valid {
 		return record, nil
 	}
 	var proof UseProof
-	if err := json.Unmarshal(r.proof, &proof, json.RejectUnknownMembers(true)); err != nil {
+	if err := json.Unmarshal(r.proof.V, &proof, json.RejectUnknownMembers(true)); err != nil {
 		return record, err
 	}
 	if !proof.proves(record.Approval) {
@@ -143,16 +136,13 @@ func (s *storeAuthority) recordUseRelease(ctx context.Context, id string, proof 
 	}
 	return s.admission.Maintenance(ctx, func(ctx context.Context) error {
 		_, err := s.protectionTransaction(ctx, func(tx Executor) error {
-			row, err := readProtectionRow(ctx, tx, useByID, id)
+			var row protectedRecord
+			record, err := row.use(tx.QueryRowContext(ctx, useByID, id))
 			// The original Host has finished its approval. In this write
 			// transaction absence is conclusive. Realm recovery needs the row.
 			if proof.Host != nil && errors.Is(err, sql.ErrNoRows) {
 				return nil
 			}
-			if err != nil {
-				return err
-			}
-			record, err := row.use()
 			if err != nil {
 				return err
 			}
@@ -162,12 +152,12 @@ func (s *storeAuthority) recordUseRelease(ctx context.Context, id string, proof 
 				return ErrConflict
 			}
 			if record.Released() {
-				if !bytes.Equal(row.proof, encoded) {
+				if !bytes.Equal(row.proof.V, encoded) {
 					return ErrConflict
 				}
 				return nil
 			}
-			_, err = tx.ExecContext(ctx, `UPDATE frame_use_approvals SET state=?,proof=? WHERE id=?`, useReleased, encoded, id)
+			_, err = tx.ExecContext(ctx, `UPDATE frame_use_approvals SET proof=? WHERE id=?`, encoded, id)
 			return err
 		})
 		return err

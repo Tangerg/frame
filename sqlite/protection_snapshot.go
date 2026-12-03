@@ -79,11 +79,11 @@ func (s *storeAuthority) ObserveProtection(ctx context.Context) (ProtectionObser
 }
 
 func readProtectionSnapshot(ctx context.Context, tx Reader) (protectionSnapshot, error) {
-	attempts, err := scanRecords(ctx, tx, attemptRecords+" ORDER BY id", protectedRecord.attempt)
+	attempts, err := scanRecords(ctx, tx, attemptRecords+" ORDER BY id", (*protectedRecord).attempt)
 	if err != nil {
 		return protectionSnapshot{}, err
 	}
-	uses, err := scanRecords(ctx, tx, useRecords+" ORDER BY id", protectedRecord.use)
+	uses, err := scanRecords(ctx, tx, useRecords+" ORDER BY id", (*protectedRecord).use)
 	if err != nil {
 		return protectionSnapshot{}, err
 	}

@@ -14,7 +14,8 @@ func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
 	for _, test := range []struct {
 		name         string
 		attemptState AttemptState
-		useState     useState
+		use          bool
+		proofJSON    string
 		withProof    bool
 		foreignRealm bool
 	}{
@@ -23,9 +24,9 @@ func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
 		{name: "released attempt without proof", attemptState: AttemptReleased},
 		{name: "handoff with foreign proof", attemptState: AttemptHandoff, withProof: true, foreignRealm: true},
 		{name: "released attempt with foreign proof", attemptState: AttemptReleased, withProof: true, foreignRealm: true},
-		{name: "approved use with proof", useState: useApproved, withProof: true},
-		{name: "released use without proof", useState: useReleased},
-		{name: "released use with foreign proof", useState: useReleased, withProof: true, foreignRealm: true},
+		{name: "empty use evidence", use: true},
+		{name: "null use evidence", use: true, proofJSON: "null"},
+		{name: "released use with foreign proof", use: true, withProof: true, foreignRealm: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "store.db")
@@ -40,18 +41,19 @@ func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
 				proof.Realm = "foreign-realm"
 			}
 			var encoded []byte
-			if test.useState != "" {
+			if test.use {
 				approval := protectedUse(t, store, attempt)
 				if err := store.ReleaseAttempt(t.Context(), attempt.ID, attempt.LocalExit("not-started", "original execution never started")); err != nil {
 					t.Fatal(err)
 				}
+				encoded = []byte(test.proofJSON)
 				if test.withProof {
 					encoded, err = json.Marshal(UseProof{Realm: &proof})
 					if err != nil {
 						t.Fatal(err)
 					}
 				}
-				if _, err := store.db.ExecContext(t.Context(), `UPDATE frame_use_approvals SET state=?,proof=? WHERE id=?`, test.useState, encoded, approval.ID); err != nil {
+				if _, err := store.db.ExecContext(t.Context(), `UPDATE frame_use_approvals SET proof=CAST(? AS BLOB) WHERE id=?`, string(encoded), approval.ID); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := store.Use(t.Context(), approval.ID); err == nil {
@@ -103,7 +105,8 @@ func TestReopenDerivesProtectionRecoveryFromValidatedRecords(t *testing.T) {
 	for _, test := range []struct {
 		name             string
 		state            AttemptState
-		useState         useState
+		approveUse       bool
+		settleUse        bool
 		dependencies     int
 		pending          int
 		recoveryRequired bool
@@ -111,8 +114,8 @@ func TestReopenDerivesProtectionRecoveryFromValidatedRecords(t *testing.T) {
 		{name: "approved attempt", state: AttemptApproved, dependencies: 1, pending: 1, recoveryRequired: true},
 		{name: "pending acknowledgement", state: AttemptHandoff, pending: 1, recoveryRequired: true},
 		{name: "released attempt", state: AttemptReleased},
-		{name: "approved use", state: AttemptReleased, useState: useApproved, dependencies: 1, recoveryRequired: true},
-		{name: "released use", state: AttemptReleased, useState: useReleased},
+		{name: "approved use", state: AttemptReleased, approveUse: true, dependencies: 1, recoveryRequired: true},
+		{name: "released use", state: AttemptReleased, settleUse: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "store.db")
@@ -122,9 +125,9 @@ func TestReopenDerivesProtectionRecoveryFromValidatedRecords(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = store.Close() })
 			attempt := protectedAttempt(t, store)
-			if test.useState != "" {
+			if test.approveUse || test.settleUse {
 				approval := protectedUse(t, store, attempt)
-				if test.useState == useReleased {
+				if test.settleUse {
 					if err := store.SettleUse(t.Context(), approval.ID, frame.ReleaseProof{CloseID: 1}); err != nil {
 						t.Fatal(err)
 					}

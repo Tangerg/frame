@@ -40,25 +40,25 @@ func TestProtectionSettlementValidatesOriginalRequest(t *testing.T) {
 			store, _, admission := testStore(t)
 			attempt := protectedAttempt(t, store)
 			proof := attempt.LocalExit("not-started", "original execution never started")
-			var corrupt, stateQuery string
+			var corrupt, protectedQuery string
 			var id string
 			var settle func() error
 			switch kind {
 			case "attempt":
 				id = attempt.ID
 				corrupt = `UPDATE frame_attempts SET request_digest=? WHERE id=?`
-				stateQuery = `SELECT state FROM frame_attempts WHERE id=?`
+				protectedQuery = `SELECT state='approved' AND proof IS NULL FROM frame_attempts WHERE id=?`
 				settle = func() error { return store.ReleaseAttempt(t.Context(), id, proof) }
 			case "host use":
 				id = protectedUse(t, store, attempt).ID
 				corrupt = `UPDATE frame_use_approvals SET request_digest=? WHERE id=?`
-				stateQuery = `SELECT state FROM frame_use_approvals WHERE id=?`
+				protectedQuery = `SELECT proof IS NULL FROM frame_use_approvals WHERE id=?`
 				settle = func() error { return store.SettleUse(t.Context(), id, frame.ReleaseProof{CloseID: 1}) }
 			case "realm use":
 				approval := protectedUse(t, store, attempt)
 				id = approval.ID
 				corrupt = `UPDATE frame_use_approvals SET request_digest=? WHERE id=?`
-				stateQuery = `SELECT state FROM frame_use_approvals WHERE id=?`
+				protectedQuery = `SELECT proof IS NULL FROM frame_use_approvals WHERE id=?`
 				store.epoch++
 				settle = func() error {
 					return store.ReleaseRealmUse(t.Context(), id, approval.Realm, attempt.ID, proof)
@@ -73,12 +73,12 @@ func TestProtectionSettlementValidatesOriginalRequest(t *testing.T) {
 			if admission.RecoveryError() == nil {
 				t.Error("storage integrity failure did not require recovery")
 			}
-			var state string
-			if err := store.db.QueryRowContext(t.Context(), stateQuery, id).Scan(&state); err != nil {
+			var protected bool
+			if err := store.db.QueryRowContext(t.Context(), protectedQuery, id).Scan(&protected); err != nil {
 				t.Fatal(err)
 			}
-			if state != string(AttemptApproved) {
-				t.Errorf("refused settlement changed original state to %q", state)
+			if !protected {
+				t.Error("refused settlement released the original protection")
 			}
 		})
 	}
@@ -168,7 +168,7 @@ func TestStoredRealmUseProofMustMatchItsOriginalExecution(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := store.db.ExecContext(t.Context(), `UPDATE frame_use_approvals SET state=?,proof=? WHERE id=?`, useReleased, encoded, approval.ID); err != nil {
+			if _, err := store.db.ExecContext(t.Context(), `UPDATE frame_use_approvals SET proof=? WHERE id=?`, encoded, approval.ID); err != nil {
 				t.Fatal(err)
 			}
 			if record, err := store.Use(t.Context(), approval.ID); err == nil {

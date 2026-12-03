@@ -159,10 +159,8 @@ CREATE TABLE frame_use_approvals (
   request BLOB NOT NULL,
   execution_id TEXT GENERATED ALWAYS AS (json_extract(CAST(request AS TEXT),'` + useExecutionPath + `')) VIRTUAL,
   request_digest TEXT NOT NULL,
-  state TEXT NOT NULL CHECK(state IN (` + sqlStrings(useApproved, useReleased) + `)),
   proof BLOB
 );
-CREATE INDEX frame_use_approvals_by_state ON frame_use_approvals(state,id);
 CREATE INDEX frame_uses_by_execution ON frame_use_approvals(execution_id,id);
 CREATE TABLE frame_realms (
   id TEXT NOT NULL,

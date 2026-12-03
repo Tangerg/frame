@@ -20,6 +20,7 @@ The eleventh round starts at `7947b46`.
 The twelfth round starts at `c913b14`.
 The thirteenth round starts at `52c86f9`.
 The fourteenth round starts at `e3af1de`.
+The fifteenth round starts at `77ae377`.
 
 ## Module dependencies
 
@@ -1015,6 +1016,42 @@ wire model or a list of assertions. oxlint replaces a parent configuration
 instead of merging it. The browser SDK's import rule therefore extends the
 root configuration, and both example workspaces lint against it.
 
+### A82. Let the browser workflow script own every Chromium check
+
+The test standards name `scripts/check-browser-workflows.sh` as the entry
+point for browser-owned behavior. CI ran the controlled development loop in
+Chromium as a separate step after the script, so a local run of the
+documented entry point skipped both Chromium development scenarios. The
+fourteenth round's verification was such a run. The script now runs them
+whenever `FRAME_CHROME_EXECUTABLE` is set, and CI calls only the script.
+`make example` depends on `make test-dev` instead of repeating its commands.
+
+### A83. Let the SDK manifest own the Node floor
+
+The SDK manifest declares the supported Node floor, and the packed-consumer
+job tests at that version. The private root manifest declared a weaker
+floor of 24.0.0 that nothing read, and four documents repeated it as
+"Node 24+" in six places. npm already warns when a workspace's `engines` is not met, so the
+root declaration is gone. The documents now name the manifest field, as they
+name `go.mod` for Go. Two environment overrides, `FRAME_DOCUMENT_WEB` and
+`FRAME_DEPENDENCY_PROXY`, had no writer and no documentation. The browser test
+serves its own build output, and the consumer script honors `GOPROXY`.
+
+### A84. Give the workbench palette one owner
+
+The document workbench stylesheet repeated each color at every use. White
+also served two roles: surfaces, and text on the accent. The palette is now
+a set of named custom properties on `:root`, and every rule refers to a color
+by its role. Resolving each `var()` back to its value reproduces the previous
+stylesheet byte for byte.
+
+### A85. Name the incompatible schema refusal and the poll wait once
+
+SQLite wrote the refusal for a mismatched schema shape twice, once for its own
+tables and once for an application schema. Both paths now return one value.
+The Bridge's waiting Poll returned an empty projection after an inline
+15-second literal, which is now the named `pollWaitLimit`.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -1294,6 +1331,31 @@ holding a whole Go vocabulary found only tests and SDK code typed against
 generated unions. The two example `openDevelopment` functions both implement
 the development harness's entry point, so they are not duplicates.
 
+## Fifteenth-round scan
+
+No internal import changed in this round. The
+[source import graph](architecture-imports.md) still has 503 acyclic edges.
+
+| Area | Ownership and decision |
+| --- | --- |
+| Tests, build and tooling | One script owns Chromium verification (A82). Every JavaScript and Python test file is named by a workspace script, a Make target or CI, so no test file goes unrun. Each `go:generate` step that writes TypeScript is followed by Prettier. |
+| Configuration and environment | Go, Node and Python each have one declared toolchain floor (A83). Each of the 42 remaining `FRAME_` variables has a writer or is documented. Every flag of every repository script has a caller. |
+| UI and design system | The workbench colors have one palette (A84). The plugin's document theme is a separate rendering asset with its own colors. |
+| Errors, retries and diagnostics | Every Go error string is lowercase and every formatted cause is wrapped. The two schema refusals share one value (A85). |
+| Domain and API contracts | Exported boolean fields describe facts rather than modes. The Runner's cgroup root and Windows Job switch never coexist, because each is refused on the other's platform. |
+
+The Go duplicate scan at 45 tokens found only constant blocks and symmetric
+`Clone` bodies. Across test packages, nothing longer than a few lines repeats.
+A token-window scan of handwritten TypeScript at 45 tokens found four small
+groups. Two of them are the JSON writer and the portable capture, which each
+refuse non-plain records and cycles with their own failure prefix while
+traversing for different results. The others are the example's own SHA-256
+helper, which may not import SDK internals, and three unrelated
+close-aggregation and handler-shape checks. Python has none.
+Numeric literals outside constants are bases, bit widths, ZIP header layouts
+or named limit fields. The two workbench token generators stay for the
+reason the thirteenth round recorded.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -1379,6 +1441,10 @@ the development harness's entry point, so they are not duplicates.
 | A79 | Complete | Move both workbench serve loops to `workbenchhttp.Serve` and check that an admitted poll still gets its reply after the owner stops. |
 | A80 | Complete | Check schema enumerations and CI test selections against their owners, and check that a missing constant, a listed literal and an undefined selected test each fail. |
 | A81 | Complete | Cap Go cognitive and TypeScript cyclomatic complexity at their current maxima, and check that a probe above each ceiling fails in every lint scope. |
+| A82 | Complete | Move the Chromium development loop into the browser workflow script, call only the script from CI, and run both Chromium development scenarios locally through it. |
+| A83 | Complete | Delete the root Node floor and two unused overrides, point four documents at the SDK manifest, and check that npm warns from a workspace's `engines`. |
+| A84 | Complete | Replace fourteen workbench color literals with role-named custom properties, and prove byte equivalence after resolving them. |
+| A85 | Complete | Return one SQLite schema refusal from both paths and name the Bridge poll wait. |
 
 ## Verification log
 

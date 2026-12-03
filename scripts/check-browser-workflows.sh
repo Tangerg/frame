@@ -23,4 +23,5 @@ npm run test:workflow --workspace @frame/example-author-browser
 npm run test:workflow --workspace @frame/example-document-web
 if [ -n "${FRAME_CHROME_EXECUTABLE:-}" ]; then
     npm run test:browser --workspace @frame/example-document-web
+    node --test examples/authoring/development/workflow.test.mjs
 fi

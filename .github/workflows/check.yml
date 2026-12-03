@@ -56,7 +56,6 @@ jobs:
           test -x "$FRAME_CHROME_EXECUTABLE"
           export FRAME_CHROME_EXECUTABLE
           ./scripts/check-browser-workflows.sh
-          node --test examples/authoring/development/workflow.test.mjs
   minimum-sdk-runtime:
     runs-on: ubuntu-latest
     steps:

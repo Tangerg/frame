@@ -21,11 +21,9 @@ test-python:
 test-dev:
 	npm run build
 	node --test examples/authoring/development/*.test.mjs
-example:
-	npm run build
+example: test-dev
 	go run ./examples/document-indexer
 	go test -tags frame_interop -count=1 ./conformance
-	node --test examples/authoring/development/*.test.mjs
 build:
 	go build ./cmd/frame ./cmd/frame-runner ./cmd/framedev
 	npm run build

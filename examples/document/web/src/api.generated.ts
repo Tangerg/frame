@@ -44,8 +44,22 @@ function wireArray(
 
 const wireDigest = new RegExp("^[0-9a-f]{64}$");
 
+function matchesWireAPIFailure(value: unknown): value is APIFailure {
+  return (
+    wireObject(value, ["code", "error", "task"]) &&
+    Object.hasOwn(value, "code") &&
+    matchesWireFailureCode(value["code"]) &&
+    Object.hasOwn(value, "error") &&
+    typeof value["error"] === "string" &&
+    (!Object.hasOwn(value, "task") || matchesWireTaskView(value["task"]))
+  );
+}
+
 function matchesWireAttemptState(value: unknown): value is AttemptState {
-  return typeof value === "string";
+  return (
+    typeof value === "string" &&
+    AttemptStateValues.includes(value as AttemptState)
+  );
 }
 
 function matchesWireAuthority(value: unknown): value is Authority {
@@ -118,7 +132,10 @@ function matchesWireCloseOutcome(value: unknown): value is CloseOutcome {
 }
 
 function matchesWireCommitState(value: unknown): value is CommitState {
-  return typeof value === "string";
+  return (
+    typeof value === "string" &&
+    CommitStateValues.includes(value as CommitState)
+  );
 }
 
 function matchesWireContractKind(value: unknown): value is ContractKind {
@@ -400,6 +417,13 @@ function matchesWireExportRef(value: unknown): value is ExportRef {
   );
 }
 
+function matchesWireFailureCode(value: unknown): value is FailureCode {
+  return (
+    typeof value === "string" &&
+    FailureCodeValues.includes(value as FailureCode)
+  );
+}
+
 function matchesWireImportBinding(value: unknown): value is ImportBinding {
   return (
     wireObject(value, ["slot", "contract", "optional", "providers"]) &&
@@ -480,7 +504,10 @@ function matchesWireInstance(value: unknown): value is Instance {
 }
 
 function matchesWireInstanceState(value: unknown): value is InstanceState {
-  return typeof value === "string";
+  return (
+    typeof value === "string" &&
+    InstanceStateValues.includes(value as InstanceState)
+  );
 }
 
 function matchesWireObservationError(
@@ -622,7 +649,7 @@ function matchesWireSealRealmRequest(
 }
 
 function matchesWireSource(value: unknown): value is Source {
-  return typeof value === "string";
+  return typeof value === "string" && SourceValues.includes(value as Source);
 }
 
 function matchesWireSubmissionView(value: unknown): value is SubmissionView {
@@ -869,17 +896,6 @@ function matchesWireView(value: unknown): value is View {
   );
 }
 
-function matchesWireapiFailure(value: unknown): value is apiFailure {
-  return (
-    wireObject(value, ["code", "error", "task"]) &&
-    Object.hasOwn(value, "code") &&
-    typeof value["code"] === "string" &&
-    Object.hasOwn(value, "error") &&
-    typeof value["error"] === "string" &&
-    (!Object.hasOwn(value, "task") || matchesWireTaskView(value["task"]))
-  );
-}
-
 export interface HTTPInputs {
   readonly queue: QueueRequest;
   readonly run: TaskRequest;
@@ -1059,6 +1075,7 @@ export function decodeHTTPOutput<K extends keyof HTTPOutputs>(
 }
 
 export interface WireValues {
+  readonly APIFailure: APIFailure;
   readonly AttemptState: AttemptState;
   readonly Authority: Authority;
   readonly BindingSnapshot: BindingSnapshot;
@@ -1083,6 +1100,7 @@ export interface WireValues {
   readonly Execution: Execution;
   readonly Exit: Exit;
   readonly ExportRef: ExportRef;
+  readonly FailureCode: FailureCode;
   readonly ImportBinding: ImportBinding;
   readonly ImportDeclaration: ImportDeclaration;
   readonly ImportFailure: ImportFailure;
@@ -1121,10 +1139,10 @@ export interface WireValues {
   readonly UseConflict: UseConflict;
   readonly UseProtection: UseProtection;
   readonly View: View;
-  readonly apiFailure: apiFailure;
 }
 
 const wireValues = {
+  ["APIFailure"]: matchesWireAPIFailure,
   ["AttemptState"]: matchesWireAttemptState,
   ["Authority"]: matchesWireAuthority,
   ["BindingSnapshot"]: matchesWireBindingSnapshot,
@@ -1149,6 +1167,7 @@ const wireValues = {
   ["Execution"]: matchesWireExecution,
   ["Exit"]: matchesWireExit,
   ["ExportRef"]: matchesWireExportRef,
+  ["FailureCode"]: matchesWireFailureCode,
   ["ImportBinding"]: matchesWireImportBinding,
   ["ImportDeclaration"]: matchesWireImportDeclaration,
   ["ImportFailure"]: matchesWireImportFailure,
@@ -1187,7 +1206,6 @@ const wireValues = {
   ["UseConflict"]: matchesWireUseConflict,
   ["UseProtection"]: matchesWireUseProtection,
   ["View"]: matchesWireView,
-  ["apiFailure"]: matchesWireapiFailure,
 } as const;
 
 export function decodeWireValue<K extends keyof WireValues>(
@@ -1199,7 +1217,14 @@ export function decodeWireValue<K extends keyof WireValues>(
   return value as WireValues[K];
 }
 
-export type AttemptState = string;
+export interface APIFailure {
+  readonly code: FailureCode;
+  readonly error: string;
+  readonly task?: TaskView;
+}
+
+export const AttemptStateValues = ["approved", "handoff", "released"] as const;
+export type AttemptState = (typeof AttemptStateValues)[number];
 
 export interface Authority {
   readonly id: string;
@@ -1227,7 +1252,12 @@ export interface CloseOutcome {
   readonly omittedFailures: import("@frame/sdk/json").JSONNumber;
 }
 
-export type CommitState = string;
+export const CommitStateValues = [
+  "committed",
+  "notCommitted",
+  "indeterminate",
+] as const;
+export type CommitState = (typeof CommitStateValues)[number];
 
 export const ContractKindValues = ["service", "point", "event"] as const;
 export type ContractKind = (typeof ContractKindValues)[number];
@@ -1342,6 +1372,18 @@ export interface ExportRef {
   readonly contract: ContractRef;
 }
 
+export const FailureCodeValues = [
+  "unauthenticated",
+  "not_found",
+  "capacity",
+  "invalid_request",
+  "fenced",
+  "recovery_required",
+  "conflict",
+  "internal",
+] as const;
+export type FailureCode = (typeof FailureCodeValues)[number];
+
 export interface ImportBinding {
   readonly slot: string;
   readonly contract: ContractRef;
@@ -1375,7 +1417,15 @@ export interface Instance {
   readonly failure?: string;
 }
 
-export type InstanceState = string;
+export const InstanceStateValues = [
+  "preparing",
+  "ready",
+  "draining",
+  "closing",
+  "closeFailed",
+  "closed",
+] as const;
+export type InstanceState = (typeof InstanceStateValues)[number];
 
 export interface ObservationError {
   readonly source: Source;
@@ -1441,7 +1491,8 @@ export interface SealRealmRequest {
   readonly token: string;
 }
 
-export type Source = string;
+export const SourceValues = ["retention", "protection"] as const;
+export type Source = (typeof SourceValues)[number];
 
 export interface SubmissionView {
   readonly store: string;
@@ -1554,10 +1605,4 @@ export interface View {
   readonly executions?: readonly Execution[];
   readonly uses?: readonly Use[];
   readonly errors?: readonly ObservationError[];
-}
-
-export interface apiFailure {
-  readonly code: string;
-  readonly error: string;
-  readonly task?: TaskView;
 }

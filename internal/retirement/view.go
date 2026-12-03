@@ -97,6 +97,10 @@ const (
 	ProtectionSource Source = "protection"
 )
 
+func (Source) JSONSchemaEnum() []string {
+	return []string{string(RetentionSource), string(ProtectionSource)}
+}
+
 type ObservationError struct {
 	Source Source `json:"source"`
 	Detail string `json:"detail"`

@@ -186,30 +186,52 @@ func decodeQuery(request *http.Request, target any) error {
 
 var errAuthentication = errors.New("document: authentication required")
 
-type apiFailure struct {
-	Code    string    `json:"code"`
-	Message string    `json:"error"`
-	Task    *TaskView `json:"task,omitempty"`
+// FailureCode is the application's refusal vocabulary. The generated web
+// client branches on it, so each value is published with the HTTP contract.
+type FailureCode string
+
+const (
+	FailureUnauthenticated  FailureCode = "unauthenticated"
+	FailureNotFound         FailureCode = "not_found"
+	FailureCapacity         FailureCode = "capacity"
+	FailureInvalidRequest   FailureCode = "invalid_request"
+	FailureFenced           FailureCode = "fenced"
+	FailureRecoveryRequired FailureCode = "recovery_required"
+	FailureConflict         FailureCode = "conflict"
+	FailureInternal         FailureCode = "internal"
+)
+
+func (FailureCode) JSONSchemaEnum() []string {
+	return []string{
+		string(FailureUnauthenticated), string(FailureNotFound), string(FailureCapacity), string(FailureInvalidRequest),
+		string(FailureFenced), string(FailureRecoveryRequired), string(FailureConflict), string(FailureInternal),
+	}
 }
 
-func describeError(err error) (int, apiFailure) {
+type APIFailure struct {
+	Code    FailureCode `json:"code"`
+	Message string      `json:"error"`
+	Task    *TaskView   `json:"task,omitempty"`
+}
+
+func describeError(err error) (int, APIFailure) {
 	switch {
 	case errors.Is(err, errAuthentication):
-		return http.StatusUnauthorized, apiFailure{Code: "unauthenticated", Message: "application authentication required"}
+		return http.StatusUnauthorized, APIFailure{Code: FailureUnauthenticated, Message: "application authentication required"}
 	case errors.Is(err, sql.ErrNoRows), errors.Is(err, fs.ErrNotExist):
-		return http.StatusNotFound, apiFailure{Code: "not_found", Message: "resource not found"}
+		return http.StatusNotFound, APIFailure{Code: FailureNotFound, Message: "resource not found"}
 	case errors.Is(err, frame.ErrCapacity):
-		return http.StatusRequestEntityTooLarge, apiFailure{Code: "capacity", Message: "request exceeds the available capacity"}
+		return http.StatusRequestEntityTooLarge, APIFailure{Code: FailureCapacity, Message: "request exceeds the available capacity"}
 	case errors.Is(err, frame.ErrInvalid):
-		return http.StatusBadRequest, apiFailure{Code: "invalid_request", Message: "invalid request"}
+		return http.StatusBadRequest, APIFailure{Code: FailureInvalidRequest, Message: "invalid request"}
 	case errors.Is(err, framehost.ErrFenced):
-		return http.StatusForbidden, apiFailure{Code: "fenced", Message: "authorization is no longer valid"}
+		return http.StatusForbidden, APIFailure{Code: FailureFenced, Message: "authorization is no longer valid"}
 	case errors.Is(err, framehost.ErrRecoveryRequired), errors.Is(err, sqlite.ErrIndeterminate):
-		return http.StatusServiceUnavailable, apiFailure{Code: "recovery_required", Message: "observe the original operation after recovery"}
+		return http.StatusServiceUnavailable, APIFailure{Code: FailureRecoveryRequired, Message: "observe the original operation after recovery"}
 	case errors.Is(err, ErrTaskFinished), errors.Is(err, ErrTaskOutcomeUnknown), errors.Is(err, ErrSourceChanged), errors.Is(err, ErrPublicationRefused), errors.Is(err, sqlite.ErrConflict), errors.Is(err, framehost.ErrInUse), errors.Is(err, framehost.ErrStaleBinding), errors.Is(err, framehost.ErrUnavailable):
-		return http.StatusConflict, apiFailure{Code: "conflict", Message: err.Error()}
+		return http.StatusConflict, APIFailure{Code: FailureConflict, Message: err.Error()}
 	default:
-		return http.StatusInternalServerError, apiFailure{Code: "internal", Message: "application operation failed"}
+		return http.StatusInternalServerError, APIFailure{Code: FailureInternal, Message: "application operation failed"}
 	}
 }
 

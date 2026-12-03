@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `framehost.CommitState`, `framehost.InstanceState` and `sqlite.AttemptState`
+  publish their closed vocabularies through `JSONSchemaEnum`. Value decoding
+  refuses an unknown member, and generated TypeScript projects each as a
+  string union instead of `string`. The document example's HTTP failure body
+  is now `APIFailure` with a closed `FailureCode`.
 - **Breaking for Go source.** `distribution.ArchiveDriver.ValidateArchiveUnit`
   receives the unit's `framehost.ReleaseRef` instead of a `framehost.UnitRef`.
   The unit already carries its ID, so a driver that keys targets by unit

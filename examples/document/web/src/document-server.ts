@@ -16,9 +16,9 @@ import {
 const maximumApplicationResponseBytes = 32 * 1024 * 1024;
 
 export class ApplicationFailure extends Error {
-  readonly code: WireValues["apiFailure"]["code"];
+  readonly code: WireValues["APIFailure"]["code"];
 
-  constructor(failure: WireValues["apiFailure"]) {
+  constructor(failure: WireValues["APIFailure"]) {
     super(failure.error);
     this.name = "ApplicationFailure";
     this.code = failure.code;
@@ -71,7 +71,7 @@ export class DocumentServer {
       if (!response.ok) {
         let failure;
         try {
-          failure = decodeWireValue("apiFailure", value);
+          failure = decodeWireValue("APIFailure", value);
         } catch (cause) {
           throw new FrameError(
             failureCode,

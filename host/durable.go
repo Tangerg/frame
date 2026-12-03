@@ -8,6 +8,10 @@ const (
 	CommitIndeterminate CommitState = "indeterminate"
 )
 
+func (CommitState) JSONSchemaEnum() []string {
+	return []string{string(Committed), string(NotCommitted), string(CommitIndeterminate)}
+}
+
 // Authority supplies the admission gate a Host enters. An Admission alone is a
 // volatile authority: nothing it admits outlives the process.
 type Authority interface {

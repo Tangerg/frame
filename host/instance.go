@@ -21,6 +21,10 @@ const (
 	Closed      InstanceState = "closed"
 )
 
+func (InstanceState) JSONSchemaEnum() []string {
+	return []string{string(Preparing), string(Ready), string(Draining), string(Closing), string(CloseFailed), string(Closed)}
+}
+
 type InstanceObservation struct {
 	ID                string
 	Generation        uint64

@@ -161,5 +161,5 @@ func WriteTypeScriptAPI(out io.Writer) error {
 	for index, operation := range operations {
 		contracts[index] = operation.contract
 	}
-	return browser.WriteTypeScriptHTTP(out, contracts, reflect.TypeFor[PreviewMetadata](), reflect.TypeFor[apiFailure]())
+	return browser.WriteTypeScriptHTTP(out, contracts, reflect.TypeFor[PreviewMetadata](), reflect.TypeFor[APIFailure]())
 }

@@ -23,6 +23,7 @@ The fourteenth round starts at `e3af1de`.
 The fifteenth round starts at `77ae377`.
 The sixteenth round starts at `740899b` on `main`.
 The seventeenth round starts at `f70fba0` on `main`.
+The eighteenth round starts at `18447ebe1d91afd1b55f7548571eb2c63eba26bc` on `main`.
 
 ## Module dependencies
 
@@ -2330,3 +2331,56 @@ arm64 with `GOWORK=off`.
   equivalent passed. The distribution, Runner and SQLite tests cross-compiled
   for both targets. Native Windows Job Object/NTFS and Linux cgroup execution
   require their respective CI hosts.
+
+## Eighteenth-round decisions and verification
+
+Work continued in the clean `/Users/tangerg/Desktop/frame` checkout on local
+`main`. The integrated code revision is `cc391ccf46ae2c93398914425feff0f9df5f671f`.
+
+| Commit | Owner and removed path | Consumer evidence |
+| --- | --- | --- |
+| `926b62b` | The Host catalog captures one immutable JSON document for each Point member. The native reflection walker and snapshot-time encoder were removed. Typed Go reads decode the publication. The browser reads it directly. | Before the change, an encoder that published `"after"` left Go readers seeing `"before"`. Two independent browser snapshot leases and their replays now serve the original value with one encoder call. The buildcheck CLI exercised native selection and ordering. |
+| `91d3f15` | A protected Use retains its original approval until the local close has settled. This replaces the second commit-state flag and settlement by bare Use ID. SQLite compares the complete request in the original epoch. | Reopening a temporary database reproduced a new Host settling a previous epoch's Use. Changed requests now leave the row protected. The original Realm proof recovers it. Callback mutation, lost acknowledgements and retries retain the original local proof. |
+| `cc391cc` | Runner inspection, attachment and close resolve the same `AttemptRef`. The ID-only inspection request and validator were removed. Launch replay and terminal publication return the already matched record. | A reconnected client observed the original child. A different runner ID or epoch was refused. The client discarded another attempt's exit and diagnostic, and an actual `frame-runner` executable recovered the original wait receipt. |
+
+**Changes for callers.** Use `candidate.MetadataJSON().String()` for wire data
+and a supported JSON projection for native typed metadata. A custom protection
+store implements `SettleUse(ctx, approval, proof)`. For a managed process,
+call `client.Inspect(ctx, process.RunnerAttempt(record.Attempt))` and rebuild
+both ends of the control socket. Existing SQLite files and Runner journals
+already store the identities these calls require.
+
+**Rescan.** The adjacent Flame runtime pins Frame v0.8.1 and binds its Points
+as `value.JSON`. Its process runner comes from Frame. No new source migration
+for these three changes was found there. The browser still needs
+`Host.PrepareMetadata` to admit incoming JSON against a local projection
+before acknowledging readiness. Realm recovery still needs an independent
+execution exit proof after the local Lifetime is gone. The package builder
+measures source files for the release inventory. The standalone process
+development Host watches one script under a fixed interpreter and contract
+for the lifetime of its private session.
+
+**Verification on macOS arm64.** Set `GOWORK=off` and select the repository's
+Node version. All commands below passed.
+
+- `npm ci`, `go generate ./...` and `git diff --exit-code` confirmed that
+  the committed generated sources match their owners.
+- `make check`, `make example` and `make build` passed the full Go race
+  suite, vet, lint, vulnerability scan, 475 SDK tests, 31 installed Python
+  SDK tests, the packed SDK, example commands and stdio interoperability.
+- `FRAME_CHROME_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ./scripts/check-browser-workflows.sh`
+  passed all 18 tests. Chromium exercised eight document recovery and
+  publication scenarios and both independent browser author projects.
+- `python3 scripts/go-consumer.test.py` and `python3 scripts/go-consumer.py`
+  passed. The same consumer script with `--managed-go` tested the installed
+  Runner's original exit recovery. With `--development` and the Chromium
+  executable it exercised the installed development CLI and packed SDK.
+- For the persistence check, binaries built from the starting revision
+  wrote a pending Use, a settled Use and an acknowledged Runner exit to
+  temporary state. Binaries built from the integrated revision reopened it,
+  read the original local proof and settled the pending Use with the saved
+  execution receipt. Re-run the current recovery paths with
+  `go test -count=1 ./sqlite ./process/... ./cmd/frame-runner`.
+- `CGO_ENABLED=0 GOARCH=amd64 GOOS=linux go build ./...` and the same
+  command with `GOOS=windows` passed. Native Linux cgroup and Windows Job
+  Object behavior remains covered by their platform jobs.

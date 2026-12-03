@@ -1833,3 +1833,24 @@ Admitting 16 input/output pairs reduced internal JSON text decodes from 32 to ze
   FreeBSD were checked by cross-compiled vet, not by running their tests.
 - The Python SDK and every file it reads were unchanged in this round, so the
   wheel check was not rerun.
+
+## Fourteenth-round decisions and verification
+
+- A78–A81 move five closed vocabularies to the generated contract and two
+  workbench serve loops to one owner. They also check every schema enumeration
+  and CI test selection against its owner and cap function complexity in Go
+  and TypeScript. Before each change was kept, a temporary violation proved it
+  catches a regression: a misspelled client failure code, an abrupt close
+  instead of a drain, a missing enum constant, a listed literal, an undefined
+  selected test, and a function one point above each complexity ceiling.
+- Relative to `e3af1de`, implementation grew by 33 lines, most of it the
+  enumeration methods and the `FailureCode` constants that replace inline
+  strings. The workbench callers lost 27 lines to an owner of 20. Tests grew by
+  159 lines, mostly the architecture checks, and generated TypeScript by 45.
+  Generation left the tree clean, and the import graph is unchanged. On macOS
+  arm64 the full Go race suite, vet, the pinned linter, the import map check,
+  `npm run check`, `make example`, the external Go consumer and the real
+  Chromium workflows all passed. Windows, Linux and FreeBSD were checked by
+  cross-compiled vet only; their tests were not run.
+- The Python SDK and every file it reads were unchanged in this round, so the
+  wheel check was not rerun.

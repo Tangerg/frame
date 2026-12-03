@@ -99,7 +99,9 @@ identity covers method input and output schemas, mutation semantics, public
 error categories and the shared envelope and validation constants. A changed
 control contract requires a matching peer before a plan can run.
 
-Each `LocalPlan.unit` is the one instance approved by the Host for that execution.
+Each `LocalPlan.unit` identifies the approved object instance through `{id, source}`.
+The execution carries its generation. Only `configurationJson` crosses to the
+Realm. The Host retains its original configuration identity in the binding.
 The Host prepares providers before their consumers and sends an exact local export
 for each bound slot. The Realm pins those original provider lifetimes across
 admission and setup. The execution identity and the instance identity have separate

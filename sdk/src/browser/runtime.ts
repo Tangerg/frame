@@ -182,10 +182,10 @@ export class Runtime {
       );
     }
     this.#assertConnected();
-    if (plan.protocol !== PROTOCOL || plan.unit.profile !== "browser-js")
+    if (plan.protocol !== PROTOCOL)
       throw new FrameError(
         "contract_mismatch",
-        "plan uses an unsupported browser execution profile",
+        "plan uses an unsupported browser control protocol",
       );
     if (
       !sameAuthority(plan.authority, this.#authority) ||

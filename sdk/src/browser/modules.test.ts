@@ -18,12 +18,9 @@ function unit(path = "module.js", release = digest): PlannedUnit {
   return {
     instance: {
       id: crypto.randomUUID(),
-      generation: "1",
       source: { installationId: "documents", release, unitId: "preview" },
-      configuration: digest,
     },
     configurationJson: "null",
-    profile: "browser-js",
     module: { path, digest },
     imports: [],
     exports: [],

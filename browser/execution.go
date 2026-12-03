@@ -175,9 +175,8 @@ func (b *Bridge) plannedUnit(ctx context.Context, setup framehost.Setup) (Planne
 	}
 	binding := setup.Binding()
 	unit := PlannedUnit{
-		Instance:          Instance{ID: setup.InstanceID(), Generation: strconv.FormatUint(setup.Generation(), 10), Source: binding.Source, Configuration: binding.Configuration},
+		Instance:          Instance{ID: setup.InstanceID(), Source: binding.Source},
 		ConfigurationJSON: configuration,
-		Profile:           framehost.BrowserJS,
 		Module:            module,
 		Imports:           []Import{},
 		Exports:           setup.Unit().Exports,

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking for browser plan authors.** Emit `unit.instance` as
+  `{id, source}` and omit the unit profile. Use `plan.execution.generation`
+  for execution proofs. Send public configuration through
+  `unit.configurationJson`. The Host retains the private configuration digest.
+
 - **Breaking for browser control peers.** The Go `browser.Protocol` and SDK
   `PROTOCOL` constants are generated from the published control contract.
   Go code generators use `browser.WriteControlProtocol(goOut, typeScriptOut)`.
@@ -28,7 +33,7 @@
   export declaration and an optional `value.JSON`. Rebuild packages that used
   the former contribution array before installing them with this version.
 
-- **Breaking for browser control clients.** Control version 3 sends one
+- **Breaking for browser control clients.** The Host accepts one
   `{object, metadataJson?}` entry per prepared export in `ReadyReport.objects`.
   A Point supplies its JSON metadata, including `"null"` for a null value.
   To construct a Use grant, take the `object` from each selected entry.

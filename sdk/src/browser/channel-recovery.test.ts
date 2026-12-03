@@ -44,16 +44,13 @@ const plan: LocalPlan = {
   unit: {
     instance: {
       id: execution.id,
-      generation: execution.generation,
       source: {
         installationId: "installation",
         release: digest,
         unitId: "unit",
       },
-      configuration: digest,
     },
     configurationJson: "{}",
-    profile: "browser-js",
     module: { path: "unit", digest },
     imports: [],
     exports: [

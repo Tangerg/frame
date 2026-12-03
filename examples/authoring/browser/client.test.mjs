@@ -265,16 +265,13 @@ test("close keeps proof transport alive until the original execution is acknowle
     unit: {
       instance: {
         id: "empty-instance",
-        generation: "1",
         source: {
           installationId: "author",
           release: digest,
           unitId: "empty",
         },
-        configuration: digest,
       },
       configurationJson: "{}",
-      profile: "browser-js",
       module: { path: "/plugin.mjs", digest },
       imports: [],
       exports: [],

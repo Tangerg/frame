@@ -262,8 +262,13 @@ func TestBridgeExactPlanCaptureUseAndProof(t *testing.T) {
 	if plan.Unit.ConfigurationJSON != "{}" {
 		t.Fatal("opaque installation configuration was sent to the Realm")
 	}
-	if plan.Unit.Instance.Configuration != value.Hash([]byte(`{"privateCredential":"must-not-reach-js"}`)) {
-		t.Fatal("public projection replaced the original configuration identity")
+	wire, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	privateDigest := value.Hash([]byte(`{"privateCredential":"must-not-reach-js"}`))
+	if bytes.Contains(wire, []byte("must-not-reach-js")) || bytes.Contains(wire, []byte(privateDigest.String())) {
+		t.Fatal("plan exposed the private installation configuration or its digest")
 	}
 	otherVersion := plan
 	otherVersion.Protocol = "unrecognized-control"

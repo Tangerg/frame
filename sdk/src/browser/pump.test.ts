@@ -28,12 +28,9 @@ function plan(id: string): LocalPlan {
     unit: {
       instance: {
         id,
-        generation: "1",
         source: { installationId: id, release: digest, unitId: id },
-        configuration: digest,
       },
       configurationJson: "{}",
-      profile: "browser-js",
       module: { path: id, digest },
       imports: [],
       exports: [],

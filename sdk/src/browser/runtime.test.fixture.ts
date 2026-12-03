@@ -38,12 +38,9 @@ export function unit(
   return {
     instance: {
       id,
-      generation: "1",
       source: { installationId: id, release: digest, unitId: name },
-      configuration: digest,
     },
     configurationJson: JSON.stringify(value),
-    profile: "browser-js",
     module: { path: name, digest },
     imports,
     exports,

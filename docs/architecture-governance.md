@@ -1641,6 +1641,67 @@ managed stdio and HTTPS tests. All Go packages and the affected test binaries
 cross-built for Windows amd64. Native Windows results for this branch require a
 remote run.
 
+## Durable exit evidence, stdio types and installed dependency resolution
+
+The verified starting revision was `f263993` on remote `main`. The review
+followed the existing module and entry-point inventory through Host admission,
+storage recovery, the local and remote process profiles, SDK authoring, the
+browser workbench, package installation, and CI.
+
+| Commit | Owner and consumer change |
+| --- | --- |
+| `c5c3b29` | SQLite stores one optional proof per Use. Individual reads, dependency protection and restart recovery all consume that proof. The writable state column and its index are gone. |
+| `533b79c` | Each stdio message is registered by its concrete Go type. The hello fingerprint now covers the complete nested schema, its member projections and the wire vocabulary. Go profile readers use `profile.Shapes["request"]`. |
+| `da09d0c` | Both the process source and Runner use `runner.CommandSpec`. The driver captures the selected buffers and metadata when the source returns. The Host still supplies the configuration digest and the source still supplies the credential revision. |
+| `10e98f0` | An attempt stores its original exit proof and a final acknowledgement bit. Recovery derives approved, handoff and released from these facts. Confirming handoff writes only the acknowledgement. |
+| `203d1a9` | npm resolves the tarball in the consumer's own directory. The minimal and full installs reuse that lock. The package check no longer reconstructs a dependency tree from the development workspace. |
+| `d3bcbb5` | The selected Go graph includes the current versions of upstream test and tool dependencies. `go list -m -u all` reported no updates across 70 external modules. |
+| `0c7c319` | Five parent-scoped npm overrides update the development tools and their transitive packages. All 124 external entries in the lock matched the registry's latest versions, including platform-specific native packages. |
+| `4a34fc0` | The SQLite package tests run both offline SQL conversions, verify the original proof bytes and refuse inconsistent releases before changing the old layout. |
+
+An old Host at `f263993` created a disposable database containing approved,
+handoff and released attempts, an outstanding Use, a settled Use, and a
+subordinate receipt. Both offline conversions preserved the request digests and proof bytes. Reopening with the same business
+owner configuration retained the original dependency and acknowledgement
+obligations. Each inconsistent sample rolled back its conversion. The
+committed replay runs with `go test ./sqlite -run TestOfflineProtectionMigrations`.
+[Offline migration instructions](../sqlite/README.md#migrate-execution-protection).
+
+The previous stdio fingerprint collided for a map of strings and a map of
+arrays with identical member names. Go, Node and an installed Python wheel
+each refused the previous handshake and then accepted the new one over the
+same connection. Upgrade both ends together. A source-buffer reuse test
+reproduced a failed launch before capture. After capture the selected command
+started, and the old and new Runner encoded identical control bytes and journal
+digests for a request with an explicit credential revision.
+
+The development workspace and an SDK consumer have independent dependency
+graphs. The former package check failed to install a valid tarball when the
+workspace selected undici-types 8.14.0 and the consumer's Node declarations
+required 8.9.x. The new check verifies both installations from the actual
+artifact. Root overrides apply to the workspace. Consumers resolve the
+published SDK's own dependency ranges. Six Go requirements explicitly select
+current versions on upstream-only graph edges. `go mod tidy -diff` proposes
+pruning them, which would restore older selections. Python's five installed
+runtime packages and the setuptools build backend matched PyPI. The four
+GitHub Actions and the two pinned Go check tools matched their upstream releases.
+
+Reproduce the integrated checks with `go generate ./...`, `make check`,
+`make example` and `scripts/check-browser-workflows.sh` with
+`FRAME_CHROME_EXECUTABLE` pointing to Chromium. The package gate also runs
+with Node 24.22.1 and the wheel with Python 3.12.16. The latest developer
+runtimes were Node 26.14.0 and Python 3.15.2. The committed source consumer
+commands are `python3 scripts/go-consumer.test.py`,
+`python3 scripts/go-consumer.py` and
+`python3 scripts/go-consumer.py --managed-go`.
+
+Linux arm64 exercised the proof conversions, actual child startup and Host
+restart, the typed handshake and the browser proof retry. Windows amd64
+cross-built all packages and the affected test binaries. A disposable copy of
+Flame at `fb76f8ed92`, with the previous public migrations applied, built
+the package CLI, passed its compiled-component release test and type-checked
+the web workspace with the packed SDK.
+
 ## Verification log
 
 - Baseline `go test -race ./...` passed on macOS arm64.

@@ -88,9 +88,8 @@ export and import policy with one writable authority at a time.
 
 ### Migrate execution protection
 
-Close the previous Host and take a consistent SQLite backup. For each of
-`frame_use_approvals` and `frame_attempts` that still has a `state` column,
-run its respective conversion against the backup:
+Close the previous Host and take a consistent SQLite backup. Apply the
+corresponding conversion for each table that still has a `state` column.
 
 ```sh
 sqlite3 -bail /path/to/backup.db < sqlite/migrations/use-release-proof.sql

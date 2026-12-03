@@ -200,7 +200,7 @@ var sharedCategory = regexp.MustCompile(`(?m)^\s*(var\s+)?Err(Invalid|Capacity)\
 var ownerDependencies = map[string][]string{
 	".":                  {"value"},
 	"browser":            {".", "host", "sqlite", "value", "internal/tsliteral"},
-	"browser/author":     {"browser", "host", "value", "internal/localfile"},
+	"browser/author":     {".", "browser", "distribution", "host", "value", "internal/localfile"},
 	"value":              {},
 	"call":               {".", "value"},
 	"contractgen":        {".", "value", "internal/boundedio", "internal/localfile", "internal/tsliteral"},

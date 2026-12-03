@@ -30,5 +30,25 @@
     "typescript": "7.0.2",
     "vite": "8.4.1",
     "vitest": "5.1.2"
+  },
+  "overrides": {
+    "@types/node": {
+      "undici-types": "8.14.0"
+    },
+    "happy-dom": {
+      "@types/whatwg-mimetype": "5.0.0",
+      "entities": "9.0.0",
+      "whatwg-mimetype": "5.0.0"
+    },
+    "postcss": {
+      "nanoid": "6.0.2"
+    },
+    "vite": {
+      "rolldown": "1.4.0"
+    },
+    "vitest": {
+      "es-module-lexer": "3.0.5",
+      "why-is-node-running": "3.2.3"
+    }
   }
 }

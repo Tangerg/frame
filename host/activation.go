@@ -13,7 +13,7 @@ import (
 
 // activationBinding yields the exact graph an activation realizes, in provider
 // order. It runs under the activation's admission and locks Host.mu itself.
-type activationBinding func(admitted context.Context) (BindingSnapshot, []bindingRead, error)
+type activationBinding func(admitted context.Context) (BindingSnapshot, *declaredPlan, error)
 
 // Canceling the caller stops its wait; accepted attempts belong to the Host.
 func (h *hostState) Activate(ctx context.Context, roots ...ExportRef) (BindingPlan, error) {
@@ -56,25 +56,24 @@ func (h *hostState) ActivatePlan(ctx context.Context, realm RealmID, plan Bindin
 	if err != nil {
 		return BindingPlan{}, err
 	}
-	prepared.declaration = declared
 	return BindingPlan{prepared}, nil
 }
 
 func (h *hostState) plannedBinding(plan *declaredPlan) activationBinding {
-	return func(context.Context) (BindingSnapshot, []bindingRead, error) {
+	return func(context.Context) (BindingSnapshot, *declaredPlan, error) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		if err := h.validatePlanLocked(plan); err != nil {
 			return BindingSnapshot{}, nil, err
 		}
-		return plan.binding, plan.reads, nil
+		return plan.binding, plan, nil
 	}
 }
 
 // acceptedBinding restores the graph its business owner committed. It never
 // resolves providers again; it only checks that graph against the installations.
 func (h *hostState) acceptedBinding(recordID string, grant ScopeGrant) activationBinding {
-	return func(admitted context.Context) (BindingSnapshot, []bindingRead, error) {
+	return func(admitted context.Context) (BindingSnapshot, *declaredPlan, error) {
 		accepted, err := h.readAcceptedBinding(admitted, recordID, grant)
 		if err != nil {
 			return BindingSnapshot{}, nil, err
@@ -91,11 +90,12 @@ func (h *hostState) acceptedBinding(recordID string, grant ScopeGrant) activatio
 // Only this preparation dispatches its newly admitted instances. Reused
 // instances keep their original workers, and handoff cannot select successors.
 type bindingPreparation struct {
-	host      *hostState
-	realm     RealmID
-	binding   BindingSnapshot
-	instances map[UnitRef]*unitInstance
-	created   []*unitInstance
+	host        *hostState
+	realm       RealmID
+	binding     BindingSnapshot
+	declaration *declaredPlan
+	instances   map[UnitRef]*unitInstance
+	created     []*unitInstance
 }
 
 // An acquisition authorizes preparation. Only an explicit Start owns its
@@ -114,7 +114,7 @@ func (h *hostState) planPreparation(ctx context.Context, realm RealmID, scope pr
 			return nil, err
 		}
 	}
-	binding, reads, err := bind(ctx)
+	binding, declaration, err := bind(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +123,7 @@ func (h *hostState) planPreparation(ctx context.Context, realm RealmID, scope pr
 			return nil, err
 		}
 	}
-	preparation := &bindingPreparation{host: h, realm: realm, binding: binding, instances: make(map[UnitRef]*unitInstance, len(binding.Units))}
+	preparation := &bindingPreparation{host: h, realm: realm, binding: binding, declaration: declaration, instances: make(map[UnitRef]*unitInstance, len(binding.Units))}
 	defer func() {
 		if prepared == nil {
 			if err == nil {
@@ -136,6 +136,10 @@ func (h *hostState) planPreparation(ctx context.Context, realm RealmID, scope pr
 	defer h.mu.Unlock()
 	if h.lifetime.IsClosing() {
 		return nil, frame.ErrClosed
+	}
+	var reads []bindingRead
+	if declaration != nil {
+		reads = declaration.reads
 	}
 	for _, bound := range binding.Units {
 		instance, isNew, err := preparation.planInstanceLocked(bound, reads, scope)
@@ -205,12 +209,17 @@ func (p *bindingPreparation) checkUseOwner(owner frame.Lifetime) error {
 // Preparation hands off its original instances. Looking them up again by unit
 // would allow a successor with the same binding to replace that preparation.
 func (p *bindingPreparation) captureLocked() (*capturedPlan, error) {
+	if p.declaration != nil {
+		if err := p.declaration.validateLocked(p.host); err != nil {
+			return nil, err
+		}
+	}
 	for _, bound := range p.binding.Units {
 		if err := p.instances[bound.Source].validateServingLocked(); err != nil {
 			return nil, err
 		}
 	}
-	plan := &capturedPlan{planHeader: planHeader{owner: p.host.domain, realm: p.realm, binding: p.binding}}
+	plan := &capturedPlan{planHeader: planHeader{owner: p.host.domain, realm: p.realm, binding: p.binding}, declaration: p.declaration}
 	for _, source := range p.binding.Roots {
 		instance := p.instances[source.UnitRef]
 		export, err := instance.exports.bound(source)

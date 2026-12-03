@@ -167,7 +167,8 @@ exports and marking readiness commit under the same Host lock. Completion
 channels only notify waiters. The preparation owns its pending candidate reads
 and drops them on completion, including failure and abandoned graph planning;
 callers never clear that evidence separately. Declaration plans retain binding
-candidate reads; instance plans retain exact members and Catalog revisions.
+candidate reads through preparation and final Use or start admission, including
+when another root finishes later. Instance plans retain exact members and Catalog revisions.
 Their explicit kind selects admission, independently of whether either read set
 is empty.
 

@@ -650,3 +650,67 @@ func TestPreparedPlanRechecksOpenSelectionAtUseHandoff(t *testing.T) {
 		t.Fatalf("prepared plan lost its original candidate read: use %t, error %v", use.Valid(), err)
 	}
 }
+
+func TestHandoffKeepsCandidateReadsWhileAnotherRootPrepares(t *testing.T) {
+	for _, entry := range []string{"acquire", "activate"} {
+		t.Run(entry, func(t *testing.T) {
+			ctx := testContext(t)
+			h := testHost(t, framehost.Config{})
+			output, _ := framehost.NewContract[string]("example.output", "1")
+			optional, _ := framehost.NewContract[string]("example.optional", "1")
+			if err := h.Register(output, optional); err != nil {
+				t.Fatal(err)
+			}
+			entered, resume := make(chan struct{}), make(chan struct{})
+			plugin := installNative(t, h, "roots", framehost.Unit{
+				Declaration: framehost.UnitDeclaration{ID: "fast", Profile: framehost.NativeGo,
+					Imports: []framehost.ImportDeclaration{{Slot: "optional", Contract: optional.Ref(), Optional: true}},
+					Exports: []framehost.ExportDeclaration{{Name: "value", Contract: output.Ref()}}},
+				Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+					return []framehost.ExportValue{framehost.Export("value", output).Value("fast")}, nil
+				},
+			}, framehost.Unit{
+				Declaration: framehost.UnitDeclaration{ID: "slow", Profile: framehost.NativeGo,
+					Exports: []framehost.ExportDeclaration{{Name: "value", Contract: output.Ref()}}},
+				Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+					close(entered)
+					select {
+					case <-resume:
+						return []framehost.ExportValue{framehost.Export("value", output).Value("slow")}, nil
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+				},
+			})
+			fast := source("roots", plugin, "fast", "value", output.Ref())
+			plan, err := h.Plan(ctx, fast, source("roots", plugin, "slow", "value", output.Ref()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner, scope := ownerAndScope(t, h)
+			finished := make(chan error, 1)
+			go func() {
+				var err error
+				if entry == "acquire" {
+					_, err = h.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
+				} else {
+					_, err = h.ActivatePlan(ctx, "", plan)
+				}
+				finished <- err
+			}()
+			select {
+			case <-entered:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if _, err := h.Activate(ctx, fast); err != nil {
+				t.Fatal(err)
+			}
+			optionalExport(t, h, optional, "late")
+			close(resume)
+			if err := <-finished; !errors.Is(err, framehost.ErrStaleBinding) {
+				t.Fatalf("handoff lost the original read after the first root prepared: %v", err)
+			}
+		})
+	}
+}

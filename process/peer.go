@@ -229,30 +229,12 @@ type (
 	}
 )
 
-// A member sent as null is present. Inspect names without copying payloads or
-// allocating a field per unknown input key. The selected codec consumes the full frame.
 func parseEnvelope(raw []byte) (incoming, error) {
+	names, err := envelopeNames(raw)
+	if err != nil {
+		return nil, err
+	}
 	shapes := currentWire().Shapes
-	decoder := jsontext.NewDecoder(bytes.NewReader(raw))
-	start, err := decoder.ReadToken()
-	if err != nil || start.Kind() != '{' {
-		return nil, errInvalidEnvelope
-	}
-	var names []string
-	for decoder.PeekKind() == '"' {
-		key, err := decoder.ReadToken()
-		if err != nil {
-			return nil, err
-		}
-		name := key.String()
-		if !publishedMember(name) {
-			return nil, errInvalidEnvelope
-		}
-		names = append(names, name)
-		if err := decoder.SkipValue(); err != nil {
-			return nil, err
-		}
-	}
 	switch {
 	case shapes["request"].Admits(names):
 		var msg requestMessage
@@ -300,6 +282,32 @@ func parseEnvelope(raw []byte) (incoming, error) {
 	default:
 		return nil, errInvalidEnvelope
 	}
+}
+
+// A member sent as null is present. Inspect names without copying payloads or
+// allocating a field per unknown input key. The selected codec consumes the full frame.
+func envelopeNames(raw []byte) ([]string, error) {
+	decoder := jsontext.NewDecoder(bytes.NewReader(raw))
+	start, err := decoder.ReadToken()
+	if err != nil || start.Kind() != '{' {
+		return nil, errInvalidEnvelope
+	}
+	var names []string
+	for decoder.PeekKind() == '"' {
+		key, err := decoder.ReadToken()
+		if err != nil {
+			return nil, err
+		}
+		name := key.String()
+		if !publishedMember(name) {
+			return nil, errInvalidEnvelope
+		}
+		names = append(names, name)
+		if err := decoder.SkipValue(); err != nil {
+			return nil, err
+		}
+	}
+	return names, nil
 }
 
 func publishedMember(name string) bool {

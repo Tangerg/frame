@@ -21,6 +21,7 @@ The twelfth round starts at `c913b14`.
 The thirteenth round starts at `52c86f9`.
 The fourteenth round starts at `e3af1de`.
 The fifteenth round starts at `77ae377`.
+The sixteenth round starts at `740899b` on `main`.
 
 ## Module dependencies
 
@@ -2206,3 +2207,59 @@ Admitting 16 input/output pairs reduced internal JSON text decodes from 32 to ze
   FreeBSD were checked by cross-compiled vet only.
 - The Python SDK and every file it reads were unchanged in this round, so the
   wheel check was not rerun.
+
+## Sixteenth-round decisions and verification
+
+The starting checkout was clean at `740899bf8eaaa2e31ea34b9265437bf7251e90f6`.
+The owner requested direct local commits on `main` in the existing worktree.
+
+| Commit | Decision | Evidence |
+| --- | --- | --- |
+| `2218871` | Unit imports and exports declare their own archive references. `additionalContracts` carries independently attested contracts absent from every unit. A release rejects conflicting definitions of a nominal contract. | Packaged, inspected and verified an archive. CLI tests also cover signature verification. Manifest tests cover agreement across units, conflicts and redundant attestations. |
+| `05a157b` | All three Host activation entry points return their prepared `BindingPlan`. The caller passes it to `Acquire` and uses `Snapshot()` for storage. The separate immediate resolver and caller-side replanning are gone. | Native and process consumers exercised activation and borrowing. The Buildcheck CLI compiled input, emitted a diagnostic and applied a patch. |
+| `f5c5892` | The installed `@frame/sdk/browser/author` owns the author connection, query lifetime and failures. Project staging copies the project's sources, build scripts and Realm tools. A single generated operation prepares the HTTP request and decodes its reply. | Independently staged document and image projects loaded the tarball in Chromium. Editing an author's client exercised real reload. The packed consumer imported the new subpath. |
+| `59a46d2` | Graph preparation retains its declaration through the last root and final handoff. Earlier completion of one root can no longer discard its candidate reads. | A deterministic public-API test reproduced a successful stale acquisition before the fix. Both direct acquisition and explicit activation now refuse the changed candidate set. |
+| `2200ec7` | The original runner attempt holds its terminal observation once. Only its durability can advance on retry. The second map of observations was removed. | A real child exited during a forced journal failure. Inspection withheld its proof, premature acknowledgement failed, and recovery and restart retained the original proof ID. Non-creation and capacity refusals use the same boundary. |
+| `8d4258b` | Browser author activation returns the approved root's execution ID and generation. The caller passes that identity to its query. Module loading no longer selects an execution by unit name. | Repeated activation returned the same execution in the live workflow. Incomplete replies, a different Realm and a sealed Realm could not supply that execution. |
+
+The module and import inventories were checked against the public commands,
+generated files, package exports, standalone installers and browser workflows.
+The kernel and `call` own lifetime and invocation identity. The value model and
+Go wire declarations feed the language generators and the shared Node/Python
+corpus. Remote TLS, MCP and Wasm each admit a different transport or execution
+boundary. Host activation verifies the caller's Realm against the plan before
+starting work. SQLite records exit proof and runner acknowledgement separately
+because a crash can occur between them. Retirement diagnostics, the React binding and
+the workbench observe those owners. The document application owns typed errors
+and rotating credentials. The author connection handles plain-text errors and
+seals its Realm on shutdown. Both now use the operation's generated
+success contract. The sweep also covered limits, retry identity, diagnostics,
+authentication and build inputs.
+
+**Upgrade impact.** Replace an archive's old `contracts` list with the unit
+references and any additional attestations, rebuild, update digest pins and
+obtain signatures or approvals for the new bytes. The adjacent Flame checkout
+pins Frame v0.8.1. Its `runtime/internal/adapter/integration/pluginpackage/author.go`
+still appends the complete list to `manifest.Contracts`; migrate that author on
+upgrade. The runner retains its journal and receipt formats. Host and browser
+call examples are in the [unreleased changelog](../CHANGELOG.md#unreleased).
+
+**Verification.** The following passed on macOS arm64 with `GOWORK=off`.
+
+- `go generate ./...` left the checkout clean. `make check` passed the import
+  graph check, Go race suite, vet, lint, SDK checks and installed Python
+  interoperability. `govulncheck` reported no vulnerabilities.
+- `make example` and `make build` exercised the document indexer, Node author
+  reloads, cross-language peers and the three Go commands.
+- `FRAME_CHROME_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ./scripts/check-browser-workflows.sh`
+  exercised real preview, proof loss and recovery, and both standalone browser
+  author projects. The browser was Chromium 158.
+- `python3 scripts/go-consumer.test.py`, `python3 scripts/go-consumer.py` and
+  `python3 scripts/go-consumer.py --managed-go` verified the committed module,
+  installed CLI, scaffold, runner process I/O and original exit recovery.
+- `npm run check:pack` also passed on the declared Node floor, 24.22.1.
+  `python3 scripts/check-python-sdk.py` passed on Python 3.12.16 in addition
+  to the main check on 3.14.2.
+- `CGO_ENABLED=0 GOARCH=amd64 GOOS=linux go build ./...` and the same command
+  with `GOOS=windows` passed. Native Windows Job Object/NTFS and Linux cgroup
+  execution require the corresponding CI hosts.

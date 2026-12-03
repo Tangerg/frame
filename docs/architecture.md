@@ -357,7 +357,7 @@ retains the original wire value; `JSON()` exposes that read projection. Pass the
 prepared value as `ExportValue.Metadata`. Publication consumes that same value
 without encoding a decoded Go view or invoking its decoder again. A different
 contract or a newly registered local projection requires fresh preparation.
-Portable Point constructors reject unsupported metadata projection types before
+Point constructors reject unsupported metadata projection types before
 they can create an unusable typed binding.
 
 `StartUnit` reserves only an instance preparing under the same original scope grant.
@@ -404,18 +404,16 @@ schema still validates them. Date and time strings keep their original text.
 See [contract generation](../contractgen/README.md) for its public
 surface and projection guarantees.
 
-Portable Point metadata and metadata received as JSON retain one admitted
-immutable JSON value. Candidate and selected-member reads decode fresh Go
-projections through the requested metadata type's codec; the publication does
-not retain a second decoding target. Registering a local Go binding after a
-remote publication cannot change that publication or invalidate an earlier
+Every Point publication retains one admitted immutable JSON value. The Host
+encodes Go metadata at publication and preserves incoming JSON. Candidate and
+selected-member reads decode fresh Go projections from that value. Registering
+a local Go binding after a remote publication cannot invalidate an earlier
 snapshot's wire value. `Candidates` decodes each member's metadata once into
 `Candidate.Metadata` and reports a codec failure instead of a partial list, so a
 selection policy compares data rather than decoding inside its comparator.
-Untyped `CandidateRef` listing executes no metadata codec. Each read decodes
-afresh, so a policy that reorders or edits its candidates cannot change another
-read. Native metadata stays a detached native snapshot; encoding a candidate
-uses another detached value, so a custom marshaler cannot mutate the publication.
+`CandidateRef.MetadataJSON()` returns the captured `value.JSON` directly.
+Browser snapshots project the same JSON, including on replay. A policy can
+reorder or edit its typed candidates without changing another read.
 
 ## Restoring accepted work
 

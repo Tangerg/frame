@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/Tangerg/frame"
+	framevalue "github.com/Tangerg/frame/value"
 )
 
 // Snapshot is a consistent read of the catalog for selected contracts. Its
@@ -29,7 +30,7 @@ type pointSnapshot struct {
 
 type snapshotMember struct {
 	boundMember
-	metadata publicationMetadata
+	metadata framevalue.JSON
 	// Candidates retain frozen routing data without retaining the execution.
 	units []UnitBinding
 }
@@ -57,12 +58,10 @@ type CandidateRef struct {
 	member   snapshotMember
 }
 
-func (c CandidateRef) ID() string         { return c.member.id }
-func (c CandidateRef) Source() ExportRef  { return c.member.source }
-func (c CandidateRef) InstanceID() string { return c.member.instanceID }
-func (c CandidateRef) MetadataJSON() ([]byte, error) {
-	return c.member.metadata.wireJSON()
-}
+func (c CandidateRef) ID() string                    { return c.member.id }
+func (c CandidateRef) Source() ExportRef             { return c.member.source }
+func (c CandidateRef) InstanceID() string            { return c.member.instanceID }
+func (c CandidateRef) MetadataJSON() framevalue.JSON { return c.member.metadata }
 
 type SelectionRef struct {
 	id       string

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Breaking for Go Point authors and consumers.** All Points capture metadata
+  as JSON at publication. Use `value.Number` for exact numbers and implement
+  `JSONSchemaModel` for types with custom JSON codecs. An `any` projection
+  reads JSON objects, arrays and numbers as `map[string]any`, `[]any` and
+  `json.Number`. Read the captured JSON with
+  `candidate.MetadataJSON().String()` or `.Bytes()`. A native encoder runs
+  during publication, and Go and browser snapshots both see its result.
+
 - **Breaking for browser author projects.** Build a Frame `manifest.json`
   alongside the bundled module. Run `authorhost -state <directory> -package dist`
   or `frame package --source dist --out plugin.zip` against that directory.

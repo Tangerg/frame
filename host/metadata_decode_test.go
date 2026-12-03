@@ -73,8 +73,8 @@ func TestMetadataReadReportsOriginalCodecFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if raw, err := refs[0].MetadataJSON(); err != nil || string(raw) != encoded.String() {
-		t.Fatalf("typed decoding changed the admitted wire value: %s, %v", raw, err)
+	if raw := refs[0].MetadataJSON(); raw != encoded {
+		t.Fatalf("typed decoding changed the admitted wire value: %s", raw)
 	}
 	selection, err := framehost.Select(snapshot, point, "one", candidates...)
 	if err != nil {

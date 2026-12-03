@@ -44,7 +44,10 @@ func TestPortableMetadataUsesAdmittedValueShape(t *testing.T) {
 	})
 }
 
-func TestPortablePointRejectsUnencodableMetadataProjection(t *testing.T) {
+func TestPointRejectsUnencodableMetadataProjection(t *testing.T) {
+	if _, err := framehost.NewPoint[float64, string]("test.native-lossy", "1"); err == nil {
+		t.Error("native constructor admitted a lossy metadata projection")
+	}
 	capability, err := frame.NewCapability("test.metadata-projection", frame.MethodDescriptor{
 		Name: "read", Kind: frame.Query, Input: []byte(`{"type":"string"}`), Output: []byte(`{"type":"string"}`),
 	})
@@ -156,11 +159,8 @@ func checkPortableMetadata[M any](t *testing.T, document string, mutate ...func(
 	if err != nil {
 		t.Fatal(err)
 	}
-	wire, err := refs[0].MetadataJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(wire) != document {
+	wire := refs[0].MetadataJSON().String()
+	if wire != document {
 		t.Fatalf("candidate wire=%s, want %s", wire, document)
 	}
 	selection, err := framehost.Select(snapshot, point, "only-member", candidates...)

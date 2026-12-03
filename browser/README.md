@@ -156,9 +156,8 @@ observe the same capture and candidate tokens. Changing the requested Points
 under that ID is a conflict; a different Realm cannot observe or close it.
 Snapshot is a mutating control operation, so an incomplete response leaves an
 unknown outcome rather than permission to capture again.
-If metadata encoding panics or exits its goroutine, the original operation
-retains a failure receipt and releases its unfinished lease reservation. A retry
-observes that failure; it cannot recapture or report an uncaptured lease as success.
+Snapshot copies the JSON captured when each Point member was published.
+Opening or replaying a lease never runs a plugin's metadata encoder.
 Dynamic publication preserves the same failure boundary when a metadata decoder
 panics or exits: observation and replay cannot report an empty successful result.
 Ready and dynamic publication pass `Host.PrepareMetadata` results to the Core.

@@ -571,9 +571,8 @@ func TestPreparedMetadata(t *testing.T) {
 	if err != nil || len(candidates) != 1 {
 		t.Fatalf("candidates=%d error=%v", len(candidates), err)
 	}
-	encoded, err := candidates[0].MetadataJSON()
-	if err != nil || string(encoded) != metadata.JSON().String() {
-		t.Fatalf("metadata=%s error=%v", encoded, err)
+	if encoded := candidates[0].MetadataJSON(); encoded != metadata.JSON() {
+		t.Fatalf("metadata=%s", encoded)
 	}
 	originalSnapshot := snapshot
 	selected, err := framehost.SelectRefs(originalSnapshot, point.Ref(), "original", candidates[0])

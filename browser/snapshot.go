@@ -41,13 +41,9 @@ func newSnapshotLease(id string, authority Authority, realm Realm, original fram
 		}
 		projection := PointSnapshot{Point: point, Revision: strconv.FormatUint(revision, 10), Candidates: []Candidate{}}
 		for _, candidate := range candidates {
-			metadata, err := candidate.MetadataJSON()
-			if err != nil {
-				return nil, err
-			}
 			token := rand.Text()
 			capture.candidates[token] = candidate
-			projection.Candidates = append(projection.Candidates, Candidate{PublicationID: candidate.ID(), Source: candidate.Source(), MetadataJSON: string(metadata), Token: token})
+			projection.Candidates = append(projection.Candidates, Candidate{PublicationID: candidate.ID(), Source: candidate.Source(), MetadataJSON: candidate.MetadataJSON().String(), Token: token})
 		}
 		capture.projection.Points = append(capture.projection.Points, projection)
 	}
@@ -113,8 +109,8 @@ func (b *Bridge) Snapshot(ctx context.Context, token string, request SnapshotReq
 	if replay {
 		return b.replaySnapshot(ctx, operation)
 	}
-	// Metadata codecs may panic or exit this goroutine. Only a completed capture
-	// and response copy can replace this failure with a successful receipt.
+	// A reserved operation can return a successful receipt only after its
+	// capture and response are complete.
 	returned = fmt.Errorf("%w: snapshot capture interrupted", framehost.ErrUnavailable)
 	defer func() {
 		if returned != nil {

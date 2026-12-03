@@ -9,11 +9,12 @@ import (
 	"slices"
 
 	"github.com/Tangerg/frame"
+	framevalue "github.com/Tangerg/frame/value"
 )
 
 type preparedExport struct {
 	source   ExportRef
-	metadata publicationMetadata
+	metadata framevalue.JSON
 	value    any
 	instance *unitInstance
 }

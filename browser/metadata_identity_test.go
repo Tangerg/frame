@@ -174,9 +174,9 @@ func TestPortablePublicationsPreserveOriginalWireMetadata(t *testing.T) {
 		t.Fatalf("published metadata: candidates=%d, error=%v", len(candidates), err)
 	}
 	for _, candidate := range candidates {
-		encoded, err := candidate.MetadataJSON()
-		if err != nil || string(encoded) != originalMetadata {
-			t.Errorf("Go projection rewrote %s metadata: got=%s, want=%s, error=%v", candidate.Source().Export, encoded, originalMetadata, err)
+		encoded := candidate.MetadataJSON().String()
+		if encoded != originalMetadata {
+			t.Errorf("Go projection rewrote %s metadata: got=%s, want=%s", candidate.Source().Export, encoded, originalMetadata)
 		}
 	}
 }

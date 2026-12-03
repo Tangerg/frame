@@ -42,16 +42,16 @@ func TestMetadataSnapshotDetachesOverlappingSliceViews(t *testing.T) {
 	}
 	label["label"][0] = "producer mutation"
 	first := candidates[0].Metadata.([]any)
-	if first[0].(map[string][]string)["label"][0] != "original" || first[1].([]any)[0].(map[string][]string)["label"][0] != "original" {
+	if first[0].(map[string]any)["label"].([]any)[0] != "original" || first[1].([]any)[0].(map[string]any)["label"].([]any)[0] != "original" {
 		t.Fatal("snapshot retained the producer's nested references")
 	}
-	first[1].([]any)[0].(map[string][]string)["label"][0] = "consumer mutation"
+	first[1].([]any)[0].(map[string]any)["label"].([]any)[0] = "consumer mutation"
 	reread, err := framehost.Candidates(snapshot, point)
 	if err != nil {
 		t.Fatal(err)
 	}
 	second := reread[0].Metadata.([]any)
-	if second[1].([]any)[0].(map[string][]string)["label"][0] != "original" {
+	if second[1].([]any)[0].(map[string]any)["label"].([]any)[0] != "original" {
 		t.Fatal("candidate metadata exposed its original nested references")
 	}
 }

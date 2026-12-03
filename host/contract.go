@@ -202,7 +202,7 @@ type nativeDescriptor struct {
 	Mode    ContractMode `json:"mode"`
 }
 
-func nativeDeclaration(name, version string, kind ContractKind, valueType, metadataType reflect.Type) (*declaration, error) {
+func nativeDeclaration(name, version string, kind ContractKind, valueType reflect.Type) (*declaration, error) {
 	identity, err := framevalue.EncodeJSON(nativeDescriptor{Name: name, Version: version, Kind: kind, Mode: NativeMode})
 	if err != nil {
 		return nil, err
@@ -211,11 +211,11 @@ func nativeDeclaration(name, version string, kind ContractKind, valueType, metad
 	if err := ref.Validate(); err != nil {
 		return nil, err
 	}
-	return &declaration{ref: ref, descriptor: identity.Bytes(), goTypes: goContractTypes{value: valueType, metadata: metadataType}}, nil
+	return &declaration{ref: ref, descriptor: identity.Bytes(), goTypes: goContractTypes{value: valueType}}, nil
 }
 
 func NewContract[T any](name, version string) (Contract[T], error) {
-	value, err := nativeDeclaration(name, version, ServiceKind, reflect.TypeFor[T](), nil)
+	value, err := nativeDeclaration(name, version, ServiceKind, reflect.TypeFor[T]())
 	return Contract[T]{declaration: value}, err
 }
 
@@ -238,12 +238,11 @@ func NewPortableContract[T any](version string, capability *frame.Capability) (C
 }
 
 func NewPoint[M, V any](name, version string) (Point[M, V], error) {
-	value, err := nativeDeclaration(name, version, PointKind, reflect.TypeFor[V](), reflect.TypeFor[M]())
-	return Point[M, V]{declaration: value}, err
+	return typedPoint[M, V](nativeDeclaration(name, version, PointKind, nil))
 }
 
 func NewEvent[T any](name, version string) (Event[T], error) {
-	value, err := nativeDeclaration(name, version, EventKind, reflect.TypeFor[T](), nil)
+	value, err := nativeDeclaration(name, version, EventKind, reflect.TypeFor[T]())
 	return Event[T]{declaration: value}, err
 }
 
@@ -271,7 +270,7 @@ func descriptorDeclaration(ref ContractRef, descriptor []byte) (*declaration, er
 		return nil, errors.Join(frame.ErrContractMismatch, err)
 	}
 	if ref.Mode == NativeMode {
-		native, err := nativeDeclaration(ref.Name, ref.Version, ref.Kind, nil, nil)
+		native, err := nativeDeclaration(ref.Name, ref.Version, ref.Kind, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -326,14 +325,17 @@ func BindContract[T any](ref ContractRef, descriptor []byte) (Contract[T], error
 }
 
 func BindPoint[M, V any](ref ContractRef, descriptor []byte) (Point[M, V], error) {
+	return typedPoint[M, V](pointDeclaration(ref, descriptor))
+}
+
+func typedPoint[M, V any](definition *declaration, err error) (Point[M, V], error) {
+	if err != nil {
+		return Point[M, V]{}, err
+	}
 	metadataType := reflect.TypeFor[M]()
 	if err := framevalue.ValidateType(metadataType); err != nil {
 		return Point[M, V]{}, fmt.Errorf("%w: point metadata projection: %w", frame.ErrContractMismatch, err)
 	}
-	value, err := pointDeclaration(ref, descriptor)
-	if err != nil {
-		return Point[M, V]{}, err
-	}
-	value.goTypes = goContractTypes{value: reflect.TypeFor[V](), metadata: metadataType}
-	return Point[M, V]{declaration: value}, nil
+	definition.goTypes = goContractTypes{value: reflect.TypeFor[V](), metadata: metadataType}
+	return Point[M, V]{declaration: definition}, nil
 }

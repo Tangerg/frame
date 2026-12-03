@@ -158,6 +158,10 @@ value; request copies and memberships share that value without another nonce
 or operation wrapper. A new operation can create new membership from the same
 request, while replay cannot resurrect withdrawn membership.
 
+Each Point publication captures its metadata as immutable JSON. Typed candidate
+and selected-member reads decode their own Go values. Wire consumers read the
+same publication with `CandidateRef.MetadataJSON()`.
+
 `preparation.go` owns explicit pending, ready and failed states and the original
 execution interval. Graph admission reserves that Work before start claims can
 consume its capacity. One conclusion releases it on publication, failure or

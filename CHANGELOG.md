@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Go field projections (`value.Fields` and `value.ShapeOf`) follow the
+  declared wire model of a codec or pointer. Callers inspecting private Go
+  layouts can use `reflect.Type` directly.
+
 - Source consumers can read the generated Node profiles in `sdk/src/node`
   and the Python profiles in `python/frame/src/frame_sdk/profiles`.
   `go generate ./scripts` writes both packages. A fresh checkout supports
@@ -20,10 +24,6 @@
   publication. Read imports through the declared `host.Required` or
   `host.Optional` slot with `slot.Get(setup)`. The Host admits the complete
   result before activation.
-
-- Go field projections (`value.Fields` and `value.ShapeOf`) follow the
-  declared wire model of a codec or pointer. Callers inspecting private Go
-  layouts can use `reflect.Type` directly.
 
 - **Breaking for `framedev -state`.** Use a new directory under an existing
   parent. Creating that directory claims the session's state. Process mode

@@ -132,9 +132,13 @@ func TestNestedUseClosePreservesEachOriginalCauseOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	plan, err := host.PlanUnit(ctx, root.Realm(), unit, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	deepest := root
 	for range 8 {
-		deepest, err = host.AcquireUnit(ctx, unit, framehost.UseConfig{Owner: deepest.Lifetime(), Parent: deepest})
+		deepest, err = host.AcquireChild(ctx, deepest, plan)
 		if err != nil {
 			t.Fatal(err)
 		}

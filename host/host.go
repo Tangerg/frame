@@ -76,7 +76,9 @@ func (l Limits) resolve() (Limits, error) {
 type Host struct{ *hostState }
 
 type hostState struct {
+	// A retained Lifetime keeps its domain alive after the Host can be collected.
 	domain              *frame.LifetimeDomain
+	useDomain           *frame.LifetimeDomain
 	admission           Admission
 	lifetime            frame.Lifetime
 	limits              Limits
@@ -126,6 +128,7 @@ func New(ctx context.Context, config Config) (_ Host, err error) {
 	}
 	h := &hostState{
 		domain:              new(frame.LifetimeDomain),
+		useDomain:           new(frame.LifetimeDomain),
 		admission:           admission,
 		lifetime:            config.Lifetime,
 		limits:              limits,

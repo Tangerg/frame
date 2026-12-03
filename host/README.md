@@ -14,8 +14,9 @@ the creation epoch, installation persistence and execution protection, so the
 Host derives the gate and epoch from it.
 
 Frame's root package owns callable contracts and structured resource lifetimes.
-Each Host has one lifecycle domain for its internal lifetimes. The domain can
-check affiliation without exposing an issuing capability through the Lifetime.
+Each Host issues instance and Use lifetimes in distinct domains. Root admission
+accepts an application or local instance lifetime. Child admission takes the
+original Use and inherits its scope, Realm and execution.
 Resource dependency inspection uses owner identities, which grant no control of
 those lifetimes. No second ownership ledger is maintained.
 

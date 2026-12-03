@@ -298,7 +298,7 @@ func TestExactRootUsesItsDriverRealmWhenOtherRealmsAreReady(t *testing.T) {
 	}
 }
 
-func TestAcquireUnitInheritsBeforePlanning(t *testing.T) {
+func TestAcquireChildInheritsTheOriginalExecution(t *testing.T) {
 	for _, bound := range []bool{false, true} {
 		name := "shared execution"
 		if bound {
@@ -321,46 +321,38 @@ func TestAcquireUnitInheritsBeforePlanning(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, explicit := range []bool{false, true} {
-				config := framehost.UseConfig{Owner: parent.Lifetime(), Parent: parent}
-				if explicit {
-					config.Realm, config.Scope, config.ExecutionID = "original-realm", scope, "original-execution"
-				}
-				child, err := host.AcquireUnit(t.Context(), root, config)
-				if err != nil {
-					t.Fatalf("inherited acquisition, explicit=%t: %v", explicit, err)
-				}
-				grandchild, err := host.AcquireUnit(t.Context(), root, framehost.UseConfig{Owner: child.Lifetime(), Parent: child})
-				if err != nil {
-					t.Fatalf("transitive inherited acquisition: %v", err)
-				}
-				if child.Realm() != parent.Realm() || grandchild.Realm() != parent.Realm() {
-					t.Fatal("a descendant changed its original realm")
-				}
-				if binding := grandchild.Binding(); len(binding.UnitRoots) != 1 || binding.UnitRoots[0] != root || len(host.Observations()) != 1 {
-					t.Fatalf("descendant prepared another unit or execution: %+v", binding)
-				}
-				if _, err := child.Close(testContext(t)); err != nil {
-					t.Fatal(err)
-				}
-			}
-			otherScope, err := host.Admission().OpenScope(t.Context(), "other")
+			plan, err := host.PlanUnit(t.Context(), parent.Realm(), root, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, config := range []framehost.UseConfig{
-				{Owner: parent.Lifetime(), Parent: parent, Realm: "other-realm"},
-				{Owner: parent.Lifetime(), Parent: parent, Scope: otherScope},
-				{Owner: parent.Lifetime(), Parent: parent, ExecutionID: "other-execution"},
-			} {
-				if use, err := host.AcquireUnit(t.Context(), root, config); use.Valid() || !errors.Is(err, frame.ErrInvalid) {
-					t.Fatalf("conflicting child escaped its parent: %v, %v", use, err)
-				}
+			child, err := host.AcquireChild(t.Context(), parent, plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			grandchild, err := host.AcquireChild(t.Context(), child, plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if child.Realm() != parent.Realm() || grandchild.Realm() != parent.Realm() {
+				t.Fatal("a descendant changed its original realm")
+			}
+			if binding := grandchild.Binding(); len(binding.UnitRoots) != 1 || binding.UnitRoots[0] != root || len(host.Observations()) != 1 {
+				t.Fatalf("descendant prepared another unit or execution: %+v", binding)
+			}
+			other, err := host.PlanUnit(t.Context(), "other-realm", root, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if use, err := host.AcquireChild(t.Context(), parent, other); use.Valid() || !errors.Is(err, frame.ErrContractMismatch) {
+				t.Fatalf("child acquired a plan for another realm: %v, %v", use, err)
+			}
+			if _, err := child.Close(testContext(t)); err != nil {
+				t.Fatal(err)
 			}
 			if _, err := parent.Close(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			if use, err := host.AcquireUnit(t.Context(), root, framehost.UseConfig{Owner: parent.Lifetime(), Parent: parent}); use.Valid() || !errors.Is(err, frame.ErrClosed) {
+			if use, err := host.AcquireChild(t.Context(), parent, plan); use.Valid() || !errors.Is(err, frame.ErrClosed) {
 				t.Fatalf("closed parent admitted another descendant: %v, %v", use, err)
 			}
 			if use, err := host.AcquireUnit(t.Context(), root, framehost.UseConfig{}); use.Valid() || !errors.Is(err, frame.ErrInvalid) {

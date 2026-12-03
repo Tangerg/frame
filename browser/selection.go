@@ -67,33 +67,29 @@ func (b *Bridge) takeLease(session *realmSession, entry *browserExecution, id st
 	return nil
 }
 
-func (b *Bridge) useConfig(session *realmSession, entry *browserExecution, parentID string) (framehost.UseConfig, error) {
+func (b *Bridge) acquireBinding(ctx context.Context, session *realmSession, entry *browserExecution, plan framehost.BindingPlan, parentID string) (framehost.Use, error) {
 	if !session.application.Valid() {
-		return framehost.UseConfig{}, framehost.ErrFenced
+		return framehost.Use{}, framehost.ErrFenced
 	}
-	// The Realm application consumes these exports. Making the provider execution
-	// own that borrow would make its exit wait on its own resource protection.
-	config := framehost.UseConfig{Owner: session.application, Scope: entry.setup.ScopeGrant(), Realm: session.realm.HostRealm(), ExecutionID: entry.plan.Execution.ID}
-	if parentID != "" {
-		b.mu.Lock()
-		parent := b.uses[parentID]
-		valid := parent != nil && parent.grant.Realm == session.realm && parent.grant.Execution == entry.plan.Execution && parent.grant.ScopeRef == entry.plan.ScopeRef && !parent.exitObserved
-		b.mu.Unlock()
-		if !valid {
-			return framehost.UseConfig{}, framehost.ErrStaleBinding
-		}
-		config.Parent = parent.use
-		config.Owner = parent.use.Lifetime()
+	if parentID == "" {
+		// A provider owning its own borrow would wait for itself during retirement.
+		return b.config.Host.Acquire(ctx, plan, framehost.UseConfig{
+			Owner: session.application, Scope: entry.setup.ScopeGrant(),
+			Realm: session.realm.HostRealm(), ExecutionID: entry.plan.Execution.ID,
+		})
 	}
-	return config, nil
+	b.mu.Lock()
+	parent := b.uses[parentID]
+	valid := parent != nil && parent.grant.Realm == session.realm && parent.grant.Execution == entry.plan.Execution && parent.grant.ScopeRef == entry.plan.ScopeRef && !parent.exitObserved
+	b.mu.Unlock()
+	if !valid {
+		return framehost.Use{}, framehost.ErrStaleBinding
+	}
+	return b.config.Host.AcquireChild(ctx, parent.use, plan)
 }
 
 func (b *Bridge) acquireUse(ctx context.Context, session *realmSession, entry *browserExecution, plan framehost.BindingPlan, operation *controlOperation) (UseGrant, error) {
-	config, err := b.useConfig(session, entry, operation.parentID)
-	if err != nil {
-		return UseGrant{}, err
-	}
-	use, err := b.config.Host.Acquire(ctx, plan, config)
+	use, err := b.acquireBinding(ctx, session, entry, plan, operation.parentID)
 	if err != nil {
 		return UseGrant{}, err
 	}

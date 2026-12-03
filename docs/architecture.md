@@ -32,9 +32,9 @@ calls into an attached process session. `process/runner` proves direct child exi
 `contractgen` publishes language projections and is never a core dependency.
 
 The root kernel has no dependency on Host application state. Host construction
-composes the kernel through its public guarantees. A lifecycle domain issues
-internal lifetimes and checks their affiliation; the Host cannot assign a
-Lifetime's private authority field. Dependency validation reads immutable
+composes the kernel through its public guarantees. Separate lifecycle domains
+issue instance and Use lifetimes. A child takes its ownership and execution
+identity from the original Use. Dependency validation reads immutable
 lifetime identities and original resource ownership, never another mutable graph.
 
 Every capability Frame issues is a value handle over private state:

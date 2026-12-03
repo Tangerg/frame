@@ -1,7 +1,6 @@
 package host
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -12,12 +11,17 @@ import (
 	"github.com/Tangerg/frame"
 )
 
+// UseConfig identifies the owner of a root Use. AcquireChild takes an admitted parent directly.
 type UseConfig struct {
 	Owner       frame.Lifetime
 	Scope       ScopeGrant
-	Parent      Use
 	Realm       RealmID
 	ExecutionID string
+}
+
+type useRequest struct {
+	UseConfig
+	parentID string
 }
 
 // Use is one admitted borrow of an exact binding. It holds every instance it
@@ -29,7 +33,6 @@ type Use struct {
 
 // Copies retain the original borrow; only its retirement clears held objects.
 type useBorrow struct {
-	authority      *frame.LifetimeDomain
 	id             string
 	parentID       string
 	executionID    string
@@ -153,7 +156,7 @@ func (h *hostState) ValidateUse(ctx context.Context, use Use) error {
 }
 
 func (h *hostState) validateUseLocked(use *useBorrow) error {
-	if use == nil || use.authority != h.domain {
+	if use == nil || !h.useDomain.Owns(use.lifetime) {
 		return frame.ErrInvalid
 	}
 	if h.uses[use.id] != use {
@@ -166,14 +169,13 @@ func (h *hostState) Acquire(ctx context.Context, plan BindingPlan, config UseCon
 	if !plan.Valid() {
 		return Use{}, frame.ErrInvalid
 	}
-	config, err := h.useConfig(config)
-	if err != nil {
+	if err := h.validateRootUse(config); err != nil {
 		return Use{}, err
 	}
-	return h.acquirePlan(ctx, plan.plan, config)
+	return h.acquirePlan(ctx, plan.plan, useRequest{UseConfig: config})
 }
 
-func (h *hostState) acquirePlan(ctx context.Context, plan admissionPlan, config UseConfig) (Use, error) {
+func (h *hostState) acquirePlan(ctx context.Context, plan admissionPlan, config useRequest) (Use, error) {
 	if config.Realm != plan.header().realm {
 		return Use{}, frame.ErrContractMismatch
 	}
@@ -181,10 +183,14 @@ func (h *hostState) acquirePlan(ctx context.Context, plan admissionPlan, config 
 }
 
 func (h *hostState) AcquireChild(ctx context.Context, parent Use, plan BindingPlan) (Use, error) {
-	if parent.borrow == nil {
+	if !plan.Valid() {
 		return Use{}, frame.ErrInvalid
 	}
-	return h.Acquire(ctx, plan, UseConfig{Owner: parent.borrow.lifetime, Parent: parent})
+	request, err := h.childRequest(parent)
+	if err != nil {
+		return Use{}, err
+	}
+	return h.acquirePlan(ctx, plan.plan, request)
 }
 
 // AcquireRecord restores the original owner's committed graph without rerunning
@@ -193,81 +199,60 @@ func (h *hostState) AcquireRecord(ctx context.Context, recordID string, config U
 	if h.readAcceptedBinding == nil || !frame.ValidName(recordID) {
 		return Use{}, frame.ErrInvalid
 	}
-	config, err := h.useConfig(config)
-	if err != nil {
+	if err := h.validateRootUse(config); err != nil {
 		return Use{}, err
 	}
-	return h.acquireActivated(ctx, config, recordID, h.acceptedBinding(recordID, config.Scope))
+	return h.acquireActivated(ctx, useRequest{UseConfig: config}, recordID, h.acceptedBinding(recordID, config.Scope))
 }
 
 func (h *hostState) AcquireUnit(ctx context.Context, root UnitRef, config UseConfig) (Use, error) {
-	config, err := h.useConfig(config)
-	if err != nil {
+	if err := h.validateRootUse(config); err != nil {
 		return Use{}, err
 	}
 	plan, err := h.plan(ctx, config.Realm, nil, nil, []UnitRef{root})
 	if err != nil {
 		return Use{}, err
 	}
-	return h.acquirePlan(ctx, plan, config)
+	return h.acquirePlan(ctx, plan, useRequest{UseConfig: config})
 }
 
-// useConfig completes a request from its parent. A child must remain inside
-// its parent's execution, realm and scope; another owner would detach
-// protected work from the permission that admitted it.
-func (h *hostState) useConfig(config UseConfig) (UseConfig, error) {
+func (h *hostState) validateRootUse(config UseConfig) error {
 	if !config.Owner.Valid() {
-		return config, frame.ErrInvalid
+		return frame.ErrInvalid
 	}
 	if config.Owner.HasDomain() && !h.domain.Owns(config.Owner) {
-		return config, fmt.Errorf("%w: use owner belongs to another authority", frame.ErrInvalid)
-	}
-	if parent := config.Parent; parent.Valid() {
-		if parent.borrow.authority != h.domain || config.Owner != parent.borrow.lifetime {
-			return config, frame.ErrInvalid
-		}
-		inherited, err := h.inherit(config, parent.borrow)
-		if err != nil {
-			return config, err
-		}
-		config = inherited
+		return fmt.Errorf("%w: root use requires an application or local instance lifetime", frame.ErrInvalid)
 	}
 	if config.Realm != "" {
 		if err := config.Realm.Validate(); err != nil {
-			return config, err
+			return err
+		}
+		if h.durable == nil {
+			return fmt.Errorf("%w: surviving execution requires a durable authority", frame.ErrInvalid)
 		}
 	}
 	if config.ExecutionID != "" {
-		if err := validateName("execution identity", config.ExecutionID); err != nil {
-			return config, err
-		}
+		return validateName("execution identity", config.ExecutionID)
 	}
-	if config.Realm != "" && h.durable == nil {
-		return config, fmt.Errorf("%w: surviving execution requires a durable authority", frame.ErrInvalid)
-	}
-	return config, nil
+	return nil
 }
 
-func (h *hostState) inherit(config UseConfig, parent *useBorrow) (UseConfig, error) {
+func (h *hostState) childRequest(parent Use) (useRequest, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.lifetime.IsClosing() || h.uses[parent.id] != parent || parent.lifetime.IsClosing() {
-		return config, frame.ErrClosed
+	if err := h.validateUseLocked(parent.borrow); err != nil {
+		return useRequest{}, err
 	}
-	if !config.Scope.Valid() {
-		config.Scope = parent.scope
-	}
-	config.Realm = cmp.Or(config.Realm, parent.realm)
-	config.ExecutionID = cmp.Or(config.ExecutionID, parent.executionID)
-	if config.ExecutionID != parent.executionID || config.Realm != parent.realm || config.Scope != parent.scope {
-		return config, frame.ErrInvalid
-	}
-	return config, nil
+	p := parent.borrow
+	return useRequest{
+		UseConfig: UseConfig{Owner: p.lifetime, Scope: p.scope, Realm: p.realm, ExecutionID: p.executionID},
+		parentID:  p.id,
+	}, nil
 }
 
 // acquireActivated prepares the graph inside the owner's work, so closing the
 // owner cancels the preparation it is waiting for.
-func (h *hostState) acquireActivated(ctx context.Context, config UseConfig, recordID string, bind activationBinding) (Use, error) {
+func (h *hostState) acquireActivated(ctx context.Context, config useRequest, recordID string, bind activationBinding) (Use, error) {
 	work, err := config.Owner.Enter(ctx)
 	if err != nil {
 		return Use{}, err
@@ -299,10 +284,10 @@ func (h *hostState) acquireActivated(ctx context.Context, config UseConfig, reco
 	return h.acquirePrepared(work.Context(), plan, config, recordID)
 }
 
-func (h *hostState) acquirePrepared(ctx context.Context, plan *capturedPlan, config UseConfig, recordID string) (_ Use, err error) {
-	lifetime := h.domain.NewLifetime(context.WithoutCancel(ctx))
+func (h *hostState) acquirePrepared(ctx context.Context, plan *capturedPlan, config useRequest, recordID string) (_ Use, err error) {
+	lifetime := h.useDomain.NewLifetime(context.WithoutCancel(ctx))
 	use := &useBorrow{
-		authority:      h.domain,
+		parentID:       config.parentID,
 		id:             rand.Text(),
 		executionID:    config.ExecutionID,
 		scope:          config.Scope,
@@ -325,9 +310,6 @@ func (h *hostState) acquirePrepared(ctx context.Context, plan *capturedPlan, con
 		}
 	}()
 	context.AfterFunc(use.lifetime.Context(), use.retireAfterClose)
-	if config.Parent.Valid() {
-		use.parentID = config.Parent.borrow.id
-	}
 	err = h.admission.Admit(ctx, func(admitted context.Context) error {
 		if err := h.admission.ValidateScope(config.Scope); err != nil {
 			return err

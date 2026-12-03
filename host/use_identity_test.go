@@ -147,7 +147,7 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 			}
 			config := UseConfig{Owner: owner, Scope: scope}
 			var use Use
-			use, err = host.acquirePrepared(ctx, prepared, config, scenario.recordID)
+			use, err = host.acquirePrepared(ctx, prepared, useRequest{UseConfig: config}, scenario.recordID)
 			if !errors.Is(err, ErrStaleBinding) || use.Valid() {
 				if use.Valid() {
 					_, _ = use.Close(ctx)

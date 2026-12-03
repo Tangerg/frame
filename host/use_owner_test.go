@@ -294,7 +294,11 @@ func TestUseAdmissionRejectsOriginalOwnerCycles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if use, err := acquire("consumer", framehost.UseConfig{Owner: parent.Lifetime(), Parent: parent}); !errors.Is(err, framehost.ErrDependencyCycle) || use.Valid() {
+	plan, err := host.PlanUnit(ctx, parent.Realm(), refs["consumer"], nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if use, err := host.AcquireChild(ctx, parent, plan); !errors.Is(err, framehost.ErrDependencyCycle) || use.Valid() {
 		t.Fatalf("nested owner cycle accepted: use=%v error=%v", use, err)
 	}
 	if _, err := parent.Close(ctx); err != nil {

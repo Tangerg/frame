@@ -127,8 +127,8 @@ func TestRejectedUseNeverPreparesCode(t *testing.T) {
 	if err := host.ValidateUse(ctx, good); err != nil {
 		t.Fatalf("waiting closed the live use: %v", err)
 	}
-	if _, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Parent: good, Scope: grant}); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("child escaped lifetime: %v", err)
+	if _, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: good.Lifetime(), Scope: grant}); !errors.Is(err, frame.ErrInvalid) {
+		t.Fatalf("root admission accepted a Use lifetime without its parent grant: %v", err)
 	}
 	if _, err := good.Close(ctx); err != nil {
 		t.Fatal(err)

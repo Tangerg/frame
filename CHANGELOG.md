@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Breaking for child Use acquisition.** Call `Host.AcquireChild(ctx, parent, plan)`.
+  For a unit root, build the plan with `Host.PlanUnit(ctx, parent.Realm(), unit, nil)`.
+  The parent supplies the lifetime, scope, Realm and execution ID. A root
+  acquisition accepts an application or local instance lifetime. Record
+  restoration through `AcquireRecord` takes a root owner.
+
 - **Breaking for native Go authors.** Construct a `host.Unit` and pass it to
   `host.Define`. Return all exports from `Unit.Setup`. A service slot produces
   `slot.Value(implementation)` and a Point slot produces

@@ -104,7 +104,7 @@ func TestUseApprovalReportsOriginalTransactionConclusion(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			store, _, admission := testStore(t)
 			attempt := protectedAttempt(t, store)
-			approval := framehost.UseApproval{ID: "original-use", ExecutionID: attempt.ID, Realm: framehost.RealmID(attempt.Realm), Scope: "scope", ScopeGeneration: 1, Epoch: store.Epoch(), Binding: attempt.Binding}
+			approval := framehost.UseApproval{ID: "original-use", ExecutionID: attempt.ID, Realm: framehost.RealmID(attempt.Realm), Scope: "scope", ScopeGeneration: 1, Epoch: store.Epoch(), Binding: attempt.Binding()}
 			failure := errors.New("original approval statement failed")
 			var injected atomic.Bool
 			inject := func(statement string) error {

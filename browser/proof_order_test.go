@@ -28,7 +28,7 @@ func TestPublicationProofReplayCompletesLocalRetirement(t *testing.T) {
 	attempt := framehost.Attempt{
 		ID: "execution", Epoch: store.Epoch(), Realm: string(realm.HostRealm()), Profile: framehost.BrowserJS,
 		Scope: "scope", ScopeGeneration: 1, Generation: 1, Source: source,
-		Binding: framehost.BindingSnapshot{Roots: []framehost.ExportRef{}, UnitRoots: []framehost.UnitRef{source}, Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil)}}},
+		Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil)}},
 	}
 	if _, err := store.RecordAttempt(ctx, attempt); err != nil {
 		t.Fatal(err)

@@ -104,6 +104,20 @@ in place. Reopen the converted copy with the same owner configuration. The
 Host validates every stored approval and proof before advancing the epoch.
 Make that verified copy the sole writable authority when resuming the application.
 
+Execution requests now store one `source` and its exact `units`. For a database
+with the former `binding` field, run this conversion on a **closed backup** from
+the repository root before reopening it:
+
+```sh
+GOWORK=off go run ./sqlite/migrations/attemptroot /path/to/backup.db
+```
+
+The transaction verifies the stored request digests, checks that every old root
+belongs to the original source, and validates reachability from that source.
+It rewrites only the request and its digest. A disagreement rolls back the
+whole conversion. Exit proofs, acknowledgements and business rows retain their
+original bytes. A repeated conversion of the same copy is safe.
+
 ## Business submission
 
 `Owner.Prepare` allocates a monotonic `SubmissionID` and writes its original request

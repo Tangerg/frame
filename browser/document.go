@@ -131,7 +131,7 @@ func (b *Bridge) Retained(ctx context.Context) ([]Retention, error) {
 	for _, record := range observed.Attempts {
 		attempt := record.Attempt
 		if realm, ok := realms[framehost.RealmID(attempt.Realm)]; ok && attempt.Profile == b.Profile() && !record.ExitProven() {
-			retained = append(retained, Retention{Realm: realm, ExecutionID: attempt.ID, Releases: attempt.Binding.Dependencies()})
+			retained = append(retained, Retention{Realm: realm, ExecutionID: attempt.ID, Releases: attempt.Binding().Dependencies()})
 		}
 	}
 	for _, record := range observed.Uses {

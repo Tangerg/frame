@@ -2,7 +2,6 @@ package host
 
 import (
 	"errors"
-	"slices"
 
 	"github.com/Tangerg/frame"
 )
@@ -11,15 +10,15 @@ import (
 // including the scope generation and instance generation it runs under, so a
 // fenced scope or a successor instance cannot reuse its protection.
 type Attempt struct {
-	ID              string          `json:"id"`
-	Epoch           uint64          `json:"epoch"`
-	Source          UnitRef         `json:"source"`
-	Binding         BindingSnapshot `json:"binding"`
-	Realm           string          `json:"realm"`
-	Profile         Profile         `json:"profile"`
-	Scope           ScopeID         `json:"scope"`
-	ScopeGeneration uint64          `json:"scopeGeneration"`
-	Generation      uint64          `json:"generation"`
+	ID              string        `json:"id"`
+	Epoch           uint64        `json:"epoch"`
+	Source          UnitRef       `json:"source"`
+	Units           []UnitBinding `json:"units"`
+	Realm           string        `json:"realm"`
+	Profile         Profile       `json:"profile"`
+	Scope           ScopeID       `json:"scope"`
+	ScopeGeneration uint64        `json:"scopeGeneration"`
+	Generation      uint64        `json:"generation"`
 }
 
 // NewAttempt projects the original preparation onto the request that protects
@@ -27,8 +26,8 @@ type Attempt struct {
 func NewAttempt(setup Setup, realm string) Attempt {
 	grant := setup.ScopeGrant()
 	return Attempt{
-		ID: setup.InstanceID(), Epoch: setup.Epoch(), Source: setup.Binding().Source, Binding: setup.Snapshot(),
-		Realm: realm, Profile: setup.Unit().Profile,
+		ID: setup.InstanceID(), Epoch: setup.Epoch(), Source: setup.instance.binding.Source, Units: setup.Snapshot().Units,
+		Realm: realm, Profile: setup.instance.unit.Profile,
 		Scope: grant.WireID(), ScopeGeneration: grant.Generation(), Generation: setup.Generation(),
 	}
 }
@@ -40,16 +39,13 @@ func (a Attempt) Validate() error {
 	if a.Scope.Validate() != nil || a.ScopeGeneration == 0 || a.Generation == 0 {
 		return errors.New("host: attempt requires its exact scope and generations")
 	}
-	if err := a.Source.Validate(); err != nil {
-		return err
-	}
-	if err := a.Binding.Validate(); err != nil {
-		return err
-	}
-	if !slices.ContainsFunc(a.Binding.Units, func(unit UnitBinding) bool { return unit.Source == a.Source }) {
-		return errors.New("host: attempt source is outside its binding")
-	}
-	return nil
+	return a.Binding().Validate()
+}
+
+// Binding projects the protected graph from its one execution root.
+// Its unit bindings belong to the caller's attempt.
+func (a Attempt) Binding() BindingSnapshot {
+	return BindingSnapshot{UnitRoots: []UnitRef{a.Source}, Units: a.Units}
 }
 
 // LocalExit is the exit proof of an attempt that never started: its driver

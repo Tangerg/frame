@@ -134,7 +134,7 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	}
 	for _, record := range attempts {
 		if record.Attempt.ID == fixture.Parent.Plan.Execution.ID {
-			dependencies := record.Attempt.Binding.Dependencies()
+			dependencies := record.Attempt.Binding().Dependencies()
 			if len(dependencies) != 1 || dependencies[0].InstallationID != "parent" {
 				t.Fatalf("fixture already included child providers in StartAttempt: %+v", dependencies)
 			}

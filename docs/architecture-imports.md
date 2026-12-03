@@ -16,7 +16,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 
 | Source graph | Nodes | Direct internal edges |
 | --- | ---: | ---: |
-| Go | 34 | 128 |
+| Go | 35 | 130 |
 | JavaScript and TypeScript | 120 | 331 |
 | Python | 23 | 42 |
 
@@ -56,6 +56,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [retirement](../retirement) | `.`, `host`, `sqlite`, `value` |
 | [scripts](../scripts) | `.`, `browser`, `internal/localfile`, `process`, `value` |
 | [sqlite](../sqlite) | `.`, `host`, `internal/localfile`, `value` |
+| [sqlite/migrations/attemptroot](../sqlite/migrations/attemptroot) | `host`, `value` |
 | [value](../value) | — |
 | [wasm](../wasm) | `.`, `distribution`, `host`, `value` |
 

@@ -73,8 +73,8 @@ func TestAttemptSettlementCannotReplaceOriginalRequest(t *testing.T) {
 	store, _, _ := testStore(t)
 	attempt := protectedAttempt(t, store)
 	changed := attempt
-	changed.Binding = attempt.Binding.Clone()
-	changed.Binding.Units[0].Configuration = value.Hash([]byte("different original request"))
+	changed.Units = attempt.Binding().Clone().Units
+	changed.Units[0].Configuration = value.Hash([]byte("different original request"))
 	proof := changed.LocalExit("not-dispatched", "original creation was never dispatched")
 	if err := store.SettleAttempt(t.Context(), changed, proof); !errors.Is(err, ErrConflict) {
 		t.Fatalf("another original request settled this attempt: %v", err)

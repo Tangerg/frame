@@ -26,8 +26,9 @@
 - **Breaking for Go hosts and drivers.** Execution attempts are Host vocabulary:
   use `host.Attempt`, `host.NewAttempt`, `host.ExitProof`, `host.AttemptRecord`,
   `host.AttemptState` and `host.MaxExitEvidenceBytes` instead of the `sqlite`
-  spellings. `ExitProof.Proves` and `AttemptState.Pending` are exported; the
-  SQLite store keeps the same methods and stored bytes.
+  spellings. New attempts store `source` and `units`. Read their rooted graph
+  with `attempt.Binding()`. Convert a closed copy of an existing SQLite database
+  using the [execution protection migration](sqlite/README.md#migrate-execution-protection).
 
 - **Breaking for author hosts.** The browser author project protocol moved from
   `examples/authoring/browser` to `browser/author`. Retirement diagnostics are

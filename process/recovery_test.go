@@ -139,14 +139,8 @@ func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
 
 func recordAttempt(t *testing.T, store sqlite.Store, identity runner.Identity) framehost.Attempt {
 	t.Helper()
-	_, capability, err := echoContract()
-	if err != nil {
-		t.Fatal(err)
-	}
-	contract := framehost.ContractRef{Name: capability.Reference(), Version: "1", Digest: capability.Identity().Digest(), Kind: framehost.ServiceKind, Mode: framehost.PortableMode}
-	root := framehost.ExportRef{InstallationID: "original", Release: value.Hash([]byte("release")), UnitID: "backend", Export: "echo", Contract: contract}
-	binding := framehost.BindingSnapshot{Roots: []framehost.ExportRef{root}, Units: []framehost.UnitBinding{{Source: root.UnitRef, Configuration: value.Hash([]byte(`{}`)), Imports: []framehost.ImportBinding{}}}}
-	attempt := framehost.Attempt{ID: "approved-before-crash", Epoch: store.Epoch(), Source: root.UnitRef, Binding: binding, Realm: identity.ID, Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
+	source := framehost.UnitRef{InstallationID: "original", Release: value.Hash([]byte("release")), UnitID: "backend"}
+	attempt := framehost.Attempt{ID: "approved-before-crash", Epoch: store.Epoch(), Source: source, Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash([]byte(`{}`))}}, Realm: identity.ID, Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
 	if _, err := store.RecordAttempt(t.Context(), attempt); err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +178,7 @@ func TestRecoverOriginalExitHandoffAcrossHostRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 			attempt := recordAttempt(t, store, identity)
-			req := runner.LaunchRequest{AttemptRef: runner.AttemptRef{AttemptID: attempt.ID, Epoch: attempt.Epoch, RunnerID: attempt.Realm}, Command: filepath.Join(directory, "missing"), ExecutableDigest: value.Hash([]byte("missing")), Configuration: attempt.Binding.Units[0].Configuration, Env: programEnvironment()}
+			req := runner.LaunchRequest{AttemptRef: runner.AttemptRef{AttemptID: attempt.ID, Epoch: attempt.Epoch, RunnerID: attempt.Realm}, Command: filepath.Join(directory, "missing"), ExecutableDigest: value.Hash([]byte("missing")), Configuration: attempt.Units[0].Configuration, Env: programEnvironment()}
 			exit, err := original.Launch(ctx, req)
 			if err == nil || exit.State != runner.NotCreated {
 				t.Fatalf("failed start: %+v %v", exit, err)

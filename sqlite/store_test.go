@@ -423,13 +423,8 @@ func TestSQLiteCrashChild(t *testing.T) {
 
 func TestExecutionProtectionOutlivesBusinessAndEpoch(t *testing.T) {
 	store, _, admission := testStore(t)
-	contract, err := framehost.NewContract[string]("document.converter", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
 	source := framehost.UnitRef{InstallationID: "converter", Release: value.Hash([]byte("release")), UnitID: "backend"}
-	binding := framehost.BindingSnapshot{Roots: []framehost.ExportRef{{InstallationID: source.InstallationID, Release: source.Release, UnitID: source.UnitID, Export: "convert", Contract: contract.Ref()}}, Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil), Imports: []framehost.ImportBinding{}}}}
-	attempt := framehost.Attempt{ID: "attempt-1", Epoch: store.Epoch(), Source: source, Binding: binding, Realm: "runner-1", Profile: "local-process", Scope: "scope", ScopeGeneration: 1, Generation: 1}
+	attempt := framehost.Attempt{ID: "attempt-1", Epoch: store.Epoch(), Source: source, Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil)}}, Realm: "runner-1", Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
 	if _, err := store.RecordAttempt(context.Background(), attempt); err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +435,7 @@ func TestExecutionProtectionOutlivesBusinessAndEpoch(t *testing.T) {
 	if err != nil || len(dependencies) != 1 {
 		t.Fatalf("execution protection: %v %v", dependencies, err)
 	}
-	attempt.Binding.Selection = value.Hash([]byte("changed"))
+	attempt.Units[0].Configuration = value.Hash([]byte("changed"))
 	if _, err := store.RecordAttempt(context.Background(), attempt); !errors.Is(err, ErrConflict) {
 		t.Fatalf("widened execution: %v", err)
 	}
@@ -497,7 +492,7 @@ func TestProtectionQueriesExcludeProvenHistory(t *testing.T) {
 	ctx := t.Context()
 	ref := framehost.UnitRef{InstallationID: "one", Release: value.Hash([]byte("release")), UnitID: "u"}
 	binding := framehost.BindingSnapshot{Roots: []framehost.ExportRef{}, UnitRoots: []framehost.UnitRef{ref}, Units: []framehost.UnitBinding{{Source: ref, Configuration: value.Hash(nil)}}}
-	active := framehost.Attempt{ID: "active", Epoch: store.Epoch(), Source: ref, Binding: binding, Realm: "runner", Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
+	active := framehost.Attempt{ID: "active", Epoch: store.Epoch(), Source: ref, Units: binding.Units, Realm: "runner", Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
 	if _, err := store.RecordAttempt(ctx, active); err != nil {
 		t.Fatal(err)
 	}

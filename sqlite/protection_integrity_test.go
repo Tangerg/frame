@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/Tangerg/frame"
@@ -12,8 +13,30 @@ import (
 
 func testAttempt(store Store) framehost.Attempt {
 	source := framehost.UnitRef{InstallationID: "provider", Release: value.Hash(nil), UnitID: "main"}
-	binding := framehost.BindingSnapshot{Roots: []framehost.ExportRef{}, UnitRoots: []framehost.UnitRef{source}, Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil)}}}
-	return framehost.Attempt{ID: "execution", Epoch: store.Epoch(), Source: source, Binding: binding, Realm: "realm", Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
+	units := []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil)}}
+	return framehost.Attempt{ID: "execution", Epoch: store.Epoch(), Source: source, Units: units, Realm: "realm", Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
+}
+
+func TestAttemptProtectionCannotNameADependencyAsItsExecution(t *testing.T) {
+	store, _, _ := testStore(t)
+	attempt := testAttempt(store)
+	consumer := attempt.Source
+	provider := consumer
+	provider.UnitID = "dependency"
+	service, err := framehost.NewContract[string]("text", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempt.Units[0].Imports = []framehost.ImportBinding{{Slot: "text", Contract: service.Ref(), Providers: []framehost.ExportRef{provider.Export("text", service.Ref())}}}
+	attempt.Units = append(attempt.Units, framehost.UnitBinding{Source: provider, Configuration: value.Hash(nil)})
+	attempt.Source = provider
+	if state, err := store.RecordAttempt(t.Context(), attempt); state != framehost.NotCommitted || !errors.Is(err, frame.ErrInvalid) {
+		t.Fatalf("a dependency claimed its consumer's protection: %s, %v", state, err)
+	}
+	attempt.Source = consumer
+	if state, err := store.RecordAttempt(t.Context(), attempt); state != framehost.Committed || err != nil {
+		t.Fatalf("original root lost its dependencies: %s, %v", state, err)
+	}
 }
 
 func protectedAttempt(t *testing.T, store Store) framehost.Attempt {
@@ -27,7 +50,7 @@ func protectedAttempt(t *testing.T, store Store) framehost.Attempt {
 
 func protectedUse(t *testing.T, store Store, attempt framehost.Attempt) framehost.UseApproval {
 	t.Helper()
-	approval := framehost.UseApproval{ID: "use", ExecutionID: attempt.ID, Realm: framehost.RealmID(attempt.Realm), Scope: "scope", ScopeGeneration: 1, Epoch: store.Epoch(), Binding: attempt.Binding}
+	approval := framehost.UseApproval{ID: "use", ExecutionID: attempt.ID, Realm: framehost.RealmID(attempt.Realm), Scope: "scope", ScopeGeneration: 1, Epoch: store.Epoch(), Binding: attempt.Binding()}
 	if err := store.admission.Admit(t.Context(), func(ctx context.Context) error { _, err := store.ApproveUse(ctx, approval); return err }); err != nil {
 		t.Fatal(err)
 	}

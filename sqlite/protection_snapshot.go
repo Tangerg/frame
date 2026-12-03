@@ -94,7 +94,7 @@ func (s protectionSnapshot) dependencies() []framehost.ReleaseRef {
 	var dependencies []framehost.ReleaseRef
 	for _, record := range s.attempts {
 		if !record.ExitProven() {
-			dependencies = append(dependencies, record.Attempt.Binding.Dependencies()...)
+			dependencies = append(dependencies, record.Attempt.Binding().Dependencies()...)
 		}
 	}
 	for _, record := range s.uses {

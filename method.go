@@ -50,18 +50,17 @@ type Method struct {
 }
 
 func AdmitMethod(descriptor MethodDescriptor) (*Method, error) {
-	if !ValidName(descriptor.Name) || (descriptor.Target != "" && !ValidName(descriptor.Target)) {
-		return nil, errors.New("frame: method name and declared target must be bounded tokens")
-	}
-	if !slices.Contains(descriptor.Kind.JSONSchemaEnum(), string(descriptor.Kind)) {
-		return nil, errors.New("frame: method kind must be query or command")
-	}
-	if err := checkMethodDescriptor(descriptor); err != nil {
+	if err := descriptor.checkFields(); err != nil {
 		return nil, err
 	}
 	if err := framevalue.CheckDescriptorValue(descriptor); err != nil {
 		return nil, err
 	}
+	return descriptor.compile()
+}
+
+// Admission checks the enclosing method or capability budget before compiling its schemas.
+func (descriptor MethodDescriptor) compile() (*Method, error) {
 	descriptor = descriptor.clone()
 	input, err := framevalue.AdmitSchema(descriptor.Input)
 	if err != nil {
@@ -97,7 +96,13 @@ func (m *Method) identityModel() *Method {
 	return model
 }
 
-func checkMethodDescriptor(descriptor MethodDescriptor) error {
+func (descriptor MethodDescriptor) checkFields() error {
+	if !ValidName(descriptor.Name) || (descriptor.Target != "" && !ValidName(descriptor.Target)) {
+		return errors.New("frame: method name and declared target must be bounded tokens")
+	}
+	if !slices.Contains(descriptor.Kind.JSONSchemaEnum(), string(descriptor.Kind)) {
+		return errors.New("frame: method kind must be query or command")
+	}
 	if len(descriptor.Description) > framevalue.PortableLimits().MaxDescriptorBytes {
 		return framevalue.NewLimitError("method description bytes", framevalue.PortableLimits().MaxDescriptorBytes)
 	}

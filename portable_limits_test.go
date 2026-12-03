@@ -66,6 +66,31 @@ func TestPortableDescriptorLimitsPrecedeCompilationAndCannotBeReconfigured(t *te
 	}
 }
 
+func TestCapabilityBoundsRawSchemasAndTheCompleteMethodSet(t *testing.T) {
+	maximum := framevalue.PortableLimits().MaxDescriptorBytes
+	first := testMethod("records/read", frame.Query)
+	first.Output = []byte("true" + strings.Repeat(" ", maximum))
+	if _, err := frame.AdmitMethod(first); !errors.Is(err, framevalue.ErrLimit) {
+		t.Fatalf("standalone raw schema: %v", err)
+	}
+	if _, err := frame.NewCapability("records", first); !errors.Is(err, framevalue.ErrLimit) {
+		t.Fatalf("nested raw schema: %v", err)
+	}
+
+	first.Output = []byte("true")
+	first.Description = strings.Repeat("x", maximum/2)
+	second := first
+	second.Name = "records/write"
+	for _, method := range []frame.MethodDescriptor{first, second} {
+		if _, err := frame.AdmitMethod(method); err != nil {
+			t.Fatalf("individually bounded method: %v", err)
+		}
+	}
+	if _, err := frame.NewCapability("records", first, second); !errors.Is(err, framevalue.ErrLimit) {
+		t.Fatalf("combined descriptor: %v", err)
+	}
+}
+
 func referenceChain(depth int, duplicate bool) []byte {
 	defs := map[string]any{"d0": true}
 	for index := 1; index < depth; index++ {

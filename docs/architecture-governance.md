@@ -15,6 +15,7 @@ The sixth round starts at `9247c90`.
 The seventh round starts at `1e98eee`.
 The eighth round starts at `a66d701`.
 The ninth round starts at `82c63e7`.
+The tenth round starts at `699876a`.
 
 ## Module dependencies
 
@@ -770,6 +771,16 @@ The Lifetime suite checks the original release evidence and late observers.
 All 34 tests in the two suites passed before and after the migration.
 The published SDK tarballs were byte-identical and contained no test fixture.
 
+### A56. Bound the enclosing callable descriptor before compiling its methods
+
+The standalone method and capability constructors each check their complete
+encoded envelope. Both inspect raw schema fields before encoding because a
+large whitespace-padded field can shrink during marshaling. After the capability
+has passed those checks, it compiles the admitted fields directly. Re-entering
+the public method constructor used to rescan each field and encode and check
+each nested method a second time. Tests cover raw field size at both entry
+points and two individually valid methods whose combined envelope is too large.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -1007,6 +1018,7 @@ migration at this baseline.
 | A53 | Complete | Remove the mutable input copy from canonical JSON capture. Check caller-owned bytes, exact numeric spellings, invalid documents and identity after re-admission. |
 | A54 | Complete | Read settled replay results from their control operation. Check concurrent waits, cancellation, original delivery, durable replay and mutable public projections. |
 | A55 | Complete | Migrate both SDK callback suites to one test fixture while retaining their consumer-specific assertions. Compare packed SDKs and rerun both suites. |
+| A56 | Complete | Remove repeated nested method admission and check raw and aggregate budgets through both public constructors. |
 
 ## Verification log
 

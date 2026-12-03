@@ -1480,6 +1480,56 @@ in a private cgroup v2 subtree. Linux and Windows amd64 packages and the
 Runner, distribution and SQLite test binaries cross-compiled. Native Windows
 Job and NTFS verification requires the Windows CI jobs.
 
+## Browser preparation and archive exports
+
+The baseline is the integrated `main` at `a36bea9`. The review followed a Point
+from release authoring and Host admission through the browser, grant and UI.
+It also traced retirement in the Realm, SQLite and process owners.
+
+| Commit | Rule and consumer change | Verification |
+| --- | --- | --- |
+| `4afff90` | Each prepared object carries its own optional metadata. The SDK emits one entry, and the Host validates all identities before decoding Point values. The parallel contribution list and its object-ID join are gone. | Real Chromium author and document workflows passed. A representative Ready request went from 673 to 431 bytes. Extra Point members appeared in the Host catalog with their own metadata. |
+| `bf5c709` | A package author attaches metadata directly to its Point export. The static driver reads the same entry. The manifest-wide registry, lookup and clone are gone. | Old and new CLIs produced byte-identical plain archives. Repacking an old contribution changed the release digest and retained `9007199254740993` through installation and Host selection. Explicit null and omission produced distinct release digests. |
+| `cfd7ecf` | A Host plan approves one unit. The Runtime admits its exact imports and binds to the original providers. Module loaders take `(plan, lifetime)`, and `publish` derives the instance from its execution. The in-plan dependency sort and per-execution instance map are gone. | A delayed admission accepted a replacement provider on the baseline. The regression now refuses it before consumer setup. Independent provider and consumer executions still close in dependency order. The generated clients reject each other's old and new plan shapes. |
+
+Host selection owns provider order and authorization. The Realm still needs a
+live instance index to bind and protect exact native objects. The instance lifetime covers module cleanup and protects the provider while
+its consumers run. The enclosing execution also owns pending Use admissions
+and its own close proof. SQLite receipts resolve lost
+acknowledgements across restart. The Runner, remote transport and Wasm driver
+retain authority over their actual resources. Application logging, retry and UI
+state were traced through the document workbench and React binding. They
+observe those outcomes and own presentation and retry of their own requests.
+
+The signed manifest contract inventory also remains. A publisher can attest a
+service descriptor used by a Point without exporting that service from a unit.
+The archive and module verifier each checks bytes entering its own trust boundary.
+Browser and process message limits are measured against each transport's envelope.
+
+Flame at `fb76f8e` was checked in a disposable checkout. The package publisher
+in `runtime/internal/adapter/integration/pluginpackage/author.go` now needs to
+attach metadata as it builds each export. In the web client,
+`apps/web/lab/scenarios/compositionTransport.ts` supplies one unit and projects
+the object references for grants. The loader in
+`apps/web/src/features/plugins/adapters/componentModules.ts` and its
+`apps/web/tests/integration/runtime-http/plugins.e2e.test.ts` fixture take the
+unit from the plan. The migrated copy passed Web type checking, built the
+package CLI and exercised component release packaging. This check accounted
+for older Frame source migrations in the pinned Go dependency as well.
+
+On the integrated code at `cfd7ecf`, `go generate ./...` left the checkout
+clean. `make check` passed the import map, Go race suite, vet, lint, 470 SDK
+tests, npm tarball checks, Python checks and vulnerability scan. `make example`
+ran the indexer and the tagged conformance suite. With
+`FRAME_CHROME_EXECUTABLE` set, `scripts/check-browser-workflows.sh` passed all
+eight document scenarios and both independent author projects in Chromium.
+`python3 scripts/go-consumer.test.py` and `python3 scripts/go-consumer.py`
+passed, including a separate `--managed-go` run. Node 24.22.1 passed
+`npm run check:pack`. Linux arm64 executed the browser admission, Ready and
+archive metadata cases. Linux and Windows amd64 cross-built all Go packages.
+The Windows jobs on the published baseline passed. Native Windows execution
+of these local changes awaits a future push.
+
 ## Verification log
 
 - Baseline `go test -race ./...` passed on macOS arm64.

@@ -1530,6 +1530,51 @@ archive metadata cases. Linux and Windows amd64 cross-built all Go packages.
 The Windows jobs on the published baseline passed. Native Windows execution
 of these local changes awaits a future push.
 
+## Contract admission, fixed imports and browser handoff
+
+The baseline is `adfd6da` on `main`. The review traced author files, package
+manifests, Host planning, persisted bindings, browser control, generators and
+the shipped Go, TypeScript and Python consumers.
+
+| Commit | Change of ownership | Evidence |
+| --- | --- | --- |
+| `6617529` | Published bytes produce a declaration. The Host admits the whole file with one call to `Register`. | The previous author-file reader left its first declaration registered after a conflict. The same Host now accepts the corrected file. |
+| `6bd7ffb` | Each Host import owns its optional fixed providers. Packages describe requirements and accepted bindings retain their resolved providers. | The indexer produced the same output. An accepted binding from the baseline parsed and re-encoded to the same 602 bytes, including an optional absence. |
+| `f30cf96` | A prepared plan hands its original instance to the browser. The Bridge uses that plan for admission. | Replacing an execution with an identical setup between preparation and acquisition succeeded on the baseline. The new handoff returned `ErrStaleBinding`. A late optional provider also invalidated the original open selection. |
+| `ae59fb3` | The method table and message schemas generate the Go and SDK protocol constants. | A changed input or mutation classification changes the identity. Reversing dispatch order preserves it. The generator computes it at build time. |
+| `ebb2eba` | The browser plan carries the public configuration, instance ID and source. The Host retains the private digest, and the execution owns its generation. | The smaller wire model changed the generated identity in both peers. Chromium exercised module load, Use, Host restart, publication and independent author reload. |
+| `d83b608` | Published native identities use the same canonical declaration as typed Go authors. | The baseline accepted a changed name, version or kind with the original descriptor. An author file with a changed name is now rejected and its original version loads on the same Host. |
+| `f8b5d43` | The generator's temporary repository includes the Go output directory. | Both hard-link preservation and symlink refusal run through the actual generator. |
+
+Browser execution and local object IDs have separate consumers. Flame's
+composition transport issues different IDs for the two roles. The Realm's
+instance index keeps original object lifetimes for local imports. SQLite
+retains approved execution and Use receipts across restart. The Runner, remote
+and Wasm drivers retain their own exit and resource evidence. Flame's MCP
+adapter uses process metadata to map approved exports to its tool endpoints.
+The workbench and React binding consume the resulting grants, errors and
+receipts for presentation and retry.
+
+Flame at `fb76f8ed9` pins Frame v0.8.1. On a disposable copy with the prior
+Frame migrations applied, its package publisher projected `slot.ImportRequirement`
+and rejected Host pins before building an archive. Its composition plan omitted
+`unit.profile`, `unit.instance.generation` and `unit.instance.configuration`.
+The package CLI built, the compiled component release test passed and the Web
+application passed its TypeScript checks.
+
+The integrated source at `f8b5d43` passed `make check` and `make example`
+on macOS arm64. `go generate ./...` reproduced both protocol constants and
+all other generated files. The workbench and both independent author projects
+passed `scripts/check-browser-workflows.sh` with `FRAME_CHROME_EXECUTABLE`
+set to Chromium. The two SDK revisions accepted their own plan and rejected
+the other's shape. The packed SDK passed its consumer checks on Node 24.22.1.
+
+`python3 scripts/go-consumer.test.py`, `python3 scripts/go-consumer.py` and
+`python3 scripts/go-consumer.py --managed-go` passed against the committed
+candidate. The latter exercised installed Runner cancellation and restart.
+Linux arm64 executed the affected Host and browser tests. Windows amd64
+cross-built all Go packages. Native Windows execution awaits a branch push.
+
 ## Verification log
 
 - Baseline `go test -race ./...` passed on macOS arm64.

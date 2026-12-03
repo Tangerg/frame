@@ -67,8 +67,6 @@ func (e *browserExecution) runtimeOwnsExit() bool { return e != nil && e.runtime
 
 func (e *browserExecution) hasReady() bool { return e.runtimeOwnsExit() && e.runtime.ready != nil }
 
-// unit is the one unit the bridge plans for each execution; the wire plan keeps
-// a list because the Realm protocol admits several.
 func (e *browserExecution) fence()         { e.fenced = true }
 func (e *browserExecution) isFenced() bool { return e.fenced }
 

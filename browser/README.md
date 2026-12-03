@@ -278,7 +278,7 @@ admission cannot turn a pending backlog into an oversized response.
 Event routes admit the complete validation envelope before allocating a Host
 route, so a transport-capacity refusal cannot retain an inaccessible route slot.
 
-Browser control version 3 sends one `ReadyReport.objects` entry per prepared
+A browser control request sends one `ReadyReport.objects` entry per prepared
 object. Each entry contains its exact `object` reference. Point entries require
 `metadataJson`, including the string `"null"` for JSON null. Service and event
 entries omit it. Grants carry only the object references.

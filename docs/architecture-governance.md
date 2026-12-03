@@ -1920,3 +1920,22 @@ Admitting 16 input/output pairs reduced internal JSON text decodes from 32 to ze
   cross-compiled vet only; their tests were not run.
 - The Python SDK and every file it reads were unchanged in this round, so the
   wheel check was not rerun.
+
+## Fifteenth-round decisions and verification
+
+- A82–A85 give the Chromium verification set, the Node floor, the workbench
+  palette and the SQLite schema refusal one owner each, and delete two unused
+  environment overrides. None of them adds a machine check, because each now
+  has a single declaration with no copy left to drift. The browser entry point
+  is one CI line, and the Node floor is one manifest field, which the
+  packed-consumer job reads.
+- Relative to `77ae377`, implementation grew by 8 lines, the stylesheet by 14
+  for its palette, and build configuration fell by 8. Generation left the tree
+  clean, and the import graph is unchanged. On macOS arm64 the full Go race
+  suite, vet, the pinned linter, the import map check, `npm run check`,
+  `make example`, the external Go consumer and the browser workflow script with
+  Chromium all passed. The script ran 18 tests, including both Chromium
+  development scenarios that earlier local runs had skipped. Windows, Linux and
+  FreeBSD were checked by cross-compiled vet only.
+- The Python SDK and every file it reads were unchanged in this round, so the
+  wheel check was not rerun.

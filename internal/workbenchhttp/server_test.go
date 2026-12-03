@@ -71,3 +71,40 @@ func TestShutdownCompletesAPollAndClosesABrowserPreconnect(t *testing.T) {
 		t.Fatalf("preconnected socket after shutdown: %v", err)
 	}
 }
+
+func TestServeDeliversAnAdmittedPollAfterItsOwnerStops(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entered := make(chan struct{})
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	served := make(chan error, 1)
+	go func() {
+		served <- workbenchhttp.Serve(ctx, listener, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			close(entered)
+			<-r.Context().Done()
+			w.WriteHeader(http.StatusNoContent)
+		}))
+	}()
+	reply := make(chan error, 1)
+	go func() {
+		response, err := http.Get("http://" + listener.Addr().String())
+		if err == nil {
+			if response.StatusCode != http.StatusNoContent {
+				err = errors.New("poll returned " + response.Status)
+			}
+			err = errors.Join(err, response.Body.Close())
+		}
+		reply <- err
+	}()
+	<-entered
+	stop()
+	if err := <-reply; err != nil {
+		t.Fatalf("admitted poll lost its reply: %v", err)
+	}
+	if err := <-served; err != nil {
+		t.Fatalf("Serve after its owner stopped: %v", err)
+	}
+}

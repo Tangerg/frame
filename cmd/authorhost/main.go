@@ -126,22 +126,12 @@ func serve(state string, contracts document.Contracts, author browserauthor.Arti
 		return err
 	}
 	release := framehost.ReleaseRef{InstallationID: installed.ID, Release: installed.Release}
-	server := workbenchhttp.New(routes(host, bridge, modules, release, credentials))
-	done := make(chan error, 1)
-	go func() { done <- server.Serve(listener) }()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
 	if err := json.NewEncoder(os.Stdout).Encode(browserauthor.Bootstrap{Origin: origin, Credentials: credentials}); err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	select {
-	case err := <-done:
-		return err
-	case <-ctx.Done():
-	}
-	closing, cancel := context.WithTimeout(context.Background(), closeTimeout)
-	defer cancel()
-	return server.Shutdown(closing)
+	return workbenchhttp.Serve(ctx, listener, routes(host, bridge, modules, release, credentials))
 }
 
 func closeHost(host framehost.Host) error {

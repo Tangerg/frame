@@ -29,3 +29,23 @@ func New(handler http.Handler) *http.Server {
 	server.RegisterOnShutdown(stop)
 	return server
 }
+
+// shutdownTimeout bounds how long admitted requests may finish once the
+// workbench's owner has stopped it.
+const shutdownTimeout = 5 * time.Second
+
+// Serve runs handler on listener until ctx ends, then drains admitted requests
+// within shutdownTimeout. A server failure before that is returned unchanged.
+func Serve(ctx context.Context, listener net.Listener, handler http.Handler) error {
+	server := New(handler)
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(listener) }()
+	select {
+	case err := <-served:
+		return err
+	case <-ctx.Done():
+	}
+	shutdown, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	return server.Shutdown(shutdown)
+}

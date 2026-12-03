@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -170,21 +169,8 @@ func serve(ctx context.Context, app *document.App, state, address, web string) e
 	if err != nil {
 		return err
 	}
-	server := workbenchhttp.New(handler)
-	done := make(chan error, 1)
-	go func() { done <- server.Serve(listener) }()
 	fmt.Fprintf(os.Stderr, "Document workbench listening at http://%s; application token is in %s\n", listener.Addr(), tokenPath)
-	select {
-	case err := <-done:
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
-		}
-		return err
-	case <-ctx.Done():
-	}
-	shutdown, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-	defer cancel()
-	return server.Shutdown(shutdown)
+	return workbenchhttp.Serve(ctx, listener, handler)
 }
 
 func applicationToken() string {

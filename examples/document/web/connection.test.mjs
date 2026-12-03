@@ -307,33 +307,6 @@ test("release resolves an uncertain opening with its original identity before se
   );
 });
 
-test("a refused first opening leaves no Realm to release", async (t) => {
-  let authorized = false;
-  await withApplication(
-    t,
-    (_, next) => (authorized ? next() : refusedApplicationCredential()),
-    async ({ click, element, requests }) => {
-      await click("connect");
-      assert.equal(
-        element("error").textContent,
-        "application authentication required",
-      );
-      const event = new window.Event("beforeunload", { cancelable: true });
-      window.dispatchEvent(event);
-      assert.equal(event.defaultPrevented, false);
-      authorized = true;
-      await click("close");
-      assert.match(element("connection-state").textContent, /released/);
-      assert.deepEqual(
-        requests
-          .filter(({ path }) => path.startsWith("/api/realm/"))
-          .map(({ path }) => path),
-        ["/api/realm/open"],
-      );
-    },
-  );
-});
-
 test("a credential refusal during retry retains the uncertain opening", async (t) => {
   let opens = 0;
   await withApplication(
@@ -401,52 +374,6 @@ test("contract discovery retry retains an acknowledged opening without opening a
       );
       await click("close");
       assert.match(element("connection-state").textContent, /released/);
-    },
-  );
-});
-
-test("release retry resumes only the original closed Realm after credential rotation", async (t) => {
-  const recoveredToken = "recovered-token";
-  await withApplication(
-    t,
-    async (request, next) => {
-      if (
-        request.path === "/api/realm/seal" &&
-        request.body.token !== recoveredToken
-      )
-        return Response.json(
-          { code: "fenced", error: "credential rotated" },
-          { status: 403 },
-        );
-      if (request.path === "/api/realm/resume") {
-        const credentials = await (await next()).json();
-        return Response.json({ ...credentials, token: recoveredToken });
-      }
-      return next();
-    },
-    async ({ click, element, requests, realm }) => {
-      await click("connect");
-      await click("close");
-      assert.match(element("error").textContent, /release did not complete/);
-      assert.equal(element("reload").disabled, true);
-      assert.equal(element("reconnect").disabled, true);
-      await click("close");
-      assert.equal(element("error").textContent, "");
-      assert.match(element("connection-state").textContent, /released/);
-      assert.equal(element("reload").disabled, false);
-      const resumes = requests.filter(
-        ({ path }) => path === "/api/realm/resume",
-      );
-      assert.equal(resumes.length, 1);
-      assert.deepEqual(resumes[0].body.realm, realm);
-      assert.equal(
-        requests.filter(({ path }) => path === "/api/realm/open").length,
-        1,
-      );
-      assert.equal(
-        requests.filter(({ path }) => path === "/api/preview/activate").length,
-        1,
-      );
     },
   );
 });

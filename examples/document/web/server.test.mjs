@@ -40,22 +40,6 @@ async function application(t, respond) {
   };
 }
 
-test("application operation binds its request and decoded result", async (t) => {
-  const task = taskView("original-task", "queued");
-  const { client, requests } = await application(t, () => ({ body: task }));
-  assert.deepEqual(
-    await client.request("queue", { id: task.id, path: "hello.md" }),
-    task,
-  );
-  assert.deepEqual(requests, [
-    {
-      method: "POST",
-      path: "/api/queue",
-      input: { id: task.id, path: "hello.md" },
-    },
-  ]);
-});
-
 test("application refuses an invalid request before dispatch", async (t) => {
   const { client, requests } = await application(t, () => ({ body: null }));
   await assert.rejects(

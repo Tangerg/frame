@@ -17,7 +17,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | Source graph | Nodes | Direct internal edges |
 | --- | ---: | ---: |
 | Go | 34 | 134 |
-| JavaScript and TypeScript | 121 | 330 |
+| JavaScript and TypeScript | 120 | 327 |
 | Python | 23 | 42 |
 
 ## Go packages
@@ -119,7 +119,6 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [sdk/src/browser/http.test.ts](../sdk/src/browser/http.test.ts) | `./http.ts`, `./response.ts`, `../index.ts`, `../protocol.generated.ts` |
 | [sdk/src/browser/http.ts](../sdk/src/browser/http.ts) | `./control.ts`, `./response.ts`, `./trust.ts`, `../index.ts`, `../json.ts`, `../protocol.generated.ts` |
 | [sdk/src/browser/http_validation.test.ts](../sdk/src/browser/http_validation.test.ts) | `./http.ts`, `../index.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/identity.test.ts](../sdk/src/browser/identity.test.ts) | `./identity.ts` |
 | [sdk/src/browser/identity.ts](../sdk/src/browser/identity.ts) | `../contracts.ts`, `../protocol.generated.ts` |
 | [sdk/src/browser/import.test.ts](../sdk/src/browser/import.test.ts) | `./runtime.test.fixture.ts`, `./runtime.ts`, `../index.ts`, `../protocol.generated.ts` |
 | [sdk/src/browser/index.ts](../sdk/src/browser/index.ts) | `./control.ts`, `./execution.ts`, `./http.ts`, `./modules.ts`, `./publication.ts`, `./pump.ts`, `./response.ts`, `./runtime.ts`, `./selection.ts`, `./use.ts` |
@@ -160,7 +159,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [sdk/src/node/index.test.ts](../sdk/src/node/index.test.ts) | `./contract.ts`, `./index.ts`, `./limits.ts`, `./peer.ts` |
 | [sdk/src/node/index.ts](../sdk/src/node/index.ts) | `./contract.ts`, `./peer.ts`, `./serve.ts`, `./unit.ts` |
 | [sdk/src/node/instance.ts](../sdk/src/node/instance.ts) | `../identity.ts`, `../lifetime.ts`, `./contract.ts`, `./peer.ts`, `./stream.ts`, `./unit.ts`, `../protocol.generated.ts` |
-| [sdk/src/node/limits.test.ts](../sdk/src/node/limits.test.ts) | `../json.ts`, `./contract.ts`, `./limits.ts`, `./method.test.fixture.ts`, `./schema.ts` |
+| [sdk/src/node/limits.test.ts](../sdk/src/node/limits.test.ts) | `../json.ts`, `./contract.ts`, `./limits.ts`, `./method.test.fixture.ts` |
 | [sdk/src/node/limits.ts](../sdk/src/node/limits.ts) | `../json.ts` |
 | [sdk/src/node/method.test.fixture.ts](../sdk/src/node/method.test.fixture.ts) | `./contract.ts` |
 | [sdk/src/node/pattern.ts](../sdk/src/node/pattern.ts) | `./limits.ts` |
@@ -169,10 +168,10 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [sdk/src/node/peer.ts](../sdk/src/node/peer.ts) | `../json.ts`, `./contract.ts` |
 | [sdk/src/node/profile.test.ts](../sdk/src/node/profile.test.ts) | `../json.ts`, `./contract.ts`, `./method.test.fixture.ts`, `./schema.ts` |
 | [sdk/src/node/schema.ts](../sdk/src/node/schema.ts) | `../json.ts`, `./format.ts`, `./limits.ts`, `./pattern.ts` |
-| [sdk/src/node/schema_capture.test.ts](../sdk/src/node/schema_capture.test.ts) | `../json.ts`, `./contract.ts`, `./limits.ts`, `./method.test.fixture.ts`, `./schema.ts` |
+| [sdk/src/node/schema_capture.test.ts](../sdk/src/node/schema_capture.test.ts) | `../json.ts`, `./contract.ts`, `./method.test.fixture.ts`, `./schema.ts` |
 | [sdk/src/node/schema_reference.test.ts](../sdk/src/node/schema_reference.test.ts) | `./contract.ts`, `./method.test.fixture.ts`, `./schema.ts` |
 | [sdk/src/node/serve.ts](../sdk/src/node/serve.ts) | `../lifetime.ts`, `./instance.ts`, `./peer.ts`, `./unit.ts` |
-| [sdk/src/node/sparse_json.test.ts](../sdk/src/node/sparse_json.test.ts) | `../json.ts`, `./limits.ts`, `./schema.ts` |
+| [sdk/src/node/sparse_json.test.ts](../sdk/src/node/sparse_json.test.ts) | `./limits.ts`, `./method.test.fixture.ts`, `./schema.ts` |
 | [sdk/src/node/stream.ts](../sdk/src/node/stream.ts) | `../index.ts`, `./peer.ts` |
 | [sdk/src/node/unit.ts](../sdk/src/node/unit.ts) | `../identity.ts`, `../index.ts`, `./contract.ts` |
 | [sdk/src/promise-observation.test.ts](../sdk/src/promise-observation.test.ts) | `./promise-observation.ts` |

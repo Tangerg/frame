@@ -874,6 +874,7 @@ describe("approved browser execution", () => {
     const bRef = b.objects.find((entry) => entry.export.name === "preview")!;
     const aUse = await f.runtime.accept(f.grant("a", [aRef]));
     const bUse = await f.runtime.accept(f.grant("b", [bRef]));
+    f.runtime.fence("a", "2");
     for (let i = 0; i < 20; i++)
       expect(await aUse.with(aRef, preview, (value) => value.text())).toBe(
         "a:source:a:destination",
@@ -881,6 +882,7 @@ describe("approved browser execution", () => {
     expect(f.control.validateUse).toHaveBeenCalledTimes(2);
     expect(f.control.acquire).not.toHaveBeenCalled();
     await aUse.close();
+    f.runtime.fence("a", "1");
     expect((await a.close()).status).toBe("released");
     expect(await bUse.with(bRef, preview, (value) => value.text())).toBe(
       "b:source:b:destination",

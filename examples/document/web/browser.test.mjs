@@ -204,6 +204,21 @@ test(
         ),
         true,
       );
+      const releaseRequests = [];
+      const observeRelease = (request) => {
+        const path = new URL(request.url()).pathname;
+        if (path.startsWith("/api/realm/")) releaseRequests.push(path);
+      };
+      page.on("request", observeRelease);
+      await tokenInput.fill(originalToken);
+      await page.locator("#close").click();
+      await released(page);
+      page.off("request", observeRelease);
+      assert.deepEqual(releaseRequests, []);
+      await Promise.all([
+        page.waitForEvent("load"),
+        page.locator("#reload").click(),
+      ]);
       await tokenInput.fill(originalToken);
       report.scenarios.initialCredentialRefusalLeavesNoRealm = "passed";
       await page.route(

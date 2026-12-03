@@ -144,7 +144,7 @@ func (s *catalogSnapshot) Revision(contract ContractRef) (uint64, error) {
 }
 
 func Candidates[M, V any](snapshot Snapshot, point Point[M, V]) ([]Candidate[M, V], error) {
-	if point.value == nil {
+	if point.declaration == nil {
 		return nil, frame.ErrInvalid
 	}
 	captured, err := snapshot.point(point.Ref())
@@ -188,7 +188,7 @@ func SelectRefs(snapshot Snapshot, contract ContractRef, rule string, candidates
 }
 
 func Select[M, V any](snapshot Snapshot, point Point[M, V], rule string, candidates ...Candidate[M, V]) (Selection[M, V], error) {
-	if point.value == nil {
+	if point.declaration == nil {
 		return Selection[M, V]{}, frame.ErrInvalid
 	}
 	refs := make([]CandidateRef, len(candidates))

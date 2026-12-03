@@ -5,6 +5,11 @@ provider selection, preparation and accepted Uses. Unit declarations, typed
 slots, Point collections and Event routes belong to this same binding context.
 The package never selects alternatives after a binding has been admitted.
 
+To register a contract file, parse each entry with
+`host.ParseDeclaration(ref, descriptor)` and call `h.Register(declarations...)`
+once. A conflict rejects the entire batch. A typed declaration in the batch
+also binds its local Go type.
+
 `Host` and `Admission` are value handles to private owners. Copies observe the
 same catalog, generation sequence, recovery barrier and scope authority.
 Replacing a caller's handle cannot redirect an in-flight operation. `Config`

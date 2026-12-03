@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking for Go hosts.** Parse a published descriptor with
+  `host.ParseDeclaration(ref, data)` and pass the result to `h.Register`
+  alongside any typed declarations. Read descriptor bytes from the declaration.
+  A rejected browser author contract file leaves the Host available for retry.
+
 - **Breaking for package authors.** Put Point metadata on the matching
   `units[].exports[]` entry. Go authors use `distribution.Export` with a Host
   export declaration and an optional `value.JSON`. Rebuild packages that used

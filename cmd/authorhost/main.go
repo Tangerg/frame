@@ -96,10 +96,15 @@ func serve(state string, contracts document.Contracts, author browserauthor.Arti
 	defer func() { returned = errors.Join(returned, closeHost(host)) }()
 	// The descriptor is the document contract owner. JavaScript objects stay
 	// in their native Realm; they are not assigned a Go function type.
-	for _, contract := range []framehost.Declaration{contracts.Files, contracts.Converters, contracts.Validators} {
-		if err := host.RegisterDescriptor(contract.Ref(), contract.Descriptor()); err != nil {
+	published := []framehost.Declaration{contracts.Files, contracts.Converters, contracts.Validators}
+	for i, contract := range published {
+		published[i], err = framehost.ParseDeclaration(contract.Ref(), contract.Descriptor())
+		if err != nil {
 			return err
 		}
+	}
+	if err := host.Register(published...); err != nil {
+		return err
 	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

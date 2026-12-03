@@ -43,7 +43,7 @@ func TestPortablePointUsesTheOriginalProfileBudgets(t *testing.T) {
 	if _, err := framehost.BindPoint[framevalue.JSON, string](oversizedRef, oversizedDescriptor); !errors.Is(err, framevalue.ErrLimit) {
 		t.Fatalf("typed Point binding bypassed descriptor admission: %v", err)
 	}
-	if err := host.RegisterDescriptor(oversizedRef, oversizedDescriptor); !errors.Is(err, framevalue.ErrLimit) {
+	if _, err := framehost.ParseDeclaration(oversizedRef, oversizedDescriptor); !errors.Is(err, framevalue.ErrLimit) {
 		t.Fatalf("remote Point registration bypassed descriptor admission: %v", err)
 	}
 }

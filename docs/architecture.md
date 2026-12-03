@@ -233,7 +233,7 @@ A portable contract retains its admitted `Capability` beside the immutable
 identity document. `NewPortableContract` captures the original model, and
 `NewDescriptorContract` derives the identity of any other published descriptor
 from its exact bytes, so an author never restates a digest, kind or mode.
-`BindContract` and `RegisterDescriptor` admit a received Frame descriptor before
+`BindContract` and `ParseDeclaration` admit a received Frame descriptor before
 registration, including its reference and canonical identity. `Host.Capability`
 and `Setup.Capability` return read handles for that model, resolving a Point to
 its value contract through the same registry. Replacing a returned handle cannot
@@ -338,10 +338,10 @@ may outlast their original grant. Every following execution or publication
 boundary checks that same grant directly; asynchronous cancellation notifications
 do not authorize a later callback or Use handoff.
 
-Contract descriptors own semantic identity across execution realms. `Host.Register`
-also binds that identity to the Host's local Go value and metadata types;
-`RegisterDescriptor` admits only the descriptor. Either registration order preserves
-the same identity and Go binding. A driver whose realm uses another host-side
+Contract descriptors own semantic identity across execution realms. Construct a typed
+declaration locally or call `ParseDeclaration(ref, descriptor)` for published bytes.
+`Host.Register(declarations...)` admits the whole batch atomically. Either registration
+order preserves the same identity and local Go binding. A driver whose realm uses another host-side
 representation implements `ExportValidator` and validates the original instance
 and export identity for setup values and dynamic publications. Drivers without
 that capability require the registered Go value check for service and Point

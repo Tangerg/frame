@@ -73,14 +73,14 @@ func TestContractBatchRejectsConflictsWithoutPartialRegistration(t *testing.T) {
 			if err := host.Register(unrelated, test.first, test.second); !errors.Is(err, frame.ErrContractMismatch) {
 				t.Fatalf("conflicting batch was admitted: %v", err)
 			}
-			if _, err := host.ContractDescriptor(unrelated.Ref()); !errors.Is(err, frame.ErrContractMismatch) {
+			if _, err := host.ValueContract(unrelated.Ref()); !errors.Is(err, frame.ErrContractMismatch) {
 				t.Fatalf("failed batch partially registered a declaration: %v", err)
 			}
 			if err := host.Register(test.second, test.second); err != nil {
 				t.Fatalf("failed batch retained its first declaration: %v", err)
 			}
 			if test.first.Ref() != test.second.Ref() {
-				if _, err := host.ContractDescriptor(test.first.Ref()); !errors.Is(err, frame.ErrContractMismatch) {
+				if _, err := host.ValueContract(test.first.Ref()); !errors.Is(err, frame.ErrContractMismatch) {
 					t.Fatalf("nominal key admitted an unregistered reference: %v", err)
 				}
 			}
@@ -113,14 +113,13 @@ func TestDescriptorRegistrationPreservesGoTypeAdmission(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			registerTyped := func() error { return host.Register(text) }
-			registerDescriptor := func() error { return host.RegisterDescriptor(text.Ref(), text.Descriptor()) }
-			registrations := []func() error{registerDescriptor, registerTyped}
+			published := publishedDeclaration(t, text)
+			registrations := []framehost.Declaration{published, text}
 			if typedFirst {
-				registrations = []func() error{registerTyped, registerDescriptor}
+				registrations = []framehost.Declaration{text, published}
 			}
-			for _, register := range registrations {
-				if err := register(); err != nil {
+			for _, declaration := range registrations {
+				if err := host.Register(declaration); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -153,7 +152,7 @@ func TestGoExportsRequireTheirLocalTypeBinding(t *testing.T) {
 	for _, profile := range []framehost.Profile{framehost.NativeGo, driver.Profile()} {
 		t.Run(string(profile), func(t *testing.T) {
 			host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}})
-			if err := host.RegisterDescriptor(contract.Ref(), contract.Descriptor()); err != nil {
+			if err := host.Register(publishedDeclaration(t, contract)); err != nil {
 				t.Fatal(err)
 			}
 			unit := framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: profile, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}}
@@ -168,4 +167,13 @@ func TestGoExportsRequireTheirLocalTypeBinding(t *testing.T) {
 			}
 		})
 	}
+}
+
+func publishedDeclaration(t *testing.T, local framehost.Declaration) framehost.Declaration {
+	t.Helper()
+	declaration, err := framehost.ParseDeclaration(local.Ref(), local.Descriptor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return declaration
 }

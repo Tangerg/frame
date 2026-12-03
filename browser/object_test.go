@@ -23,9 +23,13 @@ func TestNativeAndBrowserShareContractWithRealmLocalValues(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			descriptor, err := framehost.ParseDeclaration(point.Ref(), point.Descriptor())
+			if err != nil {
+				t.Fatal(err)
+			}
 			registerDescriptor := func() {
 				t.Helper()
-				if err := e.host.RegisterDescriptor(point.Ref(), point.Descriptor()); err != nil {
+				if err := e.host.Register(descriptor); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -100,7 +104,11 @@ func TestBrowserMetadataSurvivesGoTypeRegistrationAfterPublication(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.host.RegisterDescriptor(point.Ref(), point.Descriptor()); err != nil {
+	descriptor, err := framehost.ParseDeclaration(point.Ref(), point.Descriptor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.host.Register(descriptor); err != nil {
 		t.Fatal(err)
 	}
 	e.plugin, err = framehost.Define(framehost.Definition{Revision: value.Hash([]byte("browser-late-projection")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{

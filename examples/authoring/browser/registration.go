@@ -38,14 +38,20 @@ func RegisterContracts(path string, h host.Host) ([]host.ContractRef, error) {
 	if err := value.DecodeValue(data, &registrations, "author contract registrations"); err != nil {
 		return nil, err
 	}
+	declarations := make([]host.Declaration, 0, len(registrations))
 	var points []host.ContractRef
 	for _, registration := range registrations {
-		if err := h.RegisterDescriptor(registration.Ref, []byte(registration.Descriptor)); err != nil {
+		declaration, err := host.ParseDeclaration(registration.Ref, []byte(registration.Descriptor))
+		if err != nil {
 			return nil, err
 		}
+		declarations = append(declarations, declaration)
 		if registration.Ref.Kind == host.PointKind {
 			points = append(points, registration.Ref)
 		}
+	}
+	if err := h.Register(declarations...); err != nil {
+		return nil, err
 	}
 	return points, nil
 }

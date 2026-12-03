@@ -3,6 +3,8 @@ package host
 import (
 	"bytes"
 	"encoding/json/jsontext"
+	json "encoding/json/v2"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -90,40 +92,28 @@ type goContractTypes struct {
 	metadata reflect.Type
 }
 
-// Declaration can only be produced by the typed constructors. Ref values
-// received over a wire still require their original admitted declaration.
+// Declaration holds a verified descriptor and any local Go type binding.
 type Declaration interface {
 	Ref() ContractRef
 	Descriptor() []byte
 	definition() *declaration
 }
 
-type Contract[T any] struct{ value *declaration }
-type Point[M, V any] struct{ value *declaration }
-type Event[T any] struct{ value *declaration }
+type Contract[T any] struct{ *declaration }
+type Point[M, V any] struct{ *declaration }
+type Event[T any] struct{ *declaration }
 
-func (c Contract[T]) Ref() ContractRef { return c.value.reference() }
-func (p Point[M, V]) Ref() ContractRef { return p.value.reference() }
-func (e Event[T]) Ref() ContractRef    { return e.value.reference() }
+func (d *declaration) definition() *declaration { return d }
 
-// reference makes the zero value of a typed declaration name no contract.
-func (d *declaration) reference() ContractRef {
+func (d *declaration) Ref() ContractRef {
 	if d == nil {
 		return ContractRef{}
 	}
 	return d.ref
 }
-func (c Contract[T]) definition() *declaration { return c.value }
-func (p Point[M, V]) definition() *declaration { return p.value }
-func (e Event[T]) definition() *declaration    { return e.value }
 
-// Descriptor returns the original immutable identity document. Local Go types
-// and driver proxy types are never included in its wire identity.
-func (c Contract[T]) Descriptor() []byte { return c.value.descriptorCopy() }
-func (p Point[M, V]) Descriptor() []byte { return p.value.descriptorCopy() }
-func (e Event[T]) Descriptor() []byte    { return e.value.descriptorCopy() }
-
-func (d *declaration) descriptorCopy() []byte {
+// Descriptor returns the original identity document independently of its Go projection.
+func (d *declaration) Descriptor() []byte {
 	if d == nil {
 		return nil
 	}
@@ -133,10 +123,10 @@ func (d *declaration) descriptorCopy() []byte {
 // ValueContract identifies a portable Point's callable or data-value contract.
 // A native Point binds V directly in its owning language and returns a zero ref.
 func (p Point[M, V]) ValueContract() ContractRef {
-	if p.value == nil {
+	if p.declaration == nil {
 		return ContractRef{}
 	}
-	return p.value.valueContract
+	return p.valueContract
 }
 
 // PointDescriptor keeps membership metadata separate from the exact value
@@ -182,7 +172,7 @@ func pointDeclaration(ref ContractRef, descriptor []byte) (*declaration, error) 
 }
 
 func NewPortablePoint[M, V any](name, version string, metadataSchema []byte, value Contract[V]) (Point[M, V], error) {
-	if value.value == nil || value.Ref().Mode != PortableMode {
+	if value.declaration == nil || value.Ref().Mode != PortableMode {
 		return Point[M, V]{}, frame.ErrContractMismatch
 	}
 	if err := validateName("contract name", name); err != nil {
@@ -226,7 +216,7 @@ func nativeDeclaration(name, version string, kind ContractKind, valueType, metad
 
 func NewContract[T any](name, version string) (Contract[T], error) {
 	value, err := nativeDeclaration(name, version, ServiceKind, reflect.TypeFor[T](), nil)
-	return Contract[T]{value: value}, err
+	return Contract[T]{declaration: value}, err
 }
 
 // NewPortableContract binds a published capability to its local implementation type.
@@ -241,7 +231,7 @@ func NewPortableContract[T any](version string, capability *frame.Capability) (C
 	if err := ref.Validate(); err != nil {
 		return Contract[T]{}, err
 	}
-	return Contract[T]{value: &declaration{
+	return Contract[T]{declaration: &declaration{
 		ref: ref, descriptor: identity.Bytes(), capability: captured,
 		goTypes: goContractTypes{value: reflect.TypeFor[T]()},
 	}}, nil
@@ -249,12 +239,59 @@ func NewPortableContract[T any](version string, capability *frame.Capability) (C
 
 func NewPoint[M, V any](name, version string) (Point[M, V], error) {
 	value, err := nativeDeclaration(name, version, PointKind, reflect.TypeFor[V](), reflect.TypeFor[M]())
-	return Point[M, V]{value: value}, err
+	return Point[M, V]{declaration: value}, err
 }
 
 func NewEvent[T any](name, version string) (Event[T], error) {
 	value, err := nativeDeclaration(name, version, EventKind, reflect.TypeFor[T](), nil)
-	return Event[T]{value: value}, err
+	return Event[T]{declaration: value}, err
+}
+
+// ParseDeclaration verifies a published identity and descriptor without attaching a Go type.
+// Its result can be registered in the same atomic batch as native declarations.
+func ParseDeclaration(ref ContractRef, descriptor []byte) (Declaration, error) {
+	definition, err := descriptorDeclaration(ref, descriptor)
+	if err != nil {
+		return nil, err
+	}
+	return definition, nil
+}
+
+func descriptorDeclaration(ref ContractRef, descriptor []byte) (*declaration, error) {
+	if err := ref.Validate(); err != nil {
+		return nil, err
+	}
+	if ref.Kind == PointKind && ref.Mode == PortableMode {
+		return pointDeclaration(ref, descriptor)
+	}
+	if framevalue.Hash(descriptor) != ref.Digest {
+		return nil, frame.ErrContractMismatch
+	}
+	if err := framevalue.CheckDescriptor(descriptor); err != nil {
+		return nil, errors.Join(frame.ErrContractMismatch, err)
+	}
+	definition := &declaration{ref: ref, descriptor: bytes.Clone(descriptor)}
+	if ref.Kind != ServiceKind || ref.Mode != PortableMode || bytes.TrimSpace(descriptor)[0] != '{' {
+		return definition, nil
+	}
+	var header struct {
+		Protocol string `json:"protocol"`
+	}
+	if err := json.Unmarshal(descriptor, &header); err != nil {
+		return nil, errors.Join(frame.ErrContractMismatch, err)
+	}
+	if header.Protocol != frame.CapabilityProtocol {
+		return definition, nil
+	}
+	capability, err := frame.ParseCapability(descriptor)
+	if err != nil {
+		return nil, errors.Join(frame.ErrContractMismatch, err)
+	}
+	if capability.Reference() != ref.Name || capability.Identity().Digest() != ref.Digest {
+		return nil, frame.ErrContractMismatch
+	}
+	definition.capability = capability
+	return definition, nil
 }
 
 // NewDescriptorContract binds a published portable descriptor to its local
@@ -275,7 +312,7 @@ func BindContract[T any](ref ContractRef, descriptor []byte) (Contract[T], error
 		return Contract[T]{}, err
 	}
 	definition.goTypes.value = reflect.TypeFor[T]()
-	return Contract[T]{value: definition}, nil
+	return Contract[T]{declaration: definition}, nil
 }
 
 func BindPoint[M, V any](ref ContractRef, descriptor []byte) (Point[M, V], error) {
@@ -288,5 +325,5 @@ func BindPoint[M, V any](ref ContractRef, descriptor []byte) (Point[M, V], error
 		return Point[M, V]{}, err
 	}
 	value.goTypes = goContractTypes{value: reflect.TypeFor[V](), metadata: metadataType}
-	return Point[M, V]{value: value}, nil
+	return Point[M, V]{declaration: value}, nil
 }

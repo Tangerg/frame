@@ -1,7 +1,6 @@
 package host_test
 
 import (
-	"context"
 	json "encoding/json/v2"
 	"errors"
 	"testing"
@@ -36,12 +35,7 @@ func TestKnownCapabilityIsAdmittedBeforeBindingOrRegistration(t *testing.T) {
 			if _, err := framehost.BindContract[any](ref, sample.descriptor); !errors.Is(err, frame.ErrContractMismatch) {
 				t.Errorf("binding accepted an invalid capability: %v", err)
 			}
-			host, err := framehost.New(t.Context(), framehost.Config{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer host.Close(context.Background())
-			if err := host.RegisterDescriptor(ref, sample.descriptor); !errors.Is(err, frame.ErrContractMismatch) {
+			if _, err := framehost.ParseDeclaration(ref, sample.descriptor); !errors.Is(err, frame.ErrContractMismatch) {
 				t.Errorf("registration accepted an invalid capability: %v", err)
 			}
 		})
@@ -85,7 +79,7 @@ func TestRegistryRetainsOriginalCapabilityAcrossRegistrationAndHandleReplacement
 			for _, descriptorFirst := range []bool{false, true} {
 				host := testHost(t, framehost.Config{})
 				if descriptorFirst {
-					if err := host.RegisterDescriptor(contract.Ref(), contract.Descriptor()); err != nil {
+					if err := host.Register(publishedDeclaration(t, contract)); err != nil {
 						t.Fatal(err)
 					}
 				}

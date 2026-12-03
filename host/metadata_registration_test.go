@@ -56,7 +56,7 @@ func TestPublishedWireMetadataHasNoFrozenGoTarget(t *testing.T) {
 	driver := wireMetadataDriver{point: point.Ref(), metadata: encoded}
 	host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}})
 	for _, declaration := range []framehost.Declaration{service, point} {
-		if err := host.RegisterDescriptor(declaration.Ref(), declaration.Descriptor()); err != nil {
+		if err := host.Register(publishedDeclaration(t, declaration)); err != nil {
 			t.Fatal(err)
 		}
 	}

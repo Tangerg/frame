@@ -35,7 +35,7 @@ func TestPreparedMetadataKeepsItsOriginalContractAndProjection(t *testing.T) {
 				t.Fatal(err)
 			}
 			if scenario.kind == newProjection {
-				if err := host.RegisterDescriptor(first.Ref(), first.Descriptor()); err != nil {
+				if err := host.Register(publishedDeclaration(t, first)); err != nil {
 					t.Fatal(err)
 				}
 			} else if err := host.Register(first, second); err != nil {

@@ -1,9 +1,6 @@
 package host
 
 import (
-	"bytes"
-	json "encoding/json/v2"
-	"errors"
 	"maps"
 
 	"github.com/Tangerg/frame"
@@ -48,6 +45,9 @@ func (r contractRegistry) admit(definitions ...*declaration) error {
 func (h *hostState) Register(declarations ...Declaration) error {
 	definitions := make([]*declaration, 0, len(declarations))
 	for _, token := range declarations {
+		if token == nil {
+			return frame.ErrInvalid
+		}
 		definition := token.definition()
 		if definition == nil {
 			return frame.ErrInvalid
@@ -60,58 +60,6 @@ func (h *hostState) Register(declarations ...Declaration) error {
 		return frame.ErrClosed
 	}
 	return h.contracts.admit(definitions...)
-}
-
-// RegisterDescriptor admits a declaration whose native implementation lives in
-// another execution realm. That realm validates its local language value type.
-func (h *hostState) RegisterDescriptor(ref ContractRef, descriptor []byte) error {
-	definition, err := descriptorDeclaration(ref, descriptor)
-	if err != nil {
-		return err
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.lifetime.IsClosing() {
-		return frame.ErrClosed
-	}
-	return h.contracts.admit(definition)
-}
-
-func descriptorDeclaration(ref ContractRef, descriptor []byte) (*declaration, error) {
-	if err := ref.Validate(); err != nil {
-		return nil, err
-	}
-	if ref.Kind == PointKind && ref.Mode == PortableMode {
-		return pointDeclaration(ref, descriptor)
-	}
-	if framevalue.Hash(descriptor) != ref.Digest {
-		return nil, frame.ErrContractMismatch
-	}
-	if err := framevalue.CheckDescriptor(descriptor); err != nil {
-		return nil, errors.Join(frame.ErrContractMismatch, err)
-	}
-	definition := &declaration{ref: ref, descriptor: bytes.Clone(descriptor)}
-	if ref.Kind != ServiceKind || ref.Mode != PortableMode || bytes.TrimSpace(descriptor)[0] != '{' {
-		return definition, nil
-	}
-	var header struct {
-		Protocol string `json:"protocol"`
-	}
-	if err := json.Unmarshal(descriptor, &header); err != nil {
-		return nil, errors.Join(frame.ErrContractMismatch, err)
-	}
-	if header.Protocol != frame.CapabilityProtocol {
-		return definition, nil
-	}
-	capability, err := frame.ParseCapability(descriptor)
-	if err != nil {
-		return nil, errors.Join(frame.ErrContractMismatch, err)
-	}
-	if capability.Reference() != ref.Name || capability.Identity().Digest() != ref.Digest {
-		return nil, frame.ErrContractMismatch
-	}
-	definition.capability = capability
-	return definition, nil
 }
 
 func (r contractRegistry) valueDefinition(ref ContractRef) *declaration {
@@ -146,16 +94,6 @@ func (h *hostState) Capability(ref ContractRef) (*frame.Capability, error) {
 		return nil, frame.ErrContractMismatch
 	}
 	return new(*definition.capability), nil
-}
-
-func (h *hostState) ContractDescriptor(ref ContractRef) ([]byte, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	definition := h.contracts.lookup(ref)
-	if definition == nil {
-		return nil, frame.ErrContractMismatch
-	}
-	return bytes.Clone(definition.descriptor), nil
 }
 
 func (h *hostState) PrepareMetadata(contract ContractRef, data []byte) (PreparedMetadata, error) {

@@ -173,13 +173,13 @@ func (h *hostState) ValidateEventRoute(ctx context.Context, route EventRoute) er
 // DeliverEvent registers delivery in each owner before calling application
 // code. A callback may reenter Host; no Host or admission lock crosses it.
 func DeliverEvent[T any](ctx context.Context, host Host, route EventRoute, event Event[T], payload T, receive func(context.Context, T) error) error {
-	if !host.Valid() || !route.Valid() || event.value == nil || receive == nil {
+	if !host.Valid() || !route.Valid() || event.declaration == nil || receive == nil {
 		return frame.ErrInvalid
 	}
 	if route.Source().Contract != event.Ref() {
 		return frame.ErrContractMismatch
 	}
-	delivery, err := host.enterRoute(ctx, route, event.value)
+	delivery, err := host.enterRoute(ctx, route, event.declaration)
 	if err != nil {
 		return err
 	}

@@ -888,6 +888,14 @@ projects one outcome at return. `Wait` may return stationary missing proof.
 Both keep the owner's settled result ahead of a cancelled observer and return
 a detached snapshot when the observer leaves early.
 
+### A67. Check the combined Go package graph for cycles
+
+Go accepts a dependency from A to B on macOS and from B to A on Linux because
+each build sees one direction. The published architecture map combines those
+edges across platforms. A two-package source fixture reproduced a cycle that
+the old map writer accepted. Every language graph now goes through the same
+cycle check when its summary is built, including the combined Go graph.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -1160,6 +1168,7 @@ owners or are projections of a shared source. The review closed A56–A61.
 | A64 | Complete | Eliminate application-value JSON round trips and reuse the measured snapshot for schema work limits. |
 | A65 | Complete | Compile Node methods from the capability's frozen member and exercise its supported construction path. |
 | A66 | Complete | Stop rebuilding the pending-resource list on each wake and verify both close waits against late proof and cancellation. |
+| A67 | Complete | Reject an architectural cycle split across OS-specific source files, including when regenerating the map. |
 
 ## Verification log
 

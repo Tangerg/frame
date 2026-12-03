@@ -166,3 +166,24 @@ func TestAttemptRefusalCreatesNoProtection(t *testing.T) {
 		t.Fatalf("refused attempt gained protection: %+v, %v", records, err)
 	}
 }
+
+func TestAcknowledgingExitDoesNotRewriteOriginalEvidence(t *testing.T) {
+	store, _, _ := testStore(t)
+	attempt := protectedAttempt(t, store)
+	proof := attempt.LocalExit("not-started", "original did not start")
+	if err := store.AcceptExit(t.Context(), attempt.ID, proof); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(t.Context(), `CREATE TRIGGER original_exit_is_final
+		BEFORE UPDATE OF proof ON frame_attempts WHEN OLD.proof IS NOT NULL
+		BEGIN SELECT RAISE(ABORT,'original exit proof was rewritten'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ReleaseAttempt(t.Context(), attempt.ID, proof); err != nil {
+		t.Fatal(err)
+	}
+	record, err := store.Attempt(t.Context(), attempt.ID)
+	if err != nil || record.State != AttemptReleased || !record.ExitProven() {
+		t.Fatalf("acknowledged exit = %+v, %v", record, err)
+	}
+}

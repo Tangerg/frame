@@ -86,17 +86,20 @@ An unsupported schema is refused during `Open`, before a Host can run plugin
 setup. Applications that change the schema provide their own offline data
 export and import policy with one writable authority at a time.
 
-### Migrate the Use release proof
+### Migrate execution protection
 
-For a database created with `frame_use_approvals.state`, close the previous
-Host and take a consistent SQLite backup. Run the following on the backup:
+Close the previous Host and take a consistent SQLite backup. For each of
+`frame_use_approvals` and `frame_attempts` that still has a `state` column,
+run its respective conversion against the backup:
 
 ```sh
 sqlite3 -bail /path/to/backup.db < sqlite/migrations/use-release-proof.sql
+sqlite3 -bail /path/to/backup.db < sqlite/migrations/attempt-acknowledgement.sql
 ```
 
-The transaction removes the redundant state and its index. It refuses an
-approved Use carrying evidence or a released Use missing evidence. The
+Both transactions check the old state against its evidence before removing
+it and its index. An attempt with a proof can still await Runner acknowledgement.
+Only a fully released attempt receives the acknowledgement bit. The
 original approval, proof bytes, outstanding Uses, and application tables stay
 in place. Reopen the converted copy with the same owner configuration. The
 Host validates every stored approval and proof before advancing the epoch.

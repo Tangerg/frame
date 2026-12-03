@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"errors"
-	"slices"
 
 	framehost "github.com/Tangerg/frame/host"
 )
@@ -54,24 +53,4 @@ func (s AttemptState) pending() bool {
 
 func (AttemptState) JSONSchemaEnum() []string {
 	return []string{string(AttemptApproved), string(AttemptHandoff), string(AttemptReleased)}
-}
-
-func (s AttemptState) validate() error {
-	if !slices.Contains(s.JSONSchemaEnum(), string(s)) {
-		return errors.New("sqlite: invalid stored attempt state")
-	}
-	return nil
-}
-
-func (s AttemptState) afterProof(target AttemptState) (AttemptState, error) {
-	if err := s.validate(); err != nil {
-		return s, err
-	}
-	if target != AttemptHandoff && target != AttemptReleased {
-		return s, errors.New("sqlite: invalid attempt proof transition")
-	}
-	if s == AttemptReleased || s == target {
-		return s, nil
-	}
-	return target, nil
 }

@@ -146,10 +146,9 @@ CREATE TABLE frame_attempts (
   id TEXT PRIMARY KEY,
   request BLOB NOT NULL,
   request_digest TEXT NOT NULL,
-  state TEXT NOT NULL CHECK(state IN (` + sqlStrings(AttemptApproved, AttemptHandoff, AttemptReleased) + `)),
-  proof BLOB
+  proof BLOB,
+  acknowledged INTEGER NOT NULL DEFAULT 0 CHECK(acknowledged IN (0,1) AND (acknowledged=0 OR proof IS NOT NULL))
 );
-CREATE INDEX frame_attempts_by_state ON frame_attempts(state,id);
 CREATE TABLE frame_installations (
   id TEXT PRIMARY KEY,
   record BLOB NOT NULL

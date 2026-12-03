@@ -47,7 +47,7 @@ func TestProtectionSettlementValidatesOriginalRequest(t *testing.T) {
 			case "attempt":
 				id = attempt.ID
 				corrupt = `UPDATE frame_attempts SET request_digest=? WHERE id=?`
-				protectedQuery = `SELECT state='approved' AND proof IS NULL FROM frame_attempts WHERE id=?`
+				protectedQuery = `SELECT acknowledged=0 AND proof IS NULL FROM frame_attempts WHERE id=?`
 				settle = func() error { return store.ReleaseAttempt(t.Context(), id, proof) }
 			case "host use":
 				id = protectedUse(t, store, attempt).ID
@@ -139,7 +139,7 @@ func TestStoredAttemptProofMustProveItsOriginalExit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := store.db.ExecContext(t.Context(), `UPDATE frame_attempts SET state=?,proof=? WHERE id=?`, AttemptHandoff, encoded, attempt.ID); err != nil {
+			if _, err := store.db.ExecContext(t.Context(), `UPDATE frame_attempts SET proof=? WHERE id=?`, encoded, attempt.ID); err != nil {
 				t.Fatal(err)
 			}
 			if record, err := store.Attempt(t.Context(), attempt.ID); err == nil {

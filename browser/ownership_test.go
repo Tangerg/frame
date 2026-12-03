@@ -236,7 +236,7 @@ func TestUnadmittedRetirementRetriesOriginalProof(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err = db.Exec("CREATE TRIGGER refuse_exit BEFORE UPDATE OF state ON frame_attempts BEGIN SELECT RAISE(ABORT,'injected'); END"); err != nil {
+	if _, err = db.Exec("CREATE TRIGGER refuse_exit BEFORE UPDATE OF proof ON frame_attempts BEGIN SELECT RAISE(ABORT,'injected'); END"); err != nil {
 		t.Fatal(err)
 	}
 	if err = e.host.RetireInstance(e.ctx, id); err != nil {

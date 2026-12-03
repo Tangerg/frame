@@ -166,7 +166,7 @@ func TestUncommittedNonAdmissionKeepsPendingOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec("CREATE TRIGGER refuse_admission_exit BEFORE UPDATE OF state ON frame_attempts BEGIN SELECT RAISE(ABORT,'injected'); END"); err != nil {
+	if _, err := db.Exec("CREATE TRIGGER refuse_admission_exit BEFORE UPDATE OF proof ON frame_attempts BEGIN SELECT RAISE(ABORT,'injected'); END"); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.bridge.SealRealm(e.ctx, e.credentials.Token); err == nil {

@@ -119,11 +119,11 @@ func (s *storeAuthority) RecordAttempt(ctx context.Context, attempt Attempt) (fr
 }
 
 func insertAttempt(ctx context.Context, tx Executor, attempt Attempt, encoded []byte) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO frame_attempts(id,request,request_digest,state) VALUES(?,?,?,?)`, attempt.ID, encoded, value.Hash(encoded), AttemptApproved)
+	_, err := tx.ExecContext(ctx, `INSERT INTO frame_attempts(id,request,request_digest) VALUES(?,?,?)`, attempt.ID, encoded, value.Hash(encoded))
 	return err
 }
 
-const attemptRecords = `SELECT id,request,request_digest,proof,state FROM frame_attempts`
+const attemptRecords = `SELECT id,request,request_digest,proof,acknowledged FROM frame_attempts`
 const attemptByID = attemptRecords + ` WHERE id=?`
 
 func (s *storeAuthority) Attempts(ctx context.Context) ([]AttemptRecord, error) {
@@ -142,13 +142,13 @@ func (s *storeAuthority) Attempt(ctx context.Context, id string) (AttemptRecord,
 
 // attempt decodes this row as an attempt; any inconsistency is corruption.
 func (r *protectedRecord) attempt(row rowScanner) (record AttemptRecord, err error) {
-	var state AttemptState
-	if err := r.scan(row, &state); err != nil {
+	var acknowledged int
+	if err := r.scan(row, &acknowledged); err != nil {
 		return record, err
 	}
 	defer func() { err = corruptProtection(err) }()
-	if err := state.validate(); err != nil {
-		return record, err
+	if acknowledged != 0 && (acknowledged != 1 || !r.proof.Valid) {
+		return record, errors.New("sqlite: invalid stored exit acknowledgement")
 	}
 	if err := json.Unmarshal(r.request, &record.Attempt, json.RejectUnknownMembers(true)); err != nil {
 		return record, err
@@ -159,12 +159,13 @@ func (r *protectedRecord) attempt(row rowScanner) (record AttemptRecord, err err
 	if record.Attempt.ID != r.id {
 		return record, errors.New("sqlite: execution attempt identity mismatch")
 	}
-	record.State = state
-	if state == AttemptApproved {
-		if r.proof.Valid {
-			return record, errors.New("sqlite: approved attempt has exit proof")
-		}
+	if !r.proof.Valid {
+		record.State = AttemptApproved
 		return record, nil
+	}
+	record.State = AttemptHandoff
+	if acknowledged == 1 {
+		record.State = AttemptReleased
 	}
 	if err := json.Unmarshal(r.proof.V, &record.Proof, json.RejectUnknownMembers(true)); err != nil {
 		return record, err
@@ -260,17 +261,17 @@ func (r attemptRelease) apply(ctx context.Context, tx Executor) error {
 	if record.Attempt.Realm != r.proof.Realm {
 		return ErrConflict
 	}
-	next, err := record.State.afterProof(r.target)
-	if err != nil {
+	if record.Proof == nil {
+		_, err = tx.ExecContext(ctx, `UPDATE frame_attempts SET proof=?,acknowledged=? WHERE id=?`, r.encoded, r.target == AttemptReleased, r.proof.AttemptID)
 		return err
 	}
-	if record.State != AttemptApproved && !bytes.Equal(row.proof.V, r.encoded) {
+	if !bytes.Equal(row.proof.V, r.encoded) {
 		return ErrConflict
 	}
-	if next == record.State {
+	if r.target == AttemptHandoff || record.State == AttemptReleased {
 		return nil
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE frame_attempts SET state=?,proof=? WHERE id=? AND state=?`, next, r.encoded, r.proof.AttemptID, record.State)
+	_, err = tx.ExecContext(ctx, `UPDATE frame_attempts SET acknowledged=1 WHERE id=?`, r.proof.AttemptID)
 	return err
 }
 

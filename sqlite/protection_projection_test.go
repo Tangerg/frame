@@ -13,17 +13,16 @@ import (
 func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
 	for _, test := range []struct {
 		name         string
-		attemptState AttemptState
+		acknowledged int
 		use          bool
 		proofJSON    string
 		withProof    bool
 		foreignRealm bool
 	}{
-		{name: "approved attempt with proof", attemptState: AttemptApproved, withProof: true},
-		{name: "handoff without proof", attemptState: AttemptHandoff},
-		{name: "released attempt without proof", attemptState: AttemptReleased},
-		{name: "handoff with foreign proof", attemptState: AttemptHandoff, withProof: true, foreignRealm: true},
-		{name: "released attempt with foreign proof", attemptState: AttemptReleased, withProof: true, foreignRealm: true},
+		{name: "acknowledgement without proof", acknowledged: 1},
+		{name: "unknown acknowledgement", acknowledged: 2, withProof: true},
+		{name: "handoff with foreign proof", withProof: true, foreignRealm: true},
+		{name: "released attempt with foreign proof", acknowledged: 1, withProof: true, foreignRealm: true},
 		{name: "empty use evidence", use: true},
 		{name: "null use evidence", use: true, proofJSON: "null"},
 		{name: "released use with foreign proof", use: true, withProof: true, foreignRealm: true},
@@ -66,7 +65,11 @@ func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if _, err := store.db.ExecContext(t.Context(), `UPDATE frame_attempts SET state=?,proof=? WHERE id=?`, test.attemptState, encoded, attempt.ID); err != nil {
+				// Simulate on-disk corruption that bypassed the schema constraint.
+				if _, err := store.db.ExecContext(t.Context(), `PRAGMA ignore_check_constraints=ON`); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := store.db.ExecContext(t.Context(), `UPDATE frame_attempts SET acknowledged=?,proof=? WHERE id=?`, test.acknowledged, encoded, attempt.ID); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := store.Attempt(t.Context(), attempt.ID); err == nil {

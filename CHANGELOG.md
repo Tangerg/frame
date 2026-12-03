@@ -7,8 +7,9 @@
   inside maps and lists. Go profile readers use `profile.Shapes["request"]`.
 
 - **Breaking for SQLite stores.** A Use stays protected while its proof is SQL
-  `NULL`. Settlement writes only its original Host or Realm proof. Convert a
-  backup with [the offline migration](sqlite/README.md#migrate-the-use-release-proof)
+  `NULL`. Settlement writes only its original Host or Realm proof. An attempt
+  records its original exit proof once and its final acknowledgement separately.
+  Convert a backup with [the offline migrations](sqlite/README.md#migrate-execution-protection)
   before opening an existing authority with this version.
 
 - **Breaking for browser control peers.** Send the original Lifetime's

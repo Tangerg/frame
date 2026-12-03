@@ -52,15 +52,14 @@ func (f *featureArtifacts) goProjection(output featureGoOptions) ([]byte, error)
 		return nil, err
 	}
 	var body strings.Builder
-	for _, name := range slices.Sorted(maps.Keys(f.projection.definitions)) {
-		node := f.projection.definitions[name]
+	for _, node := range f.projection.declarations {
 		if node.pureReference() {
 			continue
 		}
 		projectedName := emitter.names[node]
 		value, err := emitter.typ(node, projectedName, definitionPosition)
 		if err != nil {
-			return nil, fmt.Errorf("feature Go %s: %w", name, err)
+			return nil, fmt.Errorf("feature Go %s: %w", node.definitionName, err)
 		}
 		fmt.Fprintf(&body, "type %s %s\n\n", projectedName, value)
 	}
@@ -268,14 +267,12 @@ func (f *featureArtifacts) goNames(prefix string) (featureGo, error) {
 		name := goFeatureIdentifier(method.Name[strings.LastIndex(method.Name, "/")+1:])
 		emitter.methods[method.Name] = emitter.symbols.claim(prefix + name + "Method")
 	}
-	for _, name := range slices.Sorted(maps.Keys(f.projection.definitions)) {
-		node := f.projection.definitions[name]
+	for _, node := range f.projection.declarations {
 		if !node.pureReference() {
-			emitter.names[node] = emitter.symbols.claim(prefix + name)
+			emitter.names[node] = emitter.symbols.claim(prefix + node.definitionName)
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(f.projection.definitions)) {
-		node := f.projection.definitions[name]
+	for _, node := range f.projection.declarations {
 		if node.pureReference() {
 			if _, err := emitter.namedType(node.reference); err != nil {
 				return emitter, err

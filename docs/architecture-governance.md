@@ -800,6 +800,19 @@ unreferenced definitions and excludes application values in annotations and
 constants. The Go, Node and installed Python SDK suites exercise those two
 boundaries using the same corpus.
 
+### A59. Publish schema declarations in one canonical order
+
+After resolving root and nested references, the projection owns a sorted
+sequence of named nodes. Go and TypeScript consume that sequence for symbol
+allocation and output. The renderer no longer needs a retained reverse name
+index or five separate sorts of the same definitions. Original JSON Pointer
+paths still identify method frames. The capability already orders the methods,
+and inspecting a local definition for an alias only needs its admitted body.
+
+Six public CLI inputs produced 36 byte-identical files across the round-nine
+and round-ten binaries. They include the process and Python examples, duplex
+streaming, and two orders of colliding method names with a nested reference.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -1040,6 +1053,7 @@ migration at this baseline.
 | A56 | Complete | Remove repeated nested method admission and check raw and aggregate budgets through both public constructors. |
 | A57 | Complete | Replace private full-profile copies with keyword lookup and exercise mutation isolation and the shared dialect corpus. |
 | A58 | Complete | Delete the second recursive schema walk and qualify both schema positions and literal data across languages. |
+| A59 | Complete | Iterate the resolved declarations from both language emitters. Compare the public CLI outputs and exercise generated consumers. |
 
 ## Verification log
 

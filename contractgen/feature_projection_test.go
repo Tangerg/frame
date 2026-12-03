@@ -23,7 +23,7 @@ func featureNode(raw jsontext.Value) (*projectionNode, error) {
 	if err != nil {
 		return nil, err
 	}
-	return p.definitions["Value"], nil
+	return p.paths[framevalue.DefinitionPointer+"Value"], nil
 }
 
 func TestStreamingFeatureProjectsChunkAndFinalContracts(t *testing.T) {
@@ -218,7 +218,7 @@ func TestFeatureTypeProjectionPreservesIntersectionsAndSiblingConstraints(t *tes
 				t.Fatal(err)
 			}
 			emitter := newTypeScript(graph)
-			projection := emitter.Definition("Value", graph.definitions["Value"])
+			projection := emitter.Definition("Value", graph.paths[framevalue.DefinitionPointer+"Value"])
 			if got := projection; got != "export type Value = "+sample.want+";\n\n" {
 				t.Fatalf("type projection = %s, want %s", got, sample.want)
 			}

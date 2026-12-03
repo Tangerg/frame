@@ -128,11 +128,10 @@ func buildFeature(data []byte, decode func([]byte) (Publication, error)) (*featu
 }
 
 func (f *featureArtifacts) renderTypeScript() string {
-	definitions := f.projection.definitions
 	emitter := newTypeScript(f.projection)
 	var declarations strings.Builder
-	for _, name := range slices.Sorted(maps.Keys(definitions)) {
-		declarations.WriteString(emitter.Definition(emitter.names[definitions[name]], definitions[name]))
+	for _, node := range f.projection.declarations {
+		declarations.WriteString(emitter.Definition(emitter.names[node], node))
 	}
 	var output strings.Builder
 	line := func(format string, values ...any) { fmt.Fprintf(&output, format+"\n", values...) }
@@ -144,7 +143,7 @@ func (f *featureArtifacts) renderTypeScript() string {
 	line("")
 	output.WriteString(declarations.String())
 	typeName := func(reference string) string {
-		return emitter.names[definitions[strings.TrimPrefix(reference, schemaReference(""))]]
+		return emitter.names[f.projection.paths[strings.TrimPrefix(reference, schemaFile+"#")]]
 	}
 	line("export interface %s {", methodInputs)
 	for _, method := range f.methods {
@@ -201,17 +200,14 @@ func scopedDefinitions(descriptors []frame.MethodDescriptor, roots map[string]st
 				return nil, err
 			}
 			for name, body := range document.Defs {
-				canonical, err := framevalue.ParseJSON(body)
-				if err != nil {
-					return nil, err
-				}
-				definitions[schemaDefinition{root: role.definition(root), name: name}] = canonical.Bytes()
+				definitions[schemaDefinition{root: role.definition(root), name: name}] = body
 			}
 		}
 	}
 	return definitions, nil
 }
 
+// The admitted capability supplies its methods in canonical name order.
 func featureNames(descriptors []frame.MethodDescriptor) (map[string]string, map[schemaDefinition]string, error) {
 	roots := make(map[string]string, len(descriptors))
 	suffixes := make([]string, len(schemaRoles))
@@ -219,8 +215,6 @@ func featureNames(descriptors []frame.MethodDescriptor) (map[string]string, map[
 		suffixes[i] = string(role)
 	}
 	symbols := newSymbolTable()
-	descriptors = slices.Clone(descriptors)
-	slices.SortFunc(descriptors, func(left, right frame.MethodDescriptor) int { return strings.Compare(left.Name, right.Name) })
 	for _, descriptor := range descriptors {
 		root := goFeatureIdentifier(descriptor.Name[strings.LastIndex(descriptor.Name, "/")+1:])
 		roots[descriptor.Name] = symbols.claimFamily(root, suffixes...)
@@ -603,8 +597,7 @@ func (f *featureArtifacts) reference() string {
 		}
 		fmt.Fprintf(&reference, "| `%s` | %s | %s | %s |\n", method.Name, method.Kind, method.Target, description)
 	}
-	descriptor := f.publication.Service.Descriptor()
-	fmt.Fprintf(&reference, "\nCapability `%s` exposes the declared methods. The published contract digest is `%s`.\n\n`capability.generated.json` preserves the published descriptor. `schema.json` and the method references are presentation projections.\n", descriptor.Reference, f.publication.Identity.Digest())
+	fmt.Fprintf(&reference, "\nCapability `%s` exposes the declared methods. The published contract digest is `%s`.\n\n`capability.generated.json` preserves the published descriptor. `schema.json` and the method references are presentation projections.\n", f.publication.Service.Reference(), f.publication.Identity.Digest())
 	return reference.String()
 }
 

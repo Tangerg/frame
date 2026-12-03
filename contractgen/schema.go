@@ -33,23 +33,23 @@ type objectProjection struct {
 // One admitted schema graph supplies both renderers. Missing additionalProperties
 // is open; boolean schemas and reference targets never share a primitive sentinel.
 type projectionNode struct {
-	kind          framevalue.SchemaType
-	kinds         []framevalue.SchemaType
-	forbidden     bool
-	reference     *projectionNode
-	referencePath string
-	object        objectProjection
-	items         *projectionNode
-	literals      []jsontext.Value
-	stringValues  []string
-	allOf         []*projectionNode
-	anyOf         []*projectionNode
+	definitionName string
+	kind           framevalue.SchemaType
+	kinds          []framevalue.SchemaType
+	forbidden      bool
+	reference      *projectionNode
+	referencePath  string
+	object         objectProjection
+	items          *projectionNode
+	literals       []jsontext.Value
+	stringValues   []string
+	allOf          []*projectionNode
+	anyOf          []*projectionNode
 }
 
 type projection struct {
-	definitions map[string]*projectionNode
-	names       map[*projectionNode]string
-	paths       map[string]*projectionNode
+	declarations []*projectionNode
+	paths        map[string]*projectionNode
 }
 
 type schemaDocument struct {
@@ -76,13 +76,15 @@ type schemaDocument struct {
 }
 
 func newProjection(definitions map[string]jsontext.Value) (*projection, error) {
-	p := &projection{definitions: make(map[string]*projectionNode), names: make(map[*projectionNode]string), paths: make(map[string]*projectionNode)}
+	p := &projection{paths: make(map[string]*projectionNode)}
+	named := make(map[string]*projectionNode, len(definitions))
 	for _, name := range slices.Sorted(maps.Keys(definitions)) {
 		node, err := p.parse(definitions[name], framevalue.DefinitionPointer+framevalue.PointerToken(name))
 		if err != nil {
 			return nil, err
 		}
-		p.definitions[name], p.names[node] = node, name
+		node.definitionName = name
+		named[name] = node
 	}
 	for _, path := range slices.Sorted(maps.Keys(p.paths)) {
 		node := p.paths[path]
@@ -98,7 +100,7 @@ func newProjection(definitions map[string]jsontext.Value) (*projection, error) {
 			return nil, fmt.Errorf("contractgen: unresolved schema reference %q", node.referencePath)
 		}
 		node.reference = target
-		if p.names[target] != "" {
+		if target.definitionName != "" {
 			continue
 		}
 		tokens, err := framevalue.PointerNames(targetPath)
@@ -106,14 +108,18 @@ func newProjection(definitions map[string]jsontext.Value) (*projection, error) {
 			return nil, err
 		}
 		name := goFeatureIdentifier(strings.Join(tokens[1:], " "))
-		if p.definitions[name] != nil {
+		if named[name] != nil {
 			name += "Reference" + framevalue.Hash([]byte(targetPath)).String()
-			if p.definitions[name] != nil {
+			if named[name] != nil {
 				return nil, fmt.Errorf("contractgen: referenced node name collision %s", name)
 			}
 		}
-		p.names[target], p.definitions[name] = name, target
+		target.definitionName = name
+		named[name] = target
 	}
+	p.declarations = slices.SortedFunc(maps.Values(named), func(a, b *projectionNode) int {
+		return strings.Compare(a.definitionName, b.definitionName)
+	})
 	return p, nil
 }
 

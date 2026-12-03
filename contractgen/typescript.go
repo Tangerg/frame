@@ -31,9 +31,9 @@ type typeScript struct {
 
 func newTypeScript(graph *projection) *typeScript {
 	symbols := newSymbolTable(typeScriptNumber, typeScriptArray, typeScriptRecord, methodInputs, methodOutputs, methodChunks, methodsConstant, capabilityConstant, capabilityJSONConstant)
-	emitter := &typeScript{names: make(map[*projectionNode]string, len(graph.definitions))}
-	for _, name := range slices.Sorted(maps.Keys(graph.definitions)) {
-		emitter.names[graph.definitions[name]] = symbols.claim(name)
+	emitter := &typeScript{names: make(map[*projectionNode]string, len(graph.declarations))}
+	for _, node := range graph.declarations {
+		emitter.names[node] = symbols.claim(node.definitionName)
 	}
 	return emitter
 }

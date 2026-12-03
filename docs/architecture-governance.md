@@ -869,6 +869,15 @@ and the distinction between booleans and integers survive capture. Descriptor
 byte limits still use the actual JSON encoding. Incoming JSON text retains its
 own syntax, duplicate-member and raw-byte checks.
 
+### A65. Compile Node methods from their capability's frozen descriptor
+
+The published Node entry creates callable methods through `Capability`. After
+capturing, budgeting and deeply freezing the whole descriptor, it used to
+repeat those three operations for every member. A member now compiles its
+schemas from the original frozen entry. The method handle still seals its own
+validator and identity. Four internal test suites now construct methods
+through the same entry point that installed plugin authors use.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -1139,6 +1148,7 @@ owners or are projections of a shared source. The review closed A56–A61.
 | A62 | Complete | Remove per-schema validator-class construction and check independent patterns against the shared corpus. |
 | A63 | Complete | Enforce the aggregate Python method limit at the public constructor and reuse the capability's bounded capture. |
 | A64 | Complete | Eliminate application-value JSON round trips and reuse the measured snapshot for schema work limits. |
+| A65 | Complete | Compile Node methods from the capability's frozen member and exercise its supported construction path. |
 
 ## Verification log
 

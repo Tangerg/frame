@@ -1,8 +1,9 @@
+import { admittedMethod } from "./method.test.fixture.js";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { Validator } from "jsonschema";
 import { freezeJSON, parseJSON } from "../json.js";
-import { digestJSON, Method } from "./contract.js";
+import { digestJSON } from "./contract.js";
 import { compileSchema, SchemaMismatch } from "./schema.js";
 
 interface ProfileCase {
@@ -57,7 +58,7 @@ describe("shared Go and Node schema profile", () => {
   });
 
   it("enforces own-member constraints at the method admission boundary", () => {
-    const method = new Method({
+    const method = admittedMethod({
       name: "read",
       kind: "query",
       description: "Read a bounded object.",
@@ -80,7 +81,7 @@ describe("shared Go and Node schema profile", () => {
 
   it("applies not to method inputs, outputs, and streamed values", () => {
     const excludesNull = { not: { type: "null" } };
-    const method = new Method({
+    const method = admittedMethod({
       name: "read",
       kind: "query",
       description: "Read non-null values.",
@@ -97,15 +98,14 @@ describe("shared Go and Node schema profile", () => {
         expect(() => validate(value)).not.toThrow();
       expect(() => validate(null)).toThrow(SchemaMismatch);
     }
-    expect(
-      () =>
-        new Method({
-          name: "read",
-          kind: "query",
-          description: "Read nullable values.",
-          input: { not: { type: "string" } },
-          output: true,
-        }),
+    expect(() =>
+      admittedMethod({
+        name: "read",
+        kind: "query",
+        description: "Read nullable values.",
+        input: { not: { type: "string" } },
+        output: true,
+      }),
     ).toThrow("method input must exclude null");
   });
 
@@ -119,15 +119,14 @@ describe("shared Go and Node schema profile", () => {
         return validate.call(this, value, ...arguments_);
       });
     try {
-      expect(
-        () =>
-          new Method({
-            name: "read",
-            kind: "query",
-            description: "Read an object.",
-            input: { type: "object" },
-            output: true,
-          }),
+      expect(() =>
+        admittedMethod({
+          name: "read",
+          kind: "query",
+          description: "Read an object.",
+          input: { type: "object" },
+          output: true,
+        }),
       ).toThrow(failure);
     } finally {
       engine.mockRestore();

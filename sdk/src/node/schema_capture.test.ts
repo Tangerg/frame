@@ -1,6 +1,7 @@
+import { admittedMethod } from "./method.test.fixture.js";
 import { describe, expect, it } from "vitest";
 import { ExactNumber, parseJSON, stringifyJSON } from "../json.js";
-import { Capability, digestJSON, Method, PROTOCOL } from "./contract.js";
+import { Capability, digestJSON, PROTOCOL } from "./contract.js";
 import { captureDescriptor, PORTABLE_LIMITS } from "./limits.js";
 import { compileSchema, SchemaMismatch } from "./schema.js";
 
@@ -107,7 +108,7 @@ describe("portable JSON admission capture", () => {
       input: { type: "string" },
       output: { type: "string" },
     };
-    const method = new Method({
+    const method = admittedMethod({
       ...stable,
       get input() {
         return ++reads < 3 ? { type: "string" } : { type: "number" };
@@ -115,7 +116,7 @@ describe("portable JSON admission capture", () => {
     });
     expect(reads).toBe(1);
     expect(method.descriptor).toEqual(stable);
-    expect(method.identity).toBe(new Method(stable).identity);
+    expect(method.identity).toBe(admittedMethod(stable).identity);
     expect(() => method.admitInput("accepted")).not.toThrow();
     expect(() => method.admitInput(1)).toThrow(SchemaMismatch);
   });

@@ -1,13 +1,9 @@
+import { admittedMethod } from "./method.test.fixture.js";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { Decimal } from "decimal.js";
 import { ExactNumber } from "../json.js";
-import {
-  Capability,
-  Method,
-  PROTOCOL,
-  type MethodDescriptor,
-} from "./contract.ts";
+import { Capability, PROTOCOL, type MethodDescriptor } from "./contract.ts";
 import { PORTABLE_LIMITS } from "./limits.ts";
 import { compileSchema } from "./schema.ts";
 
@@ -53,12 +49,11 @@ describe("Go-owned portable profile budgets", () => {
     expect(() => compileSchema(bytes)).not.toThrow();
     bytes.description += "x";
     expect(() => compileSchema(bytes)).toThrow(/profile limit/);
-    expect(
-      () =>
-        new Method({
-          ...method(),
-          description: "x".repeat(PORTABLE_LIMITS.maxDescriptorBytes),
-        }),
+    expect(() =>
+      admittedMethod({
+        ...method(),
+        description: "x".repeat(PORTABLE_LIMITS.maxDescriptorBytes),
+      }),
     ).toThrow(/profile limit/);
     const cycle: Record<string, unknown> = {};
     cycle.default = cycle;
@@ -120,7 +115,7 @@ describe("Go-owned portable profile budgets", () => {
       properties: { next: { $ref: "#" } },
       additionalProperties: false,
     };
-    const contract = new Method({
+    const contract = admittedMethod({
       ...method(),
       input: schema,
       output: schema,
@@ -151,7 +146,7 @@ describe("Go-owned portable profile budgets", () => {
   });
 
   it("preserves wide exact numbers but rejects hostile literals before Decimal", () => {
-    const contract = new Method({
+    const contract = admittedMethod({
       ...method(),
       input: { type: "object", properties: { revision: { type: "number" } } },
     });

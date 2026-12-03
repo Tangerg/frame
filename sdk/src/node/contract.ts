@@ -81,15 +81,17 @@ function admitMethodDescriptor(
     throw new Error("plugin: invalid method contract");
 }
 
-export class Method {
+export type { Method };
+
+class Method {
   readonly descriptor: MethodDescriptor;
   readonly identity: string;
   readonly admitInput: (value: unknown) => unknown;
   readonly admitOutput: (value: unknown) => unknown;
   readonly admitChunk?: (value: unknown) => unknown;
 
-  constructor(source: unknown) {
-    const descriptor: unknown = freezeJSON(captureDescriptor(source));
+  // Capability owns the bounded, frozen descriptor shared with this member.
+  constructor(descriptor: unknown) {
     admitMethodDescriptor(descriptor);
     this.descriptor = descriptor;
     this.admitInput = compileSchema(descriptor.input);

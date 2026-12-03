@@ -1,5 +1,6 @@
+import { admittedMethod } from "./method.test.fixture.js";
 import { describe, expect, it } from "vitest";
-import { Method, digestJSON } from "./contract.js";
+import { digestJSON } from "./contract.js";
 import { compileSchema, SchemaMismatch } from "./schema.js";
 
 describe("admitted schema reference graph", () => {
@@ -22,7 +23,7 @@ describe("admitted schema reference graph", () => {
       stream: schema,
     };
     const original = digestJSON(descriptor);
-    const method = new Method(descriptor);
+    const method = admittedMethod(descriptor);
     for (const validate of [
       method.admitInput,
       method.admitOutput,

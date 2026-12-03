@@ -1019,6 +1019,30 @@ remaining projections, distinct test hosts and transport adapters have
 specific callers and contracts. The scan identified no further high-value
 migration at this baseline.
 
+## Tenth-round scan
+
+The round starts at `699876a`. The source map now covers 34 Go packages,
+120 JavaScript and TypeScript files and 23 Python files. All 501 internal
+edges from the ninth round were reproduced. The two new source files implement
+the check itself. The graph and its regeneration command live together in the
+[internal import graph](architecture-imports.md).
+
+| Area | Authority and review outcome |
+| --- | --- |
+| Domain models and API contracts | Each public constructor enforces its own descriptor envelope. The enclosing capability can compile its checked members directly. The dialect owns keyword rules, the Node graph owns schema positions, and the generator owns declaration order. |
+| State, storage and caching | Host admission checks current bindings and grants. SQLite owns the first durable release. A cached result or a replayed browser receipt can recover that decision. Cross-version recovery exercised both owners. |
+| Identity, errors, retries and diagnostics | The signer reconstructs the original grant token. The Bridge and Host check the live scope. A lost acknowledgement can be replayed from the settled operation. The document CLI reads the stored task, and the retirement view reads the original operation evidence. |
+| UI and design system | The document workbench owns its connection and borrowed preview. The browser and image author projects ship independently. Their shared connection is installed when a project is assembled, and each project owns its presentation. Chromium exercised both author projects and the document workbench. |
+| Configuration, module boundaries and tools | Go and npm manifests select the toolchains. The build verifies static imports against the map, and independent worktrees now share the linter's existing lock by waiting for their turn. |
+
+The duplicate-body scan covered 2,110 production Go functions, 2,795 JS/TS
+functions and 225 Python functions. Go had one pair above the 100-byte
+threshold, the MCP prompt and resource adapters that convert a failed binding
+to a nil interface. At the 130-character threshold, 18 of the 19 JS/TS groups
+were generated. The other group serves two test hosts with different Realm
+identities. Python had no matching group. These remaining cases have distinct
+owners or are projections of a shared source. The review closed A56–A61.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -1411,3 +1435,46 @@ Each corresponding regression failed on the altered implementation.
   The Windows Runner, distribution and SQLite tests also cross-compiled.
   Native Linux cgroup and Windows process and filesystem behavior require
   their respective platform CI jobs.
+
+## Tenth-round candidate verification
+
+The baseline Go race suite passed at `699876a`. At code candidate `7e36e08`,
+`go generate ./...` reproduced the committed outputs. Removing the aggregate
+budget check or sharing the published keyword map in temporary source overlays
+made the corresponding regressions fail. A separate comparison against the
+old binary exposed a change in which error an invalid descriptor returned.
+The corrected constructors match the original error categories at both entry points.
+
+`make check` passed on macOS arm64 with Go 1.27.4, Node 24.22.2 and Python
+3.14.2. It ran the import check, Go race tests, vet, lint, 481 SDK tests,
+10 browser author tests, 25 document workbench tests, packed SDK consumers,
+28 installed Python tests and the live Python plugin reload. Go vulnerability
+scanning and the separate npm audit each reported zero findings.
+
+| Public Go capability construction | Previous allocations/op | Current allocations/op | Previous bytes/op | Current bytes/op |
+| --- | ---: | ---: | ---: | ---: |
+| One method | 921 | 834 | 64,941 | 50,665 |
+| Sixteen methods | 13,842 | 12,431 | 999,388 | 765,090 |
+
+These are medians of three 350 ms samples per workload on macOS arm64.
+Each call to `frame.NewCapability` admitted queries with a required integer
+revision in the input and a string output.
+
+- The two CLIs produced 36 identical files from six contract inputs. Separate
+  installations of the old and new SDKs agreed on admission, identity and
+  value results for 82 schemas and 352 inputs. The candidate SDK tarball
+  also passed the minimal and full consumer checks on Node 24.22.1.
+- Each document CLI ran a task queued by the other and recovered the same
+  completed record. Both directions replayed four browser receipt shapes
+  byte for byte. Reopened SQLite stores retained the original Host and Realm
+  release proofs and rejected conflicting replacements.
+- An external Go consumer installed the committed commands and exercised
+  managed child shutdown and original recovery. The development consumer
+  exercised packed Node reload and both independent author projects in Chromium.
+- A clean source archive passed `make example` and all eight Chromium
+  workbench scenarios. One earlier author workflow exceeded its 120-second
+  timeout during concurrent builds. It passed at the original timeout on
+  retry and in the final archive. All packages cross-built for Linux and
+  Windows amd64. The Windows Runner, distribution and SQLite test binaries
+  also compiled. Execution against native Linux cgroups and Windows process
+  and NTFS primitives awaits the corresponding platform CI jobs.

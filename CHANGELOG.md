@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Breaking for browser author projects.** Build a Frame `manifest.json`
+  alongside the bundled module. Run `authorhost -state <directory> -package dist`
+  or `frame package --source dist --out plugin.zip` against that directory.
+  Both use the same release digest. Rebuild old development packages and
+  refresh their release pins. A client-only edit can reload independently.
+  Stage a standalone project with
+  `node examples/authoring/development/project.mjs <author-project> <new-directory>`.
+
+- **Breaking for browser Host applications.** Call
+  `bridge.ActivateUnit(ctx, token, root)` to receive the prepared execution in
+  the authenticated Realm. Mount the author endpoints with
+  `browserauthor.MountRealm(mux, bridge, current)`. The callback returns
+  `browserauthor.RealmTarget{Token: token, Release: release}`.
+
 - **Breaking for browser Unit consumers.** Read each captured import as
   `unit.imports[slot].contract` and `unit.imports[slot].optional`.
   Authors still pass a bare service or `optional(service)` to `defineUnit`.
@@ -37,9 +51,11 @@
   `host.AttemptState` and `host.MaxExitEvidenceBytes` instead of the `sqlite`
   spellings. New attempts store `source` and `units`. Read their rooted graph
   with `attempt.Binding()`. Read `record.State()` for the derived lifecycle state.
+  The record's JSON now carries `acknowledged` alongside the optional `proof`.
   Pass the original proof to `store.AcceptExit(ctx, proof)` and
-  `store.ReleaseAttempt(ctx, proof)`. Convert a closed copy of an existing SQLite database
-  using the [execution protection migration](sqlite/README.md#migrate-execution-protection).
+  `store.ReleaseAttempt(ctx, proof)`. For a Realm Use call
+  `store.ReleaseRealmUse(ctx, useID, proof)`. Convert a closed copy of an
+  existing SQLite database using the [execution protection migration](sqlite/README.md#migrate-execution-protection).
 
 - **Breaking for author hosts.** The browser author project protocol moved from
   `examples/authoring/browser` to `browser/author`. Retirement diagnostics are
@@ -121,7 +137,7 @@
   execution's approved instance. Upgrade the Host and Runtime together and
   reopen active browser sessions.
 
-- `framehost.CommitState`, `framehost.InstanceState` and `sqlite.AttemptState`
+- `framehost.CommitState`, `framehost.InstanceState` and `framehost.AttemptState`
   publish their closed vocabularies through `JSONSchemaEnum`. Value decoding
   refuses an unknown member, and generated TypeScript projects each as a
   string union instead of `string`. The document example's HTTP failure body

@@ -22,6 +22,7 @@ The thirteenth round starts at `52c86f9`.
 The fourteenth round starts at `e3af1de`.
 The fifteenth round starts at `77ae377`.
 The sixteenth round starts at `740899b` on `main`.
+The seventeenth round starts at `f70fba0` on `main`.
 
 ## Module dependencies
 
@@ -2263,3 +2264,69 @@ call examples are in the [unreleased changelog](../CHANGELOG.md#unreleased).
 - `CGO_ENABLED=0 GOARCH=amd64 GOOS=linux go build ./...` and the same command
   with `GOOS=windows` passed. Native Windows Job Object/NTFS and Linux cgroup
   execution require the corresponding CI hosts.
+
+## Seventeenth-round decisions and verification
+
+Work began in the clean `/Users/tangerg/Desktop/frame` worktree on local
+`main` at `f70fba04215bb9bbc3cffcccc1e2fe50d164c184`.
+
+| Commits | Decision | Verification at the consumer |
+| --- | --- | --- |
+| `e9526b2`, `85c922c`, `032f0fb` | Distribution captures one canonical release for the development Host and the archive CLI. The private author declaration, its generated types and its separate hash were removed. The author adapter depends directly on distribution. | Packaged and verified the four-unit document plugin. Whitespace in its source manifest cannot change its release. A metadata-only package now also preserves a pre-existing cancellation and its cause. |
+| `9a25421` | A browser Bridge gets the Realm from the credential and checks that the installed root uses this Bridge before dispatch. The caller receives the exact activated execution. | A second authenticated window received its own preparation. Invalid credentials, a sealed Realm and a native root were refused before setup. |
+| `719d435`, `644bb09` | Go stdio selects the published message variant from bounded member names and decodes into the same types used to write the wire. The flattened envelope and its field map were deleted. | Ran the Go/Node duplex and cancellation exercise and the installed Python peer. Mixed shapes and duplicate fields are rejected. A present null result remains a result. |
+| `1c371ec` | Each execution approval stores its original source and its reachable unit bindings. `Attempt.Binding()` supplies the rooted graph. | Converted an isolated SQLite copy twice and reopened it. Conflicting roots rolled back the transaction. A previously recorded exit and its acknowledgement could still settle the original request. |
+| `407a2f6` | Node authors pass their definition directly to `serve`. It captures the setup receiver and all import cardinalities for the handshake and actual binding. | Ran the document indexer and reloaded a standalone Node plugin through the installed SDK. |
+| `1f66ecd` | The original proof addresses the attempt and Realm. SQLite stores the proof and runner acknowledgement. `AttemptRecord.State()` derives the state presented by retirement diagnostics. | Recovered a child exit across Host and Runner restarts. A foreign proof could neither settle an existing approval nor conclude that an unknown approval was absent. |
+| `b04608f` | Browser `defineUnit` captures each slot's contract and optionality once. The build script and the runtime both read those frozen slots. | Installed, queried and replaced independent document and image plugins in Chromium. |
+
+The final inventory covered the kernel and value contracts, Host planning,
+package admission, SQLite protection, process and browser execution, remote,
+MCP and Wasm adapters, all SDK entry points, the React and workbench consumers,
+generated contracts and command-line tools. The import graph checks Go on
+three platforms. Package exports, fixtures, generators and dynamic entries
+were searched for the retired APIs and source files.
+
+An installation's fixed providers constrain later caller selection. Removing
+that constraint would allow a caller to substitute a provider. `Setup.Snapshot()` exposes the
+original preparation graph to Host adapters, including Flame's MCP source.
+SQLite retains subordinate scope proofs separately from the enclosing
+execution's exit and the Runner's later acknowledgement. Flame's package author
+also uses `Manifest.Identity()` to compare its projected declaration with a
+manifest. Both go through the same canonical encoding.
+
+**Upgrade.** Rebuild browser plugins and their clients together. The new
+source package, Bridge calls, Node entry, proof calls and record JSON are in the
+[unreleased changelog](../CHANGELOG.md#unreleased). Convert a closed SQLite
+backup before reopening old approvals using the [migration instructions](../sqlite/README.md#migrate-execution-protection).
+The adjacent Flame runtime pins Frame v0.8.1. On upgrade, its
+`runtime/internal/bootstrap/plugin_process_lifecycle_test.go` lines 88 and 102
+need `State()` and the corresponding `host.AttemptState` constants.
+
+**Verification.** The integrated code commit was
+`032f0fbc2636c6da8d3d4d30e0d0030adb7dea15`. These checks passed on macOS
+arm64 with `GOWORK=off`.
+
+- `npm ci`, `go generate ./...` and `git diff --exit-code` verified the
+  lockfile and generated sources. `make check` passed the import graph, Go
+  race suite, vet, lint, 475 SDK tests, the packed SDK and the installed Python
+  wheel (31 tests and a real Go Host). `govulncheck` found no vulnerabilities.
+- `make example` and `make build` passed. The document indexer processed its
+  input, the two stdio peers exchanged streams and cancellations, and the
+  author projects reloaded through the local development Host.
+- `FRAME_CHROME_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ./scripts/check-browser-workflows.sh`
+  passed all 18 tests. Chromium 158 exercised the document workbench's eight
+  scenarios, including lost proof acknowledgement and recovery after Host
+  termination, and both independent packed browser projects.
+- `python3 scripts/go-consumer.test.py` and `python3 scripts/go-consumer.py`
+  verified the packaged Go module. With the same Chromium executable,
+  `python3 scripts/go-consumer.py --development` exercised the installed
+  `framedev`, and `python3 scripts/go-consumer.py --managed-go` exercised
+  cancellation and recovery with the installed Runner.
+- `npm run check:pack` also passed on Node 24.22.1. The installed wheel and Go
+  interoperability passed on Python 3.12.16 with
+  `python3 scripts/check-python-sdk.py`.
+- `CGO_ENABLED=0 GOARCH=amd64 GOOS=linux go build ./...` and its Windows
+  equivalent passed. The distribution, Runner and SQLite tests cross-compiled
+  for both targets. Native Windows Job Object/NTFS and Linux cgroup execution
+  require their respective CI hosts.

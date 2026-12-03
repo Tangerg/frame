@@ -162,7 +162,9 @@ export function fixture(
   });
   function grant(
     id: string,
-    objects = ready.get(id)!.objects,
+    objects: UseGrant["objects"] = ready
+      .get(id)!
+      .objects.map((prepared) => prepared.object),
     operationId = `operation:${nextGrant + 1}`,
     parentUseId?: string,
   ): UseGrant {

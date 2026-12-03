@@ -42,20 +42,19 @@ func TestReadyPreservesEachObjectAndItsExactMetadataOwner(t *testing.T) {
 		change func(*browser.ReadyReport)
 	}{
 		{"invalid object identity", func(report *browser.ReadyReport) {
-			report.Objects[0].ObjectID = "invalid object id"
-			report.Contributions[0].Object = report.Objects[0]
+			report.Objects[0].Object.ObjectID = "invalid object id"
 		}},
 		{"shared object identity", func(report *browser.ReadyReport) {
-			report.Objects[1].ObjectID = report.Objects[0].ObjectID
-			report.Contributions = report.Contributions[:1]
+			report.Objects[1].Object.ObjectID = report.Objects[0].Object.ObjectID
 		}},
-		{"relabelled metadata owner", func(report *browser.ReadyReport) {
-			report.Contributions[0].Object.Export = report.Objects[1].Export
+		{"repeated export name", func(report *browser.ReadyReport) {
+			report.Objects[1].Object.Export.Name = report.Objects[0].Object.Export.Name
 		}},
-		{"orphan metadata", func(report *browser.ReadyReport) {
-			orphan := report.Contributions[0]
-			orphan.Object.ObjectID = "orphan"
-			report.Contributions = append(report.Contributions, orphan)
+		{"missing point metadata", func(report *browser.ReadyReport) {
+			report.Objects[0].MetadataJSON = ""
+		}},
+		{"wrong instance", func(report *browser.ReadyReport) {
+			report.Objects[0].Object.Export.InstanceID = "foreign"
 		}},
 	}
 	for _, test := range tests {
@@ -76,6 +75,41 @@ func TestReadyPreservesEachObjectAndItsExactMetadataOwner(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestReadyPublishesAdditionalObjectWithItsOwnMetadata(t *testing.T) {
+	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
+	plan, activated := e.beginActivation("publisher")
+	report := e.readyReport(plan)
+	extra := report.Objects[0]
+	extra.Object.ObjectID = "extra-object"
+	extra.Object.Export.Name = "extra"
+	extra.MetadataJSON = `{"label":"extra label"}`
+	report.Objects = append(report.Objects, extra)
+	if result, err := e.bridge.Ready(e.ctx, e.credentials.Token, report); err != nil || result.Decision != browser.Accepted {
+		t.Fatalf("additional point object refused: %+v %v", result, err)
+	}
+	if err := <-activated; err != nil {
+		t.Fatal(err)
+	}
+	point := e.first
+	if point.Ref() != extra.Object.Export.Contract {
+		point = e.second
+	}
+	snapshot, err := e.host.SnapshotIn(e.ctx, plan.Realm.HostRealm(), point.Ref())
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidates, err := framehost.Candidates(snapshot, point)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, candidate := range candidates {
+		if candidate.Source().Export == "extra" && candidate.Metadata.Label == "extra label" {
+			return
+		}
+	}
+	t.Fatalf("published object lost its metadata: %+v", candidates)
 }
 
 func TestReadyAcceptanceSurvivesRetirement(t *testing.T) {
@@ -122,7 +156,7 @@ func TestReadyAcceptanceSurvivesRetirement(t *testing.T) {
 				t.Fatalf("retirement permitted Ready relabelling: %v", err)
 			}
 			changed = e.readyReport(plan)
-			changed.Contributions[0].MetadataJSON = `{"label":"replacement"}`
+			changed.Objects[0].MetadataJSON = `{"label":"replacement"}`
 			if _, err := e.bridge.Ready(e.ctx, e.credentials.Token, changed); !errors.Is(err, sqlite.ErrConflict) {
 				t.Fatalf("retirement permitted another Ready payload: %v", err)
 			}

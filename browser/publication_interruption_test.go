@@ -46,9 +46,9 @@ func TestPublicationInterruptionRetainsOriginalFailure(t *testing.T) {
 	}
 	plan, activated := e.beginActivation("publisher")
 	report := e.readyReport(plan)
-	for i := range report.Contributions {
-		if report.Contributions[i].Object.Export.Contract == point.Ref() {
-			report.Contributions[i].MetadataJSON = `"safe"`
+	for i := range report.Objects {
+		if report.Objects[i].Object.Export.Contract == point.Ref() {
+			report.Objects[i].MetadataJSON = `"safe"`
 		}
 	}
 	if result, err := e.bridge.Ready(e.ctx, e.credentials.Token, report); err != nil || result.Decision != browser.Accepted {

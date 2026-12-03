@@ -8,7 +8,7 @@ import (
 	"github.com/Tangerg/frame/value"
 )
 
-const Protocol = frame.ProtocolNamespace + "control/1"
+const Protocol = frame.ProtocolNamespace + "control/2"
 
 type Authority struct {
 	ID    string `json:"id"`
@@ -129,17 +129,16 @@ type ObjectRef struct {
 }
 
 type ReadyReport struct {
-	OperationID   string                 `json:"operationId"`
-	Authority     Authority              `json:"authority"`
-	Realm         Realm                  `json:"realm"`
-	Execution     Execution              `json:"execution"`
-	Objects       []ObjectRef            `json:"objects"`
-	Contributions []PreparedContribution `json:"contributions"`
+	OperationID string           `json:"operationId"`
+	Authority   Authority        `json:"authority"`
+	Realm       Realm            `json:"realm"`
+	Execution   Execution        `json:"execution"`
+	Objects     []PreparedObject `json:"objects"`
 }
 
-type PreparedContribution struct {
+type PreparedObject struct {
 	Object       ObjectRef `json:"object"`
-	MetadataJSON string    `json:"metadataJson"`
+	MetadataJSON string    `json:"metadataJson,omitzero"`
 }
 
 type UseGrant struct {

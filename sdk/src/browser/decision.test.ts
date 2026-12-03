@@ -76,7 +76,7 @@ it("does not accept a publication identity as a Ready acknowledgement", async ()
         id: "foreign",
         operationId: report.operationId,
         revision: "1",
-        object: report.objects[0]!,
+        object: report.objects[0]!.object,
       },
     };
     return result;

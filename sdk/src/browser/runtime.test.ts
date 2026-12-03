@@ -941,7 +941,7 @@ describe("approved browser execution", () => {
         ]),
       ),
     ).rejects.toMatchObject({ code: "outcome_unknown" });
-    const reference = f.ready.get("a")!.objects[0]!;
+    const reference = f.ready.get("a")!.objects[0]!.object;
     const use = await f.runtime.accept(f.grant("a", [reference]));
     expect(await use.with(reference, files, (value) => value.read())).toBe(
       "source",
@@ -2222,7 +2222,7 @@ describe("approved browser execution", () => {
         ]),
       ]),
     );
-    expect(f.ready.get("a")!.contributions[0]!.metadataJson).toBe(
+    expect(f.ready.get("a")!.objects[0]!.metadataJson).toBe(
       '{"title":"before"}',
     );
     expect(f.control.publish).not.toHaveBeenCalled();

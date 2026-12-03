@@ -90,7 +90,7 @@ func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
 		local := e.pendingPlan(framehost.InstallationID(id))
 		e.admit(local)
 		export := browser.LocalExport{InstanceID: local.Units[0].Instance.ID, Name: "ping", Contract: event.Ref()}
-		report := browser.ReadyReport{OperationID: "ready-" + id, Authority: local.Authority, Realm: local.Realm, Execution: local.Execution, Objects: []browser.ObjectRef{{Export: export, ObjectID: id + "-object"}}, Contributions: []browser.PreparedContribution{}}
+		report := browser.ReadyReport{OperationID: "ready-" + id, Authority: local.Authority, Realm: local.Realm, Execution: local.Execution, Objects: []browser.PreparedObject{{Object: browser.ObjectRef{Export: export, ObjectID: id + "-object"}}}}
 		if result, err := bridge.Ready(ctx, credentials.Token, report); err != nil || result.Decision != browser.Accepted {
 			t.Fatalf("ready %s: %+v %v", id, result, err)
 		}

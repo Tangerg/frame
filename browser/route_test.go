@@ -53,7 +53,7 @@ func routedUse(t *testing.T, e *bridgeEnvironment) (browser.UseGrant, browser.Lo
 	e.admit(local)
 	unit := local.Units[0]
 	export := browser.LocalExport{InstanceID: unit.Instance.ID, Name: "ping", Contract: event.Ref()}
-	report := browser.ReadyReport{OperationID: "ready:emitter", Authority: local.Authority, Realm: local.Realm, Execution: local.Execution, Objects: []browser.ObjectRef{{Export: export, ObjectID: "emitter:ping"}}, Contributions: []browser.PreparedContribution{}}
+	report := browser.ReadyReport{OperationID: "ready:emitter", Authority: local.Authority, Realm: local.Realm, Execution: local.Execution, Objects: []browser.PreparedObject{{Object: browser.ObjectRef{Export: export, ObjectID: "emitter:ping"}}}}
 	if result, err := e.bridge.Ready(e.ctx, credentials.Token, report); err != nil || result.Decision != browser.Accepted {
 		t.Fatalf("ready: %+v %v", result, err)
 	}

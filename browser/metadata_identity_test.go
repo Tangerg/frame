@@ -78,9 +78,9 @@ func TestReadyRevalidatesAfterMetadataPreparation(t *testing.T) {
 			}
 			plan, activated := e.beginActivation("publisher")
 			report := e.readyReport(plan)
-			for index, contribution := range report.Contributions {
+			for index, contribution := range report.Objects {
 				if contribution.Object.Export.Contract == point.Ref() {
-					report.Contributions[index].MetadataJSON = `"Original"`
+					report.Objects[index].MetadataJSON = `"Original"`
 				}
 			}
 			ctx, cancel := context.WithCancel(e.ctx)
@@ -144,9 +144,9 @@ func TestPortablePublicationsPreserveOriginalWireMetadata(t *testing.T) {
 	plan, activated := e.beginActivation("publisher")
 	report := e.readyReport(plan)
 	const originalMetadata = `"Original"`
-	for index, contribution := range report.Contributions {
+	for index, contribution := range report.Objects {
 		if contribution.Object.Export.Contract == point.Ref() {
-			report.Contributions[index].MetadataJSON = originalMetadata
+			report.Objects[index].MetadataJSON = originalMetadata
 		}
 	}
 	if result, err := e.bridge.Ready(e.ctx, e.credentials.Token, report); err != nil || result.Decision != browser.Accepted {

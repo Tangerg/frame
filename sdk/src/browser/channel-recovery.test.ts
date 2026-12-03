@@ -102,7 +102,7 @@ async function fixture(suspended: SuspendedMethod) {
     execution,
     scopeId: plan.scopeId,
     scopeGeneration: plan.scopeGeneration,
-    objects: reports[0]!.objects,
+    objects: reports[0]!.objects.map((prepared) => prepared.object),
   });
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];

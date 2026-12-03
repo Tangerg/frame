@@ -18,7 +18,6 @@ describe("generated protocol admission", () => {
       realm,
       execution,
       objects: [],
-      contributions: [],
     };
     const report = decodeProtocolValue("ReadyReport", value);
     expectTypeOf(report).toEqualTypeOf<ReadyReport>();
@@ -63,7 +62,6 @@ describe("generated protocol admission", () => {
         realm,
         execution,
         objects: Array(1),
-        contributions: [],
       }),
     ).toThrow(TypeError);
   });

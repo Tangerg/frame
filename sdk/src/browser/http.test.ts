@@ -14,7 +14,6 @@ const ready: ReadyReport = {
   realm: { id: "realm", epoch: "1" },
   execution: { id: "execution", generation: "1" },
   objects: [],
-  contributions: [],
 };
 const emptyPoll = {
   authority: ready.authority,

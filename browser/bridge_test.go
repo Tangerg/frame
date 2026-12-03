@@ -172,14 +172,16 @@ func (e *bridgeEnvironment) beginInstalledActivation(id string) (browser.LocalPl
 func (e *bridgeEnvironment) readyReport(plan browser.LocalPlan) browser.ReadyReport {
 	e.t.Helper()
 	id := string(plan.Units[0].Instance.Source.InstallationID)
-	objects := []browser.ObjectRef{}
-	contributions := []browser.PreparedContribution{}
+	objects := []browser.PreparedObject{}
 	for _, declaration := range plan.Units[0].Exports {
 		object := browser.ObjectRef{Export: browser.LocalExport{InstanceID: plan.Units[0].Instance.ID, Name: declaration.Name, Contract: declaration.Contract}, ObjectID: id + ":" + declaration.Name}
-		objects = append(objects, object)
-		contributions = append(contributions, browser.PreparedContribution{Object: object, MetadataJSON: `{"label":"` + id + `"}`})
+		prepared := browser.PreparedObject{Object: object}
+		if declaration.Contract.Kind == framehost.PointKind {
+			prepared.MetadataJSON = `{"label":"` + id + `"}`
+		}
+		objects = append(objects, prepared)
 	}
-	return browser.ReadyReport{OperationID: "ready:" + id, Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, Objects: objects, Contributions: contributions}
+	return browser.ReadyReport{OperationID: "ready:" + id, Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, Objects: objects}
 }
 
 func (e *bridgeEnvironment) start(id string) browser.LocalPlan {

@@ -34,13 +34,11 @@ const (
 	problemInvalidObjectSource  readyProblem = "invalid object source"
 	problemDuplicateExport      readyProblem = "duplicate export name"
 	problemDuplicateObject      readyProblem = "duplicate prepared object"
-	problemInexactPoint         readyProblem = "metadata does not identify an exact prepared point"
-	problemDuplicateMetadata    readyProblem = "duplicate prepared metadata"
+	problemUnexpectedMetadata   readyProblem = "metadata requires a point export"
 	problemUndeclaredExports    readyProblem = "actual exports differ from approved declarations"
 	problemInvalidPointMetadata readyProblem = "invalid point metadata"
 	problemUndeclaredMember     readyProblem = "undeclared prepared contribution"
 	problemMissingMetadata      readyProblem = "missing prepared metadata"
-	problemInvalidMemberData    readyProblem = "invalid prepared metadata"
 	problemExecutionReleased    readyProblem = "execution already released"
 )
 
@@ -426,7 +424,7 @@ func (b *Bridge) Ready(ctx context.Context, token string, report ReadyReport) (D
 	if err := b.validateCurrentPlan(ctx, token, entry.plan); err != nil {
 		return DecisionResult{}, err
 	}
-	exports, err := b.readyExports(entry.unit(), report)
+	exports, err := b.readyExports(entry.unit(), report.Objects)
 	if problem, rejected := errors.AsType[readyProblem](err); rejected {
 		return problem.decision(), nil
 	}
@@ -451,96 +449,82 @@ func (b *Bridge) Ready(ctx context.Context, token string, report ReadyReport) (D
 	return result, err
 }
 
-// readyExports admits the reported objects against the approved unit: every
-// declared export exactly once, plus dynamic members of declared Points, each
-// with metadata that names its exact prepared object.
-func (b *Bridge) readyExports(unit PlannedUnit, report ReadyReport) ([]framehost.ExportValue, error) {
-	objects, err := unit.readyObjects(report.Objects)
+func (b *Bridge) readyExports(unit PlannedUnit, objects []PreparedObject) ([]framehost.ExportValue, error) {
+	ordered, err := unit.orderPreparedObjects(objects)
 	if err != nil {
 		return nil, err
 	}
-	metadata, err := objects.metadata(report.Contributions)
-	if err != nil {
-		return nil, err
-	}
-	exports := make([]framehost.ExportValue, 0, len(report.Objects))
-	for _, declaration := range unit.Exports {
-		reference, exists := objects.byExport[declaration.Name]
-		if !exists || reference.Export.Contract != declaration.Contract {
-			return nil, problemUndeclaredExports
-		}
-		var value any
-		if declaration.Contract.Kind == framehost.PointKind {
-			encoded, exists := metadata[reference.ObjectID]
-			if !exists {
-				encoded = framevalue.Null
-			}
-			prepared, err := b.config.Host.PrepareMetadata(declaration.Contract, []byte(encoded))
-			if err != nil {
-				return nil, problemInvalidPointMetadata
-			}
-			value = prepared
-		}
-		exports = append(exports, framehost.ExportValue{Name: declaration.Name, Contract: declaration.Contract, Metadata: value, Value: Object{Reference: reference}})
-		delete(objects.byExport, declaration.Name)
-	}
-	// Dynamic setup contributions require a declared Point and are returned in
-	// the same prepared batch. They acquire visibility only in the Core owner.
-	for _, reference := range objects.byExport {
-		if reference.Export.Contract.Kind != framehost.PointKind || !unit.declaresContract(reference.Export.Contract) {
-			return nil, problemUndeclaredMember
-		}
-		encoded, exists := metadata[reference.ObjectID]
-		if !exists {
-			return nil, problemMissingMetadata
-		}
-		prepared, err := b.config.Host.PrepareMetadata(reference.Export.Contract, []byte(encoded))
+	exports := make([]framehost.ExportValue, len(ordered))
+	for i, prepared := range ordered {
+		exports[i], err = prepared.exportValue(b.config.Host)
 		if err != nil {
-			return nil, problemInvalidMemberData
+			return nil, err
 		}
-		exports = append(exports, framehost.ExportValue{Name: reference.Export.Name, Contract: reference.Export.Contract, Metadata: prepared, Value: Object{Reference: reference}})
 	}
 	return exports, nil
 }
 
+// Check every identity before invoking an application metadata decoder. Declared
+// exports retain declaration order and additional Point members retain report order.
+func (unit PlannedUnit) orderPreparedObjects(objects []PreparedObject) ([]PreparedObject, error) {
+	byName := make(map[string]PreparedObject, len(objects))
+	ids := make(map[string]bool, len(objects))
+	for _, prepared := range objects {
+		object := prepared.Object
+		if !object.validIn(unit.Instance.ID) {
+			return nil, problemInvalidObjectSource
+		}
+		if _, exists := byName[object.Export.Name]; exists {
+			return nil, problemDuplicateExport
+		}
+		if ids[object.ObjectID] {
+			return nil, problemDuplicateObject
+		}
+		byName[object.Export.Name] = prepared
+		ids[object.ObjectID] = true
+	}
+	ordered := make([]PreparedObject, 0, len(objects))
+	for _, declared := range unit.Exports {
+		prepared, exists := byName[declared.Name]
+		if !exists || prepared.Object.Export.Contract != declared.Contract {
+			return nil, problemUndeclaredExports
+		}
+		ordered = append(ordered, prepared)
+		delete(byName, declared.Name)
+	}
+	for _, prepared := range objects {
+		ref := prepared.Object.Export
+		if _, additional := byName[ref.Name]; !additional {
+			continue
+		}
+		if ref.Contract.Kind != framehost.PointKind || !unit.declaresContract(ref.Contract) {
+			return nil, problemUndeclaredMember
+		}
+		ordered = append(ordered, prepared)
+	}
+	return ordered, nil
+}
+
+func (p PreparedObject) exportValue(host framehost.Host) (framehost.ExportValue, error) {
+	ref := p.Object.Export
+	export := framehost.ExportValue{Name: ref.Name, Contract: ref.Contract, Value: Object{Reference: p.Object}}
+	if ref.Contract.Kind != framehost.PointKind {
+		if p.MetadataJSON != "" {
+			return framehost.ExportValue{}, problemUnexpectedMetadata
+		}
+		return export, nil
+	}
+	if p.MetadataJSON == "" {
+		return framehost.ExportValue{}, problemMissingMetadata
+	}
+	metadata, err := host.PrepareMetadata(ref.Contract, []byte(p.MetadataJSON))
+	if err != nil {
+		return framehost.ExportValue{}, problemInvalidPointMetadata
+	}
+	export.Metadata = metadata
+	return export, nil
+}
+
 func (unit PlannedUnit) declaresContract(contract framehost.ContractRef) bool {
 	return slices.ContainsFunc(unit.Exports, func(declaration framehost.ExportDeclaration) bool { return declaration.Contract == contract })
-}
-
-type readyObjectIndex struct {
-	byExport map[string]ObjectRef
-	byID     map[string]ObjectRef
-}
-
-func (unit PlannedUnit) readyObjects(references []ObjectRef) (readyObjectIndex, error) {
-	index := readyObjectIndex{byExport: make(map[string]ObjectRef, len(references)), byID: make(map[string]ObjectRef, len(references))}
-	for _, reference := range references {
-		if !reference.validIn(unit.Instance.ID) {
-			return readyObjectIndex{}, problemInvalidObjectSource
-		}
-		if _, exists := index.byExport[reference.Export.Name]; exists {
-			return readyObjectIndex{}, problemDuplicateExport
-		}
-		if _, exists := index.byID[reference.ObjectID]; exists {
-			return readyObjectIndex{}, problemDuplicateObject
-		}
-		index.byExport[reference.Export.Name] = reference
-		index.byID[reference.ObjectID] = reference
-	}
-	return index, nil
-}
-
-func (objects readyObjectIndex) metadata(contributions []PreparedContribution) (map[string]string, error) {
-	metadata := make(map[string]string, len(contributions))
-	for _, contribution := range contributions {
-		reference, exists := objects.byID[contribution.Object.ObjectID]
-		if !exists || reference != contribution.Object || reference.Export.Contract.Kind != framehost.PointKind {
-			return nil, problemInexactPoint
-		}
-		if _, exists := metadata[reference.ObjectID]; exists {
-			return nil, problemDuplicateMetadata
-		}
-		metadata[reference.ObjectID] = contribution.MetadataJSON
-	}
-	return metadata, nil
 }

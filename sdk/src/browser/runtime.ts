@@ -19,6 +19,7 @@ import type {
   LocalExport,
   LocalPlan,
   PlannedUnit,
+  PreparedObject,
   Poll,
   Realm,
   RouteGrant,
@@ -249,23 +250,24 @@ export class Runtime {
       this.#assertRevision(revision);
       entry.lifetime.assertOpen();
       entry.ownUnits();
+      const units: PreparedObject[][] = [];
       await entry.lifetime.run(async () => {
         for (const unit of entry.ordered)
-          await this.#prepareUnit(entry, unit, revision);
+          units.push(await this.#prepareUnit(entry, unit, revision));
       });
       this.#assertRevision(revision);
+      entry.finishPreparation(units.flat());
     } catch (error) {
       await entry.lifetime.close();
       throw error;
     }
-    entry.finishPreparation();
   }
 
   async #prepareUnit(
     entry: ExecutionResources,
     unit: AdmittedUnit,
     revision: number,
-  ): Promise<void> {
+  ): Promise<PreparedObject[]> {
     const owner = entry.unit(unit.instance.id)!.lifetime;
     const live = () => {
       this.#assertRevision(revision);
@@ -291,7 +293,7 @@ export class Runtime {
         "contract_mismatch",
         "actual export set differs from its declaration",
       );
-    entry.stageExports(unit, definition, exports);
+    return entry.stageExports(unit, definition, exports);
   }
 
   async #bindImports(

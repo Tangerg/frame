@@ -59,14 +59,15 @@ func (b *Bridge) checkPlanCapacity(plan LocalPlan) error {
 	if err := b.checkRequest(admitPlanMethod, plan); err != nil {
 		return err
 	}
-	ready := ReadyReport{OperationID: plan.ApprovalToken, Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, Objects: []ObjectRef{}, Contributions: []PreparedContribution{}}
+	ready := ReadyReport{OperationID: plan.ApprovalToken, Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, Objects: []PreparedObject{}}
 	for _, unit := range plan.Units {
 		for _, export := range unit.Exports {
 			object := ObjectRef{ObjectID: plan.ApprovalToken, Export: LocalExport{InstanceID: unit.Instance.ID, Name: export.Name, Contract: export.Contract}}
-			ready.Objects = append(ready.Objects, object)
+			prepared := PreparedObject{Object: object}
 			if export.Contract.Kind == framehost.PointKind {
-				ready.Contributions = append(ready.Contributions, PreparedContribution{Object: object, MetadataJSON: framevalue.Null})
+				prepared.MetadataJSON = framevalue.Null
 			}
+			ready.Objects = append(ready.Objects, prepared)
 		}
 	}
 	if err := b.checkRequest(readyMethod, ready); err != nil {

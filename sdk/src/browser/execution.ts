@@ -16,7 +16,7 @@ import type {
   ObjectRef,
   PlanAdmissionDecision,
   PlannedUnit,
-  PreparedContribution,
+  PreparedObject,
   RemoteImport,
 } from "../protocol.generated.js";
 import { ControlOperation, type ControlChannel } from "./control.js";
@@ -225,7 +225,6 @@ export class ExecutionResources {
   readonly #objectIndex: Map<string, ObjectResource>;
   readonly #units = new Map<string, UnitResource>();
   readonly #objects = new Map<string, OwnedObject>();
-  readonly #contributions: PreparedContribution[] = [];
   readonly #preparation = new ControlOperation<ExecutionHandle>();
   #ready?: ReadySubmission;
   #forget?: (execution: ExecutionResources) => void;
@@ -326,9 +325,9 @@ export class ExecutionResources {
     unit: PlannedUnit,
     definition: Unit,
     exports: Record<string, unknown>,
-  ): void {
+  ): PreparedObject[] {
     const owner = this.#units.get(unit.instance.id)!.lifetime;
-    for (const declared of unit.exports) {
+    return unit.exports.map((declared) => {
       if (!Object.hasOwn(exports, declared.name))
         throw new FrameError(
           "contract_mismatch",
@@ -344,32 +343,27 @@ export class ExecutionResources {
           value,
           owner,
         );
-        this.#contributions.push(
-          captureProtocol("PreparedContribution", {
-            object: object.reference,
-            metadataJson: canonicalJSON(metadata),
-          }),
-        );
-      } else {
-        if (declared.contract.kind === "service" && exported == null)
-          throw new FrameError(
-            "contract_mismatch",
-            "service implementation is missing",
-          );
-        this.#retain(
-          captureProtocol("ObjectRef", {
-            export: {
-              instanceId: unit.instance.id,
-              name: declared.name,
-              contract: declared.contract,
-            },
-            objectId: crypto.randomUUID(),
-          }),
-          exported,
-          owner,
-        );
+        return {
+          object: object.reference,
+          metadataJson: canonicalJSON(metadata),
+        };
       }
-    }
+      if (declared.contract.kind === "service" && exported == null)
+        throw new FrameError(
+          "contract_mismatch",
+          "service implementation is missing",
+        );
+      const reference = captureProtocol("ObjectRef", {
+        export: {
+          instanceId: unit.instance.id,
+          name: declared.name,
+          contract: declared.contract,
+        },
+        objectId: crypto.randomUUID(),
+      });
+      this.#retain(reference, exported, owner);
+      return { object: reference };
+    });
   }
 
   stageContribution<M, V>(
@@ -425,7 +419,7 @@ export class ExecutionResources {
     return object;
   }
 
-  finishPreparation(): void {
+  finishPreparation(objects: PreparedObject[]): void {
     this.lifetime.assertOpen();
     if (this.#ready)
       throw new FrameError(
@@ -438,12 +432,10 @@ export class ExecutionResources {
         authority: this.plan.authority,
         realm: this.plan.realm,
         execution: this.plan.execution,
-        objects: this.view.objects,
-        contributions: this.#contributions,
+        objects,
       }),
       this.lifetime,
     );
-    this.#contributions.length = 0;
   }
 
   async submitReady(channel: ControlChannel): Promise<ExecutionHandle> {
@@ -519,7 +511,6 @@ export class ExecutionResources {
       for (const instanceId of this.#units.keys())
         this.#instanceIndex.delete(instanceId);
       this.#units.clear();
-      this.#contributions.length = 0;
       this.#ready = undefined;
     });
   }

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Breaking for browser control clients.** Control version 2 sends one
+  `{object, metadataJson?}` entry per prepared export in `ReadyReport.objects`.
+  A Point supplies its JSON metadata, including `"null"` for a null value.
+  To construct a Use grant, take the `object` from each selected entry.
+  Upgrade the Host and Runtime together and reopen active browser sessions.
+
 - `framehost.CommitState`, `framehost.InstanceState` and `sqlite.AttemptState`
   publish their closed vocabularies through `JSONSchemaEnum`. Value decoding
   refuses an unknown member, and generated TypeScript projects each as a

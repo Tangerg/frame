@@ -12,7 +12,6 @@ const ready: ReadyReport = {
   realm,
   execution,
   objects: [],
-  contributions: [],
 };
 const grant: UseGrant = {
   operationId: "acquire",

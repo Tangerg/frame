@@ -262,25 +262,23 @@ test("close keeps proof transport alive until the original execution is acknowle
     execution: { id: "empty-execution", generation: "1" },
     scopeId: "empty-scope",
     scopeGeneration: "1",
-    units: [
-      {
-        instance: {
-          id: "empty-instance",
-          generation: "1",
-          source: {
-            installationId: "author",
-            release: digest,
-            unitId: "empty",
-          },
-          configuration: digest,
+    unit: {
+      instance: {
+        id: "empty-instance",
+        generation: "1",
+        source: {
+          installationId: "author",
+          release: digest,
+          unitId: "empty",
         },
-        configurationJson: "{}",
-        profile: "browser-js",
-        module: { path: "/plugin.mjs", digest },
-        imports: [],
-        exports: [],
+        configuration: digest,
       },
-    ],
+      configurationJson: "{}",
+      profile: "browser-js",
+      module: { path: "/plugin.mjs", digest },
+      imports: [],
+      exports: [],
+    },
   });
   let closed = false;
   const closing = client.close();

@@ -7,11 +7,16 @@
   export declaration and an optional `value.JSON`. Rebuild packages that used
   the former contribution array before installing them with this version.
 
-- **Breaking for browser control clients.** Control version 2 sends one
+- **Breaking for browser control clients.** Control version 3 sends one
   `{object, metadataJson?}` entry per prepared export in `ReadyReport.objects`.
   A Point supplies its JSON metadata, including `"null"` for a null value.
   To construct a Use grant, take the `object` from each selected entry.
-  Upgrade the Host and Runtime together and reopen active browser sessions.
+  A plan now has one `unit`. Prepare providers in their own Host executions
+  before preparing a consumer. Pass the plan and lifetime to `load` and
+  `RealmModules.evaluate`. Publish with
+  `runtime.publish(execution, point, key, metadata, value)` using the
+  execution's approved instance. Upgrade the Host and Runtime together and
+  reopen active browser sessions.
 
 - `framehost.CommitState`, `framehost.InstanceState` and `sqlite.AttemptState`
   publish their closed vocabularies through `JSONSchemaEnum`. Value decoding

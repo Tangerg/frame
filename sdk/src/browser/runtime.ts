@@ -18,7 +18,6 @@ import type {
   Execution,
   LocalExport,
   LocalPlan,
-  PlannedUnit,
   PreparedObject,
   Poll,
   Realm,
@@ -64,7 +63,7 @@ export interface RuntimeOptions {
   readonly realm: Realm;
   readonly control: HostControl;
   readonly proofCapacity: number;
-  load(unit: PlannedUnit, lifetime: Lifetime, plan: LocalPlan): Awaitable<Unit>;
+  load(plan: LocalPlan, lifetime: Lifetime): Awaitable<Unit>;
   remote(
     binding: RemoteImportBinding,
     lifetime: Lifetime,
@@ -183,10 +182,7 @@ export class Runtime {
       );
     }
     this.#assertConnected();
-    if (
-      plan.protocol !== PROTOCOL ||
-      plan.units.some((unit) => unit.profile !== "browser-js")
-    )
+    if (plan.protocol !== PROTOCOL || plan.unit.profile !== "browser-js")
       throw new FrameError(
         "contract_mismatch",
         "plan uses an unsupported browser execution profile",
@@ -249,14 +245,12 @@ export class Runtime {
     try {
       this.#assertRevision(revision);
       entry.lifetime.assertOpen();
-      entry.ownUnits();
-      const units: PreparedObject[][] = [];
-      await entry.lifetime.run(async () => {
-        for (const unit of entry.ordered)
-          units.push(await this.#prepareUnit(entry, unit, revision));
-      });
+      const instance = entry.ownInstance();
+      const objects = await entry.lifetime.run(() =>
+        this.#prepareUnit(entry, instance, revision),
+      );
       this.#assertRevision(revision);
-      entry.finishPreparation(units.flat());
+      entry.finishPreparation(objects);
     } catch (error) {
       await entry.lifetime.close();
       throw error;
@@ -265,20 +259,17 @@ export class Runtime {
 
   async #prepareUnit(
     entry: ExecutionResources,
-    unit: AdmittedUnit,
+    { unit, lifetime: owner }: UnitResource,
     revision: number,
   ): Promise<PreparedObject[]> {
-    const owner = entry.unit(unit.instance.id)!.lifetime;
     const live = () => {
       this.#assertRevision(revision);
       owner.assertOpen();
     };
     live();
-    const definition = await owner.run(() =>
-      this.#load(unit, owner, entry.plan),
-    );
+    const definition = await owner.run(() => this.#load(entry.plan, owner));
     live();
-    entry.verifyDefinition(unit, definition);
+    entry.verifyDefinition(definition);
     const imports = await this.#bindImports(unit, definition, owner, live);
     const context: Setup<typeof definition.imports> = Object.freeze({
       imports: Object.freeze(imports),
@@ -293,7 +284,7 @@ export class Runtime {
         "contract_mismatch",
         "actual export set differs from its declaration",
       );
-    return entry.stageExports(unit, definition, exports);
+    return entry.stageExports(definition, exports);
   }
 
   async #bindImports(
@@ -567,7 +558,6 @@ export class Runtime {
 
   async publish<M, V>(
     execution: Execution,
-    instanceId: string,
     point: Point<M, V>,
     key: string,
     metadata: M,
@@ -582,7 +572,7 @@ export class Runtime {
       );
     return Publication.start(
       entry,
-      { instanceId, point, key, metadata, value },
+      { point, key, metadata, value },
       this.#outbox,
       () => this.#publicationChannel(),
     );

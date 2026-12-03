@@ -70,11 +70,11 @@ export function connectAuthor(
     realm: bootstrap.credentials.realm,
     control,
     proofCapacity: 128,
-    async load(unit, owner, plan) {
-      const exported = await modules.evaluate(unit, owner, plan);
+    async load(plan, owner) {
+      const exported = await modules.evaluate(plan, owner);
       const definitions = exported.units as readonly Unit[] | undefined;
       const definition = definitions?.find(
-        (entry) => entry.id === unit.instance.source.unitId,
+        (entry) => entry.id === plan.unit.instance.source.unitId,
       );
       if (!definition)
         throw new Error("approved module does not export its Unit");

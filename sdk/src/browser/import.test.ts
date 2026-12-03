@@ -64,9 +64,10 @@ function importFixture(config: {
     load: () => definition,
     remote,
   });
-  const approved = plan("consumer", [
+  const approved = plan(
+    "consumer",
     unit("consumer", "consumer", [], [config.binding]),
-  ]);
+  );
   return { runtime, control, remote, setup, close, approved };
 }
 

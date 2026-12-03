@@ -104,7 +104,7 @@ func (b *Bridge) readyExecutionLocked(realm Realm, binding framehost.BindingSnap
 	}
 	var found *browserExecution
 	for _, candidate := range b.executions.all() {
-		if candidate.isFenced() || candidate.plan.Realm != realm || !candidate.hasReady() || candidate.attempt.Source != root || candidate.unit().Instance.Configuration != configuration {
+		if candidate.isFenced() || candidate.plan.Realm != realm || !candidate.hasReady() || candidate.attempt.Source != root || candidate.plan.Unit.Instance.Configuration != configuration {
 			continue
 		}
 		if found != nil {

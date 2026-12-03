@@ -41,28 +41,26 @@ const plan: LocalPlan = {
   approvalToken: "original-plan",
   scopeId: "scope",
   scopeGeneration: "1",
-  units: [
-    {
-      instance: {
-        id: execution.id,
-        generation: execution.generation,
-        source: {
-          installationId: "installation",
-          release: digest,
-          unitId: "unit",
-        },
-        configuration: digest,
+  unit: {
+    instance: {
+      id: execution.id,
+      generation: execution.generation,
+      source: {
+        installationId: "installation",
+        release: digest,
+        unitId: "unit",
       },
-      configurationJson: "{}",
-      profile: "browser-js",
-      module: { path: "unit", digest },
-      imports: [],
-      exports: [
-        { name: "files", contract: files.ref },
-        { name: "updates", contract: updates.ref },
-      ],
+      configuration: digest,
     },
-  ],
+    configurationJson: "{}",
+    profile: "browser-js",
+    module: { path: "unit", digest },
+    imports: [],
+    exports: [
+      { name: "files", contract: files.ref },
+      { name: "updates", contract: updates.ref },
+    ],
+  },
 };
 const acquisition: AcquireRequest = {
   operationId: "original-acquisition",

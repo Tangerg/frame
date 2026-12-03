@@ -6,6 +6,7 @@ import {
   type ReadyReport,
 } from "../protocol.generated.js";
 import { HTTPControl, type HTTPControlOptions } from "./http";
+import { unit } from "./runtime.test.fixture.js";
 import { readResponseBytes } from "./response";
 
 const ready: ReadyReport = {
@@ -240,7 +241,7 @@ describe("authenticated control transport", () => {
       execution: ready.execution,
       scopeId: "original-scope",
       scopeGeneration: "1",
-      units: [],
+      unit: unit("source", "reader", []),
     };
     await expect(f.control.admitPlan(plan)).rejects.toMatchObject({
       code: "outcome_unknown",

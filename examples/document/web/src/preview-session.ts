@@ -95,7 +95,7 @@ export class PreviewSession {
       realm: credentials.realm,
       control,
       proofCapacity,
-      load: (unit, owner, plan) => {
+      load: (plan, owner) => {
         const activation: PreviewActivation = {
           execution: plan.execution,
           lifetime: owner,
@@ -106,7 +106,7 @@ export class PreviewSession {
           if (outcome.status === "released" && this.#activation === activation)
             this.#activation = undefined;
         });
-        return modules.load(unit, owner, plan);
+        return modules.load(plan, owner);
       },
       remote: async () => {
         throw new Error("this consumer has no remote import contract");

@@ -13,11 +13,12 @@ function publicationFixture() {
     exports: { additions },
     setup,
   });
-  const approved = plan("decisions", [
+  const approved = plan(
+    "decisions",
     unit("contributor", "contributor", [
       { name: "additions", contract: additions.ref },
     ]),
-  ]);
+  );
   return { ...fixture({ contributor }), approved, setup };
 }
 
@@ -49,7 +50,6 @@ it.each([
     });
     const publication = await f.runtime.publish(
       f.approved.execution,
-      "contributor",
       additions,
       "dynamic",
       { title: "dynamic" },
@@ -98,7 +98,6 @@ it("does not release a publication from another publication's withdrawal acknowl
   await f.runtime.prepare(f.approved);
   const publication = await f.runtime.publish(
     f.approved.execution,
-    "contributor",
     additions,
     "dynamic",
     { title: "dynamic" },

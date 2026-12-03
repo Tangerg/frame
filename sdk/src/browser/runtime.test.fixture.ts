@@ -50,7 +50,7 @@ export function unit(
   };
 }
 
-export function plan(id: string, units: readonly PlannedUnit[]): LocalPlan {
+export function plan(id: string, unit: PlannedUnit): LocalPlan {
   return {
     protocol: PROTOCOL,
     approvalToken: `plan:${id}`,
@@ -59,7 +59,7 @@ export function plan(id: string, units: readonly PlannedUnit[]): LocalPlan {
     execution: { id, generation: "1" },
     scopeId: id,
     scopeGeneration: "1",
-    units,
+    unit,
   };
 }
 
@@ -155,7 +155,7 @@ export function fixture(
     realm,
     control,
     proofCapacity,
-    load: (entry) => definitions[entry.module.path]!,
+    load: (plan) => definitions[plan.unit.module.path]!,
     remote: () => {
       throw new Error("unexpected remote import");
     },

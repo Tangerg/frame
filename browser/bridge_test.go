@@ -149,7 +149,7 @@ func (e *bridgeEnvironment) beginInstalledActivation(id string) (browser.LocalPl
 			e.t.Fatal(err)
 		}
 		for _, pending := range projection.Plans {
-			if pending.Units[0].Instance.Source.InstallationID == framehost.InstallationID(id) {
+			if pending.Unit.Instance.Source.InstallationID == framehost.InstallationID(id) {
 				plan = pending
 				break
 			}
@@ -171,10 +171,10 @@ func (e *bridgeEnvironment) beginInstalledActivation(id string) (browser.LocalPl
 
 func (e *bridgeEnvironment) readyReport(plan browser.LocalPlan) browser.ReadyReport {
 	e.t.Helper()
-	id := string(plan.Units[0].Instance.Source.InstallationID)
+	id := string(plan.Unit.Instance.Source.InstallationID)
 	objects := []browser.PreparedObject{}
-	for _, declaration := range plan.Units[0].Exports {
-		object := browser.ObjectRef{Export: browser.LocalExport{InstanceID: plan.Units[0].Instance.ID, Name: declaration.Name, Contract: declaration.Contract}, ObjectID: id + ":" + declaration.Name}
+	for _, declaration := range plan.Unit.Exports {
+		object := browser.ObjectRef{Export: browser.LocalExport{InstanceID: plan.Unit.Instance.ID, Name: declaration.Name, Contract: declaration.Contract}, ObjectID: id + ":" + declaration.Name}
 		prepared := browser.PreparedObject{Object: object}
 		if declaration.Contract.Kind == framehost.PointKind {
 			prepared.MetadataJSON = `{"label":"` + id + `"}`
@@ -216,7 +216,7 @@ func (e *bridgeEnvironment) selectionRequest(plan browser.LocalPlan, operation s
 	for _, point := range snapshot.Points {
 		tokens := []string{}
 		for _, candidate := range point.Candidates {
-			if candidate.Source.InstallationID == plan.Units[0].Instance.Source.InstallationID {
+			if candidate.Source.InstallationID == plan.Unit.Instance.Source.InstallationID {
 				tokens = append(tokens, candidate.Token)
 			}
 		}
@@ -239,7 +239,7 @@ func (e *bridgeEnvironment) acquire(plan browser.LocalPlan, operation string) (b
 }
 
 func executionProof(plan browser.LocalPlan) browser.CloseProof {
-	return browser.CloseProof{CloseID: "close:" + plan.Execution.ID, ProofID: "proof:" + plan.Execution.ID, Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, ScopeID: plan.ScopeID, ScopeGeneration: plan.ScopeGeneration, ScopeKind: browser.ExecutionScope, Instances: []string{plan.Units[0].Instance.ID}, Status: frame.ResourceReleased}
+	return browser.CloseProof{CloseID: "close:" + plan.Execution.ID, ProofID: "proof:" + plan.Execution.ID, Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, ScopeID: plan.ScopeID, ScopeGeneration: plan.ScopeGeneration, ScopeKind: browser.ExecutionScope, Instances: []string{plan.Unit.Instance.ID}, Status: frame.ResourceReleased}
 }
 func useProof(plan browser.LocalPlan, grant browser.UseGrant) browser.CloseProof {
 	proof := executionProof(plan)
@@ -259,10 +259,10 @@ func useProof(plan browser.LocalPlan, grant browser.UseGrant) browser.CloseProof
 func TestBridgeExactPlanCaptureUseAndProof(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	plan := e.start("first")
-	if plan.Units[0].ConfigurationJSON != "{}" {
+	if plan.Unit.ConfigurationJSON != "{}" {
 		t.Fatal("opaque installation configuration was sent to the Realm")
 	}
-	if plan.Units[0].Instance.Configuration != value.Hash([]byte(`{"privateCredential":"must-not-reach-js"}`)) {
+	if plan.Unit.Instance.Configuration != value.Hash([]byte(`{"privateCredential":"must-not-reach-js"}`)) {
 		t.Fatal("public projection replaced the original configuration identity")
 	}
 	forged := plan
@@ -424,7 +424,7 @@ func TestParentUseProofClosesUnknownChildGrantWithoutClosingExecution(t *testing
 func TestPublicationWithdrawalPreservesAcceptedUse(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	plan := e.start("view")
-	request := browser.PublicationRequest{OperationID: "dynamic", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, Object: browser.ObjectRef{ObjectID: "dynamic-object", Export: browser.LocalExport{InstanceID: plan.Units[0].Instance.ID, Name: "dynamic", Contract: e.first.Ref()}}, MetadataJSON: `{"label":"dynamic"}`}
+	request := browser.PublicationRequest{OperationID: "dynamic", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, Object: browser.ObjectRef{ObjectID: "dynamic-object", Export: browser.LocalExport{InstanceID: plan.Unit.Instance.ID, Name: "dynamic", Contract: e.first.Ref()}}, MetadataJSON: `{"label":"dynamic"}`}
 	result, err := e.bridge.Publish(e.ctx, e.credentials.Token, request)
 	if err != nil || result.Decision != browser.Accepted {
 		t.Fatalf("publish: %+v %v", result, err)
@@ -470,7 +470,7 @@ func TestPublicationWithdrawalPreservesAcceptedUse(t *testing.T) {
 func TestExecutionExitCoversAcceptedPublicationWithoutSeparateWithdrawal(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	plan := e.start("view")
-	request := browser.PublicationRequest{OperationID: "dynamic", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, Object: browser.ObjectRef{ObjectID: "dynamic-object", Export: browser.LocalExport{InstanceID: plan.Units[0].Instance.ID, Name: "dynamic", Contract: e.first.Ref()}}, MetadataJSON: `{"label":"dynamic"}`}
+	request := browser.PublicationRequest{OperationID: "dynamic", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, Object: browser.ObjectRef{ObjectID: "dynamic-object", Export: browser.LocalExport{InstanceID: plan.Unit.Instance.ID, Name: "dynamic", Contract: e.first.Ref()}}, MetadataJSON: `{"label":"dynamic"}`}
 	publication, err := e.bridge.Publish(e.ctx, e.credentials.Token, request)
 	if err != nil || publication.Decision != browser.Accepted {
 		t.Fatalf("publish: %+v %v", publication, err)

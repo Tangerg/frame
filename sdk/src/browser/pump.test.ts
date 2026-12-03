@@ -25,21 +25,19 @@ function plan(id: string): LocalPlan {
     execution: { id, generation: "1" },
     scopeId: id,
     scopeGeneration: "1",
-    units: [
-      {
-        instance: {
-          id,
-          generation: "1",
-          source: { installationId: id, release: digest, unitId: id },
-          configuration: digest,
-        },
-        configurationJson: "{}",
-        profile: "browser-js",
-        module: { path: id, digest },
-        imports: [],
-        exports: [],
+    unit: {
+      instance: {
+        id,
+        generation: "1",
+        source: { installationId: id, release: digest, unitId: id },
+        configuration: digest,
       },
-    ],
+      configurationJson: "{}",
+      profile: "browser-js",
+      module: { path: id, digest },
+      imports: [],
+      exports: [],
+    },
   };
 }
 
@@ -106,7 +104,7 @@ function fixture(units: readonly Unit[], preparationCapacity = 2) {
     control,
     proofCapacity: 8,
     load: (plan) => {
-      const unit = units.find((unit) => unit.id === plan.module.path);
+      const unit = units.find((unit) => unit.id === plan.unit.module.path);
       if (!unit) throw new Error("unknown approved unit");
       return unit;
     },

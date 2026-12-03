@@ -71,7 +71,6 @@ export type AdmittedImport =
   | (ImportSlot & { readonly kind: "remote"; readonly remote: RemoteImport })
   | (ImportSlot & { readonly kind: "absent" });
 
-type LocalImportBinding = Extract<AdmittedImport, { kind: "local" }>;
 export type RemoteImportBinding = Extract<AdmittedImport, { kind: "remote" }>;
 
 export interface AdmittedUnit extends Omit<PlannedUnit, "imports"> {
@@ -111,69 +110,6 @@ function admitImport(binding: Import): AdmittedImport {
     default:
       throw new FrameError("invalid_plan", "invalid import kind");
   }
-}
-
-function checkLocalProvider(
-  binding: LocalImportBinding,
-  planned: ReadonlyMap<string, PlannedUnit>,
-  external: ReadonlyMap<string, UnitResource>,
-): void {
-  const { local } = binding;
-  const provider =
-    planned.get(local.instanceId) ?? external.get(local.instanceId)?.unit;
-  const exported = provider?.exports.some(
-    (entry) =>
-      entry.name === local.name &&
-      sameContract(entry.contract, binding.contract),
-  );
-  if (!exported)
-    throw new FrameError(
-      "invalid_plan",
-      "local import does not identify an exact planned export",
-    );
-}
-
-function orderUnits(
-  plan: LocalPlan,
-  external: ReadonlyMap<string, UnitResource>,
-): readonly AdmittedUnit[] {
-  const byId = new Map(plan.units.map((unit) => [unit.instance.id, unit]));
-  if (!plan.units.length || byId.size !== plan.units.length)
-    throw new FrameError(
-      "invalid_plan",
-      "execution must contain unique instances",
-    );
-  const visiting = new Set<string>();
-  const visited = new Set<string>();
-  const ordered: AdmittedUnit[] = [];
-  const visit = (unit: PlannedUnit): void => {
-    const id = unit.instance.id;
-    if (visiting.has(id))
-      throw new FrameError(
-        "invalid_plan",
-        "approved execution has a dependency cycle",
-      );
-    if (visited.has(id)) return;
-    visiting.add(id);
-    const slots = new Set<string>();
-    const imports: AdmittedImport[] = [];
-    for (const binding of unit.imports) {
-      if (slots.has(binding.slot))
-        throw new FrameError("invalid_plan", "import slot was approved twice");
-      slots.add(binding.slot);
-      const admitted = admitImport(binding);
-      imports.push(admitted);
-      if (admitted.kind !== "local") continue;
-      checkLocalProvider(admitted, byId, external);
-      const provider = byId.get(admitted.local.instanceId);
-      if (provider) visit(provider);
-    }
-    visiting.delete(id);
-    visited.add(id);
-    ordered.push(Object.freeze({ ...unit, imports: Object.freeze(imports) }));
-  };
-  for (const unit of plan.units) visit(unit);
-  return ordered;
 }
 
 function checkDeclaredExports(unit: PlannedUnit, definition: Unit): void {
@@ -217,13 +153,14 @@ export class ExecutionResources {
   readonly lifetime: Lifetime;
   readonly admission: PreparationAdmission;
   readonly view: ExecutionHandle;
-  readonly ordered: readonly AdmittedUnit[];
+  readonly unit: AdmittedUnit;
+  readonly #providers = new Set<Lifetime>();
   readonly #fingerprint: string;
   readonly #reservation: string;
   readonly #outbox: ProofOutbox;
   readonly #instanceIndex: Map<string, UnitResource>;
   readonly #objectIndex: Map<string, ObjectResource>;
-  readonly #units = new Map<string, UnitResource>();
+  #owned?: UnitResource;
   readonly #objects = new Map<string, OwnedObject>();
   readonly #preparation = new ControlOperation<ExecutionHandle>();
   #ready?: ReadySubmission;
@@ -238,10 +175,42 @@ export class ExecutionResources {
   ) {
     this.plan = plan;
     this.#fingerprint = canonicalJSON(plan);
-    this.ordered = orderUnits(plan, instances);
+    const slots = new Set<string>();
+    const imports = plan.unit.imports.map((binding) => {
+      if (slots.has(binding.slot))
+        throw new FrameError("invalid_plan", "import slot was approved twice");
+      slots.add(binding.slot);
+      const admitted = admitImport(binding);
+      if (admitted.kind === "local") {
+        const { instanceId, name } = admitted.local;
+        if (instanceId === plan.unit.instance.id)
+          throw new FrameError(
+            "invalid_plan",
+            "approved unit has a dependency cycle",
+          );
+        const provider = instances.get(instanceId);
+        if (
+          !provider?.unit.exports.some(
+            (entry) =>
+              entry.name === name &&
+              sameContract(entry.contract, admitted.contract),
+          )
+        )
+          throw new FrameError(
+            "invalid_plan",
+            "local import does not identify an exact planned export",
+          );
+        this.#providers.add(provider.lifetime);
+      }
+      return admitted;
+    });
+    this.unit = Object.freeze({
+      ...plan.unit,
+      imports: Object.freeze(imports),
+    });
     this.#instanceIndex = instances;
     this.#objectIndex = objects;
-    this.#assertUnownedInstances();
+    this.#assertUnownedInstance();
     this.#reservation = `execution:${plan.execution.id}`;
     outbox.reserve(this.#reservation);
     this.#outbox = outbox;
@@ -272,61 +241,60 @@ export class ExecutionResources {
     return this.#preparation.run(channel, work);
   }
 
-  unit(instanceId: string): UnitResource | undefined {
-    return this.#units.get(instanceId);
+  get instance(): UnitResource {
+    if (!this.#owned)
+      throw new FrameError(
+        "permission_denied",
+        "execution has not acquired its instance",
+      );
+    return this.#owned;
   }
 
-  verifyDefinition(unit: PlannedUnit, definition: Unit): void {
-    if (definition.id !== unit.instance.source.unitId)
+  verifyDefinition(definition: Unit): void {
+    if (definition.id !== this.unit.instance.source.unitId)
       throw new FrameError(
         "contract_mismatch",
         "module does not declare the approved unit",
       );
-    checkDeclaredExports(unit, definition);
+    checkDeclaredExports(this.unit, definition);
   }
 
-  #assertUnownedInstances(): void {
-    if (this.ordered.some((unit) => this.#instanceIndex.has(unit.instance.id)))
+  #assertUnownedInstance(): void {
+    if (this.#instanceIndex.has(this.unit.instance.id))
       throw new FrameError(
         "invalid_plan",
         "a different execution already owns this instance",
       );
   }
 
-  ownUnits(): void {
+  ownInstance(): UnitResource {
     this.lifetime.assertOpen();
     if (this.admission.pending)
       throw new FrameError(
         "invalid_plan",
         "host has not admitted this execution",
       );
-    // Another admission may have completed while this execution awaited its Host.
-    this.#assertUnownedInstances();
-    for (const unit of this.ordered) {
-      const owned = Object.freeze({
-        unit,
-        lifetime: this.lifetime.branch(`instance:${unit.instance.id}`),
-      });
-      this.#units.set(unit.instance.id, owned);
-      this.#instanceIndex.set(unit.instance.id, owned);
+    // Admission can yield while a competing execution or an original provider closes.
+    this.#assertUnownedInstance();
+    const unit = this.unit;
+    const lifetime = this.lifetime.branch(`instance:${unit.instance.id}`);
+    for (const provider of this.#providers) {
+      if (provider.closing)
+        throw new FrameError("stale_binding", "approved provider has exited");
+      lifetime.dependsOn(provider);
     }
-    for (const owned of this.#units.values()) {
-      for (const binding of owned.unit.imports) {
-        if (binding.kind !== "local") continue;
-        const provider = this.#instanceIndex.get(binding.local.instanceId);
-        if (!provider)
-          throw new FrameError("stale_binding", "approved provider has exited");
-        owned.lifetime.dependsOn(provider.lifetime);
-      }
-    }
+    this.#providers.clear();
+    const owned = Object.freeze({ unit, lifetime });
+    this.#instanceIndex.set(unit.instance.id, owned);
+    this.#owned = owned;
+    return owned;
   }
 
   stageExports(
-    unit: PlannedUnit,
     definition: Unit,
     exports: Record<string, unknown>,
   ): PreparedObject[] {
-    const owner = this.#units.get(unit.instance.id)!.lifetime;
+    const { unit, lifetime: owner } = this.instance;
     return unit.exports.map((declared) => {
       if (!Object.hasOwn(exports, declared.name))
         throw new FrameError(
@@ -337,7 +305,6 @@ export class ExecutionResources {
       if (declared.contract.kind === "point") {
         const { metadata, value } = pointExport(exported);
         const object = this.stageContribution(
-          unit.instance.id,
           definition.exports[declared.name] as Point<unknown, unknown>,
           declared.name,
           value,
@@ -367,7 +334,6 @@ export class ExecutionResources {
   }
 
   stageContribution<M, V>(
-    instanceId: string,
     point: Point<M, V>,
     key: string,
     value: V,
@@ -379,11 +345,8 @@ export class ExecutionResources {
         "contract_mismatch",
         "point implementation is missing",
       );
-    const unit = this.#units.get(instanceId)?.unit;
-    if (
-      !unit ||
-      !unit.exports.some((item) => sameContract(item.contract, point.ref))
-    )
+    const { instance, exports } = this.unit;
+    if (!exports.some((item) => sameContract(item.contract, point.ref)))
       throw new FrameError(
         "permission_denied",
         "unit did not declare this public contribution contract",
@@ -391,9 +354,7 @@ export class ExecutionResources {
     if (
       !key ||
       [...this.#objects.values()].some(
-        (item) =>
-          item.reference.export.instanceId === instanceId &&
-          item.reference.export.name === key,
+        (item) => item.reference.export.name === key,
       )
     )
       throw new FrameError(
@@ -401,7 +362,7 @@ export class ExecutionResources {
         "contribution key is empty or already prepared",
       );
     const reference: ObjectRef = captureProtocol("ObjectRef", {
-      export: { instanceId, name: key, contract: point.ref },
+      export: { instanceId: instance.id, name: key, contract: point.ref },
       objectId: crypto.randomUUID(),
     });
     return this.#retain(reference, value, owner);
@@ -502,15 +463,15 @@ export class ExecutionResources {
           scopeId: this.plan.scopeId,
           scopeGeneration: this.plan.scopeGeneration,
           scopeKind: "execution",
-          instances: this.ordered.map((unit) => unit.instance.id),
+          instances: [this.unit.instance.id],
           status: "released",
         }),
       );
       for (const object of this.#objects.values())
         this.forgetReleasedObject(object.reference);
-      for (const instanceId of this.#units.keys())
-        this.#instanceIndex.delete(instanceId);
-      this.#units.clear();
+      if (this.#owned) this.#instanceIndex.delete(this.unit.instance.id);
+      this.#owned = undefined;
+      this.#providers.clear();
       this.#ready = undefined;
     });
   }

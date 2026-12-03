@@ -130,7 +130,6 @@ export interface PublicationChannel {
 }
 
 interface PublicationContent<M, V> {
-  readonly instanceId: string;
   readonly point: Point<M, V>;
   readonly key: string;
   readonly metadata: M;
@@ -157,12 +156,7 @@ export class Publication<M, V> {
     outbox: ProofOutbox,
     channel: () => PublicationChannel,
   ) {
-    const unit = execution.unit(content.instanceId);
-    if (!unit)
-      throw new FrameError(
-        "permission_denied",
-        "publication instance is outside this execution",
-      );
+    const owner = execution.instance.lifetime;
     const operationId = crypto.randomUUID();
     const reservation = `publication:${operationId}`;
     const metadataJson = canonicalJSON(content.metadata);
@@ -170,9 +164,8 @@ export class Publication<M, V> {
     let lifetime: Lifetime | undefined;
     let object: ObjectRef;
     try {
-      lifetime = unit.lifetime.branch(reservation);
+      lifetime = owner.branch(reservation);
       object = execution.stageContribution(
-        content.instanceId,
         content.point,
         content.key,
         content.value,

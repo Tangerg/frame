@@ -51,7 +51,7 @@ func routedUse(t *testing.T, e *bridgeEnvironment) (browser.UseGrant, browser.Lo
 	}()
 	local := e.pendingPlan("emitter")
 	e.admit(local)
-	unit := local.Units[0]
+	unit := local.Unit
 	export := browser.LocalExport{InstanceID: unit.Instance.ID, Name: "ping", Contract: event.Ref()}
 	report := browser.ReadyReport{OperationID: "ready:emitter", Authority: local.Authority, Realm: local.Realm, Execution: local.Execution, Objects: []browser.PreparedObject{{Object: browser.ObjectRef{Export: export, ObjectID: "emitter:ping"}}}}
 	if result, err := e.bridge.Ready(e.ctx, credentials.Token, report); err != nil || result.Decision != browser.Accepted {
@@ -72,7 +72,7 @@ func (e *bridgeEnvironment) pendingPlan(installation framehost.InstallationID) b
 			e.t.Fatal(err)
 		}
 		for _, plan := range projection.Plans {
-			if plan.Units[0].Instance.Source.InstallationID == installation {
+			if plan.Unit.Instance.Source.InstallationID == installation {
 				return plan
 			}
 		}

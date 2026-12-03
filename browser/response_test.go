@@ -53,7 +53,7 @@ func TestControlResponsesMatchGeneratedSDK(t *testing.T) {
 		t.Fatal(err)
 	}
 	capture("validateUse", grant)
-	publicationRequest := browser.PublicationRequest{OperationID: "dynamic", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, Object: browser.ObjectRef{ObjectID: "dynamic-object", Export: browser.LocalExport{InstanceID: plan.Units[0].Instance.ID, Name: "dynamic", Contract: e.first.Ref()}}, MetadataJSON: `{"label":"dynamic"}`}
+	publicationRequest := browser.PublicationRequest{OperationID: "dynamic", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, Object: browser.ObjectRef{ObjectID: "dynamic-object", Export: browser.LocalExport{InstanceID: plan.Unit.Instance.ID, Name: "dynamic", Contract: e.first.Ref()}}, MetadataJSON: `{"label":"dynamic"}`}
 	var publication browser.PublicationResult
 	if err := json.Unmarshal(capture("publish", publicationRequest), &publication); err != nil {
 		t.Fatal(err)

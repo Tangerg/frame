@@ -8,7 +8,7 @@ import (
 	"github.com/Tangerg/frame/value"
 )
 
-const Protocol = frame.ProtocolNamespace + "control/2"
+const Protocol = frame.ProtocolNamespace + "control/3"
 
 type Authority struct {
 	ID    string `json:"id"`
@@ -80,7 +80,7 @@ type LocalPlan struct {
 	Realm         Realm     `json:"realm"`
 	Execution     Execution `json:"execution"`
 	ScopeRef
-	Units []PlannedUnit `json:"units"`
+	Unit PlannedUnit `json:"unit"`
 }
 
 type PlanAdmissionDecision string

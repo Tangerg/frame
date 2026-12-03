@@ -57,7 +57,7 @@ const runtime = new Runtime({
   realm: session.realm,
   proofCapacity: applicationProofBudget,
   control,
-  load: (unit, owner, plan) => modules.load(unit, owner, plan),
+  load: (plan, owner) => modules.load(plan, owner),
   remote: createApprovedPortableProxy,
 });
 const pump = new ControlPump(runtime, {
@@ -230,7 +230,8 @@ closes the prepared execution. After an unknown acknowledgement, later transport
 refusals retain the original report and objects for retry. Only a terminal Ready
 decision or the original execution's close can settle that earlier uncertainty.
 
-`publish` creates a contribution under an existing declared Point contract.
+`runtime.publish(execution, point, key, metadata, value)` creates a contribution
+on the one instance approved by the plan. Its Point must be declared by that unit.
 Unknown acknowledgement retains its original operation and object. `observe`
 queries that operation. `withdraw` requests the Host membership change; existing
 Uses continue to protect the actual object until they release. A released

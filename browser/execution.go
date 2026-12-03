@@ -157,7 +157,7 @@ func (b *Bridge) localPlan(ctx context.Context, realm Realm, setup framehost.Set
 		Realm:         realm,
 		Execution:     Execution{ID: setup.InstanceID(), Generation: strconv.FormatUint(setup.Generation(), 10)},
 		ScopeRef:      ScopeRef{ScopeID: string(grant.WireID()), ScopeGeneration: strconv.FormatUint(grant.Generation(), 10)},
-		Units:         []PlannedUnit{unit},
+		Unit:          unit,
 	}, nil
 }
 
@@ -424,7 +424,7 @@ func (b *Bridge) Ready(ctx context.Context, token string, report ReadyReport) (D
 	if err := b.validateCurrentPlan(ctx, token, entry.plan); err != nil {
 		return DecisionResult{}, err
 	}
-	exports, err := b.readyExports(entry.unit(), report.Objects)
+	exports, err := b.readyExports(entry.plan.Unit, report.Objects)
 	if problem, rejected := errors.AsType[readyProblem](err); rejected {
 		return problem.decision(), nil
 	}

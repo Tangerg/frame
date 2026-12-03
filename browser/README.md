@@ -92,6 +92,12 @@ with the same string escaping used when reserving maximum exit identities.
 Unknown fields, incorrect nulls and invalid enum values cannot become a valid
 SDK acknowledgement merely because the HTTP status was successful.
 
+Each `LocalPlan.unit` is the one instance approved by the Host for that execution.
+The Host prepares providers before their consumers and sends an exact local export
+for each bound slot. The Realm pins those original provider lifetimes across
+admission and setup. The execution identity and the instance identity have separate
+roles in grants and object references.
+
 `Poll` returns complete pending plans and fences without transferring execution
 responsibility. Each response reflects the current owners directly, and callers
 process its complete contents. The Runtime reserves its original execution and
@@ -109,9 +115,9 @@ or republish retired exports.
 The execution owns registration, admission, fencing and Ready transitions;
 fencing never transfers or settles the exit obligation. Only the Core Host
 publishes exports. Each prepared object identity names exactly one export;
-metadata must reference that complete prepared Point identity. Duplicate object
-identities, relabelled metadata owners and orphan metadata are rejected before
-the batch can be published. Point acquisition retains the original
+a prepared Point carries its encoded metadata in that same entry. The Host
+checks every identity and declared export before it decodes Point metadata
+and publishes the batch. Point acquisition retains the original
 multi-Point Snapshot and candidate provenance. Trusted consumers use
 `AcquirePlan` for a fresh declaration plan created in the target Realm; its
 candidate and setup premises remain subject to the Core's final admission.
@@ -263,7 +269,7 @@ admission cannot turn a pending backlog into an oversized response.
 Event routes admit the complete validation envelope before allocating a Host
 route, so a transport-capacity refusal cannot retain an inaccessible route slot.
 
-Browser control version 2 sends one `ReadyReport.objects` entry per prepared
+Browser control version 3 sends one `ReadyReport.objects` entry per prepared
 object. Each entry contains its exact `object` reference. Point entries require
 `metadataJson`, including the string `"null"` for JSON null. Service and event
 entries omit it. Grants carry only the object references.

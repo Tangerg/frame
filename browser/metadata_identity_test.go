@@ -158,7 +158,7 @@ func TestPortablePublicationsPreserveOriginalWireMetadata(t *testing.T) {
 	request := browser.PublicationRequest{
 		OperationID: "precise-dynamic", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution,
 		Object: browser.ObjectRef{ObjectID: "precise-object", Export: browser.LocalExport{
-			InstanceID: plan.Units[0].Instance.ID, Name: "dynamic", Contract: point.Ref(),
+			InstanceID: plan.Unit.Instance.ID, Name: "dynamic", Contract: point.Ref(),
 		}},
 		MetadataJSON: originalMetadata,
 	}

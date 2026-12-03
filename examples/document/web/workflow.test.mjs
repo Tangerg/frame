@@ -498,11 +498,11 @@ test("dynamic native publication exits through its original execution and resend
       realm: credentials.realm,
       control,
       proofCapacity: 128,
-      load(unit, owner, plan) {
+      load(plan, owner) {
         owner.cleanup(() => {
           cleanups++;
         });
-        return modules.load(unit, owner, plan);
+        return modules.load(plan, owner);
       },
       remote() {
         throw new Error("this consumer has no remote import contract");
@@ -523,7 +523,6 @@ test("dynamic native publication exits through its original execution and resend
     const native = { mount() {} };
     const publication = await runtime.publish(
       plan.execution,
-      plan.units[0].instance.id,
       point,
       "dynamic-preview",
       { format: "html", priority: 99 },

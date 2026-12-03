@@ -41,11 +41,11 @@ export class RealmModules {
   }
 
   async evaluate(
-    unit: PlannedUnit,
-    owner: Lifetime,
     plan: LocalPlan,
+    owner: Lifetime,
   ): Promise<Readonly<Record<string, unknown>>> {
     owner.assertOpen();
+    const { unit } = plan;
     const { installationId: installation, release } = unit.instance.source;
     const { path, digest } = unit.module;
     const authority = Object.freeze({ ...plan.authority });
@@ -170,12 +170,8 @@ export class RealmModules {
     return exports;
   }
 
-  async load(
-    unit: PlannedUnit,
-    owner: Lifetime,
-    plan: LocalPlan,
-  ): Promise<Unit> {
-    const exports = await this.evaluate(unit, owner, plan);
+  async load(plan: LocalPlan, owner: Lifetime): Promise<Unit> {
+    const exports = await this.evaluate(plan, owner);
     const definition = exports.default;
     if (
       !definition ||

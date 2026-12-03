@@ -17,7 +17,6 @@ import {
   type Import,
   type LocalPlan,
   type PlanAdmission,
-  type PlannedUnit,
   type Poll,
   type PublicationRequest,
   type PublicationResult,
@@ -174,8 +173,8 @@ it("captures runtime callbacks once with their original class receiver", async (
       this.reads.remote++;
       return this.#remote;
     }
-    #load(entry: PlannedUnit) {
-      this.loaded.push(entry.module.path);
+    #load(plan: LocalPlan) {
+      this.loaded.push(plan.unit.module.path);
       return this.#definition;
     }
     #remote(binding: Import) {
@@ -194,7 +193,8 @@ it("captures runtime callbacks once with their original class receiver", async (
   });
   try {
     await runtime.prepare(
-      plan("original", [
+      plan(
+        "original",
         unit(
           "consumer",
           "consumer",
@@ -217,7 +217,7 @@ it("captures runtime callbacks once with their original class receiver", async (
             },
           ],
         ),
-      ]),
+      ),
     );
     expect(imported).toBe(remoteValue);
     expect(options.loaded).toEqual(["consumer"]);
@@ -258,9 +258,10 @@ it("cannot reopen admission when capturing a reconnection reply closes the Runti
 
 it("cannot schedule plans when capturing a poll reply closes the Runtime", async () => {
   const f = fixture({ reader });
-  const original = plan("original", [
+  const original = plan(
+    "original",
     unit("source", "reader", [{ name: "files", contract: files.ref }]),
-  ]);
+  );
   let closing: ReturnType<Runtime["close"]> | undefined;
   vi.mocked(f.control.poll).mockResolvedValueOnce({
     authority,
@@ -294,7 +295,8 @@ it("rejects a slower admission before it can replace an already owned instance",
     requested.resolve();
     return admitted.promise;
   });
-  const slowPlan = plan("slow", [
+  const slowPlan = plan(
+    "slow",
     unit(
       "shared",
       "provider",
@@ -302,11 +304,12 @@ it("rejects a slower admission before it can replace an already owned instance",
       [],
       "slow",
     ),
-  ]);
+  );
   const preparing = f.runtime.prepare(slowPlan);
   await requested.promise;
   const original = await f.runtime.prepare(
-    plan("original", [
+    plan(
+      "original",
       unit(
         "shared",
         "provider",
@@ -314,7 +317,7 @@ it("rejects a slower admission before it can replace an already owned instance",
         [],
         "original",
       ),
-    ]),
+    ),
   );
   admitted.resolve({
     authority,
@@ -343,16 +346,16 @@ it("retries the original withdrawal after retiring its publication observation",
   });
   const f = fixture({ contributor });
   const execution = await f.runtime.prepare(
-    plan("original", [
+    plan(
+      "original",
       unit("contributor", "contributor", [
         { name: "additions", contract: additions.ref },
       ]),
-    ]),
+    ),
   );
   vi.mocked(f.control.publish).mockResolvedValueOnce({ decision: "unknown" });
   const publication = await f.runtime.publish(
     execution.identity,
-    "contributor",
     additions,
     "dynamic",
     { title: "dynamic" },
@@ -405,11 +408,12 @@ it.each(["request failure", "malformed acknowledgement"] as const)(
     });
     const f = fixture({ contributor });
     const execution = await f.runtime.prepare(
-      plan("original", [
+      plan(
+        "original",
         unit("contributor", "contributor", [
           { name: "additions", contract: additions.ref },
         ]),
-      ]),
+      ),
     );
     const thrown = new Error("acknowledgement lost");
     if (phase === "request failure") {
@@ -423,7 +427,6 @@ it.each(["request failure", "malformed acknowledgement"] as const)(
     }
     const publication = await f.runtime.publish(
       execution.identity,
-      "contributor",
       additions,
       "dynamic",
       { title: "dynamic" },
@@ -469,7 +472,7 @@ it.each(["load", "remote"] as const)(
       realm,
       control,
       proofCapacity: 2,
-      load: async (_unit, owner) => {
+      load: async (_plan, owner) => {
         if (phase === "load") await prepareResource(owner);
         return definition;
       },
@@ -481,7 +484,8 @@ it.each(["load", "remote"] as const)(
       },
     });
     const preparing = runtime.prepare(
-      plan("original", [
+      plan(
+        "original",
         unit(
           "consumer",
           "consumer",
@@ -504,7 +508,7 @@ it.each(["load", "remote"] as const)(
             },
           ],
         ),
-      ]),
+      ),
     );
     const rejected = expect(preparing).rejects.toMatchObject({
       code: "unavailable",
@@ -546,7 +550,8 @@ const viewer = defineUnit({
 });
 
 function previewPlan(id: string): LocalPlan {
-  return plan(id, [
+  return plan(
+    id,
     unit(
       `${id}-view`,
       "viewer",
@@ -574,21 +579,26 @@ function previewPlan(id: string): LocalPlan {
         },
       ],
     ),
-    unit(
-      `${id}-source`,
-      "reader",
-      [{ name: "files", contract: files.ref }],
-      [],
-      `${id}:source`,
-    ),
-    unit(
-      `${id}-destination`,
-      "reader",
-      [{ name: "files", contract: files.ref }],
-      [],
-      `${id}:destination`,
-    ),
-  ]);
+  );
+}
+
+async function preparePreview(runtime: Runtime, id: string) {
+  for (const slot of ["source", "destination"]) {
+    const instance = `${id}-${slot}`;
+    await runtime.prepare(
+      plan(
+        instance,
+        unit(
+          instance,
+          "reader",
+          [{ name: "files", contract: files.ref }],
+          [],
+          `${id}:${slot}`,
+        ),
+      ),
+    );
+  }
+  return runtime.prepare(previewPlan(id));
 }
 
 describe("approved browser execution", () => {
@@ -597,7 +607,7 @@ describe("approved browser execution", () => {
     const f = fixture({
       owned: defineUnit({ id: "owned", imports: {}, exports: {}, setup }),
     });
-    const original = plan("original", [unit("original-unit", "owned", [])]);
+    const original = plan("original", unit("original-unit", "owned", []));
     let reentered: Promise<unknown> | undefined;
     vi.mocked(f.control.admitPlan).mockImplementationOnce(async () => {
       reentered = f.runtime.prepare(original);
@@ -620,7 +630,7 @@ describe("approved browser execution", () => {
     const f = fixture({
       owned: defineUnit({ id: "owned", imports: {}, exports: {}, setup }),
     });
-    const original = plan("original", [unit("original-unit", "owned", [])]);
+    const original = plan("original", unit("original-unit", "owned", []));
     let reads = 0;
     vi.mocked(f.control.admitPlan).mockResolvedValueOnce({
       authority,
@@ -645,7 +655,7 @@ describe("approved browser execution", () => {
       { owned: defineUnit({ id: "owned", imports: {}, exports: {}, setup }) },
       1,
     );
-    const original = plan("original", [unit("original-unit", "owned", [])]);
+    const original = plan("original", unit("original-unit", "owned", []));
     vi.mocked(f.control.admitPlan).mockResolvedValueOnce({
       authority,
       realm,
@@ -656,7 +666,7 @@ describe("approved browser execution", () => {
       code: "outcome_unknown",
     });
     await expect(
-      f.runtime.prepare(plan("other", [unit("other-unit", "owned", [])])),
+      f.runtime.prepare(plan("other", unit("other-unit", "owned", []))),
     ).rejects.toMatchObject({ code: "capacity" });
     vi.mocked(f.control.admitPlan).mockResolvedValueOnce({
       authority,
@@ -680,7 +690,7 @@ describe("approved browser execution", () => {
         setup,
       });
       const f = fixture({ owned: definition }, 1);
-      const original = plan("original", [unit("original-unit", "owned", [])]);
+      const original = plan("original", unit("original-unit", "owned", []));
       vi.mocked(f.control.admitPlan).mockResolvedValueOnce({
         authority,
         realm,
@@ -692,7 +702,7 @@ describe("approved browser execution", () => {
       });
       expect(setup).not.toHaveBeenCalled();
       expect(f.runtime.pendingProofs).toEqual([]);
-      await f.runtime.prepare(plan("next", [unit("next-unit", "owned", [])]));
+      await f.runtime.prepare(plan("next", unit("next-unit", "owned", [])));
       expect(setup).toHaveBeenCalledOnce();
       await f.runtime.close();
       expect(f.proofs.size).toBe(1);
@@ -705,7 +715,7 @@ describe("approved browser execution", () => {
     const f = fixture({
       owned: defineUnit({ id: "owned", imports: {}, exports: {}, setup }),
     });
-    const original = plan("original", [unit("original-unit", "owned", [])]);
+    const original = plan("original", unit("original-unit", "owned", []));
     const admission = Promise.withResolvers<PlanAdmission>();
     vi.mocked(f.control.admitPlan).mockImplementationOnce(
       () => admission.promise,
@@ -742,7 +752,7 @@ describe("approved browser execution", () => {
         { owned: defineUnit({ id: "owned", imports: {}, exports: {}, setup }) },
         1,
       );
-      const original = plan("original", [unit("original-unit", "owned", [])]);
+      const original = plan("original", unit("original-unit", "owned", []));
       vi.mocked(f.control.admitPlan).mockRejectedValueOnce(
         new FrameError("outcome_unknown", "admission acknowledgement lost"),
       );
@@ -750,7 +760,7 @@ describe("approved browser execution", () => {
         code: "outcome_unknown",
       });
       await expect(
-        f.runtime.prepare(plan("other", [unit("other-unit", "owned", [])])),
+        f.runtime.prepare(plan("other", unit("other-unit", "owned", []))),
       ).rejects.toMatchObject({ code: "capacity" });
       expect(f.runtime.pendingProofs).toEqual([]);
       vi.mocked(f.control.admitPlan).mockResolvedValueOnce({
@@ -777,7 +787,7 @@ describe("approved browser execution", () => {
     const f = fixture({
       owned: defineUnit({ id: "owned", imports: {}, exports: {}, setup }),
     });
-    const original = plan("original", [unit("original-unit", "owned", [])]);
+    const original = plan("original", unit("original-unit", "owned", []));
     vi.mocked(f.control.admitPlan).mockRejectedValue(
       new FrameError(
         "permission_denied",
@@ -805,7 +815,7 @@ describe("approved browser execution", () => {
     const f = fixture({
       owned: defineUnit({ id: "owned", imports: {}, exports: {}, setup }),
     });
-    const original = plan("original", [unit("original-unit", "owned", [])]);
+    const original = plan("original", unit("original-unit", "owned", []));
     vi.mocked(f.control.admitPlan).mockRejectedValue(
       new FrameError("outcome_unknown", "original host unavailable"),
     );
@@ -843,20 +853,23 @@ describe("approved browser execution", () => {
     );
     expect(setup).not.toHaveBeenCalled();
     await expect(
-      f.runtime.prepare(plan("new", [unit("new-unit", "owned", [])])),
+      f.runtime.prepare(plan("new", unit("new-unit", "owned", []))),
     ).rejects.toMatchObject({ code: "unavailable" });
   });
 
   it("retains one exit owner when approved preparation exceeds the local child budget", async () => {
+    const reader = defineUnit({
+      id: "reader",
+      imports: {},
+      exports: {},
+      setup({ lifetime }) {
+        for (let index = 0; index < 257; index++)
+          lifetime.branch(String(index));
+        return {};
+      },
+    });
     const f = fixture({ reader });
-    const overflow = plan(
-      "large",
-      Array.from({ length: 257 }, (_, index) =>
-        unit(`source-${index}`, "reader", [
-          { name: "files", contract: files.ref },
-        ]),
-      ),
-    );
+    const overflow = plan("large", unit("source", "reader", []));
     await expect(f.runtime.prepare(overflow)).rejects.toMatchObject({
       code: "capacity",
     });
@@ -864,12 +877,12 @@ describe("approved browser execution", () => {
     await f.runtime.reload(reload);
     expect(reload).toHaveBeenCalledOnce();
     expect(f.proofs.size).toBe(1);
-    expect([...f.proofs.values()][0]!.instances).toHaveLength(257);
+    expect([...f.proofs.values()][0]!.instances).toEqual(["source"]);
   });
   it("keeps two plans and two same-contract slots exact without per-call RPC", async () => {
     const f = fixture({ reader, viewer });
-    const a = await f.runtime.prepare(previewPlan("a"));
-    const b = await f.runtime.prepare(previewPlan("b"));
+    const a = await preparePreview(f.runtime, "a");
+    const b = await preparePreview(f.runtime, "b");
     const aRef = a.objects.find((entry) => entry.export.name === "preview")!;
     const bRef = b.objects.find((entry) => entry.export.name === "preview")!;
     const aUse = await f.runtime.accept(f.grant("a", [aRef]));
@@ -893,7 +906,7 @@ describe("approved browser execution", () => {
   it("rejects fake grants, wrong realms, relabeling and dependency cycles before invoking setup", async () => {
     const f = fixture({ reader, viewer });
     const first = previewPlan("a");
-    const live = await f.runtime.prepare(first);
+    const live = await preparePreview(f.runtime, "a");
     await expect(
       f.runtime.prepare({ ...first, scopeGeneration: "2" }),
     ).rejects.toThrow("relabeled");
@@ -920,9 +933,55 @@ describe("approved browser execution", () => {
         },
       ],
     );
-    await expect(f.runtime.prepare(plan("cycle", [recursive]))).rejects.toThrow(
+    await expect(f.runtime.prepare(plan("cycle", recursive))).rejects.toThrow(
       "dependency cycle",
     );
+    await f.runtime.close();
+  });
+
+  it("keeps the original provider when admission yields across instance replacement", async () => {
+    const setup = vi.fn(() => ({}));
+    const consumer = defineUnit({
+      id: "consumer",
+      imports: { source: files },
+      exports: {},
+      setup,
+    });
+    const f = fixture({ reader, consumer });
+    const source = unit("source", "reader", [
+      { name: "files", contract: files.ref },
+    ]);
+    const original = await f.runtime.prepare(plan("original", source));
+    const admission = Promise.withResolvers<PlanAdmission>();
+    vi.mocked(f.control.admitPlan).mockReturnValueOnce(admission.promise);
+    const approved = plan(
+      "waiting",
+      unit(
+        "sink",
+        "consumer",
+        [],
+        [
+          {
+            slot: "source",
+            kind: "local",
+            contract: files.ref,
+            local: { instanceId: "source", name: "files", contract: files.ref },
+          },
+        ],
+      ),
+    );
+    const preparing = f.runtime.prepare(approved);
+    expect((await original.close()).status).toBe("released");
+    const replacement = await f.runtime.prepare(plan("replacement", source));
+    admission.resolve({
+      authority,
+      realm,
+      execution: approved.execution,
+      decision: "admitted",
+    });
+    await expect(preparing).rejects.toMatchObject({ code: "stale_binding" });
+    expect(setup).not.toHaveBeenCalled();
+    expect((await replacement.close()).status).toBe("released");
     await f.runtime.close();
   });
 
@@ -936,9 +995,10 @@ describe("approved browser execution", () => {
       .mockRejectedValueOnce(new FrameError("capacity", "recovery capacity"));
     await expect(
       f.runtime.prepare(
-        plan("a", [
+        plan(
+          "a",
           unit("source", "reader", [{ name: "files", contract: files.ref }]),
-        ]),
+        ),
       ),
     ).rejects.toMatchObject({ code: "outcome_unknown" });
     const reference = f.ready.get("a")!.objects[0]!.object;
@@ -949,18 +1009,20 @@ describe("approved browser execution", () => {
     const original = f.ready.get("a")!;
     await expect(
       f.runtime.prepare(
-        plan("a", [
+        plan(
+          "a",
           unit("source", "reader", [{ name: "files", contract: files.ref }]),
-        ]),
+        ),
       ),
     ).rejects.toMatchObject({ code: "outcome_unknown" });
     expect(await use.with(reference, files, (value) => value.read())).toBe(
       "source",
     );
     await f.runtime.prepare(
-      plan("a", [
+      plan(
+        "a",
         unit("source", "reader", [{ name: "files", contract: files.ref }]),
-      ]),
+      ),
     );
     expect(f.ready.get("a")).toEqual(original);
     expect(
@@ -990,12 +1052,14 @@ describe("approved browser execution", () => {
     });
     const f = fixture({ reader: provider, consumer });
     const a = await f.runtime.prepare(
-      plan("provider", [
+      plan(
+        "provider",
         unit("source", "reader", [{ name: "files", contract: files.ref }]),
-      ]),
+      ),
     );
     const b = await f.runtime.prepare(
-      plan("consumer", [
+      plan(
+        "consumer",
         unit(
           "view",
           "consumer",
@@ -1013,7 +1077,7 @@ describe("approved browser execution", () => {
             },
           ],
         ),
-      ]),
+      ),
     );
     const use = await f.runtime.accept(f.grant("consumer", b.objects));
     expect((await a.close()).status).toBe("unconfirmed");
@@ -1030,9 +1094,10 @@ describe("approved browser execution", () => {
   it("keeps a retired acquisition covered by its execution without materializing a late grant", async () => {
     const f = fixture({ reader });
     const live = await f.runtime.prepare(
-      plan("a", [
+      plan(
+        "a",
         unit("source", "reader", [{ name: "files", contract: files.ref }]),
-      ]),
+      ),
     );
     const grant = f.grant("a", live.objects, "late");
     let resolve!: (value: UseGrant) => void;
@@ -1069,9 +1134,10 @@ describe("approved browser execution", () => {
   it("retries an uncertain acquisition with its original operation and no second resource owner", async () => {
     const f = fixture({ reader });
     const live = await f.runtime.prepare(
-      plan("a", [
+      plan(
+        "a",
         unit("source", "reader", [{ name: "files", contract: files.ref }]),
-      ]),
+      ),
     );
     const grant = f.grant("a", live.objects, "one-admission");
     vi.mocked(f.control.acquire)
@@ -1118,9 +1184,10 @@ describe("approved browser execution", () => {
     async (entrance) => {
       const f = fixture({ reader });
       const live = await f.runtime.prepare(
-        plan("a", [
+        plan(
+          "a",
           unit("source", "reader", [{ name: "files", contract: files.ref }]),
-        ]),
+        ),
       );
       const grant = f.grant("a", live.objects, "accepted-admission");
       vi.mocked(f.control.acquire)
@@ -1162,9 +1229,10 @@ describe("approved browser execution", () => {
     async (entrance) => {
       const f = fixture({ reader });
       const live = await f.runtime.prepare(
-        plan("a", [
+        plan(
+          "a",
           unit("source", "reader", [{ name: "files", contract: files.ref }]),
-        ]),
+        ),
       );
       const parentGrant = f.grant("a", live.objects, "parent");
       const parent = await f.runtime.accept(parentGrant);
@@ -1215,9 +1283,10 @@ describe("approved browser execution", () => {
   it("keeps an uncertain child reservation under its original parent", async () => {
     const f = fixture({ reader });
     const live = await f.runtime.prepare(
-      plan("a", [
+      plan(
+        "a",
         unit("source", "reader", [{ name: "files", contract: files.ref }]),
-      ]),
+      ),
     );
     const parent = await f.runtime.accept(f.grant("a", live.objects, "parent"));
     const request = {
@@ -1248,9 +1317,10 @@ describe("approved browser execution", () => {
     async (entrance) => {
       const f = fixture({ reader });
       const live = await f.runtime.prepare(
-        plan("a", [
+        plan(
+          "a",
           unit("source", "reader", [{ name: "files", contract: files.ref }]),
-        ]),
+        ),
       );
       const parent = await f.runtime.accept(
         f.grant("a", live.objects, "parent"),
@@ -1306,9 +1376,10 @@ describe("approved browser execution", () => {
   it("leaves an HTTP/1.1 connection for preparation and RPCs when eight grants share a two-socket origin", async () => {
     const f = fixture({ reader });
     const live = await f.runtime.prepare(
-      plan("shared", [
+      plan(
+        "shared",
         unit("source", "reader", [{ name: "files", contract: files.ref }]),
-      ]),
+      ),
     );
     const pool = new Agent({ keepAlive: true, maxSockets: 2 });
     const first = Promise.withResolvers<void>();
@@ -1403,9 +1474,10 @@ describe("approved browser execution", () => {
   it("shares an in-flight owner across acquire and accept", async () => {
     const f = fixture({ reader });
     const live = await f.runtime.prepare(
-      plan("a", [
+      plan(
+        "a",
         unit("source", "reader", [{ name: "files", contract: files.ref }]),
-      ]),
+      ),
     );
     const grant = f.grant("a", live.objects, "original");
     let receive!: (value: UseGrant) => void;
@@ -1440,9 +1512,10 @@ describe("approved browser execution", () => {
   it("observes one terminal Use before proof ACK and discards historical grants without retaining their slot", async () => {
     const f = fixture({ reader }, 2);
     const live = await f.runtime.prepare(
-      plan("a", [
+      plan(
+        "a",
         unit("source", "reader", [{ name: "files", contract: files.ref }]),
-      ]),
+      ),
     );
     const grant = f.grant("a", live.objects, "original");
     const request = {
@@ -1484,9 +1557,10 @@ describe("approved browser execution", () => {
   it("retires a Use as soon as its proof is acknowledged during a larger flush", async () => {
     const f = fixture({ reader });
     const live = await f.runtime.prepare(
-      plan("a", [
+      plan(
+        "a",
         unit("source", "reader", [{ name: "files", contract: files.ref }]),
-      ]),
+      ),
     );
     const firstGrant = f.grant("a", live.objects);
     const first = await f.runtime.accept(firstGrant);
@@ -1519,9 +1593,10 @@ describe("approved browser execution", () => {
   it("validates an acquisition receipt before attaching a request to a directly accepted Use", async () => {
     const f = fixture({ reader });
     const live = await f.runtime.prepare(
-      plan("a", [
+      plan(
+        "a",
         unit("source", "reader", [{ name: "files", contract: files.ref }]),
-      ]),
+      ),
     );
     const grant = f.grant("a", live.objects, "original");
     const original = await f.runtime.accept(grant);
@@ -1567,9 +1642,10 @@ describe("approved browser execution", () => {
       },
     });
     const execution = await f.runtime.prepare(
-      plan("a", [
+      plan(
+        "a",
         unit("source", "reader", [{ name: "files", contract: files.ref }]),
-      ]),
+      ),
     );
     expect(execution.objects).toHaveLength(1);
     expect(f.runtime.pendingProofs).toEqual([]);
@@ -1587,9 +1663,10 @@ describe("approved browser execution", () => {
         setup,
       }),
     });
-    const original = plan("original", [
+    const original = plan(
+      "original",
       unit("original-unit", "owned", [{ name: "files", contract: files.ref }]),
-    ]);
+    );
     vi.mocked(f.control.ready).mockResolvedValueOnce(null as never);
     await expect(f.runtime.prepare(original)).rejects.toMatchObject({
       code: "outcome_unknown",
@@ -1613,9 +1690,10 @@ describe("approved browser execution", () => {
     );
     await expect(
       f.runtime.prepare(
-        plan("a", [
+        plan(
+          "a",
           unit("source", "reader", [{ name: "files", contract: files.ref }]),
-        ]),
+        ),
       ),
     ).rejects.toMatchObject({ code: "capacity" });
     expect(f.runtime.pendingProofs).toMatchObject([
@@ -1627,9 +1705,10 @@ describe("approved browser execution", () => {
   it("recovers a proof backlog larger than one transport message without aggregating evidence", async () => {
     const f = fixture({ reader });
     const live = await f.runtime.prepare(
-      plan("a", [
+      plan(
+        "a",
         unit("source", "reader", [{ name: "files", contract: files.ref }]),
-      ]),
+      ),
     );
     for (let index = 0; index < 12; index++) {
       const use = await f.runtime.accept(f.grant("a", live.objects));
@@ -1688,9 +1767,10 @@ describe("approved browser execution", () => {
     });
     const f = fixture({ events: emitter });
     const live = await f.runtime.prepare(
-      plan("a", [
+      plan(
+        "a",
         unit("events", "events", [{ name: "event", contract: event.ref }]),
-      ]),
+      ),
     );
     const grant = f.grant("a", live.objects);
     const listener = vi.fn();
@@ -1728,9 +1808,10 @@ describe("approved browser execution", () => {
       }),
     });
     const live = await f.runtime.prepare(
-      plan("a", [
+      plan(
+        "a",
         unit("events", "events", [{ name: "event", contract: event.ref }]),
-      ]),
+      ),
     );
     const approved = f.grant("a", live.objects);
     const replacement = f.grant("a", live.objects);
@@ -1791,9 +1872,15 @@ describe("approved browser execution", () => {
       },
     });
     const f = fixture({ provider, consumer, independent });
-    const live = await f.runtime.prepare(
-      plan("a", [
+    const source = await f.runtime.prepare(
+      plan(
+        "source",
         unit("provider", "provider", [{ name: "files", contract: files.ref }]),
+      ),
+    );
+    const dependent = await f.runtime.prepare(
+      plan(
+        "dependent",
         unit(
           "consumer",
           "consumer",
@@ -1811,17 +1898,24 @@ describe("approved browser execution", () => {
             },
           ],
         ),
-        unit("independent", "independent", []),
-      ]),
+      ),
     );
-    expect((await live.close()).status).toBe("unconfirmed");
+    const separate = await f.runtime.prepare(
+      plan("separate", unit("independent", "independent", [])),
+    );
+    expect((await dependent.close()).status).toBe("unconfirmed");
+    expect((await source.close()).status).toBe("unconfirmed");
+    expect((await separate.close()).status).toBe("released");
     expect(released).toEqual(["independent"]);
-    expect(f.runtime.pendingProofs).toHaveLength(0);
+    expect(f.runtime.pendingProofs.map((proof) => proof.execution.id)).toEqual([
+      "separate",
+    ]);
     proof.confirmReleased("original resource confirmed termination");
-    expect((await live.wait()).status).toBe("released");
+    expect((await dependent.wait()).status).toBe("released");
+    expect((await source.wait()).status).toBe("released");
     expect(released).toEqual(["independent", "provider"]);
     await f.runtime.flushProofs();
-    expect(f.proofs.size).toBe(1);
+    expect(f.proofs.size).toBe(3);
   });
 
   it("replays immutable proof after lost ACK without rerunning cleanup or reloading early", async () => {
@@ -1838,7 +1932,7 @@ describe("approved browser execution", () => {
       },
     });
     const f = fixture({ owned });
-    await f.runtime.prepare(plan("a", [unit("owned", "owned", [])]));
+    await f.runtime.prepare(plan("a", unit("owned", "owned", [])));
     const original = f.control.prove;
     vi.mocked(f.control.prove).mockImplementationOnce(async (proof) => {
       await original(proof);
@@ -1858,9 +1952,10 @@ describe("approved browser execution", () => {
   it("joins the original proof delivery when its control adapter reenters flushing", async () => {
     const f = fixture({ reader });
     const execution = await f.runtime.prepare(
-      plan("original", [
+      plan(
+        "original",
         unit("reader", "reader", [{ name: "files", contract: files.ref }]),
-      ]),
+      ),
     );
     await execution.close();
     const prove = vi.mocked(f.control.prove).getMockImplementation()!;
@@ -1879,11 +1974,12 @@ describe("approved browser execution", () => {
 
   it("invalidates concurrent old polls when a manual execution settles during their observation", async () => {
     const f = fixture({ reader }, 1);
-    const original = plan("original", [
+    const original = plan(
+      "original",
       unit("original-reader", "reader", [
         { name: "files", contract: files.ref },
       ]),
-    ]);
+    );
     const firstReply = Promise.withResolvers<Poll>();
     const secondReply = Promise.withResolvers<Poll>();
     vi.mocked(f.control.poll)
@@ -1898,9 +1994,10 @@ describe("approved browser execution", () => {
     await execution.close();
     await f.runtime.flushProofs();
     const next = await f.runtime.prepare(
-      plan("next", [
+      plan(
+        "next",
         unit("next-reader", "reader", [{ name: "files", contract: files.ref }]),
-      ]),
+      ),
     );
     const oldReply: Poll = {
       authority,
@@ -1914,9 +2011,10 @@ describe("approved browser execution", () => {
     await next.close();
     await f.runtime.flushProofs();
 
-    const fresh = plan("fresh", [
+    const fresh = plan(
+      "fresh",
       unit("fresh-reader", "reader", [{ name: "files", contract: files.ref }]),
-    ]);
+    );
     vi.mocked(f.control.poll).mockResolvedValueOnce({
       ...oldReply,
       plans: [fresh],
@@ -1941,7 +2039,7 @@ describe("approved browser execution", () => {
         { owned: defineUnit({ id: "owned", imports: {}, exports: {}, setup }) },
         1,
       );
-      const original = plan("original", [unit("original-unit", "owned", [])]);
+      const original = plan("original", unit("original-unit", "owned", []));
       const reply = Promise.withResolvers<Poll>();
       vi.mocked(f.control.poll).mockReturnValueOnce(reply.promise);
       const schedule = vi.fn<(plans: readonly LocalPlan[]) => void>();
@@ -1957,7 +2055,7 @@ describe("approved browser execution", () => {
       });
       expect(setup).not.toHaveBeenCalled();
       const next = await f.runtime.prepare(
-        plan("next", [unit("next-unit", "owned", [])]),
+        plan("next", unit("next-unit", "owned", [])),
       );
       reply.resolve({
         authority,
@@ -1976,14 +2074,16 @@ describe("approved browser execution", () => {
 
   it("still applies fences when an acknowledgement invalidates older pending plans", async () => {
     const f = fixture({ reader }, 2);
-    const releasedPlan = plan("released", [
+    const releasedPlan = plan(
+      "released",
       unit("released-reader", "reader", [
         { name: "files", contract: files.ref },
       ]),
-    ]);
-    const activePlan = plan("active", [
+    );
+    const activePlan = plan(
+      "active",
       unit("active-reader", "reader", [{ name: "files", contract: files.ref }]),
-    ]);
+    );
     const released = await f.runtime.prepare(releasedPlan);
     const active = await f.runtime.prepare(activePlan);
     const reply = Promise.withResolvers<Poll>();
@@ -2015,18 +2115,20 @@ describe("approved browser execution", () => {
   it("revalidates only live executions after a released execution loses its proof acknowledgement", async () => {
     const f = fixture({ reader });
     const released = await f.runtime.prepare(
-      plan("released", [
+      plan(
+        "released",
         unit("released-reader", "reader", [
           { name: "files", contract: files.ref },
         ]),
-      ]),
+      ),
     );
     const active = await f.runtime.prepare(
-      plan("active", [
+      plan(
+        "active",
         unit("active-reader", "reader", [
           { name: "files", contract: files.ref },
         ]),
-      ]),
+      ),
     );
     await released.close();
     const prove = vi.mocked(f.control.prove).getMockImplementation()!;
@@ -2066,11 +2168,12 @@ describe("approved browser execution", () => {
     });
     const f = fixture({ contributor });
     const execution = await f.runtime.prepare(
-      plan("a", [
+      plan(
+        "a",
         unit("contributor", "contributor", [
           { name: "additions", contract: additions.ref },
         ]),
-      ]),
+      ),
     );
     const dispatch = Promise.withResolvers<AbortSignal | undefined>();
     const reply = Promise.withResolvers<void>();
@@ -2091,7 +2194,6 @@ describe("approved browser execution", () => {
     );
     const publishing = f.runtime.publish(
       execution.identity,
-      "contributor",
       additions,
       "dynamic",
       { title: "Original" },
@@ -2134,11 +2236,12 @@ describe("approved browser execution", () => {
     });
     const f = fixture({ contributor });
     await f.runtime.prepare(
-      plan("a", [
+      plan(
+        "a",
         unit("contributor", "contributor", [
           { name: "additions", contract: additions.ref },
         ]),
-      ]),
+      ),
     );
     vi.mocked(f.control.publish).mockImplementationOnce(
       async (request: PublicationRequest) => {
@@ -2156,7 +2259,6 @@ describe("approved browser execution", () => {
     );
     const publication = await f.runtime.publish(
       { id: "a", generation: "1" },
-      "contributor",
       additions,
       "dynamic",
       { title: "Original" },
@@ -2216,11 +2318,12 @@ describe("approved browser execution", () => {
     });
     const f = fixture({ contributor });
     await f.runtime.prepare(
-      plan("a", [
+      plan(
+        "a",
         unit("contributor", "contributor", [
           { name: "additions", contract: additions.ref },
         ]),
-      ]),
+      ),
     );
     expect(f.ready.get("a")!.objects[0]!.metadataJson).toBe(
       '{"title":"before"}',
@@ -2243,15 +2346,15 @@ describe("approved browser execution", () => {
     });
     const f = fixture({ contributor });
     const live = await f.runtime.prepare(
-      plan("a", [
+      plan(
+        "a",
         unit("contributor", "contributor", [
           { name: "additions", contract: additions.ref },
         ]),
-      ]),
+      ),
     );
     const publication = await f.runtime.publish(
       live.identity,
-      "contributor",
       additions,
       "dynamic",
       { title: "Dynamic" },
@@ -2283,15 +2386,15 @@ describe("approved browser execution", () => {
     });
     const f = fixture({ contributor });
     const live = await f.runtime.prepare(
-      plan("a", [
+      plan(
+        "a",
         unit("contributor", "contributor", [
           { name: "additions", contract: additions.ref },
         ]),
-      ]),
+      ),
     );
     const publication = await f.runtime.publish(
       live.identity,
-      "contributor",
       additions,
       "dynamic",
       { title: "Dynamic" },
@@ -2410,16 +2513,16 @@ async function closedHandles() {
     remote: unavailable,
   });
   const execution = await runtime.prepare(
-    plan("retention", [
+    plan(
+      "retention",
       unit("retention", "retention", [
         { name: "payload", contract: point.ref },
         { name: "changes", contract: event.ref },
       ]),
-    ]),
+    ),
   );
   const publication = await runtime.publish(
     execution.identity,
-    "retention",
     point,
     "dynamic",
     { title: "dynamic" },
@@ -2511,7 +2614,7 @@ it.each(["disconnect", "reconnect", "fence"])(
         },
       ],
     );
-    const preparing = runtime.prepare(plan("scope", [item]));
+    const preparing = runtime.prepare(plan("scope", item));
     await entered.promise;
     if (mode === "fence") runtime.fence("scope", "1");
     else {
@@ -2543,14 +2646,15 @@ it("represents optional prototype-named slots as own absent properties", async (
     }),
   });
   await f.runtime.prepare(
-    plan("scope", [
+    plan(
+      "scope",
       unit(
         "u",
         "sink",
         [],
         names.map((slot) => ({ slot, contract: files.ref, kind: "absent" })),
       ),
-    ]),
+    ),
   );
   await f.runtime.close();
 });
@@ -2576,9 +2680,10 @@ it("returns each confirmed refusal's reservation without closing the execution",
     },
   });
   const { identity } = await runtime.prepare(
-    plan("scope", [
+    plan(
+      "scope",
       unit("u", "sink", [{ name: "point", contract: additions.ref }]),
-    ]),
+    ),
   );
   const refusal = new FrameError("capacity", "confirmed refusal");
   vi.mocked(f.control.acquire).mockRejectedValue(refusal);
@@ -2596,7 +2701,6 @@ it("returns each confirmed refusal's reservation without closing the execution",
     await expect(
       runtime.publish(
         identity,
-        "u",
         additions,
         "item",
         { title: "x" },
@@ -2609,7 +2713,6 @@ it("returns each confirmed refusal's reservation without closing the execution",
     (
       await runtime.publish(
         identity,
-        "u",
         additions,
         "item",
         { title: "x" },
@@ -2620,7 +2723,6 @@ it("returns each confirmed refusal's reservation without closing the execution",
   vi.mocked(f.control.publish).mockResolvedValue({ decision: "accepted" });
   const unknown = await runtime.publish(
     identity,
-    "u",
     additions,
     "item",
     { title: "x" },
@@ -2645,11 +2747,12 @@ it.each([null, undefined])(
         exports: { additions },
         setup: () => ({ additions: contribution({ title: "base" }, value) }),
       });
-    const approved = plan("a", [
+    const approved = plan(
+      "a",
       unit("contributor", "contributor", [
         { name: "additions", contract: additions.ref },
       ]),
-    ]);
+    );
     const incomplete = fixture({
       contributor: makeUnit(missing as unknown as { value: string }),
     });
@@ -2664,7 +2767,6 @@ it.each([null, undefined])(
     await expect(
       f.runtime.publish(
         approved.execution,
-        "contributor",
         additions,
         "dynamic",
         { title: "dynamic" },
@@ -2674,7 +2776,6 @@ it.each([null, undefined])(
     expect(f.control.publish).not.toHaveBeenCalled();
     const publication = await f.runtime.publish(
       approved.execution,
-      "contributor",
       additions,
       "dynamic",
       { title: "dynamic" },
@@ -2695,15 +2796,15 @@ it("retains publication identity and retries the same withdrawal after refusal o
     }),
   });
   const f = fixture({ contributor });
-  const approved = plan("a", [
+  const approved = plan(
+    "a",
     unit("contributor", "contributor", [
       { name: "additions", contract: additions.ref },
     ]),
-  ]);
+  );
   await f.runtime.prepare(approved);
   const publication = await f.runtime.publish(
     approved.execution,
-    "contributor",
     additions,
     "dynamic",
     { title: "dynamic" },
@@ -2765,16 +2866,16 @@ it.each(["rejected", "unknown"] as const)(
       }),
     });
     const f = fixture({ contributor });
-    const approved = plan("withdraw-observation", [
+    const approved = plan(
+      "withdraw-observation",
       unit("contributor", "contributor", [
         { name: "additions", contract: additions.ref },
       ]),
-    ]);
+    );
     await f.runtime.prepare(approved);
     vi.mocked(f.control.publish).mockResolvedValueOnce({ decision: "unknown" });
     const publication = await f.runtime.publish(
       approved.execution,
-      "contributor",
       additions,
       "dynamic",
       { title: "dynamic" },
@@ -2807,16 +2908,16 @@ it.each(["accepted", "unknown"] as const)(
       }),
     });
     const f = fixture({ contributor });
-    const approved = plan("a", [
+    const approved = plan(
+      "a",
       unit("contributor", "contributor", [
         { name: "additions", contract: additions.ref },
       ]),
-    ]);
+    );
     await f.runtime.prepare(approved);
     vi.mocked(f.control.publish).mockResolvedValueOnce({ decision: "unknown" });
     const publication = await f.runtime.publish(
       approved.execution,
-      "contributor",
       additions,
       "dynamic",
       { title: "dynamic" },
@@ -2856,9 +2957,10 @@ it.each(["accepted", "unknown"] as const)(
 it("seals new Use intervals on channel loss while retaining admitted work through revalidation", async () => {
   const f = fixture({ reader });
   await f.runtime.prepare(
-    plan("use-admission", [
+    plan(
+      "use-admission",
       unit("reader", "reader", [{ name: "files", contract: files.ref }]),
-    ]),
+    ),
   );
   const use = await f.runtime.accept(f.grant("use-admission"));
   const reference = use.objects[0]!;
@@ -2910,9 +3012,10 @@ it("seals new Use intervals on channel loss while retaining admitted work throug
 it("redelivers original proof on a replacement channel before the retired send settles", async () => {
   const f = fixture({ reader });
   const execution = await f.runtime.prepare(
-    plan("proof-generation", [
+    plan(
+      "proof-generation",
       unit("reader", "reader", [{ name: "files", contract: files.ref }]),
-    ]),
+    ),
   );
   await execution.close();
   const original = f.runtime.pendingProofs[0]!;
@@ -2955,9 +3058,10 @@ it("redelivers original proof on a replacement channel before the retired send s
 it("cancels only a Runtime close observer while immutable proof delivery remains owned", async () => {
   const f = fixture({ reader });
   await f.runtime.prepare(
-    plan("close-observation", [
+    plan(
+      "close-observation",
       unit("reader", "reader", [{ name: "files", contract: files.ref }]),
-    ]),
+    ),
   );
   const started = Promise.withResolvers<CloseProof>();
   const reply =
@@ -2993,9 +3097,10 @@ it("cancels only a Runtime close observer while immutable proof delivery remains
 it("completes current proof delivery when a retired channel confirms first", async () => {
   const f = fixture({ reader });
   const execution = await f.runtime.prepare(
-    plan("first-ack", [
+    plan(
+      "first-ack",
       unit("reader", "reader", [{ name: "files", contract: files.ref }]),
-    ]),
+    ),
   );
   await execution.close();
   const proof = f.runtime.pendingProofs[0]!;

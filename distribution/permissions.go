@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
 
 	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/internal/localfile"
@@ -102,20 +101,4 @@ func sealEntry(root *os.Root, name string, expected fs.FileInfo, mode fs.FileMod
 		return errors.Join(ErrIntegrity, err, file.Close())
 	}
 	return errors.Join(sealMode(root, name, file, mode), file.Close())
-}
-
-func removeSealed(directory string) error {
-	if _, err := os.Lstat(directory); errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	err := filepath.WalkDir(directory, func(name string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			return os.Chmod(name, privateDirectoryMode)
-		}
-		return nil
-	})
-	return errors.Join(err, os.RemoveAll(directory))
 }

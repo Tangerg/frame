@@ -614,3 +614,21 @@ func TestProductAdmissionReadsCapturedContentBeforePublication(t *testing.T) {
 		t.Fatalf("refusal disturbed original holder: %q, %v", content, err)
 	}
 }
+
+// removeSealed lets tests delete a tree whose directories the Store sealed
+// read-only.
+func removeSealed(directory string) error {
+	if _, err := os.Lstat(directory); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	err := filepath.WalkDir(directory, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return os.Chmod(name, privateDirectoryMode)
+		}
+		return nil
+	})
+	return errors.Join(err, os.RemoveAll(directory))
+}

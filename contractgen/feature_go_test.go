@@ -49,7 +49,7 @@ func TestGoStringEnumsOnlyPublishAdmittedStringLiterals(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			projection, err := feature.goProjection(featureGoOptions{Package: "consumer"})
+			projection, err := feature.goProjection(GoOutput{Package: "consumer"})
 			if err != nil {
 				t.Fatal(err)
 			}

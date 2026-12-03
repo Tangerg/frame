@@ -170,7 +170,7 @@ func TestFeatureGoProjectionPreservesTypedFramesAndIntegerBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	generated, err := artifacts.goProjection(featureGoOptions{Package: "consumer", Prefix: "Example"})
+	generated, err := artifacts.goProjection(GoOutput{Package: "consumer", Prefix: "Example"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestFeatureGoProjectionPreservesTypedFramesAndIntegerBounds(t *testing.T) {
 		}
 		return true
 	})
-	scoped, err := artifacts.goProjection(featureGoOptions{Package: "consumer"})
+	scoped, err := artifacts.goProjection(GoOutput{Package: "consumer"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestFeatureGoProjectionPreservesTypedFramesAndIntegerBounds(t *testing.T) {
 			t.Fatalf("package-scoped projection lost %s", required)
 		}
 	}
-	for _, output := range []featureGoOptions{{Package: "consumer; bad", Prefix: "Example"}, {Package: "consumer", Prefix: "lowercase"}} {
+	for _, output := range []GoOutput{{Package: "consumer; bad", Prefix: "Example"}, {Package: "consumer", Prefix: "lowercase"}} {
 		if _, err := artifacts.goProjection(output); err == nil {
 			t.Fatal("invalid Go output configuration accepted")
 		}

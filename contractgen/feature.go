@@ -575,18 +575,6 @@ func (s definitionScope) children(raw jsontext.Value, children framevalue.Schema
 	}
 }
 
-func (f *featureArtifacts) schemaJSON() ([]byte, error) {
-	return encodeFeature(struct {
-		Schema string                    `json:"$schema"`
-		Defs   map[string]jsontext.Value `json:"$defs"`
-	}{framevalue.SchemaDialect, f.definitions})
-}
-
-func (f *featureArtifacts) methodsJSON() ([]byte, error) { return encodeFeature(f.methods) }
-func (f *featureArtifacts) capabilityJSON() ([]byte, error) {
-	return encodeFeature(f.publication.Descriptor.Bytes())
-}
-
 func (f *featureArtifacts) reference() string {
 	var reference strings.Builder
 	reference.WriteString("# Feature operations\n\nGenerated from the feature's Go-owned method contracts.\n\n| Method | Kind | Target | Description |\n| --- | --- | --- | --- |\n")
@@ -599,12 +587,4 @@ func (f *featureArtifacts) reference() string {
 	}
 	fmt.Fprintf(&reference, "\nCapability `%s` exposes the declared methods. The published contract digest is `%s`.\n\n`capability.generated.json` preserves the published descriptor. `schema.json` and the method references are presentation projections.\n", f.publication.Service.Reference(), f.publication.Identity.Digest())
 	return reference.String()
-}
-
-func encodeFeature(value any) ([]byte, error) {
-	data, err := json.Marshal(value, jsontext.WithIndent("  "), json.Deterministic(true))
-	if err != nil {
-		return nil, err
-	}
-	return append(data, '\n'), nil
 }

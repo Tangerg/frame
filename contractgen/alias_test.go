@@ -9,15 +9,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Tangerg/frame"
 	framevalue "github.com/Tangerg/frame/value"
 )
 
 func TestGeneratedAliasChainsHaveOneDeterministicOwner(t *testing.T) {
-	method := frame.MethodDescriptor{
-		Name: "read", Kind: frame.Query, Description: "Read an aliased value.",
-		Input: []byte(`{"type":"boolean"}`),
-		Output: []byte(`{
+	const schema = `{
 			"$defs":{
 				"example.Public":{"$ref":"#/$defs/example.first"},
 				"example.first":{"$ref":"#/$defs/example.second"},
@@ -33,49 +29,41 @@ func TestGeneratedAliasChainsHaveOneDeterministicOwner(t *testing.T) {
 			},
 			"required":["head","middle","tail"],
 			"additionalProperties":false
-		}`),
-	}
-	data, err := featureDescriptor(method)
-	if err != nil {
-		t.Fatal(err)
-	}
-	contract, err := frame.ParseCapability(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var typescript string
-	var goSource, schema []byte
-	for iteration := range 24 {
-		feature, err := buildFeature(data, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(feature.definitions) != 3 || string(feature.definitions["Public"]) != `{"type":"string"}` {
-			t.Fatalf("aliases acquired competing representations: %v", feature.definitions)
-		}
-		if feature.publication.Identity != contract.Identity() {
-			t.Fatal("projection changed the published capability identity")
-		}
-		generatedGo, err := feature.goProjection(featureGoOptions{Package: "consumer"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		generatedSchema, err := feature.schemaJSON()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if iteration == 0 {
-			typescript, goSource, schema = feature.renderTypeScript(), generatedGo, generatedSchema
-			continue
-		}
-		if typescript != feature.renderTypeScript() || !bytes.Equal(goSource, generatedGo) || !bytes.Equal(schema, generatedSchema) {
-			t.Fatal("one descriptor generated different projection namespaces")
-		}
-	}
+		}`
 	directory := t.TempDir()
+	read := func(name string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(directory, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	original := make(map[string][]byte)
+	for iteration := range 24 {
+		generateConsumer(t, directory, []projectionSample{{name: "read", schema: schema}})
+		for _, name := range []string{"schema/schema.json", "methods.generated.ts", "types.go"} {
+			data := read(name)
+			if iteration == 0 {
+				original[name] = data
+			} else if !bytes.Equal(data, original[name]) {
+				t.Fatalf("%s changed on repeated generation", name)
+			}
+		}
+	}
+	var bundle struct {
+		Defs map[string]jsontext.Value `json:"$defs"`
+	}
+	if err := json.Unmarshal(original["schema/schema.json"], &bundle); err != nil {
+		t.Fatal(err)
+	}
+	if len(bundle.Defs) != 3 || !sameJSON(bundle.Defs["Public"], []byte(`{"type":"string"}`)) {
+		t.Fatalf("unexpected alias definitions: %v", bundle.Defs)
+	}
+	if !sameJSON(read("capability.json"), read("schema/capability.generated.json")) {
+		t.Fatal("projection changed the published descriptor")
+	}
 	for name, data := range map[string][]byte{
-		"types.go":             goSource,
-		"methods.generated.ts": []byte(typescript),
 		"consumer_test.go": []byte(`package consumer
 const text Public = "kept"
 var _ = ReadOutput{Head:text, Middle:text, Tail:text}

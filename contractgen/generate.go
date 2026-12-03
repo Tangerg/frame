@@ -4,6 +4,8 @@
 package contractgen
 
 import (
+	"encoding/json/jsontext"
+	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -76,14 +78,6 @@ func Generate(config GenerateConfig) error {
 			return fmt.Errorf("%w: Go projection path is required", ErrInvalid)
 		}
 	}
-	var outputs []artifact
-	appendOutput := func(path string, body []byte, err error) error {
-		if err != nil {
-			return err
-		}
-		outputs = append(outputs, artifact{path, body})
-		return nil
-	}
 	input, file, err := readDescriptor(config.Source)
 	if err != nil {
 		return err
@@ -92,19 +86,25 @@ func Generate(config GenerateConfig) error {
 	if err != nil {
 		return err
 	}
+	var outputs []artifact
 	if config.ArtifactDirectory != "" {
-		for _, output := range []struct {
-			name   string
-			encode func() ([]byte, error)
+		schema := struct {
+			Schema string                    `json:"$schema"`
+			Defs   map[string]jsontext.Value `json:"$defs"`
+		}{framevalue.SchemaDialect, feature.definitions}
+		for _, document := range []struct {
+			name  string
+			value any
 		}{
-			{schemaFile, feature.schemaJSON},
-			{methodsFile, feature.methodsJSON},
-			{capabilityFile, feature.capabilityJSON},
+			{schemaFile, schema},
+			{methodsFile, feature.methods},
+			{capabilityFile, feature.publication.Descriptor.Bytes()},
 		} {
-			body, err := output.encode()
-			if err := appendOutput(filepath.Join(config.ArtifactDirectory, output.name), body, err); err != nil {
+			body, err := json.Marshal(document.value, jsontext.WithIndent("  "), json.Deterministic(true))
+			if err != nil {
 				return err
 			}
+			outputs = append(outputs, artifact{filepath.Join(config.ArtifactDirectory, document.name), append(body, '\n')})
 		}
 		outputs = append(outputs, artifact{filepath.Join(config.ArtifactDirectory, referenceFile), []byte(feature.reference())})
 	}
@@ -112,10 +112,11 @@ func Generate(config GenerateConfig) error {
 		outputs = append(outputs, artifact{filepath.Join(config.TypeScriptDirectory, typeScriptFile), []byte(feature.renderTypeScript())})
 	}
 	for _, output := range config.Go {
-		body, err := feature.goProjection(featureGoOptions{Package: output.Package, Prefix: output.Prefix})
-		if err := appendOutput(output.Path, body, err); err != nil {
+		body, err := feature.goProjection(output)
+		if err != nil {
 			return err
 		}
+		outputs = append(outputs, artifact{output.Path, body})
 	}
 	return publishArtifacts(config.Source, file, outputs)
 }

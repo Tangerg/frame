@@ -16,8 +16,6 @@ import (
 	framevalue "github.com/Tangerg/frame/value"
 )
 
-type featureGoOptions struct{ Package, Prefix string }
-
 const goValueImport = "framevalue"
 
 // goValuePackage is the import path of the value package generated code uses;
@@ -40,7 +38,7 @@ type featureGo struct {
 
 // Go types are projections of the same admitted schemas as TS. Constraints stay
 // in the canonical descriptor; callers validate it before decoding typed output.
-func (f *featureArtifacts) goProjection(output featureGoOptions) ([]byte, error) {
+func (f *featureArtifacts) goProjection(output GoOutput) ([]byte, error) {
 	if output.Package == "_" || !token.IsIdentifier(output.Package) {
 		return nil, fmt.Errorf("%w: Go package must be a non-blank identifier", ErrInvalid)
 	}

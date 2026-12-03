@@ -58,7 +58,7 @@ func TestExpandedRootKeepsAddressedSubschemas(t *testing.T) {
 			t.Fatalf("relocating the root changed the predicate for %s", wire)
 		}
 	}
-	goSource, err := feature.goProjection(featureGoOptions{Package: "consumer"})
+	goSource, err := feature.goProjection(GoOutput{Package: "consumer"})
 	if err != nil {
 		t.Fatal(err)
 	}

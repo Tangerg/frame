@@ -1,4 +1,11 @@
-import type { CloseOutcome, ConverterUpdateView } from "./api.generated.ts";
+import type {
+  CloseOutcome,
+  ConverterReadiness,
+  ConverterUpdateView,
+  Execution,
+  Instance,
+  Use,
+} from "./api.generated.ts";
 
 function closeDetails(subject: string, close: CloseOutcome): string[] {
   const status = close.released
@@ -12,7 +19,7 @@ function closeDetails(subject: string, close: CloseOutcome): string[] {
   return details;
 }
 
-export function converterUpdateDetails(update: ConverterUpdateView): string[] {
+function dependencyDetails(update: ConverterUpdateView): string[] {
   const diagnostics = update.diagnostics;
   const details = [
     `Observed at ${update.observedAt}`,
@@ -48,67 +55,82 @@ export function converterUpdateDetails(update: ConverterUpdateView): string[] {
       `Binding refused for ${consumer.installationId}/${consumer.unitId} · slot ${slot.slot}`,
     );
   }
-  for (const instance of diagnostics.instances ?? []) {
+  return details;
+}
+
+function instanceDetails(instance: Instance): string[] {
+  const details = [
+    `Instance ${instance.id} · ${instance.source.installationId}/${instance.source.unitId} · ${instance.state}`,
+  ];
+  if (instance.consumerInstances?.length)
     details.push(
-      `Instance ${instance.id} · ${instance.source.installationId}/${instance.source.unitId} · ${instance.state}`,
+      `Consumers holding ${instance.id} · ${instance.consumerInstances.join(", ")}`,
     );
-    if (instance.consumerInstances?.length)
-      details.push(
-        `Consumers holding ${instance.id} · ${instance.consumerInstances.join(", ")}`,
-      );
-    if (instance.uses?.length)
-      details.push(`Uses holding ${instance.id} · ${instance.uses.join(", ")}`);
-    if (instance.close)
-      details.push(...closeDetails(`Instance ${instance.id}`, instance.close));
-    if (instance.failure) details.push(instance.failure);
-  }
-  for (const instance of update.originalInstances ?? [])
+  if (instance.uses?.length)
+    details.push(`Uses holding ${instance.id} · ${instance.uses.join(", ")}`);
+  if (instance.close)
+    details.push(...closeDetails(`Instance ${instance.id}`, instance.close));
+  if (instance.failure) details.push(instance.failure);
+  return details;
+}
+
+function executionDetails(execution: Execution): string[] {
+  return [
+    `Execution ${execution.id} · SQLite ${execution.state}`,
+    ...(execution.recordedProofs ?? []).map(
+      (proof) => `Recorded ${proof.scope} proof ${proof.id}`,
+    ),
+    execution.exit
+      ? `Execution exit ${execution.exit.id} · ${execution.exit.kind}`
+      : `Execution ${execution.id} · awaiting exit confirmation`,
+  ];
+}
+
+function useDetails(use: Use): string[] {
+  const subject = `Use ${use.id}`;
+  const details: string[] = [];
+  if (use.host?.close) details.push(...closeDetails(subject, use.host.close));
+  else if (use.host) details.push(`${subject} · held by Host`);
+  if (use.host?.settlementError)
+    details.push(`${subject} · settlement error · ${use.host.settlementError}`);
+  const protection = use.protection;
+  if (!protection) return details;
+  if (protection.hostRelease)
     details.push(
+      `${subject} · settlement recorded for Host close ${protection.hostRelease.closeId}`,
+    );
+  else if (protection.realmExit)
+    details.push(
+      `${subject} · settlement recorded for Realm exit ${protection.realmExit.id}`,
+    );
+  else details.push(`${subject} · durable settlement pending`);
+  return details;
+}
+
+function readinessDetails(readiness: ConverterReadiness): string[] {
+  return [
+    `Readiness confirmed by conversion of ${readiness.source.path} · ${readiness.title || "Untitled"}`,
+    ...readiness.diagnostics.map((issue) => `${issue.rule} · ${issue.message}`),
+  ];
+}
+
+export function converterUpdateDetails(update: ConverterUpdateView): string[] {
+  const diagnostics = update.diagnostics;
+  return [
+    ...dependencyDetails(update),
+    ...(diagnostics.instances ?? []).flatMap(instanceDetails),
+    ...(update.originalInstances ?? []).map((instance) =>
       update.retiredInstances?.includes(instance)
         ? `Retired original instance ${instance}`
         : `Awaiting retirement of original instance ${instance}`,
-    );
-  for (const execution of diagnostics.executions ?? []) {
-    details.push(`Execution ${execution.id} · SQLite ${execution.state}`);
-    for (const proof of execution.recordedProofs ?? [])
-      details.push(`Recorded ${proof.scope} proof ${proof.id}`);
-    details.push(
-      execution.exit
-        ? `Execution exit ${execution.exit.id} · ${execution.exit.kind}`
-        : `Execution ${execution.id} · awaiting exit confirmation`,
-    );
-  }
-  for (const use of diagnostics.uses ?? []) {
-    const subject = `Use ${use.id}`;
-    if (use.host?.close) details.push(...closeDetails(subject, use.host.close));
-    else if (use.host) details.push(`${subject} · held by Host`);
-    if (use.host?.settlementError)
-      details.push(
-        `${subject} · settlement error · ${use.host.settlementError}`,
-      );
-    const protection = use.protection;
-    if (!protection) continue;
-    if (protection.hostRelease)
-      details.push(
-        `${subject} · settlement recorded for Host close ${protection.hostRelease.closeId}`,
-      );
-    else if (protection.realmExit)
-      details.push(
-        `${subject} · settlement recorded for Realm exit ${protection.realmExit.id}`,
-      );
-    else details.push(`${subject} · durable settlement pending`);
-  }
-  if (update.readiness) {
-    details.push(
-      `Readiness confirmed by conversion of ${update.readiness.source.path} · ${update.readiness.title || "Untitled"}`,
-    );
-    for (const issue of update.readiness.diagnostics)
-      details.push(`${issue.rule} · ${issue.message}`);
-  }
-  if (update.failure) details.push(update.failure);
-  for (const issue of diagnostics.errors ?? [])
-    details.push(
-      `Observation unavailable for ${issue.source} · ${issue.detail}`,
-    );
-  return details;
+    ),
+    ...(diagnostics.executions ?? []).flatMap(executionDetails),
+    ...(diagnostics.uses ?? []).flatMap(useDetails),
+    ...(update.readiness ? readinessDetails(update.readiness) : []),
+    ...(update.failure ? [update.failure] : []),
+    ...(diagnostics.errors ?? []).map(
+      (issue) =>
+        `Observation unavailable for ${issue.source} · ${issue.detail}`,
+    ),
+  ];
 }

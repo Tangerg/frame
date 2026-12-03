@@ -3,4 +3,3 @@
 **/generated/
 **/*.generated.*
 out/
-sdk/src/node/wire.json

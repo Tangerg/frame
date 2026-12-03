@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Source consumers can read the generated Node profiles in `sdk/src/node`
+  and the Python profiles in `python/frame/src/frame_sdk/profiles`.
+  `go generate ./scripts` writes both packages. A fresh checkout supports
+  `npm run typecheck -w @frame/sdk` immediately after installing dependencies.
+
 - **Breaking for child Use acquisition.** Call `Host.AcquireChild(ctx, parent, plan)`.
   For a unit root, build the plan with `Host.PlanUnit(ctx, parent.Realm(), unit, nil)`.
   The parent supplies the lifetime, scope, Realm and execution ID. A root

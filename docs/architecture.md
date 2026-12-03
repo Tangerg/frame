@@ -387,10 +387,8 @@ The profile admits only `date`, `time`, `date-time`, `uuid`, `json-pointer` and
 descriptor is admitted. `value.ProfileSchema` owns the dialect, keyword value
 shapes and schema-child topology, including whether an edge consumes instance
 depth. Go exports that declaration, the format inventory, resource budgets,
-regular-expression atom meanings and variable-width syntax into
-`contract-profile.generated.json`; the
-Node adapter consumes that projection while each runtime keeps its own mature
-predicate compiler. In particular, whitespace uses Go's
+regular-expression atom meanings and variable-width syntax directly to the
+Node and Python SDKs. Each runtime uses its own predicate compiler. In particular, whitespace uses Go's
 ASCII character set, a dot excludes LF, and the end anchor requires the end of
 the entire string. Fixed repetitions remain bounded by the profile. Both
 runtimes execute `value/testdata/schema-profile.json`, including Unicode,

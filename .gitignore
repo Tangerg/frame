@@ -10,5 +10,3 @@ __pycache__/
 /python/frame/build/
 .DS_Store
 .idea/
-/sdk/src/node/profile.generated.json
-/sdk/src/node/wire-profile.generated.json

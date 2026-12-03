@@ -70,8 +70,8 @@ func generate(root string) error {
 		body []byte
 	}{
 		{"sdk/src/protocol.generated.ts", types.Bytes()},
-		{"contract-profile.generated.json", append(encodedProfile, '\n')},
-		{"process/wire-profile.generated.json", append(encodedWire, '\n')},
+		{"sdk/src/node/profile.generated.json", append(encodedProfile, '\n')},
+		{"sdk/src/node/wire-profile.generated.json", append(encodedWire, '\n')},
 		{"python/frame/src/frame_sdk/profiles/contract-profile.generated.json", append(encodedProfile, '\n')},
 		{"python/frame/src/frame_sdk/profiles/wire-profile.generated.json", append(encodedWire, '\n')},
 		{"python/frame/src/frame_sdk/profiles/identity.generated.json", append(identity, '\n')},

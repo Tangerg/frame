@@ -859,6 +859,16 @@ envelope and compiles the captured members through the same implementation.
 Tests exercise the exact byte limit, one extra byte of prose, and two valid
 schemas whose combined method exceeds the limit.
 
+### A64. Capture and measure Python application values in the same traversal
+
+Every Python input, output and stream chunk was encoded to text, parsed back
+into a tree and measured again before schema evaluation. The bounded traversal
+now returns a detached value with the size used by its validator. Measurement
+alone visits containers without allocating a copy. Original numeric lexemes
+and the distinction between booleans and integers survive capture. Descriptor
+byte limits still use the actual JSON encoding. Incoming JSON text retains its
+own syntax, duplicate-member and raw-byte checks.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -1128,6 +1138,7 @@ owners or are projections of a shared source. The review closed A56–A61.
 | A61 | Complete | Reproduce cross-worktree lint contention and use the pinned linter’s native lock waiting. |
 | A62 | Complete | Remove per-schema validator-class construction and check independent patterns against the shared corpus. |
 | A63 | Complete | Enforce the aggregate Python method limit at the public constructor and reuse the capability's bounded capture. |
+| A64 | Complete | Eliminate application-value JSON round trips and reuse the measured snapshot for schema work limits. |
 
 ## Verification log
 

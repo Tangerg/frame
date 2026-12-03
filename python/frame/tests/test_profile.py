@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import unittest
 
-from frame_sdk import Capability, JSONNumber, Lifetime, Method, Schema, SchemaMismatch, digest_json, equal_json, parse_json, stringify_json
+from frame_sdk import Capability, JSONNumber, Lifetime, Method, Schema, SchemaMismatch, capture_json, digest_json, equal_json, parse_json, stringify_json
 from frame_sdk._profile import CONTRACT, WIRE, WIRE_PROFILE, exact_fields, wire_shape
 
 
@@ -89,6 +89,20 @@ class SharedProfileTests(unittest.TestCase):
         cycle.append(cycle)
         with self.assertRaises(ValueError):
             stringify_json(cycle)
+
+    def test_captured_values_detach_aliases_and_retain_numeric_spelling(self):
+        shared = [2, JSONNumber("1.00"), False]
+        source = {"first": shared, "second": shared}
+        for captured in (capture_json(source), Schema(True).admit(source)):
+            self.assertEqual(stringify_json(captured), stringify_json(source))
+            self.assertIs(type(captured["first"][0]), JSONNumber)
+            self.assertIsNot(captured["first"][1], shared[1])
+            captured["first"].clear()
+            self.assertEqual(stringify_json(captured["second"]), "[2,1.00,false]")
+            self.assertEqual(len(shared), 3)
+        shared.append(source)
+        with self.assertRaisesRegex(ValueError, "cyclic"):
+            capture_json(source)
 
     def test_wire_shapes_are_the_generated_owner_projection(self):
         self.assertEqual(digest_json({"wire": WIRE, "shapes": WIRE_PROFILE["shapes"]}), WIRE_PROFILE["protocol"])

@@ -9,7 +9,7 @@ from jsonschema import Draft202012Validator, ValidationError, validators
 
 from ._profile import CONTRACT, LIMITS
 from ._predicates import compile_pattern, valid_format
-from .json import JSONNumber, capture_json, digest_json, equal_json, measure
+from .json import JSONNumber, capture_json, capture_value, digest_json, equal_json, measure
 
 
 _APPLICATORS = {"$ref", "allOf", "anyOf", "oneOf", "not", "if", "then", "else",
@@ -156,8 +156,7 @@ class Schema:
         self._targets, self._patterns = targets, patterns
 
     def admit(self, value: object) -> object:
-        captured = capture_json(value)
-        size = measure(captured)
+        captured, size = capture_value(value)
         if self._unique and size.equality > LIMITS["maxEqualityWork"]:
             raise ValueError("schema equality work exceeds profile limit")
         if self._work[size.depth] * (size.nodes + size.keys) > LIMITS["maxValidationWork"]:

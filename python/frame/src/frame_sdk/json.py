@@ -51,12 +51,12 @@ class JSONSize:
     equality: int = 0
 
 
-def measure(value: object, *, descriptor: bool = False) -> JSONSize:
+def _walk(value: object, *, descriptor: bool, detach: bool) -> tuple[object, JSONSize]:
     size = JSONSize()
     path: set[int] = set()
     maximum = LIMITS["maxDescriptorNodes" if descriptor else "maxValueNodes"]
 
-    def visit(item: object, depth: int) -> None:
+    def visit(item: object, depth: int) -> object:
         size.nodes += 1
         size.depth = max(size.depth, depth)
         if depth > LIMITS["maxJSONDepth"] or size.nodes > maximum:
@@ -68,33 +68,50 @@ def measure(value: object, *, descriptor: bool = False) -> JSONSize:
             path.add(id(item))
             start = size.weight
             if type(item) is dict:
+                result = {} if detach else None
                 for key, child in item.items():
                     if type(key) is not str:
                         raise TypeError("JSON object keys must be strings")
                     size.keys += 1
                     size.weight += max(1, len(key.encode("utf-8", "strict")))
-                    visit(child, depth + 1)
+                    child = visit(child, depth + 1)
+                    if result is not None:
+                        result[key] = child
             else:
+                result = [] if detach else None
                 for child in item:
-                    visit(child, depth + 1)
+                    child = visit(child, depth + 1)
+                    if result is not None:
+                        result.append(child)
                 size.equality += max(0, len(item) - 1) * (size.weight - start)
             path.remove(id(item))
+            return result
         elif type(item) is str:
             size.weight += len(item.encode("utf-8", "strict"))
         elif type(item) is JSONNumber:
             size.weight += len(item.lexeme)
+            if detach:
+                return JSONNumber(item.lexeme)
         elif type(item) is int:
-            size.weight += len(JSONNumber(str(item)).lexeme)
+            item = JSONNumber(str(item))
+            size.weight += len(item.lexeme)
         elif item is not None and type(item) is not bool:
             raise TypeError("use JSONNumber for noninteger numbers; arbitrary Python objects are not JSON")
+        return item
 
-    visit(value, 1)
-    return size
+    return visit(value, 1), size
+
+
+def measure(value: object, *, descriptor: bool = False) -> JSONSize:
+    return _walk(value, descriptor=descriptor, detach=False)[1]
 
 
 def stringify_json(value: object, *, canonical: bool = False, descriptor: bool = False) -> str:
     measure(value, descriptor=descriptor)
+    return _encode_json(value, canonical=canonical, descriptor=descriptor)
 
+
+def _encode_json(value: object, *, canonical: bool, descriptor: bool) -> str:
     def encode(item: object) -> str:
         if item is None:
             return "null"
@@ -161,8 +178,15 @@ def parse_json(text: str | bytes, *, descriptor: bool = False) -> object:
     return result
 
 
+def capture_value(value: object, *, descriptor: bool = False) -> tuple[object, JSONSize]:
+    captured, size = _walk(value, descriptor=descriptor, detach=True)
+    if descriptor:
+        _encode_json(captured, canonical=False, descriptor=True)
+    return captured, size
+
+
 def capture_json(value: object, *, descriptor: bool = False) -> object:
-    return parse_json(stringify_json(value, descriptor=descriptor), descriptor=descriptor)
+    return capture_value(value, descriptor=descriptor)[0]
 
 
 def digest_json(value: object) -> str:

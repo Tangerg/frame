@@ -58,8 +58,7 @@ func main() {
 func run() error {
 	generate := flag.String("generate", "", "write the document contract projection without starting a Host")
 	state := flag.String("state", "", "empty, private state directory")
-	packagePath := flag.String("package", "", "generated author package declaration")
-	modulePath := flag.String("module", "", "built author ESM module")
+	packagePath := flag.String("package", "", "built Frame source package directory")
 	flag.Parse()
 	contracts, err := document.NewContracts()
 	if err != nil {
@@ -68,10 +67,10 @@ func run() error {
 	if *generate != "" {
 		return writeContracts(*generate, contracts)
 	}
-	if *state == "" || *packagePath == "" || *modulePath == "" {
-		return errors.New("authorhost: state, package and module are required")
+	if *state == "" || *packagePath == "" {
+		return errors.New("authorhost: state and package are required")
 	}
-	author, err := browserauthor.ReadArtifact(*packagePath, *modulePath)
+	author, err := browserauthor.ReadArtifact(context.Background(), *packagePath)
 	if err != nil {
 		return err
 	}
@@ -195,7 +194,7 @@ func writeContracts(path string, contracts document.Contracts) error {
 	if err := browser.WriteTypeScriptHTTP(&output, append(browserauthor.RealmOperations(), activityHTTP),
 		reflect.TypeFor[document.Document](), reflect.TypeFor[document.Converted](),
 		reflect.TypeFor[document.Diagnostic](), reflect.TypeFor[document.ConverterMetadata](),
-		reflect.TypeFor[document.ValidatorMetadata](), reflect.TypeFor[browserauthor.Declaration](),
+		reflect.TypeFor[document.ValidatorMetadata](),
 		reflect.TypeFor[browserauthor.SourceConfiguration](), reflect.TypeFor[browserauthor.Bootstrap](),
 	); err != nil {
 		return err

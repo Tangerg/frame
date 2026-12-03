@@ -14,7 +14,7 @@ npm run build
 GOWORK=off go install ./cmd/framedev
 work=$(mktemp -d)
 archive=$(npm pack ./sdk --silent --pack-destination "$work")
-node examples/authoring/development/project.mjs examples/authoring/image/src "$work/author"
+node examples/authoring/development/project.mjs examples/authoring/image "$work/author"
 cd "$work/author"
 npm install "$work/$archive"
 "$(go env GOPATH)/bin/framedev" -realm realm.mjs

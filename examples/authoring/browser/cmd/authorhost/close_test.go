@@ -20,15 +20,15 @@ import (
 func authorFixture(t *testing.T) browserauthor.Artifact {
 	t.Helper()
 	directory := t.TempDir()
-	declaration := filepath.Join(directory, "units.json")
+	declaration := filepath.Join(directory, "manifest.json")
 	module := filepath.Join(directory, "plugin.mjs")
-	if err := os.WriteFile(declaration, []byte(`{"units":[{"id":"view","imports":[],"exports":[]}]}`), 0600); err != nil {
+	if err := os.WriteFile(declaration, []byte(`{"package":"test","version":"dev","artifacts":[{"path":"plugin.mjs"}],"units":[{"id":"view","profile":"browser-js","module":{"entry":"plugin.mjs"}}]}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(module, []byte("export const units = [{id: 'view', imports: {}, exports: {}}];\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	artifact, err := browserauthor.ReadArtifact(declaration, module)
+	artifact, err := browserauthor.ReadArtifact(t.Context(), directory)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -19,8 +19,6 @@ import (
 
 const (
 	installationID   = framehost.InstallationID("author")
-	packageFile      = "units.json"
-	moduleFile       = "plugin.mjs"
 	clientFile       = "client.mjs"
 	clientPathPrefix = "/_development/clients/"
 )
@@ -35,8 +33,8 @@ func (c candidate) clientPath() string {
 	return clientPathPrefix + c.clientDigest.String() + ".mjs"
 }
 
-func captureCandidate(directory string) (candidate, error) {
-	artifact, err := browserauthor.ReadArtifact(filepath.Join(directory, packageFile), filepath.Join(directory, moduleFile))
+func captureCandidate(ctx context.Context, directory string) (candidate, error) {
+	artifact, err := browserauthor.ReadArtifact(ctx, directory)
 	if err != nil {
 		return candidate{}, err
 	}
@@ -105,7 +103,7 @@ func (b authorBuild) build(ctx context.Context) (_ candidate, returned error) {
 	if err := command.Run(); err != nil {
 		return candidate{}, fmt.Errorf("author build: %w", err)
 	}
-	return captureCandidate(output)
+	return captureCandidate(ctx, output)
 }
 
 // developmentState is the private directory a run owns. A temporary directory

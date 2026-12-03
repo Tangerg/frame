@@ -119,16 +119,18 @@ the TypeScript projection. The Host verifies each descriptor and admits the
 built candidate against these contracts. The candidate declares its own Units
 and does not register new contracts.
 
-The project's npm build accepts one output directory and writes `units.json`,
-`plugin.mjs` and `client.mjs` there. The bundled client exports
+The project's npm build accepts one output directory and writes `manifest.json`,
+`plugin.mjs` and `client.mjs` there. The manifest lists the bundled module as its only artifact
+and every Unit names that entry. `frame package --source <output> --out plugin.zip`
+produces the release reported by the development Host. The bundled client exports
 `openDevelopment(bootstrap, report)` and supplies `prepare`, `query` and
 `close`. `prepare` activates the domain Units and returns the result of the
 first real read. Both read methods return a JSON value in the `result` field.
 `close` joins the resources that client acquired. The project bootstrap provides
 the authenticated Realm, origin and development asset base.
 
-`node examples/authoring/development/project.mjs <author-src> <new-directory>`
-copies the supplied project's sources and the build and Realm tools. Both
+`node examples/authoring/development/project.mjs <author-project> <new-directory>`
+copies the project's package name, version and sources alongside the build and Realm tools. Both
 author projects import their connection and query lifecycle from the installed
 `@frame/sdk/browser/author` package.
 See the [independent image project](../image/README.md) for the install and run

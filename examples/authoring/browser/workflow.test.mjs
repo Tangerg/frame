@@ -20,14 +20,7 @@ test(
     const state = await mkdtemp(join(tmpdir(), "frame-public-author-"));
     const server = spawn(
       binary,
-      [
-        "-state",
-        state,
-        "-package",
-        join(directory, "dist/units.json"),
-        "-module",
-        join(directory, "dist/plugin.mjs"),
-      ],
+      ["-state", state, "-package", join(directory, "dist")],
       { stdio: ["ignore", "pipe", "pipe"] },
     );
     const exited = once(server, "exit");

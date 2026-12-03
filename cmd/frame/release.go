@@ -39,13 +39,9 @@ func runPackage(args []string, output io.Writer) error {
 	if *source == "" {
 		*source = filepath.Dir(*manifestPath)
 	}
-	data, err := localfile.ReadRegular(*manifestPath, distribution.DefaultLimits().MaxManifestBytes)
+	manifest, err := distribution.ReadSourceManifest(*manifestPath, distribution.DefaultLimits().MaxManifestBytes)
 	if err != nil {
 		return err
-	}
-	var manifest distribution.Manifest
-	if err = json.Unmarshal(data, &manifest, json.RejectUnknownMembers(true)); err != nil {
-		return errors.Join(frame.ErrInvalid, err)
 	}
 	temp, err := os.CreateTemp(filepath.Dir(*destination), ".frame-package-*")
 	if err != nil {

@@ -35,7 +35,7 @@ func TestDistributionCancellationPreservesCategoryAndCause(t *testing.T) {
 				{"directory import", func() error { _, err := store.ImportDirectory(ctx, source, nil); return err }},
 				{"cache inspection", func() error { _, err := store.Inspect(ctx, release.Digest); return err }},
 				{"archive emission", func() error {
-					contents := releaseContents{files: map[string]archiveFile{"entry": {mode: privateFileMode}}, limits: DefaultLimits()}
+					contents := Package{files: map[string]archiveFile{"entry": {mode: privateFileMode}}, limits: DefaultLimits()}
 					return contents.writeArchive(ctx, io.Discard)
 				}},
 			} {
@@ -103,7 +103,7 @@ func TestDistributionIOErrorsKeepCancellationWithoutReplacingCompletedResults(t 
 			ctx, cancel := context.WithCancelCause(t.Context())
 			defer cancel(nil)
 			output := &canceledWrite{cancel: cancel, cause: cause, result: result}
-			contents := releaseContents{files: map[string]archiveFile{"entry": {data: []byte("complete"), mode: privateFileMode}}, limits: DefaultLimits()}
+			contents := Package{files: map[string]archiveFile{"entry": {data: []byte("complete"), mode: privateFileMode}}, limits: DefaultLimits()}
 			err := contents.writeArchive(ctx, output)
 			if result == nil {
 				if err != nil || output.Len() == 0 {

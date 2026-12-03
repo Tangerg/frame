@@ -45,9 +45,9 @@ func candidateFixture(t *testing.T) (string, string, candidate) {
 		t.Fatal(err)
 	}
 	for name, data := range map[string]string{
-		packageFile: `{"units":[{"id":"converter","imports":[],"exports":[]}]}`,
-		moduleFile:  "export const units = [];\n",
-		clientFile:  "export const client = {};\n",
+		"manifest.json": `{"package":"test","version":"dev","artifacts":[{"path":"plugin.mjs"}],"units":[{"id":"converter","profile":"browser-js","module":{"entry":"plugin.mjs"}}]}`,
+		"plugin.mjs":    "export const units = [];\n",
+		clientFile:      "export const client = {};\n",
 	} {
 		if err := os.WriteFile(filepath.Join(directory, "dist", name), []byte(data), 0600); err != nil {
 			t.Fatal(err)
@@ -57,7 +57,7 @@ func candidateFixture(t *testing.T) (string, string, candidate) {
 	if err := os.WriteFile(npm, []byte("#!/bin/sh\nprintf 'built\\n'\ncp dist/* \"$6\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	captured, err := captureCandidate(filepath.Join(directory, "dist"))
+	captured, err := captureCandidate(t.Context(), filepath.Join(directory, "dist"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	gate := &buildOutputGate{entered: make(chan struct{}), release: make(chan struct{})}
 	release := sync.OnceFunc(func() { close(gate.release) })
 	t.Cleanup(release)
-	if err := os.WriteFile(filepath.Join(directory, "dist", moduleFile), []byte("export const units = [1];\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(directory, "dist", "plugin.mjs"), []byte("export const units = [1];\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	originalRealm := &realmProcess{readError: errors.New("unexpected retirement dispatch")}
@@ -174,7 +174,7 @@ func TestRealmServesCapturedModuleAndClientAfterBuildCleanup(t *testing.T) {
 	if remaining, err := os.ReadDir(build.state); err != nil || len(remaining) != 0 {
 		t.Fatalf("build changed ownership of its temporary output: %v, %v", remaining, err)
 	}
-	module := filepath.Join(directory, "dist", moduleFile)
+	module := filepath.Join(directory, "dist", "plugin.mjs")
 	original, err := os.ReadFile(module)
 	if err != nil {
 		t.Fatal(err)

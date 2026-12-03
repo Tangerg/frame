@@ -1,8 +1,14 @@
 package author
 
 import (
+	"bytes"
+	"context"
+	"fmt"
+	"path/filepath"
+
+	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/distribution"
 	"github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/value"
 )
 
@@ -11,51 +17,51 @@ const (
 	maxDeclarationBytes = 1 << 20
 )
 
-type Declaration struct {
-	Units []Unit `json:"units"`
-}
-
-type Unit struct {
-	ID      host.UnitID              `json:"id"`
-	Imports []host.ImportRequirement `json:"imports"`
-	Exports []host.ExportDeclaration `json:"exports"`
-}
-
 type Artifact struct {
 	plugin       host.Plugin
-	module       string
+	module       bytes.Reader
 	moduleDigest value.Digest
 }
 
 func (a Artifact) Release() value.Digest { return a.plugin.Revision() }
 func (a Artifact) Plugin() *host.Plugin  { return new(a.plugin) }
 
-func ReadArtifact(declarationPath, modulePath string) (Artifact, error) {
-	declaration, err := localfile.ReadRegular(declarationPath, maxDeclarationBytes)
+// ReadArtifact admits a self-contained browser bundle from a Frame source package.
+// The project client is the Host application and stays outside the plugin release.
+func ReadArtifact(ctx context.Context, directory string) (Artifact, error) {
+	manifest, err := distribution.ReadSourceManifest(filepath.Join(directory, distribution.ManifestName), maxDeclarationBytes)
 	if err != nil {
 		return Artifact{}, err
 	}
-	module, err := localfile.ReadRegular(modulePath, MaxModuleBytes)
+	if len(manifest.Artifacts) != 1 || manifest.Artifacts[0].Executable || len(manifest.Dependencies) != 0 {
+		return Artifact{}, fmt.Errorf("%w: author project requires one self-contained module", frame.ErrInvalid)
+	}
+	entry := manifest.Artifacts[0].Path
+	for _, unit := range manifest.Units {
+		if unit.Profile != host.BrowserJS || unit.Module == nil || unit.Module.Entry != entry || len(unit.Module.Imports) != 0 || len(unit.Resources) != 0 || len(unit.RequestedCapabilities) != 0 {
+			return Artifact{}, fmt.Errorf("%w: author unit %q requires a self-contained browser module", frame.ErrInvalid, unit.ID)
+		}
+	}
+	captured, err := distribution.Capture(ctx, directory, manifest, distribution.Limits{MaxManifestBytes: maxDeclarationBytes, MaxExpandedBytes: MaxModuleBytes + maxDeclarationBytes})
 	if err != nil {
 		return Artifact{}, err
 	}
-	var declared Declaration
-	if err := value.DecodeValue(declaration, &declared, "author declaration"); err != nil {
-		return Artifact{}, err
+	release := captured.Release()
+	artifact := release.Manifest.Artifacts[0]
+	if artifact.Size > MaxModuleBytes {
+		return Artifact{}, frame.ErrCapacity
 	}
-	units := make([]host.Unit, len(declared.Units))
-	for index, unit := range declared.Units {
-		units[index] = host.Unit{Declaration: host.UnitDeclaration{
-			ID: unit.ID, Profile: host.BrowserJS, Imports: host.DeclareImports(unit.Imports), Exports: unit.Exports,
-		}}
+	units := make([]host.Unit, len(release.Manifest.Units))
+	for i, unit := range release.Manifest.Units {
+		units[i] = host.Unit{Declaration: unit.Declaration()}
 	}
-	digest := value.NewDigester()
-	_, _ = digest.Write(declaration)
-	_, _ = digest.Write([]byte{0})
-	_, _ = digest.Write(module)
-	plugin, err := host.Define(host.Definition{Revision: digest.Digest(), Units: units})
+	plugin, err := host.Define(host.Definition{Revision: release.Digest, Units: units})
 	if err != nil {
 		return Artifact{}, err
 	}
-	return Artifact{plugin: *plugin, module: string(module), moduleDigest: value.Hash(module)}, nil
+	module, err := captured.Open(artifact.Path)
+	if err != nil {
+		return Artifact{}, err
+	}
+	return Artifact{plugin: *plugin, module: *module, moduleDigest: artifact.Digest}, nil
 }

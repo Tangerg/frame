@@ -2,7 +2,6 @@ package author
 
 import (
 	"context"
-	"io"
 	"net/http"
 
 	"github.com/Tangerg/frame/browser"
@@ -54,5 +53,5 @@ func (m ModuleSource) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/javascript")
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	_, _ = io.WriteString(w, artifact.module)
+	_, _ = artifact.module.WriteTo(w)
 }

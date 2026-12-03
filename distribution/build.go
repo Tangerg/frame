@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	json "encoding/json/v2"
 	"errors"
 	"io"
 	"io/fs"
@@ -13,45 +14,81 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/internal/localfile"
 )
 
-// Author sources remain mutable, so the inventory and deterministic archive
-// must derive from the same captured bytes.
-// Build returns the archived release, whose manifest records each artifact's
-// measured size and digest.
-func Build(ctx context.Context, source string, manifest Manifest, output io.Writer) (Release, error) {
+// ReadSourceManifest reads a build recipe. Capture measures the listed files,
+// so authors may omit artifact sizes and digests.
+func ReadSourceManifest(path string, maxBytes int64) (Manifest, error) {
+	data, err := localfile.ReadRegular(path, maxBytes)
+	if err != nil {
+		return Manifest{}, err
+	}
+	var manifest Manifest
+	if err := json.Unmarshal(data, &manifest, json.RejectUnknownMembers(true)); err != nil {
+		return Manifest{}, errors.Join(frame.ErrInvalid, err)
+	}
+	return manifest, nil
+}
+
+// Package holds the canonical release and the exact source bytes it describes.
+type Package struct {
+	release Release
+	files   map[string]archiveFile
+	total   int64
+	limits  Limits
+}
+
+func (p Package) Release() Release { return p.release.snapshot() }
+
+// Open returns an independent reader over a captured file, including manifest.json.
+func (p Package) Open(name string) (*bytes.Reader, error) {
+	file, ok := p.files[name]
+	if !ok {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+	}
+	return bytes.NewReader(file.data), nil
+}
+
+func Capture(ctx context.Context, source string, manifest Manifest, limits Limits) (Package, error) {
+	limits, err := limits.resolve()
+	if err != nil {
+		return Package{}, err
+	}
 	input, err := os.OpenRoot(source)
 	if err != nil {
-		return Release{}, err
+		return Package{}, err
 	}
 	defer input.Close()
-	limits := DefaultLimits()
 	manifest.Artifacts = slices.Clone(manifest.Artifacts)
-	contents := releaseContents{files: make(map[string]archiveFile, len(manifest.Artifacts)+1), limits: limits}
+	contents := Package{files: make(map[string]archiveFile), limits: limits}
 	if err := contents.readArtifacts(ctx, input, manifest.Artifacts); err != nil {
-		return Release{}, err
+		return Package{}, err
 	}
 	canonical, err := manifest.Canonical()
 	if err != nil {
-		return Release{}, err
-	}
-	release, err := releaseFromCanonicalManifest(canonical)
-	if err != nil {
-		return Release{}, err
+		return Package{}, err
 	}
 	if err := contents.addManifest(canonical.Bytes()); err != nil {
+		return Package{}, err
+	}
+	contents.release, err = releaseFromCanonicalManifest(canonical)
+	if err != nil {
+		return Package{}, err
+	}
+	return contents, nil
+}
+
+// Build emits a deterministic archive and returns the release it contains.
+func Build(ctx context.Context, source string, manifest Manifest, output io.Writer) (Release, error) {
+	contents, err := Capture(ctx, source, manifest, Limits{})
+	if err != nil {
 		return Release{}, err
 	}
 	if err := contents.writeArchive(ctx, output); err != nil {
 		return Release{}, err
 	}
-	return release, nil
-}
-
-type releaseContents struct {
-	files  map[string]archiveFile
-	total  int64
-	limits Limits
+	return contents.release, nil
 }
 
 type archiveFile struct {
@@ -59,7 +96,7 @@ type archiveFile struct {
 	mode fs.FileMode
 }
 
-func (c *releaseContents) readArtifacts(ctx context.Context, input *os.Root, artifacts []Artifact) error {
+func (c *Package) readArtifacts(ctx context.Context, input *os.Root, artifacts []Artifact) error {
 	paths := reservedMetadataPaths()
 	if len(artifacts)+len(paths) > c.limits.MaxEntries {
 		return frame.ErrCapacity
@@ -81,7 +118,7 @@ func (c *releaseContents) readArtifacts(ctx context.Context, input *os.Root, art
 	return nil
 }
 
-func (c *releaseContents) addManifest(data []byte) error {
+func (c *Package) addManifest(data []byte) error {
 	size := int64(len(data))
 	if size > c.limits.MaxManifestBytes || size > c.limits.MaxExpandedBytes-c.total {
 		return frame.ErrCapacity
@@ -95,7 +132,7 @@ func (c *releaseContents) addManifest(data []byte) error {
 // so equal contents always produce equal archive bytes.
 var zipEpoch = time.Date(1980, time.January, 1, 0, 0, 0, 0, time.UTC)
 
-func (c *releaseContents) writeArchive(ctx context.Context, output io.Writer) (err error) {
+func (c *Package) writeArchive(ctx context.Context, output io.Writer) (err error) {
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, frame.ContextError(ctx))

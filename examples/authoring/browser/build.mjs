@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { join, resolve } from "node:path";
 import { build } from "vite";
@@ -31,9 +31,17 @@ for (const [entry, file] of [
   });
 }
 const { units } = await import(pathToFileURL(join(output, "plugin.mjs")).href);
-const declaration = {
+const { name, version } = JSON.parse(
+  await readFile(join(directory, "package.json"), "utf8"),
+);
+const manifest = {
+  package: name,
+  version,
+  artifacts: [{ path: "plugin.mjs" }],
   units: units.map((unit) => ({
     id: unit.id,
+    profile: "browser-js",
+    module: { entry: "plugin.mjs" },
     imports: Object.entries(unit.imports).map(([slot, contract]) => ({
       slot,
       contract: "contract" in contract ? contract.contract.ref : contract.ref,
@@ -46,6 +54,6 @@ const declaration = {
   })),
 };
 await writeFile(
-  join(output, "units.json"),
-  JSON.stringify(declaration, null, 2) + "\n",
+  join(output, "manifest.json"),
+  JSON.stringify(manifest, null, 2) + "\n",
 );

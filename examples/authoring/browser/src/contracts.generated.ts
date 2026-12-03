@@ -33,17 +33,6 @@ function wireObject(
   );
 }
 
-function wireArray(
-  value: unknown,
-  matches: (item: unknown) => boolean,
-): value is readonly unknown[] {
-  if (!Array.isArray(value)) return false;
-  for (let index = 0; index < value.length; index++) {
-    if (!Object.hasOwn(value, index) || !matches(value[index])) return false;
-  }
-  return true;
-}
-
 const wireDigest = new RegExp("^[0-9a-f]{64}$");
 
 function matchesWireActivationRequest(
@@ -87,36 +76,6 @@ function matchesWireBootstrap(value: unknown): value is Bootstrap {
     typeof value["origin"] === "string" &&
     Object.hasOwn(value, "credentials") &&
     matchesWireCredentials(value["credentials"])
-  );
-}
-
-function matchesWireContractKind(value: unknown): value is ContractKind {
-  return (
-    typeof value === "string" &&
-    ContractKindValues.includes(value as ContractKind)
-  );
-}
-
-function matchesWireContractMode(value: unknown): value is ContractMode {
-  return (
-    typeof value === "string" &&
-    ContractModeValues.includes(value as ContractMode)
-  );
-}
-
-function matchesWireContractRef(value: unknown): value is ContractRef {
-  return (
-    wireObject(value, ["name", "version", "digest", "kind", "mode"]) &&
-    Object.hasOwn(value, "name") &&
-    typeof value["name"] === "string" &&
-    Object.hasOwn(value, "version") &&
-    typeof value["version"] === "string" &&
-    Object.hasOwn(value, "digest") &&
-    matchesWireDigest(value["digest"]) &&
-    Object.hasOwn(value, "kind") &&
-    matchesWireContractKind(value["kind"]) &&
-    Object.hasOwn(value, "mode") &&
-    matchesWireContractMode(value["mode"])
   );
 }
 
@@ -170,14 +129,6 @@ function matchesWireCredentials(value: unknown): value is Credentials {
   );
 }
 
-function matchesWireDeclaration(value: unknown): value is Declaration {
-  return (
-    wireObject(value, ["units"]) &&
-    Object.hasOwn(value, "units") &&
-    wireArray(value["units"], (item: unknown) => matchesWireUnit(item))
-  );
-}
-
 function matchesWireDiagnostic(value: unknown): value is Diagnostic {
   return (
     wireObject(value, ["rule", "message"]) &&
@@ -222,32 +173,6 @@ function matchesWireExecution(value: unknown): value is Execution {
   );
 }
 
-function matchesWireExportDeclaration(
-  value: unknown,
-): value is ExportDeclaration {
-  return (
-    wireObject(value, ["name", "contract"]) &&
-    Object.hasOwn(value, "name") &&
-    typeof value["name"] === "string" &&
-    Object.hasOwn(value, "contract") &&
-    matchesWireContractRef(value["contract"])
-  );
-}
-
-function matchesWireImportRequirement(
-  value: unknown,
-): value is ImportRequirement {
-  return (
-    wireObject(value, ["slot", "contract", "optional"]) &&
-    Object.hasOwn(value, "slot") &&
-    typeof value["slot"] === "string" &&
-    Object.hasOwn(value, "contract") &&
-    matchesWireContractRef(value["contract"]) &&
-    Object.hasOwn(value, "optional") &&
-    typeof value["optional"] === "boolean"
-  );
-}
-
 function matchesWireRealm(value: unknown): value is Realm {
   return (
     wireObject(value, ["id", "epoch"]) &&
@@ -265,22 +190,6 @@ function matchesWireSourceConfiguration(
     wireObject(value, ["assetBase"]) &&
     Object.hasOwn(value, "assetBase") &&
     typeof value["assetBase"] === "string"
-  );
-}
-
-function matchesWireUnit(value: unknown): value is Unit {
-  return (
-    wireObject(value, ["id", "imports", "exports"]) &&
-    Object.hasOwn(value, "id") &&
-    matchesWireUnitID(value["id"]) &&
-    Object.hasOwn(value, "imports") &&
-    wireArray(value["imports"], (item: unknown) =>
-      matchesWireImportRequirement(item),
-    ) &&
-    Object.hasOwn(value, "exports") &&
-    wireArray(value["exports"], (item: unknown) =>
-      matchesWireExportDeclaration(item),
-    )
   );
 }
 
@@ -381,23 +290,16 @@ export interface WireValues {
   readonly ActivityView: ActivityView;
   readonly Authority: Authority;
   readonly Bootstrap: Bootstrap;
-  readonly ContractKind: ContractKind;
-  readonly ContractMode: ContractMode;
-  readonly ContractRef: ContractRef;
   readonly Converted: Converted;
   readonly ConverterMetadata: ConverterMetadata;
   readonly Credentials: Credentials;
-  readonly Declaration: Declaration;
   readonly Diagnostic: Diagnostic;
   readonly Digest: Digest;
   readonly Document: Document;
   readonly DocumentRef: DocumentRef;
   readonly Execution: Execution;
-  readonly ExportDeclaration: ExportDeclaration;
-  readonly ImportRequirement: ImportRequirement;
   readonly Realm: Realm;
   readonly SourceConfiguration: SourceConfiguration;
-  readonly Unit: Unit;
   readonly UnitID: UnitID;
   readonly ValidatorMetadata: ValidatorMetadata;
 }
@@ -407,23 +309,16 @@ const wireValues = {
   ["ActivityView"]: matchesWireActivityView,
   ["Authority"]: matchesWireAuthority,
   ["Bootstrap"]: matchesWireBootstrap,
-  ["ContractKind"]: matchesWireContractKind,
-  ["ContractMode"]: matchesWireContractMode,
-  ["ContractRef"]: matchesWireContractRef,
   ["Converted"]: matchesWireConverted,
   ["ConverterMetadata"]: matchesWireConverterMetadata,
   ["Credentials"]: matchesWireCredentials,
-  ["Declaration"]: matchesWireDeclaration,
   ["Diagnostic"]: matchesWireDiagnostic,
   ["Digest"]: matchesWireDigest,
   ["Document"]: matchesWireDocument,
   ["DocumentRef"]: matchesWireDocumentRef,
   ["Execution"]: matchesWireExecution,
-  ["ExportDeclaration"]: matchesWireExportDeclaration,
-  ["ImportRequirement"]: matchesWireImportRequirement,
   ["Realm"]: matchesWireRealm,
   ["SourceConfiguration"]: matchesWireSourceConfiguration,
-  ["Unit"]: matchesWireUnit,
   ["UnitID"]: matchesWireUnitID,
   ["ValidatorMetadata"]: matchesWireValidatorMetadata,
 } as const;
@@ -456,20 +351,6 @@ export interface Bootstrap {
   readonly credentials: Credentials;
 }
 
-export const ContractKindValues = ["service", "point", "event"] as const;
-export type ContractKind = (typeof ContractKindValues)[number];
-
-export const ContractModeValues = ["native", "portable"] as const;
-export type ContractMode = (typeof ContractModeValues)[number];
-
-export interface ContractRef {
-  readonly name: string;
-  readonly version: string;
-  readonly digest: Digest;
-  readonly kind: ContractKind;
-  readonly mode: ContractMode;
-}
-
 export interface Converted {
   readonly source: DocumentRef;
   readonly html: string;
@@ -487,10 +368,6 @@ export interface Credentials {
   readonly realm: Realm;
   readonly token: string;
   readonly resumeToken: string;
-}
-
-export interface Declaration {
-  readonly units: readonly Unit[];
 }
 
 export interface Diagnostic {
@@ -515,17 +392,6 @@ export interface Execution {
   readonly generation: string;
 }
 
-export interface ExportDeclaration {
-  readonly name: string;
-  readonly contract: ContractRef;
-}
-
-export interface ImportRequirement {
-  readonly slot: string;
-  readonly contract: ContractRef;
-  readonly optional: boolean;
-}
-
 export interface Realm {
   readonly id: string;
   readonly epoch: string;
@@ -533,12 +399,6 @@ export interface Realm {
 
 export interface SourceConfiguration {
   readonly assetBase: string;
-}
-
-export interface Unit {
-  readonly id: UnitID;
-  readonly imports: readonly ImportRequirement[];
-  readonly exports: readonly ExportDeclaration[];
 }
 
 export type UnitID = string;

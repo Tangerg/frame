@@ -64,6 +64,12 @@ application. Keep original signed archives with their original pins.
 
 ## Sources and validation
 
+`ReadSourceManifest` reads a build recipe with a bounded size. `Capture`
+measures its artifacts and retains their bytes and canonical manifest together.
+`Package.Release()` returns the measured inventory and digest. Each
+`Package.Open(path)` reads the original capture even after the source changes.
+`Build` writes the deterministic archive from the same capture.
+
 `VerifyArchive(ctx, path, expected, limits)` returns the archive digest and
 validated release from one captured input. Supply an expected digest pointer
 to pin those bytes before verification. It validates the archive's entries

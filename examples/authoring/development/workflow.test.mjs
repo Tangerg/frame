@@ -27,7 +27,7 @@ const chromium = process.env.FRAME_CHROME_EXECUTABLE;
 
 async function installAuthor(work, project) {
   const author = join(work, "author");
-  await writeProject(join(authoring, project, "src"), author);
+  await writeProject(join(authoring, project), author);
   const archive = await sdkArchive(work);
   const manifestPath = join(author, "package.json");
   const manifest = await readJSON(manifestPath);

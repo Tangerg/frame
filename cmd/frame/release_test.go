@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 
+	browserauthor "github.com/Tangerg/frame/browser/author"
 	"github.com/Tangerg/frame/distribution"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/value"
@@ -88,6 +89,34 @@ func TestPackageAndVerifyPreserveTheExactArtifactAndRefusePartialOutput(t *testi
 	}
 	if _, err := os.Stat(incomplete); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("failed publication left an apparent archive: %v", err)
+	}
+}
+
+func TestPackageMatchesTheAuthorHostRelease(t *testing.T) {
+	source := t.TempDir()
+	name := filepath.Join(source, distribution.ManifestName)
+	recipe := `{"package":"authored","version":"1","artifacts":[{"path":"view.mjs"}],"units":[{"id":"view","profile":"browser-js","module":{"entry":"view.mjs"}}]}`
+	if err := os.WriteFile(name, []byte(recipe), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "view.mjs"), []byte("export const units = []"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	author, err := browserauthor.ReadArtifact(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, []byte("\n"+recipe+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	archive := filepath.Join(t.TempDir(), "author.zip")
+	if err := runPackage([]string{"--source", source, "--out", archive}, &output); err != nil {
+		t.Fatal(err)
+	}
+	verified, err := distribution.VerifyArchive(t.Context(), archive, nil, distribution.Limits{})
+	if err != nil || verified.Release.Digest != author.Plugin().Revision() {
+		t.Fatalf("archive and installed author disagree: %v, %v, %v", verified.Release.Digest, author.Release(), err)
 	}
 }
 

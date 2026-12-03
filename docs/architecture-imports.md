@@ -16,7 +16,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 
 | Source graph | Nodes | Direct internal edges |
 | --- | ---: | ---: |
-| Go | 34 | 126 |
+| Go | 34 | 128 |
 | JavaScript and TypeScript | 120 | 331 |
 | Python | 23 | 42 |
 
@@ -26,7 +26,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | --- | --- |
 | [module root](../) | `value` |
 | [browser](../browser) | `.`, `host`, `internal/tsliteral`, `sqlite`, `value` |
-| [browser/author](../browser/author) | `browser`, `host`, `internal/localfile`, `value` |
+| [browser/author](../browser/author) | `.`, `browser`, `distribution`, `host`, `internal/localfile`, `value` |
 | [call](../call) | `.` |
 | [cmd/frame](../cmd/frame) | `.`, `contractgen`, `distribution`, `examples/authoring/native`, `internal/localfile`, `value` |
 | [cmd/frame-runner](../cmd/frame-runner) | `process/runner` |

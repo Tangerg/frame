@@ -76,13 +76,13 @@ switch or replacement cleanup owner is used.
 
 ## Build and run
 
-The trusted Go fixture reads the already-built module bytes, registers the
-original document descriptors, installs the authored Units and exposes the real
-authenticated `browser.Bridge`. The build script projects Units from their
-actual `defineUnit` declarations; it does not ask an author to repeat contract
-hashes, slots, export tables, LocalPlans or exit proofs. The fixture chooses the
-`browser-js` execution profile and the Host's unique-provider policy. Author
-imports are plain `ImportDeclaration` values: a declaration names no provider.
+The build projects each authored Unit into a Frame source `manifest.json` with
+the npm package's name and version and the bundled `plugin.mjs` entry.
+`authorhost -state <directory> -package dist` and `frame package --source dist
+--out plugin.zip` derive the same release from that manifest and module. The
+project client stays outside the release and can reload independently. The Go
+fixture registers the document descriptors and installs the Units through the
+Host's unique-provider policy.
 
 From the repository root, build the SDK and application fixture, then regenerate public types:
 

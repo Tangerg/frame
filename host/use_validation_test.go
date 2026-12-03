@@ -72,8 +72,7 @@ func TestUseAdmissionReadsOriginalOwners(t *testing.T) {
 			var calls atomic.Int32
 			consumer := installNative(t, host, "consumer", framehost.Unit{
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo,
-					Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: input.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "input", Providers: []framehost.ExportRef{source("provider", provider, "main", "value", input.Ref())}}},
-					Exports: []framehost.ExportDeclaration{{Name: "call", Contract: output.Ref()}},
+					Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: input.Ref(), Fixed: []framehost.ExportRef{source("provider", provider, "main", "value", input.Ref())}}}, Exports: []framehost.ExportDeclaration{{Name: "call", Contract: output.Ref()}},
 				},
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 					instanceLifetime = setup.Lifetime()
@@ -152,7 +151,7 @@ func TestUseGrantRechecksRuntimeAfterApproval(t *testing.T) {
 				},
 			})
 			consumer := installNative(t, host, "consumer", framehost.Unit{
-				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: input.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "input", Providers: []framehost.ExportRef{source("provider", provider, "main", "value", input.Ref())}}}},
+				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: input.Ref(), Fixed: []framehost.ExportRef{source("provider", provider, "main", "value", input.Ref())}}}},
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 					instanceLifetime = setup.Lifetime()
 					return nil, nil
@@ -219,7 +218,7 @@ func TestCapturedBindingCannotExtendADrainingProvider(t *testing.T) {
 			dependency := source("provider", provider, "main", "value", input.Ref())
 			if transitive {
 				middle := installNative(t, host, "middle", framehost.Unit{
-					Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: input.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "input", Providers: []framehost.ExportRef{dependency}}}, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: input.Ref()}}},
+					Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: input.Ref(), Fixed: []framehost.ExportRef{dependency}}}, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: input.Ref()}}},
 					Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 						value, err := framehost.Required("input", input).Get(setup)
 						return []framehost.ExportValue{framehost.Export("value", input).Value(value)}, err
@@ -228,7 +227,7 @@ func TestCapturedBindingCannotExtendADrainingProvider(t *testing.T) {
 				dependency = source("middle", middle, "main", "value", input.Ref())
 			}
 			consumer := installNative(t, host, "consumer", framehost.Unit{
-				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: input.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "input", Providers: []framehost.ExportRef{dependency}}}, Exports: []framehost.ExportDeclaration{{Name: "read", Contract: output.Ref()}}},
+				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: input.Ref(), Fixed: []framehost.ExportRef{dependency}}}, Exports: []framehost.ExportDeclaration{{Name: "read", Contract: output.Ref()}}},
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 					value, err := framehost.Required("input", input).Get(setup)
 					return []framehost.ExportValue{framehost.Export("read", output).Value(func() string { return value })}, err

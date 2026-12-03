@@ -62,8 +62,7 @@ func TestDynamicPublicationCannotReplaceDeclaredSetup(t *testing.T) {
 				consumer := installNative(t, host, id, framehost.Unit{
 					Declaration: framehost.UnitDeclaration{
 						ID: "main", Profile: framehost.NativeGo,
-						Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: dependency.Contract}}, Fixed: []framehost.SlotProviders{{Slot: "input", Providers: []framehost.ExportRef{dependency}}},
-						Exports: []framehost.ExportDeclaration{{Name: "output", Contract: service.Ref()}},
+						Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: dependency.Contract, Fixed: []framehost.ExportRef{dependency}}}, Exports: []framehost.ExportDeclaration{{Name: "output", Contract: service.Ref()}},
 					},
 					Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 						setups.Add(1)
@@ -200,8 +199,7 @@ func TestSetupRechecksOriginalExportAfterSlowPreparation(t *testing.T) {
 	consumer := installNative(t, host, "consumer", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{
 			ID: "main", Profile: framehost.NativeGo,
-			Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: point.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "input", Providers: []framehost.ExportRef{dependency}}},
-			Exports: []framehost.ExportDeclaration{{Name: "output", Contract: service.Ref()}},
+			Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: point.Ref(), Fixed: []framehost.ExportRef{dependency}}}, Exports: []framehost.ExportDeclaration{{Name: "output", Contract: service.Ref()}},
 		},
 		Setup: func(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 			inputs, err := setup.Imports("input")

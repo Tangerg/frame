@@ -68,7 +68,7 @@ type Export struct {
 type Unit struct {
 	ID                    framehost.UnitID              `json:"id"`
 	Profile               framehost.Profile             `json:"profile"`
-	Imports               []framehost.ImportDeclaration `json:"imports,omitempty"`
+	Imports               []framehost.ImportRequirement `json:"imports,omitempty"`
 	Exports               []Export                      `json:"exports,omitempty"`
 	Variants              []Variant                     `json:"variants,omitempty"`
 	Module                *Module                       `json:"module,omitempty"`
@@ -214,7 +214,7 @@ func indexContracts(declared []framehost.ContractRef) (map[framehost.ContractRef
 // Declaration is the Host declaration of this unit; the Host owns the
 // validity of its identity, slots and exports.
 func (u Unit) Declaration() framehost.UnitDeclaration {
-	d := framehost.UnitDeclaration{ID: u.ID, Profile: u.Profile, Imports: slices.Clone(u.Imports)}
+	d := framehost.UnitDeclaration{ID: u.ID, Profile: u.Profile, Imports: framehost.DeclareImports(u.Imports)}
 	if u.Exports != nil {
 		d.Exports = make([]framehost.ExportDeclaration, len(u.Exports))
 		for i, export := range u.Exports {

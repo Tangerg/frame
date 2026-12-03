@@ -56,7 +56,7 @@ func TestPendingConsumerRetainsItsOriginalProviderInstances(t *testing.T) {
 		provider := installNative(t, host, "provider", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}})
 		entered, release := make(chan struct{}), make(chan struct{})
 		consumer := installNative(t, host, "consumer", framehost.Unit{
-			Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "value", Contract: contract.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "value", Providers: []framehost.ExportRef{source("provider", provider, "main", "value", contract.Ref())}}}, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
+			Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "value", Contract: contract.Ref(), Fixed: []framehost.ExportRef{source("provider", provider, "main", "value", contract.Ref())}}}, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
 			Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 				close(entered)
 				<-release
@@ -116,7 +116,7 @@ func TestBindingPreparationRetainsExactProviderInstances(t *testing.T) {
 				provider := installNative(t, host, "provider", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}})
 				forward := func(id string, dependency framehost.ExportRef) *framehost.Plugin {
 					return installNative(t, host, id, framehost.Unit{
-						Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "value", Contract: contract.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "value", Providers: []framehost.ExportRef{dependency}}}, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
+						Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "value", Contract: contract.Ref(), Fixed: []framehost.ExportRef{dependency}}}, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
 						Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 							value, err := framehost.Required("value", contract).Get(setup)
 							return []framehost.ExportValue{framehost.Export("value", contract).Value(value)}, err

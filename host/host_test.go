@@ -89,7 +89,7 @@ func TestExactSlotsAndFrozenOptionalAbsence(t *testing.T) {
 		t.Fatal(err)
 	}
 	var setups atomic.Int64
-	consumer := installNative(t, host, "consumer", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "text", Contract: service.Ref()}}, Imports: []framehost.ImportDeclaration{{Slot: "left", Contract: service.Ref()}, {Slot: "right", Contract: service.Ref()}, {Slot: "optional", Contract: optional.Ref(), Optional: true}}, Fixed: []framehost.SlotProviders{{Slot: "left", Providers: []framehost.ExportRef{left}}, {Slot: "right", Providers: []framehost.ExportRef{right}}}}, Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+	consumer := installNative(t, host, "consumer", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "text", Contract: service.Ref()}}, Imports: []framehost.ImportDeclaration{{Slot: "left", Contract: service.Ref(), Fixed: []framehost.ExportRef{left}}, {Slot: "right", Contract: service.Ref(), Fixed: []framehost.ExportRef{right}}, {Slot: "optional", Contract: optional.Ref(), Optional: true}}}, Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 		setups.Add(1)
 		leftValue, err := framehost.Required("left", service).Get(setup)
 		if err != nil {

@@ -147,7 +147,7 @@ func TestScopedStartKeepsInstallationScopedProviderAlive(t *testing.T) {
 			t.Fatal(err)
 		}
 		consumer := installNative(t, host, id, framehost.Unit{
-			Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "text", Contract: service.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "text", Providers: []framehost.ExportRef{providerRef}}}},
+			Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "text", Contract: service.Ref(), Fixed: []framehost.ExportRef{providerRef}}}},
 			Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 				if setup.ScopeGrant() != grant {
 					return nil, errors.New("consumer prepared under another grant")

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Breaking for Go imports.** Put fixed providers on the matching slot, for
+  example `host.ImportDeclaration{Slot: "files", Contract: files.Ref(), Fixed: []host.ExportRef{reader}}`.
+  Omit `Fixed` for automatic or caller selection. An empty slice pins absence.
+  Archive manifests use `[]host.ImportRequirement`. Durable bindings keep their
+  existing JSON identity.
+
 - **Breaking for Go hosts.** Parse a published descriptor with
   `host.ParseDeclaration(ref, data)` and pass the result to `h.Register`
   alongside any typed declarations. Read descriptor bytes from the declaration.

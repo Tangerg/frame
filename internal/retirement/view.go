@@ -46,7 +46,7 @@ type Instance struct {
 
 type ImportFailure struct {
 	Consumer  framehost.UnitRef           `json:"consumer"`
-	Import    framehost.ImportDeclaration `json:"import"`
+	Import    framehost.ImportRequirement `json:"import"`
 	Providers []framehost.ExportRef       `json:"providers"`
 }
 

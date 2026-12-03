@@ -438,9 +438,21 @@ function matchesWireImportBinding(value: unknown): value is ImportBinding {
   );
 }
 
-function matchesWireImportDeclaration(
+function matchesWireImportFailure(value: unknown): value is ImportFailure {
+  return (
+    wireObject(value, ["consumer", "import", "providers"]) &&
+    Object.hasOwn(value, "consumer") &&
+    matchesWireUnitRef(value["consumer"]) &&
+    Object.hasOwn(value, "import") &&
+    matchesWireImportRequirement(value["import"]) &&
+    Object.hasOwn(value, "providers") &&
+    wireArray(value["providers"], (item: unknown) => matchesWireExportRef(item))
+  );
+}
+
+function matchesWireImportRequirement(
   value: unknown,
-): value is ImportDeclaration {
+): value is ImportRequirement {
   return (
     wireObject(value, ["slot", "contract", "optional"]) &&
     Object.hasOwn(value, "slot") &&
@@ -449,18 +461,6 @@ function matchesWireImportDeclaration(
     matchesWireContractRef(value["contract"]) &&
     Object.hasOwn(value, "optional") &&
     typeof value["optional"] === "boolean"
-  );
-}
-
-function matchesWireImportFailure(value: unknown): value is ImportFailure {
-  return (
-    wireObject(value, ["consumer", "import", "providers"]) &&
-    Object.hasOwn(value, "consumer") &&
-    matchesWireUnitRef(value["consumer"]) &&
-    Object.hasOwn(value, "import") &&
-    matchesWireImportDeclaration(value["import"]) &&
-    Object.hasOwn(value, "providers") &&
-    wireArray(value["providers"], (item: unknown) => matchesWireExportRef(item))
   );
 }
 
@@ -1102,8 +1102,8 @@ export interface WireValues {
   readonly ExportRef: ExportRef;
   readonly FailureCode: FailureCode;
   readonly ImportBinding: ImportBinding;
-  readonly ImportDeclaration: ImportDeclaration;
   readonly ImportFailure: ImportFailure;
+  readonly ImportRequirement: ImportRequirement;
   readonly InstallationID: InstallationID;
   readonly Instance: Instance;
   readonly InstanceState: InstanceState;
@@ -1169,8 +1169,8 @@ const wireValues = {
   ["ExportRef"]: matchesWireExportRef,
   ["FailureCode"]: matchesWireFailureCode,
   ["ImportBinding"]: matchesWireImportBinding,
-  ["ImportDeclaration"]: matchesWireImportDeclaration,
   ["ImportFailure"]: matchesWireImportFailure,
+  ["ImportRequirement"]: matchesWireImportRequirement,
   ["InstallationID"]: matchesWireInstallationID,
   ["Instance"]: matchesWireInstance,
   ["InstanceState"]: matchesWireInstanceState,
@@ -1391,16 +1391,16 @@ export interface ImportBinding {
   readonly providers: readonly ExportRef[];
 }
 
-export interface ImportDeclaration {
+export interface ImportFailure {
+  readonly consumer: UnitRef;
+  readonly import: ImportRequirement;
+  readonly providers: readonly ExportRef[];
+}
+
+export interface ImportRequirement {
   readonly slot: string;
   readonly contract: ContractRef;
   readonly optional: boolean;
-}
-
-export interface ImportFailure {
-  readonly consumer: UnitRef;
-  readonly import: ImportDeclaration;
-  readonly providers: readonly ExportRef[];
 }
 
 export type InstallationID = string;

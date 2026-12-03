@@ -36,9 +36,9 @@ func TestPlanImportFailureKeepsOriginalCandidates(t *testing.T) {
 		})
 		providers = append(providers, source(id, plugin, "provider", "value", service.Ref()))
 	}
-	required := framehost.ImportDeclaration{Slot: "formatter", Contract: service.Ref()}
+	required := framehost.ImportRequirement{Slot: "formatter", Contract: service.Ref()}
 	consumer := installNative(t, host, "consumer", framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{required}},
+		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: framehost.DeclareImports([]framehost.ImportRequirement{required})},
 		Setup:       setup,
 	})
 	root := framehost.UnitRef{InstallationID: "consumer", Release: consumer.Revision(), UnitID: "main"}
@@ -59,7 +59,7 @@ func TestPlanImportFailureKeepsOriginalCandidates(t *testing.T) {
 	}
 	var projection struct {
 		Consumer  framehost.UnitRef           `json:"consumer"`
-		Import    framehost.ImportDeclaration `json:"import"`
+		Import    framehost.ImportRequirement `json:"import"`
 		Providers []framehost.ExportRef       `json:"providers"`
 	}
 	if err := json.Unmarshal(encoded, &projection); err != nil {

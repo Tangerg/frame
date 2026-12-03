@@ -195,7 +195,7 @@ func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
 		return []framehost.ExportValue{framehost.Export("upstream", contract).Value(frame.Service(original))}, nil
 	}})
 	provider := framehost.ExportRef{InstallationID: source.InstallationID, UnitID: source.UnitID, Release: source.Release, Export: "upstream", Contract: ref}
-	worker := install(ctx, t, h, "node", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "worker", Profile: framehost.LocalProcess, Imports: []framehost.ImportDeclaration{{Slot: "upstream", Contract: ref}}, Fixed: []framehost.SlotProviders{{Slot: "upstream", Providers: []framehost.ExportRef{provider}}}, Exports: []framehost.ExportDeclaration{{Name: "relay", Contract: ref}}}})
+	worker := install(ctx, t, h, "node", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "worker", Profile: framehost.LocalProcess, Imports: []framehost.ImportDeclaration{{Slot: "upstream", Contract: ref, Fixed: []framehost.ExportRef{provider}}}, Exports: []framehost.ExportDeclaration{{Name: "relay", Contract: ref}}}})
 	export := framehost.ExportRef{InstallationID: worker.InstallationID, UnitID: worker.UnitID, Release: worker.Release, Export: "relay", Contract: ref}
 	plan, err := h.Plan(ctx, export)
 	if err != nil {

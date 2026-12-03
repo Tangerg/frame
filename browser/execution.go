@@ -183,7 +183,7 @@ func (b *Bridge) plannedUnit(ctx context.Context, setup framehost.Setup) (Planne
 		Exports:           setup.Unit().Exports,
 	}
 	for _, bound := range binding.Imports {
-		imported, err := b.plannedImport(ctx, setup, bound.ImportDeclaration)
+		imported, err := b.plannedImport(ctx, setup, bound.ImportRequirement)
 		if err != nil {
 			return PlannedUnit{}, err
 		}
@@ -211,7 +211,7 @@ func (b *Bridge) publicConfiguration(ctx context.Context, setup framehost.Setup)
 
 // plannedImport projects one approved import: an object of this Realm, a
 // Portable transport bound by RemoteSource, or an accepted absence.
-func (b *Bridge) plannedImport(ctx context.Context, setup framehost.Setup, declaration framehost.ImportDeclaration) (Import, error) {
+func (b *Bridge) plannedImport(ctx context.Context, setup framehost.Setup, declaration framehost.ImportRequirement) (Import, error) {
 	values, err := setup.Imports(declaration.Slot)
 	if err != nil {
 		return Import{}, err

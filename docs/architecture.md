@@ -449,12 +449,13 @@ creates a new membership. No comparison hashes arbitrary Go values or closures.
 Import declaration order is not binding identity. `UnitBinding` canonicalizes
 slots for both serialized identity and live admission equality. Provider order
 within a selected slot remains part of the accepted binding.
-An `ImportDeclaration` names a slot, its contract and whether it is optional;
-it never names providers. A unit fixes exact providers through its `Fixed`
-`SlotProviders`, and a consumer chooses them through a `BindingChoice`. The
-presence of either choice is the decision, so an empty provider set is an
-explicit absence. Every other slot is resolved from live candidates, whose read
-admission rechecks. An `ImportBinding` always holds resolved providers.
+An `ImportRequirement` names a slot, its contract and whether it is optional.
+A Host's `ImportDeclaration` can pin providers on that same slot through
+`Fixed`. Omitting the field leaves the choice open. An explicit empty array
+pins an optional slot to absence. A consumer can supply a `BindingChoice` for
+an open slot. Automatic resolution records and rechecks the candidates it read.
+Packages carry requirements. The accepted `ImportBinding` carries the exact
+resolved providers, including an empty set for resolved absence.
 
 Admission captures a business owner's validated ID once at registration. Later
 retention reads, ordering and diagnostics use that registered identity without

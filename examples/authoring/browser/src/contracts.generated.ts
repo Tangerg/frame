@@ -222,9 +222,9 @@ function matchesWireExportDeclaration(
   );
 }
 
-function matchesWireImportDeclaration(
+function matchesWireImportRequirement(
   value: unknown,
-): value is ImportDeclaration {
+): value is ImportRequirement {
   return (
     wireObject(value, ["slot", "contract", "optional"]) &&
     Object.hasOwn(value, "slot") &&
@@ -263,7 +263,7 @@ function matchesWireUnit(value: unknown): value is Unit {
     matchesWireUnitID(value["id"]) &&
     Object.hasOwn(value, "imports") &&
     wireArray(value["imports"], (item: unknown) =>
-      matchesWireImportDeclaration(item),
+      matchesWireImportRequirement(item),
     ) &&
     Object.hasOwn(value, "exports") &&
     wireArray(value["exports"], (item: unknown) =>
@@ -368,7 +368,7 @@ export interface WireValues {
   readonly Document: Document;
   readonly DocumentRef: DocumentRef;
   readonly ExportDeclaration: ExportDeclaration;
-  readonly ImportDeclaration: ImportDeclaration;
+  readonly ImportRequirement: ImportRequirement;
   readonly Realm: Realm;
   readonly SourceConfiguration: SourceConfiguration;
   readonly Unit: Unit;
@@ -393,7 +393,7 @@ const wireValues = {
   ["Document"]: matchesWireDocument,
   ["DocumentRef"]: matchesWireDocumentRef,
   ["ExportDeclaration"]: matchesWireExportDeclaration,
-  ["ImportDeclaration"]: matchesWireImportDeclaration,
+  ["ImportRequirement"]: matchesWireImportRequirement,
   ["Realm"]: matchesWireRealm,
   ["SourceConfiguration"]: matchesWireSourceConfiguration,
   ["Unit"]: matchesWireUnit,
@@ -488,7 +488,7 @@ export interface ExportDeclaration {
   readonly contract: ContractRef;
 }
 
-export interface ImportDeclaration {
+export interface ImportRequirement {
   readonly slot: string;
   readonly contract: ContractRef;
   readonly optional: boolean;
@@ -505,7 +505,7 @@ export interface SourceConfiguration {
 
 export interface Unit {
   readonly id: UnitID;
-  readonly imports: readonly ImportDeclaration[];
+  readonly imports: readonly ImportRequirement[];
   readonly exports: readonly ExportDeclaration[];
 }
 

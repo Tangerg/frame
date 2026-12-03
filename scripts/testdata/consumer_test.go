@@ -420,7 +420,7 @@ func TestImportFailure(t *testing.T) {
 	}
 	var reported struct {
 		Consumer  framehost.UnitRef
-		Import    framehost.ImportDeclaration
+		Import    framehost.ImportRequirement
 		Providers []framehost.ExportRef
 	}
 	if err = json.Unmarshal(encoded, &reported); err != nil {

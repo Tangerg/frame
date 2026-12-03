@@ -45,11 +45,11 @@ func TestCanonicalBindingRetainsSharedProviderIdentity(t *testing.T) {
 	zr := install("z", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "z", Contract: z.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 		return []framehost.ExportValue{framehost.Export("z", z).Value("z")}, nil
 	}})
-	mr := install("middle", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "z", Contract: z.Ref()}, {Slot: "a", Contract: a.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "z", Providers: []framehost.ExportRef{source(zr, "z", z.Ref())}}, {Slot: "a", Providers: []framehost.ExportRef{source(ar, "a", a.Ref())}}}, Exports: []framehost.ExportDeclaration{{Name: "middle", Contract: middle.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+	mr := install("middle", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "z", Contract: z.Ref(), Fixed: []framehost.ExportRef{source(zr, "z", z.Ref())}}, {Slot: "a", Contract: a.Ref(), Fixed: []framehost.ExportRef{source(ar, "a", a.Ref())}}}, Exports: []framehost.ExportDeclaration{{Name: "middle", Contract: middle.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 		return []framehost.ExportValue{framehost.Export("middle", middle).Value("middle")}, nil
 	}})
 	makePoint := func(id string) framehost.InstallationRecord {
-		return install(id, framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "middle", Contract: middle.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "middle", Providers: []framehost.ExportRef{source(mr, "middle", middle.Ref())}}}, Exports: []framehost.ExportDeclaration{{Name: "point", Contract: point.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+		return install(id, framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "middle", Contract: middle.Ref(), Fixed: []framehost.ExportRef{source(mr, "middle", middle.Ref())}}}, Exports: []framehost.ExportDeclaration{{Name: "point", Contract: point.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 			return []framehost.ExportValue{framehost.Offer("point", point).Value(id, id)}, nil
 		}})
 	}

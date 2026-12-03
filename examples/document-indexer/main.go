@@ -121,8 +121,7 @@ func (d *documents) install(ctx context.Context, h framehost.Host, pluginRevisio
 		host.Declaration.Exports = append(host.Declaration.Exports, framehost.ExportDeclaration{Name: slot, Contract: ref})
 		values = append(values, framehost.Export(slot, contract).Value(service.implementation))
 		provider := framehost.ExportRef{InstallationID: hostID, Release: hostRevision, UnitID: host.Declaration.ID, Export: slot, Contract: ref}
-		child.Declaration.Imports = append(child.Declaration.Imports, framehost.ImportDeclaration{Slot: slot, Contract: ref})
-		child.Declaration.Fixed = append(child.Declaration.Fixed, framehost.SlotProviders{Slot: slot, Providers: []framehost.ExportRef{provider}})
+		child.Declaration.Imports = append(child.Declaration.Imports, framehost.ImportDeclaration{Slot: slot, Contract: ref, Fixed: []framehost.ExportRef{provider}})
 	}
 	host.Setup = func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return values, nil }
 	if _, err := install(ctx, h, hostID, hostRevision, host); err != nil {

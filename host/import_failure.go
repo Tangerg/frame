@@ -13,17 +13,17 @@ import (
 // Its value and returned slices cannot rewrite the original failure.
 type ImportFailure struct {
 	consumer    UnitRef
-	requirement ImportDeclaration
+	requirement ImportRequirement
 	providers   []ExportRef
 	cause       error
 }
 
-func importFailure(consumer UnitRef, requirement ImportDeclaration, providers []ExportRef, cause error) ImportFailure {
+func importFailure(consumer UnitRef, requirement ImportRequirement, providers []ExportRef, cause error) ImportFailure {
 	return ImportFailure{consumer: consumer, requirement: requirement, providers: slices.Clone(providers), cause: cause}
 }
 
 func (f ImportFailure) Consumer() UnitRef         { return f.consumer }
-func (f ImportFailure) Import() ImportDeclaration { return f.requirement }
+func (f ImportFailure) Import() ImportRequirement { return f.requirement }
 
 // Providers returns the candidates for ambiguous automatic resolution, or the
 // chosen providers for an invalid explicit choice. Missing imports return none.
@@ -51,7 +51,7 @@ func (f ImportFailure) MarshalJSON() ([]byte, error) {
 	}
 	return json.Marshal(struct {
 		Consumer  UnitRef           `json:"consumer"`
-		Import    ImportDeclaration `json:"import"`
+		Import    ImportRequirement `json:"import"`
 		Providers []ExportRef       `json:"providers"`
 	}{Consumer: f.consumer, Import: f.requirement, Providers: f.providers})
 }

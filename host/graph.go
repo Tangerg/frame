@@ -182,10 +182,11 @@ func (h *hostState) indexChoicesLocked(choices []BindingChoice) (map[slotKey][]E
 		if err != nil {
 			return nil, err
 		}
-		if _, found := unit.Declaration.importSlot(choice.Slot); !found {
+		declared, found := unit.Declaration.importSlot(choice.Slot)
+		if !found {
 			return nil, frame.ErrContractMismatch
 		}
-		if _, fixed := unit.Declaration.fixedProviders(choice.Slot); fixed {
+		if declared.Fixed != nil {
 			return nil, fmt.Errorf("%w: import %s already has fixed providers", frame.ErrContractMismatch, choice.Slot)
 		}
 		key := slotKey{unit: choice.Unit, slot: choice.Slot}
@@ -252,7 +253,7 @@ func (r *bindingResolution) retained(ref UnitRef, imports []ImportBinding) ([]Im
 		if chosen, exists := r.takeChoice(ref, original.Slot); exists && !slices.Equal(chosen, original.Providers) {
 			return nil, fmt.Errorf("%w: existing setup binding for %s", ErrStaleBinding, original.Slot)
 		}
-		if err := r.resolveProviders(ref, original.ImportDeclaration, original.Providers); err != nil {
+		if err := r.resolveProviders(ref, original.ImportRequirement, original.Providers); err != nil {
 			return nil, err
 		}
 		bound = append(bound, original.Clone())
@@ -262,20 +263,21 @@ func (r *bindingResolution) retained(ref UnitRef, imports []ImportBinding) ([]Im
 
 func (r *bindingResolution) resolved(ref UnitRef, unit UnitDeclaration) ([]ImportBinding, error) {
 	bound := make([]ImportBinding, 0, len(unit.Imports))
-	for _, requirement := range unit.Imports {
-		providers, err := r.providers(ref, unit, requirement)
+	for _, declared := range unit.Imports {
+		requirement := declared.ImportRequirement
+		providers, err := r.providers(ref, requirement, declared.Fixed)
 		if err != nil {
 			return nil, err
 		}
 		if err := r.resolveProviders(ref, requirement, providers); err != nil {
 			return nil, err
 		}
-		bound = append(bound, ImportBinding{ImportDeclaration: requirement, Providers: providers})
+		bound = append(bound, ImportBinding{ImportRequirement: requirement, Providers: providers})
 	}
 	return bound, nil
 }
 
-func (r *bindingResolution) resolveProviders(ref UnitRef, requirement ImportDeclaration, providers []ExportRef) error {
+func (r *bindingResolution) resolveProviders(ref UnitRef, requirement ImportRequirement, providers []ExportRef) error {
 	for _, provider := range providers {
 		if err := r.host.exportLocked(provider); err != nil {
 			return importFailure(ref, requirement, providers, err)
@@ -297,10 +299,9 @@ func (r *bindingResolution) takeChoice(ref UnitRef, slot string) ([]ExportRef, b
 	return providers, chosen
 }
 
-func (r *bindingResolution) providers(ref UnitRef, unit UnitDeclaration, requirement ImportDeclaration) ([]ExportRef, error) {
-	providers, fixed := unit.fixedProviders(requirement.Slot)
+func (r *bindingResolution) providers(ref UnitRef, requirement ImportRequirement, providers []ExportRef) ([]ExportRef, error) {
 	explicit, chosen := r.takeChoice(ref, requirement.Slot)
-	automatic := !fixed && !chosen
+	automatic := providers == nil && !chosen
 	switch {
 	case chosen:
 		providers = explicit
@@ -381,10 +382,10 @@ func (h *hostState) validateUnitBindingLocked(unit UnitBinding) error {
 
 func (h *hostState) validateImportBindingLocked(declaration UnitDeclaration, bound ImportBinding) error {
 	declared, found := declaration.importSlot(bound.Slot)
-	if !found || declared != bound.ImportDeclaration {
+	if !found || declared.ImportRequirement != bound.ImportRequirement {
 		return ErrStaleBinding
 	}
-	if fixed, isFixed := declaration.fixedProviders(bound.Slot); isFixed && !slices.Equal(fixed, bound.Providers) {
+	if declared.Fixed != nil && !slices.Equal(declared.Fixed, bound.Providers) {
 		return ErrStaleBinding
 	}
 	for _, provider := range bound.Providers {

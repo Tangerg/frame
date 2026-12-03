@@ -374,7 +374,7 @@ func TestFixedDeclarationBindingsDoNotReadOtherProviders(t *testing.T) {
 				providers = append(providers, optionalExport(t, host, optional, "selected"))
 			}
 			consumer := installNative(t, host, "consumer", framehost.Unit{
-				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: output.Ref()}}, Imports: []framehost.ImportDeclaration{{Slot: "optional", Contract: optional.Ref(), Optional: true}}, Fixed: []framehost.SlotProviders{{Slot: "optional", Providers: providers}}},
+				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: output.Ref()}}, Imports: []framehost.ImportDeclaration{{Slot: "optional", Contract: optional.Ref(), Optional: true, Fixed: providers}}},
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 					value, found, err := framehost.Optional("optional", optional).Get(setup)
 					if err != nil {
@@ -546,8 +546,7 @@ func TestConsumerChoiceCannotOverrideFixedProviders(t *testing.T) {
 		Declaration: framehost.UnitDeclaration{
 			ID: "main", Profile: framehost.NativeGo,
 			Exports: []framehost.ExportDeclaration{{Name: "value", Contract: output.Ref()}},
-			Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: input.Ref()}},
-			Fixed:   []framehost.SlotProviders{{Slot: "input", Providers: []framehost.ExportRef{fixed}}},
+			Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: input.Ref(), Fixed: []framehost.ExportRef{fixed}}},
 		},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil },
 	})

@@ -57,7 +57,7 @@ func Open(ctx context.Context, address string, credentials remote.ClientTLS, lab
 	}
 	provider := installed.Unit(attributionUnit).Export(labelExport, contracts.labels.Ref())
 	worker, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("author.remote.inspector/1")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{
-		ID: inspectorUnit, Profile: remote.Profile, Imports: []framehost.ImportDeclaration{{Slot: attributionSlot, Contract: contracts.labels.Ref()}}, Exports: []framehost.ExportDeclaration{{Name: inspectionExport, Contract: contracts.reports.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: attributionSlot, Providers: []framehost.ExportRef{provider}}},
+		ID: inspectorUnit, Profile: remote.Profile, Imports: []framehost.ImportDeclaration{{Slot: attributionSlot, Contract: contracts.labels.Ref(), Fixed: []framehost.ExportRef{provider}}}, Exports: []framehost.ExportDeclaration{{Name: inspectionExport, Contract: contracts.reports.Ref()}},
 	}}}})
 	if err != nil {
 		return nil, err

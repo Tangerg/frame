@@ -179,6 +179,9 @@ resolution; later installation changes cannot rewrite the explanation. An
 ambiguous automatic service choice unwraps to `ErrAmbiguous`, an invalid explicit
 cardinality to `frame.ErrInvalid`, and a required absence to `ErrUnavailable`.
 Point collections still accept multiple providers and preserve explicit order.
+Set `ImportDeclaration.Fixed` on the slot to wire it to exact exports. Use an
+explicit empty slice to pin an optional slot to absence, or omit it for open
+selection. Packages declare only `ImportRequirement` values.
 Only automatic resolution depends on candidate reads. An explicit choice
 keeps its selected providers (or absence). A plan rejects choices for fixed slots
 and choices outside its resolved dependency graph.

@@ -93,7 +93,7 @@ func TestActivationReadsOriginalProviderCancellation(t *testing.T) {
 					},
 				},
 				{
-					Declaration: UnitDeclaration{ID: "consumer", Profile: NativeGo, Imports: []ImportDeclaration{{Slot: "input", Contract: input.Ref()}}, Fixed: []SlotProviders{{Slot: "input", Providers: []ExportRef{providerRef}}}},
+					Declaration: UnitDeclaration{ID: "consumer", Profile: NativeGo, Imports: []ImportDeclaration{{Slot: "input", Contract: input.Ref(), Fixed: []ExportRef{providerRef}}}},
 					Setup: func(_ context.Context, setup Setup) ([]ExportValue, error) {
 						if err := setup.OnActivate(func(context.Context) error { activated.Add(1); return nil }); err != nil {
 							return nil, err

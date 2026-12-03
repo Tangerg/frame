@@ -83,19 +83,51 @@ func (r ExportRef) compare(other ExportRef) int {
 	return cmp.Or(r.UnitRef.compare(other.UnitRef), cmp.Compare(r.Export, other.Export))
 }
 
-// ImportDeclaration is one slot an author requires. It names no provider:
-// selection or the unit's fixed choices decide the exact exports.
-type ImportDeclaration struct {
+// ImportRequirement is the portable slot a package describes and a binding satisfies.
+type ImportRequirement struct {
 	Slot     string      `json:"slot"`
 	Contract ContractRef `json:"contract"`
 	Optional bool        `json:"optional"`
 }
 
-func (d ImportDeclaration) Validate() error {
-	if err := validateName("import slot", d.Slot); err != nil {
+func (r ImportRequirement) Validate() error {
+	if err := validateName("import slot", r.Slot); err != nil {
 		return err
 	}
-	return d.Contract.Validate()
+	return r.Contract.Validate()
+}
+
+// ImportDeclaration can fix the providers for a slot in this Host. A nil Fixed
+// leaves selection open. An explicit empty slice fixes an optional slot to absence.
+type ImportDeclaration struct {
+	ImportRequirement
+	Fixed []ExportRef `json:"fixed,omitzero"`
+}
+
+// DeclareImports projects package requirements into a Host without fixing installation identities.
+func DeclareImports(requirements []ImportRequirement) []ImportDeclaration {
+	if requirements == nil {
+		return nil
+	}
+	declarations := make([]ImportDeclaration, len(requirements))
+	for i, r := range requirements {
+		declarations[i] = ImportDeclaration{ImportRequirement: r}
+	}
+	return declarations
+}
+
+func (d ImportDeclaration) Validate() error {
+	if err := d.ImportRequirement.Validate(); err != nil {
+		return err
+	}
+	if d.Fixed != nil {
+		return d.validateProviders(d.Fixed)
+	}
+	return nil
+}
+
+func (d ImportDeclaration) equal(other ImportDeclaration) bool {
+	return d.ImportRequirement == other.ImportRequirement && (d.Fixed == nil) == (other.Fixed == nil) && slices.Equal(d.Fixed, other.Fixed)
 }
 
 var (
@@ -104,7 +136,7 @@ var (
 )
 
 // An empty provider set is an explicit absence, admitted only for optional slots.
-func (d ImportDeclaration) validateProviders(providers []ExportRef) error {
+func (d ImportRequirement) validateProviders(providers []ExportRef) error {
 	if !d.Optional && len(providers) == 0 {
 		return errRequiredProvider
 	}
@@ -127,22 +159,6 @@ func (d ImportDeclaration) validateProviders(providers []ExportRef) error {
 	return nil
 }
 
-// SlotProviders fixes the exact providers of one declared slot. Its presence is
-// the decision, so an empty set unambiguously chooses absence.
-type SlotProviders struct {
-	Slot      string      `json:"slot"`
-	Providers []ExportRef `json:"providers"`
-}
-
-func (p SlotProviders) Clone() SlotProviders {
-	p.Providers = slices.Clone(p.Providers)
-	return p
-}
-
-func (p SlotProviders) equal(other SlotProviders) bool {
-	return p.Slot == other.Slot && slices.Equal(p.Providers, other.Providers)
-}
-
 type ExportDeclaration struct {
 	Name     string      `json:"name"`
 	Contract ContractRef `json:"contract"`
@@ -155,15 +171,13 @@ type UnitDeclaration struct {
 	Profile Profile             `json:"profile"`
 	Imports []ImportDeclaration `json:"imports"`
 	Exports []ExportDeclaration `json:"exports"`
-	Fixed   []SlotProviders     `json:"fixed"`
 }
 
 func (d UnitDeclaration) Clone() UnitDeclaration {
 	d.Imports = slices.Clone(d.Imports)
 	d.Exports = slices.Clone(d.Exports)
-	d.Fixed = slices.Clone(d.Fixed)
-	for i := range d.Fixed {
-		d.Fixed[i] = d.Fixed[i].Clone()
+	for i := range d.Imports {
+		d.Imports[i].Fixed = slices.Clone(d.Imports[i].Fixed)
 	}
 	return d
 }
@@ -175,15 +189,6 @@ func (d UnitDeclaration) importSlot(slot string) (ImportDeclaration, bool) {
 		}
 	}
 	return ImportDeclaration{}, false
-}
-
-func (d UnitDeclaration) fixedProviders(slot string) ([]ExportRef, bool) {
-	for _, fixed := range d.Fixed {
-		if fixed.Slot == slot {
-			return fixed.Providers, true
-		}
-	}
-	return nil, false
 }
 
 // RequirePortable refuses a native contract in any slot or export. A unit that
@@ -218,8 +223,8 @@ func (d UnitDeclaration) export(name string) (ExportDeclaration, bool) {
 }
 
 func (d UnitDeclaration) equal(other UnitDeclaration) bool {
-	return d.ID == other.ID && d.Profile == other.Profile && slices.Equal(d.Imports, other.Imports) &&
-		slices.Equal(d.Exports, other.Exports) && slices.EqualFunc(d.Fixed, other.Fixed, SlotProviders.equal)
+	return d.ID == other.ID && d.Profile == other.Profile && slices.EqualFunc(d.Imports, other.Imports, ImportDeclaration.equal) &&
+		slices.Equal(d.Exports, other.Exports)
 }
 
 func (d UnitDeclaration) Validate() error {
@@ -252,31 +257,13 @@ func (d UnitDeclaration) Validate() error {
 		}
 		slots[value.Slot] = true
 	}
-	return d.validateFixed()
-}
-
-func (d UnitDeclaration) validateFixed() error {
-	fixed := make(map[string]bool, len(d.Fixed))
-	for _, choice := range d.Fixed {
-		declared, found := d.importSlot(choice.Slot)
-		if !found {
-			return fmt.Errorf("%w: fixed providers for undeclared slot %s", frame.ErrInvalid, choice.Slot)
-		}
-		if fixed[choice.Slot] {
-			return fmt.Errorf("%w: duplicate fixed slot %s", frame.ErrInvalid, choice.Slot)
-		}
-		fixed[choice.Slot] = true
-		if err := declared.validateProviders(choice.Providers); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
 // ImportBinding is a declared slot together with the exact providers an
 // admitted binding resolved for it; an empty set is resolved absence.
 type ImportBinding struct {
-	ImportDeclaration
+	ImportRequirement
 	Providers []ExportRef `json:"providers"`
 }
 
@@ -286,11 +273,11 @@ func (b ImportBinding) Clone() ImportBinding {
 }
 
 func (b ImportBinding) equal(other ImportBinding) bool {
-	return b.ImportDeclaration == other.ImportDeclaration && slices.Equal(b.Providers, other.Providers)
+	return b.ImportRequirement == other.ImportRequirement && slices.Equal(b.Providers, other.Providers)
 }
 
 func (b ImportBinding) Validate() error {
-	if err := b.ImportDeclaration.Validate(); err != nil {
+	if err := b.ImportRequirement.Validate(); err != nil {
 		return err
 	}
 	return b.validateProviders(b.Providers)

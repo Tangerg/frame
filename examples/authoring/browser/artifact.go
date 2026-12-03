@@ -17,7 +17,7 @@ type Declaration struct {
 
 type Unit struct {
 	ID      host.UnitID              `json:"id"`
-	Imports []host.ImportDeclaration `json:"imports"`
+	Imports []host.ImportRequirement `json:"imports"`
 	Exports []host.ExportDeclaration `json:"exports"`
 }
 
@@ -46,7 +46,7 @@ func ReadArtifact(declarationPath, modulePath string) (Artifact, error) {
 	units := make([]host.Unit, len(declared.Units))
 	for index, unit := range declared.Units {
 		units[index] = host.Unit{Declaration: host.UnitDeclaration{
-			ID: unit.ID, Profile: host.BrowserJS, Imports: unit.Imports, Exports: unit.Exports,
+			ID: unit.ID, Profile: host.BrowserJS, Imports: host.DeclareImports(unit.Imports), Exports: unit.Exports,
 		}}
 	}
 	digest := value.NewDigester()

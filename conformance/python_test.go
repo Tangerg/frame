@@ -230,8 +230,7 @@ func newPythonEnvironment(t testing.TB) *pythonEnvironment {
 	}})
 	provider := framehost.ExportRef{InstallationID: source.InstallationID, UnitID: source.UnitID, Release: source.Release, Export: "documents", Contract: store.Ref()}
 	worker := install("python-author", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "python-document", Profile: framehost.LocalProcess,
-		Imports: []framehost.ImportDeclaration{{Slot: "documents", Contract: store.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "documents", Providers: []framehost.ExportRef{provider}}},
-		Exports: []framehost.ExportDeclaration{{Name: "document", Contract: document.Ref()}}}})
+		Imports: []framehost.ImportDeclaration{{Slot: "documents", Contract: store.Ref(), Fixed: []framehost.ExportRef{provider}}}, Exports: []framehost.ExportDeclaration{{Name: "document", Contract: document.Ref()}}}})
 	e.export = framehost.ExportRef{InstallationID: worker.InstallationID, Release: worker.Release, UnitID: worker.UnitID, Export: "document", Contract: document.Ref()}
 	return e
 }

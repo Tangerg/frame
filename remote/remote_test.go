@@ -203,7 +203,7 @@ func newApplication(t testing.TB, c contracts, address string, client remote.Cli
 	}
 	provider := framehost.UnitRef{ReleaseRef: framehost.ReleaseRef{InstallationID: "host", Release: hostPlugin.Revision()}, UnitID: "native"}.Export("host", c.ref.Ref())
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("test remote")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{
-		ID: "worker", Profile: remote.Profile, Imports: []framehost.ImportDeclaration{{Slot: "host", Contract: c.ref.Ref()}}, Exports: []framehost.ExportDeclaration{{Name: "remote", Contract: c.ref.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "host", Providers: []framehost.ExportRef{provider}}},
+		ID: "worker", Profile: remote.Profile, Imports: []framehost.ImportDeclaration{{Slot: "host", Contract: c.ref.Ref(), Fixed: []framehost.ExportRef{provider}}}, Exports: []framehost.ExportDeclaration{{Name: "remote", Contract: c.ref.Ref()}},
 	}}}})
 	if err != nil {
 		t.Fatal(err)

@@ -222,7 +222,7 @@ func TestArchiveInspectionDoesNotClaimHostBindingsOrRuntimeSupport(t *testing.T)
 		Units: []distribution.Unit{
 			{
 				ID: "consumer", Profile: framehost.LocalProcess,
-				Imports:  []framehost.ImportDeclaration{{Slot: "dependency", Contract: dependency}},
+				Imports:  []framehost.ImportRequirement{{Slot: "dependency", Contract: dependency}},
 				Variants: []distribution.Variant{{OS: runtime.GOOS, Arch: runtime.GOARCH, Path: "plugin"}},
 			},
 			{ID: "external", Profile: "example.external"},

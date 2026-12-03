@@ -36,7 +36,7 @@ func TestUseOwnershipCycleIsRefusedBeforePreparation(t *testing.T) {
 	}
 	var preparations atomic.Int32
 	consumer := installNative(t, host, "consumer", framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "service", Contract: service.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "service", Providers: []framehost.ExportRef{providerSource}}}},
+		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "service", Contract: service.Ref(), Fixed: []framehost.ExportRef{providerSource}}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 			preparations.Add(1)
 			return nil, nil
@@ -261,7 +261,7 @@ func TestUseAdmissionRejectsOriginalOwnerCycles(t *testing.T) {
 	})
 	providerSource := source("provider", provider, "provider", "service", service.Ref())
 	consumer := installNative(t, host, "consumer", framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "consumer", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "service", Contract: service.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "service", Providers: []framehost.ExportRef{providerSource}}}}, Setup: prepare,
+		Declaration: framehost.UnitDeclaration{ID: "consumer", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "service", Contract: service.Ref(), Fixed: []framehost.ExportRef{providerSource}}}}, Setup: prepare,
 	})
 	independent := installNative(t, host, "independent", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "independent", Profile: framehost.NativeGo}, Setup: prepare,

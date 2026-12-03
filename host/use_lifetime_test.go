@@ -470,7 +470,7 @@ func TestUseRetiresAfterOriginalAuthorityCancellation(t *testing.T) {
 					},
 				})
 				consumer := installNative(t, host, "consumer", framehost.Unit{
-					Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: input.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "input", Providers: []framehost.ExportRef{source("provider", provider, "main", "value", input.Ref())}}}},
+					Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: input.Ref(), Fixed: []framehost.ExportRef{source("provider", provider, "main", "value", input.Ref())}}}},
 					Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 						instanceLifetime = setup.Lifetime()
 						_, err := setup.Cleanup("original consumer", func() error { cleanups.Add(1); return nil })

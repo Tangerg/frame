@@ -310,6 +310,10 @@ func (b *Bridge) fenceLocked(entry *browserExecution) {
 	}
 }
 
+// pollWaitLimit is how long a waiting Poll may hold its HTTP request before it
+// returns an empty projection.
+const pollWaitLimit = 15 * time.Second
+
 // Poll reads a complete pending projection. A waiting reader holds no bridge
 // lock while idle. Returning an empty snapshot periodically bounds an HTTP
 // observation even if no plan or fence is published.
@@ -320,7 +324,7 @@ func (b *Bridge) Poll(ctx context.Context, token string, request PollRequest) (P
 	}
 	var timeout <-chan time.Time
 	if request.Wait {
-		timer := time.NewTimer(15 * time.Second)
+		timer := time.NewTimer(pollWaitLimit)
 		defer timer.Stop()
 		timeout = timer.C
 	}

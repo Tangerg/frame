@@ -190,7 +190,7 @@ func (s *storeAuthority) openEpoch(ctx context.Context, owners []OwnerSchema, ex
 			return s.createSchema(ctx, tx, owners)
 		}
 		if actualShape != expectedShape {
-			return errors.New("sqlite: incompatible database schema; open a fresh data directory")
+			return errIncompatibleSchema
 		}
 		return s.resumeEpoch(ctx, tx)
 	})

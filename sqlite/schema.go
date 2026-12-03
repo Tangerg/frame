@@ -14,6 +14,10 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
+// A database whose schema shape differs from the declared one is never
+// migrated in place, for the framework's own tables or an application's.
+var errIncompatibleSchema = errors.New("sqlite: incompatible database schema; open a fresh data directory")
+
 const (
 	busyTimeout       = 5 * time.Second
 	busyRetryInterval = time.Millisecond
@@ -122,7 +126,7 @@ func (d Database) InstallSchema(ctx context.Context, stmts []string) error {
 			return false, nil
 		}
 		if shape != expected {
-			return false, errors.New("sqlite: incompatible database schema; open a fresh data directory")
+			return false, errIncompatibleSchema
 		}
 		return true, nil
 	}

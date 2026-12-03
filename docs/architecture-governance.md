@@ -25,7 +25,7 @@ groups the SDK implementations and delivery programs at their public boundaries.
 direct Go imports. The initial review compared its results for macOS, Linux and
 Windows and inspected the SDK entry-point and relative-import graphs.
 The [internal import graph](architecture-imports.md) lists each package or
-source file and its direct dependencies in the ninth-round candidate.
+source file and its direct dependencies. The build verifies the graph against the checkout.
 
 ```mermaid
 flowchart TD
@@ -813,6 +813,20 @@ Six public CLI inputs produced 36 byte-identical files across the round-nine
 and round-ten binaries. They include the process and Python examples, duplex
 streaming, and two orders of colliding method names with a nested reference.
 
+### A60. Generate and verify the source dependency map
+
+The previous nine rounds rebuilt the import table outside the repository. The
+same import change could pass the language checks and leave the published map
+stale. The repository now uses Go's package loader, the existing Prettier
+TypeScript parser, and Python's AST and topological sorter. `make check-imports`
+runs inside `make check`. There is no additional package dependency.
+
+The map shows two relative imports whose targets arrive during project assembly
+or bundling. They used to disappear from the source inventory. The author
+project builder and browser build own those paths, and standalone consumption
+tests exercise the resulting modules. Separate cycle and drift controls ran in
+a source archive so verification works independently of Git metadata.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -1054,6 +1068,7 @@ migration at this baseline.
 | A57 | Complete | Replace private full-profile copies with keyword lookup and exercise mutation isolation and the shared dialect corpus. |
 | A58 | Complete | Delete the second recursive schema walk and qualify both schema positions and literal data across languages. |
 | A59 | Complete | Iterate the resolved declarations from both language emitters. Compare the public CLI outputs and exercise generated consumers. |
+| A60 | Complete | Regenerate the dependency map from source, enforce cycles and drift, and verify temporary Go, ESM/type and Python cycles. |
 
 ## Verification log
 

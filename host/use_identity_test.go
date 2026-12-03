@@ -109,11 +109,14 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			prepared, err := host.activate(ctx, "", host.plannedBinding(plan.plan.(*declaredPlan)))
+			prepared, err := host.ActivatePlan(ctx, "", plan)
 			if err != nil {
 				t.Fatal(err)
 			}
-			accepted = prepared.binding.Clone()
+			accepted, err = prepared.Snapshot()
+			if err != nil {
+				t.Fatal(err)
+			}
 			original := accepted.Clone()
 			plugin := rootPlugin
 			if scenario.changed == "dependency" {
@@ -138,16 +141,32 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			fresh, err := host.ActivatePlan(ctx, "", freshPlan)
+			replacement, err := host.ActivatePlan(ctx, "", freshPlan)
 			if err != nil {
 				t.Fatal(err)
+			}
+			fresh, err := replacement.Snapshot()
+			if err != nil {
+				t.Fatal(err)
+			}
+			firstID, err := prepared.RootInstance()
+			if err != nil {
+				t.Fatal(err)
+			}
+			nextID, err := replacement.RootInstance()
+			if err != nil || firstID == nextID {
+				t.Fatalf("successor reused execution identity: %s, %v", nextID, err)
 			}
 			if same, err := original.sameIdentity(fresh); err != nil || same != scenario.sameBinding {
 				t.Fatalf("replacement setup identity differs from its configuration: same=%t error=%v", same, err)
 			}
 			config := UseConfig{Owner: owner, Scope: scope}
 			var use Use
-			use, err = host.acquirePrepared(ctx, prepared, useRequest{UseConfig: config}, scenario.recordID)
+			if scenario.recordID != "" {
+				use, err = host.acquirePrepared(ctx, prepared.plan.(*capturedPlan), useRequest{UseConfig: config}, scenario.recordID)
+			} else {
+				use, err = host.Acquire(ctx, prepared, config)
+			}
 			if !errors.Is(err, ErrStaleBinding) || use.Valid() {
 				if use.Valid() {
 					_, _ = use.Close(ctx)
@@ -158,7 +177,7 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 			if scenario.recordID != "" {
 				use, err = host.AcquireRecord(ctx, scenario.recordID, config)
 			} else {
-				use, err = host.Acquire(ctx, freshPlan, config)
+				use, err = host.Acquire(ctx, replacement, config)
 			}
 			if err != nil {
 				t.Fatalf("current setup was refused: %v", err)

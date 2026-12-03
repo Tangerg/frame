@@ -2,7 +2,9 @@
 
 This package owns the browser control DTOs, their TypeScript projection, the authenticated Go driver and its HTTP port.
 It depends on the original Frame Host and SQLite Store value, which share one Admission.
-It does not select providers or publish a second catalog.
+Root Use admission takes the exact instance from the prepared Host plan and
+checks its original selection again at handoff. A child inherits its parent's
+execution and enters through the parent Use grant.
 
 `WriteTypeScriptTypes` derives fields and omission from the admitted Go wire
 declaration. Custom codecs project their explicit `JSONSchemaModel`, including

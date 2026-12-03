@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking for Go hosts.** `h.ActivatePlan` returns a prepared
+  `host.BindingPlan`. Pass it directly to `h.Acquire`, call `RootInstance()`
+  for a single prepared root, or use `Snapshot()` for routing data. A browser
+  root Use keeps the exact execution that satisfied its original plan.
+
 - **Breaking for Go imports.** Put fixed providers on the matching slot, for
   example `host.ImportDeclaration{Slot: "files", Contract: files.Ref(), Fixed: []host.ExportRef{reader}}`.
   Omit `Fixed` for automatic or caller selection. An empty slice pins absence.

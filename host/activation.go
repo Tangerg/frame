@@ -28,18 +28,19 @@ func (h *hostState) ActivateIn(ctx context.Context, realm RealmID, roots ...Expo
 	return plan.binding.Clone(), nil
 }
 
-// ActivatePlan admits a declaration plan and rechecks its original candidate
-// reads through preparation. Recovery reads an accepted binding from its business owner.
-func (h *hostState) ActivatePlan(ctx context.Context, realm RealmID, plan BindingPlan) (BindingSnapshot, error) {
+// ActivatePlan captures the exact executions that prepared a declaration plan.
+// A subsequent Acquire checks those executions and the declaration's original reads.
+func (h *hostState) ActivatePlan(ctx context.Context, realm RealmID, plan BindingPlan) (BindingPlan, error) {
 	declared, ok := plan.plan.(*declaredPlan)
 	if !ok || declared.realm != realm {
-		return BindingSnapshot{}, frame.ErrInvalid
+		return BindingPlan{}, frame.ErrInvalid
 	}
 	prepared, err := h.activate(ctx, realm, h.plannedBinding(declared))
 	if err != nil {
-		return BindingSnapshot{}, err
+		return BindingPlan{}, err
 	}
-	return prepared.binding.Clone(), nil
+	prepared.declaration = declared
+	return BindingPlan{prepared}, nil
 }
 
 func (h *hostState) ActivateUnit(ctx context.Context, realm RealmID, root UnitRef) (BindingSnapshot, error) {
@@ -47,7 +48,11 @@ func (h *hostState) ActivateUnit(ctx context.Context, realm RealmID, root UnitRe
 	if err != nil {
 		return BindingSnapshot{}, err
 	}
-	return h.ActivatePlan(ctx, realm, plan)
+	prepared, err := h.ActivatePlan(ctx, realm, plan)
+	if err != nil {
+		return BindingSnapshot{}, err
+	}
+	return prepared.Snapshot()
 }
 
 func (h *hostState) resolvedBinding(realm RealmID, roots []ExportRef) activationBinding {

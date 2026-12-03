@@ -42,6 +42,7 @@ type declaredPlan struct {
 
 type capturedPlan struct {
 	planHeader
+	declaration  *declaredPlan
 	catalogReads map[ContractRef]uint64
 	members      []boundMember
 	// Uses share the immutable member IDs selected at capture.
@@ -61,6 +62,17 @@ func (p *capturedPlan) includeRoot(id string, source UnitRef) {
 		p.roots = make(map[string]UnitRef)
 	}
 	p.roots[id] = source
+}
+
+// RootInstance identifies the original execution when a prepared plan has one root instance.
+func (p BindingPlan) RootInstance() (string, error) {
+	captured, ok := p.plan.(*capturedPlan)
+	if ok && len(captured.roots) == 1 {
+		for id := range captured.roots {
+			return id, nil
+		}
+	}
+	return "", frame.ErrInvalid
 }
 
 // Snapshot is an immutable data projection, not admission or a commit receipt.
@@ -205,6 +217,11 @@ func (p *declaredPlan) validateLocked(h *hostState) error {
 // A captured plan stays admissible only while every catalog read, member and
 // instance it names is unchanged and still serving.
 func (p *capturedPlan) validateLocked(h *hostState) error {
+	if p.declaration != nil {
+		if err := p.declaration.validateLocked(h); err != nil {
+			return err
+		}
+	}
 	for ref, revision := range p.catalogReads {
 		if h.catalog.revision(ref) != revision {
 			return ErrStaleBinding

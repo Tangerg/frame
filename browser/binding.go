@@ -5,7 +5,6 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/value"
 )
 
 // acquirePlanRequest is the canonical identity of an AcquirePlan operation.
@@ -56,61 +55,38 @@ func (b *Bridge) AcquirePlan(ctx context.Context, token, operationID string, pla
 	}
 	// A child must enter through its parent's exact grant before any new
 	// provider can execute. A root Realm bootstraps its own trusted execution.
+	var executionID string
 	if parentUseID == "" {
-		if _, err = b.config.Host.ActivatePlan(ctx, session.realm.HostRealm(), plan); err != nil {
+		plan, err = b.config.Host.ActivatePlan(ctx, session.realm.HostRealm(), plan)
+		if err != nil {
+			return UseGrant{}, err
+		}
+		executionID, err = plan.RootInstance()
+		if err != nil {
 			return UseGrant{}, err
 		}
 	}
-	entry, err := b.planExecution(session, binding, operation)
+	entry, err := b.planExecution(session, operation, executionID)
 	if err != nil {
 		return UseGrant{}, err
 	}
 	return b.acquireUse(ctx, session, entry, plan, operation)
 }
 
-// planExecution finds the execution that provides a plan's root: the parent
-// grant's execution for a child, otherwise the Realm's one ready execution of
-// the root unit and configuration.
-func (b *Bridge) planExecution(session *realmSession, binding framehost.BindingSnapshot, operation *controlOperation) (*browserExecution, error) {
+func (b *Bridge) planExecution(session *realmSession, operation *controlOperation, executionID string) (*browserExecution, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	var entry *browserExecution
-	if parentUseID := operation.parentID; parentUseID != "" {
-		parent := b.uses[parentUseID]
-		if parent != nil && parent.grant.Realm == session.realm && !parent.exitObserved {
-			entry = b.executions.get(parent.grant.Execution.ID)
+	if operation.parentID != "" {
+		parent := b.uses[operation.parentID]
+		if parent == nil || parent.grant.Realm != session.realm || parent.exitObserved {
+			return nil, framehost.ErrStaleBinding
 		}
-	} else {
-		var err error
-		if entry, err = b.readyExecutionLocked(session.realm, binding); err != nil {
-			return nil, err
-		}
+		executionID = parent.grant.Execution.ID
 	}
-	if entry == nil || entry.isFenced() || session.sealed {
+	entry := b.executions.get(executionID)
+	if entry == nil || entry.plan.Realm != session.realm || entry.isFenced() || session.sealed {
 		return nil, framehost.ErrStaleBinding
 	}
-	operation.execution = entry.plan.Execution.ID
+	operation.execution = executionID
 	return entry, nil
-}
-
-func (b *Bridge) readyExecutionLocked(realm Realm, binding framehost.BindingSnapshot) (*browserExecution, error) {
-	root := binding.Roots[0].UnitRef
-	var configuration value.Digest
-	for _, unit := range binding.Units {
-		if unit.Source == root {
-			configuration = unit.Configuration
-			break
-		}
-	}
-	var found *browserExecution
-	for _, candidate := range b.executions.all() {
-		if candidate.isFenced() || candidate.plan.Realm != realm || !candidate.hasReady() || candidate.attempt.Source != root || candidate.plan.Unit.Instance.Configuration != configuration {
-			continue
-		}
-		if found != nil {
-			return nil, framehost.ErrAmbiguous
-		}
-		found = candidate
-	}
-	return found, nil
 }

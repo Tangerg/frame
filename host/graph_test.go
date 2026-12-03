@@ -429,7 +429,11 @@ func TestFreshPlanCannotCommitAfterAnotherSetupOwnsItsUnit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	accepted, err := host.ActivatePlan(ctx, "", secondPlan)
+	prepared, err := host.ActivatePlan(ctx, "", secondPlan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted, err := prepared.Snapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -614,5 +618,35 @@ func TestDeclaredExportsListOnlyEnabledInstallations(t *testing.T) {
 	}
 	if declared := host.DeclaredExports(contract.Ref()); len(declared) != 1 || declared[0] != enabled || declared[0] == disabled {
 		t.Fatalf("declared exports: %+v", declared)
+	}
+}
+
+func TestPreparedPlanRechecksOpenSelectionAtUseHandoff(t *testing.T) {
+	ctx := testContext(t)
+	h := testHost(t, framehost.Config{})
+	input, err := framehost.NewContract[string]("example.late-input", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Register(input); err != nil {
+		t.Fatal(err)
+	}
+	plugin := installNative(t, h, "consumer", framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "index", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "maybe", Contract: input.Ref(), Optional: true}}},
+		Setup:       func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil },
+	})
+	root := framehost.UnitRef{InstallationID: "consumer", Release: plugin.Revision(), UnitID: "index"}
+	declared, err := h.PlanUnit(ctx, "", root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := h.ActivatePlan(ctx, "", declared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	optionalExport(t, h, input, "late")
+	owner, scope := ownerAndScope(t, h)
+	if use, err := h.Acquire(ctx, prepared, framehost.UseConfig{Owner: owner, Scope: scope}); use.Valid() || !errors.Is(err, framehost.ErrStaleBinding) {
+		t.Fatalf("prepared plan lost its original candidate read: use %t, error %v", use.Valid(), err)
 	}
 }

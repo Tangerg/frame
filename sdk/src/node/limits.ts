@@ -4,6 +4,7 @@ import {
   parseJSON,
   stringifyJSON,
 } from "../json.js";
+import { assertJSONUnicode, writeNumber } from "../json-scalar.js";
 import profile from "./profile.generated.json" with { type: "json" };
 
 // This is a generated Go profile, not a second configurable SDK policy.
@@ -46,13 +47,10 @@ class DescriptorBytes {
       exceeded("descriptor bytes", PORTABLE_LIMITS.maxDescriptorBytes);
   }
 
-  encoded(value: unknown): void {
-    if (
-      typeof value === "string" &&
-      value.length > PORTABLE_LIMITS.maxDescriptorBytes
-    )
+  encoded(value: string): void {
+    if (value.length > PORTABLE_LIMITS.maxDescriptorBytes)
       exceeded("descriptor bytes", PORTABLE_LIMITS.maxDescriptorBytes);
-    this.add(Buffer.byteLength(stringifyJSON(value)));
+    this.add(Buffer.byteLength(JSON.stringify(value)));
   }
 }
 
@@ -90,15 +88,20 @@ class JSONCapture {
     this.size.depth = Math.max(this.size.depth, depth);
     this.size.weight++;
     if (isJSONNumber(value)) {
-      const lexeme =
-        value instanceof ExactNumber ? value.text : value.toString();
-      this.#number(lexeme);
-      return value instanceof ExactNumber ? new ExactNumber(lexeme) : value;
+      if (value instanceof ExactNumber) {
+        const lexeme = value.text;
+        this.#number(lexeme);
+        return new ExactNumber(lexeme);
+      }
+      this.#number(
+        typeof value === "number" ? writeNumber(value) : value.toString(),
+      );
+      return value;
     } else if (typeof value === "string") {
       this.size.weight += Buffer.byteLength(value);
       this.#bytes?.encoded(value);
-    } else if (value === null || value === undefined)
-      this.#bytes?.add(NULL_BYTES);
+      assertJSONUnicode(value, "string");
+    } else if (value === null) this.#bytes?.add(NULL_BYTES);
     else if (typeof value === "boolean")
       this.#bytes?.add(value ? TRUE_BYTES : FALSE_BYTES);
     else return this.#container(value, depth);
@@ -141,7 +144,7 @@ class JSONCapture {
     // Every index becomes a JSON value; holes and undefined encode as null.
     for (let index = 0; index < length; index++) {
       if (index > 0) this.#bytes?.add(SEPARATOR_BYTES);
-      captured.push(this.visit(value[index], depth + 1) ?? null);
+      captured.push(this.visit(value[index] ?? null, depth + 1));
     }
     if (length > 1)
       this.size.equality = Math.min(
@@ -162,6 +165,7 @@ class JSONCapture {
       if (child === undefined) continue;
       if (count++ > 0) this.#bytes?.add(SEPARATOR_BYTES);
       this.#bytes?.encoded(key);
+      assertJSONUnicode(key, "member");
       this.#bytes?.add(SEPARATOR_BYTES);
       this.size.keys++;
       this.size.weight += Math.max(1, Buffer.byteLength(key));

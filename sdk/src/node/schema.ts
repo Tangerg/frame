@@ -9,8 +9,6 @@ import { compilePattern } from "./pattern.js";
 import { checkFormat, validateFormat } from "./format.js";
 import profile from "./profile.generated.json" with { type: "json" };
 import {
-  parseJSON,
-  stringifyJSON,
   isJSONNumber as numeric,
   equalJSON as equal,
   isJSONInteger,
@@ -210,26 +208,10 @@ function admitSchemaKeywords(
   }
 }
 
-// The engine indexes schema maps with ordinary property lookup and may rewrite
-// instance members. Private prototype-free JSON trees preserve own-member
-// semantics without reserving otherwise legal names or mutating caller data.
-function engineProjection(source: unknown): unknown {
-  const document = parseJSON(stringifyJSON(source));
-  function visit(value: unknown): void {
-    if (Array.isArray(value)) value.forEach(visit);
-    else if (schemaObject(value)) {
-      Object.setPrototypeOf(value, null);
-      Object.values(value).forEach(visit);
-    }
-  }
-  visit(document);
-  return document;
-}
-
 // Capability has already bounded and frozen this schema. The engine gets a
 // private projection so normalizing references cannot change its published identity.
 export function compileSchema(source: unknown): (value: unknown) => unknown {
-  const graph = new SchemaGraph(engineProjection(source));
+  const graph = new SchemaGraph(captureValue(source).value);
   const validator = new Validator() as Validator & {
     types: Record<string, (value: unknown) => boolean>;
   };
@@ -331,9 +313,8 @@ export function compileSchema(source: unknown): (value: unknown) => unknown {
   const validate = (value: unknown) => {
     const captured = captureValue(value);
     graph.admitSize(captured.size);
-    const instance = engineProjection(captured.value);
     if (
-      !validator.validate(instance, schema, {
+      !validator.validate(captured.value, schema, {
         base: schemaBase,
         required: true,
         allowUnknownAttributes: false,

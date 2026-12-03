@@ -56,6 +56,19 @@ describe("portable JSON admission capture", () => {
     expect(reads).toBe(1);
   });
 
+  it("rejects unencodable values at admission and preserves encoded omissions", () => {
+    const admit = admitOutputSchema(true);
+    expect(() => admit(undefined)).toThrow(TypeError);
+    expect(() => admit({ value: Number.MAX_SAFE_INTEGER + 1 })).toThrow(
+      TypeError,
+    );
+    expect(() => admit(["\ud800"])).toThrow(SyntaxError);
+    expect(() => admit({ ["\udfff"]: 1 })).toThrow(SyntaxError);
+    expect(
+      stringifyJSON(admit({ ["\udfff"]: undefined, items: [undefined] })),
+    ).toBe('{"items":[null]}');
+  });
+
   it("derives a method's descriptor, validator and identity from one capture", () => {
     let reads = 0;
     const stable = {

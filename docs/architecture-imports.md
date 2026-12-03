@@ -17,7 +17,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | Source graph | Nodes | Direct internal edges |
 | --- | ---: | ---: |
 | Go | 34 | 134 |
-| JavaScript and TypeScript | 119 | 328 |
+| JavaScript and TypeScript | 120 | 330 |
 | Python | 23 | 42 |
 
 ## Go packages
@@ -146,8 +146,9 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [sdk/src/errors.ts](../sdk/src/errors.ts) | `./protocol.generated.ts` |
 | [sdk/src/identity.ts](../sdk/src/identity.ts) | `./protocol.generated.ts` |
 | [sdk/src/index.ts](../sdk/src/index.ts) | `./contracts.ts`, `./errors.ts`, `./identity.ts`, `./lifetime.ts`, `./unit.ts` |
+| [sdk/src/json-scalar.ts](../sdk/src/json-scalar.ts) | — |
 | [sdk/src/json.test.ts](../sdk/src/json.test.ts) | `./json.ts` |
-| [sdk/src/json.ts](../sdk/src/json.ts) | — |
+| [sdk/src/json.ts](../sdk/src/json.ts) | `./json-scalar.ts` |
 | [sdk/src/lifetime.test.ts](../sdk/src/lifetime.test.ts) | `./lifetime.ts` |
 | [sdk/src/lifetime.ts](../sdk/src/lifetime.ts) | `./callback-observation.ts`, `./errors.ts`, `./protocol.generated.ts` |
 | [sdk/src/lifetime_failure.test.ts](../sdk/src/lifetime_failure.test.ts) | `./callback-observation.test.fixture.ts`, `./errors.ts`, `./lifetime.ts` |
@@ -159,7 +160,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [sdk/src/node/index.ts](../sdk/src/node/index.ts) | `./contract.ts`, `./peer.ts`, `./serve.ts`, `./unit.ts` |
 | [sdk/src/node/instance.ts](../sdk/src/node/instance.ts) | `../identity.ts`, `../lifetime.ts`, `./contract.ts`, `./peer.ts`, `./stream.ts`, `./unit.ts`, `../protocol.generated.ts` |
 | [sdk/src/node/limits.test.ts](../sdk/src/node/limits.test.ts) | `../json.ts`, `./contract.ts`, `./limits.ts`, `./method.test.fixture.ts` |
-| [sdk/src/node/limits.ts](../sdk/src/node/limits.ts) | `../json.ts` |
+| [sdk/src/node/limits.ts](../sdk/src/node/limits.ts) | `../json-scalar.ts`, `../json.ts` |
 | [sdk/src/node/method.test.fixture.ts](../sdk/src/node/method.test.fixture.ts) | `./contract.ts` |
 | [sdk/src/node/pattern.ts](../sdk/src/node/pattern.ts) | `./limits.ts` |
 | [sdk/src/node/payload_capture.test.ts](../sdk/src/node/payload_capture.test.ts) | `./contract.ts`, `./index.ts`, `./peer.ts` |

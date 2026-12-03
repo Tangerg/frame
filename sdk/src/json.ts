@@ -6,9 +6,7 @@ import {
   visit,
   type Node,
 } from "jsonc-parser";
-
-// Unicode mode consumes a valid surrogate pair as one code point.
-const unpairedSurrogate = /\p{Surrogate}/u;
+import { assertJSONUnicode, writeNumber } from "./json-scalar.js";
 
 function validateJSON(text: string): void {
   const objects: Array<Set<string>> = [];
@@ -19,11 +17,7 @@ function validateJSON(text: string): void {
         objects.push(new Set());
       },
       onObjectProperty(name, offset) {
-        if (unpairedSurrogate.test(name)) {
-          throw new SyntaxError(
-            "invalid Unicode in JSON member at offset " + offset,
-          );
-        }
+        assertJSONUnicode(name, "member", offset);
         const members = objects.at(-1)!;
         if (members.has(name)) {
           throw new SyntaxError("duplicate JSON member at offset " + offset);
@@ -34,11 +28,8 @@ function validateJSON(text: string): void {
         objects.pop();
       },
       onLiteralValue(value: unknown, offset) {
-        if (typeof value === "string" && unpairedSurrogate.test(value)) {
-          throw new SyntaxError(
-            "invalid Unicode in JSON string at offset " + offset,
-          );
-        }
+        if (typeof value === "string")
+          assertJSONUnicode(value, "string", offset);
       },
       onError(code, offset) {
         throw new SyntaxError(
@@ -389,15 +380,6 @@ class JSONWriter {
     }
     return `{${fields.join(",")}}`;
   }
-}
-
-function writeNumber(value: number): string {
-  if (
-    !Number.isFinite(value) ||
-    (Number.isInteger(value) && !Number.isSafeInteger(value))
-  )
-    throw new TypeError("unsafe JSON number; use bigint or ExactNumber");
-  return JSON.stringify(value);
 }
 
 export function prettyJSON(value: unknown): string {

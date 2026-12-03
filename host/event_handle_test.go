@@ -29,7 +29,7 @@ func TestEventRouteHandleCopiesRetainOnlyTheirOriginalAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner, scope := ownerAndScope(t, host)
-	use, err := acquireExports(host, ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope})
+	use, err := host.Acquire(ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestEventRouteHandleCopiesRetainOnlyTheirOriginalAuthority(t *testing.T) {
 	if err := host.ValidateEventRoute(ctx, original); !errors.Is(err, frame.ErrClosed) {
 		t.Fatalf("copy outlived its original Use: %v", err)
 	}
-	next, err := acquireExports(host, ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope})
+	next, err := host.Acquire(ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope})
 	if err != nil {
 		t.Fatal(err)
 	}

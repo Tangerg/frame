@@ -99,17 +99,13 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 				}
 			}
 			root := ExportRef{InstallationID: "root", Release: rootPlugin.Revision(), UnitID: "consumer", Export: "value", Contract: output.Ref()}
-			planRoot := func() (BindingPlan, error) {
+			activateRoot := func() (BindingPlan, error) {
 				if scenario.unitRoot {
-					return host.PlanUnit(ctx, "", root.UnitRef, nil)
+					return host.ActivateUnit(ctx, "", root.UnitRef)
 				}
-				return host.Plan(ctx, root)
+				return host.Activate(ctx, root)
 			}
-			plan, err := planRoot()
-			if err != nil {
-				t.Fatal(err)
-			}
-			prepared, err := host.ActivatePlan(ctx, "", plan)
+			prepared, err := activateRoot()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -137,11 +133,7 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			freshPlan, err := planRoot()
-			if err != nil {
-				t.Fatal(err)
-			}
-			replacement, err := host.ActivatePlan(ctx, "", freshPlan)
+			replacement, err := activateRoot()
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -265,7 +265,7 @@ func TestOneReleaseHasIndependentInstallationConfigurationAndLifetime(t *testing
 	owner, _ := ownerAndScope(t, host)
 	type accepted struct {
 		root    framehost.ExportRef
-		binding framehost.BindingSnapshot
+		binding framehost.BindingPlan
 		scope   framehost.ScopeGrant
 		use     framehost.Use
 		value   value
@@ -285,7 +285,7 @@ func TestOneReleaseHasIndependentInstallationConfigurationAndLifetime(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		use, err := acquireExports(host, ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope})
+		use, err := host.Acquire(ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -306,7 +306,7 @@ func TestOneReleaseHasIndependentInstallationConfigurationAndLifetime(t *testing
 	if err := host.ValidateUse(ctx, left.use); !errors.Is(err, framehost.ErrFenced) && !errors.Is(err, frame.ErrClosed) {
 		t.Fatalf("fenced installation scope still authorized its Use: %v", err)
 	}
-	if use, err := acquireExports(host, ctx, left.binding, framehost.UseConfig{Owner: owner, Scope: left.scope}); !errors.Is(err, framehost.ErrFenced) || use.Valid() {
+	if use, err := host.Acquire(ctx, left.binding, framehost.UseConfig{Owner: owner, Scope: left.scope}); !errors.Is(err, framehost.ErrFenced) || use.Valid() {
 		t.Fatalf("fenced scope admitted another Use: %v, %v", use, err)
 	}
 	if _, err := left.use.Close(ctx); err != nil {

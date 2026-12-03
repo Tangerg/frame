@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking for Go hosts.** `Activate`, `ActivateIn` and `ActivateUnit` return
+  a prepared `host.BindingPlan`. Pass it directly to `Acquire` or call its
+  `Snapshot()` method for storage. A later borrow now checks the original
+  candidate reads and execution identities.
+
 - **Breaking for package authors.** The unit's imports and exports now carry
   the published contract references. Replace the manifest's `contracts` field
   with `additionalContracts` only for separately attested references absent

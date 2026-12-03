@@ -85,7 +85,7 @@ func closedUse(t *testing.T) (Use, weak.Pointer[hostState], weak.Pointer[retaine
 	if err != nil {
 		t.Fatal(err)
 	}
-	use, err := acquireRetentionUse(host, ctx, binding, UseConfig{Owner: owner, Scope: scope})
+	use, err := host.Acquire(ctx, binding, UseConfig{Owner: owner, Scope: scope})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,12 +200,4 @@ func TestHostRetiredStartClaimDoesNotRetainHostOrPlugin(t *testing.T) {
 		t.Fatal("retired claim lost its original instance identity")
 	}
 	runtime.KeepAlive(running)
-}
-
-func acquireRetentionUse(host Host, ctx context.Context, binding BindingSnapshot, config UseConfig) (Use, error) {
-	plan, err := host.PlanWith(ctx, config.Realm, nil, binding.Roots...)
-	if err != nil {
-		return Use{}, err
-	}
-	return host.Acquire(ctx, plan, config)
 }

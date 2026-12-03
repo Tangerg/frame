@@ -130,12 +130,16 @@ func TestBindingPreparationRetainsExactProviderInstances(t *testing.T) {
 				}
 				consumer := forward("consumer", dependency)
 				root := source("consumer", consumer, "main", "value", contract.Ref())
-				accepted, err = host.ActivateIn(ctx, "realm-a", root)
+				prepared, err := host.ActivateIn(ctx, "realm-a", root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				accepted, err = prepared.Snapshot()
 				if err != nil {
 					t.Fatal(err)
 				}
 				owner, scope := ownerAndScope(t, host)
-				original, err := acquireExports(host, ctx, accepted, framehost.UseConfig{Owner: owner, Scope: scope, Realm: "realm-a"})
+				original, err := host.Acquire(ctx, prepared, framehost.UseConfig{Owner: owner, Scope: scope, Realm: "realm-a"})
 				if err != nil {
 					t.Fatal(err)
 				}

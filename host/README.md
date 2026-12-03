@@ -5,6 +5,13 @@ provider selection, preparation and accepted Uses. Unit declarations, typed
 slots, Point collections and Event routes belong to this same binding context.
 The package never selects alternatives after a binding has been admitted.
 
+`prepared, err := h.Activate(ctx, roots...)` returns the plan for the exact
+executions that finished preparation. Pass it to `h.Acquire(ctx, prepared, config)`.
+`ActivateIn`, `ActivateUnit`, and `ActivatePlan` return the same kind of plan.
+Call `prepared.Snapshot()` when a business record needs serializable routing
+data. A changed candidate set or a replacement instance can make the original
+plan stale even when a fresh plan has the same routing data.
+
 To register a contract file, parse each entry with
 `host.ParseDeclaration(ref, descriptor)` and call `h.Register(declarations...)`
 once. A conflict rejects the entire batch. A typed declaration in the batch

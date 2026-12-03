@@ -45,7 +45,7 @@ func TestSetupPublishesItsReturnedExports(t *testing.T) {
 		t.Fatalf("original activation ran %d times", activations.Load())
 	}
 	owner, grant := ownerAndScope(t, host)
-	use, err := acquireExports(host, ctx, binding, framehost.UseConfig{Owner: owner, Scope: grant})
+	use, err := host.Acquire(ctx, binding, framehost.UseConfig{Owner: owner, Scope: grant})
 	if err != nil {
 		t.Fatal(err)
 	}

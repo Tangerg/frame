@@ -273,7 +273,7 @@ func TestHostResourceCapacityRefusalClosesItsOriginalUnpublishedUse(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := acquireExports(host, ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope}); !errors.Is(err, frame.ErrCapacity) {
+	if _, err := host.Acquire(ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope}); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("Host resource budget did not reject the new Use: %v", err)
 	}
 	outcome, err := owner.BeginClose(frame.ErrClosed).WaitReleased(ctx)

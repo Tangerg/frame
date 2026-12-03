@@ -12,7 +12,7 @@ import (
 	framevalue "github.com/Tangerg/frame/value"
 )
 
-func benchmarkGraph(b *testing.B, count int) (framehost.Host, framehost.BindingSnapshot, framehost.ScopeGrant) {
+func benchmarkGraph(b *testing.B, count int) (framehost.Host, framehost.BindingPlan, framehost.ScopeGrant) {
 	b.Helper()
 	ctx := b.Context()
 	host, err := framehost.New(ctx, framehost.Config{})
@@ -77,7 +77,7 @@ func BenchmarkNativeValueBorrow(b *testing.B) {
 			host, binding, scope := benchmarkGraph(b, 1)
 			owner := frame.NewLifetime(b.Context())
 			defer owner.Close(context.Background())
-			use, err := acquireExports(host, b.Context(), binding, framehost.UseConfig{Owner: owner, Scope: scope})
+			use, err := host.Acquire(b.Context(), binding, framehost.UseConfig{Owner: owner, Scope: scope})
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -88,12 +88,13 @@ func BenchmarkNativeValueBorrow(b *testing.B) {
 				}
 				return nil
 			}
+			root := use.Sources()[0]
 			b.ReportAllocs()
 			for b.Loop() {
 				if mode == "direct" {
 					err = consume(b.Context(), 1)
 				} else {
-					err = framehost.BorrowExport(b.Context(), use, binding.Roots[0], consume)
+					err = framehost.BorrowExport(b.Context(), use, root, consume)
 				}
 				if err != nil {
 					b.Fatal(err)
@@ -111,7 +112,7 @@ func BenchmarkBindingAcquireAndClose(b *testing.B) {
 			defer owner.Close(context.Background())
 			b.ReportAllocs()
 			for b.Loop() {
-				use, err := acquireExports(host, b.Context(), binding, framehost.UseConfig{Owner: owner, Scope: scope})
+				use, err := host.Acquire(b.Context(), binding, framehost.UseConfig{Owner: owner, Scope: scope})
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -129,7 +130,7 @@ func BenchmarkUseCancelAndJoin(b *testing.B) {
 	defer owner.Close(context.Background())
 	b.ReportAllocs()
 	for b.Loop() {
-		use, err := acquireExports(host, b.Context(), binding, framehost.UseConfig{Owner: owner, Scope: scope})
+		use, err := host.Acquire(b.Context(), binding, framehost.UseConfig{Owner: owner, Scope: scope})
 		if err != nil {
 			b.Fatal(err)
 		}

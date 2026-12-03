@@ -26,7 +26,7 @@ func TestNativeEventRouteIsOwnedByUsesAndCallbackCanReenter(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner, scope := ownerAndScope(t, host)
-	use, err := acquireExports(host, ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope})
+	use, err := host.Acquire(ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope})
 	if err != nil {
 		t.Fatal(err)
 	}

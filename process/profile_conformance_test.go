@@ -47,7 +47,11 @@ func TestRealProcessDriverRejectsNativeObjectsBeforeCreationOrBusiness(t *testin
 			}
 			// The same real runner, store and driver must still admit Portable
 			// execution after rejecting the native contract.
-			binding, err := e.host.Activate(e.ctx, e.ref)
+			prepared, err := e.host.Activate(e.ctx, e.ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			binding, err := prepared.Snapshot()
 			if err != nil {
 				t.Fatal(err)
 			}

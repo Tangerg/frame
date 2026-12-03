@@ -120,7 +120,11 @@ func TestExactSlotsAndFrozenOptionalAbsence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, _ := binding.Identity()
+	snapshot, err := binding.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := snapshot.Identity()
 	againBinding, err := again.Snapshot()
 	if err != nil {
 		t.Fatal(err)
@@ -130,7 +134,11 @@ func TestExactSlotsAndFrozenOptionalAbsence(t *testing.T) {
 		t.Fatalf("active setup was rebound: %s %s %d", before, after, setups.Load())
 	}
 	owner, scope := ownerAndScope(t, host)
-	use, err := acquireExports(host, ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope})
+	config := framehost.UseConfig{Owner: owner, Scope: scope}
+	if _, err := host.Acquire(ctx, binding, config); !errors.Is(err, framehost.ErrStaleBinding) {
+		t.Fatalf("the original absence admitted a newly eligible provider: %v", err)
+	}
+	use, err := host.Acquire(ctx, again, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,14 +382,6 @@ func TestPortablePointHasIndependentMetadataAndValueIdentity(t *testing.T) {
 	if _, err := host.PrepareMetadata(point.Ref(), []byte(`{"priority":"2"}`)); err == nil {
 		t.Fatal("metadata schema ignored")
 	}
-}
-
-func acquireExports(host framehost.Host, ctx context.Context, binding framehost.BindingSnapshot, config framehost.UseConfig) (framehost.Use, error) {
-	plan, err := host.PlanWith(ctx, config.Realm, nil, binding.Roots...)
-	if err != nil {
-		return framehost.Use{}, err
-	}
-	return host.Acquire(ctx, plan, config)
 }
 
 func TestReleaseDeclarationsAreImmutableAcrossInstallationTransitions(t *testing.T) {

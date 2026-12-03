@@ -16,7 +16,7 @@ type eventDeliveryFixture struct {
 	instanceLifetime frame.Lifetime
 	event            framehost.Event[string]
 	source, receiver framehost.ExportRef
-	binding          framehost.BindingSnapshot
+	binding          framehost.BindingPlan
 	owner            frame.Lifetime
 	scope            framehost.ScopeGrant
 }
@@ -53,7 +53,7 @@ func newEventDeliveryFixture(t *testing.T) eventDeliveryFixture {
 
 func (f eventDeliveryFixture) acquire(t *testing.T) framehost.Use {
 	t.Helper()
-	use, err := acquireExports(f.host, testContext(t), f.binding, framehost.UseConfig{Owner: f.owner, Scope: f.scope})
+	use, err := f.host.Acquire(testContext(t), f.binding, framehost.UseConfig{Owner: f.owner, Scope: f.scope})
 	if err != nil {
 		t.Fatal(err)
 	}

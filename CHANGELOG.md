@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Breaking for Go execution protection stores.** Implement
+  `SettleUse(ctx, approval, proof)` with the original `host.UseApproval`.
+  SQLite matches the request and its Host epoch before accepting a local Close.
+  Recovery after restart uses the Realm's original execution proof. Existing
+  SQLite files keep their stored approvals and proofs.
+
 - **Breaking for Go Point authors and consumers.** All Points capture metadata
   as JSON at publication. Use `value.Number` for exact numbers and implement
   `JSONSchemaModel` for types with custom JSON codecs. An `any` projection

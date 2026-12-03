@@ -530,8 +530,10 @@ durable settlement, so a definite refusal neither requires proving absence by a
 second transaction nor fences healthy admission. `Committed` retains the original
 settlement even when a diagnostic or owner closure prevents publication. An
 indeterminate or invalid result retains that obligation and requires recovery.
-`ExecutionProtection.SettleUse` must durably release the approved Use or prove
-that the original approval cannot commit. Its failure retains the same
+`ExecutionProtection.SettleUse(ctx, approval, proof)` matches the complete
+original request in its Host epoch. A local Close ID identifies a Lifetime
+operation in that Host. After restart, the Realm's execution proof authorizes
+release of the earlier approval. A settlement failure retains the same
 settlement, approval identity and provider holds; it never retries approval.
 The persistence owner reports transaction evidence directly rather than encoding
 an unknown commit in a private error that callers must reinterpret. Business

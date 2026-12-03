@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/Tangerg/frame"
 )
@@ -19,6 +20,12 @@ type UseApproval struct {
 	ScopeGeneration uint64          `json:"scopeGeneration"`
 	Epoch           uint64          `json:"epoch"`
 	Binding         BindingSnapshot `json:"binding"`
+}
+
+func (a UseApproval) clone() UseApproval {
+	a.Instances = slices.Clone(a.Instances)
+	a.Binding = a.Binding.Clone()
+	return a
 }
 
 func (a UseApproval) Validate() error {
@@ -64,10 +71,10 @@ func (a UseApproval) Validate() error {
 // domain receives it. ApproveUse reports the original commit conclusion; only
 // NotCommitted proves that no approval can commit later. A committed approval or
 // an indeterminate response requires SettleUse after physical exit. SettleUse must
-// either release that original approval or prove it cannot commit. It runs only
-// after ApproveUse has returned or its goroutine has exited; neither method may
-// leave a detached writer that can later contradict its settlement.
+// release the exact original approval in its Host epoch or prove it cannot
+// commit. It runs after ApproveUse returns or its goroutine exits. Both methods
+// must finish their writes before settlement can be conclusive.
 type ExecutionProtection interface {
 	ApproveUse(context.Context, UseApproval) (CommitState, error)
-	SettleUse(context.Context, string, frame.ReleaseProof) error
+	SettleUse(context.Context, UseApproval, frame.ReleaseProof) error
 }

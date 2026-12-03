@@ -16,19 +16,23 @@ func (s *storeAuthority) ApproveUse(ctx context.Context, approval framehost.UseA
 	if err := s.admission.CheckAdmitted(ctx); err != nil {
 		return framehost.NotCommitted, err
 	}
-	if err := approval.Validate(); err != nil {
-		return framehost.NotCommitted, err
-	}
-	if approval.Epoch != s.epoch {
-		return framehost.NotCommitted, framehost.ErrFenced
-	}
-	encoded, err := json.Marshal(approval)
+	encoded, err := s.localUseRequest(approval)
 	if err != nil {
 		return framehost.NotCommitted, err
 	}
 	return recordProtection(ctx, s, useByID, approval.ID, encoded, (*protectedRecord).use, func(tx Executor) error {
 		return insertUse(ctx, tx, approval, encoded)
 	})
+}
+
+func (s *storeAuthority) localUseRequest(approval framehost.UseApproval) ([]byte, error) {
+	if err := approval.Validate(); err != nil {
+		return nil, err
+	}
+	if approval.Epoch != s.epoch {
+		return nil, framehost.ErrFenced
+	}
+	return json.Marshal(approval)
 }
 
 func insertUse(ctx context.Context, tx Executor, approval framehost.UseApproval, encoded []byte) error {
@@ -112,11 +116,15 @@ func (r *protectedRecord) use(row rowScanner) (record UseRecord, err error) {
 	return record, nil
 }
 
-func (s *storeAuthority) SettleUse(ctx context.Context, id string, proof frame.ReleaseProof) error {
-	if !frame.ValidName(id) || proof.CloseID == 0 {
+func (s *storeAuthority) SettleUse(ctx context.Context, approval framehost.UseApproval, proof frame.ReleaseProof) error {
+	if proof.CloseID == 0 {
 		return frame.ErrInvalid
 	}
-	return s.recordUseRelease(ctx, id, UseProof{Host: &proof})
+	original, err := s.localUseRequest(approval)
+	if err != nil {
+		return err
+	}
+	return s.recordUseRelease(ctx, approval.ID, UseProof{Host: &proof}, original)
 }
 
 // ReleaseRealmUse settles an original delegated use after Host reconstruction.
@@ -126,10 +134,10 @@ func (s *storeAuthority) ReleaseRealmUse(ctx context.Context, id string, proof f
 	if !frame.ValidName(id) || !proof.Valid() {
 		return frame.ErrInvalid
 	}
-	return s.recordUseRelease(ctx, id, UseProof{Realm: &proof})
+	return s.recordUseRelease(ctx, id, UseProof{Realm: &proof}, nil)
 }
 
-func (s *storeAuthority) recordUseRelease(ctx context.Context, id string, proof UseProof) error {
+func (s *storeAuthority) recordUseRelease(ctx context.Context, id string, proof UseProof, original []byte) error {
 	encoded, err := json.Marshal(proof)
 	if err != nil {
 		return err
@@ -140,11 +148,14 @@ func (s *storeAuthority) recordUseRelease(ctx context.Context, id string, proof 
 			record, err := row.use(tx.QueryRowContext(ctx, useByID, id))
 			// The original Host has finished its approval. In this write
 			// transaction absence is conclusive. Realm recovery needs the row.
-			if proof.Host != nil && errors.Is(err, sql.ErrNoRows) {
+			if original != nil && errors.Is(err, sql.ErrNoRows) {
 				return nil
 			}
 			if err != nil {
 				return err
+			}
+			if original != nil && !bytes.Equal(row.request, original) {
+				return ErrConflict
 			}
 			approval := record.Approval
 			if proof.Realm != nil && (approval.Epoch >= s.epoch || !proof.proves(approval)) {

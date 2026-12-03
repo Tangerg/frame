@@ -175,7 +175,7 @@ func TestUseGrantRechecksRuntimeAfterApproval(t *testing.T) {
 			}
 			select {
 			case released := <-protection.releases:
-				if released.id != protection.approval.ID || released.proof.CloseID == 0 {
+				if released.approval.ID != protection.approval.ID || released.proof.CloseID == 0 {
 					t.Fatalf("refused handoff did not settle its original approval: %+v", released)
 				}
 			case <-ctx.Done():

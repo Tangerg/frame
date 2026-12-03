@@ -332,10 +332,12 @@ their own durable journals instead of treating a physical transaction's unknown
 outcome as the business operation's final conclusion.
 
 `SettleUse` runs for committed or unresolved approvals after the original
-approval callback has ended, including when its
-commit acknowledgement was lost. Its write transaction either persists the
-original release proof or confirms that the approval did not commit. An absent
-row is conclusive only behind that transaction's writer barrier.
+approval callback has ended, including when its commit acknowledgement was lost.
+It accepts the entire original approval in the Store's current epoch. Its write
+transaction compares the stored request bytes before recording the Host's
+release proof. An absent row is conclusive behind the same writer barrier.
+After reopening the Store, `ReleaseRealmUse` requires the earlier execution's
+Realm exit proof.
 
 `Config.MaxRequestBytes` defaults to 1 MiB and bounds business submissions and
 the protection records a driver asks the Store to accept. Exit proofs are not

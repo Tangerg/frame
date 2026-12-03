@@ -28,7 +28,7 @@ type realmUseProtection struct{}
 func (realmUseProtection) ApproveUse(context.Context, framehost.UseApproval) (framehost.CommitState, error) {
 	return framehost.Committed, nil
 }
-func (realmUseProtection) SettleUse(context.Context, string, frame.ReleaseProof) error {
+func (realmUseProtection) SettleUse(context.Context, framehost.UseApproval, frame.ReleaseProof) error {
 	return nil
 }
 

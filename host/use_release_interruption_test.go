@@ -23,7 +23,7 @@ func (*interruptedUseRelease) ApproveUse(context.Context, framehost.UseApproval)
 	return framehost.Committed, nil
 }
 
-func (p *interruptedUseRelease) SettleUse(context.Context, string, frame.ReleaseProof) error {
+func (p *interruptedUseRelease) SettleUse(context.Context, framehost.UseApproval, frame.ReleaseProof) error {
 	if p.calls.Add(1) == 1 {
 		return p.release()
 	}
@@ -168,7 +168,7 @@ func (*gatedUseRelease) ApproveUse(context.Context, framehost.UseApproval) (fram
 	return framehost.Committed, nil
 }
 
-func (p *gatedUseRelease) SettleUse(context.Context, string, frame.ReleaseProof) error {
+func (p *gatedUseRelease) SettleUse(context.Context, framehost.UseApproval, frame.ReleaseProof) error {
 	p.calls.Add(1)
 	p.entered <- struct{}{}
 	return <-p.result

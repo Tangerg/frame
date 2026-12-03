@@ -73,10 +73,11 @@ func TestProtectionSettlementValidatesOriginalRequest(t *testing.T) {
 				protectedQuery = `SELECT acknowledged=0 AND proof IS NULL FROM frame_attempts WHERE id=?`
 				settle = func() error { return store.ReleaseAttempt(t.Context(), proof) }
 			case "host use":
-				id = protectedUse(t, store, attempt).ID
+				approval := protectedUse(t, store, attempt)
+				id = approval.ID
 				corrupt = `UPDATE frame_use_approvals SET request_digest=? WHERE id=?`
 				protectedQuery = `SELECT proof IS NULL FROM frame_use_approvals WHERE id=?`
-				settle = func() error { return store.SettleUse(t.Context(), id, frame.ReleaseProof{CloseID: 1}) }
+				settle = func() error { return store.SettleUse(t.Context(), approval, frame.ReleaseProof{CloseID: 1}) }
 			case "realm use":
 				approval := protectedUse(t, store, attempt)
 				id = approval.ID

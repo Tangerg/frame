@@ -30,9 +30,9 @@ func (p *reservedUseProtection) ApproveUse(_ context.Context, approval framehost
 	return framehost.Committed, nil
 }
 
-func (p *reservedUseProtection) SettleUse(_ context.Context, id string, proof frame.ReleaseProof) error {
+func (p *reservedUseProtection) SettleUse(_ context.Context, approval framehost.UseApproval, proof frame.ReleaseProof) error {
 	calls := p.releaseCalls.Add(1)
-	p.releases <- recordedUseRelease{id: id, proof: proof}
+	p.releases <- recordedUseRelease{approval: approval, proof: proof}
 	if calls <= p.failures {
 		return p.failure
 	}
@@ -122,7 +122,7 @@ func TestUnpublishedUseKeepsItsOriginalSettlement(t *testing.T) {
 					if original.CloseID == 0 {
 						original = release.proof
 					}
-					if release.id != protection.approval.ID || release.proof != original || release.proof.CloseID == 0 {
+					if release.approval.ID != protection.approval.ID || release.proof != original || release.proof.CloseID == 0 {
 						t.Errorf("recovery changed the original approval or proof: %+v", release)
 					}
 				}

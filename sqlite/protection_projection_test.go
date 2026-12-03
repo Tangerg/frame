@@ -131,7 +131,7 @@ func TestReopenDerivesProtectionRecoveryFromValidatedRecords(t *testing.T) {
 			if test.approveUse || test.settleUse {
 				approval := protectedUse(t, store, attempt)
 				if test.settleUse {
-					if err := store.SettleUse(t.Context(), approval.ID, frame.ReleaseProof{CloseID: 1}); err != nil {
+					if err := store.SettleUse(t.Context(), approval, frame.ReleaseProof{CloseID: 1}); err != nil {
 						t.Fatal(err)
 					}
 				}

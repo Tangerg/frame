@@ -3,6 +3,7 @@ package host_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -56,8 +57,8 @@ func TestWithUseRetainsEarlyRetirementFailures(t *testing.T) {
 }
 
 type recordedUseRelease struct {
-	id    string
-	proof frame.ReleaseProof
+	approval framehost.UseApproval
+	proof    frame.ReleaseProof
 }
 
 type useRetirementProtection struct {
@@ -72,9 +73,9 @@ func (p *useRetirementProtection) ApproveUse(_ context.Context, approval frameho
 	return p.approve()
 }
 
-func (p *useRetirementProtection) SettleUse(_ context.Context, id string, proof frame.ReleaseProof) error {
+func (p *useRetirementProtection) SettleUse(_ context.Context, approval framehost.UseApproval, proof frame.ReleaseProof) error {
 	p.releaseCalls.Add(1)
-	p.releases <- recordedUseRelease{id: id, proof: proof}
+	p.releases <- recordedUseRelease{approval: approval, proof: proof}
 	return nil
 }
 
@@ -251,7 +252,7 @@ func TestUseOwnerCancellationSettlesOnceAcrossAdmission(t *testing.T) {
 			}
 			select {
 			case release := <-protection.releases:
-				if release.id != protection.approval.ID || release.proof.CloseID == 0 || !duringAdmission && release.proof.CloseID != outcome.ID {
+				if release.approval.ID != protection.approval.ID || release.proof.CloseID == 0 || !duringAdmission && release.proof.CloseID != outcome.ID {
 					t.Fatalf("settled another approval or close: %+v", release)
 				}
 			case <-ctx.Done():
@@ -393,6 +394,7 @@ func TestInstallationScopeFenceKeepsOriginalFailedSettlement(t *testing.T) {
 		}
 		defer use.Close(context.Background())
 		originalContext := use.Context()
+		protection.approval.Instances[0] = "changed-after-approval"
 		if err := host.Disable(ctx, "provider"); err != nil {
 			t.Fatal(err)
 		}
@@ -410,6 +412,11 @@ func TestInstallationScopeFenceKeepsOriginalFailedSettlement(t *testing.T) {
 		if !original.Released || err != nil {
 			t.Fatalf("scope exit lost its physical proof: %+v, %v", original, err)
 		}
+		first := <-protection.releases
+		if first.proof.CloseID != original.ID || !slices.Equal(first.approval.Instances, []string{instanceID}) {
+			t.Fatalf("release lost its original approval or proof: %+v", first)
+		}
+		first.approval.Binding.Units[0].Source.UnitID = "changed-after-settlement"
 		if outcome, err := host.Close(ctx); !outcome.Released || err != nil {
 			t.Fatalf("explicit Host close did not settle the original Use: %+v, %v", outcome, err)
 		}
@@ -419,11 +426,9 @@ func TestInstallationScopeFenceKeepsOriginalFailedSettlement(t *testing.T) {
 		if err := host.WaitInstanceRetired(ctx, instanceID); err != nil || cleanups.Load() != 1 || protection.releaseCalls.Load() != 2 {
 			t.Fatalf("original cleanup or retry count changed: cleanups=%d calls=%d error=%v", cleanups.Load(), protection.releaseCalls.Load(), err)
 		}
-		for range 2 {
-			release := <-protection.releases
-			if release.id != use.ID() || release.proof.CloseID != original.ID {
-				t.Fatalf("retry settled another approval or proof: %+v", release)
-			}
+		retry := <-protection.releases
+		if retry.approval.ID != use.ID() || retry.proof != first.proof || retry.approval.Binding.Units[0].Source != root {
+			t.Fatalf("retry settled another approval or proof: %+v", retry)
 		}
 	})
 }
@@ -525,7 +530,7 @@ func TestUseRetiresAfterOriginalAuthorityCancellation(t *testing.T) {
 				}
 				for range expectedReleases {
 					release := <-protection.releases
-					if release.id != use.ID() || release.proof.CloseID != original.ID {
+					if release.approval.ID != use.ID() || release.proof.CloseID != original.ID {
 						t.Fatalf("settlement replaced its original approval or exit: %+v", release)
 					}
 				}

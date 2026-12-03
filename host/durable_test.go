@@ -36,7 +36,7 @@ type acceptedProtection struct{}
 func (acceptedProtection) ApproveUse(context.Context, framehost.UseApproval) (framehost.CommitState, error) {
 	return framehost.Committed, nil
 }
-func (acceptedProtection) SettleUse(context.Context, string, frame.ReleaseProof) error {
+func (acceptedProtection) SettleUse(context.Context, framehost.UseApproval, frame.ReleaseProof) error {
 	return nil
 }
 

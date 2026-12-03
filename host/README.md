@@ -110,8 +110,9 @@ that policy; notification channels cannot authorize another attempt.
 separately. `NotCommitted` creates no durable settlement obligation; an ordinary
 refusal does not fence admission. `Committed` still requires settlement when an
 error prevents publication. An indeterminate or invalid conclusion or a panic
-requires recovery and settlement of that same original approval. The Host
-never retries approval or invents its outcome from an error category.
+requires recovery and settlement of that same original approval. Each call
+to `SettleUse(ctx, approval, proof)` receives its own copy of the original
+request, including its epoch, held instances and frozen binding.
 
 `Use.Lifetime().CloseOutcome()` reads physical exit evidence from the original
 Lifetime. `Use.Close` joins both facts and reports a pending Use retirement if

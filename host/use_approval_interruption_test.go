@@ -58,7 +58,7 @@ func TestUseApprovalConclusionOwnsSettlement(t *testing.T) {
 			}
 			if scenario.settles != 0 {
 				release := <-protection.releases
-				if release.id != protection.approval.ID || release.proof.CloseID == 0 {
+				if release.approval.ID != protection.approval.ID || release.proof.CloseID == 0 {
 					t.Errorf("settlement lost its original identity or proof: %+v", release)
 				}
 			}
@@ -154,7 +154,7 @@ func TestInterruptedUseApprovalKeepsOriginalSettlement(t *testing.T) {
 					if original.CloseID == 0 {
 						original = release.proof
 					}
-					if release.id != protection.approval.ID || release.proof != original || original.CloseID == 0 {
+					if release.approval.ID != protection.approval.ID || release.proof != original || original.CloseID == 0 {
 						t.Errorf("settlement replaced original identity or proof: %+v", release)
 					}
 				}

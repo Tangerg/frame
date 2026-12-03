@@ -514,7 +514,7 @@ func TestProtectionQueriesExcludeProvenHistory(t *testing.T) {
 	if err := store.ReleaseAttempt(ctx, historical.LocalExit("not-started", "original execution never started")); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SettleUse(ctx, historicalApproval.ID, frame.ReleaseProof{CloseID: 1}); err != nil {
+	if err := store.SettleUse(ctx, historicalApproval, frame.ReleaseProof{CloseID: 1}); err != nil {
 		t.Fatal(err)
 	}
 	deps, err := store.ExecutionDependencies(ctx)

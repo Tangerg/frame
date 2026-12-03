@@ -158,14 +158,15 @@ func (u *useBorrow) retireAfterClose() {
 // admission and only an explicit Use or Host close can request another attempt.
 func (u *useBorrow) settleRelease(proof frame.ReleaseProof) {
 	h := u.host
-	if u.approvalCommit == NotCommitted {
+	if u.approval == nil {
 		return
 	}
 	for {
 		err := frame.InvokeCallback("use settlement", func() error {
-			return h.durable.SettleUse(context.Background(), u.id, proof)
+			return h.durable.SettleUse(context.Background(), u.approval.clone(), proof)
 		})
 		if err == nil {
+			u.approval = nil
 			return
 		}
 		h.admission.RequireRecovery(err)

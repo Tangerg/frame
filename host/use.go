@@ -33,13 +33,13 @@ type Use struct {
 
 // Copies retain the original borrow; only its retirement clears held objects.
 type useBorrow struct {
-	id             string
-	parentID       string
-	executionID    string
-	realm          RealmID
-	binding        BindingSnapshot
-	lifetime       frame.Lifetime
-	approvalCommit CommitState
+	id          string
+	parentID    string
+	executionID string
+	realm       RealmID
+	binding     BindingSnapshot
+	lifetime    frame.Lifetime
+	approval    *UseApproval
 	// initialized is closed once admission has published or refused the Use;
 	// retirement reads no admission-written field before then.
 	initialized chan struct{}
@@ -287,20 +287,19 @@ func (h *hostState) acquireActivated(ctx context.Context, config useRequest, rec
 func (h *hostState) acquirePrepared(ctx context.Context, plan *capturedPlan, config useRequest, recordID string) (_ Use, err error) {
 	lifetime := h.useDomain.NewLifetime(context.WithoutCancel(ctx))
 	use := &useBorrow{
-		parentID:       config.parentID,
-		id:             rand.Text(),
-		executionID:    config.ExecutionID,
-		scope:          config.Scope,
-		realm:          config.Realm,
-		binding:        plan.binding,
-		lifetime:       lifetime,
-		owner:          config.Owner,
-		initialized:    make(chan struct{}),
-		retirement:     newUseRetirement(lifetime),
-		approvalCommit: NotCommitted,
-		host:           h,
-		members:        make(map[string]*publication),
-		selections:     plan.selections,
+		parentID:    config.parentID,
+		id:          rand.Text(),
+		executionID: config.ExecutionID,
+		scope:       config.Scope,
+		realm:       config.Realm,
+		binding:     plan.binding,
+		lifetime:    lifetime,
+		owner:       config.Owner,
+		initialized: make(chan struct{}),
+		retirement:  newUseRetirement(lifetime),
+		host:        h,
+		members:     make(map[string]*publication),
+		selections:  plan.selections,
 	}
 	published := false
 	defer func() {
@@ -457,7 +456,7 @@ func (h *hostState) protectUse(admitted context.Context, use *useBorrow) error {
 		Scope:           use.scope.WireID(),
 		ScopeGeneration: use.scope.Generation(),
 		Epoch:           h.Epoch(),
-		Binding:         use.binding.Clone(),
+		Binding:         use.binding,
 	}
 	if err := approval.Validate(); err != nil {
 		return err
@@ -468,15 +467,14 @@ func (h *hostState) protectUse(admitted context.Context, use *useBorrow) error {
 			h.admission.RequireRecovery(fmt.Errorf("%w: use approval interrupted", ErrRecoveryRequired))
 		}
 	}()
-	use.approvalCommit = CommitIndeterminate
-	state, err := h.durable.ApproveUse(admitted, approval)
+	use.approval = &approval
+	state, err := h.durable.ApproveUse(admitted, approval.clone())
 	concluded = true
 	switch state {
 	case Committed:
-		use.approvalCommit = Committed
 		return err
 	case NotCommitted:
-		use.approvalCommit = NotCommitted
+		use.approval = nil
 		if err == nil {
 			err = fmt.Errorf("%w: use approval refused", ErrUnavailable)
 		}

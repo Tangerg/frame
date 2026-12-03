@@ -80,7 +80,7 @@ flowchart TD
 | Registered business owners | Admission publishes the ordered registrations and seals them before relying on an absence | Each retention read captures its owner set and queries their current records |
 | Catalog subscription and missed revisions | The Host catalog detaches the original watch on close or overflow | Buffered changes, the final reason and copied watch handles |
 | Browser control result and delivery | The original operation settles the grant, publication, refusal or failure. Its receipt reservation records delivery | Detached returned values and replay after the original archive attempt |
-| In-flight work and resource release | Original Lifetime interval and close operation | Wait results, close outcomes, resource and Use proof acknowledgements |
+| In-flight work and resource release | Original Lifetime interval and close operation | A wait snapshots pending work and failures when it returns. Release proofs and acknowledgements identify the original operation. |
 | Local child, remote conversation, browser Realm, Wasm guest | Original runner, transferred session, original document/supervisor, or guest runtime respectively | Journal and exit receipts, session shutdown, Realm proof, durable attempt state |
 | Artifact bytes and publisher decision | Verified content Store and application trust callback | Immutable manifest, pinned release digest, read lease |
 | Durable approvals, commits and references | Original Store transaction and business owner | Settlement, receipt, recovery barrier, read model, compaction watermark |
@@ -1100,6 +1100,30 @@ were generated. The other group serves two test hosts with different Realm
 identities. Python had no matching group. These remaining cases have distinct
 owners or are projections of a shared source. The review closed A56–A61.
 
+## Eleventh-round scan
+
+The [source import graph](architecture-imports.md) covers 34 Go packages,
+121 JS/TS files and 23 Python files. Its 506 internal edges are acyclic,
+including the union of the three supported Go platform graphs. A test fixture
+shared by four suites accounts for the new source and five edges.
+
+| Area | Ownership and decision |
+| --- | --- |
+| Domain and API contracts | Each public Python constructor owns its complete envelope. Node exposes callable methods through the capability that owns the frozen declaration. Each schema owns its reference targets and compiled patterns. |
+| State, data access and recovery | The Lifetime's original close decides when cleanup is pending and when release is proven. SQLite persists the first proof and the original business record. A waiting client only needs a snapshot when it returns. |
+| Authentication, retries and diagnostics | The signer and live Host grants govern access. The original operation owns replay after a lost acknowledgement. Cross-version readers recovered the same receipts, tasks and release diagnostics. |
+| UI and design system | The workbench connection and preview session own separate lifetimes. The application stylesheet frames the workbench, while a plugin ships its preview theme as a resource. Live tests exercised both owners through a Host restart. |
+| Configuration, tooling and module boundaries | Runtime versions and entry points remain in their Go, npm and Python manifests. The source checker evaluates every published graph through one cycle rule. Installed consumers qualified the public SDK and command boundaries. |
+
+The duplicate scan found one repeated body among 2,111 production Go functions
+at 100 formatted bytes, the two MCP typed preparation adapters. Of the 19 groups
+among 2,796 JS/TS functions at 130 characters, 18 came from generated contracts
+and one from test hosts with different Realm identities. Python's 232 function
+definitions had no duplicate body at that size. The four checked-in portable
+service fixtures declare one to four methods. A binary-search trial retained
+the same allocation per method handle. A dispatch profile showing material
+lookup cost would justify reopening that change. A62–A67 are closed.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -1541,3 +1565,47 @@ revision in the input and a string output.
   Windows amd64. The Windows Runner, distribution and SQLite test binaries
   also compiled. Execution against native Linux cgroups and Windows process
   and NTFS primitives awaits the corresponding platform CI jobs.
+
+## Eleventh-round candidate verification
+
+The baseline at `7947b46` passed the Go race and built JS suites. The six
+implementation batches end at `e16a7b5`. The additional release-proof
+regression at `d7b7461` rejects a temporary mutation that returned pending
+settlement from `WaitReleased`. The relevant tests passed 15 race runs.
+
+On macOS arm64, `go generate ./...` reproduced the committed outputs and
+`make check` passed with Go 1.27.4, Node 24.22.2 and Python 3.14.2. The gate
+ran the import check, Go race tests, vet and lint, 481 SDK tests, 10 browser
+author tests, 25 workbench tests and the packed SDK consumers. The installed
+Python wheel passed 31 tests, Go Host interoperability and process reload on
+both Python 3.12.16 and 3.14.2. Go vulnerability scanning and a separate npm
+audit reported zero findings.
+
+| Go Lifetime dependency chain | Previous bytes/op | Current bytes/op |
+| --- | ---: | ---: |
+| 256 resources | 286,355 | 132,975 |
+| 1,024 resources | 2,554,887 | 540,274 |
+| 4,096 resources | 29,273,819 | 2,187,706 |
+
+The figures are medians of three 250 ms samples from the repository's
+`BenchmarkLifetimeDependencyChain` on macOS arm64. In separately installed
+Python wheels, building a 16-method capability used to create 32 validator
+classes. The new wheel created one at import and zero during construction.
+Admitting 16 input/output pairs reduced internal JSON text decodes from 32 to zero.
+
+- Old and new Python wheels agreed on the shared schema corpus and 500 seeded
+  nested values in both value and descriptor mode. The public standalone method
+  now refuses a descriptor exceeding its advertised byte limit. The exact
+  boundary and an oversized combination of individually valid schemas are tested.
+- The installed Node tarballs had the same public entry exports and 83 files.
+  Only the internal Node contract JavaScript and declaration changed. The two
+  SDKs agreed on 82 schemas and 352 inputs, including exact contract identities.
+  Node 24.22.1 passed the minimal and full packed consumer checks.
+- The two public CLIs emitted 36 identical files from six contract inputs.
+  Document tasks, four browser receipt shapes and SQLite Host and Realm Use
+  release proofs crossed revisions in both directions. External Go hosts
+  exercised the installed Runner, original exit recovery and both author projects.
+- A clean source archive passed `make example` and all eight Chromium
+  workbench scenarios. Linux and Windows amd64 cross-builds passed, including
+  the Windows Runner, distribution and SQLite test binaries. Native Linux
+  cgroup and Windows process and NTFS execution await their platform CI jobs.

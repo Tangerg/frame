@@ -18,6 +18,7 @@ The ninth round starts at `82c63e7`.
 The tenth round starts at `699876a`.
 The eleventh round starts at `7947b46`.
 The twelfth round starts at `c913b14`.
+The thirteenth round starts at `52c86f9`.
 
 ## Module dependencies
 
@@ -97,9 +98,9 @@ flowchart TD
 | UI and design | [Workbench chrome](../examples/document/web/src/style.css) and [plugin-owned document theme](../examples/document/assets/theme.css) serve different surfaces. [Preview connection](../examples/document/web/src/preview-connection.ts) owns the Realm opening. The [preview session](../examples/document/web/src/preview-session.ts) owns the current application borrow. |
 | Domain and state | Host, Lifetime and the document task distinguish live work, durable settlement and what an observer can see. A SQLite scoped executor obtains its connection from its live grant. |
 | API and portable data | [Document operations](../examples/document/http_operations.go) drive HTTP registration and generated client operations. The [generated process profile](../process/wire-profile.generated.json) carries its vocabulary, Go message shapes and digest together for Node and Python. Browser and capability projections share lexical rules and each owns its source model. |
-| Storage, caches and files | Distribution verifies cached bytes against the manifest. SQLite leases cursors and connection policy to the original transaction. Bounded whole-input reads share the byte limit mechanism. |
+| Storage, caches and files | Distribution verifies cached bytes against the manifest. SQLite leases cursors and connection policy to the original transaction. Bounded whole-input reads share the byte limit mechanism. [Local authority locks](../internal/localfile/authority.go) and directory durability serve the content Store, the Runner and SQLite through one owner. |
 | Configuration | Constructors own capacities and business composition roots supply targets, credentials and scopes. `go.mod` owns the Go version and module path. The SDK manifest owns the coordinated release and minimum SDK Node version. |
-| Errors, recovery and access | [Process wire errors](../process/wire.json) and [browser failure categories](../browser/failure.go) serve separate protocols. Post-dispatch uncertainty and original exit replay remain distinct. mTLS, publisher trust and workbench bearer policy live at their respective boundaries. |
+| Errors, recovery and access | [Process wire errors](../process/wire.json) and [browser failure categories](../browser/failure.go) serve separate protocols. Post-dispatch uncertainty and original exit replay remain distinct. Every Go package reports invalid input and exhausted capacity through `frame.ErrInvalid` and `frame.ErrCapacity`. mTLS, publisher trust and workbench bearer policy live at their respective boundaries. |
 | Diagnostics | [Retirement view](../internal/retirement/view.go) projects original Host and Store evidence to the workbench and developer command. `framedev` emits its event vocabulary and consumers observe the same operation ID. |
 | Build and qualification | The [verification jobs](../.github/workflows/check.yml) check generation drift, isolated module and tarball consumers, wheel interoperability and platform-specific lifecycle evidence. Root npm verification shares one build across its stages. |
 
@@ -899,6 +900,76 @@ edges across platforms. A two-package source fixture reproduced a cycle that
 the old map writer accepted. Every language graph now goes through the same
 cycle check when its summary is built, including the combined Go graph.
 
+### A71. Own exclusive authority locks and directory durability in one package
+
+The content Store, the Runner and SQLite each carried their own `flock` and
+Windows sharing-mode code, plus their own directory sync. Each copy decided
+which file errors meant contention. `internal/localfile` now provides
+`LockFile`, `LockDirectory`, `AdmitFile` and `SyncDirectory`. `ErrLocked` is
+the only failure an owner may turn into its own contention category.
+On Windows both directory owners hold the same `.frame-lock` name, and the
+lock checks that its pinned file is the one in the directory. The architecture
+test rejects a `Flock` call outside the package.
+
+### A72. Stream content digests through value.Digester
+
+Six streaming callers hashed with `crypto/sha256` and then converted the sum
+with `value.DigestOf`. The hash algorithm that defines a `Digest` was named in
+every caller. `value.NewDigester` is an `io.Writer` that returns the `Digest`.
+The architecture test allows `crypto/sha256` only in `value` and in the
+browser credential signer, which computes an HMAC rather than a content digest.
+
+### A73. Delete exports that have no caller outside their package
+
+An alias-aware AST scan of every importer in this module and in a downstream
+consumer found three exported helpers used only inside their own package:
+`distribution.ParseManifest`, `frame.ProfileDescriptors` and
+`value.PointerName`. Tests now use the internal parser or the profile entry
+point that callers use. The `removeSealed` test cleanup moved out of
+production code for the same reason.
+
+### A74. Report invalid input and exhausted capacity through frame categories
+
+`distribution` returned both `distribution.ErrInvalid` and `frame.ErrInvalid`
+for an invalid release, depending on which file detected it. `contractgen`
+and the distribution capacity limit also kept their own sentinels, so the CLI
+classifier had to match four values for one category. Every package now
+returns the root categories. The architecture test rejects package-level
+`ErrInvalid` and `ErrCapacity` declarations outside the root package.
+`distribution.ErrIntegrity`, `distribution.ErrUntrusted` and the remote,
+Runner and SQLite sentinels name distinct conditions their callers act on, so
+they remain.
+
+### A75. Pass archive drivers the release, not a second copy of the unit ID
+
+`ValidateArchiveUnit` received the unit ID in the `UnitRef` and again in the
+`Unit`. Each built-in driver compared the two, although distribution built
+both from the same unit. The drivers also rechecked the profile that the Host
+uses as their dispatch key. Wasm rechecked a module entry that the verified
+manifest had already proved. The interface now receives the `ReleaseRef`.
+Drivers that key targets by unit build the `UnitRef` from the unit, and the
+impossible checks are gone.
+
+### A76. Assert each optional Host interface at its implementation
+
+The Host detects durability, Realm binding, export validation and archive
+validation by type assertion. If a method drifts from its interface, behavior
+changes silently instead of the build failing. A75 reproduced this: the
+distribution test driver stopped implementing `ArchiveDriver`, and the only
+symptom was a runtime refusal. SQLite asserted two embedded parts of
+`framehost.Durable` but not its `Epoch` or `Admission`. It now asserts
+`Durable` itself. Every built-in archive driver and the browser Bridge also
+assert their optional interfaces at compile time.
+
+### A77. Classify an oversized input as a capacity failure at its source
+
+Five callers translated `boundedio.ErrTooLarge` into `frame.ErrCapacity`
+themselves, including a CLI wrapper that did nothing else. `ErrTooLarge` now
+wraps `frame.ErrCapacity`, so the mechanism owns its category and those
+translations are deleted. `contractgen` still reports an oversized descriptor
+as invalid portable input. The bounded-read test keeps the property that a
+cancellation is never reported as capacity.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -1125,6 +1196,36 @@ service fixtures declare one to four methods. A binary-search trial retained
 the same allocation per method handle. A dispatch profile showing material
 lookup cost would justify reopening that change. A62–A67 are closed.
 
+## Thirteenth-round scan
+
+The [source import graph](architecture-imports.md) covers 34 Go packages,
+120 JS/TS files and 23 Python files. Its 503 internal edges are acyclic.
+`internal/boundedio` gained the root package as its only dependency (A77), and
+the CLI no longer imports the read mechanism directly.
+
+| Area | Ownership and decision |
+| --- | --- |
+| Domain and API contracts | Exported Go names each have a caller outside their package or in a downstream consumer. Archive drivers receive each fact once. Optional Host interfaces are asserted where they are implemented. |
+| State, data access and recovery | One package owns local authority locks and directory durability. The content Store, Runner and SQLite keep their own admission and recovery decisions. |
+| Errors, retries and diagnostics | Invalid input and exhausted capacity have one category each across Go packages. Remote endpoint loss, Runner ownership and SQLite settlement keep their own sentinels because callers retry or recover on them. |
+| UI and design system | The converter-update panel renders each diagnostic record through its own function. A differential run kept all 36 lines of a fully populated view. |
+| Configuration, tooling and module boundaries | The architecture test now also rejects `Flock` outside `internal/localfile`, `crypto/sha256` outside its two owners, and package-local invalid or capacity categories. A Markdown scan resolved every Go API reference outside the historical migration table. |
+
+The duplicate scan at 60 formatted tokens found three groups among 2,105
+production Go functions, all within examples or symmetric `Clone` bodies. At 40
+tokens the remaining groups are constant blocks, the three MCP typed preparation
+adapters that avoid a typed-nil `Connection`, and the two directory unsealing
+walks. One of those walks was test-only and moved to the tests. No
+handwritten TypeScript function exceeds a complexity of 20.
+`deadcode` reported no unreachable function that production code or a library
+entry point does not call.
+
+Three candidates were retained after a deletion check. `RealmDriver.RealmBound`
+keeps its result because a downstream test host derives it from the profile.
+`call` is a 71-line vocabulary that downstream plugins import from nine
+files. `internal/retirement` serves both the developer command and the document
+workbench.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -1199,6 +1300,13 @@ lookup cost would justify reopening that change. A62–A67 are closed.
 | A68 | Complete | Give Node capability admission ownership of descriptor bounds and send captured values through the process peer. |
 | A69 | Complete | Render JSON artifacts from one publication and pass the requested Go output directly to the generator. |
 | A70 | Complete | Apply the [test standards](testing.md) to generated consumers, SDK admission and the document workbench. |
+| A71 | Complete | Move the Store, Runner and SQLite locks and directory syncs to `internal/localfile`. Check contention, release, non-regular refusal and the Windows pinned lock file, and cross-vet Windows, Linux and FreeBSD. |
+| A72 | Complete | Migrate six streaming hashers to `value.Digester` and check that a temporary `crypto/sha256` import outside its owners fails the architecture test. |
+| A73 | Complete | Delete three exports with no outside caller and move the test-only sealed-tree cleanup into tests. |
+| A74 | Complete | Replace the distribution and contractgen invalid and capacity sentinels, reduce the CLI classifier to one sentinel per category, and check that a temporary package-local `ErrCapacity` fails the architecture test. |
+| A75 | Complete | Pass `ReleaseRef` to archive drivers and delete the unit-ID, profile and verified-entry rechecks. Run the archive install suites for process, MCP HTTP, remote and Wasm. |
+| A76 | Complete | Assert `framehost.Durable`, `RealmDriver`, `ExportValidator` and `ArchiveDriver` at their built-in implementations. |
+| A77 | Complete | Make `boundedio.ErrTooLarge` a capacity error, delete five translations, and keep cancellation distinct from capacity. |
 
 ## Verification log
 

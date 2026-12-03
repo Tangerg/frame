@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"errors"
 	"io"
 	"os"
@@ -131,7 +130,7 @@ func (r publicationReader) Read(chunk []byte) (int, error) {
 }
 
 func measurePublication(ctx context.Context, output io.Writer, input io.Reader) (PublicationReceipt, error) {
-	digest := sha256.New()
+	digest := value.NewDigester()
 	size, err := boundedio.Copy(io.MultiWriter(output, digest), publicationReader{input, ctx}, maximumConvertedHTMLBytes)
 	if err == boundedio.ErrTooLarge {
 		return PublicationReceipt{}, frame.ErrCapacity
@@ -139,7 +138,7 @@ func measurePublication(ctx context.Context, output io.Writer, input io.Reader) 
 	if err != nil {
 		return PublicationReceipt{}, err
 	}
-	return PublicationReceipt{Digest: value.DigestOf([sha256.Size]byte(digest.Sum(nil))), Bytes: size}, nil
+	return PublicationReceipt{Digest: digest.Digest(), Bytes: size}, nil
 }
 
 func (a *App) publicationAuthority(task Task) (Publisher, error) {

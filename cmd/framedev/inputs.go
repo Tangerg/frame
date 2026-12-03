@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,7 +70,7 @@ func (b authorBuild) observeReload() (observedReload, error) {
 			return observedReload{}, fmt.Errorf("observe author input %s: %w", root, err)
 		}
 	}
-	digest := sha256.New()
+	digest := value.NewDigester()
 	for _, path := range slices.Sorted(maps.Keys(inputs)) {
 		input := inputs[path]
 		var data []byte
@@ -90,7 +89,7 @@ func (b authorBuild) observeReload() (observedReload, error) {
 		_, _ = fmt.Fprintf(digest, "%d:%s:%s:%d:", len(path), path, input.kind, len(data))
 		_, _ = digest.Write(data)
 	}
-	return observedReload{revision: value.DigestOf([sha256.Size]byte(digest.Sum(nil))), run: (*development).reloadBrowser}, nil
+	return observedReload{revision: digest.Digest(), run: (*development).reloadBrowser}, nil
 }
 
 func (inputs buildInputs) collect(root, state string) error {

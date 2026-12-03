@@ -1,8 +1,6 @@
 package browserauthor
 
 import (
-	"crypto/sha256"
-
 	"github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/value"
@@ -51,11 +49,11 @@ func ReadArtifact(declarationPath, modulePath string) (Artifact, error) {
 			ID: unit.ID, Profile: host.BrowserJS, Imports: unit.Imports, Exports: unit.Exports,
 		}}
 	}
-	digest := sha256.New()
+	digest := value.NewDigester()
 	_, _ = digest.Write(declaration)
 	_, _ = digest.Write([]byte{0})
 	_, _ = digest.Write(module)
-	plugin, err := host.Define(host.Definition{Revision: value.DigestOf([sha256.Size]byte(digest.Sum(nil))), Units: units})
+	plugin, err := host.Define(host.Definition{Revision: digest.Digest(), Units: units})
 	if err != nil {
 		return Artifact{}, err
 	}

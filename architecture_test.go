@@ -111,6 +111,10 @@ func importViolation(module, dir, target string, test bool) string {
 	if test {
 		return ""
 	}
+	// Credential signing is HMAC, not a content digest.
+	if target == "crypto/sha256" && dir != "value" && dir != "browser" {
+		return "content digests belong to value.Digest"
+	}
 
 	dependency, local := strings.CutPrefix(target, module+"/")
 	if target == module {

@@ -22,6 +22,22 @@ func TestParseDigestAdmitsOnlyCanonicalSHA256(t *testing.T) {
 	}
 }
 
+func TestDigesterMatchesTheSHA256OfItsCompleteInput(t *testing.T) {
+	digester := NewDigester()
+	for _, chunk := range []string{"release ", "", "manifest"} {
+		if _, err := digester.Write([]byte(chunk)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := ParseDigest("e9f7359e3fad0ccdab66e940bc938312b0393330c5467fb52c6c3859c6f01879")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := digester.Digest(); got != want || Hash([]byte("release manifest")) != want {
+		t.Fatalf("streamed digest = %s, want %s", got, want)
+	}
+}
+
 func TestDigestTextEncodingRoundTripsWithoutRepair(t *testing.T) {
 	digest := Hash([]byte("release"))
 	text, err := digest.MarshalText()

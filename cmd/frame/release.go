@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
-	"crypto/sha256"
 	"crypto/x509"
 	json "encoding/json/v2"
 	"encoding/pem"
@@ -65,8 +64,8 @@ func runPackage(args []string, output io.Writer) error {
 		return err
 	}
 	defer os.Remove(temp.Name())
-	hash := sha256.New()
-	release, err := distribution.Build(context.Background(), *source, manifest, io.MultiWriter(temp, hash))
+	digest := value.NewDigester()
+	release, err := distribution.Build(context.Background(), *source, manifest, io.MultiWriter(temp, digest))
 	if err == nil {
 		err = temp.Sync()
 	}
@@ -77,7 +76,7 @@ func runPackage(args []string, output io.Writer) error {
 	if err = os.Link(temp.Name(), *destination); err != nil {
 		return err
 	}
-	return json.MarshalWrite(output, packageReceipt{ArchiveDigest: value.DigestOf([sha256.Size]byte(hash.Sum(nil))), ReleaseDigest: release.Digest, Manifest: release.Manifest})
+	return json.MarshalWrite(output, packageReceipt{ArchiveDigest: digest.Digest(), ReleaseDigest: release.Digest, Manifest: release.Manifest})
 }
 
 // packageReceipt shares inspection's vocabulary: the archive's bytes, the

@@ -2,7 +2,6 @@ package distribution
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"io"
 	"io/fs"
@@ -28,12 +27,12 @@ func captureArtifact(ctx context.Context, root *os.Root, name string, limit int6
 }
 
 func measureArtifact(output io.Writer, transfer func(io.Writer) (int64, fs.FileMode, error)) (artifactCapture, error) {
-	digest := sha256.New()
+	digest := value.NewDigester()
 	size, mode, err := transfer(io.MultiWriter(output, digest))
 	if err != nil {
 		return artifactCapture{}, err
 	}
-	return artifactCapture{digest: value.DigestOf([sha256.Size]byte(digest.Sum(nil))), size: size, mode: mode}, nil
+	return artifactCapture{digest: digest.Digest(), size: size, mode: mode}, nil
 }
 
 func transferRegular(ctx context.Context, root *os.Root, name string, limit int64, output io.Writer) (_ int64, _ fs.FileMode, err error) {

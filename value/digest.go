@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"regexp"
 	"strings"
 )
@@ -31,9 +32,19 @@ func ParseDigest(value string) (Digest, error) {
 	return Digest{text: value}, nil
 }
 
-func Hash(value []byte) Digest { return DigestOf(sha256.Sum256(value)) }
+func Hash(value []byte) Digest { return digestOf(sha256.Sum256(value)) }
 
-func DigestOf(sum [sha256.Size]byte) Digest { return Digest{text: hex.EncodeToString(sum[:])} }
+// Digester computes the Digest of the bytes written to it, so streaming
+// callers never name the hash algorithm that defines a Digest.
+type Digester struct{ hash hash.Hash }
+
+func NewDigester() *Digester { return &Digester{hash: sha256.New()} }
+
+func (d *Digester) Write(chunk []byte) (int, error) { return d.hash.Write(chunk) }
+
+func (d *Digester) Digest() Digest { return digestOf([sha256.Size]byte(d.hash.Sum(nil))) }
+
+func digestOf(sum [sha256.Size]byte) Digest { return Digest{text: hex.EncodeToString(sum[:])} }
 
 func (d Digest) String() string { return d.text }
 func (d Digest) IsZero() bool   { return d.text == "" }

@@ -2,7 +2,6 @@ package runner
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -48,11 +47,11 @@ func (s *Server) snapshotExecutable(request LaunchRequest) (_ string, err error)
 			err = errors.Join(err, s.releaseExecutable(path))
 		}
 	}()
-	hash := sha256.New()
-	if _, err := boundedio.Copy(io.MultiWriter(file, hash), input, s.config.MaxExecutableBytes); err != nil {
+	digest := framevalue.NewDigester()
+	if _, err := boundedio.Copy(io.MultiWriter(file, digest), input, s.config.MaxExecutableBytes); err != nil {
 		return "", err
 	}
-	if framevalue.DigestOf([sha256.Size]byte(hash.Sum(nil))) != request.ExecutableDigest {
+	if digest.Digest() != request.ExecutableDigest {
 		return "", errors.New("runner: executable digest mismatch")
 	}
 	if err := file.Chmod(executableSnapshotMode); err != nil {

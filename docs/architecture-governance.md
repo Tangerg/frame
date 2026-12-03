@@ -17,6 +17,7 @@ The eighth round starts at `a66d701`.
 The ninth round starts at `82c63e7`.
 The tenth round starts at `699876a`.
 The eleventh round starts at `7947b46`.
+The twelfth round starts at `c913b14`.
 
 ## Module dependencies
 
@@ -1195,6 +1196,9 @@ lookup cost would justify reopening that change. A62–A67 are closed.
 | A65 | Complete | Compile Node methods from the capability's frozen member and exercise its supported construction path. |
 | A66 | Complete | Stop rebuilding the pending-resource list on each wake and verify both close waits against late proof and cancellation. |
 | A67 | Complete | Reject an architectural cycle split across OS-specific source files, including when regenerating the map. |
+| A68 | Complete | Give Node capability admission ownership of descriptor bounds and send captured values through the process peer. |
+| A69 | Complete | Render JSON artifacts from one publication and pass the requested Go output directly to the generator. |
+| A70 | Complete | Apply the [test standards](testing.md) to generated consumers, SDK admission and the document workbench. |
 
 ## Verification log
 
@@ -1609,3 +1613,27 @@ Admitting 16 input/output pairs reduced internal JSON text decodes from 32 to ze
   workbench scenarios. Linux and Windows amd64 cross-builds passed, including
   the Windows Runner, distribution and SQLite test binaries. Native Linux
   cgroup and Windows process and NTFS execution await their platform CI jobs.
+
+## Twelfth-round decisions and verification
+
+- Capability bounds the whole descriptor before compiling method schemas.
+  Outbound calls and chunks reach the private peer after method admission.
+  Removing repeated capture keeps the original frame, cancellation and capacity
+  checks at their owners. The two Node SDK revisions agreed on 82 schemas,
+  352 value outcomes and the admitted method and capability identities.
+- Contract generation selects each JSON value and encodes it at publication.
+  Both CLIs produced 36 byte-identical artifacts from six descriptors.
+  Compiled consumers now cover numeric unions, escaped fields and streaming
+  metadata. Narrowing the numeric type to JavaScript `number` in a temporary
+  copy broke the consumer that assigns a wide integer.
+- The Runtime exercises fencing with two live scopes. Removing either identity
+  comparison in isolation closed the wrong execution and failed its live call.
+  Chromium checks that release after an initial credential refusal sends no
+  Realm request. The real Host restart workflow checks retry of the original
+  release after credential rotation.
+- Relative to `c913b14`, implementation fell by 39 lines and tests by 643.
+  Generation left the tree clean. On macOS arm64, `make check`, `make example`,
+  the external Go consumer and all eight real Chromium scenarios passed.
+  The large-payload SDK test exceeded its five-second deadline under concurrent
+  compiler load on both revisions. It passed at the original deadline in
+  isolation and in the final candidate gate.

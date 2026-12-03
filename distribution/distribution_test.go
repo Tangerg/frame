@@ -475,7 +475,7 @@ func TestCachedByteDriftAndManifestAliasesAreRefused(t *testing.T) {
 }
 
 func TestManifestDuplicateKeysAreRefused(t *testing.T) {
-	if _, err := ParseManifest([]byte(`{"package":"p","package":"p","version":"1","artifacts":[],"units":[]}`)); err == nil {
+	if _, err := parseRelease([]byte(`{"package":"p","package":"p","version":"1","artifacts":[],"units":[]}`)); err == nil {
 		t.Fatal("duplicate member accepted")
 	}
 	_, _, _, release := packageFixture(t)
@@ -483,11 +483,11 @@ func TestManifestDuplicateKeysAreRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := ParseManifest(body)
+	parsed, err := parseRelease(body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if identity, err := parsed.Identity(); err != nil || identity != release.Digest {
+	if identity, err := parsed.Manifest.Identity(); err != nil || identity != release.Digest {
 		t.Fatalf("round trip changed the release identity: %v %v", identity, err)
 	}
 }

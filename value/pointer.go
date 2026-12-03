@@ -18,9 +18,6 @@ var (
 // PointerToken spells one member name as a JSON Pointer reference token.
 func PointerToken(name string) string { return pointerEscaper.Replace(name) }
 
-// PointerName reads the member name one JSON Pointer reference token spells.
-func PointerName(token string) string { return pointerUnescaper.Replace(token) }
-
 // PointerNames splits a JSON Pointer into the member names it addresses; the
 // empty pointer addresses the whole document.
 func PointerNames(pointer string) ([]string, error) {
@@ -32,7 +29,7 @@ func PointerNames(pointer string) ([]string, error) {
 	}
 	names := strings.Split(pointer[1:], "/")
 	for i, token := range names {
-		names[i] = PointerName(token)
+		names[i] = pointerUnescaper.Replace(token)
 	}
 	return names, nil
 }

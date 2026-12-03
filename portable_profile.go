@@ -14,7 +14,7 @@ type DescriptorShapes struct {
 	MethodKinds []string    `json:"methodKinds"`
 }
 
-func ProfileDescriptors() DescriptorShapes {
+func profileDescriptors() DescriptorShapes {
 	return DescriptorShapes{
 		Capability:  value.ShapeOf(reflect.TypeFor[CapabilityDescriptor]()),
 		Method:      value.ShapeOf(reflect.TypeFor[MethodDescriptor]()),
@@ -51,6 +51,6 @@ func CurrentPortableProfile() PortableProfile {
 		Pattern:     value.ProfilePatternSyntax(),
 		Formats:     value.ProfileStringFormats(),
 		Schema:      value.ProfileSchema(),
-		Descriptors: ProfileDescriptors(),
+		Descriptors: profileDescriptors(),
 	}
 }

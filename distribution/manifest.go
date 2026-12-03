@@ -115,11 +115,6 @@ type Dependency struct {
 	Release framevalue.Digest `json:"release"`
 }
 
-func ParseManifest(data []byte) (Manifest, error) {
-	release, err := parseRelease(data)
-	return release.Manifest, err
-}
-
 func parseRelease(data []byte) (Release, error) {
 	var manifest Manifest
 	if err := framevalue.DecodeValue(data, &manifest, "manifest"); err != nil {

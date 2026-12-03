@@ -41,17 +41,17 @@ func TestExplicitNullContributionMetadataSurvivesAuthorEncoding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decoded, err := ParseManifest(encoded)
+	decoded, err := parseRelease(encoded)
 	if err != nil {
 		t.Fatal(err)
 	}
-	actual, err := decoded.Identity()
-	if err != nil || original != actual || string(decoded.Contributions[0].Metadata) != "null" {
+	actual, err := decoded.Manifest.Identity()
+	if err != nil || original != actual || string(decoded.Manifest.Contributions[0].Metadata) != "null" {
 		t.Fatalf("the author writer changed explicit null to omission: %s, %v", encoded, err)
 	}
 }
 
-func TestParseManifestValidatesItsArtifactAndContractInventory(t *testing.T) {
+func TestManifestParsingValidatesItsArtifactAndContractInventory(t *testing.T) {
 	digest := value.Hash([]byte("artifact"))
 	contract, err := framehost.NewContract[string]("inventory.contract", "1")
 	if err != nil {
@@ -77,7 +77,7 @@ func TestParseManifestValidatesItsArtifactAndContractInventory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := ParseManifest(encoded); !errors.Is(err, ErrInvalid) {
+			if _, err := parseRelease(encoded); !errors.Is(err, ErrInvalid) {
 				t.Fatalf("invalid inventory was admitted: %v", err)
 			}
 		})

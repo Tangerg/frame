@@ -32,8 +32,8 @@ type ActivationRequest struct {
 }
 
 type RealmTarget struct {
-	Credentials browser.Credentials
-	Release     host.ReleaseRef
+	Token   string
+	Release host.ReleaseRef
 }
 
 func RequireRealmCredential(w http.ResponseWriter, r *http.Request, token string) bool {
@@ -46,19 +46,15 @@ func RequireRealmCredential(w http.ResponseWriter, r *http.Request, token string
 
 type realmOperation struct {
 	browser.HTTPOperation
-	serve func(http.ResponseWriter, *http.Request, host.Host, *browser.Bridge, RealmTarget)
+	serve func(http.ResponseWriter, *http.Request, *browser.Bridge, RealmTarget)
 }
 
 var realmOperations = []realmOperation{
-	realmCommand("activate", "/activate", http.StatusOK, func(ctx context.Context, h host.Host, bridge *browser.Bridge, target RealmTarget, input ActivationRequest) (browser.Execution, error) {
-		plan, err := h.ActivateUnit(ctx, target.Credentials.Realm.HostRealm(), host.UnitRef{ReleaseRef: target.Release, UnitID: input.Unit})
-		if err != nil {
-			return browser.Execution{}, err
-		}
-		return bridge.PreparedExecution(target.Credentials.Token, plan)
+	realmCommand("activate", "/activate", http.StatusOK, func(ctx context.Context, bridge *browser.Bridge, target RealmTarget, input ActivationRequest) (browser.Execution, error) {
+		return bridge.ActivateUnit(ctx, target.Token, host.UnitRef{ReleaseRef: target.Release, UnitID: input.Unit})
 	}),
-	realmCommand("sealRealm", "/realm/seal", http.StatusNoContent, func(ctx context.Context, _ host.Host, bridge *browser.Bridge, target RealmTarget, _ struct{}) (struct{}, error) {
-		return struct{}{}, bridge.SealRealm(ctx, target.Credentials.Token)
+	realmCommand("sealRealm", "/realm/seal", http.StatusNoContent, func(ctx context.Context, bridge *browser.Bridge, target RealmTarget, _ struct{}) (struct{}, error) {
+		return struct{}{}, bridge.SealRealm(ctx, target.Token)
 	}),
 }
 
@@ -72,18 +68,18 @@ func RealmOperations() []browser.HTTPOperation {
 
 // MountRealm captures the target once per request. Authentication and dispatch
 // use that same Realm and release even if the development Host replaces it.
-func MountRealm(mux *http.ServeMux, h host.Host, bridge *browser.Bridge, current func() RealmTarget) {
+func MountRealm(mux *http.ServeMux, bridge *browser.Bridge, current func() RealmTarget) {
 	for _, operation := range realmOperations {
 		mux.HandleFunc(operation.Method+" "+operation.Path, func(w http.ResponseWriter, r *http.Request) {
 			target := current()
-			if RequireRealmCredential(w, r, target.Credentials.Token) {
-				operation.serve(w, r, h, bridge, target)
+			if RequireRealmCredential(w, r, target.Token) {
+				operation.serve(w, r, bridge, target)
 			}
 		})
 	}
 }
 
-func realmCommand[I, O any](name, path string, status int, run func(context.Context, host.Host, *browser.Bridge, RealmTarget, I) (O, error)) realmOperation {
+func realmCommand[I, O any](name, path string, status int, run func(context.Context, *browser.Bridge, RealmTarget, I) (O, error)) realmOperation {
 	operation := browser.HTTPOperation{
 		Name: name, Method: http.MethodPost, Path: path,
 		SuccessStatus: status, Input: reflect.TypeFor[I](),
@@ -91,12 +87,12 @@ func realmCommand[I, O any](name, path string, status int, run func(context.Cont
 	if status != http.StatusNoContent {
 		operation.Output = reflect.TypeFor[O]()
 	}
-	return realmOperation{operation, func(w http.ResponseWriter, r *http.Request, h host.Host, bridge *browser.Bridge, target RealmTarget) {
+	return realmOperation{operation, func(w http.ResponseWriter, r *http.Request, bridge *browser.Bridge, target RealmTarget) {
 		var input I
 		if !readRequest(w, r, &input) {
 			return
 		}
-		result, err := run(r.Context(), h, bridge, target, input)
+		result, err := run(r.Context(), bridge, target, input)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return

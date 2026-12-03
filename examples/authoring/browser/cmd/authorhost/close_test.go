@@ -84,7 +84,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 		t.Fatal(err)
 	}
 	view := installed.Unit("view")
-	handler := routes(host, bridge, modules, view.ReleaseRef, credentials)
+	handler := routes(bridge, modules, view.ReleaseRef, credentials)
 	for _, token := range []string{"", other.Token} {
 		request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/realm/seal", strings.NewReader("not-json"))
 		request.Header.Set("Authorization", "Bearer "+token)

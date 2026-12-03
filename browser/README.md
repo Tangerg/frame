@@ -132,9 +132,10 @@ and publishes the batch. Point acquisition retains the original
 multi-Point Snapshot and candidate provenance. Trusted consumers use
 `AcquirePlan` for a fresh declaration plan created in the target Realm; its
 candidate and setup premises remain subject to the Core's final admission.
-`PreparedExecution(token, prepared)` returns the exact ID and generation of a
-prepared plan's single root while that execution is live in the authenticated
-Realm. Author applications return this identity to the caller of activation.
+`ActivateUnit(ctx, token, root)` prepares the unit in the Realm authenticated
+by the Bridge and returns the original execution ID and generation. Both
+activation and root plan acquisition require the installed root's driver to
+be this Bridge before the Host dispatches setup.
 `AcquirePlan` consumes a `framehost.BindingPlan` value handle. Its operation identity
 and Host acquisition retain the same original graph while receipt persistence
 or preparation is waiting. Core Snapshot handles likewise retain candidate

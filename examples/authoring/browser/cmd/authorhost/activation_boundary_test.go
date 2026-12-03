@@ -81,7 +81,7 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 					t.Error(err)
 				}
 			})
-			handler := routes(host, bridge, modules, installed.Unit("view").ReleaseRef, credentials)
+			handler := routes(bridge, modules, installed.Unit("view").ReleaseRef, credentials)
 			requestContext, cancelRequest := context.WithCancel(ctx)
 			defer cancelRequest()
 			request := httptest.NewRequestWithContext(

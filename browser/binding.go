@@ -57,7 +57,7 @@ func (b *Bridge) AcquirePlan(ctx context.Context, token, operationID string, pla
 	// provider can execute. A root Realm bootstraps its own trusted execution.
 	var executionID string
 	if parentUseID == "" {
-		plan, err = b.config.Host.ActivatePlan(ctx, session.realm.HostRealm(), plan)
+		plan, err = b.activatePlan(ctx, session, binding.Roots[0].UnitRef, plan)
 		if err != nil {
 			return UseGrant{}, err
 		}
@@ -73,9 +73,18 @@ func (b *Bridge) AcquirePlan(ctx context.Context, token, operationID string, pla
 	return b.acquireUse(ctx, session, entry, plan, operation)
 }
 
-// PreparedExecution returns the exact browser identity handed off by Host activation.
-func (b *Bridge) PreparedExecution(token string, plan framehost.BindingPlan) (Execution, error) {
+// ActivateUnit prepares a browser unit in the authenticated Realm and returns
+// the exact execution that completed preparation.
+func (b *Bridge) ActivateUnit(ctx context.Context, token string, root framehost.UnitRef) (Execution, error) {
 	session, err := b.liveSession(token)
+	if err != nil {
+		return Execution{}, err
+	}
+	plan, err := b.config.Host.PlanUnit(ctx, session.realm.HostRealm(), root, nil)
+	if err != nil {
+		return Execution{}, err
+	}
+	plan, err = b.activatePlan(ctx, session, root, plan)
 	if err != nil {
 		return Execution{}, err
 	}
@@ -90,6 +99,19 @@ func (b *Bridge) PreparedExecution(token string, plan framehost.BindingPlan) (Ex
 		return Execution{}, err
 	}
 	return entry.plan.Execution, nil
+}
+
+// Read the root's driver after planning. Activation rechecks the plan's
+// installation generations before it can dispatch any setup.
+func (b *Bridge) activatePlan(ctx context.Context, session *realmSession, root framehost.UnitRef, plan framehost.BindingPlan) (framehost.BindingPlan, error) {
+	driver, err := b.config.Host.UnitDriver(root)
+	if err != nil {
+		return framehost.BindingPlan{}, err
+	}
+	if driver != b {
+		return framehost.BindingPlan{}, framehost.ErrUnavailable
+	}
+	return b.config.Host.ActivatePlan(ctx, session.realm.HostRealm(), plan)
 }
 
 func (b *Bridge) planExecution(session *realmSession, operation *controlOperation, executionID string) (*browserExecution, error) {

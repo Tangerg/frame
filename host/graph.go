@@ -22,6 +22,22 @@ func (h *hostState) unitLocked(ref UnitRef) (Unit, *installed, error) {
 	return Unit{}, nil, ErrUnavailable
 }
 
+// UnitDriver returns the registered driver of an enabled unit at this release.
+// A native Go unit has no external driver.
+func (h *hostState) UnitDriver(ref UnitRef) (Driver, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	unit, _, err := h.unitLocked(ref)
+	if err != nil {
+		return nil, err
+	}
+	driver := h.drivers[unit.Declaration.Profile].Driver
+	if driver == nil {
+		return nil, ErrUnavailable
+	}
+	return driver, nil
+}
+
 func (h *hostState) exportLocked(ref ExportRef) error {
 	if err := ref.Validate(); err != nil {
 		return err

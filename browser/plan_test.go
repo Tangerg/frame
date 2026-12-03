@@ -1,8 +1,10 @@
 package browser_test
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Tangerg/frame/browser"
@@ -76,27 +78,72 @@ func TestBridgeAcquiresDeclarationPlanInItsOriginalRealm(t *testing.T) {
 	}
 }
 
-func TestPreparedExecutionBelongsToItsOriginalRealm(t *testing.T) {
+func TestActivateUnitOnlyDispatchesIntoTheAuthenticatedRealm(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	original := e.start("component")
-	prepared, err := e.host.ActivateUnit(e.ctx, e.credentials.Realm.HostRealm(), original.Unit.Instance.Source)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := e.bridge.PreparedExecution(e.credentials.Token, prepared); err != nil || got != original.Execution {
+	root := original.Unit.Instance.Source
+	if got, err := e.bridge.ActivateUnit(e.ctx, e.credentials.Token, root); err != nil || got != original.Execution {
 		t.Fatalf("activation returned a different execution: %+v %v", got, err)
 	}
 	other, err := e.bridge.OpenRealm(e.ctx, "other-window", "abcdef0123456789abcdef0123456789")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := e.bridge.PreparedExecution(other.Token, prepared); !errors.Is(err, framehost.ErrStaleBinding) || got != (browser.Execution{}) {
-		t.Fatalf("another Realm observed the original execution: %+v %v", got, err)
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.bridge.ActivateUnit(e.ctx, other.Token, root)
+		done <- err
+	}()
+	poll, err := e.bridge.Poll(e.ctx, other.Token, browser.PollRequest{Wait: true})
+	if err != nil || len(poll.Plans) != 1 || poll.Plans[0].Realm != other.Realm || poll.Plans[0].Execution == original.Execution {
+		t.Fatalf("activation crossed Realms: %+v %v", poll, err)
 	}
-	if err := e.bridge.SealRealm(e.ctx, e.credentials.Token); err != nil {
+	if err := e.bridge.SealRealm(e.ctx, other.Token); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := e.bridge.PreparedExecution(e.credentials.Token, prepared); err == nil || got != (browser.Execution{}) {
-		t.Fatalf("sealed Realm handed off its original execution: %+v %v", got, err)
+	if err := <-done; err == nil {
+		t.Fatal("sealed activation handed off an execution")
+	}
+	for _, token := range []string{"invalid", other.Token} {
+		if got, err := e.bridge.ActivateUnit(e.ctx, token, root); !errors.Is(err, framehost.ErrFenced) || got != (browser.Execution{}) {
+			t.Fatalf("invalid credential activated a unit: %+v %v", got, err)
+		}
+	}
+}
+
+func TestBrowserActivationRefusesNativeRootBeforeSetup(t *testing.T) {
+	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
+	var called atomic.Bool
+	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("native")), Units: []framehost.Unit{{
+		Declaration: framehost.UnitDeclaration{ID: "native", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "preview", Contract: e.first.Ref()}}},
+		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+			called.Store(true)
+			return nil, errors.New("native setup dispatched")
+		},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: "native", Plugin: plugin, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	credentials, err := e.bridge.OpenRealm(e.ctx, "window", "abcdef0123456789abcdef0123456789")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := installed.Unit("native")
+	if _, err := e.bridge.ActivateUnit(e.ctx, credentials.Token, root); !errors.Is(err, framehost.ErrUnavailable) {
+		t.Fatalf("native activation: %v", err)
+	}
+	plan, err := e.host.PlanWith(e.ctx, credentials.Realm.HostRealm(), nil, root.Export("preview", e.first.Ref()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.bridge.AcquirePlan(e.ctx, credentials.Token, "native-grant", plan, ""); !errors.Is(err, framehost.ErrUnavailable) {
+		t.Fatalf("native acquisition: %v", err)
+	}
+	if called.Load() {
+		t.Fatal("a browser root dispatched native setup")
 	}
 }

@@ -150,13 +150,13 @@ func (d *development) routes(modules browserauthor.ModuleSource) http.Handler {
 			assets.ServeHTTP(w, r)
 		})
 	}
-	browserauthor.MountRealm(mux, d.host, d.bridge, func() browserauthor.RealmTarget {
+	browserauthor.MountRealm(mux, d.bridge, func() browserauthor.RealmTarget {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		if d.realm == nil {
 			return browserauthor.RealmTarget{}
 		}
-		return browserauthor.RealmTarget{Credentials: d.realm.credentials, Release: d.realm.release()}
+		return browserauthor.RealmTarget{Token: d.realm.credentials.Token, Release: d.realm.release()}
 	})
 	return mux
 }

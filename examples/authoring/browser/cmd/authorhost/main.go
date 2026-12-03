@@ -134,7 +134,7 @@ func serve(state string, contracts document.Contracts, author browserauthor.Arti
 	if err := json.NewEncoder(os.Stdout).Encode(browserauthor.Bootstrap{Origin: origin, Credentials: credentials}); err != nil {
 		return err
 	}
-	return browser.ServeWorkbench(ctx, listener, routes(host, bridge, modules, release, credentials))
+	return browser.ServeWorkbench(ctx, listener, routes(bridge, modules, release, credentials))
 }
 
 func closeHost(host framehost.Host) error {
@@ -147,7 +147,7 @@ func closeHost(host framehost.Host) error {
 	return err
 }
 
-func routes(host framehost.Host, bridge *browser.Bridge, modules browserauthor.ModuleSource, release framehost.ReleaseRef, credentials browser.Credentials) http.Handler {
+func routes(bridge *browser.Bridge, modules browserauthor.ModuleSource, release framehost.ReleaseRef, credentials browser.Credentials) http.Handler {
 	var activity activity
 	mux := http.NewServeMux()
 	mux.Handle(http.MethodPost+" "+browserauthor.ControlPath, bridge.Handler())
@@ -159,8 +159,8 @@ func routes(host framehost.Host, bridge *browser.Bridge, modules browserauthor.M
 		_, _ = io.WriteString(w, "A document without a title.\n")
 	})
 	mux.HandleFunc("GET /documents/wait.md", activity.wait)
-	browserauthor.MountRealm(mux, host, bridge, func() browserauthor.RealmTarget {
-		return browserauthor.RealmTarget{Credentials: credentials, Release: release}
+	browserauthor.MountRealm(mux, bridge, func() browserauthor.RealmTarget {
+		return browserauthor.RealmTarget{Token: credentials.Token, Release: release}
 	})
 	mux.HandleFunc(activityHTTP.Method+" "+activityHTTP.Path, func(w http.ResponseWriter, r *http.Request) {
 		if browserauthor.RequireRealmCredential(w, r, credentials.Token) {

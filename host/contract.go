@@ -258,11 +258,11 @@ func ParseDeclaration(ref ContractRef, descriptor []byte) (Declaration, error) {
 }
 
 func descriptorDeclaration(ref ContractRef, descriptor []byte) (*declaration, error) {
-	if err := ref.Validate(); err != nil {
-		return nil, err
-	}
 	if ref.Kind == PointKind && ref.Mode == PortableMode {
 		return pointDeclaration(ref, descriptor)
+	}
+	if err := ref.Validate(); err != nil {
+		return nil, err
 	}
 	if framevalue.Hash(descriptor) != ref.Digest {
 		return nil, frame.ErrContractMismatch
@@ -270,8 +270,18 @@ func descriptorDeclaration(ref ContractRef, descriptor []byte) (*declaration, er
 	if err := framevalue.CheckDescriptor(descriptor); err != nil {
 		return nil, errors.Join(frame.ErrContractMismatch, err)
 	}
+	if ref.Mode == NativeMode {
+		native, err := nativeDeclaration(ref.Name, ref.Version, ref.Kind, nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		if native.ref != ref {
+			return nil, frame.ErrContractMismatch
+		}
+		return native, nil
+	}
 	definition := &declaration{ref: ref, descriptor: bytes.Clone(descriptor)}
-	if ref.Kind != ServiceKind || ref.Mode != PortableMode || bytes.TrimSpace(descriptor)[0] != '{' {
+	if ref.Kind != ServiceKind || bytes.TrimSpace(descriptor)[0] != '{' {
 		return definition, nil
 	}
 	var header struct {

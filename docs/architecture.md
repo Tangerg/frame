@@ -341,7 +341,9 @@ do not authorize a later callback or Use handoff.
 Contract descriptors own semantic identity across execution realms. Construct a typed
 declaration locally or call `ParseDeclaration(ref, descriptor)` for published bytes.
 `Host.Register(declarations...)` admits the whole batch atomically. Either registration
-order preserves the same identity and local Go binding. A driver whose realm uses another host-side
+order preserves the same identity and local Go binding. Native registration
+derives the canonical descriptor from the same constructor as a typed author
+and requires its digest to match the published bytes and reference. A driver whose realm uses another host-side
 representation implements `ExportValidator` and validates the original instance
 and export identity for setup values and dynamic publications. Drivers without
 that capability require the registered Go value check for service and Point

@@ -27,6 +27,9 @@
   `host.ParseDeclaration(ref, data)` and pass the result to `h.Register`
   alongside any typed declarations. Read descriptor bytes from the declaration.
   A rejected browser author contract file leaves the Host available for retry.
+  For native contracts, publish the exact `Descriptor()` from the typed
+  declaration alongside its `Ref()`. The Host checks the complete native
+  identity, including its name, version and kind.
 
 - **Breaking for package authors.** Put Point metadata on the matching
   `units[].exports[]` entry. Go authors use `distribution.Export` with a Host

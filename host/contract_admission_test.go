@@ -126,3 +126,26 @@ func TestForeignDescriptorCannotAcquireFrameCapabilitySemantics(t *testing.T) {
 		t.Fatalf("foreign descriptor acquired Frame semantics: %v", err)
 	}
 }
+
+func TestPublishedNativeIdentityComesFromItsDeclaration(t *testing.T) {
+	point, err := framehost.NewPoint[string, int]("example.native-member", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []struct {
+		name  string
+		alter func(*framehost.ContractRef)
+	}{
+		{"name", func(ref *framehost.ContractRef) { ref.Name = "example.other" }},
+		{"version", func(ref *framehost.ContractRef) { ref.Version = "2" }},
+		{"kind", func(ref *framehost.ContractRef) { ref.Kind = framehost.ServiceKind }},
+	} {
+		t.Run(change.name, func(t *testing.T) {
+			claim := point.Ref()
+			change.alter(&claim)
+			if _, err := framehost.ParseDeclaration(claim, point.Descriptor()); !errors.Is(err, frame.ErrContractMismatch) {
+				t.Fatalf("native descriptor admitted a different %s: %v", change.name, err)
+			}
+		})
+	}
+}

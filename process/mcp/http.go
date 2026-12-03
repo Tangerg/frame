@@ -91,7 +91,7 @@ func (d *HTTPDriver) Profile() framehost.Profile { return d.protocol.httpProfile
 
 func (d *HTTPDriver) ValidateArchiveUnit(ref framehost.UnitRef, unit distribution.Unit) error {
 	if unit.Profile != d.Profile() || unit.ID != ref.UnitID || unit.Module != nil || len(unit.Variants) != 0 || len(unit.Resources) != 0 || len(unit.Imports) != 0 {
-		return fmt.Errorf("%w: mcp http requires a declaration-only export unit", distribution.ErrInvalid)
+		return fmt.Errorf("%w: mcp http requires a declaration-only export unit", frame.ErrInvalid)
 	}
 	if err := unit.Declaration().RequirePortable(); err != nil {
 		return err

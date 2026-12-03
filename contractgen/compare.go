@@ -43,7 +43,7 @@ type DiffEdit struct {
 
 func CompareFiles(before, after string) (ContractDiff, error) {
 	if before == "" || after == "" || (before == StandardInput && after == StandardInput) {
-		return ContractDiff{}, fmt.Errorf("%w: two capability descriptors are required", ErrInvalid)
+		return ContractDiff{}, fmt.Errorf("%w: two capability descriptors are required", frame.ErrInvalid)
 	}
 	old, err := readCapability(before)
 	if err != nil {
@@ -63,7 +63,7 @@ func readCapability(source string) (*frame.Capability, error) {
 	}
 	capability, err := frame.ParseCapability(bytes)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
+		return nil, fmt.Errorf("%w: %w", frame.ErrInvalid, err)
 	}
 	return capability, nil
 }
@@ -72,7 +72,7 @@ func readCapability(source string) (*frame.Capability, error) {
 // Identity, admission and the behavioral meaning of a method remain separate.
 func Compare(before, after *frame.Capability) (ContractDiff, error) {
 	if before == nil || after == nil || before.Identity().Validate() != nil || after.Identity().Validate() != nil {
-		return ContractDiff{}, ErrInvalid
+		return ContractDiff{}, frame.ErrInvalid
 	}
 	left, right := before.Descriptor(), after.Descriptor()
 	diff := ContractDiff{Before: before.Identity().Digest(), After: after.Identity().Digest(), Compatibility: ShapeCompatible}

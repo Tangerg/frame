@@ -100,7 +100,7 @@ func (d *Driver) endpoint(ref framehost.UnitRef) (endpoint, error) {
 
 func (d *Driver) ValidateArchiveUnit(ref framehost.UnitRef, unit distribution.Unit) error {
 	if unit.Profile != Profile || unit.ID != ref.UnitID || unit.Module != nil || len(unit.Variants) != 0 || len(unit.Resources) != 0 {
-		return fmt.Errorf("%w: remote archive requires a declaration-only unit", distribution.ErrInvalid)
+		return fmt.Errorf("%w: remote archive requires a declaration-only unit", frame.ErrInvalid)
 	}
 	if err := unit.Declaration().RequirePortable(); err != nil {
 		return err

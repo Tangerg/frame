@@ -71,7 +71,7 @@ func (d *Driver) Profile() framehost.Profile { return d.profile }
 func (d *Driver) ValidateArchiveUnit(ref framehost.UnitRef, unit distribution.Unit) error {
 	if unit.ID != ref.UnitID || unit.Module == nil || len(unit.Module.Imports) != 0 ||
 		len(unit.Variants) != 0 || len(unit.Resources) != 0 || len(unit.RequestedCapabilities) != 0 {
-		return fmt.Errorf("%w: wasm archive requires one self-contained module entry", distribution.ErrInvalid)
+		return fmt.Errorf("%w: wasm archive requires one self-contained module entry", frame.ErrInvalid)
 	}
 	return d.validateDeclaration(unit.Declaration())
 }
@@ -162,7 +162,7 @@ func (d *Driver) readModule(ctx context.Context, ref framehost.UnitRef) (_ []byt
 	}
 	module, found := manifest.Artifact(unit.Module.Entry)
 	if !found {
-		return nil, distribution.ErrInvalid
+		return nil, frame.ErrInvalid
 	}
 	if module.Size > int64(d.limits.ModuleBytes) {
 		return nil, fmt.Errorf("%w: wasm module bytes", frame.ErrCapacity)

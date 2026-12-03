@@ -37,7 +37,7 @@ func measureArtifact(output io.Writer, transfer func(io.Writer) (int64, fs.FileM
 
 func transferRegular(ctx context.Context, root *os.Root, name string, limit int64, output io.Writer) (_ int64, _ fs.FileMode, err error) {
 	if !validPath(name) {
-		return 0, 0, ErrInvalid
+		return 0, 0, frame.ErrInvalid
 	}
 	// A symbolic link is never an artifact, even when it resolves inside root.
 	if info, err := root.Lstat(name); err != nil || !info.Mode().IsRegular() {
@@ -56,7 +56,7 @@ func transferRegular(ctx context.Context, root *os.Root, name string, limit int6
 		return 0, 0, ErrIntegrity
 	}
 	if opened.Mode()&specialFileModes != 0 {
-		return 0, 0, ErrInvalid
+		return 0, 0, frame.ErrInvalid
 	}
 	size, err := copyBounded(ctx, output, file, limit)
 	return size, opened.Mode(), err
@@ -89,7 +89,7 @@ func copyBounded(ctx context.Context, writer io.Writer, reader io.Reader, limit 
 
 func inputError(err error) error {
 	if err == boundedio.ErrTooLarge {
-		return ErrCapacity
+		return frame.ErrCapacity
 	}
 	return err
 }

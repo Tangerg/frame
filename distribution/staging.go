@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 
+	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/internal/localfile"
 )
 
@@ -49,7 +50,7 @@ func (s *staging) discard() error {
 // writeFile is used after archive or directory traversal admits the path.
 func (s *staging) writeFile(ctx context.Context, name string, mode fs.FileMode, reader io.Reader) (err error) {
 	if mode.Type() != 0 || mode&specialFileModes != 0 {
-		return ErrInvalid
+		return frame.ErrInvalid
 	}
 	if err := s.root.MkdirAll(path.Dir(name), privateDirectoryMode); err != nil {
 		return err
@@ -82,7 +83,7 @@ func (s *staging) writeFile(ctx context.Context, name string, mode fs.FileMode, 
 // digest is computed from exactly those bytes.
 func (s *staging) copyRegular(ctx context.Context, input *os.Root, name string, entry fs.DirEntry) error {
 	if !entry.Type().IsRegular() {
-		return fmt.Errorf("%w: only regular files are accepted", ErrInvalid)
+		return fmt.Errorf("%w: only regular files are accepted", frame.ErrInvalid)
 	}
 	file, err := localfile.OpenRegularIn(input, name)
 	if err != nil {

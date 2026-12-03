@@ -141,7 +141,7 @@ func (s *storeAuthority) Path(digest value.Digest) (string, error) {
 	}
 	defer done()
 	if digest.Validate() != nil {
-		return "", ErrInvalid
+		return "", frame.ErrInvalid
 	}
 	return filepath.Join(s.directory, digest.String()), nil
 }

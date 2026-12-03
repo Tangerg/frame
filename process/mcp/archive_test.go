@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/distribution"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/process"
@@ -56,7 +57,7 @@ func TestInstallToolArchive(t *testing.T) {
 		variants []distribution.Variant
 		want     error
 	}{
-		{"missing-entry", nil, distribution.ErrInvalid},
+		{"missing-entry", nil, frame.ErrInvalid},
 		{"registered", []distribution.Variant{variant}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

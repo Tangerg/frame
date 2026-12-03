@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/Tangerg/frame"
 )
 
 type countedDirectory struct {
@@ -45,7 +47,7 @@ func TestDirectoryEnumerationUsesTheOriginalEntryBudget(t *testing.T) {
 			directory := &countedDirectory{ReadDirFile: file}
 			paths := reservedMetadataPaths()
 			_, err = paths.readEntries(t.Context(), directory, ".", len(paths)+limit)
-			if !errors.Is(err, ErrCapacity) {
+			if !errors.Is(err, frame.ErrCapacity) {
 				t.Fatalf("oversized directory was admitted: %v", err)
 			}
 			if directory.entries != limit+1 {
@@ -85,7 +87,7 @@ func TestDirectoryWalkCountsEveryDirectoryAndFileOnce(t *testing.T) {
 			return nil
 		})
 		if limit < len(expected) {
-			if !errors.Is(err, ErrCapacity) {
+			if !errors.Is(err, frame.ErrCapacity) {
 				t.Fatalf("nested directory bypassed shared capacity: %v", err)
 			}
 			continue

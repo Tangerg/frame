@@ -92,7 +92,7 @@ func TestInvalidArchiveRetainsInputCategory(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := runInspect([]string{archive}, failedOutput{cause: errors.New("unexpected output")})
-	if !errors.Is(err, distribution.ErrInvalid) || classifyDiagnostic(err) != diagnosticInvalidRequest {
+	if !errors.Is(err, frame.ErrInvalid) || classifyDiagnostic(err) != diagnosticInvalidRequest {
 		t.Fatalf("invalid archive lost its input category: %v", err)
 	}
 }

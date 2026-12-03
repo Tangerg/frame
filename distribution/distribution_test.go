@@ -299,7 +299,7 @@ func TestManifestDependencyChangesCreateDistinctImmutableReleases(t *testing.T) 
 		{manifest.Dependencies[0], manifest.Dependencies[0]},
 	} {
 		manifest.Dependencies = invalid
-		if _, err := manifest.Identity(); !errors.Is(err, ErrInvalid) {
+		if _, err := manifest.Identity(); !errors.Is(err, frame.ErrInvalid) {
 			t.Fatalf("invalid canonical dependencies admitted: %+v, %v", invalid, err)
 		}
 	}
@@ -339,7 +339,7 @@ func TestArchivePathsAliasesAndSymlinksAreRefusedBeforeTrust(t *testing.T) {
 	})
 	file := filepath.Join(t.TempDir(), "symlink.zip")
 	_ = os.WriteFile(file, data, 0600)
-	if _, err := VerifyArchive(t.Context(), file, nil, DefaultLimits()); !errors.Is(err, ErrInvalid) {
+	if _, err := VerifyArchive(t.Context(), file, nil, DefaultLimits()); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("symlink archive verification: %v", err)
 	}
 	if _, err := store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil); err == nil {
@@ -368,10 +368,10 @@ func TestArchiveDigestLimitsAndTrust(t *testing.T) {
 		t.Fatalf("exact expanded size: %v", err)
 	}
 	store.limits.MaxExpandedBytes--
-	if _, err := VerifyArchive(t.Context(), file, nil, store.limits); !errors.Is(err, ErrCapacity) {
+	if _, err := VerifyArchive(t.Context(), file, nil, store.limits); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("expanded size verification: %v", err)
 	}
-	if _, err := store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil); !errors.Is(err, ErrCapacity) {
+	if _, err := store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("size: %v", err)
 	}
 	store.limits = DefaultLimits()
@@ -469,7 +469,7 @@ func TestCachedByteDriftAndManifestAliasesAreRefused(t *testing.T) {
 	}
 	manifest.Artifacts = []Artifact{{Path: "A/one", Digest: framevalue.Hash(nil)}, {Path: "a/two", Digest: framevalue.Hash(nil)}}
 	manifest.Units[0].Resources = nil
-	if err := manifest.Validate(); !errors.Is(err, ErrInvalid) {
+	if err := manifest.Validate(); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("parent alias: %v", err)
 	}
 }

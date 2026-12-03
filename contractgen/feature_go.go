@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Tangerg/frame"
 	framevalue "github.com/Tangerg/frame/value"
 )
 
@@ -40,10 +41,10 @@ type featureGo struct {
 // in the canonical descriptor; callers validate it before decoding typed output.
 func (f *featureArtifacts) goProjection(output GoOutput) ([]byte, error) {
 	if output.Package == "_" || !token.IsIdentifier(output.Package) {
-		return nil, fmt.Errorf("%w: Go package must be a non-blank identifier", ErrInvalid)
+		return nil, fmt.Errorf("%w: Go package must be a non-blank identifier", frame.ErrInvalid)
 	}
 	if output.Prefix != "" && (!token.IsIdentifier(output.Prefix) || !unicode.IsUpper([]rune(output.Prefix)[0])) {
-		return nil, fmt.Errorf("%w: Go prefix must be an exported identifier", ErrInvalid)
+		return nil, fmt.Errorf("%w: Go prefix must be an exported identifier", frame.ErrInvalid)
 	}
 	emitter, err := f.goNames(output.Prefix)
 	if err != nil {

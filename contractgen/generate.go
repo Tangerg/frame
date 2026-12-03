@@ -65,17 +65,15 @@ const (
 	typeScriptFile = "methods.generated.ts"
 )
 
-var ErrInvalid = errors.New("contractgen: invalid input")
-
 // Callers own the selected destinations for the duration of generation. Files in
 // different directories cannot form a single filesystem transaction for readers.
 func Generate(config GenerateConfig) error {
 	if config.Source == "" {
-		return fmt.Errorf("%w: descriptor source is required", ErrInvalid)
+		return fmt.Errorf("%w: descriptor source is required", frame.ErrInvalid)
 	}
 	for _, output := range config.Go {
 		if output.Path == "" {
-			return fmt.Errorf("%w: Go projection path is required", ErrInvalid)
+			return fmt.Errorf("%w: Go projection path is required", frame.ErrInvalid)
 		}
 	}
 	input, file, err := readDescriptor(config.Source)
@@ -138,7 +136,7 @@ func readDescriptor(source string) ([]byte, os.FileInfo, error) {
 	maximum := framevalue.PortableLimits().MaxDescriptorBytes
 	data, err := boundedio.ReadAll(reader, int64(maximum))
 	if err == boundedio.ErrTooLarge {
-		return nil, nil, fmt.Errorf("%w: capability: %w", ErrInvalid, framevalue.NewLimitError("descriptor bytes", maximum))
+		return nil, nil, fmt.Errorf("%w: capability: %w", frame.ErrInvalid, framevalue.NewLimitError("descriptor bytes", maximum))
 	}
 	return data, file, err
 }
@@ -194,7 +192,7 @@ func planStages(source string, input os.FileInfo, outputs []artifact) ([]stagedA
 			return nil, err
 		}
 		if targets[stage.target] {
-			return nil, fmt.Errorf("%w: duplicate output %s", ErrInvalid, stage.target)
+			return nil, fmt.Errorf("%w: duplicate output %s", frame.ErrInvalid, stage.target)
 		}
 		targets[stage.target] = true
 		if err := stage.checkDistinct(source, input, stages); err != nil {
@@ -205,7 +203,7 @@ func planStages(source string, input os.FileInfo, outputs []artifact) ([]stagedA
 	for _, s := range stages {
 		for parent := filepath.Dir(s.target); parent != filepath.Dir(parent); parent = filepath.Dir(parent) {
 			if targets[parent] {
-				return nil, fmt.Errorf("%w: output is also a parent: %s", ErrInvalid, parent)
+				return nil, fmt.Errorf("%w: output is also a parent: %s", frame.ErrInvalid, parent)
 			}
 		}
 	}
@@ -227,7 +225,7 @@ func resolveStage(path string) (stagedArtifact, error) {
 		return stagedArtifact{}, err
 	}
 	if info != nil && !info.Mode().IsRegular() {
-		return stagedArtifact{}, fmt.Errorf("%w: output is not a regular file: %s", ErrInvalid, target)
+		return stagedArtifact{}, fmt.Errorf("%w: output is not a regular file: %s", frame.ErrInvalid, target)
 	}
 	return stagedArtifact{target: target, original: info}, nil
 }
@@ -239,11 +237,11 @@ func (s stagedArtifact) checkDistinct(source string, input os.FileInfo, earlier 
 		return nil
 	}
 	if input != nil && os.SameFile(input, s.original) {
-		return fmt.Errorf("%w: output would overwrite descriptor input %s", ErrInvalid, source)
+		return fmt.Errorf("%w: output would overwrite descriptor input %s", frame.ErrInvalid, source)
 	}
 	for _, prior := range earlier {
 		if prior.original != nil && os.SameFile(s.original, prior.original) {
-			return fmt.Errorf("%w: aliased outputs %s and %s", ErrInvalid, prior.target, s.target)
+			return fmt.Errorf("%w: aliased outputs %s and %s", frame.ErrInvalid, prior.target, s.target)
 		}
 	}
 	return nil

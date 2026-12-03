@@ -16,7 +16,6 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame"
-	"github.com/Tangerg/frame/contractgen"
 	"github.com/Tangerg/frame/distribution"
 	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/internal/localfile"
@@ -28,7 +27,7 @@ import (
 func boundedFile(path string, limit int64) ([]byte, error) {
 	data, err := localfile.ReadRegular(path, limit)
 	if errors.Is(err, boundedio.ErrTooLarge) {
-		return nil, errors.Join(distribution.ErrCapacity, err)
+		return nil, errors.Join(frame.ErrCapacity, err)
 	}
 	return data, err
 }
@@ -57,7 +56,7 @@ func runPackage(args []string, output io.Writer) error {
 	}
 	var manifest distribution.Manifest
 	if err = json.Unmarshal(data, &manifest, json.RejectUnknownMembers(true)); err != nil {
-		return errors.Join(distribution.ErrInvalid, err)
+		return errors.Join(frame.ErrInvalid, err)
 	}
 	temp, err := os.CreateTemp(filepath.Dir(*destination), ".frame-package-*")
 	if err != nil {
@@ -294,7 +293,7 @@ func classifyDiagnostic(err error) diagnosticCode {
 		return diagnosticUntrusted
 	case errors.Is(err, distribution.ErrIntegrity), errors.Is(err, value.ErrInvalidDigest):
 		return diagnosticIntegrity
-	case errors.Is(err, distribution.ErrCapacity):
+	case errors.Is(err, frame.ErrCapacity):
 		return diagnosticCapacity
 	case errors.Is(err, os.ErrNotExist):
 		return diagnosticNotFound
@@ -302,7 +301,7 @@ func classifyDiagnostic(err error) diagnosticCode {
 		return diagnosticAlreadyExists
 	case errors.Is(err, frame.ErrContractMismatch):
 		return diagnosticContractMismatch
-	case errors.Is(err, frame.ErrInvalid), errors.Is(err, distribution.ErrInvalid), errors.Is(err, contractgen.ErrInvalid), errors.Is(err, os.ErrInvalid):
+	case errors.Is(err, frame.ErrInvalid), errors.Is(err, os.ErrInvalid):
 		return diagnosticInvalidRequest
 	}
 	return diagnosticOperationFailed

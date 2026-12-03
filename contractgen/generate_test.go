@@ -43,7 +43,7 @@ func TestGenerateAdmitsTheCompleteSourceBeforeCallingItsDecoder(t *testing.T) {
 			if err != nil || !decoded {
 				t.Fatalf("descriptor at its limit: decoded=%t, err=%v", decoded, err)
 			}
-		} else if decoded || !errors.Is(err, ErrInvalid) || !errors.Is(err, framevalue.ErrLimit) {
+		} else if decoded || !errors.Is(err, frame.ErrInvalid) || !errors.Is(err, framevalue.ErrLimit) {
 			t.Fatalf("over-limit descriptor: decoded=%t, err=%v", decoded, err)
 		}
 	}
@@ -77,7 +77,7 @@ func TestInvalidGoOutputPreservesEveryDestination(t *testing.T) {
 			}
 			output.Path = filepath.Join(directory, "invalid.go")
 			err := Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, TypeScriptDirectory: directory, Go: []GoOutput{{Path: filepath.Join(directory, "valid.go"), Package: "consumer"}, output}})
-			if !errors.Is(err, ErrInvalid) {
+			if !errors.Is(err, frame.ErrInvalid) {
 				t.Fatalf("invalid Go configuration: %v", err)
 			}
 			for _, destination := range destinations {

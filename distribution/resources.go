@@ -20,7 +20,7 @@ func (r *Resources) Files() []string { return slices.Clone(r.files) }
 
 func (r *Resources) Read(ctx context.Context, path string) ([]byte, error) {
 	if r == nil || !slices.Contains(r.files, path) {
-		return nil, ErrInvalid
+		return nil, frame.ErrInvalid
 	}
 	return r.lease.Read(ctx, path)
 }

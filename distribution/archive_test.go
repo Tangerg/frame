@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Tangerg/frame"
 )
 
 func TestBoundedArchiveDirectory(t *testing.T) {
@@ -23,7 +25,7 @@ func TestBoundedArchiveDirectory(t *testing.T) {
 	}
 	limits := DefaultLimits()
 	limits.MaxEntries = 2
-	if _, err := limits.openArchive(data.Bytes()); !errors.Is(err, ErrCapacity) {
+	if _, err := limits.openArchive(data.Bytes()); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatal(err)
 	}
 	// A small count in the end record must not hide additional physical entries.
@@ -31,12 +33,12 @@ func TestBoundedArchiveDirectory(t *testing.T) {
 	end := data.Bytes()[data.Len()-endBytes:]
 	binary.LittleEndian.PutUint16(end[8:], 1)
 	binary.LittleEndian.PutUint16(end[10:], 1)
-	if _, err := limits.openArchive(data.Bytes()); !errors.Is(err, ErrCapacity) {
+	if _, err := limits.openArchive(data.Bytes()); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatal(err)
 	}
 	binary.LittleEndian.PutUint16(end[8:], 0xffff)
 	binary.LittleEndian.PutUint16(end[10:], 0xffff)
-	if _, err := limits.openArchive(data.Bytes()); !errors.Is(err, ErrInvalid) {
+	if _, err := limits.openArchive(data.Bytes()); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatal(err)
 	}
 }
@@ -66,7 +68,7 @@ func TestBuildRejectsReservedNamespaceBeforePublication(t *testing.T) {
 		}
 		manifest := Manifest{Package: "demo", Version: "1", Artifacts: []Artifact{{Path: name}}}
 		var out bytes.Buffer
-		if _, err := Build(t.Context(), dir, manifest, &out); !errors.Is(err, ErrInvalid) || out.Len() != 0 {
+		if _, err := Build(t.Context(), dir, manifest, &out); !errors.Is(err, frame.ErrInvalid) || out.Len() != 0 {
 			t.Fatalf("%q: %v, %d bytes", name, err, out.Len())
 		}
 	}

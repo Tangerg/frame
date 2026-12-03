@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/value"
 )
@@ -20,12 +21,12 @@ func TestContractRoleIsPartOfNominalIdentity(t *testing.T) {
 	changed := service
 	changed.Digest = value.Hash([]byte("changed service"))
 	manifest.Contracts = append(manifest.Contracts, changed)
-	if err := manifest.Validate(); !errors.Is(err, ErrInvalid) {
+	if err := manifest.Validate(); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("one nominal service version admitted two descriptors: %v", err)
 	}
 	manifest.Contracts = manifest.Contracts[:2]
 	manifest.Units[0].Exports[0].Contract = service
-	if err := manifest.Validate(); !errors.Is(err, ErrInvalid) {
+	if err := manifest.Validate(); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("a service export was relabeled as a point contribution: %v", err)
 	}
 }
@@ -77,7 +78,7 @@ func TestManifestParsingValidatesItsArtifactAndContractInventory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := parseRelease(encoded); !errors.Is(err, ErrInvalid) {
+			if _, err := parseRelease(encoded); !errors.Is(err, frame.ErrInvalid) {
 				t.Fatalf("invalid inventory was admitted: %v", err)
 			}
 		})

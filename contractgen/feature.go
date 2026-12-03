@@ -84,13 +84,13 @@ func buildFeature(data []byte, decode func([]byte) (Publication, error)) (*featu
 	}
 	publication, err := decode(data)
 	if err != nil {
-		return nil, fmt.Errorf("%w: capability: %w", ErrInvalid, err)
+		return nil, fmt.Errorf("%w: capability: %w", frame.ErrInvalid, err)
 	}
 	if publication.Service == nil || publication.Descriptor.Validate() != nil || publication.Identity.Validate() != nil {
-		return nil, fmt.Errorf("%w: a publication requires its method service, descriptor and identity", ErrInvalid)
+		return nil, fmt.Errorf("%w: a publication requires its method service, descriptor and identity", frame.ErrInvalid)
 	}
 	if _, reserved := publication.Metadata["contract"]; reserved {
-		return nil, fmt.Errorf("%w: contract metadata is derived from the published identity", ErrInvalid)
+		return nil, fmt.Errorf("%w: contract metadata is derived from the published identity", frame.ErrInvalid)
 	}
 	descriptors := publication.Service.Descriptor().Methods
 	artifacts := &featureArtifacts{definitions: make(map[string]jsontext.Value), stringEnums: make(map[string][]string), publication: publication}

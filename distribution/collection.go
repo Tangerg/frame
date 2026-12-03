@@ -22,7 +22,7 @@ func (s *storeAuthority) Remove(ctx context.Context, digest value.Digest) error 
 	}
 	defer done()
 	if digest.Validate() != nil {
-		return ErrInvalid
+		return frame.ErrInvalid
 	}
 	retiring := retiringDirectoryPrefix + rand.Text()
 	var withdrawn fs.FileInfo

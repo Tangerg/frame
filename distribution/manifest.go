@@ -18,10 +18,8 @@ import (
 const ManifestName = "manifest.json"
 
 var (
-	ErrInvalid   = errors.New("distribution: invalid release")
 	ErrIntegrity = errors.New("distribution: content integrity failure")
 	ErrUntrusted = errors.New("distribution: release was not trusted")
-	ErrCapacity  = errors.New("distribution: content limit exceeded")
 )
 
 type Artifact struct {
@@ -118,7 +116,7 @@ type Dependency struct {
 func parseRelease(data []byte) (Release, error) {
 	var manifest Manifest
 	if err := framevalue.DecodeValue(data, &manifest, "manifest"); err != nil {
-		return Release{}, errors.Join(ErrInvalid, err)
+		return Release{}, errors.Join(frame.ErrInvalid, err)
 	}
 	canonical, err := manifest.Canonical()
 	if err != nil {
@@ -141,10 +139,10 @@ func validateDependencies(dependencies []Dependency) error {
 	seen := map[string]struct{}{}
 	for _, dependency := range dependencies {
 		if !frame.ValidName(dependency.Package) || dependency.Release.Validate() != nil {
-			return ErrInvalid
+			return frame.ErrInvalid
 		}
 		if _, ok := seen[dependency.Package]; ok {
-			return ErrInvalid
+			return frame.ErrInvalid
 		}
 		seen[dependency.Package] = struct{}{}
 	}
@@ -154,9 +152,9 @@ func validateDependencies(dependencies []Dependency) error {
 func (m Manifest) Validate() error {
 	switch {
 	case !frame.ValidName(m.Package):
-		return fmt.Errorf("%w: package name %q", ErrInvalid, m.Package)
+		return fmt.Errorf("%w: package name %q", frame.ErrInvalid, m.Package)
 	case !frame.ValidName(m.Version):
-		return fmt.Errorf("%w: version %q", ErrInvalid, m.Version)
+		return fmt.Errorf("%w: version %q", frame.ErrInvalid, m.Version)
 	}
 	if err := validateDependencies(m.Dependencies); err != nil {
 		return err
@@ -172,7 +170,7 @@ func (m Manifest) Validate() error {
 	units := make(map[framehost.UnitID]Unit, len(m.Units))
 	for _, unit := range m.Units {
 		if _, exists := units[unit.ID]; exists {
-			return fmt.Errorf("%w: duplicate unit %q", ErrInvalid, unit.ID)
+			return fmt.Errorf("%w: duplicate unit %q", frame.ErrInvalid, unit.ID)
 		}
 		if err := unit.validate(contracts, artifacts); err != nil {
 			return fmt.Errorf("unit %q: %w", unit.ID, err)
@@ -187,7 +185,7 @@ func indexArtifacts(declared []Artifact) (map[string]Artifact, error) {
 	paths := reservedMetadataPaths()
 	for _, artifact := range declared {
 		if artifact.Size < 0 || artifact.Digest.Validate() != nil {
-			return nil, fmt.Errorf("%w: artifact %q", ErrInvalid, artifact.Path)
+			return nil, fmt.Errorf("%w: artifact %q", frame.ErrInvalid, artifact.Path)
 		}
 		if err := paths.admit(artifact.Path, fileEntry); err != nil {
 			return nil, err
@@ -202,14 +200,14 @@ func indexContracts(declared []framehost.ContractRef) (map[framehost.ContractRef
 	nominal := map[framehost.ContractKey]framehost.ContractRef{}
 	for _, contract := range declared {
 		if err := contract.Validate(); err != nil {
-			return nil, errors.Join(ErrInvalid, err)
+			return nil, errors.Join(frame.ErrInvalid, err)
 		}
 		if _, ok := contracts[contract]; ok {
-			return nil, fmt.Errorf("%w: duplicate contract %q", ErrInvalid, contract.Name)
+			return nil, fmt.Errorf("%w: duplicate contract %q", frame.ErrInvalid, contract.Name)
 		}
 		key := contract.Key()
 		if prior, ok := nominal[key]; ok && prior != contract {
-			return nil, fmt.Errorf("%w: conflicting contract version %q", ErrInvalid, contract.Name)
+			return nil, fmt.Errorf("%w: conflicting contract version %q", frame.ErrInvalid, contract.Name)
 		}
 		nominal[key] = contract
 		contracts[contract] = struct{}{}
@@ -225,7 +223,7 @@ func (u Unit) Declaration() framehost.UnitDeclaration {
 
 func (u Unit) validate(contracts map[framehost.ContractRef]struct{}, artifacts map[string]Artifact) error {
 	if err := u.Declaration().Validate(); err != nil {
-		return errors.Join(ErrInvalid, err)
+		return errors.Join(frame.ErrInvalid, err)
 	}
 	if err := u.validateContracts(contracts); err != nil {
 		return err
@@ -240,12 +238,12 @@ func (u Unit) validate(contracts map[framehost.ContractRef]struct{}, artifacts m
 	}
 	for _, resource := range u.Resources {
 		if _, exists := artifacts[resource]; !exists {
-			return fmt.Errorf("%w: resource path %q", ErrInvalid, resource)
+			return fmt.Errorf("%w: resource path %q", frame.ErrInvalid, resource)
 		}
 	}
 	for _, capability := range u.RequestedCapabilities {
 		if !frame.ValidName(capability) {
-			return fmt.Errorf("%w: capability name %q", ErrInvalid, capability)
+			return fmt.Errorf("%w: capability name %q", frame.ErrInvalid, capability)
 		}
 	}
 	_, err := u.profileShape()
@@ -257,12 +255,12 @@ func (u Unit) validate(contracts map[framehost.ContractRef]struct{}, artifacts m
 func (u Unit) validateContracts(contracts map[framehost.ContractRef]struct{}) error {
 	for _, imported := range u.Imports {
 		if _, exists := contracts[imported.Contract]; !exists {
-			return fmt.Errorf("%w: import slot %q names an undeclared contract", ErrInvalid, imported.Slot)
+			return fmt.Errorf("%w: import slot %q names an undeclared contract", frame.ErrInvalid, imported.Slot)
 		}
 	}
 	for _, export := range u.Exports {
 		if _, exists := contracts[export.Contract]; !exists {
-			return fmt.Errorf("%w: export %q names an undeclared contract", ErrInvalid, export.Name)
+			return fmt.Errorf("%w: export %q names an undeclared contract", frame.ErrInvalid, export.Name)
 		}
 	}
 	return nil
@@ -273,17 +271,17 @@ func (u Unit) validateVariants(artifacts map[string]Artifact) error {
 	for _, variant := range u.Variants {
 		artifact, exists := artifacts[variant.Path]
 		if !exists || !frame.ValidName(variant.OS) || !frame.ValidName(variant.Arch) {
-			return fmt.Errorf("%w: unit artifact %q", ErrInvalid, variant.Path)
+			return fmt.Errorf("%w: unit artifact %q", frame.ErrInvalid, variant.Path)
 		}
 		if variant.Runtime == nil && !artifact.Executable {
-			return fmt.Errorf("%w: process entry %q is not executable", ErrInvalid, variant.Path)
+			return fmt.Errorf("%w: process entry %q is not executable", frame.ErrInvalid, variant.Path)
 		}
 		if variant.Runtime != nil && !variant.Runtime.valid() {
-			return fmt.Errorf("%w: runtime reference of %q", ErrInvalid, variant.Path)
+			return fmt.Errorf("%w: runtime reference of %q", frame.ErrInvalid, variant.Path)
 		}
 		key := [2]string{variant.OS, variant.Arch}
 		if _, exists := targets[key]; exists {
-			return fmt.Errorf("%w: duplicate target variant %s/%s", ErrInvalid, variant.OS, variant.Arch)
+			return fmt.Errorf("%w: duplicate target variant %s/%s", frame.ErrInvalid, variant.OS, variant.Arch)
 		}
 		targets[key] = struct{}{}
 	}
@@ -292,23 +290,23 @@ func (u Unit) validateVariants(artifacts map[string]Artifact) error {
 
 func (m Module) validate(artifacts map[string]Artifact) error {
 	if _, exists := artifacts[m.Entry]; !exists {
-		return fmt.Errorf("%w: module entry %q", ErrInvalid, m.Entry)
+		return fmt.Errorf("%w: module entry %q", frame.ErrInvalid, m.Entry)
 	}
 	specifiers := map[string]struct{}{}
 	for _, imported := range m.Imports {
 		if !frame.ValidName(imported.Specifier) || (imported.Path == "") == (imported.Shared == nil) {
-			return fmt.Errorf("%w: module import %q", ErrInvalid, imported.Specifier)
+			return fmt.Errorf("%w: module import %q", frame.ErrInvalid, imported.Specifier)
 		}
 		if _, exists := specifiers[imported.Specifier]; exists {
-			return fmt.Errorf("%w: duplicate module import %q", ErrInvalid, imported.Specifier)
+			return fmt.Errorf("%w: duplicate module import %q", frame.ErrInvalid, imported.Specifier)
 		}
 		specifiers[imported.Specifier] = struct{}{}
 		if imported.Shared != nil {
 			if !frame.ValidName(imported.Shared.Profile) {
-				return fmt.Errorf("%w: shared module %q", ErrInvalid, imported.Specifier)
+				return fmt.Errorf("%w: shared module %q", frame.ErrInvalid, imported.Specifier)
 			}
 		} else if _, exists := artifacts[imported.Path]; !exists {
-			return fmt.Errorf("%w: module path %q", ErrInvalid, imported.Path)
+			return fmt.Errorf("%w: module path %q", frame.ErrInvalid, imported.Path)
 		}
 	}
 	return nil
@@ -316,10 +314,10 @@ func (m Module) validate(artifacts map[string]Artifact) error {
 
 func (u Unit) ValidateProcessEntry() error {
 	if len(u.Variants) == 0 || u.Module != nil {
-		return fmt.Errorf("%w: process unit entry", ErrInvalid)
+		return fmt.Errorf("%w: process unit entry", frame.ErrInvalid)
 	}
 	if err := u.Declaration().RequirePortable(); err != nil {
-		return errors.Join(ErrInvalid, err)
+		return errors.Join(frame.ErrInvalid, err)
 	}
 	return nil
 }
@@ -330,20 +328,20 @@ func (u Unit) profileShape() (bool, error) {
 		return true, u.ValidateProcessEntry()
 	case framehost.BrowserJS:
 		if u.Module == nil || len(u.Variants) != 0 {
-			return true, fmt.Errorf("%w: browser unit entry", ErrInvalid)
+			return true, fmt.Errorf("%w: browser unit entry", frame.ErrInvalid)
 		}
 	case framehost.StaticResource:
 		for _, export := range u.Exports {
 			if export.Contract.Mode != framehost.NativeMode {
-				return true, fmt.Errorf("%w: static resource export %q must be native", ErrInvalid, export.Name)
+				return true, fmt.Errorf("%w: static resource export %q must be native", frame.ErrInvalid, export.Name)
 			}
 		}
 		if len(u.Resources) == 0 || u.Module != nil || len(u.Variants) != 0 || len(u.Imports) != 0 {
-			return true, fmt.Errorf("%w: resource unit entry", ErrInvalid)
+			return true, fmt.Errorf("%w: resource unit entry", frame.ErrInvalid)
 		}
 	case framehost.NativeGo:
 		if u.Module != nil || len(u.Variants) != 0 {
-			return true, fmt.Errorf("%w: native unit is supplied by the host build", ErrInvalid)
+			return true, fmt.Errorf("%w: native unit is supplied by the host build", frame.ErrInvalid)
 		}
 	default:
 		// Unknown profiles remain inspectable. Installation requires a registered validator.
@@ -366,31 +364,31 @@ func validateContributions(declared []Contribution, units map[framehost.UnitID]U
 	for _, contribution := range declared {
 		unit, ok := units[contribution.Unit]
 		if !ok || !frame.ValidName(contribution.Key) || !frame.ValidName(contribution.Export) {
-			return fmt.Errorf("%w: contribution %q of unit %q", ErrInvalid, contribution.Key, contribution.Unit)
+			return fmt.Errorf("%w: contribution %q of unit %q", frame.ErrInvalid, contribution.Key, contribution.Unit)
 		}
 		if _, ok := contracts[contribution.Point]; !ok || contribution.Point.Kind != framehost.PointKind {
-			return fmt.Errorf("%w: contribution %q point", ErrInvalid, contribution.Key)
+			return fmt.Errorf("%w: contribution %q point", frame.ErrInvalid, contribution.Key)
 		}
 		if !slices.ContainsFunc(unit.Exports, func(export framehost.ExportDeclaration) bool {
 			return export.Name == contribution.Export && export.Contract == contribution.Point
 		}) {
-			return fmt.Errorf("%w: contribution %q export %q", ErrInvalid, contribution.Key, contribution.Export)
+			return fmt.Errorf("%w: contribution %q export %q", frame.ErrInvalid, contribution.Key, contribution.Export)
 		}
 		if unit.Profile == framehost.StaticResource {
 			slot := resourceSlot{unit.ID, contribution.Export}
 			if len(contribution.Metadata) == 0 || resourceExports[slot] {
-				return fmt.Errorf("%w: static resource contribution %q requires one metadata value", ErrInvalid, contribution.Export)
+				return fmt.Errorf("%w: static resource contribution %q requires one metadata value", frame.ErrInvalid, contribution.Export)
 			}
 			resourceExports[slot] = true
 		}
 		key := contributionKey{contribution.Unit, contribution.Point.Name, contribution.Key}
 		if _, ok := keys[key]; ok {
-			return fmt.Errorf("%w: duplicate contribution %q", ErrInvalid, contribution.Key)
+			return fmt.Errorf("%w: duplicate contribution %q", frame.ErrInvalid, contribution.Key)
 		}
 		keys[key] = struct{}{}
 		if len(contribution.Metadata) != 0 {
 			if _, err := framevalue.ParseJSON(contribution.Metadata); err != nil {
-				return errors.Join(ErrInvalid, err)
+				return errors.Join(frame.ErrInvalid, err)
 			}
 		}
 	}

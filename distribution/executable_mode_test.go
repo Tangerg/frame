@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/value"
 )
 
@@ -91,7 +92,7 @@ func TestExecutableInventoryOwnsPublishedPermissions(t *testing.T) {
 				}
 				path, err = lease.Executable(t.Context(), "theme.css")
 				if !executable {
-					if !errors.Is(err, ErrInvalid) {
+					if !errors.Is(err, frame.ErrInvalid) {
 						t.Fatalf("non-executable exposed: %v", err)
 					}
 					return

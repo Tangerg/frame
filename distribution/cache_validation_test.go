@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Tangerg/frame"
 )
 
 func TestCachedTreeRevalidatesPathsAndCapacity(t *testing.T) {
@@ -30,19 +32,19 @@ func TestCachedTreeRevalidatesPathsAndCapacity(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
-		{name: "unportable directory", want: ErrInvalid, change: func(t *testing.T, root string) {
+		{name: "unportable directory", want: frame.ErrInvalid, change: func(t *testing.T, root string) {
 			if err := os.Mkdir(filepath.Join(root, "con"), sealedDirectoryMode); err != nil {
 				t.Fatal(err)
 			}
 		}},
-		{name: "extra directory capacity", want: ErrCapacity, change: func(t *testing.T, root string) {
+		{name: "extra directory capacity", want: frame.ErrCapacity, change: func(t *testing.T, root string) {
 			for _, name := range []string{"one", "two"} {
 				if err := os.Mkdir(filepath.Join(root, name), sealedDirectoryMode); err != nil {
 					t.Fatal(err)
 				}
 			}
 		}},
-		{name: "special file mode", want: ErrInvalid, change: func(t *testing.T, root string) {
+		{name: "special file mode", want: frame.ErrInvalid, change: func(t *testing.T, root string) {
 			file := filepath.Join(root, "theme.css")
 			if err := os.Chmod(file, sealedFileMode|fs.ModeSetuid); err != nil {
 				t.Fatal(err)

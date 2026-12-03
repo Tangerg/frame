@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 
+	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/value"
 )
 
@@ -87,7 +88,7 @@ func (s *storeAuthority) Inspect(ctx context.Context, digest value.Digest) (Rele
 
 func (s *storeAuthority) inspect(ctx context.Context, digest value.Digest) (Release, error) {
 	if digest.Validate() != nil {
-		return Release{}, ErrInvalid
+		return Release{}, frame.ErrInvalid
 	}
 	root, err := s.openRelease(digest)
 	if err != nil {
@@ -143,7 +144,7 @@ func (v *treeVerifier) visit(name string, entry fs.DirEntry) error {
 		return err
 	}
 	if info.Mode()&specialFileModes != 0 {
-		return ErrInvalid
+		return frame.ErrInvalid
 	}
 	if info.IsDir() {
 		if v.admission == sealedTree && !modesMatch(info.Mode(), sealedDirectoryMode) {
@@ -167,10 +168,10 @@ func (v *treeVerifier) visit(name string, entry fs.DirEntry) error {
 
 func (v *treeVerifier) account(info fs.FileInfo) error {
 	if !info.Mode().IsRegular() {
-		return ErrInvalid
+		return frame.ErrInvalid
 	}
 	if info.Size() > v.limits.MaxExpandedBytes-v.size {
-		return ErrCapacity
+		return frame.ErrCapacity
 	}
 	v.size += info.Size()
 	return nil

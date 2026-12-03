@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking for Go source.** `distribution.ErrInvalid`,
+  `distribution.ErrCapacity` and `contractgen.ErrInvalid` are removed. Every
+  package already reported the same categories through `frame.ErrInvalid` and
+  `frame.ErrCapacity`, which callers now match with `errors.Is`.
+  `distribution.ErrIntegrity` and `distribution.ErrUntrusted` remain.
 - **Breaking for Go source.** `value.DigestOf` is removed. Streaming callers
   write to `value.NewDigester()` and read `Digest()` instead of hashing with
   `crypto/sha256` and converting the sum.

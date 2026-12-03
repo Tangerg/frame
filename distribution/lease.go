@@ -36,7 +36,7 @@ func (s *storeAuthority) Acquire(ctx context.Context, digest value.Digest) (_ Le
 	}
 	defer done()
 	if digest.Validate() != nil {
-		return Lease{}, ErrInvalid
+		return Lease{}, frame.ErrInvalid
 	}
 	// Claim the content before reading it. The gate protects this claim and
 	// collection; hashing the immutable tree does not block unrelated admission.
@@ -70,7 +70,7 @@ func (l Lease) Read(ctx context.Context, name string) ([]byte, error) {
 	}
 	artifact, found := claim.release.Manifest.Artifact(name)
 	if !found {
-		return nil, ErrInvalid
+		return nil, frame.ErrInvalid
 	}
 	content := bytes.NewBuffer([]byte{})
 	if err := claim.store.copyArtifact(ctx, claim.release.Digest, artifact, content); err != nil {
@@ -93,7 +93,7 @@ func (l Lease) Executable(ctx context.Context, name string) (string, error) {
 	}
 	artifact, found := claim.release.Manifest.Artifact(name)
 	if !found || !artifact.Executable {
-		return "", ErrInvalid
+		return "", frame.ErrInvalid
 	}
 	if err := claim.store.copyArtifact(ctx, claim.release.Digest, artifact, io.Discard); err != nil {
 		return "", err

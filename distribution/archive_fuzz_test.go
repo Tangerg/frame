@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"errors"
 	"testing"
+
+	"github.com/Tangerg/frame"
 )
 
 func archiveSeed(f *testing.F, names ...string) []byte {
@@ -42,7 +44,7 @@ func FuzzOpenArchiveRefusesWithAClass(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		reader, err := limits.openArchive(data)
 		if err != nil {
-			if !errors.Is(err, ErrInvalid) && !errors.Is(err, ErrCapacity) {
+			if !errors.Is(err, frame.ErrInvalid) && !errors.Is(err, frame.ErrCapacity) {
 				t.Fatalf("unclassified archive refusal: %v", err)
 			}
 			return

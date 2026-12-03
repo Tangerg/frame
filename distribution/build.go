@@ -62,7 +62,7 @@ type archiveFile struct {
 func (c *releaseContents) readArtifacts(ctx context.Context, input *os.Root, artifacts []Artifact) error {
 	paths := reservedMetadataPaths()
 	if len(artifacts)+len(paths) > c.limits.MaxEntries {
-		return ErrCapacity
+		return frame.ErrCapacity
 	}
 	for i, artifact := range artifacts {
 		if err := paths.admitBounded(artifact.Path, fileEntry, c.limits.MaxEntries); err != nil {
@@ -84,7 +84,7 @@ func (c *releaseContents) readArtifacts(ctx context.Context, input *os.Root, art
 func (c *releaseContents) addManifest(data []byte) error {
 	size := int64(len(data))
 	if size > c.limits.MaxManifestBytes || size > c.limits.MaxExpandedBytes-c.total {
-		return ErrCapacity
+		return frame.ErrCapacity
 	}
 	c.total += size
 	c.files[ManifestName] = archiveFile{data: data, mode: privateFileMode}
@@ -129,7 +129,7 @@ type limitedWriter struct {
 
 func (w *limitedWriter) Write(data []byte) (int, error) {
 	if int64(len(data)) > w.remaining {
-		return 0, ErrCapacity
+		return 0, frame.ErrCapacity
 	}
 	n, err := w.writer.Write(data)
 	w.remaining -= int64(n)

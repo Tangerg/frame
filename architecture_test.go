@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -53,6 +54,9 @@ func TestArchitecture(t *testing.T) {
 		if !test && dir != "internal/localfile" && bytes.Contains(source, []byte(".Flock(")) {
 			t.Errorf("%s: exclusive authority locks belong to internal/localfile", path)
 		}
+		if !test && dir != "." && sharedCategory.Match(source) {
+			t.Errorf("%s: invalid and capacity categories belong to frame.ErrInvalid and frame.ErrCapacity", path)
+		}
 		for _, imported := range file.Imports {
 			target, err := strconv.Unquote(imported.Path.Value)
 			if err != nil {
@@ -68,6 +72,8 @@ func TestArchitecture(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+var sharedCategory = regexp.MustCompile(`(?m)^\s*(var\s+)?Err(Invalid|Capacity)\s*=`)
 
 var ownerDependencies = map[string][]string{
 	".":                          {"value"},

@@ -6,6 +6,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/Tangerg/frame"
 )
 
 // Portable archive paths deliberately use ASCII. This rejects Unicode and
@@ -80,24 +82,24 @@ func (paths pathInventory) admitBounded(name string, kind entryKind, limit int) 
 		return err
 	}
 	if len(paths) > limit {
-		return ErrCapacity
+		return frame.ErrCapacity
 	}
 	return nil
 }
 
 func (paths pathInventory) admit(name string, kind entryKind) error {
 	if !validPath(name) {
-		return fmt.Errorf("%w: unsafe path", ErrInvalid)
+		return fmt.Errorf("%w: unsafe path", frame.ErrInvalid)
 	}
 	key := strings.ToLower(name)
 	if prior, exists := paths[key]; exists && (prior.kind != ancestorEntry || kind != directoryEntry || prior.name != name) {
-		return fmt.Errorf("%w: duplicate or aliased path", ErrInvalid)
+		return fmt.Errorf("%w: duplicate or aliased path", frame.ErrInvalid)
 	}
 	for ancestor := path.Dir(name); ancestor != "."; ancestor = path.Dir(ancestor) {
 		key := strings.ToLower(ancestor)
 		if prior, ok := paths[key]; ok {
 			if prior.kind == fileEntry || prior.name != ancestor {
-				return fmt.Errorf("%w: file or alias is a path ancestor", ErrInvalid)
+				return fmt.Errorf("%w: file or alias is a path ancestor", frame.ErrInvalid)
 			}
 		} else {
 			paths[key] = pathEntry{name: ancestor, kind: ancestorEntry}

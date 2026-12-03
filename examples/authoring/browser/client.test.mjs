@@ -9,6 +9,7 @@ const sealRealmPath = httpRequest("sealRealm", {}).path;
 const activatePath = httpRequest("activate", { unit: "converter" }).path;
 const activityPath = httpRequest("activity", undefined).path;
 
+const converter = { id: "converter-execution", generation: "1" };
 const authority = { id: "author-host", epoch: "1" };
 const realm = { id: "author-window", epoch: "1" };
 const credentials = {
@@ -87,7 +88,7 @@ test("close seals application admission, cancels requests, and joins their actua
     }
     if (path === sealRealmPath) sealed.resolve(options.signal);
   });
-  release.push(() => activation.resolve(new Response(null, { status: 204 })));
+  release.push(() => activation.resolve(json(converter)));
   const activating = client.activate("converter");
   const signal = await dispatched.promise;
   let closed = false;
@@ -103,19 +104,35 @@ test("close seals application admission, cancels requests, and joins their actua
   assert.equal(closed, false);
   await assert.rejects(client.activate("converter"), { code: "closed" });
   await assert.rejects(client.activity(), { code: "closed" });
-  assert.throws(() => client.createConversion({}), { code: "closed" });
+  assert.throws(() => client.createConversion(converter, {}), {
+    code: "closed",
+  });
   assert.equal(requests.filter(({ path }) => path === activatePath).length, 1);
   assert.equal(
     requests.some(({ path }) => path === activityPath),
     false,
   );
 
-  activation.resolve(new Response(null, { status: 204 }));
-  await activating;
+  activation.resolve(json(converter));
+  assert.deepEqual(await activating, converter);
   await closing;
   assert.equal(client.runtime.connection, "closed");
   for (const request of requests)
     assert.equal(request.headers.Authorization, `Bearer ${credentials.token}`);
+});
+
+test("an incomplete activation reply cannot supply a query execution", async (t) => {
+  const replies = [
+    new Response(null, { status: 204 }),
+    json({ id: converter.id }),
+  ];
+  const { client } = fixture(t, (path) => {
+    if (path === activatePath) return replies.shift();
+  });
+  for (let attempt = 0; attempt < 2; attempt++)
+    await assert.rejects(client.activate("converter"), {
+      code: "outcome_unknown",
+    });
 });
 
 test("the author credential stays on its bootstrap origin", async (t) => {

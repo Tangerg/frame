@@ -3,6 +3,7 @@ import { readResponseBytes } from "@frame/sdk/browser";
 import type {
   Bootstrap,
   DocumentRef,
+  Execution,
   SourceConfiguration,
 } from "./contracts.generated";
 import {
@@ -24,7 +25,9 @@ export function openDevelopment(
   report: (error: unknown) => void,
 ) {
   const client = connect(bootstrap, report);
+  let converter: Execution | undefined;
   const query = async () => {
+    if (!converter) throw new Error("prepare the converter before querying");
     const response = await fetch(new URL(samplePath, bootstrap.assetBase), {
       redirect: "error",
     });
@@ -36,7 +39,7 @@ export function openDevelopment(
         await readResponseBytes(response, maximumDocumentBytes),
       ),
     };
-    const task = client.createConversion(reference);
+    const task = client.createConversion(converter, reference);
     try {
       const converted = await task.run();
       return await converted.with(({ document, diagnostics }) => ({
@@ -49,7 +52,7 @@ export function openDevelopment(
   };
   return {
     async prepare() {
-      await client.activate(converterUnit);
+      converter = await client.activate(converterUnit);
       await client.activate(validatorUnit);
       return await query();
     },
@@ -65,8 +68,8 @@ export function connect(
   const client = connectAuthor(bootstrap, protocol, report);
   return Object.assign(client, {
     activity: () => client.request(protocol.httpRequest("activity", undefined)),
-    createConversion(reference: DocumentRef) {
-      return client.query(converterUnit, documentConversion(reference));
+    createConversion(converter: Execution, reference: DocumentRef) {
+      return client.query(converter, documentConversion(reference));
     },
   });
 }

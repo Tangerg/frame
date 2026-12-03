@@ -132,7 +132,10 @@ and publishes the batch. Point acquisition retains the original
 multi-Point Snapshot and candidate provenance. Trusted consumers use
 `AcquirePlan` for a fresh declaration plan created in the target Realm; its
 candidate and setup premises remain subject to the Core's final admission.
-This Go API consumes a `framehost.BindingPlan` value handle. Its operation identity
+`PreparedExecution(token, prepared)` returns the exact ID and generation of a
+prepared plan's single root while that execution is live in the authenticated
+Realm. Author applications return this identity to the caller of activation.
+`AcquirePlan` consumes a `framehost.BindingPlan` value handle. Its operation identity
 and Host acquisition retain the same original graph while receipt persistence
 or preparation is waiting. Core Snapshot handles likewise retain candidate
 provenance independently of caller-owned variables.

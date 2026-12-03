@@ -2,7 +2,11 @@ import * as protocol from "./contracts.generated";
 import { readResponseBytes, select } from "@frame/sdk/browser";
 import { connectAuthor } from "@frame/sdk/browser/author";
 import { inspectors, inspectorUnit, pngFormat } from "./contracts";
-import type { Bootstrap, SourceConfiguration } from "./contracts.generated";
+import type {
+  Bootstrap,
+  Execution,
+  SourceConfiguration,
+} from "./contracts.generated";
 
 const sampleImage = "sample.png";
 const maximumImageBytes = 4 << 20;
@@ -13,8 +17,10 @@ export function openDevelopment(
   report: (error: unknown) => void,
 ) {
   const client = connectAuthor(bootstrap, protocol, report);
+  let inspector: Execution | undefined;
   const query = async () => {
-    const task = client.query(inspectorUnit, {
+    if (!inspector) throw new Error("prepare the inspector before querying");
+    const task = client.query(inspector, {
       points: [inspectors.ref.name],
       select: (snapshot) => [
         select(
@@ -66,7 +72,7 @@ export function openDevelopment(
   };
   return {
     async prepare() {
-      await client.activate(inspectorUnit);
+      inspector = await client.activate(inspectorUnit);
       return query();
     },
     query,

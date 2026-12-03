@@ -2,6 +2,7 @@ package author
 
 import (
 	"context"
+	json "encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -49,12 +50,15 @@ type realmOperation struct {
 }
 
 var realmOperations = []realmOperation{
-	realmCommand("activate", "/activate", func(ctx context.Context, h host.Host, _ *browser.Bridge, target RealmTarget, input ActivationRequest) error {
-		_, err := h.ActivateUnit(ctx, target.Credentials.Realm.HostRealm(), host.UnitRef{ReleaseRef: target.Release, UnitID: input.Unit})
-		return err
+	realmCommand("activate", "/activate", http.StatusOK, func(ctx context.Context, h host.Host, bridge *browser.Bridge, target RealmTarget, input ActivationRequest) (browser.Execution, error) {
+		plan, err := h.ActivateUnit(ctx, target.Credentials.Realm.HostRealm(), host.UnitRef{ReleaseRef: target.Release, UnitID: input.Unit})
+		if err != nil {
+			return browser.Execution{}, err
+		}
+		return bridge.PreparedExecution(target.Credentials.Token, plan)
 	}),
-	realmCommand("sealRealm", "/realm/seal", func(ctx context.Context, _ host.Host, bridge *browser.Bridge, target RealmTarget, _ struct{}) error {
-		return bridge.SealRealm(ctx, target.Credentials.Token)
+	realmCommand("sealRealm", "/realm/seal", http.StatusNoContent, func(ctx context.Context, _ host.Host, bridge *browser.Bridge, target RealmTarget, _ struct{}) (struct{}, error) {
+		return struct{}{}, bridge.SealRealm(ctx, target.Credentials.Token)
 	}),
 }
 
@@ -79,21 +83,31 @@ func MountRealm(mux *http.ServeMux, h host.Host, bridge *browser.Bridge, current
 	}
 }
 
-func realmCommand[I any](name, path string, run func(context.Context, host.Host, *browser.Bridge, RealmTarget, I) error) realmOperation {
+func realmCommand[I, O any](name, path string, status int, run func(context.Context, host.Host, *browser.Bridge, RealmTarget, I) (O, error)) realmOperation {
 	operation := browser.HTTPOperation{
 		Name: name, Method: http.MethodPost, Path: path,
-		SuccessStatus: http.StatusNoContent, Input: reflect.TypeFor[I](),
+		SuccessStatus: status, Input: reflect.TypeFor[I](),
+	}
+	if status != http.StatusNoContent {
+		operation.Output = reflect.TypeFor[O]()
 	}
 	return realmOperation{operation, func(w http.ResponseWriter, r *http.Request, h host.Host, bridge *browser.Bridge, target RealmTarget) {
 		var input I
 		if !readRequest(w, r, &input) {
 			return
 		}
-		if err := run(r.Context(), h, bridge, target, input); err != nil {
+		result, err := run(r.Context(), h, bridge, target, input)
+		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
+		if operation.Output != nil {
+			w.Header().Set("Content-Type", "application/json")
+		}
 		w.WriteHeader(operation.SuccessStatus)
+		if operation.Output != nil {
+			_ = json.MarshalWrite(w, result)
+		}
 	}}
 }
 

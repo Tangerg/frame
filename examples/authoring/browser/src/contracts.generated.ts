@@ -212,6 +212,16 @@ function matchesWireDocumentRef(value: unknown): value is DocumentRef {
   );
 }
 
+function matchesWireExecution(value: unknown): value is Execution {
+  return (
+    wireObject(value, ["id", "generation"]) &&
+    Object.hasOwn(value, "id") &&
+    typeof value["id"] === "string" &&
+    Object.hasOwn(value, "generation") &&
+    typeof value["generation"] === "string"
+  );
+}
+
 function matchesWireExportDeclaration(
   value: unknown,
 ): value is ExportDeclaration {
@@ -297,7 +307,7 @@ export interface HTTPInputs {
 }
 
 export interface HTTPOutputs {
-  readonly activate: void;
+  readonly activate: Execution;
   readonly sealRealm: void;
   readonly activity: ActivityView;
 }
@@ -306,12 +316,12 @@ const httpOperations = {
   ["activate"]: {
     method: "POST",
     path: "/activate",
-    status: 204,
+    status: 200,
     accepts: (value: unknown) => matchesWireActivationRequest(value),
     decode: (value: unknown) => {
-      if (!(value === null))
+      if (!matchesWireExecution(value))
         throw new TypeError("invalid application response");
-      return undefined;
+      return value;
     },
   },
   ["sealRealm"]: {
@@ -382,6 +392,7 @@ export interface WireValues {
   readonly Digest: Digest;
   readonly Document: Document;
   readonly DocumentRef: DocumentRef;
+  readonly Execution: Execution;
   readonly ExportDeclaration: ExportDeclaration;
   readonly ImportRequirement: ImportRequirement;
   readonly Realm: Realm;
@@ -407,6 +418,7 @@ const wireValues = {
   ["Digest"]: matchesWireDigest,
   ["Document"]: matchesWireDocument,
   ["DocumentRef"]: matchesWireDocumentRef,
+  ["Execution"]: matchesWireExecution,
   ["ExportDeclaration"]: matchesWireExportDeclaration,
   ["ImportRequirement"]: matchesWireImportRequirement,
   ["Realm"]: matchesWireRealm,
@@ -496,6 +508,11 @@ export interface Document {
 export interface DocumentRef {
   readonly path: string;
   readonly revision: Digest;
+}
+
+export interface Execution {
+  readonly id: string;
+  readonly generation: string;
 }
 
 export interface ExportDeclaration {

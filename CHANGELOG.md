@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking for browser authors.** `POST /activate` returns HTTP 200 and the
+  prepared execution, for example `{"id":"view-instance","generation":"1"}`.
+  Pass the result of `await client.activate(unit)` to `client.query(execution, query)`.
+  The former unit-name lookup could select a module that had only begun loading.
+
 - **Breaking for browser HTTP consumers.** Regenerate with `WriteTypeScriptHTTP`.
   `httpRequest(name, input)` replaces `httpOperations`, `httpRequestPath` and
   `decodeHTTPOutput`. Send its method, path and captured body, check its success

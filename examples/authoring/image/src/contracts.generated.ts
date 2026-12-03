@@ -105,6 +105,16 @@ function matchesWireDimensions(value: unknown): value is Dimensions {
   );
 }
 
+function matchesWireExecution(value: unknown): value is Execution {
+  return (
+    wireObject(value, ["id", "generation"]) &&
+    Object.hasOwn(value, "id") &&
+    typeof value["id"] === "string" &&
+    Object.hasOwn(value, "generation") &&
+    typeof value["generation"] === "string"
+  );
+}
+
 function matchesWireImageFormat(value: unknown): value is ImageFormat {
   return (
     wireObject(value, ["format"]) &&
@@ -143,7 +153,7 @@ export interface HTTPInputs {
 }
 
 export interface HTTPOutputs {
-  readonly activate: void;
+  readonly activate: Execution;
   readonly sealRealm: void;
 }
 
@@ -151,12 +161,12 @@ const httpOperations = {
   ["activate"]: {
     method: "POST",
     path: "/activate",
-    status: 204,
+    status: 200,
     accepts: (value: unknown) => matchesWireActivationRequest(value),
     decode: (value: unknown) => {
-      if (!(value === null))
+      if (!matchesWireExecution(value))
         throw new TypeError("invalid application response");
-      return undefined;
+      return value;
     },
   },
   ["sealRealm"]: {
@@ -206,6 +216,7 @@ export interface WireValues {
   readonly Bootstrap: Bootstrap;
   readonly Credentials: Credentials;
   readonly Dimensions: Dimensions;
+  readonly Execution: Execution;
   readonly ImageFormat: ImageFormat;
   readonly Realm: Realm;
   readonly SourceConfiguration: SourceConfiguration;
@@ -218,6 +229,7 @@ const wireValues = {
   ["Bootstrap"]: matchesWireBootstrap,
   ["Credentials"]: matchesWireCredentials,
   ["Dimensions"]: matchesWireDimensions,
+  ["Execution"]: matchesWireExecution,
   ["ImageFormat"]: matchesWireImageFormat,
   ["Realm"]: matchesWireRealm,
   ["SourceConfiguration"]: matchesWireSourceConfiguration,
@@ -258,6 +270,11 @@ export interface Credentials {
 export interface Dimensions {
   readonly width: number;
   readonly height: number;
+}
+
+export interface Execution {
+  readonly id: string;
+  readonly generation: string;
 }
 
 export interface ImageFormat {

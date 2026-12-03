@@ -73,6 +73,25 @@ func (b *Bridge) AcquirePlan(ctx context.Context, token, operationID string, pla
 	return b.acquireUse(ctx, session, entry, plan, operation)
 }
 
+// PreparedExecution returns the exact browser identity handed off by Host activation.
+func (b *Bridge) PreparedExecution(token string, plan framehost.BindingPlan) (Execution, error) {
+	session, err := b.liveSession(token)
+	if err != nil {
+		return Execution{}, err
+	}
+	id, err := plan.RootInstance()
+	if err != nil {
+		return Execution{}, err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	entry, err := b.realmExecutionLocked(session, id)
+	if err != nil {
+		return Execution{}, err
+	}
+	return entry.plan.Execution, nil
+}
+
 func (b *Bridge) planExecution(session *realmSession, operation *controlOperation, executionID string) (*browserExecution, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -83,10 +102,18 @@ func (b *Bridge) planExecution(session *realmSession, operation *controlOperatio
 		}
 		executionID = parent.grant.Execution.ID
 	}
+	entry, err := b.realmExecutionLocked(session, executionID)
+	if err != nil {
+		return nil, err
+	}
+	operation.execution = executionID
+	return entry, nil
+}
+
+func (b *Bridge) realmExecutionLocked(session *realmSession, executionID string) (*browserExecution, error) {
 	entry := b.executions.get(executionID)
 	if entry == nil || entry.plan.Realm != session.realm || entry.isFenced() || session.sealed {
 		return nil, framehost.ErrStaleBinding
 	}
-	operation.execution = executionID
 	return entry, nil
 }

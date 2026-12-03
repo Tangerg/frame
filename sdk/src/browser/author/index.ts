@@ -38,7 +38,7 @@ interface AuthorProtocol {
   httpRequest(
     operation: "activate",
     input: { unit: string },
-  ): ApplicationRequest<void>;
+  ): ApplicationRequest<Execution>;
   httpRequest(
     operation: "sealRealm",
     input: Record<string, never>,
@@ -90,9 +90,6 @@ export function connectAuthor(
       close() {},
     };
   });
-  // This is a projection of identities delivered by the Host, not an instance
-  // directory or a provider selector. Runtime owns their objects and exits.
-  const executions = new Map<string, Execution>();
   const queries = new Set<QueryTask<unknown>>();
   let closeWork: Promise<void> | undefined;
   const failures = new ConnectionFailures();
@@ -112,7 +109,6 @@ export function connectAuthor(
       );
       if (!definition)
         throw new Error("approved module does not export its Unit");
-      executions.set(definition.id, plan.execution);
       return definition;
     },
     remote() {
@@ -199,18 +195,18 @@ export function connectAuthor(
     get omittedFailures() {
       return failures.omitted;
     },
-    async activate(unit: string): Promise<void> {
-      await send(application, protocol.httpRequest("activate", { unit }));
+    async activate(unit: string): Promise<Execution> {
+      return Object.freeze(
+        await send(application, protocol.httpRequest("activate", { unit })),
+      );
     },
     request<T>(request: ApplicationRequest<T>): Promise<T> {
       return send(application, request);
     },
-    query<T>(unit: string, query: Query<T>): QueryTask<T> {
+    query<T>(execution: Execution, query: Query<T>): QueryTask<T> {
       application.assertOpen();
       if (queries.size >= maximumQueries)
         throw new FrameError("capacity", "author query capacity reached");
-      const execution = executions.get(unit);
-      if (!execution) throw new Error(`activate ${unit} before using it`);
       const task = new QueryTask(runtime, control, execution, query, () => {
         queries.delete(task);
       });

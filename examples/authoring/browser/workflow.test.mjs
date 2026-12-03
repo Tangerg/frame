@@ -55,7 +55,8 @@ test(
         if (error?.name === "PartialSetupFailure")
           releasedURL = error.releasedURL;
       });
-      await client.activate("converter");
+      const converter = await client.activate("converter");
+      assert.deepEqual(await client.activate("converter"), converter);
       const reference = {
         path: "hello.md",
         revision: await sha256(
@@ -77,7 +78,7 @@ test(
             closed.push(id);
             await closeSnapshot(id);
           };
-          const task = client.createConversion(reference);
+          const task = client.createConversion(converter, reference);
           try {
             await assert.rejects(task.run(), { code: "contract_mismatch" });
             await task.close();
@@ -109,7 +110,7 @@ test(
           try {
             for (let attempt = 0; attempt < 4; attempt++) {
               await assert.rejects(
-                client.createConversion(reference).run(),
+                client.createConversion(converter, reference).run(),
                 /requires both Points/,
               );
             }
@@ -141,7 +142,7 @@ test(
               throw new Error("lost acquisition reply");
             return grant;
           };
-          const task = client.createConversion(reference);
+          const task = client.createConversion(converter, reference);
           try {
             assert.equal(requests.length, 0);
             assert.equal(captures.length, 0);
@@ -188,7 +189,7 @@ test(
             if (requests.length <= 2) throw new Error("lost acquisition reply");
             return grant;
           };
-          const task = client.createConversion({
+          const task = client.createConversion(converter, {
             ...reference,
             path: "wait.md",
           });
@@ -226,7 +227,7 @@ test(
             if (captures.length === 1) throw new Error("lost snapshot reply");
             return captured;
           };
-          const task = client.createConversion(reference);
+          const task = client.createConversion(converter, reference);
           try {
             await assert.rejects(task.run(), /lost snapshot reply/);
             const rendered = await task.run();
@@ -266,7 +267,7 @@ test(
             await closeSnapshot(id);
             closed.push(id);
           };
-          const task = client.createConversion(reference);
+          const task = client.createConversion(converter, reference);
           try {
             await assert.rejects(task.run(), /lost snapshot reply/);
             await assert.rejects(task.run(), { code: "contract_mismatch" });
@@ -285,7 +286,7 @@ test(
       await t.test(
         "FileReader import and a single multi-Point Use return a resource",
         async () => {
-          const task = client.createConversion(reference);
+          const task = client.createConversion(converter, reference);
           const rendered = await task.run();
           let url;
           await rendered.with(async (resource) => {
@@ -307,7 +308,7 @@ test(
             () => client.runtime.pendingProofs.length === 0,
             () => diagnostics,
           );
-          const untitled = client.createConversion({
+          const untitled = client.createConversion(converter, {
             path: "untitled.md",
             revision: await sha256(
               new TextEncoder().encode("A document without a title.\n"),
@@ -332,7 +333,7 @@ test(
       await t.test(
         "closing the original Use aborts and joins the active FileReader",
         async () => {
-          const task = client.createConversion({
+          const task = client.createConversion(converter, {
             ...reference,
             path: "wait.md",
           });
@@ -427,7 +428,7 @@ test(
             closed.push(id);
           };
           await assert.rejects(
-            client.createConversion(reference).run(),
+            client.createConversion(converter, reference).run(),
             /lost snapshot reply/,
           );
           await client.close();

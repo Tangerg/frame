@@ -21,7 +21,8 @@ same JS Realm; this is not a claim that Go and JavaScript native function values
 are interchangeable across a protocol.
 
 `src/client.ts` is the example application's composition layer.
-`client.createConversion(reference)` returns a query task before any
+After `const converter = await client.activate("converter")`,
+`client.createConversion(converter, reference)` returns a query task before any
 dispatch. The task owns its original Snapshot and acquisition identities.
 `task.run()` captures the Converters and Validators Points in one snapshot,
 applies named selection rules, and acquires one original Use. It converts and validates through that Use, then
@@ -61,8 +62,8 @@ Application reads use `client.request(protocol.httpRequest("activity", undefined
 HTTP activation reads and validates the entire bounded body
 before it can create a plan; a second JSON value, trailing data or an oversized
 body cannot start work. The seal request has no user-selected Realm or credential
-field: its original authenticated Realm belongs to the application. Successful
-commands still require an empty no-content acknowledgement.
+field. Successful activation returns the prepared browser execution's ID and
+generation. Sealing confirms shutdown admission with an empty HTTP 204 reply.
 Application responses share the Host's advertised message budget with control
 responses. `go generate` formats the projection with the locally installed,
 lockfile-pinned Prettier before the workspace format check.

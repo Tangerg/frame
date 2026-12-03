@@ -19,7 +19,9 @@ the Host's selected provider into another absence decision.
 The document and image author projects import `connectAuthor` from
 `@frame/sdk/browser/author`. Pass the bootstrap and the generated author Host
 protocol to open a connection. The connection owns application requests, queries,
-the control pump and Realm cleanup. Use `client.request(protocol.httpRequest(name, input))`
+the control pump and Realm cleanup. Capture the execution returned by
+`const execution = await client.activate(unit)` and use
+`client.query(execution, query)` to address it across later preparations. Use `client.request(protocol.httpRequest(name, input))`
 for application operations and await `client.close()` to seal the original Realm
 and join its work.
 

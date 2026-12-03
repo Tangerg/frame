@@ -19,6 +19,7 @@ The tenth round starts at `699876a`.
 The eleventh round starts at `7947b46`.
 The twelfth round starts at `c913b14`.
 The thirteenth round starts at `52c86f9`.
+The fourteenth round starts at `e3af1de`.
 
 ## Module dependencies
 
@@ -970,6 +971,50 @@ translations are deleted. `contractgen` still reports an oversized descriptor
 as invalid portable input. The bounded-read test keeps the property that a
 cancellation is never reported as capacity.
 
+### A78. Publish closed vocabularies to generated clients
+
+`framehost.CommitState`, `framehost.InstanceState`, `sqlite.AttemptState` and
+the retirement `Source` were closed in Go but reached the value model and
+generated TypeScript as `string`. Decoding accepted an unknown member. The
+document web client compared HTTP failure codes against literals that nothing
+checked: Go wrote them inline in `describeError`, and the client repeated them.
+Each type now publishes `JSONSchemaEnum`. SQLite validates a stored attempt
+state against that same list. The HTTP failure body is `APIFailure`, with a
+closed `FailureCode` whose constants `describeError` uses. A misspelled code
+in the client now fails the TypeScript build.
+
+### A79. Own the serve-and-drain loop of local workbenches
+
+The document workbench and the authoring host each repeated the same
+`http.Server` loop: serve in a goroutine, wait for the owner or a failure,
+then drain within a private timeout. Only one of the two dropped
+`http.ErrServerClosed`. `workbenchhttp.Serve` now owns the loop and its drain
+bound, and both commands call it. The developer command keeps
+`workbenchhttp.New` because it has to shut the server down after its Realm
+and before its Store, under its caller's deadline.
+
+### A80. Check hand-copied lists against their owners
+
+Go cannot enumerate a type's constants, so every `JSONSchemaEnum` list is a
+second copy of its vocabulary. A constant missing from the list would be
+refused by every schema and generated client. The architecture test now
+requires each list to name exactly the constants declared with that type in
+its package, and never a literal. The Windows and process CI jobs select
+tests by name, and `go test -run` accepts a pattern that matches nothing. The
+same test now fails when a workflow selects a test name that is not defined.
+
+### A81. Ratchet handwritten function complexity
+
+Nothing stopped a function from accumulating branches. `gocognit` now caps
+production Go at cognitive complexity 30, and oxlint caps handwritten
+TypeScript at cyclomatic complexity 15. Both are the maxima at the time they
+were set, so either ceiling can only come down. Cognitive complexity is the
+Go measure because it charges for nesting rather than for flat early
+returns. Generated matchers and tests are exempt: their branches follow a
+wire model or a list of assertions. oxlint replaces a parent configuration
+instead of merging it. The browser SDK's import rule therefore extends the
+root configuration, and both example workspaces lint against it.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -1226,6 +1271,29 @@ keeps its result because a downstream test host derives it from the profile.
 files. `internal/retirement` serves both the developer command and the document
 workbench.
 
+## Fourteenth-round scan
+
+The [source import graph](architecture-imports.md) is unchanged at 34 Go
+packages, 120 JS/TS files and 23 Python files, with 503 acyclic internal edges.
+
+| Area | Ownership and decision |
+| --- | --- |
+| Domain and API contracts | Every Go type with a closed string vocabulary that reaches a schema publishes it (A78). Handwritten SDK literals are checked against unions in `protocol.generated.ts`, so they project the vocabulary rather than owning it. |
+| State and data flow | The local workbenches share one serve-and-drain owner. The developer command keeps its own shutdown order (A79). |
+| Errors, retries and diagnostics | The document workbench's refusal codes have one Go owner, and the web client consumes them through the generated contract. |
+| Tests, build and tooling | Schema enumerations and CI test selections are checked against their owners (A80). Function complexity has a ceiling in both languages (A81). |
+
+`deadcode` with tests reported no unreachable function. The duplicate scan at
+80 tokens found one group: the two examples' independent wrapper-ordering
+policies over different metadata types. Before A81, the most complex production
+Go functions were the browser Bridge's receipt lookup and the document
+converter-update view, both at cognitive complexity 30. Each coordinates a lock
+and a store read, and splitting either would scatter one critical section. The
+largest handwritten TypeScript function scored 15. A scan for handwritten files
+holding a whole Go vocabulary found only tests and SDK code typed against
+generated unions. The two example `openDevelopment` functions both implement
+the development harness's entry point, so they are not duplicates.
+
 ## Work queue
 
 | ID | Status | Scope and verification |
@@ -1307,6 +1375,10 @@ workbench.
 | A75 | Complete | Pass `ReleaseRef` to archive drivers and delete the unit-ID, profile and verified-entry rechecks. Run the archive install suites for process, MCP HTTP, remote and Wasm. |
 | A76 | Complete | Assert `framehost.Durable`, `RealmDriver`, `ExportValidator` and `ArchiveDriver` at their built-in implementations. |
 | A77 | Complete | Make `boundedio.ErrTooLarge` a capacity error, delete five translations, and keep cancellation distinct from capacity. |
+| A78 | Complete | Publish four Go vocabularies and the document failure code to schemas and generated TypeScript, then check that a misspelled client code fails typechecking. |
+| A79 | Complete | Move both workbench serve loops to `workbenchhttp.Serve` and check that an admitted poll still gets its reply after the owner stops. |
+| A80 | Complete | Check schema enumerations and CI test selections against their owners, and check that a missing constant, a listed literal and an undefined selected test each fail. |
+| A81 | Complete | Cap Go cognitive and TypeScript cyclomatic complexity at their current maxima, and check that a probe above each ceiling fails in every lint scope. |
 
 ## Verification log
 

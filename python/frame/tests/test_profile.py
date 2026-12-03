@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import unittest
 
-from frame_sdk import Capability, JSONNumber, Lifetime, Schema, SchemaMismatch, digest_json, equal_json, parse_json, stringify_json
+from frame_sdk import Capability, JSONNumber, Lifetime, Method, Schema, SchemaMismatch, digest_json, equal_json, parse_json, stringify_json
 from frame_sdk._profile import CONTRACT, WIRE, WIRE_PROFILE, exact_fields, wire_shape
 
 
@@ -59,6 +59,21 @@ class SharedProfileTests(unittest.TestCase):
                 schema.admit({key: other})
             with self.assertRaises(SchemaMismatch):
                 schema.admit({"absent": value})
+
+    def test_standalone_method_bounds_its_complete_descriptor(self):
+        maximum = CONTRACT["limits"]["maxDescriptorBytes"]
+        source = {"name": "read", "kind": "query", "description": "", "input": {"type": "string"}, "output": True}
+        source["description"] = "x" * (maximum - len(stringify_json(source).encode()))
+        self.assertEqual(Method(source).admit_input("ok"), "ok")
+        with self.assertRaisesRegex(ValueError, "descriptor bytes"):
+            Method({**source, "description": source["description"] + "x"})
+
+        half = {"type": "string", "description": "x" * (maximum // 2)}
+        source.update(description="", input=half, output=half)
+        with self.assertRaisesRegex(ValueError, "descriptor bytes"):
+            Method(source)
+        with self.assertRaisesRegex(ValueError, "descriptor bytes"):
+            Capability({"protocol": CONTRACT["protocol"], "reference": "records", "methods": [source]})
 
     def test_strict_documents_and_budget_before_recursion(self):
         for invalid in ('{"a":1,"a":2}', '{"a":1,"\\u0061":2}', 'NaN', 'Infinity',

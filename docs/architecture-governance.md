@@ -850,6 +850,15 @@ belong to the individual schema. The SDK now creates the class at module load.
 Each instance owns its document and evaluates patterns from its own graph.
 Two simultaneously admitted schemas exercise separate property and value patterns.
 
+### A63. Bound the public Python method descriptor at its own entry point
+
+Python's standalone `Method` verified its schemas but accepted a complete
+descriptor larger than the published limit. The capability entry point already
+bounded its enclosing document. Each public constructor now captures its own
+envelope and compiles the captured members through the same implementation.
+Tests exercise the exact byte limit, one extra byte of prose, and two valid
+schemas whose combined method exceeds the limit.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -1118,6 +1127,7 @@ owners or are projections of a shared source. The review closed A56–A61.
 | A60 | Complete | Regenerate the dependency map from source, enforce cycles and drift, and verify temporary Go, ESM/type and Python cycles. |
 | A61 | Complete | Reproduce cross-worktree lint contention and use the pinned linter’s native lock waiting. |
 | A62 | Complete | Remove per-schema validator-class construction and check independent patterns against the shared corpus. |
+| A63 | Complete | Enforce the aggregate Python method limit at the public constructor and reuse the capability's bounded capture. |
 
 ## Verification log
 

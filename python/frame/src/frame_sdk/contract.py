@@ -48,6 +48,15 @@ class Method:
     _chunk: Schema | None
 
     def __init__(self, descriptor: dict):
+        self._compile(capture_json(descriptor, descriptor=True))
+
+    @classmethod
+    def _from_captured(cls, descriptor: dict):
+        method = cls.__new__(cls)
+        method._compile(descriptor)
+        return method
+
+    def _compile(self, descriptor: dict):
         shape = CONTRACT["descriptors"]["method"]
         exact_fields(descriptor, shape["required"], shape["optional"])
         if not valid_name(descriptor["name"]) or type(descriptor["description"]) is not str:
@@ -112,7 +121,7 @@ class Capability:
             raise ValueError("invalid capability methods")
         methods = {}
         for item in declared:
-            method = Method(item)
+            method = Method._from_captured(item)
             if method.name in methods:
                 raise ValueError("duplicate method name")
             methods[method.name] = method

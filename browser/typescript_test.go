@@ -44,30 +44,11 @@ func TestTypeScriptProjectionPreservesEscapedFieldAndEnumValues(t *testing.T) {
 	if err := WriteTypeScriptTypes(&out, reflect.TypeFor[escapedWireFields]()); err != nil {
 		t.Fatal(err)
 	}
-	var fields, values []string
-	for line := range strings.SplitSeq(out.String(), "\n") {
-		line = strings.TrimSpace(line)
-		if field, ok := strings.CutPrefix(line, "readonly "); ok {
-			literal, _, found := strings.Cut(field, ":")
-			if !found {
-				t.Fatalf("malformed generated field: %s", line)
-			}
-			var decoded string
-			if err := json.Unmarshal([]byte(literal), &decoded); err != nil {
-				t.Fatalf("generated property is not a JSON string: %s: %v", literal, err)
-			}
-			fields = append(fields, decoded)
-		}
-	}
-	_, list, _ := strings.Cut(out.String(), "export const escapedWireValueValues = ")
-	list, _, _ = strings.Cut(list, " as const;")
-	if err := json.Unmarshal([]byte(list), &values); err != nil {
-		t.Fatalf("generated enum values are not JSON strings: %s: %v", list, err)
-	}
-	want := []string{"\a", "\U000e0001"}
-	if !slices.Equal(fields, want) || !slices.Equal(values, want) {
-		t.Fatalf("projection changed field names or enum values: fields %q, values %q\n%s", fields, values, out.String())
-	}
+	checkTypeScriptConsumer(t, out.String(), `import { escapedWireValueValues, type escapedWireFields } from "./types.generated.js";
+const wire: escapedWireFields = {"\u0007": "\u{e0001}", "\u{e0001}": "text"};
+const values: readonly ["\u0007", "\u{e0001}"] = escapedWireValueValues;
+void [wire, values];
+`)
 }
 
 func TestTypeScriptProjectionUsesJSONFieldOwnership(t *testing.T) {
@@ -127,25 +108,6 @@ type nestedWireDTO struct {
 	Title   *string    `json:"title"`
 }
 
-func TestProjectionMatchesNestedArraysStringsAndRequiredPointers(t *testing.T) {
-	var out strings.Builder
-	if err := WriteTypeScriptTypes(&out, reflect.TypeFor[nestedWireDTO]()); err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range []string{"readonly rows: readonly (readonly string[])[];", "readonly content: string;", "readonly title: string;"} {
-		if !strings.Contains(out.String(), f) {
-			t.Fatalf("missing %q in %s", f, out.String())
-		}
-	}
-	var target nestedWireDTO
-	if err := value.DecodeValue([]byte(`{"rows":[],"content":"text","title":null}`), &target, "request"); err == nil {
-		t.Fatal("required pointer admitted null")
-	}
-	if err := value.DecodeValue([]byte(`{"rows":[],"content":"text","title":"title"}`), &target, "request"); err != nil {
-		t.Fatal(err)
-	}
-}
-
 type modeledWireCode struct {
 	PrivateValue string `json:"privateValue"`
 }
@@ -160,30 +122,6 @@ type modeledWireDTO struct {
 	Code    modeledWireCode `json:"code"`
 	Number  value.Number    `json:"number"`
 	Payload jsontext.Value  `json:"payload"`
-}
-
-func TestTypeScriptProjectionUsesTheCustomCodecsEncodingModel(t *testing.T) {
-	var target modeledWireDTO
-	if err := value.DecodeValue([]byte(`{"code":"accepted","number":1.000000000000000000001e400,"payload":null}`), &target, "request"); err != nil {
-		t.Fatal(err)
-	}
-	var out strings.Builder
-	if err := WriteTypeScriptTypes(&out, reflect.TypeFor[modeledWireDTO]()); err != nil {
-		t.Fatal(err)
-	}
-	for _, expected := range []string{
-		"export type modeledWireCode = string;",
-		`export type Number = import("@frame/sdk/json").JSONNumber;`,
-		"export type Value = unknown;",
-		"readonly code: modeledWireCode;",
-	} {
-		if !strings.Contains(out.String(), expected) {
-			t.Fatalf("missing %q in %s", expected, out.String())
-		}
-	}
-	if strings.Contains(out.String(), "privateValue") {
-		t.Fatalf("private codec representation entered wire declaration: %s", out.String())
-	}
 }
 
 type nilWireModel struct{ modeledWireCode }
@@ -217,41 +155,41 @@ func (v *nullableWireJSON) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-func TestTypeScriptProjectionPreservesTheCodecsNullPolicy(t *testing.T) {
-	var out strings.Builder
-	if err := WriteTypeScriptTypes(&out, reflect.TypeFor[nullableWireJSON]()); err != nil {
+func TestGeneratedTypeScriptConsumerPreservesCodecAndNullContracts(t *testing.T) {
+	var nested nestedWireDTO
+	if err := value.DecodeValue([]byte(`{"rows":[["cell"]],"content":"text","title":"title"}`), &nested, "request"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "export type nullableWireJSON = unknown;") {
-		t.Fatalf("opaque model changed its codec's null policy: %s", out.String())
+	if err := value.DecodeValue([]byte(`{"rows":[],"content":"text","title":null}`), &nested, "request"); err == nil {
+		t.Fatal("required pointer accepted null")
 	}
-	var decoded nullableWireJSON
-	if err := value.DecodeValue([]byte("null"), &decoded, "payload"); err != nil {
-		t.Fatalf("opaque codec rejected null: %v", err)
+	var modeled modeledWireDTO
+	if err := value.DecodeValue([]byte(`{"code":"accepted","number":1.000000000000000000001e400,"payload":null}`), &modeled, "request"); err != nil {
+		t.Fatal(err)
 	}
-	for _, raw := range []string{`"text"`, `42`, `[]`, `{}`} {
-		if err := value.DecodeValue([]byte(raw), &decoded, "payload"); err != nil {
-			t.Fatalf("codec rejected %s: %v", raw, err)
+	var opaque nullableWireJSON
+	for _, wire := range []string{`"text"`, `42`, `[]`, `{}`, `null`} {
+		if err := value.DecodeValue([]byte(wire), &opaque, "payload"); err != nil {
+			t.Fatalf("opaque codec rejected %s: %v", wire, err)
 		}
 	}
-}
-
-func TestGeneratedTypeScriptConsumerPreservesCodecAndNullContracts(t *testing.T) {
 	var out strings.Builder
 	if err := WriteTypeScriptTypes(&out, reflect.TypeFor[nestedWireDTO](), reflect.TypeFor[modeledWireDTO](), reflect.TypeFor[nullableWireJSON]()); err != nil {
 		t.Fatal(err)
 	}
 	checkTypeScriptConsumer(t, out.String(), `import type { nestedWireDTO, modeledWireDTO, nullableWireJSON } from "./types.generated.js";
-const required: nestedWireDTO = {rows: [], content: "text", title: "title"};
+const required: nestedWireDTO = {rows: [["cell"]], content: "text", title: "title"};
 const modeled: modeledWireDTO = {code: "code", number: 9007199254740993n, payload: null};
 const opaqueValues: nullableWireJSON[] = ["text", 42, [], {}, null];
+// @ts-expect-error Rows contain arrays of strings.
+const flatRows: nestedWireDTO = {...required, rows: ["cell"]};
 // @ts-expect-error A required pointer cannot encode absence as null.
 const nullTitle: nestedWireDTO = {...required, title: null};
 // @ts-expect-error The codec's internal storage is not its JSON representation.
 const privateCode: modeledWireDTO = {...modeled, code: {privateValue: "code"}};
 // @ts-expect-error The numeric codec does not encode its private Go structure.
 const privateNumber: modeledWireDTO = {...modeled, number: {document: "1"}};
-void [required, modeled, opaqueValues, nullTitle, privateCode, privateNumber];
+void [required, modeled, opaqueValues, flatRows, nullTitle, privateCode, privateNumber];
 `)
 }
 

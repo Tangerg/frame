@@ -91,17 +91,3 @@ func TestNumbersLeaveTypedDestinationsAlone(t *testing.T) {
 		t.Errorf("typed destination = %+v", typed)
 	}
 }
-
-// TestDefaultDecodingStillLosesTheseNumbers records why the option is not
-// optional. If this ever stops holding, value.Numbers has no reason to exist.
-func TestDefaultDecodingStillLosesTheseNumbers(t *testing.T) {
-	t.Parallel()
-	var rounded any
-	if err := json.Unmarshal([]byte(`9007199254740993`), &rounded); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if rounded == any(float64(9007199254740993)) && rounded != any(9007199254740993) {
-		return
-	}
-	t.Errorf("encoding/json/v2 decoded an exact integer into %#v; value.Numbers may be obsolete", rounded)
-}

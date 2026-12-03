@@ -100,18 +100,22 @@ func TestGeneratedTypeScriptConsumersPreserveShapeConstraints(t *testing.T) {
 		{"impossible", `{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"oneOf":[{"properties":{"id":false}}]}`, ""},
 		{"contradictoryLiteral", `{"type":"string","enum":["a"],"const":"b"}`, ""},
 		{"forbidden", `false`, ""},
+		{"exactUnion", `{"oneOf":[{"type":"number"},{"type":"null"}]}`, `1e400`},
 		{"nullableObject", `{"$defs":{"OptionalRecord":{"type":["object","null"],"properties":{"id":{"type":"string"}}}},"$ref":"#/$defs/OptionalRecord","required":["id"]}`, `null`},
 		{"requiredAdditional", `{"type":"object","additionalProperties":{"type":"string"},"required":["id"]}`, `{"id":"id-1"}`},
 		{"applicator", `{"properties":{"id":{"type":"string"}},"required":["id"]}`, `42`},
 	}
 	directory := t.TempDir()
 	generateConsumer(t, directory, samples)
-	source := `import type {ArrayOutput,UnionOutput,OpenOutput,OpenInput,NestedOutput,ImpossibleOutput,ContradictoryLiteralOutput,ForbiddenOutput,NullableObjectOutput,RequiredAdditionalOutput,ApplicatorOutput} from "./methods.generated.js";
+	source := `import type {ArrayOutput,UnionOutput,OpenOutput,OpenInput,NestedOutput,ExactUnionOutput,ImpossibleOutput,ContradictoryLiteralOutput,ForbiddenOutput,NullableObjectOutput,RequiredAdditionalOutput,ApplicatorOutput} from "./methods.generated.js";
 const array: ArrayOutput = ["x"];
 const union: UnionOutput = {id:"id-1",kind:"a"};
 const open: OpenOutput = {memo:"kept"};
 const input: OpenInput = {body:{k:1}};
 const nested: NestedOutput = {detail:"explanation",type:"failed"};
+const exact: ExactUnionOutput = 9007199254740993n;
+// @ts-expect-error An exact numeric union still excludes strings.
+const invalidNumber: ExactUnionOutput = "1e400";
 const nullable: NullableObjectOutput = null;
 const nullableRecord: NullableObjectOutput = {id:"id-1"};
 const requiredAdditional: RequiredAdditionalOutput = {id:"id-1"};
@@ -134,7 +138,7 @@ const missingNullableId: NullableObjectOutput = {};
 const invalidAdditional: RequiredAdditionalOutput = {id:42};
 // @ts-expect-error Applicators without type still constrain object instances.
 const missingApplicatorId: ApplicatorOutput = {};
-void [array,union,open,input,nested,nullable,nullableRecord,requiredAdditional,applicator,missingId,scalar,missingDetail,impossible,contradictory,forbidden,missingNullableId,invalidAdditional,missingApplicatorId];
+void [array,union,open,input,nested,exact,invalidNumber,nullable,nullableRecord,requiredAdditional,applicator,missingId,scalar,missingDetail,impossible,contradictory,forbidden,missingNullableId,invalidAdditional,missingApplicatorId];
 `
 	if err := os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(source), 0600); err != nil {
 		t.Fatal(err)

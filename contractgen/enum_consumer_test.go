@@ -48,7 +48,7 @@ func TestEnums(t *testing.T) {
     if len(members)!=1 || members[0]!=string(OtherOutputQueued) { t.Fatalf("scope changed: %q",members) }
     members[0]="invented"
     if OtherOutput("").JSONSchemaEnum()[0]!=string(OtherOutputQueued) { t.Fatal("vocabulary escaped its owner") }
-    if len(CollidingOutput("").JSONSchemaEnum())!=2 || CollidingOutputAB==CollidingOutputAB2 { t.Fatal("colliding names changed the vocabulary") }
+    if len(CollidingOutput("").JSONSchemaEnum())!=2 || CollidingOutputAB!="a-b" || CollidingOutputAB2!="a_b" { t.Fatal("colliding names changed the vocabulary") }
     var exclusive ExclusiveOutput
     if err:=value.DecodeValue([]byte("\"denied\""),&exclusive,"exclusive");err==nil { t.Fatal("overlapping oneOf branches escaped their contract") }
 }

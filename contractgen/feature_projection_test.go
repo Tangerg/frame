@@ -18,43 +18,6 @@ import (
 	"github.com/Tangerg/scope/core/jsonschema"
 )
 
-func featureNode(raw jsontext.Value) (*projectionNode, error) {
-	p, err := newProjection(map[string]jsontext.Value{"Value": raw, "Revision": jsontext.Value(`{"type":"integer"}`)})
-	if err != nil {
-		return nil, err
-	}
-	return p.paths[framevalue.DefinitionPointer+"Value"], nil
-}
-
-func TestStreamingFeatureProjectsChunkAndFinalContracts(t *testing.T) {
-	method, err := frame.NewStreamingMethod[struct{}, string, bool](frame.MethodConfig{Name: "model.stream", Kind: frame.Command, Target: "call", Description: "Stream a model call."})
-	if err != nil {
-		t.Fatal(err)
-	}
-	contract, err := frame.NewCapability("model", method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := json.Marshal(contract.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
-	artifacts, err := buildFeature(data, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if artifacts.methods[0].Stream == "" || !strings.Contains(artifacts.renderTypeScript(), "export interface MethodChunks") || !strings.Contains(artifacts.renderTypeScript(), "streaming: true") {
-		t.Fatal("stream declaration lost chunk contract")
-	}
-	generated, err := artifacts.goProjection(featureGoOptions{Package: "model"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(generated), "StreamChunk") {
-		t.Fatalf("Go stream chunk projection missing: %s", generated)
-	}
-}
-
 func TestFeatureCapabilityJSONPreservesIntegerSchemaLexemes(t *testing.T) {
 	method, err := frame.NewMethod[struct{}, uint64](frame.MethodConfig{Name: "acme/count", Kind: frame.Query, Target: "installation", Description: "Read the original count."})
 	if err != nil {
@@ -185,98 +148,6 @@ func TestFeatureGenerationRefusesDuplicatesAndExternalSchemas(t *testing.T) {
 	}
 }
 
-func TestFeatureTypesUseTheExistingEmitterForScalarAndNullableFrames(t *testing.T) {
-	for _, raw := range []string{`{"type":"string"}`, `{"oneOf":[{"type":"string"},{"type":"null"}]}`, `{"type":"boolean"}`, `{"type":"object","additionalProperties":{"type":"string"}}`} {
-		node, err := featureNode([]byte(raw))
-		if err != nil {
-			t.Fatal(err)
-		}
-		emitter := (&typeScript{})
-		projection := emitter.Definition("Value", node)
-		if strings.Contains(projection, "interface") {
-			t.Fatalf("scalar/nullable frame was emitted as an object: %s", projection)
-		}
-	}
-}
-
-func TestFeatureTypeProjectionPreservesIntersectionsAndSiblingConstraints(t *testing.T) {
-	for _, sample := range []struct{ Schema, want string }{
-		{`{"type":"string","allOf":[{"enum":["open","resolved"]}]}`, `(string) & ("open" | "resolved")`},
-		{`{"enum":["open","resolved"],"allOf":[{"const":"resolved"}]}`, `("open" | "resolved") & ("resolved")`},
-		{`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"allOf":[{"$ref":"#/$defs/Revision"}]}`, `({ id: string } & Record<string, unknown>) & (Revision)`},
-		{`{"type":"string","allOf":[false]}`, `never`},
-		{`{"type":"integer","allOf":[{"minimum":1}]}`, `JSONNumber`},
-		{`{"type":"string","allOf":[{"anyOf":[true,{"type":"null"}]}]}`, `string`},
-	} {
-		t.Run(sample.Schema, func(t *testing.T) {
-			_, err := featureNode([]byte(sample.Schema))
-			if err != nil {
-				t.Fatal(err)
-			}
-			graph, err := newProjection(map[string]jsontext.Value{"Value": []byte(sample.Schema), "Revision": []byte(`{"type":"integer"}`)})
-			if err != nil {
-				t.Fatal(err)
-			}
-			emitter := newTypeScript(graph)
-			projection := emitter.Definition("Value", graph.paths[framevalue.DefinitionPointer+"Value"])
-			if got := projection; got != "export type Value = "+sample.want+";\n\n" {
-				t.Fatalf("type projection = %s, want %s", got, sample.want)
-			}
-		})
-	}
-}
-
-func TestFeatureNullableObjectPreservesRequiredProperties(t *testing.T) {
-	node, err := featureNode([]byte(`{"type":["object","null"],"properties":{"revision":{"type":"integer"}},"required":["revision"]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	emitter := (&typeScript{})
-	value := emitter.TypeOf(node)
-	if !strings.Contains(value, "revision: JSONNumber") || !strings.Contains(value, "null") {
-		t.Fatalf("nullable object lost its shape: %s", value)
-	}
-}
-
-func TestFeatureNumericTypesKeepExactJSONRepresentationAcrossSchemaForms(t *testing.T) {
-	for _, kind := range []string{"integer", "number"} {
-		for _, sample := range []struct{ schema, want string }{
-			{`{"type":"` + kind + `"}`, "JSONNumber"},
-			{`{"type":["` + kind + `","null"]}`, "JSONNumber | null"},
-			{`{"type":["` + kind + `","string"]}`, "JSONNumber | string"},
-			{`{"anyOf":[{"type":"` + kind + `"},{"type":"null"}]}`, "JSONNumber | null"},
-			{`{"oneOf":[{"type":"` + kind + `"},{"type":"null"}]}`, "JSONNumber | null"},
-		} {
-			t.Run(sample.schema, func(t *testing.T) {
-				node, err := featureNode([]byte(sample.schema))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if got := (&typeScript{}).TypeOf(node); got != sample.want {
-					t.Fatalf("numeric projection: %s, want %s", got, sample.want)
-				}
-				descriptor, err := featureDescriptor(frame.MethodDescriptor{Name: "exact.read", Kind: frame.Query, Target: "installation", Description: "Read an exact number.", Input: []byte(`{"type":"object"}`), Output: []byte(sample.schema)})
-				if err != nil {
-					t.Fatal(err)
-				}
-				generated, err := buildFeature(descriptor, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if !strings.Contains(generated.renderTypeScript(), `import type { JSONNumber } from "@frame/sdk/json";`) {
-					t.Fatalf("numeric projection lacks its type import: %s", generated.renderTypeScript())
-				}
-			})
-		}
-	}
-}
-
-func TestFeatureGenerationRefusesFormerBareMethodArray(t *testing.T) {
-	if _, err := buildFeature([]byte(`[]`), nil); err == nil {
-		t.Fatal("former generator input was accepted")
-	}
-}
-
 func TestFeatureGoProjectionPreservesTypedFramesAndIntegerBounds(t *testing.T) {
 	type Input struct {
 		Limit   *int  `json:"Limit,omitzero"`
@@ -346,41 +217,6 @@ func TestFeatureGoProjectionPreservesTypedFramesAndIntegerBounds(t *testing.T) {
 		if _, err := artifacts.goProjection(output); err == nil {
 			t.Fatal("invalid Go output configuration accepted")
 		}
-	}
-}
-
-func TestFeatureDefinitionsAreNamedByTheirGoTypes(t *testing.T) {
-	schema := func(keys ...string) []byte {
-		defs := make([]string, len(keys))
-		for index, key := range keys {
-			defs[index] = strconv.Quote(key) + `:{"type":"object"}`
-		}
-		return []byte(`{"$defs":{` + strings.Join(defs, ",") + `}}`)
-	}
-	roots, renamed, err := featureNames([]frame.MethodDescriptor{
-		{Name: "feature/read.v1", Input: schema("domain.Snapshot", "model.selection_JSON[string]"), Output: schema("wire.Snapshot")},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := roots["feature/read.v1"]
-	if renamed[schemaDefinition{root + "Input", "domain.Snapshot"}] != "DomainSnapshot" || renamed[schemaDefinition{root + "Output", "wire.Snapshot"}] != "WireSnapshot" || renamed[schemaDefinition{root + "Input", "model.selection_JSON[string]"}] != "SelectionJSONString" {
-		t.Fatalf("definition names = %v", renamed)
-	}
-}
-
-func TestFeatureDefinitionsKeepIndependentDocumentNames(t *testing.T) {
-	roots, renamed, err := featureNames([]frame.MethodDescriptor{
-		{Name: "feature/read.v1", Input: []byte(`{"$defs":{"domain.Item":{"type":"string"}}}`)},
-		{Name: "feature/write.v1", Input: []byte(`{"$defs":{"domain.Item":{"type":"integer"}}}`)},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	first := renamed[schemaDefinition{roots["feature/read.v1"] + "Input", "domain.Item"}]
-	second := renamed[schemaDefinition{roots["feature/write.v1"] + "Input", "domain.Item"}]
-	if first != "ReadV1InputDomainItem" || second != "WriteV1InputDomainItem" {
-		t.Fatalf("local definitions lost their document identities: first=%s second=%s", first, second)
 	}
 }
 

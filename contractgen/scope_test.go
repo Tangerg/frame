@@ -150,10 +150,11 @@ func TestScopedValues(t *testing.T) {
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("generated Go scopes: %s\n%v", output, err)
 	}
-	typeScriptConsumer := `import type {MethodInputs,MethodOutputs,MethodChunks} from "./methods.generated.js";
+	typeScriptConsumer := `import {METHODS,type MethodInputs,type MethodOutputs,type MethodChunks} from "./methods.generated.js";
 const input: MethodInputs["first"] = "text";
 const output: MethodOutputs["first"] = 42;
 const chunk: MethodChunks["first"] = true;
+const streaming: true = METHODS.first.streaming;
 const recursive: MethodOutputs["second"] = [[],[[]]];
 const text: MethodOutputs["third"] = {value:"text",copy:"text"};
 const boolean: MethodOutputs["fourth"] = {value:true,copy:true};
@@ -163,7 +164,7 @@ const wrongInput: MethodInputs["first"] = 42;
 const wrongOutput: MethodOutputs["first"] = true;
 // @ts-expect-error Equal reference spellings resolve in their original document.
 const wrongReference: MethodOutputs["fourth"] = {value:true,copy:"text"};
-void [input,output,chunk,recursive,text,boolean,wrongInput,wrongOutput,wrongReference];
+void [input,output,chunk,streaming,recursive,text,boolean,wrongInput,wrongOutput,wrongReference];
 `
 	if err := os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(typeScriptConsumer), 0600); err != nil {
 		t.Fatal(err)

@@ -1,7 +1,7 @@
-import { Capability, defineProcessUnit, serve } from "@frame/sdk/node";
+import { Capability, serve } from "@frame/sdk/node";
 import contracts from "./contracts.json" with { type: "json" };
 
-const unit = defineProcessUnit({
+await serve({
   id: "document-indexer",
   imports: {
     files: new Capability(contracts.files.descriptor),
@@ -20,5 +20,3 @@ const unit = defineProcessUnit({
     return {};
   },
 });
-
-await serve(unit);

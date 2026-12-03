@@ -17,7 +17,7 @@ import {
   type Exports,
   type Imported,
   type Imports,
-  type ProcessUnit,
+  type CapturedUnit,
 } from "./unit.js";
 import profile from "./wire-profile.generated.json" with { type: "json" };
 
@@ -68,7 +68,7 @@ export class Instance<I extends Imports, E extends Exports> {
     {},
   );
   constructor(
-    readonly unit: ProcessUnit<I, E>,
+    readonly unit: CapturedUnit<I, E>,
     readonly peer: Peer,
   ) {}
 
@@ -163,12 +163,13 @@ export class Instance<I extends Imports, E extends Exports> {
   #imports(raw: unknown): Imported<I> {
     exactFields(raw, Object.keys(this.unit.imports));
     const values: Record<string, unknown> = Object.create(null);
-    for (const [slot, spec] of Object.entries(this.unit.imports)) {
+    for (const [
+      slot,
+      { contract: service, cardinality: mode },
+    ] of Object.entries(this.unit.imports)) {
       const bindings = raw[slot];
       if (!Array.isArray(bindings))
         throw new TypeError("expected approved bindings");
-      const service = "contract" in spec ? spec.contract : spec;
-      const mode = "cardinality" in spec ? spec.cardinality : "one";
       if (
         (mode === "one" && bindings.length !== 1) ||
         (mode === "optional" && bindings.length > 1)
@@ -265,7 +266,7 @@ export class Instance<I extends Imports, E extends Exports> {
       imports: Object.fromEntries(
         Object.entries(this.unit.imports).map(([k, t]) => [
           k,
-          ("contract" in t ? t.contract : t).identity,
+          t.contract.identity,
         ]),
       ),
       exports: Object.fromEntries(

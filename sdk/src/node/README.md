@@ -1,6 +1,6 @@
 # Frame Node process SDK
 
-Use `defineProcessUnit` to declare a local unit and `serve` to bind its handlers to standard input/output. The peer owns its two streams for this session and closes them at EOF or shutdown. Standard output is reserved for Frame frames. Program diagnostics belong on standard error.
+Pass the unit declaration directly to `serve({ id, imports, exports, setup })` to bind its handlers to standard input/output. The peer owns its two streams for this session and closes them at EOF or shutdown. Standard output is reserved for Frame frames. Program diagnostics belong on standard error.
 
 The application publishes its portable descriptor once. A `Capability` checks the descriptor, derives its exact identity and validates calls in both directions. Each import is a frozen binding to the host-selected export. During preparation the unit can acquire resources and register activation. Activation may call those exact imports and start owned work; incoming calls to the unit's exports require completed activation. The owning lifetime joins started work on closure. Losing a response never authorizes a new business operation.
 
@@ -133,7 +133,7 @@ does not deduplicate business effects.
 
 See `examples/document-indexer` for a runnable process with two imports and no exports.
 
-`defineProcessUnit` captures the original setup method with its receiver, including
+`serve` captures the original setup method with its receiver, including
 class instances with private fields. Imported calls capture the caller's signal,
 command identity and stream callback once at invocation admission. Later property
 replacement cannot change a dispatched call or redirect its chunks.

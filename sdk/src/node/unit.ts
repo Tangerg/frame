@@ -46,21 +46,34 @@ export interface ProcessUnit<I extends Imports, E extends Exports> {
   }): Awaitable<{ readonly [K in keyof E]: Handlers<E[K]> }>;
 }
 
-export function defineProcessUnit<
-  const I extends Imports,
-  const E extends Exports,
->(unit: ProcessUnit<I, E>): ProcessUnit<I, E> {
+interface ImportSlot {
+  readonly contract: ServiceContract;
+  readonly cardinality: "one" | "optional" | "many";
+}
+
+// The author can use a bare required capability. The session only sees
+// frozen slots with an explicit cardinality.
+export type CapturedUnit<I extends Imports, E extends Exports> = Omit<
+  ProcessUnit<I, E>,
+  "imports"
+> & {
+  readonly imports: Readonly<Record<string, ImportSlot>>;
+};
+
+export function captureUnit<const I extends Imports, const E extends Exports>(
+  unit: ProcessUnit<I, E>,
+): CapturedUnit<I, E> {
   const id = unit.id;
   const sourceImports = { ...unit.imports };
   const exports = Object.freeze({ ...unit.exports });
   const setup = unit.setup;
   if (!validName(id) || typeof setup !== "function")
     throw new TypeError("invalid process unit");
-  const imports: Record<string, Import> = Object.create(null);
+  const imports: Record<string, ImportSlot> = Object.create(null);
   for (const [name, token] of Object.entries(sourceImports)) {
     if (!validName(name)) throw new TypeError("invalid import declaration");
     if (token instanceof Capability) {
-      imports[name] = token;
+      imports[name] = Object.freeze({ contract: token, cardinality: "one" });
       continue;
     }
     if (!("contract" in token))
@@ -84,7 +97,7 @@ export function defineProcessUnit<
     Reflect.apply(setup, unit, [context]);
   return Object.freeze({
     id,
-    imports: Object.freeze(imports) as I,
+    imports: Object.freeze(imports),
     exports,
     setup: capturedSetup,
   });

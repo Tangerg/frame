@@ -3,7 +3,6 @@ import { createInterface } from "node:readline";
 import { describe, it, expect, onTestFinished } from "vitest";
 import {
   Capability,
-  defineProcessUnit,
   serve,
   ProcessError,
   type Client,
@@ -11,6 +10,7 @@ import {
   type ProcessUnit,
 } from "./index.js";
 import { PROTOCOL, exactFields, type ServiceContract } from "./contract.js";
+import { captureUnit } from "./unit.js";
 import { Peer } from "./peer.js";
 import { PORTABLE_LIMITS } from "./limits.js";
 import profile from "./wire-profile.generated.json" with { type: "json" };
@@ -50,11 +50,11 @@ describe("local process author", () => {
       }
     }
     const source = new Unit();
-    const captured = defineProcessUnit(source);
+    const serving = connectUnit(source);
     source.setup = () => {
       throw new Error("replacement setup must not run");
     };
-    await connectUnit(captured);
+    await serving;
     expect(source.prepared).toBe(1);
   });
 
@@ -72,7 +72,7 @@ describe("local process author", () => {
         return ++cardinalityReads === 1 ? "optional" : "many";
       },
     };
-    const unit = defineProcessUnit({
+    const unit = captureUnit({
       get id() {
         return ++idReads === 1 ? "consumer" : "";
       },
@@ -103,22 +103,24 @@ describe("local process author", () => {
     const responses = createInterface({ input: output })[
       Symbol.asyncIterator
     ]();
-    const unit = defineProcessUnit({
-      id: "counter",
-      imports: {},
-      exports: { numbers },
-      setup() {
-        return {
-          numbers: numbers.implement({
-            async count(value, ctx) {
-              await ctx.emit(value);
-              return value;
-            },
-          }),
-        };
+    const run = serve(
+      {
+        id: "counter",
+        imports: {},
+        exports: { numbers },
+        setup() {
+          return {
+            numbers: numbers.implement({
+              async count(value, ctx) {
+                await ctx.emit(value);
+                return value;
+              },
+            }),
+          };
+        },
       },
-    });
-    const run = serve(unit, { input, output });
+      { input, output },
+    );
     let id = 0;
     const send = (value: unknown) => input.write(JSON.stringify(value) + "\n");
     const request = (method: string, params: unknown) =>
@@ -157,12 +159,12 @@ describe("local process author", () => {
     const input = new PassThrough(),
       output = new PassThrough();
     const run = serve(
-      defineProcessUnit({
+      {
         id: "empty",
         imports: {},
         exports: {},
         setup: () => ({}),
-      }),
+      },
       { input, output },
     );
     input.write(Buffer.alloc(wire.maxFrameBytes, 32));
@@ -322,14 +324,12 @@ it("prepares callable handlers from one private capture of the exported service 
       return members;
     },
   };
-  const { host: peer } = await connectUnit(
-    defineProcessUnit({
-      id: "captured-handlers",
-      imports: {},
-      exports: { numbers },
-      setup: () => handlers,
-    }),
-  );
+  const { host: peer } = await connectUnit({
+    id: "captured-handlers",
+    imports: {},
+    exports: { numbers },
+    setup: () => handlers,
+  });
   Object.defineProperty(members, "count", { value: () => 99 });
   Object.defineProperty(handlers, "numbers", { value: { count: () => 55 } });
   expect(
@@ -394,14 +394,12 @@ it("dispatches composed methods with their admitted handler table as receiver", 
       return this.part(value);
     },
   };
-  const { host: peer } = await connectUnit(
-    defineProcessUnit({
-      id: "composed-handlers",
-      imports: {},
-      exports: { composing },
-      setup: () => ({ composing: source }),
-    }),
-  );
+  const { host: peer } = await connectUnit({
+    id: "composed-handlers",
+    imports: {},
+    exports: { composing },
+    setup: () => ({ composing: source }),
+  });
   source.part = () => "replacement must not run";
   expect(
     await peer.request(
@@ -418,7 +416,7 @@ it("joins an imported stream's local consumer before unit cleanup", async () => 
   let client!: Client<typeof numbers>;
   let cleaned = false;
   const { host: peer } = await connectUnit(
-    defineProcessUnit({
+    {
       id: "consumer",
       imports: { numbers },
       exports: {},
@@ -429,7 +427,7 @@ it("joins an imported stream's local consumer before unit cleanup", async () => 
         });
         return {};
       },
-    }),
+    },
     serviceBinding("numbers", numbers),
     async (host, method, params, signal) => {
       expect(method).toBe(wire.methods.call);
@@ -509,7 +507,7 @@ describe("query and command invocation identity", () => {
     let client!: Client<typeof operations>;
     const requests: Record<string, unknown>[] = [];
     await connectUnit(
-      defineProcessUnit({
+      {
         id: "caller",
         imports: { operations },
         exports: {},
@@ -517,7 +515,7 @@ describe("query and command invocation identity", () => {
           client = imports.operations;
           return {};
         },
-      }),
+      },
       serviceBinding("operations", operations),
       async (peer, method, params, signal) => {
         expect(method).toBe(wire.methods.call);
@@ -581,7 +579,7 @@ describe("query and command invocation identity", () => {
     const received: (string | undefined)[] = [];
     const chunks: unknown[] = [];
     const { host } = await connectUnit(
-      defineProcessUnit({
+      {
         id: "receiver",
         imports: {},
         exports: { operations },
@@ -602,7 +600,7 @@ describe("query and command invocation identity", () => {
             },
           }),
         }),
-      }),
+      },
       {},
       async (_peer, method, params) => {
         expect(method).toBe(wire.methods.chunk);
@@ -686,7 +684,7 @@ describe("stream delivery ownership", () => {
       }
     }
     await connectUnit(
-      defineProcessUnit({
+      {
         id: "captured-consumer",
         imports: { numbers },
         exports: {},
@@ -694,7 +692,7 @@ describe("stream delivery ownership", () => {
           client = imports.numbers;
           return {};
         },
-      }),
+      },
       serviceBinding("numbers", numbers),
       async (peer, _method, params, signal) => {
         exactFields(params, ["handle", "member", "input", "stream"]);
@@ -730,7 +728,7 @@ describe("stream delivery ownership", () => {
     let client!: Client<typeof numbers>;
     const failure = new Error("original consumer rejected the chunk");
     await connectUnit(
-      defineProcessUnit({
+      {
         id: "consumer",
         imports: { numbers },
         exports: {},
@@ -738,7 +736,7 @@ describe("stream delivery ownership", () => {
           client = imports.numbers;
           return {};
         },
-      }),
+      },
       serviceBinding("numbers", numbers),
       async (peer, method, params, signal) => {
         expect(method).toBe(wire.methods.call);
@@ -772,7 +770,7 @@ describe("stream delivery ownership", () => {
     let client!: Client<typeof numbers>;
     const failure = new Error("consumer failed");
     await connectUnit(
-      defineProcessUnit({
+      {
         id: "failed-diagnostic",
         imports: { numbers },
         exports: {},
@@ -780,7 +778,7 @@ describe("stream delivery ownership", () => {
           client = imports.numbers;
           return {};
         },
-      }),
+      },
       serviceBinding("numbers", numbers),
       async (peer, _method, params, signal) => {
         exactFields(params, ["handle", "member", "input", "stream"]);
@@ -813,7 +811,7 @@ describe("stream delivery ownership", () => {
     const dispatched = Promise.withResolvers<void>();
     let client!: Client<typeof numbers>;
     const { host, settled } = await connectUnit(
-      defineProcessUnit({
+      {
         id: "failed-background-diagnostic",
         imports: { numbers },
         exports: {},
@@ -827,7 +825,7 @@ describe("stream delivery ownership", () => {
           });
           return {};
         },
-      }),
+      },
       serviceBinding("numbers", numbers),
       async (_peer, _method, _params, signal) => {
         dispatched.resolve();
@@ -871,7 +869,7 @@ describe("stream delivery ownership", () => {
     let client!: Client<typeof numbers>;
     let consumed = false;
     await connectUnit(
-      defineProcessUnit({
+      {
         id: "consumer",
         imports: { numbers },
         exports: {},
@@ -879,7 +877,7 @@ describe("stream delivery ownership", () => {
           client = imports.numbers;
           return {};
         },
-      }),
+      },
       serviceBinding("numbers", numbers),
       async (peer, _method, params, signal) => {
         exactFields(params, ["handle", "member", "input", "stream"]);
@@ -924,7 +922,7 @@ describe("stream delivery ownership", () => {
 
   it("retains a failed emit when the local producer catches it and returns success", async () => {
     const { host } = await connectUnit(
-      defineProcessUnit({
+      {
         id: "producer",
         imports: {},
         exports: { numbers },
@@ -938,7 +936,7 @@ describe("stream delivery ownership", () => {
             }),
           };
         },
-      }),
+      },
       {},
       async () => {
         throw new ProcessError(
@@ -969,7 +967,7 @@ describe("stream delivery ownership", () => {
     let emitLater!: () => Promise<void>;
     let chunks = 0;
     const { host } = await connectUnit(
-      defineProcessUnit({
+      {
         id: "producer",
         imports: {},
         exports: { numbers },
@@ -987,7 +985,7 @@ describe("stream delivery ownership", () => {
             }),
           };
         },
-      }),
+      },
       {},
       async (_peer, _method, _params, signal) => {
         chunks++;
@@ -1029,7 +1027,7 @@ describe("post-dispatch failure evidence", () => {
         entered++;
         throw new ProcessError(wire.errors.closed, "original callback failed");
       };
-      const unit = defineProcessUnit({
+      const unit: ProcessUnit<{}, {}> = {
         id: "lifecycle-failure",
         imports: {},
         exports: {},
@@ -1038,7 +1036,7 @@ describe("post-dispatch failure evidence", () => {
           onActivate(fail);
           return {};
         },
-      });
+      };
       await expect(connectUnit(unit)).rejects.toMatchObject({
         code: wire.errors.unknown,
         outcomeUnknown: true,
@@ -1069,27 +1067,25 @@ describe("post-dispatch failure evidence", () => {
     "does not classify handler error $code with outcome $outcome as non-dispatch after an effect",
     async ({ code, outcome }) => {
       let effects = 0;
-      const { host } = await connectUnit(
-        defineProcessUnit({
-          id: "mutation",
-          imports: {},
-          exports: { commands },
-          setup() {
-            return {
-              commands: commands.implement({
-                change() {
-                  effects++;
-                  throw new ProcessError(
-                    code,
-                    "handler failed after its effect",
-                    { outcome },
-                  );
-                },
-              }),
-            };
-          },
-        }),
-      );
+      const { host } = await connectUnit({
+        id: "mutation",
+        imports: {},
+        exports: { commands },
+        setup() {
+          return {
+            commands: commands.implement({
+              change() {
+                effects++;
+                throw new ProcessError(
+                  code,
+                  "handler failed after its effect",
+                  { outcome },
+                );
+              },
+            }),
+          };
+        },
+      });
       await expect(
         host.request(
           wire.methods.call,

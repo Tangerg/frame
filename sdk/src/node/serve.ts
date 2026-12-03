@@ -4,7 +4,7 @@ import { closeFailure } from "../lifetime.js";
 import { Instance } from "./instance.js";
 import { Peer } from "./peer.js";
 import {
-  defineProcessUnit,
+  captureUnit,
   type Exports,
   type Imports,
   type ProcessUnit,
@@ -14,11 +14,12 @@ export async function serve<I extends Imports, E extends Exports>(
   unit: ProcessUnit<I, E>,
   options: { input?: Readable; output?: Writable } = {},
 ): Promise<void> {
+  const captured = captureUnit(unit);
   const peer = new Peer(
     options.input ?? process.stdin,
     options.output ?? process.stdout,
   );
-  const instance = new Instance(defineProcessUnit(unit), peer);
+  const instance = new Instance(captured, peer);
   peer.signal.addEventListener("abort", () => instance.lifetime.beginClose(), {
     once: true,
   });

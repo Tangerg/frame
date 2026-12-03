@@ -1,6 +1,6 @@
 import { PassThrough } from "node:stream";
 import { expect, it, onTestFinished } from "vitest";
-import { Capability, defineProcessUnit, serve } from "./index.js";
+import { Capability, serve } from "./index.js";
 import { Peer } from "./peer.js";
 import { PROTOCOL, type Handlers } from "./contract.js";
 import type { Lifetime } from "../lifetime.js";
@@ -29,7 +29,7 @@ async function preparedUnit(
   const input = new PassThrough();
   const output = new PassThrough();
   const serving = serve(
-    defineProcessUnit({
+    {
       id: "activation-provider",
       imports: {},
       exports: { readings },
@@ -37,7 +37,7 @@ async function preparedUnit(
         onActivate(() => activate(lifetime));
         return { readings: { read } };
       },
-    }),
+    },
     { input, output },
   );
   const host = new Peer(output, input);

@@ -17,7 +17,6 @@ export { ProcessError } from "./peer.js";
 export {
   optional,
   collection,
-  defineProcessUnit,
   type Activation,
   type ProcessUnit,
 } from "./unit.js";

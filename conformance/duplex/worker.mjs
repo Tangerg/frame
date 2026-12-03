@@ -1,8 +1,8 @@
-import { Capability, defineProcessUnit, serve } from "@frame/sdk/node";
+import { Capability, serve } from "@frame/sdk/node";
 import declaration from "./service.json" with { type: "json" };
 
 const service = new Capability(declaration);
-const unit = defineProcessUnit({
+await serve({
   id: "worker",
   imports: { upstream: service },
   exports: { relay: service },
@@ -25,4 +25,3 @@ const unit = defineProcessUnit({
     };
   },
 });
-await serve(unit);

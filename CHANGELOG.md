@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Breaking for Node process authors.** Pass the Unit definition directly to
+  `serve({ id, imports, exports, setup })`. The session captures the original
+  setup receiver and normalizes required, optional and collection imports once.
+
 - **Breaking for browser authors.** `POST /activate` returns HTTP 200 and the
   prepared execution, for example `{"id":"view-instance","generation":"1"}`.
   Pass the result of `await client.activate(unit)` to `client.query(execution, query)`.

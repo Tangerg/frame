@@ -5,7 +5,6 @@ import { mount } from "@frame/sdk/react";
 import {
   Capability,
   compareTokens,
-  defineProcessUnit,
   digestJSON,
   exactFields,
   serve,
@@ -24,7 +23,7 @@ assert.equal(
   "43258cff783fe7036d8a43033f830adfc60ec037382473548ac742b888292777",
 );
 assert.ok(compareTokens("\u{10000}", "\uE000") > 0);
-if (![mount, defineProcessUnit, serve].every((v) => typeof v === "function"))
+if (![mount, serve].every((v) => typeof v === "function"))
   throw new Error("broken optional entry");
 const enumSchema = '{"enum":[1,1.0,1e0]}';
 const enumContract = new Capability({

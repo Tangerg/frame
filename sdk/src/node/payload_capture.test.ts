@@ -1,6 +1,6 @@
 import { PassThrough } from "node:stream";
 import { expect, it, onTestFinished } from "vitest";
-import { Capability, defineProcessUnit, serve, type Client } from "./index.js";
+import { Capability, serve, type Client } from "./index.js";
 import { Peer } from "./peer.js";
 import { PROTOCOL } from "./contract.js";
 import profile from "./wire-profile.generated.json" with { type: "json" };
@@ -46,12 +46,12 @@ it("returns the output value admitted by the method boundary", async () => {
   output.on("data", (frame: Buffer) => frames.push(frame.toString()));
   const result = changingValue();
   const serving = serve(
-    defineProcessUnit({
+    {
       id: "capture-provider",
       imports: {},
       exports: { value: contract },
       setup: () => ({ value: { read: () => result.value } }),
-    }),
+    },
     { input, output },
   );
   const host = new Peer(output, input);
@@ -87,7 +87,7 @@ it("sends the input value admitted by the method boundary", async () => {
   output.on("data", (frame: Buffer) => frames.push(frame.toString()));
   let client!: Client<typeof contract>;
   const serving = serve(
-    defineProcessUnit({
+    {
       id: "capture-consumer",
       imports: { value: contract },
       exports: {},
@@ -95,7 +95,7 @@ it("sends the input value admitted by the method boundary", async () => {
         client = imports.value;
         return {};
       },
-    }),
+    },
     { input, output },
   );
   let actual: unknown;
@@ -172,7 +172,7 @@ it("emits the chunk value admitted by the method boundary", async () => {
   output.on("data", (frame: Buffer) => frames.push(frame.toString()));
   const chunk = changingValue();
   const serving = serve(
-    defineProcessUnit({
+    {
       id: "capture-stream",
       imports: {},
       exports: { value: stream },
@@ -184,7 +184,7 @@ it("emits the chunk value admitted by the method boundary", async () => {
           },
         }),
       }),
-    }),
+    },
     { input, output },
   );
   let actual: unknown;

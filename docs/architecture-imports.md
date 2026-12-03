@@ -17,7 +17,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | Source graph | Nodes | Direct internal edges |
 | --- | ---: | ---: |
 | Go | 35 | 130 |
-| JavaScript and TypeScript | 120 | 331 |
+| JavaScript and TypeScript | 120 | 332 |
 | Python | 23 | 42 |
 
 ## Go packages
@@ -157,7 +157,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [sdk/src/node/contract.test.ts](../sdk/src/node/contract.test.ts) | `../json.ts`, `./contract.ts` |
 | [sdk/src/node/contract.ts](../sdk/src/node/contract.ts) | `../identity.ts`, `../index.ts`, `../json.ts`, `./limits.ts`, `./schema.ts` |
 | [sdk/src/node/format.ts](../sdk/src/node/format.ts) | — |
-| [sdk/src/node/index.test.ts](../sdk/src/node/index.test.ts) | `./contract.ts`, `./index.ts`, `./limits.ts`, `./peer.ts` |
+| [sdk/src/node/index.test.ts](../sdk/src/node/index.test.ts) | `./contract.ts`, `./index.ts`, `./limits.ts`, `./peer.ts`, `./unit.ts` |
 | [sdk/src/node/index.ts](../sdk/src/node/index.ts) | `./contract.ts`, `./peer.ts`, `./serve.ts`, `./unit.ts` |
 | [sdk/src/node/instance.ts](../sdk/src/node/instance.ts) | `../identity.ts`, `../lifetime.ts`, `./contract.ts`, `./peer.ts`, `./stream.ts`, `./unit.ts`, `../protocol.generated.ts` |
 | [sdk/src/node/limits.test.ts](../sdk/src/node/limits.test.ts) | `../json.ts`, `./contract.ts`, `./limits.ts`, `./method.test.fixture.ts` |

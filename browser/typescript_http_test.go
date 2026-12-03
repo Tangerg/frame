@@ -136,6 +136,7 @@ import { registerHooks } from "node:module";
 import { pathToFileURL } from "node:url";
 
 const jsonModule = pathToFileURL(process.argv[2]).href;
+` + sdkSourceResolution + `
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === "@frame/sdk/json") return {url: jsonModule, shortCircuit: true};

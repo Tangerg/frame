@@ -193,6 +193,20 @@ void [required, modeled, opaqueValues, flatRows, nullTitle, privateCode, private
 `)
 }
 
+// sdkSourceResolution lets Node run the SDK's TypeScript sources directly.
+// They import their siblings by the .js names the published build emits, which
+// tsc maps to sources but Node's type stripping does not.
+const sdkSourceResolution = `
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.startsWith("./") && specifier.endsWith(".js") && context.parentURL?.endsWith(".ts")) {
+      return nextResolve(specifier.slice(0, -".js".length) + ".ts", context);
+    }
+    return nextResolve(specifier, context);
+  },
+});
+`
+
 func checkTypeScriptConsumer(t *testing.T, generated, consumer string) {
 	t.Helper()
 	directory := t.TempDir()
@@ -272,7 +286,9 @@ void [wide, safe, exponent, text, bigintSmall, nullWide];
 	command := exec.CommandContext(t.Context(), "node", "--input-type=module", "-e", `
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { pathToFileURL } from "node:url";
+`+sdkSourceResolution+`
 const { parseJSON } = await import(pathToFileURL(process.argv[1]));
 const value = parseJSON(readFileSync(0, "utf8"));
 assert.deepEqual(value, {signed: -9223372036854775808n, unsigned: 18446744073709551615n, native: 42, nativeUnsigned: 42, small: -2147483648, smallUnsigned: 4294967295});

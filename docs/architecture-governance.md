@@ -827,6 +827,16 @@ project builder and browser build own those paths, and standalone consumption
 tests exercise the resulting modules. Separate cycle and drift controls ran in
 a source archive so verification works independently of Git metadata.
 
+### A61. Let concurrent worktrees wait for the Go lint gate
+
+A complete verification run passed Go races and vet, then failed before
+analyzing any source because another lint process held the machine-wide lock.
+The pinned linter's default acquisition window is five seconds. Its native
+`allow-serial-runners` setting lets a second checkout wait for that lock.
+The linters and their concurrency within each run keep their original settings.
+A private temporary lock reproduced the old refusal. The configured command
+waited beyond the old deadline and passed after the holder released it.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -1069,6 +1079,7 @@ migration at this baseline.
 | A58 | Complete | Delete the second recursive schema walk and qualify both schema positions and literal data across languages. |
 | A59 | Complete | Iterate the resolved declarations from both language emitters. Compare the public CLI outputs and exercise generated consumers. |
 | A60 | Complete | Regenerate the dependency map from source, enforce cycles and drift, and verify temporary Go, ESM/type and Python cycles. |
+| A61 | Complete | Reproduce cross-worktree lint contention and use the pinned linter’s native lock waiting. |
 
 ## Verification log
 

@@ -2,6 +2,8 @@
 # guards against ignored write, sync and commit failures and dead code; closing a
 # read handle and test cleanup follow the std-error-handling convention.
 version: "2"
+run:
+  allow-serial-runners: true
 linters:
   default: none
   enable:

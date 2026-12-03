@@ -4,8 +4,8 @@ check: check-imports test-go test-js test-python security
 check-imports:
 	python3 scripts/check-imports.py
 tools:
-	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
-	go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+	go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
 security:
 	govulncheck ./...
 test-go:

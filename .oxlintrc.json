@@ -1,0 +1,17 @@
+{
+  // The ceiling is the most branching handwritten function when it was
+  // set; lowering it is welcome, raising it needs a reviewed reason.
+  // Generated matchers grow with their wire model, and a test's branches
+  // are its assertions.
+  "rules": {
+    "eslint/complexity": ["error", { "max": 15 }]
+  },
+  "overrides": [
+    {
+      "files": ["**/*.generated.ts", "**/*.test.ts", "**/*.test.tsx", "**/*.test.mjs"],
+      "rules": {
+        "eslint/complexity": "off"
+      }
+    }
+  ]
+}

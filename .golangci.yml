@@ -8,11 +8,17 @@ linters:
   default: none
   enable:
     - errcheck
+    - gocognit
     - govet
     - ineffassign
     - staticcheck
     - unused
   settings:
+    gocognit:
+      # The most nested handwritten function when the ceiling was set; lowering
+      # it is welcome, raising it needs a reviewed reason. A test's branches are
+      # its assertions, so tests are excluded below.
+      min-complexity: 30
     errcheck:
       # Explicit blank assignments document intentionally ignored errors.
       check-type-assertions: false
@@ -41,6 +47,7 @@ linters:
     rules:
       - linters:
           - errcheck
+          - gocognit
         path: _test\.go
     paths:
       - node_modules

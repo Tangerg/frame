@@ -1,4 +1,5 @@
 {
+  "extends": ["../../../.oxlintrc.json"],
   "overrides": [
     {
       "files": ["execution.ts", "publication.ts", "use.ts"],

@@ -1575,6 +1575,72 @@ candidate. The latter exercised installed Runner cancellation and restart.
 Linux arm64 executed the affected Host and browser tests. Windows amd64
 cross-built all Go packages. Native Windows execution awaits a branch push.
 
+## MCP dispatch, browser exit identity and dependency upgrades
+
+The branch `codex/architecture-entropy-4` starts at `9c176ed`. The review
+followed archive installation, Host admission, the Runner, remote and Wasm
+execution, browser control, SQLite recovery, the Go, Node, React and Python
+consumers, the workbench, the author tools and the release workflows.
+
+| Commit | Decision and evidence |
+| --- | --- |
+| `b98149a` | The Python package declares its wheel backend. The consumer builds the wheel through pip's isolated build and installs it offline. The second build environment and its independent tool list are gone. |
+| `21eb1f7` | Updated the npm manifests and regenerated the cross-platform lock. Clean installation, packed Node and React consumers, and live Chromium author workflows exercised the new tools. |
+| `9c95fbb` | Tools, resources and prompts bind through the same Frame service dispatcher. Standard MCP hosts use `mcp.Tools(mcp.ToolConfig{MaxCatalogPages: 16})`, `mcp.Prompts()` or `mcp.TextResources()` on either transport. The protocol supplies both archive profile names. |
+| `0cc7f7e` | Updated the Go module graph, including the MCP SDK fork, Scope, SQLite and its C runtime. Real stdio, HTTPS, Host admission and SQLite tests also passed with the previous Frame implementation and the new modules. |
+| `ffafd00` | Updated the Go linter, vulnerability scanner and GitHub setup actions. The candidate passed both pinned Go tools and workflow validation. |
+| `379955d` | The original Lifetime's `closeId` identifies evidence, retries, SQLite receipts and acknowledgements. On the baseline, a second Use on the same execution could borrow the first close ID and still be released. The Bridge now reports a conflict and the second Use keeps its protection. |
+| `2e0f62e` | CI runs Node 26 and Python 3.15. Consumer tests also install the actual SDKs at the minimum versions read from their own manifests. |
+| `dc817d9` | `frame.Implement` enforces unary admission for both typed and wire handlers. A streaming capability previously acquired a service with no streaming entry point. The common check also removed two profile-specific checks. |
+
+The Runner still proves child exit. MCP catalog discovery verifies the
+approved tool schemas and read-only hints. The authenticated HTTPS transport
+retains its response and redirect limits. The process wire separately verifies
+stream chunks, and Wasm checks byte capacity before parsing guest input.
+Archive Point metadata describes a particular release. The static driver can
+publish it directly. Browser Points report the metadata from actual setup, and
+Flame's custom process protocol also carries private physical tool mappings.
+These inputs have different producers and consumption times.
+
+Browser control peers echo `closeId` in a durable acknowledgement. Drain
+unacknowledged proofs with their original Runtime before upgrading the Host and
+SDK together. A database created on `9c176ed` was reopened on the candidate.
+Its original Use and execution receipts retained identical bytes and both
+releases remained settled. The Runner's own receipt and SQLite's generic
+evidence key continue to serve execution owners with other identity formats.
+Flame at `fb76f8ed92` needs the old `proofId` echo removed from
+`apps/web/lab/scenarios/compositionTransport.ts`. With the cumulative migration
+applied to a disposable copy, its Web typecheck, package CLI build and compiled
+component release test passed.
+
+On 2026-12-03, the registries reported the current versions for all 15 direct
+npm packages and all 30 requirements in `go.mod` (eight direct). The installed
+npm tree had no update allowed by a parent's declared range. Vite 8.4.1
+requires Rolldown `~1.3.4`, Vitest 5.1.2 pins why-is-node-running to `3.2.1`,
+and PostCSS requires Nano ID `^3.3.20`. The other constrained packages come
+from Rolldown's paired compiler types and binaries, Happy DOM, Vitest's module
+lexer and the Node type declarations. Upstream-only Go requirements reported
+by `go list -m -u all` belong to dependency tests, tools or unused modules.
+Python's runtime validator is jsonschema 4.26.0 and its build backend is
+setuptools 84.2.1. The versions installed in the wheel consumer matched
+PyPI's latest releases, including its transitive dependencies.
+[Vite package metadata](https://registry.npmjs.org/vite/8.4.1) · [Python validator releases](https://pypi.org/project/jsonschema/).
+
+The integrated source at `dc817d9` passed `go generate ./...` with a clean
+tree, `make check`, `make example`, `npm audit`, `go mod verify` and
+`actionlint`. On macOS arm64 the suite covered 34 Go packages, 470 Vitest
+checks and 31 Python tests. `scripts/check-browser-workflows.sh` exercised
+eight document recovery scenarios and both independent author projects in
+Chromium. The packed SDK passed on Node 24.22.1 as well as 26.14.0, and the
+wheel passed on Python 3.12.16 and 3.15.2.
+
+`python3 scripts/go-consumer.test.py`, `python3 scripts/go-consumer.py` and
+`python3 scripts/go-consumer.py --managed-go` passed from the committed
+candidate. Linux arm64 executed the browser settlement, SQLite evidence and
+managed stdio and HTTPS tests. All Go packages and the affected test binaries
+cross-built for Windows amd64. Native Windows results for this branch require a
+remote run.
+
 ## Verification log
 
 - Baseline `go test -race ./...` passed on macOS arm64.

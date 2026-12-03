@@ -189,7 +189,7 @@ func (s *Server) attachableProcess(ref AttemptRef) (*process, error) {
 	if item.Observation.AttemptRef != ref {
 		return nil, ErrFenced
 	}
-	if item.Observation.State == Unknown {
+	if item.uncommitted || item.Observation.State == Unknown {
 		return nil, ErrUnknown
 	}
 	if item.Observation.State == Exited || item.Observation.State == NotCreated {

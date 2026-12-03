@@ -174,8 +174,9 @@ carry explicit `true`; null, missing results and results for another operation
 are refused. Only an observation can accompany a failure response.
 
 A failed journal write does not erase the original Wait observation or a known
-failure before process creation. The Server retains its immutable terminal fact
-and proof identity while withholding that proof from clients. Inspection, close,
+failure before process creation. The original attempt holds the terminal observation and its proof identity.
+Until that record is durable, inspection withholds the proof and the runner
+refuses acknowledgement. Inspection, close,
 replay of the same launch, or a later
 durable fence can commit that original observation after storage recovers.
 Creation remains fenced, but a durable exit can complete its exact handoff without

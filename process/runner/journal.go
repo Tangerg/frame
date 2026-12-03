@@ -5,7 +5,6 @@ import (
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 
@@ -22,6 +21,8 @@ const (
 type storedAttempt struct {
 	Observation   Observation       `json:"observation"`
 	RequestDigest framevalue.Digest `json:"requestDigest"`
+	// Only a durable observation may leave the runner as evidence.
+	uncommitted bool
 }
 
 type journal struct {
@@ -65,29 +66,22 @@ func loadJournal(directory *os.Root, maxAttempts int) (journal, error) {
 }
 
 func (s *Server) persist() error {
-	projection := s.journal
-	if len(s.terminalObservations) != 0 {
-		projection.Attempts = maps.Clone(s.journal.Attempts)
-		for id, observation := range s.terminalObservations {
-			item := projection.Attempts[id]
-			item.Observation = observation
-			if observation.State == NotCreated {
-				// A refusal must remain replayable even when every active slot is
-				// occupied. It uses the same immutable receipt as acknowledged exits.
-				if err := s.storeReceipt(item); err != nil {
-					return err
-				}
-				delete(projection.Attempts, id)
-			} else {
-				projection.Attempts[id] = item
+	projection := journal{Epoch: s.journal.Epoch, Attempts: make(map[string]storedAttempt, len(s.journal.Attempts))}
+	for id, item := range s.journal.Attempts {
+		if item.Observation.State == NotCreated {
+			// A refused launch stays replayable without occupying an active slot.
+			if err := s.storeReceipt(item); err != nil {
+				return err
 			}
+			continue
 		}
+		item.uncommitted = false
+		projection.Attempts[id] = item
 	}
 	if err := storeRecord(s.directory, journalFilename, projection); err != nil {
 		return err
 	}
 	s.journal = projection
-	clear(s.terminalObservations)
 	return nil
 }
 

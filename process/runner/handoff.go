@@ -119,6 +119,9 @@ func (s *Server) AcknowledgeExit(ctx context.Context, receipt ExitReceipt) error
 	if !found {
 		return ErrNotFound
 	}
+	if item.uncommitted {
+		return ErrUnknown
+	}
 	if !receipt.matches(item.Observation) {
 		return ErrConflict
 	}

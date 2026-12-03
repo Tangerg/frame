@@ -88,11 +88,15 @@ func (s *Server) advanceClose() error {
 		<-exited
 	}
 	s.mu.Lock()
-	if len(s.terminalObservations) != 0 {
+	for _, item := range s.journal.Attempts {
+		if !item.uncommitted {
+			continue
+		}
 		if err := s.persist(); err != nil {
 			s.mu.Unlock()
 			return errors.Join(ErrUnknown, closeErr, err)
 		}
+		break
 	}
 	if len(s.processes) != 0 {
 		s.mu.Unlock()

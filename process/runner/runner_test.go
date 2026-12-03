@@ -579,7 +579,7 @@ func TestFailedStartRequiresDurableExitBeforePublishingProof(t *testing.T) {
 	restore := interruptJournal(t, s)
 	s.mu.Lock()
 	o, err := s.failedStart(r.AttemptID, "fixture refused start", errors.New("invalid executable"))
-	original := s.terminalObservations[r.AttemptID].clone()
+	original := s.journal.Attempts[r.AttemptID].Observation.clone()
 	s.mu.Unlock()
 	if !errors.Is(err, ErrUnknown) || o.State != Unknown || o.ProofID != "" {
 		t.Fatalf("failed persist: %+v %v", o, err)

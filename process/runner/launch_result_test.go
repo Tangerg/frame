@@ -61,7 +61,7 @@ func TestCapacityRefusalHasAnOriginalDurableReceiptWithoutAnActiveSlot(t *testin
 	if !ok || original.State != NotCreated || original.AttemptRef != request.AttemptRef || original.ProofID == "" {
 		t.Fatalf("missing original non-creation proof: %+v", response)
 	}
-	if len(server.journal.Attempts) != 1 || len(server.terminalObservations) != 0 {
+	if occupied := server.journal.Attempts["occupied"]; len(server.journal.Attempts) != 1 || occupied.Observation.State != Exited || occupied.uncommitted {
 		t.Fatal("refusal consumed active capacity")
 	}
 	occupied, err := server.Inspect(t.Context(), "occupied")
@@ -113,7 +113,7 @@ func TestCapacityRefusalWithUnavailableReceiptStorageRemainsUnknown(t *testing.T
 	if !errors.Is(err, ErrUnknown) || !errors.Is(err, frame.ErrCapacity) || result.State != Unknown || result.ProofID != "" || result.NotDispatched(request) {
 		t.Fatalf("undurable refusal became release evidence: %+v %v", result, err)
 	}
-	original := server.terminalObservations[request.AttemptID]
+	original := server.journal.Attempts[request.AttemptID].Observation
 	identity, err := server.Identity(t.Context())
 	if original.State != NotCreated || original.ProofID == "" || err != nil || !identity.Fenced {
 		t.Fatal("original refusal owner was lost")
@@ -128,7 +128,7 @@ func TestCapacityRefusalWithUnavailableReceiptStorageRemainsUnknown(t *testing.T
 	if err != nil || settled.State != NotCreated || settled.ProofID != original.ProofID {
 		t.Fatalf("restored storage replaced the original refusal: %+v %v", settled, err)
 	}
-	if len(server.journal.Attempts) != 1 || len(server.terminalObservations) != 0 {
+	if occupied := server.journal.Attempts["occupied"]; len(server.journal.Attempts) != 1 || occupied.Observation.State != Exited || occupied.uncommitted {
 		t.Fatal("restored refusal retained an active slot")
 	}
 }
@@ -208,7 +208,7 @@ func TestDurableNonCreationReceiptSurvivesAnInterruptedJournalProjection(t *test
 	restore := interruptJournal(t, server)
 	server.mu.Lock()
 	result, err := server.failedStart(request.AttemptID, "creation refused", frame.ErrCapacity)
-	original := server.terminalObservations[request.AttemptID]
+	original := server.journal.Attempts[request.AttemptID].Observation
 	server.mu.Unlock()
 	if !errors.Is(err, ErrUnknown) || result.ProofID != "" {
 		t.Fatalf("journal failure exposed receipt: %+v %v", result, err)

@@ -155,20 +155,19 @@ const (
 )
 
 type Server struct {
-	config               Config
-	id                   string
-	directory            *os.Root
-	lock                 *os.File
-	mu                   sync.Mutex
-	journal              journal
-	processes            map[string]*process
-	terminalObservations map[string]Observation
-	listener             *controlListener
-	phase                authorityPhase
-	closeOnce            sync.Once
-	closeRequests        chan chan error
-	closeDone            chan struct{}
-	closeErr             error
+	config        Config
+	id            string
+	directory     *os.Root
+	lock          *os.File
+	mu            sync.Mutex
+	journal       journal
+	processes     map[string]*process
+	listener      *controlListener
+	phase         authorityPhase
+	closeOnce     sync.Once
+	closeRequests chan chan error
+	closeDone     chan struct{}
+	closeErr      error
 }
 
 func Open(config Config) (_ *Server, err error) {
@@ -200,7 +199,7 @@ func Open(config Config) (_ *Server, err error) {
 	}
 	server := &Server{
 		config: config, id: rand.Text(), directory: directory, lock: lock, journal: journal,
-		processes: make(map[string]*process), terminalObservations: make(map[string]Observation),
+		processes: make(map[string]*process),
 	}
 	if err := server.restoreReceipts(); err != nil {
 		return nil, fmt.Errorf("runner: restore original receipts: %w", err)
@@ -443,15 +442,18 @@ func (s *Server) Inspect(_ context.Context, id string) (Observation, error) {
 }
 
 func (s *Server) inspect(id string) (Observation, error) {
-	if _, pending := s.terminalObservations[id]; pending {
-		return s.commitTerminal(id)
-	}
 	item, exists, err := s.lookupAttempt(id)
 	if err != nil {
 		return Observation{}, err
 	}
 	if !exists {
 		return Observation{}, ErrNotFound
+	}
+	if item.uncommitted {
+		if err := s.persist(); err != nil {
+			s.requireNewEpoch()
+			return Observation{AttemptRef: item.Observation.AttemptRef, State: Unknown, Reason: "terminal observation is not durable"}, errors.Join(ErrUnknown, err)
+		}
 	}
 	return item.Observation.clone(), nil
 }
@@ -541,7 +543,7 @@ func (s *Server) wait(id string, live *process, path string) {
 			item.Observation.Reason += ": " + err.Error()
 		}
 	}
-	_, _ = s.publishTerminal(id, item.Observation)
+	_, _ = s.publishTerminal(item.Observation)
 	if exited && live.stdout != nil {
 		_ = live.stdout.Close()
 		live.stdout = nil
@@ -558,31 +560,19 @@ func (s *Server) failedStart(id, reason string, cause error) (LaunchResult, erro
 	item.Observation.State = NotCreated
 	item.Observation.ProofID = rand.Text()
 	item.Observation.Reason = reason
-	observed, err := s.publishTerminal(id, item.Observation)
+	observed, err := s.publishTerminal(item.Observation)
 	return LaunchResult{Observation: observed}, errors.Join(cause, err)
 }
 
-func (s *Server) publishTerminal(id string, observation Observation) (Observation, error) {
-	state := s.journal.Attempts[id].Observation.State
-	if _, pending := s.terminalObservations[id]; pending || state == Exited || state == NotCreated {
+func (s *Server) publishTerminal(observation Observation) (Observation, error) {
+	item := s.journal.Attempts[observation.AttemptID]
+	if item.Observation.AttemptRef != observation.AttemptRef || (item.Observation.State != Starting && item.Observation.State != Running) {
 		return Observation{}, ErrConflict
 	}
-	// Persistence may delay publication, but cannot replace the original Wait's
-	// observation or mint another proof for it.
-	s.terminalObservations[id] = observation
-	return s.commitTerminal(id)
-}
-
-func (s *Server) commitTerminal(id string) (Observation, error) {
-	observation := s.terminalObservations[id]
-	if err := s.persist(); err != nil {
-		s.requireNewEpoch()
-		return Observation{
-			AttemptID: observation.AttemptID, Epoch: observation.Epoch, RunnerID: observation.RunnerID,
-			State: Unknown, Reason: "terminal observation is not durable",
-		}, errors.Join(ErrUnknown, err)
-	}
-	return observation.clone(), nil
+	item.Observation = observation
+	item.uncommitted = true
+	s.journal.Attempts[observation.AttemptID] = item
+	return s.inspect(observation.AttemptID)
 }
 
 // Directory handles keep persistence and cleanup on the original inode even

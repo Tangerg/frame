@@ -106,10 +106,17 @@ func TestWaitEvidenceSurvivesJournalFailureAndCompletesHandoff(t *testing.T) {
 		t.Fatal("original Wait has not observed exit")
 	}
 	server.mu.Lock()
-	original := server.terminalObservations[request.AttemptID].clone()
+	original := server.journal.Attempts[request.AttemptID].Observation.clone()
 	server.mu.Unlock()
 	if original.State != Exited || original.ProofID == "" || original.ExitCode == nil {
 		t.Fatalf("original Wait fact was lost: %+v", original)
+	}
+	uncommitted, err := original.ExitReceipt()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.AcknowledgeExit(ctx, uncommitted); !errors.Is(err, ErrUnknown) {
+		t.Fatalf("acknowledgement released an uncommitted exit: %v", err)
 	}
 	if observed, err := client.Inspect(ctx, request.AttemptID); !errors.Is(err, ErrUnknown) || observed.ProofID != "" || observed.ExitCode != nil {
 		t.Fatalf("inspection exposed uncommitted evidence: %+v %v", observed, err)
@@ -165,7 +172,7 @@ func TestCloseRetainsAuthorityUntilOriginalWaitIsDurable(t *testing.T) {
 		t.Fatal("uncommitted Wait abandoned its original authority")
 	}
 	server.mu.Lock()
-	original := server.terminalObservations[request.AttemptID].clone()
+	original := server.journal.Attempts[request.AttemptID].Observation.clone()
 	server.mu.Unlock()
 	if original.State != Exited || original.ProofID == "" {
 		t.Fatalf("shutdown lost original Wait: %+v", original)
@@ -201,7 +208,7 @@ func TestReservationFailureRetainsOriginalNonCreationEvidence(t *testing.T) {
 		t.Fatalf("uncommitted non-creation exposed proof: %+v %v", initial, err)
 	}
 	server.mu.Lock()
-	original := server.terminalObservations[request.AttemptID].clone()
+	original := server.journal.Attempts[request.AttemptID].Observation.clone()
 	live := len(server.processes)
 	server.mu.Unlock()
 	if original.State != NotCreated || original.ProofID == "" || original.ExitCode != nil || live != 0 {

@@ -31,27 +31,6 @@ type (
 	}
 )
 
-// rawEnvelope keeps every member as sent: a nil member was absent, while an
-// explicit null is present.
-type rawEnvelope struct {
-	ID     jsontext.Value `json:"id"`
-	Method jsontext.Value `json:"method"`
-	Params jsontext.Value `json:"params"`
-	Result jsontext.Value `json:"result"`
-	Error  jsontext.Value `json:"error"`
-}
-
-func (r rawEnvelope) present() []string {
-	var names []string
-	value := reflect.ValueOf(r)
-	for _, field := range framevalue.Fields(reflect.TypeFor[rawEnvelope]()) {
-		if !value.FieldByName(field.GoName).IsNil() {
-			names = append(names, field.Name)
-		}
-	}
-	return names
-}
-
 // wireMessages associates each portable message name with its actual codec.
 type wireMessages struct {
 	Request     requestMessage        `json:"request"`

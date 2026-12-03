@@ -195,6 +195,9 @@ func TestProtocolDiscriminatorsCannotBeForgedWithNull(t *testing.T) {
 		`{"method":"cancel","id":null,"params":{"id":"1"}}`,
 		`{"id":"1","method":"hello","params":null}`,
 		`{"id":"1","result":true,"result":false}`,
+		`{"id":"1","result":true,"protocol":{}}`,
+		`{"id":"1","result":true}{}`,
+		`{"id":"1","result":true`,
 	} {
 		if _, err := parseEnvelope([]byte(data)); err == nil {
 			t.Errorf("admitted %s", data)

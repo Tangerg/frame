@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -218,10 +219,8 @@ type incoming interface {
 
 type (
 	incomingRequest struct {
-		id     string
+		requestMessage
 		number uint64
-		method string
-		params jsontext.Value
 	}
 	incomingCancel struct{ target string }
 	incomingReply  struct {
@@ -230,87 +229,86 @@ type (
 	}
 )
 
-// parseEnvelope identifies a message by exactly the members it carries; a
-// member sent as null is present, which decoding into a variant would hide.
+// A member sent as null is present. Inspect names without copying payloads or
+// allocating a field per unknown input key. The selected codec consumes the full frame.
 func parseEnvelope(raw []byte) (incoming, error) {
-	var fields rawEnvelope
-	if err := json.Unmarshal(raw, &fields, json.RejectUnknownMembers(true)); err != nil {
-		return nil, err
-	}
-	present := fields.present()
 	shapes := currentWire().Shapes
+	decoder := jsontext.NewDecoder(bytes.NewReader(raw))
+	start, err := decoder.ReadToken()
+	if err != nil || start.Kind() != '{' {
+		return nil, errInvalidEnvelope
+	}
+	var names []string
+	for decoder.PeekKind() == '"' {
+		key, err := decoder.ReadToken()
+		if err != nil {
+			return nil, err
+		}
+		name := key.String()
+		if !publishedMember(name) {
+			return nil, errInvalidEnvelope
+		}
+		names = append(names, name)
+		if err := decoder.SkipValue(); err != nil {
+			return nil, err
+		}
+	}
 	switch {
-	case shapes["request"].Admits(present):
-		return fields.request()
-	case shapes["cancel"].Admits(present):
-		return fields.cancellation()
-	case shapes["result"].Admits(present):
-		id, number, err := fields.identity()
-		return incomingReply{number: number, answer: resultMessage{ID: id, Result: fields.Result}}, err
-	case shapes["failure"].Admits(present):
-		return fields.failure()
+	case shapes["request"].Admits(names):
+		var msg requestMessage
+		if err := json.Unmarshal(raw, &msg); err != nil {
+			return nil, err
+		}
+		number, ok := requestNumber(msg.ID)
+		if !ok || msg.Method == "" || msg.Method == wire.Methods.Cancel || msg.Params.Kind() != '{' {
+			return nil, errInvalidEnvelope
+		}
+		return incomingRequest{requestMessage: msg, number: number}, nil
+	case shapes["cancel"].Admits(names):
+		var msg cancelMessage
+		if err := json.Unmarshal(raw, &msg); err != nil {
+			return nil, err
+		}
+		var target cancelParams
+		if msg.Method != wire.Methods.Cancel || decodeRequest(msg.Params, &target) != nil {
+			return nil, errInvalidEnvelope
+		}
+		if _, ok := requestNumber(target.ID); !ok {
+			return nil, errInvalidEnvelope
+		}
+		return incomingCancel{target: target.ID}, nil
+	case shapes["result"].Admits(names):
+		var msg resultMessage
+		if err := json.Unmarshal(raw, &msg); err != nil {
+			return nil, err
+		}
+		number, ok := requestNumber(msg.ID)
+		if !ok {
+			return nil, errInvalidEnvelope
+		}
+		return incomingReply{number: number, answer: msg}, nil
+	case shapes["failure"].Admits(names):
+		var msg failureMessage
+		if err := framevalue.DecodeValue(raw, &msg, "failure"); err != nil {
+			return nil, err
+		}
+		number, ok := requestNumber(msg.ID)
+		if !ok || !msg.Error.valid() {
+			return nil, errInvalidEnvelope
+		}
+		return incomingReply{number: number, answer: msg}, nil
 	default:
 		return nil, errInvalidEnvelope
 	}
 }
 
-func (r rawEnvelope) method() (string, error) {
-	var method string
-	if r.Method.Kind() != '"' || json.Unmarshal(r.Method, &method) != nil || method == "" || r.Params.Kind() != '{' {
-		return "", errInvalidEnvelope
+func publishedMember(name string) bool {
+	for _, shape := range currentWire().Shapes {
+		if slices.Contains(shape.Required, name) || slices.Contains(shape.Optional, name) {
+			return true
+		}
 	}
-	return method, nil
-}
-
-func (r rawEnvelope) request() (incoming, error) {
-	method, err := r.method()
-	if err != nil || method == wire.Methods.Cancel {
-		return nil, errInvalidEnvelope
-	}
-	id, number, err := r.identity()
-	if err != nil {
-		return nil, err
-	}
-	return incomingRequest{id: id, number: number, method: method, params: r.Params}, nil
-}
-
-func (r rawEnvelope) cancellation() (incoming, error) {
-	method, err := r.method()
-	if err != nil || method != wire.Methods.Cancel {
-		return nil, errInvalidEnvelope
-	}
-	var target cancelParams
-	if decodeRequest(r.Params, &target) != nil {
-		return nil, errors.New("process: invalid cancellation")
-	}
-	if _, ok := requestNumber(target.ID); !ok {
-		return nil, errors.New("process: invalid cancellation identity")
-	}
-	return incomingCancel{target: target.ID}, nil
-}
-
-func (r rawEnvelope) failure() (incoming, error) {
-	id, number, err := r.identity()
-	if err != nil {
-		return nil, err
-	}
-	var problem Problem
-	if r.Error.Kind() != '{' || framevalue.DecodeValue(r.Error, &problem, "error") != nil || !problem.valid() {
-		return nil, errInvalidEnvelope
-	}
-	return incomingReply{number: number, answer: failureMessage{ID: id, Error: problem}}, nil
-}
-
-func (r rawEnvelope) identity() (string, uint64, error) {
-	var id string
-	if r.ID.Kind() != '"' || json.Unmarshal(r.ID, &id) != nil {
-		return "", 0, errInvalidEnvelope
-	}
-	number, ok := requestNumber(id)
-	if !ok {
-		return "", 0, errInvalidEnvelope
-	}
-	return id, number, nil
+	return false
 }
 
 func requestNumber(id string) (uint64, bool) {
@@ -355,10 +353,10 @@ func (r incomingRequest) deliverTo(p *peer) error {
 	}
 	p.lastIn = r.number
 	if len(p.running) >= wire.MaxInFlight {
-		return p.sendLocked(failureMessage{ID: r.id, Error: Problem{wire.Errors.Capacity, "too many active calls"}})
+		return p.sendLocked(failureMessage{ID: r.ID, Error: Problem{wire.Errors.Capacity, "too many active calls"}})
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
-	p.running[r.id] = cancel
+	p.running[r.ID] = cancel
 	p.workers.Add(1)
 	go p.respond(ctx, cancel, r)
 	return nil
@@ -367,25 +365,25 @@ func (r incomingRequest) deliverTo(p *peer) error {
 func (p *peer) respond(ctx context.Context, cancel context.CancelFunc, request incomingRequest) {
 	defer p.workers.Done()
 	defer cancel()
-	var reply any = failureMessage{ID: request.id, Error: unknownProblem()}
+	var reply any = failureMessage{ID: request.ID, Error: unknownProblem()}
 	// A handler panic still answers the original request with an unknown
 	// outcome, so its call slot is released.
 	defer func() {
 		_ = recover()
 		p.mu.Lock()
-		delete(p.running, request.id)
+		delete(p.running, request.ID)
 		sendErr := p.sendLocked(reply)
 		p.mu.Unlock()
 		if sendErr != nil {
 			p.end(sendErr)
 		}
 	}()
-	result, err := p.handle(ctx, request.method, request.params)
+	result, err := p.handle(ctx, request.Method, request.Params)
 	if err != nil {
-		reply = failureMessage{ID: request.id, Error: responseProblem(err)}
+		reply = failureMessage{ID: request.ID, Error: responseProblem(err)}
 		return
 	}
-	reply = resultMessage{ID: request.id, Result: result}
+	reply = resultMessage{ID: request.ID, Result: result}
 }
 
 func unknownProblem() Problem {

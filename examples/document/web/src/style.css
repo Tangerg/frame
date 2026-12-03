@@ -1,9 +1,23 @@
 :root {
+  --ink: #263c39;
+  --canvas: #f4f6f2;
+  --surface: #fff;
+  --panel: #f9faf6;
+  --band: #e7eee4;
+  --line: #d4dbcf;
+  --field-line: #c9d2c6;
+  --quiet-line: #a7b9ac;
+  --accent: #1d5b44;
+  --on-accent: #fff;
+  --eyebrow: #477c67;
+  --muted: #61776b;
+  --faint: #849187;
+  --danger: #9b3333;
   font:
     16px/1.55 system-ui,
     sans-serif;
-  color: #263c39;
-  background: #f4f6f2;
+  color: var(--ink);
+  background: var(--canvas);
 }
 * {
   box-sizing: border-box;
@@ -31,7 +45,7 @@ h1 {
   letter-spacing: 0.18em;
   font-size: 0.72rem;
   font-weight: 700;
-  color: #477c67;
+  color: var(--eyebrow);
 }
 h2 {
   margin: 0 0 1rem;
@@ -42,7 +56,7 @@ h3 {
   text-transform: uppercase;
   letter-spacing: 0.09em;
   margin: 2rem 0 0.7rem;
-  color: #61776b;
+  color: var(--muted);
 }
 label {
   display: grid;
@@ -53,18 +67,18 @@ label {
 input,
 select {
   width: 100%;
-  border: 1px solid #c9d2c6;
+  border: 1px solid var(--field-line);
   border-radius: 0.35rem;
   padding: 0.7rem 0.8rem;
   font: inherit;
-  background: #fff;
+  background: var(--surface);
   color: inherit;
 }
 button {
   min-block-size: 40px;
-  border: 1px solid #1d5b44;
-  background: #1d5b44;
-  color: #fff;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
   padding: 0.7rem 1rem;
   border-radius: 0.35rem;
   cursor: pointer;
@@ -79,8 +93,8 @@ button:disabled {
 }
 .secondary {
   background: transparent;
-  color: #1d5b44;
-  border-color: #a7b9ac;
+  color: var(--accent);
+  border-color: var(--quiet-line);
 }
 .connection {
   display: flex;
@@ -88,7 +102,7 @@ button:disabled {
   flex-wrap: wrap;
   align-items: end;
   padding: 1.2rem;
-  background: #e7eee4;
+  background: var(--band);
   border-radius: 0.5rem;
 }
 .connection label {
@@ -99,7 +113,7 @@ button:disabled {
   flex-basis: 100%;
   font-size: 0.8rem;
   margin: 0;
-  color: #61776b;
+  color: var(--muted);
 }
 .task-controls {
   display: grid;
@@ -116,9 +130,9 @@ button:disabled {
 .converter-update {
   margin-bottom: 1rem;
   padding: 0.75rem 1rem;
-  border: 1px solid #d4dbcf;
+  border: 1px solid var(--line);
   border-radius: 0.5rem;
-  background: #f9faf6;
+  background: var(--panel);
   overflow-wrap: anywhere;
 }
 .converter-update summary {
@@ -142,18 +156,18 @@ button:disabled {
 .workspace {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(250px, 1fr);
-  border: 1px solid #d4dbcf;
+  border: 1px solid var(--line);
   border-radius: 0.6rem;
   overflow: hidden;
-  background: #fff;
+  background: var(--surface);
 }
 .preview-panel,
 aside {
   padding: 1.5rem;
 }
 aside {
-  border-left: 1px solid #d4dbcf;
-  background: #f9faf6;
+  border-left: 1px solid var(--line);
+  background: var(--panel);
 }
 #preview {
   min-height: 380px;
@@ -165,7 +179,7 @@ aside {
 }
 .placeholder {
   padding: 4rem 1rem;
-  color: #849187;
+  color: var(--faint);
   text-align: center;
 }
 pre {
@@ -176,7 +190,7 @@ pre {
   overflow-wrap: anywhere;
 }
 #error {
-  color: #9b3333;
+  color: var(--danger);
   min-height: 2rem;
 }
 #diagnostics {
@@ -192,7 +206,7 @@ pre {
   }
   aside {
     border-left: 0;
-    border-top: 1px solid #d4dbcf;
+    border-top: 1px solid var(--line);
   }
   .task-controls {
     grid-template-columns: 1fr;

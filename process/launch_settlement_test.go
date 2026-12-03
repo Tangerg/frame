@@ -272,7 +272,7 @@ func TestCapacityRefusalSettlesTheOriginalAttemptInTheCurrentEpoch(t *testing.T)
 		t.Fatal(err)
 	}
 	program := e.source.program
-	occupied := runner.LaunchRequest{AttemptRef: runner.AttemptRef{AttemptID: "occupied", Epoch: identity.Epoch, RunnerID: identity.ID}, Command: program.Command, ExecutableDigest: program.ExecutableDigest, Args: program.Args, Configuration: value.Hash(nil)}
+	occupied := runner.LaunchRequest{AttemptRef: runner.AttemptRef{AttemptID: "occupied", Epoch: identity.Epoch, RunnerID: identity.ID}, CommandSpec: program.CommandSpec, Configuration: value.Hash(nil)}
 	if _, err := e.runner.Server.Launch(t.Context(), occupied); err != nil {
 		t.Fatal(err)
 	}

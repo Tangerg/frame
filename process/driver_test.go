@@ -362,3 +362,36 @@ func TestDisableDuringRealProcessSetupCannotPublishOrActivate(t *testing.T) {
 		t.Fatalf("late preparation lost protection: %+v %v", attempts, err)
 	}
 }
+
+type sourceCaptureProtocol struct {
+	cleanupProtocol
+	reuse    func()
+	metadata process.ExportMetadata
+}
+
+func (p *sourceCaptureProtocol) Prepare(setup framehost.Setup, metadata process.ExportMetadata, maximum int) (process.Connection, error) {
+	p.reuse()
+	p.metadata = metadata
+	return p.cleanupProtocol.Prepare(setup, metadata, maximum)
+}
+
+func TestProcessCapturesSelectionBeforeCallingAnotherOwner(t *testing.T) {
+	protocol := &sourceCaptureProtocol{cleanupProtocol: cleanupProtocol{connection: &cleanupConnection{}}}
+	e := newConfiguredEnvironment(t, false, protocol, nil)
+	original, err := value.EncodeJSON("original metadata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.source.program.Metadata = process.ExportMetadata{"selection": original}
+	protocol.reuse = func() {
+		e.source.program.Args[0] = "reused\x00argument"
+		e.source.program.Env[0] = "reused\x00environment"
+		delete(e.source.program.Metadata, "selection")
+	}
+	if _, err := e.host.Activate(e.ctx, e.ref); err != nil {
+		t.Errorf("source reuse changed the selected command: %v", err)
+	}
+	if protocol.metadata["selection"] != original {
+		t.Error("source reuse changed the selected metadata")
+	}
+}

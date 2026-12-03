@@ -4,6 +4,7 @@ import (
 	json "encoding/json/v2"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -11,13 +12,25 @@ import (
 	framevalue "github.com/Tangerg/frame/value"
 )
 
+// CommandSpec is the exact program and environment supplied to the OS.
+type CommandSpec struct {
+	Command          string            `json:"command"`
+	ExecutableDigest framevalue.Digest `json:"executableDigest"`
+	Args             []string          `json:"args,omitempty"`
+	Env              []string          `json:"env"`
+	Directory        string            `json:"directory,omitempty"`
+}
+
+// Clone captures the source-owned argument and environment buffers.
+func (command CommandSpec) Clone() CommandSpec {
+	command.Args = slices.Clone(command.Args)
+	command.Env = slices.Clone(command.Env)
+	return command
+}
+
 type LaunchRequest struct {
 	AttemptRef
-	Command            string            `json:"command"`
-	ExecutableDigest   framevalue.Digest `json:"executableDigest"`
-	Args               []string          `json:"args,omitempty"`
-	Env                []string          `json:"env"`
-	Directory          string            `json:"directory,omitempty"`
+	CommandSpec
 	Configuration      framevalue.Digest `json:"configuration"`
 	CredentialRevision string            `json:"credentialRevision,omitempty"`
 }
@@ -34,22 +47,21 @@ func (result LaunchResult) NotDispatched(request LaunchRequest) bool {
 	if result.Observation != (Observation{}) || result.undispatchedRequest == nil {
 		return false
 	}
-	digest, err := request.invocationDigest()
+	digest, err := request.digest()
 	return err == nil && digest == *result.undispatchedRequest
 }
 
 // notDispatched is this invocation's own proof that request never left it.
 func (request LaunchRequest) notDispatched() LaunchResult {
-	digest, err := request.invocationDigest()
+	digest, err := request.digest()
 	if err != nil {
 		return LaunchResult{}
 	}
 	return LaunchResult{undispatchedRequest: &digest}
 }
 
-// invocationDigest binds a nondispatch result to this exact in-memory request,
-// including its environment. It is never persisted; durableIdentity is.
-func (request LaunchRequest) invocationDigest() (framevalue.Digest, error) {
+// digest binds a nondispatch result to all arguments, including the environment.
+func (request LaunchRequest) digest() (framevalue.Digest, error) {
 	data, err := json.Marshal(request)
 	if err != nil {
 		return framevalue.Digest{}, err
@@ -97,9 +109,5 @@ func validProgramText(text string) bool {
 // original injected environment is checked directly on replay.
 func (request LaunchRequest) durableIdentity() (framevalue.Digest, error) {
 	request.Env = nil
-	data, err := json.Marshal(request)
-	if err != nil {
-		return framevalue.Digest{}, err
-	}
-	return framevalue.Hash(data), nil
+	return request.digest()
 }

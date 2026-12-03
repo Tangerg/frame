@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -21,11 +22,7 @@ import (
 // Program is an immutable distribution projection. Secret material belongs in
 // Env, never Args or Configuration; CredentialRevision is an opaque revision.
 type Program struct {
-	Command            string
-	ExecutableDigest   framevalue.Digest
-	Args               []string
-	Env                []string
-	Directory          string
+	runner.CommandSpec
 	CredentialRevision string
 	Metadata           ExportMetadata
 	// ReleaseContent transfers an acquired immutable-content lease to the instance.
@@ -141,10 +138,8 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 	}
 	attempt := sqlite.NewAttempt(setup, realm)
 	request := runner.LaunchRequest{
-		AttemptRef: runnerAttempt(attempt), Command: program.Command,
-		ExecutableDigest: program.ExecutableDigest, Args: slices.Clone(program.Args), Env: slices.Clone(program.Env),
-		Directory: program.Directory, Configuration: setup.Binding().Configuration,
-		CredentialRevision: program.CredentialRevision,
+		AttemptRef: runnerAttempt(attempt), CommandSpec: program.CommandSpec,
+		Configuration: setup.Binding().Configuration, CredentialRevision: program.CredentialRevision,
 	}
 	if err := request.Validate(); err != nil {
 		return nil, err
@@ -198,6 +193,10 @@ func (d *Driver) program(ctx context.Context, setup framehost.Setup) (Program, f
 		return Program{}, frame.ResourceHandle{}, err
 	}
 	program, err = d.config.Source.Program(ctx, setup.Binding())
+	if err == nil {
+		program.CommandSpec = program.CommandSpec.Clone()
+		program.Metadata = maps.Clone(program.Metadata)
+	}
 	if program.ReleaseContent == nil {
 		return program, frame.ResourceHandle{}, errors.Join(err, content.ConfirmReleased(nil))
 	}

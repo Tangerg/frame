@@ -152,8 +152,8 @@ class Schema:
                     if keywords[key].get("value") == "size":
                         node.schema[key] = int(value)
 
-        self._validator = _engine(keywords, patterns)(document)
-        self._document, self._targets, self._patterns = document, targets, patterns
+        self._validator = _FrameValidator(document)
+        self._targets, self._patterns = targets, patterns
 
     def admit(self, value: object) -> object:
         captured = capture_json(value)
@@ -162,7 +162,7 @@ class Schema:
             raise ValueError("schema equality work exceeds profile limit")
         if self._work[size.depth] * (size.nodes + size.keys) > LIMITS["maxValidationWork"]:
             raise ValueError("schema validation work exceeds profile limit")
-        if not _matches(self._validator, self._document, captured, self._targets, self._patterns):
+        if not _matches(self._validator, captured, self._targets, self._patterns):
             raise SchemaMismatch("value does not satisfy its schema")
         return captured
 
@@ -206,15 +206,11 @@ _TYPES = Draft202012Validator.TYPE_CHECKER.redefine_many({
 })
 
 
-def _engine(keywords, patterns):
-    def pattern(_validator, source, instance, _schema):
-        if type(instance) is str and patterns[source].search(instance) is None:
-            yield from _mismatch()
-
-    hooks = {"enum": _enum, "const": _constant, "uniqueItems": _unique, "pattern": pattern, "format": _string_format}
+def _validator_type():
+    hooks = {"enum": _enum, "const": _constant, "uniqueItems": _unique, "format": _string_format}
     hooks.update((keyword, _numeric(holds)) for keyword, holds in _NUMERIC_BOUNDS.items())
     engine = validators.extend(Draft202012Validator, hooks, type_checker=_TYPES)
-    for key, declaration in keywords.items():
+    for key, declaration in CONTRACT["schema"]["keywords"].items():
         # Draft202012's if validator evaluates its then/else siblings.
         if not declaration.get("annotation") and key not in engine.VALIDATORS and key not in ("then", "else"):
             raise ValueError("unsupported schema profile assertion: " + key)
@@ -223,7 +219,10 @@ def _engine(keywords, patterns):
     return engine
 
 
-def _matches(validator, document, value, targets, patterns) -> bool:
+_FrameValidator = _validator_type()
+
+
+def _matches(validator, value, targets, patterns) -> bool:
     """Trampoline the admitted graph without borrowing Python's call-stack limit.
 
     The standard engine owns leaf assertions. Profile-approved applicators yield
@@ -260,6 +259,9 @@ def _matches(validator, document, value, targets, patterns) -> bool:
                     return False
             elif key in ("then", "else"):
                 continue
+            elif key == "pattern":
+                if type(instance) is str and patterns[constraint].search(instance) is None:
+                    return False
             elif key == "properties" and type(instance) is dict:
                 for name, child in constraint.items():
                     if name in instance and not (yield (child, instance[name])):
@@ -296,7 +298,7 @@ def _matches(validator, document, value, targets, patterns) -> bool:
                     return False
         return True
 
-    stack, result = [evaluate(document, value)], None
+    stack, result = [evaluate(validator.schema, value)], None
     while stack:
         try:
             schema, instance = stack[-1].send(result)

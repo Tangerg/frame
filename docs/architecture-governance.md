@@ -16,6 +16,7 @@ The seventh round starts at `1e98eee`.
 The eighth round starts at `a66d701`.
 The ninth round starts at `82c63e7`.
 The tenth round starts at `699876a`.
+The eleventh round starts at `7947b46`.
 
 ## Module dependencies
 
@@ -841,6 +842,14 @@ The linters and their concurrency within each run keep their original settings.
 A private temporary lock reproduced the old refusal. The configured command
 waited beyond the old deadline and passed after the holder released it.
 
+### A62. Build the Python validator class once for the portable dialect
+
+Every Python schema used to extend the same Draft 2020-12 class and check the
+same generated keyword table. Only its compiled patterns and reference targets
+belong to the individual schema. The SDK now creates the class at module load.
+Each instance owns its document and evaluates patterns from its own graph.
+Two simultaneously admitted schemas exercise separate property and value patterns.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -1108,6 +1117,7 @@ owners or are projections of a shared source. The review closed A56–A61.
 | A59 | Complete | Iterate the resolved declarations from both language emitters. Compare the public CLI outputs and exercise generated consumers. |
 | A60 | Complete | Regenerate the dependency map from source, enforce cycles and drift, and verify temporary Go, ESM/type and Python cycles. |
 | A61 | Complete | Reproduce cross-worktree lint contention and use the pinned linter’s native lock waiting. |
+| A62 | Complete | Remove per-schema validator-class construction and check independent patterns against the shared corpus. |
 
 ## Verification log
 

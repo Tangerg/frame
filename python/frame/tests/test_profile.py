@@ -50,6 +50,16 @@ class SharedProfileTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             stringify_json(0.1)
 
+    def test_independent_schemas_keep_their_own_compiled_patterns(self):
+        first = Schema({"patternProperties": {"^left$": {"pattern": "^one$"}}, "additionalProperties": False})
+        second = Schema({"patternProperties": {"^right$": {"pattern": "^two$"}}, "additionalProperties": False})
+        for schema, key, value, other in ((first, "left", "one", "two"), (second, "right", "two", "one")):
+            self.assertEqual(schema.admit({key: value}), {key: value})
+            with self.assertRaises(SchemaMismatch):
+                schema.admit({key: other})
+            with self.assertRaises(SchemaMismatch):
+                schema.admit({"absent": value})
+
     def test_strict_documents_and_budget_before_recursion(self):
         for invalid in ('{"a":1,"a":2}', '{"a":1,"\\u0061":2}', 'NaN', 'Infinity',
                         '1 2', '"\\ud800"', '"\\udfff"', '1e4097', '[' * 65 + '0' + ']' * 65):

@@ -2,7 +2,7 @@ import { sameContract, type Acquired } from "@frame/sdk";
 import { compareJSONNumbers } from "@frame/sdk/json";
 import { select, type Use } from "@frame/sdk/browser";
 import type { AcquireRequest, Snapshot } from "@frame/sdk/protocol";
-import type { Query } from "./author/query-task";
+import type { Query } from "@frame/sdk/browser/author";
 import {
   decodeWireValue,
   type Converted,

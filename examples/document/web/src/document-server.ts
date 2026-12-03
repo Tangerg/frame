@@ -1,11 +1,9 @@
 import { FrameError, Lifetime } from "@frame/sdk";
 import { HTTPControl, readResponseBytes } from "@frame/sdk/browser";
-import { parseJSON, projectNumber, stringifyJSON } from "@frame/sdk/json";
+import { parseJSON, projectNumber } from "@frame/sdk/json";
 import {
-  decodeHTTPOutput,
   decodeWireValue,
-  httpOperations,
-  httpRequestPath,
+  httpRequest,
   type HTTPInputs,
   type HTTPOutputs,
   type Credentials,
@@ -40,21 +38,20 @@ export class DocumentServer {
     input: NoInfer<HTTPInputs[K]>,
     wait?: AbortSignal,
   ): Promise<HTTPOutputs[K]> {
-    const path = httpRequestPath(operation, input);
-    const contract = httpOperations[operation];
+    const contract = httpRequest(operation, input);
     return this.#transport.run(async (signal) => {
       const failureCode =
         contract.method === "GET" ? "unavailable" : "outcome_unknown";
       let response: Response;
       let value: unknown;
       try {
-        response = await this.#fetch(path, {
+        response = await this.#fetch(contract.path, {
           method: contract.method,
           signal: wait ? AbortSignal.any([signal, wait]) : signal,
           headers: {
             "Content-Type": "application/json",
           },
-          ...(contract.method === "POST" ? { body: stringifyJSON(input) } : {}),
+          body: contract.body,
         });
         const text = new TextDecoder("utf-8", { fatal: true }).decode(
           await readResponseBytes(response, maximumApplicationResponseBytes),
@@ -84,7 +81,7 @@ export class DocumentServer {
       try {
         if (response.status !== contract.status)
           throw new TypeError("application response status is invalid");
-        return decodeHTTPOutput(operation, value);
+        return contract.decode(value);
       } catch (cause) {
         throw new FrameError(failureCode, "application response is invalid", {
           cause,

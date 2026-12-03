@@ -188,11 +188,11 @@ test(
       );
 
       after = events.length;
-      const clientPath = join(author, "src", "author", "connection.ts");
+      const clientPath = join(author, "src", "client.ts");
       const client = await readFile(clientPath, "utf8");
       const adjusted = client.replace(
-        "the author project declares only same-Realm native imports",
-        "the author example handles only same-Realm native imports",
+        "sample document returned HTTP",
+        "sample document request returned HTTP",
       );
       assert.notEqual(adjusted, client);
       await save(clientPath, adjusted);

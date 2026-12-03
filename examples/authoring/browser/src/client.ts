@@ -1,3 +1,4 @@
+import * as protocol from "./contracts.generated";
 import { readResponseBytes } from "@frame/sdk/browser";
 import type {
   Bootstrap,
@@ -10,7 +11,7 @@ import {
   sha256,
   validatorUnit,
 } from "./contracts";
-import { connectAuthor } from "./author/connection";
+import { connectAuthor } from "@frame/sdk/browser/author";
 import { documentConversion } from "./conversion";
 
 export { converters, validators, sha256 } from "./contracts";
@@ -61,9 +62,9 @@ export function connect(
   bootstrap: Bootstrap,
   report?: (error: unknown) => unknown,
 ) {
-  const client = connectAuthor(bootstrap, report);
+  const client = connectAuthor(bootstrap, protocol, report);
   return Object.assign(client, {
-    activity: () => client.request("activity", undefined),
+    activity: () => client.request(protocol.httpRequest("activity", undefined)),
     createConversion(reference: DocumentRef) {
       return client.query(converterUnit, documentConversion(reference));
     },

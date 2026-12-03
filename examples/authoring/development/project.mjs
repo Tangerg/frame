@@ -10,14 +10,7 @@ const toolchain = new URL("../../../package.json", import.meta.url);
 export async function writeProject(source, destination) {
   await mkdir(destination);
   const src = join(destination, "src");
-  const input = resolve(source);
-  await cp(input, src, {
-    recursive: true,
-    filter: (path) => path !== join(input, "author"),
-  });
-  await cp(join(tools, "src", "author"), join(src, "author"), {
-    recursive: true,
-  });
+  await cp(resolve(source), src, { recursive: true });
   for (const file of ["build.mjs", "tsconfig.json"])
     await copyFile(join(tools, file), join(destination, file));
   for (const file of ["realm.mjs", "chromium.mjs", "contracts.generated.ts"])

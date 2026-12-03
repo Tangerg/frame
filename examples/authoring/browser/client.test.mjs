@@ -3,7 +3,11 @@ import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { PROTOCOL } from "@frame/sdk/protocol";
 import { connect, sha256 } from "./dist/client.mjs";
-import { controlPath, httpOperations } from "./src/contracts.generated.ts";
+import { controlPath, httpRequest } from "./src/contracts.generated.ts";
+
+const sealRealmPath = httpRequest("sealRealm", {}).path;
+const activatePath = httpRequest("activate", { unit: "converter" }).path;
+const activityPath = httpRequest("activity", undefined).path;
 
 const authority = { id: "author-host", epoch: "1" };
 const realm = { id: "author-window", epoch: "1" };
@@ -53,8 +57,7 @@ function fixture(t, application, control) {
     }
     const response = await application?.(path, options);
     if (response !== undefined) return response;
-    if (path === httpOperations.sealRealm.path)
-      return new Response(null, { status: 204 });
+    if (path === sealRealmPath) return new Response(null, { status: 204 });
     throw new Error(`unexpected application request: ${path}`);
   });
   const client = connect({ origin: "http://localhost:8080", credentials });
@@ -71,7 +74,7 @@ test("close seals application admission, cancels requests, and joins their actua
   const sealed = Promise.withResolvers();
   let reentrantClose;
   const { client, requests, release } = fixture(t, (path, options) => {
-    if (path === httpOperations.activate.path) {
+    if (path === activatePath) {
       options.signal.addEventListener(
         "abort",
         () => {
@@ -82,7 +85,7 @@ test("close seals application admission, cancels requests, and joins their actua
       dispatched.resolve(options.signal);
       return activation.promise;
     }
-    if (path === httpOperations.sealRealm.path) sealed.resolve(options.signal);
+    if (path === sealRealmPath) sealed.resolve(options.signal);
   });
   release.push(() => activation.resolve(new Response(null, { status: 204 })));
   const activating = client.activate("converter");
@@ -101,12 +104,9 @@ test("close seals application admission, cancels requests, and joins their actua
   await assert.rejects(client.activate("converter"), { code: "closed" });
   await assert.rejects(client.activity(), { code: "closed" });
   assert.throws(() => client.createConversion({}), { code: "closed" });
+  assert.equal(requests.filter(({ path }) => path === activatePath).length, 1);
   assert.equal(
-    requests.filter(({ path }) => path === httpOperations.activate.path).length,
-    1,
-  );
-  assert.equal(
-    requests.some(({ path }) => path === httpOperations.activity.path),
+    requests.some(({ path }) => path === activityPath),
     false,
   );
 
@@ -116,6 +116,19 @@ test("close seals application admission, cancels requests, and joins their actua
   assert.equal(client.runtime.connection, "closed");
   for (const request of requests)
     assert.equal(request.headers.Authorization, `Bearer ${credentials.token}`);
+});
+
+test("the author credential stays on its bootstrap origin", async (t) => {
+  const { client, requests } = fixture(t);
+  const request = httpRequest("activity", undefined);
+  await assert.rejects(
+    client.request({ ...request, path: "https://other.example/activity" }),
+    /bootstrap origin/,
+  );
+  assert.equal(
+    requests.some(({ path }) => path === "/activity"),
+    false,
+  );
 });
 
 test("application ownership includes the response body after headers arrive", async (t) => {
@@ -129,7 +142,7 @@ test("application ownership includes the response body after headers arrive", as
     body.close();
   };
   const { client, release } = fixture(t, (path, options) => {
-    if (path !== httpOperations.activity.path) return;
+    if (path !== activityPath) return;
     const response = new Response(
       new ReadableStream({
         start(controller) {
@@ -161,7 +174,7 @@ test("application ownership includes the response body after headers arrive", as
 test("cancelling a dispatched activation reports an unknown outcome and still seals the Realm", async (t) => {
   const dispatched = Promise.withResolvers();
   const { client, requests } = fixture(t, (path, options) => {
-    if (path !== httpOperations.activate.path) return;
+    if (path !== activatePath) return;
     dispatched.resolve(options.signal);
     return new Promise((_resolve, reject) => {
       options.signal.addEventListener(
@@ -182,11 +195,7 @@ test("cancelling a dispatched activation reports an unknown outcome and still se
   });
   await client.close();
   await cancelled;
-  assert.equal(
-    requests.filter(({ path }) => path === httpOperations.sealRealm.path)
-      .length,
-    1,
-  );
+  assert.equal(requests.filter(({ path }) => path === sealRealmPath).length, 1);
   assert.equal(client.runtime.connection, "closed");
 });
 
@@ -194,7 +203,7 @@ for (const failure of ["lost acknowledgement", "invalid acknowledgement"]) {
   test(`${failure} keeps the original cleanup channel available for a close retry`, async (t) => {
     let attempts = 0;
     const { client, requests } = fixture(t, (path) => {
-      if (path !== httpOperations.sealRealm.path || ++attempts !== 1) return;
+      if (path !== sealRealmPath || ++attempts !== 1) return;
       if (failure === "lost acknowledgement")
         throw new Error("seal response was lost");
       return new Response("unexpected successful response", { status: 200 });
@@ -213,9 +222,7 @@ for (const failure of ["lost acknowledgement", "invalid acknowledgement"]) {
     await client.close();
     assert.equal(attempts, 2);
     assert.equal(client.runtime.connection, "closed");
-    for (const request of requests.filter(
-      ({ path }) => path === httpOperations.sealRealm.path,
-    ))
+    for (const request of requests.filter(({ path }) => path === sealRealmPath))
       assert.equal(
         request.headers.Authorization,
         `Bearer ${credentials.token}`,

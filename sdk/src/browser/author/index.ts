@@ -1,36 +1,67 @@
-import { FrameError, Lifetime, type Unit } from "@frame/sdk";
-import { parseJSON, projectNumber, stringifyJSON } from "@frame/sdk/json";
+import { FrameError, Lifetime, type Unit } from "../../index.js";
+import { parseJSON, projectNumber, type JSONNumber } from "../../json.js";
 import {
   ControlPump,
   readResponseBytes,
   HTTPControl,
   RealmModules,
   Runtime,
-} from "@frame/sdk/browser";
-import type { Execution } from "@frame/sdk/protocol";
-import {
-  controlPath,
-  decodeHTTPOutput,
-  httpOperations,
-  httpRequestPath,
-  maximumModuleBytes,
-  type HTTPInputs,
-  type HTTPOutputs,
-  type Bootstrap,
-} from "../contracts.generated";
-import { QueryTask, type Query } from "./query-task";
-import { ConnectionFailures } from "./failures";
+} from "../index.js";
+import type { Authority, Execution, Realm } from "../../protocol.generated.js";
+import { QueryTask, type Query } from "./query-task.js";
+import { ConnectionFailures } from "./failures.js";
+
+export type { Query, QueryTask } from "./query-task.js";
+
+interface Bootstrap {
+  readonly origin: string;
+  readonly credentials: {
+    readonly authority: Authority;
+    readonly realm: Realm;
+    readonly token: string;
+    readonly maxMessageBytes: JSONNumber;
+  };
+}
+
+interface ApplicationRequest<T> {
+  readonly method: "GET" | "POST";
+  readonly path: string;
+  readonly status: number;
+  readonly body?: string;
+  decode(value: unknown): T;
+}
+
+// Each author Host generates these two commands along with its application operations.
+interface AuthorProtocol {
+  readonly controlPath: string;
+  readonly maximumModuleBytes: number;
+  httpRequest(
+    operation: "activate",
+    input: { unit: string },
+  ): ApplicationRequest<void>;
+  httpRequest(
+    operation: "sealRealm",
+    input: Record<string, never>,
+  ): ApplicationRequest<void>;
+}
 
 const maximumQueries = 128;
 const noContentStatus = 204;
 
 export function connectAuthor(
   bootstrap: Bootstrap,
+  protocol: AuthorProtocol,
   observeError?: (error: unknown) => unknown,
 ) {
   if (observeError !== undefined && typeof observeError !== "function")
     throw new TypeError("connection error observer must be a function");
-  const origin = bootstrap.origin;
+  const origin = new URL(bootstrap.origin);
+  function applicationURL(path: string): URL {
+    const url = new URL(path, origin);
+    if (url.origin !== origin.origin)
+      throw new TypeError("author requests require the bootstrap origin");
+    return url;
+  }
   const credential = bootstrap.credentials.token;
   const maximumMessageBytes = projectNumber(
     bootstrap.credentials.maxMessageBytes,
@@ -38,7 +69,7 @@ export function connectAuthor(
   const application = new Lifetime("author application requests");
   const transport = new Lifetime("author control transport");
   const control = new HTTPControl({
-    endpoint: new URL(controlPath, origin).href,
+    endpoint: applicationURL(protocol.controlPath).href,
     credential,
     maximumMessageBytes,
     lifetime: transport,
@@ -50,7 +81,10 @@ export function connectAuthor(
       credentials: "omit",
     });
     if (!response.ok) throw new Error("approved module is unavailable");
-    const bytes = await readResponseBytes(response, maximumModuleBytes);
+    const bytes = await readResponseBytes(
+      response,
+      protocol.maximumModuleBytes,
+    );
     return {
       bytes,
       close() {},
@@ -93,19 +127,17 @@ export function connectAuthor(
     onError: report,
   });
   const pumping = pump.run().catch((error) => failures.record(error));
-  const send = async <K extends keyof HTTPInputs>(
+  const send = async <T>(
     owner: Lifetime,
-    operation: K,
-    input: NoInfer<HTTPInputs[K]>,
-  ): Promise<HTTPOutputs[K]> => {
-    const path = httpRequestPath(operation, input);
-    const contract = httpOperations[operation];
-    const method: string = contract.method;
+    request: ApplicationRequest<T>,
+  ): Promise<T> => {
+    const { method, status, body: requestBody, decode } = request;
+    const url = applicationURL(request.path);
     return owner.run(async (signal) => {
       let response: Response;
       let body: string;
       try {
-        response = await fetch(new URL(path, origin), {
+        response = await fetch(url, {
           method,
           signal,
           redirect: "error",
@@ -114,7 +146,7 @@ export function connectAuthor(
             Authorization: `Bearer ${credential}`,
             "Content-Type": "application/json",
           },
-          ...(method === "POST" ? { body: stringifyJSON(input) } : {}),
+          body: requestBody,
         });
         body =
           response.body === null
@@ -132,14 +164,11 @@ export function connectAuthor(
       if (!response.ok) throw new Error(body);
       try {
         if (
-          response.status !== contract.status ||
-          (contract.status === noContentStatus && body !== "")
+          response.status !== status ||
+          (status === noContentStatus && body !== "")
         )
           throw new TypeError("application response status is invalid");
-        return decodeHTTPOutput(
-          operation,
-          body === "" ? null : parseJSON(body),
-        );
+        return decode(body === "" ? null : parseJSON(body));
       } catch (cause) {
         throw new FrameError(
           method === "GET" ? "unavailable" : "outcome_unknown",
@@ -154,7 +183,7 @@ export function connectAuthor(
     await Promise.all([...queries].map((task) => task.close()));
     // Cancelling an activation only stops its waiter. Seal the original Realm
     // before stopping the pump, including plans the Runtime has not observed.
-    await send(transport, "sealRealm", {});
+    await send(transport, protocol.httpRequest("sealRealm", {}));
     await pump.close();
     await pumping;
     await application.wait();
@@ -171,13 +200,10 @@ export function connectAuthor(
       return failures.omitted;
     },
     async activate(unit: string): Promise<void> {
-      await send(application, "activate", { unit });
+      await send(application, protocol.httpRequest("activate", { unit }));
     },
-    request<K extends keyof HTTPInputs>(
-      operation: K,
-      input: NoInfer<HTTPInputs[K]>,
-    ) {
-      return send(application, operation, input);
+    request<T>(request: ApplicationRequest<T>): Promise<T> {
+      return send(application, request);
     },
     query<T>(unit: string, query: Query<T>): QueryTask<T> {
       application.assertOpen();

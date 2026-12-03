@@ -1,11 +1,14 @@
 import { defineUnit } from "@frame/sdk";
 import { Lifetime } from "@frame/sdk/lifetime";
+import { connectAuthor } from "@frame/sdk/browser/author";
 import { Runtime } from "@frame/sdk/browser";
 import { PROTOCOL } from "@frame/sdk/protocol";
 import { parseJSON } from "@frame/sdk/json";
 
 if (
-  ![defineUnit, Lifetime, Runtime].every((v) => typeof v === "function") ||
+  ![defineUnit, Lifetime, Runtime, connectAuthor].every(
+    (v) => typeof v === "function",
+  ) ||
   !PROTOCOL
 )
   throw new Error("broken public entry");

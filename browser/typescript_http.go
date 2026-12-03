@@ -108,12 +108,16 @@ func (o HTTPOperation) validateQueryInputs() error {
 }
 
 func (e *typeScriptEmitter) writeHTTPOperations(operations []HTTPOperation) error {
-	if err := e.reserveValues("http projection", "httpOperations", "httpInputs", "httpOutputs", "httpRequestPath", "decodeHTTPOutput", "wireValues", "decodeWireValue"); err != nil {
+	if err := e.reserveValues("http projection", "httpOperations", "httpRequest", "stringifyJSON", "wireValues", "decodeWireValue"); err != nil {
 		return err
 	}
-	var inputs, outputs strings.Builder
+	var bindings strings.Builder
+	body := "undefined"
 	for _, operation := range operations {
 		inputCheck := "value === undefined"
+		if operation.Method == http.MethodPost && operation.Input != nil {
+			body = `method === "POST" && input !== undefined ? stringifyJSON(input) : undefined`
+		}
 		if operation.Input != nil {
 			var err error
 			inputCheck, err = e.validateWireType(operation.Input, "value")
@@ -121,7 +125,6 @@ func (e *typeScriptEmitter) writeHTTPOperations(operations []HTTPOperation) erro
 				return err
 			}
 		}
-		fmt.Fprintf(&inputs, "  %s: (value: unknown) => %s,\n", tsliteral.ComputedKey(operation.Name), inputCheck)
 		outputCheck, result := "value === null", "undefined"
 		if operation.Output != nil {
 			var err error
@@ -131,7 +134,18 @@ func (e *typeScriptEmitter) writeHTTPOperations(operations []HTTPOperation) erro
 			}
 			result = "value"
 		}
-		fmt.Fprintf(&outputs, "  %s: (value: unknown) => {\n    if (!(%s)) throw new TypeError(\"invalid application response\");\n    return %s;\n  },\n", tsliteral.ComputedKey(operation.Name), outputCheck, result)
+		fmt.Fprintf(&bindings, `  %s: {
+    method: %s, path: %s, status: %d,
+    accepts: (value: unknown) => %s,
+    decode: (value: unknown) => {
+      if (!(%s)) throw new TypeError("invalid application response");
+      return %s;
+    },
+  },
+`, tsliteral.ComputedKey(operation.Name), tsliteral.String(operation.Method), tsliteral.String(operation.Path), operation.SuccessStatus, inputCheck, outputCheck, result)
+	}
+	if body != "undefined" {
+		e.WriteString("import { stringifyJSON } from \"@frame/sdk/json\";\n\n")
 	}
 	if err := e.writeWireMatchers(); err != nil {
 		return err
@@ -150,27 +164,28 @@ func (e *typeScriptEmitter) writeHTTPOperations(operations []HTTPOperation) erro
 		}
 		e.WriteString("}\n\n")
 	}
-	e.WriteString("export const httpOperations = {\n")
-	for _, operation := range operations {
-		fmt.Fprintf(e, "  %s: { method: %s, path: %s, status: %d },\n", tsliteral.ComputedKey(operation.Name), tsliteral.String(operation.Method), tsliteral.String(operation.Path), operation.SuccessStatus)
-	}
-	fmt.Fprintf(e, "} as const;\n\nconst httpInputs = {\n%s} as const;\n\nconst httpOutputs = {\n%s} as const;\n\n", inputs.String(), outputs.String())
-	e.WriteString(`export function httpRequestPath<K extends keyof HTTPInputs>(operation: K, input: NoInfer<HTTPInputs[K]>): string {
-  if (!Object.hasOwn(httpInputs, operation) || !httpInputs[operation](input))
-    throw new TypeError("invalid application request");
-  const contract: { method: string; path: string } = httpOperations[operation];
-  if (contract.method !== "GET" || input === undefined) return contract.path;
-  const query = new URLSearchParams(Object.entries(input as object));
-  return query.size === 0 ? contract.path : contract.path + "?" + query.toString();
-}
-
-export function decodeHTTPOutput<K extends keyof HTTPOutputs>(operation: K, value: unknown): HTTPOutputs[K] {
-  if (!Object.hasOwn(httpOutputs, operation))
+	fmt.Fprintf(e, "const httpOperations = {\n%s} as const;\n\n", bindings.String())
+	fmt.Fprintf(e, `export function httpRequest<K extends keyof HTTPInputs>(operation: K, input: NoInfer<HTTPInputs[K]>) {
+  if (!Object.hasOwn(httpOperations, operation))
     throw new TypeError("unknown application operation");
-  return httpOutputs[operation](value) as HTTPOutputs[K];
+  const contract = httpOperations[operation];
+  if (!contract.accepts(input)) throw new TypeError("invalid application request");
+  const method: string = contract.method;
+  let path: string = contract.path;
+  if (method === "GET" && input !== undefined) {
+    const query = new URLSearchParams(Object.entries(input as object));
+    if (query.size) path += "?" + query.toString();
+  }
+  return {
+    method: contract.method as (typeof httpOperations)[K]["method"],
+    path,
+    status: contract.status as (typeof httpOperations)[K]["status"],
+    body: %s,
+    decode: (value: unknown): HTTPOutputs[K] => contract.decode(value) as HTTPOutputs[K],
+  };
 }
 
-`)
+`, body)
 	e.writeValueDecoders()
 	return nil
 }

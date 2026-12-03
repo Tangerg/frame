@@ -17,7 +17,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | Source graph | Nodes | Direct internal edges |
 | --- | ---: | ---: |
 | Go | 34 | 126 |
-| JavaScript and TypeScript | 120 | 330 |
+| JavaScript and TypeScript | 120 | 331 |
 | Python | 23 | 42 |
 
 ## Go packages
@@ -66,14 +66,10 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [conformance/duplex/worker.mjs](../conformance/duplex/worker.mjs) | `../../sdk/src/node/index.ts` |
 | [examples/authoring/browser/build.mjs](../examples/authoring/browser/build.mjs) | — |
 | [examples/authoring/browser/client.test.mjs](../examples/authoring/browser/client.test.mjs) | `./dist/client.mjs` (outside source graph), `./src/contracts.generated.ts`, `../../../sdk/src/protocol.generated.ts` |
-| [examples/authoring/browser/failures.test.mjs](../examples/authoring/browser/failures.test.mjs) | `./src/author/failures.ts` |
-| [examples/authoring/browser/src/author/connection.ts](../examples/authoring/browser/src/author/connection.ts) | `./failures.ts`, `./query-task.ts`, `../contracts.generated.ts`, `../../../../../sdk/src/browser/index.ts`, `../../../../../sdk/src/index.ts`, `../../../../../sdk/src/json.ts`, `../../../../../sdk/src/protocol.generated.ts` |
-| [examples/authoring/browser/src/author/failures.ts](../examples/authoring/browser/src/author/failures.ts) | — |
-| [examples/authoring/browser/src/author/query-task.ts](../examples/authoring/browser/src/author/query-task.ts) | `../../../../../sdk/src/browser/index.ts`, `../../../../../sdk/src/index.ts`, `../../../../../sdk/src/protocol.generated.ts` |
-| [examples/authoring/browser/src/client.ts](../examples/authoring/browser/src/client.ts) | `./author/connection.ts`, `./contracts.generated.ts`, `./contracts.ts`, `./conversion.ts`, `../../../../sdk/src/browser/index.ts` |
+| [examples/authoring/browser/src/client.ts](../examples/authoring/browser/src/client.ts) | `./contracts.generated.ts`, `./contracts.ts`, `./conversion.ts`, `../../../../sdk/src/browser/author/index.ts`, `../../../../sdk/src/browser/index.ts` |
 | [examples/authoring/browser/src/contracts.generated.ts](../examples/authoring/browser/src/contracts.generated.ts) | `../../../../sdk/src/json.ts` |
 | [examples/authoring/browser/src/contracts.ts](../examples/authoring/browser/src/contracts.ts) | `./contracts.generated.ts`, `../../../../sdk/src/index.ts` |
-| [examples/authoring/browser/src/conversion.ts](../examples/authoring/browser/src/conversion.ts) | `./author/query-task.ts`, `./contracts.generated.ts`, `./contracts.ts`, `../../../../sdk/src/browser/index.ts`, `../../../../sdk/src/index.ts`, `../../../../sdk/src/json.ts`, `../../../../sdk/src/protocol.generated.ts` |
+| [examples/authoring/browser/src/conversion.ts](../examples/authoring/browser/src/conversion.ts) | `./contracts.generated.ts`, `./contracts.ts`, `../../../../sdk/src/browser/author/index.ts`, `../../../../sdk/src/browser/index.ts`, `../../../../sdk/src/index.ts`, `../../../../sdk/src/json.ts`, `../../../../sdk/src/protocol.generated.ts` |
 | [examples/authoring/browser/src/plugins.ts](../examples/authoring/browser/src/plugins.ts) | `./contracts.generated.ts`, `./contracts.ts`, `../../../../sdk/src/browser/index.ts`, `../../../../sdk/src/index.ts` |
 | [examples/authoring/browser/workflow.test.mjs](../examples/authoring/browser/workflow.test.mjs) | — |
 | [examples/authoring/development/chromium.mjs](../examples/authoring/development/chromium.mjs) | — |
@@ -84,7 +80,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [examples/authoring/development/project.mjs](../examples/authoring/development/project.mjs) | — |
 | [examples/authoring/development/realm.mjs](../examples/authoring/development/realm.mjs) | `./chromium.mjs`, `./contracts.generated.ts` |
 | [examples/authoring/development/workflow.test.mjs](../examples/authoring/development/workflow.test.mjs) | `./fixtures.mjs`, `./project.mjs` |
-| [examples/authoring/image/src/client.ts](../examples/authoring/image/src/client.ts) | `./author/connection` (outside source graph), `./contracts.generated.ts`, `./contracts.ts`, `../../../../sdk/src/browser/index.ts` |
+| [examples/authoring/image/src/client.ts](../examples/authoring/image/src/client.ts) | `./contracts.generated.ts`, `./contracts.ts`, `../../../../sdk/src/browser/author/index.ts`, `../../../../sdk/src/browser/index.ts` |
 | [examples/authoring/image/src/contracts.generated.ts](../examples/authoring/image/src/contracts.generated.ts) | `../../../../sdk/src/json.ts` |
 | [examples/authoring/image/src/contracts.ts](../examples/authoring/image/src/contracts.ts) | `./contracts.generated.ts`, `../../../../sdk/src/index.ts` |
 | [examples/authoring/image/src/plugins.ts](../examples/authoring/image/src/plugins.ts) | `./contracts.ts`, `../../../../sdk/src/index.ts` |
@@ -107,9 +103,13 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [scripts/check-pack.mjs](../scripts/check-pack.mjs) | — |
 | [scripts/check-pack.test.mjs](../scripts/check-pack.test.mjs) | — |
 | [scripts/pack-consumer/full.mts](../scripts/pack-consumer/full.mts) | `../../sdk/src/json.ts`, `../../sdk/src/node/index.ts`, `../../sdk/src/react/index.ts` |
-| [scripts/pack-consumer/minimal.mts](../scripts/pack-consumer/minimal.mts) | `../../sdk/src/browser/index.ts`, `../../sdk/src/index.ts`, `../../sdk/src/json.ts`, `../../sdk/src/lifetime.ts`, `../../sdk/src/protocol.generated.ts` |
+| [scripts/pack-consumer/minimal.mts](../scripts/pack-consumer/minimal.mts) | `../../sdk/src/browser/author/index.ts`, `../../sdk/src/browser/index.ts`, `../../sdk/src/index.ts`, `../../sdk/src/json.ts`, `../../sdk/src/lifetime.ts`, `../../sdk/src/protocol.generated.ts` |
 | [scripts/source-imports.mjs](../scripts/source-imports.mjs) | — |
 | [sdk/src/acquisition.test.ts](../sdk/src/acquisition.test.ts) | `./errors.ts`, `./lifetime.ts` |
+| [sdk/src/browser/author/failures.test.ts](../sdk/src/browser/author/failures.test.ts) | `./failures.ts` |
+| [sdk/src/browser/author/failures.ts](../sdk/src/browser/author/failures.ts) | — |
+| [sdk/src/browser/author/index.ts](../sdk/src/browser/author/index.ts) | `./failures.ts`, `./query-task.ts`, `../index.ts`, `../../index.ts`, `../../json.ts`, `../../protocol.generated.ts` |
+| [sdk/src/browser/author/query-task.ts](../sdk/src/browser/author/query-task.ts) | `../index.ts`, `../../index.ts`, `../../protocol.generated.ts` |
 | [sdk/src/browser/channel-recovery.test.ts](../sdk/src/browser/channel-recovery.test.ts) | `./http.ts`, `./pump.ts`, `./runtime.ts`, `../index.ts`, `../protocol.generated.ts` |
 | [sdk/src/browser/control.test.ts](../sdk/src/browser/control.test.ts) | `./control.ts`, `../errors.ts` |
 | [sdk/src/browser/control.ts](../sdk/src/browser/control.ts) | `../errors.ts`, `../promise-observation.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |

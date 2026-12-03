@@ -55,7 +55,10 @@ Concurrent closes share one attempt. A failed close keeps application admission
 sealed and the cleanup channel available for a retry on the same client.
 The Go application owns endpoint paths, input/output models and successful
 acknowledgement statuses, and generates their TypeScript projection and runtime
-decoders together. HTTP activation reads and validates the entire bounded body
+decoders together. The client passes that projection to
+`connectAuthor(bootstrap, protocol, report)` from `@frame/sdk/browser/author`.
+Application reads use `client.request(protocol.httpRequest("activity", undefined))`.
+HTTP activation reads and validates the entire bounded body
 before it can create a plan; a second JSON value, trailing data or an oversized
 body cannot start work. The seal request has no user-selected Realm or credential
 field: its original authenticated Realm belongs to the application. Successful

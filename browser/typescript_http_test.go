@@ -59,25 +59,25 @@ func TestGeneratedHTTPConsumerPreservesOperationAndWireContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkTypeScriptConsumer(t, out.String(), `
-import { decodeHTTPOutput, decodeWireValue, httpOperations, httpRequestPath, type HTTPOutputs, type httpProjectionValue } from "./types.generated.js";
+import { decodeWireValue, httpRequest, type HTTPOutputs, type httpProjectionValue } from "./types.generated.js";
 import { ExactNumber } from "@frame/sdk/json";
 const value: httpProjectionValue = {phase: "ready", small: 42, signed: -9223372036854775808n, unsigned: 18446744073709551615n, title: "title", code: "encoded", number: new ExactNumber("1e400"), payload: null, pair: ["left", "right"]};
-const method: "GET" = httpOperations.lookup.method;
-const lookup: HTTPOutputs["lookup"] = decodeHTTPOutput("lookup", value);
-const summary: HTTPOutputs["summary"] = decodeHTTPOutput("summary", {count: 1});
-const acknowledged: void = decodeHTTPOutput("close", null);
+const method: "GET" = httpRequest("lookup", {id: "item"}).method;
+const lookup: HTTPOutputs["lookup"] = httpRequest("lookup", {id: "item"}).decode(value);
+const summary: HTTPOutputs["summary"] = httpRequest("summary", undefined).decode({count: 1});
+const acknowledged: void = httpRequest("close", undefined).decode(null);
 const checked: httpProjectionValue = decodeWireValue("httpProjectionValue", value);
-httpRequestPath("lookup", {id: "item"});
-httpRequestPath("create", {title: "title"});
-httpRequestPath("summary", undefined);
+httpRequest("lookup", {id: "item"});
+httpRequest("create", {title: "title"});
+httpRequest("summary", undefined);
 // @ts-expect-error The endpoint alone chooses its input; inference cannot widen to another operation.
-httpRequestPath("lookup", {title: "title"});
+httpRequest("lookup", {title: "title"});
 // @ts-expect-error A body for another operation cannot select a different endpoint implicitly.
-httpRequestPath("create", {id: "item"});
+httpRequest("create", {id: "item"});
 // @ts-expect-error An operation with no request body does not accept an arbitrary object.
-httpRequestPath("summary", {});
+httpRequest("summary", {});
 // @ts-expect-error The operation owns its result type; a consumer cannot claim another response.
-const wrongResult: HTTPOutputs["summary"] = decodeHTTPOutput("lookup", value);
+const wrongResult: HTTPOutputs["summary"] = httpRequest("lookup", {id: "item"}).decode(value);
 // @ts-expect-error Enum membership comes from the Go source, not its underlying string model.
 const unknownPhase: httpProjectionValue = {...value, phase: "unknown"};
 // @ts-expect-error A private codec representation is not the declared JSON value.
@@ -89,15 +89,15 @@ void [method, lookup, summary, acknowledged, checked, wrongResult, unknownPhase,
 	const consumer = `
 import assert from "node:assert/strict";
 import { ExactNumber, parseJSON } from "@frame/sdk/json";
-import { decodeHTTPOutput, decodeWireValue, httpRequestPath } from "./types.generated.ts";
+import { decodeWireValue, httpRequest } from "./types.generated.ts";
 
 const valid = parseJSON('{"phase":"ready","small":2147483647,"signed":-9223372036854775808,"unsigned":18446744073709551615,"title":"title","code":"encoded","number":1e400,"payload":null,"pair":["left","right"]}');
-assert.deepEqual(decodeHTTPOutput("lookup", valid), valid);
+assert.deepEqual(httpRequest("lookup", {id: "item"}).decode(valid), valid);
 assert.deepEqual(decodeWireValue("httpProjectionValue", valid), valid);
-assert.equal(decodeHTTPOutput("opaque", null), null);
-assert.equal(decodeHTTPOutput("close", null), undefined);
-assert.deepEqual(decodeHTTPOutput("__proto__", {count: 1}), {count: 1});
-assert.deepEqual(decodeHTTPOutput("lookup", {...valid, signed: new ExactNumber("42.0")}), {...valid, signed: new ExactNumber("42.0")});
+assert.equal(httpRequest("opaque", undefined).decode(null), null);
+assert.equal(httpRequest("close", undefined).decode(null), undefined);
+assert.deepEqual(httpRequest("__proto__", undefined).decode({count: 1}), {count: 1});
+assert.deepEqual(httpRequest("lookup", {id: "item"}).decode({...valid, signed: new ExactNumber("42.0")}), {...valid, signed: new ExactNumber("42.0")});
 
 const missingTitle = {...valid};
 delete missingTitle.title;
@@ -110,21 +110,24 @@ for (const invalid of [
   {...valid, unsigned: 18446744073709551616n}, {...valid, number: "1e400"},
   {...valid, number: Number.POSITIVE_INFINITY}, {...valid, code: {privateValue: "encoded"}},
   {...valid, pair: ["left"]}, {...valid, pair: ["left", "right", "extra"]},
-]) assert.throws(() => decodeHTTPOutput("lookup", invalid), TypeError);
-assert.throws(() => decodeHTTPOutput("close", {}), TypeError);
-assert.throws(() => decodeHTTPOutput("lookup", {count: 1}), TypeError);
-assert.throws(() => decodeHTTPOutput("toString", valid), TypeError);
+]) assert.throws(() => httpRequest("lookup", {id: "item"}).decode(invalid), TypeError);
+assert.throws(() => httpRequest("close", undefined).decode({}), TypeError);
+assert.throws(() => httpRequest("lookup", {id: "item"}).decode({count: 1}), TypeError);
 assert.throws(() => decodeWireValue("toString", valid), TypeError);
-assert.throws(() => httpRequestPath("lookup", {}), TypeError);
-assert.throws(() => httpRequestPath("lookup", {id: 1}), TypeError);
-assert.throws(() => httpRequestPath("lookup", {id: "item", extra: true}), TypeError);
-assert.throws(() => httpRequestPath("create", {id: "item"}), TypeError);
-assert.throws(() => httpRequestPath("summary", {}), TypeError);
-assert.throws(() => httpRequestPath("toString", undefined), TypeError);
-assert.equal(httpRequestPath("create", {title: "title"}), "/api/items");
-assert.equal(httpRequestPath("summary", undefined), "/api/summary");
+assert.throws(() => httpRequest("lookup", {}), TypeError);
+assert.throws(() => httpRequest("lookup", {id: 1}), TypeError);
+assert.throws(() => httpRequest("lookup", {id: "item", extra: true}), TypeError);
+assert.throws(() => httpRequest("create", {id: "item"}), TypeError);
+assert.throws(() => httpRequest("summary", {}), TypeError);
+assert.throws(() => httpRequest("toString", undefined), TypeError);
+const input = {title: "title"};
+const prepared = httpRequest("create", input);
+input.title = "replacement";
+assert.equal(prepared.body, '{"title":"title"}');
+assert.equal(prepared.path, "/api/items");
+assert.equal(httpRequest("summary", undefined).path, "/api/summary");
 for (const id of ["item", ".", "..", "", "slash?/%", "空 格", "a+b&x=y#fragment"]) {
-  const url = new URL(httpRequestPath("lookup", {id}), "https://example.invalid");
+  const url = new URL(httpRequest("lookup", {id}).path, "https://example.invalid");
   assert.equal(url.origin, "https://example.invalid");
   assert.equal(url.pathname, "/api/items");
   assert.equal(url.hash, "");

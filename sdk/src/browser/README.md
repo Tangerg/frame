@@ -14,6 +14,15 @@ provider, including an optional slot whose provider is present. Missing remote
 implementations are refused before consumer setup; adapter failure cannot turn
 the Host's selected provider into another absence decision.
 
+## Browser author projects
+
+The document and image author projects import `connectAuthor` from
+`@frame/sdk/browser/author`. Pass the bootstrap and the generated author Host
+protocol to open a connection. The connection owns application requests, queries,
+the control pump and Realm cleanup. Use `client.request(protocol.httpRequest(name, input))`
+for application operations and await `client.close()` to seal the original Realm
+and join its work.
+
 ## Control and execution
 
 A trusted application creates a Realm session through its Host integration. The

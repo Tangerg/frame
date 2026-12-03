@@ -65,10 +65,10 @@ void [admitted, draft, closed];
 		t.Fatal(err)
 	}
 	const consumer = `import assert from "node:assert/strict";
-import {decodeHTTPOutput} from "./types.generated.ts";
-assert.equal(decodeHTTPOutput("phase", "ready"), "ready");
+import {httpRequest} from "./types.generated.ts";
+assert.equal(httpRequest("phase", undefined).decode("ready"), "ready");
 for (const invalid of ["draft", "closed", "invented", null, 42])
-  assert.throws(() => decodeHTTPOutput("phase", invalid), TypeError);
+  assert.throws(() => httpRequest("phase", undefined).decode(invalid), TypeError);
 `
 	path := filepath.Join(directory, "consumer.mjs")
 	if err := os.WriteFile(path, []byte(consumer), 0600); err != nil {

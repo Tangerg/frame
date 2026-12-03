@@ -28,7 +28,9 @@ Malformed, cyclic or unsupported models fail before any output is published.
 `WriteTypeScriptHTTP` projects application-owned GET queries and POST JSON
 operations from the same declarations used to bind their Go handlers. Each
 operation fixes its method, static path, input, output and success status;
-consumers cannot choose an unrelated generic response type. Generated checks
+the generated `httpRequest(name, input)` captures the method, encoded path,
+body and expected status. Its `decode(value)` checks the reply for that exact
+operation. Generated checks
 reuse the original Go field, enum and codec models, including exact integer
 ranges. A JSON null result remains distinct from an acknowledgement with no
 result. GET inputs use query parameters so URL path normalization cannot change

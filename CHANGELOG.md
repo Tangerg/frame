@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Breaking for browser HTTP consumers.** Regenerate with `WriteTypeScriptHTTP`.
+  `httpRequest(name, input)` replaces `httpOperations`, `httpRequestPath` and
+  `decodeHTTPOutput`. Send its method, path and captured body, check its success
+  status and decode the reply with its `decode` method. Browser author projects
+  import `connectAuthor` from `@frame/sdk/browser/author`.
+
 - **Breaking for Go hosts.** `Activate`, `ActivateIn` and `ActivateUnit` return
   a prepared `host.BindingPlan`. Pass it directly to `Acquire` or call its
   `Snapshot()` method for storage. A later borrow now checks the original

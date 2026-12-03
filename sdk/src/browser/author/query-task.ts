@@ -1,16 +1,16 @@
-import { FrameError } from "@frame/sdk";
+import { FrameError } from "../../index.js";
 import {
   isControlRefusal,
   type HostControl,
   type Runtime,
   type Use,
-} from "@frame/sdk/browser";
+} from "../index.js";
 import type {
   AcquireRequest,
   Execution,
   Snapshot,
   SnapshotRequest,
-} from "@frame/sdk/protocol";
+} from "../../protocol.generated.js";
 
 export interface Query<T> {
   readonly points: readonly string[];

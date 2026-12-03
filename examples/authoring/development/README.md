@@ -128,7 +128,9 @@ first real read. Both read methods return a JSON value in the `result` field.
 the authenticated Realm, origin and development asset base.
 
 `node examples/authoring/development/project.mjs <author-src> <new-directory>`
-copies the supplied example's sources with the shared build and Realm tools.
+copies the supplied project's sources and the build and Realm tools. Both
+author projects import their connection and query lifecycle from the installed
+`@frame/sdk/browser/author` package.
 See the [independent image project](../image/README.md) for the install and run
 commands. The same command can stage the document sources.
 

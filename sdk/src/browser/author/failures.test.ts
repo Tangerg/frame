@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vitest";
 import { setImmediate } from "node:timers/promises";
-import { ConnectionFailures } from "./src/author/failures.ts";
+import { ConnectionFailures } from "./failures.js";
 
 test("long control outages retain bounded diagnostics without thrown object graphs", () => {
   const failures = new ConnectionFailures();
@@ -25,8 +25,8 @@ test("non-Error failures receive a generic diagnostic", () => {
   const failures = new ConnectionFailures();
   failures.record("connection lost");
   failures.record(new Error("recovered"));
-  assert.equal(failures.records[0].name, "ThrownValue");
-  assert.equal(failures.records.at(-1).message, "recovered");
+  assert.equal(failures.records[0]?.name, "ThrownValue");
+  assert.equal(failures.records.at(-1)?.message, "recovered");
 });
 
 test("throwing observers cannot stop later connection diagnostics", () => {
@@ -66,5 +66,5 @@ test("rejected async observers cannot stop later connection diagnostics", async 
     { name: "Error", message: "observer rejected" },
   ]);
   failures.report(new Error("recovered"));
-  assert.equal(failures.records.at(-1).message, "recovered");
+  assert.equal(failures.records.at(-1)?.message, "recovered");
 });

@@ -1,5 +1,6 @@
+import * as protocol from "./contracts.generated";
 import { readResponseBytes, select } from "@frame/sdk/browser";
-import { connectAuthor } from "./author/connection";
+import { connectAuthor } from "@frame/sdk/browser/author";
 import { inspectors, inspectorUnit, pngFormat } from "./contracts";
 import type { Bootstrap, SourceConfiguration } from "./contracts.generated";
 
@@ -11,7 +12,7 @@ export function openDevelopment(
   bootstrap: Bootstrap & SourceConfiguration,
   report: (error: unknown) => void,
 ) {
-  const client = connectAuthor(bootstrap, report);
+  const client = connectAuthor(bootstrap, protocol, report);
   const query = async () => {
     const task = client.query(inspectorUnit, {
       points: [inspectors.ref.name],

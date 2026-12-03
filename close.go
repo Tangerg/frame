@@ -256,53 +256,39 @@ func (c *closeOperation) ReleaseProof() (ReleaseProof, error) {
 // to an explicit CloseCauses observation, so retaining this terminal operation
 // cannot retain arbitrary plugin objects through an error chain.
 func (c *closeOperation) Wait(ctx context.Context) (CloseOutcome, error) {
-	if c == nil {
-		return CloseOutcome{}, ErrInvalid
-	}
-	for {
-		l := c.lifetime
-		l.mu.Lock()
-		outcome := l.outcomeLocked(c.id)
-		// Late proof can unlock original dependencies after the first settlement.
-		// Wait for that cleanup, but never wait on a stationary missing proof.
-		idle := c.releasing && c.running == 0 && len(c.ready) == 0 && len(l.resources) > 0
-		settled := outcome.Released || idle
-		changed := l.changed
-		l.mu.Unlock()
-		if settled {
-			return outcome, outcome.Err()
-		}
-		if err := ContextError(ctx); err != nil {
-			return outcome, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-		}
-	}
+	return c.wait(ctx, true)
 }
 
+// WaitReleased stays with the original close while it waits for external proof.
 func (c *closeOperation) WaitReleased(ctx context.Context) (CloseOutcome, error) {
+	return c.wait(ctx, false)
+}
+
+func (c *closeOperation) wait(ctx context.Context, allowPending bool) (CloseOutcome, error) {
 	if c == nil {
 		return CloseOutcome{}, ErrInvalid
 	}
+	l := c.lifetime
+	var waitErr error
 	for {
-		l := c.lifetime
 		l.mu.Lock()
-		outcome := l.outcomeLocked(c.id)
+		// Late proof can unlock another cleanup before the next observation.
+		idle := c.releasing && c.running == 0 && len(c.ready) == 0 && len(l.resources) > 0
+		settled := l.released || (allowPending && idle)
+		if settled || waitErr != nil {
+			outcome := l.outcomeLocked(c.id)
+			l.mu.Unlock()
+			if settled {
+				return outcome, outcome.Err()
+			}
+			return outcome, waitErr
+		}
 		changed := l.changed
 		l.mu.Unlock()
-		if outcome.Released {
-			return outcome, outcome.Err()
-		}
 		select {
 		case <-changed:
 		case <-ctx.Done():
-			outcome = c.Outcome()
-			if outcome.Released {
-				return outcome, outcome.Err()
-			}
-			return outcome, ContextError(ctx)
+			waitErr = ContextError(ctx)
 		}
 	}
 }

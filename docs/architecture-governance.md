@@ -878,6 +878,16 @@ schemas from the original frozen entry. The method handle still seals its own
 validator and identity. Four internal test suites now construct methods
 through the same entry point that installed plugin authors use.
 
+### A66. Materialize close evidence when an observer returns
+
+Both Go close waits cloned failure evidence and enumerated all pending
+resources on every wake. On a dependency chain each cleanup wakes the observer
+again. The shared wait loop reads the original close state under its lock and
+projects one outcome at return. `Wait` may return stationary missing proof.
+`WaitReleased` continues until physical release or cancellation of the wait.
+Both keep the owner's settled result ahead of a cancelled observer and return
+a detached snapshot when the observer leaves early.
+
 ## Second-round scan
 
 The Go source scan covered 34 packages and 132 direct module edges shared by
@@ -1149,6 +1159,7 @@ owners or are projections of a shared source. The review closed A56–A61.
 | A63 | Complete | Enforce the aggregate Python method limit at the public constructor and reuse the capability's bounded capture. |
 | A64 | Complete | Eliminate application-value JSON round trips and reuse the measured snapshot for schema work limits. |
 | A65 | Complete | Compile Node methods from the capability's frozen member and exercise its supported construction path. |
+| A66 | Complete | Stop rebuilding the pending-resource list on each wake and verify both close waits against late proof and cancellation. |
 
 ## Verification log
 

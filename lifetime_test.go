@@ -107,8 +107,9 @@ func TestCanceledWaiterDoesNotCancelOwnerAndLateAcquisitionIsCanceled(t *testing
 		t.Fatal(err)
 	}
 	closing := lifetime.BeginClose(errors.New("owner shutdown"))
-	waitCtx, cancel := context.WithCancel(ctx)
-	cancel()
+	waitCtx, cancel := context.WithCancelCause(ctx)
+	cause := errors.New("caller stopped waiting")
+	cancel(cause)
 	if outcome, err := closing.Wait(waitCtx); outcome.Released || !errors.Is(err, context.Canceled) {
 		t.Fatalf("wait result: %+v %v", outcome, err)
 	}
@@ -119,6 +120,14 @@ func TestCanceledWaiterDoesNotCancelOwnerAndLateAcquisitionIsCanceled(t *testing
 	}
 	if canceled.Load() != 1 {
 		t.Fatal("late resource missed cancellation")
+	}
+	for _, wait := range []func(context.Context) (frame.CloseOutcome, error){closing.Wait, closing.WaitReleased} {
+		outcome, err := wait(waitCtx)
+		if !errors.Is(err, context.Canceled) || !errors.Is(err, cause) || outcome.ActiveWork != 1 ||
+			outcome.Released || len(outcome.Pending) != 1 || outcome.Pending[0] != "late" {
+			t.Fatalf("cancelled wait lost current evidence: %+v, %v", outcome, err)
+		}
+		outcome.Pending[0] = "edited"
 	}
 	work.Finish()
 	final, err := closing.WaitReleased(ctx)

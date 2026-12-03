@@ -1658,6 +1658,8 @@ browser workbench, package installation, and CI.
 | `d3bcbb5` | The selected Go graph includes the current versions of upstream test and tool dependencies. `go list -m -u all` reported no updates across 70 external modules. |
 | `0c7c319` | Five parent-scoped npm overrides update the development tools and their transitive packages. All 124 external entries in the lock matched the registry's latest versions, including platform-specific native packages. |
 | `4a34fc0` | The SQLite package tests run both offline SQL conversions, verify the original proof bytes and refuse inconsistent releases before changing the old layout. |
+| `a1b7846` | Recorded the migration instructions, wire identity, dependency selections and independent consumer checks. |
+| `6aee037` | Node validates the same private payload it measured and returns it to the caller. The SDK removed a whole-payload JSON write, parse and prototype traversal from each method admission. |
 
 An old Host at `f263993` created a disposable database containing approved,
 handoff and released attempts, an outstanding Use, a settled Use, and a
@@ -1685,6 +1687,15 @@ current versions on upstream-only graph edges. `go mod tidy -diff` proposes
 pruning them, which would restore older selections. Python's five installed
 runtime packages and the setuptools build backend matched PyPI. The four
 GitHub Actions and the two pinned Go check tools matched their upstream releases.
+
+The large-payload SDK test exceeded its five-second limit twice before the
+admission change. The public method then agreed with the previous revision
+on all 336 combinations of schema and input, including invalid Unicode, unsafe
+integers, exact numeric spellings, omitted members and sparse arrays.
+With Node 26.14.0, eleven alternating measurements of 128 messages with
+16 KiB bodies lowered median admission time from 44 ms to 3 ms. The vector
+timings varied under load. The full SDK suite passed with the original
+64-by-3,072 vector input and five-second limit.
 
 Reproduce the integrated checks with `go generate ./...`, `make check`,
 `make example` and `scripts/check-browser-workflows.sh` with

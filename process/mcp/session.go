@@ -14,7 +14,7 @@ import (
 type sessionBinding struct {
 	lifetime frame.Lifetime
 	maximum  int
-	admit    func(context.Context, *sdk.Client, *sdk.ClientSession) error
+	admit    sessionAdmission
 	values   []framehost.ExportValue
 	session  *sdk.ClientSession
 	observer sync.WaitGroup

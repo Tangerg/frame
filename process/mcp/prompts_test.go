@@ -60,7 +60,7 @@ func TestPromptPeer(t *testing.T) {
 }
 
 func TestApprovedPromptOnManagedStdio(t *testing.T) {
-	checkExecution(t, Prompts{}, promptCapability(t), func(t *testing.T, dir string) process.Program {
+	checkExecution(t, Prompts(), promptCapability(t), func(t *testing.T, dir string) process.Program {
 		executable, err := os.Executable()
 		if err != nil {
 			t.Fatal(err)

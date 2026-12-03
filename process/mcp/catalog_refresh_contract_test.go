@@ -34,7 +34,7 @@ func catalogContract(t *testing.T, kind frame.MethodKind) (*frame.Method, *sdk.T
 	return method, tool
 }
 
-func connectCatalogOverPipe(t *testing.T, ctx context.Context, server *sdk.Server, method *frame.Method, pages int) (*toolService, error) {
+func connectCatalogOverPipe(t *testing.T, ctx context.Context, server *sdk.Server, method *frame.Method, pages int, form ToolResult) (frame.Service, error) {
 	t.Helper()
 	clientPipe, serverPipe := net.Pipe()
 	t.Cleanup(func() { _ = clientPipe.Close(); _ = serverPipe.Close() })
@@ -43,16 +43,19 @@ func connectCatalogOverPipe(t *testing.T, ctx context.Context, server *sdk.Serve
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = serverSession.Close() })
-	member := &toolMember{method: method}
 	required := make(toolRequirements)
-	if err := required.admit("service", member); err != nil {
+	if err := required.admit("service", method, form); err != nil {
 		t.Fatal(err)
 	}
 	catalog := toolCatalog{pages: pages, required: required}
 	connection := &sessionBinding{maximum: 1 << 20, admit: catalog.admit}
 	t.Cleanup(func() { _ = connection.Close(ctx) })
 	_, err = connection.Connect(ctx, clientPipe)
-	return &toolService{connection: connection, members: map[string]*toolMember{method.Name(): member}}, err
+	if err != nil {
+		return nil, err
+	}
+	t.Logf("negotiated MCP protocol=%s", connection.session.InitializeResult().ProtocolVersion)
+	return connectedToolService(t, connection, form, method), nil
 }
 
 func catalogInvocation(t *testing.T, method *frame.Method) frame.Invocation {
@@ -99,7 +102,7 @@ func TestToolsRejectImplicitCatalogRefreshAfterBinding(t *testing.T) {
 					return next(ctx, name, request)
 				}
 			})
-			service, err := connectCatalogOverPipe(t, ctx, server, method, 1)
+			service, err := connectCatalogOverPipe(t, ctx, server, method, 1, StructuredResult)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -111,7 +114,6 @@ func TestToolsRejectImplicitCatalogRefreshAfterBinding(t *testing.T) {
 			if pages, invocations := refreshPages.Load(), calls.Load(); pages != 0 || invocations != 1 {
 				t.Fatalf("frozen binding reopened discovery or replayed invocation: refreshPages=%d calls=%d", pages, invocations)
 			}
-			t.Logf("SDK protocol=%s refreshPages=%d calls=%d", service.connection.session.InitializeResult().ProtocolVersion, refreshPages.Load(), calls.Load())
 		})
 	}
 }
@@ -156,7 +158,7 @@ func TestToolsDiscoveryStillHonorsCatalogBudget(t *testing.T) {
 						return next(ctx, name, request)
 					}
 				})
-				service, err := connectCatalogOverPipe(t, ctx, server, method, test.budget)
+				service, err := connectCatalogOverPipe(t, ctx, server, method, test.budget, StructuredResult)
 				if !errors.Is(err, test.want) || pages.Load() != test.servedPages {
 					t.Fatalf("catalog admission: pages=%d error=%v; want pages=%d error=%v", pages.Load(), err, test.servedPages, test.want)
 				}

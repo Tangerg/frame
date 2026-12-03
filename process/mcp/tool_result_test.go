@@ -15,7 +15,26 @@ import (
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
 
-func toolWireService(t *testing.T, result string, form ToolResult, outputSchema string) *toolService {
+func connectedToolService(t *testing.T, binding *sessionBinding, form ToolResult, methods ...*frame.Method) frame.Service {
+	t.Helper()
+	var descriptors []frame.MethodDescriptor
+	var members []frame.Implementation
+	for _, method := range methods {
+		descriptors = append(descriptors, method.Descriptor())
+		members = append(members, operation(form.call).implementation(binding, method))
+	}
+	capability, err := frame.NewCapability("test.tools", descriptors...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := frame.Implement(capability, members...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return service
+}
+
+func toolWireService(t *testing.T, result string, form ToolResult, outputSchema string) frame.Service {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	t.Cleanup(cancel)
@@ -49,7 +68,7 @@ func toolWireService(t *testing.T, result string, form ToolResult, outputSchema 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &toolService{connection: conn, members: map[string]*toolMember{"write": {method: method, result: form}}}
+	return connectedToolService(t, conn, form, method)
 }
 
 func TestToolResultRequiresOriginalContentArray(t *testing.T) {
@@ -91,16 +110,14 @@ func TestToolResultAdmitsNegotiatedCompleteEnvelope(t *testing.T) {
 	}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "result"}}}, nil
 	})
-	service, err := connectCatalogOverPipe(t, t.Context(), server, method, 1)
+	service, err := connectCatalogOverPipe(t, t.Context(), server, method, 1, EnvelopeResult)
 	if err != nil {
 		t.Fatal(err)
 	}
-	service.members[method.Name()].result = EnvelopeResult
 	reply, err := service.Invoke(t.Context(), catalogInvocation(t, method))
 	if err != nil {
 		t.Fatalf("negotiated result was rejected: %s %v", reply.String(), err)
 	}
-	t.Logf("negotiated MCP protocol=%s", service.connection.session.InitializeResult().ProtocolVersion)
 }
 
 func TestToolResultRetainsEnvelopeExtensions(t *testing.T) {

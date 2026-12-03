@@ -49,7 +49,7 @@ func TestApprovedPromptOverStreamableHTTPS(t *testing.T) {
 			const maximum = 4096
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			host, export, scope := installHTTP(t, ctx, Prompts{}, promptCapability(t), httpServer.URL+"/mcp", &httpClient, maximum)
+			host, export, scope := installHTTP(t, ctx, Prompts(), promptCapability(t), httpServer.URL+"/mcp", &httpClient, maximum)
 			if authorized.Load() != 0 {
 				t.Fatal("install dialed an endpoint before Use admission")
 			}
@@ -121,7 +121,7 @@ func TestApprovedToolPreservesOriginalReplyAndCommandOverHTTPS(t *testing.T) {
 			defer httpServer.Close()
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			host, export, scope := installHTTP(t, ctx, Tools{MaxCatalogPages: 1}, capability, httpServer.URL, httpServer.Client(), 4096)
+			host, export, scope := installHTTP(t, ctx, Tools(ToolConfig{MaxCatalogPages: 1}), capability, httpServer.URL, httpServer.Client(), 4096)
 			plan, err := host.Plan(ctx, export)
 			if err != nil {
 				t.Fatal(err)
@@ -182,7 +182,7 @@ func TestExpiredHTTPSessionRetiresItsHostInstance(t *testing.T) {
 	})
 	endpoint := httptest.NewTLSServer(sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil))
 	defer endpoint.Close()
-	host, export, scope := installHTTP(t, ctx, Tools{MaxCatalogPages: 1}, capability, endpoint.URL, endpoint.Client(), 4096)
+	host, export, scope := installHTTP(t, ctx, Tools(ToolConfig{MaxCatalogPages: 1}), capability, endpoint.URL, endpoint.Client(), 4096)
 	plan, err := host.Plan(ctx, export)
 	if err != nil {
 		t.Fatal(err)
@@ -230,7 +230,7 @@ func TestApprovedTextResourceOverHTTPS(t *testing.T) {
 	defer httpServer.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	host, export, scope := installHTTP(t, ctx, TextResources{}, capability, httpServer.URL, httpServer.Client(), 4096)
+	host, export, scope := installHTTP(t, ctx, TextResources(), capability, httpServer.URL, httpServer.Client(), 4096)
 	plan, err := host.Plan(ctx, export)
 	if err != nil {
 		t.Fatal(err)
@@ -268,7 +268,7 @@ func (t authorizedTransport) RoundTrip(r *http.Request) (*http.Response, error) 
 	return t.delegate.RoundTrip(request)
 }
 
-func installHTTP(t *testing.T, ctx context.Context, protocol HTTPProtocol, capability *frame.Capability, endpoint string, client *http.Client, maxBytes int) (framehost.Host, framehost.ExportRef, framehost.ScopeGrant) {
+func installHTTP(t *testing.T, ctx context.Context, protocol Protocol, capability *frame.Capability, endpoint string, client *http.Client, maxBytes int) (framehost.Host, framehost.ExportRef, framehost.ScopeGrant) {
 	t.Helper()
 	const unit, export, installation = "peer", "service", "source"
 	contract, err := framehost.NewPortableContract[frame.Service]("1", capability)
@@ -297,7 +297,7 @@ func installHTTP(t *testing.T, ctx context.Context, protocol HTTPProtocol, capab
 	var archive bytes.Buffer
 	_, err = distribution.Build(ctx, t.TempDir(), distribution.Manifest{Package: "mcp", Version: "1",
 		Contracts: []framehost.ContractRef{contract.Ref()},
-		Units: []distribution.Unit{{ID: unit, Profile: protocol.httpProfile(),
+		Units: []distribution.Unit{{ID: unit, Profile: protocol.HTTPProfile(),
 			Exports: []distribution.Export{{ExportDeclaration: framehost.ExportDeclaration{Name: export, Contract: contract.Ref()}}}}},
 	}, &archive)
 	if err != nil {

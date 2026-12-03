@@ -16,11 +16,8 @@ import (
 )
 
 const (
-	HTTPToolsProfile         framehost.Profile = "mcp-http-tools"
-	HTTPPromptsProfile       framehost.Profile = "mcp-http-prompts"
-	HTTPTextResourcesProfile framehost.Profile = "mcp-http-text-resources"
-	noSSEReconnects                            = -1
-	eventStreamMediaType                       = "text/event-stream"
+	noSSEReconnects      = -1
+	eventStreamMediaType = "text/event-stream"
 )
 
 // HTTPTarget is application configuration for one approved unit release. The
@@ -32,23 +29,17 @@ type HTTPTarget struct {
 }
 
 type HTTPConfig struct {
-	Protocol       HTTPProtocol
+	Protocol       Protocol
 	Targets        []HTTPTarget
 	MaxFrameBytes  int
 	PrepareTimeout time.Duration
 }
 
 type HTTPDriver struct {
-	protocol HTTPProtocol
+	protocol Protocol
 	targets  map[framehost.UnitRef]httpTarget
 	maximum  int
 	timeout  time.Duration
-}
-
-// HTTPProtocol freezes the approved operations before the transport is opened.
-type HTTPProtocol interface {
-	httpProfile() framehost.Profile
-	bind(framehost.Setup, process.ExportMetadata, int) (*sessionBinding, error)
 }
 
 type httpTarget struct {
@@ -60,7 +51,7 @@ func NewHTTP(config HTTPConfig) (*HTTPDriver, error) {
 	if err := process.ValidateFrameLimit(config.MaxFrameBytes); err != nil {
 		return nil, err
 	}
-	if config.PrepareTimeout <= 0 || config.Protocol == nil {
+	if config.PrepareTimeout <= 0 || config.Protocol.bind == nil {
 		return nil, fmt.Errorf("%w: mcp http requires a protocol and preparation timeout", frame.ErrInvalid)
 	}
 	d := &HTTPDriver{protocol: config.Protocol, targets: make(map[framehost.UnitRef]httpTarget, len(config.Targets)), maximum: config.MaxFrameBytes, timeout: config.PrepareTimeout}
@@ -87,7 +78,7 @@ func NewHTTP(config HTTPConfig) (*HTTPDriver, error) {
 	return d, nil
 }
 
-func (d *HTTPDriver) Profile() framehost.Profile { return d.protocol.httpProfile() }
+func (d *HTTPDriver) Profile() framehost.Profile { return d.protocol.HTTPProfile() }
 
 var _ distribution.ArchiveDriver = (*HTTPDriver)(nil)
 

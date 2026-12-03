@@ -7,38 +7,16 @@ import (
 	"net/url"
 
 	"github.com/Tangerg/frame"
-	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/process"
 	"github.com/Tangerg/frame/value"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
 
-const TextResourcesProfile framehost.Profile = "mcp-text-resources"
-
 // TextResources maps a unary query to the resource URI in its approved contract.
-type TextResources struct{}
-
-func (TextResources) Profile() framehost.Profile { return TextResourcesProfile }
-
-func (TextResources) httpProfile() framehost.Profile { return HTTPTextResourcesProfile }
-
-func (p TextResources) bind(setup framehost.Setup, metadata process.ExportMetadata, maximum int) (*sessionBinding, error) {
-	return bindQueries(setup, metadata, maximum, p)
+func TextResources() Protocol {
+	return queryProtocol("text-resources", func(caps *sdk.ServerCapabilities) bool { return caps.Resources != nil }, approveTextResource)
 }
 
-func (p TextResources) Prepare(setup framehost.Setup, metadata process.ExportMetadata, maximum int) (process.Connection, error) {
-	session, err := p.bind(setup, metadata, maximum)
-	if err != nil {
-		return nil, err
-	}
-	return session, nil
-}
-
-func (TextResources) advertised(capabilities *sdk.ServerCapabilities) bool {
-	return capabilities.Resources != nil
-}
-
-func (TextResources) approve(method *frame.Method) (queryHandler, error) {
+func approveTextResource(method *frame.Method) (operation, error) {
 	target := method.Target()
 	uri, err := url.Parse(target)
 	if err != nil || !uri.IsAbs() {
@@ -56,7 +34,7 @@ func (TextResources) approve(method *frame.Method) (queryHandler, error) {
 
 type textResource string
 
-func (uri textResource) read(ctx context.Context, session *sdk.ClientSession, _ value.JSON) (value.JSON, error) {
+func (uri textResource) read(ctx context.Context, session *sdk.ClientSession, _ frame.Invocation) (value.JSON, error) {
 	reply, err := session.ReadResource(ctx, &sdk.ReadResourceParams{URI: string(uri)})
 	if err != nil {
 		return value.JSON{}, errors.Join(frame.ErrOutcomeUnknown, err, frame.ContextError(ctx))

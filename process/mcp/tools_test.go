@@ -86,7 +86,7 @@ func TestToolsOnApprovedRunner(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			p := Tools{MaxCatalogPages: tc.pages, Result: func(_ framehost.ExportDeclaration, name string) ToolResult { return resultWhen(name == "text") }}
+			p := Tools(ToolConfig{MaxCatalogPages: tc.pages, Result: func(_ framehost.ExportDeclaration, name string) ToolResult { return resultWhen(name == "text") }})
 			checkExecution(t, p, capability, func(t *testing.T, dir string) process.Program {
 				executable, err := os.Executable()
 				if err != nil {
@@ -178,9 +178,8 @@ func TestToolCannotWeakenApprovedContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	member := toolMember{method: method}
 	required := make(toolRequirements)
-	if err := required.admit("service", &member); err != nil {
+	if err := required.admit("service", method, StructuredResult); err != nil {
 		t.Fatal(err)
 	}
 	tool := sdk.Tool{Name: "read", InputSchema: json.RawMessage(inputSchema), OutputSchema: json.RawMessage(outputSchema)}
@@ -192,9 +191,8 @@ func TestToolCannotWeakenApprovedContract(t *testing.T) {
 	if err := required[method.Name()].bind(&tool); !errors.Is(err, frame.ErrContractMismatch) {
 		t.Fatalf("downgraded structured output: %v", err)
 	}
-	member.result = EnvelopeResult
 	fullResult := make(toolRequirements)
-	if err := fullResult.admit("service", &member); err != nil {
+	if err := fullResult.admit("service", method, EnvelopeResult); err != nil {
 		t.Fatal(err)
 	}
 	if err := fullResult[method.Name()].bind(&tool); err != nil {

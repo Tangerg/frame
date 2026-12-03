@@ -98,7 +98,7 @@ func TestToolsPrepareRequiresImplicitToolTarget(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = prepareCatalog(t, t.Context(), []catalogExport{{"search", capability}}, func(_ context.Context, setup framehost.Setup) error {
-				_, err := (Tools{MaxCatalogPages: 1}).Prepare(setup, nil, 1<<20)
+				_, err := Tools(ToolConfig{MaxCatalogPages: 1}).Prepare(setup, nil, 1<<20)
 				return err
 			})
 			if !errors.Is(err, frame.ErrContractMismatch) {
@@ -130,7 +130,7 @@ func TestToolsPrepareRejectsContradictorySharedSchemas(t *testing.T) {
 				exports = append(exports, catalogExport{name, capability})
 			}
 			err := prepareCatalog(t, ctx, exports, func(_ context.Context, setup framehost.Setup) error {
-				connection, err := (Tools{MaxCatalogPages: 1}).Prepare(setup, nil, 1<<20)
+				connection, err := Tools(ToolConfig{MaxCatalogPages: 1}).Prepare(setup, nil, 1<<20)
 				if connection != nil {
 					_ = connection.Close(context.Background())
 				}
@@ -171,9 +171,9 @@ func TestToolsPrepareRetainsSharedViewsAndRemoteRequirements(t *testing.T) {
 				if envelopeFirst {
 					slices.Reverse(exports)
 				}
-				protocol := Tools{MaxCatalogPages: 1, Result: func(export framehost.ExportDeclaration, _ string) ToolResult {
+				protocol := Tools(ToolConfig{MaxCatalogPages: 1, Result: func(export framehost.ExportDeclaration, _ string) ToolResult {
 					return resultWhen(export.Name == "envelope")
-				}}
+				}})
 				err := prepareCatalog(t, ctx, exports, func(ctx context.Context, setup framehost.Setup) error {
 					connection, err := protocol.Prepare(setup, nil, 1<<20)
 					if err != nil {

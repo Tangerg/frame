@@ -80,9 +80,9 @@ type toolRequirement struct {
 // Full-result views impose no requirement on its structured output schema.
 type toolRequirements map[string]toolRequirement
 
-func (r toolRequirements) admit(export string, member *toolMember) error {
-	descriptor := member.method.Descriptor()
-	if member.method.Streaming() {
+func (r toolRequirements) admit(export string, method *frame.Method, result ToolResult) error {
+	descriptor := method.Descriptor()
+	if method.Streaming() {
 		return fmt.Errorf("%w: MCP tool %q must be unary", frame.ErrContractMismatch, descriptor.Name)
 	}
 	if descriptor.Target != "" {
@@ -99,7 +99,7 @@ func (r toolRequirements) admit(export string, member *toolMember) error {
 		return err
 	}
 	required := toolRequirement{input: toolSchema{value: input, export: export}, readOnly: descriptor.Kind == frame.Query}
-	if member.result == StructuredResult {
+	if result == StructuredResult {
 		output, err := value.ParseJSON(descriptor.Output)
 		if err != nil {
 			return err

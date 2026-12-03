@@ -20,7 +20,13 @@ func (m TypedMethod[Input, Output]) Descriptor() MethodDescriptor { return m.met
 
 type Implementation struct {
 	method *Method
-	invoke func(context.Context, Invocation) (framevalue.JSON, error)
+	invoke Handler
+}
+
+// Handle binds a wire-level handler to this exact method. Implement checks
+// the complete capability and validates each invocation and successful reply.
+func (m *Method) Handle(handler Handler) Implementation {
+	return Implementation{method: m, invoke: handler}
 }
 
 func (m TypedMethod[Input, Output]) ImplementQuery(handler func(context.Context, Input) (Output, error)) (Implementation, error) {
@@ -43,10 +49,7 @@ func (m TypedMethod[Input, Output]) implement(kind MethodKind, handler func(cont
 	if m.method.Kind() != kind {
 		return Implementation{}, ErrContractMismatch
 	}
-	return Implementation{m.method, func(ctx context.Context, invocation Invocation) (framevalue.JSON, error) {
-		if err := ContextError(ctx); err != nil {
-			return framevalue.JSON{}, err
-		}
+	return m.method.Handle(func(ctx context.Context, invocation Invocation) (framevalue.JSON, error) {
 		var input Input
 		if err := framevalue.DecodeValue(invocation.Input().Bytes(), &input, m.method.Name()); err != nil {
 			return framevalue.JSON{}, err
@@ -63,7 +66,7 @@ func (m TypedMethod[Input, Output]) implement(kind MethodKind, handler func(cont
 			return framevalue.JSON{}, errors.Join(ErrOutcomeUnknown, err)
 		}
 		return encoded, nil
-	}}, nil
+	}), nil
 }
 
 func (m TypedMethod[Input, Output]) Query(ctx context.Context, service Service, input Input) (Output, error) {
@@ -135,6 +138,9 @@ func Implement(contract *Capability, members ...Implementation) (Service, error)
 		}
 		if err := m.method.ValidateInvocation(invocation); err != nil {
 			return framevalue.JSON{}, errors.Join(ErrContractMismatch, err)
+		}
+		if err := ContextError(ctx); err != nil {
+			return framevalue.JSON{}, err
 		}
 		value, err := m.invoke(ctx, invocation)
 		if err != nil {

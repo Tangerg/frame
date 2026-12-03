@@ -6,38 +6,16 @@ import (
 	"fmt"
 
 	"github.com/Tangerg/frame"
-	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/process"
 	"github.com/Tangerg/frame/value"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
 
-const PromptsProfile framehost.Profile = "mcp-prompts"
-
 // Prompts maps a unary query to the prompt named in its approved contract.
-type Prompts struct{}
-
-func (Prompts) Profile() framehost.Profile { return PromptsProfile }
-
-func (Prompts) httpProfile() framehost.Profile { return HTTPPromptsProfile }
-
-func (p Prompts) bind(setup framehost.Setup, metadata process.ExportMetadata, maximum int) (*sessionBinding, error) {
-	return bindQueries(setup, metadata, maximum, p)
+func Prompts() Protocol {
+	return queryProtocol("prompts", func(caps *sdk.ServerCapabilities) bool { return caps.Prompts != nil }, approvePrompt)
 }
 
-func (p Prompts) Prepare(setup framehost.Setup, metadata process.ExportMetadata, maximum int) (process.Connection, error) {
-	session, err := p.bind(setup, metadata, maximum)
-	if err != nil {
-		return nil, err
-	}
-	return session, nil
-}
-
-func (Prompts) advertised(capabilities *sdk.ServerCapabilities) bool {
-	return capabilities.Prompts != nil
-}
-
-func (Prompts) approve(method *frame.Method) (queryHandler, error) {
+func approvePrompt(method *frame.Method) (operation, error) {
 	if target := method.Target(); target != "" {
 		return prompt(target).read, nil
 	}
@@ -46,9 +24,9 @@ func (Prompts) approve(method *frame.Method) (queryHandler, error) {
 
 type prompt string
 
-func (p prompt) read(ctx context.Context, session *sdk.ClientSession, input value.JSON) (value.JSON, error) {
+func (p prompt) read(ctx context.Context, session *sdk.ClientSession, invocation frame.Invocation) (value.JSON, error) {
 	var arguments map[string]string
-	if err := input.Decode(&arguments); err != nil {
+	if err := invocation.Input().Decode(&arguments); err != nil {
 		return value.JSON{}, errors.Join(frame.ErrContractMismatch, err)
 	}
 	if err := frame.ContextError(ctx); err != nil {

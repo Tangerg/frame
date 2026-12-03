@@ -52,7 +52,7 @@ func TestTextResourceUsesExactApprovedTargetOnManagedStdio(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkExecution(t, TextResources{}, capability, func(t *testing.T, dir string) process.Program {
+	checkExecution(t, TextResources(), capability, func(t *testing.T, dir string) process.Program {
 		executable, err := os.Executable()
 		if err != nil {
 			t.Fatal(err)

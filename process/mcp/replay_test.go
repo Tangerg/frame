@@ -40,10 +40,7 @@ func TestInputRequiredCannotReplayAnInvocation(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = serverSession.Close() })
-			service := &toolService{
-				connection: connectToolClient(t, ctx, clientPipe),
-				members:    map[string]*toolMember{method.Name(): {method: method}},
-			}
+			service := connectedToolService(t, connectToolClient(t, ctx, clientPipe), StructuredResult, method)
 			input, err := value.ParseJSON([]byte(`{}`))
 			if err != nil {
 				t.Fatal(err)

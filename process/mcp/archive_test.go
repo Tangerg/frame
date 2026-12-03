@@ -33,7 +33,7 @@ func TestInstallToolArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	driver, err := process.New(process.Config{Runner: client, Store: state, Source: fixtureSource{}, CloseTimeout: time.Second, MaxFrameBytes: 1024, Protocol: Tools{MaxCatalogPages: 1}})
+	driver, err := process.New(process.Config{Runner: client, Store: state, Source: fixtureSource{}, CloseTimeout: time.Second, MaxFrameBytes: 1024, Protocol: Tools(ToolConfig{MaxCatalogPages: 1})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestInstallToolArchive(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var archive bytes.Buffer
-			manifest := distribution.Manifest{Package: "tools", Version: "1", Artifacts: []distribution.Artifact{{Path: "backend", Executable: true}}, Units: []distribution.Unit{{ID: "tools", Profile: ToolsProfile, Variants: tc.variants}}}
+			manifest := distribution.Manifest{Package: "tools", Version: "1", Artifacts: []distribution.Artifact{{Path: "backend", Executable: true}}, Units: []distribution.Unit{{ID: "tools", Profile: driver.Profile(), Variants: tc.variants}}}
 			if _, err := distribution.Build(ctx, root, manifest, &archive); err != nil {
 				t.Fatal(err)
 			}

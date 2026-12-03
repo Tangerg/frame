@@ -6,9 +6,9 @@ The HTTPS driver opens a session at an endpoint supplied by the application.
 
 | MCP operation | Managed stdio | Streamable HTTPS |
 | --- | --- | --- |
-| Approved tools | `ToolsProfile` with `Tools` | `HTTPToolsProfile` |
-| Approved text resources | `TextResourcesProfile` with `TextResources` | `HTTPTextResourcesProfile` |
-| Approved prompts | `PromptsProfile` with `Prompts` | `HTTPPromptsProfile` |
+| `Tools(ToolConfig{...})` | `mcp-tools` | `mcp-http-tools` |
+| `TextResources()` | `mcp-text-resources` | `mcp-http-text-resources` |
+| `Prompts()` | `mcp-prompts` | `mcp-http-prompts` |
 | Application-defined methods | `process.Protocol` over `mcp.Transport` | |
 
 ## Read one approved prompt
@@ -20,13 +20,13 @@ name and validates the returned description and messages against the method's
 output schema. The host owns the selection of prompts. Catalog discovery,
 list-change events and additional input rounds grant no new calls.
 
-For stdio, register a managed `process.Driver` with `Protocol: mcp.Prompts{}`.
+For stdio, register a managed `process.Driver` with `Protocol: mcp.Prompts()`.
 It keeps the original Runner exit and durable handoff semantics. For HTTPS,
 register an `mcp.NewHTTP` driver with the matching profile:
 
 ```go
 driver, err := mcp.NewHTTP(mcp.HTTPConfig{
-    Protocol: mcp.Prompts{},
+    Protocol: mcp.Prompts(),
     Targets: []mcp.HTTPTarget{{Unit: approvedUnit, Endpoint: endpoint, Client: authenticatedClient}},
     MaxFrameBytes: 1 << 20,
     PrepareTimeout: 5 * time.Second,
@@ -45,7 +45,7 @@ a new session. The remote application owns any remote work and its settlement.
 
 ## Read one approved text resource
 
-Select `mcp.TextResources{}` in the managed process or HTTPS driver configuration.
+Select `mcp.TextResources()` in the managed process or HTTPS driver configuration.
 Declare a method with `frame.NewMethod[struct{}, string]`, `Kind: frame.Query`
 and an absolute resource URI in `Target`. The negotiated MCP session must declare
 resources. The method uses `resources/read` and accepts exactly one
@@ -65,7 +65,7 @@ Supply the host's durable store, the existing runner and the source for the appr
 driver, err := process.New(process.Config{
     Store: store, Runner: runner, Source: source,
     CloseTimeout: 5 * time.Second, MaxFrameBytes: 1 << 20,
-    Protocol: mcp.Tools{MaxCatalogPages: 16},
+    Protocol: mcp.Tools(mcp.ToolConfig{MaxCatalogPages: 16}),
 })
 if err != nil {
     return err
@@ -75,11 +75,11 @@ if err := host.RegisterDriver(driver); err != nil {
 }
 ```
 
-For a network peer, set `HTTPConfig.Protocol` to `mcp.Tools` and declare the
-unit's profile as `mcp.HTTPToolsProfile`. The same approved tool catalog,
+For a network peer, set `HTTPConfig.Protocol` to the same protocol and declare the
+unit's profile with `protocol.HTTPProfile()`. The same approved tool catalog,
 result projection, call identity and output rules apply to each transport.
 
-Publish a portable service contract whose member names match the allowed MCP tool names. Omit `Target` on these members. Preparation rejects an explicit target. Declare its Frame export with profile `mcp.ToolsProfile` on the unit. For example, a unit named `backend` can export `documents`, a service with the single method `lookup`. Only `lookup` becomes callable through that service. Other exports can have their own sets of members. The standard profile takes no Frame imports.
+Publish a portable service contract whose member names match the allowed MCP tool names. Omit `Target` on these members. Preparation rejects an explicit target. Declare its Frame export with profile `protocol.Profile()` on the unit. For example, a unit named `backend` can export `documents`, a service with the single method `lookup`. Only `lookup` becomes callable through that service. Other exports can have their own sets of members. The standard profile takes no Frame imports.
 
 Before launching the child, the adapter combines all requirements for each global
 tool name. Shared tools must have one input schema and one output schema across
@@ -122,7 +122,7 @@ business contract.
 By default the host expects `structuredContent`. The tool must advertise the declared output schema, and its actual return value must validate against it. For an unstructured result, configure the output projection when registering the driver. Declare the Frame output as the MCP result object, with a `content` array and any other fields the consumer needs. This lets applications handle text, images and resource links.
 
 ```go
-protocol := mcp.Tools{
+protocol := mcp.Tools(mcp.ToolConfig{
     MaxCatalogPages: 16,
     Result: func(export framehost.ExportDeclaration, method string) mcp.ToolResult {
         if export.Name == "documents" && method == "preview" {
@@ -130,7 +130,7 @@ protocol := mcp.Tools{
         }
         return mcp.StructuredResult
     },
-}
+})
 ```
 
 The host freezes this choice before connecting. An MCP `isError` response

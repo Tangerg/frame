@@ -17,13 +17,13 @@ func TestStandardToolRequestsCarryOnlyOriginalCommandIdentity(t *testing.T) {
 	defer cancel()
 	server := sdk.NewServer(&sdk.Implementation{Name: "identity-test", Version: "1"}, nil)
 	observed := make(chan sdk.Meta, 1)
-	members := make(map[string]*toolMember)
+	var methods []*frame.Method
 	for _, kind := range []frame.MethodKind{frame.Query, frame.Command} {
 		method, err := frame.AdmitMethod(frame.MethodDescriptor{Name: string(kind), Kind: kind, Input: []byte(`{"type":"object","additionalProperties":false}`), Output: []byte(`{"type":"string"}`)})
 		if err != nil {
 			t.Fatal(err)
 		}
-		members[method.Name()] = &toolMember{method: method}
+		methods = append(methods, method)
 		server.AddTool(&sdk.Tool{Name: method.Name(), InputSchema: json.RawMessage(method.Descriptor().Input)}, func(_ context.Context, request *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 			observed <- request.Params.Meta
 			return &sdk.CallToolResult{StructuredContent: "ok"}, nil
@@ -35,7 +35,7 @@ func TestStandardToolRequestsCarryOnlyOriginalCommandIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = serverSession.Close() })
-	var service frame.Service = &toolService{connection: connectToolClient(t, ctx, clientPipe), members: members}
+	service := connectedToolService(t, connectToolClient(t, ctx, clientPipe), StructuredResult, methods...)
 	input, err := value.ParseJSON([]byte(`{}`))
 	if err != nil {
 		t.Fatal(err)

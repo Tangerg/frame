@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking for standard MCP hosts.** Use `mcp.Prompts()`, `mcp.TextResources()`
+  or `mcp.Tools(mcp.ToolConfig{MaxCatalogPages: 16})` in either driver.
+  Use the same protocol's `Profile()` or `HTTPProfile()` to author the unit.
+  Existing archive profile strings keep their meaning.
+
 - **Breaking for browser plan authors.** Emit `unit.instance` as
   `{id, source}` and omit the unit profile. Use `plan.execution.generation`
   for execution proofs. Send public configuration through

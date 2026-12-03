@@ -22,7 +22,7 @@ func TestControlRequestsHaveClosedOperationParameters(t *testing.T) {
 	}{
 		{identityRequest{}, nil},
 		{fenceRequest{Epoch: 1}, []string{"epoch"}},
-		{inspectRequest{AttemptID: ref.AttemptID}, []string{"attemptId"}},
+		{inspectRequest{ref}, []string{"attemptId", "epoch", "runnerId"}},
 		{launchControlRequest{LaunchRequest{
 			AttemptRef: ref, Command: "/approved/program", ExecutableDigest: value.Hash([]byte("program")),
 			Env: []string{}, Configuration: value.Hash([]byte("config")),
@@ -83,6 +83,7 @@ func TestControlRequestEnvelopeRequiresExactlyOneKnownVariant(t *testing.T) {
 		`{"operation":null,"params":{}}`, `{"operation":"future","params":{}}`,
 		`{"operation":"identity","params":{},"launch":{}}`,
 		`{"operation":"identity","params":{"launch":{}}}`,
+		`{"operation":"inspect","params":{"attemptId":"original"}}`,
 		`{"operation":"fence","params":{"epoch":1,"receipt":{}}}`,
 		`{"operation":"identity","launch":{"command":"ignored"}}`,
 		`{"operation":"fence","epoch":1,"receipt":{"proofId":"ignored"}}`,

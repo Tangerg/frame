@@ -62,7 +62,7 @@ func checkDirectChildExit(t *testing.T, server *Server, ctx context.Context) {
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		observation, err := server.Inspect(deadline, request.AttemptID)
+		observation, err := server.Inspect(deadline, request.AttemptRef)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -138,7 +138,7 @@ func checkExecution(t *testing.T, protocol process.Protocol, capability *frame.C
 	if err != nil || len(records) != 1 || records[0].Attempt.Profile != protocol.Profile() || !records[0].ExitProven() || records[0].Proof == nil {
 		t.Fatalf("original attempt: %+v %v", records, err)
 	}
-	exit, err := client.Inspect(ctx, records[0].Attempt.ID)
+	exit, err := client.Inspect(ctx, process.RunnerAttempt(records[0].Attempt))
 	if err != nil || exit.State != runner.Exited || exit.ProofID != records[0].Proof.ExitID {
 		t.Fatalf("actual process exit: %+v %v", exit, err)
 	}

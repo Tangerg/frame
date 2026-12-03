@@ -79,7 +79,7 @@ func unavailableControls(t *testing.T) (*Client, *Daemon) {
 
 type attemptControls interface {
 	Fence(context.Context, uint64) error
-	Inspect(context.Context, string) (Observation, error)
+	Inspect(context.Context, AttemptRef) (Observation, error)
 	CloseAttempt(context.Context, AttemptRef) (Observation, error)
 	ProveAbsent(context.Context, AttemptRef) (AbsenceProof, error)
 	Attach(context.Context, AttemptRef) (io.ReadWriteCloser, error)
@@ -97,7 +97,7 @@ func TestInvalidAttemptControlsAreRejectedBeforeConnecting(t *testing.T) {
 			call func(context.Context) error
 		}{
 			{"fence", func(ctx context.Context) error { return endpoint.controls.Fence(ctx, 0) }},
-			{"inspect", func(ctx context.Context) error { _, err := endpoint.controls.Inspect(ctx, ""); return err }},
+			{"inspect", func(ctx context.Context) error { _, err := endpoint.controls.Inspect(ctx, AttemptRef{}); return err }},
 			{"close", func(ctx context.Context) error { _, err := endpoint.controls.CloseAttempt(ctx, ref); return err }},
 			{"absence", func(ctx context.Context) error { _, err := endpoint.controls.ProveAbsent(ctx, ref); return err }},
 			{"attach", func(ctx context.Context) error {

@@ -58,7 +58,7 @@ func testContainedDescendantExit(t *testing.T, config Config, proof string) {
 	if err := waitForTreeFixture(ctx, filepath.Join(dir, treeAlive)); err != nil {
 		t.Fatal(err)
 	}
-	before, err := server.Inspect(ctx, request.AttemptID)
+	before, err := server.Inspect(ctx, request.AttemptRef)
 	if err != nil || before.State != Running || before.ProofID != "" {
 		t.Fatalf("direct child exit released a populated tree: %+v, %v", before, err)
 	}

@@ -54,7 +54,7 @@ func TestLaunchRejectsUnrepresentableProgramBeforeReservation(t *testing.T) {
 				if !errors.Is(err, frame.ErrInvalid) || observation.AttemptID != "" {
 					t.Fatalf("invalid program crossed launch admission: %+v, %v", observation, err)
 				}
-				if _, err := server.Inspect(t.Context(), request.AttemptID); !errors.Is(err, ErrNotFound) {
+				if _, err := server.Inspect(t.Context(), request.AttemptRef); !errors.Is(err, ErrNotFound) {
 					t.Fatalf("invalid program reserved a durable attempt: %v", err)
 				}
 			})
@@ -145,7 +145,7 @@ func TestControlLaunchPreservesExactEnvironmentWithoutSocketTransport(t *testing
 					t.Fatal(context.Cause(ctx))
 				}
 			}
-			observation, err := server.Inspect(ctx, request.AttemptID)
+			observation, err := server.Inspect(ctx, request.AttemptRef)
 			if err != nil || observation.State != Exited || observation.ExitCode == nil || *observation.ExitCode != 0 {
 				t.Fatalf("original child did not complete: %+v, %v", observation, err)
 			}

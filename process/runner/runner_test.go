@@ -262,7 +262,7 @@ func TestChildWaitOwnsExecutableReleaseAndReportsCleanupFailure(t *testing.T) {
 				if !strings.Contains(observation.Reason, "executable snapshot cleanup failed") {
 					t.Fatalf("snapshot removal failure was hidden: %+v", observation)
 				}
-				persisted, err := client.Inspect(ctx, request.AttemptID)
+				persisted, err := client.Inspect(ctx, request.AttemptRef)
 				if err != nil || persisted.Reason != observation.Reason {
 					t.Fatalf("cleanup diagnostic was not retained: %+v, %v", persisted, err)
 				}
@@ -322,9 +322,17 @@ func TestSeparateRunnerSurvivesClientAndLosesNoAttemptOnRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seen, err := reconnected.Inspect(ctx, request.AttemptID)
+	seen, err := reconnected.Inspect(ctx, request.AttemptRef)
 	if err != nil || seen.PID != first.PID || seen.RunnerID != first.RunnerID {
 		t.Fatalf("reconnected observation: %+v %v", seen, err)
+	}
+	for _, ref := range []AttemptRef{
+		{AttemptID: request.AttemptID, Epoch: request.Epoch + 1, RunnerID: request.RunnerID},
+		{AttemptID: request.AttemptID, Epoch: request.Epoch, RunnerID: "other-runner"},
+	} {
+		if observed, err := reconnected.Inspect(ctx, ref); !errors.Is(err, ErrFenced) || observed != (Observation{}) {
+			t.Fatalf("another execution received the original observation: %+v %v", observed, err)
+		}
 	}
 	stream, err := reconnected.Attach(ctx, request.AttemptRef)
 	if err != nil {
@@ -510,7 +518,7 @@ func TestExplicitEmptyEnvironmentSurvivesTransport(t *testing.T) {
 			t.Fatal(err)
 		}
 		for {
-			o, err := client.Inspect(ctx, request.AttemptID)
+			o, err := client.Inspect(ctx, request.AttemptRef)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -550,7 +558,7 @@ func TestReturnedExitIsDetachedFromJournal(t *testing.T) {
 	}
 	original := *o.ExitCode
 	*o.ExitCode = 101
-	again, err := s.Inspect(ctx, r.AttemptID)
+	again, err := s.Inspect(ctx, r.AttemptRef)
 	if err != nil || *again.ExitCode != original {
 		t.Fatalf("borrowed journal value: %+v %v", again, err)
 	}
@@ -584,7 +592,7 @@ func TestFailedStartRequiresDurableExitBeforePublishingProof(t *testing.T) {
 	if !errors.Is(err, ErrUnknown) || o.State != Unknown || o.ProofID != "" {
 		t.Fatalf("failed persist: %+v %v", o, err)
 	}
-	if o, err := c.Inspect(ctx, r.AttemptID); !errors.Is(err, ErrUnknown) || o.State != Unknown || o.ProofID != "" {
+	if o, err := c.Inspect(ctx, r.AttemptRef); !errors.Is(err, ErrUnknown) || o.State != Unknown || o.ProofID != "" {
 		t.Fatalf("inspect: %+v %v", o, err)
 	}
 	if o, err := c.CloseAttempt(ctx, r.AttemptRef); !errors.Is(err, ErrUnknown) || o.ProofID != "" {

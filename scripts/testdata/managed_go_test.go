@@ -72,7 +72,7 @@ func TestInstalledManagedGo(t *testing.T) {
 		t.Fatalf("missing original exit handoff: %+v, %v", pending, err)
 	}
 	saved := pending[0]
-	observed, err := reopened.Inspect(ctx, saved.Attempt.ID)
+	observed, err := reopened.Inspect(ctx, process.RunnerAttempt(saved.Attempt))
 	if err != nil || observed.State != runner.Exited || observed.RunnerID != original.ID || observed.ProofID != saved.Proof.ExitID {
 		t.Fatalf("reopened runner lost the original actual exit: %+v, %v", observed, err)
 	}
@@ -277,7 +277,7 @@ func exerciseOriginalHost(t *testing.T, ctx context.Context, directory string) {
 		t.Fatalf("query cancellation advanced execution exit: %+v, %v", attempts, err)
 	}
 	attempt := attempts[0].Attempt
-	if busy, err := client.Inspect(ctx, attempt.ID); err != nil || busy.State != runner.Running {
+	if busy, err := client.Inspect(ctx, process.RunnerAttempt(attempt)); err != nil || busy.State != runner.Running {
 		t.Fatalf("query cancellation hid the live child: %+v, %v", busy, err)
 	}
 	if err := app.host.Disable(ctx, managedInstallation); err != nil {

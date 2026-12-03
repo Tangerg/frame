@@ -104,7 +104,7 @@ func TestShutdownRetainsOriginalAuthorityWithoutControlTransport(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reopened.Close()
-	observed, err := reopened.Inspect(ctx, ref.AttemptID)
+	observed, err := reopened.Inspect(ctx, ref)
 	if err != nil || observed.State != runner.Exited || observed.ProofID == "" || observed.RunnerID != identity.ID {
 		t.Fatalf("original proof lost: %+v %v", observed, err)
 	}
@@ -231,7 +231,7 @@ func TestExecutableRetainsOriginalWaitAuthorityUntilJournalRecovers(t *testing.T
 		t.Fatal(err)
 	}
 	defer reopened.Close()
-	observed, err := reopened.Inspect(ctx, ref.AttemptID)
+	observed, err := reopened.Inspect(ctx, ref)
 	if err != nil || observed.State != runner.Exited || observed.ProofID == "" || observed.RunnerID != identity.ID {
 		t.Fatalf("original Wait proof did not survive shutdown: %+v %v", observed, err)
 	}

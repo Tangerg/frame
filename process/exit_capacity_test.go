@@ -61,9 +61,12 @@ func (*exitCapacityRunner) Attach(context.Context, runner.AttemptRef) (io.ReadWr
 	return &emptyProcessStream{}, nil
 }
 
-func (r *exitCapacityRunner) Inspect(context.Context, string) (runner.Observation, error) {
+func (r *exitCapacityRunner) Inspect(_ context.Context, ref runner.AttemptRef) (runner.Observation, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.observation.AttemptRef != ref {
+		return runner.Observation{}, runner.ErrFenced
+	}
 	return r.observation, nil
 }
 

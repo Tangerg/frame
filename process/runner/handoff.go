@@ -54,6 +54,20 @@ func (s *Server) lookupAttempt(id string) (storedAttempt, bool, error) {
 	return s.readReceipt(id)
 }
 
+func (s *Server) originalAttempt(ref AttemptRef) (storedAttempt, error) {
+	item, exists, err := s.lookupAttempt(ref.AttemptID)
+	if err != nil {
+		return storedAttempt{}, err
+	}
+	if !exists {
+		return storedAttempt{}, ErrNotFound
+	}
+	if item.Observation.AttemptRef != ref {
+		return storedAttempt{}, ErrFenced
+	}
+	return item, nil
+}
+
 func (s *Server) readReceipt(id string) (storedAttempt, bool, error) {
 	data, err := s.directory.ReadFile(receiptPath(id))
 	if errors.Is(err, os.ErrNotExist) {

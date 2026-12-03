@@ -422,33 +422,34 @@ func (s *Server) replayLaunch(request LaunchRequest, digest framevalue.Digest) (
 	if err != nil || !found {
 		return Observation{}, false, err
 	}
-	if old.RequestDigest != digest {
+	if old.Observation.AttemptRef != request.AttemptRef || old.RequestDigest != digest {
 		return Observation{}, true, ErrConflict
 	}
 	if live := s.processes[request.AttemptID]; live != nil && !slices.Equal(live.command.Env, request.Env) {
 		return Observation{}, true, ErrConflict
 	}
-	observation, err := s.inspect(request.AttemptID)
+	observation, err := s.observeAttempt(old)
 	return observation, true, err
 }
 
-func (s *Server) Inspect(_ context.Context, id string) (Observation, error) {
-	if err := (inspectRequest{AttemptID: id}).Validate(); err != nil {
+func (s *Server) Inspect(_ context.Context, ref AttemptRef) (Observation, error) {
+	if err := ref.Validate(); err != nil {
 		return Observation{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.inspect(id)
+	return s.inspect(ref)
 }
 
-func (s *Server) inspect(id string) (Observation, error) {
-	item, exists, err := s.lookupAttempt(id)
+func (s *Server) inspect(ref AttemptRef) (Observation, error) {
+	item, err := s.originalAttempt(ref)
 	if err != nil {
 		return Observation{}, err
 	}
-	if !exists {
-		return Observation{}, ErrNotFound
-	}
+	return s.observeAttempt(item)
+}
+
+func (s *Server) observeAttempt(item storedAttempt) (Observation, error) {
 	if item.uncommitted {
 		if err := s.persist(); err != nil {
 			s.requireNewEpoch()
@@ -463,14 +464,10 @@ func (s *Server) CloseAttempt(ctx context.Context, ref AttemptRef) (Observation,
 		return Observation{}, err
 	}
 	s.mu.Lock()
-	observation, err := s.inspect(ref.AttemptID)
+	observation, err := s.inspect(ref)
 	if err != nil {
 		s.mu.Unlock()
 		return observation, err
-	}
-	if observation.AttemptRef != ref {
-		s.mu.Unlock()
-		return Observation{}, ErrFenced
 	}
 	if observation.State == Unknown {
 		s.mu.Unlock()
@@ -495,12 +492,12 @@ func (s *Server) CloseAttempt(ctx context.Context, ref AttemptRef) (Observation,
 	case <-ctx.Done():
 		select {
 		case <-done:
-			return s.Inspect(context.Background(), ref.AttemptID)
+			return s.Inspect(context.Background(), ref)
 		default:
 			return observation, frame.ContextError(ctx)
 		}
 	case <-done:
-		return s.Inspect(context.Background(), ref.AttemptID)
+		return s.Inspect(context.Background(), ref)
 	}
 }
 
@@ -572,7 +569,7 @@ func (s *Server) publishTerminal(observation Observation) (Observation, error) {
 	item.Observation = observation
 	item.uncommitted = true
 	s.journal.Attempts[observation.AttemptID] = item
-	return s.inspect(observation.AttemptID)
+	return s.observeAttempt(item)
 }
 
 // Directory handles keep persistence and cleanup on the original inode even

@@ -22,9 +22,7 @@ type identityRequest struct{}
 type fenceRequest struct {
 	Epoch uint64 `json:"epoch"`
 }
-type inspectRequest struct {
-	AttemptID string `json:"attemptId"`
-}
+type inspectRequest struct{ AttemptRef }
 type launchControlRequest struct{ LaunchRequest }
 type closeRequest struct{ AttemptRef }
 type proveAbsentRequest struct{ AttemptRef }
@@ -46,13 +44,6 @@ func (identityRequest) Validate() error { return nil }
 
 func (r fenceRequest) Validate() error {
 	if r.Epoch == 0 {
-		return frame.ErrInvalid
-	}
-	return nil
-}
-
-func (r inspectRequest) Validate() error {
-	if !frame.ValidName(r.AttemptID) {
 		return frame.ErrInvalid
 	}
 	return nil

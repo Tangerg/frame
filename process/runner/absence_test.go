@@ -65,7 +65,7 @@ func TestAnotherRunnerCannotLaunchOrControlOriginalAttempt(t *testing.T) {
 	if _, err := other.Launch(ctx, req); !errors.Is(err, ErrFenced) {
 		t.Fatalf("foreign launch: %v", err)
 	}
-	if _, err := other.Inspect(ctx, req.AttemptID); !errors.Is(err, ErrNotFound) {
+	if _, err := other.Inspect(ctx, req.AttemptRef); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("foreign creation: %v", err)
 	}
 	if _, err := original.Launch(ctx, req); err != nil {

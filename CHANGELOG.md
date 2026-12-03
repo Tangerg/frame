@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Breaking for managed process Hosts and Runner clients.** Pass
+  `client.Inspect(ctx, process.RunnerAttempt(record.Attempt))` or the
+  `runner.AttemptRef` from the original launch. The control operation
+  `inspect` requires `attemptId`, `epoch` and `runnerId` in `params`.
+  Rebuild the Host and `frame-runner` together. Existing Runner journals
+  and exit receipts already carry all three fields.
+
 - **Breaking for Go execution protection stores.** Implement
   `SettleUse(ctx, approval, proof)` with the original `host.UseApproval`.
   SQLite matches the request and its Host epoch before accepting a local Close.

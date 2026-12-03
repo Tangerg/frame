@@ -163,7 +163,7 @@ func TestAttachmentControlClosesBackpressuredOriginalChild(t *testing.T) {
 			waitAttachment(t, joined, streamDone)
 			waitAttachment(t, joined, written)
 			waitAttachment(t, joined, live.done)
-			observation, err := server.Inspect(joined, request.AttemptID)
+			observation, err := server.Inspect(joined, request.AttemptRef)
 			if err != nil || observation.State != Exited || observation.ProofID == "" || observation.ExitCode == nil {
 				t.Fatalf("missing original Wait evidence: %+v %v", observation, err)
 			}
@@ -195,7 +195,7 @@ func TestFailedAttachmentStreamReleasesControlAndOriginalChild(t *testing.T) {
 			connection := failedAttachConnection{bytes.NewReader(requestJSON), test.writeErr, test.deadlineErr}
 			server.handle(ctx, connection, func() { t.Error("failed stream was admitted for forwarding") })
 			waitAttachment(t, ctx, controlDone)
-			observation, err := server.Inspect(ctx, request.AttemptID)
+			observation, err := server.Inspect(ctx, request.AttemptRef)
 			if err != nil || observation.State != Exited || observation.ProofID == "" {
 				t.Fatalf("failed stream stranded original child: %+v %v", observation, err)
 			}

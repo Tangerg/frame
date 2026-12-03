@@ -267,7 +267,7 @@ func TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt(t *testing.
 	if err != nil || len(attempts) != 1 || !attempts[0].ExitProven() || attempts[0].Proof == nil {
 		t.Fatalf("original attempt release: %+v %v", attempts, err)
 	}
-	observed, err := e.runner.Inspect(e.ctx, attempts[0].Attempt.ID)
+	observed, err := e.runner.Inspect(e.ctx, process.RunnerAttempt(attempts[0].Attempt))
 	if err != nil || observed.State != runner.Exited || observed.ProofID != attempts[0].Proof.ExitID {
 		t.Fatalf("actual runner exit: %+v %v", observed, err)
 	}

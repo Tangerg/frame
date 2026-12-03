@@ -130,7 +130,7 @@ func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
 			if source.programCalls.Load() != 0 {
 				t.Fatal("recovery tried to recreate the approved attempt")
 			}
-			if _, err := original.Inspect(t.Context(), attempt.ID); !errors.Is(err, runner.ErrNotFound) {
+			if _, err := original.Inspect(t.Context(), process.RunnerAttempt(attempt)); !errors.Is(err, runner.ErrNotFound) {
 				t.Fatalf("the original runner received a replacement creation: %v", err)
 			}
 		})
@@ -178,7 +178,7 @@ func TestRecoverOriginalExitHandoffAcrossHostRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 			attempt := recordAttempt(t, store, identity)
-			req := runner.LaunchRequest{AttemptRef: runner.AttemptRef{AttemptID: attempt.ID, Epoch: attempt.Epoch, RunnerID: attempt.Realm}, Command: filepath.Join(directory, "missing"), ExecutableDigest: value.Hash([]byte("missing")), Configuration: attempt.Units[0].Configuration, Env: programEnvironment()}
+			req := runner.LaunchRequest{AttemptRef: process.RunnerAttempt(attempt), Command: filepath.Join(directory, "missing"), ExecutableDigest: value.Hash([]byte("missing")), Configuration: attempt.Units[0].Configuration, Env: programEnvironment()}
 			exit, err := original.Launch(ctx, req)
 			if err == nil || exit.State != runner.NotCreated {
 				t.Fatalf("failed start: %+v %v", exit, err)

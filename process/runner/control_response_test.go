@@ -1,11 +1,53 @@
 package runner
 
 import (
+	"bufio"
+	"context"
 	"errors"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Tangerg/frame"
 )
+
+func TestClientRejectsExitEvidenceForAnotherAttempt(t *testing.T) {
+	directory := listenerDirectory(t)
+	server := openListenerServer(t, directory)
+	socket := filepath.Join(directory, "socket")
+	listener, err := server.Listen(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	client, err := NewClient(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := AttemptRef{AttemptID: "child", Epoch: 1, RunnerID: "runner"}
+	other := ref
+	other.Epoch++
+	reply := make(chan error, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err == nil {
+			defer conn.Close()
+			if _, err = readRequest(bufio.NewReader(conn)); err == nil {
+				err = server.writeReply(conn, Observation{AttemptRef: other, State: NotCreated, ProofID: "exit"}, frame.ErrCapacity)
+			}
+		}
+		reply <- err
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	observed, err := client.CloseAttempt(ctx, ref)
+	if !errors.Is(err, ErrUnknown) || errors.Is(err, frame.ErrCapacity) || observed != (Observation{}) {
+		t.Fatalf("foreign exit or diagnostic reached the caller: %+v %v", observed, err)
+	}
+	if err := <-reply; err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestControlResponsesRejectMissingNullAndForeignResults(t *testing.T) {
 	for _, method := range []controlMethod{methodIdentity, methodFence, methodProveAbsent, methodAcknowledgeExit, methodLaunch, methodInspect, methodClose, methodAttachControl, methodAttachStream} {

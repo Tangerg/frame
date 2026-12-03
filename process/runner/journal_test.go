@@ -118,7 +118,7 @@ func TestWaitEvidenceSurvivesJournalFailureAndCompletesHandoff(t *testing.T) {
 	if err := client.AcknowledgeExit(ctx, uncommitted); !errors.Is(err, ErrUnknown) {
 		t.Fatalf("acknowledgement released an uncommitted exit: %v", err)
 	}
-	if observed, err := client.Inspect(ctx, request.AttemptID); !errors.Is(err, ErrUnknown) || observed.ProofID != "" || observed.ExitCode != nil {
+	if observed, err := client.Inspect(ctx, request.AttemptRef); !errors.Is(err, ErrUnknown) || observed.ProofID != "" || observed.ExitCode != nil {
 		t.Fatalf("inspection exposed uncommitted evidence: %+v %v", observed, err)
 	}
 	restore()
@@ -149,7 +149,7 @@ func TestWaitEvidenceSurvivesJournalFailureAndCompletesHandoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = replacement.Close() })
-	if persisted, err := replacement.Inspect(ctx, request.AttemptID); err != nil || persisted.ProofID != original.ProofID {
+	if persisted, err := replacement.Inspect(ctx, request.AttemptRef); err != nil || persisted.ProofID != original.ProofID {
 		t.Fatalf("restart lost original receipt: %+v %v", persisted, err)
 	}
 }
@@ -186,7 +186,7 @@ func TestCloseRetainsAuthorityUntilOriginalWaitIsDurable(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = replacement.Close() })
-	if observation, err := replacement.Inspect(ctx, request.AttemptID); err != nil || observation.State != Exited || observation.ProofID != original.ProofID {
+	if observation, err := replacement.Inspect(ctx, request.AttemptRef); err != nil || observation.State != Exited || observation.ProofID != original.ProofID {
 		t.Fatalf("replacement changed the original proof: %+v %v", observation, err)
 	}
 }
@@ -243,7 +243,7 @@ func TestReservationFailureRetainsOriginalNonCreationEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = replacement.Close() })
-	if recovered, err := replacement.Inspect(ctx, request.AttemptID); err != nil || recovered.State != NotCreated || recovered.ProofID != original.ProofID {
+	if recovered, err := replacement.Inspect(ctx, request.AttemptRef); err != nil || recovered.State != NotCreated || recovered.ProofID != original.ProofID {
 		t.Fatalf("authority transfer lost original non-creation evidence: %+v %v", recovered, err)
 	}
 	receipt := ExitReceipt{AttemptRef: AttemptRef{AttemptID: settled.AttemptID, Epoch: settled.Epoch, RunnerID: settled.RunnerID}, ProofID: settled.ProofID, State: settled.State}

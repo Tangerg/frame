@@ -74,10 +74,10 @@ func TestRenamedAuthorityRetainsOriginalJournalAndCleanup(t *testing.T) {
 	if err := server.AcknowledgeExit(t.Context(), receipt); err != nil {
 		t.Fatal(err)
 	}
-	if observed, err := server.Inspect(t.Context(), request.AttemptID); err != nil || observed.ProofID != exit.ProofID {
+	if observed, err := server.Inspect(t.Context(), request.AttemptRef); err != nil || observed.ProofID != exit.ProofID {
 		t.Fatalf("original receipt was not retained: %+v %v", observed, err)
 	}
-	if _, err := replacement.Inspect(t.Context(), request.AttemptID); !errors.Is(err, ErrNotFound) {
+	if _, err := replacement.Inspect(t.Context(), request.AttemptRef); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("original cleanup wrote into replacement authority: %v", err)
 	}
 	journal, err := loadJournal(replacement.directory, replacement.config.MaxAttempts)

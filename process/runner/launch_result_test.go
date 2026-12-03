@@ -12,7 +12,7 @@ import (
 	"github.com/Tangerg/frame"
 )
 
-func capacityFixture(t *testing.T) (*Server, LaunchRequest) {
+func capacityFixture(t *testing.T) (*Server, LaunchRequest, AttemptRef) {
 	t.Helper()
 	directory, err := os.MkdirTemp("", "frame-launch-")
 	if err != nil {
@@ -39,11 +39,11 @@ func capacityFixture(t *testing.T) (*Server, LaunchRequest) {
 		t.Fatal(err)
 	}
 	request := launchFixture(t, server, "refused", 1, t.TempDir())
-	return server, request
+	return server, request, first.AttemptRef
 }
 
 func TestCapacityRefusalHasAnOriginalDurableReceiptWithoutAnActiveSlot(t *testing.T) {
-	server, request := capacityFixture(t)
+	server, request, first := capacityFixture(t)
 	host, endpoint := net.Pipe()
 	t.Cleanup(func() { _ = host.Close() })
 	done := make(chan struct{})
@@ -64,7 +64,7 @@ func TestCapacityRefusalHasAnOriginalDurableReceiptWithoutAnActiveSlot(t *testin
 	if occupied := server.journal.Attempts["occupied"]; len(server.journal.Attempts) != 1 || occupied.Observation.State != Exited || occupied.uncommitted {
 		t.Fatal("refusal consumed active capacity")
 	}
-	occupied, err := server.Inspect(t.Context(), "occupied")
+	occupied, err := server.Inspect(t.Context(), first)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestCapacityRefusalHasAnOriginalDurableReceiptWithoutAnActiveSlot(t *testin
 }
 
 func TestCapacityRefusalWithUnavailableReceiptStorageRemainsUnknown(t *testing.T) {
-	server, request := capacityFixture(t)
+	server, request, _ := capacityFixture(t)
 	if err := os.Symlink("unavailable-receipt-parent", filepath.Join(server.config.Directory, receiptDirectory)); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestCapacityRefusalWithUnavailableReceiptStorageRemainsUnknown(t *testing.T
 }
 
 func TestLaunchNonDispatchEvidenceBindsOnlyTheOriginalInvocation(t *testing.T) {
-	server, request := capacityFixture(t)
+	server, request, _ := capacityFixture(t)
 	cause := errors.New("original caller cancelled")
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(cause)
@@ -170,7 +170,7 @@ func TestLaunchNonDispatchEvidenceBindsOnlyTheOriginalInvocation(t *testing.T) {
 }
 
 func TestControlWriteWithoutReplyCannotProveNonDispatch(t *testing.T) {
-	_, request := capacityFixture(t)
+	_, request, _ := capacityFixture(t)
 	host, endpoint := net.Pipe()
 	defer host.Close()
 	go func() { defer endpoint.Close(); data := make([]byte, 1); _, _ = endpoint.Read(data) }()
@@ -185,8 +185,8 @@ func TestControlWriteWithoutReplyCannotProveNonDispatch(t *testing.T) {
 }
 
 func TestDurableNonCreationReceiptSurvivesAnInterruptedJournalProjection(t *testing.T) {
-	server, request := capacityFixture(t)
-	occupied, err := server.Inspect(t.Context(), "occupied")
+	server, request, first := capacityFixture(t)
+	occupied, err := server.Inspect(t.Context(), first)
 	if err != nil {
 		t.Fatal(err)
 	}

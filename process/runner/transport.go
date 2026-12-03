@@ -126,7 +126,7 @@ func (s *Server) respond(ctx context.Context, request controlRequest) (controlRe
 		result, err := s.Launch(ctx, request.LaunchRequest)
 		return observed(result.Observation, err)
 	case inspectRequest:
-		return observed(s.Inspect(ctx, request.AttemptID))
+		return observed(s.Inspect(ctx, request.AttemptRef))
 	case closeRequest:
 		return observed(s.CloseAttempt(ctx, request.AttemptRef))
 	default:
@@ -179,15 +179,9 @@ func (s *Server) attachableProcess(ref AttemptRef) (*process, error) {
 	if s.phase == authorityClosing {
 		return nil, frame.ErrClosed
 	}
-	item, exists, err := s.lookupAttempt(ref.AttemptID)
+	item, err := s.originalAttempt(ref)
 	if err != nil {
 		return nil, err
-	}
-	if !exists {
-		return nil, ErrNotFound
-	}
-	if item.Observation.AttemptRef != ref {
-		return nil, ErrFenced
 	}
 	if item.uncommitted || item.Observation.State == Unknown {
 		return nil, ErrUnknown
@@ -262,14 +256,16 @@ func (c *Client) Launch(ctx context.Context, request LaunchRequest) (LaunchResul
 	if dispatch == controlNotDispatched {
 		return request.notDispatched(), err
 	}
-	observation, _ := response.(Observation)
+	observation, err := request.AttemptRef.observation(response, err)
 	return LaunchResult{Observation: observation}, err
 }
-func (c *Client) Inspect(ctx context.Context, id string) (Observation, error) {
-	return c.observe(ctx, inspectRequest{AttemptID: id})
+func (c *Client) Inspect(ctx context.Context, ref AttemptRef) (Observation, error) {
+	response, _, err := c.request(ctx, inspectRequest{ref})
+	return ref.observation(response, err)
 }
 func (c *Client) CloseAttempt(ctx context.Context, ref AttemptRef) (Observation, error) {
-	return c.observe(ctx, closeRequest{ref})
+	response, _, err := c.request(ctx, closeRequest{ref})
+	return ref.observation(response, err)
 }
 
 func (c *Client) AcknowledgeExit(ctx context.Context, receipt ExitReceipt) error {
@@ -289,11 +285,16 @@ func (c *Client) ProveAbsent(ctx context.Context, request AttemptRef) (AbsencePr
 	return proof, nil
 }
 
-// observe keeps an attempt observation the runner returned beside a failure;
-// the response decoder admits no other result alongside one.
-func (c *Client) observe(ctx context.Context, request controlRequest) (Observation, error) {
-	response, _, err := c.request(ctx, request)
-	observation, _ := response.(Observation)
+// An observation can accompany a failure, but only the requested execution
+// can supply either its state or its exit evidence.
+func (ref AttemptRef) observation(response controlResult, err error) (Observation, error) {
+	if response == nil {
+		return Observation{}, err
+	}
+	observation := response.(Observation)
+	if observation.AttemptRef != ref {
+		return Observation{}, ErrUnknown
+	}
 	return observation, err
 }
 

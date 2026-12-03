@@ -113,7 +113,7 @@ func TestOpenValidatesAttemptEpochBeforeRestoringWait(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer server.Close()
-			restored, err := server.Inspect(t.Context(), observation.AttemptID)
+			restored, err := server.Inspect(t.Context(), observation.AttemptRef)
 			if err != nil || restored.AttemptRef != observation.AttemptRef || restored.State != Unknown || restored.PID != 0 || restored.ProofID != "" {
 				t.Fatalf("restored observation invented an exit or changed identity: %+v %v", restored, err)
 			}

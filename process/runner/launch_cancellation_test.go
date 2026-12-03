@@ -101,7 +101,7 @@ func TestLaunchCancellationDuringSnapshotSettlesOriginalAttempt(t *testing.T) {
 			t.Fatalf("cancelled preparation retained snapshot %q", entry.Name())
 		}
 	}
-	if observed, err := server.Inspect(ctx, request.AttemptID); err != nil || observed.State != NotCreated || observed.ProofID != result.ProofID {
+	if observed, err := server.Inspect(ctx, request.AttemptRef); err != nil || observed.State != NotCreated || observed.ProofID != result.ProofID {
 		t.Fatalf("original non-creation evidence changed: %+v %v", observed, err)
 	}
 	if replay, err := server.Launch(ctx, request); err != nil || replay.State != NotCreated || replay.ProofID != result.ProofID || replay.NotDispatched(request) {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/process"
 	"github.com/Tangerg/frame/process/runner"
 )
 
@@ -56,7 +57,7 @@ func BenchmarkManagedProcessRetirement(b *testing.B) {
 		if err != nil || record.State() != framehost.AttemptReleased || !record.ExitProven() {
 			b.Fatalf("retirement completed without an exit receipt: %+v, %v", record, err)
 		}
-		proof, err := env.runner.Inspect(ctx, attemptID)
+		proof, err := env.runner.Inspect(ctx, process.RunnerAttempt(record.Attempt))
 		if err != nil || proof.State != runner.Exited || proof.ProofID != record.Proof.ExitID {
 			b.Fatalf("settlement lost the original exit: %+v, %v", proof, err)
 		}

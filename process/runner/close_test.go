@@ -145,7 +145,7 @@ func TestFailedKillRetainsOriginalCloseAndAuthority(t *testing.T) {
 			if signals.Load() != 2 {
 				t.Fatalf("close did not advance its original OS handle: signals=%d", signals.Load())
 			}
-			observation, err := server.Inspect(context.Background(), request.AttemptID)
+			observation, err := server.Inspect(context.Background(), request.AttemptRef)
 			if err != nil || observation.State != Exited || observation.ProofID == "" {
 				t.Fatalf("original Wait did not provide exit evidence: %+v %v", observation, err)
 			}

@@ -42,7 +42,7 @@ type Runner interface {
 	// non-dispatch proof. The Driver relies on this while creation is queued.
 	Launch(context.Context, runner.LaunchRequest) (runner.LaunchResult, error)
 	Attach(context.Context, runner.AttemptRef) (io.ReadWriteCloser, error)
-	Inspect(context.Context, string) (runner.Observation, error)
+	Inspect(context.Context, runner.AttemptRef) (runner.Observation, error)
 	CloseAttempt(context.Context, runner.AttemptRef) (runner.Observation, error)
 	AcknowledgeExit(context.Context, runner.ExitReceipt) error
 	ProveAbsent(context.Context, runner.AttemptRef) (runner.AbsenceProof, error)
@@ -138,7 +138,7 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 	}
 	attempt := framehost.NewAttempt(setup, realm)
 	request := runner.LaunchRequest{
-		AttemptRef: runnerAttempt(attempt), CommandSpec: program.CommandSpec,
+		AttemptRef: RunnerAttempt(attempt), CommandSpec: program.CommandSpec,
 		Configuration: setup.Binding().Configuration, CredentialRevision: program.CredentialRevision,
 	}
 	if err := request.Validate(); err != nil {
@@ -225,7 +225,7 @@ func (e *execution) start(ctx context.Context, connection Connection) ([]frameho
 	// invocation: an undispatched retry could not negate an earlier acceptance.
 	e.launch = new(runner.LaunchResult)
 	e.mu.Unlock()
-	attempt := runnerAttempt(e.attempt)
+	attempt := RunnerAttempt(e.attempt)
 	result, err := e.driver.launch(ctx, e.request)
 	e.mu.Lock()
 	*e.launch = result
@@ -326,7 +326,7 @@ func (e *execution) settle(ctx context.Context) error {
 		}
 		return e.driver.config.Store.ReleaseAttempt(ctx, undispatchedProof(e.attempt))
 	}
-	observed, err := e.driver.config.Runner.CloseAttempt(ctx, runnerAttempt(e.attempt))
+	observed, err := e.driver.config.Runner.CloseAttempt(ctx, RunnerAttempt(e.attempt))
 	if err != nil {
 		return err
 	}
@@ -357,7 +357,7 @@ func (d *Driver) forget(id string) {
 }
 
 func (d *Driver) release(ctx context.Context, attempt framehost.Attempt, observed runner.Observation) error {
-	if observed.AttemptRef != runnerAttempt(attempt) {
+	if observed.AttemptRef != RunnerAttempt(attempt) {
 		return runner.ErrUnknown
 	}
 	receipt, err := observed.ExitReceipt()
@@ -382,7 +382,7 @@ func (d *Driver) settleExitHandoff(ctx context.Context, attempt framehost.Attemp
 	if err := receipt.Validate(); err != nil {
 		return errors.Join(runner.ErrUnknown, err)
 	}
-	if proof.Kind != runnerExitProofKind || receipt.AttemptRef != runnerAttempt(attempt) || receipt.ProofID != proof.ExitID {
+	if proof.Kind != runnerExitProofKind || receipt.AttemptRef != RunnerAttempt(attempt) || receipt.ProofID != proof.ExitID {
 		return runner.ErrUnknown
 	}
 	if err := d.config.Runner.AcknowledgeExit(ctx, receipt); err != nil {
@@ -453,7 +453,7 @@ func (d *Driver) recoverAttempt(ctx context.Context, identity runner.Identity, r
 	if attempt.Realm != identity.ID {
 		// A replacement authority may replay the original durable exit but
 		// cannot stop a surviving process whose wait identity it never owned.
-		observed, err := d.config.Runner.Inspect(ctx, attempt.ID)
+		observed, err := d.config.Runner.Inspect(ctx, RunnerAttempt(attempt))
 		if err == nil {
 			err = d.release(ctx, attempt, observed)
 		}
@@ -462,7 +462,7 @@ func (d *Driver) recoverAttempt(ctx context.Context, identity runner.Identity, r
 		}
 		return nil
 	}
-	observed, err := d.config.Runner.CloseAttempt(ctx, runnerAttempt(attempt))
+	observed, err := d.config.Runner.CloseAttempt(ctx, RunnerAttempt(attempt))
 	if errors.Is(err, runner.ErrNotFound) {
 		return d.releaseAbsentAttempt(ctx, attempt)
 	}
@@ -472,12 +472,13 @@ func (d *Driver) recoverAttempt(ctx context.Context, identity runner.Identity, r
 	return d.release(ctx, attempt, observed)
 }
 
-func runnerAttempt(attempt framehost.Attempt) runner.AttemptRef {
+// RunnerAttempt identifies the execution named by a durable Host approval.
+func RunnerAttempt(attempt framehost.Attempt) runner.AttemptRef {
 	return runner.AttemptRef{AttemptID: attempt.ID, Epoch: attempt.Epoch, RunnerID: attempt.Realm}
 }
 
 func (d *Driver) releaseAbsentAttempt(ctx context.Context, attempt framehost.Attempt) error {
-	request := runnerAttempt(attempt)
+	request := RunnerAttempt(attempt)
 	proof, err := d.config.Runner.ProveAbsent(ctx, request)
 	if err == nil {
 		err = proof.Validate(request)

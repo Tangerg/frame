@@ -98,7 +98,7 @@ func TestFailedAttachmentReleasesOriginalStdout(t *testing.T) {
 			}
 			connection := failedAttachConnection{bytes.NewReader(encoded), test.writeErr, test.deadlineErr}
 			server.handle(ctx, connection, func() { t.Error("failed attachment was admitted for streaming") })
-			if exit, err := server.Inspect(ctx, request.AttemptID); err != nil || exit.State != Exited {
+			if exit, err := server.Inspect(ctx, request.AttemptRef); err != nil || exit.State != Exited {
 				t.Fatalf("original child exit: %+v %v", exit, err)
 			}
 			assertPipeReleased(t, pipe)

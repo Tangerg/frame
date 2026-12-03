@@ -226,8 +226,10 @@ to cgroup management. This execution profile still runs the executable with its
 ordinary OS privileges. The original runner must survive to observe and publish
 completion of the original group.
 
-Launch, Attach and CloseAttempt take the original AttemptRef, which binds the
-attempt ID and creation epoch to the approved runner incarnation. A replacement
+Launch, Inspect, Attach and CloseAttempt take the original AttemptRef, which binds the
+attempt ID and creation epoch to the approved runner incarnation. Inspect compares
+the reference with the stored observation, including when reading a terminal receipt.
+The client admits a returned observation only for the requested reference. A replacement
 runner can replay an immutable terminal receipt, but cannot create an attempt
 on behalf of its predecessor. State and socket paths must have trusted owners
 and be protected from replacement by other users. Root-owned sticky temporary

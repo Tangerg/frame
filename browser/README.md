@@ -94,6 +94,11 @@ with the same string escaping used when reserving maximum exit identities.
 Unknown fields, incorrect nulls and invalid enum values cannot become a valid
 SDK acknowledgement merely because the HTTP status was successful.
 
+`WriteControlProtocol` generates the Go `Protocol` and SDK `PROTOCOL` constants. The
+identity covers method input and output schemas, mutation semantics, public
+error categories and the shared envelope and validation constants. A changed
+control contract requires a matching peer before a plan can run.
+
 Each `LocalPlan.unit` is the one instance approved by the Host for that execution.
 The Host prepares providers before their consumers and sends an exact local export
 for each bound slot. The Realm pins those original provider lifetimes across

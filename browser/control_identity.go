@@ -1,0 +1,44 @@
+package browser
+
+import (
+	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/value"
+)
+
+// The generator hashes the published schemas. Its Go and TypeScript outputs
+// carry the same constant without deriving the schemas during Host startup.
+type controlSchema func() ([]byte, error)
+
+func (schema controlSchema) MarshalJSON() ([]byte, error) { return schema() }
+
+func protocolIdentity(methods []controlMethod) (string, error) {
+	type operation struct {
+		Input   controlSchema `json:"input"`
+		Output  controlSchema `json:"output,omitzero"`
+		Mutates bool          `json:"mutates"`
+	}
+	type problem struct {
+		Status  int  `json:"status"`
+		Refuses bool `json:"refuses"`
+	}
+	operations := make(map[string]operation, len(methods))
+	for _, method := range methods {
+		operations[string(method.name)] = operation{method.input.schema, method.output.schema, method.effect == mutates}
+	}
+	problems := make(map[string]problem, len(controlProblems))
+	for _, p := range controlProblems {
+		problems[p.code] = problem{p.status, p.refuses}
+	}
+	contract, err := value.EncodeJSON(struct {
+		Methods       map[string]operation `json:"methods"`
+		Problems      map[string]problem   `json:"problems"`
+		Envelope      controlSchema        `json:"envelope"`
+		Problem       controlSchema        `json:"problem"`
+		MaxNameBytes  int                  `json:"maxNameBytes"`
+		DigestPattern string               `json:"digestPattern"`
+	}{operations, problems, value.SchemaFor[HTTPEnvelope], value.SchemaFor[HTTPProblem], frame.MaxNameBytes, value.DigestPattern()})
+	if err != nil {
+		return "", err
+	}
+	return frame.ProtocolNamespace + "control/" + contract.Digest().String(), nil
+}

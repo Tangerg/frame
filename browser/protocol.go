@@ -8,8 +8,6 @@ import (
 	"github.com/Tangerg/frame/value"
 )
 
-const Protocol = frame.ProtocolNamespace + "control/3"
-
 type Authority struct {
 	ID    string `json:"id"`
 	Epoch string `json:"epoch"`

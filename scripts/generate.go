@@ -30,8 +30,8 @@ func main() {
 }
 
 func generate(root string) error {
-	var types bytes.Buffer
-	if err := browser.WriteTypeScript(&types); err != nil {
+	var control, types bytes.Buffer
+	if err := browser.WriteControlProtocol(&control, &types); err != nil {
 		return err
 	}
 	profile := frame.CurrentPortableProfile()
@@ -69,6 +69,7 @@ func generate(root string) error {
 		path string
 		body []byte
 	}{
+		{"browser/protocol_identity.generated.go", control.Bytes()},
 		{"sdk/src/protocol.generated.ts", types.Bytes()},
 		{"sdk/src/node/profile.generated.json", append(encodedProfile, '\n')},
 		{"sdk/src/node/wire-profile.generated.json", append(encodedWire, '\n')},

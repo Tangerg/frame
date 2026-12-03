@@ -5,6 +5,7 @@ import (
 	"reflect"
 
 	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/value"
 )
 
 type methodName string
@@ -34,15 +35,24 @@ const (
 	mutates
 )
 
+type controlPayload struct {
+	goType reflect.Type
+	schema controlSchema
+}
+
+func payload[T any]() controlPayload {
+	return controlPayload{reflect.TypeFor[T](), value.SchemaFor[T]}
+}
+
 type controlMethod struct {
 	name          methodName
 	effect        methodEffect
-	input, output reflect.Type
+	input, output controlPayload
 	handle        func(*Bridge, context.Context, string, HTTPEnvelope) (any, error)
 }
 
 func requestMethod[I, O any](name methodName, effect methodEffect, call func(*Bridge, context.Context, string, I) (O, error)) controlMethod {
-	return controlMethod{name, effect, reflect.TypeFor[I](), reflect.TypeFor[O](), func(b *Bridge, ctx context.Context, token string, envelope HTTPEnvelope) (any, error) {
+	return controlMethod{name, effect, payload[I](), payload[O](), func(b *Bridge, ctx context.Context, token string, envelope HTTPEnvelope) (any, error) {
 		input, err := decodeInput[I](envelope.Input)
 		if err != nil {
 			return nil, err
@@ -55,7 +65,7 @@ func acknowledgement[I any](name methodName, effect methodEffect, call func(*Bri
 	method := requestMethod(name, effect, func(b *Bridge, ctx context.Context, token string, input I) (any, error) {
 		return nil, call(b, ctx, token, input)
 	})
-	method.output = nil
+	method.output = controlPayload{}
 	return method
 }
 

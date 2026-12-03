@@ -43,9 +43,9 @@ export function decodeProtocolValue<K extends keyof ProtocolValues>(name: K, val
 	e.WriteString("const controlOutputs = {\n")
 	for _, method := range controlMethods {
 		check := "value === null"
-		if method.output != nil {
+		if method.output.goType != nil {
 			var err error
-			check, err = e.validateWireType(method.output, "value")
+			check, err = e.validateWireType(method.output.goType, "value")
 			if err != nil {
 				return err
 			}

@@ -265,6 +265,11 @@ func TestBridgeExactPlanCaptureUseAndProof(t *testing.T) {
 	if plan.Unit.Instance.Configuration != value.Hash([]byte(`{"privateCredential":"must-not-reach-js"}`)) {
 		t.Fatal("public projection replaced the original configuration identity")
 	}
+	otherVersion := plan
+	otherVersion.Protocol = "unrecognized-control"
+	if _, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, otherVersion); !errors.Is(err, framehost.ErrStaleBinding) {
+		t.Fatalf("different control protocol admitted: %v", err)
+	}
 	forged := plan
 	forged.ApprovalToken = "not-the-original"
 	if _, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, forged); !errors.Is(err, framehost.ErrStaleBinding) {

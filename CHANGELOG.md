@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking for browser control peers.** The Go `browser.Protocol` and SDK
+  `PROTOCOL` constants are generated from the published control contract.
+  Go code generators use `browser.WriteControlProtocol(goOut, typeScriptOut)`.
+  Upgrade both peers together and reopen existing browser sessions.
+
 - **Breaking for Go hosts.** `h.ActivatePlan` returns a prepared
   `host.BindingPlan`. Pass it directly to `h.Acquire`, call `RootInstance()`
   for a single prepared root, or use `Snapshot()` for routing data. A browser

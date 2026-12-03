@@ -114,7 +114,7 @@ func (m TypedMethod[Input, Output]) call(ctx context.Context, service Service, i
 	return output, nil
 }
 
-// Partial implementations cannot publish a usable handle for the full contract.
+// Implement builds a unary service for every member of the admitted capability.
 func Implement(contract *Capability, members ...Implementation) (Service, error) {
 	if contract == nil || contract.Identity().Validate() != nil || len(members) != len(contract.methods) {
 		return nil, ErrContractMismatch
@@ -126,7 +126,7 @@ func Implement(contract *Capability, members ...Implementation) (Service, error)
 		}
 		name := member.method.Name()
 		declared, exists := contract.Method(name)
-		if !exists || methods[name].method != nil || declared.Identity() != member.method.Identity() {
+		if !exists || declared.Streaming() || methods[name].method != nil || declared.Identity() != member.method.Identity() {
 			return nil, fmt.Errorf("%w: member %s", ErrContractMismatch, name)
 		}
 		methods[name] = member

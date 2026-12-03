@@ -82,9 +82,6 @@ type toolRequirements map[string]toolRequirement
 
 func (r toolRequirements) admit(export string, method *frame.Method, result ToolResult) error {
 	descriptor := method.Descriptor()
-	if method.Streaming() {
-		return fmt.Errorf("%w: MCP tool %q must be unary", frame.ErrContractMismatch, descriptor.Name)
-	}
 	if descriptor.Target != "" {
 		return fmt.Errorf("%w: mcp tool %q uses its member name and requires an omitted target", frame.ErrContractMismatch, descriptor.Name)
 	}

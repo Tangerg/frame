@@ -36,6 +36,24 @@ func TestImplementationRequiresAnAdmittedCapability(t *testing.T) {
 	}
 }
 
+func TestUnaryHandlerCannotImplementAStreamingCapability(t *testing.T) {
+	method, err := NewStreamingMethod[string, string, string](MethodConfig{Name: "watch", Kind: Query})
+	if err != nil {
+		t.Fatal(err)
+	}
+	capability, err := NewCapability("events.watch", method.Descriptor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	member := method.Handle(func(context.Context, Invocation) (value.JSON, error) {
+		t.Fatal("streaming invocation reached a unary handler")
+		return value.JSON{}, nil
+	})
+	if service, err := Implement(capability, member); service != nil || !errors.Is(err, ErrContractMismatch) {
+		t.Fatalf("streaming capability acquired a unary service: %v", err)
+	}
+}
+
 func TestTypedMemberConsumesSchemaIntegerSpellings(t *testing.T) {
 	type input struct {
 		Count int64 `json:"count"`

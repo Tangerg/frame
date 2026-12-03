@@ -18,8 +18,8 @@ func queryProtocol(name string, advertised func(*sdk.ServerCapabilities) bool, a
 		return nil
 	}
 	member := func(_ framehost.ExportDeclaration, method *frame.Method) (operation, error) {
-		if method.Kind() != frame.Query || method.Streaming() {
-			return nil, fmt.Errorf("%w: mcp member %q must be a unary query", frame.ErrContractMismatch, method.Name())
+		if method.Kind() != frame.Query {
+			return nil, fmt.Errorf("%w: mcp member %q must be a query", frame.ErrContractMismatch, method.Name())
 		}
 		return approve(method)
 	}

@@ -13,7 +13,7 @@ import (
 // must admit its own entry shape before the Host installs it.
 type ArchiveDriver interface {
 	framehost.Driver
-	ValidateArchiveUnit(framehost.UnitRef, Unit) error
+	ValidateArchiveUnit(framehost.ReleaseRef, Unit) error
 }
 
 type Installation struct {
@@ -90,7 +90,7 @@ func (u Unit) executableUnit(host framehost.Host, reference framehost.ReleaseRef
 		return framehost.Unit{}, fmt.Errorf("%w: unsupported profile %s", framehost.ErrUnavailable, u.Profile)
 	}
 	if validator, ok := driver.(ArchiveDriver); ok {
-		return unit, validator.ValidateArchiveUnit(framehost.UnitRef{ReleaseRef: reference, UnitID: u.ID}, u.snapshot())
+		return unit, validator.ValidateArchiveUnit(reference, u.snapshot())
 	}
 	standard, err := u.profileShape()
 	if !standard {

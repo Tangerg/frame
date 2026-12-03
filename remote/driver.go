@@ -98,21 +98,20 @@ func (d *Driver) endpoint(ref framehost.UnitRef) (endpoint, error) {
 	return target, nil
 }
 
-func (d *Driver) ValidateArchiveUnit(ref framehost.UnitRef, unit distribution.Unit) error {
-	if unit.Profile != Profile || unit.ID != ref.UnitID || unit.Module != nil || len(unit.Variants) != 0 || len(unit.Resources) != 0 {
+var _ distribution.ArchiveDriver = (*Driver)(nil)
+
+func (d *Driver) ValidateArchiveUnit(release framehost.ReleaseRef, unit distribution.Unit) error {
+	if unit.Module != nil || len(unit.Variants) != 0 || len(unit.Resources) != 0 {
 		return fmt.Errorf("%w: remote archive requires a declaration-only unit", frame.ErrInvalid)
 	}
 	if err := unit.Declaration().RequirePortable(); err != nil {
 		return err
 	}
-	_, err := d.endpoint(ref)
+	_, err := d.endpoint(framehost.UnitRef{ReleaseRef: release, UnitID: unit.ID})
 	return err
 }
 
 func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-	if setup.Unit().Profile != Profile {
-		return nil, frame.ErrContractMismatch
-	}
 	target, err := d.endpoint(setup.Binding().Source)
 	if err != nil {
 		return nil, err

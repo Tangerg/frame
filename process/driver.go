@@ -121,7 +121,7 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 	if setup.Durable() != framehost.Durable(d.config.Store) {
 		return nil, framehost.ErrFenced
 	}
-	if err := d.checkUnit(setup.Unit()); err != nil {
+	if err := setup.Unit().RequirePortable(); err != nil {
 		return nil, err
 	}
 	program, content, err := d.program(ctx, setup)
@@ -182,13 +182,6 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 		return nil, err
 	}
 	return e.start(ownedCtx, connection)
-}
-
-func (d *Driver) checkUnit(unit framehost.UnitDeclaration) error {
-	if unit.Profile != d.profile {
-		return frame.ErrContractMismatch
-	}
-	return unit.RequirePortable()
 }
 
 func (d *Driver) program(ctx context.Context, setup framehost.Setup) (Program, frame.ResourceHandle, error) {

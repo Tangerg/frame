@@ -106,7 +106,7 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 	}
 	local := release.Manifest.Units[0]
 	local.Resources = []string{"local-entry"}
-	if err := driver.ValidateArchiveUnit(first.target.Unit, local); !errors.Is(err, frame.ErrInvalid) {
+	if err := driver.ValidateArchiveUnit(first.target.Unit.ReleaseRef, local); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("remote archive accepted a local entry: %v", err)
 	}
 	for _, app := range []fixture{first, second} {

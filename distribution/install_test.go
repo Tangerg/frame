@@ -19,7 +19,7 @@ func (d *analyzerDriver) Prepare(context.Context, framehost.Setup) ([]framehost.
 	d.prepared++
 	return nil, nil
 }
-func (*analyzerDriver) ValidateArchiveUnit(_ framehost.UnitRef, unit Unit) error {
+func (*analyzerDriver) ValidateArchiveUnit(_ framehost.ReleaseRef, unit Unit) error {
 	if len(unit.Resources) != 1 || unit.Resources[0] != "rules.txt" {
 		return errors.New("analyzer requires rules.txt")
 	}

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking for Go source.** `distribution.ArchiveDriver.ValidateArchiveUnit`
+  receives the unit's `framehost.ReleaseRef` instead of a `framehost.UnitRef`.
+  The unit already carries its ID, so a driver that keys targets by unit
+  builds `framehost.UnitRef{ReleaseRef: release, UnitID: unit.ID}`. Built-in
+  drivers no longer recheck the profile the Host dispatched them by.
 - **Breaking for Go source.** `distribution.ErrInvalid`,
   `distribution.ErrCapacity` and `contractgen.ErrInvalid` are removed. Every
   package already reported the same categories through `frame.ErrInvalid` and

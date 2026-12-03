@@ -68,16 +68,18 @@ func newDriver(store distribution.Store, profile framehost.Profile, limits Limit
 
 func (d *Driver) Profile() framehost.Profile { return d.profile }
 
-func (d *Driver) ValidateArchiveUnit(ref framehost.UnitRef, unit distribution.Unit) error {
-	if unit.ID != ref.UnitID || unit.Module == nil || len(unit.Module.Imports) != 0 ||
+var _ distribution.ArchiveDriver = (*Driver)(nil)
+
+func (*Driver) ValidateArchiveUnit(_ framehost.ReleaseRef, unit distribution.Unit) error {
+	if unit.Module == nil || len(unit.Module.Imports) != 0 ||
 		len(unit.Variants) != 0 || len(unit.Resources) != 0 || len(unit.RequestedCapabilities) != 0 {
 		return fmt.Errorf("%w: wasm archive requires one self-contained module entry", frame.ErrInvalid)
 	}
-	return d.validateDeclaration(unit.Declaration())
+	return validateDeclaration(unit.Declaration())
 }
 
-func (d *Driver) validateDeclaration(unit framehost.UnitDeclaration) error {
-	if unit.Profile != d.profile || len(unit.Imports) != 0 || len(unit.Exports) != 1 ||
+func validateDeclaration(unit framehost.UnitDeclaration) error {
+	if len(unit.Imports) != 0 || len(unit.Exports) != 1 ||
 		unit.Exports[0].Contract.Kind != framehost.ServiceKind {
 		return fmt.Errorf("%w: wasm profile requires one service export and no imports", frame.ErrContractMismatch)
 	}
@@ -86,7 +88,7 @@ func (d *Driver) validateDeclaration(unit framehost.UnitDeclaration) error {
 
 func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 	unit := setup.Unit()
-	if err := d.validateDeclaration(unit); err != nil {
+	if err := validateDeclaration(unit); err != nil {
 		return nil, err
 	}
 	export := unit.Exports[0]
@@ -157,13 +159,10 @@ func (d *Driver) readModule(ctx context.Context, ref framehost.UnitRef) (_ []byt
 	if !found {
 		return nil, framehost.ErrUnavailable
 	}
-	if err := d.ValidateArchiveUnit(ref, unit); err != nil {
+	if err := d.ValidateArchiveUnit(ref.ReleaseRef, unit); err != nil {
 		return nil, err
 	}
-	module, found := manifest.Artifact(unit.Module.Entry)
-	if !found {
-		return nil, frame.ErrInvalid
-	}
+	module, _ := manifest.Artifact(unit.Module.Entry)
 	if module.Size > int64(d.limits.ModuleBytes) {
 		return nil, fmt.Errorf("%w: wasm module bytes", frame.ErrCapacity)
 	}

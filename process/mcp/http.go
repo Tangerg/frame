@@ -89,23 +89,22 @@ func NewHTTP(config HTTPConfig) (*HTTPDriver, error) {
 
 func (d *HTTPDriver) Profile() framehost.Profile { return d.protocol.httpProfile() }
 
-func (d *HTTPDriver) ValidateArchiveUnit(ref framehost.UnitRef, unit distribution.Unit) error {
-	if unit.Profile != d.Profile() || unit.ID != ref.UnitID || unit.Module != nil || len(unit.Variants) != 0 || len(unit.Resources) != 0 || len(unit.Imports) != 0 {
+var _ distribution.ArchiveDriver = (*HTTPDriver)(nil)
+
+func (d *HTTPDriver) ValidateArchiveUnit(release framehost.ReleaseRef, unit distribution.Unit) error {
+	if unit.Module != nil || len(unit.Variants) != 0 || len(unit.Resources) != 0 || len(unit.Imports) != 0 {
 		return fmt.Errorf("%w: mcp http requires a declaration-only export unit", frame.ErrInvalid)
 	}
 	if err := unit.Declaration().RequirePortable(); err != nil {
 		return err
 	}
-	if _, found := d.targets[ref]; !found {
+	if _, found := d.targets[framehost.UnitRef{ReleaseRef: release, UnitID: unit.ID}]; !found {
 		return framehost.ErrUnavailable
 	}
 	return nil
 }
 
 func (d *HTTPDriver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-	if setup.Unit().Profile != d.Profile() {
-		return nil, frame.ErrContractMismatch
-	}
 	target, found := d.targets[setup.Binding().Source]
 	if !found {
 		return nil, fmt.Errorf("%w: missing approved mcp https target", framehost.ErrUnavailable)

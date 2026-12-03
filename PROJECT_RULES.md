@@ -8,7 +8,7 @@ A single Go module lives at the repository root. The npm workspace publishes one
 - Deny invalid grants before executing plugin code. Revalidate after slow preparation. Cancellation of a wait never proves external work has stopped.
 - Keep cross-process messages bounded. Keep host credentials and application policy out of public descriptors. Native plugins and local child processes are trusted with the OS privileges under which they run.
 - Keep service identity independent of contribution ordering and selection policy. Derive wire and generated values from their semantic owner.
-- Validate observable use cases through exported packages and actual release artifacts. An external consumer must work without a checkout of a host application.
+- Apply the [test standards](docs/testing.md) when adding, reviewing or removing coverage. An external consumer must work without a checkout of a host application.
 
 - Do not preserve backward compatibility for a wrong design. Fix the semantic owner, migrate every in-scope consumer, and remove obsolete APIs, packages, schemas, aliases, fallbacks, tests, and documentation in the same batch.
 - Every abstraction, representation, state, dependency, package, and call path must justify its existence against a proven requirement.

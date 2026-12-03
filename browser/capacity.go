@@ -141,7 +141,7 @@ func (b *Bridge) removeExecutionLocked(entry *browserExecution) {
 // original scope, so application failures cannot make cleanup untransportable.
 func (b *Bridge) checkExitCapacity(plan LocalPlan, kind CloseScopeKind, id string, instances []string) error {
 	identity := maximumEncodedName()
-	proof := CloseProof{CloseID: identity, ProofID: identity, Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, ScopeRef: plan.ScopeRef, ScopeKind: kind, Instances: instances, Status: frame.ResourceReleased}
+	proof := CloseProof{CloseID: identity, Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, ScopeRef: plan.ScopeRef, ScopeKind: kind, Instances: instances, Status: frame.ResourceReleased}
 	switch kind {
 	case UseScope:
 		proof.UseID = id

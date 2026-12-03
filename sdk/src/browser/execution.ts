@@ -456,7 +456,6 @@ export class ExecutionResources {
         this.#reservation,
         captureProtocol("CloseProof", {
           closeId: outcome.closeId,
-          proofId: crypto.randomUUID(),
           authority: this.plan.authority,
           realm: this.plan.realm,
           execution: this.plan.execution,

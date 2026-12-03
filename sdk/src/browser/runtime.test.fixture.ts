@@ -118,14 +118,13 @@ export function fixture(
       decision: "accepted",
     })),
     prove: vi.fn<HostControl["prove"]>(async (proof) => {
-      const previous = proofs.get(proof.proofId);
+      const previous = proofs.get(proof.closeId);
       if (previous && JSON.stringify(previous) !== JSON.stringify(proof))
         throw new Error("proof changed");
-      proofs.set(proof.proofId, proof);
+      proofs.set(proof.closeId, proof);
       if (proof.useId) grants.delete(proof.useId);
       return {
         closeId: proof.closeId,
-        proofId: proof.proofId,
         recorded: true,
         authority,
       };

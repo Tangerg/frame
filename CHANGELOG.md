@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Breaking for browser control peers.** Send the original Lifetime's
+  `closeId` on exit and echo it in the durable acknowledgement. A close can
+  settle one scope on its execution. Drain pending proofs with the original
+  Runtime before upgrading the Host and SDK together. Recorded receipts keep
+  their original evidence in SQLite.
+
 - **Breaking for standard MCP hosts.** Use `mcp.Prompts()`, `mcp.TextResources()`
   or `mcp.Tools(mcp.ToolConfig{MaxCatalogPages: 16})` in either driver.
   Use the same protocol's `Profile()` or `HTTPProfile()` to author the unit.

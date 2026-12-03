@@ -78,7 +78,7 @@ func TestFullRealmHistoryRefusesNewEffectsAndPreservesOriginalCleanup(t *testing
 	}
 	proof := executionProof(plan)
 	proof.ScopeKind, proof.PublicationID = browser.PublicationScope, published.Publication.ID
-	proof.CloseID, proof.ProofID = "publication-close", "publication-proof"
+	proof.CloseID = "publication-close"
 	if result, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil || !result.Recorded {
 		t.Fatalf("accepted publication could not release at capacity: %+v, %v", result, err)
 	}

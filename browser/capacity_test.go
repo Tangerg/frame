@@ -90,7 +90,6 @@ func TestAdmittedExecutionCanPersistMaximumExitIdentity(t *testing.T) {
 			plan := e.start("component")
 			proof := executionProof(plan)
 			proof.CloseID = strings.Repeat(spelling.character, frame.MaxNameBytes)
-			proof.ProofID = proof.CloseID
 			ack, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof)
 			if err != nil || !ack.Recorded {
 				t.Fatalf("admitted execution cannot settle original proof: %+v %v", ack, err)

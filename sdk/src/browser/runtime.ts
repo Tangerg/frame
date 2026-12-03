@@ -639,7 +639,6 @@ export class Runtime {
         reservation,
         captureProtocol("CloseProof", {
           closeId: outcome.closeId,
-          proofId: crypto.randomUUID(),
           authority: entry.plan.authority,
           realm: entry.plan.realm,
           execution: entry.plan.execution,

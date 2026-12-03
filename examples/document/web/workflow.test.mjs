@@ -840,13 +840,13 @@ test("a closed preview resumes its original cleanup channel after the Go Host is
       proofs.some((proof, index) =>
         proofs
           .slice(index + 1)
-          .some((later) => later.proofId === proof.proofId),
+          .some((later) => later.closeId === proof.closeId),
       ),
     );
     for (const proof of proofs)
       assert.deepEqual(
         proof,
-        proofs.find((original) => original.proofId === proof.proofId),
+        proofs.find((original) => original.closeId === proof.closeId),
       );
     completed = true;
   } finally {

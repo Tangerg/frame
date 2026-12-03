@@ -841,7 +841,6 @@ describe("approved browser execution", () => {
       prove: vi.fn(async (proof) => ({
         authority: current,
         closeId: proof.closeId,
-        proofId: proof.proofId,
         recorded: true,
       })),
     };
@@ -1743,7 +1742,6 @@ describe("approved browser execution", () => {
         return Response.json({
           authority,
           closeId: proof.closeId,
-          proofId: proof.proofId,
           recorded: true,
         });
       },
@@ -1946,7 +1944,7 @@ describe("approved browser execution", () => {
     await f.runtime.reload(reload);
     expect(reload).toHaveBeenCalledOnce();
     expect(cleanup).toBe(1);
-    expect(f.proofs.get(proof.proofId)).toEqual(proof);
+    expect(f.proofs.get(proof.closeId)).toEqual(proof);
   });
 
   it("joins the original proof delivery when its control adapter reenters flushing", async () => {
@@ -2152,7 +2150,7 @@ describe("approved browser execution", () => {
     );
     expect(f.runtime.connection).toBe("connected");
     expect(f.runtime.pendingProofs).toEqual([]);
-    expect(f.proofs.get(originalProof.proofId)).toEqual(originalProof);
+    expect(f.proofs.get(originalProof.closeId)).toEqual(originalProof);
     expect(active.objects).toHaveLength(1);
     await f.runtime.close();
   });
@@ -2496,7 +2494,6 @@ async function closedHandles() {
     publication: unavailable,
     withdraw: unavailable,
     prove: async (proof) => ({
-      proofId: proof.proofId,
       closeId: proof.closeId,
       authority,
       recorded: true,
@@ -3033,7 +3030,6 @@ it("redelivers original proof on a replacement channel before the retired send s
       authority,
       recorded: true,
       closeId: proof.closeId,
-      proofId: proof.proofId,
     })),
   };
   await f.runtime.reconnect(replacement);
@@ -3048,7 +3044,6 @@ it("redelivers original proof on a replacement channel before the retired send s
     authority,
     recorded: false,
     closeId: "stale",
-    proofId: "stale",
   });
   await Promise.resolve();
   expect(f.runtime.pendingProofs).toEqual([]);
@@ -3087,7 +3082,6 @@ it("cancels only a Runtime close observer while immutable proof delivery remains
     authority,
     recorded: true,
     closeId: proof.closeId,
-    proofId: proof.proofId,
   });
   expect((await remaining)[0]!.status).toBe("released");
   expect(f.runtime.pendingProofs).toEqual([]);
@@ -3124,7 +3118,6 @@ it("completes current proof delivery when a retired channel confirms first", asy
     authority,
     recorded: true,
     closeId: proof.closeId,
-    proofId: proof.proofId,
   });
   await Promise.all([retired, reconnected]);
   expect(f.runtime.pendingProofs).toEqual([]);

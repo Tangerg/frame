@@ -42,7 +42,7 @@ func TestPublicationProofReplayCompletesLocalRetirement(t *testing.T) {
 		publications: map[string]*controlOperation{"publication": publication, "unrelated": unrelated},
 	}
 	proof := CloseProof{
-		CloseID: "close", ProofID: "proof", Authority: bridge.authority, Realm: realm,
+		CloseID: "close", Authority: bridge.authority, Realm: realm,
 		Execution: Execution{ID: attempt.ID, Generation: "1"}, ScopeID: string(attempt.Scope), ScopeGeneration: "1",
 		ScopeKind: PublicationScope, PublicationID: "publication", Instances: []string{attempt.ID}, Status: frame.ResourceReleased,
 	}
@@ -52,7 +52,7 @@ func TestPublicationProofReplayCompletesLocalRetirement(t *testing.T) {
 	}
 	// A lost commit acknowledgement can leave the durable proof ahead of its
 	// local projection. Replaying that proof must finish the original cleanup.
-	if err := store.RecordExitProof(ctx, attempt.ID, string(proof.ScopeKind)+":"+proof.PublicationID, proof.ProofID, encoded); err != nil {
+	if err := store.RecordExitProof(ctx, attempt.ID, string(proof.ScopeKind)+":"+proof.PublicationID, proof.CloseID, encoded); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {

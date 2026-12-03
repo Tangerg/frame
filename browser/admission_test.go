@@ -51,7 +51,7 @@ func TestPollKeepsUnadmittedExitWithHost(t *testing.T) {
 	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); !errors.Is(err, framehost.ErrStaleBinding) {
 		t.Fatalf("unadmitted plan acquired a browser proof owner: %v", err)
 	}
-	if _, err := e.store.ExitProof(e.ctx, plan.Execution.ID, proof.ProofID); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := e.store.ExitProof(e.ctx, plan.Execution.ID, proof.CloseID); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("refused proof changed durable evidence: %v", err)
 	}
 	if err := e.bridge.SealRealm(e.ctx, e.credentials.Token); err != nil {

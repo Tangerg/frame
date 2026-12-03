@@ -8,10 +8,9 @@ import { ProofOutbox } from "./outbox.js";
 
 const authority = { id: "host", epoch: "original" };
 
-function proof(proofId: string, closeId = "original-close"): CloseProof {
+function proof(closeId: string): CloseProof {
   return {
     closeId,
-    proofId,
     authority,
     realm: { id: "window", epoch: "original" },
     execution: { id: "execution", generation: "1" },
@@ -27,7 +26,6 @@ function acknowledge(value: CloseProof): ProofAcknowledgement {
   return {
     authority,
     closeId: value.closeId,
-    proofId: value.proofId,
     recorded: true,
   };
 }
@@ -40,8 +38,11 @@ function channel(
 
 describe("proof reservation ownership", () => {
   it.each([
-    ["another proof identity", proof("replacement")],
-    ["changed original evidence", proof("original", "changed-close")],
+    ["another original close", proof("replacement")],
+    [
+      "changed original evidence",
+      { ...proof("original"), scopeGeneration: "changed" },
+    ],
   ] as const)(
     "rejects %s for a scope that already owns evidence",
     (_label, replacement) => {
@@ -76,7 +77,7 @@ describe("proof reservation ownership", () => {
     }>();
     const sending = outbox.flush(
       channel(async (value) =>
-        value.proofId === original.proofId
+        value.closeId === original.closeId
           ? acknowledge(value)
           : pending.promise,
       ),
@@ -145,7 +146,7 @@ describe("proof reservation ownership", () => {
     outbox.record("first-scope", first);
     const acknowledgement = Promise.withResolvers<ProofAcknowledgement>();
     const prove = vi.fn<HostControl["prove"]>(async (value) =>
-      value.proofId === first.proofId
+      value.closeId === first.closeId
         ? acknowledgement.promise
         : acknowledge(value),
     );
@@ -157,9 +158,9 @@ describe("proof reservation ownership", () => {
     outbox.record("earlier-scope", earlier);
     acknowledgement.resolve(acknowledge(first));
     await sending;
-    expect(prove.mock.calls.map(([value]) => value.proofId)).toEqual([
-      first.proofId,
-      earlier.proofId,
+    expect(prove.mock.calls.map(([value]) => value.closeId)).toEqual([
+      first.closeId,
+      earlier.closeId,
     ]);
     expect(outbox.pending).toEqual([]);
     expect(outbox.empty).toBe(true);
@@ -170,7 +171,7 @@ describe("proof reservation ownership", () => {
     async (state) => {
       const outbox = new ProofOutbox(1);
       const original = proof("original"),
-        next = proof("next", "next-close");
+        next = proof("next-close");
       outbox.reserve("scope");
       outbox.record("scope", original);
       const late = Promise.withResolvers<ProofAcknowledgement>();
@@ -238,7 +239,7 @@ it("delivers proofs in recording order even when reservations were made in rever
   outbox.record("use-scope", { ...use });
   let loseAcknowledgement = true;
   const prove = vi.fn<HostControl["prove"]>(async (value) => {
-    if (value.proofId === execution.proofId && loseAcknowledgement) {
+    if (value.closeId === execution.closeId && loseAcknowledgement) {
       loseAcknowledgement = false;
       throw new Error("execution acknowledgement lost");
     }
@@ -248,16 +249,16 @@ it("delivers proofs in recording order even when reservations were made in rever
   await expect(outbox.flush(current, () => {})).rejects.toThrow(
     "execution acknowledgement lost",
   );
-  expect(prove.mock.calls.map(([value]) => value.proofId)).toEqual([
-    use.proofId,
-    execution.proofId,
+  expect(prove.mock.calls.map(([value]) => value.closeId)).toEqual([
+    use.closeId,
+    execution.closeId,
   ]);
   expect(outbox.pending).toEqual([execution]);
   await outbox.flush(current, () => {});
-  expect(prove.mock.calls.map(([value]) => value.proofId)).toEqual([
-    use.proofId,
-    execution.proofId,
-    execution.proofId,
+  expect(prove.mock.calls.map(([value]) => value.closeId)).toEqual([
+    use.closeId,
+    execution.closeId,
+    execution.closeId,
   ]);
   expect(outbox.empty).toBe(true);
 });

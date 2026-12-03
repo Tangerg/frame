@@ -67,7 +67,7 @@ func TestRealmComponentsCannotAliasAnotherRealmsExecutionProof(t *testing.T) {
 		t.Fatal(err)
 	}
 	proof := browser.CloseProof{
-		CloseID: "foreign-close", ProofID: "foreign-proof", Authority: credentials.Authority, Realm: foreign,
+		CloseID: "foreign-close", Authority: credentials.Authority, Realm: foreign,
 		Execution: browser.Execution{ID: attempt.ID, Generation: "1"}, ScopeID: string(attempt.Scope), ScopeGeneration: "1",
 		ScopeKind: browser.ExecutionScope, Instances: []string{attempt.ID}, Status: frame.ResourceReleased,
 	}
@@ -84,7 +84,7 @@ func TestRealmComponentsCannotAliasAnotherRealmsExecutionProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proof.Realm, proof.CloseID, proof.ProofID = original, "original-close", "original-proof"
+	proof.Realm, proof.CloseID = original, "original-close"
 	if ack, err := e.bridge.Prove(e.ctx, owner.Token, proof); err != nil || !ack.Recorded {
 		t.Fatalf("original Realm cannot settle its execution: %+v, %v", ack, err)
 	}

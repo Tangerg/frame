@@ -317,7 +317,6 @@ export class Publication<M, V> {
         reservation,
         captureProtocol("CloseProof", {
           closeId: outcome.closeId,
-          proofId: crypto.randomUUID(),
           authority: execution.plan.authority,
           realm: execution.plan.realm,
           execution: execution.plan.execution,

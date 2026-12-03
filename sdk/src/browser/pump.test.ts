@@ -71,7 +71,6 @@ function fixture(units: readonly Unit[], preparationCapacity = 2) {
         );
       return {
         closeId: proof.closeId,
-        proofId: proof.proofId,
         recorded: true,
         authority,
       };
@@ -503,7 +502,6 @@ describe("control pump ownership", () => {
         await acknowledgement.promise;
         return {
           closeId: proof.closeId,
-          proofId: proof.proofId,
           recorded: true,
           authority,
         };

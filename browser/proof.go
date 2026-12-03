@@ -34,20 +34,20 @@ func (b *Bridge) Prove(ctx context.Context, token string, proof CloseProof) (Pro
 	if err != nil {
 		return ProofAcknowledgement{}, err
 	}
-	prior, err := b.config.Store.ExitProof(ctx, attempt.ID, proof.ProofID)
+	prior, err := b.config.Store.ExitProof(ctx, attempt.ID, proof.CloseID)
 	if err == nil && !bytes.Equal(prior, encoded) {
 		return ProofAcknowledgement{}, sqlite.ErrConflict
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return ProofAcknowledgement{}, err
 	}
-	ack := ProofAcknowledgement{CloseID: proof.CloseID, ProofID: proof.ProofID, Recorded: true, Authority: b.authority}
+	ack := ProofAcknowledgement{CloseID: proof.CloseID, Recorded: true, Authority: b.authority}
 	if err != nil || proof.ScopeKind != PublicationScope {
 		scope, err := b.bindProofScope(ctx, session, attempt, proof)
 		if err != nil {
 			return ProofAcknowledgement{}, err
 		}
-		if err := b.config.Store.RecordExitProof(ctx, attempt.ID, scope, proof.ProofID, encoded); err != nil {
+		if err := b.config.Store.RecordExitProof(ctx, attempt.ID, scope, proof.CloseID, encoded); err != nil {
 			return ProofAcknowledgement{}, err
 		}
 	}
@@ -64,7 +64,7 @@ const proofKindPrefix = "browser-"
 // claims reports whether the proof is a well-formed confirmed exit addressed to
 // this Realm and authority epoch. Only released evidence may settle protection.
 func (p CloseProof) claims(realm Realm, authority Authority) bool {
-	return p.Realm == realm && p.Authority.ID == authority.ID && frame.ValidName(p.CloseID) && frame.ValidName(p.ProofID) &&
+	return p.Realm == realm && p.Authority.ID == authority.ID && frame.ValidName(p.CloseID) &&
 		p.Status == frame.ResourceReleased && !hasDuplicate(p.Instances)
 }
 

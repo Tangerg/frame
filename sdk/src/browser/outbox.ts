@@ -92,7 +92,7 @@ export class ProofOutbox {
     for (const other of this.#reservations.values()) {
       if (
         other.status === "recorded" &&
-        other.entry.proof.proofId === proof.proofId
+        other.entry.proof.closeId === proof.closeId
       )
         throw new FrameError(
           "invalid_plan",
@@ -201,7 +201,6 @@ export class ProofOutbox {
     if (!this.#ownsProof(reservation, entry)) return;
     if (
       ack.closeId !== entry.proof.closeId ||
-      ack.proofId !== entry.proof.proofId ||
       !sameAuthority(ack.authority, channel.authority) ||
       !ack.recorded
     )

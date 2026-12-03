@@ -151,7 +151,6 @@ async function fixture(suspended: SuspendedMethod) {
         result = {
           authority,
           closeId: proof.closeId,
-          proofId: proof.proofId,
           recorded: true,
         };
         break;
@@ -392,7 +391,7 @@ describe("authenticated channel attempt lifecycle", () => {
       else {
         expect(executions.length).toBe(method === "prove" ? 2 : 1);
         expect(
-          executions.every((proof) => proof.proofId === executions[0]!.proofId),
+          executions.every((proof) => proof.closeId === executions[0]!.closeId),
         ).toBe(true);
       }
     },

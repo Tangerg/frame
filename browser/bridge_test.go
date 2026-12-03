@@ -239,12 +239,11 @@ func (e *bridgeEnvironment) acquire(plan browser.LocalPlan, operation string) (b
 }
 
 func executionProof(plan browser.LocalPlan) browser.CloseProof {
-	return browser.CloseProof{CloseID: "close:" + plan.Execution.ID, ProofID: "proof:" + plan.Execution.ID, Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, ScopeID: plan.ScopeID, ScopeGeneration: plan.ScopeGeneration, ScopeKind: browser.ExecutionScope, Instances: []string{plan.Unit.Instance.ID}, Status: frame.ResourceReleased}
+	return browser.CloseProof{CloseID: "close:" + plan.Execution.ID, Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, ScopeID: plan.ScopeID, ScopeGeneration: plan.ScopeGeneration, ScopeKind: browser.ExecutionScope, Instances: []string{plan.Unit.Instance.ID}, Status: frame.ResourceReleased}
 }
 func useProof(plan browser.LocalPlan, grant browser.UseGrant) browser.CloseProof {
 	proof := executionProof(plan)
 	proof.CloseID = "close:" + grant.ID
-	proof.ProofID = "proof:" + grant.ID
 	proof.ScopeKind = browser.UseScope
 	proof.UseID = grant.ID
 	proof.Instances = []string{}
@@ -317,13 +316,35 @@ func TestBridgeExactPlanCaptureUseAndProof(t *testing.T) {
 	}
 	changed := proof
 	changed.CloseID = "another-close"
-	changed.ProofID = "another-proof"
 	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, changed); !errors.Is(err, sqlite.ErrConflict) {
 		t.Fatalf("second exit replaced original: %v", err)
 	}
 	uses, err = e.store.Uses(e.ctx)
 	if err != nil || !uses[0].Released() {
 		t.Fatalf("Use ACK preceded durable release: %+v %v", uses, err)
+	}
+}
+
+func TestOriginalCloseCannotSettleTwoUsesOnOneExecution(t *testing.T) {
+	e := openBridge(t, filepath.Join(t.TempDir(), "state.db"), true)
+	plan := e.start("first")
+	_, first := e.acquire(plan, "first-use")
+	_, second := e.acquire(plan, "second-use")
+	original := useProof(plan, first)
+	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, original); err != nil {
+		t.Fatal(err)
+	}
+	other := useProof(plan, second)
+	reused := other
+	reused.CloseID = original.CloseID
+	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, reused); !errors.Is(err, sqlite.ErrConflict) {
+		t.Fatalf("one close settled another use: %v", err)
+	}
+	if err := e.bridge.ValidateUse(e.ctx, e.credentials.Token, second); err != nil {
+		t.Fatalf("the second use lost its protection: %v", err)
+	}
+	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, other); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -467,7 +488,6 @@ func TestPublicationWithdrawalPreservesAcceptedUse(t *testing.T) {
 	proof.ScopeKind = browser.PublicationScope
 	proof.PublicationID = result.Publication.ID
 	proof.CloseID = "publication-close"
-	proof.ProofID = "publication-proof"
 	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil {
 		t.Fatal(err)
 	}
@@ -493,7 +513,6 @@ func TestExecutionExitCoversAcceptedPublicationWithoutSeparateWithdrawal(t *test
 	leaf.ScopeKind = browser.PublicationScope
 	leaf.PublicationID = publication.Publication.ID
 	leaf.CloseID = "publication-close"
-	leaf.ProofID = "publication-proof"
 	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, leaf); !errors.Is(err, framehost.ErrStaleBinding) {
 		t.Fatalf("an independent publication exit bypassed Host withdrawal: %v", err)
 	}

@@ -44,7 +44,6 @@ function fixture(t, application, control) {
         case "prove":
           return json({
             closeId: input.closeId,
-            proofId: input.proofId,
             recorded: true,
             authority,
           });
@@ -248,7 +247,6 @@ test("close keeps proof transport alive until the original execution is acknowle
       acknowledgement.resolve(
         json({
           closeId: proof.closeId,
-          proofId: proof.proofId,
           recorded: true,
           authority,
         }),
@@ -293,7 +291,6 @@ test("close keeps proof transport alive until the original execution is acknowle
   acknowledgement.resolve(
     json({
       closeId: proof.closeId,
-      proofId: proof.proofId,
       recorded: true,
       authority,
     }),

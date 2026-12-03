@@ -403,7 +403,7 @@ test(
             observedDrop();
             return;
           }
-          if (body.input.proofId === droppedProof.input.proofId) {
+          if (body.input.closeId === droppedProof.input.closeId) {
             assert.deepEqual(body, droppedProof);
             repeated = true;
           }

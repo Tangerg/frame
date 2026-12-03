@@ -342,7 +342,6 @@ func TestRetiredExecutionCannotProveAnotherPublication(t *testing.T) {
 	foreign := executionProof(old)
 	foreign.ScopeKind = browser.PublicationScope
 	foreign.PublicationID = published.Publication.ID
-	foreign.ProofID = "forged-publication"
 	foreign.CloseID = "forged-close"
 	if _, err = e.bridge.Prove(e.ctx, e.credentials.Token, foreign); !errors.Is(err, framehost.ErrStaleBinding) {
 		t.Fatalf("foreign publication proof: %v", err)
@@ -354,7 +353,6 @@ func TestRetiredExecutionCannotProveAnotherPublication(t *testing.T) {
 	proof := executionProof(live)
 	proof.ScopeKind = browser.PublicationScope
 	proof.PublicationID = published.Publication.ID
-	proof.ProofID = "real-publication"
 	proof.CloseID = "real-close"
 	if _, err = e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil {
 		t.Fatal(err)

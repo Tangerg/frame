@@ -235,7 +235,6 @@ type RouteGrant struct {
 
 type CloseProof struct {
 	CloseID   string    `json:"closeId"`
-	ProofID   string    `json:"proofId"`
 	Authority Authority `json:"authority"`
 	Realm     Realm     `json:"realm"`
 	Execution Execution `json:"execution"`
@@ -249,7 +248,6 @@ type CloseProof struct {
 
 type ProofAcknowledgement struct {
 	CloseID   string    `json:"closeId"`
-	ProofID   string    `json:"proofId"`
 	Recorded  bool      `json:"recorded"`
 	Authority Authority `json:"authority"`
 }

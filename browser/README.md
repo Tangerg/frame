@@ -203,8 +203,10 @@ same installation. An admitted plan remains protected until its original proof
 arrives. A Use proof releases the original parent-to-child delegated closure,
 including an unknown child acknowledgement. An execution proof releases only
 that original execution's Uses. Proof acknowledgement waits for durable release;
-replaying exact evidence completes interrupted protection and projection settlement
-without substituting a new exit identity. A persisted publication proof remains
+replaying exact evidence completes interrupted protection and projection settlement.
+The original Lifetime allocates one `closeId`. The Bridge uses it as the receipt
+key for that execution and echoes it after settlement. Reusing the close to
+settle another scope conflicts with its recorded evidence. A persisted publication proof remains
 authoritative after its local publication index has been removed.
 The parent proof fences the complete live descendant closure before joining
 admissions and reading durable protection, so a completed child admission cannot

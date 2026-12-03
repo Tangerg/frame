@@ -192,7 +192,7 @@ func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
 	}
 	original := &upstream{started: make(chan struct{}), stopped: make(chan struct{})}
 	source := install(ctx, t, h, "source", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "provider", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "upstream", Contract: ref}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-		return []framehost.ExportValue{framehost.Provide("upstream", contract, frame.Service(original))}, nil
+		return []framehost.ExportValue{framehost.Export("upstream", contract).Value(frame.Service(original))}, nil
 	}})
 	provider := framehost.ExportRef{InstallationID: source.InstallationID, UnitID: source.UnitID, Release: source.Release, Export: "upstream", Contract: ref}
 	worker := install(ctx, t, h, "node", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "worker", Profile: framehost.LocalProcess, Imports: []framehost.ImportDeclaration{{Slot: "upstream", Contract: ref}}, Fixed: []framehost.SlotProviders{{Slot: "upstream", Providers: []framehost.ExportRef{provider}}}, Exports: []framehost.ExportDeclaration{{Name: "relay", Contract: ref}}}})

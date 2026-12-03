@@ -47,7 +47,7 @@ func TestDynamicPublicationCannotReplaceDeclaredSetup(t *testing.T) {
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "input", Contract: point.Ref()}}},
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 					providerID = setup.InstanceID()
-					return []framehost.ExportValue{framehost.Contribute("input", point, "original", "original-value")}, nil
+					return []framehost.ExportValue{framehost.Offer("input", point).Value("original", "original-value")}, nil
 				},
 			})
 			providerSource := source("provider", provider, "main", "input", point.Ref())
@@ -71,7 +71,7 @@ func TestDynamicPublicationCannotReplaceDeclaredSetup(t *testing.T) {
 						if err != nil {
 							return nil, err
 						}
-						return []framehost.ExportValue{framehost.Provide("output", service, inputs[0].Value.(string))}, nil
+						return []framehost.ExportValue{framehost.Export("output", service).Value(inputs[0].Value.(string))}, nil
 					},
 				})
 				plugins = append(plugins, consumer)
@@ -106,7 +106,7 @@ func TestDynamicPublicationCannotReplaceDeclaredSetup(t *testing.T) {
 			if err := host.Withdraw(ctx, candidates[0].ID()); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := host.Publish(ctx, "replacement", preparePublication(t, host, providerID, framehost.Contribute("input", point, "dynamic", "dynamic-value"))); err != nil {
+			if _, err := host.Publish(ctx, "replacement", preparePublication(t, host, providerID, framehost.Offer("input", point).Value("dynamic", "dynamic-value"))); err != nil {
 				t.Fatal(err)
 			}
 			err = host.Admission().Admit(ctx, func(admitted context.Context) error {
@@ -190,7 +190,7 @@ func TestSetupRechecksOriginalExportAfterSlowPreparation(t *testing.T) {
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "input", Contract: point.Ref()}}},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 			providerID = setup.InstanceID()
-			return []framehost.ExportValue{framehost.Contribute("input", point, "original", "original-value")}, nil
+			return []framehost.ExportValue{framehost.Offer("input", point).Value("original", "original-value")}, nil
 		},
 	})
 	dependency := source("provider", provider, "main", "input", point.Ref())
@@ -214,7 +214,7 @@ func TestSetupRechecksOriginalExportAfterSlowPreparation(t *testing.T) {
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
-			return []framehost.ExportValue{framehost.Provide("output", service, inputs[0].Value.(string))}, nil
+			return []framehost.ExportValue{framehost.Export("output", service).Value(inputs[0].Value.(string))}, nil
 		},
 	})
 	root := source("consumer", consumer, "main", "output", service.Ref())
@@ -236,7 +236,7 @@ func TestSetupRechecksOriginalExportAfterSlowPreparation(t *testing.T) {
 	if err := host.Withdraw(ctx, candidates[0].ID()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := host.Publish(ctx, "replacement", preparePublication(t, host, providerID, framehost.Contribute("input", point, "dynamic", "dynamic-value"))); err != nil {
+	if _, err := host.Publish(ctx, "replacement", preparePublication(t, host, providerID, framehost.Offer("input", point).Value("dynamic", "dynamic-value"))); err != nil {
 		t.Fatal(err)
 	}
 	unblock()

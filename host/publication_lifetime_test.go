@@ -40,7 +40,7 @@ func TestPublicationPreparationRetainsItsInstanceUntilCallbackReturns(t *testing
 				if _, err := setup.Cleanup("original provider", func() error { close(cleaned); return nil }); err != nil {
 					return nil, err
 				}
-				return []framehost.ExportValue{framehost.Contribute("member", point, blockedPublicationMetadata{JSON: encoded}, "value")}, nil
+				return []framehost.ExportValue{framehost.Offer("member", point).Value(blockedPublicationMetadata{JSON: encoded}, "value")}, nil
 			},
 		})
 		if _, err := host.Activate(t.Context(), source("publisher", plugin, "main", "member", point.Ref())); err != nil {
@@ -49,7 +49,7 @@ func TestPublicationPreparationRetainsItsInstanceUntilCallbackReturns(t *testing
 		entered, resume := make(chan struct{}), make(chan struct{})
 		finished := make(chan error, 1)
 		go func() {
-			request, err := host.PreparePublication(t.Context(), instance, framehost.Contribute("dynamic", point, blockedPublicationMetadata{JSON: encoded, entered: entered, resume: resume}, "value"))
+			request, err := host.PreparePublication(t.Context(), instance, framehost.Offer("dynamic", point).Value(blockedPublicationMetadata{JSON: encoded, entered: entered, resume: resume}, "value"))
 			if request.Valid() {
 				t.Error("retired instance produced publication authority")
 			}

@@ -47,7 +47,7 @@ func TestSetupPublicationAndReadinessCommitTogether(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := host.prepareSetupExports(t.Context(), instance, []ExportValue{Provide("value", contract, "implementation")})
+	prepared, err := host.prepareSetupExports(t.Context(), instance, []ExportValue{Export("value", contract).Value("implementation")})
 	if err == nil {
 		host.mu.Lock()
 		err = instance.publishSetupLocked(prepared)
@@ -89,7 +89,7 @@ func TestActivationReadsOriginalProviderCancellation(t *testing.T) {
 					Declaration: UnitDeclaration{ID: "provider", Profile: NativeGo, Exports: []ExportDeclaration{{Name: "value", Contract: input.Ref()}}},
 					Setup: func(_ context.Context, setup Setup) ([]ExportValue, error) {
 						provider = setup.instance
-						return []ExportValue{Provide("value", input, "original")}, nil
+						return []ExportValue{Export("value", input).Value("original")}, nil
 					},
 				},
 				{

@@ -40,17 +40,17 @@ func TestCanonicalBindingRetainsSharedProviderIdentity(t *testing.T) {
 		return framehost.ExportRef{InstallationID: r.ID, Release: r.Release, UnitID: "main", Export: name, Contract: c}
 	}
 	ar := install("a", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "a", Contract: a.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-		return []framehost.ExportValue{framehost.Provide("a", a, "a")}, nil
+		return []framehost.ExportValue{framehost.Export("a", a).Value("a")}, nil
 	}})
 	zr := install("z", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "z", Contract: z.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-		return []framehost.ExportValue{framehost.Provide("z", z, "z")}, nil
+		return []framehost.ExportValue{framehost.Export("z", z).Value("z")}, nil
 	}})
 	mr := install("middle", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "z", Contract: z.Ref()}, {Slot: "a", Contract: a.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "z", Providers: []framehost.ExportRef{source(zr, "z", z.Ref())}}, {Slot: "a", Providers: []framehost.ExportRef{source(ar, "a", a.Ref())}}}, Exports: []framehost.ExportDeclaration{{Name: "middle", Contract: middle.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-		return []framehost.ExportValue{framehost.Provide("middle", middle, "middle")}, nil
+		return []framehost.ExportValue{framehost.Export("middle", middle).Value("middle")}, nil
 	}})
 	makePoint := func(id string) framehost.InstallationRecord {
 		return install(id, framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "middle", Contract: middle.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "middle", Providers: []framehost.ExportRef{source(mr, "middle", middle.Ref())}}}, Exports: []framehost.ExportDeclaration{{Name: "point", Contract: point.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{framehost.Contribute("point", point, id, id)}, nil
+			return []framehost.ExportValue{framehost.Offer("point", point).Value(id, id)}, nil
 		}})
 	}
 	first := makePoint("first")
@@ -134,7 +134,7 @@ func TestBindingIdentitySurvivesPublicJSONRoundTrip(t *testing.T) {
 	plugin := installNative(t, host, "provider", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "text", Contract: service.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{framehost.Provide("text", service, "value")}, nil
+			return []framehost.ExportValue{framehost.Export("text", service).Value("value")}, nil
 		},
 	})
 	plan, err := host.Plan(t.Context(), source("provider", plugin, "main", "text", service.Ref()))

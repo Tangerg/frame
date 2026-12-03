@@ -519,14 +519,10 @@ borrow retained by the Host, an Access or an event route. Child admission captur
 that original parent before preparation can invoke application code. Retirement
 clears the shared borrow's Host and payload references for every retained copy.
 
-Every Setup handle refers to the original private call. Typed slot bindings and
-returned exports contribute to that same call's result; the author convenience
-wrapper allocates no separate staging owner. One seal closes export staging and
-activation registration together and drops their mutable references, including
-on error and panic. It uses the call's lock independently of Host membership.
-A retained or replaced public handle cannot redirect that conclusion. Complete
-export validation rejects duplicate names across both inputs before activation
-or publication.
+Native units and drivers submit their exports through the preparation return
+value. The catalog checks names, contracts and completeness before activation
+or publication. Each Setup handle shares the original activation registration.
+Returning or panicking from preparation closes registration for every copy.
 
 Before durable approval, the Use reserves capacity in both its owner and the
 Host's existing resource graph. `ExecutionProtection.ApproveUse` reports the

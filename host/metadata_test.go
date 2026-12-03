@@ -26,7 +26,7 @@ func TestMetadataSnapshotDetachesOverlappingSliceViews(t *testing.T) {
 	plugin := installNative(t, host, "metadata", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "entry", Contract: point.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{framehost.Contribute("entry", point, any(metadata), "value")}, nil
+			return []framehost.ExportValue{framehost.Offer("entry", point).Value(any(metadata), "value")}, nil
 		},
 	})
 	if _, err := host.Activate(ctx, source("metadata", plugin, "main", "entry", point.Ref())); err != nil {
@@ -81,7 +81,7 @@ func TestMetadataRefusesCyclesAndLiveValues(t *testing.T) {
 			plugin := installNative(t, host, "metadata", framehost.Unit{
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "entry", Contract: point.Ref()}}},
 				Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-					return []framehost.ExportValue{framehost.Contribute("entry", point, test.value, "value")}, nil
+					return []framehost.ExportValue{framehost.Offer("entry", point).Value(test.value, "value")}, nil
 				},
 			})
 			if _, err := host.Activate(testContext(t), source("metadata", plugin, "main", "entry", point.Ref())); !errors.Is(err, frame.ErrInvalid) {

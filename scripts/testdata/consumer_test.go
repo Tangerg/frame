@@ -140,7 +140,7 @@ type reconstructionDriver struct{ contract framehost.Contract[string] }
 func (reconstructionDriver) Profile() framehost.Profile { return "consumer.realm" }
 func (reconstructionDriver) RealmBound() bool           { return true }
 func (d reconstructionDriver) Prepare(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-	return []framehost.ExportValue{framehost.Provide("value", d.contract, string(setup.Realm()))}, nil
+	return []framehost.ExportValue{framehost.Export("value", d.contract).Value(string(setup.Realm()))}, nil
 }
 func TestCapturedRealmReconstruction(t *testing.T) {
 	descriptor := []byte(`{"protocol":"artifact-reconstruction"}`)
@@ -319,10 +319,11 @@ func TestPlugin(t *testing.T) {
 		t.Fatal(err)
 	}
 	output := framehost.Export("title", service)
-	unit, err := framehost.DefineUnit(framehost.UnitSpec{ID: "outline", Exports: framehost.Exports(output),
-		Prepare: func(s framehost.Setup) error { return output.Bind(s, "Frame") }})
-	if err != nil {
-		t.Fatal(err)
+	unit := framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "outline", Profile: framehost.NativeGo, Exports: framehost.Exports(output)},
+		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+			return []framehost.ExportValue{output.Value("Frame")}, nil
+		},
 	}
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("outline-v1")), Units: []framehost.Unit{unit}})
 	if err != nil {
@@ -381,18 +382,20 @@ func TestImportFailure(t *testing.T) {
 	output := framehost.Export("title", contract)
 	var units []framehost.Unit
 	for _, name := range []framehost.UnitID{"first", "second"} {
-		unit, err := framehost.DefineUnit(framehost.UnitSpec{ID: name, Exports: framehost.Exports(output),
-			Prepare: func(setup framehost.Setup) error { return output.Bind(setup, "Frame") }})
-		if err != nil {
-			t.Fatal(err)
-		}
-		units = append(units, unit)
+		units = append(units, framehost.Unit{
+			Declaration: framehost.UnitDeclaration{ID: name, Profile: framehost.NativeGo, Exports: framehost.Exports(output)},
+			Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+				return []framehost.ExportValue{output.Value("Frame")}, nil
+			},
+		})
 	}
 	required := framehost.Required("title", contract)
-	consumer, err := framehost.DefineUnit(framehost.UnitSpec{ID: "consumer", Imports: framehost.Imports(required),
-		Prepare: func(setup framehost.Setup) error { _, err := required.Get(setup); return err }})
-	if err != nil {
-		t.Fatal(err)
+	consumer := framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "consumer", Profile: framehost.NativeGo, Imports: framehost.Imports(required)},
+		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+			_, err := required.Get(setup)
+			return nil, err
+		},
 	}
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("artifact-import-failure")), Units: append(units, consumer)})
 	if err != nil {

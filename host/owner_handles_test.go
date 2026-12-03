@@ -45,11 +45,10 @@ func TestHostCopiesAdvanceOneInstanceGenerationOwner(t *testing.T) {
 	copied := original
 	units := make([]framehost.Unit, 0, 2)
 	for _, id := range []framehost.UnitID{"first", "second"} {
-		unit, err := framehost.DefineUnit(framehost.UnitSpec{ID: id, Prepare: func(framehost.Setup) error { return nil }})
-		if err != nil {
-			t.Fatal(err)
-		}
-		units = append(units, unit)
+		units = append(units, framehost.Unit{
+			Declaration: framehost.UnitDeclaration{ID: id, Profile: framehost.NativeGo},
+			Setup:       func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil },
+		})
 	}
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("owner handles")), Units: units})
 	if err != nil {

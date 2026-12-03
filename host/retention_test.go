@@ -66,7 +66,7 @@ func closedUse(t *testing.T) (Use, weak.Pointer[hostState], weak.Pointer[retaine
 	plugin, err := Define(Definition{Revision: framevalue.Hash([]byte("retention")), Units: []Unit{{
 		Declaration: UnitDeclaration{ID: "value", Profile: NativeGo, Exports: []ExportDeclaration{{Name: "value", Contract: service.Ref()}}},
 		Setup: func(context.Context, Setup) ([]ExportValue, error) {
-			return []ExportValue{Provide("value", service, value)}, nil
+			return []ExportValue{Export("value", service).Value(value)}, nil
 		},
 	}}})
 	if err != nil {
@@ -137,14 +137,13 @@ func retiredRunningUnit(t *testing.T, stop bool) (RunningUnit, weak.Pointer[host
 	}
 	value := new(retainedHostPayload)
 	value.bytes[0] = 1
-	unit, err := DefineUnit(UnitSpec{ID: "worker", Prepare: func(Setup) error {
-		if value.bytes[0] != 1 {
-			return errors.New("retained payload changed")
-		}
-		return nil
-	}})
-	if err != nil {
-		t.Fatal(err)
+	unit := Unit{Declaration: UnitDeclaration{ID: "worker", Profile: NativeGo},
+		Setup: func(context.Context, Setup) ([]ExportValue, error) {
+			if value.bytes[0] != 1 {
+				return nil, errors.New("retained payload changed")
+			}
+			return nil, nil
+		},
 	}
 	plugin, err := Define(Definition{Revision: framevalue.Hash([]byte("running retention")), Units: []Unit{unit}})
 	if err != nil {

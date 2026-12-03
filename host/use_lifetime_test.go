@@ -297,7 +297,7 @@ func TestUseFollowsInstallationScopeForPreactivatedInstance(t *testing.T) {
 					Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 						grant, instanceID = setup.ScopeGrant(), setup.InstanceID()
 						_, err := setup.Cleanup("original provider", func() error { cleanups.Add(1); return nil })
-						return []framehost.ExportValue{framehost.Contribute("value", point, "metadata", "original")}, err
+						return []framehost.ExportValue{framehost.Offer("value", point).Value("metadata", "original")}, err
 					},
 				})
 				root := source("provider", plugin, "main", "value", point.Ref())
@@ -466,7 +466,7 @@ func TestUseRetiresAfterOriginalAuthorityCancellation(t *testing.T) {
 					Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 						providerLifetime = setup.Lifetime()
 						_, err := setup.Cleanup("original provider", func() error { cleanups.Add(1); return nil })
-						return []framehost.ExportValue{framehost.Provide("value", input, "original")}, err
+						return []framehost.ExportValue{framehost.Export("value", input).Value("original")}, err
 					},
 				})
 				consumer := installNative(t, host, "consumer", framehost.Unit{

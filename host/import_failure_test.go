@@ -26,7 +26,7 @@ func TestPlanImportFailureKeepsOriginalCandidates(t *testing.T) {
 	var setups atomic.Int64
 	setup := func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 		setups.Add(1)
-		return []framehost.ExportValue{framehost.Provide("value", service, "value")}, nil
+		return []framehost.ExportValue{framehost.Export("value", service).Value("value")}, nil
 	}
 	providers := make([]framehost.ExportRef, 0, 2)
 	for _, id := range []string{"first", "second"} {

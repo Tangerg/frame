@@ -19,7 +19,7 @@ func TestInterruptedAcquisitionClosesItsUndeliveredUse(t *testing.T) {
 		Units: []framehost.Unit{{
 			Declaration: framehost.UnitDeclaration{ID: "validation", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "interrupt", Contract: point.Ref()}}},
 			Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-				return []framehost.ExportValue{framehost.Contribute("interrupt", point, document.ValidatorMetadata{Name: "interrupt"}, document.Validator(func(context.Context, document.Converted) ([]document.Diagnostic, error) {
+				return []framehost.ExportValue{framehost.Offer("interrupt", point).Value(document.ValidatorMetadata{Name: "interrupt"}, document.Validator(func(context.Context, document.Converted) ([]document.Diagnostic, error) {
 					panic(cause)
 				}))}, nil
 			},

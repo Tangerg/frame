@@ -226,7 +226,7 @@ func newPythonEnvironment(t testing.TB) *pythonEnvironment {
 		return installed.Unit(unit.Declaration.ID)
 	}
 	source := install("python-store", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "store", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "documents", Contract: store.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-		return []framehost.ExportValue{framehost.Provide("documents", store, frame.Service(e.store))}, nil
+		return []framehost.ExportValue{framehost.Export("documents", store).Value(frame.Service(e.store))}, nil
 	}})
 	provider := framehost.ExportRef{InstallationID: source.InstallationID, UnitID: source.UnitID, Release: source.Release, Export: "documents", Contract: store.Ref()}
 	worker := install("python-author", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "python-document", Profile: framehost.LocalProcess,

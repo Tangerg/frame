@@ -79,7 +79,7 @@ func TestWatchOverflowRequiresResnapshot(t *testing.T) {
 	var setup framehost.Setup
 	plugin := installNative(t, host, "watch", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "initial", Contract: point.Ref()}}}, Setup: func(_ context.Context, s framehost.Setup) ([]framehost.ExportValue, error) {
 		setup = s
-		return []framehost.ExportValue{framehost.Contribute("initial", point, "initial", "initial")}, nil
+		return []framehost.ExportValue{framehost.Offer("initial", point).Value("initial", "initial")}, nil
 	}})
 	if _, err := host.Activate(ctx, source("watch", plugin, "main", "initial", point.Ref())); err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestWatchOverflowRequiresResnapshot(t *testing.T) {
 		t.Fatalf("opening watch: revision=%d, err=%v, watch=%v", revision, err, watch.Err())
 	}
 	for _, name := range []string{"one", "two"} {
-		if _, err := host.Publish(ctx, name, preparePublication(t, host, setup.InstanceID(), framehost.Contribute(name, point, name, name))); err != nil {
+		if _, err := host.Publish(ctx, name, preparePublication(t, host, setup.InstanceID(), framehost.Offer(name, point).Value(name, name))); err != nil {
 			t.Fatal(err)
 		}
 	}

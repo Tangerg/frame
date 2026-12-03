@@ -44,7 +44,7 @@ func Open(ctx context.Context, address string, credentials remote.ClientTLS, lab
 	attribution, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("author.remote.attribution/1")), Units: []framehost.Unit{{
 		Declaration: framehost.UnitDeclaration{ID: attributionUnit, Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: labelExport, Contract: contracts.labels.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{framehost.Provide(labelExport, contracts.labels, labelService)}, nil
+			return []framehost.ExportValue{framehost.Export(labelExport, contracts.labels).Value(labelService)}, nil
 		},
 	}}})
 	if err != nil {

@@ -29,7 +29,7 @@ func TestMetadataEncodingCannotMutatePublication(t *testing.T) {
 	plugin := installNative(t, host, "metadata", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "member", Contract: point.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{framehost.Contribute("member", point, mutatingMetadata{Items: []string{"before"}}, "value")}, nil
+			return []framehost.ExportValue{framehost.Offer("member", point).Value(mutatingMetadata{Items: []string{"before"}}, "value")}, nil
 		},
 	})
 	if _, err := host.Activate(ctx, source("metadata", plugin, "main", "member", point.Ref())); err != nil {

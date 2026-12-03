@@ -103,7 +103,7 @@ func FilePlugin(contracts Contracts) (*framehost.Plugin, error) {
 			if err != nil {
 				return nil, err
 			}
-			return []framehost.ExportValue{framehost.Provide(fileReadExportName, contracts.Files, reader)}, nil
+			return []framehost.ExportValue{framehost.Export(fileReadExportName, contracts.Files).Value(reader)}, nil
 		},
 	}
 	return framehost.Define(framehost.Definition{Revision: value.Hash([]byte(fileReaderRevision)), Units: []framehost.Unit{unit}})
@@ -145,7 +145,7 @@ func converterPlugin(contracts Contracts, revision ConverterRevision) (*framehos
 				result.HTML = output.String()
 				return result, nil
 			})
-			return []framehost.ExportValue{framehost.Contribute(markdownExportName, contracts.Converters, ConverterMetadata{Format: markdownFormat, Priority: defaultMarkdownPriority}, convert)}, nil
+			return []framehost.ExportValue{framehost.Offer(markdownExportName, contracts.Converters).Value(ConverterMetadata{Format: markdownFormat, Priority: defaultMarkdownPriority}, convert)}, nil
 		},
 	}
 	return framehost.Define(framehost.Definition{Revision: value.Hash([]byte(converterRevisionPrefix + string(revision))), Units: []framehost.Unit{unit}})
@@ -159,7 +159,7 @@ func ValidationPlugin(contracts Contracts) (*framehost.Plugin, error) {
 			Exports: []framehost.ExportDeclaration{{Name: titleValidatorExportName, Contract: contracts.Validators.Ref()}},
 		},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{framehost.Contribute(titleValidatorExportName, contracts.Validators, ValidatorMetadata{Name: titleRuleName, Order: defaultTitleValidationOrder}, Validator(func(ctx context.Context, converted Converted) ([]Diagnostic, error) {
+			return []framehost.ExportValue{framehost.Offer(titleValidatorExportName, contracts.Validators).Value(ValidatorMetadata{Name: titleRuleName, Order: defaultTitleValidationOrder}, Validator(func(ctx context.Context, converted Converted) ([]Diagnostic, error) {
 				if err := frame.ContextError(ctx); err != nil {
 					return nil, err
 				}

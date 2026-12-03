@@ -31,11 +31,11 @@ func TestMultiPointCaptureValidatesItsWholeReadSet(t *testing.T) {
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 					instanceID = setup.InstanceID()
 					return []framehost.ExportValue{
-						framehost.Contribute("first", first, "selected", "first-value"),
-						framehost.Contribute("other", first, "not selected", "unused-value"),
-						framehost.Contribute("second", second, "selected", "second-value"),
-						framehost.Contribute("empty-seed", empty, "seed", "empty-value"),
-						framehost.Contribute("unrelated-seed", unrelated, "seed", "unrelated-value"),
+						framehost.Offer("first", first).Value("selected", "first-value"),
+						framehost.Offer("other", first).Value("not selected", "unused-value"),
+						framehost.Offer("second", second).Value("selected", "second-value"),
+						framehost.Offer("empty-seed", empty).Value("seed", "empty-value"),
+						framehost.Offer("unrelated-seed", unrelated).Value("seed", "unrelated-value"),
 					}, nil
 				},
 			})
@@ -87,16 +87,16 @@ func TestMultiPointCaptureValidatesItsWholeReadSet(t *testing.T) {
 			case "unselected member":
 				err = host.Withdraw(ctx, firstCandidates[1].ID())
 			case "empty point":
-				_, err = host.Publish(ctx, "empty-added", preparePublication(t, host, instanceID, framehost.Contribute("new-empty-member", empty, "new", "new-value")))
+				_, err = host.Publish(ctx, "empty-added", preparePublication(t, host, instanceID, framehost.Offer("new-empty-member", empty).Value("new", "new-value")))
 			case "metadata":
 				// Membership metadata is immutable. A revision publishes a new
 				// member under the same logical source after withdrawing the old.
 				if err := host.Withdraw(ctx, firstCandidates[1].ID()); err != nil {
 					t.Fatal(err)
 				}
-				_, err = host.Publish(ctx, "metadata-revised", preparePublication(t, host, instanceID, framehost.Contribute("other", first, "now preferred", "unused-value")))
+				_, err = host.Publish(ctx, "metadata-revised", preparePublication(t, host, instanceID, framehost.Offer("other", first).Value("now preferred", "unused-value")))
 			case "unrelated point":
-				_, err = host.Publish(ctx, "unrelated-added", preparePublication(t, host, instanceID, framehost.Contribute("another-unrelated", unrelated, "new", "new-value")))
+				_, err = host.Publish(ctx, "unrelated-added", preparePublication(t, host, instanceID, framehost.Offer("another-unrelated", unrelated).Value("new", "new-value")))
 			}
 			if err != nil {
 				t.Fatal(err)

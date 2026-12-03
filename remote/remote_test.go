@@ -193,7 +193,7 @@ func newApplication(t testing.TB, c contracts, address string, client remote.Cli
 		t.Fatal(err)
 	}
 	hostPlugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("test host")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "native", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "host", Contract: c.ref.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-		return []framehost.ExportValue{framehost.Provide("host", c.ref, service)}, nil
+		return []framehost.ExportValue{framehost.Export("host", c.ref).Value(service)}, nil
 	}}}})
 	if err != nil {
 		t.Fatal(err)

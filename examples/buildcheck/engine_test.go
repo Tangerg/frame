@@ -82,7 +82,7 @@ func TestParallelAnalysisAndRevisionSafeWriteback(t *testing.T) {
 	release := make(chan struct{})
 	var exports []framehost.ExportValue
 	for _, name := range []string{"left", "right"} {
-		exports = append(exports, framehost.Contribute(name, e.Contracts.Analyzers, buildcheck.AnalyzerMetadata{Name: name, Required: true}, buildcheck.Analyzer(func(ctx context.Context, source buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
+		exports = append(exports, framehost.Offer(name, e.Contracts.Analyzers).Value(buildcheck.AnalyzerMetadata{Name: name, Required: true}, buildcheck.Analyzer(func(ctx context.Context, source buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
 			started <- name
 			select {
 			case <-ctx.Done():
@@ -149,7 +149,7 @@ func TestAroundKeepsWritebackBoundToTheCheckedRevision(t *testing.T) {
 	original := e.Source.Read()
 	const edited = "the next edit"
 	const trace = "edit during around"
-	install(t, ctx, e, "editing-wrapper", framehost.Contribute("edit", e.Contracts.Around, buildcheck.AroundMetadata{Name: "edit", Order: 20}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
+	install(t, ctx, e, "editing-wrapper", framehost.Offer("edit", e.Contracts.Around).Value(buildcheck.AroundMetadata{Name: "edit", Order: 20}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
 		report, err := next(ctx)
 		e.Source.Replace(edited)
 		report.Trace = append(report.Trace, trace)
@@ -173,10 +173,10 @@ func TestAroundKeepsWritebackBoundToTheCheckedRevision(t *testing.T) {
 func TestAroundCannotTurnRequiredFailureIntoSuccess(t *testing.T) {
 	e, ctx := engine(t, "input")
 	failure := errors.New("original required check failed")
-	install(t, ctx, e, "required-check", framehost.Contribute("required", e.Contracts.Analyzers, buildcheck.AnalyzerMetadata{Name: "required", Required: true}, buildcheck.Analyzer(func(context.Context, buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
+	install(t, ctx, e, "required-check", framehost.Offer("required", e.Contracts.Analyzers).Value(buildcheck.AnalyzerMetadata{Name: "required", Required: true}, buildcheck.Analyzer(func(context.Context, buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
 		return nil, failure
 	})))
-	install(t, ctx, e, "observing-wrapper", framehost.Contribute("observe", e.Contracts.Around, buildcheck.AroundMetadata{Name: "observe", Order: 20}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
+	install(t, ctx, e, "observing-wrapper", framehost.Offer("observe", e.Contracts.Around).Value(buildcheck.AroundMetadata{Name: "observe", Order: 20}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
 		report, _ := next(ctx)
 		return report, nil
 	})))
@@ -189,7 +189,7 @@ func TestAroundCannotTurnRequiredFailureIntoSuccess(t *testing.T) {
 func TestOptionalFailureIsCollectedAndRequiredFailureJoinsCancellation(t *testing.T) {
 	e, ctx := engine(t, "input")
 	optionalFailure := errors.New("optional diagnostic unavailable")
-	install(t, ctx, e, "optional", framehost.Contribute("optional", e.Contracts.Analyzers, buildcheck.AnalyzerMetadata{Name: "optional"}, buildcheck.Analyzer(func(context.Context, buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
+	install(t, ctx, e, "optional", framehost.Offer("optional", e.Contracts.Analyzers).Value(buildcheck.AnalyzerMetadata{Name: "optional"}, buildcheck.Analyzer(func(context.Context, buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
 		return nil, optionalFailure
 	})))
 	result, err := e.Run(ctx)
@@ -198,13 +198,16 @@ func TestOptionalFailureIsCollectedAndRequiredFailureJoinsCancellation(t *testin
 	}
 	requiredFailure := errors.New("required analyzer failed")
 	joined := make(chan struct{})
-	install(t, ctx, e, "required", framehost.Contribute("required", e.Contracts.Analyzers, buildcheck.AnalyzerMetadata{Name: "required", Required: true}, buildcheck.Analyzer(func(context.Context, buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
+	install(t, ctx, e, "required", framehost.Offer("required", e.Contracts.Analyzers).Value(buildcheck.AnalyzerMetadata{Name: "required", Required: true}, buildcheck.Analyzer(func(context.Context, buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
 		return nil, requiredFailure
-	})), framehost.Contribute("cancelled", e.Contracts.Analyzers, buildcheck.AnalyzerMetadata{Name: "cancelled"}, buildcheck.Analyzer(func(ctx context.Context, _ buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
-		<-ctx.Done()
-		close(joined)
-		return nil, ctx.Err()
-	})))
+	})),
+
+		framehost.Offer("cancelled", e.Contracts.Analyzers).Value(buildcheck.AnalyzerMetadata{Name: "cancelled"}, buildcheck.Analyzer(func(ctx context.Context, _ buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
+			<-ctx.Done()
+			close(joined)
+			return nil, ctx.Err()
+		})),
+	)
 	if _, err := e.Run(ctx); !errors.Is(err, requiredFailure) {
 		t.Fatalf("required policy: %v", err)
 	}
@@ -218,7 +221,7 @@ func TestOptionalFailureIsCollectedAndRequiredFailureJoinsCancellation(t *testin
 func TestAroundContinuationCannotEscapeOrRunTwice(t *testing.T) {
 	e, ctx := engine(t, "input")
 	var saved buildcheck.Next
-	install(t, ctx, e, "around-owner", framehost.Contribute("guard", e.Contracts.Around, buildcheck.AroundMetadata{Name: "guard", Order: 20}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
+	install(t, ctx, e, "around-owner", framehost.Offer("guard", e.Contracts.Around).Value(buildcheck.AroundMetadata{Name: "guard", Order: 20}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
 		saved = next
 		result, err := next(ctx)
 		if err != nil {

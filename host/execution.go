@@ -58,8 +58,7 @@ type BoundValue struct {
 // returns; an activation callback registered during it runs after admission.
 type Setup struct{ *setupCall }
 
-// Every handle shares one result and one seal, including callback interruption
-// or replacement of the public handle. Sealing never waits for Host state.
+// Copies share activation registration until the original preparation returns.
 type setupCall struct {
 	host     *hostState
 	instance *unitInstance
@@ -68,7 +67,6 @@ type setupCall struct {
 
 	mu       sync.Mutex
 	sealed   bool
-	exports  []ExportValue
 	activate func(context.Context) error
 }
 
@@ -156,15 +154,13 @@ func (s Setup) OnActivate(activate func(context.Context) error) error {
 	return nil
 }
 
-func (c *setupCall) seal(exports []ExportValue) ([]ExportValue, func(context.Context) error) {
+func (c *setupCall) finishActivationRegistration() func(context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.sealed = true
-	exports = append(exports, c.exports...)
 	activate := c.activate
-	c.exports = nil
 	c.activate = nil
-	return exports, activate
+	return activate
 }
 
 func (s Setup) Imports(slot string) ([]BoundValue, error) {
@@ -216,14 +212,6 @@ func Import[T any](setup Setup, slot string, contract Contract[T]) (T, error) {
 
 func OptionalImport[T any](setup Setup, slot string, contract Contract[T]) (T, bool, error) {
 	return readImport[T](setup, ImportDeclaration{Slot: slot, Contract: contract.Ref(), Optional: true})
-}
-
-func Provide[T any](name string, contract Contract[T], value T) ExportValue {
-	return ExportValue{Name: name, Contract: contract.Ref(), Value: value}
-}
-
-func Contribute[M, V any](name string, point Point[M, V], metadata M, value V) ExportValue {
-	return ExportValue{Name: name, Contract: point.Ref(), Metadata: metadata, Value: value}
 }
 
 type Unit struct {

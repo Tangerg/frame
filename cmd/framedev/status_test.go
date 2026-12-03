@@ -58,7 +58,7 @@ func TestStatusJoinsTheOriginalUseAndItsDurableBusinessHolder(t *testing.T) {
 		},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 			providerID = setup.InstanceID()
-			return []framehost.ExportValue{framehost.Provide("input", input, "source")}, nil
+			return []framehost.ExportValue{framehost.Export("input", input).Value("source")}, nil
 		},
 	}
 	expected := installForStatus(t, d.host, installationID, provider)

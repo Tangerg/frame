@@ -45,7 +45,7 @@ func TestCapturedPlanRejectsLostAuthorityBeforePublicationWithdrawal(t *testing.
 			plugin, err := Define(Definition{Revision: value.Hash([]byte("selection-authority")), Units: []Unit{{
 				Declaration: UnitDeclaration{ID: "main", Profile: NativeGo, Exports: []ExportDeclaration{{Name: "member", Contract: point.Ref()}}},
 				Setup: func(context.Context, Setup) ([]ExportValue, error) {
-					return []ExportValue{Contribute("member", point, "metadata", "value")}, nil
+					return []ExportValue{Offer("member", point).Value("metadata", "value")}, nil
 				},
 			}}})
 			if err != nil {

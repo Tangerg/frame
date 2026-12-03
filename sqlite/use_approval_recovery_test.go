@@ -166,7 +166,7 @@ func TestUseApprovalSettlementMatchesOriginalCommit(t *testing.T) {
 			plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("original")), Units: []framehost.Unit{{
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
 				Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-					return []framehost.ExportValue{framehost.Provide("value", contract, "original")}, nil
+					return []framehost.ExportValue{framehost.Export("value", contract).Value("original")}, nil
 				},
 			}}})
 			if err != nil {

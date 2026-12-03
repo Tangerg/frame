@@ -131,7 +131,7 @@ func TestScopedStartKeepsInstallationScopedProviderAlive(t *testing.T) {
 			if _, err := setup.Cleanup("provider", func() error { providerCleanups.Add(1); return nil }); err != nil {
 				return nil, err
 			}
-			return []framehost.ExportValue{framehost.Provide("text", service, "shared")}, nil
+			return []framehost.ExportValue{framehost.Export("text", service).Value("shared")}, nil
 		},
 	})
 	providerRef := source("provider", provider, "main", "text", service.Ref())

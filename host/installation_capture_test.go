@@ -28,7 +28,7 @@ func TestNativeReleaseKeepsOneOriginalDefinition(t *testing.T) {
 		plugin, err := framehost.Define(framehost.Definition{Revision: release, Units: []framehost.Unit{{
 			Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "read", Contract: contract.Ref()}}},
 			Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-				return []framehost.ExportValue{framehost.Provide("read", contract, result)}, nil
+				return []framehost.ExportValue{framehost.Export("read", contract).Value(result)}, nil
 			},
 		}}})
 		if err != nil {
@@ -255,7 +255,7 @@ func TestInstallationRetainsItsCapturedPlugin(t *testing.T) {
 				plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(revision)), Units: []framehost.Unit{{
 					Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "result", Contract: contract.Ref()}}},
 					Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-						return []framehost.ExportValue{framehost.Provide("result", contract, result)}, nil
+						return []framehost.ExportValue{framehost.Export("result", contract).Value(result)}, nil
 					},
 				}}})
 				if err != nil {

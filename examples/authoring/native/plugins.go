@@ -55,71 +55,69 @@ func configuration(setup framehost.Setup) (Configuration, error) {
 // Plugin uses the bytes of the authored implementation as its release identity.
 // Contract names and identities come from their existing document owner.
 func Plugin(contracts document.Contracts) (*framehost.Plugin, error) {
-	var units []framehost.Unit
-	for _, spec := range []framehost.UnitSpec{filesUnit(contracts), converterUnit(contracts), validationUnit(contracts)} {
-		unit, err := framehost.DefineUnit(spec)
-		if err != nil {
-			return nil, err
-		}
-		units = append(units, unit)
-	}
 	revision, err := pluginRevision()
 	if err != nil {
 		return nil, err
 	}
-	return framehost.Define(framehost.Definition{Revision: revision, Units: units})
+	return framehost.Define(framehost.Definition{Revision: revision, Units: []framehost.Unit{filesUnit(contracts), converterUnit(contracts), validationUnit(contracts)}})
 }
 
-func filesUnit(contracts document.Contracts) framehost.UnitSpec {
+func filesUnit(contracts document.Contracts) framehost.Unit {
 	readOut := framehost.Export("read", contracts.Files)
-	return framehost.UnitSpec{ID: "files", Exports: framehost.Exports(readOut), Prepare: func(setup framehost.Setup) error {
-		config, err := configuration(setup)
-		if err != nil {
-			return err
-		}
-		root, _, err := framehost.AcquireResource(setup, "authored file root", func(context.Context) (*os.Root, error) { return os.OpenRoot(config.SourceDirectory) }, (*os.Root).Close)
-		if err != nil {
-			return err
-		}
-		reader, err := document.NewFileReader(root, maxSourceBytes)
-		if err != nil {
-			return err
-		}
-		return readOut.Bind(setup, reader)
-	}}
+	return framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "files", Profile: framehost.NativeGo, Exports: framehost.Exports(readOut)},
+		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+			config, err := configuration(setup)
+			if err != nil {
+				return nil, err
+			}
+			root, _, err := framehost.AcquireResource(setup, "authored file root", func(context.Context) (*os.Root, error) { return os.OpenRoot(config.SourceDirectory) }, (*os.Root).Close)
+			if err != nil {
+				return nil, err
+			}
+			reader, err := document.NewFileReader(root, maxSourceBytes)
+			if err != nil {
+				return nil, err
+			}
+			return []framehost.ExportValue{readOut.Value(reader)}, nil
+		},
+	}
 }
 
-func converterUnit(contracts document.Contracts) framehost.UnitSpec {
+func converterUnit(contracts document.Contracts) framehost.Unit {
 	filesSlot := framehost.Required("files", contracts.Files)
 	upper := framehost.Offer("uppercase", contracts.Converters)
-	return framehost.UnitSpec{ID: "converter", Imports: framehost.Imports(filesSlot), Exports: framehost.Exports(upper), Prepare: func(setup framehost.Setup) error {
-		config, err := configuration(setup)
-		if err != nil {
-			return err
-		}
-		files, err := filesSlot.Get(setup)
-		if err != nil {
-			return err
-		}
-		workspace, _, err := framehost.AcquireResource(setup, "authored converter workspace", func(context.Context) (string, error) { return os.MkdirTemp(config.WorkDirectory, "converter-") }, os.RemoveAll)
-		if err != nil {
-			return err
-		}
-		// Loading a missing or stale template fails after a real resource
-		// was acquired. Its original Setup still owns the workspace.
-		template, err := files.Read(setup.Context(), config.Template)
-		if err != nil {
-			return err
-		}
-		if strings.Count(template.Text, contentSlot) != 1 {
-			return errors.New("authoring: template requires one content slot")
-		}
-		preparedTemplate := filepath.Join(workspace, "template.html")
-		if err := os.WriteFile(preparedTemplate, []byte(template.Text), templateFileMode); err != nil {
-			return err
-		}
-		return upper.Bind(setup, document.ConverterMetadata{Format: textFormat, Priority: uppercaseConverterPriority}, uppercaseConverter(files, preparedTemplate))
-	}}
+	return framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "converter", Profile: framehost.NativeGo, Imports: framehost.Imports(filesSlot), Exports: framehost.Exports(upper)},
+		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+			config, err := configuration(setup)
+			if err != nil {
+				return nil, err
+			}
+			files, err := filesSlot.Get(setup)
+			if err != nil {
+				return nil, err
+			}
+			workspace, _, err := framehost.AcquireResource(setup, "authored converter workspace", func(context.Context) (string, error) { return os.MkdirTemp(config.WorkDirectory, "converter-") }, os.RemoveAll)
+			if err != nil {
+				return nil, err
+			}
+			// Loading a missing or stale template fails after a real resource
+			// was acquired. Its original Setup still owns the workspace.
+			template, err := files.Read(setup.Context(), config.Template)
+			if err != nil {
+				return nil, err
+			}
+			if strings.Count(template.Text, contentSlot) != 1 {
+				return nil, errors.New("authoring: template requires one content slot")
+			}
+			preparedTemplate := filepath.Join(workspace, "template.html")
+			if err := os.WriteFile(preparedTemplate, []byte(template.Text), templateFileMode); err != nil {
+				return nil, err
+			}
+			return []framehost.ExportValue{upper.Value(document.ConverterMetadata{Format: textFormat, Priority: uppercaseConverterPriority}, uppercaseConverter(files, preparedTemplate))}, nil
+		},
+	}
 }
 
 func uppercaseConverter(files document.FileReader, preparedTemplate string) document.Converter {
@@ -142,7 +140,7 @@ func uppercaseConverter(files document.FileReader, preparedTemplate string) docu
 	}
 }
 
-func validationUnit(contracts document.Contracts) framehost.UnitSpec {
+func validationUnit(contracts document.Contracts) framehost.Unit {
 	nonempty := validationRule{
 		metadata:   document.ValidatorMetadata{Name: "nonempty", Order: nonemptyValidationOrder},
 		message:    "conversion produced no output",
@@ -155,12 +153,15 @@ func validationUnit(contracts document.Contracts) framehost.UnitSpec {
 	}
 	nonemptyOut := framehost.Offer(nonempty.metadata.Name, contracts.Validators)
 	titleOut := framehost.Offer(title.metadata.Name, contracts.Validators)
-	return framehost.UnitSpec{ID: "validation", Exports: framehost.Exports(nonemptyOut, titleOut), Prepare: func(setup framehost.Setup) error {
-		if err := nonemptyOut.Bind(setup, nonempty.metadata, document.Validator(nonempty.validate)); err != nil {
-			return err
-		}
-		return titleOut.Bind(setup, title.metadata, document.Validator(title.validate))
-	}}
+	return framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "validation", Profile: framehost.NativeGo, Exports: framehost.Exports(nonemptyOut, titleOut)},
+		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+			return []framehost.ExportValue{
+				nonemptyOut.Value(nonempty.metadata, nonempty.validate),
+				titleOut.Value(title.metadata, title.validate),
+			}, nil
+		},
+	}
 }
 
 type validationRule struct {

@@ -2,8 +2,6 @@ package host
 
 import (
 	"context"
-	"fmt"
-	"slices"
 
 	"github.com/Tangerg/frame"
 )
@@ -76,53 +74,12 @@ func (s ServiceExport[T]) exportDeclaration() ExportDeclaration {
 func (s PointExport[M, V]) exportDeclaration() ExportDeclaration {
 	return ExportDeclaration{Name: s.name, Contract: s.point.Ref()}
 }
-func (s ServiceExport[T]) Bind(setup Setup, value T) error {
-	return setup.bind(Provide(s.name, s.contract, value))
-}
-func (s PointExport[M, V]) Bind(setup Setup, metadata M, value V) error {
-	return setup.bind(Contribute(s.name, s.point, metadata, value))
+func (s ServiceExport[T]) Value(implementation T) ExportValue {
+	return ExportValue{Name: s.name, Contract: s.contract.Ref(), Value: implementation}
 }
 
-type UnitSpec struct {
-	ID      UnitID
-	Imports []ImportDeclaration
-	Exports []ExportDeclaration
-	Prepare func(Setup) error
-}
-
-func DefineUnit(spec UnitSpec) (Unit, error) {
-	d := UnitDeclaration{ID: spec.ID, Profile: NativeGo, Imports: spec.Imports, Exports: spec.Exports}
-	if err := d.Validate(); err != nil {
-		return Unit{}, err
-	}
-	prepare := spec.Prepare
-	if prepare == nil {
-		return Unit{}, fmt.Errorf("%w: native preparation required", frame.ErrInvalid)
-	}
-	return Unit{Declaration: d.Clone(), Setup: func(_ context.Context, s Setup) ([]ExportValue, error) {
-		return nil, prepare(s)
-	}}, nil
-}
-
-func (s Setup) bind(value ExportValue) error {
-	if s.setupCall == nil {
-		return frame.ErrInvalid
-	}
-	call := s.setupCall
-	call.mu.Lock()
-	defer call.mu.Unlock()
-	if call.sealed {
-		return frame.ErrClosed
-	}
-	d := ExportDeclaration{Name: value.Name, Contract: value.Contract}
-	if !slices.Contains(call.instance.unit.Exports, d) {
-		return frame.ErrContractMismatch
-	}
-	if slices.ContainsFunc(call.exports, func(e ExportValue) bool { return e.Name == value.Name }) {
-		return fmt.Errorf("%w: duplicate export %q", frame.ErrInvalid, value.Name)
-	}
-	call.exports = append(call.exports, value)
-	return nil
+func (s PointExport[M, V]) Value(metadata M, implementation V) ExportValue {
+	return ExportValue{Name: s.name, Contract: s.point.Ref(), Metadata: metadata, Value: implementation}
 }
 
 // AcquireResource reserves release capacity before opening the resource. The

@@ -36,11 +36,11 @@ func TestAuthoredPollingJoinsItsOriginalCallback(t *testing.T) {
 			}
 			return nil
 		}
-		unit, err := framehost.DefineUnit(framehost.UnitSpec{
-			ID: "poll",
-			Prepare: func(setup framehost.Setup) error {
+		unit := framehost.Unit{
+			Declaration: framehost.UnitDeclaration{ID: "poll", Profile: framehost.NativeGo},
+			Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 				lifetime := setup.Lifetime()
-				return setup.OnActivate(func(context.Context) error {
+				return nil, setup.OnActivate(func(context.Context) error {
 					return lifetime.Go(lifetime.Context(), func(ctx context.Context) {
 						timer := time.NewTimer(interval)
 						defer timer.Stop()
@@ -63,9 +63,6 @@ func TestAuthoredPollingJoinsItsOriginalCallback(t *testing.T) {
 					})
 				})
 			},
-		})
-		if err != nil {
-			t.Fatal(err)
 		}
 		plugin, err := framehost.Define(framehost.Definition{
 			Revision: value.Hash([]byte("authored-polling")),

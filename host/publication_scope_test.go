@@ -43,7 +43,7 @@ func scopedPublisher(t *testing.T) (framehost.Host, framehost.ScopeGrant, frameh
 			if err != nil {
 				return nil, err
 			}
-			return []framehost.ExportValue{framehost.Contribute("initial", point, "initial", "value")}, nil
+			return []framehost.ExportValue{framehost.Offer("initial", point).Value("initial", "value")}, nil
 		},
 	})
 	grant, err := host.Admission().OpenScope(t.Context(), "publisher-scope")
@@ -111,7 +111,7 @@ func preparePublication(t *testing.T, host framehost.Host, instanceID string, va
 
 func TestPublicationReplayRetainsItsOriginalIdentity(t *testing.T) {
 	host, _, running, point := scopedPublisher(t)
-	value := framehost.Contribute("dynamic", point, "metadata", "value")
+	value := framehost.Offer("dynamic", point).Value("metadata", "value")
 	request := preparePublication(t, host, running.ID(), value)
 	first, err := host.Publish(t.Context(), "original", request)
 	if err != nil {
@@ -128,9 +128,9 @@ func TestPublicationReplayRetainsItsOriginalIdentity(t *testing.T) {
 		t.Fatalf("replay replaced its original publication: first=%+v replay=%+v error=%v", first, replayed, err)
 	}
 	for _, replacement := range []framehost.ExportValue{
-		framehost.Contribute("dynamic", point, "different", "value"),
-		framehost.Contribute("dynamic", point, "metadata", "another implementation"),
-		framehost.Contribute("dynamic", point, "metadata", "value"),
+		framehost.Offer("dynamic", point).Value("different", "value"),
+		framehost.Offer("dynamic", point).Value("metadata", "another implementation"),
+		framehost.Offer("dynamic", point).Value("metadata", "value"),
 	} {
 		other := preparePublication(t, host, running.ID(), replacement)
 		if _, err := host.Publish(t.Context(), "original", other); !errors.Is(err, framehost.ErrStaleBinding) {
@@ -151,7 +151,7 @@ func TestPublicationReplayRetainsItsOriginalIdentity(t *testing.T) {
 
 func TestPublicationRequestCannotCrossHosts(t *testing.T) {
 	host, _, running, point := scopedPublisher(t)
-	request := preparePublication(t, host, running.ID(), framehost.Contribute("dynamic", point, "metadata", "value"))
+	request := preparePublication(t, host, running.ID(), framehost.Offer("dynamic", point).Value("metadata", "value"))
 	other := testHost(t, framehost.Config{})
 	if _, err := other.Publish(t.Context(), "foreign", request); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("another host accepted publication authority: %v", err)

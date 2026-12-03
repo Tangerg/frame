@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Breaking for native Go authors.** Construct a `host.Unit` and pass it to
+  `host.Define`. Return all exports from `Unit.Setup`. A service slot produces
+  `slot.Value(implementation)` and a Point slot produces
+  `slot.Value(metadata, implementation)`. The same values work for dynamic
+  publication. The Host admits the complete result before activation.
+
 - Go field projections (`value.Fields` and `value.ShapeOf`) follow the
   declared wire model of a codec or pointer. Callers inspecting private Go
   layouts can use `reflect.Type` directly.

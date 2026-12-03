@@ -28,7 +28,7 @@ func installDocumentValidator(t *testing.T, app *document.App, metadata document
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(metadata.Name)), Units: []framehost.Unit{{
 		Declaration: framehost.UnitDeclaration{ID: validatorExport, Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: validatorExport, Contract: app.Contracts.Validators.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{framehost.Contribute(validatorExport, app.Contracts.Validators, metadata, validate)}, nil
+			return []framehost.ExportValue{framehost.Offer(validatorExport, app.Contracts.Validators).Value(metadata, validate)}, nil
 		},
 	}}})
 	if err != nil {

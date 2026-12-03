@@ -74,7 +74,7 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 			dependency, err := Define(Definition{Revision: value.Hash([]byte("identity-dependency")), Units: []Unit{{
 				Declaration: UnitDeclaration{ID: "provider", Profile: NativeGo, Exports: []ExportDeclaration{{Name: "value", Contract: input.Ref()}}},
 				Setup: func(_ context.Context, setup Setup) ([]ExportValue, error) {
-					return []ExportValue{Provide("value", input, string(setup.Configuration()))}, nil
+					return []ExportValue{Export("value", input).Value(string(setup.Configuration()))}, nil
 				},
 			}}})
 			if err != nil {
@@ -87,7 +87,7 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 					if err != nil {
 						return nil, err
 					}
-					return []ExportValue{Provide("value", output, string(setup.Configuration())+"/"+provider)}, nil
+					return []ExportValue{Export("value", output).Value(string(setup.Configuration()) + "/" + provider)}, nil
 				},
 			}}})
 			if err != nil {

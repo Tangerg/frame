@@ -20,7 +20,7 @@ type realmValueDriver struct {
 func (realmValueDriver) Profile() framehost.Profile { return "test.realm-value" }
 func (d realmValueDriver) RealmBound() bool         { return d.bound }
 func (d realmValueDriver) Prepare(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-	return []framehost.ExportValue{framehost.Provide("value", d.contract, string(setup.Realm()))}, nil
+	return []framehost.ExportValue{framehost.Export("value", d.contract).Value(string(setup.Realm()))}, nil
 }
 
 type realmUseProtection struct{}
@@ -61,7 +61,7 @@ func TestPendingConsumerRetainsItsOriginalProviderInstances(t *testing.T) {
 				close(entered)
 				<-release
 				value, err := framehost.Import(setup, "value", contract)
-				return []framehost.ExportValue{framehost.Provide("value", contract, value)}, err
+				return []framehost.ExportValue{framehost.Export("value", contract).Value(value)}, err
 			},
 		})
 		root := source("consumer", consumer, "main", "value", contract.Ref())
@@ -119,7 +119,7 @@ func TestBindingPreparationRetainsExactProviderInstances(t *testing.T) {
 						Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "value", Contract: contract.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "value", Providers: []framehost.ExportRef{dependency}}}, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
 						Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 							value, err := framehost.Import(setup, "value", contract)
-							return []framehost.ExportValue{framehost.Provide("value", contract, value)}, err
+							return []framehost.ExportValue{framehost.Export("value", contract).Value(value)}, err
 						},
 					})
 				}

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Breaking for Go source.** `value.DigestOf` is removed. Streaming callers
+  write to `value.NewDigester()` and read `Digest()` instead of hashing with
+  `crypto/sha256` and converting the sum.
+- On Windows, the content Store and the Runner hold their directory with a
+  `.frame-lock` file instead of `.frame-content-lock` and `.frame-runner-lock`.
+  Stop every older Store or Runner on a directory before opening it with this
+  release: the two versions lock different files. A leftover old lock file is
+  ignored.
+
 - Go field projections (`value.Fields` and `value.ShapeOf`) follow the
   declared wire model of a codec or pointer. Callers inspecting private Go
   layouts can use `reflect.Type` directly.

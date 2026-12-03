@@ -58,7 +58,7 @@ func TestRealmComponentsCannotAliasAnotherRealmsExecutionProof(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := framehost.UnitRef{InstallationID: "provider", Release: value.Hash([]byte("provider")), UnitID: "view"}
-	attempt := sqlite.Attempt{
+	attempt := framehost.Attempt{
 		ID: "original-execution", Epoch: e.store.Epoch(), Source: source,
 		Binding: framehost.BindingSnapshot{Roots: []framehost.ExportRef{}, UnitRoots: []framehost.UnitRef{source}, Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil)}}},
 		Realm:   string(original.HostRealm()), Profile: framehost.BrowserJS, Scope: "original-scope", ScopeGeneration: 1, Generation: 1,
@@ -74,7 +74,7 @@ func TestRealmComponentsCannotAliasAnotherRealmsExecutionProof(t *testing.T) {
 	if ack, err := e.bridge.Prove(e.ctx, credentials.Token, proof); !errors.Is(err, framehost.ErrStaleBinding) || ack.Recorded {
 		t.Fatalf("another Realm settled the original execution: %+v, %v", ack, err)
 	}
-	if record, err := e.store.Attempt(e.ctx, attempt.ID); err != nil || record.State != sqlite.AttemptApproved {
+	if record, err := e.store.Attempt(e.ctx, attempt.ID); err != nil || record.State != framehost.AttemptApproved {
 		t.Fatalf("foreign proof changed original protection: %+v, %v", record, err)
 	}
 	if _, err := e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: original.ID, Epoch: original.Epoch, OperationID: "original-realm", ResumeVerifier: value.Hash([]byte(resumeToken))}); err != nil {

@@ -7,7 +7,7 @@ Frame is a general-purpose plugin framework for hosts that need exact service bi
 Use the Go toolchain specified in [go.mod](go.mod). For Node workspaces use npm and the Node version that [the SDK manifest](sdk/package.json) declares in `engines.node`. The native build/check example needs only Go.
 
 ```sh
-printf '  TODO example  \n' | go run ./cmd/buildcheck -apply
+printf '  TODO example  \n' | go run ./examples/buildcheck/cmd/buildcheck -apply
 ```
 
 It composes compiler passes, analyzers, a formatter and decorators under one snapshot. The host decides their order. To run a real zero-export Node plugin with two host-owned imports, use Linux or macOS:
@@ -102,6 +102,6 @@ over local stdio on POSIX. [TypeScript SDK guide](https://github.com/Tangerg/fra
 | TypeScript consumption | `sdk/`, published as `@frame/sdk` with subpath imports |
 | Python consumption | `python/frame/`, packaged as `tangerg-frame` with the `frame_sdk` import; semantic profiles are generated from their Go owners |
 | Authenticated remote sessions | `remote/` owns TLS credentials and authentication; `process.Connect` owns the transferred channel and wire conversation |
-| Executables | `cmd/frame` for projects, archives and contracts; `cmd/frame-runner` for direct child supervision; `cmd/framedev` for the local development loop; `cmd/authorhost`, `cmd/buildcheck`, `cmd/document` for the examples |
+| Executables | `cmd/frame` for projects, archives and contracts; `cmd/frame-runner` for direct child supervision; `cmd/framedev` for the local development loop. Example programs live under their example's `cmd/` |
 
 [Architecture and migration](docs/architecture.md) · [Authoring adoption and verification](docs/authoring-adoption.md) · [Original design proposal (PDF)](docs/Frame-Framework-Proposal-ZH.pdf) · [Original proposal source](docs/Frame-Framework-Proposal-ZH.md) · [Development and verification](DEVELOPMENT.md) · [Code rules](AGENTS.md)

@@ -1,4 +1,4 @@
-package browserauthor
+package author
 
 import (
 	"github.com/Tangerg/frame/host"

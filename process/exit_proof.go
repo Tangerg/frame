@@ -3,8 +3,8 @@ package process
 import (
 	json "encoding/json/v2"
 
+	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/process/runner"
-	"github.com/Tangerg/frame/sqlite"
 )
 
 // Proof kinds name the evidence encoding the driver later decodes. A runner
@@ -19,18 +19,18 @@ const (
 // request never left this driver.
 const undispatchedEvidence = `{"dispatched":false}`
 
-func undispatchedProof(attempt sqlite.Attempt) sqlite.ExitProof {
+func undispatchedProof(attempt framehost.Attempt) framehost.ExitProof {
 	return attempt.LocalExit(undispatchedProofKind, undispatchedEvidence)
 }
 
 // Runner diagnostics remain with its original observation. Durable handoff
 // retains only the immutable identity that the runner itself acknowledges.
-func runnerExitProof(attempt sqlite.Attempt, receipt runner.ExitReceipt) (sqlite.ExitProof, error) {
+func runnerExitProof(attempt framehost.Attempt, receipt runner.ExitReceipt) (framehost.ExitProof, error) {
 	evidence, err := json.Marshal(receipt)
-	return sqlite.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: receipt.ProofID, Kind: runnerExitProofKind, Evidence: evidence}, err
+	return framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: receipt.ProofID, Kind: runnerExitProofKind, Evidence: evidence}, err
 }
 
-func absenceExitProof(attempt sqlite.Attempt, proof runner.AbsenceProof) (sqlite.ExitProof, error) {
+func absenceExitProof(attempt framehost.Attempt, proof runner.AbsenceProof) (framehost.ExitProof, error) {
 	evidence, err := json.Marshal(proof)
-	return sqlite.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: proof.ProofID, Kind: sealedAbsenceProofKind, Evidence: evidence}, err
+	return framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: proof.ProofID, Kind: sealedAbsenceProofKind, Evidence: evidence}, err
 }

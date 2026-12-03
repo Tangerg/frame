@@ -1,4 +1,4 @@
-package workbenchhttp_test
+package browser_test
 
 import (
 	"context"
@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/frame/internal/workbenchhttp"
+	"github.com/Tangerg/frame/browser"
 )
 
 func TestShutdownCompletesAPollAndClosesABrowserPreconnect(t *testing.T) {
 	entered := make(chan struct{})
-	server := workbenchhttp.New(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := browser.NewWorkbenchServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(entered)
 		<-r.Context().Done()
 		w.WriteHeader(http.StatusNoContent)
@@ -82,7 +82,7 @@ func TestServeDeliversAnAdmittedPollAfterItsOwnerStops(t *testing.T) {
 	defer stop()
 	served := make(chan error, 1)
 	go func() {
-		served <- workbenchhttp.Serve(ctx, listener, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		served <- browser.ServeWorkbench(ctx, listener, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			close(entered)
 			<-r.Context().Done()
 			w.WriteHeader(http.StatusNoContent)

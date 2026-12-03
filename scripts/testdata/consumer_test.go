@@ -29,8 +29,8 @@ var _ func(framehost.Host, context.Context, ...framehost.ContractRef) (framehost
 var _ func(framehost.Host, context.Context, framehost.BindingPlan, framehost.UseConfig) (framehost.Use, error) = framehost.Host.Acquire
 var _ func(framehost.Host, context.Context, []*framehost.Plugin) error = framehost.Host.Restore
 var _ func(sqlite.Store, context.Context, framehost.UseApproval) (framehost.CommitState, error) = sqlite.Store.ApproveUse
-var _ func(sqlite.Store, context.Context, sqlite.Attempt) (framehost.CommitState, error) = sqlite.Store.RecordAttempt
-var _ func(sqlite.Store, context.Context, sqlite.Attempt, sqlite.ExitProof) error = sqlite.Store.SettleAttempt
+var _ func(sqlite.Store, context.Context, framehost.Attempt) (framehost.CommitState, error) = sqlite.Store.RecordAttempt
+var _ func(sqlite.Store, context.Context, framehost.Attempt, framehost.ExitProof) error = sqlite.Store.SettleAttempt
 var _ func(*browser.Bridge, context.Context, string, string, framehost.BindingPlan, string) (browser.UseGrant, error) = (*browser.Bridge).AcquirePlan
 var _ func(frame.Lifetime, error) frame.Close = frame.Lifetime.BeginClose
 var _ func(*frame.CloseCauses, ...error) error = (*frame.CloseCauses).Join

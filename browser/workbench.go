@@ -1,5 +1,4 @@
-// Package workbenchhttp owns HTTP shutdown for the local browser workbenches.
-package workbenchhttp
+package browser
 
 import (
 	"context"
@@ -9,7 +8,10 @@ import (
 	"time"
 )
 
-func New(handler http.Handler) *http.Server {
+// NewWorkbenchServer serves the page that hosts a Bridge. Shutdown ends the
+// Bridge's long polls through their request contexts and closes connections a
+// browser opened speculatively, so a stopped workbench drains promptly.
+func NewWorkbenchServer(handler http.Handler) *http.Server {
 	requests, stop := context.WithCancel(context.Background())
 	var preconnects sync.Map
 	server := &http.Server{
@@ -30,14 +32,14 @@ func New(handler http.Handler) *http.Server {
 	return server
 }
 
-// shutdownTimeout bounds how long admitted requests may finish once the
+// workbenchShutdownTimeout bounds how long admitted requests may finish once the
 // workbench's owner has stopped it.
-const shutdownTimeout = 5 * time.Second
+const workbenchShutdownTimeout = 5 * time.Second
 
-// Serve runs handler on listener until ctx ends, then drains admitted requests
-// within shutdownTimeout. A server failure before that is returned unchanged.
-func Serve(ctx context.Context, listener net.Listener, handler http.Handler) error {
-	server := New(handler)
+// ServeWorkbench runs handler on listener until ctx ends, then drains admitted requests
+// within workbenchShutdownTimeout. A server failure before that is returned unchanged.
+func ServeWorkbench(ctx context.Context, listener net.Listener, handler http.Handler) error {
+	server := NewWorkbenchServer(handler)
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
 	select {
@@ -45,7 +47,7 @@ func Serve(ctx context.Context, listener net.Listener, handler http.Handler) err
 		return err
 	case <-ctx.Done():
 	}
-	shutdown, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	shutdown, cancel := context.WithTimeout(context.Background(), workbenchShutdownTimeout)
 	defer cancel()
 	return server.Shutdown(shutdown)
 }

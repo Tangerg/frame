@@ -198,25 +198,24 @@ var (
 var sharedCategory = regexp.MustCompile(`(?m)^\s*(var\s+)?Err(Invalid|Capacity)\s*=`)
 
 var ownerDependencies = map[string][]string{
-	".":                          {"value"},
-	"browser":                    {".", "host", "sqlite", "value", "internal/tsliteral"},
-	"value":                      {},
-	"call":                       {".", "value"},
-	"contractgen":                {".", "value", "internal/boundedio", "internal/localfile", "internal/tsliteral"},
-	"distribution":               {".", "host", "value", "internal/boundedio", "internal/localfile"},
-	"examples/authoring/browser": {"browser", "host", "value", "internal/localfile"},
-	"host":                       {".", "value"},
-	"internal/boundedio":         {"."},
-	"internal/localfile":         {"internal/boundedio"},
-	"internal/retirement":        {".", "host", "sqlite", "value"},
-	"internal/tsliteral":         {},
-	"internal/workbenchhttp":     {},
-	"process":                    {".", "distribution", "host", "process/runner", "sqlite", "value"},
-	"process/mcp":                {".", "distribution", "host", "process", "value"},
-	"process/runner":             {".", "value", "internal/boundedio", "internal/localfile"},
-	"remote":                     {".", "distribution", "host", "process", "value"},
-	"sqlite":                     {".", "host", "value", "internal/localfile"},
-	"wasm":                       {".", "distribution", "host", "value"},
+	".":                  {"value"},
+	"browser":            {".", "host", "sqlite", "value", "internal/tsliteral"},
+	"browser/author":     {"browser", "host", "value", "internal/localfile"},
+	"value":              {},
+	"call":               {".", "value"},
+	"contractgen":        {".", "value", "internal/boundedio", "internal/localfile", "internal/tsliteral"},
+	"distribution":       {".", "host", "value", "internal/boundedio", "internal/localfile"},
+	"host":               {".", "value"},
+	"internal/boundedio": {"."},
+	"internal/localfile": {"internal/boundedio"},
+	"retirement":         {".", "host", "sqlite", "value"},
+	"internal/tsliteral": {},
+	"process":            {".", "distribution", "host", "process/runner", "sqlite", "value"},
+	"process/mcp":        {".", "distribution", "host", "process", "value"},
+	"process/runner":     {".", "value", "internal/boundedio", "internal/localfile"},
+	"remote":             {".", "distribution", "host", "process", "value"},
+	"sqlite":             {".", "host", "value", "internal/localfile"},
+	"wasm":               {".", "distribution", "host", "value"},
 }
 
 func withinPackage(path, root string) bool {
@@ -249,8 +248,16 @@ func importViolation(module, dir, target string, test bool) string {
 		dependency, local = ".", true
 	}
 	if local {
-		if withinPackage(dependency, "examples") && !withinPackage(dir, "examples") && !withinPackage(dir, "cmd") {
-			return "only examples and commands compose example applications"
+		// `frame new` ships the native example as its project template, so the
+		// template stays compiled and tested where authors read it.
+		if withinPackage(dependency, "examples") && !withinPackage(dir, "examples") &&
+			(dir != "cmd/frame" || dependency != "examples/authoring/native") {
+			return "only examples, and the project scaffolder's template, compose example applications"
+		}
+		// An example is copied out of this module; it can rely only on what a
+		// consumer can import.
+		if withinPackage(dir, "examples") && withinPackage(dependency, "internal") {
+			return "examples use only Frame's public packages"
 		}
 		if allowed, governed := ownerDependencies[dir]; governed && !slices.Contains(allowed, dependency) {
 			return "dependency crosses the owner's boundary"

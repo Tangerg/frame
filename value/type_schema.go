@@ -3,7 +3,7 @@ package value
 import (
 	"reflect"
 
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 // SchemaFor admits the Go codec and preserves the reflector's published schema.

@@ -11,7 +11,7 @@ import (
 // Terminal labels cannot release protection before their original proof has
 // passed the same admission as a direct lookup, including during reconstruction.
 type protectionSnapshot struct {
-	attempts []AttemptRecord
+	attempts []framehost.AttemptRecord
 	uses     []UseRecord
 }
 
@@ -29,7 +29,7 @@ type RealmState struct {
 
 type ProtectionObservation struct {
 	Realms   []RealmState
-	Attempts []AttemptRecord
+	Attempts []framehost.AttemptRecord
 	Uses     []UseRecord
 	Proofs   []RecordedExitProof
 }
@@ -106,6 +106,6 @@ func (s protectionSnapshot) dependencies() []framehost.ReleaseRef {
 }
 
 func (s protectionSnapshot) requiresRecovery() bool {
-	return slices.ContainsFunc(s.attempts, func(record AttemptRecord) bool { return record.State.pending() }) ||
+	return slices.ContainsFunc(s.attempts, func(record framehost.AttemptRecord) bool { return record.State.Pending() }) ||
 		slices.ContainsFunc(s.uses, func(record UseRecord) bool { return !record.Released() })
 }

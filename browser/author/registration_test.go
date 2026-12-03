@@ -1,4 +1,4 @@
-package browserauthor
+package author
 
 import (
 	"errors"

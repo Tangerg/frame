@@ -107,18 +107,18 @@ func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
 func TestReopenDerivesProtectionRecoveryFromValidatedRecords(t *testing.T) {
 	for _, test := range []struct {
 		name             string
-		state            AttemptState
+		state            framehost.AttemptState
 		approveUse       bool
 		settleUse        bool
 		dependencies     int
 		pending          int
 		recoveryRequired bool
 	}{
-		{name: "approved attempt", state: AttemptApproved, dependencies: 1, pending: 1, recoveryRequired: true},
-		{name: "pending acknowledgement", state: AttemptHandoff, pending: 1, recoveryRequired: true},
-		{name: "released attempt", state: AttemptReleased},
-		{name: "approved use", state: AttemptReleased, approveUse: true, dependencies: 1, recoveryRequired: true},
-		{name: "released use", state: AttemptReleased, settleUse: true},
+		{name: "approved attempt", state: framehost.AttemptApproved, dependencies: 1, pending: 1, recoveryRequired: true},
+		{name: "pending acknowledgement", state: framehost.AttemptHandoff, pending: 1, recoveryRequired: true},
+		{name: "released attempt", state: framehost.AttemptReleased},
+		{name: "approved use", state: framehost.AttemptReleased, approveUse: true, dependencies: 1, recoveryRequired: true},
+		{name: "released use", state: framehost.AttemptReleased, settleUse: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "store.db")
@@ -138,9 +138,9 @@ func TestReopenDerivesProtectionRecoveryFromValidatedRecords(t *testing.T) {
 			}
 			proof := attempt.LocalExit("not-started", "original execution never started")
 			switch test.state {
-			case AttemptHandoff:
+			case framehost.AttemptHandoff:
 				err = store.AcceptExit(t.Context(), attempt.ID, proof)
-			case AttemptReleased:
+			case framehost.AttemptReleased:
 				err = store.ReleaseAttempt(t.Context(), attempt.ID, proof)
 			}
 			if err != nil {

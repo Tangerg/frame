@@ -173,7 +173,7 @@ func TestProcessExitProofIsIndependentOfTheRequestBudget(t *testing.T) {
 		t.Fatalf("maximal runner identity prevented release: released=%t error=%v", outcome.Released, err)
 	}
 	attempts, err := store.Attempts(t.Context())
-	if err != nil || len(attempts) != 1 || attempts[0].State != sqlite.AttemptReleased {
+	if err != nil || len(attempts) != 1 || attempts[0].State != framehost.AttemptReleased {
 		t.Fatalf("original exit was not durably settled: %+v %v", attempts, err)
 	}
 }
@@ -195,7 +195,7 @@ func TestProcessExitReceiptFitsWithoutRunnerDiagnostics(t *testing.T) {
 		t.Fatalf("runner diagnostics prevented original release: released=%t error=%v", outcome.Released, err)
 	}
 	attempts, err := store.Attempts(t.Context())
-	if err != nil || len(attempts) != 1 || attempts[0].State != sqlite.AttemptReleased || attempts[0].Proof == nil {
+	if err != nil || len(attempts) != 1 || attempts[0].State != framehost.AttemptReleased || attempts[0].Proof == nil {
 		t.Fatalf("original exit was not durably acknowledged: %+v %v", attempts, err)
 	}
 	var receipt runner.ExitReceipt

@@ -2,8 +2,8 @@
 // TypeScript HTTP API without opening application state.
 package main
 
-//go:generate go run . -command generate -out ../../examples/document/web/src/api.generated.ts
-//go:generate node ../../node_modules/prettier/bin/prettier.cjs --write ../../examples/document/web/src/api.generated.ts
+//go:generate go run . -command generate -out ../../web/src/api.generated.ts
+//go:generate node ../../../../node_modules/prettier/bin/prettier.cjs --write ../../web/src/api.generated.ts
 
 import (
 	"bytes"
@@ -24,9 +24,8 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/browser"
 	"github.com/Tangerg/frame/examples/document"
-	"github.com/Tangerg/frame/internal/localfile"
-	"github.com/Tangerg/frame/internal/workbenchhttp"
 )
 
 type command string
@@ -41,6 +40,13 @@ const (
 )
 
 const shutdownTimeout = 5 * time.Second
+
+// Workbench state and its application token are private to the local user
+// that owns the Host.
+const (
+	privateDirectoryMode = 0o700
+	privateFileMode      = 0o600
+)
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -123,11 +129,11 @@ func generateAPI(path string) error {
 	if err := document.WriteTypeScriptAPI(&source); err != nil {
 		return err
 	}
-	return localfile.WriteGenerated(path, source.Bytes())
+	return os.WriteFile(path, source.Bytes(), 0o644)
 }
 
 func withApplication(ctx context.Context, state, directory, publications string, work func(*document.App) error) (returned error) {
-	if err := os.MkdirAll(state, localfile.PrivateDirectoryMode); err != nil {
+	if err := os.MkdirAll(state, privateDirectoryMode); err != nil {
 		return err
 	}
 	config := document.Config{Database: filepath.Join(state, "document.db"), ContentDirectory: filepath.Join(state, "content"), DocumentsDirectory: directory}
@@ -156,7 +162,7 @@ func serve(ctx context.Context, app *document.App, state, address, web string) e
 	token, err := os.ReadFile(tokenPath)
 	if errors.Is(err, os.ErrNotExist) {
 		token = []byte(applicationToken())
-		err = os.WriteFile(tokenPath, token, localfile.PrivateFileMode)
+		err = os.WriteFile(tokenPath, token, privateFileMode)
 	}
 	if err != nil {
 		return err
@@ -170,7 +176,7 @@ func serve(ctx context.Context, app *document.App, state, address, web string) e
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "Document workbench listening at http://%s; application token is in %s\n", listener.Addr(), tokenPath)
-	return workbenchhttp.Serve(ctx, listener, handler)
+	return browser.ServeWorkbench(ctx, listener, handler)
 }
 
 func applicationToken() string {

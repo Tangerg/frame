@@ -7,8 +7,6 @@ import (
 	"os"
 
 	"github.com/Tangerg/frame"
-	"github.com/Tangerg/frame/internal/boundedio"
-	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/value"
 )
 
@@ -54,12 +52,12 @@ func (r FileReader) load(ctx context.Context, path string) (_ Document, err erro
 	if err := frame.ContextError(ctx); err != nil {
 		return Document{}, err
 	}
-	file, err := localfile.OpenRegularIn(r.root, path)
+	file, err := openRegularIn(r.root, path)
 	if err != nil {
 		return Document{}, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	data, err := boundedio.ReadAll(file, r.maxBytes)
+	data, err := readBounded(file, r.maxBytes)
 	if err != nil {
 		return Document{}, err
 	}

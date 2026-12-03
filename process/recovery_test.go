@@ -137,7 +137,7 @@ func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
 	}
 }
 
-func recordAttempt(t *testing.T, store sqlite.Store, identity runner.Identity) sqlite.Attempt {
+func recordAttempt(t *testing.T, store sqlite.Store, identity runner.Identity) framehost.Attempt {
 	t.Helper()
 	_, capability, err := echoContract()
 	if err != nil {
@@ -146,7 +146,7 @@ func recordAttempt(t *testing.T, store sqlite.Store, identity runner.Identity) s
 	contract := framehost.ContractRef{Name: capability.Reference(), Version: "1", Digest: capability.Identity().Digest(), Kind: framehost.ServiceKind, Mode: framehost.PortableMode}
 	root := framehost.ExportRef{InstallationID: "original", Release: value.Hash([]byte("release")), UnitID: "backend", Export: "echo", Contract: contract}
 	binding := framehost.BindingSnapshot{Roots: []framehost.ExportRef{root}, Units: []framehost.UnitBinding{{Source: root.UnitRef, Configuration: value.Hash([]byte(`{}`)), Imports: []framehost.ImportBinding{}}}}
-	attempt := sqlite.Attempt{ID: "approved-before-crash", Epoch: store.Epoch(), Source: root.UnitRef, Binding: binding, Realm: identity.ID, Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
+	attempt := framehost.Attempt{ID: "approved-before-crash", Epoch: store.Epoch(), Source: root.UnitRef, Binding: binding, Realm: identity.ID, Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
 	if _, err := store.RecordAttempt(t.Context(), attempt); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestRecoverOriginalExitHandoffAcrossHostRestart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			proof := sqlite.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: exit.ProofID, Kind: "runner-exit", Evidence: evidence}
+			proof := framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: exit.ProofID, Kind: "runner-exit", Evidence: evidence}
 			if err := store.AcceptExit(ctx, attempt.ID, proof); err != nil {
 				t.Fatal(err)
 			}
@@ -219,7 +219,7 @@ func TestRecoverOriginalExitHandoffAcrossHostRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 			records, err := store.Attempts(ctx)
-			if err != nil || len(records) != 1 || (records[0].State == sqlite.AttemptHandoff) || !records[0].ExitProven() || records[0].Proof.ExitID != exit.ProofID {
+			if err != nil || len(records) != 1 || (records[0].State == framehost.AttemptHandoff) || !records[0].ExitProven() || records[0].Proof.ExitID != exit.ProofID {
 				t.Fatalf("unsettled original handoff: %+v %v", records, err)
 			}
 		})

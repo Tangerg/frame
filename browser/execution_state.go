@@ -11,7 +11,7 @@ import (
 // transfer an exit obligation; only admission creates a Runtime preparation.
 type browserExecution struct {
 	plan            LocalPlan
-	attempt         sqlite.Attempt
+	attempt         framehost.Attempt
 	setup           framehost.Setup
 	prepared        chan []framehost.ExportValue
 	resource        frame.ResourceHandle

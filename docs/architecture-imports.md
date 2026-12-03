@@ -16,7 +16,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 
 | Source graph | Nodes | Direct internal edges |
 | --- | ---: | ---: |
-| Go | 34 | 134 |
+| Go | 34 | 126 |
 | JavaScript and TypeScript | 120 | 330 |
 | Python | 23 | 42 |
 
@@ -26,34 +26,34 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | --- | --- |
 | [module root](../) | `value` |
 | [browser](../browser) | `.`, `host`, `internal/tsliteral`, `sqlite`, `value` |
+| [browser/author](../browser/author) | `browser`, `host`, `internal/localfile`, `value` |
 | [call](../call) | `.` |
-| [cmd/authorhost](../cmd/authorhost) | `.`, `browser`, `examples/authoring/browser`, `examples/document`, `host`, `internal/localfile`, `internal/workbenchhttp`, `sqlite` |
-| [cmd/buildcheck](../cmd/buildcheck) | `examples/buildcheck`, `internal/boundedio` |
-| [cmd/document](../cmd/document) | `.`, `examples/document`, `internal/localfile`, `internal/workbenchhttp` |
 | [cmd/frame](../cmd/frame) | `.`, `contractgen`, `distribution`, `examples/authoring/native`, `internal/localfile`, `value` |
 | [cmd/frame-runner](../cmd/frame-runner) | `process/runner` |
-| [cmd/framedev](../cmd/framedev) | `.`, `browser`, `examples/authoring/browser`, `host`, `internal/boundedio`, `internal/localfile`, `internal/retirement`, `internal/workbenchhttp`, `process`, `process/runner`, `sqlite`, `value` |
+| [cmd/framedev](../cmd/framedev) | `.`, `browser`, `browser/author`, `host`, `internal/boundedio`, `internal/localfile`, `process`, `process/runner`, `retirement`, `sqlite`, `value` |
 | [contractgen](../contractgen) | `.`, `internal/boundedio`, `internal/localfile`, `internal/tsliteral`, `value` |
 | [distribution](../distribution) | `.`, `host`, `internal/boundedio`, `internal/localfile`, `value` |
-| [examples/authoring/browser](../examples/authoring/browser) | `browser`, `host`, `internal/localfile`, `value` |
-| [examples/authoring/image](../examples/authoring/image) | `browser`, `examples/authoring/browser`, `host`, `internal/localfile` |
+| [examples/authoring/browser](../examples/authoring/browser) | — |
+| [examples/authoring/browser/cmd/authorhost](../examples/authoring/browser/cmd/authorhost) | `.`, `browser`, `browser/author`, `examples/authoring/browser`, `examples/document`, `host`, `sqlite` |
+| [examples/authoring/image](../examples/authoring/image) | `browser`, `browser/author`, `host` |
 | [examples/authoring/importpolicy](../examples/authoring/importpolicy) | `.`, `examples/buildcheck`, `host`, `value` |
 | [examples/authoring/native](../examples/authoring/native) | `.`, `examples/document`, `host`, `value` |
 | [examples/authoring/remote](../examples/authoring/remote) | `.`, `host`, `process`, `remote`, `value` |
-| [examples/authoring/remote/cmd](../examples/authoring/remote/cmd) | `examples/authoring/remote`, `internal/boundedio`, `remote`, `value` |
+| [examples/authoring/remote/cmd](../examples/authoring/remote/cmd) | `examples/authoring/remote`, `remote`, `value` |
 | [examples/buildcheck](../examples/buildcheck) | `.`, `host`, `value` |
-| [examples/document](../examples/document) | `.`, `browser`, `distribution`, `host`, `internal/boundedio`, `internal/localfile`, `internal/retirement`, `sqlite`, `value` |
+| [examples/buildcheck/cmd/buildcheck](../examples/buildcheck/cmd/buildcheck) | `examples/buildcheck` |
+| [examples/document](../examples/document) | `.`, `browser`, `distribution`, `host`, `retirement`, `sqlite`, `value` |
 | [examples/document-indexer](../examples/document-indexer) | `.`, `host`, `process`, `process/runner`, `sqlite`, `value` |
+| [examples/document/cmd/document](../examples/document/cmd/document) | `.`, `browser`, `examples/document` |
 | [host](../host) | `.`, `value` |
 | [internal/boundedio](../internal/boundedio) | `.` |
 | [internal/localfile](../internal/localfile) | `internal/boundedio` |
-| [internal/retirement](../internal/retirement) | `.`, `host`, `sqlite`, `value` |
 | [internal/tsliteral](../internal/tsliteral) | — |
-| [internal/workbenchhttp](../internal/workbenchhttp) | — |
 | [process](../process) | `.`, `distribution`, `host`, `process/runner`, `sqlite`, `value` |
 | [process/mcp](../process/mcp) | `.`, `distribution`, `host`, `process`, `value` |
 | [process/runner](../process/runner) | `.`, `internal/boundedio`, `internal/localfile`, `value` |
 | [remote](../remote) | `.`, `distribution`, `host`, `process`, `value` |
+| [retirement](../retirement) | `.`, `host`, `sqlite`, `value` |
 | [scripts](../scripts) | `.`, `browser`, `internal/localfile`, `process`, `value` |
 | [sqlite](../sqlite) | `.`, `host`, `internal/localfile`, `value` |
 | [value](../value) | — |

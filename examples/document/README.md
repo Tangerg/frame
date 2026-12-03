@@ -80,7 +80,7 @@ From the Frame module:
 ```sh
 mkdir -p /tmp/frame-documents
 printf '# Hello\nAn original document.\n' > /tmp/frame-documents/hello.md
-go run ./cmd/document \
+go run ./examples/document/cmd/document \
   -documents /tmp/frame-documents -state /tmp/frame-document-state \
   -document hello.md -task original-task -command convert
 ```
@@ -131,9 +131,9 @@ entry from the repository root:
 ```sh
 npm ci
 npm run build
-go run ./cmd/document -command generate -out examples/document/web/src/api.generated.ts
+go run ./examples/document/cmd/document -command generate -out examples/document/web/src/api.generated.ts
 npm run build --workspace @frame/example-document-web
-go run ./cmd/document -command serve \
+go run ./examples/document/cmd/document -command serve \
   -documents /tmp/frame-documents -state /tmp/frame-document-state \
   -web examples/document/web/dist
 ```
@@ -142,7 +142,7 @@ On Windows, run the same build commands from PowerShell and serve from a user
 directory on NTFS:
 
 ```powershell
-go run ./cmd/document -command serve -documents ./documents -state ./.frame-document -web examples/document/web/dist
+go run ./examples/document/cmd/document -command serve -documents ./documents -state ./.frame-document -web examples/document/web/dist
 ```
 
 The Go HTTP operations own methods, paths, request types and response types.
@@ -199,7 +199,7 @@ application that accepts external packages must supply its own trust policy.
 
 ```sh
 go test -race ./examples/document ./browser
-go build -o /tmp/frame-document ./cmd/document
+go build -o /tmp/frame-document ./examples/document/cmd/document
 npm run build --workspace @frame/example-document-web
 FRAME_DOCUMENT_BINARY=/tmp/frame-document npm run test:workflow --workspace @frame/example-document-web
 FRAME_DOCUMENT_BINARY=/tmp/frame-document \

@@ -13,6 +13,7 @@ import (
 	"github.com/Tangerg/frame/value"
 )
 
+// View is one installation's retirement diagnostics.
 type View struct {
 	Installation     framehost.InstallationID       `json:"installation"`
 	ExpectedRelease  value.Digest                   `json:"expectedRelease,omitzero"`
@@ -51,14 +52,14 @@ type ImportFailure struct {
 }
 
 type Execution struct {
-	ID             string              `json:"id"`
-	Generation     uint64              `json:"generation"`
-	Source         framehost.UnitRef   `json:"source"`
-	Realm          string              `json:"realm"`
-	Profile        framehost.Profile   `json:"profile"`
-	State          sqlite.AttemptState `json:"state"`
-	RecordedProofs []RecordedProof     `json:"recordedProofs,omitempty"`
-	Exit           *Exit               `json:"exit,omitempty"`
+	ID             string                 `json:"id"`
+	Generation     uint64                 `json:"generation"`
+	Source         framehost.UnitRef      `json:"source"`
+	Realm          string                 `json:"realm"`
+	Profile        framehost.Profile      `json:"profile"`
+	State          framehost.AttemptState `json:"state"`
+	RecordedProofs []RecordedProof        `json:"recordedProofs,omitempty"`
+	Exit           *Exit                  `json:"exit,omitempty"`
 }
 
 type RecordedProof struct {
@@ -106,6 +107,8 @@ type ObservationError struct {
 	Detail string `json:"detail"`
 }
 
+// Subject names the installation release under observation and the original
+// instances and Realms that participated in it.
 type Subject struct {
 	Expected          framehost.ReleaseRef
 	OriginalInstances []string
@@ -113,6 +116,8 @@ type Subject struct {
 	Refusal           error
 }
 
+// Observe never fails: each source that cannot be read adds an
+// ObservationError, and the remaining sources still contribute.
 func Observe(ctx context.Context, h framehost.Host, store sqlite.Store, subject Subject) View {
 	view := View{Installation: subject.Expected.InstallationID, ExpectedRelease: subject.Expected.Release}
 	view.observeRefusal(subject.Refusal)
@@ -234,13 +239,14 @@ func (s *View) observeUses(h framehost.Host, records []sqlite.UseRecord, related
 	}
 }
 
-func executionExit(proof *sqlite.ExitProof) *Exit {
+func executionExit(proof *framehost.ExitProof) *Exit {
 	if proof == nil {
 		return nil
 	}
 	return &Exit{ID: proof.ExitID, Kind: proof.Kind}
 }
 
+// Detail bounds a diagnostic error for display.
 func Detail(err error) string {
 	if err == nil {
 		return ""

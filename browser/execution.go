@@ -12,7 +12,6 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/sqlite"
 	framevalue "github.com/Tangerg/frame/value"
 )
 
@@ -86,7 +85,7 @@ func (b *Bridge) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 			b.mu.Unlock()
 		}
 	}()
-	attempt := sqlite.NewAttempt(setup, string(session.realm.HostRealm()))
+	attempt := framehost.NewAttempt(setup, string(session.realm.HostRealm()))
 	entry := &browserExecution{plan: plan, attempt: attempt, setup: setup, prepared: make(chan []framehost.ExportValue, 1), approvalDone: make(chan struct{}), projectionBytes: projectionBytes}
 	resource, err := setup.Own(frame.Resource{Name: executionResourcePrefix + attempt.ID, Cancel: func(error) { b.fence(entry) }, Close: func(wait context.Context) (frame.ReleaseState, error) {
 		return b.closeExecution(wait, entry)

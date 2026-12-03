@@ -253,6 +253,10 @@ public submission whose original request the caller has not proved.
 
 ## Execution protection
 
+The execution request and its release evidence are Host vocabulary:
+`host.Attempt`, `host.ExitProof`, `host.AttemptState` and `host.AttemptRecord`.
+Drivers construct them; this store only persists and verifies them.
+
 `RecordAttempt` persists the exact Unit, BindingSnapshot, profile, Realm and Host
 epoch before first creation. A short-lived child uses its own attempt and exact
 binding; it cannot silently enlarge an earlier approval. Repeated recording must

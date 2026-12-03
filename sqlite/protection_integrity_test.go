@@ -10,13 +10,13 @@ import (
 	"github.com/Tangerg/frame/value"
 )
 
-func testAttempt(store Store) Attempt {
+func testAttempt(store Store) framehost.Attempt {
 	source := framehost.UnitRef{InstallationID: "provider", Release: value.Hash(nil), UnitID: "main"}
 	binding := framehost.BindingSnapshot{Roots: []framehost.ExportRef{}, UnitRoots: []framehost.UnitRef{source}, Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil)}}}
-	return Attempt{ID: "execution", Epoch: store.Epoch(), Source: source, Binding: binding, Realm: "realm", Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
+	return framehost.Attempt{ID: "execution", Epoch: store.Epoch(), Source: source, Binding: binding, Realm: "realm", Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
 }
 
-func protectedAttempt(t *testing.T, store Store) Attempt {
+func protectedAttempt(t *testing.T, store Store) framehost.Attempt {
 	t.Helper()
 	attempt := testAttempt(store)
 	if state, err := store.RecordAttempt(t.Context(), attempt); state != framehost.Committed || err != nil {
@@ -25,7 +25,7 @@ func protectedAttempt(t *testing.T, store Store) Attempt {
 	return attempt
 }
 
-func protectedUse(t *testing.T, store Store, attempt Attempt) framehost.UseApproval {
+func protectedUse(t *testing.T, store Store, attempt framehost.Attempt) framehost.UseApproval {
 	t.Helper()
 	approval := framehost.UseApproval{ID: "use", ExecutionID: attempt.ID, Realm: framehost.RealmID(attempt.Realm), Scope: "scope", ScopeGeneration: 1, Epoch: store.Epoch(), Binding: attempt.Binding}
 	if err := store.admission.Admit(t.Context(), func(ctx context.Context) error { _, err := store.ApproveUse(ctx, approval); return err }); err != nil {
@@ -179,7 +179,7 @@ func TestStoredRealmUseProofMustMatchItsOriginalExecution(t *testing.T) {
 }
 
 func TestAttemptWithoutProvenStateDoesNotClaimExit(t *testing.T) {
-	if (AttemptRecord{}).ExitProven() {
+	if (framehost.AttemptRecord{}).ExitProven() {
 		t.Fatal("zero-value attempt claimed that execution has exited")
 	}
 }

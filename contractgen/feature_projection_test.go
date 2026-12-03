@@ -15,7 +15,7 @@ import (
 
 	"github.com/Tangerg/frame"
 	framevalue "github.com/Tangerg/frame/value"
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestFeatureCapabilityJSONPreservesIntegerSchemaLexemes(t *testing.T) {

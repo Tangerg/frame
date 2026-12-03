@@ -8,7 +8,6 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/sqlite"
 )
 
 // An unadmitted execution exits without having run, so its proof is a fixed
@@ -18,11 +17,11 @@ const (
 	unadmittedExitEvidence = `{"admitted":false}`
 )
 
-func unadmittedExitProof(attempt sqlite.Attempt) sqlite.ExitProof {
+func unadmittedExitProof(attempt framehost.Attempt) framehost.ExitProof {
 	return attempt.LocalExit(unadmittedExitKind, unadmittedExitEvidence)
 }
 
-func isUnadmittedRecord(record sqlite.AttemptRecord) bool {
+func isUnadmittedRecord(record framehost.AttemptRecord) bool {
 	return record.ExitProven() && record.Proof != nil && sameWire(*record.Proof, unadmittedExitProof(record.Attempt))
 }
 
@@ -125,13 +124,13 @@ func (b *Bridge) recordedPlanAdmission(ctx context.Context, plan LocalPlan, resu
 	return result, nil
 }
 
-func matchesAttempt(attempt sqlite.Attempt, authority Authority, realm Realm, execution Execution, scope ScopeRef) bool {
+func matchesAttempt(attempt framehost.Attempt, authority Authority, realm Realm, execution Execution, scope ScopeRef) bool {
 	return attempt.Profile == framehost.BrowserJS && attempt.ID == execution.ID &&
 		attempt.Realm == string(realm.HostRealm()) && authority.Epoch == strconv.FormatUint(attempt.Epoch, 10) &&
 		execution.Generation == strconv.FormatUint(attempt.Generation, 10) && scope == attemptScope(attempt)
 }
 
 // attemptScope projects the recorded scope generation onto its wire spelling.
-func attemptScope(attempt sqlite.Attempt) ScopeRef {
+func attemptScope(attempt framehost.Attempt) ScopeRef {
 	return ScopeRef{ScopeID: string(attempt.Scope), ScopeGeneration: strconv.FormatUint(attempt.ScopeGeneration, 10)}
 }

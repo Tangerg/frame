@@ -9,13 +9,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"reflect"
 
 	"github.com/Tangerg/frame/browser"
-	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
+	browserauthor "github.com/Tangerg/frame/browser/author"
 	"github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/internal/localfile"
 )
 
 type Dimensions struct {
@@ -54,7 +54,7 @@ func generate() error {
 	fmt.Fprintf(&output, "\nexport const inspectorContract = %s as const;\n", ref)
 	fmt.Fprintf(&output, "\nexport const controlPath = %q;\nexport const maximumModuleBytes = %d;\n",
 		browserauthor.ControlPath, browserauthor.MaxModuleBytes)
-	if err := localfile.WriteGenerated("src/contracts.generated.ts", output.Bytes()); err != nil {
+	if err := os.WriteFile("src/contracts.generated.ts", output.Bytes(), 0o644); err != nil {
 		return err
 	}
 	return browserauthor.WriteRegistrations(filepath.Join("src", browserauthor.RegistrationsFile), inspectors)

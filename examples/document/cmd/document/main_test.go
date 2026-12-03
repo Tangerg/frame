@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/examples/document"
-	"github.com/Tangerg/frame/internal/localfile"
 )
 
 func TestRejectedCommandsCannotCreateApplicationState(t *testing.T) {
@@ -93,7 +92,7 @@ func TestCommandsObserveTheOriginalTaskAcrossReopening(t *testing.T) {
 				return err
 			}
 			if entry.IsDir() {
-				return os.Chmod(path, localfile.PrivateDirectoryMode)
+				return os.Chmod(path, privateDirectoryMode)
 			}
 			return nil
 		}); err != nil {
@@ -101,10 +100,10 @@ func TestCommandsObserveTheOriginalTaskAcrossReopening(t *testing.T) {
 		}
 	})
 	documents := filepath.Join(root, "documents")
-	if err := os.Mkdir(documents, localfile.PrivateDirectoryMode); err != nil {
+	if err := os.Mkdir(documents, privateDirectoryMode); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(documents, "hello.md"), []byte("# Original\nHello\n"), localfile.PrivateFileMode); err != nil {
+	if err := os.WriteFile(filepath.Join(documents, "hello.md"), []byte("# Original\nHello\n"), privateFileMode); err != nil {
 		t.Fatal(err)
 	}
 	arguments := []string{

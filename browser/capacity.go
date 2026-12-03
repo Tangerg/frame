@@ -8,7 +8,6 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/sqlite"
 	framevalue "github.com/Tangerg/frame/value"
 )
 
@@ -155,7 +154,7 @@ func (b *Bridge) checkExitCapacity(plan LocalPlan, kind CloseScopeKind, id strin
 	if err != nil {
 		return err
 	}
-	if len(encoded) > sqlite.MaxExitEvidenceBytes {
+	if len(encoded) > framehost.MaxExitEvidenceBytes {
 		return fmt.Errorf("%w: exit evidence", frame.ErrCapacity)
 	}
 	return nil

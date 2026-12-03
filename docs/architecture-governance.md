@@ -103,7 +103,7 @@ flowchart TD
 | Storage, caches and files | Distribution verifies cached bytes against the manifest. SQLite leases cursors and connection policy to the original transaction. Bounded whole-input reads share the byte limit mechanism. [Local authority locks](../internal/localfile/authority.go) and directory durability serve the content Store, the Runner and SQLite through one owner. |
 | Configuration | Constructors own capacities and business composition roots supply targets, credentials and scopes. `go.mod` owns the Go version and module path. The SDK manifest owns the coordinated release and minimum SDK Node version. |
 | Errors, recovery and access | [Process wire errors](../process/wire.json) and [browser failure categories](../browser/failure.go) serve separate protocols. Post-dispatch uncertainty and original exit replay remain distinct. Every Go package reports invalid input and exhausted capacity through `frame.ErrInvalid` and `frame.ErrCapacity`. mTLS, publisher trust and workbench bearer policy live at their respective boundaries. |
-| Diagnostics | [Retirement view](../internal/retirement/view.go) projects original Host and Store evidence to the workbench and developer command. `framedev` emits its event vocabulary and consumers observe the same operation ID. |
+| Diagnostics | [Retirement view](../retirement/view.go) projects original Host and Store evidence to the workbench and developer command. `framedev` emits its event vocabulary and consumers observe the same operation ID. |
 | Build and qualification | The [verification jobs](../.github/workflows/check.yml) check generation drift, isolated module and tarball consumers, wheel interoperability and platform-specific lifecycle evidence. Root npm verification shares one build across its stages. |
 
 ## Decisions
@@ -974,7 +974,7 @@ cancellation is never reported as capacity.
 
 ### A78. Publish closed vocabularies to generated clients
 
-`framehost.CommitState`, `framehost.InstanceState`, `sqlite.AttemptState` and
+`framehost.CommitState`, `framehost.InstanceState`, `framehost.AttemptState` and
 the retirement `Source` were closed in Go but reached the value model and
 generated TypeScript as `string`. Decoding accepted an unknown member. The
 document web client compared HTTP failure codes against literals that nothing
@@ -1305,7 +1305,7 @@ entry point does not call.
 Three candidates were retained after a deletion check. `RealmDriver.RealmBound`
 keeps its result because a downstream test host derives it from the profile.
 `call` is a 71-line vocabulary that downstream plugins import from nine
-files. `internal/retirement` serves both the developer command and the document
+files. The public `retirement` package serves both the developer command and the document
 workbench.
 
 ## Fourteenth-round scan

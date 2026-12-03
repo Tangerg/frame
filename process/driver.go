@@ -70,7 +70,7 @@ type Driver struct {
 
 type execution struct {
 	driver  *Driver
-	attempt sqlite.Attempt
+	attempt framehost.Attempt
 	request runner.LaunchRequest
 	ready   chan struct{}
 	// Preparation writes this conclusion until ready closes. Retirement and
@@ -136,7 +136,7 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 	if err != nil {
 		return nil, err
 	}
-	attempt := sqlite.NewAttempt(setup, realm)
+	attempt := framehost.NewAttempt(setup, realm)
 	request := runner.LaunchRequest{
 		AttemptRef: runnerAttempt(attempt), CommandSpec: program.CommandSpec,
 		Configuration: setup.Binding().Configuration, CredentialRevision: program.CredentialRevision,
@@ -342,9 +342,9 @@ func (e *execution) resumeSettlement(ctx context.Context) error {
 		return err
 	}
 	switch record.State {
-	case sqlite.AttemptHandoff:
+	case framehost.AttemptHandoff:
 		return e.driver.settleExitHandoff(ctx, e.attempt, *record.Proof)
-	case sqlite.AttemptReleased:
+	case framehost.AttemptReleased:
 		return nil
 	}
 	return e.settle(ctx)
@@ -356,7 +356,7 @@ func (d *Driver) forget(id string) {
 	d.mu.Unlock()
 }
 
-func (d *Driver) release(ctx context.Context, attempt sqlite.Attempt, observed runner.Observation) error {
+func (d *Driver) release(ctx context.Context, attempt framehost.Attempt, observed runner.Observation) error {
 	if observed.AttemptRef != runnerAttempt(attempt) {
 		return runner.ErrUnknown
 	}
@@ -374,7 +374,7 @@ func (d *Driver) release(ctx context.Context, attempt sqlite.Attempt, observed r
 	return d.settleExitHandoff(ctx, attempt, proof)
 }
 
-func (d *Driver) settleExitHandoff(ctx context.Context, attempt sqlite.Attempt, proof sqlite.ExitProof) error {
+func (d *Driver) settleExitHandoff(ctx context.Context, attempt framehost.Attempt, proof framehost.ExitProof) error {
 	var receipt runner.ExitReceipt
 	if err := framevalue.DecodeValue(proof.Evidence, &receipt, "runner exit receipt"); err != nil {
 		return errors.Join(runner.ErrUnknown, err)
@@ -422,7 +422,7 @@ func (d *Driver) Recover(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	pending := slices.DeleteFunc(records, func(record sqlite.AttemptRecord) bool {
+	pending := slices.DeleteFunc(records, func(record framehost.AttemptRecord) bool {
 		return record.Attempt.Profile != d.profile
 	})
 	if len(pending) == 0 {
@@ -442,9 +442,9 @@ func (d *Driver) Recover(ctx context.Context) error {
 	return failures
 }
 
-func (d *Driver) recoverAttempt(ctx context.Context, identity runner.Identity, record sqlite.AttemptRecord) error {
+func (d *Driver) recoverAttempt(ctx context.Context, identity runner.Identity, record framehost.AttemptRecord) error {
 	attempt := record.Attempt
-	if record.State == sqlite.AttemptHandoff {
+	if record.State == framehost.AttemptHandoff {
 		return d.settleExitHandoff(ctx, attempt, *record.Proof)
 	}
 	if attempt.Epoch >= d.config.Store.Epoch() {
@@ -472,11 +472,11 @@ func (d *Driver) recoverAttempt(ctx context.Context, identity runner.Identity, r
 	return d.release(ctx, attempt, observed)
 }
 
-func runnerAttempt(attempt sqlite.Attempt) runner.AttemptRef {
+func runnerAttempt(attempt framehost.Attempt) runner.AttemptRef {
 	return runner.AttemptRef{AttemptID: attempt.ID, Epoch: attempt.Epoch, RunnerID: attempt.Realm}
 }
 
-func (d *Driver) releaseAbsentAttempt(ctx context.Context, attempt sqlite.Attempt) error {
+func (d *Driver) releaseAbsentAttempt(ctx context.Context, attempt framehost.Attempt) error {
 	request := runnerAttempt(attempt)
 	proof, err := d.config.Runner.ProveAbsent(ctx, request)
 	if err == nil {

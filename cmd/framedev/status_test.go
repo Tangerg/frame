@@ -10,7 +10,7 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/internal/retirement"
+	"github.com/Tangerg/frame/retirement"
 	"github.com/Tangerg/frame/sqlite"
 	"github.com/Tangerg/frame/value"
 )
@@ -165,7 +165,7 @@ func TestStatusKeepsWorkAndDurableExitHandoffDistinct(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer work.Finish()
-	attempt := sqlite.NewAttempt(setup, "original-owner")
+	attempt := framehost.NewAttempt(setup, "original-owner")
 	state, err := d.store.RecordAttempt(ctx, attempt)
 	if state != framehost.Committed || err != nil {
 		t.Fatalf("record attempt: %v %v", state, err)
@@ -178,7 +178,7 @@ func TestStatusKeepsWorkAndDurableExitHandoffDistinct(t *testing.T) {
 	blocked := d.status(ctx).Diagnostics
 	instance := instanceByID(t, blocked.Instances, attempt.ID)
 	if instance.Close == nil || instance.Close.ActiveWork != 1 || instance.Close.Released ||
-		len(blocked.Executions) != 1 || blocked.Executions[0].State != sqlite.AttemptApproved || blocked.Executions[0].Exit != nil {
+		len(blocked.Executions) != 1 || blocked.Executions[0].State != framehost.AttemptApproved || blocked.Executions[0].Exit != nil {
 		t.Fatalf("active Work was confused with durable settlement: %+v", blocked)
 	}
 	work.Finish()
@@ -189,12 +189,12 @@ func TestStatusKeepsWorkAndDurableExitHandoffDistinct(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	proof := sqlite.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: "original-exit", Kind: "runner", Evidence: []byte("original evidence")}
+	proof := framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: "original-exit", Kind: "runner", Evidence: []byte("original evidence")}
 	if err := d.store.AcceptExit(ctx, attempt.ID, proof); err != nil {
 		t.Fatal(err)
 	}
 	handoff := d.status(ctx).Diagnostics
-	if len(handoff.Instances) != 0 || len(handoff.Executions) != 1 || handoff.Executions[0].State != sqlite.AttemptHandoff ||
+	if len(handoff.Instances) != 0 || len(handoff.Executions) != 1 || handoff.Executions[0].State != framehost.AttemptHandoff ||
 		handoff.Executions[0].Exit == nil || handoff.Executions[0].Exit.ID != proof.ExitID {
 		t.Fatalf("handoff lost exit evidence or was shown as settled: %+v", handoff)
 	}
@@ -202,7 +202,7 @@ func TestStatusKeepsWorkAndDurableExitHandoffDistinct(t *testing.T) {
 		t.Fatal(err)
 	}
 	released := d.status(ctx).Diagnostics.Executions[0]
-	if released.State != sqlite.AttemptReleased || released.ID != handoff.Executions[0].ID || !reflect.DeepEqual(released.Exit, handoff.Executions[0].Exit) {
+	if released.State != framehost.AttemptReleased || released.ID != handoff.Executions[0].ID || !reflect.DeepEqual(released.Exit, handoff.Executions[0].Exit) {
 		t.Fatalf("settlement changed original identity: %+v", released)
 	}
 }

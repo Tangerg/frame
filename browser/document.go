@@ -80,7 +80,7 @@ func (b *Bridge) recoverDocuments(ctx context.Context) error {
 		if record.ExitProven() && !live {
 			continue
 		}
-		var proof sqlite.ExitProof
+		var proof framehost.ExitProof
 		if record.ExitProven() {
 			proof = *record.Proof
 		} else {
@@ -88,7 +88,7 @@ func (b *Bridge) recoverDocuments(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			proof = sqlite.ExitProof{AttemptID: record.Attempt.ID, Realm: record.Attempt.Realm, ExitID: record.Attempt.Realm, Kind: documentDestroyed, Evidence: evidence}
+			proof = framehost.ExitProof{AttemptID: record.Attempt.ID, Realm: record.Attempt.Realm, ExitID: record.Attempt.Realm, Kind: documentDestroyed, Evidence: evidence}
 		}
 		err := b.releaseExecution(ctx, record.Attempt, proof)
 		if errors.Is(err, sqlite.ErrConflict) {

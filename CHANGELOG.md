@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **Breaking for Go hosts and drivers.** Execution attempts are Host vocabulary:
+  use `host.Attempt`, `host.NewAttempt`, `host.ExitProof`, `host.AttemptRecord`,
+  `host.AttemptState` and `host.MaxExitEvidenceBytes` instead of the `sqlite`
+  spellings. `ExitProof.Proves` and `AttemptState.Pending` are exported; the
+  SQLite store keeps the same methods and stored bytes.
+
+- **Breaking for author hosts.** The browser author project protocol moved from
+  `examples/authoring/browser` to `browser/author`. Retirement diagnostics are
+  the public `retirement` package, and `browser.ServeWorkbench` serves a page
+  hosting a Bridge with prompt long-poll shutdown.
+
+- **Breaking for example users.** Example programs live under their example:
+  `examples/authoring/browser/cmd/authorhost`, `examples/buildcheck/cmd/buildcheck`
+  and `examples/document/cmd/document`. Examples import only public packages.
+  `framedev -realm` defaults to `realm.mjs` in the author project instead of a
+  path relative to the working directory.
+
+- Frame depends on the standalone `github.com/Tangerg/scope/jsonschema` module
+  instead of the AI core module.
+
 - **Breaking for local stdio peers.** Upgrade Go, Node and Python peers together.
   The hello digest now includes the complete Go message schema, including types
   inside maps and lists. Go profile readers use `profile.Shapes["request"]`.

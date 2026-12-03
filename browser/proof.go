@@ -70,11 +70,11 @@ func (p CloseProof) claims(realm Realm, authority Authority) bool {
 
 func (p CloseProof) exitKind() string { return proofKindPrefix + string(p.ScopeKind) }
 
-func (p CloseProof) exitProof(encoded []byte) sqlite.ExitProof {
-	return sqlite.ExitProof{AttemptID: p.Execution.ID, Realm: string(p.Realm.HostRealm()), ExitID: p.CloseID, Kind: p.exitKind(), Evidence: encoded}
+func (p CloseProof) exitProof(encoded []byte) framehost.ExitProof {
+	return framehost.ExitProof{AttemptID: p.Execution.ID, Realm: string(p.Realm.HostRealm()), ExitID: p.CloseID, Kind: p.exitKind(), Evidence: encoded}
 }
 
-func (b *Bridge) releaseProven(ctx context.Context, proof CloseProof, attempt sqlite.Attempt, exit sqlite.ExitProof) error {
+func (b *Bridge) releaseProven(ctx context.Context, proof CloseProof, attempt framehost.Attempt, exit framehost.ExitProof) error {
 	switch proof.ScopeKind {
 	case UseScope:
 		return b.releaseUseTree(ctx, proof.UseID, attempt, exit)
@@ -88,29 +88,29 @@ func (b *Bridge) releaseProven(ctx context.Context, proof CloseProof, attempt sq
 	return nil
 }
 
-func (b *Bridge) provenAttempt(ctx context.Context, session *realmSession, proof CloseProof) (sqlite.Attempt, error) {
+func (b *Bridge) provenAttempt(ctx context.Context, session *realmSession, proof CloseProof) (framehost.Attempt, error) {
 	b.mu.Lock()
 	entry := b.executions.get(proof.Execution.ID)
 	unadmitted := entry != nil && !entry.runtimeOwnsExit()
 	b.mu.Unlock()
 	if unadmitted {
-		return sqlite.Attempt{}, framehost.ErrStaleBinding
+		return framehost.Attempt{}, framehost.ErrStaleBinding
 	}
 	record, err := b.config.Store.Attempt(ctx, proof.Execution.ID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return sqlite.Attempt{}, framehost.ErrUnavailable
+		return framehost.Attempt{}, framehost.ErrUnavailable
 	}
 	if err != nil {
-		return sqlite.Attempt{}, err
+		return framehost.Attempt{}, err
 	}
 	attempt := record.Attempt
 	if isUnadmittedRecord(record) || !matchesAttempt(attempt, proof.Authority, session.realm, proof.Execution, proof.ScopeRef) {
-		return sqlite.Attempt{}, framehost.ErrStaleBinding
+		return framehost.Attempt{}, framehost.ErrStaleBinding
 	}
 	return attempt, nil
 }
 
-func (b *Bridge) bindProofScope(ctx context.Context, session *realmSession, attempt sqlite.Attempt, proof CloseProof) (string, error) {
+func (b *Bridge) bindProofScope(ctx context.Context, session *realmSession, attempt framehost.Attempt, proof CloseProof) (string, error) {
 	scope := string(proof.ScopeKind)
 	switch proof.ScopeKind {
 	case ExecutionScope:
@@ -136,7 +136,7 @@ func (b *Bridge) bindProofScope(ctx context.Context, session *realmSession, atte
 	}
 }
 
-func (b *Bridge) bindProofUse(ctx context.Context, session *realmSession, attempt sqlite.Attempt, proof CloseProof) error {
+func (b *Bridge) bindProofUse(ctx context.Context, session *realmSession, attempt framehost.Attempt, proof CloseProof) error {
 	record, err := b.config.Store.Use(ctx, proof.UseID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return framehost.ErrStaleBinding
@@ -151,7 +151,7 @@ func (b *Bridge) bindProofUse(ctx context.Context, session *realmSession, attemp
 	return nil
 }
 
-func (b *Bridge) bindProofPublication(session *realmSession, attempt sqlite.Attempt, proof CloseProof) error {
+func (b *Bridge) bindProofPublication(session *realmSession, attempt framehost.Attempt, proof CloseProof) error {
 	b.mu.Lock()
 	publication := b.publications[proof.PublicationID]
 	executing := b.executions.get(attempt.ID) != nil
@@ -180,7 +180,7 @@ func (b *Bridge) bindProofPublication(session *realmSession, attempt sqlite.Atte
 // A Use's actual exit covers the child range delegated through that original
 // owner. Join in-flight child admissions before taking the durable closure; an
 // unknown child response cannot make a parent proof wait on itself forever.
-func (b *Bridge) releaseUseTree(ctx context.Context, id string, attempt sqlite.Attempt, proof sqlite.ExitProof) error {
+func (b *Bridge) releaseUseTree(ctx context.Context, id string, attempt framehost.Attempt, proof framehost.ExitProof) error {
 	covered := map[string]bool{id: true}
 	joined := make(map[*controlOperation]bool)
 	for {
@@ -227,7 +227,7 @@ type useDelegation struct {
 	realm                     framehost.RealmID
 }
 
-func coverDelegated(covered map[string]bool, delegations []useDelegation, attempt sqlite.Attempt) error {
+func coverDelegated(covered map[string]bool, delegations []useDelegation, attempt framehost.Attempt) error {
 	for changed := true; changed; {
 		changed = false
 		for _, delegation := range delegations {
@@ -276,7 +276,7 @@ func awaitOperations(ctx context.Context, operations []*controlOperation) error 
 
 // releaseCovered confirms every live resource first, so a parent Use can then
 // join its children regardless of the order of the durable records.
-func (b *Bridge) releaseCovered(ctx context.Context, covered map[string]bool, records []sqlite.UseRecord, attempt sqlite.Attempt, proof sqlite.ExitProof) error {
+func (b *Bridge) releaseCovered(ctx context.Context, covered map[string]bool, records []sqlite.UseRecord, attempt framehost.Attempt, proof framehost.ExitProof) error {
 	b.mu.Lock()
 	b.observeUseExitsLocked(covered)
 	originals := make(map[string]*browserUse)
@@ -301,7 +301,7 @@ func (b *Bridge) releaseCovered(ctx context.Context, covered map[string]bool, re
 	return nil
 }
 
-func (b *Bridge) settleUse(ctx context.Context, record sqlite.UseRecord, original *browserUse, attempt sqlite.Attempt, proof sqlite.ExitProof) error {
+func (b *Bridge) settleUse(ctx context.Context, record sqlite.UseRecord, original *browserUse, attempt framehost.Attempt, proof framehost.ExitProof) error {
 	id := record.Approval.ID
 	if original != nil {
 		// The proof can arrive after an initial unconfirmed close. Join that same
@@ -337,7 +337,7 @@ func (b *Bridge) settleUse(ctx context.Context, record sqlite.UseRecord, origina
 // releaseExecution settles an admitted execution from its exit proof: its
 // in-flight operations, its Host instance, every Use it served and finally
 // its durable attempt.
-func (b *Bridge) releaseExecution(ctx context.Context, attempt sqlite.Attempt, proof sqlite.ExitProof) error {
+func (b *Bridge) releaseExecution(ctx context.Context, attempt framehost.Attempt, proof framehost.ExitProof) error {
 	b.mu.Lock()
 	entry := b.executions.get(attempt.ID)
 	if entry != nil {
@@ -382,7 +382,7 @@ func (b *Bridge) releaseExecution(ctx context.Context, attempt sqlite.Attempt, p
 	return nil
 }
 
-func (b *Bridge) forgetExecutionLocked(attempt sqlite.Attempt, entry *browserExecution) {
+func (b *Bridge) forgetExecutionLocked(attempt framehost.Attempt, entry *browserExecution) {
 	for id, use := range b.uses {
 		if use.grant.Execution.ID == attempt.ID {
 			delete(b.uses, id)

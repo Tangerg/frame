@@ -11,8 +11,6 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame"
-	"github.com/Tangerg/frame/internal/boundedio"
-	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/sqlite"
 	"github.com/Tangerg/frame/value"
 )
@@ -51,7 +49,7 @@ func OpenPublicationStore(directory string) (*PublicationStore, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(path, localfile.PrivateDirectoryMode); err != nil {
+	if err := os.MkdirAll(path, privateDirectoryMode); err != nil {
 		return nil, err
 	}
 	root, err := os.OpenRoot(path)
@@ -70,7 +68,7 @@ func (s *PublicationStore) Publish(ctx context.Context, id value.Digest, content
 		return PublicationReceipt{}, frame.ErrInvalid
 	}
 	staged := ".publishing-" + rand.Text()
-	file, err := s.root.OpenFile(staged, os.O_WRONLY|os.O_CREATE|os.O_EXCL, localfile.PrivateFileMode)
+	file, err := s.root.OpenFile(staged, os.O_WRONLY|os.O_CREATE|os.O_EXCL, privateFileMode)
 	if err != nil {
 		return PublicationReceipt{}, err
 	}
@@ -99,7 +97,7 @@ func (s *PublicationStore) Open(ctx context.Context, id value.Digest) (io.ReadCl
 	if err := frame.ContextError(ctx); err != nil {
 		return nil, err
 	}
-	return localfile.OpenRegularIn(s.root, publicationFile(id))
+	return openRegularIn(s.root, publicationFile(id))
 }
 
 func (s *PublicationStore) Receipt(ctx context.Context, id value.Digest) (_ PublicationReceipt, err error) {
@@ -131,7 +129,7 @@ func (r publicationReader) Read(chunk []byte) (int, error) {
 
 func measurePublication(ctx context.Context, output io.Writer, input io.Reader) (PublicationReceipt, error) {
 	digest := value.NewDigester()
-	size, err := boundedio.Copy(io.MultiWriter(output, digest), publicationReader{input, ctx}, maximumConvertedHTMLBytes)
+	size, err := copyBounded(io.MultiWriter(output, digest), publicationReader{input, ctx}, maximumConvertedHTMLBytes)
 	if err != nil {
 		return PublicationReceipt{}, err
 	}

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/internal/retirement"
+	"github.com/Tangerg/frame/retirement"
 )
 
 type statusView struct {

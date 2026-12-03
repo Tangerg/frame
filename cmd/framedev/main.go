@@ -22,6 +22,10 @@ func main() {
 	}
 }
 
+// authorRealm is the Realm program a standalone author project carries beside
+// its sources; project.mjs installs it with the generated method vocabulary.
+const authorRealm = "realm.mjs"
+
 func run(args []string) error {
 	if len(args) > 0 && args[0] == processCommand {
 		return runProcess(args[1:])
@@ -30,7 +34,7 @@ func run(args []string) error {
 	generate := flags.String("generate", "", "write the development application wire projection")
 	author := flags.String("author", ".", "browser author project directory")
 	lockfile := flags.String("lockfile", "", "npm lockfile used to install the author build dependencies (default: package-lock.json in the author project)")
-	realm := flags.String("realm", "examples/authoring/development/realm.mjs", "development application Realm program")
+	realm := flags.String("realm", "", "development application Realm program (default: "+authorRealm+" in the author project)")
 	requestedState := flags.String("state", "", "new private directory under an existing parent (default: a temporary directory)")
 	once := flags.Bool("once", false, "build, prepare, query and close once")
 	if err := flags.Parse(args); err != nil {
@@ -53,9 +57,14 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	realmPath, err := filepath.Abs(*realm)
-	if err != nil {
-		return err
+	// The default is resolved against the author project, never the working
+	// directory, so it names the same program wherever framedev starts.
+	realmPath := filepath.Join(authorPath, authorRealm)
+	if *realm != "" {
+		realmPath, err = filepath.Abs(*realm)
+		if err != nil {
+			return err
+		}
 	}
 	node, err := exec.LookPath("node")
 	if err != nil {

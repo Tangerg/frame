@@ -14,7 +14,7 @@ import (
 
 	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/browser"
-	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
+	browserauthor "github.com/Tangerg/frame/browser/author"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/value"

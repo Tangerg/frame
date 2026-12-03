@@ -2,8 +2,8 @@
 // TypeScript author exercise. It uses the real Host and browser control adapter.
 package main
 
-//go:generate go run . -generate ../../examples/authoring/browser/src/contracts.generated.ts
-//go:generate node ../../node_modules/prettier/bin/prettier.cjs --write ../../examples/authoring/browser/src/contracts.generated.ts
+//go:generate go run . -generate ../../src/contracts.generated.ts
+//go:generate node ../../../../../node_modules/prettier/bin/prettier.cjs --write ../../src/contracts.generated.ts
 
 import (
 	"bytes"
@@ -26,11 +26,10 @@ import (
 
 	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/browser"
-	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
+	browserauthor "github.com/Tangerg/frame/browser/author"
+	browserexample "github.com/Tangerg/frame/examples/authoring/browser"
 	"github.com/Tangerg/frame/examples/document"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/internal/localfile"
-	"github.com/Tangerg/frame/internal/workbenchhttp"
 	"github.com/Tangerg/frame/sqlite"
 )
 
@@ -80,7 +79,7 @@ func run() error {
 }
 
 func serve(state string, contracts document.Contracts, author browserauthor.Artifact) (returned error) {
-	if err := os.MkdirAll(state, localfile.PrivateDirectoryMode); err != nil {
+	if err := os.MkdirAll(state, 0o700); err != nil {
 		return err
 	}
 	admission := framehost.NewAdmission()
@@ -136,7 +135,7 @@ func serve(state string, contracts document.Contracts, author browserauthor.Arti
 	if err := json.NewEncoder(os.Stdout).Encode(browserauthor.Bootstrap{Origin: origin, Credentials: credentials}); err != nil {
 		return err
 	}
-	return workbenchhttp.Serve(ctx, listener, routes(host, bridge, modules, release, credentials))
+	return browser.ServeWorkbench(ctx, listener, routes(host, bridge, modules, release, credentials))
 }
 
 func closeHost(host framehost.Host) error {
@@ -155,7 +154,7 @@ func routes(host framehost.Host, bridge *browser.Bridge, modules browserauthor.M
 	mux.Handle(http.MethodPost+" "+browserauthor.ControlPath, bridge.Handler())
 	modules.Mount(mux)
 	mux.HandleFunc("GET /documents/hello.md", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, browserauthor.SampleDocument())
+		_, _ = io.WriteString(w, browserexample.SampleDocument())
 	})
 	mux.HandleFunc("GET /documents/untitled.md", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "A document without a title.\n")
@@ -212,7 +211,7 @@ func writeContracts(path string, contracts document.Contracts) error {
 	fmt.Fprintf(&output, "\nexport const documentContracts = %s as const;\n", refs)
 	fmt.Fprintf(&output, "\nexport const controlPath = %q;\nexport const maximumModuleBytes = %d;\n",
 		browserauthor.ControlPath, browserauthor.MaxModuleBytes)
-	if err := localfile.WriteGenerated(path, output.Bytes()); err != nil {
+	if err := os.WriteFile(path, output.Bytes(), 0o644); err != nil {
 		return err
 	}
 	return browserauthor.WriteRegistrations(filepath.Join(filepath.Dir(path), browserauthor.RegistrationsFile),

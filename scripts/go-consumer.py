@@ -99,7 +99,9 @@ def main() -> None:
         names = ("frame-runner",) if args.managed_go else ("frame", "frame-runner", "authorhost", "buildcheck", "document", "framedev")
         suffix = subprocess.check_output(["go", "env", "GOEXE"], cwd=consumer, env=env, text=True).strip()
         commands = {name: binaries / (name + suffix) for name in names}
-        subprocess.run(["go", "install", *(f"{module}/cmd/{name}@{version}" for name in commands)],
+        packages = {"authorhost": "examples/authoring/browser/cmd/authorhost", "buildcheck": "examples/buildcheck/cmd/buildcheck",
+                    "document": "examples/document/cmd/document"}
+        subprocess.run(["go", "install", *(f"{module}/{packages.get(name, 'cmd/' + name)}@{version}" for name in commands)],
                        cwd=consumer, env=command_env, check=True)
         for name, path in commands.items():
             if not path.is_file() or not os.access(path, os.X_OK):

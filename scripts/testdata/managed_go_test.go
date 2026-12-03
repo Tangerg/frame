@@ -68,7 +68,7 @@ func TestInstalledManagedGo(t *testing.T) {
 	}
 	application := openManagedHost(t, ctx, directory, reopened)
 	pending, err := application.store.PendingAttempts(ctx)
-	if err != nil || len(pending) != 1 || pending[0].State != sqlite.AttemptHandoff || pending[0].Proof == nil {
+	if err != nil || len(pending) != 1 || pending[0].State != framehost.AttemptHandoff || pending[0].Proof == nil {
 		t.Fatalf("missing original exit handoff: %+v, %v", pending, err)
 	}
 	saved := pending[0]
@@ -91,7 +91,7 @@ func TestInstalledManagedGo(t *testing.T) {
 		t.Fatal(err)
 	}
 	records, err := application.store.Attempts(ctx)
-	if err != nil || len(records) != 1 || records[0].State != sqlite.AttemptReleased ||
+	if err != nil || len(records) != 1 || records[0].State != framehost.AttemptReleased ||
 		records[0].Attempt.ID != saved.Attempt.ID || records[0].Proof == nil || records[0].Proof.ExitID != receipt.ProofID {
 		t.Fatalf("recovery changed or failed to settle the original attempt: %+v, %v", records, err)
 	}
@@ -273,7 +273,7 @@ func exerciseOriginalHost(t *testing.T, ctx context.Context, directory string) {
 		t.Fatal(err)
 	}
 	attempts, err := app.store.PendingAttempts(ctx)
-	if err != nil || len(attempts) != 1 || attempts[0].State != sqlite.AttemptApproved {
+	if err != nil || len(attempts) != 1 || attempts[0].State != framehost.AttemptApproved {
 		t.Fatalf("query cancellation advanced execution exit: %+v, %v", attempts, err)
 	}
 	attempt := attempts[0].Attempt

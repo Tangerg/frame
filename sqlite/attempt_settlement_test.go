@@ -80,7 +80,7 @@ func TestAttemptSettlementCannotReplaceOriginalRequest(t *testing.T) {
 		t.Fatalf("another original request settled this attempt: %v", err)
 	}
 	original, err := store.Attempt(t.Context(), attempt.ID)
-	if err != nil || original.State != AttemptApproved || original.Proof != nil {
+	if err != nil || original.State != framehost.AttemptApproved || original.Proof != nil {
 		t.Fatalf("refused settlement advanced the original: %+v, %v", original, err)
 	}
 	if err := store.SettleAttempt(t.Context(), attempt, proof); err != nil {
@@ -183,7 +183,7 @@ func TestAcknowledgingExitDoesNotRewriteOriginalEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	record, err := store.Attempt(t.Context(), attempt.ID)
-	if err != nil || record.State != AttemptReleased || !record.ExitProven() {
+	if err != nil || record.State != framehost.AttemptReleased || !record.ExitProven() {
 		t.Fatalf("acknowledged exit = %+v, %v", record, err)
 	}
 }

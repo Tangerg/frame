@@ -23,7 +23,7 @@ The generator projects the SDK manifest's release version into Python and the
 CLI, and reads the Go module path and language version from `go.mod`.
 `frame new` embeds the native author sources directly. Each example owns its
 domain projection at its command entry point. Generating
-the document API uses `go run ./cmd/document -command generate -out <path>`
+the document API uses `go run ./examples/document/cmd/document -command generate -out <path>`
 without opening application state.
 
 To release, verify the public commands, SDK tarball and Python wheel, then choose

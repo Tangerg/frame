@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/browser"
-	browserauthor "github.com/Tangerg/frame/examples/authoring/browser"
+	browserauthor "github.com/Tangerg/frame/browser/author"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/sqlite"
 )

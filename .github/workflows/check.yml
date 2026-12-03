@@ -141,7 +141,7 @@ jobs:
         shell: pwsh
         run: |
           $env:FRAME_DOCUMENT_BINARY = Join-Path $env:RUNNER_TEMP 'frame-document.exe'
-          go build -o $env:FRAME_DOCUMENT_BINARY ./cmd/document
+          go build -o $env:FRAME_DOCUMENT_BINARY ./examples/document/cmd/document
           npm run build --workspace @frame/sdk
           npm run build --workspace @frame/example-document-web
           npm exec -- playwright install --no-shell chromium

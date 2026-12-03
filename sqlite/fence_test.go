@@ -22,7 +22,7 @@ func TestRefusedProtectionWritesDoNotFenceTheStore(t *testing.T) {
 	if !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("use without its parent: %v", err)
 	}
-	unknown := ExitProof{AttemptID: "execution", Realm: "realm", ExitID: "exit", Kind: "test", Evidence: []byte("{}")}
+	unknown := framehost.ExitProof{AttemptID: "execution", Realm: "realm", ExitID: "exit", Kind: "test", Evidence: []byte("{}")}
 	if err := store.SettleUse(ctx, "unknown", frame.ReleaseProof{CloseID: 1}); err != nil {
 		t.Fatalf("completed Host close with no stored use: %v", err)
 	}
@@ -49,7 +49,7 @@ func TestRecoveredRealmUseRetainsItsFirstReleaseProof(t *testing.T) {
 	attempt := protectedAttempt(t, store)
 	approval := protectedUse(t, store, attempt)
 	proof := attempt.LocalExit("original-exit", "execution exited")
-	release := func(p ExitProof) error {
+	release := func(p framehost.ExitProof) error {
 		return store.ReleaseRealmUse(ctx, approval.ID, approval.Realm, attempt.ID, p)
 	}
 	if err := release(proof); !errors.Is(err, ErrConflict) {
@@ -80,12 +80,12 @@ func TestRecoveredRealmUseRetainsItsFirstReleaseProof(t *testing.T) {
 
 func TestRealmUseReleaseRequiresProofOfTheOriginalExecution(t *testing.T) {
 	store, _, _ := testStore(t)
-	proof := ExitProof{AttemptID: "execution", Realm: "realm", ExitID: "exit", Kind: "test", Evidence: []byte("{}")}
-	for name, mutate := range map[string]func(*ExitProof){
-		"another execution": func(p *ExitProof) { p.AttemptID = "other" },
-		"another realm":     func(p *ExitProof) { p.Realm = "other" },
-		"missing kind":      func(p *ExitProof) { p.Kind = "" },
-		"missing evidence":  func(p *ExitProof) { p.Evidence = nil },
+	proof := framehost.ExitProof{AttemptID: "execution", Realm: "realm", ExitID: "exit", Kind: "test", Evidence: []byte("{}")}
+	for name, mutate := range map[string]func(*framehost.ExitProof){
+		"another execution": func(p *framehost.ExitProof) { p.AttemptID = "other" },
+		"another realm":     func(p *framehost.ExitProof) { p.Realm = "other" },
+		"missing kind":      func(p *framehost.ExitProof) { p.Kind = "" },
+		"missing evidence":  func(p *framehost.ExitProof) { p.Evidence = nil },
 	} {
 		forged := proof
 		mutate(&forged)

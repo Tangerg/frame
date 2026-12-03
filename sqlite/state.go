@@ -36,21 +36,3 @@ func (s submissionState) settlement() (framehost.CommitState, error) {
 func (s submissionState) synchronized() bool {
 	return s == submissionCommittedSynchronized || s == submissionNotCommittedSynchronized
 }
-
-// Exit may be proven before the runner acknowledges it, so handoff must
-// survive reconstruction without resurrecting execution protection.
-type AttemptState string
-
-const (
-	AttemptApproved AttemptState = "approved"
-	AttemptHandoff  AttemptState = "handoff"
-	AttemptReleased AttemptState = "released"
-)
-
-func (s AttemptState) pending() bool {
-	return s == AttemptApproved || s == AttemptHandoff
-}
-
-func (AttemptState) JSONSchemaEnum() []string {
-	return []string{string(AttemptApproved), string(AttemptHandoff), string(AttemptReleased)}
-}

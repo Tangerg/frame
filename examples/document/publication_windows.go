@@ -2,13 +2,32 @@ package document
 
 import (
 	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 
-	"github.com/Tangerg/frame/internal/localfile"
+	"golang.org/x/sys/windows"
 )
 
+// NTFS offers no directory flush, so publication renames with write-through.
+// The original root pins the directory name; the rename stays on its volume and
+// refuses an existing destination.
 func (s *PublicationStore) publish(from, to string) error {
-	return localfile.RenameWriteThrough(s.root, from, to)
+	if !filepath.IsLocal(from) || !filepath.IsLocal(to) || filepath.Base(from) != from || filepath.Base(to) != to {
+		return fs.ErrInvalid
+	}
+	source, err := windows.UTF16PtrFromString(filepath.Join(s.root.Name(), from))
+	if err != nil {
+		return err
+	}
+	target, err := windows.UTF16PtrFromString(filepath.Join(s.root.Name(), to))
+	if err != nil {
+		return err
+	}
+	if err := windows.MoveFileEx(source, target, windows.MOVEFILE_WRITE_THROUGH); err != nil {
+		return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
+	}
+	return nil
 }
 
 func (s *PublicationStore) confirmPublication(name string) error {

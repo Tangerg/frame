@@ -20,13 +20,13 @@ From the repository root, with the Go version declared in `go.mod` and the Node 
 ```sh
 npm ci
 npm run build
-GOWORK=off go run ./cmd/framedev -author examples/authoring/browser -lockfile package-lock.json
+GOWORK=off go run ./cmd/framedev -author examples/authoring/browser -lockfile package-lock.json -realm examples/authoring/development/realm.mjs
 ```
 
 For the Chromium loop, set the executable before running the same command:
 
 ```sh
-FRAME_CHROME_EXECUTABLE=/path/to/chromium GOWORK=off go run ./cmd/framedev -author examples/authoring/browser -lockfile package-lock.json
+FRAME_CHROME_EXECUTABLE=/path/to/chromium GOWORK=off go run ./cmd/framedev -author examples/authoring/browser -lockfile package-lock.json -realm examples/authoring/development/realm.mjs
 ```
 
 Edit `examples/authoring/browser/src/plugins.ts`, for example changing the
@@ -42,7 +42,7 @@ The command accepts these optional flags:
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `-author <directory>` | A browser author project. Defaults to the working directory.                                                                                                             |
 | `-lockfile <path>`    | The npm lockfile used to install the build dependencies. Defaults to `package-lock.json` in the author project. An explicit path is resolved from the working directory. |
-| `-realm <path>`       | The trusted application Realm program; defaults to `examples/authoring/development/realm.mjs`. Keep its generated contract projection beside it.                         |
+| `-realm <path>`       | The trusted application Realm program; defaults to `realm.mjs` in the author project, which a standalone project receives from `project.mjs`. Keep its generated contract projection beside it. |
 | `-state <directory>`  | A new private directory under an existing parent for this session's SQLite authority.                                                                                    |
 | `-once`               | Build, prepare, run the readiness query, release the original Realm and Host, then exit.                                                                                 |
 | `-generate <path>`    | Generate the application's TypeScript pipe DTOs and method/limit values without opening state.                                                                           |

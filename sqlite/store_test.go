@@ -429,7 +429,7 @@ func TestExecutionProtectionOutlivesBusinessAndEpoch(t *testing.T) {
 	}
 	source := framehost.UnitRef{InstallationID: "converter", Release: value.Hash([]byte("release")), UnitID: "backend"}
 	binding := framehost.BindingSnapshot{Roots: []framehost.ExportRef{{InstallationID: source.InstallationID, Release: source.Release, UnitID: source.UnitID, Export: "convert", Contract: contract.Ref()}}, Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil), Imports: []framehost.ImportBinding{}}}}
-	attempt := Attempt{ID: "attempt-1", Epoch: store.Epoch(), Source: source, Binding: binding, Realm: "runner-1", Profile: "local-process", Scope: "scope", ScopeGeneration: 1, Generation: 1}
+	attempt := framehost.Attempt{ID: "attempt-1", Epoch: store.Epoch(), Source: source, Binding: binding, Realm: "runner-1", Profile: "local-process", Scope: "scope", ScopeGeneration: 1, Generation: 1}
 	if _, err := store.RecordAttempt(context.Background(), attempt); err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +445,7 @@ func TestExecutionProtectionOutlivesBusinessAndEpoch(t *testing.T) {
 		t.Fatalf("widened execution: %v", err)
 	}
 	admission.RequireRecovery(errors.New("host restarted"))
-	proof := ExitProof{AttemptID: "attempt-1", Realm: "runner-1", ExitID: "wait-1", Kind: "direct-child-wait", Evidence: []byte("original runner wait completed")}
+	proof := framehost.ExitProof{AttemptID: "attempt-1", Realm: "runner-1", ExitID: "wait-1", Kind: "direct-child-wait", Evidence: []byte("original runner wait completed")}
 	if err := store.ReleaseAttempt(context.Background(), "attempt-1", proof); err != nil {
 		t.Fatal(err)
 	}
@@ -497,7 +497,7 @@ func TestProtectionQueriesExcludeProvenHistory(t *testing.T) {
 	ctx := t.Context()
 	ref := framehost.UnitRef{InstallationID: "one", Release: value.Hash([]byte("release")), UnitID: "u"}
 	binding := framehost.BindingSnapshot{Roots: []framehost.ExportRef{}, UnitRoots: []framehost.UnitRef{ref}, Units: []framehost.UnitBinding{{Source: ref, Configuration: value.Hash(nil)}}}
-	active := Attempt{ID: "active", Epoch: store.Epoch(), Source: ref, Binding: binding, Realm: "runner", Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
+	active := framehost.Attempt{ID: "active", Epoch: store.Epoch(), Source: ref, Binding: binding, Realm: "runner", Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
 	if _, err := store.RecordAttempt(ctx, active); err != nil {
 		t.Fatal(err)
 	}
@@ -538,12 +538,12 @@ func TestProtectionQueriesExcludeProvenHistory(t *testing.T) {
 	if _, err := store.Attempt(ctx, "unissued"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("missing original: %v", err)
 	}
-	proof := ExitProof{AttemptID: active.ID, Realm: active.Realm, ExitID: "exit", Kind: "exit", Evidence: []byte("original")}
+	proof := framehost.ExitProof{AttemptID: active.ID, Realm: active.Realm, ExitID: "exit", Kind: "exit", Evidence: []byte("original")}
 	if err := store.AcceptExit(ctx, active.ID, proof); err != nil {
 		t.Fatal(err)
 	}
 	pending, err := store.PendingAttempts(ctx)
-	if err != nil || len(pending) != 1 || pending[0].State != AttemptHandoff {
+	if err != nil || len(pending) != 1 || pending[0].State != framehost.AttemptHandoff {
 		t.Fatalf("pending handoff=%+v %v", pending, err)
 	}
 	if err := store.ReleaseAttempt(ctx, active.ID, proof); err != nil {

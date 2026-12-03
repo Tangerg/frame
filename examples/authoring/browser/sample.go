@@ -1,4 +1,6 @@
-package browserauthor
+// Package browserexample carries the TypeScript author example's Go-side assets
+// for its application fixture, cmd/authorhost.
+package browserexample
 
 import _ "embed"
 

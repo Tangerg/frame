@@ -311,7 +311,7 @@ func TestManagedChildExitRetiresItsOriginalHostInstance(t *testing.T) {
 		t.Fatalf("child exited while its original Host instance stayed current: %v", err)
 	}
 	record, err := e.store.Attempt(e.ctx, attempt.AttemptID)
-	if err != nil || record.State != sqlite.AttemptReleased || !record.ExitProven() || record.Proof.ExitID != exited.ProofID {
+	if err != nil || record.State != framehost.AttemptReleased || !record.ExitProven() || record.Proof.ExitID != exited.ProofID {
 		t.Fatalf("retirement lost the original exit: %+v %v", record, err)
 	}
 	if _, err := e.host.Activate(e.ctx, e.ref); err != nil || e.source.programCalls.Load() != 2 {

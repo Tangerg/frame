@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/signal"
@@ -16,7 +17,6 @@ import (
 	"time"
 
 	remoteauthor "github.com/Tangerg/frame/examples/authoring/remote"
-	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/remote"
 	"github.com/Tangerg/frame/value"
 )
@@ -116,12 +116,12 @@ func inspect(ctx context.Context, address string, credentials remote.ClientTLS, 
 	}
 	defer file.Close()
 	const maxTextBytes = 64 << 10
-	input, err := boundedio.ReadAll(file, maxTextBytes)
-	if err == boundedio.ErrTooLarge {
-		return errors.New("input exceeds 64 KiB")
-	}
+	input, err := io.ReadAll(io.LimitReader(file, maxTextBytes+1))
 	if err != nil {
 		return err
+	}
+	if len(input) > maxTextBytes {
+		return errors.New("input exceeds 64 KiB")
 	}
 	client, err := remoteauthor.Open(ctx, address, credentials, label)
 	if err != nil {

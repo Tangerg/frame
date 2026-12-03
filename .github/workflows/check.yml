@@ -14,11 +14,11 @@ jobs:
           go-version-file: go.mod
       - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
       - uses: actions/setup-python@v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.15"
       - name: Verify coordinated release tag
         if: startsWith(github.ref, 'refs/tags/')
         env:
@@ -62,24 +62,38 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Read the SDK's minimum supported Node version
+      - name: Read minimum SDK runtimes from their package manifests
         id: runtime
         run: |
-          node --input-type=module <<'JS' >> "$GITHUB_OUTPUT"
-          import { readFileSync } from "node:fs";
-          const { engines } = JSON.parse(readFileSync("sdk/package.json", "utf8"));
-          const minimum = /^>=(\d+\.\d+\.\d+)$/.exec(engines.node);
-          if (!minimum) throw new Error("SDK Node support must declare one minimum version");
-          console.log(`version=${minimum[1]}`);
-          JS
+          python3 - <<'PYTHON' >> "$GITHUB_OUTPUT"
+          import json
+          import re
+          import tomllib
+          from pathlib import Path
+
+          node = json.loads(Path("sdk/package.json").read_text())["engines"]["node"]
+          python = tomllib.loads(Path("python/frame/pyproject.toml").read_text())["project"]["requires-python"]
+          for name, spec, version in (("node", node, r"\d+\.\d+\.\d+"), ("python", python, r"\d+\.\d+(?:\.\d+)?")):
+              minimum = re.fullmatch(r">=(" + version + ")", spec)
+              if not minimum:
+                  raise SystemExit(f"{name} must declare one minimum SDK version")
+              print(f"{name}={minimum[1]}")
+          PYTHON
       - uses: actions/setup-node@v7.2.0
         with:
-          node-version: ${{ steps.runtime.outputs.version }}
+          node-version: ${{ steps.runtime.outputs.node }}
       - run: npm run check:pack
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ steps.runtime.outputs.python }}
+      - run: python3 scripts/check-python-sdk.py
   windows-managed-go:
     runs-on: windows-latest
     env:
@@ -91,7 +105,7 @@ jobs:
           go-version-file: go.mod
       - uses: actions/setup-python@v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.15"
       - name: Verify Windows runner and storage authority
         shell: pwsh
         run: |
@@ -118,7 +132,7 @@ jobs:
           go-version-file: go.mod
       - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
       - name: Verify original archive authority and document recovery on NTFS
         run: go test -count=1 -v ./distribution ./examples/document -run '^(TestWindowsStorePinsOriginalAuthority|TestCachedArchiveStillRequiresItsApprovedPublisher|TestReadAndDurableProtectionPreventCollection|TestQueuedTaskRestoresExactGraphAndRejectsChangedSource|TestPublishedArtifactSurvivesAReplyLossAndHostReopen)$'

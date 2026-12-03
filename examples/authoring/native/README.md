@@ -14,16 +14,21 @@ import or export and uses that token during preparation:
 ```go
 files := framehost.Required("files", contracts.Files)
 upper := framehost.Offer("uppercase", contracts.Converters)
-unit, err := framehost.DefineUnit(framehost.UnitSpec{
-    ID: "converter", Imports: framehost.Imports(files), Exports: framehost.Exports(upper),
-    Prepare: func(setup framehost.Setup) error {
+unit := framehost.Unit{
+    Declaration: framehost.UnitDeclaration{
+        ID: "converter", Profile: framehost.NativeGo,
+        Imports: framehost.Imports(files), Exports: framehost.Exports(upper),
+    },
+    Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
         reader, err := files.Get(setup)
         if err != nil {
-            return err
+            return nil, err
         }
-        return upper.Bind(setup, document.ConverterMetadata{Format: "text"}, makeConverter(reader))
+        return []framehost.ExportValue{
+            upper.Value(document.ConverterMetadata{Format: "text"}, makeConverter(reader)),
+        }, nil
     },
-})
+}
 ```
 
 The snippet leaves the application's converter factory to the author. The

@@ -127,7 +127,7 @@ func TestHostUseCapacityIncludesUnconfirmedRetirement(t *testing.T) {
 	plugin := installNative(t, host, "provider", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: point.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{framehost.Contribute("value", point, "metadata", "original")}, nil
+			return []framehost.ExportValue{framehost.Offer("value", point).Value("metadata", "original")}, nil
 		},
 	})
 	if _, err := host.Activate(ctx, source("provider", plugin, "main", "value", point.Ref())); err != nil {
@@ -217,7 +217,7 @@ func TestWatchCapacityRefusesNewStreamsWithoutEvictingOriginal(t *testing.T) {
 	plugin := installNative(t, host, "watched", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: point.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{framehost.Contribute("value", point, "metadata", "value")}, nil
+			return []framehost.ExportValue{framehost.Offer("value", point).Value("metadata", "value")}, nil
 		},
 	})
 	if _, err := host.Activate(ctx, source("watched", plugin, "main", "value", point.Ref())); err != nil {

@@ -17,7 +17,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | Source graph | Nodes | Direct internal edges |
 | --- | ---: | ---: |
 | Go | 34 | 134 |
-| JavaScript and TypeScript | 120 | 327 |
+| JavaScript and TypeScript | 119 | 327 |
 | Python | 23 | 42 |
 
 ## Go packages
@@ -108,7 +108,6 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [scripts/check-pack.test.mjs](../scripts/check-pack.test.mjs) | — |
 | [scripts/pack-consumer/full.mts](../scripts/pack-consumer/full.mts) | `../../sdk/src/json.ts`, `../../sdk/src/node/index.ts`, `../../sdk/src/react/index.ts` |
 | [scripts/pack-consumer/minimal.mts](../scripts/pack-consumer/minimal.mts) | `../../sdk/src/browser/index.ts`, `../../sdk/src/index.ts`, `../../sdk/src/json.ts`, `../../sdk/src/lifetime.ts`, `../../sdk/src/protocol.generated.ts` |
-| [scripts/prepare-sdk.mjs](../scripts/prepare-sdk.mjs) | — |
 | [scripts/source-imports.mjs](../scripts/source-imports.mjs) | — |
 | [sdk/src/acquisition.test.ts](../sdk/src/acquisition.test.ts) | `./errors.ts`, `./lifetime.ts` |
 | [sdk/src/browser/channel-recovery.test.ts](../sdk/src/browser/channel-recovery.test.ts) | `./http.ts`, `./pump.ts`, `./runtime.ts`, `../index.ts`, `../protocol.generated.ts` |

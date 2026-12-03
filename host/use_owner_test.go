@@ -27,7 +27,7 @@ func TestUseOwnershipCycleIsRefusedBeforePreparation(t *testing.T) {
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "service", Contract: service.Ref()}}},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 			providerOwner = setup.Lifetime()
-			return []framehost.ExportValue{framehost.Provide("service", service, "original")}, nil
+			return []framehost.ExportValue{framehost.Export("service", service).Value("original")}, nil
 		},
 	})
 	providerSource := source("provider", provider, "main", "service", service.Ref())
@@ -252,7 +252,7 @@ func TestUseAdmissionRejectsOriginalOwnerCycles(t *testing.T) {
 	prepare := func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 		setups[setup.Unit().ID] = setup
 		if setup.Unit().ID == "provider" {
-			return []framehost.ExportValue{framehost.Provide("service", service, "value")}, nil
+			return []framehost.ExportValue{framehost.Export("service", service).Value("value")}, nil
 		}
 		return nil, nil
 	}
@@ -294,7 +294,11 @@ func TestUseAdmissionRejectsOriginalOwnerCycles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if use, err := acquire("consumer", framehost.UseConfig{Owner: parent.Lifetime(), Parent: parent}); !errors.Is(err, framehost.ErrDependencyCycle) || use.Valid() {
+	plan, err := host.PlanUnit(ctx, parent.Realm(), refs["consumer"], nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if use, err := host.AcquireChild(ctx, parent, plan); !errors.Is(err, framehost.ErrDependencyCycle) || use.Valid() {
 		t.Fatalf("nested owner cycle accepted: use=%v error=%v", use, err)
 	}
 	if _, err := parent.Close(ctx); err != nil {

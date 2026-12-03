@@ -46,12 +46,12 @@ func benchmarkGraph(b *testing.B, count int) (framehost.Host, framehost.BindingS
 			value := 0
 			if index > 0 {
 				var err error
-				value, err = framehost.Import(setup, "previous", contract)
+				value, err = framehost.Required("previous", contract).Get(setup)
 				if err != nil {
 					return nil, err
 				}
 			}
-			return []framehost.ExportValue{framehost.Provide("value", contract, value+1)}, nil
+			return []framehost.ExportValue{framehost.Export("value", contract).Value(value + 1)}, nil
 		}}
 	}
 	plugin, err := framehost.Define(framehost.Definition{Revision: release, Units: units})
@@ -184,7 +184,7 @@ func BenchmarkTwoPointSelectionAndAcquire(b *testing.B) {
 					Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 						var values []framehost.ExportValue
 						for _, point := range points {
-							values = append(values, framehost.Contribute(point.Ref().Name, point, index, index))
+							values = append(values, framehost.Offer(point.Ref().Name, point).Value(index, index))
 						}
 						return values, nil
 					},

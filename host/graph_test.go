@@ -16,7 +16,7 @@ func optionalExport(t *testing.T, host framehost.Host, contract framehost.Contra
 	plugin := installNative(t, host, id, framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{framehost.Provide("value", contract, id)}, nil
+			return []framehost.ExportValue{framehost.Export("value", contract).Value(id)}, nil
 		},
 	})
 	return source(id, plugin, "main", "value", contract.Ref())
@@ -37,14 +37,14 @@ func TestDeclarationPlanRechecksOptionalAbsenceAtAdmission(t *testing.T) {
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: output.Ref()}}, Imports: []framehost.ImportDeclaration{{Slot: "optional", Contract: optional.Ref(), Optional: true}}},
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 					setups.Add(1)
-					value, found, err := framehost.OptionalImport(setup, "optional", optional)
+					value, found, err := framehost.Optional("optional", optional).Get(setup)
 					if err != nil {
 						return nil, err
 					}
 					if !found {
 						value = "absent"
 					}
-					return []framehost.ExportValue{framehost.Provide("value", output, value)}, nil
+					return []framehost.ExportValue{framehost.Export("value", output).Value(value)}, nil
 				},
 			})
 			root := source("consumer", consumer, "main", "value", output.Ref())
@@ -129,14 +129,14 @@ func TestExplicitBindingDoesNotReadUnchosenProviders(t *testing.T) {
 					Exports: []framehost.ExportDeclaration{{Name: "result", Contract: contract.Ref()}},
 				},
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-					input, found, err := framehost.OptionalImport(setup, "input", contract)
+					input, found, err := framehost.Optional("input", contract).Get(setup)
 					if err != nil {
 						return nil, err
 					}
 					if !found {
 						input = "absent"
 					}
-					return []framehost.ExportValue{framehost.Provide("result", contract, input)}, nil
+					return []framehost.ExportValue{framehost.Export("result", contract).Value(input)}, nil
 				},
 			})
 			root := source("consumer", consumer, "main", "result", contract.Ref())
@@ -205,7 +205,7 @@ func TestOptionalPreparationPremiseSurvivesSlowSetupAndActivation(t *testing.T) 
 							return nil, err
 						}
 					}
-					return []framehost.ExportValue{framehost.Provide("value", output, "absent")}, nil
+					return []framehost.ExportValue{framehost.Export("value", output).Value("absent")}, nil
 				},
 			})
 			root := source("consumer", consumer, "main", "value", output.Ref())
@@ -266,14 +266,14 @@ func TestCommittedAbsenceRestoresExactlyBeforeFirstActivation(t *testing.T) {
 	consumer := installNative(t, original, "consumer", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: output.Ref()}}, Imports: []framehost.ImportDeclaration{{Slot: "optional", Contract: optional.Ref(), Optional: true}}},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-			value, found, err := framehost.OptionalImport(setup, "optional", optional)
+			value, found, err := framehost.Optional("optional", optional).Get(setup)
 			if err != nil {
 				return nil, err
 			}
 			if !found {
 				value = "absent"
 			}
-			return []framehost.ExportValue{framehost.Provide("value", output, value)}, nil
+			return []framehost.ExportValue{framehost.Export("value", output).Value(value)}, nil
 		},
 	})
 	root := source("consumer", consumer, "main", "value", output.Ref())
@@ -376,14 +376,14 @@ func TestFixedDeclarationBindingsDoNotReadOtherProviders(t *testing.T) {
 			consumer := installNative(t, host, "consumer", framehost.Unit{
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: output.Ref()}}, Imports: []framehost.ImportDeclaration{{Slot: "optional", Contract: optional.Ref(), Optional: true}}, Fixed: []framehost.SlotProviders{{Slot: "optional", Providers: providers}}},
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-					value, found, err := framehost.OptionalImport(setup, "optional", optional)
+					value, found, err := framehost.Optional("optional", optional).Get(setup)
 					if err != nil {
 						return nil, err
 					}
 					if found != present || found && value != "selected" {
 						return nil, errors.New("declared binding changed")
 					}
-					return []framehost.ExportValue{framehost.Provide("value", output, value)}, nil
+					return []framehost.ExportValue{framehost.Export("value", output).Value(value)}, nil
 				},
 			})
 			root := source("consumer", consumer, "main", "value", output.Ref())
@@ -412,11 +412,11 @@ func TestFreshPlanCannotCommitAfterAnotherSetupOwnsItsUnit(t *testing.T) {
 	consumer := installNative(t, host, "consumer", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: output.Ref()}}, Imports: []framehost.ImportDeclaration{{Slot: "dependency", Contract: dependency.Ref()}}},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-			value, err := framehost.Import(setup, "dependency", dependency)
+			value, err := framehost.Required("dependency", dependency).Get(setup)
 			if err != nil {
 				return nil, err
 			}
-			return []framehost.ExportValue{framehost.Provide("value", output, value)}, nil
+			return []framehost.ExportValue{framehost.Export("value", output).Value(value)}, nil
 		},
 	})
 	root := source("consumer", consumer, "main", "value", output.Ref())
@@ -478,7 +478,7 @@ func TestRestoredUseReauthorizesTheOriginalRecordAfterPreparation(t *testing.T) 
 				Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 					close(entered)
 					<-resume
-					return []framehost.ExportValue{framehost.Provide("value", contract, "original")}, nil
+					return []framehost.ExportValue{framehost.Export("value", contract).Value("original")}, nil
 				},
 			})
 			plan, err := h.Plan(ctx, source("provider", plugin, "main", "value", contract.Ref()))

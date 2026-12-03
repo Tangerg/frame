@@ -110,7 +110,7 @@ func checkPortableMetadata[M any](t *testing.T, document string, mutate ...func(
 	plugin := installNative(t, host, "metadata", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "member", Contract: point.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{framehost.Contribute("member", point, decoded, "callable")}, nil
+			return []framehost.ExportValue{framehost.Offer("member", point).Value(decoded, "callable")}, nil
 		},
 	})
 	ctx := testContext(t)

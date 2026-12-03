@@ -18,7 +18,7 @@ func TestPublicationPreparationCancelsItsAdmissionWait(t *testing.T) {
 			Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "member", Contract: point.Ref()}}},
 			Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 				instance = setup.InstanceID()
-				return []framehost.ExportValue{framehost.Contribute("member", point, "original", "value")}, nil
+				return []framehost.ExportValue{framehost.Offer("member", point).Value("original", "value")}, nil
 			},
 		})
 		if _, err := host.Activate(t.Context(), source("provider", plugin, "main", "member", point.Ref())); err != nil {
@@ -37,7 +37,7 @@ func TestPublicationPreparationCancelsItsAdmissionWait(t *testing.T) {
 		defer cancel()
 		prepared := make(chan error, 1)
 		go func() {
-			_, err := host.PreparePublication(ctx, instance, framehost.Contribute("dynamic", point, "next", "value"))
+			_, err := host.PreparePublication(ctx, instance, framehost.Offer("dynamic", point).Value("next", "value"))
 			prepared <- err
 		}()
 		synctest.Wait()

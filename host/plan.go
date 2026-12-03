@@ -23,7 +23,7 @@ func (p BindingPlan) Valid() bool { return p.plan != nil }
 type admissionPlan interface {
 	header() *planHeader
 	validateLocked(*hostState) error
-	acquire(context.Context, *hostState, UseConfig) (Use, error)
+	acquire(context.Context, *hostState, useRequest) (Use, error)
 }
 
 type planHeader struct {
@@ -228,11 +228,11 @@ func (p *capturedPlan) validateLocked(h *hostState) error {
 	return nil
 }
 
-func (p *declaredPlan) acquire(ctx context.Context, h *hostState, config UseConfig) (Use, error) {
+func (p *declaredPlan) acquire(ctx context.Context, h *hostState, config useRequest) (Use, error) {
 	return h.acquireActivated(ctx, config, "", h.plannedBinding(p))
 }
 
-func (p *capturedPlan) acquire(ctx context.Context, h *hostState, config UseConfig) (Use, error) {
+func (p *capturedPlan) acquire(ctx context.Context, h *hostState, config useRequest) (Use, error) {
 	return h.acquirePrepared(ctx, p, config, "")
 }
 

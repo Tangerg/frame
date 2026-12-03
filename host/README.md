@@ -14,8 +14,9 @@ the creation epoch, installation persistence and execution protection, so the
 Host derives the gate and epoch from it.
 
 Frame's root package owns callable contracts and structured resource lifetimes.
-Each Host has one lifecycle domain for its internal lifetimes. The domain can
-check affiliation without exposing an issuing capability through the Lifetime.
+Each Host issues instance and Use lifetimes in distinct domains. Root admission
+accepts an application or local instance lifetime. Child admission takes the
+original Use and inherits its scope, Realm and execution.
 Resource dependency inspection uses owner identities, which grant no control of
 those lifetimes. No second ownership ledger is maintained.
 
@@ -193,12 +194,13 @@ admission. It reports unavailable owners as read failures. Only the destructive
 `CheckUnused` decision can require recovery when it cannot establish that the
 installation is unused.
 
-Setup copies share one private call. Typed slot bindings and returned exports
-feed its complete result; the author convenience wrapper owns no separate
-staging lifetime. One seal ends both export staging and activation registration,
-including error and panic. Whole-result validation rejects duplicate
-exports before activation or publication. Host membership remains a separate
-admission check; sealing itself needs only the call's lock.
+Native units and drivers return their complete export set from preparation.
+A typed slot's `Value` method constructs an export using its declaration.
+A required or optional import slot uses that same declaration in `Get(setup)`,
+including its cardinality and expected contract.
+The Host validates the complete set before activation and catalog publication.
+Copies of Setup share activation registration until the original call exits,
+including on error or panic.
 
 `activation.go` owns one binding preparation from graph admission through
 worker dispatch and exact-instance handoff. It retains newly created instances

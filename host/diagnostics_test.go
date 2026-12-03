@@ -151,7 +151,7 @@ func TestInstanceObservationProjectsOriginalCloseEvidence(t *testing.T) {
 			if err != nil {
 				return nil, err
 			}
-			return []framehost.ExportValue{framehost.Provide("output", service, "value")}, nil
+			return []framehost.ExportValue{framehost.Export("output", service).Value("value")}, nil
 		},
 	})
 	if _, err := host.Activate(ctx, source("diagnostics", plugin, "main", "output", service.Ref())); err != nil {

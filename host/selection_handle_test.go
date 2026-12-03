@@ -33,7 +33,7 @@ func newSelectionHandles(t *testing.T) selectionHandles {
 	plugin := installNative(t, host, "providers", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "first", Contract: point.Ref()}, {Name: "second", Contract: point.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{framehost.Contribute("first", point, "first", "first"), framehost.Contribute("second", point, "second", "second")}, nil
+			return []framehost.ExportValue{framehost.Offer("first", point).Value("first", "first"), framehost.Offer("second", point).Value("second", "second")}, nil
 		},
 	})
 	if _, err := host.ActivateUnit(ctx, "", framehost.UnitRef{InstallationID: "providers", Release: plugin.Revision(), UnitID: "main"}); err != nil {

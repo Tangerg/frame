@@ -32,7 +32,7 @@ func TestActualExportsRejectNilValues(t *testing.T) {
 	plugin := installNative(t, host, "absent-value", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "actual", Contract: contract.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{framehost.Provide[any]("actual", contract, nil)}, nil
+			return []framehost.ExportValue{framehost.Export("actual", contract).Value(nil)}, nil
 		},
 	})
 	if _, err := host.Activate(t.Context(), source("absent-value", plugin, "main", "actual", contract.Ref())); !errors.Is(err, frame.ErrContractMismatch) {
@@ -159,7 +159,7 @@ func TestGoExportsRequireTheirLocalTypeBinding(t *testing.T) {
 			unit := framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: profile, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}}
 			if profile == framehost.NativeGo {
 				unit.Setup = func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-					return []framehost.ExportValue{framehost.Provide("value", contract, "local value")}, nil
+					return []framehost.ExportValue{framehost.Export("value", contract).Value("local value")}, nil
 				}
 			}
 			plugin := installNative(t, host, "provider", unit)

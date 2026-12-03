@@ -77,7 +77,7 @@ func (u *useBorrow) exports(source ExportRef) bool {
 }
 
 func (h *hostState) NewEventRoute(ctx context.Context, sourceUse, receiverUse Use, source, receiver ExportRef) (EventRoute, error) {
-	if sourceUse.borrow == nil || receiverUse.borrow == nil || sourceUse.borrow.authority != h.domain || receiverUse.borrow.authority != h.domain {
+	if !h.useDomain.Owns(sourceUse.Lifetime()) || !h.useDomain.Owns(receiverUse.Lifetime()) {
 		return EventRoute{}, frame.ErrInvalid
 	}
 	if source.Contract.Kind != EventKind || source.Contract != receiver.Contract {

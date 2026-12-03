@@ -31,7 +31,7 @@ func testInstallationRefusalAndRetirement(t *testing.T) {
 		},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 			providerID = setup.InstanceID()
-			return []framehost.ExportValue{framehost.Provide("input", input, "provider")}, nil
+			return []framehost.ExportValue{framehost.Export("input", input).Value("provider")}, nil
 		},
 	})
 	provider := source("provider", providerPlugin, "main", "input", input.Ref())
@@ -50,7 +50,7 @@ func testInstallationRefusalAndRetirement(t *testing.T) {
 		},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 			consumerID = setup.InstanceID()
-			value, err := framehost.Import(setup, "input", input)
+			value, err := framehost.Required("input", input).Get(setup)
 			if err != nil {
 				return nil, err
 			}
@@ -60,7 +60,7 @@ func testInstallationRefusalAndRetirement(t *testing.T) {
 					return frame.ResourceUnconfirmed, nil
 				},
 			})
-			return []framehost.ExportValue{framehost.Provide("output", output, value)}, err
+			return []framehost.ExportValue{framehost.Export("output", output).Value(value)}, err
 		},
 	})
 	root := source("consumer", consumer, "main", "output", output.Ref())

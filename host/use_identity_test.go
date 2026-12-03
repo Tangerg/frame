@@ -74,7 +74,7 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 			dependency, err := Define(Definition{Revision: value.Hash([]byte("identity-dependency")), Units: []Unit{{
 				Declaration: UnitDeclaration{ID: "provider", Profile: NativeGo, Exports: []ExportDeclaration{{Name: "value", Contract: input.Ref()}}},
 				Setup: func(_ context.Context, setup Setup) ([]ExportValue, error) {
-					return []ExportValue{Provide("value", input, string(setup.Configuration()))}, nil
+					return []ExportValue{Export("value", input).Value(string(setup.Configuration()))}, nil
 				},
 			}}})
 			if err != nil {
@@ -83,11 +83,11 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 			rootPlugin, err := Define(Definition{Revision: value.Hash([]byte("identity-root")), Units: []Unit{{
 				Declaration: UnitDeclaration{ID: "consumer", Profile: NativeGo, Imports: []ImportDeclaration{{Slot: "input", Contract: input.Ref()}}, Exports: []ExportDeclaration{{Name: "value", Contract: output.Ref()}}},
 				Setup: func(_ context.Context, setup Setup) ([]ExportValue, error) {
-					provider, err := Import(setup, "input", input)
+					provider, err := Required("input", input).Get(setup)
 					if err != nil {
 						return nil, err
 					}
-					return []ExportValue{Provide("value", output, string(setup.Configuration())+"/"+provider)}, nil
+					return []ExportValue{Export("value", output).Value(string(setup.Configuration()) + "/" + provider)}, nil
 				},
 			}}})
 			if err != nil {
@@ -147,7 +147,7 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 			}
 			config := UseConfig{Owner: owner, Scope: scope}
 			var use Use
-			use, err = host.acquirePrepared(ctx, prepared, config, scenario.recordID)
+			use, err = host.acquirePrepared(ctx, prepared, useRequest{UseConfig: config}, scenario.recordID)
 			if !errors.Is(err, ErrStaleBinding) || use.Valid() {
 				if use.Valid() {
 					_, _ = use.Close(ctx)

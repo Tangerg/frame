@@ -18,7 +18,7 @@ func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing
 	release := sync.OnceFunc(func() { close(resume) })
 	defer release()
 	var first atomic.Bool
-	install(t, ctx, e, "blocking-wrapper", framehost.Contribute("outer", e.Contracts.Around, buildcheck.AroundMetadata{Name: "outer", Order: -100}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
+	install(t, ctx, e, "blocking-wrapper", framehost.Offer("outer", e.Contracts.Around).Value(buildcheck.AroundMetadata{Name: "outer", Order: -100}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
 		if first.CompareAndSwap(false, true) {
 			close(entered)
 			select {
@@ -41,7 +41,7 @@ func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "tail", Contract: e.Contracts.Around.Ref()}}},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 			instanceID = setup.InstanceID()
-			return []framehost.ExportValue{framehost.Contribute("tail", e.Contracts.Around, buildcheck.AroundMetadata{Name: "tail", Order: 20}, marked("original remainder"))}, nil
+			return []framehost.ExportValue{framehost.Offer("tail", e.Contracts.Around).Value(buildcheck.AroundMetadata{Name: "tail", Order: 20}, marked("original remainder"))}, nil
 		},
 	}}})
 	if err != nil {
@@ -85,7 +85,7 @@ func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing
 	if err := e.Host.Withdraw(ctx, originalID); err != nil {
 		t.Fatal(err)
 	}
-	request, err := e.Host.PreparePublication(ctx, instanceID, framehost.Contribute("tail", e.Contracts.Around, buildcheck.AroundMetadata{Name: "tail", Order: 20}, marked("new remainder")))
+	request, err := e.Host.PreparePublication(ctx, instanceID, framehost.Offer("tail", e.Contracts.Around).Value(buildcheck.AroundMetadata{Name: "tail", Order: 20}, marked("new remainder")))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -66,7 +66,7 @@ func testMetadataPreparationFailure[M any](t *testing.T, metadata M, cause error
 			if _, err := setup.Cleanup("original provider", func() error { cleanups.Add(1); return nil }); err != nil {
 				return nil, err
 			}
-			return []framehost.ExportValue{framehost.Contribute("member", point, metadata, "value")}, nil
+			return []framehost.ExportValue{framehost.Offer("member", point).Value(metadata, "value")}, nil
 		},
 	})
 	_, err := host.Activate(testContext(t), source("provider", plugin, "main", "member", point.Ref()))
@@ -99,7 +99,7 @@ func (d *panickingExportDriver) Prepare(_ context.Context, setup framehost.Setup
 	if _, err := setup.Cleanup("original driver resource", func() error { d.cleanups.Add(1); return nil }); err != nil {
 		return nil, err
 	}
-	return []framehost.ExportValue{framehost.Provide("service", d.contract, "value")}, nil
+	return []framehost.ExportValue{framehost.Export("service", d.contract).Value("value")}, nil
 }
 func (*panickingExportDriver) ValidateExport(string, framehost.ExportValue) error {
 	panic(metadataFailure)
@@ -153,7 +153,7 @@ func TestScopeFencedDuringSetupRefusesMetadataCallback(t *testing.T) {
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "member", Contract: point.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 			host.Admission().FenceScope(grant.ID())
-			return []framehost.ExportValue{framehost.Contribute("member", point, observedMetadata{JSON: encoded, encodes: &encodes}, "value")}, nil
+			return []framehost.ExportValue{framehost.Offer("member", point).Value(observedMetadata{JSON: encoded, encodes: &encodes}, "value")}, nil
 		},
 	})
 	use, err := host.AcquireUnit(testContext(t), framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: grant})

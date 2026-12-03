@@ -25,7 +25,7 @@ func TestAccessCopiesEndWithOriginalBorrow(t *testing.T) {
 	plugin, err := Define(Definition{Revision: framevalue.Hash([]byte("access-copy")), Units: []Unit{{
 		Declaration: UnitDeclaration{ID: "main", Profile: NativeGo, Exports: []ExportDeclaration{{Name: "original", Contract: point.Ref()}}},
 		Setup: func(context.Context, Setup) ([]ExportValue, error) {
-			return []ExportValue{Contribute("original", point, "metadata", "implementation")}, nil
+			return []ExportValue{Offer("original", point).Value("metadata", "implementation")}, nil
 		},
 	}}})
 	if err != nil {

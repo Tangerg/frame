@@ -242,7 +242,7 @@ func (i *unitInstance) publishSetupLocked(publications []*publication) error {
 func invokeSetup(ctx context.Context, setup SetupFunc, value Setup) (exports []ExportValue, activate func(context.Context) error, err error) {
 	call := value.setupCall
 	defer func() {
-		exports, activate = call.seal(exports)
+		activate = call.finishActivationRegistration()
 	}()
 	exports, err = setup(ctx, value)
 	return exports, activate, err

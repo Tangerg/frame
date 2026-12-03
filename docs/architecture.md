@@ -32,9 +32,9 @@ calls into an attached process session. `process/runner` proves direct child exi
 `contractgen` publishes language projections and is never a core dependency.
 
 The root kernel has no dependency on Host application state. Host construction
-composes the kernel through its public guarantees. A lifecycle domain issues
-internal lifetimes and checks their affiliation; the Host cannot assign a
-Lifetime's private authority field. Dependency validation reads immutable
+composes the kernel through its public guarantees. Separate lifecycle domains
+issue instance and Use lifetimes. A child takes its ownership and execution
+identity from the original Use. Dependency validation reads immutable
 lifetime identities and original resource ownership, never another mutable graph.
 
 Every capability Frame issues is a value handle over private state:
@@ -387,10 +387,8 @@ The profile admits only `date`, `time`, `date-time`, `uuid`, `json-pointer` and
 descriptor is admitted. `value.ProfileSchema` owns the dialect, keyword value
 shapes and schema-child topology, including whether an edge consumes instance
 depth. Go exports that declaration, the format inventory, resource budgets,
-regular-expression atom meanings and variable-width syntax into
-`contract-profile.generated.json`; the
-Node adapter consumes that projection while each runtime keeps its own mature
-predicate compiler. In particular, whitespace uses Go's
+regular-expression atom meanings and variable-width syntax directly to the
+Node and Python SDKs. Each runtime uses its own predicate compiler. In particular, whitespace uses Go's
 ASCII character set, a dot excludes LF, and the end anchor requires the end of
 the entire string. Fixed repetitions remain bounded by the profile. Both
 runtimes execute `value/testdata/schema-profile.json`, including Unicode,
@@ -519,14 +517,10 @@ borrow retained by the Host, an Access or an event route. Child admission captur
 that original parent before preparation can invoke application code. Retirement
 clears the shared borrow's Host and payload references for every retained copy.
 
-Every Setup handle refers to the original private call. Typed slot bindings and
-returned exports contribute to that same call's result; the author convenience
-wrapper allocates no separate staging owner. One seal closes export staging and
-activation registration together and drops their mutable references, including
-on error and panic. It uses the call's lock independently of Host membership.
-A retained or replaced public handle cannot redirect that conclusion. Complete
-export validation rejects duplicate names across both inputs before activation
-or publication.
+Native units and drivers submit their exports through the preparation return
+value. The catalog checks names, contracts and completeness before activation
+or publication. Each Setup handle shares the original activation registration.
+Returning or panicking from preparation closes registration for every copy.
 
 Before durable approval, the Use reserves capacity in both its owner and the
 Host's existing resource graph. `ExecutionProtection.ApproveUse` reports the

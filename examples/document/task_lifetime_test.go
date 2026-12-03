@@ -171,7 +171,7 @@ func TestCloseJoinsTaskSettlementBeforeClosingItsStore(t *testing.T) {
 				Exports: []framehost.ExportDeclaration{{Name: "settlement", Contract: app.Contracts.Validators.Ref()}},
 			},
 			Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-				return []framehost.ExportValue{framehost.Contribute("settlement", app.Contracts.Validators,
+				return []framehost.ExportValue{framehost.Offer("settlement", app.Contracts.Validators).Value(
 					document.ValidatorMetadata{Name: "settlement", Order: 100},
 					document.Validator(func(ctx context.Context, _ document.Converted) ([]document.Diagnostic, error) {
 						close(validating)

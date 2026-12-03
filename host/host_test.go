@@ -78,7 +78,7 @@ func TestExactSlotsAndFrozenOptionalAbsence(t *testing.T) {
 	}
 	makeProvider := func(id, text string) (*framehost.Plugin, framehost.ExportRef) {
 		plugin := installNative(t, host, id, framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "text", Contract: service.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{framehost.Provide("text", service, text)}, nil
+			return []framehost.ExportValue{framehost.Export("text", service).Value(text)}, nil
 		}})
 		return plugin, source(id, plugin, "main", "text", service.Ref())
 	}
@@ -91,22 +91,22 @@ func TestExactSlotsAndFrozenOptionalAbsence(t *testing.T) {
 	var setups atomic.Int64
 	consumer := installNative(t, host, "consumer", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "text", Contract: service.Ref()}}, Imports: []framehost.ImportDeclaration{{Slot: "left", Contract: service.Ref()}, {Slot: "right", Contract: service.Ref()}, {Slot: "optional", Contract: optional.Ref(), Optional: true}}, Fixed: []framehost.SlotProviders{{Slot: "left", Providers: []framehost.ExportRef{left}}, {Slot: "right", Providers: []framehost.ExportRef{right}}}}, Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 		setups.Add(1)
-		leftValue, err := framehost.Import(setup, "left", service)
+		leftValue, err := framehost.Required("left", service).Get(setup)
 		if err != nil {
 			return nil, err
 		}
-		rightValue, err := framehost.Import(setup, "right", service)
+		rightValue, err := framehost.Required("right", service).Get(setup)
 		if err != nil {
 			return nil, err
 		}
-		_, found, err := framehost.OptionalImport(setup, "optional", optional)
+		_, found, err := framehost.Optional("optional", optional).Get(setup)
 		if err != nil || found {
 			return nil, errors.New("optional binding changed")
 		}
-		if _, found, err := framehost.OptionalImport(setup, "optional", framehost.Contract[string]{}); !errors.Is(err, frame.ErrInvalid) || found {
+		if _, found, err := framehost.Optional("optional", framehost.Contract[string]{}).Get(setup); !errors.Is(err, frame.ErrInvalid) || found {
 			return nil, errors.New("optional absence admitted an undeclared contract")
 		}
-		return []framehost.ExportValue{framehost.Provide("text", service, leftValue+rightValue)}, nil
+		return []framehost.ExportValue{framehost.Export("text", service).Value(leftValue + rightValue)}, nil
 	}})
 	root := source("consumer", consumer, "main", "text", service.Ref())
 	binding, err := host.Activate(ctx, root)
@@ -114,7 +114,7 @@ func TestExactSlotsAndFrozenOptionalAbsence(t *testing.T) {
 		t.Fatal(err)
 	}
 	installNative(t, host, "late", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "optional", Contract: optional.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-		return []framehost.ExportValue{framehost.Provide("optional", optional, "late")}, nil
+		return []framehost.ExportValue{framehost.Export("optional", optional).Value("late")}, nil
 	}})
 	again, err := host.Plan(ctx, root)
 	if err != nil {
@@ -155,7 +155,7 @@ func TestOptionalImportRefusesMissingSetup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, found, err := framehost.OptionalImport(framehost.Setup{}, "optional", contract); !errors.Is(err, frame.ErrInvalid) || found {
+	if _, found, err := framehost.Optional("optional", contract).Get(framehost.Setup{}); !errors.Is(err, frame.ErrInvalid) || found {
 		t.Fatalf("missing setup was accepted: found=%v, %v", found, err)
 	}
 }
@@ -171,7 +171,7 @@ func TestPointReadSetMetadataAndWithdrawal(t *testing.T) {
 	var setup framehost.Setup
 	plugin := installNative(t, host, "format", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "one", Contract: point.Ref()}}}, Setup: func(_ context.Context, s framehost.Setup) ([]framehost.ExportValue, error) {
 		setup = s
-		return []framehost.ExportValue{framehost.Contribute("one", point, metadata, func() string { return "one" })}, nil
+		return []framehost.ExportValue{framehost.Offer("one", point).Value(metadata, func() string { return "one" })}, nil
 	}})
 	if _, err := host.Activate(ctx, source("format", plugin, "main", "one", point.Ref())); err != nil {
 		t.Fatal(err)
@@ -219,7 +219,7 @@ func TestPointReadSetMetadataAndWithdrawal(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	dynamic, err := host.Publish(ctx, "publish-2", preparePublication(t, host, setup.InstanceID(), framehost.Contribute("dynamic", point, map[string]string{"label": "two"}, func() string { return "two" })))
+	dynamic, err := host.Publish(ctx, "publish-2", preparePublication(t, host, setup.InstanceID(), framehost.Offer("dynamic", point).Value(map[string]string{"label": "two"}, func() string { return "two" })))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestLateReadyCannotEscapeScopeFence(t *testing.T) {
 		}
 		close(started)
 		<-resume
-		return []framehost.ExportValue{framehost.Provide("value", contract, "too late")}, nil
+		return []framehost.ExportValue{framehost.Export("value", contract).Value("too late")}, nil
 	}})
 	activated := make(chan error, 1)
 	go func() {
@@ -292,7 +292,7 @@ func TestParentCloseRacingChildAcquireLeavesNoReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	plugin := installNative(t, host, "child", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: point.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-		return []framehost.ExportValue{framehost.Contribute("value", point, "metadata", "value")}, nil
+		return []framehost.ExportValue{framehost.Offer("value", point).Value("metadata", "value")}, nil
 	}})
 	if _, err := host.Activate(ctx, source("child", plugin, "main", "value", point.Ref())); err != nil {
 		t.Fatal(err)

@@ -99,7 +99,7 @@ flowchart TD
 | --- | --- |
 | UI and design | [Workbench chrome](../examples/document/web/src/style.css) and [plugin-owned document theme](../examples/document/assets/theme.css) serve different surfaces. [Preview connection](../examples/document/web/src/preview-connection.ts) owns the Realm opening. The [preview session](../examples/document/web/src/preview-session.ts) owns the current application borrow. |
 | Domain and state | Host, Lifetime and the document task distinguish live work, durable settlement and what an observer can see. A SQLite scoped executor obtains its connection from its live grant. |
-| API and portable data | [Document operations](../examples/document/http_operations.go) drive HTTP registration and generated client operations. The [generated process profile](../process/wire-profile.generated.json) carries its vocabulary, Go message shapes and digest together for Node and Python. Browser and capability projections share lexical rules and each owns its source model. |
+| API and portable data | [Document operations](../examples/document/http_operations.go) drive HTTP registration and generated client operations. The [generated process profile](../sdk/src/node/wire-profile.generated.json) carries its vocabulary, Go message shapes and digest together for Node and Python. Browser and capability projections share lexical rules and each owns its source model. |
 | Storage, caches and files | Distribution verifies cached bytes against the manifest. SQLite leases cursors and connection policy to the original transaction. Bounded whole-input reads share the byte limit mechanism. [Local authority locks](../internal/localfile/authority.go) and directory durability serve the content Store, the Runner and SQLite through one owner. |
 | Configuration | Constructors own capacities and business composition roots supply targets, credentials and scopes. `go.mod` owns the Go version and module path. The SDK manifest owns the coordinated release and minimum SDK Node version. |
 | Errors, recovery and access | [Process wire errors](../process/wire.json) and [browser failure categories](../browser/failure.go) serve separate protocols. Post-dispatch uncertainty and original exit replay remain distinct. Every Go package reports invalid input and exhausted capacity through `frame.ErrInvalid` and `frame.ErrCapacity`. mTLS, publisher trust and workbench bearer policy live at their respective boundaries. |
@@ -1445,6 +1445,40 @@ reason the thirteenth round recorded.
 | A83 | Complete | Delete the root Node floor and two unused overrides, point four documents at the SDK manifest, and check that npm warns from a workspace's `engines`. |
 | A84 | Complete | Replace fourteen workbench color literals with role-named custom properties, and prove byte equivalence after resolving them. |
 | A85 | Complete | Return one SQLite schema refusal from both paths and name the Bridge poll wait. |
+
+## Native authoring, child Uses and SDK profiles
+
+The branch `codex/architecture-entropy` starts at the local `52c86f9`.
+The dependency map and review inventory above cover the entry points examined.
+The separate work already present at `5626cf3` covers archive locks, workbench
+presentation, shared HTTP serving and toolchain configuration.
+
+| Commit | Owner after the change | Evidence from the consumer |
+| --- | --- | --- |
+| `00b422d` | Native `Unit.Setup` and `Driver.Prepare` return the whole export set. The Host checks it once before activation. The staged writes, result merge and second native unit constructor are gone. | `buildcheck -apply` produced identical JSON. An installed CLI scaffold and both independent Go author projects built and ran. |
+| `ea85e99` | Only the admitted parent supplies a child Use's lifetime, scope, Realm and execution identity. A root request rejects a bare Use lifetime. | The detached-root regression admitted work on the baseline. The new Host refuses it before setup. Host race tests cover concurrent parent closure and SQLite checks durable parentage. |
+| `67bd58b` | A required or optional slot supplies both its declaration and its typed setup read. Authors no longer repeat its name and contract in an independent import call. | Separate `document -command queue`, `run` and `status` processes used the original submission and stored result. |
+| `af2810a` | The Go generator writes portable and wire profiles into each consuming SDK. Node builds no longer copy them from staging files. | A clean checkout type-checks after `npm ci`. All 78 compiled files in the packed SDK matched the previous revision byte for byte. |
+
+Dynamic Point publications still have their own operation ID and withdrawal.
+The activation callback remains sealed when preparation returns, so a slow
+driver can be revalidated before it runs. The browser connection owns its Realm
+and its session owns the live borrow. SQLite verifies release against the
+original proof on reopen. The Runner proves physical exit. These boundaries
+also preserve the existing retry, authorization and diagnostic behavior.
+The native and import-policy author examples hash their source, so rebuilding
+the migrated examples produces new plugin release identities.
+
+On macOS arm64, `go generate ./...` left generated files clean. `make check`,
+`make example`, and `scripts/check-browser-workflows.sh` with Chromium passed,
+including all eight workbench scenarios. Both directions of a baseline/candidate
+document queue and restart preserved the submission, task definition and full
+result. `python3 scripts/go-consumer.py` passed both its default and
+`--managed-go` modes. Node 24.22.1 passed `npm run check:pack`.
+Linux arm64 ran Host refusal, SQLite recovery, Runner I/O and descendant exit
+in a private cgroup v2 subtree. Linux and Windows amd64 packages and the
+Runner, distribution and SQLite test binaries cross-compiled. Native Windows
+Job and NTFS verification requires the Windows CI jobs.
 
 ## Verification log
 

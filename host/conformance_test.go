@@ -26,7 +26,7 @@ func TestCandidateProvenanceCannotCrossCaptureBoundaries(t *testing.T) {
 			Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "primary", Contract: point.Ref()}, {Name: "other", Contract: other.Ref()}}},
 			Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 				value := func() string { calls.Add(1); return "original" }
-				return []framehost.ExportValue{framehost.Contribute("primary", point, "primary", value), framehost.Contribute("other", other, "other", value)}, nil
+				return []framehost.ExportValue{framehost.Offer("primary", point).Value("primary", value), framehost.Offer("other", other).Value("other", value)}, nil
 			},
 		})
 		if _, err := host.Activate(ctx, source("provider", plugin, "main", "primary", point.Ref())); err != nil {
@@ -105,7 +105,7 @@ func TestSameContributionKeyKeepsOldAndNewUsesDistinct(t *testing.T) {
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: point.Ref()}}},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 			instanceID = setup.InstanceID()
-			return []framehost.ExportValue{framehost.Contribute("value", point, "old", func() string { return "old implementation" })}, nil
+			return []framehost.ExportValue{framehost.Offer("value", point).Value("old", func() string { return "old implementation" })}, nil
 		},
 	})
 	if _, err := host.Activate(ctx, source("provider", plugin, "main", "value", point.Ref())); err != nil {
@@ -139,7 +139,7 @@ func TestSameContributionKeyKeepsOldAndNewUsesDistinct(t *testing.T) {
 	if err := host.Withdraw(ctx, oldCandidate.ID()); err != nil {
 		t.Fatal(err)
 	}
-	publication, err := host.Publish(ctx, "replace-original-key", preparePublication(t, host, instanceID, framehost.Contribute("value", point, "new", func() string { return "new implementation" })))
+	publication, err := host.Publish(ctx, "replace-original-key", preparePublication(t, host, instanceID, framehost.Offer("value", point).Value("new", func() string { return "new implementation" })))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestUnresolvableGraphsDoNotStartOrPublishPartialInstances(t *testing.T) {
 			var setups atomic.Int64
 			providerSetup := func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 				setups.Add(1)
-				return []framehost.ExportValue{framehost.Provide("input", input, "value")}, nil
+				return []framehost.ExportValue{framehost.Export("input", input).Value("value")}, nil
 			}
 			want := framehost.ErrUnavailable
 			if scenario == "service ambiguous" {
@@ -203,7 +203,7 @@ func TestUnresolvableGraphsDoNotStartOrPublishPartialInstances(t *testing.T) {
 				Declaration: framehost.UnitDeclaration{ID: "consumer", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "required-input", Contract: input.Ref()}}, Exports: []framehost.ExportDeclaration{{Name: "output", Contract: output.Ref()}}},
 				Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 					setups.Add(1)
-					return []framehost.ExportValue{framehost.Provide("output", output, "value")}, nil
+					return []framehost.ExportValue{framehost.Export("output", output).Value("value")}, nil
 				},
 			}
 			units := []framehost.Unit{consumer}
@@ -256,7 +256,7 @@ func TestOneReleaseHasIndependentInstallationConfigurationAndLifetime(t *testing
 			if _, err := setup.Cleanup("installation resource", func() error { close(released[id]); return nil }); err != nil {
 				return nil, err
 			}
-			return []framehost.ExportValue{framehost.Provide("value", contract, value{configuration: string(setup.Configuration()), instance: setup.InstanceID(), installation: id})}, nil
+			return []framehost.ExportValue{framehost.Export("value", contract).Value(value{configuration: string(setup.Configuration()), instance: setup.InstanceID(), installation: id})}, nil
 		},
 	}}})
 	if err != nil {
@@ -368,7 +368,7 @@ func TestPluginDeclaredPointDoesNotCreateAnImplicitSetupDependency(t *testing.T)
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "validate", Contract: point.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 			contributorSetups.Add(1)
-			return []framehost.ExportValue{framehost.Contribute("validate", point, "plain-text", func() string { calls.Add(1); return "valid" })}, nil
+			return []framehost.ExportValue{framehost.Offer("validate", point).Value("plain-text", func() string { calls.Add(1); return "valid" })}, nil
 		},
 	})
 	if _, err := host.Activate(ctx, source("independent-contributor", contributor, "main", "validate", point.Ref())); err != nil {
@@ -424,7 +424,7 @@ func TestConvenientAndExplicitUsesKeepTheSameAdmissionAndOutcome(t *testing.T) {
 	plugin := installNative(t, host, "operation", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "run", Contract: point.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{framehost.Contribute("run", point, "operation", func() error { calls.Add(1); return outcome })}, nil
+			return []framehost.ExportValue{framehost.Offer("run", point).Value("operation", func() error { calls.Add(1); return outcome })}, nil
 		},
 	})
 	if _, err := host.Activate(ctx, source("operation", plugin, "main", "run", point.Ref())); err != nil {
@@ -544,7 +544,7 @@ func TestBorrowedHandlerCanRequestItsOwnDisableOrReplacementWithoutWaitingOnItse
 					if _, err := setup.Cleanup("original provider", func() error { closes.Add(1); return nil }); err != nil {
 						return nil, err
 					}
-					return []framehost.ExportValue{framehost.Provide("change", contract, func(ctx context.Context) error { calls.Add(1); return change(ctx) })}, nil
+					return []framehost.ExportValue{framehost.Export("change", contract).Value(func(ctx context.Context) error { calls.Add(1); return change(ctx) })}, nil
 				},
 			})
 			root := source("self", plugin, "main", "change", contract.Ref())

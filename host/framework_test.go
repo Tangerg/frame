@@ -17,18 +17,17 @@ func TestScopedStartSharesOnlyTheOriginalGrantAndFinalStop(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	var starts, stops atomic.Int32
-	unit, err := framehost.DefineUnit(framehost.UnitSpec{ID: "watcher", Prepare: func(s framehost.Setup) error {
-		if s.ScopeGrant().ID() != "tenant-a" {
-			return errors.New("unexpected execution scope")
-		}
-		_, err := s.Cleanup("index", func() error { stops.Add(1); return nil })
-		if err != nil {
-			return err
-		}
-		return s.OnActivate(func(context.Context) error { starts.Add(1); return nil })
-	}})
-	if err != nil {
-		t.Fatal(err)
+	unit := framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "watcher", Profile: framehost.NativeGo},
+		Setup: func(_ context.Context, s framehost.Setup) ([]framehost.ExportValue, error) {
+			if s.ScopeGrant().ID() != "tenant-a" {
+				return nil, errors.New("unexpected execution scope")
+			}
+			_, err := s.Cleanup("index", func() error { stops.Add(1); return nil })
+			if err != nil {
+				return nil, err
+			}
+			return nil, s.OnActivate(func(context.Context) error { starts.Add(1); return nil })
+		},
 	}
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("one")), Units: []framehost.Unit{unit}})
 	if err != nil {
@@ -128,8 +127,8 @@ func TestRejectedUseNeverPreparesCode(t *testing.T) {
 	if err := host.ValidateUse(ctx, good); err != nil {
 		t.Fatalf("waiting closed the live use: %v", err)
 	}
-	if _, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Parent: good, Scope: grant}); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("child escaped lifetime: %v", err)
+	if _, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: good.Lifetime(), Scope: grant}); !errors.Is(err, frame.ErrInvalid) {
+		t.Fatalf("root admission accepted a Use lifetime without its parent grant: %v", err)
 	}
 	if _, err := good.Close(ctx); err != nil {
 		t.Fatal(err)
@@ -187,17 +186,16 @@ func TestOptionalAbsenceRequiresTheDeclaredContract(t *testing.T) {
 	}
 	absent := framehost.Optional("source", files)
 	foreign := framehost.Optional("source", count)
-	u, err := framehost.DefineUnit(framehost.UnitSpec{ID: "main", Imports: framehost.Imports(absent), Prepare: func(s framehost.Setup) error {
-		if _, ok, err := absent.Get(s); ok || err != nil {
-			return errors.New("valid absence was rejected")
-		}
-		if _, ok, err := foreign.Get(s); ok || !errors.Is(err, frame.ErrContractMismatch) {
-			return errors.New("wrong contract admitted")
-		}
-		return nil
-	}})
-	if err != nil {
-		t.Fatal(err)
+	u := framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: framehost.Imports(absent)},
+		Setup: func(_ context.Context, s framehost.Setup) ([]framehost.ExportValue, error) {
+			if _, ok, err := absent.Get(s); ok || err != nil {
+				return nil, errors.New("valid absence was rejected")
+			}
+			if _, ok, err := foreign.Get(s); ok || !errors.Is(err, frame.ErrContractMismatch) {
+				return nil, errors.New("wrong contract admitted")
+			}
+			return nil, nil
+		},
 	}
 	p := installNative(t, host, "optional", u)
 	if _, err := host.ActivateUnit(ctx, "", framehost.UnitRef{InstallationID: "optional", Release: p.Revision(), UnitID: "main"}); err != nil {

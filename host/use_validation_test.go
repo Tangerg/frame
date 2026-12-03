@@ -66,7 +66,7 @@ func TestUseAdmissionReadsOriginalOwners(t *testing.T) {
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: input.Ref()}}},
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 					providerLifetime = setup.Lifetime()
-					return []framehost.ExportValue{framehost.Provide("value", input, "original")}, nil
+					return []framehost.ExportValue{framehost.Export("value", input).Value("original")}, nil
 				},
 			})
 			var calls atomic.Int32
@@ -77,8 +77,8 @@ func TestUseAdmissionReadsOriginalOwners(t *testing.T) {
 				},
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 					instanceLifetime = setup.Lifetime()
-					value, err := framehost.Import(setup, "input", input)
-					return []framehost.ExportValue{framehost.Provide("call", output, func() string { calls.Add(1); return value })}, err
+					value, err := framehost.Required("input", input).Get(setup)
+					return []framehost.ExportValue{framehost.Export("call", output).Value(func() string { calls.Add(1); return value })}, err
 				},
 			})
 			root := source("consumer", consumer, "main", "call", output.Ref())
@@ -148,7 +148,7 @@ func TestUseGrantRechecksRuntimeAfterApproval(t *testing.T) {
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: input.Ref()}}},
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 					providerLifetime = setup.Lifetime()
-					return []framehost.ExportValue{framehost.Provide("value", input, "original")}, nil
+					return []framehost.ExportValue{framehost.Export("value", input).Value("original")}, nil
 				},
 			})
 			consumer := installNative(t, host, "consumer", framehost.Unit{
@@ -213,7 +213,7 @@ func TestCapturedBindingCannotExtendADrainingProvider(t *testing.T) {
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 					providerID = setup.InstanceID()
 					_, err := setup.Cleanup("original provider", func() error { cleanups.Add(1); return nil })
-					return []framehost.ExportValue{framehost.Provide("value", input, "original")}, err
+					return []framehost.ExportValue{framehost.Export("value", input).Value("original")}, err
 				},
 			})
 			dependency := source("provider", provider, "main", "value", input.Ref())
@@ -221,8 +221,8 @@ func TestCapturedBindingCannotExtendADrainingProvider(t *testing.T) {
 				middle := installNative(t, host, "middle", framehost.Unit{
 					Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: input.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "input", Providers: []framehost.ExportRef{dependency}}}, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: input.Ref()}}},
 					Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-						value, err := framehost.Import(setup, "input", input)
-						return []framehost.ExportValue{framehost.Provide("value", input, value)}, err
+						value, err := framehost.Required("input", input).Get(setup)
+						return []framehost.ExportValue{framehost.Export("value", input).Value(value)}, err
 					},
 				})
 				dependency = source("middle", middle, "main", "value", input.Ref())
@@ -230,8 +230,8 @@ func TestCapturedBindingCannotExtendADrainingProvider(t *testing.T) {
 			consumer := installNative(t, host, "consumer", framehost.Unit{
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: input.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "input", Providers: []framehost.ExportRef{dependency}}}, Exports: []framehost.ExportDeclaration{{Name: "read", Contract: output.Ref()}}},
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-					value, err := framehost.Import(setup, "input", input)
-					return []framehost.ExportValue{framehost.Provide("read", output, func() string { return value })}, err
+					value, err := framehost.Required("input", input).Get(setup)
+					return []framehost.ExportValue{framehost.Export("read", output).Value(func() string { return value })}, err
 				},
 			})
 			root := source("consumer", consumer, "main", "read", output.Ref())

@@ -138,7 +138,7 @@ func openChildAcceptance(t *testing.T, path string, initialize bool) *childAccep
 		plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(id)), Units: []framehost.Unit{{
 			Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "run", Contract: f.contract.Ref()}}},
 			Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-				return []framehost.ExportValue{framehost.Provide("run", f.contract, func() string { f.calls.Add(1); return string(id) })}, nil
+				return []framehost.ExportValue{framehost.Export("run", f.contract).Value(func() string { f.calls.Add(1); return string(id) })}, nil
 			},
 		}}})
 		if err != nil {

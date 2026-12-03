@@ -25,21 +25,18 @@ type Policy struct {
 
 func Define(analyzers host.Point[buildcheck.AnalyzerMetadata, buildcheck.Analyzer]) (*host.Plugin, error) {
 	offer := host.Offer(analyzerName, analyzers)
-	unit, err := host.DefineUnit(host.UnitSpec{
-		ID: analyzerName, Exports: host.Exports(offer),
-		Prepare: func(setup host.Setup) error {
+	unit := host.Unit{
+		Declaration: host.UnitDeclaration{ID: analyzerName, Profile: host.NativeGo, Exports: host.Exports(offer)},
+		Setup: func(_ context.Context, setup host.Setup) ([]host.ExportValue, error) {
 			var policy Policy
 			if err := value.DecodeValue(setup.Configuration(), &policy, analyzerName); err != nil {
-				return err
+				return nil, err
 			}
 			if policy.ForbiddenImport == "" {
-				return fmt.Errorf("%w: import policy requires a forbidden import", frame.ErrInvalid)
+				return nil, fmt.Errorf("%w: import policy requires a forbidden import", frame.ErrInvalid)
 			}
-			return offer.Bind(setup, buildcheck.AnalyzerMetadata{Name: analyzerName, Required: true}, buildcheck.Analyzer(policy.analyze))
+			return []host.ExportValue{offer.Value(buildcheck.AnalyzerMetadata{Name: analyzerName, Required: true}, policy.analyze)}, nil
 		},
-	})
-	if err != nil {
-		return nil, err
 	}
 	return host.Define(host.Definition{Revision: value.Hash(implementation), Units: []host.Unit{unit}})
 }

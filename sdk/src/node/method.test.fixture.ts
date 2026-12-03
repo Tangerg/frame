@@ -8,3 +8,13 @@ export function admittedMethod(descriptor: MethodDescriptor) {
   });
   return capability.method(capability.descriptor.methods[0]!.name);
 }
+
+export function admitOutputSchema(output: unknown) {
+  return admittedMethod({
+    name: "read",
+    kind: "query",
+    description: "",
+    input: { type: "string" },
+    output,
+  }).admitOutput;
+}

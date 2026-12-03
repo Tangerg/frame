@@ -18,7 +18,6 @@ import {
   type JSONNumber,
 } from "../json.js";
 import {
-  captureDescriptor,
   captureValue,
   exceeded,
   PORTABLE_LIMITS,
@@ -227,10 +226,10 @@ function engineProjection(source: unknown): unknown {
   return document;
 }
 
-// jsonschema supplies traversal and composition. Its supported instance-local
-// hooks adapt numeric comparison to the public exact JSON representation.
+// Capability has already bounded and frozen this schema. The engine gets a
+// private projection so normalizing references cannot change its published identity.
 export function compileSchema(source: unknown): (value: unknown) => unknown {
-  const graph = new SchemaGraph(engineProjection(captureDescriptor(source)));
+  const graph = new SchemaGraph(engineProjection(source));
   const validator = new Validator() as Validator & {
     types: Record<string, (value: unknown) => boolean>;
   };

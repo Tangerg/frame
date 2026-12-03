@@ -37,15 +37,7 @@ export interface JSONSize {
   weight: number;
 }
 
-interface ByteMeter {
-  add(count: number): void;
-  encoded(value: unknown): void;
-}
-
-/** A value's byte budget belongs to its transport, so values are not metered. */
-const unmetered: ByteMeter = { add() {}, encoded() {} };
-
-class DescriptorBytes implements ByteMeter {
+class DescriptorBytes {
   #bytes = 0;
 
   add(count: number): void {
@@ -82,9 +74,9 @@ class JSONCapture {
   };
   readonly #ancestors = new Set<object>();
   readonly #maxNodes: number;
-  readonly #bytes: ByteMeter;
+  readonly #bytes: DescriptorBytes | undefined;
 
-  constructor(maxNodes: number, bytes: ByteMeter) {
+  constructor(maxNodes: number, bytes?: DescriptorBytes) {
     this.#maxNodes = maxNodes;
     this.#bytes = bytes;
   }
@@ -104,11 +96,11 @@ class JSONCapture {
       return value instanceof ExactNumber ? new ExactNumber(lexeme) : value;
     } else if (typeof value === "string") {
       this.size.weight += Buffer.byteLength(value);
-      this.#bytes.encoded(value);
+      this.#bytes?.encoded(value);
     } else if (value === null || value === undefined)
-      this.#bytes.add(NULL_BYTES);
+      this.#bytes?.add(NULL_BYTES);
     else if (typeof value === "boolean")
-      this.#bytes.add(value ? TRUE_BYTES : FALSE_BYTES);
+      this.#bytes?.add(value ? TRUE_BYTES : FALSE_BYTES);
     else return this.#container(value, depth);
     return value;
   }
@@ -117,7 +109,7 @@ class JSONCapture {
     checkNumber(lexeme);
     this.size.weight += lexeme.length;
     // Number lexemes are ASCII; encoding the caller object would reread its text.
-    this.#bytes.add(lexeme.length);
+    this.#bytes?.add(lexeme.length);
   }
 
   #container(value: unknown, depth: number): unknown {
@@ -132,7 +124,7 @@ class JSONCapture {
     if (this.#ancestors.has(value))
       throw new TypeError("portable: cyclic JSON value");
     this.#ancestors.add(value);
-    this.#bytes.add(BRACKET_BYTES);
+    this.#bytes?.add(BRACKET_BYTES);
     const captured = Array.isArray(value)
       ? this.#array(value, depth)
       : this.#object(value as Record<string, unknown>, depth);
@@ -148,7 +140,7 @@ class JSONCapture {
     const captured: unknown[] = [];
     // Every index becomes a JSON value; holes and undefined encode as null.
     for (let index = 0; index < length; index++) {
-      if (index > 0) this.#bytes.add(SEPARATOR_BYTES);
+      if (index > 0) this.#bytes?.add(SEPARATOR_BYTES);
       captured.push(this.visit(value[index], depth + 1) ?? null);
     }
     if (length > 1)
@@ -168,9 +160,9 @@ class JSONCapture {
     for (const key of Object.keys(value)) {
       const child = value[key];
       if (child === undefined) continue;
-      if (count++ > 0) this.#bytes.add(SEPARATOR_BYTES);
-      this.#bytes.encoded(key);
-      this.#bytes.add(SEPARATOR_BYTES);
+      if (count++ > 0) this.#bytes?.add(SEPARATOR_BYTES);
+      this.#bytes?.encoded(key);
+      this.#bytes?.add(SEPARATOR_BYTES);
       this.size.keys++;
       this.size.weight += Math.max(1, Buffer.byteLength(key));
       captured[key] = this.visit(child, depth + 1);
@@ -190,6 +182,6 @@ export function captureValue(source: unknown): {
   value: unknown;
   size: JSONSize;
 } {
-  const capture = new JSONCapture(PORTABLE_LIMITS.maxValueNodes, unmetered);
+  const capture = new JSONCapture(PORTABLE_LIMITS.maxValueNodes);
   return { value: capture.visit(source, 1), size: capture.size };
 }

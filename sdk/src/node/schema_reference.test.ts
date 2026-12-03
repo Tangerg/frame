@@ -1,7 +1,7 @@
-import { admittedMethod } from "./method.test.fixture.js";
+import { admittedMethod, admitOutputSchema } from "./method.test.fixture.js";
 import { describe, expect, it } from "vitest";
 import { digestJSON } from "./contract.js";
-import { compileSchema, SchemaMismatch } from "./schema.js";
+import { SchemaMismatch } from "./schema.js";
 
 describe("admitted schema reference graph", () => {
   it("preserves reference siblings and composition in every method value", () => {
@@ -55,7 +55,7 @@ describe("admitted schema reference graph", () => {
           [keyword]: { [name]: { const: "admitted" } },
           $ref: "#/" + keyword + "/" + name,
         };
-        const validate = compileSchema(schema);
+        const validate = admitOutputSchema(schema);
         expect(() => validate("admitted")).not.toThrow();
         expect(() => validate("different")).toThrow(SchemaMismatch);
       }
@@ -66,7 +66,7 @@ describe("admitted schema reference graph", () => {
     "refuses schema %s before engine projection",
     (keyword) => {
       expect(() =>
-        compileSchema({
+        admitOutputSchema({
           [keyword]: "https://frame.invalid/schema",
           type: "string",
         }),
@@ -76,7 +76,7 @@ describe("admitted schema reference graph", () => {
 
   it("keeps references to boolean schemas exact", () => {
     for (const allowed of [true, false]) {
-      const validate = compileSchema({
+      const validate = admitOutputSchema({
         $defs: { allowed },
         $ref: "#/$defs/allowed",
       });
@@ -100,7 +100,7 @@ describe("admitted schema reference graph", () => {
       },
       $ref: "#/definitions/node~01~1",
     };
-    const validate = compileSchema(schema);
+    const validate = admitOutputSchema(schema);
     expect(() => validate({ count: 1, next: { count: 2 } })).not.toThrow();
     expect(() => validate({ count: 1, next: { count: "2" } })).toThrow(
       SchemaMismatch,

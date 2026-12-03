@@ -87,11 +87,10 @@ one of the framework's error codes. Cancellation is an intent to stop waiting or
 work; it does not establish rollback, non-execution, or permission to replay.
 Only the original business owner can settle its operation. A valid returned result
 is preserved even when the remote handler observes cancellation before returning.
-Request encoding captures user values before reserving a transport identity.
-Cancellation, channel closure and call capacity are checked again after encoding,
-including when a value getter dispatches another request. A dispatched call keeps
-its capacity until its original reply or channel shutdown; cancelling its waiter
-does not free that capacity.
+Method admission captures the input or chunk before the peer checks cancellation,
+channel closure and capacity. The peer encodes that capture directly and assigns
+a transport identity only after the frame fits. A dispatched call keeps its
+capacity until its original reply or channel shutdown.
 On channel loss, the peer settles pending calls with the transport failure
 before notifying unit lifetimes. The original terminal reason also reaches
 `serve`. The reader discards frames buffered after that shutdown.

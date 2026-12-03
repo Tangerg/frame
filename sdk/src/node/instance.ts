@@ -258,7 +258,7 @@ export class Instance<I extends Imports, E extends Exports> {
     );
     this.peer.limit(maxFrameBytes);
     this.#phase = "described";
-    const description = {
+    return {
       protocol: profile.protocol,
       unit: this.unit.id,
       maxFrameBytes,
@@ -272,8 +272,6 @@ export class Instance<I extends Imports, E extends Exports> {
         Object.entries(this.unit.exports).map(([k, t]) => [k, t.identity]),
       ),
     };
-    admitShape(description, shapes.description);
-    return description;
   }
 
   async #advance(

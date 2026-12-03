@@ -1,5 +1,5 @@
 import type { Readable, Writable } from "node:stream";
-import { cloneJSON, parseJSON, stringifyJSON } from "../json.js";
+import { parseJSON, stringifyJSON } from "../json.js";
 import { admitShape } from "./contract.js";
 import profile from "./wire-profile.generated.json" with { type: "json" };
 
@@ -140,7 +140,6 @@ export class Peer {
   #encode(message: unknown): Buffer {
     this.signal.throwIfAborted();
     const data = Buffer.from(stringifyJSON(message) + frameDelimiter);
-    this.signal.throwIfAborted();
     if (data.length > this.#limit)
       throw new ProcessError(
         wire.errors.capacity,
@@ -168,7 +167,12 @@ export class Peer {
     }
   }
 
-  #checkRequestAdmission(signal: AbortSignal): void {
+  // The unit has already captured the input or chunk before it reaches the wire.
+  request(
+    method: string,
+    params: unknown,
+    signal: AbortSignal,
+  ): Promise<unknown> {
     if (signal.aborted)
       throw new ProcessError(
         wire.errors.cancelled,
@@ -183,22 +187,11 @@ export class Peer {
       );
     if (this.#pending.size >= wire.maxInFlight)
       throw new ProcessError(wire.errors.capacity, "call capacity exceeded");
-  }
-
-  request(
-    method: string,
-    params: unknown,
-    signal: AbortSignal,
-  ): Promise<unknown> {
-    this.#checkRequestAdmission(signal);
-    // User getters may cancel, close the peer, or dispatch another request.
-    // Capture their values before reserving an identity in wire order.
-    const captured = { method, params: cloneJSON(params) };
-    this.#checkRequestAdmission(signal);
     const next = this.#next + 1n;
+    if (next > maxRequestSequence)
+      throw new RangeError("request sequence exhausted");
     const id = next.toString();
-    sequence(id);
-    const data = this.#encode({ id, ...captured });
+    const data = this.#encode({ id, method, params });
     this.#next = next;
     return new Promise((resolve, reject) => {
       const abort = () => {

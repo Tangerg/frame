@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/internal/localfile"
 	framevalue "github.com/Tangerg/frame/value"
 )
 
@@ -184,7 +185,7 @@ func Open(config Config) (_ *Server, err error) {
 			err = errors.Join(err, directory.Close())
 		}
 	}()
-	lock, err := lockDirectory(directory)
+	lock, err := localfile.LockDirectory(directory)
 	if err != nil {
 		return nil, fmt.Errorf("runner: acquire directory authority: %w", err)
 	}

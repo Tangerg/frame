@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame"
+	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/value"
 )
 
@@ -37,7 +39,10 @@ func (s *storeAuthority) openOwner() (err error) {
 	if err != nil {
 		return err
 	}
-	s.lock, err = lockStore(s.root)
+	s.lock, err = localfile.LockDirectory(s.root)
+	if errors.Is(err, localfile.ErrLocked) {
+		return errors.Join(framehost.ErrInUse, err)
+	}
 	if err != nil {
 		return err
 	}
@@ -47,7 +52,7 @@ func (s *storeAuthority) openOwner() (err error) {
 	if err := s.reclaimPrivate(); err != nil {
 		return err
 	}
-	return s.syncNamespace()
+	return localfile.SyncDirectory(s.root, ".")
 }
 
 // reclaimPrivate removes staging and retiring directories left by a previous

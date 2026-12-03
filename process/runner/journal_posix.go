@@ -3,9 +3,10 @@
 package runner
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
+
+	"github.com/Tangerg/frame/internal/localfile"
 )
 
 func commitRecord(root *os.Root, staged, name string) error {
@@ -14,17 +15,9 @@ func commitRecord(root *os.Root, staged, name string) error {
 	}
 	parent := filepath.Dir(name)
 	if parent != "." {
-		if err := syncDirectory(root, parent); err != nil {
+		if err := localfile.SyncDirectory(root, parent); err != nil {
 			return err
 		}
 	}
-	return syncDirectory(root, ".")
-}
-
-func syncDirectory(root *os.Root, path string) error {
-	directory, err := root.Open(path)
-	if err != nil {
-		return err
-	}
-	return errors.Join(directory.Sync(), directory.Close())
+	return localfile.SyncDirectory(root, ".")
 }

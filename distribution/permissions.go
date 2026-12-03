@@ -83,7 +83,7 @@ func sealReleaseContents(ctx context.Context, root *os.Root, manifest Manifest, 
 			return err
 		}
 	}
-	return syncDirectory(root)
+	return localfile.SyncDirectory(root, ".")
 }
 
 func sealEntry(root *os.Root, name string, expected fs.FileInfo, mode fs.FileMode) error {

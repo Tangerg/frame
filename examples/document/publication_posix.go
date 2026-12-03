@@ -2,7 +2,7 @@
 
 package document
 
-import "errors"
+import "github.com/Tangerg/frame/internal/localfile"
 
 func (s *PublicationStore) publish(from, to string) error {
 	if err := s.root.Link(from, to); err != nil {
@@ -12,9 +12,5 @@ func (s *PublicationStore) publish(from, to string) error {
 }
 
 func (s *PublicationStore) confirmPublication(string) error {
-	directory, err := s.root.Open(".")
-	if err != nil {
-		return err
-	}
-	return errors.Join(directory.Sync(), directory.Close())
+	return localfile.SyncDirectory(s.root, ".")
 }

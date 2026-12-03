@@ -11,6 +11,7 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/value"
 )
 
@@ -105,7 +106,7 @@ func (s *storeAuthority) withdraw(digest value.Digest, retiring string) (withdra
 		}
 		return nil, errors.Join(err, restoreErr)
 	}
-	return info, s.syncNamespace()
+	return info, localfile.SyncDirectory(s.root, ".")
 }
 
 // Digests observes the content namespace. Each later Remove still checks the

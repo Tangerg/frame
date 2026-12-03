@@ -42,14 +42,3 @@ func verifyAuthorityPath(path string) error {
 func createAuthorityDirectory(path string) error {
 	return os.MkdirAll(path, localfile.PrivateDirectoryMode)
 }
-
-func lockDirectory(root *os.Root) (*os.File, error) {
-	file, err := root.Open(".")
-	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return nil, errors.Join(err, file.Close())
-	}
-	return file, nil
-}

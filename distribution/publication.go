@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 
+	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/value"
 )
 
@@ -38,7 +39,7 @@ func (s *storeAuthority) publishHeld(ctx context.Context, staged *staging, sourc
 		if err != nil {
 			return err
 		}
-		if err := s.syncNamespace(); err != nil {
+		if err := localfile.SyncDirectory(s.root, "."); err != nil {
 			return err
 		}
 		// Publication and its original content claim are one admission. No

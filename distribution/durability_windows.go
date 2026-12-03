@@ -23,12 +23,6 @@ func sealMode(root *os.Root, name string, _ *os.File, mode fs.FileMode) error {
 	return root.Chmod(name, mode)
 }
 
-// NTFS offers no directory flush; namespace moves use write-through renames.
-func syncDirectory(*os.Root) error { return nil }
-
 func (s *storeAuthority) renameRelease(from, to string) error {
 	return localfile.RenameWriteThrough(s.root, from, to)
 }
-
-// Startup only removes abandoned private files, which can be reclaimed again.
-func (*storeAuthority) syncNamespace() error { return nil }

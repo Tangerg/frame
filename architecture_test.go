@@ -1,6 +1,7 @@
 package frame_test
 
 import (
+	"bytes"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -39,12 +40,19 @@ func TestArchitecture(t *testing.T) {
 		if !strings.HasSuffix(path, ".go") {
 			return nil
 		}
-		file, err := parser.ParseFile(files, path, nil, parser.ImportsOnly)
+		source, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		file, err := parser.ParseFile(files, path, source, parser.ImportsOnly)
 		if err != nil {
 			return err
 		}
 		dir := filepath.ToSlash(filepath.Dir(path))
 		test := strings.HasSuffix(path, "_test.go")
+		if !test && dir != "internal/localfile" && bytes.Contains(source, []byte(".Flock(")) {
+			t.Errorf("%s: exclusive authority locks belong to internal/localfile", path)
+		}
 		for _, imported := range file.Imports {
 			target, err := strconv.Unquote(imported.Path.Value)
 			if err != nil {

@@ -11,8 +11,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const authorityLockName = ".frame-runner-lock"
-
 func createAuthorityDirectory(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), localfile.PrivateDirectoryMode); err != nil {
 		return err
@@ -78,10 +76,4 @@ func verifyAuthorityPath(path string) error {
 		}
 	}
 	return nil
-}
-
-func lockDirectory(root *os.Root) (*os.File, error) {
-	// The rooted directory stays open independently. The lock file excludes
-	// other owners without excluding the journal's writes to that directory.
-	return localfile.OpenAuthorityFile(filepath.Join(root.Name(), authorityLockName), windows.FILE_SHARE_READ)
 }

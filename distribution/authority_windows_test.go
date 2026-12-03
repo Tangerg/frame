@@ -2,8 +2,6 @@ package distribution
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
 	"testing"
 
 	framehost "github.com/Tangerg/frame/host"
@@ -18,9 +16,6 @@ func TestWindowsStorePinsOriginalAuthority(t *testing.T) {
 	t.Cleanup(func() { closeStore(t, store) })
 	if duplicate, err := Open(ownerConfig(directory)); !errors.Is(err, framehost.ErrInUse) || duplicate.Valid() {
 		t.Fatalf("duplicate store acquired the original authority: %v", err)
-	}
-	if err := os.Remove(filepath.Join(directory, contentLockName)); err == nil {
-		t.Fatal("active content lock was removed")
 	}
 	_, _, archive, _ := packageFixture(t)
 	release := installArchive(t, store, archive)

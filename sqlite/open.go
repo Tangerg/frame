@@ -37,7 +37,7 @@ func Open(ctx context.Context, config Config) (_ Store, err error) {
 	}
 	lock, err := acquireAuthority(path)
 	if err != nil {
-		return Store{}, err
+		return Store{}, fmt.Errorf("sqlite: acquire database authority: %w", err)
 	}
 	authority := &storeAuthority{
 		databaseOwner:        &databaseOwner{lock: lock, onFailure: config.Admission.RequireRecovery},
@@ -75,6 +75,21 @@ func Open(ctx context.Context, config Config) (_ Store, err error) {
 		return Store{}, err
 	}
 	return store, nil
+}
+
+// The lock is a stable sidecar kept after release: on Darwin, flock on the
+// database inode conflicts with SQLite's own byte-range locks. The database
+// is admitted only after the lock is held, because closing any descriptor of
+// it can drop the live owner's SQLite locks.
+func acquireAuthority(path string) (*os.File, error) {
+	lock, err := localfile.LockFile(path + authorityLockSuffix)
+	if err != nil {
+		return nil, err
+	}
+	if err := localfile.AdmitFile(path); err != nil {
+		return nil, errors.Join(err, lock.Close())
+	}
+	return lock, nil
 }
 
 func (s *storeAuthority) resolveLimits() error {

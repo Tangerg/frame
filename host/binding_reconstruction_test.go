@@ -45,7 +45,7 @@ func TestCapturedBindingReconstructionUsesOriginalInstanceRealms(t *testing.T) {
 						consumer := installNative(t, host, id, framehost.Unit{
 							Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "value", Contract: contract.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "value", Providers: []framehost.ExportRef{root}}}, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
 							Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-								text, err := framehost.Import(setup, "value", contract)
+								text, err := framehost.Required("value", contract).Get(setup)
 								return []framehost.ExportValue{framehost.Export("value", contract).Value(text)}, err
 							},
 						})

@@ -37,7 +37,7 @@ func TestDeclarationPlanRechecksOptionalAbsenceAtAdmission(t *testing.T) {
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: output.Ref()}}, Imports: []framehost.ImportDeclaration{{Slot: "optional", Contract: optional.Ref(), Optional: true}}},
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 					setups.Add(1)
-					value, found, err := framehost.OptionalImport(setup, "optional", optional)
+					value, found, err := framehost.Optional("optional", optional).Get(setup)
 					if err != nil {
 						return nil, err
 					}
@@ -129,7 +129,7 @@ func TestExplicitBindingDoesNotReadUnchosenProviders(t *testing.T) {
 					Exports: []framehost.ExportDeclaration{{Name: "result", Contract: contract.Ref()}},
 				},
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-					input, found, err := framehost.OptionalImport(setup, "input", contract)
+					input, found, err := framehost.Optional("input", contract).Get(setup)
 					if err != nil {
 						return nil, err
 					}
@@ -266,7 +266,7 @@ func TestCommittedAbsenceRestoresExactlyBeforeFirstActivation(t *testing.T) {
 	consumer := installNative(t, original, "consumer", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: output.Ref()}}, Imports: []framehost.ImportDeclaration{{Slot: "optional", Contract: optional.Ref(), Optional: true}}},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-			value, found, err := framehost.OptionalImport(setup, "optional", optional)
+			value, found, err := framehost.Optional("optional", optional).Get(setup)
 			if err != nil {
 				return nil, err
 			}
@@ -376,7 +376,7 @@ func TestFixedDeclarationBindingsDoNotReadOtherProviders(t *testing.T) {
 			consumer := installNative(t, host, "consumer", framehost.Unit{
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: output.Ref()}}, Imports: []framehost.ImportDeclaration{{Slot: "optional", Contract: optional.Ref(), Optional: true}}, Fixed: []framehost.SlotProviders{{Slot: "optional", Providers: providers}}},
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-					value, found, err := framehost.OptionalImport(setup, "optional", optional)
+					value, found, err := framehost.Optional("optional", optional).Get(setup)
 					if err != nil {
 						return nil, err
 					}
@@ -412,7 +412,7 @@ func TestFreshPlanCannotCommitAfterAnotherSetupOwnsItsUnit(t *testing.T) {
 	consumer := installNative(t, host, "consumer", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: output.Ref()}}, Imports: []framehost.ImportDeclaration{{Slot: "dependency", Contract: dependency.Ref()}}},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-			value, err := framehost.Import(setup, "dependency", dependency)
+			value, err := framehost.Required("dependency", dependency).Get(setup)
 			if err != nil {
 				return nil, err
 			}

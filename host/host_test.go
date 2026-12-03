@@ -91,19 +91,19 @@ func TestExactSlotsAndFrozenOptionalAbsence(t *testing.T) {
 	var setups atomic.Int64
 	consumer := installNative(t, host, "consumer", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "text", Contract: service.Ref()}}, Imports: []framehost.ImportDeclaration{{Slot: "left", Contract: service.Ref()}, {Slot: "right", Contract: service.Ref()}, {Slot: "optional", Contract: optional.Ref(), Optional: true}}, Fixed: []framehost.SlotProviders{{Slot: "left", Providers: []framehost.ExportRef{left}}, {Slot: "right", Providers: []framehost.ExportRef{right}}}}, Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 		setups.Add(1)
-		leftValue, err := framehost.Import(setup, "left", service)
+		leftValue, err := framehost.Required("left", service).Get(setup)
 		if err != nil {
 			return nil, err
 		}
-		rightValue, err := framehost.Import(setup, "right", service)
+		rightValue, err := framehost.Required("right", service).Get(setup)
 		if err != nil {
 			return nil, err
 		}
-		_, found, err := framehost.OptionalImport(setup, "optional", optional)
+		_, found, err := framehost.Optional("optional", optional).Get(setup)
 		if err != nil || found {
 			return nil, errors.New("optional binding changed")
 		}
-		if _, found, err := framehost.OptionalImport(setup, "optional", framehost.Contract[string]{}); !errors.Is(err, frame.ErrInvalid) || found {
+		if _, found, err := framehost.Optional("optional", framehost.Contract[string]{}).Get(setup); !errors.Is(err, frame.ErrInvalid) || found {
 			return nil, errors.New("optional absence admitted an undeclared contract")
 		}
 		return []framehost.ExportValue{framehost.Export("text", service).Value(leftValue + rightValue)}, nil
@@ -155,7 +155,7 @@ func TestOptionalImportRefusesMissingSetup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, found, err := framehost.OptionalImport(framehost.Setup{}, "optional", contract); !errors.Is(err, frame.ErrInvalid) || found {
+	if _, found, err := framehost.Optional("optional", contract).Get(framehost.Setup{}); !errors.Is(err, frame.ErrInvalid) || found {
 		t.Fatalf("missing setup was accepted: found=%v, %v", found, err)
 	}
 }

@@ -46,7 +46,7 @@ func benchmarkGraph(b *testing.B, count int) (framehost.Host, framehost.BindingS
 			value := 0
 			if index > 0 {
 				var err error
-				value, err = framehost.Import(setup, "previous", contract)
+				value, err = framehost.Required("previous", contract).Get(setup)
 				if err != nil {
 					return nil, err
 				}

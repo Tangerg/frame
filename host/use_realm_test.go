@@ -60,7 +60,7 @@ func TestPendingConsumerRetainsItsOriginalProviderInstances(t *testing.T) {
 			Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 				close(entered)
 				<-release
-				value, err := framehost.Import(setup, "value", contract)
+				value, err := framehost.Required("value", contract).Get(setup)
 				return []framehost.ExportValue{framehost.Export("value", contract).Value(value)}, err
 			},
 		})
@@ -118,7 +118,7 @@ func TestBindingPreparationRetainsExactProviderInstances(t *testing.T) {
 					return installNative(t, host, id, framehost.Unit{
 						Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "value", Contract: contract.Ref()}}, Fixed: []framehost.SlotProviders{{Slot: "value", Providers: []framehost.ExportRef{dependency}}}, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
 						Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-							value, err := framehost.Import(setup, "value", contract)
+							value, err := framehost.Required("value", contract).Get(setup)
 							return []framehost.ExportValue{framehost.Export("value", contract).Value(value)}, err
 						},
 					})

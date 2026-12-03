@@ -152,7 +152,7 @@ func TestScopedStartKeepsInstallationScopedProviderAlive(t *testing.T) {
 				if setup.ScopeGrant() != grant {
 					return nil, errors.New("consumer prepared under another grant")
 				}
-				text, err := framehost.Import(setup, "text", service)
+				text, err := framehost.Required("text", service).Get(setup)
 				if err != nil {
 					return nil, err
 				}

@@ -196,6 +196,8 @@ installation is unused.
 
 Native units and drivers return their complete export set from preparation.
 A typed slot's `Value` method constructs an export using its declaration.
+A required or optional import slot uses that same declaration in `Get(setup)`,
+including its cardinality and expected contract.
 The Host validates the complete set before activation and catalog publication.
 Copies of Setup share activation registration until the original call exits,
 including on error or panic.

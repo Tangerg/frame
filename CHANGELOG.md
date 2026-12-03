@@ -12,7 +12,9 @@
   `host.Define`. Return all exports from `Unit.Setup`. A service slot produces
   `slot.Value(implementation)` and a Point slot produces
   `slot.Value(metadata, implementation)`. The same values work for dynamic
-  publication. The Host admits the complete result before activation.
+  publication. Read imports through the declared `host.Required` or
+  `host.Optional` slot with `slot.Get(setup)`. The Host admits the complete
+  result before activation.
 
 - Go field projections (`value.Fields` and `value.ShapeOf`) follow the
   declared wire model of a codec or pointer. Callers inspecting private Go

@@ -50,7 +50,7 @@ func testInstallationRefusalAndRetirement(t *testing.T) {
 		},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 			consumerID = setup.InstanceID()
-			value, err := framehost.Import(setup, "input", input)
+			value, err := framehost.Required("input", input).Get(setup)
 			if err != nil {
 				return nil, err
 			}

@@ -29,10 +29,11 @@ func (s OptionalSlot[T]) importDeclaration() ImportDeclaration {
 	return d
 }
 func (s RequiredSlot[T]) Get(setup Setup) (T, error) {
-	return Import(setup, s.name, s.contract)
+	value, _, err := readImport[T](setup, s.importDeclaration())
+	return value, err
 }
 func (s OptionalSlot[T]) Get(setup Setup) (T, bool, error) {
-	return OptionalImport(setup, s.slot.name, s.slot.contract)
+	return readImport[T](setup, s.importDeclaration())
 }
 
 type ImportSlot interface{ importDeclaration() ImportDeclaration }

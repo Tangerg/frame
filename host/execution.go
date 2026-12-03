@@ -205,15 +205,6 @@ func readImport[T any](setup Setup, expected ImportDeclaration) (value T, found 
 	return value, true, nil
 }
 
-func Import[T any](setup Setup, slot string, contract Contract[T]) (T, error) {
-	value, _, err := readImport[T](setup, ImportDeclaration{Slot: slot, Contract: contract.Ref()})
-	return value, err
-}
-
-func OptionalImport[T any](setup Setup, slot string, contract Contract[T]) (T, bool, error) {
-	return readImport[T](setup, ImportDeclaration{Slot: slot, Contract: contract.Ref(), Optional: true})
-}
-
 type Unit struct {
 	Declaration UnitDeclaration
 	Setup       SetupFunc

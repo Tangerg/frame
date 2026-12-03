@@ -83,7 +83,7 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 			rootPlugin, err := Define(Definition{Revision: value.Hash([]byte("identity-root")), Units: []Unit{{
 				Declaration: UnitDeclaration{ID: "consumer", Profile: NativeGo, Imports: []ImportDeclaration{{Slot: "input", Contract: input.Ref()}}, Exports: []ExportDeclaration{{Name: "value", Contract: output.Ref()}}},
 				Setup: func(_ context.Context, setup Setup) ([]ExportValue, error) {
-					provider, err := Import(setup, "input", input)
+					provider, err := Required("input", input).Get(setup)
 					if err != nil {
 						return nil, err
 					}

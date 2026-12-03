@@ -10,6 +10,7 @@ import (
 	"testing"
 	"testing/iotest"
 
+	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/internal/boundedio"
 )
 
@@ -22,7 +23,7 @@ func TestReadAllAdmitsTheFullLimitRange(t *testing.T) {
 	}
 	for _, limit := range []int64{-1, 0, 2} {
 		data, err := boundedio.ReadAll(strings.NewReader("abc"), limit)
-		if err != boundedio.ErrTooLarge || data != nil {
+		if err != boundedio.ErrTooLarge || !errors.Is(err, frame.ErrCapacity) || data != nil {
 			t.Fatalf("limit %d admitted %q: %v", limit, data, err)
 		}
 	}

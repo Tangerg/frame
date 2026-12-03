@@ -30,7 +30,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [cmd/authorhost](../cmd/authorhost) | `.`, `browser`, `examples/authoring/browser`, `examples/document`, `host`, `internal/localfile`, `internal/workbenchhttp`, `sqlite` |
 | [cmd/buildcheck](../cmd/buildcheck) | `examples/buildcheck`, `internal/boundedio` |
 | [cmd/document](../cmd/document) | `.`, `examples/document`, `internal/localfile`, `internal/workbenchhttp` |
-| [cmd/frame](../cmd/frame) | `.`, `contractgen`, `distribution`, `examples/authoring/native`, `internal/boundedio`, `internal/localfile`, `value` |
+| [cmd/frame](../cmd/frame) | `.`, `contractgen`, `distribution`, `examples/authoring/native`, `internal/localfile`, `value` |
 | [cmd/frame-runner](../cmd/frame-runner) | `process/runner` |
 | [cmd/framedev](../cmd/framedev) | `.`, `browser`, `examples/authoring/browser`, `host`, `internal/boundedio`, `internal/localfile`, `internal/retirement`, `internal/workbenchhttp`, `process`, `process/runner`, `sqlite`, `value` |
 | [contractgen](../contractgen) | `.`, `internal/boundedio`, `internal/localfile`, `internal/tsliteral`, `value` |
@@ -45,7 +45,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [examples/document](../examples/document) | `.`, `browser`, `distribution`, `host`, `internal/boundedio`, `internal/localfile`, `internal/retirement`, `sqlite`, `value` |
 | [examples/document-indexer](../examples/document-indexer) | `.`, `host`, `process`, `process/runner`, `sqlite`, `value` |
 | [host](../host) | `.`, `value` |
-| [internal/boundedio](../internal/boundedio) | — |
+| [internal/boundedio](../internal/boundedio) | `.` |
 | [internal/localfile](../internal/localfile) | `internal/boundedio` |
 | [internal/retirement](../internal/retirement) | `.`, `host`, `sqlite`, `value` |
 | [internal/tsliteral](../internal/tsliteral) | — |

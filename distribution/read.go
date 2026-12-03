@@ -78,18 +78,9 @@ func (r contextReader) Read(buffer []byte) (int, error) {
 	return n, err
 }
 func readBounded(ctx context.Context, reader io.Reader, limit int64) ([]byte, error) {
-	data, err := boundedio.ReadAll(contextReader{ctx, reader}, limit)
-	return data, inputError(err)
+	return boundedio.ReadAll(contextReader{ctx, reader}, limit)
 }
 
 func copyBounded(ctx context.Context, writer io.Writer, reader io.Reader, limit int64) (int64, error) {
-	size, err := boundedio.Copy(writer, contextReader{ctx, reader}, limit)
-	return size, inputError(err)
-}
-
-func inputError(err error) error {
-	if err == boundedio.ErrTooLarge {
-		return frame.ErrCapacity
-	}
-	return err
+	return boundedio.Copy(writer, contextReader{ctx, reader}, limit)
 }

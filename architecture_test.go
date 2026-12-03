@@ -84,7 +84,7 @@ var ownerDependencies = map[string][]string{
 	"distribution":               {".", "host", "value", "internal/boundedio", "internal/localfile"},
 	"examples/authoring/browser": {"browser", "host", "value", "internal/localfile"},
 	"host":                       {".", "value"},
-	"internal/boundedio":         {},
+	"internal/boundedio":         {"."},
 	"internal/localfile":         {"internal/boundedio"},
 	"internal/retirement":        {".", "host", "sqlite", "value"},
 	"internal/tsliteral":         {},

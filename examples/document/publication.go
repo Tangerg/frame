@@ -132,9 +132,6 @@ func (r publicationReader) Read(chunk []byte) (int, error) {
 func measurePublication(ctx context.Context, output io.Writer, input io.Reader) (PublicationReceipt, error) {
 	digest := value.NewDigester()
 	size, err := boundedio.Copy(io.MultiWriter(output, digest), publicationReader{input, ctx}, maximumConvertedHTMLBytes)
-	if err == boundedio.ErrTooLarge {
-		return PublicationReceipt{}, frame.ErrCapacity
-	}
 	if err != nil {
 		return PublicationReceipt{}, err
 	}

@@ -60,9 +60,6 @@ func (r FileReader) load(ctx context.Context, path string) (_ Document, err erro
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	data, err := boundedio.ReadAll(file, r.maxBytes)
-	if err == boundedio.ErrTooLarge {
-		return Document{}, frame.ErrCapacity
-	}
 	if err != nil {
 		return Document{}, err
 	}

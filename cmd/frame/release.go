@@ -17,20 +17,9 @@ import (
 
 	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/distribution"
-	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/value"
 )
-
-// boundedFile reports an oversized input with the distribution capacity
-// category the CLI's callers branch on.
-func boundedFile(path string, limit int64) ([]byte, error) {
-	data, err := localfile.ReadRegular(path, limit)
-	if errors.Is(err, boundedio.ErrTooLarge) {
-		return nil, errors.Join(frame.ErrCapacity, err)
-	}
-	return data, err
-}
 
 func runPackage(args []string, output io.Writer) error {
 	flags := flag.NewFlagSet("frame package", flag.ContinueOnError)
@@ -50,7 +39,7 @@ func runPackage(args []string, output io.Writer) error {
 	if *source == "" {
 		*source = filepath.Dir(*manifestPath)
 	}
-	data, err := boundedFile(*manifestPath, distribution.DefaultLimits().MaxManifestBytes)
+	data, err := localfile.ReadRegular(*manifestPath, distribution.DefaultLimits().MaxManifestBytes)
 	if err != nil {
 		return err
 	}
@@ -222,7 +211,7 @@ func inspectArchive(output io.Writer, options archiveOptions) error {
 }
 
 func checkPublisherSignature(options archiveOptions, digest value.Digest, limits distribution.Limits) error {
-	keyFile, err := boundedFile(options.publisherKey, limits.MaxManifestBytes)
+	keyFile, err := localfile.ReadRegular(options.publisherKey, limits.MaxManifestBytes)
 	if err != nil {
 		return err
 	}
@@ -238,7 +227,7 @@ func checkPublisherSignature(options archiveOptions, digest value.Digest, limits
 	if !ok {
 		return fmt.Errorf("%w: publisher key must use ed25519", frame.ErrInvalid)
 	}
-	signature, err := boundedFile(options.signature, ed25519.SignatureSize)
+	signature, err := localfile.ReadRegular(options.signature, ed25519.SignatureSize)
 	if err != nil {
 		return err
 	}
@@ -273,7 +262,7 @@ execution: %s (no plugin code was executed)
 }
 
 func checkPublisherPolicy(path string, digest value.Digest, limits distribution.Limits) error {
-	data, err := boundedFile(path, limits.MaxManifestBytes)
+	data, err := localfile.ReadRegular(path, limits.MaxManifestBytes)
 	if err != nil {
 		return err
 	}

@@ -4,10 +4,15 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
+
+	"github.com/Tangerg/frame"
 )
 
-var ErrTooLarge = errors.New("input exceeds its read limit")
+// ErrTooLarge belongs to the capacity category, so callers report an oversized
+// input without translating it.
+var ErrTooLarge = fmt.Errorf("%w: input exceeds its read limit", frame.ErrCapacity)
 
 // ReadAll returns the complete input if it fits in limit bytes.
 func ReadAll(reader io.Reader, limit int64) ([]byte, error) {

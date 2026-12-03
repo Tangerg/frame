@@ -442,11 +442,7 @@ func (c *Client) openAttachmentConnection(ctx context.Context, method controlMet
 }
 
 func readLine(reader *bufio.Reader) ([]byte, error) {
-	line, err := boundedio.ReadLine(reader, maxControlBytes)
-	if err == boundedio.ErrTooLarge {
-		return nil, frame.ErrCapacity
-	}
-	return line, err
+	return boundedio.ReadLine(reader, maxControlBytes)
 }
 
 func writeControl(writer io.Writer, data []byte) error {

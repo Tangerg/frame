@@ -77,6 +77,15 @@ func TestCapabilityBoundsRawSchemasAndTheCompleteMethodSet(t *testing.T) {
 		t.Fatalf("nested raw schema: %v", err)
 	}
 
+	invalid := first
+	invalid.Name = ""
+	if _, err := frame.NewCapability("records", invalid); !errors.Is(err, framevalue.ErrLimit) {
+		t.Fatalf("capability raw budget must precede method admission: %v", err)
+	}
+	if _, err := frame.AdmitMethod(invalid); err == nil || errors.Is(err, framevalue.ErrLimit) {
+		t.Fatalf("standalone method header must precede its raw budget: %v", err)
+	}
+
 	first.Output = []byte("true")
 	first.Description = strings.Repeat("x", maximum/2)
 	second := first

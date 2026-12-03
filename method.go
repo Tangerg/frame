@@ -50,7 +50,10 @@ type Method struct {
 }
 
 func AdmitMethod(descriptor MethodDescriptor) (*Method, error) {
-	if err := descriptor.checkFields(); err != nil {
+	if err := descriptor.checkHeader(); err != nil {
+		return nil, err
+	}
+	if err := descriptor.checkRawFields(); err != nil {
 		return nil, err
 	}
 	if err := framevalue.CheckDescriptorValue(descriptor); err != nil {
@@ -96,13 +99,17 @@ func (m *Method) identityModel() *Method {
 	return model
 }
 
-func (descriptor MethodDescriptor) checkFields() error {
+func (descriptor MethodDescriptor) checkHeader() error {
 	if !ValidName(descriptor.Name) || (descriptor.Target != "" && !ValidName(descriptor.Target)) {
 		return errors.New("frame: method name and declared target must be bounded tokens")
 	}
 	if !slices.Contains(descriptor.Kind.JSONSchemaEnum(), string(descriptor.Kind)) {
 		return errors.New("frame: method kind must be query or command")
 	}
+	return nil
+}
+
+func (descriptor MethodDescriptor) checkRawFields() error {
 	if len(descriptor.Description) > framevalue.PortableLimits().MaxDescriptorBytes {
 		return framevalue.NewLimitError("method description bytes", framevalue.PortableLimits().MaxDescriptorBytes)
 	}

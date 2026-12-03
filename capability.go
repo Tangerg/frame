@@ -53,7 +53,7 @@ func AdmitCapability(descriptor CapabilityDescriptor) (*Capability, error) {
 		return nil, value.NewLimitError("capability methods", MaxCapabilityMethods)
 	}
 	for _, method := range descriptor.Methods {
-		if err := method.checkFields(); err != nil {
+		if err := method.checkRawFields(); err != nil {
 			return nil, err
 		}
 	}
@@ -62,6 +62,9 @@ func AdmitCapability(descriptor CapabilityDescriptor) (*Capability, error) {
 	}
 	contract := &Capability{reference: descriptor.Reference}
 	for _, descriptor := range descriptor.Methods {
+		if err := descriptor.checkHeader(); err != nil {
+			return nil, err
+		}
 		method, err := descriptor.compile()
 		if err != nil {
 			return nil, err

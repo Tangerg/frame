@@ -780,6 +780,10 @@ has passed those checks, it compiles the admitted fields directly. Re-entering
 the public method constructor used to rescan each field and encode and check
 each nested method a second time. Tests cover raw field size at both entry
 points and two individually valid methods whose combined envelope is too large.
+A differential review also exercised an invalid name paired with an oversized
+field. The enclosing capability reports its raw budget failure first. The
+standalone method checks its header first. Each constructor now retains that
+ordering while sharing the same compilation path.
 
 ### A57. Query portable schema vocabulary at its owner
 

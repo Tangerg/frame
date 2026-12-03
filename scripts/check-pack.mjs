@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import {
   access,
   copyFile,
@@ -25,7 +24,6 @@ const npm = (args, cwd = directory) =>
     stdio: ["ignore", "pipe", "inherit"],
   });
 const readJSON = async (path) => JSON.parse(await readFile(path, "utf8"));
-const writeJSON = (path, value) => writeFile(path, JSON.stringify(value));
 
 const consumers = join(root, "scripts/pack-consumer");
 
@@ -76,11 +74,6 @@ try {
     await copyFile(resolve(args[1]), join(directory, filename));
   }
   const archive = join(directory, filename);
-  const integrity =
-    "sha512-" +
-    createHash("sha512")
-      .update(await readFile(archive))
-      .digest("base64");
   const sdk = JSON.parse(
     execFileSync("tar", ["-xOzf", archive, "package/package.json"], {
       encoding: "utf8",
@@ -129,56 +122,26 @@ try {
     type: "module",
     dependencies: { [sdk.name]: "file:" + filename },
   };
-  // Use exact registry artifacts from the development lock; a consumer has no
-  // workspace links, source aliases or access to the repository's node_modules.
-  const lock = await readJSON(join(root, "package-lock.json"));
-  const packages = {
-    "": manifest,
-    ["node_modules/" + sdk.name]: {
-      ...lock.packages.sdk,
-      resolved: manifest.dependencies[sdk.name],
-      integrity,
-    },
-  };
-  function include(name) {
-    const key = "node_modules/" + name;
-    if (packages[key]) return;
-    const entry = lock.packages[key];
-    if (!entry || entry.link)
-      throw new Error("missing external dependency " + name);
-    packages[key] = entry;
-    for (const child of Object.keys({
-      ...entry.dependencies,
-      ...entry.peerDependencies,
-    }))
-      include(child);
-  }
-  for (const name of Object.keys({
-    ...sdk.dependencies,
-    ...sdk.optionalDependencies,
-    ...sdk.peerDependencies,
-  }))
-    include(name);
-  manifest.devDependencies = {};
-  for (const name of [
-    "react",
-    "react-dom",
-    "@types/react",
-    "@types/react-dom",
-  ]) {
-    include(name);
-    manifest.devDependencies[name] =
-      lock.packages["node_modules/" + name].version;
-  }
-  await writeJSON(join(directory, "package.json"), manifest);
-  await writeJSON(join(directory, "package-lock.json"), {
-    name: manifest.name,
-    version: manifest.version,
-    lockfileVersion: 3,
-    requires: true,
-    packages,
-  });
-  const install = ["ci", "--ignore-scripts", "--no-audit", "--no-fund"];
+  const project = await readJSON(join(root, "package.json"));
+  manifest.devDependencies = Object.fromEntries(
+    ["react", "react-dom", "@types/react", "@types/react-dom"].map((name) => [
+      name,
+      project.devDependencies[name],
+    ]),
+  );
+  await writeFile(join(directory, "package.json"), JSON.stringify(manifest));
+  // Resolve the tarball as an independent consumer, including its own
+  // transitive versions, before reusing that lock for both installations.
+  const options = ["--ignore-scripts", "--no-audit", "--no-fund"];
+  npm([
+    "install",
+    "--package-lock-only",
+    ...options,
+    "--include=dev",
+    "--include=optional",
+    "--include=peer",
+  ]);
+  const install = ["ci", ...options];
   npm([...install, "--omit=dev", "--omit=optional", "--omit=peer"]);
   const installed = await readJSON(
     join(directory, "node_modules", sdk.name, "package.json"),

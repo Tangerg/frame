@@ -34,6 +34,10 @@ controls names, credentials, license and publisher policy. Protocol versions and
 domain contract identities are independent of package versions. Publishing is a
 separate, explicit operation; the new consumer workflow only reads artifacts.
 
+The tarball check asks npm to resolve the artifact in a fresh consumer project.
+Both the minimal browser install and the full Node/React install use that
+consumer's lockfile. Resolution requires registry access or a populated npm cache.
+
 The SDK manifest owns the coordinated release candidate version. The independent
 Go consumer and generated author projects take their version from that manifest.
 The private npm workspaces depend on the local SDK directory. Tag CI checks

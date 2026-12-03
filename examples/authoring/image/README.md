@@ -5,7 +5,8 @@ header. The project owns its `image.inspectors` Point, the PNG Unit and its
 read-only query. The Go generator projects the same exact declaration into the
 Host registration and the TypeScript client.
 
-From the source repository root, with Node 24+ and the Go version in `go.mod`:
+From the source repository root, with the Node version declared by
+[the SDK manifest](../../../sdk/package.json) and the Go version in `go.mod`:
 
 ```sh
 npm ci

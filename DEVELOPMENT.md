@@ -2,7 +2,7 @@
 
 Use the [test standards](docs/testing.md) to choose the owner and decide which coverage to retain.
 
-Use the minimum Go toolchain in go.mod with GOWORK=off. `make tools` installs the pinned linter and vulnerability scanner used by CI. Use Node 24+ with npm and the checked-in lockfile, and Python 3.12+ for the Python SDK. Install and build from the repository root. The distribution store supports Unix and Windows NTFS. Separate Windows jobs exercise the managed Go stdio profile and the Chromium document workbench.
+Use the minimum Go toolchain in go.mod with GOWORK=off. `make tools` installs the pinned linter and vulnerability scanner used by CI. Use npm with the checked-in lockfile and the Node version that the SDK manifest declares in `engines.node`; npm warns when the running Node is older. Use Python 3.12+ for the Python SDK. Install and build from the repository root. The distribution store supports Unix and Windows NTFS. Separate Windows jobs exercise the managed Go stdio profile and the Chromium document workbench.
 
 ```sh
 npm ci
@@ -99,7 +99,7 @@ the installed wheel. Use `--development` on the script to run that workflow.
 standalone Node plugin with an installed SDK tarball. The workflows cover
 source edits, build and preparation failures, a retained Use, and observation
 of the original Runtime exit and durable settlement. `make example` runs
-it before the process conformance checks. The development workflow needs Node 24+, the npm registry
+it before the process conformance checks. The development workflow needs the SDK manifest's Node version, the npm registry
 for build dependencies, and loopback TCP for the original Browser Bridge.
 
 `go test -race ./remote` uses real loopback TLS with test certificates. It covers

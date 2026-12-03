@@ -88,7 +88,7 @@ def main() -> None:
         consumer.mkdir()
         dependency = f"go {toolchain}\n\nrequire {module} {version}\n"
         (consumer / "go.mod").write_text("module example.org/editor\n\n" + dependency)
-        cached_proxy = os.environ.get("FRAME_DEPENDENCY_PROXY", os.environ.get("GOPROXY", "https://proxy.golang.org"))
+        cached_proxy = os.environ.get("GOPROXY", "https://proxy.golang.org")
         env = dict(os.environ, GOWORK="off", GONOPROXY="none", GONOSUMDB=module, GOMODCACHE=str(temp / "modules"),
                    GOPROXY=proxy.as_uri() + "," + cached_proxy)
         if args.public:

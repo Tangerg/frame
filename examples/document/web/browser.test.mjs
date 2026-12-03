@@ -27,7 +27,7 @@ test(
       binary,
       "build the document command and set FRAME_DOCUMENT_BINARY",
     );
-    const web = process.env.FRAME_DOCUMENT_WEB ?? join(directory, "dist");
+    const web = join(directory, "dist");
     const executablePath = process.env.FRAME_CHROME_EXECUTABLE;
     const reportPath = process.env.FRAME_BROWSER_EVIDENCE;
     const state = await mkdtemp(join(tmpdir(), "frame-chrome-"));

@@ -7,14 +7,15 @@ original Host installation and replaces the Realm. The author client decides
 which Units to activate and runs the read-only query that demonstrates readiness.
 
 This example uses the real Go Host, SQLite, Browser Bridge, public SDK Runtime and
-author client. Node 24+ coordinates the author Realm over loopback HTTP. By
+author client. Node coordinates the author Realm over loopback HTTP. By
 default it runs the Runtime in Node. Set `FRAME_CHROME_EXECUTABLE` to a Chromium
 binary to run the same Runtime and client in a real browser page through
 Playwright. Plugin and npm build code run with the local developer's OS privileges.
 
 ## Run a browser author project
 
-From the repository root, with the Go version declared in `go.mod` and Node 24+:
+From the repository root, with the Go version declared in `go.mod` and the Node version declared by
+[the SDK manifest](../../../sdk/package.json):
 
 ```sh
 npm ci

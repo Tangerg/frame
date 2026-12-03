@@ -4,7 +4,7 @@ Frame is a general-purpose plugin framework for hosts that need exact service bi
 
 ## Try this checkout
 
-Use the Go toolchain specified in [go.mod](go.mod). For Node workspaces use Node 24 or newer and npm. The native build/check example needs only Go.
+Use the Go toolchain specified in [go.mod](go.mod). For Node workspaces use npm and the Node version that [the SDK manifest](sdk/package.json) declares in `engines.node`. The native build/check example needs only Go.
 
 ```sh
 printf '  TODO example  \n' | go run ./cmd/buildcheck -apply

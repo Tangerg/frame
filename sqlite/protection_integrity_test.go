@@ -71,7 +71,7 @@ func TestProtectionSettlementValidatesOriginalRequest(t *testing.T) {
 				id = attempt.ID
 				corrupt = `UPDATE frame_attempts SET request_digest=? WHERE id=?`
 				protectedQuery = `SELECT acknowledged=0 AND proof IS NULL FROM frame_attempts WHERE id=?`
-				settle = func() error { return store.ReleaseAttempt(t.Context(), id, proof) }
+				settle = func() error { return store.ReleaseAttempt(t.Context(), proof) }
 			case "host use":
 				id = protectedUse(t, store, attempt).ID
 				corrupt = `UPDATE frame_use_approvals SET request_digest=? WHERE id=?`
@@ -84,7 +84,7 @@ func TestProtectionSettlementValidatesOriginalRequest(t *testing.T) {
 				protectedQuery = `SELECT proof IS NULL FROM frame_use_approvals WHERE id=?`
 				store.epoch++
 				settle = func() error {
-					return store.ReleaseRealmUse(t.Context(), id, approval.Realm, attempt.ID, proof)
+					return store.ReleaseRealmUse(t.Context(), id, proof)
 				}
 			}
 			if _, err := store.db.ExecContext(t.Context(), corrupt, value.Hash([]byte("corrupted request")), id); err != nil {

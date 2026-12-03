@@ -279,7 +279,7 @@ func TestNodeRelaysStreamingAndCancelsOriginalGoCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	attempts, err := env.store.Attempts(ctx)
-	if err != nil || len(attempts) != 1 || attempts[0].State != framehost.AttemptReleased {
+	if err != nil || len(attempts) != 1 || attempts[0].State() != framehost.AttemptReleased {
 		t.Fatalf("unsettled original execution: %v %v", attempts, err)
 	}
 }

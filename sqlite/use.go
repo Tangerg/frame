@@ -67,7 +67,7 @@ func (p *UseProof) proves(approval framehost.UseApproval) bool {
 	if p.Host != nil {
 		return p.Host.CloseID != 0
 	}
-	return p.Realm.Proves(approval.ExecutionID) && p.Realm.Realm == string(approval.Realm)
+	return p.Realm.Proves(approval.ExecutionID, string(approval.Realm))
 }
 
 const useRecords = `SELECT id,request,request_digest,proof FROM frame_use_approvals`
@@ -122,8 +122,8 @@ func (s *storeAuthority) SettleUse(ctx context.Context, id string, proof frame.R
 // ReleaseRealmUse settles an original delegated use after Host reconstruction.
 // The trusted bridge verifies the actual Realm proof; it cannot release another
 // execution which merely shares the Realm or installation scope.
-func (s *storeAuthority) ReleaseRealmUse(ctx context.Context, id string, realm framehost.RealmID, executionID string, proof framehost.ExitProof) error {
-	if !frame.ValidName(id) || realm.Validate() != nil || !proof.Proves(executionID) || proof.Realm != string(realm) {
+func (s *storeAuthority) ReleaseRealmUse(ctx context.Context, id string, proof framehost.ExitProof) error {
+	if !frame.ValidName(id) || !proof.Valid() {
 		return frame.ErrInvalid
 	}
 	return s.recordUseRelease(ctx, id, UseProof{Realm: &proof})
@@ -147,8 +147,7 @@ func (s *storeAuthority) recordUseRelease(ctx context.Context, id string, proof 
 				return err
 			}
 			approval := record.Approval
-			if exit := proof.Realm; exit != nil && (approval.Epoch >= s.epoch ||
-				approval.ExecutionID != exit.AttemptID || string(approval.Realm) != exit.Realm) {
+			if proof.Realm != nil && (approval.Epoch >= s.epoch || !proof.proves(approval)) {
 				return ErrConflict
 			}
 			if record.Released() {

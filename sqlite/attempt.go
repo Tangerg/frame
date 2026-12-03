@@ -55,7 +55,7 @@ func (s *storeAuthority) PendingAttempts(ctx context.Context) ([]framehost.Attem
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(records, func(record framehost.AttemptRecord) bool { return !record.State.Pending() }), nil
+	return slices.DeleteFunc(records, func(record framehost.AttemptRecord) bool { return !record.State().Pending() }), nil
 }
 func (s *storeAuthority) Attempt(ctx context.Context, id string) (framehost.AttemptRecord, error) {
 	return readRecord(ctx, s, attemptByID, (*protectedRecord).attempt, id)
@@ -81,13 +81,9 @@ func (r *protectedRecord) attempt(row rowScanner) (record framehost.AttemptRecor
 		return record, errors.New("sqlite: execution attempt identity mismatch")
 	}
 	if !r.proof.Valid {
-		record.State = framehost.AttemptApproved
 		return record, nil
 	}
-	record.State = framehost.AttemptHandoff
-	if acknowledged == 1 {
-		record.State = framehost.AttemptReleased
-	}
+	record.Acknowledged = acknowledged == 1
 	if err := json.Unmarshal(r.proof.V, &record.Proof, json.RejectUnknownMembers(true)); err != nil {
 		return record, err
 	}
@@ -116,8 +112,8 @@ func (s *storeAuthority) ExecutionDependencies(ctx context.Context) ([]framehost
 	return dependencies, nil
 }
 
-func (s *storeAuthority) ReleaseAttempt(ctx context.Context, id string, proof framehost.ExitProof) error {
-	return s.recordRelease(ctx, id, proof, framehost.AttemptReleased, nil)
+func (s *storeAuthority) ReleaseAttempt(ctx context.Context, proof framehost.ExitProof) error {
+	return s.recordRelease(ctx, proof, framehost.AttemptReleased, nil)
 }
 
 // SettleAttempt joins a completed approval whose acknowledgement may be lost.
@@ -127,25 +123,25 @@ func (s *storeAuthority) SettleAttempt(ctx context.Context, attempt framehost.At
 	if err := attempt.Validate(); err != nil {
 		return err
 	}
-	if proof.Realm != attempt.Realm {
+	if !proof.Proves(attempt.ID, attempt.Realm) {
 		return ErrConflict
 	}
 	original, err := json.Marshal(attempt)
 	if err != nil {
 		return err
 	}
-	return s.recordRelease(ctx, attempt.ID, proof, framehost.AttemptReleased, original)
+	return s.recordRelease(ctx, proof, framehost.AttemptReleased, original)
 }
 
 // AcceptExit commits the original proof before its runner may reclaim capacity.
 // Recovery retains the outstanding acknowledgement across either process crashing.
-func (s *storeAuthority) AcceptExit(ctx context.Context, id string, proof framehost.ExitProof) error {
-	return s.recordRelease(ctx, id, proof, framehost.AttemptHandoff, nil)
+func (s *storeAuthority) AcceptExit(ctx context.Context, proof framehost.ExitProof) error {
+	return s.recordRelease(ctx, proof, framehost.AttemptHandoff, nil)
 }
 
-func (s *storeAuthority) recordRelease(ctx context.Context, id string, proof framehost.ExitProof, target framehost.AttemptState, original []byte) error {
-	if !proof.Proves(id) {
-		return errors.New("sqlite: exact exit evidence is required")
+func (s *storeAuthority) recordRelease(ctx context.Context, proof framehost.ExitProof, target framehost.AttemptState, original []byte) error {
+	if !proof.Valid() {
+		return frame.ErrInvalid
 	}
 	encoded, err := json.Marshal(proof)
 	if err != nil {
@@ -179,7 +175,7 @@ func (r attemptRelease) apply(ctx context.Context, tx Executor) error {
 	if r.original != nil && !bytes.Equal(row.request, r.original) {
 		return ErrConflict
 	}
-	if record.Attempt.Realm != r.proof.Realm {
+	if !r.proof.Proves(record.Attempt.ID, record.Attempt.Realm) {
 		return ErrConflict
 	}
 	if record.Proof == nil {
@@ -189,7 +185,7 @@ func (r attemptRelease) apply(ctx context.Context, tx Executor) error {
 	if !bytes.Equal(row.proof.V, r.encoded) {
 		return ErrConflict
 	}
-	if r.target == framehost.AttemptHandoff || record.State == framehost.AttemptReleased {
+	if r.target == framehost.AttemptHandoff || record.Acknowledged {
 		return nil
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE frame_attempts SET acknowledged=1 WHERE id=?`, r.proof.AttemptID)

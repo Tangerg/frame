@@ -106,6 +106,6 @@ func (s protectionSnapshot) dependencies() []framehost.ReleaseRef {
 }
 
 func (s protectionSnapshot) requiresRecovery() bool {
-	return slices.ContainsFunc(s.attempts, func(record framehost.AttemptRecord) bool { return record.State.Pending() }) ||
+	return slices.ContainsFunc(s.attempts, func(record framehost.AttemptRecord) bool { return record.State().Pending() }) ||
 		slices.ContainsFunc(s.uses, func(record UseRecord) bool { return !record.Released() })
 }

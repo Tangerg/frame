@@ -53,7 +53,7 @@ func BenchmarkManagedProcessRetirement(b *testing.B) {
 		physicalRetirement += time.Since(started)
 		started = time.Now()
 		record, err := env.store.Attempt(ctx, attemptID)
-		if err != nil || record.State != framehost.AttemptReleased || !record.ExitProven() {
+		if err != nil || record.State() != framehost.AttemptReleased || !record.ExitProven() {
 			b.Fatalf("retirement completed without an exit receipt: %+v, %v", record, err)
 		}
 		proof, err := env.runner.Inspect(ctx, attemptID)

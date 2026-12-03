@@ -331,7 +331,7 @@ func (b *Bridge) settleUse(ctx context.Context, record sqlite.UseRecord, origina
 	if attempt.Epoch == b.config.Store.Epoch() {
 		return frame.ErrUnconfirmedRelease
 	}
-	return b.config.Store.ReleaseRealmUse(ctx, id, framehost.RealmID(attempt.Realm), attempt.ID, proof)
+	return b.config.Store.ReleaseRealmUse(ctx, id, proof)
 }
 
 // releaseExecution settles an admitted execution from its exit proof: its
@@ -368,7 +368,7 @@ func (b *Bridge) releaseExecution(ctx context.Context, attempt framehost.Attempt
 	if err := b.releaseCovered(ctx, served, records, attempt, proof); err != nil {
 		return err
 	}
-	if err := b.config.Store.ReleaseAttempt(ctx, attempt.ID, proof); err != nil {
+	if err := b.config.Store.ReleaseAttempt(ctx, proof); err != nil {
 		return err
 	}
 	if entry != nil {

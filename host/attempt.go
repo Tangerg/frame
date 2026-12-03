@@ -75,10 +75,14 @@ type ExitProof struct {
 	Evidence  []byte `json:"evidence"`
 }
 
-// Proves reports whether p is complete, storable evidence for attemptID.
-func (p ExitProof) Proves(attemptID string) bool {
-	return frame.ValidName(attemptID) && p.AttemptID == attemptID && frame.ValidName(p.Realm) && frame.ValidName(p.ExitID) && frame.ValidName(p.Kind) &&
-		ValidExitEvidence(p.Evidence)
+// Valid reports whether every address and the original evidence are storable.
+func (p ExitProof) Valid() bool {
+	return frame.ValidName(p.AttemptID) && frame.ValidName(p.Realm) && frame.ValidName(p.ExitID) && frame.ValidName(p.Kind) && ValidExitEvidence(p.Evidence)
+}
+
+// Proves matches complete evidence to both parts of the execution address.
+func (p ExitProof) Proves(attemptID, realm string) bool {
+	return p.AttemptID == attemptID && p.Realm == realm && p.Valid()
 }
 
 // AttemptState records how far an attempt's protection has been released.
@@ -92,7 +96,7 @@ const (
 	AttemptReleased AttemptState = "released"
 )
 
-// Pending reports whether the attempt still protects its execution.
+// Pending includes exits awaiting acknowledgement from their original runner.
 func (s AttemptState) Pending() bool {
 	return s == AttemptApproved || s == AttemptHandoff
 }
@@ -103,14 +107,21 @@ func (AttemptState) JSONSchemaEnum() []string {
 
 // AttemptRecord is the durable view of one attempt and its release.
 type AttemptRecord struct {
-	Attempt Attempt      `json:"attempt"`
-	State   AttemptState `json:"state"`
-	Proof   *ExitProof   `json:"proof,omitempty"`
+	Attempt      Attempt    `json:"attempt"`
+	Proof        *ExitProof `json:"proof,omitempty"`
+	Acknowledged bool       `json:"acknowledged"`
 }
 
-// A runner acknowledgement may lag the original exit proof; both settled
-// protection states must retain that proof before claiming exit.
 func (r AttemptRecord) ExitProven() bool {
-	return (r.State == AttemptHandoff || r.State == AttemptReleased) && r.Proof != nil &&
-		r.Proof.Proves(r.Attempt.ID) && r.Proof.Realm == r.Attempt.Realm
+	return r.Proof != nil && r.Proof.Proves(r.Attempt.ID, r.Attempt.Realm)
+}
+
+func (r AttemptRecord) State() AttemptState {
+	if !r.ExitProven() {
+		return AttemptApproved
+	}
+	if r.Acknowledged {
+		return AttemptReleased
+	}
+	return AttemptHandoff
 }

@@ -199,7 +199,7 @@ func (s *View) observeExecutions(observation sqlite.ProtectionObservation, insta
 		executions[attempt.ID] = true
 		s.Executions = append(s.Executions, Execution{
 			ID: attempt.ID, Generation: attempt.Generation, Source: attempt.Source, Realm: attempt.Realm,
-			Profile: attempt.Profile, State: record.State, RecordedProofs: proofs[attempt.ID], Exit: executionExit(record.Proof),
+			Profile: attempt.Profile, State: record.State(), RecordedProofs: proofs[attempt.ID], Exit: executionExit(record.Proof),
 		})
 	}
 	return executions

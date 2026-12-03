@@ -31,7 +31,9 @@
   use `host.Attempt`, `host.NewAttempt`, `host.ExitProof`, `host.AttemptRecord`,
   `host.AttemptState` and `host.MaxExitEvidenceBytes` instead of the `sqlite`
   spellings. New attempts store `source` and `units`. Read their rooted graph
-  with `attempt.Binding()`. Convert a closed copy of an existing SQLite database
+  with `attempt.Binding()`. Read `record.State()` for the derived lifecycle state.
+  Pass the original proof to `store.AcceptExit(ctx, proof)` and
+  `store.ReleaseAttempt(ctx, proof)`. Convert a closed copy of an existing SQLite database
   using the [execution protection migration](sqlite/README.md#migrate-execution-protection).
 
 - **Breaking for author hosts.** The browser author project protocol moved from

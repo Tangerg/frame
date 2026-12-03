@@ -324,7 +324,7 @@ func (e *execution) settle(ctx context.Context) error {
 		if e.approvalCommit == framehost.CommitIndeterminate {
 			return e.driver.config.Store.SettleAttempt(ctx, e.attempt, undispatchedProof(e.attempt))
 		}
-		return e.driver.config.Store.ReleaseAttempt(ctx, e.attempt.ID, undispatchedProof(e.attempt))
+		return e.driver.config.Store.ReleaseAttempt(ctx, undispatchedProof(e.attempt))
 	}
 	observed, err := e.driver.config.Runner.CloseAttempt(ctx, runnerAttempt(e.attempt))
 	if err != nil {
@@ -341,7 +341,7 @@ func (e *execution) resumeSettlement(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	switch record.State {
+	switch record.State() {
 	case framehost.AttemptHandoff:
 		return e.driver.settleExitHandoff(ctx, e.attempt, *record.Proof)
 	case framehost.AttemptReleased:
@@ -368,7 +368,7 @@ func (d *Driver) release(ctx context.Context, attempt framehost.Attempt, observe
 	if err != nil {
 		return err
 	}
-	if err := d.config.Store.AcceptExit(ctx, attempt.ID, proof); err != nil {
+	if err := d.config.Store.AcceptExit(ctx, proof); err != nil {
 		return err
 	}
 	return d.settleExitHandoff(ctx, attempt, proof)
@@ -388,7 +388,7 @@ func (d *Driver) settleExitHandoff(ctx context.Context, attempt framehost.Attemp
 	if err := d.config.Runner.AcknowledgeExit(ctx, receipt); err != nil {
 		return err
 	}
-	return d.config.Store.ReleaseAttempt(ctx, attempt.ID, proof)
+	return d.config.Store.ReleaseAttempt(ctx, proof)
 }
 
 // A child's exit cannot prove that its protocol's host-side work has stopped.
@@ -444,7 +444,7 @@ func (d *Driver) Recover(ctx context.Context) error {
 
 func (d *Driver) recoverAttempt(ctx context.Context, identity runner.Identity, record framehost.AttemptRecord) error {
 	attempt := record.Attempt
-	if record.State == framehost.AttemptHandoff {
+	if record.State() == framehost.AttemptHandoff {
 		return d.settleExitHandoff(ctx, attempt, *record.Proof)
 	}
 	if attempt.Epoch >= d.config.Store.Epoch() {
@@ -489,5 +489,5 @@ func (d *Driver) releaseAbsentAttempt(ctx context.Context, attempt framehost.Att
 	if err != nil {
 		return err
 	}
-	return d.config.Store.ReleaseAttempt(ctx, attempt.ID, exit)
+	return d.config.Store.ReleaseAttempt(ctx, exit)
 }

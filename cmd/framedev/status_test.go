@@ -190,7 +190,7 @@ func TestStatusKeepsWorkAndDurableExitHandoffDistinct(t *testing.T) {
 	}
 
 	proof := framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: "original-exit", Kind: "runner", Evidence: []byte("original evidence")}
-	if err := d.store.AcceptExit(ctx, attempt.ID, proof); err != nil {
+	if err := d.store.AcceptExit(ctx, proof); err != nil {
 		t.Fatal(err)
 	}
 	handoff := d.status(ctx).Diagnostics
@@ -198,7 +198,7 @@ func TestStatusKeepsWorkAndDurableExitHandoffDistinct(t *testing.T) {
 		handoff.Executions[0].Exit == nil || handoff.Executions[0].Exit.ID != proof.ExitID {
 		t.Fatalf("handoff lost exit evidence or was shown as settled: %+v", handoff)
 	}
-	if err := d.store.ReleaseAttempt(ctx, attempt.ID, proof); err != nil {
+	if err := d.store.ReleaseAttempt(ctx, proof); err != nil {
 		t.Fatal(err)
 	}
 	released := d.status(ctx).Diagnostics.Executions[0]

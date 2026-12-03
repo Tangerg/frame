@@ -441,10 +441,10 @@ func TestExecutionProtectionOutlivesBusinessAndEpoch(t *testing.T) {
 	}
 	admission.RequireRecovery(errors.New("host restarted"))
 	proof := framehost.ExitProof{AttemptID: "attempt-1", Realm: "runner-1", ExitID: "wait-1", Kind: "direct-child-wait", Evidence: []byte("original runner wait completed")}
-	if err := store.ReleaseAttempt(context.Background(), "attempt-1", proof); err != nil {
+	if err := store.ReleaseAttempt(context.Background(), proof); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.ReleaseAttempt(context.Background(), "attempt-1", proof); err != nil {
+	if err := store.ReleaseAttempt(context.Background(), proof); err != nil {
 		t.Fatal(err)
 	}
 	dependencies, err = store.ExecutionDependencies(context.Background())
@@ -455,7 +455,7 @@ func TestExecutionProtectionOutlivesBusinessAndEpoch(t *testing.T) {
 		t.Fatal("exit proof cleared unrelated recovery")
 	}
 	proof.ExitID = "different"
-	if err := store.ReleaseAttempt(context.Background(), "attempt-1", proof); !errors.Is(err, ErrConflict) {
+	if err := store.ReleaseAttempt(context.Background(), proof); !errors.Is(err, ErrConflict) {
 		t.Fatalf("exit identity replaced: %v", err)
 	}
 }
@@ -511,7 +511,7 @@ func TestProtectionQueriesExcludeProvenHistory(t *testing.T) {
 	if err := a.Admit(ctx, func(ctx context.Context) error { _, err := store.ApproveUse(ctx, historicalApproval); return err }); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.ReleaseAttempt(ctx, historical.ID, historical.LocalExit("not-started", "original execution never started")); err != nil {
+	if err := store.ReleaseAttempt(ctx, historical.LocalExit("not-started", "original execution never started")); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SettleUse(ctx, historicalApproval.ID, frame.ReleaseProof{CloseID: 1}); err != nil {
@@ -534,14 +534,14 @@ func TestProtectionQueriesExcludeProvenHistory(t *testing.T) {
 		t.Fatalf("missing original: %v", err)
 	}
 	proof := framehost.ExitProof{AttemptID: active.ID, Realm: active.Realm, ExitID: "exit", Kind: "exit", Evidence: []byte("original")}
-	if err := store.AcceptExit(ctx, active.ID, proof); err != nil {
+	if err := store.AcceptExit(ctx, proof); err != nil {
 		t.Fatal(err)
 	}
 	pending, err := store.PendingAttempts(ctx)
-	if err != nil || len(pending) != 1 || pending[0].State != framehost.AttemptHandoff {
+	if err != nil || len(pending) != 1 || pending[0].State() != framehost.AttemptHandoff {
 		t.Fatalf("pending handoff=%+v %v", pending, err)
 	}
-	if err := store.ReleaseAttempt(ctx, active.ID, proof); err != nil {
+	if err := store.ReleaseAttempt(ctx, proof); err != nil {
 		t.Fatal(err)
 	}
 	pending, err = store.PendingAttempts(ctx)

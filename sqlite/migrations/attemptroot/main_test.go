@@ -30,7 +30,7 @@ func TestClosedBackupKeepsOriginalHandoffAndRollsBackConflicts(t *testing.T) {
 		t.Fatal(err)
 	}
 	proof := a.LocalExit("not-started", "original")
-	if err := s.AcceptExit(ctx, a.ID, proof); err != nil {
+	if err := s.AcceptExit(ctx, proof); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -89,7 +89,7 @@ func TestClosedBackupKeepsOriginalHandoffAndRollsBackConflicts(t *testing.T) {
 	reopened := openStore()
 	defer reopened.Close()
 	record, err := reopened.Attempt(ctx, a.ID)
-	if err != nil || !record.ExitProven() || record.State != host.AttemptHandoff || !bytes.Equal(record.Proof.Evidence, proof.Evidence) {
+	if err != nil || !record.ExitProven() || record.State() != host.AttemptHandoff || !bytes.Equal(record.Proof.Evidence, proof.Evidence) {
 		t.Fatalf("original handoff: %+v %v", record, err)
 	}
 	if err := reopened.SettleAttempt(ctx, a, proof); err != nil {

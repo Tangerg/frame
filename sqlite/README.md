@@ -309,11 +309,14 @@ queries. An idle Ready process may be retired by Host policy; its bytes and setu
 dependencies remain protected until actual exit is proved. A runner crash, lost
 connection or new Host epoch does not prove exit.
 
-Only the trusted driver that verified the actual owner's evidence may call
-`ReleaseAttempt`. The proof identifies the original attempt, Realm and exit. Its
-durable acceptance is idempotent, and a different proof cannot replace it. These
-monotonic settlements use `Admission.Maintenance`, which is the same gate and does
-not independently reopen recovery. Native in-memory Hosts do not need this package.
+The trusted driver verifies the execution owner's evidence before calling
+`AcceptExit(ctx, proof)` or `ReleaseAttempt(ctx, proof)`. Recovery settles a
+delegated Use with `ReleaseRealmUse(ctx, useID, proof)`. The Store checks the
+execution and Realm against the original approval. Replaying the same proof is
+idempotent. A different proof conflicts. `AttemptRecord.State()` derives the
+lifecycle state from that proof and the runner acknowledgement. These
+settlements run under `Admission.Maintenance`. Recovery has its own gate.
+Native in-memory Hosts can run independently of this package.
 
 Host Use settlement persists the original `frame.ReleaseProof`, projected by its
 confirmed `Close`. Cleanup diagnostics remain on that Lifetime; they cannot grow

@@ -249,7 +249,7 @@ func (b *Bridge) releaseUnadmitted(ctx context.Context, entry *browserExecution)
 	case framehost.CommitIndeterminate:
 		return b.config.Store.SettleAttempt(ctx, attempt, unadmittedExitProof(attempt))
 	}
-	return b.config.Store.ReleaseAttempt(ctx, attempt.ID, unadmittedExitProof(attempt))
+	return b.config.Store.ReleaseAttempt(ctx, unadmittedExitProof(attempt))
 }
 
 // closeExecution settles an execution the Runtime never admitted. An admitted

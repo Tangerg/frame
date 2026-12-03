@@ -192,7 +192,7 @@ func TestRecoverOriginalExitHandoffAcrossHostRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 			proof := framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: exit.ProofID, Kind: "runner-exit", Evidence: evidence}
-			if err := store.AcceptExit(ctx, attempt.ID, proof); err != nil {
+			if err := store.AcceptExit(ctx, proof); err != nil {
 				t.Fatal(err)
 			}
 			if alreadyAcknowledged {
@@ -213,7 +213,7 @@ func TestRecoverOriginalExitHandoffAcrossHostRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 			records, err := store.Attempts(ctx)
-			if err != nil || len(records) != 1 || (records[0].State == framehost.AttemptHandoff) || !records[0].ExitProven() || records[0].Proof.ExitID != exit.ProofID {
+			if err != nil || len(records) != 1 || (records[0].State() == framehost.AttemptHandoff) || !records[0].ExitProven() || records[0].Proof.ExitID != exit.ProofID {
 				t.Fatalf("unsettled original handoff: %+v %v", records, err)
 			}
 		})

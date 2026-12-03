@@ -224,7 +224,7 @@ func (e *settlementEnvironment) assertReleased(t *testing.T, kind string) {
 		}
 	}
 	records, err := e.store.Attempts(t.Context())
-	if err != nil || len(records) != 1 || records[0].State != framehost.AttemptReleased || records[0].Proof == nil || records[0].Proof.Kind != kind {
+	if err != nil || len(records) != 1 || records[0].State() != framehost.AttemptReleased || records[0].Proof == nil || records[0].Proof.Kind != kind {
 		t.Fatalf("original attempt not settled by %s: %+v %v", kind, records, err)
 	}
 	dependencies, err := e.store.ExecutionDependencies(t.Context())
@@ -358,7 +358,7 @@ func TestReconcileContinuesTheStoredExitHandoff(t *testing.T) {
 		t.Fatalf("lost acknowledgement released the original resource: %+v %v", outcome, err)
 	}
 	records, err := e.store.Attempts(t.Context())
-	if err != nil || len(records) != 1 || records[0].State != framehost.AttemptHandoff || !records[0].ExitProven() {
+	if err != nil || len(records) != 1 || records[0].State() != framehost.AttemptHandoff || !records[0].ExitProven() {
 		t.Fatalf("lost acknowledgement discarded the accepted proof: %+v %v", records, err)
 	}
 	if err := e.driver.Reconcile(t.Context(), records[0].Attempt.ID); err != nil {

@@ -56,7 +56,7 @@ func TestProtectionRollbackDoesNotFenceHealthyStore(t *testing.T) {
 					}
 				case "attempt settlement":
 					statement = "UPDATE frame_attempts"
-					apply = func(ctx context.Context) error { return store.ReleaseAttempt(ctx, attempt.ID, proof) }
+					apply = func(ctx context.Context) error { return store.ReleaseAttempt(ctx, proof) }
 				case "use settlement":
 					statement = "UPDATE frame_use_approvals"
 					apply = func(ctx context.Context) error {
@@ -66,7 +66,7 @@ func TestProtectionRollbackDoesNotFenceHealthyStore(t *testing.T) {
 					store.epoch++
 					statement = "UPDATE frame_use_approvals"
 					apply = func(ctx context.Context) error {
-						return store.ReleaseRealmUse(ctx, approval.ID, approval.Realm, attempt.ID, proof)
+						return store.ReleaseRealmUse(ctx, approval.ID, proof)
 					}
 				case "subordinate exit proof":
 					statement = "INSERT INTO frame_exit_proofs"
@@ -127,7 +127,7 @@ func TestProtectionCommitUncertaintyStillFencesStore(t *testing.T) {
 			var err error
 			switch kind {
 			case "attempt":
-				err = store.ReleaseAttempt(t.Context(), attempt.ID, attempt.LocalExit("original-exit", "original execution exited"))
+				err = store.ReleaseAttempt(t.Context(), attempt.LocalExit("original-exit", "original execution exited"))
 			case "use":
 				err = store.SettleUse(t.Context(), approval.ID, frame.ReleaseProof{CloseID: 1})
 			case "subordinate exit proof":

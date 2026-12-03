@@ -42,7 +42,7 @@ func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
 			var encoded []byte
 			if test.use {
 				approval := protectedUse(t, store, attempt)
-				if err := store.ReleaseAttempt(t.Context(), attempt.ID, attempt.LocalExit("not-started", "original execution never started")); err != nil {
+				if err := store.ReleaseAttempt(t.Context(), attempt.LocalExit("not-started", "original execution never started")); err != nil {
 					t.Fatal(err)
 				}
 				encoded = []byte(test.proofJSON)
@@ -139,9 +139,9 @@ func TestReopenDerivesProtectionRecoveryFromValidatedRecords(t *testing.T) {
 			proof := attempt.LocalExit("not-started", "original execution never started")
 			switch test.state {
 			case framehost.AttemptHandoff:
-				err = store.AcceptExit(t.Context(), attempt.ID, proof)
+				err = store.AcceptExit(t.Context(), proof)
 			case framehost.AttemptReleased:
-				err = store.ReleaseAttempt(t.Context(), attempt.ID, proof)
+				err = store.ReleaseAttempt(t.Context(), proof)
 			}
 			if err != nil {
 				t.Fatal(err)

@@ -1,13 +1,17 @@
 {
-  "protocol": "32329dec6b9c88397c7c3396f7b0153c494059c83f89b78239dfdc469f6e2291",
+  "protocol": "95a29d1499db5fb175b41fbc65a84350aee2a8492fee5b7c32e61f0e2d34a9ef",
+  "messageSchema": "810e0974f9758b779ef91b7af4eefdfe134299ebfea9edcf947d85627d1a25a9",
   "shapes": {
-    "request": {
+    "call": {
       "required": [
-        "id",
-        "method",
-        "params"
+        "handle",
+        "member",
+        "input"
       ],
-      "optional": []
+      "optional": [
+        "commandID",
+        "stream"
+      ]
     },
     "cancel": {
       "required": [
@@ -16,66 +20,16 @@
       ],
       "optional": []
     },
-    "result": {
+    "cancelled": {
       "required": [
-        "id",
-        "result"
+        "id"
       ],
       "optional": []
     },
-    "failure": {
+    "chunk": {
       "required": [
-        "id",
-        "error"
-      ],
-      "optional": []
-    },
-    "problem": {
-      "required": [
-        "code",
-        "message"
-      ],
-      "optional": []
-    },
-    "hello": {
-      "required": [
-        "protocol",
-        "maxFrameBytes"
-      ],
-      "optional": []
-    },
-    "description": {
-      "required": [
-        "protocol",
-        "maxFrameBytes",
-        "unit",
-        "exports",
-        "imports"
-      ],
-      "optional": []
-    },
-    "preparation": {
-      "required": [
-        "imports"
-      ],
-      "optional": []
-    },
-    "grant": {
-      "required": [
-        "handle",
-        "source"
-      ],
-      "optional": [
-        "valueContract"
-      ]
-    },
-    "source": {
-      "required": [
-        "installationId",
-        "release",
-        "unitId",
-        "export",
-        "contract"
+        "stream",
+        "value"
       ],
       "optional": []
     },
@@ -89,27 +43,74 @@
       ],
       "optional": []
     },
-    "call": {
+    "description": {
       "required": [
-        "handle",
-        "member",
-        "input"
-      ],
-      "optional": [
-        "commandID",
-        "stream"
-      ]
-    },
-    "chunk": {
-      "required": [
-        "stream",
-        "value"
+        "protocol",
+        "maxFrameBytes",
+        "unit",
+        "exports",
+        "imports"
       ],
       "optional": []
     },
-    "cancelled": {
+    "failure": {
       "required": [
-        "id"
+        "id",
+        "error"
+      ],
+      "optional": []
+    },
+    "grant": {
+      "required": [
+        "handle",
+        "source"
+      ],
+      "optional": [
+        "valueContract"
+      ]
+    },
+    "hello": {
+      "required": [
+        "protocol",
+        "maxFrameBytes"
+      ],
+      "optional": []
+    },
+    "preparation": {
+      "required": [
+        "imports"
+      ],
+      "optional": []
+    },
+    "problem": {
+      "required": [
+        "code",
+        "message"
+      ],
+      "optional": []
+    },
+    "request": {
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "optional": []
+    },
+    "result": {
+      "required": [
+        "id",
+        "result"
+      ],
+      "optional": []
+    },
+    "source": {
+      "required": [
+        "installationId",
+        "release",
+        "unitId",
+        "export",
+        "contract"
       ],
       "optional": []
     }

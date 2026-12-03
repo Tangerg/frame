@@ -108,17 +108,17 @@ func (s *server) hello(ctx context.Context, raw jsontext.Value) (jsontext.Value,
 	if err := decodeRequest(raw, &host); err != nil {
 		return nil, err
 	}
-	if host.Protocol != protocol || host.MaxFrameBytes <= 0 {
+	if host.Protocol != currentWire().Protocol || host.MaxFrameBytes <= 0 {
 		return nil, mismatch()
 	}
 	if err := s.transition(ctx, newSession, described); err != nil {
 		return nil, err
 	}
-	limit := min(host.MaxFrameBytes, wire.MaxFrameBytes)
+	limit := min(host.MaxFrameBytes, int64(wire.MaxFrameBytes))
 	if err := s.peer.reduceFrame(limit); err != nil {
 		return nil, err
 	}
-	return json.Marshal(describe(hello{Protocol: protocol, MaxFrameBytes: limit}, string(s.unit.ID), s.unit.Exports, s.unit.Imports))
+	return json.Marshal(describe(hello{Protocol: currentWire().Protocol, MaxFrameBytes: limit}, string(s.unit.ID), s.unit.Exports, s.unit.Imports))
 }
 
 func (s *server) advance(ctx context.Context, before, running, complete phase, perform func(context.Context) error) (jsontext.Value, error) {

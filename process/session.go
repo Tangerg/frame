@@ -16,7 +16,7 @@ import (
 
 type hello struct {
 	Protocol      framevalue.Digest `json:"protocol"`
-	MaxFrameBytes int               `json:"maxFrameBytes"`
+	MaxFrameBytes int64             `json:"maxFrameBytes"`
 }
 
 // description answers hello with the negotiated terms and the capability
@@ -136,7 +136,7 @@ func prepareConnection(setup framehost.Setup, metadata ExportMetadata, maxFrameB
 		}
 		prepared.Imports[slot.Slot] = offers
 	}
-	expected := describe(hello{Protocol: protocol, MaxFrameBytes: maxFrameBytes}, string(unit.ID), exports, imports)
+	expected := describe(hello{Protocol: currentWire().Protocol, MaxFrameBytes: int64(maxFrameBytes)}, string(unit.ID), exports, imports)
 	if err := setup.OnActivate(s.activate); err != nil {
 		return nil, err
 	}

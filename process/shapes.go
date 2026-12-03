@@ -3,13 +3,14 @@ package process
 import (
 	"encoding/json/jsontext"
 	"reflect"
+	"sync"
 
 	framehost "github.com/Tangerg/frame/host"
 	framevalue "github.com/Tangerg/frame/value"
 )
 
 // The stdio message variants. Each is identified by exactly the members it
-// carries; Go and the Node SDK both admit messages against these shapes.
+// carries; Go, Node and Python admit messages against these shapes.
 type (
 	requestMessage struct {
 		ID     string         `json:"id"`
@@ -51,69 +52,65 @@ func (r rawEnvelope) present() []string {
 	return names
 }
 
-// WireShapes is the member set of every stdio message, projected to the Node
-// SDK so neither runtime keeps its own copy of the field names.
-type WireShapes struct {
-	Request     framevalue.Shape `json:"request"`
-	Cancel      framevalue.Shape `json:"cancel"`
-	Result      framevalue.Shape `json:"result"`
-	Failure     framevalue.Shape `json:"failure"`
-	Problem     framevalue.Shape `json:"problem"`
-	Hello       framevalue.Shape `json:"hello"`
-	Description framevalue.Shape `json:"description"`
-	Preparation framevalue.Shape `json:"preparation"`
-	Grant       framevalue.Shape `json:"grant"`
-	Source      framevalue.Shape `json:"source"`
-	Contract    framevalue.Shape `json:"contract"`
-	Call        framevalue.Shape `json:"call"`
-	Chunk       framevalue.Shape `json:"chunk"`
-	Cancelled   framevalue.Shape `json:"cancelled"`
+// wireMessages associates each portable message name with its actual codec.
+type wireMessages struct {
+	Request     requestMessage        `json:"request"`
+	Cancel      cancelMessage         `json:"cancel"`
+	Result      resultMessage         `json:"result"`
+	Failure     failureMessage        `json:"failure"`
+	Problem     Problem               `json:"problem"`
+	Hello       hello                 `json:"hello"`
+	Description description           `json:"description"`
+	Preparation preparation           `json:"preparation"`
+	Grant       offered               `json:"grant"`
+	Source      framehost.ExportRef   `json:"source"`
+	Contract    framehost.ContractRef `json:"contract"`
+	Call        callParams            `json:"call"`
+	Chunk       chunkParams           `json:"chunk"`
+	Cancelled   cancelParams          `json:"cancelled"`
 }
 
-// WireProfile is the projection portable peers read to speak this protocol.
-// Protocol identifies the exact conversation, the wire document's names and
-// limits together with every message shape. Peers compare it at hello, so a
-// change to either owner refuses an older peer without a maintained version.
+// WireProfile identifies the complete message schemas and the compact member
+// sets used by portable decoders. Protocol hashes every other published member.
 type WireProfile struct {
-	Protocol framevalue.Digest `json:"protocol"`
-	Shapes   WireShapes        `json:"shapes"`
-	Wire     WireSpecification `json:"wire"`
+	Protocol      framevalue.Digest           `json:"protocol,omitzero"`
+	MessageSchema framevalue.Digest           `json:"messageSchema"`
+	Shapes        map[string]framevalue.Shape `json:"shapes"`
+	Wire          WireSpecification           `json:"wire"`
 }
 
-var (
-	shapes   = wireShapes()
-	protocol = func() framevalue.Digest {
-		identity, err := framevalue.EncodeJSON(struct {
-			Wire   WireSpecification `json:"wire"`
-			Shapes WireShapes        `json:"shapes"`
-		}{wire, shapes})
-		if err != nil {
-			panic(err)
-		}
-		return identity.Digest()
-	}()
-)
+var currentWire = sync.OnceValue(wireProfileFor[wireMessages])
+
+func wireProfileFor[Messages any]() WireProfile {
+	schema, err := framevalue.SchemaFor[Messages]()
+	if err != nil {
+		panic(err)
+	}
+	document, err := framevalue.ParseJSON(schema)
+	if err != nil {
+		panic(err)
+	}
+	profile := WireProfile{MessageSchema: document.Digest(), Shapes: wireShapes[Messages](), Wire: wire}
+	identity, err := framevalue.EncodeJSON(profile)
+	if err != nil {
+		panic(err)
+	}
+	profile.Protocol = identity.Digest()
+	return profile
+}
 
 // CurrentWireProfile returns a fresh projection; changing it cannot change admission.
 func CurrentWireProfile() WireProfile {
-	return WireProfile{Protocol: protocol, Shapes: wireShapes(), Wire: wire}
+	profile := currentWire()
+	profile.Shapes = wireShapes[wireMessages]()
+	return profile
 }
 
-func wireShapes() WireShapes {
-	return WireShapes{
-		Request:     framevalue.ShapeOf(reflect.TypeFor[requestMessage]()),
-		Cancel:      framevalue.ShapeOf(reflect.TypeFor[cancelMessage]()),
-		Result:      framevalue.ShapeOf(reflect.TypeFor[resultMessage]()),
-		Failure:     framevalue.ShapeOf(reflect.TypeFor[failureMessage]()),
-		Problem:     framevalue.ShapeOf(reflect.TypeFor[Problem]()),
-		Hello:       framevalue.ShapeOf(reflect.TypeFor[hello]()),
-		Description: framevalue.ShapeOf(reflect.TypeFor[description]()),
-		Preparation: framevalue.ShapeOf(reflect.TypeFor[preparation]()),
-		Grant:       framevalue.ShapeOf(reflect.TypeFor[offered]()),
-		Source:      framevalue.ShapeOf(reflect.TypeFor[framehost.ExportRef]()),
-		Contract:    framevalue.ShapeOf(reflect.TypeFor[framehost.ContractRef]()),
-		Call:        framevalue.ShapeOf(reflect.TypeFor[callParams]()),
-		Chunk:       framevalue.ShapeOf(reflect.TypeFor[chunkParams]()),
-		Cancelled:   framevalue.ShapeOf(reflect.TypeFor[cancelParams]()),
+func wireShapes[Messages any]() map[string]framevalue.Shape {
+	fields := framevalue.Fields(reflect.TypeFor[Messages]())
+	shapes := make(map[string]framevalue.Shape, len(fields))
+	for _, field := range fields {
+		shapes[field.Name] = framevalue.ShapeOf(field.Type)
 	}
+	return shapes
 }

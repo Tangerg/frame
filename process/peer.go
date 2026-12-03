@@ -118,13 +118,13 @@ func (p *peer) completeLocked(id uint64, outcome answer) bool {
 	return true
 }
 
-func (p *peer) reduceFrame(size int) error {
+func (p *peer) reduceFrame(size int64) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if size < 1 || size > p.maxFrame {
+	if size < 1 || size > int64(p.maxFrame) {
 		return errors.New("process: invalid negotiated frame limit")
 	}
-	p.maxFrame = size
+	p.maxFrame = int(size)
 	return nil
 }
 
@@ -238,15 +238,16 @@ func parseEnvelope(raw []byte) (incoming, error) {
 		return nil, err
 	}
 	present := fields.present()
+	shapes := currentWire().Shapes
 	switch {
-	case shapes.Request.Admits(present):
+	case shapes["request"].Admits(present):
 		return fields.request()
-	case shapes.Cancel.Admits(present):
+	case shapes["cancel"].Admits(present):
 		return fields.cancellation()
-	case shapes.Result.Admits(present):
+	case shapes["result"].Admits(present):
 		id, number, err := fields.identity()
 		return incomingReply{number: number, answer: resultMessage{ID: id, Result: fields.Result}}, err
-	case shapes.Failure.Admits(present):
+	case shapes["failure"].Admits(present):
 		return fields.failure()
 	default:
 		return nil, errInvalidEnvelope

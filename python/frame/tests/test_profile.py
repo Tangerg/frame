@@ -105,7 +105,7 @@ class SharedProfileTests(unittest.TestCase):
             capture_json(source)
 
     def test_wire_shapes_are_the_generated_owner_projection(self):
-        self.assertEqual(digest_json({"wire": WIRE, "shapes": WIRE_PROFILE["shapes"]}), WIRE_PROFILE["protocol"])
+        self.assertEqual(digest_json({key: val for key, val in WIRE_PROFILE.items() if key != "protocol"}), WIRE_PROFILE["protocol"])
         for name, shape in WIRE_PROFILE["shapes"].items():
             with self.subTest(shape=name):
                 present = dict.fromkeys(shape["required"], None)

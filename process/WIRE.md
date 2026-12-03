@@ -1,9 +1,12 @@
 # Local process protocol
 
-`wire.json` owns the limits, methods and stable error codes. Go message types own
-the shapes. Go generates `wire-profile.generated.json` inside both the Node
-and Python packages. It carries the vocabulary, shapes and their digest. Peers compare that digest at hello,
-so changing either owner refuses an older peer.
+`wire.json` owns the limits, methods and stable error codes. The Go
+message types own the field names, required members and nested value types.
+Both SDKs ship the generated `wire-profile.generated.json`. Its
+`messageSchema` is the digest of the complete message catalog's canonical
+JSON Schema. Its `protocol` is the digest of the canonical profile with
+`protocol` omitted. Peers compare it at hello before preparation.
+
 A frame is one UTF-8 JSON object followed by LF. The negotiated byte bound includes LF;
 payloads must contain no unescaped newlines. Both endpoints independently issue increasing,
 canonical positive decimal string IDs. Commands, attempts and business operations retain

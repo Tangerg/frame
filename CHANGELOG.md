@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Breaking for local stdio peers.** Upgrade Go, Node and Python peers together.
+  The hello digest now includes the complete Go message schema, including types
+  inside maps and lists. Go profile readers use `profile.Shapes["request"]`.
+
 - **Breaking for SQLite stores.** A Use stays protected while its proof is SQL
   `NULL`. Settlement writes only its original Host or Realm proof. Convert a
   backup with [the offline migration](sqlite/README.md#migrate-the-use-release-proof)

@@ -73,6 +73,40 @@ export interface AdmittedUnit extends Omit<PlannedUnit, "imports"> {
   readonly imports: readonly AdmittedImport[];
 }
 
+function checkDeclaredImports(unit: AdmittedUnit, definition: Unit): void {
+  if (Object.keys(definition.imports).length !== unit.imports.length)
+    throw new FrameError(
+      "contract_mismatch",
+      "module imports differ from the approved slots",
+    );
+  for (const binding of unit.imports) {
+    const declared = definition.imports[binding.slot];
+    if (!Object.hasOwn(definition.imports, binding.slot) || !declared)
+      throw new FrameError(
+        "contract_mismatch",
+        "module is missing an approved import slot",
+      );
+    const { contract, optional } = declared;
+    const ref = contract?.ref;
+    const expected =
+      "local" in binding
+        ? binding.local.contract
+        : "remote" in binding
+          ? binding.remote.source.contract
+          : binding.absent;
+    if (!ref || typeof optional !== "boolean" || !sameContract(ref, expected))
+      throw new FrameError(
+        "contract_mismatch",
+        "import slot contract differs from the approved binding",
+      );
+    if ("absent" in binding && !optional)
+      throw new FrameError(
+        "contract_mismatch",
+        "required import was approved as absent",
+      );
+  }
+}
+
 function checkDeclaredExports(unit: PlannedUnit, definition: Unit): void {
   if (Object.keys(definition.exports).length !== unit.exports.length)
     throw new FrameError(
@@ -222,6 +256,7 @@ export class ExecutionResources {
         "module does not declare the approved unit",
       );
     checkDeclaredExports(this.unit, definition);
+    checkDeclaredImports(this.unit, definition);
   }
 
   ownInstance(): UnitResource {

@@ -268,7 +268,7 @@ export class Runtime {
     const definition = await owner.run(() => this.#load(entry.plan, owner));
     live();
     entry.verifyDefinition(definition);
-    const imports = await this.#bindImports(unit, definition, owner, live);
+    const imports = await this.#bindImports(unit, owner, live);
     const context: Setup<Imports> = Object.freeze({
       imports: Object.freeze(imports),
       configuration: parseJSON(unit.configurationJson),
@@ -287,42 +287,12 @@ export class Runtime {
 
   async #bindImports(
     unit: AdmittedUnit,
-    definition: Unit,
     owner: Lifetime,
     live: () => void,
   ): Promise<Record<string, unknown>> {
     const imports: Record<string, unknown> = Object.create(null);
-    if (Object.keys(definition.imports).length !== unit.imports.length)
-      throw new FrameError(
-        "contract_mismatch",
-        "module imports differ from the approved slots",
-      );
     for (const binding of unit.imports) {
-      const declared = definition.imports[binding.slot];
-      if (!Object.hasOwn(definition.imports, binding.slot) || !declared)
-        throw new FrameError(
-          "contract_mismatch",
-          "module is missing an approved import slot",
-        );
-      const { contract, optional } = declared;
-      const ref = contract?.ref;
-      const expected =
-        "local" in binding
-          ? binding.local.contract
-          : "remote" in binding
-            ? binding.remote.source.contract
-            : binding.absent;
-      if (!ref || typeof optional !== "boolean" || !sameContract(ref, expected))
-        throw new FrameError(
-          "contract_mismatch",
-          "import slot contract differs from the approved binding",
-        );
       if ("absent" in binding) {
-        if (!optional)
-          throw new FrameError(
-            "contract_mismatch",
-            "required import was approved as absent",
-          );
         imports[binding.slot] = undefined;
       } else if ("local" in binding) {
         const object = this.#localObject(binding.local);

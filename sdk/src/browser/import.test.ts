@@ -180,3 +180,45 @@ it("refuses a selected remote native contract before Host admission", async () =
     await f.runtime.close();
   }
 });
+
+it.each([
+  { slot: "late", absent: files.ref },
+  { slot: "late", absent: ref("wrong-contract") },
+  { slot: "undeclared", absent: files.ref },
+])(
+  "validates every module slot before opening any remote provider",
+  async (late) => {
+    const setup = vi.fn(() => ({}));
+    const definition = defineUnit({
+      id: "consumer",
+      imports: { files, late: files },
+      exports: {},
+      setup,
+    });
+    const { control } = fixture({});
+    const remote = vi.fn(() => ({}));
+    const runtime = new Runtime({
+      authority,
+      realm,
+      control,
+      proofCapacity: 4,
+      load: () => definition,
+      remote,
+    });
+    try {
+      await expect(
+        runtime.prepare(
+          plan(
+            "instance",
+            unit("docs", "consumer", [], [remoteImport(), late]),
+          ),
+        ),
+      ).rejects.toMatchObject({ code: "contract_mismatch" });
+      expect(remote).not.toHaveBeenCalled();
+      expect(setup).not.toHaveBeenCalled();
+      expect(control.ready).not.toHaveBeenCalled();
+    } finally {
+      await runtime.close();
+    }
+  },
+);

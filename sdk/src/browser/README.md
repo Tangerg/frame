@@ -172,7 +172,8 @@ The plan's exact slots may
 reference existing instances in another plan of the same Realm. The consuming
 Lifetime protects that original provider. Its execution owns the live objects by
 export name. A Use pins each approved object and checks its original object ID
-before dispatch, including when several executions export the same name. The module must declare the approved import and export set.
+before dispatch, including when several executions export the same name. The Runtime checks the entire module import and export declaration before
+opening the first remote adapter.
 Module loading, remote import preparation and unit setup run under that unit's
 Lifetime. Closing an execution joins those callbacks before releasing the unit's
 resources, including a late result that arrives after cancellation.

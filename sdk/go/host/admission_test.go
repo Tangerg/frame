@@ -11,13 +11,10 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-type retainedUseOwner struct {
-	read func(context.Context, framehost.InstallationID) ([]value.Digest, error)
-}
-
-func (retainedUseOwner) ID() string { return "consumer.documents" }
-func (o *retainedUseOwner) Held(ctx context.Context, id framehost.InstallationID) ([]value.Digest, error) {
-	return o.read(ctx, id)
+func ownerHolding(id string, releases ...value.Digest) framehost.UseOwner {
+	return framehost.UseOwner{ID: id, Held: func(context.Context, framehost.InstallationID) ([]value.Digest, error) {
+		return releases, nil
+	}}
 }
 
 func TestUnavailableUseOwnerFencesAdmissionUntilRecovered(t *testing.T) {
@@ -27,7 +24,7 @@ func TestUnavailableUseOwnerFencesAdmissionUntilRecovered(t *testing.T) {
 		return nil, nil
 	}})
 	unavailable := errors.New("original business store is unavailable")
-	owner := &retainedUseOwner{read: func(context.Context, framehost.InstallationID) ([]value.Digest, error) {
+	owner := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, framehost.InstallationID) ([]value.Digest, error) {
 		return nil, unavailable
 	}}
 	if err := host.Admission().RegisterUseOwner(owner); err != nil {
@@ -49,7 +46,7 @@ func TestUnavailableUseOwnerFencesAdmissionUntilRecovered(t *testing.T) {
 	if err := host.Admission().Recover(ctx, restore); !errors.Is(err, unavailable) {
 		t.Fatalf("failed restoration cleared the owner failure: %v", err)
 	}
-	owner.read = func(context.Context, framehost.InstallationID) ([]value.Digest, error) { return nil, nil }
+	unavailable = nil
 	if err := host.Admission().Recover(ctx, restore); err != nil {
 		t.Fatalf("repaired owner could not recover: %v", err)
 	}
@@ -66,7 +63,7 @@ func TestUnavailableUseOwnerFencesAdmissionUntilRecovered(t *testing.T) {
 
 func TestInvalidUseOwnerReleaseRequiresRecovery(t *testing.T) {
 	admission := framehost.NewAdmission()
-	owner := &retainedUseOwner{read: func(context.Context, framehost.InstallationID) ([]value.Digest, error) {
+	owner := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, framehost.InstallationID) ([]value.Digest, error) {
 		return []value.Digest{{}}, nil
 	}}
 	if err := admission.RegisterUseOwner(owner); err != nil {
@@ -94,7 +91,7 @@ func TestUseOwnerCancellationDoesNotHideConcurrentFailure(t *testing.T) {
 			requestCause := errors.New("caller ended its wait")
 			storageFailure := errors.New("business store read failed")
 			admission := framehost.NewAdmission()
-			owner := &retainedUseOwner{read: func(context.Context, framehost.InstallationID) ([]value.Digest, error) {
+			owner := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, framehost.InstallationID) ([]value.Digest, error) {
 				cancel(requestCause)
 				failure := errors.Join(ctx.Err(), context.Cause(ctx))
 				if test.storageFail {
@@ -123,7 +120,7 @@ func TestUseOwnerCancellationDoesNotHideConcurrentFailure(t *testing.T) {
 func TestDestructiveReadSealsItsBusinessOwnerSet(t *testing.T) {
 	a := framehost.NewAdmission()
 	entered, resume := make(chan struct{}), make(chan struct{})
-	original := &retainedUseOwner{read: func(context.Context, framehost.InstallationID) ([]value.Digest, error) {
+	original := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, framehost.InstallationID) ([]value.Digest, error) {
 		close(entered)
 		<-resume
 		return nil, nil
@@ -136,7 +133,7 @@ func TestDestructiveReadSealsItsBusinessOwnerSet(t *testing.T) {
 		finished <- a.Under(t.Context(), func() error { return a.CheckUnused(t.Context(), "install") })
 	}()
 	<-entered
-	late := &diagnosticUseOwner{id: "late", values: []value.Digest{value.Hash(nil)}}
+	late := ownerHolding("late", value.Hash(nil))
 	err := a.RegisterUseOwner(late)
 	close(resume)
 	if !errors.Is(err, frame.ErrClosed) {

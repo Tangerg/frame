@@ -28,14 +28,12 @@ directory with this format and keep earlier directories with their original buil
 Each owner supplies its original business tables and a trusted reference query that
 answers with the release digests the queried installation still needs; the Host
 owns the installation side of each dependency and its canonical order.
-Register the resulting `Owner` with the same
-Admission through `RegisterUseOwner` before its first destructive dependency check.
-That check seals the owner set for the life of this Admission. Frame does not create a competing business
-reference-count ledger. Every admission read uses a new current transaction.
-`Store.Owner` returns an `Owner` value capability. Store that value and register it
-directly: reassigning a local variable cannot replace the Store's declaration or
-the reference reader already captured by Admission. A zero Owner refuses all
-operations with `frame.ErrInvalid`; its diagnostic `ID` is empty.
+Register `owner.UseOwner()` with the same Admission before its first
+destructive dependency check. That check seals the owner set for the lifetime
+of this Admission. The registration binds the original Store and owner even
+when the caller later reassigns its handle. Each read opens a fresh transaction
+over that owner's records. A zero Owner refuses operations with
+`frame.ErrInvalid` and has an empty diagnostic `ID`.
 
 `Open` returns a `Store` value handle. Hosts and drivers retain that value, so
 reassigning the caller's variable cannot redirect their original database. Copies

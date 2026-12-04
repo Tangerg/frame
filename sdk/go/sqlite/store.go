@@ -283,6 +283,11 @@ func (s *storeAuthority) Owner(id string) (Owner, error) {
 
 func (o Owner) ID() string { return o.id }
 
+// UseOwner binds retention reads to this Store and owner.
+func (o Owner) UseOwner() framehost.UseOwner {
+	return framehost.UseOwner{ID: o.id, Held: o.Held}
+}
+
 // Held starts a new read after admission. It must not be called from an owner
 // mutation callback; that callback already has the current transaction.
 func (o Owner) Held(ctx context.Context, installation framehost.InstallationID) ([]framevalue.Digest, error) {

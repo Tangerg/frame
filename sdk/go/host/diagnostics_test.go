@@ -207,11 +207,11 @@ type diagnosticUseOwner struct {
 	reads  int
 }
 
-func (o *diagnosticUseOwner) ID() string { return o.id }
-
-func (o *diagnosticUseOwner) Held(context.Context, framehost.InstallationID) ([]value.Digest, error) {
-	o.reads++
-	return o.values, nil
+func (o *diagnosticUseOwner) registration() framehost.UseOwner {
+	return framehost.UseOwner{ID: o.id, Held: func(context.Context, framehost.InstallationID) ([]value.Digest, error) {
+		o.reads++
+		return o.values, nil
+	}}
 }
 
 func TestRetainedDependenciesIdentifyTheirOriginalOwners(t *testing.T) {
@@ -220,7 +220,7 @@ func TestRetainedDependenciesIdentifyTheirOriginalOwners(t *testing.T) {
 	documents := &diagnosticUseOwner{id: "consumer.documents", values: []value.Digest{dependency.Release}}
 	tasks := &diagnosticUseOwner{id: "consumer.tasks", values: []value.Digest{dependency.Release, dependency.Release}}
 	for _, owner := range []*diagnosticUseOwner{tasks, documents} {
-		if err := admission.RegisterUseOwner(owner); err != nil {
+		if err := admission.RegisterUseOwner(owner.registration()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -229,8 +229,8 @@ func TestRetainedDependenciesIdentifyTheirOriginalOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	expected := []framehost.RetainedDependency{
-		{OwnerID: documents.ID(), Dependency: dependency},
-		{OwnerID: tasks.ID(), Dependency: dependency},
+		{OwnerID: documents.id, Dependency: dependency},
+		{OwnerID: tasks.id, Dependency: dependency},
 	}
 	if !slices.Equal(retained, expected) {
 		t.Fatalf("retention lost original owner identity: %+v", retained)

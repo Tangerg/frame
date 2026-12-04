@@ -467,9 +467,9 @@ an open slot. Automatic resolution records and rechecks the candidates it read.
 Packages carry requirements. The accepted `ImportBinding` carries the exact
 resolved providers, including an empty set for resolved absence.
 
-Admission captures a business owner's validated ID once at registration. Later
-retention reads, ordering and diagnostics use that registered identity without
-calling external identity accessors under the Admission state lock.
+Admission registers a business owner's ID and retention reader together by
+value. Every later check asks that original reader for current business records.
+The registered ID supplies the ordering and the identity used in diagnostics.
 
 A Use's owner must be outside the retirement path of its protected instances.
 Admission follows the original resource-owner handles and provider graph, and

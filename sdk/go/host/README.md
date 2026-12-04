@@ -221,6 +221,8 @@ Either is enough to explain the refusal after the blocker has finished.
 
 The decision reports an in-memory Use before consulting storage. Once durable
 retention is reached, it reports one blocker from the original owner read.
+`Config.UseOwners` and `Admission.RegisterUseOwner` take `UseOwner` values.
+Bind each reader to its original business store when constructing the value.
 `Admission.Retained` reads the current business records without modifying
 admission. It reports unavailable owners as read failures. Only the destructive
 `CheckUnused` decision can require recovery when it cannot establish that the

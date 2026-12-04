@@ -88,7 +88,7 @@ func Open(ctx context.Context, config Config) (_ *App, err error) {
 // openHost composes the Host, its content store and drivers over the opened
 // Store, then restores the documents. A failure closes what it opened.
 func (a *App) openHost(ctx context.Context, admission framehost.Admission, config Config) (err error) {
-	host, err := framehost.New(context.Background(), framehost.Config{ReadAcceptedBinding: a.readQueuedBinding, Lifetime: a.lifetime, Authority: a.Store, UseOwners: []framehost.UseOwner{a.owner}})
+	host, err := framehost.New(context.Background(), framehost.Config{ReadAcceptedBinding: a.readQueuedBinding, Lifetime: a.lifetime, Authority: a.Store, UseOwners: []framehost.UseOwner{a.owner.UseOwner()}})
 	if err != nil {
 		return err
 	}

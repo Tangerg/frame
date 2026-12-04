@@ -13,18 +13,13 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-// UseOwner reads the original business records. It must use a current committed
-// view, never a replica or a separate reference-count ledger. It is trusted
-// storage integration, not a callback into plugin code. Held answers for the
-// queried installation only, so it returns that installation's releases.
-type UseOwner interface {
-	ID() string
-	Held(context.Context, InstallationID) ([]framevalue.Digest, error)
-}
-
-type registeredUseOwner struct {
-	id     string
-	source UseOwner
+// UseOwner binds an identity to a reader of the original business records.
+// Held must read the current committed releases for the queried installation.
+// Registration copies the binding. The reader must keep the same authority
+// for its lifetime, even as its business records change.
+type UseOwner struct {
+	ID   string
+	Held func(context.Context, InstallationID) ([]framevalue.Digest, error)
 }
 
 // RetainedDependency identifies the original business owner that still requires
@@ -53,7 +48,7 @@ type admissionState struct {
 	limits AdmissionLimits
 
 	mu           sync.Mutex
-	owners       []registeredUseOwner
+	owners       []UseOwner
 	ownersSealed bool
 	scopes       map[scopeKey]*scopeState
 	recovery     *recoveryReport
@@ -261,37 +256,27 @@ func (a *admissionState) registerUseOwners(owners []UseOwner) error {
 	if len(owners) == 0 {
 		return nil
 	}
-	pending := make(map[string]UseOwner, len(owners))
 	for _, owner := range owners {
-		id := owner.ID()
-		if !frame.ValidName(id) {
+		if !frame.ValidName(owner.ID) || owner.Held == nil {
 			return frame.ErrInvalid
 		}
-		if _, exists := pending[id]; exists {
-			return fmt.Errorf("%w: duplicate use owner %s", frame.ErrInvalid, id)
-		}
-		pending[id] = owner
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.ownersSealed {
 		return fmt.Errorf("%w: business owners already sealed", frame.ErrClosed)
 	}
-	for _, registered := range a.owners {
-		if _, exists := pending[registered.id]; exists {
-			return fmt.Errorf("%w: duplicate use owner %s", frame.ErrInvalid, registered.id)
-		}
-	}
-	if len(a.owners)+len(pending) > a.limits.MaxUseOwners {
+	if len(owners) > a.limits.MaxUseOwners-len(a.owners) {
 		return fmt.Errorf("%w: use owners", frame.ErrCapacity)
 	}
 	// A storage read can still be traversing the previous registration.
-	next := make([]registeredUseOwner, len(a.owners), len(a.owners)+len(pending))
-	copy(next, a.owners)
-	for id, source := range pending {
-		next = append(next, registeredUseOwner{id: id, source: source})
+	next := slices.Concat(a.owners, owners)
+	slices.SortFunc(next, func(x, y UseOwner) int { return cmp.Compare(x.ID, y.ID) })
+	for i := 1; i < len(next); i++ {
+		if next[i-1].ID == next[i].ID {
+			return fmt.Errorf("%w: duplicate use owner %s", frame.ErrInvalid, next[i].ID)
+		}
 	}
-	slices.SortFunc(next, func(x, y registeredUseOwner) int { return cmp.Compare(x.id, y.id) })
 	a.owners = next
 	return nil
 }
@@ -312,7 +297,7 @@ func (a *admissionState) Retained(ctx context.Context, id InstallationID) ([]Ret
 	return readRetained(ctx, owners, id)
 }
 
-func readRetained(ctx context.Context, owners []registeredUseOwner, id InstallationID) ([]RetainedDependency, error) {
+func readRetained(ctx context.Context, owners []UseOwner, id InstallationID) ([]RetainedDependency, error) {
 	var result []RetainedDependency
 	for _, owner := range owners {
 		values, err := heldReleases(ctx, owner, id)
@@ -320,21 +305,21 @@ func readRetained(ctx context.Context, owners []registeredUseOwner, id Installat
 			return result, err
 		}
 		for _, value := range values {
-			result = append(result, RetainedDependency{OwnerID: owner.id, Dependency: value})
+			result = append(result, RetainedDependency{OwnerID: owner.ID, Dependency: value})
 		}
 	}
 	return result, nil
 }
 
-func heldReleases(ctx context.Context, owner registeredUseOwner, id InstallationID) ([]ReleaseRef, error) {
-	values, err := owner.source.Held(ctx, id)
+func heldReleases(ctx context.Context, owner UseOwner, id InstallationID) ([]ReleaseRef, error) {
+	values, err := owner.Held(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf("host: read retained dependencies from %s: %w", owner.id, err)
+		return nil, fmt.Errorf("host: read retained dependencies from %s: %w", owner.ID, err)
 	}
 	dependencies := make([]ReleaseRef, 0, len(values))
 	for _, release := range values {
 		if err := release.Validate(); err != nil {
-			return nil, fmt.Errorf("%w: retained release from %s: %w", frame.ErrInvalid, owner.id, err)
+			return nil, fmt.Errorf("%w: retained release from %s: %w", frame.ErrInvalid, owner.ID, err)
 		}
 		dependencies = append(dependencies, ReleaseRef{InstallationID: id, Release: release})
 	}

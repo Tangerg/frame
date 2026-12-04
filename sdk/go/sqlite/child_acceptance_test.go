@@ -84,7 +84,7 @@ func openChildAcceptance(t *testing.T, path string, initialize bool) *childAccep
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.admission.RegisterUseOwner(f.owner); err != nil {
+	if err := f.admission.RegisterUseOwner(f.owner.UseOwner()); err != nil {
 		t.Fatal(err)
 	}
 	if !initialize {

@@ -20,7 +20,7 @@ func TestDynamicPublicationCannotReplaceDeclaredSetup(t *testing.T) {
 			depth := scenario.depth
 			ctx := testContext(t)
 			var retained value.JSON
-			business := &retainedUseOwner{read: func(_ context.Context, id framehost.InstallationID) ([]value.Digest, error) {
+			business := framehost.UseOwner{ID: "consumer.documents", Held: func(_ context.Context, id framehost.InstallationID) ([]value.Digest, error) {
 				if retained == (value.JSON{}) {
 					return nil, nil
 				}

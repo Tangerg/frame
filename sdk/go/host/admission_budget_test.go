@@ -42,7 +42,7 @@ func reportAdditionalRecovery(admission framehost.Admission) []weak.Pointer[reco
 func TestRecoveryDiagnosticsRetainTheFirstCauseWithoutAccumulatingErrorGraphs(t *testing.T) {
 	admission := framehost.NewAdmission()
 	dependency := framehost.ReleaseRef{InstallationID: "original", Release: value.Hash([]byte("original-release"))}
-	if err := admission.RegisterUseOwner(&diagnosticUseOwner{id: "consumer.original", values: []value.Digest{dependency.Release}}); err != nil {
+	if err := admission.RegisterUseOwner(ownerHolding("consumer.original", dependency.Release)); err != nil {
 		t.Fatal(err)
 	}
 	first := &recoveryBudgetCause{detail: strings.Repeat("original failure ", 1000)}
@@ -177,15 +177,15 @@ func TestUseOwnerCapacityDoesNotEvictOriginalBusinessReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	dependency := framehost.ReleaseRef{InstallationID: "original", Release: value.Hash([]byte("release"))}
-	original := &diagnosticUseOwner{id: "consumer.original", values: []value.Digest{dependency.Release}}
+	original := ownerHolding("consumer.original", dependency.Release)
 	if err := admission.RegisterUseOwner(original); err != nil {
 		t.Fatal(err)
 	}
-	if err := admission.RegisterUseOwner(&diagnosticUseOwner{id: "consumer.another"}); !errors.Is(err, frame.ErrCapacity) {
+	if err := admission.RegisterUseOwner(ownerHolding("consumer.another")); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("new owner bypassed its capacity: %v", err)
 	}
 	retained, err := admission.Retained(t.Context(), "original")
-	if err != nil || !slices.Equal(retained, []framehost.RetainedDependency{{OwnerID: original.ID(), Dependency: dependency}}) {
+	if err != nil || !slices.Equal(retained, []framehost.RetainedDependency{{OwnerID: original.ID, Dependency: dependency}}) {
 		t.Fatalf("capacity refusal lost the original business reference: %+v, %v", retained, err)
 	}
 	if err := admission.CheckUnused(t.Context(), "original"); !errors.Is(err, framehost.ErrInUse) {

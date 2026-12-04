@@ -22,7 +22,7 @@ func TestInterruptedAdmissionReadAndRecoveryRequireRecovery(t *testing.T) {
 			ctx := testContext(t)
 			admission := framehost.NewAdmission()
 			repaired := false
-			owner := &retainedUseOwner{read: func(context.Context, framehost.InstallationID) ([]value.Digest, error) {
+			owner := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, framehost.InstallationID) ([]value.Digest, error) {
 				if !repaired {
 					panic(cause)
 				}

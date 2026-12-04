@@ -38,7 +38,8 @@ func TestRebindingAnOwnerHandlePreservesTheRegisteredAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := admission.RegisterUseOwner(owner); err != nil {
+	handle := &owner
+	if err := admission.RegisterUseOwner(handle.UseOwner()); err != nil {
 		t.Fatal(err)
 	}
 	if err := admission.CheckUnused(t.Context(), dependency.InstallationID); !errors.Is(err, framehost.ErrInUse) {
@@ -69,7 +70,7 @@ func TestZeroOwnerRefusesEveryOperation(t *testing.T) {
 	if owner.ID() != "" {
 		t.Fatal("zero owner invented a registered identity")
 	}
-	if err := framehost.NewAdmission().RegisterUseOwner(owner); !errors.Is(err, frame.ErrInvalid) {
+	if err := framehost.NewAdmission().RegisterUseOwner(owner.UseOwner()); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("zero owner entered the retained-use registry: %v", err)
 	}
 	id := sqlite.SubmissionID{Store: "store", Owner: "owner", Sequence: 1}

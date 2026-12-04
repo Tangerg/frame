@@ -11,8 +11,8 @@ import (
 
 func TestFailedHostConstructionDoesNotRegisterPartialBusinessOwners(t *testing.T) {
 	admission := framehost.NewAdmission()
-	owner := &diagnosticUseOwner{id: "consumer.original"}
-	if host, err := framehost.New(t.Context(), framehost.Config{Authority: admission, UseOwners: []framehost.UseOwner{owner, &diagnosticUseOwner{}}}); host.Valid() || !errors.Is(err, frame.ErrInvalid) {
+	owner := ownerHolding("consumer.original")
+	if host, err := framehost.New(t.Context(), framehost.Config{Authority: admission, UseOwners: []framehost.UseOwner{owner, {ID: "consumer.incomplete"}}}); host.Valid() || !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("invalid construction was accepted: %v, %v", host, err)
 	}
 	if err := admission.RegisterUseOwner(owner); err != nil {

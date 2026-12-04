@@ -52,7 +52,7 @@ func testStore(t *testing.T) (Store, Owner, framehost.Admission) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := admission.RegisterUseOwner(owner); err != nil {
+	if err := admission.RegisterUseOwner(owner.UseOwner()); err != nil {
 		t.Fatal(err)
 	}
 	return store, owner, admission

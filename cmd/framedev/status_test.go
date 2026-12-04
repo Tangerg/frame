@@ -77,7 +77,7 @@ func TestStatusJoinsTheOriginalUseAndItsDurableBusinessHolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := d.host.Admission().RegisterUseOwner(owner); err != nil {
+	if err := d.host.Admission().RegisterUseOwner(owner.UseOwner()); err != nil {
 		t.Fatal(err)
 	}
 	if err := owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {

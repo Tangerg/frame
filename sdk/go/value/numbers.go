@@ -50,7 +50,7 @@ func decodeInteger(decoder *jsontext.Decoder, target any) error {
 	default:
 		return errors.ErrUnsupported
 	}
-	if decoder.PeekKind() != '0' || customDecoder(value.Type()) {
+	if decoder.PeekKind() != '0' || decoderFor(value.Type()) != noCodec {
 		return errors.ErrUnsupported
 	}
 	raw, err := decoder.ReadValue()

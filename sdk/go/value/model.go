@@ -124,15 +124,15 @@ func (c *encodingChain) admitEnum(target reflect.Type) error {
 // codecModel follows an explicit codec to the model it declares. A type with
 // none of encoder, decoder and model is its own wire shape.
 func (c *encodingChain) codecModel(target reflect.Type) (reflect.Type, bool, error) {
-	encoded, decoded := customEncoder(target), customDecoder(target)
+	encoder, decoder := encoderFor(target), decoderFor(target)
 	modeled := target.Implements(reflect.TypeFor[schemaModeler]())
-	if !encoded && !decoded && !modeled && !reflect.PointerTo(target).Implements(reflect.TypeFor[schemaModeler]()) {
+	if encoder == noCodec && decoder == noCodec && !reflect.PointerTo(target).Implements(reflect.TypeFor[schemaModeler]()) {
 		return target, false, nil
 	}
-	if !encoded || !decoded || !modeled {
+	if encoder == noCodec || decoder == noCodec || !modeled {
 		return nil, false, fmt.Errorf("value: %s requires an encoder, decoder and value-receiver JSONSchemaModel", target)
 	}
-	c.stringOnly = c.stringOnly || !jsonEncoder(target) || !jsonDecoder(target)
+	c.stringOnly = c.stringOnly || encoder == textCodec || decoder == textCodec
 	model, err := encodingModel(target)
 	return model, true, err
 }

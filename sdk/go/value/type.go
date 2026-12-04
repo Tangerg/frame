@@ -61,8 +61,8 @@ func (shapes typeShapes) admit(target reflect.Type) error {
 		if key.Kind() != reflect.String {
 			return fmt.Errorf("value: %s requires string object keys", model)
 		}
-		if customEncoder(key) || customDecoder(key) ||
-			key.Implements(reflect.TypeFor[stringEnumerator]()) || reflect.PointerTo(key).Implements(reflect.TypeFor[stringEnumerator]()) {
+		if encoderFor(key) != noCodec || decoderFor(key) != noCodec ||
+			reflect.PointerTo(key).Implements(reflect.TypeFor[stringEnumerator]()) {
 			return fmt.Errorf("value: %s requires string keys without custom codecs or enums", model)
 		}
 		return shapes.admit(model.Elem())
@@ -95,43 +95,38 @@ func AllowsNull(target reflect.Type) bool {
 	return err == nil && encoding.model.Kind() == reflect.Interface
 }
 
-func customDecoder(target reflect.Type) bool {
-	if jsonDecoder(target) {
-		return true
+type codecKind uint8
+
+const (
+	noCodec codecKind = iota
+	textCodec
+	jsonCodec
+)
+
+// For a concrete non-pointer type, the pointer method set includes both receiver forms.
+// A JSON method takes precedence over a text method in the same direction.
+func encoderFor(target reflect.Type) codecKind {
+	methods := reflect.PointerTo(target)
+	switch {
+	case methods.Implements(reflect.TypeFor[json.Marshaler]()), methods.Implements(reflect.TypeFor[json.MarshalerTo]()):
+		return jsonCodec
+	case methods.Implements(reflect.TypeFor[encoding.TextMarshaler]()), methods.Implements(reflect.TypeFor[encoding.TextAppender]()):
+		return textCodec
+	default:
+		return noCodec
 	}
-	return target.Implements(reflect.TypeFor[encoding.TextUnmarshaler]()) || reflect.PointerTo(target).Implements(reflect.TypeFor[encoding.TextUnmarshaler]())
 }
 
-func jsonDecoder(target reflect.Type) bool {
-	for _, candidate := range []reflect.Type{target, reflect.PointerTo(target)} {
-		if candidate.Implements(reflect.TypeFor[json.Unmarshaler]()) ||
-			candidate.Implements(reflect.TypeFor[json.UnmarshalerFrom]()) {
-			return true
-		}
+func decoderFor(target reflect.Type) codecKind {
+	methods := reflect.PointerTo(target)
+	switch {
+	case methods.Implements(reflect.TypeFor[json.Unmarshaler]()), methods.Implements(reflect.TypeFor[json.UnmarshalerFrom]()):
+		return jsonCodec
+	case methods.Implements(reflect.TypeFor[encoding.TextUnmarshaler]()):
+		return textCodec
+	default:
+		return noCodec
 	}
-	return false
-}
-
-func customEncoder(target reflect.Type) bool {
-	if jsonEncoder(target) {
-		return true
-	}
-	for _, candidate := range []reflect.Type{target, reflect.PointerTo(target)} {
-		if candidate.Implements(reflect.TypeFor[encoding.TextMarshaler]()) ||
-			candidate.Implements(reflect.TypeFor[encoding.TextAppender]()) {
-			return true
-		}
-	}
-	return false
-}
-
-func jsonEncoder(target reflect.Type) bool {
-	for _, candidate := range []reflect.Type{target, reflect.PointerTo(target)} {
-		if candidate.Implements(reflect.TypeFor[json.Marshaler]()) || candidate.Implements(reflect.TypeFor[json.MarshalerTo]()) {
-			return true
-		}
-	}
-	return false
 }
 
 func declaredFields(owner reflect.Type, visiting map[reflect.Type]bool) ([]Field, error) {
@@ -182,7 +177,7 @@ func embeddedFields(owner reflect.Type, field reflect.StructField, visiting map[
 		}
 		embedded = embedded.Elem()
 	}
-	if embedded.Kind() != reflect.Struct || customEncoder(embedded) || customDecoder(embedded) {
+	if embedded.Kind() != reflect.Struct || encoderFor(embedded) != noCodec || decoderFor(embedded) != noCodec {
 		return nil, fmt.Errorf("value: field %s.%s: embedding requires a plain struct", owner, field.Name)
 	}
 	return declaredFields(embedded, visiting)

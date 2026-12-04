@@ -12,48 +12,38 @@ import (
 
 func TestNativeEventRouteIsOwnedByUsesAndCallbackCanReenter(t *testing.T) {
 	ctx := testContext(t)
-	host := testHost(t, framehost.Config{})
-	event, _ := framehost.NewEvent[*int]("example.progress", "1")
-	testcheck.NoError(t, host.Register(event))
-	plugin := installNative(t, host, "event", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "source", Contract: event.Ref()}, {Name: "receiver", Contract: event.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-		return []framehost.ExportValue{{Name: "source", Contract: event.Ref()}, {Name: "receiver", Contract: event.Ref()}}, nil
-	}})
-	sender := source("event", plugin, "main", "source", event.Ref())
-	receiver := source("event", plugin, "main", "receiver", event.Ref())
-	binding, err := host.Activate(ctx, sender, receiver)
+	f := newEventDeliveryFixture[*int](t, framehost.Limits{})
+	use := f.acquire(t)
+	route := f.route(t, use, use)
+	ref := f.event.Ref()
+	wrong, err := framehost.NewEvent[string](ref.Name, ref.Version)
 	testcheck.NoError(t, err)
-	owner, scope := ownerAndScope(t, host)
-	use, err := host.Acquire(ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope})
-	testcheck.NoError(t, err)
-	route, err := host.NewEventRoute(ctx, use, use, sender, receiver)
-	testcheck.NoError(t, err)
-	wrong, _ := framehost.NewEvent[string]("example.progress", "1")
-	if err := framehost.DeliverEvent(ctx, host, route, wrong, "different type", func(context.Context, string) error {
+	if err := framehost.DeliverEvent(ctx, f.host, route, wrong, "different type", func(context.Context, string) error {
 		t.Fatal("unregistered payload reached native receiver")
 		return nil
 	}); !errors.Is(err, frame.ErrContractMismatch) {
 		t.Fatalf("mismatched local event type: %v", err)
 	}
 	value := 7
-	testcheck.NoError(t, framehost.DeliverEvent(ctx, host, route, event, &value, func(callbackCtx context.Context, payload *int) error {
+	testcheck.NoError(t, framehost.DeliverEvent(ctx, f.host, route, f.event, &value, func(callbackCtx context.Context, payload *int) error {
 		if payload != &value {
 			t.Fatal("native payload was serialized")
 		}
-		_, err := host.Snapshot(callbackCtx, event.Ref())
+		_, err := f.host.Snapshot(callbackCtx, ref)
 		return err
 	}))
 	work, err := use.Enter(ctx)
 	testcheck.NoError(t, err)
 	defer work.Finish()
 	use.Lifetime().BeginClose(frame.ErrClosed)
-	if err := host.ValidateEventRoute(ctx, route); !errors.Is(err, frame.ErrClosed) {
+	if err := f.host.ValidateEventRoute(ctx, route); !errors.Is(err, frame.ErrClosed) {
 		t.Errorf("route validation outlived its original use admission: %v", err)
 	}
 	work.Finish()
 	if _, err := use.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := host.ValidateEventRoute(ctx, route); !errors.Is(err, frame.ErrClosed) {
+	if err := f.host.ValidateEventRoute(ctx, route); !errors.Is(err, frame.ErrClosed) {
 		t.Fatalf("route survived its original use: %v", err)
 	}
 }

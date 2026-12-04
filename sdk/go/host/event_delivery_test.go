@@ -11,23 +11,23 @@ import (
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
-type eventDeliveryFixture struct {
+type eventDeliveryFixture[T any] struct {
 	host             framehost.Host
 	hostLifetime     frame.Lifetime
 	instanceLifetime frame.Lifetime
-	event            framehost.Event[string]
+	event            framehost.Event[T]
 	source, receiver framehost.ExportRef
 	binding          framehost.BindingPlan
 	owner            frame.Lifetime
 	scope            framehost.ScopeGrant
 }
 
-func newEventDeliveryFixture(t *testing.T) eventDeliveryFixture {
+func newEventDeliveryFixture[T any](t *testing.T, limits framehost.Limits) eventDeliveryFixture[T] {
 	t.Helper()
 	ctx := testContext(t)
 	hostLifetime := frame.NewLifetime(context.Background())
-	host := testHost(t, framehost.Config{Lifetime: hostLifetime})
-	event, err := framehost.NewEvent[string]("delivery.original", "1")
+	host := testHost(t, framehost.Config{Lifetime: hostLifetime, Limits: limits})
+	event, err := framehost.NewEvent[T]("delivery.original", "1")
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Register(event))
 	var instanceLifetime frame.Lifetime
@@ -43,10 +43,10 @@ func newEventDeliveryFixture(t *testing.T) eventDeliveryFixture {
 	binding, err := host.Activate(ctx, sender, receiver)
 	testcheck.NoError(t, err)
 	owner, scope := ownerAndScope(t, host)
-	return eventDeliveryFixture{host: host, hostLifetime: hostLifetime, instanceLifetime: instanceLifetime, event: event, source: sender, receiver: receiver, binding: binding, owner: owner, scope: scope}
+	return eventDeliveryFixture[T]{host: host, hostLifetime: hostLifetime, instanceLifetime: instanceLifetime, event: event, source: sender, receiver: receiver, binding: binding, owner: owner, scope: scope}
 }
 
-func (f eventDeliveryFixture) acquire(t *testing.T) framehost.Use {
+func (f eventDeliveryFixture[T]) acquire(t *testing.T) framehost.Use {
 	t.Helper()
 	use, err := f.host.Acquire(testContext(t), f.binding, framehost.UseConfig{Owner: f.owner, Scope: f.scope})
 	testcheck.NoError(t, err)
@@ -56,6 +56,13 @@ func (f eventDeliveryFixture) acquire(t *testing.T) framehost.Use {
 		}
 	})
 	return use
+}
+
+func (f eventDeliveryFixture[T]) route(t *testing.T, sender, receiver framehost.Use) framehost.EventRoute {
+	t.Helper()
+	route, err := f.host.NewEventRoute(testContext(t), sender, receiver, f.source, f.receiver)
+	testcheck.NoError(t, err)
+	return route
 }
 
 func occupyUseWork(t *testing.T, use framehost.Use) []frame.Work {
@@ -80,10 +87,9 @@ func occupyUseWork(t *testing.T, use framehost.Use) []frame.Work {
 
 func TestEventRouteResolvesOnlyForItsOriginalParticipants(t *testing.T) {
 	ctx := testContext(t)
-	f := newEventDeliveryFixture(t)
+	f := newEventDeliveryFixture[string](t, framehost.Limits{})
 	sender, receiver := f.acquire(t), f.acquire(t)
-	original, err := f.host.NewEventRoute(ctx, sender, receiver, f.source, f.receiver)
-	testcheck.NoError(t, err)
+	original := f.route(t, sender, receiver)
 	if found, err := f.host.EventRoute(ctx, original.ID(), sender, receiver); err != nil || found != original {
 		t.Fatalf("original route: %+v, %v", found, err)
 	}
@@ -96,11 +102,10 @@ func TestEventRouteResolvesOnlyForItsOriginalParticipants(t *testing.T) {
 
 func TestEventDeliveryReservesOneIntervalPerDistinctUse(t *testing.T) {
 	ctx := testContext(t)
-	fixture := newEventDeliveryFixture(t)
+	fixture := newEventDeliveryFixture[string](t, framehost.Limits{})
 	use := fixture.acquire(t)
 	copied := use
-	route, err := fixture.host.NewEventRoute(ctx, use, copied, fixture.source, fixture.receiver)
-	testcheck.NoError(t, err)
+	route := fixture.route(t, use, copied)
 	held := occupyUseWork(t, use)
 	if len(held) == 0 {
 		t.Fatal("Use admitted no original work intervals")
@@ -137,7 +142,7 @@ func TestEventDeliveryReservesOneIntervalPerDistinctUse(t *testing.T) {
 
 func TestEventRouteReservesOneResourcePerDistinctUse(t *testing.T) {
 	ctx := testContext(t)
-	fixture := newEventDeliveryFixture(t)
+	fixture := newEventDeliveryFixture[string](t, framehost.Limits{})
 	use := fixture.acquire(t)
 	lifetime := use.Lifetime()
 	var held []frame.ResourceHandle
@@ -179,12 +184,11 @@ func TestEventDeliveryReadsOriginalPermission(t *testing.T) {
 	for _, authority := range []string{"host", "owner", "scope", "instance"} {
 		t.Run(authority, func(t *testing.T) {
 			ctx := testContext(t)
-			fixture := newEventDeliveryFixture(t)
+			fixture := newEventDeliveryFixture[string](t, framehost.Limits{})
 			use := fixture.acquire(t)
-			route, err := fixture.host.NewEventRoute(ctx, use, use, fixture.source, fixture.receiver)
-			testcheck.NoError(t, err)
+			route := fixture.route(t, use, use)
 			cause := errors.New("original authority cancelled")
-			err = framehost.DeliverEvent(ctx, fixture.host, route, fixture.event, "payload", func(context.Context, string) error {
+			err := framehost.DeliverEvent(ctx, fixture.host, route, fixture.event, "payload", func(context.Context, string) error {
 				switch authority {
 				case "host":
 					fixture.hostLifetime.Cancel(cause)
@@ -212,10 +216,9 @@ func TestEventDeliveryReadsOriginalPermission(t *testing.T) {
 
 func TestEventDeliveryRefusalReleasesOnlyItsOwnIntervals(t *testing.T) {
 	ctx := testContext(t)
-	fixture := newEventDeliveryFixture(t)
+	fixture := newEventDeliveryFixture[string](t, framehost.Limits{})
 	sender, receiver := fixture.acquire(t), fixture.acquire(t)
-	route, err := fixture.host.NewEventRoute(ctx, sender, receiver, fixture.source, fixture.receiver)
-	testcheck.NoError(t, err)
+	route := fixture.route(t, sender, receiver)
 	sourceWork, receiverWork := occupyUseWork(t, sender), occupyUseWork(t, receiver)
 	if len(sourceWork) == 0 || len(receiverWork) == 0 {
 		t.Fatal("Use admitted no original work intervals")
@@ -263,17 +266,16 @@ func TestEventDeliveryReadsOriginalParticipantCancellation(t *testing.T) {
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			ctx := testContext(t)
-			fixture := newEventDeliveryFixture(t)
+			fixture := newEventDeliveryFixture[string](t, framehost.Limits{})
 			sender, receiver := fixture.acquire(t), fixture.acquire(t)
-			route, err := fixture.host.NewEventRoute(ctx, sender, receiver, fixture.source, fixture.receiver)
-			testcheck.NoError(t, err)
+			route := fixture.route(t, sender, receiver)
 			cause := errors.New("original participant stopped")
 			var callbackFailure error
 			if scenario.failure {
 				callbackFailure = errors.New("original callback failure")
 			}
 			var calls int
-			err = framehost.DeliverEvent(ctx, fixture.host, route, fixture.event, "payload", func(context.Context, string) error {
+			err := framehost.DeliverEvent(ctx, fixture.host, route, fixture.event, "payload", func(context.Context, string) error {
 				calls++
 				participant := receiver
 				if scenario.sourceEnds {
@@ -292,10 +294,9 @@ func TestEventDeliveryReadsOriginalParticipantCancellation(t *testing.T) {
 func TestInterruptedEventDeliveryReleasesItsOriginalIntervals(t *testing.T) {
 	cause := errors.New("original event callback interrupted")
 	ctx := testContext(t)
-	fixture := newEventDeliveryFixture(t)
+	fixture := newEventDeliveryFixture[string](t, framehost.Limits{})
 	sender, receiver := fixture.acquire(t), fixture.acquire(t)
-	route, err := fixture.host.NewEventRoute(ctx, sender, receiver, fixture.source, fixture.receiver)
-	testcheck.NoError(t, err)
+	route := fixture.route(t, sender, receiver)
 	completed := make(chan any, 1)
 	go func() {
 		defer func() { completed <- recover() }()

@@ -5,59 +5,44 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 func TestEventRouteHandleCopiesRetainOnlyTheirOriginalAuthority(t *testing.T) {
 	ctx := testContext(t)
-	host := testHost(t, framehost.Config{Limits: framehost.Limits{MaxEventRoutes: 1}})
-	event, err := framehost.NewEvent[string]("test.event-handle", "1")
-	testcheck.NoError(t, err)
-	testcheck.NoError(t, host.Register(event))
-	plugin := installNative(t, host, "event", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "source", Contract: event.Ref()}, {Name: "receiver", Contract: event.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-		return []framehost.ExportValue{{Name: "source", Contract: event.Ref()}, {Name: "receiver", Contract: event.Ref()}}, nil
-	}})
-	sender := source("event", plugin, "main", "source", event.Ref())
-	receiver := source("event", plugin, "main", "receiver", event.Ref())
-	binding, err := host.Activate(ctx, sender, receiver)
-	testcheck.NoError(t, err)
-	owner, scope := ownerAndScope(t, host)
-	use, err := host.Acquire(ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope})
-	testcheck.NoError(t, err)
-	route, err := host.NewEventRoute(ctx, use, use, sender, receiver)
-	testcheck.NoError(t, err)
+	f := newEventDeliveryFixture[string](t, framehost.Limits{MaxEventRoutes: 1})
+	use := f.acquire(t)
+	route := f.route(t, use, use)
 	original := route
 	route = framehost.EventRoute{}
-	if err := host.ValidateEventRoute(ctx, route); !errors.Is(err, frame.ErrInvalid) {
+	if err := f.host.ValidateEventRoute(ctx, route); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("zero handle retained authority: %v", err)
 	}
-	if original.ID() == "" || original.Source() != sender || original.Receiver() != receiver {
+	if original.ID() == "" || original.Source() != f.source || original.Receiver() != f.receiver {
 		t.Fatal("copy lost its original identity")
 	}
-	if err := host.ValidateEventRoute(ctx, original); err != nil {
+	if err := f.host.ValidateEventRoute(ctx, original); err != nil {
 		t.Fatalf("copy lost its original authority: %v", err)
 	}
 	var delivered string
-	if err := framehost.DeliverEvent(ctx, host, original, event, "payload", func(_ context.Context, value string) error {
+	if err := framehost.DeliverEvent(ctx, f.host, original, f.event, "payload", func(_ context.Context, value string) error {
 		delivered = value
 		return nil
 	}); err != nil || delivered != "payload" {
 		t.Fatalf("copy could not deliver: %q, %v", delivered, err)
 	}
-	if _, err := host.NewEventRoute(ctx, use, use, sender, receiver); !errors.Is(err, frame.ErrCapacity) {
+	if _, err := f.host.NewEventRoute(ctx, use, use, f.source, f.receiver); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("copy created a second capacity owner: %v", err)
 	}
 	if result, err := use.Close(ctx); err != nil || !result.Released {
 		t.Fatalf("original Use did not release: %+v, %v", result, err)
 	}
-	if err := host.ValidateEventRoute(ctx, original); !errors.Is(err, frame.ErrClosed) {
+	if err := f.host.ValidateEventRoute(ctx, original); !errors.Is(err, frame.ErrClosed) {
 		t.Fatalf("copy outlived its original Use: %v", err)
 	}
-	next, err := host.Acquire(ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope})
-	testcheck.NoError(t, err)
-	if _, err := host.NewEventRoute(ctx, next, next, sender, receiver); err != nil {
+	next := f.acquire(t)
+	if _, err := f.host.NewEventRoute(ctx, next, next, f.source, f.receiver); err != nil {
 		t.Fatalf("overwritten handle retained Host capacity: %v", err)
 	}
 	if result, err := next.Close(ctx); err != nil || !result.Released {

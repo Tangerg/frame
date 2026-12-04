@@ -1,6 +1,6 @@
 # Contracts, owners and operation results
 
-[Architecture review, decisions and work queue](architecture-governance.md)
+[Source dependency graph](architecture-imports.md)
 
 A service defines behavior. A point describes a collection of contributions to which a host may apply a policy. Multiple hosts can share the same service identity while collecting, decorating or selecting its implementations differently. A unit can consume imports without exporting a service. Go native implementations run as part of the host build. Portable process implementations must agree on the same published descriptors and wire profile.
 
@@ -652,34 +652,21 @@ command or release a durable attempt.
 
 See the [MCP guide](../sdk/go/mcp/README.md) for protocol-specific requirements.
 
-## Migrating source imports
+## Upgrading a Host and its SDKs
 
-| Previous import | Current owner |
-| --- | --- |
-| Root Host, Setup, Unit, declaration, selection, binding and admission APIs | `github.com/Tangerg/frame/sdk/go/host`; construct with `host.New(ctx, host.Config{})` and `host.Limits` |
-| Pointer Lifetime, Host and Admission values | `frame.Lifetime`, `host.Host` and `host.Admission` value handles; check `Valid()` for an issued owner |
-| Host-specific stale, unavailable, in-use, ambiguity, cycle, recovery, fenced and resync errors | `host.ErrStaleBinding`, `ErrUnavailable`, `ErrInUse`, `ErrAmbiguous`, `ErrDependencyCycle`, `ErrRecoveryRequired`, `ErrFenced`, `ErrResyncRequired` |
-| `frame/integrity`, `frame/jsonvalue` | `frame/sdk/go/value`: `Digest`, `Hash`, `ParseJSON`, `EncodeJSON` and `JSON.Bytes()` |
-| `frame/control`, `frame/control/host` | `frame/sdk/go/browser` for both control DTOs and the host bridge |
-| `frame/runner` | `frame/sdk/go/managed` for supervisor construction and original exit observations |
-| `frame/portable/contractgen` | `frame/sdk/go/contractgen` |
-| `frame/portable` method, capability and invocation APIs | `frame/sdk/go` (package `frame`) |
-| `frame/portable` schema, codec projection and value-budget APIs | `frame/sdk/go/value` |
-| `portable.RuntimeProfile`, `portable.CurrentRuntimeProfile` | `frame.PortableProfile`, `frame.CurrentPortableProfile` |
-| `portable.Limits`, `portable.ProfileLimits` | `value.PortableProfileLimits`, `value.PortableLimits` for value budgets; Frame owns `MaxCapabilityMethods`, `MaxNameBytes`, `MaxCommandIDCharacters` |
-| `portable.Protocol`, `portable.ValidToken` | `frame.CapabilityProtocol`, `frame.ValidName` |
-| `process.Service`, `Handler`, `StreamingService`, `Emit`, `Implement`, `Implementation`, `ErrOutcomeUnknown` | `frame/sdk/go` (package `frame`) |
-| `process.Member`, `process.NewMember` | `frame.TypedMethod`, `frame.NewTypedMethod` |
-| `frame/protocol/process` | Go reads `sdk/go/process/wire.json` and projects it together with the Go message shapes and protocol identity for Node and Python |
-| `@frame/browser`, `@frame/node`, `@frame/react` | `@frame/sdk/browser`, `@frame/sdk/node`, `@frame/sdk/react` from one tarball |
-| SDK `acquire(owner, label, create)` and `AcquiredResource` wrappers | `owner.acquire(label, create, release)`; creators return resources directly |
-| SDK `withResource(owner, label, create, work)` | `owner.withResource(label, create, release, work)` |
-| Calling-owner invocation, origin, target and identity conflict | Pure `frame/sdk/go/call`; protocol projections and execution adapters share its values and validation |
-| Business refusal and identity-conflict code | Pure `frame/sdk/go/call` values; the application protocol that decodes the original reply alone proves its transport outcome |
-| `frame/cancellation` | Removed. `frame.ContextError` preserves the standard cancellation category and original owner cause across adapters |
+Import Go framework packages from `github.com/Tangerg/frame/sdk/go`. Native
+hosts use `host.New`, process plugins use `process.ServeStdio`, and managed
+hosts obtain original process exit evidence from `managed.Supervisor.Observe`.
+Browser hosts open their session with `connectRealm` from `@frame/sdk/browser`.
 
-Here `frame/` stands for `github.com/Tangerg/frame/`. Native contract names
-and versions and SQLite record encodings survive the Go package moves.
 The process and browser wire profiles include reflected Go package paths.
-Drain existing sessions and acknowledge outstanding proofs before upgrading
-the Host and its Go, TypeScript and Python peers to the matching profiles.
+When a profile changes, drain existing sessions and have the original Host
+acknowledge outstanding exit proofs. Regenerate protocol clients, deploy the
+matching Host, Runner and SDKs together, and open fresh sessions. Rebuild and
+approve plugin archives whose manifest or bundled code changed.
+
+The Go package moves preserve native contract names, versions and the SQLite
+record encoding. If the stored schema also changes, stop its writers, take a
+consistent backup and follow the recovery procedure for that schema. The
+`frame-migrate` command handles the documented execution protection layouts.
+[SQLite recovery and migration instructions](../sdk/go/sqlite/README.md#reopen-and-replace-a-state-directory)

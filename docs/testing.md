@@ -58,11 +58,27 @@ against released artifacts.
 | Independent ESM/type entry points and resource ownership | One SDK tarball tested with a minimal install and with Node/React dependencies | `npm run check` |
 | Installed Python wheel, shared schema corpus and actual Go/Python query, command and reverse imports | Independent Python environment and original subprocess exit owner | `make test-python` |
 | Authenticated remote session, stale handles and original handler exit | One real mTLS connection carrying both wire directions | `go test -race ./sdk/go/remote` |
-| Browser author development, isolated builds and original Realm retirement | Actual `framedev` command, public Runtime and Go Bridge | `make test-dev` |
-| Native project creation and original author cleanup | A public Go module artifact and the project created by its installed `frame new` | `python3 scripts/go-consumer.py` |
+| Browser author development, isolated builds and original Realm retirement | Independent author project using the installed browser SDK, `framedev` and the Go Bridge | `make test-dev` |
+| Native project creation, installation and invocation of its word counter | A public Go module artifact and the project created by its installed `frame new` | `python3 scripts/go-consumer.py` |
 
 After building the SDK, run `go test -tags frame_interop -count=1 ./sdk/go/managed`.
 The Node relay streams a Go import back through the original Go export call and
 forwards a command with its unchanged business identity. A separate
 request propagates cancellation across both directions, then probes the still-live session
 and checks exactly one durable execution with its original exit handoff settled.
+
+## Benchmarks
+
+Run before and after a change with the same toolchains, workload and hardware.
+Record the revision, platform and concurrency with each comparison. Build the
+Node SDK before measuring stdio. The Python command measures an installed wheel.
+
+```sh
+export GOWORK=off GOMAXPROCS=4
+go test -p=1 -run '^$' -bench . -benchmem -benchtime=250ms -count=7 ./sdk/go/host ./sdk/go/remote
+go test -p=1 -run '^$' -bench 'Benchmark(ArchiveAdmission|SQLiteAuthority|PublicationArtifact)$' -benchmem -benchtime=250ms -count=7 ./sdk/go/distribution ./sdk/go/sqlite ./examples/document
+go test -run '^$' -bench '^BenchmarkManagedProcessRetirement$' -benchmem -benchtime=1x -count=7 ./sdk/go/managed
+npm run build
+go test -tags frame_interop -run '^$' -bench '^BenchmarkNode' -benchmem -benchtime=250ms -count=7 ./sdk/go/managed
+python3 scripts/check-python-sdk.py --benchmark
+```

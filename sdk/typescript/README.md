@@ -19,26 +19,18 @@ input declaration.
 
 ## Installation and entry points
 
-Use the Realm's acquisition queue for product-selected components and Frame's
-identity predicates at portable API boundaries. [v0.8.0 upgrade guide](https://github.com/Tangerg/frame/blob/v0.8.0/docs/releases/v0.8.0.md)
-
-Node hosts can import `digestJSON`, `compareTokens`, and `exactFields` from
-`@frame/sdk/node` for their own contract extensions. [v0.8.1 release notes](https://github.com/Tangerg/frame/blob/v0.8.1/docs/releases/v0.8.1.md)
-
 Download `frame-sdk-0.8.1.tgz`, verify its digest against `SHA256SUMS` and
-install the archive. [v0.8.1 downloads](https://github.com/Tangerg/frame/releases/tag/v0.8.1)
+install the archive. [v0.8.1 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.8.1)
 
 ```sh
 npm install ./frame-sdk-0.8.1.tgz
 ```
 
-The SDK is distributed through GitHub release assets.
-
 | Import | Use |
 | --- | --- |
 | `@frame/sdk` | Declare native contracts and units, acquire resources and manage lifetimes. |
 | `@frame/sdk/browser` | Execute approved plans inside a browser Realm. [Browser guide](src/browser/README.md) |
-| `@frame/sdk/node` | Implement a portable unit speaking Frame over stdio. [Node guide](src/node/README.md) |
+| `@frame/sdk/node` | Serve a portable unit over stdio. Hosts can use `digestJSON`, `compareTokens` and `exactFields` for contract extensions. [Node guide](src/node/README.md) |
 | `@frame/sdk/react` | Bind an approved React component to an owned mount. [React guide](src/react/README.md) |
 | `@frame/sdk/json` | Parse, clone and serialize exact JSON values. |
 | `@frame/sdk/lifetime` | Use lifetime and release primitives directly. |

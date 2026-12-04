@@ -28,11 +28,11 @@ without opening application state.
 
 To release, verify the public commands, SDK tarball and Python wheel, then choose
 a new coordinated version in the SDK manifest. Regenerate projections and update
-the npm lockfile. Publish an annotated Go tag and a GitHub Release containing the
-SDK tarball, Python wheel, design proposal and SHA-256 checksums. The maintainer
-controls names, credentials, license and publisher policy. Protocol versions and
-domain contract identities are independent of package versions. Publishing is a
-separate, explicit operation; the new consumer workflow only reads artifacts.
+the npm lockfile. Publish an annotated Go tag. Its GitHub Release carries the
+upgrade notes, SDK tarball, Python wheel, design proposal and SHA-256 checksums.
+The maintainer controls names, credentials, license and publisher policy.
+Protocol versions and domain contract identities are independent of package
+versions. The published-consumer workflow reads the release artifacts.
 
 The tarball check asks npm to resolve the artifact in a fresh consumer project.
 Both the minimal browser install and the full Node/React install use that
@@ -110,8 +110,8 @@ for build dependencies, and loopback TCP for the original Browser Bridge.
 `go test -race ./sdk/go/remote` uses real loopback TLS with test certificates. It covers
 both directions of the original process wire, authenticated target admission,
 stale handles, cancellation, bounded messages and original handler joining.
-See [the adoption map](docs/authoring-adoption.md) for the public entry and
-semantic owner of each report work package.
+The [conformance matrix](docs/testing.md#conformance-matrix) lists the public
+entry and verification command for each integration.
 
 Application-specific process protocols are qualified in their owning application.
 Flame owns its MCP business protocol and its adapter over `process.Protocol`.

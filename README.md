@@ -63,9 +63,6 @@ conversion, resource cleanup and failed setup.
 
 ## Install v0.8.1
 
-Node hosts can import Frame's canonical JSON digest, UTF-8 token ordering and
-exact field checks from the published SDK. [Release notes](https://github.com/Tangerg/frame/blob/v0.8.1/docs/releases/v0.8.1.md)
-
 Install the Go module in an application:
 
 ```sh
@@ -79,8 +76,8 @@ go install github.com/Tangerg/frame/cmd/frame@v0.8.1
 go install github.com/Tangerg/frame/cmd/frame-runner@v0.8.1
 ```
 
-Download the SDK archives and `SHA256SUMS`. Verify the archives against those
-checksums before installing them in your project. [v0.8.1 downloads](https://github.com/Tangerg/frame/releases/tag/v0.8.1)
+Download the SDK archives and `SHA256SUMS` from the release. Verify the archives
+against those checksums before installing them in your project. [v0.8.1 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.8.1)
 
 ```sh
 npm install ./frame-sdk-0.8.1.tgz
@@ -89,7 +86,7 @@ python3 -m pip install ./tangerg_frame-0.8.1-py3-none-any.whl
 
 The tarball includes native, Node, browser and React entries. The wheel requires
 Python 3.12 or later and supports unary and streaming calls in both directions
-over local stdio on POSIX. [TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.8.1/sdk/README.md) · [Python SDK guide](https://github.com/Tangerg/frame/blob/v0.8.1/python/frame/README.md) · [Changelog](https://github.com/Tangerg/frame/blob/v0.8.1/CHANGELOG.md)
+over local stdio on POSIX. [TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.8.1/sdk/README.md) · [Python SDK guide](https://github.com/Tangerg/frame/blob/v0.8.1/python/frame/README.md)
 
 ## Repository
 
@@ -109,4 +106,4 @@ over local stdio on POSIX. [TypeScript SDK guide](https://github.com/Tangerg/fra
 | Authenticated remote sessions | `sdk/go/remote/` owns TLS credentials and authentication; `process.Connect` owns the transferred channel and wire conversation |
 | Executables | [Framework commands](cmd) provide project tooling, child supervision and the development loop. [Installable example commands](examples/cmd) are `authorhost`, `buildcheck`, `document` and `remote-inspector`. |
 
-[Architecture and migration](docs/architecture.md) · [Authoring adoption and verification](docs/authoring-adoption.md) · [Original design proposal (PDF)](docs/Frame-Framework-Proposal-ZH.pdf) · [Original proposal source](docs/Frame-Framework-Proposal-ZH.md) · [Development and verification](DEVELOPMENT.md) · [Code rules](AGENTS.md)
+[Architecture](docs/architecture.md) · [Host and SDK upgrades](docs/architecture.md#upgrading-a-host-and-its-sdks) · [Original design proposal (PDF)](docs/Frame-Framework-Proposal-ZH.pdf) · [Original proposal source](docs/Frame-Framework-Proposal-ZH.md) · [Development and verification](DEVELOPMENT.md) · [Code rules](AGENTS.md)

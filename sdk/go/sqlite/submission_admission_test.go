@@ -124,9 +124,7 @@ func TestOnlyTheMatchedRequestCanSettleOrSynchronize(t *testing.T) {
 			}
 			return err
 		})
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("canceled unauthenticated request: %v", err)
-		}
+		testcheck.ErrorIs(t, err, context.Canceled, "canceled unauthenticated request")
 	}
 	checkedReplay()
 	applied := false

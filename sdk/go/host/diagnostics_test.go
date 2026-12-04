@@ -223,9 +223,7 @@ func TestRetainedDependenciesIdentifyTheirOriginalOwners(t *testing.T) {
 	if err != nil || !slices.Equal(fresh, expected[1:]) {
 		t.Fatalf("diagnostics did not read current original records behind recovery: %+v, %v", fresh, err)
 	}
-	if err := admission.CheckUnused(t.Context(), "original"); !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("destructive commands observed a different retention source: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.CheckUnused(t.Context(), "original"), framehost.ErrInUse, "destructive commands observed a different retention source")
 	if documents.reads != 3 || tasks.reads != 3 {
 		t.Fatalf("retention reads were cached or duplicated: documents=%d tasks=%d", documents.reads, tasks.reads)
 	}
@@ -280,9 +278,7 @@ func TestScopeObservationDoesNotReopenAFencedGenerationDuringRecovery(t *testing
 	if !exists || observed.Generation != original.Generation || !observed.Fenced {
 		t.Fatalf("recovery hid the original local fence: %+v", observed)
 	}
-	if err := admission.ValidateScope(grant); !errors.Is(err, framehost.ErrFenced) {
-		t.Fatalf("fenced grant remained usable: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.ValidateScope(grant), framehost.ErrFenced, "fenced grant remained usable")
 	close(release)
 	released = true
 	testcheck.NoError(t, <-maintenance)
@@ -301,9 +297,7 @@ func TestScopeObservationDoesNotReopenAFencedGenerationDuringRecovery(t *testing
 		t.Fatalf("explicit reopening did not create a new generation: %+v", current)
 	}
 	testcheck.NoError(t, admission.ValidateScope(renewed))
-	if err := admission.ValidateScope(grant); !errors.Is(err, framehost.ErrFenced) {
-		t.Fatalf("new scope generation revived an old grant: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.ValidateScope(grant), framehost.ErrFenced, "new scope generation revived an old grant")
 }
 
 func TestInstallationRestorationPreservesScopeRevocation(t *testing.T) {
@@ -342,15 +336,11 @@ func TestInstallationRestorationPreservesScopeRevocation(t *testing.T) {
 			}
 			store.setRecords(records...)
 			testcheck.NoError(t, host.Restore(ctx, []*framehost.Plugin{plugin}))
-			if err := host.Admission().ValidateScope(grant); !errors.Is(err, framehost.ErrFenced) {
-				t.Fatalf("restoration changed original revocation: %v", err)
-			}
+			testcheck.ErrorIs(t, host.Admission().ValidateScope(grant), framehost.ErrFenced, "restoration changed original revocation")
 			if _, err := host.Close(ctx); err != nil {
 				t.Fatal(err)
 			}
-			if err := host.Restore(ctx, []*framehost.Plugin{plugin}); !errors.Is(err, frame.ErrClosed) {
-				t.Fatalf("closed host accepted restoration: %v", err)
-			}
+			testcheck.ErrorIs(t, host.Restore(ctx, []*framehost.Plugin{plugin}), frame.ErrClosed, "closed host accepted restoration")
 		})
 	}
 }

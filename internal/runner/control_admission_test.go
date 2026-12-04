@@ -29,9 +29,7 @@ func TestInvalidExitReceiptIsRejectedBeforeConnecting(t *testing.T) {
 			{"daemon", daemon.AcknowledgeExit},
 		} {
 			t.Run(boundary.name+"/"+string(state), func(t *testing.T) {
-				if err := boundary.acknowledge(t.Context(), receipt); !errors.Is(err, frame.ErrInvalid) {
-					t.Fatalf("invalid receipt reached an external control effect: %v", err)
-				}
+				testcheck.ErrorIs(t, boundary.acknowledge(t.Context(), receipt), frame.ErrInvalid, "invalid receipt reached an external control effect")
 			})
 		}
 	}
@@ -106,9 +104,7 @@ func TestInvalidAttemptControlsAreRejectedBeforeConnecting(t *testing.T) {
 			}},
 		} {
 			t.Run(endpoint.name+"/"+operation.name, func(t *testing.T) {
-				if err := operation.call(t.Context()); !errors.Is(err, frame.ErrInvalid) {
-					t.Fatalf("invalid attempt control reached an external effect: %v", err)
-				}
+				testcheck.ErrorIs(t, operation.call(t.Context()), frame.ErrInvalid, "invalid attempt control reached an external effect")
 			})
 		}
 	}

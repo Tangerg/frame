@@ -27,9 +27,7 @@ func TestWithdrawalPreservesAnOccupiedRetirementName(t *testing.T) {
 		}
 		return err
 	})
-	if !errors.Is(err, fs.ErrExist) {
-		t.Fatalf("occupied retirement destination: %v", err)
-	}
+	testcheck.ErrorIs(t, err, fs.ErrExist, "occupied retirement destination")
 	current, err := store.root.Lstat(name)
 	if err != nil || !os.SameFile(original, current) {
 		t.Fatalf("retirement destination was replaced: %v", err)

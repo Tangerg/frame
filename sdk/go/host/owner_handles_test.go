@@ -26,9 +26,7 @@ func TestAdmissionCopiesFenceTheOriginalScopeAuthority(t *testing.T) {
 		t.Fatalf("copy issued another authority: %v", err)
 	}
 	original.FenceScope("original")
-	if err := copied.ValidateScope(grant); !errors.Is(err, framehost.ErrFenced) {
-		t.Fatalf("copy bypassed original fence: %v", err)
-	}
+	testcheck.ErrorIs(t, copied.ValidateScope(grant), framehost.ErrFenced, "copy bypassed original fence")
 	copied = framehost.Admission{}
 	if copied.Valid() || !original.Valid() {
 		t.Fatal("handle replacement changed the original authority")

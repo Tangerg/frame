@@ -170,14 +170,10 @@ func TestToolCannotWeakenApprovedContract(t *testing.T) {
 	required := make(toolRequirements)
 	testcheck.NoError(t, required.admit("service", method, StructuredResult))
 	tool := sdk.Tool{Name: "read", InputSchema: json.RawMessage(inputSchema), OutputSchema: json.RawMessage(outputSchema)}
-	if err := required[method.Name()].bind(&tool); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Fatalf("missing read-only hint: %v", err)
-	}
+	testcheck.ErrorIs(t, required[method.Name()].bind(&tool), frame.ErrContractMismatch, "missing read-only hint")
 	tool.Annotations = &sdk.ToolAnnotations{ReadOnlyHint: true}
 	tool.OutputSchema = nil
-	if err := required[method.Name()].bind(&tool); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Fatalf("downgraded structured output: %v", err)
-	}
+	testcheck.ErrorIs(t, required[method.Name()].bind(&tool), frame.ErrContractMismatch, "downgraded structured output")
 	fullResult := make(toolRequirements)
 	testcheck.NoError(t, fullResult.admit("service", method, EnvelopeResult))
 	if err := fullResult[method.Name()].bind(&tool); err != nil {

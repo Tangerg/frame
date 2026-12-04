@@ -226,9 +226,7 @@ func TestCanceledBlockedWriteReleasesStream(t *testing.T) {
 	cancel()
 	select {
 	case err := <-done:
-		if !errors.Is(err, io.ErrClosedPipe) {
-			t.Fatalf("blocked write: %v", err)
-		}
+		testcheck.ErrorIs(t, err, io.ErrClosedPipe, "blocked write")
 	case <-time.After(time.Second):
 		t.Fatal("canceled write remains blocked")
 	}
@@ -272,9 +270,7 @@ func TestCancelQueuedWriteKeepsActiveSenderAndReader(t *testing.T) {
 	cancel()
 	select {
 	case err := <-second:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("queued write: %v", err)
-		}
+		testcheck.ErrorIs(t, err, context.Canceled, "queued write")
 	case <-time.After(time.Second):
 		t.Fatal("queued cancellation waited for the active writer")
 	}

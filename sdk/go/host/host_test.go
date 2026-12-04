@@ -336,9 +336,7 @@ func TestReleaseDeclarationsAreImmutableAcrossInstallationTransitions(t *testing
 		updateErr,
 		h.Replace(t.Context(), before.ID, changed, nil),
 	} {
-		if !errors.Is(actual, frame.ErrContractMismatch) {
-			t.Fatalf("conflicting release: %v", actual)
-		}
+		testcheck.ErrorIs(t, actual, frame.ErrContractMismatch, "conflicting release")
 	}
 	if _, err := h.Install(t.Context(), framehost.InstallationConfig{ID: "second", Plugin: changed}); !errors.Is(err, frame.ErrContractMismatch) {
 		t.Fatalf("same release declared by another installation: %v", err)

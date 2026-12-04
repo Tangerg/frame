@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/internal/runner"
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/process"
@@ -75,9 +76,7 @@ func TestReconcileRefusesChildProofBeforeOriginalProtocolCleanup(t *testing.T) {
 	if _, err := e.runner.CloseAttempt(e.ctx, ref); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.driver.Reconcile(e.ctx, ref.AttemptID); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("early reconciliation: %v", err)
-	}
+	testcheck.ErrorIs(t, e.driver.Reconcile(e.ctx, ref.AttemptID), frame.ErrInvalid, "early reconciliation")
 	attempts, err := e.store.Attempts(e.ctx)
 	if err != nil || attempts[0].ExitProven() || attempts[0].Proof != nil {
 		t.Fatalf("early reconciliation advanced exit handoff: %+v %v", attempts, err)
@@ -119,9 +118,7 @@ func TestCloseDeadlineAndReconcileCannotReplaceRunningProtocolCleanup(t *testing
 	if _, err := e.runner.CloseAttempt(e.ctx, ref); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.driver.Reconcile(e.ctx, ref.AttemptID); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("running cleanup accepted child-only proof: %v", err)
-	}
+	testcheck.ErrorIs(t, e.driver.Reconcile(e.ctx, ref.AttemptID), frame.ErrInvalid, "running cleanup accepted child-only proof")
 	result := <-closed
 	if result.outcome.Released || len(result.outcome.Pending) == 0 || !errors.Is(result.err, context.DeadlineExceeded) {
 		t.Fatalf("unfinished cleanup lost its owner: %+v %v", result.outcome, result.err)

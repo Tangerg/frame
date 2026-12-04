@@ -44,9 +44,7 @@ func TestArchiveTransformUsesExactContractAndFreshGuest(t *testing.T) {
 		_, err := service.Invoke(ctx, invocation)
 		return err
 	})
-	if !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("oversize input entered schema validation: %v", err)
-	}
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversize input entered schema validation")
 	if _, err := use.Close(fixture.ctx); err != nil {
 		t.Fatal(err)
 	}

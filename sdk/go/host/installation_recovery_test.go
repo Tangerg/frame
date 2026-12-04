@@ -43,9 +43,7 @@ func TestRestorationCannotRollBackCommittedConfiguration(t *testing.T) {
 	if len(previous) != 1 || !bytes.Equal(previous[0].Configuration, []byte("original")) {
 		t.Fatalf("previous read did not retain the superseded configuration: %+v", previous)
 	}
-	if err := store.ConfirmRestoredInstallations(t.Context()); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("confirmation outside the original restoration: %v", err)
-	}
+	testcheck.ErrorIs(t, store.ConfirmRestoredInstallations(t.Context()), frame.ErrInvalid, "confirmation outside the original restoration")
 	testcheck.NoError(t, host.Restore(t.Context(), []*framehost.Plugin{plugin}))
 	if _, err := host.ActivateUnit(t.Context(), "", installed.Unit("main")); err != nil {
 		t.Fatal(err)
@@ -147,9 +145,7 @@ func TestHostCloseJoinsOriginalRestorationRead(t *testing.T) {
 			t.Fatal("Host close did not cancel the original restoration read")
 		}
 		resumeRead()
-		if err := <-restored; !errors.Is(err, frame.ErrClosed) {
-			t.Fatalf("restoration projected after Host close: %v", err)
-		}
+		testcheck.ErrorIs(t, <-restored, frame.ErrClosed, "restoration projected after Host close")
 		if current, _ := host.Installation("worker"); len(current.Configuration) != 0 {
 			t.Fatalf("closed Host accepted a late authority read: %+v", current)
 		}
@@ -253,9 +249,7 @@ func TestRestorationConfirmsItsProjectionToTheAuthority(t *testing.T) {
 		return nil
 	}
 	testcheck.NoError(t, host.Restore(t.Context(), []*framehost.Plugin{plugin}))
-	if err := host.Admission().CheckMaintenance(confirmation); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("confirmation kept its maintenance admission: %v", err)
-	}
+	testcheck.ErrorIs(t, host.Admission().CheckMaintenance(confirmation), frame.ErrInvalid, "confirmation kept its maintenance admission")
 	if store.confirmed != 1 {
 		t.Fatalf("restoration confirmed its projection %d times", store.confirmed)
 	}
@@ -276,12 +270,10 @@ func TestInterruptedRestorationReadFencesOriginalAdmission(t *testing.T) {
 	if recovered := <-done; recovered != failure {
 		t.Fatalf("original read interruption changed: %v", recovered)
 	}
-	if err := host.Admission().Admit(t.Context(), func(context.Context) error {
+	testcheck.ErrorIs(t, host.Admission().Admit(t.Context(), func(context.Context) error {
 		t.Error("interrupted restoration left normal admission open")
 		return nil
-	}); !errors.Is(err, framehost.ErrRecoveryRequired) {
-		t.Fatalf("original admission was not fenced: %v", err)
-	}
+	}), framehost.ErrRecoveryRequired, "original admission was not fenced")
 	if outcome, err := host.Close(t.Context()); !outcome.Released || outcome.ActiveWork != 0 || err != nil {
 		t.Fatalf("interrupted original read stranded Host work: %+v %v", outcome, err)
 	}
@@ -323,9 +315,7 @@ func TestRestorationRequiresOriginalExecutionExitProof(t *testing.T) {
 
 func TestVolatileHostHasNoInstallationRestorationAuthority(t *testing.T) {
 	host := testHost(t, framehost.Config{})
-	if err := host.Restore(t.Context(), nil); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("volatile Host accepted installation restoration: %v", err)
-	}
+	testcheck.ErrorIs(t, host.Restore(t.Context(), nil), frame.ErrInvalid, "volatile Host accepted installation restoration")
 }
 
 type restorationStore struct {

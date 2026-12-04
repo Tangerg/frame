@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -16,9 +17,7 @@ func TestEventRouteHandleCopiesRetainOnlyTheirOriginalAuthority(t *testing.T) {
 	route := f.route(t, use, use)
 	original := route
 	route = framehost.EventRoute{}
-	if err := f.host.ValidateEventRoute(ctx, route); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("zero handle retained authority: %v", err)
-	}
+	testcheck.ErrorIs(t, f.host.ValidateEventRoute(ctx, route), frame.ErrInvalid, "zero handle retained authority")
 	if original.ID() == "" || original.Source() != f.source || original.Receiver() != f.receiver {
 		t.Fatal("copy lost its original identity")
 	}
@@ -38,9 +37,7 @@ func TestEventRouteHandleCopiesRetainOnlyTheirOriginalAuthority(t *testing.T) {
 	if result, err := use.Close(ctx); err != nil || !result.Released {
 		t.Fatalf("original Use did not release: %+v, %v", result, err)
 	}
-	if err := f.host.ValidateEventRoute(ctx, original); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("copy outlived its original Use: %v", err)
-	}
+	testcheck.ErrorIs(t, f.host.ValidateEventRoute(ctx, original), frame.ErrClosed, "copy outlived its original Use")
 	next := f.acquire(t)
 	if _, err := f.host.NewEventRoute(ctx, next, next, f.source, f.receiver); err != nil {
 		t.Fatalf("overwritten handle retained Host capacity: %v", err)

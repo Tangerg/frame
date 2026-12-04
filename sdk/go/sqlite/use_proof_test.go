@@ -95,7 +95,5 @@ func TestUseReleasePersistsOriginalCloseWithoutDiagnostics(t *testing.T) {
 	if err := store.SettleUse(t.Context(), record.Approval, *record.Proof.Host); err != nil {
 		t.Fatalf("original release did not replay: %v", err)
 	}
-	if err := store.SettleUse(t.Context(), record.Approval, frame.ReleaseProof{CloseID: outcome.ID + 1}); !errors.Is(err, sqlite.ErrConflict) {
-		t.Fatalf("another Close replaced original release: %v", err)
-	}
+	testcheck.ErrorIs(t, store.SettleUse(t.Context(), record.Approval, frame.ReleaseProof{CloseID: outcome.ID + 1}), sqlite.ErrConflict, "another Close replaced original release")
 }

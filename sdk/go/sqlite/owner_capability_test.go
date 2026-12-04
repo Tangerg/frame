@@ -35,9 +35,7 @@ func TestRebindingAnOwnerHandlePreservesTheRegisteredAuthority(t *testing.T) {
 	testcheck.NoError(t, err)
 	handle := &owner
 	testcheck.NoError(t, admission.RegisterUseOwner(handle.UseOwner()))
-	if err := admission.CheckUnused(t.Context(), dependency.InstallationID); !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("fixture did not retain the original provider: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.CheckUnused(t.Context(), dependency.InstallationID), framehost.ErrInUse, "fixture did not retain the original provider")
 	owner = other
 	if owner.ID() != "unretained" {
 		t.Fatal("caller could not rebind its local capability")
@@ -61,9 +59,7 @@ func TestZeroOwnerRefusesEveryOperation(t *testing.T) {
 	if owner.ID() != "" {
 		t.Fatal("zero owner invented a registered identity")
 	}
-	if err := framehost.NewAdmission().RegisterUseOwner(owner.UseOwner()); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("zero owner entered the retained-use registry: %v", err)
-	}
+	testcheck.ErrorIs(t, framehost.NewAdmission().RegisterUseOwner(owner.UseOwner()), frame.ErrInvalid, "zero owner entered the retained-use registry")
 	id := sqlite.SubmissionID{Store: "store", Owner: "owner", Sequence: 1}
 	request := []byte("original request")
 	mutation := func(context.Context, sqlite.Executor) ([]byte, error) {
@@ -101,9 +97,7 @@ func TestZeroOwnerRefusesEveryOperation(t *testing.T) {
 					t.Errorf("zero owner panicked instead of refusing admission: %v", recovered)
 				}
 			}()
-			if err := operation.call(); !errors.Is(err, frame.ErrInvalid) {
-				t.Fatalf("zero owner was not refused at the boundary: %v", err)
-			}
+			testcheck.ErrorIs(t, operation.call(), frame.ErrInvalid, "zero owner was not refused at the boundary")
 		})
 	}
 }

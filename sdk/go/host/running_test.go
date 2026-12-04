@@ -2,7 +2,6 @@ package host_test
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -117,17 +116,13 @@ func TestRunningStopJoinsOriginalRetirementAfterCanceledWait(t *testing.T) {
 	testcheck.NoError(t, err)
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := running.Stop(canceled); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled stop wait: %v", err)
-	}
+	testcheck.ErrorIs(t, running.Stop(canceled), context.Canceled, "canceled stop wait")
 	select {
 	case <-entered:
 	case <-t.Context().Done():
 		t.Fatal(t.Context().Err())
 	}
-	if err := running.Stop(canceled); !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancellation replaced the original retirement: %v", err)
-	}
+	testcheck.ErrorIs(t, running.Stop(canceled), context.Canceled, "cancellation replaced the original retirement")
 	finished := make(chan error, 2)
 	for range cap(finished) {
 		go func() { finished <- running.Stop(t.Context()) }()

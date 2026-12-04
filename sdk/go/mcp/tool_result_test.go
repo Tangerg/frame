@@ -72,9 +72,7 @@ func TestToolResultRequiresOriginalContentArray(t *testing.T) {
 			service := toolWireService(t, result, EnvelopeResult, `{"type":"object","required":["content"]}`)
 			input, _ := value.ParseJSON([]byte(`{}`))
 			_, err := service.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
-			if !errors.Is(err, frame.ErrOutcomeUnknown) {
-				t.Fatalf("invalid original result became success: %v", err)
-			}
+			testcheck.ErrorIs(t, err, frame.ErrOutcomeUnknown, "invalid original result became success")
 		})
 	}
 }

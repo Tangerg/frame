@@ -88,9 +88,7 @@ func TestStatusJoinsTheOriginalUseAndItsDurableBusinessHolder(t *testing.T) {
 	testcheck.NoError(t, err)
 	replacement := framehost.InstallationConfig{ID: expected.ID, Plugin: plugin, Enabled: true}
 	_, refused := d.host.Update(ctx, expected, replacement)
-	if !errors.Is(refused, framehost.ErrInUse) {
-		t.Fatalf("expected original Use to refuse replacement: %v", refused)
-	}
+	testcheck.ErrorIs(t, refused, framehost.ErrInUse, "expected original Use to refuse replacement")
 	d.operation = observedOperation(expected, nil, refused)
 	status := d.status(ctx)
 	view := status.Diagnostics

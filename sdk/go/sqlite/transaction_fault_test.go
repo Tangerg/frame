@@ -223,9 +223,7 @@ func TestCommitResponseLossSettlesOriginalDurableConclusion(t *testing.T) {
 	if err != nil || settlement.State != framehost.Committed || !settlement.Synchronized || !lost.Load() || disposed.Load() != 1 {
 		t.Fatalf("original commit reconciliation: %+v error=%v lost=%t disposed=%d", settlement, err, lost.Load(), disposed.Load())
 	}
-	if err := admission.Admit(t.Context(), func(ctx context.Context) error { return admission.CheckUnused(ctx, "converter") }); !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("reopened admission missed the original committed dependency: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.Admit(t.Context(), func(ctx context.Context) error { return admission.CheckUnused(ctx, "converter") }), framehost.ErrInUse, "reopened admission missed the original committed dependency")
 	_, err = owner.Commit(t.Context(), id, request, func(context.Context, Executor) ([]byte, error) {
 		mutations++
 		return nil, nil
@@ -310,9 +308,7 @@ func TestInFlightCommitRetainsAdmissionThroughCallerCancellation(t *testing.T) {
 			if value.err != nil || value.settlement.State != framehost.Committed || !value.settlement.Synchronized {
 				t.Fatalf("known commit lost to cancellation: %+v error=%v", value.settlement, value.err)
 			}
-			if err := admission.Admit(t.Context(), func(ctx context.Context) error { return admission.CheckUnused(ctx, "converter") }); !errors.Is(err, framehost.ErrInUse) {
-				t.Fatalf("post-commit change missed the new dependency: %v", err)
-			}
+			testcheck.ErrorIs(t, admission.Admit(t.Context(), func(ctx context.Context) error { return admission.CheckUnused(ctx, "converter") }), framehost.ErrInUse, "post-commit change missed the new dependency")
 		})
 	}
 }
@@ -356,9 +352,7 @@ func TestFailedRollbackJoinsOriginalConnectionDisposal(t *testing.T) {
 	wait, stop := context.WithTimeout(t.Context(), 25*time.Millisecond)
 	err = admission.Admit(wait, func(context.Context) error { t.Error("admission reopened before rollback/disposal"); return nil })
 	stop()
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("rollback wait did not retain admission: %v", err)
-	}
+	testcheck.ErrorIs(t, err, context.DeadlineExceeded, "rollback wait did not retain admission")
 	unblock()
 	value := <-completed
 	if value.settlement.State != framehost.NotCommitted || !value.settlement.Synchronized || !errors.Is(value.err, mutationFailure) || disposed.Load() != 1 {

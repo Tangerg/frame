@@ -191,10 +191,8 @@ func TestTransactionSealsAndJoinsAcceptedReadScopesBeforeCommit(t *testing.T) {
 	if err := observer.QueryRowContext(ctx, `SELECT count(*) FROM facts`).Scan(&visible); err != nil || visible != 1 {
 		t.Fatalf("joined reader lost its original commit: count=%d error=%v", visible, err)
 	}
-	if err := database.RunReadSnapshot(original, func(context.Context) error {
+	testcheck.ErrorIs(t, database.RunReadSnapshot(original, func(context.Context) error {
 		t.Fatal("closed transaction admitted a new read scope")
 		return nil
-	}); !errors.Is(err, sql.ErrTxDone) {
-		t.Fatalf("closed read admission: %v", err)
-	}
+	}), sql.ErrTxDone, "closed read admission")
 }

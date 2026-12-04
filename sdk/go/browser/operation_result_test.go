@@ -133,9 +133,7 @@ func TestDeliveryUncertaintyCannotReplaceBusinessResult(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			operation := &controlOperation{controlRequestIdentity: controlRequestIdentity{Kind: test.kind, Realm: realm}}
 			test.settle(operation)
-			if err := operation.conclude(captureControlFailure(sqlite.ErrIndeterminate)); !errors.Is(err, sqlite.ErrIndeterminate) {
-				t.Fatalf("delivery failure disappeared: %v", err)
-			}
+			testcheck.ErrorIs(t, operation.conclude(captureControlFailure(sqlite.ErrIndeterminate)), sqlite.ErrIndeterminate, "delivery failure disappeared")
 			test.check(t, operation)
 			receipt := operation.receipt()
 			if len(receipt.Failures) != 0 {
@@ -157,9 +155,7 @@ func TestInterruptedOperationCannotBecomeSuccessful(t *testing.T) {
 	for _, kind := range []operationKind{acquireOperation, acquirePlanOperation, publishOperation} {
 		t.Run(string(kind), func(t *testing.T) {
 			operation := &controlOperation{controlRequestIdentity: controlRequestIdentity{Kind: kind, Realm: Realm{ID: "realm", Epoch: "epoch"}}}
-			if err := operation.conclude(nil); !errors.Is(err, sqlite.ErrIndeterminate) {
-				t.Fatalf("unfinished operation appeared successful: %v", err)
-			}
+			testcheck.ErrorIs(t, operation.conclude(nil), sqlite.ErrIndeterminate, "unfinished operation appeared successful")
 			restored, err := operation.receipt().operation("operation", &realmSigner{})
 			testcheck.NoError(t, err)
 			if kind == publishOperation {
@@ -167,9 +163,7 @@ func TestInterruptedOperationCannotBecomeSuccessful(t *testing.T) {
 			} else {
 				_, err = restored.replayGrant(t.Context())
 			}
-			if !errors.Is(err, sqlite.ErrIndeterminate) {
-				t.Fatalf("unfinished operation restored as success: %v", err)
-			}
+			testcheck.ErrorIs(t, err, sqlite.ErrIndeterminate, "unfinished operation restored as success")
 		})
 	}
 }

@@ -21,9 +21,7 @@ func TestReturnedGrantCannotChangeAdmission(t *testing.T) {
 	p := e.start("component")
 	req, grant := e.acquire(p, "original")
 	grant.Objects[0].ObjectID = "changed"
-	if err := e.bridge.ValidateUse(e.ctx, e.credentials.Token, grant); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("changed grant: %v", err)
-	}
+	testcheck.ErrorIs(t, e.bridge.ValidateUse(e.ctx, e.credentials.Token, grant), framehost.ErrStaleBinding, "changed grant")
 	replay, err := e.bridge.Acquire(e.ctx, e.credentials.Token, req)
 	testcheck.NoError(t, err)
 	if err = e.bridge.ValidateUse(e.ctx, e.credentials.Token, replay); err != nil {
@@ -418,9 +416,7 @@ func TestBrowserOwnsCleanupBeforeRecordingCreation(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = e.host.ActivateUnit(e.ctx, cred.Realm.HostRealm(), framehost.UnitRef{InstallationID: "component", Release: e.plugin.Revision(), UnitID: "view"})
-	if !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("full lifetime: %v", err)
-	}
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "full lifetime")
 	records, err := e.store.Attempts(e.ctx)
 	if err != nil || len(records) != 0 {
 		t.Fatalf("creation approved without reserved cleanup: %v, %v", records, err)

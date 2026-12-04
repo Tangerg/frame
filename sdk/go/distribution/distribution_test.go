@@ -358,14 +358,10 @@ func TestReadAndDurableProtectionPreventCollection(t *testing.T) {
 	lease, err := store.Acquire(context.Background(), release.Digest)
 	testcheck.NoError(t, err)
 	retained = false
-	if err := store.Remove(context.Background(), release.Digest); !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("live read removed: %v", err)
-	}
+	testcheck.ErrorIs(t, store.Remove(context.Background(), release.Digest), framehost.ErrInUse, "live read removed")
 	testcheck.NoError(t, lease.Close())
 	retained = true
-	if err := store.Remove(context.Background(), release.Digest); !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("durable protection removed: %v", err)
-	}
+	testcheck.ErrorIs(t, store.Remove(context.Background(), release.Digest), framehost.ErrInUse, "durable protection removed")
 	retained = false
 	testcheck.NoError(t, store.Remove(context.Background(), release.Digest))
 	if _, err := lease.Read(context.Background(), "theme.css"); !errors.Is(err, frame.ErrClosed) {
@@ -385,9 +381,7 @@ func TestCachedByteDriftAndManifestAliasesAreRefused(t *testing.T) {
 	}
 	manifest.Artifacts = []Artifact{{Path: "A/one", Digest: framevalue.Hash(nil)}, {Path: "a/two", Digest: framevalue.Hash(nil)}}
 	manifest.Units[0].Resources = nil
-	if err := manifest.Validate(); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("parent alias: %v", err)
-	}
+	testcheck.ErrorIs(t, manifest.Validate(), frame.ErrInvalid, "parent alias")
 }
 
 func TestManifestDuplicateKeysAreRefused(t *testing.T) {

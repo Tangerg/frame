@@ -193,9 +193,7 @@ func TestPendingStartClaimsRetainTheirOriginalPreparation(t *testing.T) {
 				}()
 				synctest.Wait()
 				cancelFirst()
-				if err := <-first; !errors.Is(err, context.Canceled) {
-					t.Fatalf("first wait did not cancel: %v", err)
-				}
+				testcheck.ErrorIs(t, <-first, context.Canceled, "first wait did not cancel")
 				synctest.Wait()
 				if cleanups.Load() != 0 || preparations.Load() != 1 {
 					t.Fatalf("one canceled claim changed another's preparation: preparations=%d, cleanups=%d", preparations.Load(), cleanups.Load())

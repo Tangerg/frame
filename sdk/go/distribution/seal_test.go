@@ -3,7 +3,6 @@ package distribution
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -92,9 +91,7 @@ func TestCachedArtifactDriftRequiresExplicitPublicationRepair(t *testing.T) {
 	if lease.Valid() {
 		_ = lease.Close()
 	}
-	if !errors.Is(err, ErrIntegrity) {
-		t.Fatalf("writable cached artifact was admitted: %v", err)
-	}
+	testcheck.ErrorIs(t, err, ErrIntegrity, "writable cached artifact was admitted")
 	info, err := os.Stat(path)
 	if err != nil || info.Mode().Perm() != privateFileMode {
 		t.Fatalf("acquire changed the cached artifact: %v", err)

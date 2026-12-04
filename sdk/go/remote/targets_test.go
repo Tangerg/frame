@@ -93,9 +93,7 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 	}
 	local := release.Manifest.Units[0]
 	local.Resources = []string{"local-entry"}
-	if err := driver.ValidateArchiveUnit(first.target.Unit.ReleaseRef, local); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("remote archive accepted a local entry: %v", err)
-	}
+	testcheck.ErrorIs(t, driver.ValidateArchiveUnit(first.target.Unit.ReleaseRef, local), frame.ErrInvalid, "remote archive accepted a local entry")
 	for _, app := range []fixture{first, second} {
 		installed, err := lease.Install(ctx, host, distribution.Installation{ID: app.target.Unit.InstallationID, Enabled: true})
 		if err != nil || installed.Unit(unitID) != app.target.Unit {
@@ -141,9 +139,7 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 	west, err := acquire(second.target)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, driver.SetTargets([]remote.Target{first.target, replacement.target}))
-	if err := driver.SetTargets([]remote.Target{first.target, first.target}); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("duplicate targets advanced configuration: %v", err)
-	}
+	testcheck.ErrorIs(t, driver.SetTargets([]remote.Target{first.target, first.target}), frame.ErrInvalid, "duplicate targets advanced configuration")
 	query(first.target, east, "east")
 	query(second.target, west, "west")
 	if _, err := west.Close(ctx); err != nil {

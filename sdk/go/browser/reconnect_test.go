@@ -59,7 +59,5 @@ func TestReconnectStaleAuthoritySealsRealm(t *testing.T) {
 		t.Fatalf("stale authority was not fenced: result=%+v err=%v", result, err)
 	}
 	_, err = e.bridge.Snapshot(e.ctx, e.credentials.Token, browser.SnapshotRequest{OperationID: "after-stale", Points: []string{e.first.Ref().Name}})
-	if !errors.Is(err, framehost.ErrFenced) {
-		t.Fatalf("stale authority kept the realm live: %v", err)
-	}
+	testcheck.ErrorIs(t, err, framehost.ErrFenced, "stale authority kept the realm live")
 }

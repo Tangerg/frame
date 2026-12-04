@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -140,9 +139,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 		t.Fatalf("sealed plan retained dependencies: %+v %v", dependencies, err)
 	}
 	_, err = host.ActivateUnit(ctx, credentials.Realm.HostRealm(), view)
-	if !errors.Is(err, framehost.ErrFenced) {
-		t.Fatalf("sealed Realm admitted another activation: %v", err)
-	}
+	testcheck.ErrorIs(t, err, framehost.ErrFenced, "sealed Realm admitted another activation")
 	reconnected, err := bridge.Reconnect(ctx, other.Token, browser.ReconnectRequest{Authority: other.Authority, Realm: other.Realm, Executions: []browser.Execution{}})
 	if err != nil || reconnected.Mode != browser.Revalidated {
 		t.Fatalf("seal changed the Realm named by untrusted request data: %+v %v", reconnected, err)

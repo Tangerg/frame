@@ -299,9 +299,7 @@ func TestInterruptedInstallationWriteRequiresRecovery(t *testing.T) {
 				if operation == "uninstall" && store.committed != nil || operation != "uninstall" && (store.committed == nil || store.committed.Enabled != (operation == "install")) {
 					t.Fatalf("original committed record was lost: %+v", store.committed)
 				}
-				if err := host.Admission().RecoveryError(); !errors.Is(err, framehost.ErrRecoveryRequired) {
-					t.Fatalf("interrupted installation left admission open: %v", err)
-				}
+				testcheck.ErrorIs(t, host.Admission().RecoveryError(), framehost.ErrRecoveryRequired, "interrupted installation left admission open")
 				admitted := false
 				err = host.Admission().Admit(ctx, func(context.Context) error { admitted = true; return nil })
 				if admitted || !errors.Is(err, framehost.ErrRecoveryRequired) {
@@ -351,9 +349,7 @@ func TestInterruptedEnableRecoversOriginalTransition(t *testing.T) {
 	<-done
 	store.commit = nil
 	testcheck.NoError(t, host.Admission().Recover(t.Context(), func(context.Context) error { return nil }))
-	if err := host.Disable(t.Context(), "provider"); !errors.Is(err, framehost.ErrRecoveryRequired) {
-		t.Fatalf("another operation replaced the original unresolved enable: %v", err)
-	}
+	testcheck.ErrorIs(t, host.Disable(t.Context(), "provider"), framehost.ErrRecoveryRequired, "another operation replaced the original unresolved enable")
 	records, err := store.Installations(t.Context())
 	if err != nil || len(records) != 1 || !records[0].Enabled {
 		t.Fatalf("interrupted enable did not actually commit: %+v, %v", records, err)

@@ -2,7 +2,6 @@ package browser
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -80,9 +79,7 @@ func TestArchiveRetryKeepsOneControlSlot(t *testing.T) {
 	}
 	retry := start(originalID)
 	independent := start("independent")
-	if err := lookup(ctx, "over-capacity"); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("third independent control identity: %v", err)
-	}
+	testcheck.ErrorIs(t, lookup(ctx, "over-capacity"), frame.ErrCapacity, "third independent control identity")
 	unblock()
 	for _, done := range []<-chan error{reading, retry, independent} {
 		testcheck.NoError(t, <-done)

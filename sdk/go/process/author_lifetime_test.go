@@ -53,9 +53,7 @@ func TestServeRetirementJoinsPreparationBeforeResourceCleanup(t *testing.T) {
 		default:
 		}
 		close(finish)
-		if err := <-served; !errors.Is(err, context.Canceled) {
-			t.Fatalf("serve lost cancellation: %v", err)
-		}
+		testcheck.ErrorIs(t, <-served, context.Canceled, "serve lost cancellation")
 		<-prepared
 		select {
 		case <-cleaned:

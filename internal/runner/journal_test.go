@@ -49,9 +49,7 @@ func TestUnconfirmedFenceRetriesTheSameEpoch(t *testing.T) {
 	if err := client.Fence(ctx, nextEpoch); err == nil {
 		t.Fatal("unconfirmed journal write advanced the creation fence")
 	}
-	if err := client.Fence(ctx, previousEpoch); !errors.Is(err, ErrFenced) {
-		t.Fatalf("unconfirmed fence reopened the previous epoch: %v", err)
-	}
+	testcheck.ErrorIs(t, client.Fence(ctx, previousEpoch), ErrFenced, "unconfirmed fence reopened the previous epoch")
 	if _, err := client.ProveAbsent(ctx, missing); !errors.Is(err, ErrUnknown) {
 		t.Fatalf("unconfirmed fence proved absence: %v", err)
 	}
@@ -105,9 +103,7 @@ func TestWaitEvidenceSurvivesJournalFailureAndCompletesHandoff(t *testing.T) {
 	}
 	uncommitted, err := original.ExitReceipt()
 	testcheck.NoError(t, err)
-	if err := client.AcknowledgeExit(ctx, uncommitted); !errors.Is(err, ErrUnknown) {
-		t.Fatalf("acknowledgement released an uncommitted exit: %v", err)
-	}
+	testcheck.ErrorIs(t, client.AcknowledgeExit(ctx, uncommitted), ErrUnknown, "acknowledgement released an uncommitted exit")
 	if observed, err := client.Inspect(ctx, request.AttemptRef); !errors.Is(err, ErrUnknown) || observed.ProofID != "" || observed.ExitCode != nil {
 		t.Fatalf("inspection exposed uncommitted evidence: %+v %v", observed, err)
 	}
@@ -148,9 +144,7 @@ func TestCloseRetainsAuthorityUntilOriginalWaitIsDurable(t *testing.T) {
 		t.Fatal(err)
 	}
 	restore := interruptJournal(t, server)
-	if err := server.Close(); !errors.Is(err, ErrUnknown) {
-		t.Fatalf("uncommitted Wait completed shutdown: %v", err)
-	}
+	testcheck.ErrorIs(t, server.Close(), ErrUnknown, "uncommitted Wait completed shutdown")
 	if replacement, err := Open(server.config); err == nil {
 		_ = replacement.Close()
 		t.Fatal("uncommitted Wait abandoned its original authority")
@@ -192,9 +186,7 @@ func TestReservationFailureRetainsOriginalNonCreationEvidence(t *testing.T) {
 	if original.State != NotCreated || original.ProofID == "" || original.ExitCode != nil || live != 0 {
 		t.Fatalf("reservation failure lost its non-creation fact: %+v, live=%d", original, live)
 	}
-	if err := server.Close(); !errors.Is(err, ErrUnknown) {
-		t.Fatalf("uncommitted non-creation completed shutdown: %v", err)
-	}
+	testcheck.ErrorIs(t, server.Close(), ErrUnknown, "uncommitted non-creation completed shutdown")
 	if replacement, err := Open(server.config); err == nil {
 		_ = replacement.Close()
 		t.Fatal("uncommitted non-creation abandoned its original authority")

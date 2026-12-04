@@ -20,22 +20,16 @@ func TestRefusedProtectionWritesDoNotFenceTheStore(t *testing.T) {
 	binding := framehost.BindingSnapshot{Roots: []framehost.ExportRef{}, UnitRoots: []framehost.UnitRef{ref}, Units: []framehost.UnitBinding{{Source: ref, Configuration: value.Hash(nil)}}}
 	orphan := framehost.UseApproval{ID: "orphan", ParentID: "missing", ExecutionID: "execution", Realm: "realm", Scope: "scope", ScopeGeneration: 1, Epoch: store.Epoch(), Binding: binding}
 	err := a.Admit(ctx, func(ctx context.Context) error { _, err := store.ApproveUse(ctx, orphan); return err })
-	if !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("use without its parent: %v", err)
-	}
+	testcheck.ErrorIs(t, err, sql.ErrNoRows, "use without its parent")
 	anonymous := orphan
 	anonymous.ParentID, anonymous.ExecutionID = "", ""
 	err = a.Admit(ctx, func(ctx context.Context) error { _, err := store.ApproveUse(ctx, anonymous); return err })
-	if !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("approval without an execution: %v", err)
-	}
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "approval without an execution")
 	unknown := framehost.ExitProof{AttemptID: "execution", Realm: "realm", ExitID: "exit", Kind: "test", Evidence: []byte("{}")}
 	if err := store.SettleUse(ctx, orphan, frame.ReleaseProof{CloseID: 1}); err != nil {
 		t.Fatalf("completed Host close with no stored use: %v", err)
 	}
-	if err := store.ReleaseRealmUse(ctx, "unknown", unknown); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("release of an unknown use: %v", err)
-	}
+	testcheck.ErrorIs(t, store.ReleaseRealmUse(ctx, "unknown", unknown), sql.ErrNoRows, "release of an unknown use")
 	if err := a.RecoveryError(); err != nil {
 		t.Fatalf("a refused write fenced the store: %v", err)
 	}
@@ -85,25 +79,17 @@ func TestRecoveredRealmUseRetainsItsFirstReleaseProof(t *testing.T) {
 	release := func(p framehost.ExitProof) error {
 		return store.ReleaseRealmUse(ctx, approval.ID, p)
 	}
-	if err := release(proof); !errors.Is(err, ErrConflict) {
-		t.Fatalf("current Host approval was eligible for recovery: %v", err)
-	}
+	testcheck.ErrorIs(t, release(proof), ErrConflict, "current Host approval was eligible for recovery")
 	otherScope := approval
 	otherScope.ScopeGeneration++
-	if err := store.SettleUse(ctx, otherScope, frame.ReleaseProof{CloseID: 1}); !errors.Is(err, ErrConflict) {
-		t.Fatalf("local close matched another approval with the same ID: %v", err)
-	}
+	testcheck.ErrorIs(t, store.SettleUse(ctx, otherScope, frame.ReleaseProof{CloseID: 1}), ErrConflict, "local close matched another approval with the same ID")
 	testcheck.NoError(t, store.Close())
 	store, err = Open(ctx, testConfig(path, framehost.NewAdmission()))
 	testcheck.NoError(t, err)
-	if err := store.SettleUse(ctx, approval, frame.ReleaseProof{CloseID: 1}); !errors.Is(err, framehost.ErrFenced) {
-		t.Fatalf("new Host accepted a local close for an earlier epoch: %v", err)
-	}
+	testcheck.ErrorIs(t, store.SettleUse(ctx, approval, frame.ReleaseProof{CloseID: 1}), framehost.ErrFenced, "new Host accepted a local close for an earlier epoch")
 	current := approval
 	current.Epoch = store.Epoch()
-	if err := store.SettleUse(ctx, current, frame.ReleaseProof{CloseID: 1}); !errors.Is(err, ErrConflict) {
-		t.Fatalf("changing the request epoch released the original approval: %v", err)
-	}
+	testcheck.ErrorIs(t, store.SettleUse(ctx, current, frame.ReleaseProof{CloseID: 1}), ErrConflict, "changing the request epoch released the original approval")
 	if record, err := store.Use(ctx, approval.ID); err != nil || record.Released() {
 		t.Fatalf("original approval lost protection: %+v, %v", record, err)
 	}
@@ -126,12 +112,8 @@ func TestRecoveredRealmUseRetainsItsFirstReleaseProof(t *testing.T) {
 	testcheck.NoError(t, release(proof))
 	other := proof
 	other.ExitID = "another-exit"
-	if err := release(other); !errors.Is(err, ErrConflict) {
-		t.Fatalf("another Realm proof replaced the original: %v", err)
-	}
-	if err := store.SettleUse(ctx, current, frame.ReleaseProof{CloseID: 1}); !errors.Is(err, ErrConflict) {
-		t.Fatalf("a Host close replaced the Realm proof: %v", err)
-	}
+	testcheck.ErrorIs(t, release(other), ErrConflict, "another Realm proof replaced the original")
+	testcheck.ErrorIs(t, store.SettleUse(ctx, current, frame.ReleaseProof{CloseID: 1}), ErrConflict, "a Host close replaced the Realm proof")
 	if err := release(proof); err != nil {
 		t.Fatalf("original Realm proof failed to replay: %v", err)
 	}

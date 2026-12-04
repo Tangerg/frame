@@ -35,9 +35,7 @@ func TestDeclarationRegistrationRejectsNilHandleAtomically(t *testing.T) {
 	service, err := framehost.NewContract[string]("example.original", "1")
 	testcheck.NoError(t, err)
 	var missing *framehost.Contract[string]
-	if err := host.Register(service, missing); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("registered absent declaration: %v", err)
-	}
+	testcheck.ErrorIs(t, host.Register(service, missing), frame.ErrInvalid, "registered absent declaration")
 	if _, err := host.ValueContract(service.Ref()); !errors.Is(err, frame.ErrContractMismatch) {
 		t.Fatalf("failed registration left the first contract in the registry: %v", err)
 	}
@@ -98,9 +96,7 @@ func TestContractBatchRejectsConflictsWithoutPartialRegistration(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			host := testHost(t, framehost.Config{})
 			unrelated, _ := framehost.NewContract[string]("example.unrelated", "1")
-			if err := host.Register(unrelated, test.first, test.second); !errors.Is(err, frame.ErrContractMismatch) {
-				t.Fatalf("conflicting batch was admitted: %v", err)
-			}
+			testcheck.ErrorIs(t, host.Register(unrelated, test.first, test.second), frame.ErrContractMismatch, "conflicting batch was admitted")
 			if _, err := host.ValueContract(unrelated.Ref()); !errors.Is(err, frame.ErrContractMismatch) {
 				t.Fatalf("failed batch partially registered a declaration: %v", err)
 			}
@@ -112,9 +108,7 @@ func TestContractBatchRejectsConflictsWithoutPartialRegistration(t *testing.T) {
 					t.Fatalf("nominal key admitted an unregistered reference: %v", err)
 				}
 			}
-			if err := host.Register(test.first); !errors.Is(err, frame.ErrContractMismatch) {
-				t.Fatalf("sequential registration differs from batch admission: %v", err)
-			}
+			testcheck.ErrorIs(t, host.Register(test.first), frame.ErrContractMismatch, "sequential registration differs from batch admission")
 		})
 	}
 }
@@ -149,9 +143,7 @@ func TestDescriptorRegistrationPreservesGoTypeAdmission(t *testing.T) {
 			}
 			number, err := framehost.NewContract[int](text.Ref().Name, text.Ref().Version)
 			testcheck.NoError(t, err)
-			if err := host.Register(number); !errors.Is(err, frame.ErrContractMismatch) {
-				t.Fatalf("descriptor registration replaced the Go binding: %v", err)
-			}
+			testcheck.ErrorIs(t, host.Register(number), frame.ErrContractMismatch, "descriptor registration replaced the Go binding")
 			plugin := installNative(t, host, "invalid", framehost.Unit{
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: text.Ref()}}},
 				Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {

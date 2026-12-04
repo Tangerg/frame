@@ -36,19 +36,13 @@ func TestContractRoleIsPartOfNominalIdentity(t *testing.T) {
 		t.Fatalf("the same service may appear in several units: %v", err)
 	}
 	manifest.Units[1].Exports[0].Contract = changed
-	if err := manifest.Validate(); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("one nominal service version admitted two descriptors: %v", err)
-	}
+	testcheck.ErrorIs(t, manifest.Validate(), frame.ErrInvalid, "one nominal service version admitted two descriptors")
 	manifest.Units[1].Exports[0].Contract = service
 	manifest.AdditionalContracts = []framehost.ContractRef{point}
-	if err := manifest.Validate(); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("a unit contract was also admitted as additional: %v", err)
-	}
+	testcheck.ErrorIs(t, manifest.Validate(), frame.ErrInvalid, "a unit contract was also admitted as additional")
 	manifest.AdditionalContracts = nil
 	manifest.Units[0].Exports[0].Contract = service
-	if err := manifest.Validate(); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("a service export was relabeled as a point contribution: %v", err)
-	}
+	testcheck.ErrorIs(t, manifest.Validate(), frame.ErrInvalid, "a service export was relabeled as a point contribution")
 }
 
 func TestExplicitNullPointMetadataSurvivesAuthorEncoding(t *testing.T) {

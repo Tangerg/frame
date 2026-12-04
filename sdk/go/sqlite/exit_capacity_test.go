@@ -2,10 +2,10 @@ package sqlite
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -41,9 +41,7 @@ func TestExitEvidenceIsBoundedByTheProofNotTheRequestBudget(t *testing.T) {
 	if err := store.ReleaseAttempt(t.Context(), oversized); err == nil {
 		t.Fatal("evidence beyond its bound was recorded")
 	}
-	if err := store.RecordExitProof(t.Context(), attempt.ID, "child", "proof", []byte(strings.Repeat("x", framehost.MaxExitEvidenceBytes+1))); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("subordinate evidence beyond its bound: %v", err)
-	}
+	testcheck.ErrorIs(t, store.RecordExitProof(t.Context(), attempt.ID, "child", "proof", []byte(strings.Repeat("x", framehost.MaxExitEvidenceBytes+1))), frame.ErrInvalid, "subordinate evidence beyond its bound")
 	maximal := attempt.LocalExit("not-started", strings.Repeat("x", framehost.MaxExitEvidenceBytes))
 	if err := store.ReleaseAttempt(t.Context(), maximal); err != nil {
 		t.Fatalf("evidence within its bound could not settle: %v", err)

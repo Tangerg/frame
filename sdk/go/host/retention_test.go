@@ -105,12 +105,10 @@ func TestTerminalUseDoesNotRetainHostOrNativeObject(t *testing.T) {
 	if use.ID() == "" || len(use.Binding().Roots) != 1 {
 		t.Fatal("terminal use lost its immutable identity")
 	}
-	if err := BorrowExport(t.Context(), use, use.Sources()[0], func(context.Context, *retainedHostPayload) error {
+	testcheck.ErrorIs(t, BorrowExport(t.Context(), use, use.Sources()[0], func(context.Context, *retainedHostPayload) error {
 		t.Fatal("terminal use dispatched work")
 		return nil
-	}); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("terminal borrow: %v", err)
-	}
+	}), frame.ErrClosed, "terminal borrow")
 	runtime.KeepAlive(use)
 }
 

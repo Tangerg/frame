@@ -136,9 +136,7 @@ func TestInterruptedUseApprovalKeepsOriginalSettlement(t *testing.T) {
 				if protection.releaseCalls.Load() != 1 || cleanups.Load() != 0 {
 					t.Fatalf("unknown approval released its original owner: settlements=%d, cleanups=%d", protection.releaseCalls.Load(), cleanups.Load())
 				}
-				if err := host.Admission().RecoveryError(); !errors.Is(err, framehost.ErrRecoveryRequired) {
-					t.Fatalf("interrupted approval left admission open: %v", err)
-				}
+				testcheck.ErrorIs(t, host.Admission().RecoveryError(), framehost.ErrRecoveryRequired, "interrupted approval left admission open")
 				outcome, err := host.Close(testContext(t))
 				if outcome.Released || !errors.Is(err, settlementFailure) || cleanups.Load() != 0 || protection.releaseCalls.Load() != 2 {
 					t.Fatalf("failed original settlement freed its provider: %+v, %v", outcome, err)

@@ -75,9 +75,7 @@ func TestExecutableInventoryOwnsPublishedPermissions(t *testing.T) {
 				}
 				path, err = lease.Executable(t.Context(), "theme.css")
 				if !executable {
-					if !errors.Is(err, frame.ErrInvalid) {
-						t.Fatalf("non-executable exposed: %v", err)
-					}
+					testcheck.ErrorIs(t, err, frame.ErrInvalid, "non-executable exposed")
 					return
 				}
 				testcheck.NoError(t, err)

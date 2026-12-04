@@ -74,9 +74,7 @@ func TestAbsentAttemptRequiresProofForTheOriginalRequest(t *testing.T) {
 	proof := attempt.LocalExit("not-dispatched", "no dispatch")
 	other := proof
 	other.AttemptID = "other"
-	if err := store.SettleAttempt(t.Context(), attempt, other); !errors.Is(err, ErrConflict) {
-		t.Fatalf("unknown attempt accepted a different execution's exit: %v", err)
-	}
+	testcheck.ErrorIs(t, store.SettleAttempt(t.Context(), attempt, other), ErrConflict, "unknown attempt accepted a different execution's exit")
 	if err := store.SettleAttempt(t.Context(), attempt, proof); err != nil {
 		t.Fatalf("original absence was not conclusive: %v", err)
 	}
@@ -89,18 +87,14 @@ func TestAttemptSettlementCannotReplaceOriginalRequest(t *testing.T) {
 	changed.Units = attempt.Binding().Clone().Units
 	changed.Units[0].Configuration = value.Hash([]byte("different original request"))
 	proof := changed.LocalExit("not-dispatched", "original creation was never dispatched")
-	if err := store.SettleAttempt(t.Context(), changed, proof); !errors.Is(err, ErrConflict) {
-		t.Fatalf("another original request settled this attempt: %v", err)
-	}
+	testcheck.ErrorIs(t, store.SettleAttempt(t.Context(), changed, proof), ErrConflict, "another original request settled this attempt")
 	original, err := store.Attempt(t.Context(), attempt.ID)
 	if err != nil || original.State() != framehost.AttemptApproved || original.Proof != nil {
 		t.Fatalf("refused settlement advanced the original: %+v, %v", original, err)
 	}
 	testcheck.NoError(t, store.SettleAttempt(t.Context(), attempt, proof))
 	proof.Evidence = []byte("different exit evidence")
-	if err := store.SettleAttempt(t.Context(), attempt, proof); !errors.Is(err, ErrConflict) {
-		t.Fatalf("settled proof was replaced: %v", err)
-	}
+	testcheck.ErrorIs(t, store.SettleAttempt(t.Context(), attempt, proof), ErrConflict, "settled proof was replaced")
 }
 
 func TestInterruptedAttemptApprovalKeepsOriginalSettlement(t *testing.T) {

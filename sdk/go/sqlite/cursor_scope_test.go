@@ -42,9 +42,7 @@ func TestReadSnapshotClosesItsCursorsBeforeRestoringWriter(t *testing.T) {
 		if err := row.Scan(&value); !errors.Is(err, sql.ErrTxDone) {
 			t.Fatalf("single-row cursor survived its callback: value=%q error=%v", value, err)
 		}
-		if err := row.Err(); !errors.Is(err, sql.ErrTxDone) {
-			t.Fatalf("expired row concealed its original callback lifetime: %v", err)
-		}
+		testcheck.ErrorIs(t, row.Err(), sql.ErrTxDone, "expired row concealed its original callback lifetime")
 		for _, enter := range []func(sqlite.Database, context.Context, func(context.Context) error) error{sqlite.Database.RunReadSnapshot, sqlite.Database.RunInTx} {
 			entered := false
 			err := enter(database, expired, func(context.Context) error { entered = true; return nil })
@@ -56,12 +54,10 @@ func TestReadSnapshotClosesItsCursorsBeforeRestoringWriter(t *testing.T) {
 		return err
 	})
 	testcheck.NoError(t, err)
-	if err := database.RunInTx(expiredWriter, func(context.Context) error {
+	testcheck.ErrorIs(t, database.RunInTx(expiredWriter, func(context.Context) error {
 		t.Fatal("expired writer context issued another callback")
 		return nil
-	}); !errors.Is(err, sql.ErrTxDone) {
-		t.Fatalf("expired writer context: %v", err)
-	}
+	}), sql.ErrTxDone, "expired writer context")
 	var value string
 	if err := databaseQuery(database, t.Context(), `SELECT value FROM facts`).Scan(&value); err != nil || value != "original writer" {
 		t.Fatalf("cursor cleanup lost its original writer: value=%q error=%v", value, err)
@@ -83,9 +79,7 @@ func TestRowKeepsSingleRowScanSemantics(t *testing.T) {
 			row := access.QueryRowContext(t.Context(), `SELECT value FROM facts`)
 			testcheck.NoError(t, row.Err())
 			var value string
-			if err := row.Scan(&value); !errors.Is(err, sql.ErrNoRows) {
-				t.Fatalf("empty result: %v", err)
-			}
+			testcheck.ErrorIs(t, row.Scan(&value), sql.ErrNoRows, "empty result")
 		})
 		t.Run("query error", func(t *testing.T) {
 			row := access.QueryRowContext(t.Context(), `SELECT missing FROM facts`)

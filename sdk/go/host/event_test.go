@@ -18,12 +18,10 @@ func TestNativeEventRouteIsOwnedByUsesAndCallbackCanReenter(t *testing.T) {
 	ref := f.event.Ref()
 	wrong, err := framehost.NewEvent[string](ref.Name, ref.Version)
 	testcheck.NoError(t, err)
-	if err := framehost.DeliverEvent(ctx, f.host, route, wrong, "different type", func(context.Context, string) error {
+	testcheck.ErrorIs(t, framehost.DeliverEvent(ctx, f.host, route, wrong, "different type", func(context.Context, string) error {
 		t.Fatal("unregistered payload reached native receiver")
 		return nil
-	}); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Fatalf("mismatched local event type: %v", err)
-	}
+	}), frame.ErrContractMismatch, "mismatched local event type")
 	value := 7
 	testcheck.NoError(t, framehost.DeliverEvent(ctx, f.host, route, f.event, &value, func(callbackCtx context.Context, payload *int) error {
 		if payload != &value {
@@ -43,9 +41,7 @@ func TestNativeEventRouteIsOwnedByUsesAndCallbackCanReenter(t *testing.T) {
 	if _, err := use.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.host.ValidateEventRoute(ctx, route); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("route survived its original use: %v", err)
-	}
+	testcheck.ErrorIs(t, f.host.ValidateEventRoute(ctx, route), frame.ErrClosed, "route survived its original use")
 }
 
 func TestWatchOverflowRequiresResnapshot(t *testing.T) {
@@ -72,9 +68,7 @@ func TestWatchOverflowRequiresResnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := watch.Err(); !errors.Is(err, framehost.ErrResyncRequired) {
-		t.Fatalf("overflow reason unavailable before draining: %v", err)
-	}
+	testcheck.ErrorIs(t, watch.Err(), framehost.ErrResyncRequired, "overflow reason unavailable before draining")
 	watch.Close()
 	if change, open := <-watch.Changes(); !open || change.Contract != point.Ref() || change.Revision != revision+1 {
 		t.Fatalf("buffered revision lost on overflow: %+v, open=%v", change, open)
@@ -82,7 +76,5 @@ func TestWatchOverflowRequiresResnapshot(t *testing.T) {
 	if _, open := <-watch.Changes(); open {
 		t.Fatal("overflow did not close the stream")
 	}
-	if err := watch.Err(); !errors.Is(err, framehost.ErrResyncRequired) {
-		t.Fatalf("revision gap silently dropped: %v", err)
-	}
+	testcheck.ErrorIs(t, watch.Err(), framehost.ErrResyncRequired, "revision gap silently dropped")
 }

@@ -123,9 +123,7 @@ func TestToolsPrepareRejectsContradictorySharedSchemas(t *testing.T) {
 				}
 				return err
 			})
-			if !errors.Is(err, frame.ErrContractMismatch) {
-				t.Fatalf("contradictory catalog crossed prepare: %v", err)
-			}
+			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "contradictory catalog crossed prepare")
 			for _, evidence := range []string{"write", "first", "second", conflict} {
 				if !strings.Contains(err.Error(), evidence) {
 					t.Fatalf("conflict diagnostic lost %q: %v", evidence, err)

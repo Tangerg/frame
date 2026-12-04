@@ -95,9 +95,7 @@ func TestContractComparisonKeepsDirectionSeparateFromExactIdentity(t *testing.T)
 	testcheck.NoError(t, h.Register(initial))
 	duplicate, err := host.NewPortableContract[frame.Service]("1", expanded)
 	testcheck.NoError(t, err)
-	if err := h.Register(duplicate); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Fatalf("shape-compatible descriptor reused the original identity: %v", err)
-	}
+	testcheck.ErrorIs(t, h.Register(duplicate), frame.ErrContractMismatch, "shape-compatible descriptor reused the original identity")
 }
 
 func TestContractComparisonExplainsFieldsAndFindsSafeFlatRelaxation(t *testing.T) {

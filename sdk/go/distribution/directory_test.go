@@ -1,7 +1,6 @@
 package distribution
 
 import (
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -42,9 +41,7 @@ func TestDirectoryEnumerationUsesTheOriginalEntryBudget(t *testing.T) {
 			directory := &countedDirectory{ReadDirFile: file}
 			paths := reservedMetadataPaths()
 			_, err = paths.readEntries(t.Context(), directory, ".", len(paths)+limit)
-			if !errors.Is(err, frame.ErrCapacity) {
-				t.Fatalf("oversized directory was admitted: %v", err)
-			}
+			testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversized directory was admitted")
 			if directory.entries != limit+1 {
 				t.Fatalf("allocated %d entries for %d available slots and one excess probe", directory.entries, limit)
 			}
@@ -76,9 +73,7 @@ func TestDirectoryWalkCountsEveryDirectoryAndFileOnce(t *testing.T) {
 			return nil
 		})
 		if limit < len(expected) {
-			if !errors.Is(err, frame.ErrCapacity) {
-				t.Fatalf("nested directory bypassed shared capacity: %v", err)
-			}
+			testcheck.ErrorIs(t, err, frame.ErrCapacity, "nested directory bypassed shared capacity")
 			continue
 		}
 		if err != nil || !reflect.DeepEqual(visited, expected) || len(paths) != len(expected) {
@@ -104,7 +99,5 @@ func TestDirectoryWalkRefusesReplacementBeforeDescending(t *testing.T) {
 		}
 		return os.Mkdir(nested, privateDirectoryMode)
 	})
-	if !errors.Is(err, ErrIntegrity) {
-		t.Fatalf("replacement directory was followed: %v", err)
-	}
+	testcheck.ErrorIs(t, err, ErrIntegrity, "replacement directory was followed")
 }

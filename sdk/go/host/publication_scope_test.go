@@ -57,9 +57,7 @@ func scopedPublisher(t *testing.T) (framehost.Host, framehost.ScopeGrant, frameh
 func TestPublicationRejectsFencedGrantBeforeMetadataPreparation(t *testing.T) {
 	host, grant, running, point := scopedPublisher(t)
 	host.Admission().FenceScope(grant.ID())
-	if err := host.Admission().ValidateScope(grant); !errors.Is(err, framehost.ErrFenced) {
-		t.Fatalf("original grant remained valid: %v", err)
-	}
+	testcheck.ErrorIs(t, host.Admission().ValidateScope(grant), framehost.ErrFenced, "original grant remained valid")
 	prepared := false
 	_, err := host.PreparePublication(t.Context(), running.ID(), framehost.ExportValue{
 		Name: "late", Contract: point.Ref(), Value: "value", Metadata: publicationMetadata(func() { prepared = true }),

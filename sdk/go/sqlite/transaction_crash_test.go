@@ -171,9 +171,7 @@ func TestCompactionCrashKeepsWatermarkAndEvidenceAtomic(t *testing.T) {
 					return nil, nil
 				}, nil)
 				if phase == "compact-committed" {
-					if !errors.Is(err, ErrEvidenceExpired) {
-						t.Fatalf("expired replay was not refused: %v", err)
-					}
+					testcheck.ErrorIs(t, err, ErrEvidenceExpired, "expired replay was not refused")
 				} else if err != nil {
 					t.Fatal(err)
 				}

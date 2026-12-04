@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -67,7 +68,5 @@ func TestFalseLifecycleAcknowledgementHasUnknownOutcome(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	if err := client.acknowledge(ctx, wire.Methods.Close, struct{}{}); !errors.Is(err, frame.ErrOutcomeUnknown) {
-		t.Fatalf("invalid close reply lost its dispatch evidence: %v", err)
-	}
+	testcheck.ErrorIs(t, client.acknowledge(ctx, wire.Methods.Close, struct{}{}), frame.ErrOutcomeUnknown, "invalid close reply lost its dispatch evidence")
 }

@@ -56,9 +56,7 @@ func TestSetupPublishesItsReturnedExports(t *testing.T) {
 			return nil
 		}))
 	}
-	if err := original.OnActivate(func(context.Context) error { return nil }); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("activation registration outlived the original call: %v", err)
-	}
+	testcheck.ErrorIs(t, original.OnActivate(func(context.Context) error { return nil }), frame.ErrClosed, "activation registration outlived the original call")
 }
 
 func TestSetupRejectsDuplicatesAcrossItsWholeResult(t *testing.T) {
@@ -126,16 +124,12 @@ func TestInterruptedSetupSealsItsWholeResult(t *testing.T) {
 			}
 			plugin := installNative(t, host, "interrupted-result", unit)
 			_, err = host.Activate(ctx, source("interrupted-result", plugin, "main", "value", contract.Ref()))
-			if !errors.Is(err, cause) {
-				t.Fatalf("original interruption did not conclude preparation: %v", err)
-			}
+			testcheck.ErrorIs(t, err, cause, "original interruption did not conclude preparation")
 			testcheck.NoError(t, host.WaitRetired(ctx, "interrupted-result"))
 			if activated.Load() != 0 || cleaned.Load() != 1 {
 				t.Fatalf("interruption changed the original exit: activations=%d cleanups=%d", activated.Load(), cleaned.Load())
 			}
-			if err := original.OnActivate(func(context.Context) error { return nil }); !errors.Is(err, frame.ErrClosed) {
-				t.Fatalf("ended result accepted another activation: %v", err)
-			}
+			testcheck.ErrorIs(t, original.OnActivate(func(context.Context) error { return nil }), frame.ErrClosed, "ended result accepted another activation")
 		})
 	}
 }

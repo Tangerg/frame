@@ -68,9 +68,7 @@ func TestSubmissionAtomicBindingAndStableConclusion(t *testing.T) {
 	if err != nil || settlement.State != framehost.Committed || !settlement.Synchronized {
 		t.Fatalf("commit: %+v %v", settlement, err)
 	}
-	if err := admission.Admit(ctx, func(context.Context) error { return admission.CheckUnused(ctx, "converter") }); !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("binding was not visible: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.Admit(ctx, func(context.Context) error { return admission.CheckUnused(ctx, "converter") }), framehost.ErrInUse, "binding was not visible")
 	replayed, err := owner.Commit(ctx, id, request, func(context.Context, Executor) ([]byte, error) { mutations++; return nil, nil }, nil)
 	if err != nil || replayed.State != framehost.Committed || mutations != 1 {
 		t.Fatalf("repeated mutation: %+v %v count=%d", replayed, err, mutations)
@@ -135,15 +133,11 @@ func TestCompactionPinsContinuousPrefixAndRejectsOldReplay(t *testing.T) {
 	testcheck.NoError(t, err)
 	_, err = owner.Commit(ctx, second, []byte("second"), func(context.Context, Executor) ([]byte, error) { return []byte("second-record"), nil }, nil)
 	testcheck.NoError(t, err)
-	if err := owner.Compact(ctx, second.Sequence); !errors.Is(err, ErrUnsettled) {
-		t.Fatalf("compacted across prepared intent: %v", err)
-	}
+	testcheck.ErrorIs(t, owner.Compact(ctx, second.Sequence), ErrUnsettled, "compacted across prepared intent")
 	_, err = owner.Commit(ctx, first, []byte("first"), func(context.Context, Executor) ([]byte, error) { return []byte("first-record"), nil }, nil)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, owner.RetainEvidence(ctx, first, "recovery-a"))
-	if err := owner.Compact(ctx, second.Sequence); !errors.Is(err, ErrUnsettled) {
-		t.Fatalf("compacted retained evidence: %v", err)
-	}
+	testcheck.ErrorIs(t, owner.Compact(ctx, second.Sequence), ErrUnsettled, "compacted retained evidence")
 	testcheck.NoError(t, owner.ReleaseEvidence(ctx, first, "recovery-a"))
 	testcheck.NoError(t, owner.RetainEvidence(ctx, second, "recovery-b"))
 	var reads, writes int
@@ -253,9 +247,7 @@ func TestCurrentReferencesDoNotUseOldWALSnapshot(t *testing.T) {
 	if err := old.QueryRow(`SELECT count(*) FROM documents`).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("fixture did not retain old WAL view: %d %v", count, err)
 	}
-	if err := admission.Admit(ctx, func(context.Context) error { return admission.CheckUnused(ctx, "converter") }); !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("current admission missed a committed reference: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.Admit(ctx, func(context.Context) error { return admission.CheckUnused(ctx, "converter") }), framehost.ErrInUse, "current admission missed a committed reference")
 }
 
 func TestCrashSettlementUsesOriginalIntent(t *testing.T) {
@@ -372,9 +364,7 @@ func TestExecutionProtectionOutlivesBusinessAndEpoch(t *testing.T) {
 		t.Fatal("exit proof cleared unrelated recovery")
 	}
 	proof.ExitID = "different"
-	if err := store.ReleaseAttempt(context.Background(), proof); !errors.Is(err, ErrConflict) {
-		t.Fatalf("exit identity replaced: %v", err)
-	}
+	testcheck.ErrorIs(t, store.ReleaseAttempt(context.Background(), proof), ErrConflict, "exit identity replaced")
 }
 
 func TestInitialStoreRefusesAnyForeignSchemaObject(t *testing.T) {

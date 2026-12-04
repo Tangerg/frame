@@ -104,9 +104,7 @@ func TestAuthoredPollingJoinsItsOriginalCallback(t *testing.T) {
 
 		canceled, cancel := context.WithCancel(t.Context())
 		cancel()
-		if err := running.Stop(canceled); !errors.Is(err, context.Canceled) {
-			t.Fatalf("unfinished callback did not retain retirement: %v", err)
-		}
+		testcheck.ErrorIs(t, running.Stop(canceled), context.Canceled, "unfinished callback did not retain retirement")
 		synctest.Wait()
 		if frame.ContextError(callbackContext) == nil {
 			t.Fatal("original callback did not observe lifetime cancellation")
@@ -122,9 +120,7 @@ func TestAuthoredPollingJoinsItsOriginalCallback(t *testing.T) {
 		}
 		release <- struct{}{}
 		testcheck.NoError(t, <-stopped)
-		if err := <-reported; !errors.Is(err, failure) {
-			t.Fatalf("polling lost the original business failure: %v", err)
-		}
+		testcheck.ErrorIs(t, <-reported, failure, "polling lost the original business failure")
 		if err := running.Stop(t.Context()); err != nil {
 			t.Fatalf("original handle did not join the same retirement: %v", err)
 		}

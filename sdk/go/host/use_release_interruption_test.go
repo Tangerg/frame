@@ -39,9 +39,7 @@ func TestUseReleasePanicPreservesUnsettledProtection(t *testing.T) {
 	if outcome.Released || !errors.Is(err, cause) {
 		t.Fatalf("interrupted release lost its settlement conclusion or cause: %+v, %v", outcome, err)
 	}
-	if err := host.Admission().RecoveryError(); !errors.Is(err, framehost.ErrRecoveryRequired) {
-		t.Fatalf("interrupted durable release left admission open: %v", err)
-	}
+	testcheck.ErrorIs(t, host.Admission().RecoveryError(), framehost.ErrRecoveryRequired, "interrupted durable release left admission open")
 	if protection.calls.Load() != 1 {
 		t.Fatalf("release retried without a caller: %d", protection.calls.Load())
 	}

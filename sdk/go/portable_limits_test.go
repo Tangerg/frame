@@ -44,9 +44,7 @@ func TestPortableDescriptorLimitsPrecedeCompilationAndCannotBeReconfigured(t *te
 			case "depth":
 				tooLarge = "[" + test.raw + "]"
 			}
-			if err := framevalue.CheckDescriptor([]byte(tooLarge)); !errors.Is(err, framevalue.ErrLimit) {
-				t.Fatalf("over boundary: %v", err)
-			}
+			testcheck.ErrorIs(t, framevalue.CheckDescriptor([]byte(tooLarge)), framevalue.ErrLimit, "over boundary")
 		})
 	}
 	methods := make([]frame.MethodDescriptor, limits.MaxMethods+1)
@@ -177,9 +175,7 @@ func TestPortableRecursiveSchemaBoundsQueryOutputAndStreamBeforeValidation(t *te
 	if err := branching.Validate(nestedObject(4)); err != nil {
 		t.Fatalf("bounded structural recursion: %v", err)
 	}
-	if err := branching.Validate(nestedObject(40)); !errors.Is(err, framevalue.ErrLimit) {
-		t.Fatalf("recursive evaluation work: %v", err)
-	}
+	testcheck.ErrorIs(t, branching.Validate(nestedObject(40)), framevalue.ErrLimit, "recursive evaluation work")
 }
 
 func TestPortableNumericLimitsKeepWideEvidenceWithoutExpandingHostileExponents(t *testing.T) {

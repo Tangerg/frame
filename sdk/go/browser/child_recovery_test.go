@@ -177,9 +177,7 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	}
 	replacement, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("replacement-browser-plugin")), Units: []framehost.Unit{{Declaration: e.plugin.Units()[0]}}})
 	testcheck.NoError(t, err)
-	if err := e.host.Replace(e.ctx, "provider-a", replacement, nil); !errors.Is(err, framehost.ErrRecoveryRequired) {
-		t.Fatalf("replacement crossed unresolved original child protection: %v", err)
-	}
+	testcheck.ErrorIs(t, e.host.Replace(e.ctx, "provider-a", replacement, nil), framehost.ErrRecoveryRequired, "replacement crossed unresolved original child protection")
 	prove := func(proof browser.CloseProof) {
 		t.Helper()
 		ack, err := e.bridge.Prove(e.ctx, credentials.Token, proof)
@@ -218,9 +216,7 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	prove(executionProof(second.Plan))
 	prove(executionProof(fixture.Parent.Plan))
 	assertDependencies("unrelated")
-	if err := e.host.Replace(e.ctx, "provider-a", replacement, nil); !errors.Is(err, framehost.ErrRecoveryRequired) {
-		t.Fatalf("partial cleanup reopened global recovery before all owners settled: %v", err)
-	}
+	testcheck.ErrorIs(t, e.host.Replace(e.ctx, "provider-a", replacement, nil), framehost.ErrRecoveryRequired, "partial cleanup reopened global recovery before all owners settled")
 	prove(executionProof(fixture.Unrelated.Plan))
 	assertDependencies()
 	testcheck.NoError(t, e.host.Admission().Recover(e.ctx, func(ctx context.Context) error {

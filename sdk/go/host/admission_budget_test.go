@@ -65,9 +65,7 @@ func TestRecoveryDiagnosticsRetainTheFirstCauseWithoutAccumulatingErrorGraphs(t 
 	if strings.Contains(before.Error(), "additional recovery reports") {
 		t.Fatal("later reports mutated an earlier diagnostic snapshot")
 	}
-	if err := admission.CheckUnused(t.Context(), "original"); !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("diagnostic compaction erased an original business dependency: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.CheckUnused(t.Context(), "original"), framehost.ErrInUse, "diagnostic compaction erased an original business dependency")
 	testcheck.NoError(t, admission.Recover(t.Context(), func(context.Context) error { return nil }))
 	if err := admission.RecoveryError(); err != nil {
 		t.Fatalf("successful recovery retained old diagnostics: %v", err)
@@ -91,9 +89,7 @@ func TestRepeatedRecoveryCauseInvalidatesInFlightRecovery(t *testing.T) {
 	if !errors.Is(err, framehost.ErrRecoveryRequired) || !errors.Is(err, cause) {
 		t.Fatalf("an equal cause reused the old recovery authority: %v", err)
 	}
-	if err := admission.RecoveryError(); !errors.Is(err, cause) {
-		t.Fatalf("in-flight recovery erased the latest report: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.RecoveryError(), cause, "in-flight recovery erased the latest report")
 }
 
 func TestAdditionalRecoveryReportPreventsAnOlderRecoveryFromClearingTheFence(t *testing.T) {
@@ -156,9 +152,7 @@ func TestScopeCapacityRetainsFencedGenerations(t *testing.T) {
 	if err != nil || renewed.Generation() != original.Generation()+1 {
 		t.Fatalf("original scope could not explicitly reopen at capacity: %v, %v", renewed, err)
 	}
-	if err := admission.ValidateScope(original); !errors.Is(err, framehost.ErrFenced) {
-		t.Fatalf("reopening revived an old grant: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.ValidateScope(original), framehost.ErrFenced, "reopening revived an old grant")
 	if _, exists := admission.Scope("another"); exists {
 		t.Fatal("refused scope left a partial record")
 	}
@@ -170,16 +164,12 @@ func TestUseOwnerCapacityDoesNotEvictOriginalBusinessReferences(t *testing.T) {
 	dependency := framehost.ReleaseRef{InstallationID: "original", Release: value.Hash([]byte("release"))}
 	original := ownerHolding("consumer.original", dependency.Release)
 	testcheck.NoError(t, admission.RegisterUseOwner(original))
-	if err := admission.RegisterUseOwner(ownerHolding("consumer.another")); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("new owner bypassed its capacity: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.RegisterUseOwner(ownerHolding("consumer.another")), frame.ErrCapacity, "new owner bypassed its capacity")
 	retained, err := admission.Retained(t.Context(), "original")
 	if err != nil || !slices.Equal(retained, []framehost.RetainedDependency{{OwnerID: original.ID, Dependency: dependency}}) {
 		t.Fatalf("capacity refusal lost the original business reference: %+v, %v", retained, err)
 	}
-	if err := admission.CheckUnused(t.Context(), "original"); !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("capacity refusal made an original dependency appear unused: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.CheckUnused(t.Context(), "original"), framehost.ErrInUse, "capacity refusal made an original dependency appear unused")
 }
 
 func TestInstallationScopeCapacityIsCheckedBeforeTheDurableMutation(t *testing.T) {
@@ -211,9 +201,7 @@ func TestInstallationScopeCapacityIsCheckedBeforeTheDurableMutation(t *testing.T
 	if _, err := host.Install(ctx, framehost.InstallationConfig{ID: "disabled", Plugin: plugin}); err != nil {
 		t.Fatal(err)
 	}
-	if err := host.Enable(ctx, "disabled"); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("enable bypassed scope capacity: %v", err)
-	}
+	testcheck.ErrorIs(t, host.Enable(ctx, "disabled"), frame.ErrCapacity, "enable bypassed scope capacity")
 	stored, err = store.Installations(ctx)
 	testcheck.NoError(t, err)
 	for _, record := range stored {
@@ -226,9 +214,7 @@ func TestInstallationScopeCapacityIsCheckedBeforeTheDurableMutation(t *testing.T
 		t.Fatalf("original installation could not reopen its own scope: %v", err)
 	}
 	testcheck.NoError(t, host.Uninstall(ctx, "original"))
-	if err := host.Enable(ctx, "disabled"); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("uninstall erased a fenced generation: %v", err)
-	}
+	testcheck.ErrorIs(t, host.Enable(ctx, "disabled"), frame.ErrCapacity, "uninstall erased a fenced generation")
 	if _, err := host.Install(ctx, framehost.InstallationConfig{ID: "original", Plugin: plugin, Enabled: true}); err != nil {
 		t.Fatalf("original identity could not reuse its retained scope record: %v", err)
 	}
@@ -252,9 +238,7 @@ func TestRestorationChecksTheWholeScopeBudgetBeforeProjection(t *testing.T) {
 		{ID: "second", Release: plugin.Revision(), Enabled: true},
 	}
 	store.setRecords(records...)
-	if err := host.Restore(t.Context(), []*framehost.Plugin{plugin}); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("restoration exceeded its original scope capacity: %v", err)
-	}
+	testcheck.ErrorIs(t, host.Restore(t.Context(), []*framehost.Plugin{plugin}), frame.ErrCapacity, "restoration exceeded its original scope capacity")
 	for _, record := range records {
 		if _, found := host.Installation(record.ID); found {
 			t.Fatalf("rejected restoration partially published %s", record.ID)

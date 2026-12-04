@@ -30,9 +30,7 @@ func TestUseCopiesShareOriginalAdmissionAndRetirement(t *testing.T) {
 		t.Fatalf("copy lost its original admission: %v", err)
 	}
 	use = framehost.Use{}
-	if err := host.ValidateUse(ctx, use); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("zero handle retained admission: %v", err)
-	}
+	testcheck.ErrorIs(t, host.ValidateUse(ctx, use), frame.ErrInvalid, "zero handle retained admission")
 	if _, err := use.Close(ctx); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("zero handle closed an owner: %v", err)
 	}
@@ -46,9 +44,7 @@ func TestUseCopiesShareOriginalAdmissionAndRetirement(t *testing.T) {
 	if outcome, err := child.WaitRetired(ctx); err != nil || !outcome.Released {
 		t.Fatalf("child outlived its original parent: %+v, %v", outcome, err)
 	}
-	if err := host.ValidateUse(ctx, copied); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("retired copy retained admission: %v", err)
-	}
+	testcheck.ErrorIs(t, host.ValidateUse(ctx, copied), frame.ErrClosed, "retired copy retained admission")
 	if copied.ID() == "" || !copied.Lifetime().Valid() {
 		t.Fatal("retired copy lost its immutable identity")
 	}

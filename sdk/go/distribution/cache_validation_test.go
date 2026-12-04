@@ -91,9 +91,7 @@ func TestLeaseReadsRevalidateArtifactExecutability(t *testing.T) {
 			} else {
 				_, err = lease.Read(t.Context(), "theme.css")
 			}
-			if !errors.Is(err, ErrIntegrity) {
-				t.Fatalf("leased artifact executability drift was accepted: %v", err)
-			}
+			testcheck.ErrorIs(t, err, ErrIntegrity, "leased artifact executability drift was accepted")
 		})
 	}
 }

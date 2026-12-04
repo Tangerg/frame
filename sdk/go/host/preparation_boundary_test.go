@@ -64,9 +64,7 @@ func testMetadataPreparationFailure[M any](t *testing.T, metadata M, cause error
 		},
 	})
 	_, err := host.Activate(testContext(t), source("provider", plugin, "main", "member", point.Ref()))
-	if !errors.Is(err, cause) {
-		t.Fatalf("metadata callback lost original preparation result: %v", err)
-	}
+	testcheck.ErrorIs(t, err, cause, "metadata callback lost original preparation result")
 	testcheck.NoError(t, host.WaitRetired(testContext(t), "provider"))
 	if cleanups.Load() != 1 {
 		t.Fatalf("failed preparation did not release its original resource once: %d", cleanups.Load())

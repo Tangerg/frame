@@ -25,9 +25,7 @@ func TestRestoredScopeAdvancesOnlyOriginalAdmittedRevision(t *testing.T) {
 			}
 			restored, err := admission.restoreScope(key, admitted)
 			testcheck.NoError(t, err)
-			if err := admission.ValidateScope(original); !errors.Is(err, ErrFenced) {
-				t.Fatalf("restoration revived an old grant: %v", err)
-			}
+			testcheck.ErrorIs(t, admission.ValidateScope(original), ErrFenced, "restoration revived an old grant")
 			if laterFence {
 				if err := admission.ValidateScope(restored); !errors.Is(err, ErrFenced) || restored.Generation() != original.Generation() {
 					t.Fatalf("restoration erased a later fence: generation=%d error=%v", restored.Generation(), err)

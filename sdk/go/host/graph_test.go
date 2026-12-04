@@ -206,9 +206,7 @@ func TestOptionalPreparationPremiseSurvivesSlowSetupAndActivation(t *testing.T) 
 				t.Fatalf("preparing instance froze absence before approval: %v", err)
 			}
 			close(resume)
-			if err := <-finished; !errors.Is(err, framehost.ErrStaleBinding) {
-				t.Fatalf("late preparation became public: %v", err)
-			}
+			testcheck.ErrorIs(t, <-finished, framehost.ErrStaleBinding, "late preparation became public")
 			if phase == "setup" && activations.Load() != 0 {
 				t.Fatal("stale preparation invoked its activation callback")
 			}
@@ -619,9 +617,7 @@ func TestHandoffKeepsCandidateReadsWhileAnotherRootPrepares(t *testing.T) {
 			}
 			optionalExport(t, h, optional, "late")
 			close(resume)
-			if err := <-finished; !errors.Is(err, framehost.ErrStaleBinding) {
-				t.Fatalf("handoff lost the original read after the first root prepared: %v", err)
-			}
+			testcheck.ErrorIs(t, <-finished, framehost.ErrStaleBinding, "handoff lost the original read after the first root prepared")
 		})
 	}
 }

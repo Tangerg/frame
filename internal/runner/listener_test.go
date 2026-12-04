@@ -168,7 +168,5 @@ func TestServeRefusesAnUnownedUnixListener(t *testing.T) {
 	listener, err := net.Listen("unix", filepath.Join(directory, "foreign"))
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
-	if err := server.Serve(context.Background(), listener); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("Serve adopted an independent publication owner: %v", err)
-	}
+	testcheck.ErrorIs(t, server.Serve(context.Background(), listener), frame.ErrInvalid, "Serve adopted an independent publication owner")
 }

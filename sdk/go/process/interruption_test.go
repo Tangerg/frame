@@ -128,9 +128,7 @@ func TestInterruptedReplyAfterDisconnectionReleasesOriginalSlot(t *testing.T) {
 	}
 	server.end(context.Canceled)
 	release()
-	if err := <-result; !errors.Is(err, frame.ErrOutcomeUnknown) {
-		t.Fatalf("disconnected invocation lost its unknown outcome: %v", err)
-	}
+	testcheck.ErrorIs(t, <-result, frame.ErrOutcomeUnknown, "disconnected invocation lost its unknown outcome")
 	client.end(context.Canceled)
 	select {
 	case <-server.joined:

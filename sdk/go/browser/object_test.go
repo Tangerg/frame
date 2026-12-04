@@ -2,7 +2,6 @@ package browser_test
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"testing"
 
@@ -153,9 +152,7 @@ func TestBrowserPublicationRejectsInvalidObjectRepresentations(t *testing.T) {
 			_, err := e.host.PreparePublication(e.ctx, plan.Execution.ID, framehost.ExportValue{
 				Name: reference.Export.Name, Contract: e.first.Ref(), Metadata: testMetadata{Label: "dynamic"}, Value: test.value,
 			})
-			if !errors.Is(err, frame.ErrContractMismatch) {
-				t.Fatalf("invalid browser representation was admitted: %v", err)
-			}
+			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "invalid browser representation was admitted")
 		})
 	}
 	if _, err := e.host.PreparePublication(e.ctx, plan.Execution.ID, framehost.ExportValue{

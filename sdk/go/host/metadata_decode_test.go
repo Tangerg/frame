@@ -66,10 +66,8 @@ func TestMetadataReadReportsOriginalCodecFailure(t *testing.T) {
 	plan, err := framehost.Capture(snapshot, selection.Ref())
 	testcheck.NoError(t, err)
 	_, scope := ownerAndScope(t, host)
-	if err := host.With(ctx, scope, plan, func(access framehost.Access) error {
+	testcheck.ErrorIs(t, host.With(ctx, scope, plan, func(access framehost.Access) error {
 		_, err := selection.One(access)
 		return err
-	}); !errors.Is(err, errMetadataDecode) {
-		t.Fatalf("selected metadata lost its decoder error: %v", err)
-	}
+	}), errMetadataDecode, "selected metadata lost its decoder error")
 }

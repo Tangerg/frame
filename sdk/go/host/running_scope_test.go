@@ -39,9 +39,7 @@ func TestScopedRetirementKeepsOriginalCancellationCause(t *testing.T) {
 	testcheck.NoError(t, host.WaitInstanceRetired(ctx, running.ID()))
 	select {
 	case cause := <-notified:
-		if !errors.Is(cause, framehost.ErrFenced) {
-			t.Fatalf("instance retirement replaced its original fence: %v", cause)
-		}
+		testcheck.ErrorIs(t, cause, framehost.ErrFenced, "instance retirement replaced its original fence")
 	default:
 		t.Fatal("original resource received no cancellation")
 	}

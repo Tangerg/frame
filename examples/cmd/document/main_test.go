@@ -61,9 +61,7 @@ func TestGenerateDoesNotOpenTheApplication(t *testing.T) {
 func TestEachInvocationOwnsItsFlags(t *testing.T) {
 	for range 2 {
 		var output bytes.Buffer
-		if err := run(t.Context(), []string{"-help"}, &output); !errors.Is(err, flag.ErrHelp) {
-			t.Fatalf("help failed: %v", err)
-		}
+		testcheck.ErrorIs(t, run(t.Context(), []string{"-help"}, &output), flag.ErrHelp, "help failed")
 		if !strings.Contains(output.String(), "-command") {
 			t.Fatal("help omitted command usage")
 		}
@@ -75,9 +73,7 @@ func TestCancelledInvocationCannotOpenTheApplication(t *testing.T) {
 	cancel()
 	state := filepath.Join(t.TempDir(), "unopened")
 	err := run(ctx, []string{"-command", "queue", "-state", state}, io.Discard)
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancellation was lost: %v", err)
-	}
+	testcheck.ErrorIs(t, err, context.Canceled, "cancellation was lost")
 	if _, err := os.Stat(state); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("cancelled command opened application state: %v", err)
 	}

@@ -103,9 +103,7 @@ func TestDynamicPublicationCannotReplaceDeclaredSetup(t *testing.T) {
 				_, err := host.ValidatePlanUnder(admitted, plan)
 				return err
 			})
-			if !errors.Is(err, framehost.ErrUnavailable) {
-				t.Fatalf("dynamic replacement entered durable admission: %v", err)
-			}
+			testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "dynamic replacement entered durable admission")
 			use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: grant})
 			if !errors.Is(err, framehost.ErrUnavailable) || use.Valid() || setups.Load() != 0 {
 				t.Fatalf("dynamic replacement reached setup: use=%v, err=%v, setups=%d", use, err, setups.Load())
@@ -213,7 +211,5 @@ func TestSetupRechecksOriginalExportAfterSlowPreparation(t *testing.T) {
 		t.Fatal(err)
 	}
 	unblock()
-	if err := <-finished; !errors.Is(err, framehost.ErrUnavailable) {
-		t.Fatalf("slow setup outlived its original export admission: %v", err)
-	}
+	testcheck.ErrorIs(t, <-finished, framehost.ErrUnavailable, "slow setup outlived its original export admission")
 }

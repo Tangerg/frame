@@ -129,9 +129,7 @@ func TestSnapshotOperationPreservesProvenanceAndRejectsChangedRequests(t *testin
 		if _, err := e.bridge.Snapshot(e.ctx, other.Token, input); !errors.Is(err, framehost.ErrFenced) {
 			t.Fatalf("another Realm observed original capture: %v", err)
 		}
-		if err := e.bridge.CloseSnapshot(e.ctx, other.Token, input.OperationID); !errors.Is(err, framehost.ErrFenced) {
-			t.Fatalf("another Realm closed original capture: %v", err)
-		}
+		testcheck.ErrorIs(t, e.bridge.CloseSnapshot(e.ctx, other.Token, input.OperationID), framehost.ErrFenced, "another Realm closed original capture")
 	}
 }
 
@@ -232,9 +230,7 @@ func TestBridgeSnapshotCloseIsIdempotentAndRealmBound(t *testing.T) {
 	testcheck.NoError(t, err)
 	snapshot, err := bridge.Snapshot(e.ctx, first.Token, snapshotRequest(e.first.Ref().Name))
 	testcheck.NoError(t, err)
-	if err := bridge.CloseSnapshot(e.ctx, other.Token, snapshot.ID); !errors.Is(err, framehost.ErrFenced) {
-		t.Fatalf("another Realm closed snapshot: %v", err)
-	}
+	testcheck.ErrorIs(t, bridge.CloseSnapshot(e.ctx, other.Token, snapshot.ID), framehost.ErrFenced, "another Realm closed snapshot")
 	for range 8 {
 		testcheck.NoError(t, bridge.CloseSnapshot(e.ctx, first.Token, snapshot.ID))
 		snapshot, err = bridge.Snapshot(e.ctx, first.Token, snapshotRequest(e.first.Ref().Name))
@@ -254,9 +250,7 @@ func TestBridgeSnapshotClosePreservesAcquiredUseAndReplay(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	plan := e.start("snapshot-use")
 	request, grant := e.acquire(plan, "original-acquire")
-	if err := e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, request.OperationID); !errors.Is(err, sqlite.ErrConflict) {
-		t.Fatalf("snapshot close accepted an acquisition identity: %v", err)
-	}
+	testcheck.ErrorIs(t, e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, request.OperationID), sqlite.ErrConflict, "snapshot close accepted an acquisition identity")
 	reused := request
 	reused.OperationID = request.SnapshotID
 	if _, err := e.bridge.Acquire(e.ctx, e.credentials.Token, reused); !errors.Is(err, sqlite.ErrConflict) {

@@ -105,9 +105,7 @@ func TestHostCloseJoinsOriginalChildRetirement(t *testing.T) {
 	if outcome, err := host.Close(ctx); !outcome.Released || err != nil {
 		t.Fatalf("original child retirement did not complete: %+v, %v", outcome, err)
 	}
-	if err := watch.Err(); !errors.Is(err, cause) {
-		t.Fatalf("host originated a second child close reason: %v", err)
-	}
+	testcheck.ErrorIs(t, watch.Err(), cause, "host originated a second child close reason")
 }
 
 func TestHostAdmissionEndsWithItsOriginalLifetime(t *testing.T) {

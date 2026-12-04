@@ -3,7 +3,6 @@
 package native
 
 import (
-	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -32,9 +31,7 @@ func TestSourceRejectsFIFOWithoutWaitingForWriter(t *testing.T) {
 	}()
 	select {
 	case err := <-result:
-		if !errors.Is(err, fs.ErrInvalid) {
-			t.Fatalf("FIFO was not refused as a nonregular source: %v", err)
-		}
+		testcheck.ErrorIs(t, err, fs.ErrInvalid, "FIFO was not refused as a nonregular source")
 	case <-ctx.Done():
 		// An old blocking reader must be released before test cleanup.
 		if descriptor, err := syscall.Open(path, syscall.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {

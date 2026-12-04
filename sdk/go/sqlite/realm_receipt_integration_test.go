@@ -140,9 +140,7 @@ func TestArchivedSnapshotCanBeObservedWithoutTheWriteSlot(t *testing.T) {
 	if err != nil || observed.ID != original.ID || len(observed.Points) != 1 {
 		t.Fatalf("observer needed a writer to read the original capture: %+v %v", observed, err)
 	}
-	if err := e.bridge.CloseSnapshot(t.Context(), e.credentials.Token, "new-close"); !errors.Is(err, writeUnavailable) {
-		t.Fatalf("new receipt did not require the writer: %v", err)
-	}
+	testcheck.ErrorIs(t, e.bridge.CloseSnapshot(t.Context(), e.credentials.Token, "new-close"), writeUnavailable, "new receipt did not require the writer")
 }
 
 func TestSnapshotClosesItsOriginalIdentityAfterReservationCommitFailure(t *testing.T) {
@@ -192,13 +190,9 @@ func TestSnapshotClosesItsOriginalIdentityAfterReservationCommitFailure(t *testi
 				} else {
 					_, err = e.bridge.Snapshot(t.Context(), e.credentials.Token, request)
 				}
-				if !errors.Is(err, lost) {
-					t.Fatalf("original failure was lost: %v", err)
-				}
+				testcheck.ErrorIs(t, err, lost, "original failure was lost")
 				if test.blockSettlement {
-					if err := e.bridge.CloseSnapshot(t.Context(), e.credentials.Token, request.OperationID); !errors.Is(err, unavailable) {
-						t.Fatalf("unknown reservation was abandoned: %v", err)
-					}
+					testcheck.ErrorIs(t, e.bridge.CloseSnapshot(t.Context(), e.credentials.Token, request.OperationID), unavailable, "unknown reservation was abandoned")
 					blocked.Store(false)
 				}
 				if err := e.bridge.CloseSnapshot(t.Context(), e.credentials.Token, request.OperationID); err != nil {
@@ -285,9 +279,7 @@ func TestConcurrentSnapshotCloseClaimsARolledBackReservation(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	release.Do(func() { close(resume) })
-	if err := <-captured; !errors.Is(err, lost) {
-		t.Fatalf("capture lost its rollback: %v", err)
-	}
+	testcheck.ErrorIs(t, <-captured, lost, "capture lost its rollback")
 	if err := <-closed; err != nil {
 		t.Fatalf("joined close could not claim its original identity: %v", err)
 	}

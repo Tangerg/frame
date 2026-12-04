@@ -137,9 +137,7 @@ func TestProtectionCommitUncertaintyStillFencesStore(t *testing.T) {
 			if !injected.Load() || !errors.Is(err, failure) {
 				t.Fatalf("original lost acknowledgement changed: injected=%t error=%v", injected.Load(), err)
 			}
-			if err := admission.Admit(t.Context(), func(context.Context) error { t.Error("unknown COMMIT admitted a write"); return nil }); !errors.Is(err, framehost.ErrRecoveryRequired) {
-				t.Fatalf("unknown original COMMIT did not fence admission: %v", err)
-			}
+			testcheck.ErrorIs(t, admission.Admit(t.Context(), func(context.Context) error { t.Error("unknown COMMIT admitted a write"); return nil }), framehost.ErrRecoveryRequired, "unknown original COMMIT did not fence admission")
 		})
 	}
 }
@@ -161,12 +159,8 @@ func TestMalformedProtectionDigestStillFencesStore(t *testing.T) {
 			if _, err := store.db.ExecContext(t.Context(), query, "invalid-digest", id); err != nil {
 				t.Fatal(err)
 			}
-			if err := apply(); !errors.Is(err, errProtectionIntegrity) {
-				t.Fatalf("malformed stored digest lost its integrity evidence: %v", err)
-			}
-			if err := admission.Admit(t.Context(), func(context.Context) error { t.Error("corrupt Store admitted a write"); return nil }); !errors.Is(err, framehost.ErrRecoveryRequired) {
-				t.Fatalf("malformed protection did not fence admission: %v", err)
-			}
+			testcheck.ErrorIs(t, apply(), errProtectionIntegrity, "malformed stored digest lost its integrity evidence")
+			testcheck.ErrorIs(t, admission.Admit(t.Context(), func(context.Context) error { t.Error("corrupt Store admitted a write"); return nil }), framehost.ErrRecoveryRequired, "malformed protection did not fence admission")
 		})
 	}
 }

@@ -49,15 +49,11 @@ func TestRealmReceiptReservationRetainsItsOriginalCommitOutcome(t *testing.T) {
 			}
 			result := []byte("original result")
 			if err := reservation.Record(t.Context(), result); !afterCommit {
-				if !errors.Is(err, sql.ErrNoRows) {
-					t.Fatalf("rolled-back reservation acquired a result: %v", err)
-				}
+				testcheck.ErrorIs(t, err, sql.ErrNoRows, "rolled-back reservation acquired a result")
 				if _, err := store.ReserveRealmReceipt(t.Context(), "original", value.Hash([]byte("another request")), 256); err != nil {
 					t.Fatal(err)
 				}
-				if err := reservation.Record(t.Context(), result); !errors.Is(err, ErrConflict) {
-					t.Fatalf("old handle settled another reservation: %v", err)
-				}
+				testcheck.ErrorIs(t, reservation.Record(t.Context(), result), ErrConflict, "old handle settled another reservation")
 			} else {
 				if err != nil {
 					t.Fatalf("committed reservation could not settle: %v", err)
@@ -87,9 +83,7 @@ func TestRealmReceiptReservesItsCompletionBeforeCapacityIsExhausted(t *testing.T
 	if _, err := store.RealmReceipt(t.Context(), "first"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("reservation became a completed receipt: %v", err)
 	}
-	if err := first.Record(t.Context(), bytes.Repeat([]byte("x"), 41)); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("receipt exceeded its admission envelope: %v", err)
-	}
+	testcheck.ErrorIs(t, first.Record(t.Context(), bytes.Repeat([]byte("x"), 41)), frame.ErrCapacity, "receipt exceeded its admission envelope")
 	original := bytes.Repeat([]byte("x"), 40)
 	if err := first.Record(t.Context(), original); err != nil {
 		t.Fatalf("another reservation prevented accepted completion: %v", err)
@@ -99,9 +93,7 @@ func TestRealmReceiptReservesItsCompletionBeforeCapacityIsExhausted(t *testing.T
 		t.Fatalf("replay requested new capacity: %v", err)
 	}
 	testcheck.NoError(t, replayed.Record(t.Context(), original))
-	if err := replayed.Record(t.Context(), []byte("changed")); !errors.Is(err, ErrConflict) {
-		t.Fatalf("replay changed the original result: %v", err)
-	}
+	testcheck.ErrorIs(t, replayed.Record(t.Context(), []byte("changed")), ErrConflict, "replay changed the original result")
 	if _, err := store.ReserveRealmReceipt(t.Context(), "first", value.Hash([]byte("first")), 39); !errors.Is(err, ErrConflict) {
 		t.Fatalf("replay changed the original reservation: %v", err)
 	}
@@ -177,7 +169,5 @@ func TestRealmHistoryRejectsInvalidLimitsAndUnadmittedIdentities(t *testing.T) {
 	if _, err := store.ReserveRealmReceipt(t.Context(), "oversized", value.Hash([]byte("oversized")), 1<<63-1); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("reservation arithmetic overflowed: %v", err)
 	}
-	if err := new(ReceiptReservation).Record(t.Context(), []byte("unadmitted")); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("unadmitted receipt was recorded: %v", err)
-	}
+	testcheck.ErrorIs(t, new(ReceiptReservation).Record(t.Context(), []byte("unadmitted")), frame.ErrInvalid, "unadmitted receipt was recorded")
 }

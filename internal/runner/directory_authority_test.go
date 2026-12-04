@@ -46,9 +46,7 @@ func TestRenamedAuthorityRetainsOriginalJournalAndCleanup(t *testing.T) {
 	testcheck.NoError(t, err)
 	defer replacement.Close()
 	testcheck.NoError(t, replacement.Fence(t.Context(), 10))
-	if err := server.Fence(t.Context(), 2); !errors.Is(err, ErrFenced) {
-		t.Fatalf("original server accepted replacement pathname: %v", err)
-	}
+	testcheck.ErrorIs(t, server.Fence(t.Context(), 2), ErrFenced, "original server accepted replacement pathname")
 	exit, err := server.CloseAttempt(t.Context(), request.AttemptRef)
 	if err != nil || exit.State != Exited {
 		t.Fatalf("original child lost cleanup after directory rename: %+v %v", exit, err)

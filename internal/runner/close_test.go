@@ -121,9 +121,7 @@ func TestFailedKillRetainsOriginalCloseAndAuthority(t *testing.T) {
 				_, err := server.CloseAttempt(ctx, request.AttemptRef)
 				return err
 			}
-			if err := closeOriginal(); !errors.Is(err, failure) {
-				t.Fatalf("original failed signal was hidden: %v", err)
-			}
+			testcheck.ErrorIs(t, closeOriginal(), failure, "original failed signal was hidden")
 			if replacement, err := Open(server.config); err == nil {
 				_ = replacement.Close()
 				t.Fatal("failed termination relinquished the original authority")

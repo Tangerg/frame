@@ -58,12 +58,8 @@ func TestWALAdmissionKeepsCallerCancellationBeforeSchemaInitialization(t *testin
 		_ = db.Close()
 		t.Fatal("WAL conversion crossed another owner's read transaction")
 	}
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("WAL admission did not wait with caller cancellation: %v", err)
-	}
-	if !errors.Is(err, cause) {
-		t.Fatalf("WAL admission lost its caller's cancellation cause: %v", err)
-	}
+	testcheck.ErrorIs(t, err, context.DeadlineExceeded, "WAL admission did not wait with caller cancellation")
+	testcheck.ErrorIs(t, err, cause, "WAL admission lost its caller's cancellation cause")
 	testcheck.NoError(t, read.Rollback())
 	db, err = sqlite.OpenSchema(t.Context(), path, seededSchema)
 	testcheck.NoError(t, err)

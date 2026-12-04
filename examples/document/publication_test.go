@@ -210,9 +210,7 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 		blocked.BlockingTasks[0].State != document.Publishing || blocked.BlockingTasks[0].RunStatus != document.TaskOutcomeUnknown {
 		t.Fatalf("unsettled publication dropped the original binding: %+v", blocked)
 	}
-	if err := app.Cancel(ctx, taskID); !errors.Is(err, document.ErrTaskOutcomeUnknown) {
-		t.Fatalf("cancellation erased a dispatched publication: %v", err)
-	}
+	testcheck.ErrorIs(t, app.Cancel(ctx, taskID), document.ErrTaskOutcomeUnknown, "cancellation erased a dispatched publication")
 	if err := app.Close(ctx); err != nil {
 		t.Fatalf("the original execution had already exited: %v", err)
 	}

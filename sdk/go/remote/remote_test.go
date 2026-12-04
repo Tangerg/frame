@@ -289,9 +289,7 @@ func TestAuthenticationAndScopeRefusalsNeverPrepareTheUnit(t *testing.T) {
 			}
 			if name == "client-certificate" {
 				session := <-network.sessions
-				if err := <-session.done; !errors.Is(err, remote.ErrUnauthorized) {
-					t.Fatalf("server lost original certificate refusal: %v", err)
-				}
+				testcheck.ErrorIs(t, <-session.done, remote.ErrUnauthorized, "server lost original certificate refusal")
 			}
 		})
 	}
@@ -311,9 +309,7 @@ func TestUnauthenticatedConnectionCannotWaitWithoutBound(t *testing.T) {
 	testcheck.NoError(t, err)
 	defer channel.Close()
 	session := <-network.sessions
-	if err := <-session.done; !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("silent connection did not hit its authentication deadline: %v", err)
-	}
+	testcheck.ErrorIs(t, <-session.done, context.DeadlineExceeded, "silent connection did not hit its authentication deadline")
 	if preparations.Load() != 0 {
 		t.Fatal("unauthenticated connection reached the unit")
 	}
@@ -386,9 +382,7 @@ func TestDisconnectKeepsOriginalCommandUnknownAcrossNewSession(t *testing.T) {
 	<-started
 	_ = first.channel.Close()
 	lost := <-result
-	if !errors.Is(lost, frame.ErrOutcomeUnknown) {
-		t.Fatalf("dispatched command did not remain unknown: %v", lost)
-	}
+	testcheck.ErrorIs(t, lost, frame.ErrOutcomeUnknown, "dispatched command did not remain unknown")
 	if _, err := use.Close(waitContext(t)); err != nil {
 		t.Fatal(err)
 	}
@@ -456,9 +450,7 @@ func TestDisconnectJoinsOriginalReverseHandlerBeforeLocalRelease(t *testing.T) {
 	}
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := app.host.WaitRetired(cancelled, "worker"); !errors.Is(err, context.Canceled) {
-		t.Fatalf("old reverse handler was released while still running: %v", err)
-	}
+	testcheck.ErrorIs(t, app.host.WaitRetired(cancelled, "worker"), context.Canceled, "old reverse handler was released while still running")
 	finishOnce()
 	if _, err := use.Close(waitContext(t)); err != nil {
 		t.Fatal(err)

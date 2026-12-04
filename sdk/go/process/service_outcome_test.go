@@ -132,9 +132,7 @@ func TestEscapedEmitterCannotPublishAfterFinalResult(t *testing.T) {
 	if err != nil || result != input {
 		t.Fatal(result, err)
 	}
-	if err := (<-emitter)(t.Context(), input); !errors.Is(err, errStreamClosed) {
-		t.Fatalf("escaped emitter kept delivery authority: %v", err)
-	}
+	testcheck.ErrorIs(t, (<-emitter)(t.Context(), input), errStreamClosed, "escaped emitter kept delivery authority")
 }
 
 func TestHandlerFailureCannotClaimNonDispatchAfterAnEffect(t *testing.T) {

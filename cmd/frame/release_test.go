@@ -58,9 +58,7 @@ func TestPackageAndVerifyPreserveTheExactArtifactAndRefusePartialOutput(t *testi
 	if err := json.Unmarshal(output.Bytes(), &verified); err != nil || verified.ReleaseDigest != report.ReleaseDigest {
 		t.Fatalf("verified identity: %v, %v", verified.ReleaseDigest, err)
 	}
-	if err := runPackage([]string{"--source", source, "--out", archive}, &output); !errors.Is(err, os.ErrExist) {
-		t.Fatalf("overwrote an existing artifact: %v", err)
-	}
+	testcheck.ErrorIs(t, runPackage([]string{"--source", source, "--out", archive}, &output), os.ErrExist, "overwrote an existing artifact")
 	if actual, err := os.ReadFile(archive); err != nil || !bytes.Equal(actual, data) {
 		t.Fatal("rejected publication changed the original archive")
 	}
@@ -162,9 +160,7 @@ func TestArchiveInspectionSeparatesIntegrityTrustAndExecution(t *testing.T) {
 	another, _, err := ed25519.GenerateKey(rand.Reader)
 	testcheck.NoError(t, err)
 	writeKey(another)
-	if err := runVerify(options, &output); !errors.Is(err, distribution.ErrUntrusted) {
-		t.Fatalf("intact archive was accepted under another publisher: %v", err)
-	}
+	testcheck.ErrorIs(t, runVerify(options, &output), distribution.ErrUntrusted, "intact archive was accepted under another publisher")
 }
 
 func TestContractFlagFailureHasOneJSONDiagnostic(t *testing.T) {

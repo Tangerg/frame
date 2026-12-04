@@ -74,9 +74,7 @@ func TestInterruptedTaskCanBeSettledAfterItsOriginalRunExits(t *testing.T) {
 	}
 	closing, cancel := context.WithCancel(ctx)
 	cancel()
-	if err := app.Close(closing); !errors.Is(err, frame.ErrUnconfirmedRelease) {
-		t.Fatalf("shutdown discarded pending settlement: %v", err)
-	}
+	testcheck.ErrorIs(t, app.Close(closing), frame.ErrUnconfirmedRelease, "shutdown discarded pending settlement")
 	if err := app.Cancel(ctx, id); err != nil {
 		t.Fatalf("original run cannot settle after shutdown starts: %v", err)
 	}
@@ -113,9 +111,7 @@ func TestActiveTaskDoesNotAcceptCancellationAsExitEvidence(t *testing.T) {
 	if err != nil || task.State != document.Unsettled || task.RunStatus != document.TaskRunActive {
 		t.Fatalf("active task projection: %+v, %v", task, err)
 	}
-	if err := app.Cancel(ctx, id); !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("cancel declared an active callback stopped: %v", err)
-	}
+	testcheck.ErrorIs(t, app.Cancel(ctx, id), framehost.ErrInUse, "cancel declared an active callback stopped")
 	if _, err := app.Run(ctx, id); !errors.Is(err, framehost.ErrInUse) {
 		t.Fatalf("repeated an active execution: %v", err)
 	}
@@ -170,9 +166,7 @@ func TestTaskRetainsItsKnownConclusionUntilPersistenceRecovers(t *testing.T) {
 			}
 			closing, cancel := context.WithCancel(ctx)
 			cancel()
-			if err := app.Close(closing); !errors.Is(err, frame.ErrUnconfirmedRelease) {
-				t.Fatalf("shutdown discarded the known result: %v", err)
-			}
+			testcheck.ErrorIs(t, app.Close(closing), frame.ErrUnconfirmedRelease, "shutdown discarded the known result")
 			if _, err := database.ExecContext(ctx, `DROP TRIGGER refuse_task_settlement`); err != nil {
 				t.Fatal(err)
 			}
@@ -189,9 +183,7 @@ func TestTaskRetainsItsKnownConclusionUntilPersistenceRecovers(t *testing.T) {
 			case "close":
 				err = app.Close(ctx)
 			}
-			if !errors.Is(err, scenario.cause) {
-				t.Fatalf("could not settle original result after shutdown began: %v", err)
-			}
+			testcheck.ErrorIs(t, err, scenario.cause, "could not settle original result after shutdown began")
 			var state document.TaskState
 			var result []byte
 			testcheck.NoError(t, database.QueryRowContext(ctx, `SELECT state,result FROM document_tasks WHERE id=?`, id).Scan(&state, &result))

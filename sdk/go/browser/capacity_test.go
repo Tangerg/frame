@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -62,9 +61,7 @@ func TestPlanCapacityIsRefusedBeforeExposure(t *testing.T) {
 		}
 	})
 	done := beginBrowserActivation(e, "oversized")
-	if err := <-done; !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("unsendable plan was not refused: %v", err)
-	}
+	testcheck.ErrorIs(t, <-done, frame.ErrCapacity, "unsendable plan was not refused")
 	poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 	if err != nil || len(poll.Plans) != 0 || len(poll.Fences) != 0 {
 		t.Fatalf("refused plan escaped its nondelivery owner: %+v %v", poll, err)
@@ -144,9 +141,7 @@ func TestCompletePendingProjectionReservesEncodedBytesAndReturnsCapacityOnReleas
 			}
 			select {
 			case err := <-done:
-				if !errors.Is(err, frame.ErrCapacity) {
-					t.Fatalf("activation ended before exposure: %v", err)
-				}
+				testcheck.ErrorIs(t, err, frame.ErrCapacity, "activation ended before exposure")
 				refused = true
 			case <-e.ctx.Done():
 				t.Fatal(e.ctx.Err())

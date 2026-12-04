@@ -157,13 +157,9 @@ func TestRefusedRemovalReleasesDrainingStoreWithoutALease(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := store.Close(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatalf("close during retention check: %v", err)
-	}
+	testcheck.ErrorIs(t, store.Close(ctx), context.Canceled, "close during retention check")
 	release()
-	if err := <-removed; !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("retained release removal: %v", err)
-	}
+	testcheck.ErrorIs(t, <-removed, framehost.ErrInUse, "retained release removal")
 	select {
 	case <-store.closeDone:
 	case <-time.After(5 * time.Second):
@@ -203,9 +199,7 @@ func TestOriginalDirectoryReplacementAndParentSymlinkFenceEveryAccess(t *testing
 			if _, err := store.Digests(t.Context()); !errors.Is(err, ErrIntegrity) {
 				t.Fatalf("listing followed replacement: %v", err)
 			}
-			if err := store.Remove(t.Context(), release.Digest); !errors.Is(err, ErrIntegrity) {
-				t.Fatalf("collector followed replacement: %v", err)
-			}
+			testcheck.ErrorIs(t, store.Remove(t.Context(), release.Digest), ErrIntegrity, "collector followed replacement")
 			if replacement == "directory" {
 				value, err := os.ReadFile(filepath.Join(directory, "unrelated"))
 				if err != nil || string(value) != "untouched" {

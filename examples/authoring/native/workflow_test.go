@@ -36,12 +36,10 @@ func TestAuthoredViewCopiesKeepTheOriginalFileOwner(t *testing.T) {
 		t.Fatalf("original owner close: %+v, %v", outcome, err)
 	}
 	assertDirectoryEmpty(t, output)
-	if err := copied.WithReader(ctx, func(context.Context, io.Reader) error {
+	testcheck.ErrorIs(t, copied.WithReader(ctx, func(context.Context, io.Reader) error {
 		t.Fatal("copy read a released resource")
 		return nil
-	}); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("copied view outlived its original Use: %v", err)
-	}
+	}), frame.ErrClosed, "copied view outlived its original Use")
 }
 
 func TestAuthoredResourceCancellationJoinsTheOriginalReader(t *testing.T) {
@@ -86,13 +84,9 @@ func TestAuthoredResourceCancellationJoinsTheOriginalReader(t *testing.T) {
 	if exit.Outcome().Released {
 		t.Fatal("owner released while its original reader was still active")
 	}
-	if err := view.WithReader(ctx, func(context.Context, io.Reader) error { return nil }); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("closed admission accepted a new resource reader: %v", err)
-	}
+	testcheck.ErrorIs(t, view.WithReader(ctx, func(context.Context, io.Reader) error { return nil }), frame.ErrClosed, "closed admission accepted a new resource reader")
 	releaseReader()
-	if err := <-result; !errors.Is(err, cause) {
-		t.Fatalf("original cancellation cause was lost: %v", err)
-	}
+	testcheck.ErrorIs(t, <-result, cause, "original cancellation cause was lost")
 	if outcome, err := exit.WaitReleased(ctx); err != nil || !outcome.Released {
 		t.Fatalf("original reader did not join: %+v, %v", outcome, err)
 	}

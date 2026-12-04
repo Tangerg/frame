@@ -69,9 +69,7 @@ func TestUnsupportedPortableDescriptorDoesNotCreateAnAttempt(t *testing.T) {
 	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "data", Plugin: definition, Enabled: true})
 	testcheck.NoError(t, err)
 	_, err = e.host.Activate(e.ctx, framehost.ExportRef{InstallationID: "data", Release: definition.Revision(), UnitID: "backend", Export: "data", Contract: ref})
-	if !errors.Is(err, frame.ErrContractMismatch) {
-		t.Fatalf("descriptor not refused: %v", err)
-	}
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "descriptor not refused")
 	attempts, err := e.store.Attempts(e.ctx)
 	if err != nil || len(attempts) != 0 {
 		t.Fatalf("invalid descriptor created attempts: %v %v", attempts, err)

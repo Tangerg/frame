@@ -2,7 +2,6 @@ package sqlite_test
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"testing"
 
@@ -77,12 +76,10 @@ func TestStoreHandlesKeepIssuedCapabilitiesWithTheirOriginalAuthority(t *testing
 				t.Fatalf("copy lost the original receipt: %q, %v", receipt, err)
 			}
 			testcheck.NoError(t, copied.Close())
-			if err := owner.Update(t.Context(), func(context.Context, sqlite.Executor) error {
+			testcheck.ErrorIs(t, owner.Update(t.Context(), func(context.Context, sqlite.Executor) error {
 				t.Fatal("issued capability outlived its original authority")
 				return nil
-			}); !errors.Is(err, frame.ErrClosed) {
-				t.Fatalf("closed authority admitted an issued capability: %v", err)
-			}
+			}), frame.ErrClosed, "closed authority admitted an issued capability")
 			if err := store.Close(); err != nil {
 				t.Fatalf("zero handle retained another authority: %v", err)
 			}

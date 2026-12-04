@@ -71,9 +71,7 @@ func checkCopiedLeaseClaim(t *testing.T, store Store, original Lease) {
 			t.Error("closing discarded the detached release identity")
 		}
 	}
-	if err := store.Remove(t.Context(), release.Digest); !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("copied claim released an independent lease: %v", err)
-	}
+	testcheck.ErrorIs(t, store.Remove(t.Context(), release.Digest), framehost.ErrInUse, "copied claim released an independent lease")
 	if _, err := independent.Read(t.Context(), "theme.css"); err != nil {
 		t.Fatalf("independent lease lost content: %v", err)
 	}

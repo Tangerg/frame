@@ -284,9 +284,7 @@ func TestReconcileNeverReplacesAnUnknownLaunchWithAnUndispatchedRetry(t *testing
 	if outcome, _ := e.host.Close(t.Context()); outcome.Released {
 		t.Fatal("unknown dispatch released its original dependency")
 	}
-	if err := e.driver.Reconcile(t.Context(), original.AttemptID); !errors.Is(err, runner.ErrNotFound) {
-		t.Fatalf("missing original acceptance became evidence: %v", err)
-	}
+	testcheck.ErrorIs(t, e.driver.Reconcile(t.Context(), original.AttemptID), runner.ErrNotFound, "missing original acceptance became evidence")
 	records, err := e.store.Attempts(t.Context())
 	dependencies, dependenciesErr := e.store.ExecutionDependencies(t.Context())
 	if err != nil || dependenciesErr != nil || len(records) != 1 || records[0].ExitProven() || len(dependencies) != 1 || e.contentReleased.Load() != 0 || e.runner.calls.Load() != 1 {

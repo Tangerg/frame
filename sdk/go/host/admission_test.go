@@ -27,15 +27,11 @@ func TestRecoveryOwnsOnlyItsMaintenanceInterval(t *testing.T) {
 	var observed context.Context
 	err := admission.Recover(t.Context(), func(ctx context.Context) error {
 		observed = ctx
-		if err := admission.CheckAdmitted(ctx); !errors.Is(err, frame.ErrInvalid) {
-			t.Fatalf("restoration authorized a new mutation: %v", err)
-		}
+		testcheck.ErrorIs(t, admission.CheckAdmitted(ctx), frame.ErrInvalid, "restoration authorized a new mutation")
 		return admission.CheckMaintenance(ctx)
 	})
 	testcheck.NoError(t, err)
-	if err := admission.CheckMaintenance(observed); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("restoration proof survived its interval: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.CheckMaintenance(observed), frame.ErrInvalid, "restoration proof survived its interval")
 }
 
 func TestUnavailableUseOwnerFencesAdmissionUntilRecovered(t *testing.T) {
@@ -62,9 +58,7 @@ func TestUnavailableUseOwnerFencesAdmissionUntilRecovered(t *testing.T) {
 		_, err := host.Admission().Retained(ctx, "retained")
 		return err
 	}
-	if err := host.Admission().Recover(ctx, restore); !errors.Is(err, unavailable) {
-		t.Fatalf("failed restoration cleared the owner failure: %v", err)
-	}
+	testcheck.ErrorIs(t, host.Admission().Recover(ctx, restore), unavailable, "failed restoration cleared the owner failure")
 	unavailable = nil
 	if err := host.Admission().Recover(ctx, restore); err != nil {
 		t.Fatalf("repaired owner could not recover: %v", err)
@@ -87,9 +81,7 @@ func TestInvalidUseOwnerReleaseRequiresRecovery(t *testing.T) {
 	if err := admission.CheckUnused(t.Context(), "original"); !errors.Is(err, frame.ErrInvalid) || !errors.Is(err, framehost.ErrRecoveryRequired) {
 		t.Fatalf("invalid required owner release was accepted: %v", err)
 	}
-	if err := admission.RecoveryError(); !errors.Is(err, framehost.ErrRecoveryRequired) {
-		t.Fatalf("invalid owner did not fence admission: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.RecoveryError(), framehost.ErrRecoveryRequired, "invalid owner did not fence admission")
 }
 
 func TestUseOwnerCancellationDoesNotHideConcurrentFailure(t *testing.T) {
@@ -162,9 +154,7 @@ func TestAdmissionProofRequiresAnActiveUncancelledContext(t *testing.T) {
 		{name: "unadmitted context", ctx: context.Background()},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if err := admission.CheckAdmitted(test.ctx); !errors.Is(err, frame.ErrInvalid) {
-				t.Fatalf("invalid admission context: %v", err)
-			}
+			testcheck.ErrorIs(t, admission.CheckAdmitted(test.ctx), frame.ErrInvalid, "invalid admission context")
 		})
 	}
 	var retained context.Context
@@ -181,7 +171,5 @@ func TestAdmissionProofRequiresAnActiveUncancelledContext(t *testing.T) {
 		}
 		return nil
 	}))
-	if err := admission.CheckAdmitted(retained); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("retained admission capability: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.CheckAdmitted(retained), frame.ErrInvalid, "retained admission capability")
 }

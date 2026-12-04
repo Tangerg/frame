@@ -155,9 +155,7 @@ func TestStandaloneUnresolvedCommitFencesQueuedTransactions(t *testing.T) {
 	if err := <-original; !errors.Is(err, cause) || !errors.Is(err, ErrIndeterminate) {
 		t.Fatalf("unresolved original outcome: %v", err)
 	}
-	if err := <-queued; !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("queued transaction was not fenced: %v", err)
-	}
+	testcheck.ErrorIs(t, <-queued, frame.ErrClosed, "queued transaction was not fenced")
 	if !fencedBeforeClose.Load() {
 		t.Fatal("original connection was released before admission was fenced")
 	}

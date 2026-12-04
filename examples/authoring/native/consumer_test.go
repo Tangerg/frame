@@ -95,9 +95,7 @@ func TestAuthoredConverterImportsFilesAndReturnsAnOwnedResource(t *testing.T) {
 	if len(binding.Roots) != 3 || len(binding.Units) != 3 {
 		t.Fatalf("one capture did not retain the converter, two validators and file import: %+v", binding)
 	}
-	if err := workbench.Host().Uninstall(ctx, Installation); !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("live resource did not retain its providers: %v", err)
-	}
+	testcheck.ErrorIs(t, workbench.Host().Uninstall(ctx, Installation), framehost.ErrInUse, "live resource did not retain its providers")
 	testcheck.NoError(t, view.WithReader(ctx, func(_ context.Context, reader io.Reader) error {
 		data, err := io.ReadAll(reader)
 		if err == nil && string(data) != report.Converted.HTML {
@@ -106,9 +104,7 @@ func TestAuthoredConverterImportsFilesAndReturnsAnOwnedResource(t *testing.T) {
 		return err
 	}))
 	testcheck.NoError(t, view.Close(ctx))
-	if err := view.WithReader(ctx, func(context.Context, io.Reader) error { return nil }); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("resource escaped the closed Use: %v", err)
-	}
+	testcheck.ErrorIs(t, view.WithReader(ctx, func(context.Context, io.Reader) error { return nil }), frame.ErrClosed, "resource escaped the closed Use")
 	assertDirectoryEmpty(t, output)
 	if err := workbench.Host().Uninstall(ctx, Installation); err != nil {
 		t.Fatalf("closed resource still blocked installation retirement: %v", err)

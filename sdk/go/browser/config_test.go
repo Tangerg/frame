@@ -1,7 +1,6 @@
 package browser_test
 
 import (
-	"errors"
 	"path/filepath"
 	"testing"
 
@@ -28,9 +27,7 @@ func TestBridgeRejectsUnusablePointConfiguration(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Source: testModules{}, Points: test.points})
-			if !errors.Is(err, frame.ErrInvalid) {
-				t.Fatalf("unusable point configuration was admitted: %v", err)
-			}
+			testcheck.ErrorIs(t, err, frame.ErrInvalid, "unusable point configuration was admitted")
 		})
 	}
 	for _, points := range [][]framehost.ContractRef{nil, {e.first.Ref(), e.second.Ref()}} {

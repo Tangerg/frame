@@ -18,9 +18,7 @@ func TestNewRefusesExistingAuthorDirectory(t *testing.T) {
 	original := []byte("author-owned implementation")
 	testcheck.NoError(t, os.WriteFile(file, original, 0600))
 	err := runNew([]string{"--out", directory, "--module", "example.org/plugin"}, io.Discard)
-	if !errors.Is(err, os.ErrExist) {
-		t.Fatalf("existing author project was admitted: %v", err)
-	}
+	testcheck.ErrorIs(t, err, os.ErrExist, "existing author project was admitted")
 	got, err := os.ReadFile(file)
 	if err != nil || !bytes.Equal(got, original) {
 		t.Fatalf("author source was changed: %q, %v", got, err)

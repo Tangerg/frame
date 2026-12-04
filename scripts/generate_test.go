@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -47,9 +46,7 @@ func TestGenerationRejectsSymlinkTargets(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(previous, []byte("unrelated source"), localfile.PublicFileMode))
 	target := filepath.Join(root, "sdk/typescript/src/protocol.generated.ts")
 	testcheck.NoError(t, os.Symlink(previous, target))
-	if err := generate(root); !errors.Is(err, os.ErrInvalid) {
-		t.Fatalf("generation admitted a symlink target: %v", err)
-	}
+	testcheck.ErrorIs(t, generate(root), os.ErrInvalid, "generation admitted a symlink target")
 	data, err := os.ReadFile(previous)
 	if err != nil || string(data) != "unrelated source" {
 		t.Fatalf("generation changed unrelated source: %q, %v", data, err)

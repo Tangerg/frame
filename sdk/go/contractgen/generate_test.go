@@ -64,9 +64,7 @@ func TestInvalidGoOutputPreservesEveryDestination(t *testing.T) {
 			}
 			output.Path = filepath.Join(directory, "invalid.go")
 			err := Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, TypeScriptDirectory: directory, Go: []GoOutput{{Path: filepath.Join(directory, "valid.go"), Package: "consumer"}, output}})
-			if !errors.Is(err, frame.ErrInvalid) {
-				t.Fatalf("invalid Go configuration: %v", err)
-			}
+			testcheck.ErrorIs(t, err, frame.ErrInvalid, "invalid Go configuration")
 			for _, destination := range destinations {
 				retained, err := os.ReadFile(filepath.Join(directory, destination))
 				if err != nil || string(retained) != string(original) {

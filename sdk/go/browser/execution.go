@@ -495,7 +495,7 @@ func (plan LocalPlan) orderPreparedObjects(objects []PreparedObject) ([]Prepared
 		if _, additional := byName[ref.Name]; !additional {
 			continue
 		}
-		if ref.Contract.Kind != framehost.PointKind || !plan.Unit.declaresContract(ref.Contract) {
+		if !framehost.DeclaresPoint(plan.Unit.Exports, ref.Contract) {
 			return nil, problemUndeclaredMember
 		}
 		ordered = append(ordered, prepared)
@@ -521,8 +521,4 @@ func (p PreparedObject) exportValue(host framehost.Host) (framehost.ExportValue,
 	}
 	export.Metadata = metadata
 	return export, nil
-}
-
-func (unit PlannedUnit) declaresContract(contract framehost.ContractRef) bool {
-	return slices.ContainsFunc(unit.Exports, func(declaration framehost.ExportDeclaration) bool { return declaration.Contract == contract })
 }

@@ -266,32 +266,43 @@ func (p *publication) view() Publication {
 
 // The entire setup must be admitted before any member becomes visible.
 func (h *hostState) prepareSetupExports(ctx context.Context, instance *unitInstance, exports []ExportValue) ([]*publication, error) {
-	actual := make(map[string]bool, len(exports))
-	result := make([]*publication, 0, len(exports))
-	for _, export := range exports {
-		if err := validateName("export name", export.Name); err != nil {
-			return nil, err
-		}
-		if actual[export.Name] {
-			return nil, fmt.Errorf("%w: duplicate actual export", frame.ErrInvalid)
-		}
-		actual[export.Name] = true
-		declared, found := instance.unit.export(export.Name)
-		if found && declared.Contract != export.Contract || !found && !instance.unit.declaresPoint(export.Contract) {
-			return nil, fmt.Errorf("%w: actual export was not declared", frame.ErrContractMismatch)
-		}
+	// A validator or metadata codec can reenter the driver that supplied the slice.
+	captured := slices.Clone(exports)
+	if err := instance.unit.checkSetupExports(captured); err != nil {
+		return nil, err
+	}
+	result := make([]*publication, 0, len(captured))
+	for _, export := range captured {
 		value, err := h.prepareExport(ctx, instance, export)
 		if err != nil {
 			return nil, err
 		}
 		result = append(result, &publication{preparedExport: value, id: rand.Text()})
 	}
-	for _, declared := range instance.unit.Exports {
-		if !actual[declared.Name] {
-			return nil, fmt.Errorf("%w: declared export %s missing", frame.ErrContractMismatch, declared.Name)
+	return result, nil
+}
+
+func (d UnitDeclaration) checkSetupExports(exports []ExportValue) error {
+	actual := make(map[string]bool, len(exports))
+	for _, export := range exports {
+		if err := validateName("export name", export.Name); err != nil {
+			return err
+		}
+		if actual[export.Name] {
+			return fmt.Errorf("%w: duplicate actual export", frame.ErrInvalid)
+		}
+		actual[export.Name] = true
+		declared, found := d.export(export.Name)
+		if found && declared.Contract != export.Contract || !found && !DeclaresPoint(d.Exports, export.Contract) {
+			return fmt.Errorf("%w: actual export was not declared", frame.ErrContractMismatch)
 		}
 	}
-	return result, nil
+	for _, declared := range d.Exports {
+		if !actual[declared.Name] {
+			return fmt.Errorf("%w: declared export %s missing", frame.ErrContractMismatch, declared.Name)
+		}
+	}
+	return nil
 }
 
 // prepareExport admits one actual value and a detached metadata snapshot
@@ -359,7 +370,7 @@ func (h *hostState) PreparePublication(ctx context.Context, instanceID string, v
 		return PublicationRequest{}, err
 	}
 	defer work.Finish()
-	if !instance.unit.declaresPoint(value.Contract) {
+	if !DeclaresPoint(instance.unit.Exports, value.Contract) {
 		return PublicationRequest{}, frame.ErrContractMismatch
 	}
 	if err := validateName("export name", value.Name); err != nil {

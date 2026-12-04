@@ -207,10 +207,9 @@ func (d UnitDeclaration) RequirePortable() error {
 	return nil
 }
 
-// declaresPoint permits dynamic membership in a Point the unit declared. A
-// service export cannot be added or replaced after setup.
-func (d UnitDeclaration) declaresPoint(contract ContractRef) bool {
-	return contract.Kind == PointKind && slices.ContainsFunc(d.Exports, func(export ExportDeclaration) bool { return export.Contract == contract })
+// DeclaresPoint reports whether these exports authorize additional members of the Point.
+func DeclaresPoint(exports []ExportDeclaration, contract ContractRef) bool {
+	return contract.Kind == PointKind && slices.ContainsFunc(exports, func(export ExportDeclaration) bool { return export.Contract == contract })
 }
 
 func (d UnitDeclaration) export(name string) (ExportDeclaration, bool) {

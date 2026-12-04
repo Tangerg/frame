@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
+	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -78,36 +79,73 @@ func testMetadataPreparationFailure[M any](t *testing.T, metadata M, cause error
 	}
 }
 
-type panickingExportDriver struct {
-	contract framehost.Contract[string]
+type exportBatchDriver struct {
+	output   []framehost.ExportValue
+	validate func(framehost.ExportValue) error
 	cleanups atomic.Int64
 }
 
-func (*panickingExportDriver) Profile() framehost.Profile { return "test.export-validator" }
-func (d *panickingExportDriver) Prepare(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-	if _, err := setup.Cleanup("original driver resource", func() error { d.cleanups.Add(1); return nil }); err != nil {
-		return nil, err
-	}
-	return []framehost.ExportValue{framehost.Export("service", d.contract).Value("value")}, nil
+func (*exportBatchDriver) Profile() framehost.Profile { return "test.export-validator" }
+func (d *exportBatchDriver) Prepare(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+	_, err := setup.Cleanup("original driver resource", func() error { d.cleanups.Add(1); return nil })
+	return d.output, err
 }
-func (*panickingExportDriver) ValidateExport(string, framehost.ExportValue) error {
-	panic(metadataFailure)
+func (d *exportBatchDriver) ValidateExport(_ string, value framehost.ExportValue) error {
+	return d.validate(value)
 }
 
-func TestExportValidatorPanicConcludesOriginalPreparation(t *testing.T) {
+func TestExportValidationSeesTheCompleteSetupResult(t *testing.T) {
 	contract, err := framehost.NewContract[string]("test.value", "1")
 	testcheck.NoError(t, err)
-	driver := &panickingExportDriver{contract: contract}
-	host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}})
-	testcheck.NoError(t, host.Register(contract))
-	plugin := installNative(t, host, "provider", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "service", Contract: contract.Ref()}}}})
-	_, err = host.Activate(testContext(t), source("provider", plugin, "main", "service", contract.Ref()))
-	if !errors.Is(err, metadataFailure) {
-		t.Fatalf("driver validation panic lost its original cause: %v", err)
-	}
-	testcheck.NoError(t, host.WaitRetired(testContext(t), "provider"))
-	if driver.cleanups.Load() != 1 {
-		t.Fatalf("driver validation panic retained its original resource: %d", driver.cleanups.Load())
+	first := framehost.Export("first", contract)
+	second := framehost.Export("second", contract)
+	for _, tc := range []struct {
+		name   string
+		output []framehost.ExportValue
+		want   error
+	}{
+		{"missing declaration", []framehost.ExportValue{first.Value("one")}, frame.ErrContractMismatch},
+		{"duplicate name", []framehost.ExportValue{first.Value("one"), first.Value("two")}, frame.ErrInvalid},
+		{"validator panic", []framehost.ExportValue{first.Value("one"), second.Value("two")}, metadataFailure},
+		{"callback changes returned slice", []framehost.ExportValue{first.Value("one"), second.Value("two")}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			driver := &exportBatchDriver{output: tc.output}
+			var calls int
+			driver.validate = func(export framehost.ExportValue) error {
+				calls++
+				if tc.want != nil {
+					panic(metadataFailure)
+				}
+				if calls == 1 {
+					driver.output[1] = first.Value("replacement")
+				} else if export.Name != "second" || export.Value != "two" {
+					return errors.New("validator received a replacement export")
+				}
+				return nil
+			}
+			host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}})
+			testcheck.NoError(t, host.Register(contract))
+			unit := framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: framehost.Exports(first, second)}
+			plugin := installNative(t, host, "provider", framehost.Unit{Declaration: unit})
+			_, err := host.Activate(t.Context(), source("provider", plugin, "main", "first", contract.Ref()))
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("activation: got %v, want %v", err, tc.want)
+			}
+			if tc.want == nil {
+				if calls != 2 {
+					t.Fatalf("validator calls = %d, want 2", calls)
+				}
+				return
+			}
+			if tc.want != metadataFailure && calls != 0 {
+				t.Fatalf("invalid batch invoked %d validators", calls)
+			}
+			testcheck.NoError(t, host.WaitRetired(testContext(t), "provider"))
+			if driver.cleanups.Load() != 1 {
+				t.Fatalf("failed preparation cleanup count = %d", driver.cleanups.Load())
+			}
+		})
 	}
 }
 

@@ -74,8 +74,7 @@ func (b *Bridge) Publish(ctx context.Context, token string, request PublicationR
 }
 
 func (o ObjectRef) membershipOf(plan LocalPlan) bool {
-	return o.validIn(plan.Execution.ID) &&
-		o.Export.Contract.Kind == framehost.PointKind && plan.Unit.declaresContract(o.Export.Contract)
+	return o.validIn(plan.Execution.ID) && framehost.DeclaresPoint(plan.Unit.Exports, o.Export.Contract)
 }
 
 func (b *Bridge) publishObject(ctx context.Context, request PublicationRequest) (framehost.Publication, error) {

@@ -27,6 +27,7 @@ The eighteenth round starts at `18447ebe1d91afd1b55f7548571eb2c63eba26bc` on `ma
 The nineteenth round starts at `e5718fc53098cffcad37b1ca577b7452c2b59e8f` on `main`.
 The twentieth round starts at `fe60fab3f872bedead5f08a8cb8025c08321b209` on `main`.
 The twenty-first round starts at `508ca15c084091385d22afd9ff8d1059cb69e197` on `main`.
+The twenty-second round starts at `89cab846e5843bf0a8854f618af1828d2f5d6f38` on `main`.
 
 ## Module dependencies
 
@@ -46,30 +47,33 @@ flowchart TD
   core --> value["Value and schema"]
   call["Calling identity"] --> core
   runners --> host
-  runners --> stores["Distribution and SQLite"]
-  stores --> host
+  runners --> archives["Distribution"]
+  archives --> host
+  database["SQLite"] --> host
   runners --> child["Runner and OS child ownership"]
-  remote["Remote and optional MCP"] --> runners
+  runners --> process["Portable process sessions"]
+  process --> host
+  remote["Remote and optional MCP"] --> process
   browser["Browser Bridge"] --> host
-  browser --> stores
+  browser --> database
   browser --> lexical["TypeScript literal emission"]
   generate["Contract publication"] --> lexical
   generate --> core
   browser <-->|Generated browser control| sdk["Browser SDK and React adapter"]
-  runners <-->|Frame wire| peers["Node and Python SDKs"]
+  process <-->|Frame wire| peers["Node and Python SDKs"]
   commands --> browser
 ```
 
 | Module | Public entry and dependency direction |
 | --- | --- |
-| `value`, root `frame`, `call` | `value` owns pure JSON, codec models, schema and digests. The kernel owns methods, calls and lifetimes and imports `value`. `call` expresses calling identity and provenance over kernel values. |
+| `sdk/go/value`, `sdk/go`, `sdk/go/call` | `value` owns pure JSON, codec models, schema and digests. The Go SDK's `frame` package owns methods, calls and lifetimes and imports `value`. `call` expresses calling identity and provenance over kernel values. |
 | `host` | `Host`, `Admission`, `Setup`, `Use` and the catalog layer over the kernel. Concrete execution and persistence implementations enter through application composition. |
 | `distribution`, `sqlite` | The content Store and authority Store are separate. Both consume Host contracts. SQLite also provides a standalone scoped Database. |
-| `internal/runner`, `process` | Runner owns local child identity and physical exit. The process driver coordinates the admitted conversation with that runner and SQLite. `process.Connect` binds an already authenticated channel. |
-| `process/mcp`, `process/remote`, `wasm` | MCP translates SDK tools, prompts and resources. Remote authenticates exact targets before handing their channel to process. Wasm validates and runs a bounded guest with its own exit contract. |
+| `sdk/go/process`, `sdk/go/managed`, `internal/runner` | `process.ServeStdio` serves a plugin and `process.Connect` binds an authenticated channel. The managed Host driver composes a supervisor with the Host's attempt store. The private Runner owns physical child exit. |
+| `sdk/go/mcp`, `sdk/go/remote`, `sdk/go/wasm` | MCP translates tools, prompts and resources. Remote authenticates exact targets before handing their channel to process. Wasm validates and runs a bounded guest with its own exit contract. |
 | `browser`, `contractgen` | Browser owns its bridge operations and Go response projections. Contract publication owns descriptor projections over kernel/value definitions. Both use one TypeScript literal emitter. |
 | `sdk/typescript/src`, `sdk/python` | Native SDK primitives support Node and browser transport-specific entries. React adapts browser Use. The Python entry composes contract, Lifetime, stream and peer implementations. Both process SDKs consume the Go-derived portable and process profiles. |
-| `cmd`, `examples`, `internal`, `scripts` | Commands compose owners. Examples supply product rules and demonstrate public contracts. Internal packages supply bounded I/O, local file handling, shutdown and retirement observation to their callers. Scripts generate and qualify consumption artifacts. Tagged tests in `process` join the installed SDKs through real processes. |
+| `cmd`, `examples`, `internal`, `scripts` | Commands compose owners. Examples supply product rules and consume the SDK. The public `sdk/go/retirement` package joins Host, store and execution observations for downstreams. Internal packages own bounded I/O, file operations, literal emission and Runner supervision. Tagged tests in `sdk/go/managed` run the installed SDKs across real processes. |
 
 ## Technology choices
 
@@ -2538,3 +2542,80 @@ its default, `--managed-go` and `--development` profiles. Linux and Windows
 amd64 builds passed with `CGO_ENABLED=0`. The handwritten implementation counts
 from the previous round's release comparison are 45,587 lines at v0.8.1 and
 44,932 here.
+
+## Twenty-second round · downstream SDKs and private execution
+
+Work took place directly on `main` in `/Users/tangerg/Desktop/frame` from
+`89cab846e5843bf0a8854f618af1828d2f5d6f38`. The integrated implementation
+is `4b8f85460a8def4a5e7426953aee5ce61a5871aa`.
+
+| Commit | Ownership change | Consumer evidence |
+| --- | --- | --- |
+| `c2ec71a` | The Go process SDK owns `Unit`, `ServeStdio` and the portable conversation. Host supervision lives in `managed`. | An independently compiled worker and Host negotiated, called and released over stdio. The worker dependency graph excludes SQLite and Runner. |
+| `c3852ba` | The Go SDK kernel, Host, values and calling identity share the public `sdk/go` root. | Native Host installation and generated contracts passed. Go, Node and Python used matching generated wire profiles. |
+| `41b1236` | `managed.Supervisor` owns local setup, daemon attachment and original exit observations. Go enforces `internal/runner` privacy. | A standalone Host started the installed daemon, observed its original identity and closed it twice. An external import of the private package failed at compilation. |
+| `7d5e024` | Browser, remote, MCP, Wasm, distribution, retirement, contract generation and SQLite consume the same SDK under one Go module. | Installed example commands and the external Host exercised the relocated packages. The source import graph checks the dependency direction. |
+| `0df204a` | A single browser SDK session owns module evaluation, polling, authenticated transport replacement and discharge of exit proofs. | Document preview and the two independent author projects used `connectRealm` or `connectAuthor` with a real Host. The application still chooses the artifact and approves its own imports. |
+| `a07c2a8` | The scaffold command embeds a standalone native plugin and acceptance test. The full document example stays with its application. | The generated module installed its plugin and called the word-count service. Its dependency graph excludes all example packages and SQLite. |
+| `5dfcb41` | `frame-migrate` owns the three historical offline migrations, each in one transaction on an existing database. | A closed temporary backup retained the original proof bytes. Invalid rows rolled back the schema and data. A missing database was left absent. |
+| `6458fba` | Go interop and the npm package check use one installed Node worker fixture. | Tagged Go interop and the installed tarball exercised the same worker. |
+| `4b8f854` | The SDK owns close retries. The application supplies fresh credentials for the original Realm when recovery requires them. | 1,030 transport replacements released superseded channels. A failed revalidation retained the original cleanup owner. Concurrent and repeated successful closes reused one acknowledgement. |
+
+`9cf886d` and `f4c66a0` applied the repository's formatting checks to the
+relocated imports and fixtures.
+
+**What a downstream changes.** Import the Go kernel as
+`github.com/Tangerg/frame/sdk/go` (package `frame`). Use `host.New` for
+native admission, `process.ServeStdio` for a worker, and `managed.OpenLocal`,
+`managed.DialSupervisor` or `managed.NewDaemon` for supervised execution.
+A Host reads the exit with `supervisor.Observe(ctx, record.Attempt)`.
+The browser entry exports `connectRealm`. An application can supply its
+artifact fetcher and remote binding policy and call `session.reconnect(transport)`
+when its credentials change. Future changes to the order of revalidation,
+proof delivery and transport retirement belong in `sdk/typescript/src/browser/session.ts`.
+Previously the author client and document preview both composed these lifecycles.
+
+The Go package moves changed reflected schema identities in the process and
+browser handshakes. Drain admitted sessions and acknowledge outstanding proofs,
+regenerate clients, then deploy matching Host and SDK artifacts together.
+These moves leave native contract names and SQLite records intact. The offline
+command handles specific older evidence layouts on closed backup copies.
+Until this layout is published, a Go consumer needs the candidate module from
+a local proxy or a replacement pointing at this checkout.
+
+The adjacent Flame checkout pins Frame v0.8.1 in `runtime/go.mod` and
+`packages/go-sdk/go.mod`. On upgrade its `runtime/internal/bootstrap/instance.go`
+must construct a managed supervisor. Its MCP restoration adapter can test
+`frame.ErrUnconfirmedRelease` for unknown process ownership.
+The browser integration in `apps/web/src/features/plugins/adapters/componentModules.ts`
+must move its artifact loader, remote adapter and reconnect logic to one SDK
+session. Flame's application policies and credentials stay with Flame.
+
+**Measured effects.** Each directory counted here is a parent of a tracked
+file. Dependency counts use `go list -deps` on macOS arm64 with Go 1.27.4 and
+include the standard library.
+
+| Scope | v0.8.1 (`83a6b37`) | Round start | Integrated implementation |
+| --- | ---: | ---: | ---: |
+| Top-level directories, including dot directories | 20 | 18 | 8 |
+| Directories in the entire tracked tree | 70 | 70 | 70 |
+| Handwritten Go, TypeScript and Python implementation lines | 45,587 | 44,932 | 45,261 |
+
+The line count covers Go sources and the installable SDK sources, including
+blank lines and comments. It excludes examples, scripts, tests, generated
+files, test data and conformance fixtures. From the round start the Go worker
+went from 236 dependency packages to 176 and `cmd/frame` from 313 to 226.
+Leaf packages still separate guarantees such as physical child exit, Host
+admission and SQLite transactions.
+
+**Reproduce the checks.** Run from the repository root with `GOWORK=off`
+and the Node version declared by the SDK. CI and the local release checks
+exercise different entry points.
+
+| Entry | Commands and coverage |
+| --- | --- |
+| Whole checkout | `npm ci`, `go generate ./...`, `git diff --exit-code`, `make check`, `make build`, `make example`. These check generated data, Go races, vet and lint, the vulnerability scan, the SDK suites, the wheel, the tarball and real stdio. |
+| Browser application | Set `FRAME_CHROME_EXECUTABLE` to a Chromium executable, then run `./scripts/check-browser-workflows.sh`. It exercises the document preview, acknowledgement loss, Host reconstruction and both independent author projects. |
+| Unpublished Go module | `python3 scripts/go-consumer.test.py`, then `python3 scripts/go-consumer.py` in the default, `--managed-go` and `--development` profiles. Each installs a committed candidate from a temporary module proxy. |
+| Credential replacement | After `npm run build`, run `node --test examples/document/web/control-lifetime.test.mjs`. Run `npm run check:pack` to check the private export boundary from an installed tarball. |
+| Offline data and portability | `go test -race -count=1 ./cmd/frame-migrate ./sdk/go/mcp`. Cross-build with `CGO_ENABLED=0 GOARCH=amd64 GOOS=linux go build ./...` and repeat with `GOOS=windows`. Native execution in this round was on macOS arm64. |

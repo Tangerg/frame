@@ -7,7 +7,7 @@ approved Frame `Setup`; it performs no global provider lookup. The optional
 Every protocol selected by this managed local Driver uses the same durable
 attempt, runner, and exit-proof path.
 
-`Connect` binds the same Frame wire to an opener supplied by a channel adapter,
+`process.Connect` binds the same Frame wire to an opener supplied by a channel adapter,
 including [remote TLS](../remote/README.md). The opener authenticates or starts
 its peer and transfers the channel on success. Frame claims the original Setup
 before opening the channel, rechecks admission after the open and again after
@@ -27,7 +27,8 @@ runner. Pass it in `managed.Config.Supervisor` and close owned supervisors
 after the Host releases its instances. A repeated close can join an interrupted
 shutdown. `Observe` returns exit evidence from the original runner.
 
-Supply the SQLite Store that is the Host's `Authority`. `Source` resolves
+Supply the Host's original authority store as the driver's `managed.AttemptStore`.
+The SQLite SDK implements this contract. `Source` resolves
 the approved executable, arguments and optional contribution metadata; the Host supplies exact published descriptors. Configuration hashes
 exclude secret values; environment credentials are supplied only to the runner.
 The caller explicitly supplies frame and retirement limits.
@@ -94,7 +95,7 @@ Managed retirement requests a Lifetime close on a live, negotiated stdio
 connection, including after a failed preparation. Its reply supplies cleanup
 diagnostics. The Runner's separate exit proof settles durable protection.
 
-Go plugins call `ServeStdio` with a `process.Unit`. Setup receives exact imported
+Go plugins call `process.ServeStdio` with a `process.Unit`. Setup receives exact imported
 services and a structured Lifetime. Preparation, activation and accepted calls
 belong to that Lifetime; retirement joins them before cleaning up their resources.
 Preparation and activation acknowledge only after their callbacks complete with

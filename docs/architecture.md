@@ -26,13 +26,18 @@ owns callable identity, method kind and invocation semantics, typed service call
 and resource lifetimes. `host` owns installation, declarations, catalog selection,
 exact binding and admission. `value` owns the pure JSON/schema language,
 codec/type admission and bounded validation. `process` translates those admitted
-calls into an attached process session. `internal/runner` proves direct child exit;
+calls into an attached process session. Hosts use `sdk/go/managed` to supervise
+local workers and observe the original exit. Its private `internal/runner`
+implementation owns each direct child and its exit evidence.
 `sdk/go/remote` authenticates a TLS endpoint before handing it to that session.
 `sdk/go/mcp` translates optional external protocols. `browser`, `sqlite` and
 `distribution` keep their own realm, transaction and artifact guarantees.
 `contractgen` publishes language projections and is never a core dependency.
+All supported Go library imports start at `github.com/Tangerg/frame/sdk/go`.
+Browser applications open one `connectRealm` session from `@frame/sdk/browser`
+for polling, authenticated transport replacement and delivery of release proofs.
 
-The root kernel has no dependency on Host application state. Host construction
+The Go SDK kernel has no dependency on Host application state. Host construction
 composes the kernel through its public guarantees. Separate lifecycle domains
 issue instance and Use lifetimes. A child takes its ownership and execution
 identity from the original Use. Dependency validation reads immutable
@@ -626,9 +631,9 @@ cannot recover causes that no caller retained.
 
 ## How a host chooses an execution protocol
 
-A native host composes `host` with the root execution kernel. A host that runs local processes
-composes one process driver per protocol with the same admission, durable store
-and original runner. A unit's profile selects that driver. Each driver freezes its
+A native host composes `host` with the `sdk/go` kernel. A host that runs local
+processes registers one `managed.Driver` per protocol with the same admission,
+durable store and supervisor. A unit's profile selects that driver. Each driver freezes its
 declared service slots before launch. A peer's catalog is evidence of what the
 peer can serve. It cannot install additional exports, change a grant, or choose
 which host object a plugin receives. A disconnected stream cannot settle a
@@ -658,12 +663,12 @@ See the [MCP guide](../sdk/go/mcp/README.md) for protocol-specific requirements.
 | `frame/control`, `frame/control/host` | `frame/sdk/go/browser` for both control DTOs and the host bridge |
 | `frame/runner` | `frame/sdk/go/managed` for supervisor construction and original exit observations |
 | `frame/portable/contractgen` | `frame/sdk/go/contractgen` |
-| `frame/portable` method, capability and invocation APIs | Root `frame` package |
+| `frame/portable` method, capability and invocation APIs | `frame/sdk/go` (package `frame`) |
 | `frame/portable` schema, codec projection and value-budget APIs | `frame/sdk/go/value` |
 | `portable.RuntimeProfile`, `portable.CurrentRuntimeProfile` | `frame.PortableProfile`, `frame.CurrentPortableProfile` |
 | `portable.Limits`, `portable.ProfileLimits` | `value.PortableProfileLimits`, `value.PortableLimits` for value budgets; Frame owns `MaxCapabilityMethods`, `MaxNameBytes`, `MaxCommandIDCharacters` |
 | `portable.Protocol`, `portable.ValidToken` | `frame.CapabilityProtocol`, `frame.ValidName` |
-| `process.Service`, `Handler`, `StreamingService`, `Emit`, `Implement`, `Implementation`, `ErrOutcomeUnknown` | Root `frame` package |
+| `process.Service`, `Handler`, `StreamingService`, `Emit`, `Implement`, `Implementation`, `ErrOutcomeUnknown` | `frame/sdk/go` (package `frame`) |
 | `process.Member`, `process.NewMember` | `frame.TypedMethod`, `frame.NewTypedMethod` |
 | `frame/protocol/process` | Go reads `sdk/go/process/wire.json` and projects it together with the Go message shapes and protocol identity for Node and Python |
 | `@frame/browser`, `@frame/node`, `@frame/react` | `@frame/sdk/browser`, `@frame/sdk/node`, `@frame/sdk/react` from one tarball |
@@ -673,6 +678,8 @@ See the [MCP guide](../sdk/go/mcp/README.md) for protocol-specific requirements.
 | Business refusal and identity-conflict code | Pure `frame/sdk/go/call` values; the application protocol that decodes the original reply alone proves its transport outcome |
 | `frame/cancellation` | Removed. `frame.ContextError` preserves the standard cancellation category and original owner cause across adapters |
 
-Here `frame/` stands for `github.com/Tangerg/frame/`. Native and local wire
-identities, browser control protocol values, and SQLite record encodings survive
-these source moves. Install the revised SDK tarball in downstream workspaces.
+Here `frame/` stands for `github.com/Tangerg/frame/`. Native contract names
+and versions and SQLite record encodings survive the Go package moves.
+The process and browser wire profiles include reflected Go package paths.
+Drain existing sessions and acknowledge outstanding proofs before upgrading
+the Host and its Go, TypeScript and Python peers to the matching profiles.

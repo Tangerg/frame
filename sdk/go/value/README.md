@@ -23,5 +23,5 @@ cannot carry custom codecs; schema derivation cannot project those constraints
 onto property names.
 
 Callable identity, method kinds, commands and service implementations belong to
-the root `frame` package. They consume these value guarantees without making
-`value` depend on an execution context.
+the `github.com/Tangerg/frame/sdk/go` package, named `frame`. They use these
+value guarantees independently of execution context.

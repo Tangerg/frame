@@ -20,7 +20,7 @@ name and validates the returned description and messages against the method's
 output schema. The host owns the selection of prompts. Catalog discovery,
 list-change events and additional input rounds grant no new calls.
 
-For stdio, register a managed `process.Driver` with `Protocol: mcp.Prompts()`.
+For stdio, register a `managed.Driver` with `Protocol: mcp.Prompts()`.
 It keeps the original Runner exit and durable handoff semantics. For HTTPS,
 register an `mcp.NewHTTP` driver with the matching profile:
 
@@ -59,11 +59,13 @@ owns original child exit for stdio.
 
 ## Register a standard tools server
 
-Supply the host's durable store, the existing runner and the source for the approved executable. Register one driver per profile. To run the neutral stdio profile on the same host, register another process driver with its default protocol.
+Supply the Host's durable store, its `managed.Supervisor` and the source
+for the approved executable. Register one driver per profile. The neutral
+stdio profile uses a second managed driver with the default protocol.
 
 ```go
-driver, err := process.New(process.Config{
-    Store: store, Runner: runner, Source: source,
+driver, err := managed.New(managed.Config{
+    Store: store, Supervisor: supervisor, Source: source,
     CloseTimeout: 5 * time.Second, MaxFrameBytes: 1 << 20,
     Protocol: mcp.Tools(mcp.ToolConfig{MaxCatalogPages: 16}),
 })

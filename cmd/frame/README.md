@@ -16,6 +16,10 @@ come from the tool's generated metadata. Use `--version v0.x.y` to select a
 published or locally distributed candidate. The complete document workflow is
 a separate [author example](../../examples/authoring/native/README.md).
 
+When running the CLI from an unreleased checkout, run
+`go mod edit -replace github.com/Tangerg/frame=/absolute/path/to/frame` in
+the generated module before `go mod tidy` to select that checkout's SDK.
+
 ## Package and project contracts
 
 `frame package` builds an immutable archive from an existing source manifest and

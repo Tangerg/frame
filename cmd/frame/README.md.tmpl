@@ -2,6 +2,10 @@
 
 Run the installed plugin through its Host with the public Go SDK.
 
+For an unreleased Frame checkout, first run
+`go mod edit -replace github.com/Tangerg/frame=/absolute/path/to/frame`
+in this directory. A published SDK version resolves through your Go module proxy.
+
 ~~~sh
 go mod tidy
 go test -race .

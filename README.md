@@ -43,19 +43,23 @@ Archive inspection remains separate: `frame inspect plugin.zip --format text`
 explains the verified content and the binding and execution decisions that still
 require an application Host. Omit `--format` for the machine-readable JSON report.
 
-Create the native author example as an independent project from this checkout:
+Create and run a standalone native word-count plugin against this checkout.
 
 ```sh
-go run ./cmd/frame new --out ../document-plugin --module example.org/document-plugin
-cd ../document-plugin
+frame_checkout="$(pwd)"
+go run ./cmd/frame new --out ../word-count --module example.org/word-count
+cd ../word-count
+go mod edit -replace "github.com/Tangerg/frame=$frame_checkout"
 go mod tidy
 go test -race ./...
 ```
 
-`--version` selects a published or locally distributed Frame candidate. The
-default is projected from the SDK release manifest. The generated project runs
-the original author's actual conversion, resource cleanup and failed-setup
-recovery tests through the public module.
+The generated test installs the plugin in a Host and calls its typed service
+through the public Go SDK. The local replacement selects the source in this
+checkout. When the SDK version is available from your module proxy, choose
+it with `frame new --version` and use the generated module directly.
+The [native document example](examples/authoring/native/README.md) covers
+conversion, resource cleanup and failed setup.
 
 ## Install v0.8.1
 

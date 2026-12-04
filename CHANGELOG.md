@@ -5,7 +5,8 @@
 - Browser hosts open one session with `connectRealm(options)` from
   `@frame/sdk/browser`. It owns the HTTP channels, module evaluations, control
   pump and exit-proof delivery. Resume with `session.reconnect(transport)` and
-  await `session.close()`. Author clients expose the same operations on
+  await `session.close()`. A Host that rotates credentials can supply `resume`
+  for an unacknowledged close. Author clients expose the same operations on
   `client.session`.
 
 - All supported Go imports start at `github.com/Tangerg/frame/sdk/go`.
@@ -49,7 +50,7 @@
   Previously recorded exit evidence remains readable in the existing database.
 
 - **Breaking for browser event routes.** Pass `{id, use}` to
-  `runtime.route(grant, event, listener)`. The `validateRoute` control method
+  `session.route(grant, event, listener)`. The `validateRoute` control method
   returns the Host's event contract. Configure `host.Limits.MaxEventRoutes`
   for native and browser routes. Upgrade both control peers together.
 
@@ -68,12 +69,11 @@
   profile and the private configuration digest. Drain active Realms and their
   pending proofs before upgrading the Host and browser client together.
 
-- **Breaking for managed process Hosts and Runner clients.** Pass
-  `client.Inspect(ctx, process.RunnerAttempt(record.Attempt))` or the
-  `runner.AttemptRef` from the original launch. The control operation
-  `inspect` requires `attemptId`, `epoch` and `runnerId` in `params`.
+- **Breaking for managed process Hosts.** Pass the stored Host attempt to
+  `supervisor.Observe(ctx, record.Attempt)`. The supervisor checks the
+  attempt ID, Host epoch and Runner identity from the original launch.
   Rebuild the Host and `frame-runner` together. Existing Runner journals
-  and exit receipts already carry all three fields.
+  and exit receipts carry all three fields.
 
 - **Breaking for Go execution protection stores.** Implement
   `SettleUse(ctx, approval, proof)` with the original `host.UseApproval`.
@@ -214,10 +214,10 @@
   A Point supplies its JSON metadata, including `"null"` for a null value.
   To construct a Use grant, take the `object` from each selected entry.
   A plan now has one `unit`. Prepare providers in their own Host executions
-  before preparing a consumer. Pass the plan and lifetime to `load` and
-  `RealmModules.evaluate`. Publish with
-  `runtime.publish(execution, point, key, metadata, value)` using the
-  execution's approved instance. Upgrade the Host and Runtime together and
+  before preparing a consumer. A custom session loader receives
+  `(plan, lifetime, modules)` and can call `modules.evaluate(plan, lifetime)`.
+  Publish with `session.publish(execution, point, key, metadata, value)` using the
+  execution's approved instance. Upgrade the Host and SDK together and
   reopen active browser sessions.
 
 - `framehost.CommitState`, `framehost.InstanceState` and `framehost.AttemptState`
@@ -336,8 +336,8 @@
 - Selection, admission, SQLite transaction and read entry points no longer
   return `ErrInvalid` for a nil callback they invoke immediately, and drivers
   no longer refuse a zero `Setup`. Callbacks stored for later are still checked.
-- `process.New` validates `MaxFrameBytes` against the wire limit for every
-  protocol, not only the local one.
+- `managed.New` validates `MaxFrameBytes` against the wire limit for every
+  protocol.
 - `framedev` names its event kinds and commands; the JSON event stream is
   unchanged.
 

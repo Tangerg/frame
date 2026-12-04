@@ -21,127 +21,100 @@ function wireInteger(
   );
 }
 
-function wireObject(
+function wireObject<T>(
+  fields: readonly [
+    name: string,
+    matches: (member: unknown) => boolean,
+    optional?: "optional",
+  ][],
+): (value: unknown) => value is T {
+  const names = new Set(fields.map(([name]) => name));
+  return (value: unknown): value is T => {
+    if (value === null || typeof value !== "object" || Array.isArray(value))
+      return false;
+    if (!Object.keys(value).every((name) => names.has(name))) return false;
+    const record = value as Record<string, unknown>;
+    return fields.every(([name, matches, optional]) =>
+      Object.hasOwn(record, name)
+        ? matches(record[name])
+        : optional === "optional",
+    );
+  };
+}
+
+const matchesWireActivationRequest: (
   value: unknown,
-  members: readonly string[],
-): value is Record<string, unknown> {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    !Array.isArray(value) &&
-    Object.keys(value).every((name) => members.includes(name))
-  );
-}
+) => value is ActivationRequest = wireObject([
+  ["unit", (member) => matchesWireUnitID(member)],
+]);
 
-function matchesWireActivationRequest(
-  value: unknown,
-): value is ActivationRequest {
-  return (
-    wireObject(value, ["unit"]) &&
-    Object.hasOwn(value, "unit") &&
-    matchesWireUnitID(value["unit"])
-  );
-}
+const matchesWireAuthority: (value: unknown) => value is Authority = wireObject(
+  [
+    ["id", (member) => typeof member === "string"],
+    ["epoch", (member) => typeof member === "string"],
+  ],
+);
 
-function matchesWireAuthority(value: unknown): value is Authority {
-  return (
-    wireObject(value, ["id", "epoch"]) &&
-    Object.hasOwn(value, "id") &&
-    typeof value["id"] === "string" &&
-    Object.hasOwn(value, "epoch") &&
-    typeof value["epoch"] === "string"
-  );
-}
+const matchesWireBootstrap: (value: unknown) => value is Bootstrap = wireObject(
+  [
+    ["origin", (member) => typeof member === "string"],
+    ["credentials", (member) => matchesWireCredentials(member)],
+  ],
+);
 
-function matchesWireBootstrap(value: unknown): value is Bootstrap {
-  return (
-    wireObject(value, ["origin", "credentials"]) &&
-    Object.hasOwn(value, "origin") &&
-    typeof value["origin"] === "string" &&
-    Object.hasOwn(value, "credentials") &&
-    matchesWireCredentials(value["credentials"])
-  );
-}
-
-function matchesWireCredentials(value: unknown): value is Credentials {
-  return (
-    wireObject(value, [
+const matchesWireCredentials: (value: unknown) => value is Credentials =
+  wireObject([
+    [
       "maxMessageBytes",
-      "authority",
-      "realm",
-      "token",
-      "resumeToken",
-    ]) &&
-    Object.hasOwn(value, "maxMessageBytes") &&
-    wireInteger(
-      value["maxMessageBytes"],
-      -9223372036854775808n,
-      9223372036854775807n,
-    ) &&
-    Object.hasOwn(value, "authority") &&
-    matchesWireAuthority(value["authority"]) &&
-    Object.hasOwn(value, "realm") &&
-    matchesWireRealm(value["realm"]) &&
-    Object.hasOwn(value, "token") &&
-    typeof value["token"] === "string" &&
-    Object.hasOwn(value, "resumeToken") &&
-    typeof value["resumeToken"] === "string"
-  );
-}
+      (member) =>
+        wireInteger(member, -9223372036854775808n, 9223372036854775807n),
+    ],
+    ["authority", (member) => matchesWireAuthority(member)],
+    ["realm", (member) => matchesWireRealm(member)],
+    ["token", (member) => typeof member === "string"],
+    ["resumeToken", (member) => typeof member === "string"],
+  ]);
 
-function matchesWireDimensions(value: unknown): value is Dimensions {
-  return (
-    wireObject(value, ["width", "height"]) &&
-    Object.hasOwn(value, "width") &&
-    typeof value["width"] === "number" &&
-    Number.isInteger(value["width"]) &&
-    value["width"] >= 0 &&
-    value["width"] <= 4294967295 &&
-    Object.hasOwn(value, "height") &&
-    typeof value["height"] === "number" &&
-    Number.isInteger(value["height"]) &&
-    value["height"] >= 0 &&
-    value["height"] <= 4294967295
-  );
-}
+const matchesWireDimensions: (value: unknown) => value is Dimensions =
+  wireObject([
+    [
+      "width",
+      (member) =>
+        typeof member === "number" &&
+        Number.isInteger(member) &&
+        member >= 0 &&
+        member <= 4294967295,
+    ],
+    [
+      "height",
+      (member) =>
+        typeof member === "number" &&
+        Number.isInteger(member) &&
+        member >= 0 &&
+        member <= 4294967295,
+    ],
+  ]);
 
-function matchesWireExecution(value: unknown): value is Execution {
-  return (
-    wireObject(value, ["id", "generation"]) &&
-    Object.hasOwn(value, "id") &&
-    typeof value["id"] === "string" &&
-    Object.hasOwn(value, "generation") &&
-    typeof value["generation"] === "string"
-  );
-}
+const matchesWireExecution: (value: unknown) => value is Execution = wireObject(
+  [
+    ["id", (member) => typeof member === "string"],
+    ["generation", (member) => typeof member === "string"],
+  ],
+);
 
-function matchesWireImageFormat(value: unknown): value is ImageFormat {
-  return (
-    wireObject(value, ["format"]) &&
-    Object.hasOwn(value, "format") &&
-    typeof value["format"] === "string"
-  );
-}
+const matchesWireImageFormat: (value: unknown) => value is ImageFormat =
+  wireObject([["format", (member) => typeof member === "string"]]);
 
-function matchesWireRealm(value: unknown): value is Realm {
-  return (
-    wireObject(value, ["id", "epoch"]) &&
-    Object.hasOwn(value, "id") &&
-    typeof value["id"] === "string" &&
-    Object.hasOwn(value, "epoch") &&
-    typeof value["epoch"] === "string"
-  );
-}
+const matchesWireRealm: (value: unknown) => value is Realm = wireObject([
+  ["id", (member) => typeof member === "string"],
+  ["epoch", (member) => typeof member === "string"],
+]);
 
-function matchesWireSourceConfiguration(
+const matchesWireSourceConfiguration: (
   value: unknown,
-): value is SourceConfiguration {
-  return (
-    wireObject(value, ["assetBase"]) &&
-    Object.hasOwn(value, "assetBase") &&
-    typeof value["assetBase"] === "string"
-  );
-}
+) => value is SourceConfiguration = wireObject([
+  ["assetBase", (member) => typeof member === "string"],
+]);
 
 function matchesWireUnitID(value: unknown): value is UnitID {
   return typeof value === "string";
@@ -173,7 +146,7 @@ const httpOperations = {
     method: "POST",
     path: "/realm/seal",
     status: 204,
-    accepts: (value: unknown) => wireObject(value, []),
+    accepts: (value: unknown) => wireObject([])(value),
     decode: (value: unknown) => {
       if (!(value === null))
         throw new TypeError("invalid application response");
@@ -210,19 +183,6 @@ export function httpRequest<K extends keyof HTTPInputs>(
   };
 }
 
-export interface WireValues {
-  readonly ActivationRequest: ActivationRequest;
-  readonly Authority: Authority;
-  readonly Bootstrap: Bootstrap;
-  readonly Credentials: Credentials;
-  readonly Dimensions: Dimensions;
-  readonly Execution: Execution;
-  readonly ImageFormat: ImageFormat;
-  readonly Realm: Realm;
-  readonly SourceConfiguration: SourceConfiguration;
-  readonly UnitID: UnitID;
-}
-
 const wireValues = {
   ["ActivationRequest"]: matchesWireActivationRequest,
   ["Authority"]: matchesWireAuthority,
@@ -235,6 +195,14 @@ const wireValues = {
   ["SourceConfiguration"]: matchesWireSourceConfiguration,
   ["UnitID"]: matchesWireUnitID,
 } as const;
+
+export type WireValues = {
+  [K in keyof typeof wireValues]: (typeof wireValues)[K] extends (
+    value: unknown,
+  ) => value is infer T
+    ? T
+    : never;
+};
 
 export function decodeWireValue<K extends keyof WireValues>(
   name: K,

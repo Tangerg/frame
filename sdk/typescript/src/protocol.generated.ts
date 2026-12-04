@@ -71,9 +71,15 @@ export const CONTROL_MUTATIONS = [
   "reconnect",
 ] as const;
 
-function wireObject(value: unknown, members: readonly string[]): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value) &&
-    Object.keys(value).every((name) => members.includes(name));
+function wireObject<T>(fields: readonly [name: string, matches: (member: unknown) => boolean, optional?: "optional"][]): (value: unknown) => value is T {
+  const names = new Set(fields.map(([name]) => name));
+  return (value: unknown): value is T => {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+    if (!Object.keys(value).every((name) => names.has(name))) return false;
+    const record = value as Record<string, unknown>;
+    return fields.every(([name, matches, optional]) =>
+      Object.hasOwn(record, name) ? matches(record[name]) : optional === "optional");
+  };
 }
 
 function wireArray(value: unknown, matches: (item: unknown) => boolean): value is readonly unknown[] {
@@ -86,70 +92,44 @@ function wireArray(value: unknown, matches: (item: unknown) => boolean): value i
 
 const wireDigest = new RegExp("^[0-9a-f]{64}$");
 
-function matchesWireAcquireRequest(value: unknown): value is AcquireRequest {
-  return wireObject(value, ["operationId", "snapshotId", "execution", "selections", "parentUseId"]) &&
-    Object.hasOwn(value, "operationId") &&
-    (typeof value["operationId"] === "string") &&
-    Object.hasOwn(value, "snapshotId") &&
-    (typeof value["snapshotId"] === "string") &&
-    Object.hasOwn(value, "execution") &&
-    (matchesWireExecution(value["execution"])) &&
-    Object.hasOwn(value, "selections") &&
-    (wireArray(value["selections"], (item: unknown) => matchesWireSelection(item))) &&
-    (!Object.hasOwn(value, "parentUseId") || (typeof value["parentUseId"] === "string"));
-}
+const matchesWireAcquireRequest: (value: unknown) => value is AcquireRequest = wireObject([
+  ["operationId", (member) => typeof member === "string"],
+  ["snapshotId", (member) => typeof member === "string"],
+  ["execution", (member) => matchesWireExecution(member)],
+  ["selections", (member) => wireArray(member, (item: unknown) => matchesWireSelection(item))],
+  ["parentUseId", (member) => typeof member === "string", "optional"],
+]);
 
-function matchesWireArtifact(value: unknown): value is Artifact {
-  return wireObject(value, ["path", "digest"]) &&
-    Object.hasOwn(value, "path") &&
-    (typeof value["path"] === "string") &&
-    Object.hasOwn(value, "digest") &&
-    (matchesWireDigest(value["digest"]));
-}
+const matchesWireArtifact: (value: unknown) => value is Artifact = wireObject([
+  ["path", (member) => typeof member === "string"],
+  ["digest", (member) => matchesWireDigest(member)],
+]);
 
-function matchesWireAuthority(value: unknown): value is Authority {
-  return wireObject(value, ["id", "epoch"]) &&
-    Object.hasOwn(value, "id") &&
-    (typeof value["id"] === "string") &&
-    Object.hasOwn(value, "epoch") &&
-    (typeof value["epoch"] === "string");
-}
+const matchesWireAuthority: (value: unknown) => value is Authority = wireObject([
+  ["id", (member) => typeof member === "string"],
+  ["epoch", (member) => typeof member === "string"],
+]);
 
-function matchesWireCandidate(value: unknown): value is Candidate {
-  return wireObject(value, ["publicationId", "source", "metadataJson", "token"]) &&
-    Object.hasOwn(value, "publicationId") &&
-    (typeof value["publicationId"] === "string") &&
-    Object.hasOwn(value, "source") &&
-    (matchesWireExportRef(value["source"])) &&
-    Object.hasOwn(value, "metadataJson") &&
-    (typeof value["metadataJson"] === "string") &&
-    Object.hasOwn(value, "token") &&
-    (typeof value["token"] === "string");
-}
+const matchesWireCandidate: (value: unknown) => value is Candidate = wireObject([
+  ["publicationId", (member) => typeof member === "string"],
+  ["source", (member) => matchesWireExportRef(member)],
+  ["metadataJson", (member) => typeof member === "string"],
+  ["token", (member) => typeof member === "string"],
+]);
 
-function matchesWireCloseProof(value: unknown): value is CloseProof {
-  return wireObject(value, ["closeId", "authority", "realm", "execution", "scopeId", "scopeGeneration", "scopeKind", "useId", "publicationOperationId", "instances", "status"]) &&
-    Object.hasOwn(value, "closeId") &&
-    (typeof value["closeId"] === "string") &&
-    Object.hasOwn(value, "authority") &&
-    (matchesWireAuthority(value["authority"])) &&
-    Object.hasOwn(value, "realm") &&
-    (matchesWireRealm(value["realm"])) &&
-    Object.hasOwn(value, "execution") &&
-    (matchesWireExecution(value["execution"])) &&
-    Object.hasOwn(value, "scopeId") &&
-    (typeof value["scopeId"] === "string") &&
-    Object.hasOwn(value, "scopeGeneration") &&
-    (typeof value["scopeGeneration"] === "string") &&
-    Object.hasOwn(value, "scopeKind") &&
-    (matchesWireCloseScopeKind(value["scopeKind"])) &&
-    (!Object.hasOwn(value, "useId") || (typeof value["useId"] === "string")) &&
-    (!Object.hasOwn(value, "publicationOperationId") || (typeof value["publicationOperationId"] === "string")) &&
-    Object.hasOwn(value, "instances") &&
-    (wireArray(value["instances"], (item: unknown) => typeof item === "string")) &&
-    Object.hasOwn(value, "status") &&
-    (matchesWireReleaseState(value["status"]));
-}
+const matchesWireCloseProof: (value: unknown) => value is CloseProof = wireObject([
+  ["closeId", (member) => typeof member === "string"],
+  ["authority", (member) => matchesWireAuthority(member)],
+  ["realm", (member) => matchesWireRealm(member)],
+  ["execution", (member) => matchesWireExecution(member)],
+  ["scopeId", (member) => typeof member === "string"],
+  ["scopeGeneration", (member) => typeof member === "string"],
+  ["scopeKind", (member) => matchesWireCloseScopeKind(member)],
+  ["useId", (member) => typeof member === "string", "optional"],
+  ["publicationOperationId", (member) => typeof member === "string", "optional"],
+  ["instances", (member) => wireArray(member, (item: unknown) => typeof item === "string")],
+  ["status", (member) => matchesWireReleaseState(member)],
+]);
 
 function matchesWireCloseScopeKind(value: unknown): value is CloseScopeKind {
   return typeof value === "string" && CloseScopeKindValues.includes(value as CloseScopeKind);
@@ -163,446 +143,253 @@ function matchesWireContractMode(value: unknown): value is ContractMode {
   return typeof value === "string" && ContractModeValues.includes(value as ContractMode);
 }
 
-function matchesWireContractRef(value: unknown): value is ContractRef {
-  return wireObject(value, ["name", "version", "digest", "kind", "mode"]) &&
-    Object.hasOwn(value, "name") &&
-    (typeof value["name"] === "string") &&
-    Object.hasOwn(value, "version") &&
-    (typeof value["version"] === "string") &&
-    Object.hasOwn(value, "digest") &&
-    (matchesWireDigest(value["digest"])) &&
-    Object.hasOwn(value, "kind") &&
-    (matchesWireContractKind(value["kind"])) &&
-    Object.hasOwn(value, "mode") &&
-    (matchesWireContractMode(value["mode"]));
-}
+const matchesWireContractRef: (value: unknown) => value is ContractRef = wireObject([
+  ["name", (member) => typeof member === "string"],
+  ["version", (member) => typeof member === "string"],
+  ["digest", (member) => matchesWireDigest(member)],
+  ["kind", (member) => matchesWireContractKind(member)],
+  ["mode", (member) => matchesWireContractMode(member)],
+]);
 
 function matchesWireDecision(value: unknown): value is Decision {
   return typeof value === "string" && DecisionValues.includes(value as Decision);
 }
 
-function matchesWireDecisionResult(value: unknown): value is DecisionResult {
-  return wireObject(value, ["decision", "problem"]) &&
-    Object.hasOwn(value, "decision") &&
-    (matchesWireDecision(value["decision"])) &&
-    (!Object.hasOwn(value, "problem") || (typeof value["problem"] === "string"));
-}
+const matchesWireDecisionResult: (value: unknown) => value is DecisionResult = wireObject([
+  ["decision", (member) => matchesWireDecision(member)],
+  ["problem", (member) => typeof member === "string", "optional"],
+]);
 
 function matchesWireDigest(value: unknown): value is Digest {
   return typeof value === "string" && wireDigest.test(value);
 }
 
-function matchesWireExecution(value: unknown): value is Execution {
-  return wireObject(value, ["id", "generation"]) &&
-    Object.hasOwn(value, "id") &&
-    (typeof value["id"] === "string") &&
-    Object.hasOwn(value, "generation") &&
-    (typeof value["generation"] === "string");
-}
+const matchesWireExecution: (value: unknown) => value is Execution = wireObject([
+  ["id", (member) => typeof member === "string"],
+  ["generation", (member) => typeof member === "string"],
+]);
 
-function matchesWireExportDeclaration(value: unknown): value is ExportDeclaration {
-  return wireObject(value, ["name", "contract"]) &&
-    Object.hasOwn(value, "name") &&
-    (typeof value["name"] === "string") &&
-    Object.hasOwn(value, "contract") &&
-    (matchesWireContractRef(value["contract"]));
-}
+const matchesWireExportDeclaration: (value: unknown) => value is ExportDeclaration = wireObject([
+  ["name", (member) => typeof member === "string"],
+  ["contract", (member) => matchesWireContractRef(member)],
+]);
 
-function matchesWireExportRef(value: unknown): value is ExportRef {
-  return wireObject(value, ["installationId", "release", "unitId", "export", "contract"]) &&
-    Object.hasOwn(value, "installationId") &&
-    (matchesWireInstallationID(value["installationId"])) &&
-    Object.hasOwn(value, "release") &&
-    (matchesWireDigest(value["release"])) &&
-    Object.hasOwn(value, "unitId") &&
-    (matchesWireUnitID(value["unitId"])) &&
-    Object.hasOwn(value, "export") &&
-    (typeof value["export"] === "string") &&
-    Object.hasOwn(value, "contract") &&
-    (matchesWireContractRef(value["contract"]));
-}
+const matchesWireExportRef: (value: unknown) => value is ExportRef = wireObject([
+  ["installationId", (member) => matchesWireInstallationID(member)],
+  ["release", (member) => matchesWireDigest(member)],
+  ["unitId", (member) => matchesWireUnitID(member)],
+  ["export", (member) => typeof member === "string"],
+  ["contract", (member) => matchesWireContractRef(member)],
+]);
 
-function matchesWireHTTPProblem(value: unknown): value is HTTPProblem {
-  return wireObject(value, ["code", "message"]) &&
-    Object.hasOwn(value, "code") &&
-    (typeof value["code"] === "string") &&
-    Object.hasOwn(value, "message") &&
-    (typeof value["message"] === "string");
-}
+const matchesWireHTTPProblem: (value: unknown) => value is HTTPProblem = wireObject([
+  ["code", (member) => typeof member === "string"],
+  ["message", (member) => typeof member === "string"],
+]);
 
-function matchesWireImport(value: unknown): value is Import {
-  return wireObject(value, ["slot", "local", "remote", "absent"]) &&
-    Object.hasOwn(value, "slot") &&
-    (typeof value["slot"] === "string") &&
-    (!Object.hasOwn(value, "local") || (matchesWireLocalExport(value["local"]))) &&
-    (!Object.hasOwn(value, "remote") || (matchesWireRemoteImport(value["remote"]))) &&
-    (!Object.hasOwn(value, "absent") || (matchesWireContractRef(value["absent"])));
-}
+const matchesWireImport: (value: unknown) => value is Import = wireObject([
+  ["slot", (member) => typeof member === "string"],
+  ["local", (member) => matchesWireLocalExport(member), "optional"],
+  ["remote", (member) => matchesWireRemoteImport(member), "optional"],
+  ["absent", (member) => matchesWireContractRef(member), "optional"],
+]);
 
 function matchesWireInstallationID(value: unknown): value is InstallationID {
   return typeof value === "string";
 }
 
-function matchesWireLocalExport(value: unknown): value is LocalExport {
-  return wireObject(value, ["instanceId", "name", "contract"]) &&
-    Object.hasOwn(value, "instanceId") &&
-    (typeof value["instanceId"] === "string") &&
-    Object.hasOwn(value, "name") &&
-    (typeof value["name"] === "string") &&
-    Object.hasOwn(value, "contract") &&
-    (matchesWireContractRef(value["contract"]));
-}
+const matchesWireLocalExport: (value: unknown) => value is LocalExport = wireObject([
+  ["instanceId", (member) => typeof member === "string"],
+  ["name", (member) => typeof member === "string"],
+  ["contract", (member) => matchesWireContractRef(member)],
+]);
 
-function matchesWireLocalPlan(value: unknown): value is LocalPlan {
-  return wireObject(value, ["protocol", "approvalToken", "authority", "realm", "execution", "scopeId", "scopeGeneration", "unit"]) &&
-    Object.hasOwn(value, "protocol") &&
-    (typeof value["protocol"] === "string") &&
-    Object.hasOwn(value, "approvalToken") &&
-    (typeof value["approvalToken"] === "string") &&
-    Object.hasOwn(value, "authority") &&
-    (matchesWireAuthority(value["authority"])) &&
-    Object.hasOwn(value, "realm") &&
-    (matchesWireRealm(value["realm"])) &&
-    Object.hasOwn(value, "execution") &&
-    (matchesWireExecution(value["execution"])) &&
-    Object.hasOwn(value, "scopeId") &&
-    (typeof value["scopeId"] === "string") &&
-    Object.hasOwn(value, "scopeGeneration") &&
-    (typeof value["scopeGeneration"] === "string") &&
-    Object.hasOwn(value, "unit") &&
-    (matchesWirePlannedUnit(value["unit"]));
-}
+const matchesWireLocalPlan: (value: unknown) => value is LocalPlan = wireObject([
+  ["protocol", (member) => typeof member === "string"],
+  ["approvalToken", (member) => typeof member === "string"],
+  ["authority", (member) => matchesWireAuthority(member)],
+  ["realm", (member) => matchesWireRealm(member)],
+  ["execution", (member) => matchesWireExecution(member)],
+  ["scopeId", (member) => typeof member === "string"],
+  ["scopeGeneration", (member) => typeof member === "string"],
+  ["unit", (member) => matchesWirePlannedUnit(member)],
+]);
 
-function matchesWireObjectRef(value: unknown): value is ObjectRef {
-  return wireObject(value, ["export", "objectId"]) &&
-    Object.hasOwn(value, "export") &&
-    (matchesWireLocalExport(value["export"])) &&
-    Object.hasOwn(value, "objectId") &&
-    (typeof value["objectId"] === "string");
-}
+const matchesWireObjectRef: (value: unknown) => value is ObjectRef = wireObject([
+  ["export", (member) => matchesWireLocalExport(member)],
+  ["objectId", (member) => typeof member === "string"],
+]);
 
-function matchesWirePlanAdmission(value: unknown): value is PlanAdmission {
-  return wireObject(value, ["authority", "realm", "execution", "decision"]) &&
-    Object.hasOwn(value, "authority") &&
-    (matchesWireAuthority(value["authority"])) &&
-    Object.hasOwn(value, "realm") &&
-    (matchesWireRealm(value["realm"])) &&
-    Object.hasOwn(value, "execution") &&
-    (matchesWireExecution(value["execution"])) &&
-    Object.hasOwn(value, "decision") &&
-    (matchesWirePlanAdmissionDecision(value["decision"]));
-}
+const matchesWirePlanAdmission: (value: unknown) => value is PlanAdmission = wireObject([
+  ["authority", (member) => matchesWireAuthority(member)],
+  ["realm", (member) => matchesWireRealm(member)],
+  ["execution", (member) => matchesWireExecution(member)],
+  ["decision", (member) => matchesWirePlanAdmissionDecision(member)],
+]);
 
 function matchesWirePlanAdmissionDecision(value: unknown): value is PlanAdmissionDecision {
   return typeof value === "string" && PlanAdmissionDecisionValues.includes(value as PlanAdmissionDecision);
 }
 
-function matchesWirePlannedUnit(value: unknown): value is PlannedUnit {
-  return wireObject(value, ["source", "configurationJson", "module", "imports", "exports"]) &&
-    Object.hasOwn(value, "source") &&
-    (matchesWireUnitRef(value["source"])) &&
-    Object.hasOwn(value, "configurationJson") &&
-    (typeof value["configurationJson"] === "string") &&
-    Object.hasOwn(value, "module") &&
-    (matchesWireArtifact(value["module"])) &&
-    Object.hasOwn(value, "imports") &&
-    (wireArray(value["imports"], (item: unknown) => matchesWireImport(item))) &&
-    Object.hasOwn(value, "exports") &&
-    (wireArray(value["exports"], (item: unknown) => matchesWireExportDeclaration(item)));
-}
+const matchesWirePlannedUnit: (value: unknown) => value is PlannedUnit = wireObject([
+  ["source", (member) => matchesWireUnitRef(member)],
+  ["configurationJson", (member) => typeof member === "string"],
+  ["module", (member) => matchesWireArtifact(member)],
+  ["imports", (member) => wireArray(member, (item: unknown) => matchesWireImport(item))],
+  ["exports", (member) => wireArray(member, (item: unknown) => matchesWireExportDeclaration(item))],
+]);
 
-function matchesWirePointSnapshot(value: unknown): value is PointSnapshot {
-  return wireObject(value, ["point", "revision", "candidates"]) &&
-    Object.hasOwn(value, "point") &&
-    (matchesWireContractRef(value["point"])) &&
-    Object.hasOwn(value, "revision") &&
-    (typeof value["revision"] === "string") &&
-    Object.hasOwn(value, "candidates") &&
-    (wireArray(value["candidates"], (item: unknown) => matchesWireCandidate(item)));
-}
+const matchesWirePointSnapshot: (value: unknown) => value is PointSnapshot = wireObject([
+  ["point", (member) => matchesWireContractRef(member)],
+  ["revision", (member) => typeof member === "string"],
+  ["candidates", (member) => wireArray(member, (item: unknown) => matchesWireCandidate(item))],
+]);
 
-function matchesWirePoll(value: unknown): value is Poll {
-  return wireObject(value, ["authority", "realm", "plans", "fences"]) &&
-    Object.hasOwn(value, "authority") &&
-    (matchesWireAuthority(value["authority"])) &&
-    Object.hasOwn(value, "realm") &&
-    (matchesWireRealm(value["realm"])) &&
-    Object.hasOwn(value, "plans") &&
-    (wireArray(value["plans"], (item: unknown) => matchesWireLocalPlan(item))) &&
-    Object.hasOwn(value, "fences") &&
-    (wireArray(value["fences"], (item: unknown) => matchesWireScopeRef(item)));
-}
+const matchesWirePoll: (value: unknown) => value is Poll = wireObject([
+  ["authority", (member) => matchesWireAuthority(member)],
+  ["realm", (member) => matchesWireRealm(member)],
+  ["plans", (member) => wireArray(member, (item: unknown) => matchesWireLocalPlan(item))],
+  ["fences", (member) => wireArray(member, (item: unknown) => matchesWireScopeRef(item))],
+]);
 
-function matchesWirePollRequest(value: unknown): value is PollRequest {
-  return wireObject(value, ["wait"]) &&
-    (!Object.hasOwn(value, "wait") || (typeof value["wait"] === "boolean"));
-}
+const matchesWirePollRequest: (value: unknown) => value is PollRequest = wireObject([
+  ["wait", (member) => typeof member === "boolean", "optional"],
+]);
 
-function matchesWirePreparedObject(value: unknown): value is PreparedObject {
-  return wireObject(value, ["object", "metadataJson"]) &&
-    Object.hasOwn(value, "object") &&
-    (matchesWireObjectRef(value["object"])) &&
-    (!Object.hasOwn(value, "metadataJson") || (typeof value["metadataJson"] === "string"));
-}
+const matchesWirePreparedObject: (value: unknown) => value is PreparedObject = wireObject([
+  ["object", (member) => matchesWireObjectRef(member)],
+  ["metadataJson", (member) => typeof member === "string", "optional"],
+]);
 
-function matchesWireProofAcknowledgement(value: unknown): value is ProofAcknowledgement {
-  return wireObject(value, ["closeId", "recorded", "authority"]) &&
-    Object.hasOwn(value, "closeId") &&
-    (typeof value["closeId"] === "string") &&
-    Object.hasOwn(value, "recorded") &&
-    (typeof value["recorded"] === "boolean") &&
-    Object.hasOwn(value, "authority") &&
-    (matchesWireAuthority(value["authority"]));
-}
+const matchesWireProofAcknowledgement: (value: unknown) => value is ProofAcknowledgement = wireObject([
+  ["closeId", (member) => typeof member === "string"],
+  ["recorded", (member) => typeof member === "boolean"],
+  ["authority", (member) => matchesWireAuthority(member)],
+]);
 
-function matchesWirePublication(value: unknown): value is Publication {
-  return wireObject(value, ["id", "operationId", "revision", "object"]) &&
-    Object.hasOwn(value, "id") &&
-    (typeof value["id"] === "string") &&
-    Object.hasOwn(value, "operationId") &&
-    (typeof value["operationId"] === "string") &&
-    Object.hasOwn(value, "revision") &&
-    (typeof value["revision"] === "string") &&
-    Object.hasOwn(value, "object") &&
-    (matchesWireObjectRef(value["object"]));
-}
+const matchesWirePublication: (value: unknown) => value is Publication = wireObject([
+  ["id", (member) => typeof member === "string"],
+  ["operationId", (member) => typeof member === "string"],
+  ["revision", (member) => typeof member === "string"],
+  ["object", (member) => matchesWireObjectRef(member)],
+]);
 
-function matchesWirePublicationRequest(value: unknown): value is PublicationRequest {
-  return wireObject(value, ["operationId", "authority", "realm", "execution", "object", "metadataJson"]) &&
-    Object.hasOwn(value, "operationId") &&
-    (typeof value["operationId"] === "string") &&
-    Object.hasOwn(value, "authority") &&
-    (matchesWireAuthority(value["authority"])) &&
-    Object.hasOwn(value, "realm") &&
-    (matchesWireRealm(value["realm"])) &&
-    Object.hasOwn(value, "execution") &&
-    (matchesWireExecution(value["execution"])) &&
-    Object.hasOwn(value, "object") &&
-    (matchesWireObjectRef(value["object"])) &&
-    Object.hasOwn(value, "metadataJson") &&
-    (typeof value["metadataJson"] === "string");
-}
+const matchesWirePublicationRequest: (value: unknown) => value is PublicationRequest = wireObject([
+  ["operationId", (member) => typeof member === "string"],
+  ["authority", (member) => matchesWireAuthority(member)],
+  ["realm", (member) => matchesWireRealm(member)],
+  ["execution", (member) => matchesWireExecution(member)],
+  ["object", (member) => matchesWireObjectRef(member)],
+  ["metadataJson", (member) => typeof member === "string"],
+]);
 
-function matchesWirePublicationResult(value: unknown): value is PublicationResult {
-  return wireObject(value, ["decision", "publication", "problem"]) &&
-    Object.hasOwn(value, "decision") &&
-    (matchesWireDecision(value["decision"])) &&
-    (!Object.hasOwn(value, "publication") || (matchesWirePublication(value["publication"]))) &&
-    (!Object.hasOwn(value, "problem") || (typeof value["problem"] === "string"));
-}
+const matchesWirePublicationResult: (value: unknown) => value is PublicationResult = wireObject([
+  ["decision", (member) => matchesWireDecision(member)],
+  ["publication", (member) => matchesWirePublication(member), "optional"],
+  ["problem", (member) => typeof member === "string", "optional"],
+]);
 
-function matchesWireReadyReport(value: unknown): value is ReadyReport {
-  return wireObject(value, ["operationId", "authority", "realm", "execution", "objects"]) &&
-    Object.hasOwn(value, "operationId") &&
-    (typeof value["operationId"] === "string") &&
-    Object.hasOwn(value, "authority") &&
-    (matchesWireAuthority(value["authority"])) &&
-    Object.hasOwn(value, "realm") &&
-    (matchesWireRealm(value["realm"])) &&
-    Object.hasOwn(value, "execution") &&
-    (matchesWireExecution(value["execution"])) &&
-    Object.hasOwn(value, "objects") &&
-    (wireArray(value["objects"], (item: unknown) => matchesWirePreparedObject(item)));
-}
+const matchesWireReadyReport: (value: unknown) => value is ReadyReport = wireObject([
+  ["operationId", (member) => typeof member === "string"],
+  ["authority", (member) => matchesWireAuthority(member)],
+  ["realm", (member) => matchesWireRealm(member)],
+  ["execution", (member) => matchesWireExecution(member)],
+  ["objects", (member) => wireArray(member, (item: unknown) => matchesWirePreparedObject(item))],
+]);
 
-function matchesWireRealm(value: unknown): value is Realm {
-  return wireObject(value, ["id", "epoch"]) &&
-    Object.hasOwn(value, "id") &&
-    (typeof value["id"] === "string") &&
-    Object.hasOwn(value, "epoch") &&
-    (typeof value["epoch"] === "string");
-}
+const matchesWireRealm: (value: unknown) => value is Realm = wireObject([
+  ["id", (member) => typeof member === "string"],
+  ["epoch", (member) => typeof member === "string"],
+]);
 
 function matchesWireReconnectMode(value: unknown): value is ReconnectMode {
   return typeof value === "string" && ReconnectModeValues.includes(value as ReconnectMode);
 }
 
-function matchesWireReconnectRequest(value: unknown): value is ReconnectRequest {
-  return wireObject(value, ["authority", "realm", "executions"]) &&
-    Object.hasOwn(value, "authority") &&
-    (matchesWireAuthority(value["authority"])) &&
-    Object.hasOwn(value, "realm") &&
-    (matchesWireRealm(value["realm"])) &&
-    Object.hasOwn(value, "executions") &&
-    (wireArray(value["executions"], (item: unknown) => matchesWireExecution(item)));
-}
+const matchesWireReconnectRequest: (value: unknown) => value is ReconnectRequest = wireObject([
+  ["authority", (member) => matchesWireAuthority(member)],
+  ["realm", (member) => matchesWireRealm(member)],
+  ["executions", (member) => wireArray(member, (item: unknown) => matchesWireExecution(item))],
+]);
 
-function matchesWireReconnectResult(value: unknown): value is ReconnectResult {
-  return wireObject(value, ["authority", "realm", "mode", "executions"]) &&
-    Object.hasOwn(value, "authority") &&
-    (matchesWireAuthority(value["authority"])) &&
-    Object.hasOwn(value, "realm") &&
-    (matchesWireRealm(value["realm"])) &&
-    Object.hasOwn(value, "mode") &&
-    (matchesWireReconnectMode(value["mode"])) &&
-    Object.hasOwn(value, "executions") &&
-    (wireArray(value["executions"], (item: unknown) => matchesWireRevalidatedExecution(item)));
-}
+const matchesWireReconnectResult: (value: unknown) => value is ReconnectResult = wireObject([
+  ["authority", (member) => matchesWireAuthority(member)],
+  ["realm", (member) => matchesWireRealm(member)],
+  ["mode", (member) => matchesWireReconnectMode(member)],
+  ["executions", (member) => wireArray(member, (item: unknown) => matchesWireRevalidatedExecution(item))],
+]);
 
 function matchesWireReleaseState(value: unknown): value is ReleaseState {
   return typeof value === "string" && ReleaseStateValues.includes(value as ReleaseState);
 }
 
-function matchesWireRemoteImport(value: unknown): value is RemoteImport {
-  return wireObject(value, ["source", "token"]) &&
-    Object.hasOwn(value, "source") &&
-    (matchesWireExportRef(value["source"])) &&
-    Object.hasOwn(value, "token") &&
-    (typeof value["token"] === "string");
-}
+const matchesWireRemoteImport: (value: unknown) => value is RemoteImport = wireObject([
+  ["source", (member) => matchesWireExportRef(member)],
+  ["token", (member) => typeof member === "string"],
+]);
 
-function matchesWireRevalidatedExecution(value: unknown): value is RevalidatedExecution {
-  return wireObject(value, ["execution", "scopeId", "scopeGeneration"]) &&
-    Object.hasOwn(value, "execution") &&
-    (matchesWireExecution(value["execution"])) &&
-    Object.hasOwn(value, "scopeId") &&
-    (typeof value["scopeId"] === "string") &&
-    Object.hasOwn(value, "scopeGeneration") &&
-    (typeof value["scopeGeneration"] === "string");
-}
+const matchesWireRevalidatedExecution: (value: unknown) => value is RevalidatedExecution = wireObject([
+  ["execution", (member) => matchesWireExecution(member)],
+  ["scopeId", (member) => typeof member === "string"],
+  ["scopeGeneration", (member) => typeof member === "string"],
+]);
 
-function matchesWireRouteGrant(value: unknown): value is RouteGrant {
-  return wireObject(value, ["id", "use"]) &&
-    Object.hasOwn(value, "id") &&
-    (typeof value["id"] === "string") &&
-    Object.hasOwn(value, "use") &&
-    (matchesWireUseGrant(value["use"]));
-}
+const matchesWireRouteGrant: (value: unknown) => value is RouteGrant = wireObject([
+  ["id", (member) => typeof member === "string"],
+  ["use", (member) => matchesWireUseGrant(member)],
+]);
 
-function matchesWireScopeRef(value: unknown): value is ScopeRef {
-  return wireObject(value, ["scopeId", "scopeGeneration"]) &&
-    Object.hasOwn(value, "scopeId") &&
-    (typeof value["scopeId"] === "string") &&
-    Object.hasOwn(value, "scopeGeneration") &&
-    (typeof value["scopeGeneration"] === "string");
-}
+const matchesWireScopeRef: (value: unknown) => value is ScopeRef = wireObject([
+  ["scopeId", (member) => typeof member === "string"],
+  ["scopeGeneration", (member) => typeof member === "string"],
+]);
 
-function matchesWireSelection(value: unknown): value is Selection {
-  return wireObject(value, ["point", "candidates", "rule"]) &&
-    Object.hasOwn(value, "point") &&
-    (matchesWireContractRef(value["point"])) &&
-    Object.hasOwn(value, "candidates") &&
-    (wireArray(value["candidates"], (item: unknown) => typeof item === "string")) &&
-    Object.hasOwn(value, "rule") &&
-    (typeof value["rule"] === "string");
-}
+const matchesWireSelection: (value: unknown) => value is Selection = wireObject([
+  ["point", (member) => matchesWireContractRef(member)],
+  ["candidates", (member) => wireArray(member, (item: unknown) => typeof item === "string")],
+  ["rule", (member) => typeof member === "string"],
+]);
 
-function matchesWireSnapshot(value: unknown): value is Snapshot {
-  return wireObject(value, ["id", "authority", "points"]) &&
-    Object.hasOwn(value, "id") &&
-    (typeof value["id"] === "string") &&
-    Object.hasOwn(value, "authority") &&
-    (matchesWireAuthority(value["authority"])) &&
-    Object.hasOwn(value, "points") &&
-    (wireArray(value["points"], (item: unknown) => matchesWirePointSnapshot(item)));
-}
+const matchesWireSnapshot: (value: unknown) => value is Snapshot = wireObject([
+  ["id", (member) => typeof member === "string"],
+  ["authority", (member) => matchesWireAuthority(member)],
+  ["points", (member) => wireArray(member, (item: unknown) => matchesWirePointSnapshot(item))],
+]);
 
-function matchesWireSnapshotRequest(value: unknown): value is SnapshotRequest {
-  return wireObject(value, ["operationId", "points"]) &&
-    Object.hasOwn(value, "operationId") &&
-    (typeof value["operationId"] === "string") &&
-    Object.hasOwn(value, "points") &&
-    (wireArray(value["points"], (item: unknown) => typeof item === "string"));
-}
+const matchesWireSnapshotRequest: (value: unknown) => value is SnapshotRequest = wireObject([
+  ["operationId", (member) => typeof member === "string"],
+  ["points", (member) => wireArray(member, (item: unknown) => typeof item === "string")],
+]);
 
 function matchesWireUnitID(value: unknown): value is UnitID {
   return typeof value === "string";
 }
 
-function matchesWireUnitRef(value: unknown): value is UnitRef {
-  return wireObject(value, ["installationId", "release", "unitId"]) &&
-    Object.hasOwn(value, "installationId") &&
-    (matchesWireInstallationID(value["installationId"])) &&
-    Object.hasOwn(value, "release") &&
-    (matchesWireDigest(value["release"])) &&
-    Object.hasOwn(value, "unitId") &&
-    (matchesWireUnitID(value["unitId"]));
-}
+const matchesWireUnitRef: (value: unknown) => value is UnitRef = wireObject([
+  ["installationId", (member) => matchesWireInstallationID(member)],
+  ["release", (member) => matchesWireDigest(member)],
+  ["unitId", (member) => matchesWireUnitID(member)],
+]);
 
-function matchesWireUseGrant(value: unknown): value is UseGrant {
-  return wireObject(value, ["operationId", "parentUseId", "id", "approvalToken", "authority", "realm", "execution", "scopeId", "scopeGeneration", "objects"]) &&
-    Object.hasOwn(value, "operationId") &&
-    (typeof value["operationId"] === "string") &&
-    (!Object.hasOwn(value, "parentUseId") || (typeof value["parentUseId"] === "string")) &&
-    Object.hasOwn(value, "id") &&
-    (typeof value["id"] === "string") &&
-    Object.hasOwn(value, "approvalToken") &&
-    (typeof value["approvalToken"] === "string") &&
-    Object.hasOwn(value, "authority") &&
-    (matchesWireAuthority(value["authority"])) &&
-    Object.hasOwn(value, "realm") &&
-    (matchesWireRealm(value["realm"])) &&
-    Object.hasOwn(value, "execution") &&
-    (matchesWireExecution(value["execution"])) &&
-    Object.hasOwn(value, "scopeId") &&
-    (typeof value["scopeId"] === "string") &&
-    Object.hasOwn(value, "scopeGeneration") &&
-    (typeof value["scopeGeneration"] === "string") &&
-    Object.hasOwn(value, "objects") &&
-    (wireArray(value["objects"], (item: unknown) => matchesWireObjectRef(item)));
-}
+const matchesWireUseGrant: (value: unknown) => value is UseGrant = wireObject([
+  ["operationId", (member) => typeof member === "string"],
+  ["parentUseId", (member) => typeof member === "string", "optional"],
+  ["id", (member) => typeof member === "string"],
+  ["approvalToken", (member) => typeof member === "string"],
+  ["authority", (member) => matchesWireAuthority(member)],
+  ["realm", (member) => matchesWireRealm(member)],
+  ["execution", (member) => matchesWireExecution(member)],
+  ["scopeId", (member) => typeof member === "string"],
+  ["scopeGeneration", (member) => typeof member === "string"],
+  ["objects", (member) => wireArray(member, (item: unknown) => matchesWireObjectRef(item))],
+]);
 
-function matchesWireWithdrawal(value: unknown): value is Withdrawal {
-  return wireObject(value, ["authority", "operationId"]) &&
-    Object.hasOwn(value, "authority") &&
-    (matchesWireAuthority(value["authority"])) &&
-    Object.hasOwn(value, "operationId") &&
-    (typeof value["operationId"] === "string");
-}
+const matchesWireWithdrawal: (value: unknown) => value is Withdrawal = wireObject([
+  ["authority", (member) => matchesWireAuthority(member)],
+  ["operationId", (member) => typeof member === "string"],
+]);
 
-export interface ProtocolValues {
-  readonly AcquireRequest: AcquireRequest;
-  readonly Artifact: Artifact;
-  readonly Authority: Authority;
-  readonly Candidate: Candidate;
-  readonly CloseProof: CloseProof;
-  readonly CloseScopeKind: CloseScopeKind;
-  readonly ContractKind: ContractKind;
-  readonly ContractMode: ContractMode;
-  readonly ContractRef: ContractRef;
-  readonly Decision: Decision;
-  readonly DecisionResult: DecisionResult;
-  readonly Digest: Digest;
-  readonly Execution: Execution;
-  readonly ExportDeclaration: ExportDeclaration;
-  readonly ExportRef: ExportRef;
-  readonly HTTPProblem: HTTPProblem;
-  readonly Import: Import;
-  readonly InstallationID: InstallationID;
-  readonly LocalExport: LocalExport;
-  readonly LocalPlan: LocalPlan;
-  readonly ObjectRef: ObjectRef;
-  readonly PlanAdmission: PlanAdmission;
-  readonly PlanAdmissionDecision: PlanAdmissionDecision;
-  readonly PlannedUnit: PlannedUnit;
-  readonly PointSnapshot: PointSnapshot;
-  readonly Poll: Poll;
-  readonly PollRequest: PollRequest;
-  readonly PreparedObject: PreparedObject;
-  readonly ProofAcknowledgement: ProofAcknowledgement;
-  readonly Publication: Publication;
-  readonly PublicationRequest: PublicationRequest;
-  readonly PublicationResult: PublicationResult;
-  readonly ReadyReport: ReadyReport;
-  readonly Realm: Realm;
-  readonly ReconnectMode: ReconnectMode;
-  readonly ReconnectRequest: ReconnectRequest;
-  readonly ReconnectResult: ReconnectResult;
-  readonly ReleaseState: ReleaseState;
-  readonly RemoteImport: RemoteImport;
-  readonly RevalidatedExecution: RevalidatedExecution;
-  readonly RouteGrant: RouteGrant;
-  readonly ScopeRef: ScopeRef;
-  readonly Selection: Selection;
-  readonly Snapshot: Snapshot;
-  readonly SnapshotRequest: SnapshotRequest;
-  readonly UnitID: UnitID;
-  readonly UnitRef: UnitRef;
-  readonly UseGrant: UseGrant;
-  readonly Withdrawal: Withdrawal;
-}
-
-const protocolValues = {
+const wireValues = {
   ["AcquireRequest"]: matchesWireAcquireRequest,
   ["Artifact"]: matchesWireArtifact,
   ["Authority"]: matchesWireAuthority,
@@ -654,8 +441,12 @@ const protocolValues = {
   ["Withdrawal"]: matchesWireWithdrawal,
 } as const;
 
+export type ProtocolValues = {
+  [K in keyof typeof wireValues]: (typeof wireValues)[K] extends (value: unknown) => value is infer T ? T : never;
+};
+
 export function decodeProtocolValue<K extends keyof ProtocolValues>(name: K, value: unknown): ProtocolValues[K] {
-  if (!Object.hasOwn(protocolValues, name) || !protocolValues[name](value))
+  if (!Object.hasOwn(wireValues, name) || !wireValues[name](value))
     throw new TypeError("invalid protocol value");
   return value as ProtocolValues[K];
 }

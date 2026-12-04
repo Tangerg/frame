@@ -34,16 +34,18 @@ type httpInputs struct{}
 type wireObject struct{}
 
 type httpProjectionValue struct {
-	Phase    httpProjectionPhase `json:"phase"`
-	Small    int32               `json:"small"`
-	Signed   int64               `json:"signed"`
-	Unsigned uint64              `json:"unsigned"`
-	Title    *string             `json:"title"`
-	Note     *string             `json:"note,omitempty"`
-	Code     modeledWireCode     `json:"code"`
-	Number   value.Number        `json:"number"`
-	Payload  nullableWireJSON    `json:"payload"`
-	Pair     [2]string           `json:"pair"`
+	Phase    httpProjectionPhase  `json:"phase"`
+	Small    int32                `json:"small"`
+	Signed   int64                `json:"signed"`
+	Unsigned uint64               `json:"unsigned"`
+	Title    *string              `json:"title"`
+	Note     *string              `json:"note,omitempty"`
+	Proto    *string              `json:"__proto__,omitempty"`
+	Code     modeledWireCode      `json:"code"`
+	Number   value.Number         `json:"number"`
+	Payload  nullableWireJSON     `json:"payload"`
+	Pair     [2]string            `json:"pair"`
+	Next     *httpProjectionValue `json:"next,omitempty"`
 }
 
 func TestGeneratedHTTPConsumerPreservesOperationAndWireContracts(t *testing.T) {
@@ -93,6 +95,19 @@ import { decodeWireValue, httpRequest } from "./types.generated.ts";
 const valid = parseJSON('{"phase":"ready","small":2147483647,"signed":-9223372036854775808,"unsigned":18446744073709551615,"title":"title","code":"encoded","number":1e400,"payload":null,"pair":["left","right"]}');
 assert.deepEqual(httpRequest("lookup", {id: "item"}).decode(valid), valid);
 assert.deepEqual(decodeWireValue("httpProjectionValue", valid), valid);
+let reads = 0;
+const observed = {...valid, get small() { reads++; return 42; }};
+assert.equal(decodeWireValue("httpProjectionValue", observed), observed);
+assert.equal(reads, 1);
+const nested = {...valid, next: valid};
+assert.equal(decodeWireValue("httpProjectionValue", nested), nested);
+assert.throws(() => decodeWireValue("httpProjectionValue", {...valid, next: {}}), TypeError);
+const named = {...valid, ["__proto__"]: "declared"};
+assert.equal(decodeWireValue("httpProjectionValue", named), named);
+assert.throws(() => decodeWireValue("httpProjectionValue", {...valid, ["__proto__"]: 1}), TypeError);
+const inherited = Object.assign(Object.create({small: 42}), valid);
+delete inherited.small;
+assert.throws(() => decodeWireValue("httpProjectionValue", inherited), TypeError);
 assert.equal(httpRequest("opaque", undefined).decode(null), null);
 assert.equal(httpRequest("close", undefined).decode(null), undefined);
 assert.deepEqual(httpRequest("__proto__", undefined).decode({count: 1}), {count: 1});

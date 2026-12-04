@@ -3,7 +3,6 @@ package browser
 import (
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"net/url"
 	"path"
@@ -186,27 +185,6 @@ func (e *typeScriptEmitter) writeHTTPOperations(operations []HTTPOperation) erro
 }
 
 `, body)
-	e.writeValueDecoders()
+	e.writeValueDecoders("WireValues", "decodeWireValue", "invalid application value")
 	return nil
-}
-
-func (e *typeScriptEmitter) writeValueDecoders() {
-	names := slices.Sorted(maps.Keys(e.types))
-	e.WriteString("export interface WireValues {\n")
-	for _, name := range names {
-		fmt.Fprintf(e, "  readonly %s: %s;\n", tsliteral.PropertyKey(name), name)
-	}
-	e.WriteString("}\n\nconst wireValues = {\n")
-	for _, name := range names {
-		fmt.Fprintf(e, "  %s: matchesWire%s,\n", tsliteral.ComputedKey(name), name)
-	}
-	e.WriteString(`} as const;
-
-export function decodeWireValue<K extends keyof WireValues>(name: K, value: unknown): WireValues[K] {
-  if (!Object.hasOwn(wireValues, name) || !wireValues[name](value))
-    throw new TypeError("invalid application value");
-  return value as WireValues[K];
-}
-
-`)
 }

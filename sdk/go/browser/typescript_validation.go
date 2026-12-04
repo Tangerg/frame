@@ -16,30 +16,13 @@ import (
 // Typed captures and response admission use the same Go declarations. A JSON
 // round trip cannot establish a protocol type or settle an operation by itself.
 func (e *typeScriptEmitter) writeProtocolDecoders() error {
-	if err := e.reserveValues("control decoders", "protocolValues", "decodeProtocolValue", "controlOutputs", "decodeControlOutput", "isControlProblem"); err != nil {
+	if err := e.reserveValues("control decoders", "wireValues", "decodeProtocolValue", "controlOutputs", "decodeControlOutput", "isControlProblem"); err != nil {
 		return err
 	}
 	if err := e.writeWireMatchers(); err != nil {
 		return err
 	}
-	names := slices.Sorted(maps.Keys(e.types))
-	e.WriteString("export interface ProtocolValues {\n")
-	for _, name := range names {
-		fmt.Fprintf(e, "  readonly %s: %s;\n", tsliteral.PropertyKey(name), name)
-	}
-	e.WriteString("}\n\nconst protocolValues = {\n")
-	for _, name := range names {
-		fmt.Fprintf(e, "  %s: matchesWire%s,\n", tsliteral.ComputedKey(name), name)
-	}
-	e.WriteString(`} as const;
-
-export function decodeProtocolValue<K extends keyof ProtocolValues>(name: K, value: unknown): ProtocolValues[K] {
-  if (!Object.hasOwn(protocolValues, name) || !protocolValues[name](value))
-    throw new TypeError("invalid protocol value");
-  return value as ProtocolValues[K];
-}
-
-`)
+	e.writeValueDecoders("ProtocolValues", "decodeProtocolValue", "invalid protocol value")
 	e.WriteString("const controlOutputs = {\n")
 	for _, method := range controlMethods {
 		check := "value === null"
@@ -69,6 +52,26 @@ export function isControlProblem(value: unknown): value is HTTPProblem & { code:
 	return nil
 }
 
+func (e *typeScriptEmitter) writeValueDecoders(typeName, decoder, problem string) {
+	e.WriteString("const wireValues = {\n")
+	for _, name := range slices.Sorted(maps.Keys(e.types)) {
+		fmt.Fprintf(e, "  %s: matchesWire%s,\n", tsliteral.ComputedKey(name), name)
+	}
+	fmt.Fprintf(e, `} as const;
+
+export type %[1]s = {
+  [K in keyof typeof wireValues]: (typeof wireValues)[K] extends (value: unknown) => value is infer T ? T : never;
+};
+
+export function %[2]s<K extends keyof %[1]s>(name: K, value: unknown): %[1]s[K] {
+  if (!Object.hasOwn(wireValues, name) || !wireValues[name](value))
+    throw new TypeError(%[3]s);
+  return value as %[1]s[K];
+}
+
+`, typeName, decoder, tsliteral.String(problem))
+}
+
 func (e *typeScriptEmitter) writeWireMatchers() error {
 	var matchers strings.Builder
 	for _, name := range slices.Sorted(maps.Keys(e.types)) {
@@ -76,6 +79,14 @@ func (e *typeScriptEmitter) writeWireMatchers() error {
 			return err
 		}
 		declaration := e.types[name]
+		if declaration.model.Kind() == reflect.Struct {
+			matcher, err := e.wireObjectMatcher(declaration.model)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(&matchers, "const matchesWire%s: (value: unknown) => value is %s = %s;\n\n", name, name, matcher)
+			continue
+		}
 		check, err := e.validateWireModel(declaration.source, declaration.model, "value")
 		if err != nil {
 			return err
@@ -104,9 +115,15 @@ function wireInteger(value: unknown, minimum: bigint, maximum: bigint): boolean 
 		if err := e.reserveValues("wire validation", "wireObject"); err != nil {
 			return err
 		}
-		e.WriteString(`function wireObject(value: unknown, members: readonly string[]): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value) &&
-    Object.keys(value).every((name) => members.includes(name));
+		e.WriteString(`function wireObject<T>(fields: readonly [name: string, matches: (member: unknown) => boolean, optional?: "optional"][]): (value: unknown) => value is T {
+  const names = new Set(fields.map(([name]) => name));
+  return (value: unknown): value is T => {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+    if (!Object.keys(value).every((name) => names.has(name))) return false;
+    const record = value as Record<string, unknown>;
+    return fields.every(([name, matches, optional]) =>
+      Object.hasOwn(record, name) ? matches(record[name]) : optional === "optional");
+  };
 }
 
 `)
@@ -189,35 +206,30 @@ func (e *typeScriptEmitter) validateWireModel(source, model reflect.Type, value 
 		}
 		return check, nil
 	case reflect.Struct:
-		return e.validateWireFields(model, value)
+		matcher, err := e.wireObjectMatcher(model)
+		return matcher + "(" + value + ")", err
 	default:
 		return "", fmt.Errorf("browser: unsupported response model %s", model)
 	}
 }
 
-func (e *typeScriptEmitter) validateWireFields(model reflect.Type, value string) (string, error) {
+func (e *typeScriptEmitter) wireObjectMatcher(model reflect.Type) (string, error) {
 	e.needsObjectChecks = true
-	fields := framevalue.Fields(model)
-	names := make([]string, len(fields))
-	checks := make([]string, 0, len(fields)+1)
-	for i, field := range fields {
-		names[i] = tsliteral.String(field.Name)
-	}
-	checks = append(checks, "wireObject("+value+", ["+strings.Join(names, ", ")+"])")
-	for _, field := range fields {
-		name := tsliteral.String(field.Name)
-		check, err := e.validateWireType(field.Type, value+"["+name+"]")
+	var fields strings.Builder
+	fields.WriteString("wireObject([")
+	for _, field := range framevalue.Fields(model) {
+		check, err := e.validateWireType(field.Type, "member")
 		if err != nil {
 			return "", err
 		}
-		presence := "Object.hasOwn(" + value + ", " + name + ")"
+		optional := ""
 		if field.Optional {
-			checks = append(checks, "(!"+presence+" || ("+check+"))")
-		} else {
-			checks = append(checks, presence, "("+check+")")
+			optional = `, "optional"`
 		}
+		fmt.Fprintf(&fields, "\n  [%s, (member) => %s%s],", tsliteral.String(field.Name), check, optional)
 	}
-	return strings.Join(checks, " &&\n    "), nil
+	fields.WriteString("\n])")
+	return fields.String(), nil
 }
 
 // javaScriptExactIntegerBits is the widest machine integer every value of which

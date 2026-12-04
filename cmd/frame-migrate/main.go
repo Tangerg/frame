@@ -1,9 +1,10 @@
-// Command attemptroot converts execution requests on a closed SQLite backup.
+// Command frame-migrate upgrades one historical evidence format on a closed SQLite backup.
 package main
 
 import (
 	"bytes"
 	"database/sql"
+	"embed"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
@@ -18,18 +19,34 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+//go:embed *.sql
+var schemaChanges embed.FS
+
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: attemptroot <closed-database-copy>")
+	if len(os.Args) != 3 {
+		fmt.Fprintln(os.Stderr, "usage: frame-migrate <use-release-proof|attempt-acknowledgement|attempt-root> <closed-database-copy>")
 		os.Exit(2)
 	}
-	if err := convertFile(os.Args[1]); err != nil {
+	if err := migrate(os.Args[1], os.Args[2]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func convertFile(path string) (err error) {
+func migrate(name, path string) (err error) {
+	var apply func(*sql.Tx) error
+	switch name {
+	case "attempt-root":
+		apply = rootAttempts
+	case "use-release-proof", "attempt-acknowledgement":
+		script, err := schemaChanges.ReadFile(name + ".sql")
+		if err != nil {
+			return err
+		}
+		apply = func(tx *sql.Tx) error { _, err := tx.Exec(string(script)); return err }
+	default:
+		return fmt.Errorf("unknown migration %q", name)
+	}
 	path, err = filepath.Abs(path)
 	if err != nil {
 		return err
@@ -53,6 +70,13 @@ func convertFile(path string) (err error) {
 			err = errors.Join(err, rollback)
 		}
 	}()
+	if err := apply(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func rootAttempts(tx *sql.Tx) error {
 	const records = "SELECT id,request,request_digest FROM frame_attempts "
 	row := tx.QueryRow(records + "ORDER BY id LIMIT 1")
 	for {
@@ -61,7 +85,7 @@ func convertFile(path string) (err error) {
 		var digest value.Digest
 		err := row.Scan(&id, &raw, &digest)
 		if errors.Is(err, sql.ErrNoRows) {
-			return tx.Commit()
+			return nil
 		}
 		if err != nil {
 			return err

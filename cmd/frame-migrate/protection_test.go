@@ -1,8 +1,9 @@
-package sqlite
+package main
 
 import (
 	"bytes"
-	"os"
+	"database/sql"
+	"path/filepath"
 	"testing"
 )
 
@@ -22,12 +23,30 @@ func TestOfflineProtectionMigrations(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.migration, func(t *testing.T) {
-			db, err := openDatabase(memoryDatabase)
-			if err != nil {
-				t.Fatal(err)
+			path := filepath.Join(t.TempDir(), "backup.db")
+			open := func() *sql.DB {
+				db, err := sql.Open("sqlite", path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				db.SetMaxOpenConns(1)
+				t.Cleanup(func() {
+					if err := db.Close(); err != nil {
+						t.Error(err)
+					}
+				})
+				return db
 			}
-			defer db.Close()
-			db.SetMaxOpenConns(1)
+			db := open()
+			convert := func() error {
+				t.Helper()
+				if err := db.Close(); err != nil {
+					t.Fatal(err)
+				}
+				err := migrate(tc.migration, path)
+				db = open()
+				return err
+			}
 			ctx := t.Context()
 			exec := func(query string, args ...any) {
 				t.Helper()
@@ -42,15 +61,13 @@ func TestOfflineProtectionMigrations(t *testing.T) {
 				exec(insert, state, state, proof)
 			}
 			exec(insert, "broken", "released", nil)
-			migration, err := os.ReadFile("migrations/" + tc.migration + ".sql")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := db.ExecContext(ctx, string(migration)); err == nil {
+			if err := convert(); err == nil {
 				t.Fatal("converted a release without original evidence")
 			}
 			exec("DELETE FROM " + tc.table + " WHERE state='released' AND id='broken'")
-			exec(string(migration))
+			if err := convert(); err != nil {
+				t.Fatal(err)
+			}
 			for state, want := range tc.proofs {
 				var stored []byte
 				if err := db.QueryRowContext(ctx, "SELECT proof FROM "+tc.table+" WHERE id=?", state).Scan(&stored); err != nil {

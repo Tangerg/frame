@@ -92,8 +92,8 @@ Close the previous Host and take a consistent SQLite backup. Apply the
 corresponding conversion for each table that still has a `state` column.
 
 ```sh
-sqlite3 -bail /path/to/backup.db < sdk/go/sqlite/migrations/use-release-proof.sql
-sqlite3 -bail /path/to/backup.db < sdk/go/sqlite/migrations/attempt-acknowledgement.sql
+go run ./cmd/frame-migrate use-release-proof /path/to/backup.db
+go run ./cmd/frame-migrate attempt-acknowledgement /path/to/backup.db
 ```
 
 Both transactions check the old state against its evidence before removing
@@ -109,7 +109,7 @@ with the former `binding` field, run this conversion on a **closed backup** from
 the repository root before reopening it:
 
 ```sh
-GOWORK=off go run ./cmd/attemptroot /path/to/backup.db
+GOWORK=off go run ./cmd/frame-migrate attempt-root /path/to/backup.db
 ```
 
 The transaction verifies the stored request digests, checks that every old root

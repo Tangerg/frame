@@ -1,7 +1,5 @@
-BEGIN IMMEDIATE;
-
 CREATE TEMP TABLE attempt_exit_check (consistent INTEGER NOT NULL CHECK(consistent=1));
-INSERT OR ROLLBACK INTO attempt_exit_check
+INSERT INTO attempt_exit_check
 SELECT NOT EXISTS (
   SELECT 1 FROM frame_attempts
   WHERE NOT CASE state
@@ -17,5 +15,3 @@ ALTER TABLE frame_attempts ADD COLUMN acknowledged INTEGER NOT NULL DEFAULT 0
 UPDATE frame_attempts SET acknowledged=1 WHERE state='released';
 DROP INDEX frame_attempts_by_state;
 ALTER TABLE frame_attempts DROP COLUMN state;
-
-COMMIT;

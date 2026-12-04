@@ -66,7 +66,7 @@ func TestClosedBackupKeepsOriginalHandoffAndRollsBackConflicts(t *testing.T) {
 	if _, err := db.Exec("INSERT INTO frame_attempts(id, request, request_digest) VALUES(?,?,?)", "b", second, value.Hash(second)); err != nil {
 		t.Fatal(err)
 	}
-	if err := convertFile(path); err == nil {
+	if err := migrate("attempt-root", path); err == nil {
 		t.Fatal("converted independent roots")
 	}
 	var unchanged []byte
@@ -81,7 +81,7 @@ func TestClosedBackupKeepsOriginalHandoffAndRollsBackConflicts(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err := convertFile(path); err != nil {
+		if err := migrate("attempt-root", path); err != nil {
 			t.Fatal(err)
 		}
 	}

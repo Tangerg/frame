@@ -11,7 +11,7 @@
 - All supported Go imports start at `github.com/Tangerg/frame/sdk/go`.
   Append `browser`, `browser/author`, `contractgen`, `distribution`,
   `mcp`, `remote`, `retirement`, `sqlite` or `wasm` for those integrations.
-  The offline attempt converter runs with `go run ./cmd/attemptroot`.
+  Use `frame-migrate <operation> <closed-database-copy>` for offline evidence upgrades.
 
 - Host applications select a `managed.Supervisor` through `OpenLocal`,
   `DialSupervisor` or `NewDaemon`. The runner control protocol is private.

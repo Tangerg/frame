@@ -7,7 +7,42 @@ import (
 
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/remote"
 )
+
+func TestDriverRegistrationRequiresAnInstance(t *testing.T) {
+	host := testHost(t, framehost.Config{})
+	for _, driver := range []framehost.Driver{(*remote.Driver)(nil), nil} {
+		if err := host.RegisterDriver(driver); !errors.Is(err, frame.ErrInvalid) {
+			t.Errorf("registered absent driver: %v", err)
+		}
+		created, err := framehost.New(t.Context(), framehost.Config{Drivers: []framehost.Driver{driver}})
+		if created.Valid() {
+			_, _ = created.Close(t.Context())
+		}
+		if created.Valid() || !errors.Is(err, frame.ErrInvalid) {
+			t.Errorf("constructed host with absent driver: valid=%t, err=%v", created.Valid(), err)
+		}
+	}
+	if _, exists := host.Driver(remote.Profile); exists {
+		t.Fatal("absent driver occupied its execution profile")
+	}
+}
+
+func TestDeclarationRegistrationRejectsNilHandleAtomically(t *testing.T) {
+	host := testHost(t, framehost.Config{})
+	service, err := framehost.NewContract[string]("example.original", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var missing *framehost.Contract[string]
+	if err := host.Register(service, missing); !errors.Is(err, frame.ErrInvalid) {
+		t.Fatalf("registered absent declaration: %v", err)
+	}
+	if _, err := host.ValueContract(service.Ref()); !errors.Is(err, frame.ErrContractMismatch) {
+		t.Fatalf("failed registration left the first contract in the registry: %v", err)
+	}
+}
 
 func TestFailedHostConstructionDoesNotRegisterPartialBusinessOwners(t *testing.T) {
 	admission := framehost.NewAdmission()

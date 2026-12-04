@@ -159,27 +159,30 @@ func (c Config) authority() (Admission, Durable, error) {
 	if c.Authority == nil {
 		return NewAdmission(), nil, nil
 	}
-	if nilAuthorityPointer(c.Authority) {
+	if nilReceiver(c.Authority) {
 		return Admission{}, nil, fmt.Errorf("%w: nil host authority", frame.ErrInvalid)
 	}
 	admission, durable := c.Authority.BindHost()
 	if !admission.Valid() {
 		return Admission{}, nil, fmt.Errorf("%w: authority requires an issued admission", frame.ErrInvalid)
 	}
-	if durable != nil && (nilAuthorityPointer(durable) || durable.Epoch() == 0) {
+	if durable != nil && (nilReceiver(durable) || durable.Epoch() == 0) {
 		return Admission{}, nil, fmt.Errorf("%w: durable authority requires its epoch", frame.ErrInvalid)
 	}
 	return admission, durable, nil
 }
 
-func nilAuthorityPointer(authority any) bool {
-	value := reflect.ValueOf(authority)
-	return value.Kind() == reflect.Pointer && value.IsNil()
+func nilReceiver(receiver any) bool {
+	value := reflect.ValueOf(receiver)
+	return !value.IsValid() || value.Kind() == reflect.Pointer && value.IsNil()
 }
 
 func (h *hostState) Admission() Admission { return h.admission }
 
 func (h *hostState) RegisterDriver(driver Driver) error {
+	if nilReceiver(driver) {
+		return fmt.Errorf("%w: nil driver", frame.ErrInvalid)
+	}
 	profile := driver.Profile()
 	if err := profile.Validate(); err != nil {
 		return err

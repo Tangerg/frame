@@ -103,9 +103,9 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [process/testdata/duplex.mjs](../process/testdata/duplex.mjs) | `../../sdk/typescript/src/node/index.ts` |
 | [scripts/check-pack.mjs](../scripts/check-pack.mjs) | — |
 | [scripts/check-pack.test.mjs](../scripts/check-pack.test.mjs) | — |
-| [scripts/pack-consumer/full.mts](../scripts/pack-consumer/full.mts) | `../../sdk/typescript/src/json.ts`, `../../sdk/typescript/src/node/index.ts`, `../../sdk/typescript/src/react/index.ts` |
-| [scripts/pack-consumer/minimal.mts](../scripts/pack-consumer/minimal.mts) | `../../sdk/typescript/src/browser/author/index.ts`, `../../sdk/typescript/src/browser/index.ts`, `../../sdk/typescript/src/index.ts`, `../../sdk/typescript/src/json.ts`, `../../sdk/typescript/src/lifetime.ts`, `../../sdk/typescript/src/protocol.generated.ts` |
 | [scripts/source-imports.mjs](../scripts/source-imports.mjs) | — |
+| [scripts/testdata/full.mts](../scripts/testdata/full.mts) | `../../sdk/typescript/src/json.ts`, `../../sdk/typescript/src/node/index.ts`, `../../sdk/typescript/src/react/index.ts` |
+| [scripts/testdata/minimal.mts](../scripts/testdata/minimal.mts) | `../../sdk/typescript/src/browser/author/index.ts`, `../../sdk/typescript/src/browser/index.ts`, `../../sdk/typescript/src/index.ts`, `../../sdk/typescript/src/json.ts`, `../../sdk/typescript/src/lifetime.ts`, `../../sdk/typescript/src/protocol.generated.ts` |
 | [sdk/typescript/src/acquisition.test.ts](../sdk/typescript/src/acquisition.test.ts) | `./errors.ts`, `./lifetime.ts` |
 | [sdk/typescript/src/browser/author/failures.test.ts](../sdk/typescript/src/browser/author/failures.test.ts) | `./failures.ts` |
 | [sdk/typescript/src/browser/author/failures.ts](../sdk/typescript/src/browser/author/failures.ts) | — |

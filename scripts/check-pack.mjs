@@ -25,7 +25,7 @@ const npm = (args, cwd = directory) =>
   });
 const readJSON = async (path) => JSON.parse(await readFile(path, "utf8"));
 
-const consumers = join(root, "scripts/pack-consumer");
+const consumers = join(root, "scripts/testdata");
 
 // Each consumer program runs as an installed author would run it, and the
 // same file is type-checked against the published declarations.

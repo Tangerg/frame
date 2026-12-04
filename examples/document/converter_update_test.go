@@ -30,7 +30,7 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 		Units: []framehost.Unit{{
 			Declaration: framehost.UnitDeclaration{
 				ID: "consumer", Profile: framehost.NativeGo,
-				Imports: []framehost.ImportDeclaration{{Slot: "converter", Contract: app.Contracts.Converters.Ref()}},
+				Imports: []framehost.ImportDeclaration{{Slot: "converter", Contract: app.Contracts().Converters.Ref()}},
 			},
 			Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 				consumerID = setup.InstanceID()
@@ -46,11 +46,11 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	consumer, err := app.Host.Install(ctx, framehost.InstallationConfig{ID: "dependent", Plugin: plugin, Enabled: true})
+	consumer, err := app.Host().Install(ctx, framehost.InstallationConfig{ID: "dependent", Plugin: plugin, Enabled: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.Host.ActivateUnit(ctx, "", consumer.Unit("consumer")); err != nil {
+	if _, err := app.Host().ActivateUnit(ctx, "", consumer.Unit("consumer")); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := app.Queue(ctx, "retained", "hello.md"); err != nil {
@@ -78,15 +78,15 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 	if err != nil || task.State != document.Completed {
 		t.Fatalf("could not settle the original task: %+v %v", task, err)
 	}
-	installation, ok := app.Host.Installation("converter")
+	installation, ok := app.Host().Installation("converter")
 	if !ok {
 		t.Fatal("converter installation is missing")
 	}
-	grant, err := app.Host.Admission().OpenScope(ctx, "external-use")
+	grant, err := app.Host().Admission().OpenScope(ctx, "external-use")
 	if err != nil {
 		t.Fatal(err)
 	}
-	use, err := app.Host.AcquireUnit(ctx, "external-realm", installation.Unit("converter"), framehost.UseConfig{
+	use, err := app.Host().AcquireUnit(ctx, "external-realm", installation.Unit("converter"), framehost.UseConfig{
 		Owner: frame.NewLifetime(ctx), Scope: grant, ExecutionID: "original-execution",
 	})
 	if err != nil {
@@ -119,7 +119,7 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 	cancel()
 	failedRead, err := app.ConverterUpdate(canceled, id)
 	if err != nil || len(failedRead.Diagnostics.Errors) == 0 || failedRead.Phase != document.ConverterRetiring ||
-		app.Host.Admission().RecoveryError() != nil {
+		app.Host().Admission().RecoveryError() != nil {
 		t.Fatalf("a failed observation changed the original update: %+v %v", failedRead, err)
 	}
 	unblock()
@@ -137,15 +137,15 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 
 func TestConverterUpdateShowsReleasedUseWithFailedSettlement(t *testing.T) {
 	app, config, ctx := application(t)
-	installation, ok := app.Host.Installation("converter")
+	installation, ok := app.Host().Installation("converter")
 	if !ok {
 		t.Fatal("converter installation is missing")
 	}
-	grant, err := app.Host.Admission().OpenScope(ctx, "protected-use")
+	grant, err := app.Host().Admission().OpenScope(ctx, "protected-use")
 	if err != nil {
 		t.Fatal(err)
 	}
-	use, err := app.Host.AcquireUnit(ctx, "original-realm", installation.Unit("converter"), framehost.UseConfig{
+	use, err := app.Host().AcquireUnit(ctx, "original-realm", installation.Unit("converter"), framehost.UseConfig{
 		Owner: frame.NewLifetime(ctx), Scope: grant, ExecutionID: "original-execution",
 	})
 	if err != nil {
@@ -212,20 +212,20 @@ func TestConverterContinuationKeepsItsOriginalExpectedRecord(t *testing.T) {
 	if err := app.Cancel(ctx, "retained"); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.Host.Disable(ctx, "converter"); err != nil {
+	if err := app.Host().Disable(ctx, "converter"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := app.ContinueConverterUpdate(ctx, blocked.ID); err != nil {
 		t.Fatal(err)
 	}
 	failed := waitConverterUpdate(t, ctx, app, blocked.ID, document.ConverterFailed)
-	current, ok := app.Host.Installation("converter")
+	current, ok := app.Host().Installation("converter")
 	if !ok || current.Enabled || failed.Commit != framehost.NotCommitted || len(failed.OriginalInstances) != 0 || failed.Readiness != nil {
 		t.Fatalf("continuation replaced its original expected record: %+v %+v", current, failed)
 	}
 }
 
-func beginUpdate(t *testing.T, ctx context.Context, app *document.App, id string, revision document.ConverterRevision, phase document.ConverterUpdatePhase) document.ConverterUpdateView {
+func beginUpdate(t *testing.T, ctx context.Context, app document.App, id string, revision document.ConverterRevision, phase document.ConverterUpdatePhase) document.ConverterUpdateView {
 	t.Helper()
 	if _, err := app.BeginConverterUpdate(ctx, document.ConverterUpdateRequest{ID: id, Revision: revision, Path: "hello.md"}); err != nil {
 		t.Fatal(err)
@@ -233,7 +233,7 @@ func beginUpdate(t *testing.T, ctx context.Context, app *document.App, id string
 	return waitConverterUpdate(t, ctx, app, id, phase)
 }
 
-func waitConverterUpdate(t *testing.T, ctx context.Context, app *document.App, id string, phase document.ConverterUpdatePhase) document.ConverterUpdateView {
+func waitConverterUpdate(t *testing.T, ctx context.Context, app document.App, id string, phase document.ConverterUpdatePhase) document.ConverterUpdateView {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

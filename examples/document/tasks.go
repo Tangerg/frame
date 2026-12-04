@@ -159,18 +159,18 @@ func retainedTasks(ctx context.Context, tx sqlite.Reader, id framehost.Installat
 	return tasks, rows.Err()
 }
 
-func (a *App) Reference(ctx context.Context, path string) (DocumentRef, error) {
-	record, found := a.Host.Installation(fileInstallationID)
+func (a App) Reference(ctx context.Context, path string) (DocumentRef, error) {
+	record, found := a.host.Installation(fileInstallationID)
 	if !found || !record.Enabled {
 		return DocumentRef{}, framehost.ErrUnavailable
 	}
-	root := record.Unit(fileReaderUnitID).Export(fileReadExportName, a.Contracts.Files.Ref())
-	plan, err := a.Host.Plan(ctx, root)
+	root := record.Unit(fileReaderUnitID).Export(fileReadExportName, a.contracts.Files.Ref())
+	plan, err := a.host.Plan(ctx, root)
 	if err != nil {
 		return DocumentRef{}, err
 	}
 	var reference DocumentRef
-	err = a.Host.WithUse(ctx, a.currentScope(), plan, func(use framehost.Use) error {
+	err = a.host.WithUse(ctx, a.currentScope(), plan, func(use framehost.Use) error {
 		return framehost.BorrowExport(ctx, use, root, func(ctx context.Context, files FileReader) error {
 			var err error
 			reference, err = files.Reference(ctx, path)
@@ -180,7 +180,7 @@ func (a *App) Reference(ctx context.Context, path string) (DocumentRef, error) {
 	return reference, err
 }
 
-func (a *App) captureTask(ctx context.Context, id string, source DocumentRef) (taskCapture, error) {
+func (a App) captureTask(ctx context.Context, id string, source DocumentRef) (taskCapture, error) {
 	if err := a.allowNewTasks(); err != nil {
 		return taskCapture{}, err
 	}
@@ -203,7 +203,7 @@ func (a *App) captureTask(ctx context.Context, id string, source DocumentRef) (t
 	return taskCapture{request: request, plan: plan}, nil
 }
 
-func (a *App) PrepareTask(ctx context.Context, id string, source DocumentRef) (*PreparedTask, error) {
+func (a App) PrepareTask(ctx context.Context, id string, source DocumentRef) (*PreparedTask, error) {
 	if !frame.ValidName(id) || !fs.ValidPath(source.Path) || source.Path == "." || source.Revision.Validate() != nil {
 		return nil, frame.ErrInvalid
 	}
@@ -212,7 +212,7 @@ func (a *App) PrepareTask(ctx context.Context, id string, source DocumentRef) (*
 		return nil, err
 	}
 	var prepared *PreparedTask
-	err = a.Host.Admission().Admit(ctx, func(admitted context.Context) error {
+	err = a.host.Admission().Admit(ctx, func(admitted context.Context) error {
 		var err error
 		prepared, err = a.reserveTask(admitted, capture)
 		return err
@@ -220,7 +220,7 @@ func (a *App) PrepareTask(ctx context.Context, id string, source DocumentRef) (*
 	return prepared, err
 }
 
-func (a *App) reserveTask(ctx context.Context, capture taskCapture) (*PreparedTask, error) {
+func (a App) reserveTask(ctx context.Context, capture taskCapture) (*PreparedTask, error) {
 	submission, err := a.owner.PrepareUnder(ctx, capture.request)
 	if err != nil {
 		return nil, err
@@ -228,12 +228,12 @@ func (a *App) reserveTask(ctx context.Context, capture taskCapture) (*PreparedTa
 	return &PreparedTask{submission: submission, capture: capture}, nil
 }
 
-func (a *App) CommitTask(ctx context.Context, prepared *PreparedTask) (sqlite.Settlement, error) {
+func (a App) CommitTask(ctx context.Context, prepared *PreparedTask) (sqlite.Settlement, error) {
 	if prepared == nil {
 		return sqlite.Settlement{}, frame.ErrInvalid
 	}
 	var settlement sqlite.Settlement
-	err := a.Host.Admission().Admit(ctx, func(admitted context.Context) error {
+	err := a.host.Admission().Admit(ctx, func(admitted context.Context) error {
 		var err error
 		settlement, err = a.commitTask(admitted, prepared)
 		return err
@@ -241,13 +241,13 @@ func (a *App) CommitTask(ctx context.Context, prepared *PreparedTask) (sqlite.Se
 	return settlement, err
 }
 
-func (a *App) commitTask(ctx context.Context, prepared *PreparedTask) (sqlite.Settlement, error) {
+func (a App) commitTask(ctx context.Context, prepared *PreparedTask) (sqlite.Settlement, error) {
 	capture := prepared.capture
 	return a.owner.CommitUnder(ctx, prepared.submission, capture.request, func(ctx context.Context, tx sqlite.Executor) ([]byte, error) {
 		if err := a.allowNewTasks(); err != nil {
 			return nil, err
 		}
-		if _, err := a.Host.ValidatePlanUnder(ctx, capture.plan); err != nil {
+		if _, err := a.host.ValidatePlanUnder(ctx, capture.plan); err != nil {
 			return nil, err
 		}
 		var evidence []byte
@@ -256,14 +256,14 @@ func (a *App) commitTask(ctx context.Context, prepared *PreparedTask) (sqlite.Se
 	}, nil)
 }
 
-func (a *App) ObserveSubmission(ctx context.Context, prepared *PreparedTask) (sqlite.Settlement, error) {
+func (a App) ObserveSubmission(ctx context.Context, prepared *PreparedTask) (sqlite.Settlement, error) {
 	if prepared == nil {
 		return sqlite.Settlement{}, frame.ErrInvalid
 	}
 	return a.owner.Settlement(ctx, prepared.submission, prepared.capture.request)
 }
 
-func (a *App) taskForPath(ctx context.Context, id, path string) (Task, error) {
+func (a App) taskForPath(ctx context.Context, id, path string) (Task, error) {
 	task, err := a.Task(ctx, id)
 	if err == nil && task.Definition.Source.Path != path {
 		return Task{}, sqlite.ErrConflict
@@ -271,7 +271,7 @@ func (a *App) taskForPath(ctx context.Context, id, path string) (Task, error) {
 	return task, err
 }
 
-func (a *App) Queue(ctx context.Context, id, path string) (task Task, submission sqlite.SubmissionID, err error) {
+func (a App) Queue(ctx context.Context, id, path string) (task Task, submission sqlite.SubmissionID, err error) {
 	if !frame.ValidName(id) {
 		return Task{}, sqlite.SubmissionID{}, frame.ErrInvalid
 	}
@@ -286,7 +286,7 @@ func (a *App) Queue(ctx context.Context, id, path string) (task Task, submission
 	if err != nil {
 		return Task{}, sqlite.SubmissionID{}, err
 	}
-	err = a.Host.Admission().Admit(ctx, func(admitted context.Context) error {
+	err = a.host.Admission().Admit(ctx, func(admitted context.Context) error {
 		// Capture can activate plugins. Only the identity check and durable
 		// admission share the gate, so two captures cannot reserve one task.
 		original, err := a.taskForPath(admitted, id, path)
@@ -353,9 +353,9 @@ func (r taskRecord) observe(storeID string) (Task, error) {
 	return task, nil
 }
 
-func (a *App) Task(ctx context.Context, id string) (Task, error) {
+func (a App) Task(ctx context.Context, id string) (Task, error) {
 	var record taskRecord
-	err := a.Store.Read(ctx, func(tx sqlite.Reader) error {
+	err := a.store.Read(ctx, func(tx sqlite.Reader) error {
 		var err error
 		record, err = readTaskRecord(ctx, tx, id)
 		return err
@@ -363,14 +363,14 @@ func (a *App) Task(ctx context.Context, id string) (Task, error) {
 	if err != nil {
 		return Task{}, err
 	}
-	task, err := record.observe(a.Store.ID())
+	task, err := record.observe(a.store.ID())
 	if err == nil && task.State.awaitingRunSettlement() {
 		err = a.taskRun(id).project(&task)
 	}
 	return task, err
 }
 
-func (a *App) readQueuedBinding(ctx context.Context, id string, grant framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
+func (a App) readQueuedBinding(ctx context.Context, id string, grant framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
 	a.mu.Lock()
 	authorized := a.scope == grant
 	a.mu.Unlock()
@@ -387,7 +387,7 @@ func (a *App) readQueuedBinding(ctx context.Context, id string, grant framehost.
 	return task.Definition.Binding, nil
 }
 
-func (a *App) Run(ctx context.Context, id string) (returned Task, returnErr error) {
+func (a App) Run(ctx context.Context, id string) (returned Task, returnErr error) {
 	run, original, scope, err := a.claimTaskRun(ctx, id)
 	if err != nil {
 		return Task{}, err
@@ -425,7 +425,7 @@ func (a *App) Run(ctx context.Context, id string) (returned Task, returnErr erro
 			return task, err
 		}
 	}
-	use, err := a.Host.AcquireRecord(ctx, "", id, framehost.UseConfig{Owner: a.lifetime, Scope: scope})
+	use, err := a.host.AcquireRecord(ctx, "", id, framehost.UseConfig{Owner: a.lifetime, Scope: scope})
 	if err != nil {
 		return task, err
 	}
@@ -468,13 +468,13 @@ func changedTask(result sql.Result, err error) error {
 	return nil
 }
 
-func (a *App) convert(ctx context.Context, reference DocumentRef, use framehost.Use) (TaskResult, error) {
+func (a App) convert(ctx context.Context, reference DocumentRef, use framehost.Use) (TaskResult, error) {
 	result := TaskResult{Diagnostics: []Diagnostic{}}
 	var runErr error
 	converted := false
 	for _, source := range use.Sources() {
 		switch source.Contract {
-		case a.Contracts.Converters.Ref():
+		case a.contracts.Converters.Ref():
 			if converted {
 				runErr = framehost.ErrAmbiguous
 				break
@@ -485,7 +485,7 @@ func (a *App) convert(ctx context.Context, reference DocumentRef, use framehost.
 				result.Converted, err = converter(ctx, reference)
 				return err
 			})
-		case a.Contracts.Validators.Ref():
+		case a.contracts.Validators.Ref():
 			if !converted {
 				runErr = frame.ErrInvalid
 				break
@@ -513,7 +513,7 @@ func (a *App) convert(ctx context.Context, reference DocumentRef, use framehost.
 
 // A business cancellation cannot stop an active callback or erase its known
 // result. Current runs supply their own exit evidence; epochs do not prove it.
-func (a *App) Cancel(ctx context.Context, id string) error {
+func (a App) Cancel(ctx context.Context, id string) error {
 	if run := a.taskRun(id); run != nil {
 		return run.cancel(ctx)
 	}

@@ -17,24 +17,24 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-func installRunValidator(t *testing.T, app *document.App, validate document.Validator) {
+func installRunValidator(t *testing.T, app document.App, validate document.Validator) {
 	t.Helper()
 	installDocumentValidator(t, app, document.ValidatorMetadata{Name: "original-run-validator", Order: 100}, validate)
 }
 
-func installDocumentValidator(t *testing.T, app *document.App, metadata document.ValidatorMetadata, validate document.Validator) {
+func installDocumentValidator(t *testing.T, app document.App, metadata document.ValidatorMetadata, validate document.Validator) {
 	t.Helper()
 	const validatorExport = "validator"
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(metadata.Name)), Units: []framehost.Unit{{
-		Declaration: framehost.UnitDeclaration{ID: validatorExport, Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: validatorExport, Contract: app.Contracts.Validators.Ref()}}},
+		Declaration: framehost.UnitDeclaration{ID: validatorExport, Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: validatorExport, Contract: app.Contracts().Validators.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{framehost.Offer(validatorExport, app.Contracts.Validators).Value(metadata, validate)}, nil
+			return []framehost.ExportValue{framehost.Offer(validatorExport, app.Contracts().Validators).Value(metadata, validate)}, nil
 		},
 	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.Host.Install(t.Context(), framehost.InstallationConfig{ID: framehost.InstallationID(metadata.Name), Plugin: plugin, Enabled: true}); err != nil {
+	if _, err := app.Host().Install(t.Context(), framehost.InstallationConfig{ID: framehost.InstallationID(metadata.Name), Plugin: plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -228,7 +228,7 @@ func TestRecoveredUnsettledTaskRequiresAnExplicitDecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer database.Close()
-	if _, err := database.ExecContext(ctx, `UPDATE document_tasks SET state=?,run_epoch=? WHERE id=?`, document.Unsettled, app.Store.Epoch(), id); err != nil {
+	if _, err := database.ExecContext(ctx, `UPDATE document_tasks SET state=?,run_epoch=? WHERE id=?`, document.Unsettled, app.Store().Epoch(), id); err != nil {
 		t.Fatal(err)
 	}
 	if err := app.Close(ctx); err != nil {

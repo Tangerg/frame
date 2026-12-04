@@ -5,6 +5,10 @@ selection, task states, result persistence and authentication. Frame owns exact
 binding admission, implementation lifetimes, durable submission evidence, the
 browser execution boundary and immutable release content.
 
+`Open` returns an `App` value. Its HTTP handlers, task runs and shutdown
+retain the original workbench. Use `app.Host()`, `app.Store()` and
+`app.Contracts()` to access the components issued for that workbench.
+
 The native file service is imported once into the Markdown converter's setup.
 The consumer captures one converter and an ordered validator collection in one
 Snapshot. `CommitTask` validates that capture under the same Admission and SQLite

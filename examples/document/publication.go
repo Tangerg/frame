@@ -181,7 +181,7 @@ func measurePublication(ctx context.Context, output io.Writer, input io.Reader) 
 	return PublicationReceipt{Digest: digest.Digest(), Bytes: size}, nil
 }
 
-func (a *App) publicationAuthority(task Task) (Publisher, error) {
+func (a App) publicationAuthority(task Task) (Publisher, error) {
 	if task.Definition.Publication == nil || a.publisher == nil || a.publisher.Identity() != task.Definition.Publication.Publisher {
 		return nil, errors.New("document: original publisher is unavailable")
 	}
@@ -195,7 +195,7 @@ func (task Task) publishedReceipt() (PublicationReceipt, bool) {
 	return *task.Result.Publication, true
 }
 
-func (a *App) readPublication(ctx context.Context, id string) (_ []byte, err error) {
+func (a App) readPublication(ctx context.Context, id string) (_ []byte, err error) {
 	work, err := a.lifetime.Enter(ctx)
 	if err != nil {
 		return nil, err
@@ -231,7 +231,7 @@ func (a *App) readPublication(ctx context.Context, id string) (_ []byte, err err
 	return data.Bytes(), nil
 }
 
-func (a *App) stagePublication(ctx context.Context, task Task, epoch uint64, result TaskResult) error {
+func (a App) stagePublication(ctx context.Context, task Task, epoch uint64, result TaskResult) error {
 	result.Publication = &PublicationReceipt{Digest: value.Hash([]byte(result.Converted.HTML)), Bytes: int64(len(result.Converted.HTML))}
 	result.Converted.HTML = ""
 	payload := concludeTask(result, nil)
@@ -244,7 +244,7 @@ func (a *App) stagePublication(ctx context.Context, task Task, epoch uint64, res
 	})
 }
 
-func (a *App) dispatchPublication(ctx context.Context, task Task, publisher Publisher, html string) (Task, error) {
+func (a App) dispatchPublication(ctx context.Context, task Task, publisher Publisher, html string) (Task, error) {
 	receipt, err := publisher.Publish(ctx, task.Definition.Publication.CommandID, strings.NewReader(html))
 	if err != nil {
 		return a.observePendingPublication(ctx, task.Definition.ID, err)
@@ -252,12 +252,12 @@ func (a *App) dispatchPublication(ctx context.Context, task Task, publisher Publ
 	return a.confirmPublication(ctx, task.Definition.ID, receipt)
 }
 
-func (a *App) observePendingPublication(ctx context.Context, id string, cause error) (Task, error) {
+func (a App) observePendingPublication(ctx context.Context, id string, cause error) (Task, error) {
 	task, err := a.Task(context.WithoutCancel(ctx), id)
 	return task, errors.Join(ErrTaskOutcomeUnknown, cause, err)
 }
 
-func (a *App) recoverPublication(ctx context.Context, task Task) (Task, error) {
+func (a App) recoverPublication(ctx context.Context, task Task) (Task, error) {
 	publisher, err := a.publicationAuthority(task)
 	if err != nil {
 		return task, errors.Join(ErrTaskOutcomeUnknown, err)
@@ -269,7 +269,7 @@ func (a *App) recoverPublication(ctx context.Context, task Task) (Task, error) {
 	return a.confirmPublication(ctx, task.Definition.ID, receipt)
 }
 
-func (a *App) confirmPublication(ctx context.Context, id string, receipt PublicationReceipt) (Task, error) {
+func (a App) confirmPublication(ctx context.Context, id string, receipt PublicationReceipt) (Task, error) {
 	// The original receipt has arrived. Its settlement outlives the waiter.
 	var completed Task
 	err := a.owner.Update(context.WithoutCancel(ctx), func(ctx context.Context, tx sqlite.Executor) error {
@@ -279,7 +279,7 @@ func (a *App) confirmPublication(ctx context.Context, id string, receipt Publica
 		if err != nil {
 			return err
 		}
-		task, err := record.observe(a.Store.ID())
+		task, err := record.observe(a.store.ID())
 		if err != nil {
 			return err
 		}

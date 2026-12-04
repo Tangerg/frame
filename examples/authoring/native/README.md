@@ -1,5 +1,8 @@
 # Native document plugin
 
+`Open` returns a Workbench value bound to its Host and output directory.
+`workbench.Host()` and `workbench.Contracts()` expose its plugin integration points.
+
 Run the document workbench acceptance tests in this directory.
 
 ```sh

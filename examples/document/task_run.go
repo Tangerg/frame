@@ -83,7 +83,7 @@ const (
 // Execution exit and durable settlement are separate facts. The original work
 // keeps the Store alive while a known result or explicit decision awaits storage.
 type taskRun struct {
-	app           *App
+	app           App
 	id            string
 	epoch         uint64
 	work          frame.Work
@@ -94,13 +94,13 @@ type taskRun struct {
 	settlement    *taskSettlement
 }
 
-func (a *App) taskRun(id string) *taskRun {
+func (a App) taskRun(id string) *taskRun {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.runs[id]
 }
 
-func (a *App) claimTaskRun(ctx context.Context, id string) (*taskRun, bool, framehost.ScopeGrant, error) {
+func (a App) claimTaskRun(ctx context.Context, id string) (*taskRun, bool, framehost.ScopeGrant, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if original := a.runs[id]; original != nil {
@@ -110,14 +110,14 @@ func (a *App) claimTaskRun(ctx context.Context, id string) (*taskRun, bool, fram
 	if err != nil {
 		return nil, false, framehost.ScopeGrant{}, err
 	}
-	run := &taskRun{app: a, id: id, epoch: a.Store.Epoch(), work: work, executionDone: make(chan struct{}), phase: runClaimed}
+	run := &taskRun{app: a, id: id, epoch: a.store.Epoch(), work: work, executionDone: make(chan struct{}), phase: runClaimed}
 	a.runs[id] = run
 	return run, true, a.scope, nil
 }
 
 func (r *taskRun) start(ctx context.Context, binding framehost.BindingSnapshot) error {
 	err := r.app.owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
-		if err := r.app.Host.ValidateBindingUnder(ctx, binding); err != nil {
+		if err := r.app.host.ValidateBindingUnder(ctx, binding); err != nil {
 			return err
 		}
 		return changedTask(tx.ExecContext(ctx, `UPDATE document_tasks SET state=?,run_epoch=? WHERE id=? AND state=?`, Unsettled, r.epoch, r.id, Queued))
@@ -219,7 +219,7 @@ func (r *taskRun) settledTask(ctx context.Context, cause error) (Task, error) {
 		task, readErr := r.app.Task(ctx, r.id)
 		return task, errors.Join(cause, err, readErr)
 	}
-	task, err := record.observe(r.app.Store.ID())
+	task, err := record.observe(r.app.store.ID())
 	return task, errors.Join(cause, err)
 }
 
@@ -240,7 +240,7 @@ func (r *taskRun) cancel(ctx context.Context) error {
 	return err
 }
 
-func (a *App) settleTaskRuns(ctx context.Context) error {
+func (a App) settleTaskRuns(ctx context.Context) error {
 	a.mu.Lock()
 	runs := make([]*taskRun, 0, len(a.runs))
 	for _, run := range a.runs {

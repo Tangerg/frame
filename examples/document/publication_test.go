@@ -135,10 +135,10 @@ func TestPublicationRunsTheHostOrderedValidatorBindings(t *testing.T) {
 	if !slices.Equal(called, []string{first, last}) {
 		t.Fatalf("installation order replaced host validator order: %v", called)
 	}
-	if err := app.Host.Uninstall(ctx, first); err != nil {
+	if err := app.Host().Uninstall(ctx, first); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.Host.WaitRetired(ctx, first); err != nil {
+	if err := app.Host().WaitRetired(ctx, first); err != nil {
 		t.Fatal(err)
 	}
 	called = nil
@@ -188,7 +188,7 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 	const taskID = "publication?original/+&version"
 	token := strings.Repeat("p", 32)
 	taskQuery := url.Values{"id": {taskID}}.Encode()
-	get := func(app *document.App, path, credential string) *httptest.ResponseRecorder {
+	get := func(app document.App, path, credential string) *httptest.ResponseRecorder {
 		t.Helper()
 		handler, err := app.Handler(document.HTTPConfig{ApplicationToken: token})
 		if err != nil {
@@ -202,7 +202,7 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 		handler.ServeHTTP(response, request)
 		return response
 	}
-	taskView := func(app *document.App) document.TaskView {
+	taskView := func(app document.App) document.TaskView {
 		t.Helper()
 		response := get(app, "/api/tasks?"+taskQuery, token)
 		var view document.TaskView
@@ -327,7 +327,7 @@ func TestQueuedPublicationFollowsTheOriginalDirectory(t *testing.T) {
 	if err := initial.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	withPublisher := func(path string, work func(*document.App, *document.PublicationStore)) {
+	withPublisher := func(path string, work func(document.App, *document.PublicationStore)) {
 		t.Helper()
 		store, err := document.OpenPublicationStore(path)
 		if err != nil {
@@ -354,7 +354,7 @@ func TestQueuedPublicationFollowsTheOriginalDirectory(t *testing.T) {
 	path, moved := filepath.Join(base, "publications"), filepath.Join(base, "moved")
 	const id = "original-publication"
 	var command value.Digest
-	withPublisher(path, func(app *document.App, _ *document.PublicationStore) {
+	withPublisher(path, func(app document.App, _ *document.PublicationStore) {
 		task, _, err := app.Queue(ctx, id, "hello.md")
 		if err != nil {
 			t.Fatal(err)
@@ -364,7 +364,7 @@ func TestQueuedPublicationFollowsTheOriginalDirectory(t *testing.T) {
 	if err := os.Rename(path, moved); err != nil {
 		t.Fatal(err)
 	}
-	withPublisher(path, func(app *document.App, store *document.PublicationStore) {
+	withPublisher(path, func(app document.App, store *document.PublicationStore) {
 		if task, err := app.Run(ctx, id); err == nil || task.State != document.Queued {
 			t.Errorf("replacement directory took over a queued publication: state=%s error=%v", task.State, err)
 		}
@@ -372,7 +372,7 @@ func TestQueuedPublicationFollowsTheOriginalDirectory(t *testing.T) {
 			t.Errorf("replacement directory received the external effect: %v", err)
 		}
 	})
-	withPublisher(moved, func(app *document.App, store *document.PublicationStore) {
+	withPublisher(moved, func(app document.App, store *document.PublicationStore) {
 		task, err := app.Run(ctx, id)
 		if err != nil || task.State != document.Completed {
 			t.Fatalf("original publisher could not finish the task: state=%s error=%v", task.State, err)

@@ -40,7 +40,7 @@ func authorFiles(t *testing.T) (Configuration, string, document.DocumentRef) {
 	return config, t.TempDir(), document.DocumentRef{Path: "memo.txt", Revision: value.Hash(text)}
 }
 
-func authorWorkbench(t *testing.T) (*Workbench, Configuration, string, document.DocumentRef, context.Context) {
+func authorWorkbench(t *testing.T) (Workbench, Configuration, string, document.DocumentRef, context.Context) {
 	t.Helper()
 	ctx := authorContext(t)
 	config, output, reference := authorFiles(t)
@@ -54,6 +54,19 @@ func authorWorkbench(t *testing.T) (*Workbench, Configuration, string, document.
 		}
 	})
 	return workbench, config, output, reference, ctx
+}
+
+func TestWorkbenchCloseKeepsItsOriginalHost(t *testing.T) {
+	first, _, _, _, ctx := authorWorkbench(t)
+	second, _, _, _, _ := authorWorkbench(t)
+	closeFirst := first.Close
+	first = second
+	if err := closeFirst(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.Prepare(ctx); err != nil {
+		t.Fatalf("closing the first workbench closed the second: %v", err)
+	}
 }
 
 func authorOwner(t *testing.T) frame.Lifetime {
@@ -93,7 +106,7 @@ func TestAuthoredConverterImportsFilesAndReturnsAnOwnedResource(t *testing.T) {
 	if len(binding.Roots) != 3 || len(binding.Units) != 3 {
 		t.Fatalf("one capture did not retain the converter, two validators and file import: %+v", binding)
 	}
-	if err := workbench.Host.Uninstall(ctx, Installation); !errors.Is(err, framehost.ErrInUse) {
+	if err := workbench.Host().Uninstall(ctx, Installation); !errors.Is(err, framehost.ErrInUse) {
 		t.Fatalf("live resource did not retain its providers: %v", err)
 	}
 	if err := view.WithReader(ctx, func(_ context.Context, reader io.Reader) error {
@@ -112,10 +125,10 @@ func TestAuthoredConverterImportsFilesAndReturnsAnOwnedResource(t *testing.T) {
 		t.Fatalf("resource escaped the closed Use: %v", err)
 	}
 	assertDirectoryEmpty(t, output)
-	if err := workbench.Host.Uninstall(ctx, Installation); err != nil {
+	if err := workbench.Host().Uninstall(ctx, Installation); err != nil {
 		t.Fatalf("closed resource still blocked installation retirement: %v", err)
 	}
-	if err := workbench.Host.WaitRetired(ctx, Installation); err != nil {
+	if err := workbench.Host().WaitRetired(ctx, Installation); err != nil {
 		t.Fatal(err)
 	}
 	assertDirectoryEmpty(t, config.WorkDirectory)

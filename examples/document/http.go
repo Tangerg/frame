@@ -85,7 +85,7 @@ const (
 	publicationFilename      = "document.html"
 )
 
-func (a *App) servePublication(writer http.ResponseWriter, request *http.Request) {
+func (a App) servePublication(writer http.ResponseWriter, request *http.Request) {
 	var input TaskRequest
 	if err := decodeQuery(request, &input); err != nil {
 		writeFailure(writer, nil, err)
@@ -105,12 +105,12 @@ func (a *App) servePublication(writer http.ResponseWriter, request *http.Request
 
 // Handler mounts the application policy and original business owner beside the
 // framework control handler. It never introduces another provider registry.
-func (a *App) Handler(config HTTPConfig) (http.Handler, error) {
+func (a App) Handler(config HTTPConfig) (http.Handler, error) {
 	if len(config.ApplicationToken) < minApplicationTokenBytes {
 		return nil, fmt.Errorf("document: an application token of at least %d bytes is required", minApplicationTokenBytes)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/frame/control", a.Bridge.Handler())
+	mux.Handle("/frame/control", a.bridge.Handler())
 	mux.HandleFunc(http.MethodGet+" "+artifactPathPrefix, func(writer http.ResponseWriter, request *http.Request) {
 		data, kind, err := a.artifact(request.Context(), strings.TrimPrefix(request.URL.Path, artifactPathPrefix))
 		if err != nil {

@@ -16,23 +16,26 @@ import (
 const Installation framehost.InstallationID = "authored-document"
 
 type Workbench struct {
-	Host      framehost.Host
-	Contracts document.Contracts
+	host      framehost.Host
+	contracts document.Contracts
 	scope     framehost.ScopeGrant
 	output    string
 }
 
-func Open(ctx context.Context, config Configuration, outputDirectory string) (_ *Workbench, err error) {
+func (w Workbench) Host() framehost.Host          { return w.host }
+func (w Workbench) Contracts() document.Contracts { return w.contracts }
+
+func Open(ctx context.Context, config Configuration, outputDirectory string) (_ Workbench, err error) {
 	if outputDirectory == "" {
-		return nil, errors.New("authoring: output directory is required")
+		return Workbench{}, errors.New("authoring: output directory is required")
 	}
 	contracts, err := document.NewContracts()
 	if err != nil {
-		return nil, err
+		return Workbench{}, err
 	}
 	host, err := framehost.New(ctx, framehost.Config{})
 	if err != nil {
-		return nil, err
+		return Workbench{}, err
 	}
 	defer func() {
 		if err != nil {
@@ -41,19 +44,19 @@ func Open(ctx context.Context, config Configuration, outputDirectory string) (_ 
 		}
 	}()
 	if err := host.Register(contracts.Files, contracts.Converters, contracts.Validators); err != nil {
-		return nil, err
+		return Workbench{}, err
 	}
 	plugin, err := Plugin(contracts)
 	if err != nil {
-		return nil, err
+		return Workbench{}, err
 	}
 	configuration, err := json.Marshal(config)
 	if err != nil {
-		return nil, err
+		return Workbench{}, err
 	}
 	installed, err := host.Install(ctx, framehost.InstallationConfig{ID: Installation, Plugin: plugin, Configuration: configuration, Enabled: true})
 	if err != nil {
-		return nil, err
+		return Workbench{}, err
 	}
 	var roots []framehost.ExportRef
 	for _, unit := range plugin.Units() {
@@ -62,17 +65,17 @@ func Open(ctx context.Context, config Configuration, outputDirectory string) (_ 
 		}
 	}
 	if _, err := host.Activate(ctx, roots...); err != nil {
-		return nil, err
+		return Workbench{}, err
 	}
 	scope, err := host.Admission().OpenScope(ctx, "authoring:documents")
 	if err != nil {
-		return nil, err
+		return Workbench{}, err
 	}
-	return &Workbench{Host: host, Contracts: contracts, scope: scope, output: outputDirectory}, nil
+	return Workbench{host: host, contracts: contracts, scope: scope, output: outputDirectory}, nil
 }
 
-func (w *Workbench) Close(ctx context.Context) error {
-	_, err := w.Host.Close(ctx)
+func (w Workbench) Close(ctx context.Context) error {
+	_, err := w.host.Close(ctx)
 	return err
 }
 
@@ -87,16 +90,16 @@ type Prepared struct {
 
 // Prepare applies consumer policy to one snapshot of both Points. Acquisition
 // later validates that same complete read set; it does not select again.
-func (w *Workbench) Prepare(ctx context.Context) (*Prepared, error) {
-	snapshot, err := w.Host.Snapshot(ctx, w.Contracts.Converters.Ref(), w.Contracts.Validators.Ref())
+func (w Workbench) Prepare(ctx context.Context) (*Prepared, error) {
+	snapshot, err := w.host.Snapshot(ctx, w.contracts.Converters.Ref(), w.contracts.Validators.Ref())
 	if err != nil {
 		return nil, err
 	}
-	converter, err := framehost.SelectOne(snapshot, w.Contracts.Converters, textConverterRule, document.PreferredConverter(textFormat))
+	converter, err := framehost.SelectOne(snapshot, w.contracts.Converters, textConverterRule, document.PreferredConverter(textFormat))
 	if err != nil {
 		return nil, err
 	}
-	validators, err := framehost.SelectMany(snapshot, w.Contracts.Validators, document.ValidationOrderRule, document.OrderValidators)
+	validators, err := framehost.SelectMany(snapshot, w.contracts.Validators, document.ValidationOrderRule, document.OrderValidators)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +107,7 @@ func (w *Workbench) Prepare(ctx context.Context) (*Prepared, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Prepared{host: w.Host, scope: w.scope, plan: plan, converter: converter, validators: validators, output: w.output}, nil
+	return &Prepared{host: w.host, scope: w.scope, plan: plan, converter: converter, validators: validators, output: w.output}, nil
 }
 
 type Report struct {

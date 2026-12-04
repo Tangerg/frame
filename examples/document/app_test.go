@@ -23,7 +23,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-func application(t *testing.T) (*document.App, document.Config, context.Context) {
+func application(t *testing.T) (document.App, document.Config, context.Context) {
 	t.Helper()
 	ctx := t.Context()
 	directory := t.TempDir()
@@ -62,7 +62,7 @@ func TestReferenceRequiresTheAdmittedFileReader(t *testing.T) {
 	if _, err := app.Reference(ctx, "hello.md"); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.Host.Disable(ctx, "files"); err != nil {
+	if err := app.Host().Disable(ctx, "files"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := app.Reference(ctx, "hello.md"); !errors.Is(err, framehost.ErrUnavailable) {
@@ -77,13 +77,38 @@ func TestQueueRejectsInvalidTaskIdentityBeforeSourceLookup(t *testing.T) {
 	}
 }
 
+func TestHandlerKeepsTheApplicationThatIssuedIt(t *testing.T) {
+	first, _, ctx := application(t)
+	second, _, _ := application(t)
+	if _, _, err := first.Queue(ctx, "first-task", "hello.md"); err != nil {
+		t.Fatal(err)
+	}
+	token := strings.Repeat("a", 32)
+	handler, err := first.Handler(document.HTTPConfig{ApplicationToken: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first = second
+	if _, err := first.Task(ctx, "first-task"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("replacement should have its own database: %v", err)
+	}
+	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/tasks?id=first-task", nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	var task document.TaskView
+	if err := json.Unmarshal(response.Body.Bytes(), &task); err != nil || response.Code != http.StatusOK || task.ID != "first-task" {
+		t.Fatalf("handler lost its original task: %d %s (%v)", response.Code, response.Body.String(), err)
+	}
+}
+
 func TestTaskLookupUsesTheAdmittedDefinitionID(t *testing.T) {
 	app, config, ctx := application(t)
 	queued, submission, err := app.Queue(ctx, "original", "hello.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := app.Store.Owner(submission.Owner)
+	owner, err := app.Store().Owner(submission.Owner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,17 +139,17 @@ func TestTaskLookupUsesTheAdmittedDefinitionID(t *testing.T) {
 
 func TestRecoveryReadsExecutionEvidenceInsideAdmission(t *testing.T) {
 	app, config, ctx := application(t)
-	record, ok := app.Host.Installation("converter")
+	record, ok := app.Host().Installation("converter")
 	if !ok {
 		t.Fatal("missing converter")
 	}
 	unit := record.Unit("converter")
 	attempt := framehost.Attempt{
-		ID: "pending", Epoch: app.Store.Epoch(), Source: unit,
+		ID: "pending", Epoch: app.Store().Epoch(), Source: unit,
 		Units:   []framehost.UnitBinding{{Source: unit, Configuration: value.Hash(nil)}},
 		Profile: framehost.LocalProcess, Realm: "workbench", Scope: "workbench", ScopeGeneration: 1, Generation: 1,
 	}
-	if _, err := app.Store.RecordAttempt(ctx, attempt); err != nil {
+	if _, err := app.Store().RecordAttempt(ctx, attempt); err != nil {
 		t.Fatal(err)
 	}
 	if err := app.Close(ctx); err != nil {
@@ -135,7 +160,7 @@ func TestRecoveryReadsExecutionEvidenceInsideAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reopened.Close(ctx)
-	err = reopened.Host.Admission().Maintenance(ctx, func(context.Context) error {
+	err = reopened.Host().Admission().Maintenance(ctx, func(context.Context) error {
 		wait, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 		defer cancel()
 		return reopened.Recover(wait)
@@ -146,7 +171,7 @@ func TestRecoveryReadsExecutionEvidenceInsideAdmission(t *testing.T) {
 	if err := reopened.Recover(ctx); !errors.Is(err, framehost.ErrRecoveryRequired) {
 		t.Fatalf("unconfirmed attempt permitted recovery: %v", err)
 	}
-	if err := reopened.Store.ReleaseAttempt(ctx, attempt.LocalExit("not-started", "original launch never began")); err != nil {
+	if err := reopened.Store().ReleaseAttempt(ctx, attempt.LocalExit("not-started", "original launch never began")); err != nil {
 		t.Fatal(err)
 	}
 	if err := reopened.Recover(ctx); err != nil {
@@ -174,7 +199,7 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 	if _, err := app.CommitTask(ctx, prepared); err != nil {
 		t.Fatalf("lost submission ACK executed another insert: %v", err)
 	}
-	installed, ok := app.Host.Installation("converter")
+	installed, ok := app.Host().Installation("converter")
 	if !ok {
 		t.Fatal("converter installation missing")
 	}
@@ -229,7 +254,7 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 	if err != nil || again.Result.Converted.Title != "Original" {
 		t.Fatalf("original task was replayed: %+v %v", again, err)
 	}
-	current, ok := app.Host.Installation("converter")
+	current, ok := app.Host().Installation("converter")
 	if !ok || current.Release == installed.Release {
 		t.Fatalf("converter update kept the old record: %+v", current)
 	}
@@ -267,7 +292,7 @@ func TestPreparedCaptureIsRejectedAfterConcurrentDisable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := app.Host.Disable(ctx, "converter"); err != nil {
+	if err := app.Host().Disable(ctx, "converter"); err != nil {
 		t.Fatal(err)
 	}
 	settlement, err := app.CommitTask(ctx, prepared)
@@ -354,7 +379,7 @@ func TestBootstrapResumesEachCommittedPrefix(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer restored.Close(ctx)
-			records, err := restored.Store.Installations(ctx)
+			records, err := restored.Store().Installations(ctx)
 			if err != nil || len(records) != 4 {
 				t.Fatal(records, err)
 			}
@@ -364,7 +389,7 @@ func TestBootstrapResumesEachCommittedPrefix(t *testing.T) {
 
 func TestCompletedBootstrapHonorsLaterUninstall(t *testing.T) {
 	first, config, ctx := application(t)
-	if err := first.Host.Uninstall(ctx, "preview"); err != nil {
+	if err := first.Host().Uninstall(ctx, "preview"); err != nil {
 		t.Fatal(err)
 	}
 	if err := first.Close(ctx); err != nil {
@@ -375,7 +400,7 @@ func TestCompletedBootstrapHonorsLaterUninstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer restored.Close(ctx)
-	if _, present := restored.Host.Installation("preview"); present {
+	if _, present := restored.Host().Installation("preview"); present {
 		t.Fatal("uninstalled default resurrected")
 	}
 }
@@ -449,7 +474,7 @@ func TestFailedQueueKeepsEarlierSubmissionEvidence(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `DROP TRIGGER refuse_reservation`); err != nil {
 		t.Fatal(err)
 	}
-	owner, err := app.Store.Owner(original.Submission().Owner)
+	owner, err := app.Store().Owner(original.Submission().Owner)
 	if err != nil {
 		t.Fatal(err)
 	}

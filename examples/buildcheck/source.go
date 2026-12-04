@@ -22,8 +22,8 @@ type sourceState struct {
 	head *SourceRevision
 }
 
-func NewSource(text string) *Source {
-	return &Source{&sourceState{head: &SourceRevision{Revision: 1, Text: text}}}
+func NewSource(text string) Source {
+	return Source{&sourceState{head: &SourceRevision{Revision: 1, Text: text}}}
 }
 
 func (s *sourceState) Read() SourceRevision { return *s.capture() }

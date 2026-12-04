@@ -11,70 +11,79 @@ import (
 )
 
 type Engine struct {
-	Host      framehost.Host
-	Contracts Contracts
-	Source    *Source
+	host      framehost.Host
+	contracts Contracts
+	source    Source
 	scope     framehost.ScopeGrant
 }
 
-func New(ctx context.Context, source *Source) (*Engine, error) {
-	if source == nil || source.sourceState == nil {
-		return nil, errors.New("buildcheck: source is required")
+func (e Engine) Host() framehost.Host { return e.host }
+func (e Engine) Contracts() Contracts { return e.contracts }
+func (e Engine) Source() Source       { return e.source }
+
+func New(ctx context.Context, source Source) (_ Engine, err error) {
+	if source.sourceState == nil {
+		return Engine{}, errors.New("buildcheck: source is required")
 	}
 	contracts, err := NewContracts()
 	if err != nil {
-		return nil, err
+		return Engine{}, err
 	}
 	host, err := framehost.New(ctx, framehost.Config{})
 	if err != nil {
-		return nil, err
+		return Engine{}, err
 	}
-	engine := &Engine{Host: host, Contracts: contracts, Source: source}
+	defer func() {
+		if err != nil {
+			_, closeErr := host.Close(context.WithoutCancel(ctx))
+			err = errors.Join(err, closeErr)
+		}
+	}()
 	if err := host.Register(contracts.Passes, contracts.Analyzers, contracts.Formatters, contracts.Around); err != nil {
-		return nil, err
+		return Engine{}, err
 	}
 	installations, err := StandardInstallations(contracts)
 	if err != nil {
-		return nil, err
+		return Engine{}, err
 	}
 	var roots []framehost.ExportRef
 	for _, installation := range installations {
 		if _, err := host.Install(ctx, installation); err != nil {
-			return nil, err
+			return Engine{}, err
 		}
 		roots = append(roots, definitionExports(installation.ID, installation.Plugin)...)
 	}
 	if _, err := host.Activate(ctx, roots...); err != nil {
-		return nil, err
+		return Engine{}, err
 	}
-	engine.scope, err = host.Admission().OpenScope(ctx, "build:source")
+	scope, err := host.Admission().OpenScope(ctx, "build:source")
 	if err != nil {
-		return nil, err
+		return Engine{}, err
 	}
-	return engine, nil
+	return Engine{host: host, contracts: contracts, source: source, scope: scope}, nil
 }
 
 // Run reads the source once, then captures all four Points together. The
 // framework protects implementations; Source remains the only writeback owner.
-func (e *Engine) Run(ctx context.Context) (Result, error) {
-	source := e.Source.capture()
-	snapshot, err := e.Host.Snapshot(ctx, e.Contracts.Passes.Ref(), e.Contracts.Analyzers.Ref(), e.Contracts.Formatters.Ref(), e.Contracts.Around.Ref())
+func (e Engine) Run(ctx context.Context) (Result, error) {
+	source := e.source.capture()
+	snapshot, err := e.host.Snapshot(ctx, e.contracts.Passes.Ref(), e.contracts.Analyzers.Ref(), e.contracts.Formatters.Ref(), e.contracts.Around.Ref())
 	if err != nil {
 		return Result{}, err
 	}
-	passSelection, err := framehost.SelectMany(snapshot, e.Contracts.Passes, "build.passes/1", orderCompilerPasses)
+	passSelection, err := framehost.SelectMany(snapshot, e.contracts.Passes, "build.passes/1", orderCompilerPasses)
 	if err != nil {
 		return Result{}, err
 	}
-	analyzerSelection, err := framehost.SelectMany(snapshot, e.Contracts.Analyzers, "build.analyzers/1", orderAnalyzers)
+	analyzerSelection, err := framehost.SelectMany(snapshot, e.contracts.Analyzers, "build.analyzers/1", orderAnalyzers)
 	if err != nil {
 		return Result{}, err
 	}
-	formatterSelection, err := framehost.SelectOne(snapshot, e.Contracts.Formatters, "build.formatter/1", selectFormatter)
+	formatterSelection, err := framehost.SelectOne(snapshot, e.contracts.Formatters, "build.formatter/1", selectFormatter)
 	if err != nil {
 		return Result{}, err
 	}
-	aroundSelection, err := framehost.SelectMany(snapshot, e.Contracts.Around, "build.around/1", orderWrappers)
+	aroundSelection, err := framehost.SelectMany(snapshot, e.contracts.Around, "build.around/1", orderWrappers)
 	if err != nil {
 		return Result{}, err
 	}
@@ -83,7 +92,7 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 		return Result{}, err
 	}
 	var result Result
-	err = e.Host.With(ctx, e.scope, plan, func(access framehost.Access) error {
+	err = e.host.With(ctx, e.scope, plan, func(access framehost.Access) error {
 		orderedPasses, err := passSelection.Members(access)
 		if err != nil {
 			return err
@@ -137,4 +146,4 @@ func orderWrappers(candidates []framehost.Candidate[AroundMetadata, Around]) ([]
 	return candidates, nil
 }
 
-func (e *Engine) Close(ctx context.Context) error { _, err := e.Host.Close(ctx); return err }
+func (e Engine) Close(ctx context.Context) error { _, err := e.host.Close(ctx); return err }

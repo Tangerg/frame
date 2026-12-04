@@ -13,7 +13,7 @@ import (
 func TestInterruptedAcquisitionClosesItsUndeliveredUse(t *testing.T) {
 	cause := errors.New("validator interrupted acquisition")
 	workbench, _, output, reference, ctx := authorWorkbench(t)
-	point := workbench.Contracts.Validators
+	point := workbench.Contracts().Validators
 	plugin, err := framehost.Define(framehost.Definition{
 		Revision: value.Hash([]byte("interrupted-acquisition")),
 		Units: []framehost.Unit{{
@@ -28,11 +28,11 @@ func TestInterruptedAcquisitionClosesItsUndeliveredUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := workbench.Host.Install(ctx, framehost.InstallationConfig{ID: "interrupted", Plugin: plugin, Enabled: true}); err != nil {
+	if _, err := workbench.Host().Install(ctx, framehost.InstallationConfig{ID: "interrupted", Plugin: plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	root := framehost.ExportRef{InstallationID: "interrupted", Release: plugin.Revision(), UnitID: "validation", Export: "interrupt", Contract: point.Ref()}
-	if _, err := workbench.Host.Activate(ctx, root); err != nil {
+	if _, err := workbench.Host().Activate(ctx, root); err != nil {
 		t.Fatal(err)
 	}
 	prepared, err := workbench.Prepare(ctx)
@@ -54,10 +54,10 @@ func TestInterruptedAcquisitionClosesItsUndeliveredUse(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(context.Cause(ctx))
 	}
-	if err := workbench.Host.Uninstall(ctx, Installation); err != nil {
+	if err := workbench.Host().Uninstall(ctx, Installation); err != nil {
 		t.Fatalf("acquisition without a returned View retained its original providers: %v", err)
 	}
-	if err := workbench.Host.Uninstall(ctx, "interrupted"); err != nil {
+	if err := workbench.Host().Uninstall(ctx, "interrupted"); err != nil {
 		t.Fatalf("acquisition retained its failed validator: %v", err)
 	}
 	assertDirectoryEmpty(t, output)

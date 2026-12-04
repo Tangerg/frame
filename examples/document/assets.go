@@ -119,12 +119,12 @@ func (s moduleSource) Module(ctx context.Context, binding framehost.UnitBinding)
 	return browser.Artifact{Path: location.String(), Digest: artifact.Digest}, nil
 }
 
-func (a *App) artifact(ctx context.Context, path string) ([]byte, string, error) {
+func (a App) artifact(ctx context.Context, path string) ([]byte, string, error) {
 	release, name, found := strings.Cut(path, "/")
 	if !found || release != a.preview.Digest.String() {
 		return nil, "", framehost.ErrUnavailable
 	}
-	lease, err := a.Content.Acquire(ctx, a.preview.Digest)
+	lease, err := a.content.Acquire(ctx, a.preview.Digest)
 	if err != nil {
 		return nil, "", err
 	}

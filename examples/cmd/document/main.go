@@ -83,7 +83,7 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 		return errors.New("document: unexpected positional arguments")
 	}
 	selected := command(*mode)
-	var task func(*document.App) (document.Task, error)
+	var task func(document.App) (document.Task, error)
 	switch selected {
 	case commandGenerate:
 		if *projection == "" {
@@ -91,14 +91,14 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 		}
 		return generateAPI(*projection)
 	case commandServe:
-		return withApplication(ctx, *state, *directory, *publications, func(app *document.App) error {
+		return withApplication(ctx, *state, *directory, *publications, func(app document.App) error {
 			return serve(ctx, app, *state, *listen, *web)
 		})
 	case commandQueue, commandConvert:
 		if *id == "" {
 			*id = rand.Text()
 		}
-		task = func(app *document.App) (document.Task, error) {
+		task = func(app document.App) (document.Task, error) {
 			queued, _, err := app.Queue(ctx, *id, *path)
 			if err != nil || selected == commandQueue {
 				return queued, err
@@ -109,7 +109,7 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 		if *id == "" {
 			return errors.New("document: run and status require the original task identity")
 		}
-		task = func(app *document.App) (document.Task, error) {
+		task = func(app document.App) (document.Task, error) {
 			if selected == commandRun {
 				return app.Run(ctx, *id)
 			}
@@ -118,7 +118,7 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 	default:
 		return fmt.Errorf("document: unknown command %q", selected)
 	}
-	return withApplication(ctx, *state, *directory, *publications, func(app *document.App) error {
+	return withApplication(ctx, *state, *directory, *publications, func(app document.App) error {
 		result, err := task(app)
 		return errors.Join(err, json.NewEncoder(output).Encode(result))
 	})
@@ -132,7 +132,7 @@ func generateAPI(path string) error {
 	return os.WriteFile(path, source.Bytes(), 0o644)
 }
 
-func withApplication(ctx context.Context, state, directory, publications string, work func(*document.App) error) (returned error) {
+func withApplication(ctx context.Context, state, directory, publications string, work func(document.App) error) (returned error) {
 	if err := os.MkdirAll(state, privateDirectoryMode); err != nil {
 		return err
 	}
@@ -157,7 +157,7 @@ func withApplication(ctx context.Context, state, directory, publications string,
 	return work(app)
 }
 
-func serve(ctx context.Context, app *document.App, state, address, web string) error {
+func serve(ctx context.Context, app document.App, state, address, web string) error {
 	tokenPath := filepath.Join(state, "application-token")
 	token, err := os.ReadFile(tokenPath)
 	if errors.Is(err, os.ErrNotExist) {

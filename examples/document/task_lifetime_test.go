@@ -55,7 +55,7 @@ func TestCloseSealsNewTaskAdmissionBeforeWaitingForSettlement(t *testing.T) {
 	defer finish()
 	held := make(chan error, 1)
 	go func() {
-		held <- app.Host.Admission().Admit(ctx, func(context.Context) error {
+		held <- app.Host().Admission().Admit(ctx, func(context.Context) error {
 			close(admitted)
 			<-release
 			return nil
@@ -168,10 +168,10 @@ func TestCloseJoinsTaskSettlementBeforeClosingItsStore(t *testing.T) {
 		Units: []framehost.Unit{{
 			Declaration: framehost.UnitDeclaration{
 				ID: "settlement", Profile: framehost.NativeGo,
-				Exports: []framehost.ExportDeclaration{{Name: "settlement", Contract: app.Contracts.Validators.Ref()}},
+				Exports: []framehost.ExportDeclaration{{Name: "settlement", Contract: app.Contracts().Validators.Ref()}},
 			},
 			Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-				return []framehost.ExportValue{framehost.Offer("settlement", app.Contracts.Validators).Value(
+				return []framehost.ExportValue{framehost.Offer("settlement", app.Contracts().Validators).Value(
 					document.ValidatorMetadata{Name: "settlement", Order: 100},
 					document.Validator(func(ctx context.Context, _ document.Converted) ([]document.Diagnostic, error) {
 						close(validating)
@@ -184,7 +184,7 @@ func TestCloseJoinsTaskSettlementBeforeClosingItsStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.Host.Install(ctx, framehost.InstallationConfig{ID: "settlement", Plugin: validator, Enabled: true}); err != nil {
+	if _, err := app.Host().Install(ctx, framehost.InstallationConfig{ID: "settlement", Plugin: validator, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	const taskID = "settlement-before-close"
@@ -210,7 +210,7 @@ func TestCloseJoinsTaskSettlementBeforeClosingItsStore(t *testing.T) {
 	t.Cleanup(unblock)
 	admitted := make(chan error, 1)
 	go func() {
-		admitted <- app.Host.Admission().Admit(ctx, func(context.Context) error {
+		admitted <- app.Host().Admission().Admit(ctx, func(context.Context) error {
 			close(held)
 			<-release
 			return nil

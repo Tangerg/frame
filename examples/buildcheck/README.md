@@ -12,6 +12,9 @@ source revisions and the meaning of four independent Points:
   that check. They decorate its report. The original continuation's failure
   remains part of the result.
 
+Pass the value from `NewSource` to `New`. The resulting Engine uses that
+source for its lifetime. `engine.Source()` returns a handle to the same revisions.
+
 All four Points are captured in one Frame Snapshot. Host.With opens one borrowed Access; each typed selection reads source, metadata and value together during its callback. The
 engine attaches the original source revision to the formatter's replacement
 text. `Source.Apply` admits that exact revision before writeback. The revision

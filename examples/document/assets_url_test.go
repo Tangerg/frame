@@ -65,7 +65,7 @@ func TestModuleArtifactURLsPreserveLiteralFileNames(t *testing.T) {
 	if err := lease.Close(); err != nil {
 		t.Fatal(err)
 	}
-	app := &App{Content: store, preview: release}
+	app := App{&applicationState{content: store, preview: release}}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _, err := app.artifact(r.Context(), strings.TrimPrefix(r.URL.Path, "/frame/artifacts/"))
 		if err != nil {

@@ -114,7 +114,7 @@ func TestAuthoredMultiPointCaptureRefusesAChangedValidatorSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	point := workbench.Contracts.Validators
+	point := workbench.Contracts().Validators
 	addition, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("authoring/extra-validator/1")), Units: []framehost.Unit{{
 		Declaration: framehost.UnitDeclaration{ID: "validation", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "extra", Contract: point.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
@@ -124,10 +124,10 @@ func TestAuthoredMultiPointCaptureRefusesAChangedValidatorSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := workbench.Host.Install(ctx, framehost.InstallationConfig{ID: "additional-validator", Plugin: addition, Enabled: true}); err != nil {
+	if _, err := workbench.Host().Install(ctx, framehost.InstallationConfig{ID: "additional-validator", Plugin: addition, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := workbench.Host.Activate(ctx, framehost.ExportRef{InstallationID: "additional-validator", Release: addition.Revision(), UnitID: "validation", Export: "extra", Contract: point.Ref()}); err != nil {
+	if _, err := workbench.Host().Activate(ctx, framehost.ExportRef{InstallationID: "additional-validator", Release: addition.Revision(), UnitID: "validation", Export: "extra", Contract: point.Ref()}); err != nil {
 		t.Fatal(err)
 	}
 	if view, err := prepared.Acquire(ctx, authorOwner(t), reference); !errors.Is(err, framehost.ErrStaleBinding) || view != nil {
@@ -149,7 +149,7 @@ func TestAuthoredFileReaderRejectsAChangedSourceRevision(t *testing.T) {
 		t.Fatalf("FileReader consumed a different source revision: view=%v, %v", view, err)
 	}
 	assertDirectoryEmpty(t, output)
-	if err := workbench.Host.Uninstall(ctx, Installation); err != nil {
+	if err := workbench.Host().Uninstall(ctx, Installation); err != nil {
 		t.Fatalf("failed original acquisition retained an unused binding: %v", err)
 	}
 }

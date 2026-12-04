@@ -18,7 +18,7 @@ func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing
 	release := sync.OnceFunc(func() { close(resume) })
 	defer release()
 	var first atomic.Bool
-	install(t, ctx, e, "blocking-wrapper", framehost.Offer("outer", e.Contracts.Around).Value(buildcheck.AroundMetadata{Name: "outer", Order: -100}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
+	install(t, ctx, e, "blocking-wrapper", framehost.Offer("outer", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "outer", Order: -100}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
 		if first.CompareAndSwap(false, true) {
 			close(entered)
 			select {
@@ -38,20 +38,20 @@ func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing
 	}
 	var instanceID string
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("mutable-around")), Units: []framehost.Unit{{
-		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "tail", Contract: e.Contracts.Around.Ref()}}},
+		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "tail", Contract: e.Contracts().Around.Ref()}}},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 			instanceID = setup.InstanceID()
-			return []framehost.ExportValue{framehost.Offer("tail", e.Contracts.Around).Value(buildcheck.AroundMetadata{Name: "tail", Order: 20}, marked("original remainder"))}, nil
+			return []framehost.ExportValue{framehost.Offer("tail", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "tail", Order: 20}, marked("original remainder"))}, nil
 		},
 	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.Host.Install(ctx, framehost.InstallationConfig{ID: "mutable-around", Plugin: plugin, Enabled: true}); err != nil {
+	if _, err := e.Host().Install(ctx, framehost.InstallationConfig{ID: "mutable-around", Plugin: plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	root := framehost.ExportRef{InstallationID: "mutable-around", Release: plugin.Revision(), UnitID: "main", Export: "tail", Contract: e.Contracts.Around.Ref()}
-	if _, err := e.Host.Activate(ctx, root); err != nil {
+	root := framehost.ExportRef{InstallationID: "mutable-around", Release: plugin.Revision(), UnitID: "main", Export: "tail", Contract: e.Contracts().Around.Ref()}
+	if _, err := e.Host().Activate(ctx, root); err != nil {
 		t.Fatal(err)
 	}
 	type outcome struct {
@@ -65,11 +65,11 @@ func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing
 	case <-ctx.Done():
 		t.Fatal("around did not reach its original admitted call")
 	}
-	snapshot, err := e.Host.Snapshot(ctx, e.Contracts.Around.Ref())
+	snapshot, err := e.Host().Snapshot(ctx, e.Contracts().Around.Ref())
 	if err != nil {
 		t.Fatal(err)
 	}
-	candidates, err := framehost.Candidates(snapshot, e.Contracts.Around)
+	candidates, err := framehost.Candidates(snapshot, e.Contracts().Around)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,14 +82,14 @@ func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing
 	if originalID == "" {
 		t.Fatal("original remainder was not published")
 	}
-	if err := e.Host.Withdraw(ctx, originalID); err != nil {
+	if err := e.Host().Withdraw(ctx, originalID); err != nil {
 		t.Fatal(err)
 	}
-	request, err := e.Host.PreparePublication(ctx, instanceID, framehost.Offer("tail", e.Contracts.Around).Value(buildcheck.AroundMetadata{Name: "tail", Order: 20}, marked("new remainder")))
+	request, err := e.Host().PreparePublication(ctx, instanceID, framehost.Offer("tail", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "tail", Order: 20}, marked("new remainder")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.Host.Publish(ctx, "replace-tail", request); err != nil {
+	if _, err := e.Host().Publish(ctx, "replace-tail", request); err != nil {
 		t.Fatal(err)
 	}
 	release()

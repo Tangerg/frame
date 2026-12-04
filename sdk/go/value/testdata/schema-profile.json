@@ -7,47 +7,19 @@
       "type": "string",
       "pattern": "^\\s$"
     },
-    "values": [
-      {
-        "value": " ",
-        "valid": true
-      },
-      {
-        "value": "\t",
-        "valid": true
-      },
-      {
-        "value": "\n",
-        "valid": true
-      },
-      {
-        "value": "\f",
-        "valid": true
-      },
-      {
-        "value": "\r",
-        "valid": true
-      },
-      {
-        "value": "\u000b",
-        "valid": false
-      },
-      {
-        "value": " ",
-        "valid": false
-      },
-      {
-        "value": " ",
-        "valid": false
-      },
-      {
-        "value": "x",
-        "valid": false
-      },
-      {
-        "value": "",
-        "valid": false
-      }
+    "accepts": [
+      " ",
+      "\t",
+      "\n",
+      "\f",
+      "\r"
+    ],
+    "rejects": [
+      "\u000b",
+      " ",
+      "\u2028",
+      "x",
+      ""
     ]
   },
   {
@@ -58,43 +30,18 @@
       "type": "string",
       "pattern": "^\\S$"
     },
-    "values": [
-      {
-        "value": "x",
-        "valid": true
-      },
-      {
-        "value": "\u000b",
-        "valid": true
-      },
-      {
-        "value": " ",
-        "valid": true
-      },
-      {
-        "value": " ",
-        "valid": true
-      },
-      {
-        "value": "😀",
-        "valid": true
-      },
-      {
-        "value": " ",
-        "valid": false
-      },
-      {
-        "value": "\t",
-        "valid": false
-      },
-      {
-        "value": "\r",
-        "valid": false
-      },
-      {
-        "value": "\n",
-        "valid": false
-      }
+    "accepts": [
+      "x",
+      "\u000b",
+      " ",
+      "\u2028",
+      "😀"
+    ],
+    "rejects": [
+      " ",
+      "\t",
+      "\r",
+      "\n"
     ]
   },
   {
@@ -105,39 +52,17 @@
       "type": "string",
       "pattern": "^.$"
     },
-    "values": [
-      {
-        "value": "x",
-        "valid": true
-      },
-      {
-        "value": "\r",
-        "valid": true
-      },
-      {
-        "value": " ",
-        "valid": true
-      },
-      {
-        "value": " ",
-        "valid": true
-      },
-      {
-        "value": "😀",
-        "valid": true
-      },
-      {
-        "value": "\n",
-        "valid": false
-      },
-      {
-        "value": "xx",
-        "valid": false
-      },
-      {
-        "value": "",
-        "valid": false
-      }
+    "accepts": [
+      "x",
+      "\r",
+      "\u2028",
+      "\u2029",
+      "😀"
+    ],
+    "rejects": [
+      "\n",
+      "xx",
+      ""
     ]
   },
   {
@@ -148,23 +73,13 @@
       "type": "string",
       "pattern": "^a$"
     },
-    "values": [
-      {
-        "value": "a",
-        "valid": true
-      },
-      {
-        "value": "a\n",
-        "valid": false
-      },
-      {
-        "value": "a\r",
-        "valid": false
-      },
-      {
-        "value": "a ",
-        "valid": false
-      }
+    "accepts": [
+      "a"
+    ],
+    "rejects": [
+      "a\n",
+      "a\r",
+      "a\u2028"
     ]
   },
   {
@@ -175,27 +90,14 @@
       "type": "string",
       "pattern": "^[0-9a-f]{4}$"
     },
-    "values": [
-      {
-        "value": "01af",
-        "valid": true
-      },
-      {
-        "value": "ffff",
-        "valid": true
-      },
-      {
-        "value": "01a",
-        "valid": false
-      },
-      {
-        "value": "01ag",
-        "valid": false
-      },
-      {
-        "value": "01af\n",
-        "valid": false
-      }
+    "accepts": [
+      "01af",
+      "ffff"
+    ],
+    "rejects": [
+      "01a",
+      "01ag",
+      "01af\n"
     ]
   },
   {
@@ -206,31 +108,15 @@
       "type": "string",
       "pattern": "^[\\s\\S]$"
     },
-    "values": [
-      {
-        "value": " ",
-        "valid": true
-      },
-      {
-        "value": " ",
-        "valid": true
-      },
-      {
-        "value": "\n",
-        "valid": true
-      },
-      {
-        "value": "😀",
-        "valid": true
-      },
-      {
-        "value": "",
-        "valid": false
-      },
-      {
-        "value": "xx",
-        "valid": false
-      }
+    "accepts": [
+      " ",
+      " ",
+      "\n",
+      "😀"
+    ],
+    "rejects": [
+      "",
+      "xx"
     ]
   },
   {
@@ -241,27 +127,14 @@
       "type": "string",
       "pattern": "^[^\\s]$"
     },
-    "values": [
-      {
-        "value": "\u000b",
-        "valid": true
-      },
-      {
-        "value": " ",
-        "valid": true
-      },
-      {
-        "value": "😀",
-        "valid": true
-      },
-      {
-        "value": "\n",
-        "valid": false
-      },
-      {
-        "value": " ",
-        "valid": false
-      }
+    "accepts": [
+      "\u000b",
+      " ",
+      "😀"
+    ],
+    "rejects": [
+      "\n",
+      " "
     ]
   },
   {
@@ -272,19 +145,12 @@
       "type": "string",
       "pattern": "^[^^]$"
     },
-    "values": [
-      {
-        "value": "x",
-        "valid": true
-      },
-      {
-        "value": "\n",
-        "valid": true
-      },
-      {
-        "value": "^",
-        "valid": false
-      }
+    "accepts": [
+      "x",
+      "\n"
+    ],
+    "rejects": [
+      "^"
     ]
   },
   {
@@ -295,27 +161,14 @@
       "type": "string",
       "pattern": "\\bword\\b"
     },
-    "values": [
-      {
-        "value": "word",
-        "valid": true
-      },
-      {
-        "value": "word!",
-        "valid": true
-      },
-      {
-        "value": "éwordé",
-        "valid": true
-      },
-      {
-        "value": "wording",
-        "valid": false
-      },
-      {
-        "value": "sword",
-        "valid": false
-      }
+    "accepts": [
+      "word",
+      "word!",
+      "éwordé"
+    ],
+    "rejects": [
+      "wording",
+      "sword"
     ]
   },
   {
@@ -326,19 +179,12 @@
       "type": "string",
       "pattern": "^\\x41$"
     },
-    "values": [
-      {
-        "value": "A",
-        "valid": true
-      },
-      {
-        "value": "x41",
-        "valid": false
-      },
-      {
-        "value": "a",
-        "valid": false
-      }
+    "accepts": [
+      "A"
+    ],
+    "rejects": [
+      "x41",
+      "a"
     ]
   },
   {
@@ -349,15 +195,11 @@
       "type": "string",
       "pattern": "^a{0}$"
     },
-    "values": [
-      {
-        "value": "",
-        "valid": true
-      },
-      {
-        "value": "a",
-        "valid": false
-      }
+    "accepts": [
+      ""
+    ],
+    "rejects": [
+      "a"
     ]
   },
   {
@@ -373,40 +215,24 @@
       },
       "additionalProperties": false
     },
-    "values": [
+    "accepts": [
       {
-        "value": {
-          " ": 1
-        },
-        "valid": true
+        " ": 1
       },
       {
-        "value": {
-          "\n": 2
-        },
-        "valid": true
+        "\n": 2
+      },
+      {}
+    ],
+    "rejects": [
+      {
+        " ": 1
       },
       {
-        "value": {},
-        "valid": true
+        " ": "bad"
       },
       {
-        "value": {
-          " ": 1
-        },
-        "valid": false
-      },
-      {
-        "value": {
-          " ": "bad"
-        },
-        "valid": false
-      },
-      {
-        "value": {
-          "x": 1
-        },
-        "valid": false
+        "x": 1
       }
     ]
   },
@@ -426,15 +252,11 @@
       },
       "$ref": "#/$defs/fields/patternProperties/%5E%5Cs%24"
     },
-    "values": [
-      {
-        "value": 1,
-        "valid": true
-      },
-      {
-        "value": "x",
-        "valid": false
-      }
+    "accepts": [
+      1
+    ],
+    "rejects": [
+      "x"
     ]
   },
   {
@@ -444,8 +266,7 @@
     "schema": {
       "type": "string",
       "pattern": "\\u0041"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -454,8 +275,7 @@
     "schema": {
       "type": "string",
       "pattern": "\\a"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -464,8 +284,7 @@
     "schema": {
       "type": "string",
       "pattern": "\\x{41}"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -474,8 +293,7 @@
     "schema": {
       "type": "string",
       "pattern": "[[:alpha:]]"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -484,8 +302,7 @@
     "schema": {
       "type": "string",
       "pattern": "[]"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -494,8 +311,7 @@
     "schema": {
       "type": "string",
       "pattern": "[^]"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -504,8 +320,7 @@
     "schema": {
       "type": "string",
       "pattern": "[\\b]"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -514,8 +329,7 @@
     "schema": {
       "type": "string",
       "pattern": "[\\d-a]"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -524,8 +338,7 @@
     "schema": {
       "type": "string",
       "pattern": "[a-\\d]"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -534,8 +347,7 @@
     "schema": {
       "type": "string",
       "pattern": "a{01}"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -544,8 +356,7 @@
     "schema": {
       "type": "string",
       "pattern": "(a+)+$"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -554,8 +365,7 @@
     "schema": {
       "type": "string",
       "pattern": "a|aa"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -564,8 +374,7 @@
     "schema": {
       "type": "string",
       "pattern": "a*"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -574,8 +383,7 @@
     "schema": {
       "type": "string",
       "pattern": "a{1,10}"
-    },
-    "values": []
+    }
   },
   {
     "admitted": true,
@@ -585,55 +393,21 @@
       "type": "string",
       "format": "date"
     },
-    "values": [
-      {
-        "value": "2024-02-29",
-        "valid": true
-      },
-      {
-        "value": "2000-02-29",
-        "valid": true
-      },
-      {
-        "value": "0000-02-29",
-        "valid": true
-      },
-      {
-        "value": "2026-11-02",
-        "valid": true
-      },
-      {
-        "value": "2025-02-29",
-        "valid": false
-      },
-      {
-        "value": "1900-02-29",
-        "valid": false
-      },
-      {
-        "value": "2026-00-01",
-        "valid": false
-      },
-      {
-        "value": "2026-13-01",
-        "valid": false
-      },
-      {
-        "value": "2026-11-31",
-        "valid": false
-      },
-      {
-        "value": "2026-11-00",
-        "valid": false
-      },
-      {
-        "value": "2026-1-01",
-        "valid": false
-      },
-      {
-        "value": "2026-11-02\n",
-        "valid": false
-      }
+    "accepts": [
+      "2024-02-29",
+      "2000-02-29",
+      "0000-02-29",
+      "2026-11-02"
+    ],
+    "rejects": [
+      "2025-02-29",
+      "1900-02-29",
+      "2026-00-01",
+      "2026-13-01",
+      "2026-11-31",
+      "2026-11-00",
+      "2026-1-01",
+      "2026-11-02\n"
     ]
   },
   {
@@ -644,95 +418,31 @@
       "type": "string",
       "format": "time"
     },
-    "values": [
-      {
-        "value": "00:00:00Z",
-        "valid": true
-      },
-      {
-        "value": "23:59:60Z",
-        "valid": true
-      },
-      {
-        "value": "00:59:60+01:00",
-        "valid": true
-      },
-      {
-        "value": "23:59:60.123456789012z",
-        "valid": true
-      },
-      {
-        "value": "+1:00:00Z",
-        "valid": false
-      },
-      {
-        "value": "-0:00:00Z",
-        "valid": false
-      },
-      {
-        "value": "00:+0:00Z",
-        "valid": false
-      },
-      {
-        "value": "00:00:-0Z",
-        "valid": false
-      },
-      {
-        "value": "00:00:00++0:00",
-        "valid": false
-      },
-      {
-        "value": "00:00:00+00:+0",
-        "valid": false
-      },
-      {
-        "value": "24:00:00Z",
-        "valid": false
-      },
-      {
-        "value": "00:60:00Z",
-        "valid": false
-      },
-      {
-        "value": "00:00:61Z",
-        "valid": false
-      },
-      {
-        "value": "12:00:60Z",
-        "valid": false
-      },
-      {
-        "value": "00:00:00",
-        "valid": false
-      },
-      {
-        "value": "00:00:00+0100",
-        "valid": false
-      },
-      {
-        "value": "00:00:00+24:00",
-        "valid": false
-      },
-      {
-        "value": "00:00:00+00:60",
-        "valid": false
-      },
-      {
-        "value": "00:00:00.Z",
-        "valid": false
-      },
-      {
-        "value": "00:00:00Z\n",
-        "valid": false
-      },
-      {
-        "value": "00:00:1\nZ",
-        "valid": false
-      },
-      {
-        "value": "00:00:00+00:1\n",
-        "valid": false
-      }
+    "accepts": [
+      "00:00:00Z",
+      "23:59:60Z",
+      "00:59:60+01:00",
+      "23:59:60.123456789012z"
+    ],
+    "rejects": [
+      "+1:00:00Z",
+      "-0:00:00Z",
+      "00:+0:00Z",
+      "00:00:-0Z",
+      "00:00:00++0:00",
+      "00:00:00+00:+0",
+      "24:00:00Z",
+      "00:60:00Z",
+      "00:00:61Z",
+      "12:00:60Z",
+      "00:00:00",
+      "00:00:00+0100",
+      "00:00:00+24:00",
+      "00:00:00+00:60",
+      "00:00:00.Z",
+      "00:00:00Z\n",
+      "00:00:1\nZ",
+      "00:00:00+00:1\n"
     ]
   },
   {
@@ -743,39 +453,17 @@
       "type": "string",
       "format": "date-time"
     },
-    "values": [
-      {
-        "value": "2026-11-02T12:34:56Z",
-        "valid": true
-      },
-      {
-        "value": "2024-02-29t23:59:60.00000000001z",
-        "valid": true
-      },
-      {
-        "value": "2026-11-02T+1:00:00Z",
-        "valid": false
-      },
-      {
-        "value": "2026-11-02T00:00:00++0:00",
-        "valid": false
-      },
-      {
-        "value": "2025-02-29T12:34:56Z",
-        "valid": false
-      },
-      {
-        "value": "2026-11-02 12:34:56Z",
-        "valid": false
-      },
-      {
-        "value": "2026-11-02T12:34:56",
-        "valid": false
-      },
-      {
-        "value": "2026-11-02T12:34:56+0100",
-        "valid": false
-      }
+    "accepts": [
+      "2026-11-02T12:34:56Z",
+      "2024-02-29t23:59:60.00000000001z"
+    ],
+    "rejects": [
+      "2026-11-02T+1:00:00Z",
+      "2026-11-02T00:00:00++0:00",
+      "2025-02-29T12:34:56Z",
+      "2026-11-02 12:34:56Z",
+      "2026-11-02T12:34:56",
+      "2026-11-02T12:34:56+0100"
     ]
   },
   {
@@ -786,31 +474,15 @@
       "type": "string",
       "format": "uuid"
     },
-    "values": [
-      {
-        "value": "12345678-1234-1234-1234-123456789abc",
-        "valid": true
-      },
-      {
-        "value": "12345678-1234-1234-1234-123456789ABC",
-        "valid": true
-      },
-      {
-        "value": "urn:uuid:12345678-1234-1234-1234-123456789abc",
-        "valid": false
-      },
-      {
-        "value": "12345678-1234-1234-1234-123456789abc\n",
-        "valid": false
-      },
-      {
-        "value": "12345678-1234-1234-1234-123456789ab",
-        "valid": false
-      },
-      {
-        "value": "12345678-1234-1234-1234-123456789abg",
-        "valid": false
-      }
+    "accepts": [
+      "12345678-1234-1234-1234-123456789abc",
+      "12345678-1234-1234-1234-123456789ABC"
+    ],
+    "rejects": [
+      "urn:uuid:12345678-1234-1234-1234-123456789abc",
+      "12345678-1234-1234-1234-123456789abc\n",
+      "12345678-1234-1234-1234-123456789ab",
+      "12345678-1234-1234-1234-123456789abg"
     ]
   },
   {
@@ -821,43 +493,18 @@
       "type": "string",
       "format": "json-pointer"
     },
-    "values": [
-      {
-        "value": "",
-        "valid": true
-      },
-      {
-        "value": "/",
-        "valid": true
-      },
-      {
-        "value": "/a~0b/~1",
-        "valid": true
-      },
-      {
-        "value": "/😀",
-        "valid": true
-      },
-      {
-        "value": "/line\n",
-        "valid": true
-      },
-      {
-        "value": "a",
-        "valid": false
-      },
-      {
-        "value": "/~",
-        "valid": false
-      },
-      {
-        "value": "/~2",
-        "valid": false
-      },
-      {
-        "value": "#/a",
-        "valid": false
-      }
+    "accepts": [
+      "",
+      "/",
+      "/a~0b/~1",
+      "/😀",
+      "/line\n"
+    ],
+    "rejects": [
+      "a",
+      "/~",
+      "/~2",
+      "#/a"
     ]
   },
   {
@@ -868,43 +515,18 @@
       "type": "string",
       "format": "relative-json-pointer"
     },
-    "values": [
-      {
-        "value": "0",
-        "valid": true
-      },
-      {
-        "value": "0#",
-        "valid": true
-      },
-      {
-        "value": "1/a",
-        "valid": true
-      },
-      {
-        "value": "12/a~1b",
-        "valid": true
-      },
-      {
-        "value": "999999999999999999999999999#",
-        "valid": true
-      },
-      {
-        "value": "01#",
-        "valid": false
-      },
-      {
-        "value": "-1#",
-        "valid": false
-      },
-      {
-        "value": "1x",
-        "valid": false
-      },
-      {
-        "value": "1/~2",
-        "valid": false
-      }
+    "accepts": [
+      "0",
+      "0#",
+      "1/a",
+      "12/a~1b",
+      "999999999999999999999999999#"
+    ],
+    "rejects": [
+      "01#",
+      "-1#",
+      "1x",
+      "1/~2"
     ]
   },
   {
@@ -914,8 +536,7 @@
     "schema": {
       "type": "string",
       "format": "iri"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -924,8 +545,7 @@
     "schema": {
       "type": "string",
       "format": "uri"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -934,8 +554,7 @@
     "schema": {
       "type": "string",
       "format": "email"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -944,8 +563,7 @@
     "schema": {
       "type": "string",
       "format": "idn-email"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -954,8 +572,7 @@
     "schema": {
       "type": "string",
       "format": "unknown"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -964,8 +581,7 @@
     "schema": {
       "type": "string",
       "format": ""
-    },
-    "values": []
+    }
   },
   {
     "admitted": true,
@@ -976,23 +592,13 @@
       "minimum": 9007199254740993,
       "maximum": 9007199254740995
     },
-    "values": [
-      {
-        "value": 9007199254740992,
-        "valid": false
-      },
-      {
-        "value": 9007199254740993,
-        "valid": true
-      },
-      {
-        "value": 9007199254740995,
-        "valid": true
-      },
-      {
-        "value": 9007199254740996,
-        "valid": false
-      }
+    "accepts": [
+      9007199254740993,
+      9007199254740995
+    ],
+    "rejects": [
+      9007199254740992,
+      9007199254740996
     ]
   },
   {
@@ -1019,32 +625,25 @@
       },
       "$ref": "#/$defs/node"
     },
-    "values": [
+    "accepts": [
       {
-        "value": {
-          "count": 1,
-          "next": {
-            "count": 2
-          }
-        },
-        "valid": true
+        "count": 1,
+        "next": {
+          "count": 2
+        }
+      }
+    ],
+    "rejects": [
+      {
+        "count": 1,
+        "next": {
+          "count": "2"
+        }
       },
       {
-        "value": {
-          "count": 1,
-          "next": {
-            "count": "2"
-          }
-        },
-        "valid": false
-      },
-      {
-        "value": {
-          "next": {
-            "count": 2
-          }
-        },
-        "valid": false
+        "next": {
+          "count": 2
+        }
       }
     ]
   },
@@ -1055,8 +654,7 @@
     "schema": {
       "type": "string",
       "pattern": "^{0}"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -1065,8 +663,7 @@
     "schema": {
       "type": "string",
       "pattern": "^{1}"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -1075,8 +672,7 @@
     "schema": {
       "type": "string",
       "pattern": "${2}"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -1085,8 +681,7 @@
     "schema": {
       "type": "string",
       "pattern": "\\b{2}"
-    },
-    "values": []
+    }
   },
   {
     "admitted": false,
@@ -1095,8 +690,7 @@
     "schema": {
       "type": "string",
       "pattern": "\\B{0}"
-    },
-    "values": []
+    }
   },
   {
     "admitted": true,
@@ -1106,15 +700,11 @@
       "type": "string",
       "pattern": "^\\^{2}$"
     },
-    "values": [
-      {
-        "value": "^^",
-        "valid": true
-      },
-      {
-        "value": "^",
-        "valid": false
-      }
+    "accepts": [
+      "^^"
+    ],
+    "rejects": [
+      "^"
     ]
   },
   {
@@ -1125,18 +715,14 @@
       "type": "string",
       "pattern": "a{0}^"
     },
-    "values": [
-      {
-        "value": "",
-        "valid": true
-      },
-      {
-        "value": "x",
-        "valid": true
-      }
+    "accepts": [
+      "",
+      "x"
     ]
   },
   {
+    "admitted": true,
+    "digest": "ecb1ce9b4c5c42ee5a9a2591016e98d17f87164f0d6e30a24099294a0d51f051",
     "name": "closed objects recognize only declared own members",
     "schema": {
       "type": "object",
@@ -1147,82 +733,56 @@
       },
       "additionalProperties": false
     },
-    "admitted": true,
-    "digest": "ecb1ce9b4c5c42ee5a9a2591016e98d17f87164f0d6e30a24099294a0d51f051",
-    "values": [
+    "accepts": [
       {
-        "value": {
-          "ok": "yes"
-        },
-        "valid": true
+        "ok": "yes"
+      }
+    ],
+    "rejects": [
+      {
+        "__proto__": 7
       },
       {
-        "value": {
-          "__proto__": 7
-        },
-        "valid": false
+        "constructor": 7
       },
       {
-        "value": {
-          "constructor": 7
-        },
-        "valid": false
+        "toString": 7
       },
       {
-        "value": {
-          "toString": 7
-        },
-        "valid": false
-      },
-      {
-        "value": {
-          "hasOwnProperty": 7
-        },
-        "valid": false
+        "hasOwnProperty": 7
       }
     ]
   },
   {
+    "admitted": true,
+    "digest": "99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
     "name": "closed empty objects reject prototype names",
     "schema": {
       "type": "object",
       "properties": {},
       "additionalProperties": false
     },
-    "admitted": true,
-    "digest": "99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
-    "values": [
+    "accepts": [
+      {}
+    ],
+    "rejects": [
       {
-        "value": {},
-        "valid": true
+        "__proto__": 7
       },
       {
-        "value": {
-          "__proto__": 7
-        },
-        "valid": false
+        "constructor": 7
       },
       {
-        "value": {
-          "constructor": 7
-        },
-        "valid": false
+        "toString": 7
       },
       {
-        "value": {
-          "toString": 7
-        },
-        "valid": false
-      },
-      {
-        "value": {
-          "hasOwnProperty": 7
-        },
-        "valid": false
+        "hasOwnProperty": 7
       }
     ]
   },
   {
+    "admitted": true,
+    "digest": "cbb577665e5c3a6025c5acea59fd7a96f8c7cf72b6564dd1b1f12739ec543c79",
     "name": "declared prototype names retain their constraints",
     "schema": {
       "type": "object",
@@ -1248,61 +808,45 @@
       ],
       "additionalProperties": false
     },
-    "admitted": true,
-    "digest": "cbb577665e5c3a6025c5acea59fd7a96f8c7cf72b6564dd1b1f12739ec543c79",
-    "values": [
+    "accepts": [
       {
-        "value": {
-          "__proto__": "yes",
-          "constructor": "yes",
-          "toString": "yes",
-          "hasOwnProperty": "yes"
-        },
-        "valid": true
+        "__proto__": "yes",
+        "constructor": "yes",
+        "toString": "yes",
+        "hasOwnProperty": "yes"
+      }
+    ],
+    "rejects": [
+      {},
+      {
+        "__proto__": 7,
+        "constructor": "yes",
+        "toString": "yes",
+        "hasOwnProperty": "yes"
       },
       {
-        "value": {},
-        "valid": false
+        "__proto__": "yes",
+        "constructor": 7,
+        "toString": "yes",
+        "hasOwnProperty": "yes"
       },
       {
-        "value": {
-          "__proto__": 7,
-          "constructor": "yes",
-          "toString": "yes",
-          "hasOwnProperty": "yes"
-        },
-        "valid": false
+        "__proto__": "yes",
+        "constructor": "yes",
+        "toString": 7,
+        "hasOwnProperty": "yes"
       },
       {
-        "value": {
-          "__proto__": "yes",
-          "constructor": 7,
-          "toString": "yes",
-          "hasOwnProperty": "yes"
-        },
-        "valid": false
-      },
-      {
-        "value": {
-          "__proto__": "yes",
-          "constructor": "yes",
-          "toString": 7,
-          "hasOwnProperty": "yes"
-        },
-        "valid": false
-      },
-      {
-        "value": {
-          "__proto__": "yes",
-          "constructor": "yes",
-          "toString": "yes",
-          "hasOwnProperty": 7
-        },
-        "valid": false
+        "__proto__": "yes",
+        "constructor": "yes",
+        "toString": "yes",
+        "hasOwnProperty": 7
       }
     ]
   },
   {
+    "admitted": true,
+    "digest": "1d8e01c55f551d8a78540496a81d48a2250b229bfa371f33e8f8bd3fcec10482",
     "name": "additional schemas validate prototype names",
     "schema": {
       "type": "object",
@@ -1315,60 +859,38 @@
         "type": "integer"
       }
     },
-    "admitted": true,
-    "digest": "1d8e01c55f551d8a78540496a81d48a2250b229bfa371f33e8f8bd3fcec10482",
-    "values": [
+    "accepts": [
       {
-        "value": {
-          "__proto__": 7
-        },
-        "valid": true
+        "__proto__": 7
       },
       {
-        "value": {
-          "constructor": 7
-        },
-        "valid": true
+        "constructor": 7
       },
       {
-        "value": {
-          "toString": 7
-        },
-        "valid": true
+        "toString": 7
       },
       {
-        "value": {
-          "hasOwnProperty": 7
-        },
-        "valid": true
+        "hasOwnProperty": 7
+      }
+    ],
+    "rejects": [
+      {
+        "__proto__": "no"
       },
       {
-        "value": {
-          "__proto__": "no"
-        },
-        "valid": false
+        "constructor": "no"
       },
       {
-        "value": {
-          "constructor": "no"
-        },
-        "valid": false
+        "toString": "no"
       },
       {
-        "value": {
-          "toString": "no"
-        },
-        "valid": false
-      },
-      {
-        "value": {
-          "hasOwnProperty": "no"
-        },
-        "valid": false
+        "hasOwnProperty": "no"
       }
     ]
   },
   {
+    "admitted": true,
+    "digest": "7dc7d7811a3e01a81f2cdbbe0041dab050f4913319f69958a080133f18395ab7",
     "name": "patterns and additional properties share own member semantics",
     "schema": {
       "type": "object",
@@ -1393,66 +915,41 @@
       },
       "additionalProperties": false
     },
-    "admitted": true,
-    "digest": "7dc7d7811a3e01a81f2cdbbe0041dab050f4913319f69958a080133f18395ab7",
-    "values": [
+    "accepts": [
       {
-        "value": {
-          "__proto__": 7
-        },
-        "valid": true
+        "__proto__": 7
       },
       {
-        "value": {
-          "constructor": 7
-        },
-        "valid": true
+        "constructor": 7
       },
       {
-        "value": {
-          "toString": 7
-        },
-        "valid": true
+        "toString": 7
       },
       {
-        "value": {
-          "hasOwnProperty": 7
-        },
-        "valid": true
+        "hasOwnProperty": 7
+      }
+    ],
+    "rejects": [
+      {
+        "__proto__": "no"
       },
       {
-        "value": {
-          "__proto__": "no"
-        },
-        "valid": false
+        "constructor": "no"
       },
       {
-        "value": {
-          "constructor": "no"
-        },
-        "valid": false
+        "toString": "no"
       },
       {
-        "value": {
-          "toString": "no"
-        },
-        "valid": false
+        "hasOwnProperty": "no"
       },
       {
-        "value": {
-          "hasOwnProperty": "no"
-        },
-        "valid": false
-      },
-      {
-        "value": {
-          "other": 7
-        },
-        "valid": false
+        "other": 7
       }
     ]
   },
   {
+    "admitted": true,
+    "digest": "12ee90028228f95b7f206f0139772f12e679ec773c348c183f36fe32b3c0ab97",
     "name": "local references preserve prototype names",
     "schema": {
       "$defs": {
@@ -1474,33 +971,24 @@
         "additionalProperties": false
       }
     },
-    "admitted": true,
-    "digest": "12ee90028228f95b7f206f0139772f12e679ec773c348c183f36fe32b3c0ab97",
-    "values": [
-      {
-        "value": [
-          {
-            "constructor": "yes"
-          }
-        ],
-        "valid": true
-      },
-      {
-        "value": [
-          {
-            "constructor": 7
-          }
-        ],
-        "valid": false
-      },
-      {
-        "value": [
-          {
-            "toString": "no"
-          }
-        ],
-        "valid": false
-      }
+    "accepts": [
+      [
+        {
+          "constructor": "yes"
+        }
+      ]
+    ],
+    "rejects": [
+      [
+        {
+          "constructor": 7
+        }
+      ],
+      [
+        {
+          "toString": "no"
+        }
+      ]
     ]
   },
   {
@@ -1512,23 +1000,13 @@
         "type": "null"
       }
     },
-    "values": [
-      {
-        "value": null,
-        "valid": false
-      },
-      {
-        "value": {},
-        "valid": true
-      },
-      {
-        "value": 1,
-        "valid": true
-      },
-      {
-        "value": "ok",
-        "valid": true
-      }
+    "accepts": [
+      {},
+      1,
+      "ok"
+    ],
+    "rejects": [
+      null
     ]
   },
   {
@@ -1543,22 +1021,15 @@
         ]
       }
     },
-    "values": [
+    "accepts": [
+      {},
       {
-        "value": {},
-        "valid": true
-      },
+        "constructor": "ok"
+      }
+    ],
+    "rejects": [
       {
-        "value": {
-          "secret": null
-        },
-        "valid": false
-      },
-      {
-        "value": {
-          "constructor": "ok"
-        },
-        "valid": true
+        "secret": null
       }
     ]
   },
@@ -1569,23 +1040,11 @@
     "schema": {
       "not": true
     },
-    "values": [
-      {
-        "value": null,
-        "valid": false
-      },
-      {
-        "value": {},
-        "valid": false
-      },
-      {
-        "value": 1,
-        "valid": false
-      },
-      {
-        "value": "ok",
-        "valid": false
-      }
+    "rejects": [
+      null,
+      {},
+      1,
+      "ok"
     ]
   },
   {
@@ -1595,23 +1054,11 @@
     "schema": {
       "not": false
     },
-    "values": [
-      {
-        "value": null,
-        "valid": true
-      },
-      {
-        "value": {},
-        "valid": true
-      },
-      {
-        "value": 1,
-        "valid": true
-      },
-      {
-        "value": "ok",
-        "valid": true
-      }
+    "accepts": [
+      null,
+      {},
+      1,
+      "ok"
     ]
   },
   {
@@ -1625,23 +1072,13 @@
         }
       }
     },
-    "values": [
-      {
-        "value": 1,
-        "valid": true
-      },
-      {
-        "value": 1.5,
-        "valid": false
-      },
-      {
-        "value": null,
-        "valid": false
-      },
-      {
-        "value": {},
-        "valid": false
-      }
+    "accepts": [
+      1
+    ],
+    "rejects": [
+      1.5,
+      null,
+      {}
     ]
   },
   {
@@ -1659,19 +1096,12 @@
         "$ref": "#/$defs/reserved"
       }
     },
-    "values": [
-      {
-        "value": "reserved",
-        "valid": false
-      },
-      {
-        "value": "available",
-        "valid": true
-      },
-      {
-        "value": null,
-        "valid": false
-      }
+    "accepts": [
+      "available"
+    ],
+    "rejects": [
+      "reserved",
+      null
     ]
   },
   {
@@ -1689,19 +1119,12 @@
       },
       "$ref": "#/$defs/a~01b"
     },
-    "values": [
-      {
-        "value": "text",
-        "valid": true
-      },
-      {
-        "value": 7,
-        "valid": false
-      },
-      {
-        "value": null,
-        "valid": false
-      }
+    "accepts": [
+      "text"
+    ],
+    "rejects": [
+      7,
+      null
     ]
   },
   {
@@ -1719,19 +1142,12 @@
       },
       "$ref": "#/$defs/a~0b~0c"
     },
-    "values": [
-      {
-        "value": "text",
-        "valid": true
-      },
-      {
-        "value": 7,
-        "valid": false
-      },
-      {
-        "value": null,
-        "valid": false
-      }
+    "accepts": [
+      "text"
+    ],
+    "rejects": [
+      7,
+      null
     ]
   },
   {
@@ -1749,19 +1165,12 @@
       },
       "$ref": "#/$defs/a%7E1b"
     },
-    "values": [
-      {
-        "value": "text",
-        "valid": true
-      },
-      {
-        "value": 7,
-        "valid": false
-      },
-      {
-        "value": null,
-        "valid": false
-      }
+    "accepts": [
+      "text"
+    ],
+    "rejects": [
+      7,
+      null
     ]
   },
   {
@@ -1779,19 +1188,12 @@
       },
       "$ref": "#/$defs/a~01b"
     },
-    "values": [
-      {
-        "value": "text",
-        "valid": true
-      },
-      {
-        "value": 7,
-        "valid": false
-      },
-      {
-        "value": null,
-        "valid": false
-      }
+    "accepts": [
+      "text"
+    ],
+    "rejects": [
+      7,
+      null
     ]
   },
   {
@@ -1807,23 +1209,13 @@
       ],
       "pattern": "^approved$"
     },
-    "values": [
-      {
-        "value": "approved",
-        "valid": true
-      },
-      {
-        "value": "denied",
-        "valid": false
-      },
-      {
-        "value": "invented",
-        "valid": false
-      },
-      {
-        "value": null,
-        "valid": false
-      }
+    "accepts": [
+      "approved"
+    ],
+    "rejects": [
+      "denied",
+      "invented",
+      null
     ]
   },
   {
@@ -1837,27 +1229,14 @@
         1e0
       ]
     },
-    "values": [
-      {
-        "value": 1,
-        "valid": true
-      },
-      {
-        "value": 1.00,
-        "valid": true
-      },
-      {
-        "value": 1e0,
-        "valid": true
-      },
-      {
-        "value": "1",
-        "valid": false
-      },
-      {
-        "value": 2,
-        "valid": false
-      }
+    "accepts": [
+      1,
+      1.00,
+      1e0
+    ],
+    "rejects": [
+      "1",
+      2
     ]
   },
   {
@@ -1872,27 +1251,14 @@
         0e0
       ]
     },
-    "values": [
-      {
-        "value": 0,
-        "valid": true
-      },
-      {
-        "value": -0,
-        "valid": true
-      },
-      {
-        "value": 0e0,
-        "valid": true
-      },
-      {
-        "value": false,
-        "valid": false
-      },
-      {
-        "value": 1,
-        "valid": false
-      }
+    "accepts": [
+      0,
+      -0,
+      0e0
+    ],
+    "rejects": [
+      false,
+      1
     ]
   },
   {
@@ -1911,35 +1277,25 @@
         }
       ]
     },
-    "values": [
+    "accepts": [
       {
-        "value": {
-          "a": 1,
-          "b": "kept"
-        },
-        "valid": true
+        "a": 1,
+        "b": "kept"
       },
       {
-        "value": {
-          "b": "kept",
-          "a": 1e0
-        },
-        "valid": true
+        "b": "kept",
+        "a": 1e0
+      }
+    ],
+    "rejects": [
+      {
+        "a": 1,
+        "b": "changed"
       },
       {
-        "value": {
-          "a": 1,
-          "b": "changed"
-        },
-        "valid": false
-      },
-      {
-        "value": {
-          "a": 1,
-          "b": "kept",
-          "extra": true
-        },
-        "valid": false
+        "a": 1,
+        "b": "kept",
+        "extra": true
       }
     ]
   },
@@ -1959,36 +1315,26 @@
         ]
       ]
     },
-    "values": [
-      {
-        "value": [
-          1,
-          2
-        ],
-        "valid": true
-      },
-      {
-        "value": [
-          1e0,
-          2.00
-        ],
-        "valid": true
-      },
-      {
-        "value": [
-          2,
-          1
-        ],
-        "valid": false
-      },
-      {
-        "value": [
-          1,
-          2,
-          3
-        ],
-        "valid": false
-      }
+    "accepts": [
+      [
+        1,
+        2
+      ],
+      [
+        1e0,
+        2.00
+      ]
+    ],
+    "rejects": [
+      [
+        2,
+        1
+      ],
+      [
+        1,
+        2,
+        3
+      ]
     ]
   },
   {
@@ -2013,28 +1359,21 @@
       ],
       "uniqueItems": true
     },
-    "values": [
-      {
-        "value": [
-          1,
-          2
-        ],
-        "valid": true
-      },
-      {
-        "value": [
-          1,
-          1
-        ],
-        "valid": false
-      },
-      {
-        "value": [
-          1.0,
-          1e0
-        ],
-        "valid": false
-      }
+    "accepts": [
+      [
+        1,
+        2
+      ]
+    ],
+    "rejects": [
+      [
+        1,
+        1
+      ],
+      [
+        1.0,
+        1e0
+      ]
     ]
   },
   {
@@ -2045,67 +1384,24 @@
       "type": "string",
       "pattern": "\\B$"
     },
-    "values": [
-      {
-        "value": "",
-        "valid": true
-      },
-      {
-        "value": "a",
-        "valid": false
-      },
-      {
-        "value": "1",
-        "valid": false
-      },
-      {
-        "value": "_",
-        "valid": false
-      },
-      {
-        "value": "😀a",
-        "valid": false
-      },
-      {
-        "value": "😀1",
-        "valid": false
-      },
-      {
-        "value": "a😀b",
-        "valid": false
-      },
-      {
-        "value": "😀",
-        "valid": true
-      },
-      {
-        "value": "a😀",
-        "valid": true
-      },
-      {
-        "value": "字",
-        "valid": true
-      },
-      {
-        "value": "a\n",
-        "valid": true
-      },
-      {
-        "value": "a\r",
-        "valid": true
-      },
-      {
-        "value": "a\r\n",
-        "valid": true
-      },
-      {
-        "value": "a ",
-        "valid": true
-      },
-      {
-        "value": "a ",
-        "valid": true
-      }
+    "accepts": [
+      "",
+      "😀",
+      "a😀",
+      "字",
+      "a\n",
+      "a\r",
+      "a\r\n",
+      "a\u2028",
+      "a\u2029"
+    ],
+    "rejects": [
+      "a",
+      "1",
+      "_",
+      "😀a",
+      "😀1",
+      "a😀b"
     ]
   },
   {
@@ -2116,67 +1412,24 @@
       "type": "string",
       "pattern": "$\\B"
     },
-    "values": [
-      {
-        "value": "",
-        "valid": true
-      },
-      {
-        "value": "a",
-        "valid": false
-      },
-      {
-        "value": "1",
-        "valid": false
-      },
-      {
-        "value": "_",
-        "valid": false
-      },
-      {
-        "value": "😀a",
-        "valid": false
-      },
-      {
-        "value": "😀1",
-        "valid": false
-      },
-      {
-        "value": "a😀b",
-        "valid": false
-      },
-      {
-        "value": "😀",
-        "valid": true
-      },
-      {
-        "value": "a😀",
-        "valid": true
-      },
-      {
-        "value": "字",
-        "valid": true
-      },
-      {
-        "value": "a\n",
-        "valid": true
-      },
-      {
-        "value": "a\r",
-        "valid": true
-      },
-      {
-        "value": "a\r\n",
-        "valid": true
-      },
-      {
-        "value": "a ",
-        "valid": true
-      },
-      {
-        "value": "a ",
-        "valid": true
-      }
+    "accepts": [
+      "",
+      "😀",
+      "a😀",
+      "字",
+      "a\n",
+      "a\r",
+      "a\r\n",
+      "a\u2028",
+      "a\u2029"
+    ],
+    "rejects": [
+      "a",
+      "1",
+      "_",
+      "😀a",
+      "😀1",
+      "a😀b"
     ]
   },
   {
@@ -2187,67 +1440,24 @@
       "type": "string",
       "pattern": "\\b$"
     },
-    "values": [
-      {
-        "value": "",
-        "valid": false
-      },
-      {
-        "value": "a",
-        "valid": true
-      },
-      {
-        "value": "1",
-        "valid": true
-      },
-      {
-        "value": "_",
-        "valid": true
-      },
-      {
-        "value": "😀a",
-        "valid": true
-      },
-      {
-        "value": "😀1",
-        "valid": true
-      },
-      {
-        "value": "a😀b",
-        "valid": true
-      },
-      {
-        "value": "😀",
-        "valid": false
-      },
-      {
-        "value": "a😀",
-        "valid": false
-      },
-      {
-        "value": "字",
-        "valid": false
-      },
-      {
-        "value": "a\n",
-        "valid": false
-      },
-      {
-        "value": "a\r",
-        "valid": false
-      },
-      {
-        "value": "a\r\n",
-        "valid": false
-      },
-      {
-        "value": "a ",
-        "valid": false
-      },
-      {
-        "value": "a ",
-        "valid": false
-      }
+    "accepts": [
+      "a",
+      "1",
+      "_",
+      "😀a",
+      "😀1",
+      "a😀b"
+    ],
+    "rejects": [
+      "",
+      "😀",
+      "a😀",
+      "字",
+      "a\n",
+      "a\r",
+      "a\r\n",
+      "a\u2028",
+      "a\u2029"
     ]
   },
   {
@@ -2258,67 +1468,24 @@
       "type": "string",
       "pattern": "$\\b"
     },
-    "values": [
-      {
-        "value": "",
-        "valid": false
-      },
-      {
-        "value": "a",
-        "valid": true
-      },
-      {
-        "value": "1",
-        "valid": true
-      },
-      {
-        "value": "_",
-        "valid": true
-      },
-      {
-        "value": "😀a",
-        "valid": true
-      },
-      {
-        "value": "😀1",
-        "valid": true
-      },
-      {
-        "value": "a😀b",
-        "valid": true
-      },
-      {
-        "value": "😀",
-        "valid": false
-      },
-      {
-        "value": "a😀",
-        "valid": false
-      },
-      {
-        "value": "字",
-        "valid": false
-      },
-      {
-        "value": "a\n",
-        "valid": false
-      },
-      {
-        "value": "a\r",
-        "valid": false
-      },
-      {
-        "value": "a\r\n",
-        "valid": false
-      },
-      {
-        "value": "a ",
-        "valid": false
-      },
-      {
-        "value": "a ",
-        "valid": false
-      }
+    "accepts": [
+      "a",
+      "1",
+      "_",
+      "😀a",
+      "😀1",
+      "a😀b"
+    ],
+    "rejects": [
+      "",
+      "😀",
+      "a😀",
+      "字",
+      "a\n",
+      "a\r",
+      "a\r\n",
+      "a\u2028",
+      "a\u2029"
     ]
   },
   {
@@ -2331,58 +1498,33 @@
         "\\B$": false
       }
     },
-    "values": [
+    "accepts": [
+      {},
       {
-        "value": {},
-        "valid": true
+        "😀a": 1
       },
       {
-        "value": {
-          "😀a": 1
-        },
-        "valid": true
+        "a😀b": 1
       },
       {
-        "value": {
-          "a😀b": 1
-        },
-        "valid": true
+        "a": 1
+      }
+    ],
+    "rejects": [
+      {
+        "😀": 1
       },
       {
-        "value": {
-          "a": 1
-        },
-        "valid": true
+        "a😀": 1
       },
       {
-        "value": {
-          "😀": 1
-        },
-        "valid": false
+        "a\n": 1
       },
       {
-        "value": {
-          "a😀": 1
-        },
-        "valid": false
+        "a\u2028": 1
       },
       {
-        "value": {
-          "a\n": 1
-        },
-        "valid": false
-      },
-      {
-        "value": {
-          "a ": 1
-        },
-        "valid": false
-      },
-      {
-        "value": {
-          "": 1
-        },
-        "valid": false
+        "": 1
       }
     ]
   },
@@ -2399,64 +1541,36 @@
       },
       "additionalProperties": false
     },
-    "values": [
+    "accepts": [
+      {},
       {
-        "value": {},
-        "valid": true
+        "😀": true
       },
       {
-        "value": {
-          "😀a": true
-        },
-        "valid": false
+        "a😀": false
       },
       {
-        "value": {
-          "a😀b": true
-        },
-        "valid": false
+        "a\n": true
       },
       {
-        "value": {
-          "a": true
-        },
-        "valid": false
+        "a\u2029": true
       },
       {
-        "value": {
-          "😀": true
-        },
-        "valid": true
+        "": true
+      }
+    ],
+    "rejects": [
+      {
+        "😀a": true
       },
       {
-        "value": {
-          "a😀": false
-        },
-        "valid": true
+        "a😀b": true
       },
       {
-        "value": {
-          "😀": 1
-        },
-        "valid": false
+        "a": true
       },
       {
-        "value": {
-          "a\n": true
-        },
-        "valid": true
-      },
-      {
-        "value": {
-          "a ": true
-        },
-        "valid": true
-      },
-      {
-        "value": {
-          "": true
-        },
-        "valid": true
+        "😀": 1
       }
     ]
   },
@@ -2468,47 +1582,19 @@
       "type": "string",
       "pattern": "\\B"
     },
-    "values": [
-      {
-        "value": "",
-        "valid": true
-      },
-      {
-        "value": "a",
-        "valid": false
-      },
-      {
-        "value": "aa",
-        "valid": true
-      },
-      {
-        "value": "a😀a",
-        "valid": false
-      },
-      {
-        "value": "a𐀀_",
-        "valid": false
-      },
-      {
-        "value": "a😀😀a",
-        "valid": true
-      },
-      {
-        "value": "😀a",
-        "valid": true
-      },
-      {
-        "value": "a😀",
-        "valid": true
-      },
-      {
-        "value": "字",
-        "valid": true
-      },
-      {
-        "value": "a\nb",
-        "valid": false
-      }
+    "accepts": [
+      "",
+      "aa",
+      "a😀😀a",
+      "😀a",
+      "a😀",
+      "字"
+    ],
+    "rejects": [
+      "a",
+      "a😀a",
+      "a𐀀_",
+      "a\nb"
     ]
   },
   {
@@ -2519,47 +1605,19 @@
       "type": "string",
       "pattern": "\\B\\B\\B"
     },
-    "values": [
-      {
-        "value": "",
-        "valid": true
-      },
-      {
-        "value": "a",
-        "valid": false
-      },
-      {
-        "value": "aa",
-        "valid": true
-      },
-      {
-        "value": "a😀a",
-        "valid": false
-      },
-      {
-        "value": "a𐀀_",
-        "valid": false
-      },
-      {
-        "value": "a😀😀a",
-        "valid": true
-      },
-      {
-        "value": "😀a",
-        "valid": true
-      },
-      {
-        "value": "a😀",
-        "valid": true
-      },
-      {
-        "value": "字",
-        "valid": true
-      },
-      {
-        "value": "a\nb",
-        "valid": false
-      }
+    "accepts": [
+      "",
+      "aa",
+      "a😀😀a",
+      "😀a",
+      "a😀",
+      "字"
+    ],
+    "rejects": [
+      "a",
+      "a😀a",
+      "a𐀀_",
+      "a\nb"
     ]
   },
   {
@@ -2572,36 +1630,23 @@
         "\\B": false
       }
     },
-    "values": [
+    "accepts": [
       {
-        "value": {
-          "a😀a": 1
-        },
-        "valid": true
+        "a😀a": 1
       },
       {
-        "value": {
-          "a𐀀_": 1
-        },
-        "valid": true
+        "a𐀀_": 1
       },
       {
-        "value": {
-          "a": 1
-        },
-        "valid": true
+        "a": 1
+      }
+    ],
+    "rejects": [
+      {
+        "aa": 1
       },
       {
-        "value": {
-          "aa": 1
-        },
-        "valid": false
-      },
-      {
-        "value": {
-          "a😀😀a": 1
-        },
-        "valid": false
+        "a😀😀a": 1
       }
     ]
   },
@@ -2618,42 +1663,26 @@
       },
       "additionalProperties": false
     },
-    "values": [
+    "accepts": [
       {
-        "value": {
-          "a😀a": true
-        },
-        "valid": false
+        "aa": true
       },
       {
-        "value": {
-          "a𐀀_": true
-        },
-        "valid": false
+        "a😀😀a": true
+      }
+    ],
+    "rejects": [
+      {
+        "a😀a": true
       },
       {
-        "value": {
-          "a": true
-        },
-        "valid": false
+        "a𐀀_": true
       },
       {
-        "value": {
-          "aa": true
-        },
-        "valid": true
+        "a": true
       },
       {
-        "value": {
-          "a😀😀a": true
-        },
-        "valid": true
-      },
-      {
-        "value": {
-          "aa": 1
-        },
-        "valid": false
+        "aa": 1
       }
     ]
   },
@@ -2668,8 +1697,7 @@
           "type": "business"
         }
       }
-    },
-    "values": []
+    }
   },
   {
     "admitted": true,
@@ -2681,18 +1709,14 @@
         "$ref": "invoice"
       }
     },
-    "values": [
+    "accepts": [
       {
-        "value": {
-          "type": "business",
-          "$ref": "invoice"
-        },
-        "valid": true
-      },
-      {
-        "value": {},
-        "valid": false
+        "type": "business",
+        "$ref": "invoice"
       }
+    ],
+    "rejects": [
+      {}
     ]
   }
 ]

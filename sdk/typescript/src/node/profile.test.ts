@@ -11,7 +11,8 @@ interface ProfileCase {
   schema: unknown;
   admitted: boolean;
   digest: string;
-  values: { value: unknown; valid: boolean }[];
+  accepts?: unknown[];
+  rejects?: unknown[];
 }
 
 const cases = parseJSON(
@@ -34,10 +35,9 @@ describe("shared Go and Node schema profile", () => {
       }
       const validate = admitOutputSchema(sample.schema);
       expect(digestJSON(sample.schema)).toBe(sample.digest);
-      for (const { value, valid } of sample.values) {
-        if (valid) expect(() => validate(value)).not.toThrow();
-        else expect(() => validate(value)).toThrow();
-      }
+      for (const value of sample.accepts ?? []) validate(value);
+      for (const value of sample.rejects ?? [])
+        expect(() => validate(value)).toThrow(SchemaMismatch);
     });
   }
 

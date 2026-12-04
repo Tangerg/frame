@@ -18,13 +18,12 @@ class SharedProfileTests(unittest.TestCase):
                     continue
                 schema = Schema(case["schema"])
                 self.assertEqual(schema.digest, case["digest"])
-                for value in case["values"]:
-                    with self.subTest(value=value["value"]):
-                        if value["valid"]:
-                            schema.admit(value["value"])
-                        else:
-                            with self.assertRaises(SchemaMismatch):
-                                schema.admit(value["value"])
+                for value in case.get("accepts", []):
+                    with self.subTest(value=value):
+                        schema.admit(value)
+                for value in case.get("rejects", []):
+                    with self.subTest(value=value), self.assertRaises(SchemaMismatch):
+                        schema.admit(value)
 
     def test_shared_sizes_preserve_numeric_lexemes(self):
         cases = parse_json((Path(os.environ["FRAME_PYTHON_CORPUS"]) / "schema_sizes.json").read_bytes())

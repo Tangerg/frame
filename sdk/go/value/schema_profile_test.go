@@ -13,14 +13,12 @@ func TestSharedSchemaProfileCorpus(t *testing.T) {
 	data, err := os.ReadFile("testdata/schema-profile.json")
 	testcheck.NoError(t, err)
 	var cases []struct {
-		Name     string          `json:"name"`
-		Schema   json.RawMessage `json:"schema"`
-		Admitted bool            `json:"admitted"`
-		Digest   string          `json:"digest"`
-		Values   []struct {
-			Value json.RawMessage `json:"value"`
-			Valid bool            `json:"valid"`
-		} `json:"values"`
+		Name     string            `json:"name"`
+		Schema   json.RawMessage   `json:"schema"`
+		Admitted bool              `json:"admitted"`
+		Digest   string            `json:"digest"`
+		Accepts  []json.RawMessage `json:"accepts"`
+		Rejects  []json.RawMessage `json:"rejects"`
 	}
 	testcheck.NoError(t, json.Unmarshal(data, &cases))
 	for _, test := range cases {
@@ -36,9 +34,14 @@ func TestSharedSchemaProfileCorpus(t *testing.T) {
 			if err != nil {
 				return
 			}
-			for _, sample := range test.Values {
-				if err := schema.Validate(sample.Value); (err == nil) != sample.Valid {
-					t.Errorf("%s: valid=%v: %v", sample.Value, sample.Valid, err)
+			for _, sample := range test.Accepts {
+				if err := schema.Validate(sample); err != nil {
+					t.Errorf("rejected %s: %v", sample, err)
+				}
+			}
+			for _, sample := range test.Rejects {
+				if err := schema.Validate(sample); !value.IsSchemaMismatch(err) {
+					t.Errorf("expected schema mismatch for %s, got %v", sample, err)
 				}
 			}
 		})

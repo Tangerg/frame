@@ -12,12 +12,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
-	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 const assetPath = "/_development/assets/"

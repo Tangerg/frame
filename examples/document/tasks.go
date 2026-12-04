@@ -13,8 +13,8 @@ import (
 
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 const maximumTaskBytes = 32 << 20

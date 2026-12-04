@@ -10,11 +10,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Tangerg/frame/sdk/go/distribution"
-	"github.com/Tangerg/frame/sdk/go/remote"
 	"github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/frame/sdk/go/distribution"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/process"
+	"github.com/Tangerg/frame/sdk/go/remote"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 

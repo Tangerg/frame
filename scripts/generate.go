@@ -9,9 +9,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Tangerg/frame/sdk/go/browser"
 	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/frame/sdk/go/browser"
 	"github.com/Tangerg/frame/sdk/go/process"
 	"github.com/Tangerg/frame/sdk/go/value"
 	"golang.org/x/mod/modfile"

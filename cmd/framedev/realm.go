@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Tangerg/frame/sdk/go/browser"
-	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
 	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/frame/sdk/go/browser"
+	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )

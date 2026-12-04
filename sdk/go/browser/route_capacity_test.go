@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/frame/sdk/go/browser"
 	"github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {

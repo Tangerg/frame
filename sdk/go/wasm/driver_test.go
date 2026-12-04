@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/frame/sdk/go/distribution"
 	"github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/frame/sdk/go/distribution"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sdk/go/wasm"

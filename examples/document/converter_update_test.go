@@ -12,11 +12,11 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/examples/document"
-	"github.com/Tangerg/frame/sdk/go/retirement"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/Tangerg/frame/sdk/go/retirement"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {

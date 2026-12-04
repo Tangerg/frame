@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/Tangerg/frame/sdk/go/browser"
 	"github.com/Tangerg/frame/internal/localfile"
+	"github.com/Tangerg/frame/sdk/go/browser"
 )
 
 func writeDevelopmentWire(path string) error {

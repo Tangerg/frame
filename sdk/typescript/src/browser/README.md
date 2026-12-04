@@ -84,8 +84,11 @@ objects across a disconnected interval and rechecks admission for each borrow.
 `await session.close()` joins the supplied Host seal and local retirement before
 releasing its transports. Local retirement stops polling and joins preparations,
 resource release and proof acknowledgements. A failed seal keeps the original
-control channel available for cleanup. If exit delivery fails, reconnect the same session with
-fresh credentials and retry its close. Reload the page after close succeeds.
+control channel available for cleanup. Hosts that rotate credentials can supply
+`resume` to obtain a fresh transport for the original Realm on a close retry.
+Concurrent closes share one attempt. After acknowledgement, further closes
+reuse its result without requesting credentials or sealing the Host again.
+Reload the page after close succeeds.
 
 `prepare(plan)` reserves one original execution and proof slot before sending
 `admitPlan`. Only an `admitted` response permits loading code. An uncertain reply

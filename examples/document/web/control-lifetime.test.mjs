@@ -18,6 +18,8 @@ const contract = {
 async function sessionFixture(t) {
   const originalFetch = globalThis.fetch;
   let resumed = 0;
+  let seals = 0;
+  let loseSealReply = false;
   let refuseRevalidation = false;
   const controlRequests = [];
   const credentials = () => ({
@@ -33,7 +35,12 @@ async function sessionFixture(t) {
       resumed++;
       return Response.json(credentials());
     }
-    if (path === "/api/realm/seal") return Response.json(null);
+    if (path === "/api/realm/seal") {
+      seals++;
+      assert.equal(JSON.parse(init.body).token, credentials().token);
+      if (loseSealReply) throw new Error("seal acknowledgement lost");
+      return Response.json(null);
+    }
     assert.equal(path, "/frame/control");
     const { method } = JSON.parse(init.body);
     controlRequests.push({ method, signal: init.signal });
@@ -64,6 +71,7 @@ async function sessionFixture(t) {
   );
   t.after(async () => {
     try {
+      loseSealReply = false;
       await session.close();
       await actions.close();
     } finally {
@@ -76,6 +84,12 @@ async function sessionFixture(t) {
     get resumed() {
       return resumed;
     },
+    get seals() {
+      return seals;
+    },
+    set loseSealReply(value) {
+      loseSealReply = value;
+    },
     refuseNextRevalidation() {
       refuseRevalidation = true;
     },
@@ -84,16 +98,26 @@ async function sessionFixture(t) {
 
 test("releases each authenticated channel across more than 1024 cleanup replacements", async (t) => {
   const f = await sessionFixture(t);
+  f.loseSealReply = true;
   for (let index = 0; index < 1030; index++) {
-    await f.session.close();
-    assert.ok(f.controlRequests.every((request) => request.signal.aborted));
+    await assert.rejects(f.session.close(), /release did not complete/);
+    const live = f.controlRequests.filter((request) => !request.signal.aborted);
+    assert.ok(live.every((request) => request === f.controlRequests.at(-1)));
   }
   assert.equal(f.resumed, 1029);
+  f.loseSealReply = false;
+  await Promise.all([f.session.close(), f.session.close()]);
+  assert.ok(f.controlRequests.every((request) => request.signal.aborted));
+  await f.session.close();
+  assert.equal(f.resumed, 1030);
+  assert.equal(f.seals, 1031);
 });
 
 test("releases an unsuccessful replacement without losing the original cleanup owner", async (t) => {
   const f = await sessionFixture(t);
-  await f.session.close();
+  f.loseSealReply = true;
+  await assert.rejects(f.session.close(), /release did not complete/);
+  f.loseSealReply = false;
   f.refuseNextRevalidation();
   await assert.rejects(f.session.close());
   assert.ok(f.controlRequests.every((request) => request.signal.aborted));

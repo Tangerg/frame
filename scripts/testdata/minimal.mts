@@ -1,17 +1,34 @@
 import { defineUnit } from "@frame/sdk";
 import { Lifetime } from "@frame/sdk/lifetime";
 import { connectAuthor } from "@frame/sdk/browser/author";
-import { connectRealm } from "@frame/sdk/browser";
+import * as browser from "@frame/sdk/browser";
 import { PROTOCOL } from "@frame/sdk/protocol";
 import { parseJSON } from "@frame/sdk/json";
 
 if (
-  ![defineUnit, Lifetime, connectRealm, connectAuthor].every(
+  ![defineUnit, Lifetime, browser.connectRealm, connectAuthor].every(
     (v) => typeof v === "function",
   ) ||
   !PROTOCOL
 )
   throw new Error("broken public entry");
+for (const internal of [
+  "Runtime",
+  "HTTPControl",
+  "ControlPump",
+  "RealmModules",
+])
+  if (Object.hasOwn(browser, internal))
+    throw new Error("private browser implementation exported: " + internal);
+const runtimePath = "@frame/sdk/dist/browser/runtime.js";
+await import(runtimePath).then(
+  () => {
+    throw new Error("private browser runtime can be imported");
+  },
+  (error: { code?: string }) => {
+    if (error.code !== "ERR_PACKAGE_PATH_NOT_EXPORTED") throw error;
+  },
+);
 if (parseJSON("9007199254740993") !== 9007199254740993n)
   throw new Error("lost exact number");
 const owner = new Lifetime("external resource owner");

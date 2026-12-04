@@ -25,6 +25,8 @@ export interface RealmOptions
   readonly modules: { readonly maximumBytes: number } | OpenModule;
   /** An acknowledged Host seal and local release must both precede transport retirement. */
   seal?(): Promise<void>;
+  /** Refresh the original Realm credential when a previous shutdown still needs acknowledgement. */
+  resume?(): Promise<RealmTransport>;
   load?(
     plan: LocalPlan,
     owner: Lifetime,
@@ -66,6 +68,7 @@ function moduleSource(
 export function connectRealm(options: RealmOptions) {
   const load = options.load?.bind(options);
   const seal = options.seal?.bind(options);
+  const resume = options.resume?.bind(options);
   const report = options.onError.bind(options);
   const modules = new RealmModules(
     moduleSource(options.transport, options.modules),
@@ -120,7 +123,18 @@ export function connectRealm(options: RealmOptions) {
       throw new AggregateError(failures, "control channel replacement failed");
   }
 
+  function reconnect(transport: RealmTransport): Promise<void> {
+    const channel = new HTTPControl({ ...transport, lifetime: owner });
+    controls.add(channel);
+    const work = Promise.withResolvers<void>();
+    replacing.set(channel, work.promise);
+    replace(channel).then(work.resolve, work.reject);
+    return work.promise;
+  }
+
   async function shutdown() {
+    if (runtime.connection === "closed" && resume)
+      await reconnect(await resume());
     // Local exit and Host sealing have independent evidence. A rejected seal
     // cannot keep an already mounted unit alive or release its proof channel.
     const settled = await Promise.allSettled([
@@ -185,12 +199,7 @@ export function connectRealm(options: RealmOptions) {
     },
     async reconnect(transport: RealmTransport) {
       if (closing) throw new FrameError("closed", "Realm session is closing");
-      const channel = new HTTPControl({ ...transport, lifetime: owner });
-      controls.add(channel);
-      const work = Promise.withResolvers<void>();
-      replacing.set(channel, work.promise);
-      replace(channel).then(work.resolve, work.reject);
-      return work.promise;
+      return reconnect(transport);
     },
     close(): Promise<void> {
       if (closing) return closing;

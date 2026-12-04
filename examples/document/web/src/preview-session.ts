@@ -2,6 +2,7 @@ import { FrameError, Point, type Lifetime } from "@frame/sdk";
 import {
   connectRealm,
   type RealmSession,
+  type RealmTransport,
   isControlRefusal,
   select,
   type Use,
@@ -73,6 +74,7 @@ export class PreviewSession {
     this.#session = connectRealm({
       transport: server.transport(credentials),
       modules: { maximumBytes: maximumPreviewModuleBytes },
+      resume: () => this.#resumeTransport(),
       seal: () =>
         this.#server.request("sealRealm", { token: this.#credentials.token }),
       intervalMilliseconds: pollIntervalMilliseconds,
@@ -119,7 +121,8 @@ export class PreviewSession {
   async reconnect(signal: AbortSignal): Promise<string> {
     if (this.#session.connection === "closed")
       throw new Error("reload this page before opening another Realm");
-    await this.#resumeControl(signal);
+    await this.#session.reconnect(await this.#resumeTransport(signal));
+    signal.throwIfAborted();
     if (this.#session.connection === "connected") {
       await this.#previews.run(() => this.#recover());
       await this.activate(signal);
@@ -127,7 +130,7 @@ export class PreviewSession {
     return `Original Realm: ${this.#session.connection}`;
   }
 
-  async #resumeControl(signal?: AbortSignal): Promise<void> {
+  async #resumeTransport(signal?: AbortSignal): Promise<RealmTransport> {
     const original = this.#credentials;
     const credentials = await this.#server.request(
       "resumeRealm",
@@ -136,8 +139,7 @@ export class PreviewSession {
     );
     signal?.throwIfAborted();
     this.#credentials = credentials;
-    await this.#session.reconnect(this.#server.transport(credentials));
-    signal?.throwIfAborted();
+    return this.#server.transport(credentials);
   }
 
   mount(
@@ -151,9 +153,6 @@ export class PreviewSession {
   }
 
   async close(): Promise<void> {
-    // Action admission stays sealed. A close retry refreshes only the original
-    // Realm's cleanup channel, including after Host credential rotation.
-    if (this.#session.connection === "closed") await this.#resumeControl();
     try {
       await this.#session.close();
     } catch (cause) {

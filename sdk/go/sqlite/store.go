@@ -156,7 +156,7 @@ CREATE TABLE frame_installations (
 CREATE TABLE frame_use_approvals (
   id TEXT PRIMARY KEY,
   request BLOB NOT NULL,
-  execution_id TEXT GENERATED ALWAYS AS (json_extract(CAST(request AS TEXT),'` + useExecutionPath + `')) VIRTUAL,
+  execution_id TEXT GENERATED ALWAYS AS (json_extract(CAST(request AS TEXT),'` + useExecutionPath + `')) VIRTUAL NOT NULL,
   request_digest TEXT NOT NULL,
   proof BLOB
 );

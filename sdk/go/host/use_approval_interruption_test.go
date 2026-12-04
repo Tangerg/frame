@@ -46,7 +46,7 @@ func TestUseApprovalConclusionOwnsSettlement(t *testing.T) {
 			})
 			owner, scope := ownerAndScope(t, host)
 			root := framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
-			use, err := host.AcquireUnit(testContext(t), root, framehost.UseConfig{Owner: owner, Scope: scope, Realm: "realm"})
+			use, err := host.AcquireUnit(testContext(t), "realm", root, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
 			if use.Valid() != scenario.published || !errors.Is(err, scenario.acquireErr) {
 				t.Fatalf("approval conclusion: published=%v, error=%v", use.Valid(), err)
 			}
@@ -70,7 +70,7 @@ func TestUseApprovalConclusionOwnsSettlement(t *testing.T) {
 			}
 			if !scenario.recovery {
 				localOwner, scope := ownerAndScope(t, host)
-				local, err := host.AcquireUnit(testContext(t), root, framehost.UseConfig{Owner: localOwner, Scope: scope})
+				local, err := host.AcquireUnit(testContext(t), "", root, framehost.UseConfig{Owner: localOwner, Scope: scope})
 				if err != nil {
 					t.Fatalf("concluded approval blocked subsequent admission: %v", err)
 				}
@@ -127,7 +127,7 @@ func TestInterruptedUseApprovalKeepsOriginalSettlement(t *testing.T) {
 							t.Errorf("approval panic changed: %v", recovered)
 						}
 					}()
-					use, err := host.AcquireUnit(t.Context(), framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: scope, Realm: "realm"})
+					use, err := host.AcquireUnit(t.Context(), "realm", framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
 					if interruption != "error" || use.Valid() || !errors.Is(err, approvalFailure) {
 						t.Errorf("interrupted approval conclusion: use=%v, error=%v", use, err)
 					}

@@ -313,10 +313,10 @@ func TestCommittedAbsenceRestoresExactlyBeforeFirstActivation(t *testing.T) {
 	optionalExport(t, restored, optional, "late")
 
 	owner, scope := ownerAndScope(t, restored)
-	if use, err := restored.AcquireRecord(ctx, "missing", framehost.UseConfig{Owner: owner, Scope: scope}); use.Valid() || !errors.Is(err, framehost.ErrUnavailable) {
+	if use, err := restored.AcquireRecord(ctx, "", "missing", framehost.UseConfig{Owner: owner, Scope: scope}); use.Valid() || !errors.Is(err, framehost.ErrUnavailable) {
 		t.Fatalf("missing owner record was acquired: %v", err)
 	}
-	use, err := restored.AcquireRecord(ctx, "original", framehost.UseConfig{Owner: owner, Scope: scope})
+	use, err := restored.AcquireRecord(ctx, "", "original", framehost.UseConfig{Owner: owner, Scope: scope})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -496,7 +496,7 @@ func TestRestoredUseReauthorizesTheOriginalRecordAfterPreparation(t *testing.T) 
 			owner, scope := ownerAndScope(t, h)
 			result := make(chan error, 1)
 			go func() {
-				use, err := h.AcquireRecord(ctx, "record", framehost.UseConfig{Owner: owner, Scope: scope})
+				use, err := h.AcquireRecord(ctx, "", "record", framehost.UseConfig{Owner: owner, Scope: scope})
 				if use.Valid() {
 					_, closeErr := use.Close(ctx)
 					err = errors.Join(err, closeErr)

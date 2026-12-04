@@ -151,7 +151,7 @@ func TestDynamicPublicationCannotReplaceDeclaredSetup(t *testing.T) {
 				t.Fatal(err)
 			}
 			newOwner, newScope := ownerAndScope(t, restored)
-			recovered, err := restored.AcquireRecord(ctx, "original-record", framehost.UseConfig{Owner: newOwner, Scope: newScope})
+			recovered, err := restored.AcquireRecord(ctx, "", "original-record", framehost.UseConfig{Owner: newOwner, Scope: newScope})
 			if err != nil {
 				t.Fatal(err)
 			}

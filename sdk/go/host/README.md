@@ -99,7 +99,12 @@ lock, drains accepted Uses and waits for the original release proof. Preparation
 start claims and observations read the same membership, and final cleanup never
 deletes a successor's membership.
 
-A Use has two distinct release facts: its Lifetime proves resource release;
+A root Use takes its Realm from the plan, or from the Realm argument to
+`AcquireUnit` and `AcquireRecord`. Supply `UseConfig.ExecutionID` when
+delegating to an execution that can outlive the Host. Only that delegation
+requires durable approval. `WithUse` owns its callback and its cleanup locally.
+
+A delegated Use has two distinct release facts: its Lifetime proves resource release;
 execution protection durably settles the original approval. One Use retirement
 owns the complete continuation and its pending/failed/retrying/complete state.
 It retains the original close-cause observation until settlement and reference

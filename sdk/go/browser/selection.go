@@ -75,7 +75,7 @@ func (b *Bridge) acquireBinding(ctx context.Context, session *realmSession, entr
 		// A provider owning its own borrow would wait for itself during retirement.
 		return b.config.Host.Acquire(ctx, plan, framehost.UseConfig{
 			Owner: session.application, Scope: entry.setup.ScopeGrant(),
-			Realm: session.realm.HostRealm(), ExecutionID: entry.plan.Execution.ID,
+			ExecutionID: entry.plan.Execution.ID,
 		})
 	}
 	b.mu.Lock()

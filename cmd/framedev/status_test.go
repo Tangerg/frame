@@ -91,7 +91,7 @@ func TestStatusJoinsTheOriginalUseAndItsDurableBusinessHolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	use, err := d.host.AcquireUnit(ctx, application.Unit(consumer.Declaration.ID), framehost.UseConfig{
+	use, err := d.host.AcquireUnit(ctx, "", application.Unit(consumer.Declaration.ID), framehost.UseConfig{
 		Owner: frame.NewLifetime(ctx), Scope: scope,
 	})
 	if err != nil {

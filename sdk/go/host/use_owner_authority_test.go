@@ -29,16 +29,16 @@ func TestUseOwnerRejectsForeignDependencyAuthority(t *testing.T) {
 	secondRoot := framehost.UnitRef{InstallationID: "second", Release: secondPlugin.Revision(), UnitID: "main"}
 	owner, firstScope := ownerAndScope(t, first)
 	_, secondScope := ownerAndScope(t, second)
-	firstUse, err := first.AcquireUnit(ctx, firstRoot, framehost.UseConfig{Owner: owner, Scope: firstScope})
+	firstUse, err := first.AcquireUnit(ctx, "", firstRoot, framehost.UseConfig{Owner: owner, Scope: firstScope})
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondUse, err := second.AcquireUnit(ctx, secondRoot, framehost.UseConfig{Owner: owner, Scope: secondScope})
+	secondUse, err := second.AcquireUnit(ctx, "", secondRoot, framehost.UseConfig{Owner: owner, Scope: secondScope})
 	if err != nil {
 		t.Fatalf("external owner could not compose independent Hosts: %v", err)
 	}
 	for _, foreign := range []frame.Lifetime{setup.Lifetime(), firstUse.Lifetime()} {
-		use, err := second.AcquireUnit(ctx, secondRoot, framehost.UseConfig{Owner: foreign, Scope: secondScope})
+		use, err := second.AcquireUnit(ctx, "", secondRoot, framehost.UseConfig{Owner: foreign, Scope: secondScope})
 		if use.Valid() {
 			_, _ = use.Close(ctx)
 		}

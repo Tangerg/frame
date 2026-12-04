@@ -22,6 +22,12 @@ func TestRefusedProtectionWritesDoNotFenceTheStore(t *testing.T) {
 	if !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("use without its parent: %v", err)
 	}
+	anonymous := orphan
+	anonymous.ParentID, anonymous.ExecutionID = "", ""
+	err = a.Admit(ctx, func(ctx context.Context) error { _, err := store.ApproveUse(ctx, anonymous); return err })
+	if !errors.Is(err, frame.ErrInvalid) {
+		t.Fatalf("approval without an execution: %v", err)
+	}
 	unknown := framehost.ExitProof{AttemptID: "execution", Realm: "realm", ExitID: "exit", Kind: "test", Evidence: []byte("{}")}
 	if err := store.SettleUse(ctx, orphan, frame.ReleaseProof{CloseID: 1}); err != nil {
 		t.Fatalf("completed Host close with no stored use: %v", err)
@@ -31,6 +37,34 @@ func TestRefusedProtectionWritesDoNotFenceTheStore(t *testing.T) {
 	}
 	if err := a.RecoveryError(); err != nil {
 		t.Fatalf("a refused write fenced the store: %v", err)
+	}
+}
+
+func TestChildApprovalCannotChangeItsParentsExecution(t *testing.T) {
+	store, _, gate := testStore(t)
+	parent := protectedUse(t, store, protectedAttempt(t, store))
+	child := parent
+	child.ID, child.ParentID = "child", parent.ID
+	approve := func(request framehost.UseApproval) error {
+		return gate.Admit(t.Context(), func(ctx context.Context) error {
+			_, err := store.ApproveUse(ctx, request)
+			return err
+		})
+	}
+	for _, change := range []func(*framehost.UseApproval){
+		func(a *framehost.UseApproval) { a.ExecutionID = "other" },
+		func(a *framehost.UseApproval) { a.Realm = "other-realm" },
+		func(a *framehost.UseApproval) { a.Scope = "other-scope" },
+		func(a *framehost.UseApproval) { a.ScopeGeneration++ },
+	} {
+		foreign := child
+		change(&foreign)
+		if err := approve(foreign); !errors.Is(err, ErrConflict) {
+			t.Fatalf("accepted a child outside its original delegation: %+v, %v", foreign, err)
+		}
+	}
+	if err := approve(child); err != nil {
+		t.Fatalf("original delegation was refused: %v", err)
 	}
 }
 

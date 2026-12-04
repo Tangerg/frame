@@ -18,6 +18,7 @@ func TestInvalidUseIdentityIsRejectedBeforePreparation(t *testing.T) {
 	}{
 		{"realm", "invalid realm", "execution"},
 		{"execution", "realm", "invalid execution"},
+		{"execution without a realm", "", "execution"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			protection := &useRetirementProtection{approve: func() (framehost.CommitState, error) { return framehost.Committed, nil }, releases: make(chan recordedUseRelease, 1)}
@@ -32,7 +33,7 @@ func TestInvalidUseIdentityIsRejectedBeforePreparation(t *testing.T) {
 			})
 			owner, scope := ownerAndScope(t, host)
 			root := framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
-			use, err := host.AcquireUnit(t.Context(), root, framehost.UseConfig{Owner: owner, Scope: scope, Realm: test.realm, ExecutionID: test.execution})
+			use, err := host.AcquireUnit(t.Context(), test.realm, root, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: test.execution})
 			if use.Valid() || !errors.Is(err, frame.ErrInvalid) {
 				t.Fatalf("invalid use identity was admitted: %v", err)
 			}
@@ -166,7 +167,7 @@ func TestUseGrantRechecksRuntimeAfterApproval(t *testing.T) {
 				return framehost.Committed, nil
 			}
 			owner, scope := ownerAndScope(t, host)
-			use, err := host.AcquireUnit(ctx, framehost.UnitRef{InstallationID: "consumer", Release: consumer.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: scope, Realm: "approval"})
+			use, err := host.AcquireUnit(ctx, "approval", framehost.UnitRef{InstallationID: "consumer", Release: consumer.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
 			if use.Valid() || !errors.Is(err, frame.ErrClosed) {
 				if use.Valid() {
 					_, _ = use.Close(ctx)
@@ -269,7 +270,7 @@ func TestCapturedBindingCannotExtendADrainingProvider(t *testing.T) {
 				}
 				t.Errorf("captured admission extended an original draining provider: use=%v error=%v", next, err)
 			}
-			if next, err := host.AcquireUnit(ctx, root.UnitRef, config); next.Valid() || err == nil {
+			if next, err := host.AcquireUnit(ctx, "", root.UnitRef, config); next.Valid() || err == nil {
 				if next.Valid() {
 					defer next.Close(context.Background())
 				}

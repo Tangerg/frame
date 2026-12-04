@@ -2,6 +2,7 @@ package sqlite_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -74,7 +75,15 @@ func TestUseReleasePersistsOriginalCloseWithoutDiagnostics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	use, err := host.Acquire(t.Context(), plan, framehost.UseConfig{Owner: owner, Scope: scope, Realm: realm, ExecutionID: "execution"})
+	if err := host.WithUse(t.Context(), scope, plan, func(local framehost.Use) error {
+		if _, err := store.Use(t.Context(), local.ID()); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("host-owned callback created an execution approval: %v", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	use, err := host.Acquire(t.Context(), plan, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "execution"})
 	if err != nil {
 		t.Fatal(err)
 	}

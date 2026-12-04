@@ -24,7 +24,7 @@ func TestScopeFencedDuringApprovalIsRefused(t *testing.T) {
 		host.Admission().FenceScope(scope.ID())
 		return framehost.Committed, nil
 	}
-	use, err := host.AcquireUnit(t.Context(), framehost.UnitRef{InstallationID: "approval-provider", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: scope, Realm: "realm"})
+	use, err := host.AcquireUnit(t.Context(), "realm", framehost.UnitRef{InstallationID: "approval-provider", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
 	t.Logf("scope valid=%v, acquired use=%t, acquire error=%v", host.Admission().ValidateScope(scope), use.Valid(), err)
 	if use.Valid() || !errors.Is(err, framehost.ErrFenced) {
 		t.Errorf("acquisition published authority after its original scope was fenced: use=%t, error=%v", use.Valid(), err)
@@ -63,7 +63,7 @@ func TestScopeFencedDuringAcceptedReadDoesNotPrepare(t *testing.T) {
 	owner, scope := ownerAndScope(t, host)
 	done := make(chan error, 1)
 	go func() {
-		_, err := host.AcquireRecord(t.Context(), "original-business-record", framehost.UseConfig{Owner: owner, Scope: scope})
+		_, err := host.AcquireRecord(t.Context(), "", "original-business-record", framehost.UseConfig{Owner: owner, Scope: scope})
 		done <- err
 	}()
 	<-entered

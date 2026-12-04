@@ -73,7 +73,7 @@ func TestCanonicalBindingRetainsSharedProviderIdentity(t *testing.T) {
 		t.Fatal("canonical serialization changed binding identity")
 	}
 	owner, scope := ownerAndScope(t, host)
-	use, err := host.AcquireRecord(ctx, "saved", framehost.UseConfig{Owner: owner, Scope: scope})
+	use, err := host.AcquireRecord(ctx, "", "saved", framehost.UseConfig{Owner: owner, Scope: scope})
 	must(err)
 	restored, err := use.Binding().Canonical()
 	must(err)

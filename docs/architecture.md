@@ -474,9 +474,12 @@ cannot own a Use of itself or of a consumer that keeps it alive. Application
 consumers own their Uses independently; accepted external Uses can then drain
 before their providers retire.
 
-Acquisition normalizes its realm, scope and execution identity before planning.
-A child derives omitted fields from its original Parent and rejects conflicting
-fields; `AcquireUnit` and plan-based acquisition use the same rule.
+A binding plan owns its Realm. `Acquire` and `WithUse` use that Realm directly.
+`AcquireUnit` and `AcquireRecord` take the Realm in which to realize the graph.
+An external `UseConfig.ExecutionID` requires a named Realm and durable authority.
+Host-owned callbacks in the same Realm hold their instances through their
+Lifetime. `AcquireChild` inherits the admitted parent's execution, Realm and
+scope grant, and rejects a plan from another Realm.
 
 Setup and Use lifetimes retain their original Host's admission authority. A
 different Host refuses them as a Use owner or Host lifetime before preparing

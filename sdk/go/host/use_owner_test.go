@@ -44,7 +44,7 @@ func TestUseOwnershipCycleIsRefusedBeforePreparation(t *testing.T) {
 	})
 	root := framehost.UnitRef{InstallationID: "consumer", Release: consumer.Revision(), UnitID: "main"}
 	owner, scope := ownerAndScope(t, host)
-	use, err := host.AcquireUnit(ctx, root, framehost.UseConfig{Owner: providerOwner, Scope: scope})
+	use, err := host.AcquireUnit(ctx, "", root, framehost.UseConfig{Owner: providerOwner, Scope: scope})
 	if use.Valid() || !errors.Is(err, framehost.ErrDependencyCycle) {
 		t.Fatalf("invalid ownership was not refused: valid=%v, error=%v", use.Valid(), err)
 	}
@@ -54,7 +54,7 @@ func TestUseOwnershipCycleIsRefusedBeforePreparation(t *testing.T) {
 	if err := host.WaitRetired(ctx, "consumer"); err != nil {
 		t.Fatal(err)
 	}
-	accepted, err := host.AcquireUnit(ctx, root, framehost.UseConfig{Owner: owner, Scope: scope})
+	accepted, err := host.AcquireUnit(ctx, "", root, framehost.UseConfig{Owner: owner, Scope: scope})
 	if err != nil {
 		t.Fatalf("refused preparation retained its original binding: %v", err)
 	}
@@ -94,12 +94,12 @@ func TestUseOwnershipIsRecheckedAfterPreparation(t *testing.T) {
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
 		Setup: func(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 			var err error
-			reverse, err = host.AcquireUnit(ctx, ownerRoot, framehost.UseConfig{Owner: setup.Lifetime(), Scope: scope})
+			reverse, err = host.AcquireUnit(ctx, "", ownerRoot, framehost.UseConfig{Owner: setup.Lifetime(), Scope: scope})
 			return nil, err
 		},
 	})
 	root := framehost.UnitRef{InstallationID: "consumer", Release: consumer.Revision(), UnitID: "main"}
-	use, err := host.AcquireUnit(ctx, root, framehost.UseConfig{Owner: originalOwner, Scope: scope})
+	use, err := host.AcquireUnit(ctx, "", root, framehost.UseConfig{Owner: originalOwner, Scope: scope})
 	if use.Valid() || !errors.Is(err, framehost.ErrDependencyCycle) {
 		t.Fatalf("preparation introduced an accepted ownership cycle: valid=%v, error=%v", use.Valid(), err)
 	}
@@ -169,13 +169,13 @@ func TestReleasedUseDropsOriginalEdgesBeforeForwardingDiagnostics(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	use, err := host.AcquireUnit(ctx, rightRoot, framehost.UseConfig{Owner: left, Scope: scope})
+	use, err := host.AcquireUnit(ctx, "", rightRoot, framehost.UseConfig{Owner: left, Scope: scope})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var acquireErr error
 	cause := &retirementReentryError{use: use, reenter: func() {
-		reverse, acquireErr = host.AcquireUnit(ctx, leftRoot, framehost.UseConfig{Owner: right, Scope: scope})
+		reverse, acquireErr = host.AcquireUnit(ctx, "", leftRoot, framehost.UseConfig{Owner: right, Scope: scope})
 	}}
 	if _, err := use.Lifetime().Own(frame.Resource{Name: "diagnostic", Close: func(context.Context) (frame.ReleaseState, error) {
 		return frame.ResourceReleased, cause
@@ -213,11 +213,11 @@ func TestDynamicUseCyclesAreRejectedWithoutRetainingInstances(t *testing.T) {
 			}
 			_, scope := ownerAndScope(t, host)
 			for index := range size - 1 {
-				if _, err := host.AcquireUnit(ctx, roots[index+1], framehost.UseConfig{Owner: owners[index], Scope: scope}); err != nil {
+				if _, err := host.AcquireUnit(ctx, "", roots[index+1], framehost.UseConfig{Owner: owners[index], Scope: scope}); err != nil {
 					t.Fatalf("acyclic ownership refused: %v", err)
 				}
 			}
-			use, err := host.AcquireUnit(ctx, roots[0], framehost.UseConfig{Owner: owners[size-1], Scope: scope})
+			use, err := host.AcquireUnit(ctx, "", roots[0], framehost.UseConfig{Owner: owners[size-1], Scope: scope})
 			if use.Valid() {
 				_, _ = use.Close(ctx)
 			}

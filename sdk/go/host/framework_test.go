@@ -111,7 +111,7 @@ func TestRejectedUseNeverPreparesCode(t *testing.T) {
 		if _, err := host.Acquire(ctx, plan, cfg); err == nil {
 			t.Fatal("plan admitted")
 		}
-		if _, err := host.AcquireRecord(ctx, "unknown-task", cfg); err == nil {
+		if _, err := host.AcquireRecord(ctx, "", "unknown-task", cfg); err == nil {
 			t.Fatal("restore admitted")
 		}
 	}
@@ -154,7 +154,7 @@ func TestRevocationDuringPrepareRefusesActivation(t *testing.T) {
 	owner, grant := ownerAndScope(t, host)
 	done := make(chan error, 1)
 	go func() {
-		_, err := host.AcquireUnit(ctx, framehost.UnitRef{InstallationID: "slow", Release: p.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: grant})
+		_, err := host.AcquireUnit(ctx, "", framehost.UnitRef{InstallationID: "slow", Release: p.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: grant})
 		done <- err
 	}()
 	select {

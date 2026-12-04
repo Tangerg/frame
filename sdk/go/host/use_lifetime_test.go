@@ -165,7 +165,7 @@ func TestConfirmedUseRetirementWinsCanceledWait(t *testing.T) {
 		Setup:       func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil },
 	})
 	owner, scope := ownerAndScope(t, host)
-	use, err := host.AcquireUnit(ctx, framehost.UnitRef{InstallationID: "retired", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: scope})
+	use, err := host.AcquireUnit(ctx, "", framehost.UnitRef{InstallationID: "retired", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: scope})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestUseOwnerCancellationSettlesOnceAcrossAdmission(t *testing.T) {
 				t.Fatal(err)
 			}
 			unit := framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
-			use, err := host.AcquireUnit(ctx, unit, framehost.UseConfig{Owner: owner, Scope: scope, Realm: "test-realm", ExecutionID: "test-execution"})
+			use, err := host.AcquireUnit(ctx, "test-realm", unit, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "test-execution"})
 			var outcome frame.CloseOutcome
 			if duringAdmission {
 				if use.Valid() || !errors.Is(err, frame.ErrClosed) {
@@ -388,7 +388,7 @@ func TestInstallationScopeFenceKeepsOriginalFailedSettlement(t *testing.T) {
 		}
 		owner := frame.NewLifetime(t.Context())
 		defer owner.Close(context.Background())
-		use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: grant, Realm: "realm", ExecutionID: "original-execution"})
+		use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: grant, ExecutionID: "original-execution"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -484,7 +484,7 @@ func TestUseRetiresAfterOriginalAuthorityCancellation(t *testing.T) {
 				})
 				owner, grant := ownerAndScope(t, host)
 				root := framehost.UnitRef{InstallationID: "consumer", Release: consumer.Revision(), UnitID: "main"}
-				use, err := host.AcquireUnit(ctx, root, framehost.UseConfig{Owner: owner, Scope: grant, Realm: "realm", ExecutionID: "original-execution"})
+				use, err := host.AcquireUnit(ctx, "realm", root, framehost.UseConfig{Owner: owner, Scope: grant, ExecutionID: "original-execution"})
 				if err != nil {
 					t.Fatal(err)
 				}

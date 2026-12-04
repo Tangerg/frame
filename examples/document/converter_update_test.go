@@ -86,8 +86,8 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	use, err := app.Host.AcquireUnit(ctx, installation.Unit("converter"), framehost.UseConfig{
-		Owner: frame.NewLifetime(ctx), Scope: grant, Realm: "external-realm",
+	use, err := app.Host.AcquireUnit(ctx, "external-realm", installation.Unit("converter"), framehost.UseConfig{
+		Owner: frame.NewLifetime(ctx), Scope: grant, ExecutionID: "original-execution",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -145,8 +145,8 @@ func TestConverterUpdateShowsReleasedUseWithFailedSettlement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	use, err := app.Host.AcquireUnit(ctx, installation.Unit("converter"), framehost.UseConfig{
-		Owner: frame.NewLifetime(ctx), Scope: grant, Realm: "original-realm",
+	use, err := app.Host.AcquireUnit(ctx, "original-realm", installation.Unit("converter"), framehost.UseConfig{
+		Owner: frame.NewLifetime(ctx), Scope: grant, ExecutionID: "original-execution",
 	})
 	if err != nil {
 		t.Fatal(err)

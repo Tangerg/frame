@@ -426,7 +426,7 @@ func (a *App) Run(ctx context.Context, id string) (returned Task, returnErr erro
 			return task, err
 		}
 	}
-	use, err := a.Host.AcquireRecord(ctx, id, framehost.UseConfig{Owner: a.lifetime, Scope: scope})
+	use, err := a.Host.AcquireRecord(ctx, "", id, framehost.UseConfig{Owner: a.lifetime, Scope: scope})
 	if err != nil {
 		return task, err
 	}

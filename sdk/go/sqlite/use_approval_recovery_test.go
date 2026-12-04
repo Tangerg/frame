@@ -62,7 +62,7 @@ func TestRefusedUseApprovalDoesNotCreateSettlementOrRecovery(t *testing.T) {
 		return rows
 	}})
 	owner := frame.NewLifetime(context.Background())
-	use, err := host.AcquireUnit(t.Context(), installed.Unit("main"), framehost.UseConfig{Owner: owner, Scope: scope, Realm: "realm"})
+	use, err := host.AcquireUnit(t.Context(), "realm", installed.Unit("main"), framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "execution"})
 	if !errors.Is(err, frame.ErrCapacity) || use.Valid() {
 		t.Fatalf("oversized approval was not refused: use=%v, err=%v", use.Valid(), err)
 	}
@@ -77,7 +77,7 @@ func TestRefusedUseApprovalDoesNotCreateSettlementOrRecovery(t *testing.T) {
 	}
 	localOwner := frame.NewLifetime(context.Background())
 	defer localOwner.Close(context.Background())
-	local, err := host.AcquireUnit(t.Context(), installed.Unit("main"), framehost.UseConfig{Owner: localOwner, Scope: scope})
+	local, err := host.AcquireUnit(t.Context(), "realm", installed.Unit("main"), framehost.UseConfig{Owner: localOwner, Scope: scope})
 	if err != nil {
 		t.Fatalf("definite refusal blocked subsequent local work: %v", err)
 	}
@@ -211,7 +211,7 @@ func TestUseApprovalSettlementMatchesOriginalCommit(t *testing.T) {
 				fault.beforeExec = inject
 			}
 			installTransactionFault(t, store, fault)
-			use, acquireErr := host.Acquire(t.Context(), plan, framehost.UseConfig{Owner: owner, Scope: scope, Realm: realm, ExecutionID: "original-execution"})
+			use, acquireErr := host.Acquire(t.Context(), plan, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
 			if use.Valid() || !errors.Is(acquireErr, ackLost) {
 				t.Fatalf("fault did not affect the intended approval: use=%v err=%v", use, acquireErr)
 			}

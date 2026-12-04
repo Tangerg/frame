@@ -13,7 +13,7 @@ import (
 type UseApproval struct {
 	ID              string          `json:"id"`
 	ParentID        string          `json:"parentId,omitzero"`
-	ExecutionID     string          `json:"executionId,omitzero"`
+	ExecutionID     string          `json:"executionId"`
 	Instances       []string        `json:"instances"`
 	Realm           RealmID         `json:"realm"`
 	Scope           ScopeID         `json:"scope"`
@@ -40,10 +40,8 @@ func (a UseApproval) Validate() error {
 			return fmt.Errorf("%w: use cannot be its own parent", frame.ErrInvalid)
 		}
 	}
-	if a.ExecutionID != "" {
-		if err := validateName("execution identity", a.ExecutionID); err != nil {
-			return err
-		}
+	if err := validateName("execution identity", a.ExecutionID); err != nil {
+		return err
 	}
 	if err := a.Realm.Validate(); err != nil {
 		return err

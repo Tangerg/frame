@@ -70,7 +70,7 @@ func acquireProtectedUse(t *testing.T, protection framehost.ExecutionProtection)
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
 		Setup:       func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil },
 	})
-	use, err := host.AcquireUnit(testContext(t), framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: grant, Realm: "realm"})
+	use, err := host.AcquireUnit(testContext(t), "realm", framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: grant, ExecutionID: "original-execution"})
 	if err != nil {
 		t.Fatal(err)
 	}

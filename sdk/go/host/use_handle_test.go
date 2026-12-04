@@ -76,7 +76,7 @@ func TestChildAdmissionCapturesOriginalParentBeforePreparation(t *testing.T) {
 	owner, scope := ownerAndScope(t, host)
 	root := framehost.UnitRef{InstallationID: "use-parent", Release: plugin.Revision(), UnitID: "parent"}
 	var err error
-	parent, err = host.AcquireUnit(ctx, root, framehost.UseConfig{Owner: owner, Scope: scope})
+	parent, err = host.AcquireUnit(ctx, "", root, framehost.UseConfig{Owner: owner, Scope: scope})
 	if err != nil {
 		t.Fatal(err)
 	}

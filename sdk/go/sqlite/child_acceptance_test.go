@@ -459,7 +459,7 @@ func TestDurableChildCrashRecoveryUsesOriginalAcceptanceAndOperation(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
-			use, err := f.host.AcquireRecord(t.Context(), operation, framehost.UseConfig{Owner: caller, Scope: scope})
+			use, err := f.host.AcquireRecord(t.Context(), "", operation, framehost.UseConfig{Owner: caller, Scope: scope})
 			if err != nil {
 				t.Fatal(err)
 			}

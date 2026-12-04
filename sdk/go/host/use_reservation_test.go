@@ -86,7 +86,7 @@ func TestUnpublishedUseKeepsItsOriginalSettlement(t *testing.T) {
 					t.Fatal(err)
 				}
 				root := framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
-				use, err := host.AcquireUnit(t.Context(), root, framehost.UseConfig{Owner: owner, Scope: scope, Realm: "realm"})
+				use, err := host.AcquireUnit(t.Context(), "realm", root, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
 				if use.Valid() || !errors.Is(err, frame.ErrClosed) {
 					t.Errorf("closed owner published its grant: %v, %v", use, err)
 				}
@@ -169,7 +169,7 @@ func TestUseReservesLocalCapacityBeforeProtection(t *testing.T) {
 				t.Fatal(err)
 			}
 			root := framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
-			use, err := host.AcquireUnit(t.Context(), root, framehost.UseConfig{Owner: owner, Scope: scope, Realm: "realm"})
+			use, err := host.AcquireUnit(t.Context(), "realm", root, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
 			if use.Valid() || !errors.Is(err, frame.ErrCapacity) || protection.approvals.Load() != 0 {
 				t.Fatalf("protection preceded its local capacity: %v, %v, approvals=%d", use, err, protection.approvals.Load())
 			}

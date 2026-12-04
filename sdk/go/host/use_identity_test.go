@@ -167,7 +167,7 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 			}
 			accepted = fresh
 			if scenario.recordID != "" {
-				use, err = host.AcquireRecord(ctx, scenario.recordID, config)
+				use, err = host.AcquireRecord(ctx, "", scenario.recordID, config)
 			} else {
 				use, err = host.Acquire(ctx, replacement, config)
 			}

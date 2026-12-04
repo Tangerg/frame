@@ -45,6 +45,11 @@ func insertUse(ctx context.Context, tx Executor, approval framehost.UseApproval,
 		if parent.Released() {
 			return frame.ErrClosed
 		}
+		original := parent.Approval
+		if original.Epoch != approval.Epoch || original.ExecutionID != approval.ExecutionID || original.Realm != approval.Realm ||
+			original.Scope != approval.Scope || original.ScopeGeneration != approval.ScopeGeneration {
+			return ErrConflict
+		}
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO frame_use_approvals(id,request,request_digest) VALUES(?,?,?)`, approval.ID, encoded, value.Hash(encoded))
 	return err

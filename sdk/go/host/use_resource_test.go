@@ -28,7 +28,7 @@ func TestHostOwnedUseConsumesOneResource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	use, err := host.AcquireUnit(ctx, framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: lifetime, Scope: grant})
+	use, err := host.AcquireUnit(ctx, "", framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: lifetime, Scope: grant})
 	if err != nil {
 		t.Fatalf("one instance and its host-owned use exceeded two resources: %v", err)
 	}

@@ -156,7 +156,7 @@ func TestScopeFencedDuringSetupRefusesMetadataCallback(t *testing.T) {
 			return []framehost.ExportValue{framehost.Offer("member", point).Value(observedMetadata{JSON: encoded, encodes: &encodes}, "value")}, nil
 		},
 	})
-	use, err := host.AcquireUnit(testContext(t), framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: grant})
+	use, err := host.AcquireUnit(testContext(t), "", framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: grant})
 	if use.Valid() || err == nil || encodes.Load() != 0 {
 		t.Fatalf("fenced preparation ran metadata code: use=%v, encodes=%d, error=%v", use, encodes.Load(), err)
 	}

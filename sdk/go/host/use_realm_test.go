@@ -107,7 +107,7 @@ func TestBindingPreparationRetainsExactProviderInstances(t *testing.T) {
 				}
 				driver := &countedRealmValueDriver{realmValueDriver: realmValueDriver{contract: contract, bound: true}}
 				var accepted framehost.BindingSnapshot
-				host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}, Authority: protectionAuthority(realmUseProtection{}), ReadAcceptedBinding: func(context.Context, string, framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
+				host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}, ReadAcceptedBinding: func(context.Context, string, framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
 					return accepted.Clone(), nil
 				}})
 				if err := host.Register(contract); err != nil {
@@ -139,7 +139,7 @@ func TestBindingPreparationRetainsExactProviderInstances(t *testing.T) {
 					t.Fatal(err)
 				}
 				owner, scope := ownerAndScope(t, host)
-				original, err := host.Acquire(ctx, prepared, framehost.UseConfig{Owner: owner, Scope: scope, Realm: "realm-a"})
+				original, err := host.Acquire(ctx, prepared, framehost.UseConfig{Owner: owner, Scope: scope})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -148,19 +148,19 @@ func TestBindingPreparationRetainsExactProviderInstances(t *testing.T) {
 				for _, observation := range host.Observations() {
 					originals[observation.ID] = true
 				}
-				config := framehost.UseConfig{Owner: owner, Scope: scope, Realm: "realm-b"}
+				config := framehost.UseConfig{Owner: owner, Scope: scope}
 				switch entry {
 				case "activation":
-					_, err = host.ActivateIn(ctx, config.Realm, root)
+					_, err = host.ActivateIn(ctx, "realm-b", root)
 				case "declaration":
 					var use framehost.Use
-					use, err = host.AcquireUnit(ctx, root.UnitRef, config)
+					use, err = host.AcquireUnit(ctx, "realm-b", root.UnitRef, config)
 					if use.Valid() {
 						_, _ = use.Close(ctx)
 					}
 				case "record":
 					var use framehost.Use
-					use, err = host.AcquireRecord(ctx, "original-record", config)
+					use, err = host.AcquireRecord(ctx, "realm-b", "original-record", config)
 					if use.Valid() {
 						_, _ = use.Close(ctx)
 					}
@@ -203,7 +203,7 @@ func TestBindingPreparationRetainsExactProviderInstances(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				next, err := host.AcquireRecord(ctx, "original-record", config)
+				next, err := host.AcquireRecord(ctx, "realm-b", "original-record", config)
 				if err != nil {
 					t.Fatalf("original retirement did not admit a fresh realization: %v", err)
 				}
@@ -240,7 +240,7 @@ func TestExactRootUsesItsDriverRealmWhenOtherRealmsAreReady(t *testing.T) {
 				}
 				driver := realmValueDriver{contract: contract, bound: bound}
 				var accepted framehost.BindingSnapshot
-				host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}, Authority: protectionAuthority(realmUseProtection{}), ReadAcceptedBinding: func(context.Context, string, framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
+				host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}, ReadAcceptedBinding: func(context.Context, string, framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
 					return accepted.Clone(), nil
 				}})
 				if err := host.Register(contract); err != nil {
@@ -271,9 +271,9 @@ func TestExactRootUsesItsDriverRealmWhenOtherRealmsAreReady(t *testing.T) {
 					}
 					for _, restore := range []bool{false, true} {
 						var use framehost.Use
-						config := framehost.UseConfig{Owner: owner, Scope: scope, Realm: realm}
+						config := framehost.UseConfig{Owner: owner, Scope: scope}
 						if restore {
-							use, err = host.AcquireRecord(ctx, "accepted-record", config)
+							use, err = host.AcquireRecord(ctx, realm, "accepted-record", config)
 						} else {
 							use, err = host.Acquire(ctx, plan, config)
 						}
@@ -321,7 +321,7 @@ func TestAcquireChildInheritsTheOriginalExecution(t *testing.T) {
 			plugin := installNative(t, host, "provider", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}})
 			root := framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
 			owner, scope := ownerAndScope(t, host)
-			parent, err := host.AcquireUnit(t.Context(), root, framehost.UseConfig{Owner: owner, Scope: scope, Realm: "original-realm", ExecutionID: "original-execution"})
+			parent, err := host.AcquireUnit(t.Context(), "original-realm", root, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -359,7 +359,7 @@ func TestAcquireChildInheritsTheOriginalExecution(t *testing.T) {
 			if use, err := host.AcquireChild(t.Context(), parent, plan); use.Valid() || !errors.Is(err, frame.ErrClosed) {
 				t.Fatalf("closed parent admitted another descendant: %v, %v", use, err)
 			}
-			if use, err := host.AcquireUnit(t.Context(), root, framehost.UseConfig{}); use.Valid() || !errors.Is(err, frame.ErrInvalid) {
+			if use, err := host.AcquireUnit(t.Context(), "", root, framehost.UseConfig{}); use.Valid() || !errors.Is(err, frame.ErrInvalid) {
 				t.Fatalf("missing owner was not refused at the boundary: %v, %v", use, err)
 			}
 		})

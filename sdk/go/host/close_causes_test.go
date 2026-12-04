@@ -128,7 +128,7 @@ func TestNestedUseClosePreservesEachOriginalCauseOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := host.AcquireUnit(ctx, unit, framehost.UseConfig{Owner: owner, Scope: scope})
+	root, err := host.AcquireUnit(ctx, "", unit, framehost.UseConfig{Owner: owner, Scope: scope})
 	if err != nil {
 		t.Fatal(err)
 	}

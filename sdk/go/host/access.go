@@ -187,7 +187,7 @@ func (h *hostState) WithUse(ctx context.Context, grant ScopeGrant, plan BindingP
 		_, closeErr := owner.Close(context.Background())
 		err = causes.Join(err, closeErr)
 	}()
-	use, err := h.Acquire(ctx, plan, UseConfig{Owner: owner, Scope: grant, Realm: plan.plan.header().realm})
+	use, err := h.Acquire(ctx, plan, UseConfig{Owner: owner, Scope: grant})
 	if err != nil {
 		return err
 	}

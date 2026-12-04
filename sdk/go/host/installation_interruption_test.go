@@ -142,7 +142,7 @@ func TestCommittedWithdrawalDrainsUsesDuringStorageConfirmation(t *testing.T) {
 			},
 		})
 		owner, scope := ownerAndScope(t, host)
-		use, err := host.AcquireUnit(t.Context(), framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: scope})
+		use, err := host.AcquireUnit(t.Context(), "", framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: scope})
 		if err != nil {
 			t.Fatal(err)
 		}

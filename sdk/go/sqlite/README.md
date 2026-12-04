@@ -256,6 +256,9 @@ absence. A different request or proof conflicts; settlement never creates an
 absent attempt. `ReleaseAttempt` and `AcceptExit` still require an existing
 record and preserve the original proof and outstanding runner acknowledgement.
 
+Each durable Use names the execution responsible for it. A child inherits its
+parent's execution, Realm, Host epoch and scope grant. The Store verifies these
+fields against the original parent in the admission transaction.
 The encoded request remains the original approval; the SQL identity is only its
 lookup projection. Replay, delegated admission, reconstruction and settlement all
 verify the same request digest, matching identity and complete domain invariants.

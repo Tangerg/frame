@@ -33,7 +33,7 @@ func TestCapturedBindingReconstructionUsesOriginalInstanceRealms(t *testing.T) {
 					}
 					driver := &countedRealmValueDriver{realmValueDriver: realmValueDriver{contract: contract, bound: realmBound}}
 					var accepted framehost.BindingSnapshot
-					host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}, Authority: protectionAuthority(realmUseProtection{}), ReadAcceptedBinding: func(context.Context, string, framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
+					host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}, ReadAcceptedBinding: func(context.Context, string, framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
 						return accepted.Clone(), nil
 					}})
 					if err := host.Register(contract); err != nil {
@@ -77,7 +77,7 @@ func TestCapturedBindingReconstructionUsesOriginalInstanceRealms(t *testing.T) {
 						t.Fatal(err)
 					}
 					owner, scope := ownerAndScope(t, host)
-					config := framehost.UseConfig{Owner: owner, Scope: scope, Realm: realm}
+					config := framehost.UseConfig{Owner: owner, Scope: scope}
 					use, err := host.Acquire(ctx, plan, config)
 					if err != nil {
 						t.Fatalf("live portable binding lost its original instance: %v", err)
@@ -123,7 +123,7 @@ func TestCapturedBindingReconstructionUsesOriginalInstanceRealms(t *testing.T) {
 						}
 						return
 					}
-					restored, err := host.AcquireRecord(ctx, "original-record", config)
+					restored, err := host.AcquireRecord(ctx, realm, "original-record", config)
 					if err != nil {
 						t.Fatalf("reconstructible binding could not restore: %v", err)
 					}

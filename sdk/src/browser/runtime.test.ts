@@ -913,6 +913,39 @@ describe("approved browser execution", () => {
     await f.runtime.close();
   });
 
+  it("borrows identically named exports with the same object ID from their original executions", async () => {
+    const f = fixture({ reader });
+    const repeated = "00000000-0000-4000-8000-000000000001";
+    const reference = async (id: string) => {
+      const uuid = vi.spyOn(crypto, "randomUUID").mockReturnValueOnce(repeated);
+      try {
+        const live = await f.runtime.prepare(
+          plan(
+            id,
+            unit(id, "reader", [{ name: "files", contract: files.ref }]),
+          ),
+        );
+        return live.objects[0]!;
+      } finally {
+        uuid.mockRestore();
+      }
+    };
+    try {
+      const first = await reference("first");
+      const second = await reference("second");
+      expect([first.objectId, second.objectId]).toEqual([repeated, repeated]);
+      const use = await f.runtime.accept(f.grant("first", [first, second]));
+      for (const object of [first, second]) {
+        expect(await use.with(object, files, (value) => value.read())).toBe(
+          object.export.instanceId,
+        );
+      }
+      await use.close();
+    } finally {
+      await f.runtime.close();
+    }
+  });
+
   it("rejects fake grants, wrong realms, relabeling and dependency cycles before invoking setup", async () => {
     const f = fixture({ reader, viewer });
     const first = previewPlan("a");
@@ -2310,6 +2343,21 @@ describe("approved browser execution", () => {
         (proof) => proof.publicationId === "published",
       )?.instances,
     ).toEqual(["a"]);
+    const successor = await f.runtime.publish(
+      { id: "a", generation: "1" },
+      additions,
+      "dynamic",
+      { title: "Replacement" },
+      { value: "new native object" },
+    );
+    const nextUse = await f.runtime.accept(f.grant("a", [successor.object]));
+    expect(
+      await nextUse.with(successor.object, additions, (value) => value.value),
+    ).toBe("new native object");
+    expect(() =>
+      nextUse.with(publication.object, additions, (value) => value.value),
+    ).toThrow("outside this use grant");
+    await nextUse.close();
     await expect(
       f.runtime.accept(f.grant("a", [publication.object])),
     ).rejects.toMatchObject({ code: "stale_binding" });

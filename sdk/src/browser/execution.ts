@@ -9,6 +9,7 @@ import {
 } from "../index.js";
 import { canonicalJSON } from "../json.js";
 import type {
+  ContractRef,
   Execution,
   Import,
   LocalExport,
@@ -20,7 +21,6 @@ import type {
   RemoteImport,
 } from "../protocol.generated.js";
 import { ControlOperation, type ControlChannel } from "./control.js";
-import { sameObject } from "./identity.js";
 import { PreparationAdmission, ReadySubmission } from "./preparation.js";
 import { ProofOutbox } from "./outbox.js";
 
@@ -146,8 +146,7 @@ function pointExport(exported: unknown): { metadata: unknown; value: unknown } {
   return exported as { metadata: unknown; value: unknown };
 }
 
-// Realm indexes only project these resources. Preparation, publication staging,
-// and release all enter through the original execution's transitions.
+// Prepared values live under their original execution until their own lifetime releases.
 export class ExecutionResources {
   readonly plan: LocalPlan;
   readonly lifetime: Lifetime;
@@ -158,7 +157,6 @@ export class ExecutionResources {
   readonly #fingerprint: string;
   readonly #reservation: string;
   readonly #outbox: ProofOutbox;
-  readonly #objectIndex: Map<string, ObjectResource>;
   #owned?: UnitResource;
   readonly #objects = new Map<string, OwnedObject>();
   readonly #preparation = new ControlOperation<ExecutionHandle>();
@@ -168,7 +166,6 @@ export class ExecutionResources {
   constructor(
     plan: LocalPlan,
     executions: ReadonlyMap<string, ExecutionResources>,
-    objects: Map<string, ObjectResource>,
     outbox: ProofOutbox,
     forget: (execution: ExecutionResources) => void,
   ) {
@@ -208,7 +205,6 @@ export class ExecutionResources {
       ...plan.unit,
       imports: Object.freeze(imports),
     });
-    this.#objectIndex = objects;
     this.#reservation = `execution:${plan.execution.id}`;
     outbox.reserve(this.#reservation);
     this.#outbox = outbox;
@@ -298,7 +294,7 @@ export class ExecutionResources {
           owner,
         );
         return {
-          object: object.reference,
+          object,
           metadataJson: canonicalJSON(metadata),
         };
       }
@@ -307,16 +303,9 @@ export class ExecutionResources {
           "contract_mismatch",
           "service implementation is missing",
         );
-      const reference = captureProtocol("ObjectRef", {
-        export: {
-          instanceId: this.plan.execution.id,
-          name: declared.name,
-          contract: declared.contract,
-        },
-        objectId: crypto.randomUUID(),
-      });
-      this.#retain(reference, exported, owner);
-      return { object: reference };
+      return {
+        object: this.#retain(declared.name, declared.contract, exported, owner),
+      };
     });
   }
 
@@ -325,8 +314,7 @@ export class ExecutionResources {
     key: string,
     value: V,
     owner: Lifetime,
-  ): ObjectResource {
-    owner.assertOpen();
+  ): ObjectRef {
     if (value == null)
       throw new FrameError(
         "contract_mismatch",
@@ -339,37 +327,31 @@ export class ExecutionResources {
         "permission_denied",
         "unit did not declare this public contribution contract",
       );
-    if (
-      !key ||
-      [...this.#objects.values()].some(
-        (item) => item.reference.export.name === key,
-      )
-    )
-      throw new FrameError(
-        "invalid_plan",
-        "contribution key is empty or already prepared",
-      );
-    const reference: ObjectRef = captureProtocol("ObjectRef", {
-      export: {
-        instanceId: this.plan.execution.id,
-        name: key,
-        contract: point.ref,
-      },
-      objectId: crypto.randomUUID(),
-    });
-    return this.#retain(reference, value, owner);
+    return this.#retain(key, point.ref, value, owner);
   }
 
   #retain(
-    reference: ObjectRef,
+    name: string,
+    contract: ContractRef,
     value: unknown,
     lifetime: Lifetime,
-  ): ObjectResource {
+  ): ObjectRef {
     lifetime.assertOpen();
-    const object = { reference, value, lifetime };
-    this.#objects.set(reference.objectId, object);
-    this.#objectIndex.set(reference.objectId, object);
-    return object;
+    if (!name || this.#objects.has(name))
+      throw new FrameError(
+        "invalid_plan",
+        "export name is empty or already prepared",
+      );
+    const reference = captureProtocol("ObjectRef", {
+      export: { instanceId: this.plan.execution.id, name, contract },
+      objectId: crypto.randomUUID(),
+    });
+    this.#objects.set(name, { reference, value, lifetime });
+    return reference;
+  }
+
+  objectNamed(name: string): ObjectResource | undefined {
+    return this.#objects.get(name);
   }
 
   finishPreparation(objects: PreparedObject[]): void {
@@ -401,21 +383,15 @@ export class ExecutionResources {
   }
 
   forgetReleasedObject(reference: ObjectRef): void {
-    const object = this.#objects.get(reference.objectId);
-    if (!object) return;
-    if (!sameObject(object.reference, reference))
-      throw new FrameError(
-        "permission_denied",
-        "object identity changed before release",
-      );
+    const object = this.#objects.get(reference.export.name);
+    if (object?.reference !== reference) return;
     if (object.lifetime.exit?.outcome.status !== "released")
       throw new FrameError(
         "close_unconfirmed",
         "object owner has not confirmed release",
       );
     object.value = undefined;
-    this.#objects.delete(reference.objectId);
-    this.#objectIndex.delete(reference.objectId);
+    this.#objects.delete(reference.export.name);
   }
 
   #settleAdmission(decision: PlanAdmissionDecision): void {

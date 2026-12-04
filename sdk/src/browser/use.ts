@@ -14,7 +14,7 @@ import type {
   UseGrant,
 } from "../protocol.generated.js";
 import type { ObjectResource } from "./execution.js";
-import { sameExecution, sameObject } from "./identity.js";
+import { exportKey, sameExecution, sameObject } from "./identity.js";
 import {
   ControlOperation,
   isControlRefusal,
@@ -55,11 +55,11 @@ function useView(
     ) => {
       owner.assertOpen();
       admit!();
-      const object = objects.get(reference.objectId);
+      const object = objects.get(exportKey(reference.export));
       if (
         !object ||
         !sameObject(reference, object.reference) ||
-        !sameContract(contract.ref, reference.export.contract)
+        !sameContract(contract.ref, object.reference.export.contract)
       )
         throw new FrameError(
           "permission_denied",

@@ -17,7 +17,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | Source graph | Nodes | Direct internal edges |
 | --- | ---: | ---: |
 | Go | 35 | 130 |
-| JavaScript and TypeScript | 120 | 332 |
+| JavaScript and TypeScript | 120 | 331 |
 | Python | 23 | 42 |
 
 ## Go packages
@@ -115,7 +115,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [sdk/src/browser/control.test.ts](../sdk/src/browser/control.test.ts) | `./control.ts`, `../errors.ts` |
 | [sdk/src/browser/control.ts](../sdk/src/browser/control.ts) | `../errors.ts`, `../promise-observation.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
 | [sdk/src/browser/decision.test.ts](../sdk/src/browser/decision.test.ts) | `./runtime.test.fixture.ts`, `../index.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/execution.ts](../sdk/src/browser/execution.ts) | `./control.ts`, `./identity.ts`, `./outbox.ts`, `./preparation.ts`, `../index.ts`, `../json.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
+| [sdk/src/browser/execution.ts](../sdk/src/browser/execution.ts) | `./control.ts`, `./outbox.ts`, `./preparation.ts`, `../index.ts`, `../json.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
 | [sdk/src/browser/http.test.ts](../sdk/src/browser/http.test.ts) | `./http.ts`, `./response.ts`, `./runtime.test.fixture.ts`, `../index.ts`, `../protocol.generated.ts` |
 | [sdk/src/browser/http.ts](../sdk/src/browser/http.ts) | `./control.ts`, `./response.ts`, `./trust.ts`, `../index.ts`, `../json.ts`, `../protocol.generated.ts` |
 | [sdk/src/browser/http_validation.test.ts](../sdk/src/browser/http_validation.test.ts) | `./http.ts`, `../index.ts`, `../protocol.generated.ts` |

@@ -33,9 +33,9 @@ import {
 } from "./control.js";
 import { observePromise } from "../promise-observation.js";
 import {
+  exportKey,
   sameAuthority,
   sameExecution,
-  sameObject,
   sameRealm,
   sameScope,
 } from "./identity.js";
@@ -114,7 +114,6 @@ export class Runtime {
   };
   #executionProjectionRevision = 0;
   #executions = new Map<string, ExecutionResources>();
-  readonly #objects = new Map<string, ObjectResource>();
   #uses = new Map<string, UseAdmission>();
   #admissions = new Map<string, UseAdmission>();
   #closing?: Promise<readonly CloseOutcome[]>;
@@ -198,7 +197,6 @@ export class Runtime {
     const entry = new ExecutionResources(
       plan,
       this.#executions,
-      this.#objects,
       this.#outbox,
       (settled) => this.#forgetExecution(settled),
     );
@@ -325,7 +323,13 @@ export class Runtime {
           );
         imports[binding.slot] = undefined;
       } else if (binding.kind === "local") {
-        imports[binding.slot] = this.#localImport(binding.local);
+        const object = this.#localObject(binding.local);
+        if (!object)
+          throw new FrameError(
+            "unavailable",
+            "approved local provider has not prepared its export",
+          );
+        imports[binding.slot] = object.value;
       } else {
         const implementation = await owner.run(() =>
           this.#remote(binding, owner),
@@ -342,18 +346,14 @@ export class Runtime {
     return imports;
   }
 
-  #localImport(local: LocalExport): unknown {
-    const object = [...this.#objects.values()].find(
-      (candidate) =>
-        candidate.reference.export.instanceId === local.instanceId &&
-        candidate.reference.export.name === local.name,
-    );
-    if (!object)
-      throw new FrameError(
-        "unavailable",
-        "approved local provider has not prepared its export",
-      );
-    return object.value;
+  #localObject(local: LocalExport): ObjectResource | undefined {
+    const object = this.#executions
+      .get(local.instanceId)
+      ?.objectNamed(local.name);
+    return object &&
+      sameContract(object.reference.export.contract, local.contract)
+      ? object
+      : undefined;
   }
 
   hasPendingAcquisition(operationId: string): boolean {
@@ -544,15 +544,15 @@ export class Runtime {
           "use admission arrived after its owner stopped accepting work",
         );
       for (const reference of grant.objects) {
-        const value = this.#objects.get(reference.objectId);
-        if (!value || !sameObject(value.reference, reference))
+        const value = this.#localObject(reference.export);
+        if (!value || value.reference.objectId !== reference.objectId)
           throw new FrameError(
             "stale_binding",
             "use grant does not name an exact prepared object",
           );
         value.lifetime.assertOpen();
         owner.dependsOn(value.lifetime);
-        objects.set(reference.objectId, value);
+        objects.set(exportKey(reference.export), value);
       }
     } catch (error) {
       owner.beginClose();

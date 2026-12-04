@@ -169,8 +169,9 @@ closure joins and resolves pending admissions before reporting release.
 
 The plan's exact slots may
 reference existing instances in another plan of the same Realm. The consuming
-Lifetime protects that original provider; the new plan never owns or resolves
-it again. The module must declare the approved import and export set.
+Lifetime protects that original provider. Its execution owns the live objects by
+export name. A Use pins each approved object and checks its original object ID
+before dispatch, including when several executions export the same name. The module must declare the approved import and export set.
 Module loading, remote import preparation and unit setup run under that unit's
 Lifetime. Closing an execution joins those callbacks before releasing the unit's
 resources, including a late result that arrives after cancellation.

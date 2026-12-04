@@ -170,7 +170,7 @@ export class Publication<M, V> {
         content.key,
         content.value,
         lifetime,
-      ).reference;
+      );
     } catch (error) {
       lifetime?.beginClose();
       outbox.cancelReservation(reservation);

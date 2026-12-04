@@ -2,6 +2,7 @@ import { sameContract } from "../contracts.js";
 import type {
   Authority,
   Execution,
+  LocalExport,
   ObjectRef,
   Realm,
   ScopeRef,
@@ -24,6 +25,10 @@ export function sameScope(left: ScopeRef, right: ScopeRef): boolean {
     left.scopeId === right.scopeId &&
     left.scopeGeneration === right.scopeGeneration
   );
+}
+
+export function exportKey(ref: LocalExport): string {
+  return JSON.stringify([ref.instanceId, ref.name]);
 }
 
 export function sameObject(left: ObjectRef, right: ObjectRef): boolean {

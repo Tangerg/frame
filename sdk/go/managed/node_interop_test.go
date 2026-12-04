@@ -4,7 +4,6 @@ package managed_test
 
 import (
 	"context"
-	_ "embed"
 	"errors"
 	"os"
 	"os/exec"
@@ -17,13 +16,9 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/managed"
-
 	"github.com/Tangerg/frame/sdk/go/sqlite"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
-
-//go:embed testdata/duplex.json
-var descriptor []byte
 
 type upstream struct {
 	started      chan struct{}
@@ -85,7 +80,24 @@ type nodeEnvironment struct {
 
 func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
 	t.Helper()
-	client, store := openProcessBackend(t, ctx)
+	supervisor, err := managed.OpenLocal(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := supervisor.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: framehost.NewAdmission()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Fatal(err)
@@ -98,11 +110,15 @@ func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry, err := filepath.Abs("testdata/duplex.mjs")
+	entry, err := filepath.Abs("../../../scripts/testdata/duplex.mjs")
 	if err != nil {
 		t.Fatal(err)
 	}
-	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(client), Store: store, MaxFrameBytes: 1 << 20, CloseTimeout: 5 * time.Second, Source: &source{program: managed.Program{Command: node, ExecutableDigest: framevalue.Hash(data), Args: []string{entry}, Directory: filepath.Dir(entry)}}})
+	descriptor, err := os.ReadFile(filepath.Join(filepath.Dir(entry), "duplex.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	driver, err := managed.New(managed.Config{Supervisor: supervisor, Store: store, MaxFrameBytes: 1 << 20, CloseTimeout: 5 * time.Second, Source: &source{program: managed.Program{Command: node, ExecutableDigest: framevalue.Hash(data), Args: []string{entry}, Directory: filepath.Dir(entry)}}})
 	if err != nil {
 		t.Fatal(err)
 	}

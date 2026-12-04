@@ -26,6 +26,7 @@ The seventeenth round starts at `f70fba0` on `main`.
 The eighteenth round starts at `18447ebe1d91afd1b55f7548571eb2c63eba26bc` on `main`.
 The nineteenth round starts at `e5718fc53098cffcad37b1ca577b7452c2b59e8f` on `main`.
 The twentieth round starts at `fe60fab3f872bedead5f08a8cb8025c08321b209` on `main`.
+The twenty-first round starts at `508ca15c084091385d22afd9ff8d1059cb69e197` on `main`.
 
 ## Module dependencies
 
@@ -2501,3 +2502,39 @@ The diff adds 6,215 and removes 6,860. This counts Go source, TypeScript under
 data, generated files, examples, scripts and conformance fixtures. Across the
 same two revisions the Bridge's route and publication registries and the
 SDK Runtime's Realm-wide instance and object registries were removed.
+
+## Twenty-first round · repository layout
+
+The integrated code revision is `404ca5d4de4e5e319cbe683031163d93f25ea740`
+on `main` in `/Users/tangerg/Desktop/frame`. Counting each parent directory
+of a Git-tracked file once and excluding the repository root, the tree went
+from 78 directories to 70. Top-level directories went
+from 21 to 18. Maximum directory depth is five at both revisions.
+
+| Commit | Change | Verification |
+| --- | --- | --- |
+| `c7d54fd` | Four installable example commands share `examples/cmd/`. Go package directories now supply their binary names. | A consumer installed all seven framework and example commands. The document and browser generators reproduced their clients. |
+| `765b0e3` | The native example owns the guide shipped by `frame new`. The CLI copies the embedded files by name. | The generated module passed its race tests independently. Its guide matched the example byte for byte and its relative links resolved. |
+| `e35d231` | `sdk/typescript` and `sdk/python` own the packages. Python loads its three generated profiles directly from `frame_sdk`. | Both npm consumer profiles and the installed wheel passed. The npm export map and the three Python profile payloads matched the baseline. |
+| `e5c7bbe` | TLS authentication lives in `process/remote` beside the session contract it opens. | An installed inspector client and server authenticated over loopback and agreed on document length, lines and digest. |
+| `822708a` | The process package owns the Go/Node and Go/Python interop tests and benchmarks. Native, Node and recovery tests share one Runner startup and shutdown. | Both SDKs exercised the Go Host and the recovery cases started independent original and replacement Runners. |
+| `644ac08` | The Go and TypeScript programs used to qualify installed artifacts live in `scripts/testdata`. | The tarball consumers executed and typechecked with minimal browser and full Node/React dependencies. |
+| `404ca5d` | WASI guests share `wasm/testdata`. A 72-byte module isolates the incompatible import and the suite builds one real Go guest. | The original Go guest and its replacement failed acquisition with the same `fd_sync` signature mismatch. A control module differing only in that signature was admitted. |
+
+**Migration.** Import `github.com/Tangerg/frame/process/remote`. Install
+example tools with `go install ./examples/cmd/...`. The document indexer keeps
+its Go Host and Node project together and runs with `go run ./examples/document-indexer`.
+Use the two SDK roots above for checkout builds and `README.md` at the root of
+`native.Template()`. Installed consumers import `@frame/sdk` and `frame_sdk`.
+The adjacent Flame checkout has no direct imports of the former transport path.
+
+**Integrated verification.** On macOS arm64 with Node 24.22.2 and
+`GOWORK=off`, run `npm ci`, `go generate ./...`, `git diff --exit-code`,
+`make check`, `make build` and `make example`. The gate covered Go races, vet,
+lint, vulnerability scanning, 483 SDK tests and 31 installed Python tests.
+With `FRAME_CHROME_EXECUTABLE` set, `./scripts/check-browser-workflows.sh` passed
+all 18 tests. `python3 scripts/go-consumer.py` qualified a committed module in
+its default, `--managed-go` and `--development` profiles. Linux and Windows
+amd64 builds passed with `CGO_ENABLED=0`. The handwritten implementation counts
+from the previous round's release comparison are 45,587 lines at v0.8.1 and
+44,932 here.

@@ -102,6 +102,6 @@ over local stdio on POSIX. [TypeScript SDK guide](https://github.com/Tangerg/fra
 | TypeScript consumption | `sdk/typescript/`, published as `@frame/sdk` with subpath imports |
 | Python consumption | `sdk/python/`, packaged as `tangerg-frame` with the `frame_sdk` import; semantic profiles are generated from their Go owners |
 | Authenticated remote sessions | `process/remote/` owns TLS credentials and authentication; `process.Connect` owns the transferred channel and wire conversation |
-| Executables | `cmd/frame` for projects, archives and contracts; `cmd/frame-runner` for direct child supervision; `cmd/framedev` for the local development loop. Example programs live under their example's `cmd/` |
+| Executables | [Framework commands](cmd) provide project tooling, child supervision and the development loop. [Installable example commands](examples/cmd) are `authorhost`, `buildcheck`, `document` and `remote-inspector`. |
 
 [Architecture and migration](docs/architecture.md) · [Authoring adoption and verification](docs/authoring-adoption.md) · [Original design proposal (PDF)](docs/Frame-Framework-Proposal-ZH.pdf) · [Original proposal source](docs/Frame-Framework-Proposal-ZH.md) · [Development and verification](DEVELOPMENT.md) · [Code rules](AGENTS.md)

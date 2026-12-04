@@ -329,7 +329,10 @@ describe("Go-owned portable profile budgets", () => {
 it("checks the portable size corpus without changing descriptor lexemes", () => {
   const cases = JSON.parse(
     readFileSync(
-      new URL("../../../../sdk/go/value/testdata/schema_sizes.json", import.meta.url),
+      new URL(
+        "../../../../sdk/go/value/testdata/schema_sizes.json",
+        import.meta.url,
+      ),
       "utf8",
     ),
   ) as { literal: string; admitted: boolean }[];

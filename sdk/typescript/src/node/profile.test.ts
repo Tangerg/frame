@@ -16,7 +16,10 @@ interface ProfileCase {
 
 const cases = parseJSON(
   readFileSync(
-    new URL("../../../../sdk/go/value/testdata/schema-profile.json", import.meta.url),
+    new URL(
+      "../../../../sdk/go/value/testdata/schema-profile.json",
+      import.meta.url,
+    ),
     "utf8",
   ),
 ) as unknown as ProfileCase[];

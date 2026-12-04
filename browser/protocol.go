@@ -23,11 +23,6 @@ type Execution struct {
 	Generation string `json:"generation"`
 }
 
-type Instance struct {
-	ID     string            `json:"id"`
-	Source framehost.UnitRef `json:"source"`
-}
-
 type LocalExport struct {
 	InstanceID string                `json:"instanceId"`
 	Name       string                `json:"name"`
@@ -61,7 +56,7 @@ type Artifact struct {
 }
 
 type PlannedUnit struct {
-	Instance          Instance                      `json:"instance"`
+	Source            framehost.UnitRef             `json:"source"`
 	ConfigurationJSON string                        `json:"configurationJson"`
 	Module            Artifact                      `json:"module"`
 	Imports           []Import                      `json:"imports"`

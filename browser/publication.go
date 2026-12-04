@@ -34,7 +34,7 @@ func (b *Bridge) Publish(ctx context.Context, token string, request PublicationR
 		if session.sealed || !entry.serves(session.realm, request.Execution) || !entry.hasReady() {
 			return framehost.ErrUnavailable
 		}
-		if !request.Object.membershipOf(entry.plan.Unit) {
+		if !request.Object.membershipOf(entry.plan) {
 			return frame.ErrContractMismatch
 		}
 		if err := b.checkPublicationCapacity(entry.plan, request); err != nil {
@@ -74,9 +74,9 @@ func (b *Bridge) Publish(ctx context.Context, token string, request PublicationR
 	return operation.publicationResult()
 }
 
-func (o ObjectRef) membershipOf(unit PlannedUnit) bool {
-	return o.validIn(unit.Instance.ID) &&
-		o.Export.Contract.Kind == framehost.PointKind && unit.declaresContract(o.Export.Contract)
+func (o ObjectRef) membershipOf(plan LocalPlan) bool {
+	return o.validIn(plan.Execution.ID) &&
+		o.Export.Contract.Kind == framehost.PointKind && plan.Unit.declaresContract(o.Export.Contract)
 }
 
 func (b *Bridge) publishObject(ctx context.Context, request PublicationRequest) (framehost.Publication, error) {

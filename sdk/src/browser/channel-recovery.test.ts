@@ -42,13 +42,10 @@ const plan: LocalPlan = {
   scopeId: "scope",
   scopeGeneration: "1",
   unit: {
-    instance: {
-      id: execution.id,
-      source: {
-        installationId: "installation",
-        release: digest,
-        unitId: "unit",
-      },
+    source: {
+      installationId: "installation",
+      release: digest,
+      unitId: "unit",
     },
     configurationJson: "{}",
     module: { path: "unit", digest },

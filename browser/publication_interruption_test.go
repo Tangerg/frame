@@ -57,7 +57,7 @@ func TestPublicationInterruptionRetainsOriginalFailure(t *testing.T) {
 	if err := <-activated; err != nil {
 		t.Fatal(err)
 	}
-	request := browser.PublicationRequest{OperationID: "interrupted", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, Object: browser.ObjectRef{ObjectID: "dynamic-object", Export: browser.LocalExport{InstanceID: plan.Unit.Instance.ID, Name: "dynamic", Contract: point.Ref()}}, MetadataJSON: `"panic"`}
+	request := browser.PublicationRequest{OperationID: "interrupted", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, Object: browser.ObjectRef{ObjectID: "dynamic-object", Export: browser.LocalExport{InstanceID: plan.Execution.ID, Name: "dynamic", Contract: point.Ref()}}, MetadataJSON: `"panic"`}
 	done := make(chan struct{})
 	var returned bool
 	var panicked any
@@ -90,7 +90,7 @@ func TestPublicationInterruptionRetainsOriginalFailure(t *testing.T) {
 	if _, err := e.bridge.Publish(e.ctx, e.credentials.Token, changed); !errors.Is(err, sqlite.ErrConflict) {
 		t.Fatalf("interrupted operation admitted another request: %v", err)
 	}
-	if _, err := e.host.Publication(plan.Unit.Instance.ID, request.OperationID); !errors.Is(err, framehost.ErrUnavailable) {
+	if _, err := e.host.Publication(plan.Execution.ID, request.OperationID); !errors.Is(err, framehost.ErrUnavailable) {
 		t.Fatalf("interrupted operation published: %v", err)
 	}
 	if _, err := e.store.RealmReceipt(e.ctx, request.OperationID); err != nil {

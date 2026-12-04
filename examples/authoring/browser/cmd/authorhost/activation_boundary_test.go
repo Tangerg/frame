@@ -130,7 +130,7 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 				}
 				t.Fatalf("invalid complete request activated BrowserJS execution: bodyBytes=%d limit=%d execution=%s unit=%s responseAfterWaitCancellation=%d; expected boundary rejection before activation",
 					len(tc.body), browserauthor.MaxRequestBytes, plan.Execution.ID,
-					plan.Unit.Instance.Source.UnitID, response.Code)
+					plan.Unit.Source.UnitID, response.Code)
 			}
 			if response.Code != tc.status {
 				t.Fatalf("invalid body response = %d, want %d: %s", response.Code, tc.status, response.Body)

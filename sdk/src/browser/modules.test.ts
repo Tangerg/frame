@@ -16,10 +16,7 @@ const hash = (bytes: Uint8Array) =>
 const digest = hash(source);
 function unit(path = "module.js", release = digest): PlannedUnit {
   return {
-    instance: {
-      id: crypto.randomUUID(),
-      source: { installationId: "documents", release, unitId: "preview" },
-    },
+    source: { installationId: "documents", release, unitId: "preview" },
     configurationJson: "null",
     module: { path, digest },
     imports: [],
@@ -105,10 +102,7 @@ describe("Realm module ownership", () => {
     bytes = new TextEncoder().encode("export default 'replacement bytes'");
     const next = {
       ...first,
-      instance: {
-        ...first.instance,
-        source: { ...first.instance.source, installationId: "replacement" },
-      },
+      source: { ...first.source, installationId: "replacement" },
       module: { path: "shared.js", digest: hash(bytes) },
     };
     const replacement = new Lifetime("replacement");
@@ -153,10 +147,7 @@ describe("Realm module ownership", () => {
     const first = unit("first.js");
     const second = {
       ...unit("second.js"),
-      instance: {
-        ...first.instance,
-        source: { ...first.instance.source, installationId: "alias" },
-      },
+      source: { ...first.source, installationId: "alias" },
     };
     const a = new Lifetime("first alias"),
       b = new Lifetime("second alias");
@@ -173,10 +164,7 @@ describe("Realm module ownership", () => {
     const later = new Lifetime("retired alias");
     const third = {
       ...unit("third.js"),
-      instance: {
-        ...first.instance,
-        source: { ...first.instance.source, installationId: "third" },
-      },
+      source: { ...first.source, installationId: "third" },
     };
     await expect(modules.evaluate(plan(third), later)).rejects.toMatchObject({
       code: "reload_required",
@@ -329,12 +317,9 @@ it("evaluates each exact installation and artifact even when their slash paths c
     second = unit("c.js");
   const entries = [first, second].map((entry, index) => ({
     ...entry,
-    instance: {
-      ...entry.instance,
-      source: {
-        ...entry.instance.source,
-        installationId: ["a", "a/b"][index]!,
-      },
+    source: {
+      ...entry.source,
+      installationId: ["a", "a/b"][index]!,
     },
     module: {
       ...entry.module,

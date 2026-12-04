@@ -59,9 +59,8 @@ func (b *Bridge) checkPlanCapacity(plan LocalPlan) error {
 		return err
 	}
 	ready := ReadyReport{OperationID: plan.ApprovalToken, Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, Objects: []PreparedObject{}}
-	unit := plan.Unit
-	for _, export := range unit.Exports {
-		object := ObjectRef{ObjectID: plan.ApprovalToken, Export: LocalExport{InstanceID: unit.Instance.ID, Name: export.Name, Contract: export.Contract}}
+	for _, export := range plan.Unit.Exports {
+		object := ObjectRef{ObjectID: plan.ApprovalToken, Export: LocalExport{InstanceID: plan.Execution.ID, Name: export.Name, Contract: export.Contract}}
 		prepared := PreparedObject{Object: object}
 		if export.Contract.Kind == framehost.PointKind {
 			prepared.MetadataJSON = framevalue.Null
@@ -71,7 +70,7 @@ func (b *Bridge) checkPlanCapacity(plan LocalPlan) error {
 	if err := b.checkRequest(readyMethod, ready); err != nil {
 		return err
 	}
-	return b.checkExitCapacity(plan, ExecutionScope, "", []string{plan.Unit.Instance.ID})
+	return b.checkExitCapacity(plan, ExecutionScope, "", []string{plan.Execution.ID})
 }
 
 func (b *Bridge) checkPublicationCapacity(plan LocalPlan, request PublicationRequest) error {
@@ -80,7 +79,7 @@ func (b *Bridge) checkPublicationCapacity(plan LocalPlan, request PublicationReq
 	if err := b.checkResponse(projection); err != nil {
 		return err
 	}
-	return b.checkExitCapacity(plan, PublicationScope, identity, []string{plan.Unit.Instance.ID})
+	return b.checkExitCapacity(plan, PublicationScope, identity, []string{plan.Execution.ID})
 }
 
 func (b *Bridge) checkRouteCapacity(grant UseGrant, source, receiver LocalExport) error {

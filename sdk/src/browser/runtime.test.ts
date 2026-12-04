@@ -279,7 +279,7 @@ it("cannot schedule plans when capturing a poll reply closes the Runtime", async
   expect(f.runtime.connection).toBe("closed");
 });
 
-it("rejects a slower admission before it can replace an already owned instance", async () => {
+it("keeps concurrent executions of one installed unit bound to their own objects", async () => {
   const definition = defineUnit({
     id: "provider",
     imports: {},
@@ -307,6 +307,9 @@ it("rejects a slower admission before it can replace an already owned instance",
   );
   const preparing = f.runtime.prepare(slowPlan);
   await requested.promise;
+  await expect(
+    f.runtime.prepare({ ...slowPlan, scopeGeneration: "2" }),
+  ).rejects.toMatchObject({ code: "stale_binding" });
   const original = await f.runtime.prepare(
     plan(
       "original",
@@ -325,12 +328,18 @@ it("rejects a slower admission before it can replace an already owned instance",
     execution: slowPlan.execution,
     decision: "admitted",
   });
-  await expect(preparing).rejects.toMatchObject({ code: "invalid_plan" });
+  const slow = await preparing;
+  const slowUse = await f.runtime.accept(f.grant("slow", slow.objects));
+  expect(
+    await slowUse.with(slow.objects[0]!, files, (value) => value.read()),
+  ).toBe("slow");
+  expect(slow.objects[0]!.export.instanceId).toBe(slow.identity.id);
+  await slowUse.close();
   const use = await f.runtime.accept(f.grant("original", original.objects));
   expect(
     await use.with(original.objects[0]!, files, (value) => value.read()),
   ).toBe("original");
-  expect([...f.ready.keys()]).toEqual(["original"]);
+  expect([...f.ready.keys()]).toEqual(["original", "slow"]);
   await use.close();
   await f.runtime.close();
 });
@@ -876,7 +885,9 @@ describe("approved browser execution", () => {
     await f.runtime.reload(reload);
     expect(reload).toHaveBeenCalledOnce();
     expect(f.proofs.size).toBe(1);
-    expect([...f.proofs.values()][0]!.instances).toEqual(["source"]);
+    expect([...f.proofs.values()][0]!.instances).toEqual([
+      overflow.execution.id,
+    ]);
   });
   it("keeps two plans and two same-contract slots exact without per-call RPC", async () => {
     const f = fixture({ reader, viewer });
@@ -964,7 +975,11 @@ describe("approved browser execution", () => {
             slot: "source",
             kind: "local",
             contract: files.ref,
-            local: { instanceId: "source", name: "files", contract: files.ref },
+            local: {
+              instanceId: original.identity.id,
+              name: "files",
+              contract: files.ref,
+            },
           },
         ],
       ),
@@ -1069,7 +1084,7 @@ describe("approved browser execution", () => {
               kind: "local",
               contract: files.ref,
               local: {
-                instanceId: "source",
+                instanceId: a.identity.id,
                 name: "files",
                 contract: files.ref,
               },
@@ -1123,7 +1138,7 @@ describe("approved browser execution", () => {
       expect.objectContaining({
         scopeKind: "execution",
         status: "released",
-        instances: ["source"],
+        instances: [live.identity.id],
         scopeGeneration: "1",
       }),
     ]);
@@ -1889,7 +1904,7 @@ describe("approved browser execution", () => {
               contract: files.ref,
               kind: "local",
               local: {
-                instanceId: "provider",
+                instanceId: source.identity.id,
                 name: "files",
                 contract: files.ref,
               },
@@ -2294,7 +2309,7 @@ describe("approved browser execution", () => {
       f.runtime.pendingProofs.find(
         (proof) => proof.publicationId === "published",
       )?.instances,
-    ).toEqual(["contributor"]);
+    ).toEqual(["a"]);
     await expect(
       f.runtime.accept(f.grant("a", [publication.object])),
     ).rejects.toMatchObject({ code: "stale_binding" });

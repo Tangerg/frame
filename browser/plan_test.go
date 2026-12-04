@@ -81,7 +81,7 @@ func TestBridgeAcquiresDeclarationPlanInItsOriginalRealm(t *testing.T) {
 func TestActivateUnitOnlyDispatchesIntoTheAuthenticatedRealm(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	original := e.start("component")
-	root := original.Unit.Instance.Source
+	root := original.Unit.Source
 	if got, err := e.bridge.ActivateUnit(e.ctx, e.credentials.Token, root); err != nil || got != original.Execution {
 		t.Fatalf("activation returned a different execution: %+v %v", got, err)
 	}

@@ -132,7 +132,7 @@ func TestCompletePendingProjectionReservesEncodedBytesAndReturnsCapacityOnReleas
 				t.Fatalf("complete poll cannot be transported: %d %v", len(encoded), err)
 			}
 			for _, plan := range last.Plans {
-				if plan.Unit.Instance.Source.InstallationID != framehost.InstallationID(id) {
+				if plan.Unit.Source.InstallationID != framehost.InstallationID(id) {
 					continue
 				}
 				observed = true
@@ -187,7 +187,7 @@ func TestCompletePendingProjectionReservesEncodedBytesAndReturnsCapacityOnReleas
 			t.Fatal(err)
 		}
 		for _, plan := range poll.Plans {
-			if plan.Unit.Instance.Source.InstallationID == "replacement" {
+			if plan.Unit.Source.InstallationID == "replacement" {
 				e.admit(plan)
 				return
 			}

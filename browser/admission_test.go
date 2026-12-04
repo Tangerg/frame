@@ -24,7 +24,7 @@ func pendingBrowserPlan(e *bridgeEnvironment, id string) (browser.LocalPlan, <-c
 			e.t.Fatal(err)
 		}
 		for _, plan := range poll.Plans {
-			if plan.Unit.Instance.Source.InstallationID == framehost.InstallationID(id) {
+			if plan.Unit.Source.InstallationID == framehost.InstallationID(id) {
 				return plan, done
 			}
 		}

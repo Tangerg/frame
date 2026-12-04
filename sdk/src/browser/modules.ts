@@ -46,7 +46,7 @@ export class RealmModules {
   ): Promise<Readonly<Record<string, unknown>>> {
     owner.assertOpen();
     const { unit } = plan;
-    const { installationId: installation, release } = unit.instance.source;
+    const { installationId: installation, release } = unit.source;
     const { path, digest } = unit.module;
     const authority = Object.freeze({ ...plan.authority });
     const assertEvaluationDomain = () => {

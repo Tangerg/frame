@@ -26,10 +26,7 @@ function plan(id: string): LocalPlan {
     scopeId: id,
     scopeGeneration: "1",
     unit: {
-      instance: {
-        id,
-        source: { installationId: id, release: digest, unitId: id },
-      },
+      source: { installationId: id, release: digest, unitId: id },
       configurationJson: "{}",
       module: { path: id, digest },
       imports: [],

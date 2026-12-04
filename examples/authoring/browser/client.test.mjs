@@ -285,13 +285,10 @@ test("close keeps proof transport alive until the original execution is acknowle
     scopeId: "empty-scope",
     scopeGeneration: "1",
     unit: {
-      instance: {
-        id: "empty-instance",
-        source: {
-          installationId: "author",
-          release: digest,
-          unitId: "empty",
-        },
+      source: {
+        installationId: "author",
+        release: digest,
+        unitId: "empty",
       },
       configurationJson: "{}",
       module: { path: "/plugin.mjs", digest },

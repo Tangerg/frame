@@ -42,7 +42,7 @@ func TestPublicationRefusalRemainsObservableAfterAdmissionRecovers(t *testing.T)
 	request := browser.PublicationRequest{
 		OperationID: "dynamic", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution,
 		Object: browser.ObjectRef{ObjectID: "dynamic-object", Export: browser.LocalExport{
-			InstanceID: plan.Unit.Instance.ID, Name: "dynamic", Contract: e.first.Ref(),
+			InstanceID: plan.Execution.ID, Name: "dynamic", Contract: e.first.Ref(),
 		}},
 		MetadataJSON: `{"label":"dynamic"}`,
 	}
@@ -62,7 +62,7 @@ func TestPublicationRefusalRemainsObservableAfterAdmissionRecovers(t *testing.T)
 	if err != nil || retried.Decision != browser.Rejected {
 		t.Fatalf("original identity did not preserve its refusal: %+v %v", retried, err)
 	}
-	if _, err := e.host.Publication(plan.Unit.Instance.ID, request.OperationID); !errors.Is(err, framehost.ErrUnavailable) {
+	if _, err := e.host.Publication(plan.Execution.ID, request.OperationID); !errors.Is(err, framehost.ErrUnavailable) {
 		t.Fatalf("refused publication changed the catalog: %v", err)
 	}
 	request.OperationID = "new-intent"
@@ -77,7 +77,7 @@ func TestWithdrawalRetriesTheOriginalPublicationAfterCancellation(t *testing.T) 
 	request := browser.PublicationRequest{
 		OperationID: "dynamic", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution,
 		Object: browser.ObjectRef{ObjectID: "dynamic-object", Export: browser.LocalExport{
-			InstanceID: plan.Unit.Instance.ID, Name: "dynamic", Contract: e.first.Ref(),
+			InstanceID: plan.Execution.ID, Name: "dynamic", Contract: e.first.Ref(),
 		}},
 		MetadataJSON: `{"label":"dynamic"}`,
 	}
@@ -91,7 +91,7 @@ func TestWithdrawalRetriesTheOriginalPublicationAfterCancellation(t *testing.T) 
 	if result, err := e.bridge.Withdraw(cancelled, e.credentials.Token, withdrawal); err != nil || result.Decision != browser.Rejected {
 		t.Fatalf("cancelled withdrawal became uncertain: %+v %v", result, err)
 	}
-	if _, err := e.host.Publication(plan.Unit.Instance.ID, request.OperationID); err != nil {
+	if _, err := e.host.Publication(plan.Execution.ID, request.OperationID); err != nil {
 		t.Fatalf("cancelled withdrawal removed the publication: %v", err)
 	}
 	for range 2 {
@@ -99,7 +99,7 @@ func TestWithdrawalRetriesTheOriginalPublicationAfterCancellation(t *testing.T) 
 			t.Fatalf("original publication did not converge after cancellation: %+v %v", result, err)
 		}
 	}
-	if _, err := e.host.Publication(plan.Unit.Instance.ID, request.OperationID); !errors.Is(err, framehost.ErrUnavailable) {
+	if _, err := e.host.Publication(plan.Execution.ID, request.OperationID); !errors.Is(err, framehost.ErrUnavailable) {
 		t.Fatalf("acknowledged withdrawal left the publication visible: %v", err)
 	}
 }

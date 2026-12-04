@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Breaking for browser Hosts and SDK clients.** Read the installed Unit from
+  `plan.unit.source` and use `plan.execution.id` as the instance ID in local
+  export references. Read the generation from `plan.execution.generation` and
+  public configuration from `unit.configurationJson`. The Host retains the unit
+  profile and the private configuration digest. Rebuild the Host and browser client together.
+
 - **Breaking for managed process Hosts and Runner clients.** Pass
   `client.Inspect(ctx, process.RunnerAttempt(record.Attempt))` or the
   `runner.AttemptRef` from the original launch. The control operation
@@ -112,11 +118,6 @@
   or `mcp.Tools(mcp.ToolConfig{MaxCatalogPages: 16})` in either driver.
   Use the same protocol's `Profile()` or `HTTPProfile()` to author the unit.
   Existing archive profile strings keep their meaning.
-
-- **Breaking for browser plan authors.** Emit `unit.instance` as
-  `{id, source}` and omit the unit profile. Use `plan.execution.generation`
-  for execution proofs. Send public configuration through
-  `unit.configurationJson`. The Host retains the private configuration digest.
 
 - **Breaking for browser control peers.** The Go `browser.Protocol` and SDK
   `PROTOCOL` constants are generated from the published control contract.

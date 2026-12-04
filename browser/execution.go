@@ -174,7 +174,7 @@ func (b *Bridge) plannedUnit(ctx context.Context, setup framehost.Setup) (Planne
 	}
 	binding := setup.Binding()
 	unit := PlannedUnit{
-		Instance:          Instance{ID: setup.InstanceID(), Source: binding.Source},
+		Source:            binding.Source,
 		ConfigurationJSON: configuration,
 		Module:            module,
 		Imports:           []Import{},
@@ -422,7 +422,7 @@ func (b *Bridge) Ready(ctx context.Context, token string, report ReadyReport) (D
 	if err := b.validateCurrentPlan(ctx, token, entry.plan); err != nil {
 		return DecisionResult{}, err
 	}
-	exports, err := b.readyExports(entry.plan.Unit, report.Objects)
+	exports, err := b.readyExports(entry.plan, report.Objects)
 	if problem, rejected := errors.AsType[readyProblem](err); rejected {
 		return problem.decision(), nil
 	}
@@ -447,8 +447,8 @@ func (b *Bridge) Ready(ctx context.Context, token string, report ReadyReport) (D
 	return result, err
 }
 
-func (b *Bridge) readyExports(unit PlannedUnit, objects []PreparedObject) ([]framehost.ExportValue, error) {
-	ordered, err := unit.orderPreparedObjects(objects)
+func (b *Bridge) readyExports(plan LocalPlan, objects []PreparedObject) ([]framehost.ExportValue, error) {
+	ordered, err := plan.orderPreparedObjects(objects)
 	if err != nil {
 		return nil, err
 	}
@@ -464,12 +464,12 @@ func (b *Bridge) readyExports(unit PlannedUnit, objects []PreparedObject) ([]fra
 
 // Check every identity before invoking an application metadata decoder. Declared
 // exports retain declaration order and additional Point members retain report order.
-func (unit PlannedUnit) orderPreparedObjects(objects []PreparedObject) ([]PreparedObject, error) {
+func (plan LocalPlan) orderPreparedObjects(objects []PreparedObject) ([]PreparedObject, error) {
 	byName := make(map[string]PreparedObject, len(objects))
 	ids := make(map[string]bool, len(objects))
 	for _, prepared := range objects {
 		object := prepared.Object
-		if !object.validIn(unit.Instance.ID) {
+		if !object.validIn(plan.Execution.ID) {
 			return nil, problemInvalidObjectSource
 		}
 		if _, exists := byName[object.Export.Name]; exists {
@@ -482,7 +482,7 @@ func (unit PlannedUnit) orderPreparedObjects(objects []PreparedObject) ([]Prepar
 		ids[object.ObjectID] = true
 	}
 	ordered := make([]PreparedObject, 0, len(objects))
-	for _, declared := range unit.Exports {
+	for _, declared := range plan.Unit.Exports {
 		prepared, exists := byName[declared.Name]
 		if !exists || prepared.Object.Export.Contract != declared.Contract {
 			return nil, problemUndeclaredExports
@@ -495,7 +495,7 @@ func (unit PlannedUnit) orderPreparedObjects(objects []PreparedObject) ([]Prepar
 		if _, additional := byName[ref.Name]; !additional {
 			continue
 		}
-		if ref.Contract.Kind != framehost.PointKind || !unit.declaresContract(ref.Contract) {
+		if ref.Contract.Kind != framehost.PointKind || !plan.Unit.declaresContract(ref.Contract) {
 			return nil, problemUndeclaredMember
 		}
 		ordered = append(ordered, prepared)

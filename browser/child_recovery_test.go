@@ -159,7 +159,7 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 			t.Fatalf("crash lost the original delegated child owner: %+v", child)
 		}
 		dependencies := child.Approval.Binding.Dependencies()
-		if len(dependencies) != 1 || dependencies[0].InstallationID != provider.Plan.Unit.Instance.Source.InstallationID || dependencies[0].Release != e.plugin.Revision() {
+		if len(dependencies) != 1 || dependencies[0].InstallationID != provider.Plan.Unit.Source.InstallationID || dependencies[0].Release != e.plugin.Revision() {
 			t.Fatalf("child did not retain its additional exact provider: %+v", dependencies)
 		}
 	}

@@ -158,7 +158,6 @@ export class ExecutionResources {
   readonly #fingerprint: string;
   readonly #reservation: string;
   readonly #outbox: ProofOutbox;
-  readonly #instanceIndex: Map<string, UnitResource>;
   readonly #objectIndex: Map<string, ObjectResource>;
   #owned?: UnitResource;
   readonly #objects = new Map<string, OwnedObject>();
@@ -168,7 +167,7 @@ export class ExecutionResources {
 
   constructor(
     plan: LocalPlan,
-    instances: Map<string, UnitResource>,
+    executions: ReadonlyMap<string, ExecutionResources>,
     objects: Map<string, ObjectResource>,
     outbox: ProofOutbox,
     forget: (execution: ExecutionResources) => void,
@@ -183,12 +182,13 @@ export class ExecutionResources {
       const admitted = admitImport(binding);
       if (admitted.kind === "local") {
         const { instanceId, name } = admitted.local;
-        if (instanceId === plan.unit.instance.id)
+        if (instanceId === plan.execution.id)
           throw new FrameError(
             "invalid_plan",
             "approved unit has a dependency cycle",
           );
-        const provider = instances.get(instanceId);
+        const execution = executions.get(instanceId);
+        const provider = execution && execution.#owned;
         if (
           !provider?.unit.exports.some(
             (entry) =>
@@ -208,9 +208,7 @@ export class ExecutionResources {
       ...plan.unit,
       imports: Object.freeze(imports),
     });
-    this.#instanceIndex = instances;
     this.#objectIndex = objects;
-    this.#assertUnownedInstance();
     this.#reservation = `execution:${plan.execution.id}`;
     outbox.reserve(this.#reservation);
     this.#outbox = outbox;
@@ -251,20 +249,12 @@ export class ExecutionResources {
   }
 
   verifyDefinition(definition: Unit): void {
-    if (definition.id !== this.unit.instance.source.unitId)
+    if (definition.id !== this.unit.source.unitId)
       throw new FrameError(
         "contract_mismatch",
         "module does not declare the approved unit",
       );
     checkDeclaredExports(this.unit, definition);
-  }
-
-  #assertUnownedInstance(): void {
-    if (this.#instanceIndex.has(this.unit.instance.id))
-      throw new FrameError(
-        "invalid_plan",
-        "a different execution already owns this instance",
-      );
   }
 
   ownInstance(): UnitResource {
@@ -274,10 +264,8 @@ export class ExecutionResources {
         "invalid_plan",
         "host has not admitted this execution",
       );
-    // Admission can yield while a competing execution or an original provider closes.
-    this.#assertUnownedInstance();
     const unit = this.unit;
-    const lifetime = this.lifetime.branch(`instance:${unit.instance.id}`);
+    const lifetime = this.lifetime.branch(`instance:${this.plan.execution.id}`);
     for (const provider of this.#providers) {
       if (provider.closing)
         throw new FrameError("stale_binding", "approved provider has exited");
@@ -285,7 +273,6 @@ export class ExecutionResources {
     }
     this.#providers.clear();
     const owned = Object.freeze({ unit, lifetime });
-    this.#instanceIndex.set(unit.instance.id, owned);
     this.#owned = owned;
     return owned;
   }
@@ -322,7 +309,7 @@ export class ExecutionResources {
         );
       const reference = captureProtocol("ObjectRef", {
         export: {
-          instanceId: unit.instance.id,
+          instanceId: this.plan.execution.id,
           name: declared.name,
           contract: declared.contract,
         },
@@ -345,8 +332,9 @@ export class ExecutionResources {
         "contract_mismatch",
         "point implementation is missing",
       );
-    const { instance, exports } = this.unit;
-    if (!exports.some((item) => sameContract(item.contract, point.ref)))
+    if (
+      !this.unit.exports.some((item) => sameContract(item.contract, point.ref))
+    )
       throw new FrameError(
         "permission_denied",
         "unit did not declare this public contribution contract",
@@ -362,7 +350,11 @@ export class ExecutionResources {
         "contribution key is empty or already prepared",
       );
     const reference: ObjectRef = captureProtocol("ObjectRef", {
-      export: { instanceId: instance.id, name: key, contract: point.ref },
+      export: {
+        instanceId: this.plan.execution.id,
+        name: key,
+        contract: point.ref,
+      },
       objectId: crypto.randomUUID(),
     });
     return this.#retain(reference, value, owner);
@@ -462,13 +454,12 @@ export class ExecutionResources {
           scopeId: this.plan.scopeId,
           scopeGeneration: this.plan.scopeGeneration,
           scopeKind: "execution",
-          instances: [this.unit.instance.id],
+          instances: [this.plan.execution.id],
           status: "released",
         }),
       );
       for (const object of this.#objects.values())
         this.forgetReleasedObject(object.reference);
-      if (this.#owned) this.#instanceIndex.delete(this.unit.instance.id);
       this.#owned = undefined;
       this.#providers.clear();
       this.#ready = undefined;

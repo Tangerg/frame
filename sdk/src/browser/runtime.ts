@@ -114,7 +114,6 @@ export class Runtime {
   };
   #executionProjectionRevision = 0;
   #executions = new Map<string, ExecutionResources>();
-  readonly #instances = new Map<string, UnitResource>();
   readonly #objects = new Map<string, ObjectResource>();
   #uses = new Map<string, UseAdmission>();
   #admissions = new Map<string, UseAdmission>();
@@ -198,7 +197,7 @@ export class Runtime {
       );
     const entry = new ExecutionResources(
       plan,
-      this.#instances,
+      this.#executions,
       this.#objects,
       this.#outbox,
       (settled) => this.#forgetExecution(settled),

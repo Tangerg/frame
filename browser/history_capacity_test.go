@@ -20,7 +20,7 @@ func TestFullRealmHistoryRefusesNewEffectsAndPreservesOriginalCleanup(t *testing
 	publication := browser.PublicationRequest{
 		OperationID: "dynamic", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution,
 		Object: browser.ObjectRef{ObjectID: "dynamic-object", Export: browser.LocalExport{
-			InstanceID: plan.Unit.Instance.ID, Name: "dynamic", Contract: e.first.Ref(),
+			InstanceID: plan.Execution.ID, Name: "dynamic", Contract: e.first.Ref(),
 		}},
 		MetadataJSON: `{"label":"dynamic"}`,
 	}
@@ -59,7 +59,7 @@ func TestFullRealmHistoryRefusesNewEffectsAndPreservesOriginalCleanup(t *testing
 	if _, err := e.bridge.Publish(e.ctx, e.credentials.Token, publication); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("new publication escaped history capacity: %v", err)
 	}
-	if _, err := e.host.Publication(plan.Unit.Instance.ID, publication.OperationID); !errors.Is(err, framehost.ErrUnavailable) {
+	if _, err := e.host.Publication(plan.Execution.ID, publication.OperationID); !errors.Is(err, framehost.ErrUnavailable) {
 		t.Fatalf("capacity rejection followed a publication effect: %v", err)
 	}
 	if _, err := e.bridge.OpenRealm(e.ctx, "another-realm", "abcdef0123456789abcdef0123456789"); !errors.Is(err, frame.ErrCapacity) {

@@ -36,10 +36,7 @@ export function unit(
   value = id,
 ): PlannedUnit {
   return {
-    instance: {
-      id,
-      source: { installationId: id, release: digest, unitId: name },
-    },
+    source: { installationId: id, release: digest, unitId: name },
     configurationJson: JSON.stringify(value),
     module: { path: name, digest },
     imports,

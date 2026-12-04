@@ -105,7 +105,7 @@ export function connectAuthor(
       const exported = await modules.evaluate(plan, owner);
       const definitions = exported.units as readonly Unit[] | undefined;
       const definition = definitions?.find(
-        (entry) => entry.id === plan.unit.instance.source.unitId,
+        (entry) => entry.id === plan.unit.source.unitId,
       );
       if (!definition)
         throw new Error("approved module does not export its Unit");

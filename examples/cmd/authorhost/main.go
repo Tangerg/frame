@@ -2,8 +2,8 @@
 // TypeScript author exercise. It uses the real Host and browser control adapter.
 package main
 
-//go:generate go run . -generate ../../src/contracts.generated.ts
-//go:generate node ../../../../../node_modules/prettier/bin/prettier.cjs --write ../../src/contracts.generated.ts
+//go:generate go run . -generate ../../authoring/browser/src/contracts.generated.ts
+//go:generate node ../../../node_modules/prettier/bin/prettier.cjs --write ../../authoring/browser/src/contracts.generated.ts
 
 import (
 	"bytes"

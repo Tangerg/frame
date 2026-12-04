@@ -34,17 +34,17 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [contractgen](../contractgen) | `.`, `internal/boundedio`, `internal/localfile`, `internal/tsliteral`, `value` |
 | [distribution](../distribution) | `.`, `host`, `internal/boundedio`, `internal/localfile`, `value` |
 | [examples/authoring/browser](../examples/authoring/browser) | — |
-| [examples/authoring/browser/cmd/authorhost](../examples/authoring/browser/cmd/authorhost) | `.`, `browser`, `browser/author`, `examples/authoring/browser`, `examples/document`, `host`, `sqlite` |
 | [examples/authoring/image](../examples/authoring/image) | `browser`, `browser/author`, `host` |
 | [examples/authoring/importpolicy](../examples/authoring/importpolicy) | `.`, `examples/buildcheck`, `host`, `value` |
 | [examples/authoring/native](../examples/authoring/native) | `.`, `examples/document`, `host`, `value` |
 | [examples/authoring/remote](../examples/authoring/remote) | `.`, `host`, `process`, `remote`, `value` |
-| [examples/authoring/remote/cmd](../examples/authoring/remote/cmd) | `examples/authoring/remote`, `remote`, `value` |
 | [examples/buildcheck](../examples/buildcheck) | `.`, `host`, `value` |
-| [examples/buildcheck/cmd/buildcheck](../examples/buildcheck/cmd/buildcheck) | `examples/buildcheck` |
+| [examples/cmd/authorhost](../examples/cmd/authorhost) | `.`, `browser`, `browser/author`, `examples/authoring/browser`, `examples/document`, `host`, `sqlite` |
+| [examples/cmd/buildcheck](../examples/cmd/buildcheck) | `examples/buildcheck` |
+| [examples/cmd/document](../examples/cmd/document) | `.`, `browser`, `examples/document` |
+| [examples/cmd/remote-inspector](../examples/cmd/remote-inspector) | `examples/authoring/remote`, `remote`, `value` |
 | [examples/document](../examples/document) | `.`, `browser`, `distribution`, `host`, `retirement`, `sqlite`, `value` |
 | [examples/document-indexer](../examples/document-indexer) | `.`, `host`, `process`, `process/runner`, `sqlite`, `value` |
-| [examples/document/cmd/document](../examples/document/cmd/document) | `.`, `browser`, `examples/document` |
 | [host](../host) | `.`, `value` |
 | [internal/boundedio](../internal/boundedio) | `.` |
 | [internal/localfile](../internal/localfile) | `internal/boundedio` |

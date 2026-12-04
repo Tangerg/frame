@@ -7,7 +7,7 @@ Frame is a general-purpose plugin framework for hosts that need exact service bi
 Use the Go toolchain specified in [go.mod](go.mod). For Node workspaces use npm and the Node version that [the SDK manifest](sdk/package.json) declares in `engines.node`. The native build/check example needs only Go.
 
 ```sh
-printf '  TODO example  \n' | go run ./examples/buildcheck/cmd/buildcheck -apply
+printf '  TODO example  \n' | go run ./examples/cmd/buildcheck -apply
 ```
 
 It composes compiler passes, analyzers, a formatter and decorators under one snapshot. The host decides their order. To run a real zero-export Node plugin with two host-owned imports, use Linux or macOS:

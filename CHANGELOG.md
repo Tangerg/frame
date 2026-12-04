@@ -111,9 +111,10 @@
   the public `retirement` package, and `browser.ServeWorkbench` serves a page
   hosting a Bridge with prompt long-poll shutdown.
 
-- **Breaking for example users.** Example programs live under their example:
-  `examples/authoring/browser/cmd/authorhost`, `examples/buildcheck/cmd/buildcheck`
-  and `examples/document/cmd/document`. Examples import only public packages.
+- **Breaking for example users.** Install or run the example programs under
+  `examples/cmd/{authorhost,buildcheck,document,remote-inspector}`. The module
+  keeps the importable example applications under `examples/buildcheck` and
+  `examples/document`. Examples use the public Frame packages.
   `framedev -realm` defaults to `realm.mjs` in the author project instead of a
   path relative to the working directory.
 

@@ -9,8 +9,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 export GOWORK=off
-go build -o "$work/authorhost" ./examples/authoring/browser/cmd/authorhost
-go build -o "$work/document" ./examples/document/cmd/document
+go build -o "$work/authorhost" ./examples/cmd/authorhost
+go build -o "$work/document" ./examples/cmd/document
 
 npm run build --workspace @frame/sdk
 npm run build --workspace @frame/example-author-browser

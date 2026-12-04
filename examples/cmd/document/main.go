@@ -2,8 +2,8 @@
 // TypeScript HTTP API without opening application state.
 package main
 
-//go:generate go run . -command generate -out ../../web/src/api.generated.ts
-//go:generate node ../../../../node_modules/prettier/bin/prettier.cjs --write ../../web/src/api.generated.ts
+//go:generate go run . -command generate -out ../../document/web/src/api.generated.ts
+//go:generate node ../../../node_modules/prettier/bin/prettier.cjs --write ../../document/web/src/api.generated.ts
 
 import (
 	"bytes"

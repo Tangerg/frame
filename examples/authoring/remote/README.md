@@ -41,7 +41,7 @@ printf 'first\nsecond\n' > input.txt
 From the Frame checkout, start the existing service in one terminal:
 
 ```sh
-go run ./examples/authoring/remote/cmd -mode server -address 127.0.0.1:9443 \
+go run ./examples/cmd/remote-inspector -mode server -address 127.0.0.1:9443 \
   -cert /tmp/frame-remote-example/server.crt -key /tmp/frame-remote-example/server.key \
   -ca /tmp/frame-remote-example/ca.crt -allowed-client /tmp/frame-remote-example/client.crt
 ```
@@ -49,7 +49,7 @@ go run ./examples/authoring/remote/cmd -mode server -address 127.0.0.1:9443 \
 In another terminal, run the Host:
 
 ```sh
-go run ./examples/authoring/remote/cmd -mode client -address 127.0.0.1:9443 \
+go run ./examples/cmd/remote-inspector -mode client -address 127.0.0.1:9443 \
   -cert /tmp/frame-remote-example/client.crt -key /tmp/frame-remote-example/client.key \
   -ca /tmp/frame-remote-example/ca.crt -server-name worker.local \
   -input /tmp/frame-remote-example/input.txt -label my-workspace
@@ -75,7 +75,7 @@ attached to their original session.
 
 ```sh
 GOWORK=off go test -race ./remote ./examples/authoring/remote/...
-GOWORK=off go build -o /tmp/frame-remote-author ./examples/authoring/remote/cmd
+GOWORK=off go build -o /tmp/frame-remote-author ./examples/cmd/remote-inspector
 ```
 
 `TestAuthoredTextInspectorUsesActualRemoteService` runs these same author and

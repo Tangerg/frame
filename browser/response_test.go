@@ -60,7 +60,7 @@ func TestControlResponsesMatchGeneratedSDK(t *testing.T) {
 		t.Fatal(err)
 	}
 	capture("publication", publicationRequest.OperationID)
-	capture("withdraw", browser.Withdrawal{Authority: plan.Authority, PublicationID: publication.Publication.ID})
+	capture("withdraw", browser.Withdrawal{Authority: plan.Authority, OperationID: publication.Publication.OperationID})
 	capture("prove", useProof(plan, grant))
 	capture("reconnect", browser.ReconnectRequest{Authority: plan.Authority, Realm: plan.Realm, Executions: []browser.Execution{plan.Execution}})
 

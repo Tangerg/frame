@@ -464,7 +464,7 @@ func TestPublicationWithdrawalPreservesAcceptedUse(t *testing.T) {
 	if len(grant.Objects) != 3 {
 		t.Fatalf("dynamic Point was not captured: %+v", grant.Objects)
 	}
-	withdrawn, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, browser.Withdrawal{Authority: plan.Authority, PublicationID: result.Publication.ID})
+	withdrawn, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, browser.Withdrawal{Authority: plan.Authority, OperationID: result.Publication.OperationID})
 	if err != nil || withdrawn.Decision != browser.Accepted {
 		t.Fatalf("withdraw: %+v %v", withdrawn, err)
 	}
@@ -486,7 +486,7 @@ func TestPublicationWithdrawalPreservesAcceptedUse(t *testing.T) {
 	}
 	proof := executionProof(plan)
 	proof.ScopeKind = browser.PublicationScope
-	proof.PublicationID = result.Publication.ID
+	proof.PublicationOperationID = result.Publication.OperationID
 	proof.CloseID = "publication-close"
 	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil {
 		t.Fatal(err)
@@ -511,7 +511,7 @@ func TestExecutionExitCoversAcceptedPublicationWithoutSeparateWithdrawal(t *test
 	}
 	leaf := executionProof(plan)
 	leaf.ScopeKind = browser.PublicationScope
-	leaf.PublicationID = publication.Publication.ID
+	leaf.PublicationOperationID = publication.Publication.OperationID
 	leaf.CloseID = "publication-close"
 	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, leaf); !errors.Is(err, framehost.ErrStaleBinding) {
 		t.Fatalf("an independent publication exit bypassed Host withdrawal: %v", err)
@@ -589,6 +589,17 @@ func TestBridgeRecoveryHelper(t *testing.T) {
 		if err := e.store.MarkRealmDestroyed(e.ctx, plan.Realm.ID, plan.Realm.Epoch); err != nil {
 			t.Fatal(err)
 		}
+	} else {
+		publish := browser.PublicationRequest{OperationID: "old-publication", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution,
+			Object:       browser.ObjectRef{ObjectID: "dynamic-object", Export: browser.LocalExport{InstanceID: plan.Execution.ID, Name: "dynamic", Contract: e.first.Ref()}},
+			MetadataJSON: `{"label":"dynamic"}`,
+		}
+		if result, err := e.bridge.Publish(e.ctx, e.credentials.Token, publish); err != nil || result.Decision != browser.Accepted {
+			t.Fatalf("publish before restart: %+v, %v", result, err)
+		}
+		if result, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, browser.Withdrawal{Authority: plan.Authority, OperationID: publish.OperationID}); err != nil || result.Decision != browser.Accepted {
+			t.Fatalf("withdraw before restart: %+v, %v", result, err)
+		}
 	}
 	if err := json.NewEncoder(os.Stdout).Encode(recoveryFixture{Credentials: e.credentials, Plan: plan, Grant: grant}); err != nil {
 		os.Exit(4)
@@ -620,6 +631,16 @@ func TestHostReconstructionAcceptsOriginalProofWithoutRecreation(t *testing.T) {
 	reopened, err := e.bridge.OpenRealm(e.ctx, "open-test", fixture.Credentials.ResumeToken)
 	if err != nil || reopened.Realm != fixture.Credentials.Realm {
 		t.Fatalf("original open operation created another Realm: %+v %v", reopened, err)
+	}
+	leaf := executionProof(fixture.Plan)
+	leaf.ScopeKind, leaf.PublicationOperationID, leaf.CloseID = browser.PublicationScope, "old-publication", "publication-close"
+	for range 2 {
+		if ack, err := e.bridge.Prove(e.ctx, credentials.Token, leaf); err != nil || ack.CloseID != leaf.CloseID {
+			t.Fatalf("recovered original publication exit: %+v, %v", ack, err)
+		}
+	}
+	if original, err := e.store.Attempt(e.ctx, fixture.Plan.Execution.ID); err != nil || original.ExitProven() {
+		t.Fatalf("publication exit released its enclosing attempt: %+v, %v", original, err)
 	}
 	proof := executionProof(fixture.Plan)
 	if _, err := e.bridge.Prove(e.ctx, credentials.Token, proof); err != nil {

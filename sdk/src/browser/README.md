@@ -247,9 +247,9 @@ decision or the original execution's close can settle that earlier uncertainty.
 `runtime.publish(execution, point, key, metadata, value)` creates a contribution
 on the one instance approved by the plan. Its Point must be declared by that unit.
 Unknown acknowledgement retains its original operation and object. `observe`
-queries that operation. `withdraw` requests the Host membership change; existing
+queries that operation. `withdraw` uses the same operation ID to request the Host membership change; existing
 Uses continue to protect the actual object until they release. A released
-publication produces its own proof after that separate withdrawal is confirmed,
+publication produces its own proof with `publicationOperationId` after that withdrawal is confirmed,
 without releasing its parent execution. Closing the execution instead covers
 all of its original objects, including accepted and uncertain dynamic
 publications. Sealing the execution ends an outstanding local publication

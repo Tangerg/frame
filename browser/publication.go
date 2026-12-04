@@ -68,7 +68,6 @@ func (b *Bridge) Publish(ctx context.Context, token string, request PublicationR
 		operation.rejectPublication(problem)
 	} else {
 		operation.acceptPublication(Publication{ID: published.ID, OperationID: operation.id, Revision: strconv.FormatUint(published.Revision, 10), Object: request.Object})
-		b.publications[published.ID] = operation
 	}
 	b.mu.Unlock()
 	return operation.publicationResult()
@@ -118,21 +117,60 @@ func (b *Bridge) Withdraw(ctx context.Context, token string, request Withdrawal)
 	if err != nil {
 		return DecisionResult{}, err
 	}
-	if request.Authority != b.authority || request.PublicationID == "" {
+	if request.Authority != b.authority || !frame.ValidName(request.OperationID) {
 		return DecisionResult{}, frame.ErrInvalid
 	}
-	b.mu.Lock()
-	original := b.publications[request.PublicationID]
-	b.mu.Unlock()
-	if original == nil {
+	if err := frame.ContextError(ctx); err != nil {
+		return rejectedDecision(classifyProblem(err).message), nil
+	}
+	result, err := b.publicationForCleanup(ctx, session.realm, request.OperationID)
+	if err != nil {
+		return DecisionResult{}, err
+	}
+	if result.Publication == nil {
+		return DecisionResult{Decision: result.Decision, Problem: result.Problem}, nil
+	}
+	original := result.Publication
+	live, err := b.config.Host.Publication(original.Object.Export.InstanceID, original.OperationID)
+	if errors.Is(err, framehost.ErrUnavailable) {
 		return DecisionResult{Decision: Accepted}, nil
 	}
-	if original.Realm != session.realm {
-		return DecisionResult{}, framehost.ErrFenced
+	if err != nil || live.ID != original.ID {
+		return DecisionResult{}, errors.Join(framehost.ErrStaleBinding, err)
 	}
-	err = b.config.Host.Withdraw(ctx, request.PublicationID)
+	err = b.config.Host.Withdraw(ctx, live.ID)
 	if err != nil && !errors.Is(err, framehost.ErrUnavailable) {
 		return rejectedDecision(classifyProblem(err).message), nil
 	}
 	return DecisionResult{Decision: Accepted}, nil
+}
+
+// Cleanup observes an existing result even when every admission slot is in use.
+// Until the receipt commits, its original operation owns the same decision.
+func (b *Bridge) publicationForCleanup(ctx context.Context, realm Realm, id string) (PublicationResult, error) {
+	b.mu.Lock()
+	if slot := b.operations[id]; slot != nil && slot.original != nil {
+		publication, err := slot.original.publicationIn(realm)
+		b.mu.Unlock()
+		return publication, err
+	}
+	b.mu.Unlock()
+	operation, err := b.readReceipt(ctx, id)
+	if err != nil {
+		return PublicationResult{}, err
+	}
+	return operation.publicationIn(realm)
+}
+
+func (o *controlOperation) publicationIn(realm Realm) (PublicationResult, error) {
+	if o == nil || o.Kind != publishOperation {
+		return PublicationResult{Decision: Unknown}, nil
+	}
+	if o.Realm != realm {
+		return PublicationResult{}, framehost.ErrFenced
+	}
+	if o.result == nil {
+		return PublicationResult{Decision: Unknown}, nil
+	}
+	return o.publicationResult()
 }

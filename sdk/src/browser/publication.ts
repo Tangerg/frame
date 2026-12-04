@@ -119,8 +119,8 @@ export class PublicationReceipt {
     this.#withdrawalConfirmed = true;
   }
 
-  get withdrawnPublicationId(): string | undefined {
-    return this.#withdrawalConfirmed ? this.acceptedPublication?.id : undefined;
+  get withdrawalConfirmed(): boolean {
+    return this.#withdrawalConfirmed;
   }
 }
 
@@ -274,7 +274,7 @@ export class Publication<M, V> {
       control.withdraw(
         {
           authority: current.authority,
-          publicationId: accepted.id,
+          operationId: accepted.operationId,
         },
         signal,
       ),
@@ -311,8 +311,7 @@ export class Publication<M, V> {
     const { execution, outbox, reservation } = this.#active;
     execution.forgetReleasedObject(this.#receipt.object);
     this.#active = undefined;
-    const publicationId = this.#receipt.withdrawnPublicationId;
-    if (publicationId) {
+    if (this.#receipt.withdrawalConfirmed) {
       outbox.record(
         reservation,
         captureProtocol("CloseProof", {
@@ -323,7 +322,7 @@ export class Publication<M, V> {
           scopeId: execution.plan.scopeId,
           scopeGeneration: execution.plan.scopeGeneration,
           scopeKind: "publication",
-          publicationId,
+          publicationOperationId: this.#receipt.operationId,
           instances: [this.#receipt.object.export.instanceId],
           status: "released",
         }),

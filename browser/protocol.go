@@ -210,8 +210,8 @@ type PublicationResult struct {
 }
 
 type Withdrawal struct {
-	Authority     Authority `json:"authority"`
-	PublicationID string    `json:"publicationId"`
+	Authority   Authority `json:"authority"`
+	OperationID string    `json:"operationId"`
 }
 
 type RouteGrant struct {
@@ -225,11 +225,11 @@ type CloseProof struct {
 	Realm     Realm     `json:"realm"`
 	Execution Execution `json:"execution"`
 	ScopeRef
-	ScopeKind     CloseScopeKind     `json:"scopeKind"`
-	UseID         string             `json:"useId,omitempty"`
-	PublicationID string             `json:"publicationId,omitempty"`
-	Instances     []string           `json:"instances"`
-	Status        frame.ReleaseState `json:"status"`
+	ScopeKind              CloseScopeKind     `json:"scopeKind"`
+	UseID                  string             `json:"useId,omitempty"`
+	PublicationOperationID string             `json:"publicationOperationId,omitempty"`
+	Instances              []string           `json:"instances"`
+	Status                 frame.ReleaseState `json:"status"`
 }
 
 type ProofAcknowledgement struct {

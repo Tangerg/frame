@@ -72,12 +72,12 @@ func TestFullRealmHistoryRefusesNewEffectsAndPreservesOriginalCleanup(t *testing
 	if err := e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, blocked.SnapshotID); err != nil {
 		t.Fatalf("accepted snapshot could not close at capacity: %v", err)
 	}
-	withdrawal := browser.Withdrawal{Authority: plan.Authority, PublicationID: published.Publication.ID}
+	withdrawal := browser.Withdrawal{Authority: plan.Authority, OperationID: published.Publication.OperationID}
 	if result, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, withdrawal); err != nil || result.Decision != browser.Accepted {
 		t.Fatalf("accepted publication could not withdraw at capacity: %+v, %v", result, err)
 	}
 	proof := executionProof(plan)
-	proof.ScopeKind, proof.PublicationID = browser.PublicationScope, published.Publication.ID
+	proof.ScopeKind, proof.PublicationOperationID = browser.PublicationScope, published.Publication.OperationID
 	proof.CloseID = "publication-close"
 	if result, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil || !result.Recorded {
 		t.Fatalf("accepted publication could not release at capacity: %+v, %v", result, err)

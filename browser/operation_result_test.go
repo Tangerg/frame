@@ -6,6 +6,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/sqlite"
 )
 
@@ -37,10 +38,23 @@ func TestGrantReplayWaitsForTheOriginalArchive(t *testing.T) {
 	})
 }
 
+func originalTestPublication(t *testing.T) Publication {
+	t.Helper()
+	point, err := framehost.NewPoint[string, Object]("test.publication", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Publication{ID: "publication", OperationID: "operation", Object: ObjectRef{
+		ObjectID: "original", Export: LocalExport{InstanceID: "execution", Name: "entry", Contract: point.Ref()},
+	}}
+}
+
 func TestReceiptRejectsContradictoryBusinessResults(t *testing.T) {
 	realm := Realm{ID: "realm", Epoch: "epoch"}
 	grant := UseGrant{OperationID: "operation", ID: "use", Realm: realm}
-	publication := Publication{ID: "publication", OperationID: "operation"}
+	publication := originalTestPublication(t)
+	missingOwner, different := publication, publication
+	missingOwner.Object, different.OperationID = ObjectRef{}, "other"
 	accepted := PublicationResult{Decision: Accepted, Publication: &publication}
 	for _, test := range []struct {
 		name    string
@@ -55,7 +69,8 @@ func TestReceiptRejectsContradictoryBusinessResults(t *testing.T) {
 		{"publication_without_result", controlReceipt{controlRequestIdentity: controlRequestIdentity{Kind: publishOperation, Realm: realm}}},
 		{"publication_without_object", controlReceipt{controlRequestIdentity: controlRequestIdentity{Kind: publishOperation, Realm: realm}, Publication: &PublicationResult{Decision: Accepted}}},
 		{"publication_and_refusal", controlReceipt{controlRequestIdentity: controlRequestIdentity{Kind: publishOperation, Realm: realm}, Publication: &PublicationResult{Decision: Accepted, Publication: &publication, Problem: "refused"}}},
-		{"publication_from_other_operation", controlReceipt{controlRequestIdentity: controlRequestIdentity{Kind: publishOperation, Realm: realm}, Publication: &PublicationResult{Decision: Accepted, Publication: &Publication{ID: "publication", OperationID: "other"}}}},
+		{"publication_without_owner", controlReceipt{controlRequestIdentity: controlRequestIdentity{Kind: publishOperation, Realm: realm}, Publication: &PublicationResult{Decision: Accepted, Publication: &missingOwner}}},
+		{"publication_from_other_operation", controlReceipt{controlRequestIdentity: controlRequestIdentity{Kind: publishOperation, Realm: realm}, Publication: &PublicationResult{Decision: Accepted, Publication: &different}}},
 		{"refusal_with_object", controlReceipt{controlRequestIdentity: controlRequestIdentity{Kind: publishOperation, Realm: realm}, Publication: &PublicationResult{Decision: Rejected, Publication: &publication, Problem: "refused"}}},
 		{"empty_refusal", controlReceipt{controlRequestIdentity: controlRequestIdentity{Kind: publishOperation, Realm: realm}, Publication: &PublicationResult{Decision: Rejected}}},
 		{"unknown_is_not_a_business_result", controlReceipt{controlRequestIdentity: controlRequestIdentity{Kind: publishOperation, Realm: realm}, Publication: &PublicationResult{Decision: Unknown}}},
@@ -72,6 +87,7 @@ func TestReceiptRejectsContradictoryBusinessResults(t *testing.T) {
 
 func TestDeliveryUncertaintyCannotReplaceBusinessResult(t *testing.T) {
 	realm := Realm{ID: "realm", Epoch: "epoch"}
+	publication := originalTestPublication(t)
 	for _, test := range []struct {
 		name   string
 		kind   operationKind
@@ -94,7 +110,7 @@ func TestDeliveryUncertaintyCannotReplaceBusinessResult(t *testing.T) {
 		{
 			"published", publishOperation,
 			func(operation *controlOperation) {
-				operation.acceptPublication(Publication{ID: "publication", OperationID: "operation"})
+				operation.acceptPublication(publication)
 			},
 			func(t *testing.T, operation *controlOperation) {
 				result, err := operation.publicationResult()

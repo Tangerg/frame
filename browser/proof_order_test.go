@@ -3,71 +3,11 @@ package browser
 import (
 	"context"
 	"path/filepath"
-	"strconv"
 	"testing"
 
-	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/sqlite"
-	"github.com/Tangerg/frame/value"
 )
-
-func TestPublicationProofReplayCompletesLocalRetirement(t *testing.T) {
-	ctx := t.Context()
-	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: framehost.NewAdmission()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	realm := Realm{ID: "realm", Epoch: "1"}
-	source := framehost.UnitRef{InstallationID: "publisher", Release: value.Hash([]byte("publisher")), UnitID: "view"}
-	attempt := framehost.Attempt{
-		ID: "execution", Epoch: store.Epoch(), Realm: string(realm.HostRealm()), Profile: framehost.BrowserJS,
-		Scope: "scope", ScopeGeneration: 1, Generation: 1, Source: source,
-		Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil)}},
-	}
-	if _, err := store.RecordAttempt(ctx, attempt); err != nil {
-		t.Fatal(err)
-	}
-	publication := &controlOperation{execution: attempt.ID, controlRequestIdentity: controlRequestIdentity{Kind: publishOperation, Realm: realm}}
-	unrelated := &controlOperation{}
-	bridge := &Bridge{
-		config:       BridgeConfig{Store: store, MaxMessageBytes: defaultMaxMessageBytes},
-		authority:    Authority{ID: store.ID(), Epoch: strconv.FormatUint(store.Epoch(), 10)},
-		signer:       newRealmSigner(),
-		publications: map[string]*controlOperation{"publication": publication, "unrelated": unrelated},
-	}
-	proof := CloseProof{
-		CloseID: "close", Authority: bridge.authority, Realm: realm,
-		Execution: Execution{ID: attempt.ID, Generation: "1"}, ScopeID: string(attempt.Scope), ScopeGeneration: "1",
-		ScopeKind: PublicationScope, PublicationID: "publication", Instances: []string{attempt.ID}, Status: frame.ResourceReleased,
-	}
-	encoded, err := marshalControl(proof)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A lost commit acknowledgement can leave the durable proof ahead of its
-	// local projection. Replaying that proof must finish the original cleanup.
-	if err := store.RecordExitProof(ctx, attempt.ID, string(proof.ScopeKind)+":"+proof.PublicationID, proof.CloseID, encoded); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		ack, err := bridge.Prove(ctx, bridge.signer.token(realm), proof)
-		if err != nil || !ack.Recorded {
-			t.Fatalf("replay: %+v, %v", ack, err)
-		}
-		if bridge.publications[proof.PublicationID] != nil {
-			t.Fatal("acknowledged proof retained its publication projection")
-		}
-		if bridge.publications["unrelated"] != unrelated {
-			t.Fatal("proof retired an unrelated publication")
-		}
-	}
-}
 
 func TestUseProofFencesLiveDescendantsBeforeReadingProjection(t *testing.T) {
 	ctx := context.Background()

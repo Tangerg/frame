@@ -78,7 +78,7 @@ func (b *Bridge) checkPublicationCapacity(plan LocalPlan, request PublicationReq
 	if err := b.checkResponse(projection); err != nil {
 		return err
 	}
-	return b.checkExitCapacity(plan, PublicationScope, identity, []string{plan.Execution.ID})
+	return b.checkExitCapacity(plan, PublicationScope, request.OperationID, []string{plan.Execution.ID})
 }
 
 // A complete pending projection must remain transportable even when every
@@ -138,7 +138,7 @@ func (b *Bridge) checkExitCapacity(plan LocalPlan, kind CloseScopeKind, id strin
 	case UseScope:
 		proof.UseID = id
 	case PublicationScope:
-		proof.PublicationID = id
+		proof.PublicationOperationID = id
 	}
 	if err := b.checkRequest(proveMethod, proof); err != nil {
 		return err

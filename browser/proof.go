@@ -10,6 +10,7 @@ import (
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/sqlite"
+	"github.com/Tangerg/frame/value"
 )
 
 // Prove acknowledges an actual original exit only after its evidence and every
@@ -42,17 +43,23 @@ func (b *Bridge) Prove(ctx context.Context, token string, proof CloseProof) (Pro
 		return ProofAcknowledgement{}, err
 	}
 	ack := ProofAcknowledgement{CloseID: proof.CloseID, Recorded: true, Authority: b.authority}
-	if err != nil || proof.ScopeKind != PublicationScope {
-		scope, err := b.bindProofScope(ctx, session, attempt, proof)
-		if err != nil {
-			return ProofAcknowledgement{}, err
-		}
-		if err := b.config.Store.RecordExitProof(ctx, attempt.ID, scope, proof.CloseID, encoded); err != nil {
-			return ProofAcknowledgement{}, err
-		}
+	if err == nil && proof.ScopeKind == PublicationScope {
+		return ack, nil
 	}
-	exit := proof.exitProof(encoded)
-	if err := b.releaseProven(ctx, proof, attempt, exit); err != nil {
+	scope, err := b.bindProofScope(ctx, session, attempt, proof)
+	if err != nil {
+		return ProofAcknowledgement{}, err
+	}
+	if err := b.config.Store.RecordExitProof(ctx, attempt.ID, scope, proof.CloseID, encoded); err != nil {
+		return ProofAcknowledgement{}, err
+	}
+	switch proof.ScopeKind {
+	case UseScope:
+		err = b.releaseUseTree(ctx, proof.UseID, attempt, proof.exitProof(encoded))
+	case ExecutionScope:
+		err = b.releaseExecution(ctx, attempt, proof.exitProof(encoded))
+	}
+	if err != nil {
 		return ProofAcknowledgement{}, err
 	}
 	return ack, nil
@@ -72,20 +79,6 @@ func (p CloseProof) exitKind() string { return proofKindPrefix + string(p.ScopeK
 
 func (p CloseProof) exitProof(encoded []byte) framehost.ExitProof {
 	return framehost.ExitProof{AttemptID: p.Execution.ID, Realm: string(p.Realm.HostRealm()), ExitID: p.CloseID, Kind: p.exitKind(), Evidence: encoded}
-}
-
-func (b *Bridge) releaseProven(ctx context.Context, proof CloseProof, attempt framehost.Attempt, exit framehost.ExitProof) error {
-	switch proof.ScopeKind {
-	case UseScope:
-		return b.releaseUseTree(ctx, proof.UseID, attempt, exit)
-	case ExecutionScope:
-		return b.releaseExecution(ctx, attempt, exit)
-	case PublicationScope:
-		b.mu.Lock()
-		delete(b.publications, proof.PublicationID)
-		b.mu.Unlock()
-	}
-	return nil
 }
 
 func (b *Bridge) provenAttempt(ctx context.Context, session *realmSession, proof CloseProof) (framehost.Attempt, error) {
@@ -114,12 +107,12 @@ func (b *Bridge) bindProofScope(ctx context.Context, session *realmSession, atte
 	scope := string(proof.ScopeKind)
 	switch proof.ScopeKind {
 	case ExecutionScope:
-		if proof.UseID != "" || proof.PublicationID != "" || len(proof.Instances) != 1 || proof.Instances[0] != attempt.ID {
+		if proof.UseID != "" || proof.PublicationOperationID != "" || len(proof.Instances) != 1 || proof.Instances[0] != attempt.ID {
 			return "", frame.ErrInvalid
 		}
 		return scope, nil
 	case UseScope:
-		if proof.UseID == "" || proof.PublicationID != "" {
+		if proof.UseID == "" || proof.PublicationOperationID != "" {
 			return "", frame.ErrInvalid
 		}
 		if err := b.bindProofUse(ctx, session, attempt, proof); err != nil {
@@ -127,10 +120,11 @@ func (b *Bridge) bindProofScope(ctx context.Context, session *realmSession, atte
 		}
 		return scope + ":" + proof.UseID, nil
 	case PublicationScope:
-		if proof.PublicationID == "" || proof.UseID != "" || len(proof.Instances) != 1 || proof.Instances[0] != attempt.ID {
+		if !frame.ValidName(proof.PublicationOperationID) || proof.UseID != "" || len(proof.Instances) != 1 || proof.Instances[0] != attempt.ID {
 			return "", frame.ErrInvalid
 		}
-		return scope + ":" + proof.PublicationID, b.bindProofPublication(session, attempt, proof)
+		// A caller-chosen operation may already occupy the entire name budget.
+		return "publication-operation:" + value.Hash([]byte(proof.PublicationOperationID)).String(), b.bindProofPublication(ctx, session, attempt, proof.PublicationOperationID)
 	default:
 		return "", frame.ErrInvalid
 	}
@@ -151,29 +145,22 @@ func (b *Bridge) bindProofUse(ctx context.Context, session *realmSession, attemp
 	return nil
 }
 
-func (b *Bridge) bindProofPublication(session *realmSession, attempt framehost.Attempt, proof CloseProof) error {
-	b.mu.Lock()
-	publication := b.publications[proof.PublicationID]
-	executing := b.executions.get(attempt.ID) != nil
-	b.mu.Unlock()
-	if publication != nil {
-		if publication.execution != attempt.ID || publication.Realm != session.realm {
-			return framehost.ErrStaleBinding
-		}
-		result, err := publication.publicationResult()
-		if err != nil || result.Publication == nil {
-			return errors.Join(framehost.ErrStaleBinding, err)
-		}
-		if _, err := b.config.Host.Publication(publication.execution, result.Publication.OperationID); !errors.Is(err, framehost.ErrUnavailable) {
-			return errors.Join(framehost.ErrStaleBinding, err)
-		}
+func (b *Bridge) bindProofPublication(ctx context.Context, session *realmSession, attempt framehost.Attempt, operationID string) error {
+	// A reconstructed authority has no catalog or publication receipts from the
+	// old epoch. Its observation records evidence only for the original attempt.
+	if attempt.Epoch != b.config.Store.Epoch() {
 		return nil
 	}
-	if executing {
+	result, err := b.publicationForCleanup(ctx, session.realm, operationID)
+	if err != nil {
+		return err
+	}
+	if result.Publication == nil || result.Publication.Object.Export.InstanceID != attempt.ID {
 		return framehost.ErrStaleBinding
 	}
-	// Reconstruction may retain a subordinate proof after its catalog is gone.
-	// Such evidence owns no transition in the current catalog.
+	if _, err := b.config.Host.Publication(attempt.ID, operationID); !errors.Is(err, framehost.ErrUnavailable) {
+		return errors.Join(framehost.ErrStaleBinding, err)
+	}
 	return nil
 }
 
@@ -381,11 +368,6 @@ func (b *Bridge) forgetExecutionLocked(attempt framehost.Attempt, entry *browser
 	for id, use := range b.uses {
 		if use.grant.Execution.ID == attempt.ID {
 			delete(b.uses, id)
-		}
-	}
-	for id, operation := range b.publications {
-		if operation.execution == attempt.ID {
-			delete(b.publications, id)
 		}
 	}
 	if entry != nil {

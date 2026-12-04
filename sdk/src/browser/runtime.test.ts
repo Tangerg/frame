@@ -396,7 +396,7 @@ it("retries the original withdrawal after retiring its publication observation",
   expect(replacement.withdraw).toHaveBeenCalledExactlyOnceWith(
     {
       authority,
-      publicationId: "original-publication",
+      operationId: publication.operationId,
     },
     expect.any(AbortSignal),
   );
@@ -2314,13 +2314,13 @@ describe("approved browser execution", () => {
     await vi.waitFor(() =>
       expect(
         f.runtime.pendingProofs.some(
-          (proof) => proof.publicationId === "published",
+          (proof) => proof.publicationOperationId === publication.operationId,
         ),
       ).toBe(true),
     );
     expect(
       f.runtime.pendingProofs.find(
-        (proof) => proof.publicationId === "published",
+        (proof) => proof.publicationOperationId === publication.operationId,
       )?.instances,
     ).toEqual(["a"]);
     const successor = await f.runtime.publish(
@@ -2875,12 +2875,12 @@ it("retains publication identity and retries the same withdrawal after refusal o
   for (const [request] of calls)
     expect(request).toEqual({
       authority,
-      publicationId: original.publication!.id,
+      operationId: publication.operationId,
     });
   expect(
     f.runtime.pendingProofs.find((proof) => proof.scopeKind === "publication")
-      ?.publicationId,
-  ).toBe(original.publication!.id);
+      ?.publicationOperationId,
+  ).toBe(publication.operationId);
   await f.runtime.close();
 });
 

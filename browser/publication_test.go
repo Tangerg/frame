@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/browser"
 	framehost "github.com/Tangerg/frame/host"
 )
@@ -54,6 +56,10 @@ func TestPublicationRefusalRemainsObservableAfterAdmissionRecovers(t *testing.T)
 	if err := e.host.Admission().Recover(e.ctx, func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
+	withdrawn, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, browser.Withdrawal{Authority: plan.Authority, OperationID: request.OperationID})
+	if err != nil || withdrawn.Decision != browser.Rejected || withdrawn.Problem != first.Problem {
+		t.Fatalf("withdrawal lost the original publication refusal: %+v, %v", withdrawn, err)
+	}
 	observed, err := e.bridge.Publication(e.ctx, e.credentials.Token, request.OperationID)
 	if err != nil || observed.Decision != browser.Rejected {
 		t.Fatalf("healthy observation lost the refusal: %+v %v", observed, err)
@@ -75,17 +81,27 @@ func TestWithdrawalRetriesTheOriginalPublicationAfterCancellation(t *testing.T) 
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	plan := e.start("publisher")
 	request := browser.PublicationRequest{
-		OperationID: "dynamic", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution,
+		OperationID: strings.Repeat("<", frame.MaxNameBytes), Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution,
 		Object: browser.ObjectRef{ObjectID: "dynamic-object", Export: browser.LocalExport{
 			InstanceID: plan.Execution.ID, Name: "dynamic", Contract: e.first.Ref(),
 		}},
 		MetadataJSON: `{"label":"dynamic"}`,
 	}
+	withdrawal := browser.Withdrawal{Authority: plan.Authority, OperationID: request.OperationID}
+	if result, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, withdrawal); err != nil || result.Decision != browser.Unknown {
+		t.Fatalf("withdrawal before publication: %+v, %v", result, err)
+	}
 	published, err := e.bridge.Publish(e.ctx, e.credentials.Token, request)
 	if err != nil || published.Decision != browser.Accepted {
 		t.Fatalf("publish: %+v %v", published, err)
 	}
-	withdrawal := browser.Withdrawal{Authority: plan.Authority, PublicationID: published.Publication.ID}
+	foreign, err := e.bridge.OpenRealm(e.ctx, "foreign", "0123456789abcdef0123456789abcdef")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.bridge.Withdraw(e.ctx, foreign.Token, withdrawal); !errors.Is(err, framehost.ErrFenced) {
+		t.Fatalf("another realm withdrew the publication: %v", err)
+	}
 	cancelled, cancel := context.WithCancel(e.ctx)
 	cancel()
 	if result, err := e.bridge.Withdraw(cancelled, e.credentials.Token, withdrawal); err != nil || result.Decision != browser.Rejected {
@@ -101,5 +117,22 @@ func TestWithdrawalRetriesTheOriginalPublicationAfterCancellation(t *testing.T) 
 	}
 	if _, err := e.host.Publication(plan.Execution.ID, request.OperationID); !errors.Is(err, framehost.ErrUnavailable) {
 		t.Fatalf("acknowledged withdrawal left the publication visible: %v", err)
+	}
+	proof := executionProof(plan)
+	proof.ScopeKind, proof.PublicationOperationID, proof.CloseID = browser.PublicationScope, request.OperationID, "publication-close"
+	for range 2 {
+		if ack, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil || ack.CloseID != proof.CloseID {
+			t.Fatalf("proof for a maximum-length publication operation: %+v, %v", ack, err)
+		}
+	}
+	request.OperationID = "replacement"
+	if next, err := e.bridge.Publish(e.ctx, e.credentials.Token, request); err != nil || next.Decision != browser.Accepted {
+		t.Fatalf("new publication: %+v, %v", next, err)
+	}
+	if _, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, withdrawal); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.host.Publication(plan.Execution.ID, request.OperationID); err != nil {
+		t.Fatalf("old withdrawal removed the replacement: %v", err)
 	}
 }

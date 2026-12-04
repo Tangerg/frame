@@ -341,18 +341,18 @@ func TestRetiredExecutionCannotProveAnotherPublication(t *testing.T) {
 	}
 	foreign := executionProof(old)
 	foreign.ScopeKind = browser.PublicationScope
-	foreign.PublicationID = published.Publication.ID
+	foreign.PublicationOperationID = published.Publication.OperationID
 	foreign.CloseID = "forged-close"
 	if _, err = e.bridge.Prove(e.ctx, e.credentials.Token, foreign); !errors.Is(err, framehost.ErrStaleBinding) {
 		t.Fatalf("foreign publication proof: %v", err)
 	}
-	withdrawn, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, browser.Withdrawal{Authority: live.Authority, PublicationID: published.Publication.ID})
+	withdrawn, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, browser.Withdrawal{Authority: live.Authority, OperationID: published.Publication.OperationID})
 	if err != nil || withdrawn.Decision != browser.Accepted {
 		t.Fatalf("original publication lost: %+v, %v", withdrawn, err)
 	}
 	proof := executionProof(live)
 	proof.ScopeKind = browser.PublicationScope
-	proof.PublicationID = published.Publication.ID
+	proof.PublicationOperationID = published.Publication.OperationID
 	proof.CloseID = "real-close"
 	if _, err = e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil {
 		t.Fatal(err)

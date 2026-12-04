@@ -183,7 +183,8 @@ func (r controlReceipt) published(id string) (operationResult, error) {
 	switch r.Publication.Decision {
 	case Accepted:
 		publication := r.Publication.Publication
-		if publication == nil || publication.OperationID != id || !frame.ValidName(publication.ID) || r.Publication.Problem != "" {
+		if publication == nil || publication.OperationID != id || !frame.ValidName(publication.ID) ||
+			!publication.Object.validIn(publication.Object.Export.InstanceID) || publication.Object.Export.Contract.Kind != framehost.PointKind || r.Publication.Problem != "" {
 			return nil, sqlite.ErrConflict
 		}
 		return publishedObject{publication: *publication}, nil

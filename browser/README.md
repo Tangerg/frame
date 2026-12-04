@@ -212,8 +212,10 @@ that original execution's Uses. Proof acknowledgement waits for durable release;
 replaying exact evidence completes interrupted protection and projection settlement.
 The original Lifetime allocates one `closeId`. The Bridge uses it as the receipt
 key for that execution and echoes it after settlement. Reusing the close to
-settle another scope conflicts with its recorded evidence. A persisted publication proof remains
-authoritative after its local publication index has been removed.
+settle another scope conflicts with its recorded evidence. A publication exit names the original publishing operation. Its receipt identifies
+the owning Realm, execution and catalog membership. The Bridge verifies withdrawal
+against the Host catalog before recording the exit. An exact replay reads the
+recorded evidence.
 The parent proof fences the complete live descendant closure before joining
 admissions and reading durable protection, so a completed child admission cannot
 disappear between those observations or admit another descendant during release.

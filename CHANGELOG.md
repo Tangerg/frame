@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Breaking for browser publication cleanup.** Withdraw with
+  `{authority, operationId}`; a publication exit names
+  `publicationOperationId`. Read the original operation ID from the publication
+  handle. Snapshot candidates still use the Host membership ID. An unknown
+  publication returns an unknown withdrawal decision. Drain active Realms and
+  flush outstanding publication proofs before upgrading both control peers.
+  Previously recorded exit evidence remains readable in the existing database.
+
 - **Breaking for browser event routes.** Pass `{id, use}` to
   `runtime.route(grant, event, listener)`. The `validateRoute` control method
   returns the Host's event contract. Configure `host.Limits.MaxEventRoutes`

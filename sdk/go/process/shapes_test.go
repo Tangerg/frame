@@ -6,11 +6,11 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/Tangerg/frame/process"
+	"github.com/Tangerg/frame/sdk/go/process"
 )
 
 func TestGeneratedWireProfileMatchesOwners(t *testing.T) {
-	data, err := os.ReadFile("../sdk/typescript/src/node/wire-profile.generated.json")
+	data, err := os.ReadFile("../../typescript/src/node/wire-profile.generated.json")
 	if err != nil {
 		t.Fatal(err)
 	}

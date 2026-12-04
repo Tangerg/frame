@@ -84,13 +84,13 @@ def main() -> None:
         environment.update(FRAME_PYTHON_EXECUTABLE=str(python), FRAME_PYTHON_EXAMPLE_DIR=str(example),
                            FRAME_PYTHON_CORPUS=str(corpus))
         run([python, "-m", "unittest", "discover", "-s", tests, "-p", "test_*.py", "-v"], directory, environment)
-        run(["go", "test", "-race", "-tags", "frame_python_interop", "-count=1", "./process", "-run", "^TestPython"], root, environment)
+        run(["go", "test", "-race", "-tags", "frame_python_interop", "-count=1", "./sdk/go/managed", "-run", "^TestPython"], root, environment)
         print("Installed Python wheel, shared profile corpus and real Go Host interoperability passed.", flush=True)
         if args.development:
             run(["node", "--test", "examples/authoring/development/process.test.mjs"], root, environment)
         if args.benchmark:
             run(["go", "test", "-tags", "frame_python_interop", "-run", "^$", "-bench", "^BenchmarkPythonDocumentQuery$",
-                 "-benchmem", "-benchtime=250ms", "-count=7", "./process"], root, environment)
+                 "-benchmem", "-benchtime=250ms", "-count=7", "./sdk/go/managed"], root, environment)
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/process"
+	"github.com/Tangerg/frame/sdk/go/managed"
 	"github.com/Tangerg/frame/value"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
@@ -87,7 +87,7 @@ func TestToolsOnApprovedRunner(t *testing.T) {
 				t.Fatal(err)
 			}
 			p := Tools(ToolConfig{MaxCatalogPages: tc.pages, Result: func(_ framehost.ExportDeclaration, name string) ToolResult { return resultWhen(name == "text") }})
-			checkExecution(t, p, capability, func(t *testing.T, dir string) process.Program {
+			checkExecution(t, p, capability, func(t *testing.T, dir string) managed.Program {
 				executable, err := os.Executable()
 				if err != nil {
 					t.Fatal(err)
@@ -100,7 +100,7 @@ func TestToolsOnApprovedRunner(t *testing.T) {
 				if tc.drift {
 					env = append(env, "FRAME_MCP_SCHEMA_DRIFT=1")
 				}
-				return process.Program{Command: executable, ExecutableDigest: value.Hash(binary), Env: env, Args: []string{"-test.run=^TestStdioPeer$"}, Directory: dir}
+				return managed.Program{Command: executable, ExecutableDigest: value.Hash(binary), Env: env, Args: []string{"-test.run=^TestStdioPeer$"}, Directory: dir}
 			}, tc.want, func(ctx context.Context, svc frame.Service, dir string) { verifyCalls(t, ctx, svc, dir) })
 		})
 	}

@@ -17,8 +17,9 @@ import (
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/internal/localfile"
-	"github.com/Tangerg/frame/process"
 	"github.com/Tangerg/frame/process/runner"
+	"github.com/Tangerg/frame/sdk/go/managed"
+	"github.com/Tangerg/frame/sdk/go/process"
 	"github.com/Tangerg/frame/sqlite"
 	"github.com/Tangerg/frame/value"
 )
@@ -249,7 +250,7 @@ func openProcessDevelopment(p *processTarget) (_ *development, returned error) {
 	if err := host.Register(p.contract); err != nil {
 		return nil, err
 	}
-	driver, err := process.New(process.Config{Runner: client, Store: store, Source: p, CloseTimeout: processCloseTimeout, MaxFrameBytes: process.MaxFrameBytes()})
+	driver, err := managed.New(managed.Config{Runner: client, Store: store, Source: p, CloseTimeout: processCloseTimeout, MaxFrameBytes: process.MaxFrameBytes()})
 	if err != nil {
 		return nil, err
 	}
@@ -327,12 +328,12 @@ func (p *processTarget) current() *scriptCandidate {
 	return p.staged
 }
 
-func (p *processTarget) Program(_ context.Context, binding framehost.UnitBinding) (process.Program, error) {
+func (p *processTarget) Program(_ context.Context, binding framehost.UnitBinding) (managed.Program, error) {
 	current := p.current()
 	if current == nil || binding.Source.Release != current.plugin.Revision() {
-		return process.Program{}, framehost.ErrStaleBinding
+		return managed.Program{}, framehost.ErrStaleBinding
 	}
-	return process.Program{Command: filepath.Join(p.state, scriptLauncherFile), ExecutableDigest: p.launcherDigest, Args: []string{p.interpreter, current.entry}, Directory: p.directory}, nil
+	return managed.Program{Command: filepath.Join(p.state, scriptLauncherFile), ExecutableDigest: p.launcherDigest, Args: []string{p.interpreter, current.entry}, Directory: p.directory}, nil
 }
 
 func (p *processTarget) query(ctx context.Context, host framehost.Host, unit framehost.UnitRef) (*value.JSON, error) {

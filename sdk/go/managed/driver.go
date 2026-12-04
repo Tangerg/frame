@@ -1,6 +1,6 @@
-// Package process binds Frame's approved execution to a durable local runner
+// Package managed binds Frame's approved execution to a durable local runner
 // and a selected stdio protocol. It never selects a provider.
-package process
+package managed
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/process/runner"
+	"github.com/Tangerg/frame/sdk/go/process"
 	"github.com/Tangerg/frame/sqlite"
 	framevalue "github.com/Tangerg/frame/value"
 )
@@ -24,7 +25,7 @@ import (
 type Program struct {
 	runner.CommandSpec
 	CredentialRevision string
-	Metadata           ExportMetadata
+	Metadata           process.ExportMetadata
 	// ReleaseContent transfers an acquired immutable-content lease to the instance.
 	ReleaseContent func() error
 }
@@ -54,7 +55,7 @@ type Config struct {
 	Source        Source
 	CloseTimeout  time.Duration
 	MaxFrameBytes int
-	Protocol      Protocol
+	Protocol      process.Protocol
 }
 
 type Driver struct {
@@ -80,7 +81,7 @@ type execution struct {
 	// cleanedUp records that the original local cleanup returned; only then
 	// may Reconcile accept late exit evidence.
 	cleanedUp bool
-	session   Connection
+	session   process.Connection
 	channel   *attachment
 	launch    *runner.LaunchResult
 	resource  frame.ResourceHandle
@@ -91,11 +92,11 @@ func New(config Config) (*Driver, error) {
 	if config.Runner == nil || !config.Store.Valid() || config.Source == nil || config.CloseTimeout <= 0 {
 		return nil, fmt.Errorf("%w: process driver requires runner, store, source and a close timeout", frame.ErrInvalid)
 	}
-	if err := ValidateFrameLimit(config.MaxFrameBytes); err != nil {
+	if err := process.ValidateFrameLimit(config.MaxFrameBytes); err != nil {
 		return nil, err
 	}
 	if config.Protocol == nil {
-		config.Protocol = localProtocol{}
+		config.Protocol = process.Stdio{}
 	}
 	name := config.Protocol.Profile()
 	if err := name.Validate(); err != nil {
@@ -219,7 +220,7 @@ func (d *Driver) currentRunner(ctx context.Context, epoch uint64) (string, error
 	return identity.ID, nil
 }
 
-func (e *execution) start(ctx context.Context, connection Connection) ([]framehost.ExportValue, error) {
+func (e *execution) start(ctx context.Context, connection process.Connection) ([]framehost.ExportValue, error) {
 	e.mu.Lock()
 	// A zero result is unknown, never permission to release. Keep this original
 	// invocation: an undispatched retry could not negate an earlier acceptance.
@@ -491,4 +492,15 @@ func (d *Driver) releaseAbsentAttempt(ctx context.Context, attempt framehost.Att
 		return err
 	}
 	return d.config.Store.ReleaseAttempt(ctx, exit)
+}
+
+type attachment struct {
+	io.ReadWriteCloser
+	once sync.Once
+	err  error
+}
+
+func (a *attachment) Close() error {
+	a.once.Do(func() { a.err = a.ReadWriteCloser.Close() })
+	return a.err
 }

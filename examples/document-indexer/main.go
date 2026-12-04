@@ -15,8 +15,9 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/process"
 	"github.com/Tangerg/frame/process/runner"
+	"github.com/Tangerg/frame/sdk/go/managed"
+	"github.com/Tangerg/frame/sdk/go/process"
 	"github.com/Tangerg/frame/sqlite"
 	"github.com/Tangerg/frame/value"
 )
@@ -131,13 +132,13 @@ func (d *documents) install(ctx context.Context, h framehost.Host, pluginRevisio
 }
 
 type approvedProgram struct {
-	program  process.Program
+	program  managed.Program
 	revision value.Digest
 }
 
-func (p approvedProgram) Program(_ context.Context, binding framehost.UnitBinding) (process.Program, error) {
+func (p approvedProgram) Program(_ context.Context, binding framehost.UnitBinding) (managed.Program, error) {
 	if binding.Source.Release != p.revision {
-		return process.Program{}, frame.ErrContractMismatch
+		return managed.Program{}, frame.ErrContractMismatch
 	}
 	return p.program, nil
 }
@@ -173,7 +174,7 @@ func approveEntry(entry string) (approvedProgram, error) {
 	if err != nil {
 		return approvedProgram{}, err
 	}
-	program := process.Program{Command: node, ExecutableDigest: value.Hash(bin), Args: []string{"--input-type=module", "--eval", string(plugin)}, Directory: filepath.Dir(entry)}
+	program := managed.Program{Command: node, ExecutableDigest: value.Hash(bin), Args: []string{"--input-type=module", "--eval", string(plugin)}, Directory: filepath.Dir(entry)}
 	return approvedProgram{program, release.Digest()}, nil
 }
 
@@ -220,7 +221,7 @@ func run(ctx context.Context, entry string) (answer string, returned error) {
 	if err != nil {
 		return "", err
 	}
-	driver, err := process.New(process.Config{Runner: client, Store: store, Source: program, CloseTimeout: closeTimeout, MaxFrameBytes: process.MaxFrameBytes()})
+	driver, err := managed.New(managed.Config{Runner: client, Store: store, Source: program, CloseTimeout: closeTimeout, MaxFrameBytes: process.MaxFrameBytes()})
 	if err != nil {
 		return "", err
 	}

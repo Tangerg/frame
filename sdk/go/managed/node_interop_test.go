@@ -1,6 +1,6 @@
 //go:build frame_interop
 
-package process_test
+package managed_test
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/process"
+	"github.com/Tangerg/frame/sdk/go/managed"
 
 	"github.com/Tangerg/frame/sqlite"
 	framevalue "github.com/Tangerg/frame/value"
@@ -102,7 +102,7 @@ func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
 	if err != nil {
 		t.Fatal(err)
 	}
-	driver, err := process.New(process.Config{Runner: client, Store: store, MaxFrameBytes: 1 << 20, CloseTimeout: 5 * time.Second, Source: &source{program: process.Program{Command: node, ExecutableDigest: framevalue.Hash(data), Args: []string{entry}, Directory: filepath.Dir(entry)}}})
+	driver, err := managed.New(managed.Config{Runner: client, Store: store, MaxFrameBytes: 1 << 20, CloseTimeout: 5 * time.Second, Source: &source{program: managed.Program{Command: node, ExecutableDigest: framevalue.Hash(data), Args: []string{entry}, Directory: filepath.Dir(entry)}}})
 	if err != nil {
 		t.Fatal(err)
 	}

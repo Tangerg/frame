@@ -10,20 +10,21 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/process"
 	"github.com/Tangerg/frame/process/runner"
+	"github.com/Tangerg/frame/sdk/go/managed"
+	"github.com/Tangerg/frame/sdk/go/process"
 	"github.com/Tangerg/frame/sqlite"
 	"github.com/Tangerg/frame/value"
 )
 
-type fixtureSource struct{ program process.Program }
+type fixtureSource struct{ program managed.Program }
 
-func (s fixtureSource) Program(context.Context, framehost.UnitBinding) (process.Program, error) {
+func (s fixtureSource) Program(context.Context, framehost.UnitBinding) (managed.Program, error) {
 	return s.program, nil
 }
 
 // Exercise the installed declaration, approved binding, durable launch and final exit proof.
-func checkExecution(t *testing.T, protocol process.Protocol, capability *frame.Capability, source func(*testing.T, string) process.Program, want error, check func(context.Context, frame.Service, string)) {
+func checkExecution(t *testing.T, protocol process.Protocol, capability *frame.Capability, source func(*testing.T, string) managed.Program, want error, check func(context.Context, frame.Service, string)) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
@@ -61,8 +62,8 @@ func checkExecution(t *testing.T, protocol process.Protocol, capability *frame.C
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := process.Config{Runner: client, Store: store, Source: fixtureSource{source(t, dir)}, CloseTimeout: 3 * time.Second, MaxFrameBytes: 1 << 20, Protocol: protocol}
-	driver, err := process.New(cfg)
+	cfg := managed.Config{Runner: client, Store: store, Source: fixtureSource{source(t, dir)}, CloseTimeout: 3 * time.Second, MaxFrameBytes: 1 << 20, Protocol: protocol}
+	driver, err := managed.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +109,7 @@ func checkExecution(t *testing.T, protocol process.Protocol, capability *frame.C
 	if err == nil {
 		other := cfg
 		other.Protocol = nil
-		neutral, err := process.New(other)
+		neutral, err := managed.New(other)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,7 +139,7 @@ func checkExecution(t *testing.T, protocol process.Protocol, capability *frame.C
 	if err != nil || len(records) != 1 || records[0].Attempt.Profile != protocol.Profile() || !records[0].ExitProven() || records[0].Proof == nil {
 		t.Fatalf("original attempt: %+v %v", records, err)
 	}
-	exit, err := client.Inspect(ctx, process.RunnerAttempt(records[0].Attempt))
+	exit, err := client.Inspect(ctx, managed.RunnerAttempt(records[0].Attempt))
 	if err != nil || exit.State != runner.Exited || exit.ProofID != records[0].Proof.ExitID {
 		t.Fatalf("actual process exit: %+v %v", exit, err)
 	}

@@ -12,7 +12,7 @@ import (
 	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/browser"
 	"github.com/Tangerg/frame/internal/localfile"
-	"github.com/Tangerg/frame/process"
+	"github.com/Tangerg/frame/sdk/go/process"
 	"github.com/Tangerg/frame/value"
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/semver"

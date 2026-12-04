@@ -16,7 +16,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 
 | Source graph | Nodes | Direct internal edges |
 | --- | ---: | ---: |
-| Go | 35 | 130 |
+| Go | 36 | 136 |
 | JavaScript and TypeScript | 120 | 331 |
 | Python | 23 | 42 |
 
@@ -30,31 +30,32 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [call](../call) | `.` |
 | [cmd/frame](../cmd/frame) | `.`, `contractgen`, `distribution`, `examples/authoring/native`, `internal/localfile`, `value` |
 | [cmd/frame-runner](../cmd/frame-runner) | `process/runner` |
-| [cmd/framedev](../cmd/framedev) | `.`, `browser`, `browser/author`, `host`, `internal/boundedio`, `internal/localfile`, `process`, `process/runner`, `retirement`, `sqlite`, `value` |
+| [cmd/framedev](../cmd/framedev) | `.`, `browser`, `browser/author`, `host`, `internal/boundedio`, `internal/localfile`, `process/runner`, `retirement`, `sdk/go/managed`, `sdk/go/process`, `sqlite`, `value` |
 | [contractgen](../contractgen) | `.`, `internal/boundedio`, `internal/localfile`, `internal/tsliteral`, `value` |
 | [distribution](../distribution) | `.`, `host`, `internal/boundedio`, `internal/localfile`, `value` |
 | [examples/authoring/browser](../examples/authoring/browser) | — |
 | [examples/authoring/image](../examples/authoring/image) | `browser`, `browser/author`, `host` |
 | [examples/authoring/importpolicy](../examples/authoring/importpolicy) | `.`, `examples/buildcheck`, `host`, `value` |
 | [examples/authoring/native](../examples/authoring/native) | `.`, `examples/document`, `host`, `value` |
-| [examples/authoring/remote](../examples/authoring/remote) | `.`, `host`, `process`, `process/remote`, `value` |
+| [examples/authoring/remote](../examples/authoring/remote) | `.`, `host`, `process/remote`, `sdk/go/process`, `value` |
 | [examples/buildcheck](../examples/buildcheck) | `.`, `host`, `value` |
 | [examples/cmd/authorhost](../examples/cmd/authorhost) | `.`, `browser`, `browser/author`, `examples/authoring/browser`, `examples/document`, `host`, `sqlite` |
 | [examples/cmd/buildcheck](../examples/cmd/buildcheck) | `examples/buildcheck` |
 | [examples/cmd/document](../examples/cmd/document) | `.`, `browser`, `examples/document` |
 | [examples/cmd/remote-inspector](../examples/cmd/remote-inspector) | `examples/authoring/remote`, `process/remote`, `value` |
 | [examples/document](../examples/document) | `.`, `browser`, `distribution`, `host`, `retirement`, `sqlite`, `value` |
-| [examples/document-indexer](../examples/document-indexer) | `.`, `host`, `process`, `process/runner`, `sqlite`, `value` |
+| [examples/document-indexer](../examples/document-indexer) | `.`, `host`, `process/runner`, `sdk/go/managed`, `sdk/go/process`, `sqlite`, `value` |
 | [host](../host) | `.`, `value` |
 | [internal/boundedio](../internal/boundedio) | `.` |
 | [internal/localfile](../internal/localfile) | `internal/boundedio` |
 | [internal/tsliteral](../internal/tsliteral) | — |
-| [process](../process) | `.`, `distribution`, `host`, `process/runner`, `sqlite`, `value` |
-| [process/mcp](../process/mcp) | `.`, `distribution`, `host`, `process`, `value` |
-| [process/remote](../process/remote) | `.`, `distribution`, `host`, `process`, `value` |
+| [process/mcp](../process/mcp) | `.`, `distribution`, `host`, `sdk/go/process`, `value` |
+| [process/remote](../process/remote) | `.`, `distribution`, `host`, `sdk/go/process`, `value` |
 | [process/runner](../process/runner) | `.`, `internal/boundedio`, `internal/localfile`, `value` |
 | [retirement](../retirement) | `.`, `host`, `sqlite`, `value` |
-| [scripts](../scripts) | `.`, `browser`, `internal/localfile`, `process`, `value` |
+| [scripts](../scripts) | `.`, `browser`, `internal/localfile`, `sdk/go/process`, `value` |
+| [sdk/go/managed](../sdk/go/managed) | `.`, `distribution`, `host`, `process/runner`, `sdk/go/process`, `sqlite`, `value` |
+| [sdk/go/process](../sdk/go/process) | `.`, `host`, `value` |
 | [sqlite](../sqlite) | `.`, `host`, `internal/localfile`, `value` |
 | [sqlite/migrations/attemptroot](../sqlite/migrations/attemptroot) | `host`, `value` |
 | [value](../value) | — |
@@ -100,12 +101,12 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [examples/document/web/task-fixture.mjs](../examples/document/web/task-fixture.mjs) | — |
 | [examples/document/web/vite.config.ts](../examples/document/web/vite.config.ts) | — |
 | [examples/document/web/workflow.test.mjs](../examples/document/web/workflow.test.mjs) | `./task-fixture.mjs` |
-| [process/testdata/duplex.mjs](../process/testdata/duplex.mjs) | `../../sdk/typescript/src/node/index.ts` |
 | [scripts/check-pack.mjs](../scripts/check-pack.mjs) | — |
 | [scripts/check-pack.test.mjs](../scripts/check-pack.test.mjs) | — |
 | [scripts/source-imports.mjs](../scripts/source-imports.mjs) | — |
 | [scripts/testdata/full.mts](../scripts/testdata/full.mts) | `../../sdk/typescript/src/json.ts`, `../../sdk/typescript/src/node/index.ts`, `../../sdk/typescript/src/react/index.ts` |
 | [scripts/testdata/minimal.mts](../scripts/testdata/minimal.mts) | `../../sdk/typescript/src/browser/author/index.ts`, `../../sdk/typescript/src/browser/index.ts`, `../../sdk/typescript/src/index.ts`, `../../sdk/typescript/src/json.ts`, `../../sdk/typescript/src/lifetime.ts`, `../../sdk/typescript/src/protocol.generated.ts` |
+| [sdk/go/managed/testdata/duplex.mjs](../sdk/go/managed/testdata/duplex.mjs) | `../../../typescript/src/node/index.ts` |
 | [sdk/typescript/src/acquisition.test.ts](../sdk/typescript/src/acquisition.test.ts) | `./errors.ts`, `./lifetime.ts` |
 | [sdk/typescript/src/browser/author/failures.test.ts](../sdk/typescript/src/browser/author/failures.test.ts) | `./failures.ts` |
 | [sdk/typescript/src/browser/author/failures.ts](../sdk/typescript/src/browser/author/failures.ts) | — |

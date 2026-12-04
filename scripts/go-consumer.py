@@ -108,7 +108,18 @@ def main() -> None:
         origin = "public proxy" if args.public else f"committed candidate {commit[:12]}"
         if args.managed_go:
             install_fixture(root, commit, consumer, "managed_go_test.go")
-            fixture_env = dict(env, FRAME_INSTALLED_RUNNER=str(commands["frame-runner"]))
+            worker_source = "managed_worker_test.go"
+            install_fixture(root, commit, consumer, worker_source)
+            worker = binaries / ("editor-worker" + suffix)
+            dependencies = subprocess.check_output(
+                ["go", "list", "-mod=mod", "-test", "-deps", worker_source], cwd=consumer, env=env, text=True,
+            ).splitlines()
+            if "modernc.org/sqlite" in dependencies or module + "/process/runner" in dependencies:
+                raise RuntimeError("the standalone plugin SDK pulled in host execution or storage")
+            subprocess.run(["go", "test", "-mod=mod", "-c", "-o", str(worker), worker_source],
+                           cwd=consumer, env=env, check=True)
+            fixture_env = dict(env, FRAME_INSTALLED_RUNNER=str(commands["frame-runner"]),
+                               FRAME_INSTALLED_GO_WORKER=str(worker))
             subprocess.run(["go", "test", "-mod=mod", "-count=1", "-v", "-run", "^TestInstalledManagedGo$", "."],
                            cwd=consumer, env=fixture_env, check=True)
             print(f"Verified {module}@{version} from {origin} with installed managed Go execution and original recovery.")

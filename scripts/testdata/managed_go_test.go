@@ -14,8 +14,8 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/process"
 	"github.com/Tangerg/frame/process/runner"
+	"github.com/Tangerg/frame/sdk/go/managed"
 	"github.com/Tangerg/frame/sqlite"
 	"github.com/Tangerg/frame/value"
 )
@@ -23,12 +23,6 @@ import (
 const (
 	installedRunnerVariable = "FRAME_INSTALLED_RUNNER"
 	originalHostVariable    = "FRAME_INSTALLED_GO_ORIGINAL_HOST"
-	workerStartedVariable   = "FRAME_INSTALLED_GO_WORKER_STARTED"
-	managedMethod           = "editor.read"
-	managedInstallation     = "editor"
-	managedUnit             = "reader"
-	managedExport           = "read"
-	waitForCancellation     = "wait for cancellation"
 )
 
 func TestInstalledManagedGo(t *testing.T) {
@@ -72,7 +66,7 @@ func TestInstalledManagedGo(t *testing.T) {
 		t.Fatalf("missing original exit handoff: %+v, %v", pending, err)
 	}
 	saved := pending[0]
-	observed, err := reopened.Inspect(ctx, process.RunnerAttempt(saved.Attempt))
+	observed, err := reopened.Inspect(ctx, managed.RunnerAttempt(saved.Attempt))
 	if err != nil || observed.State != runner.Exited || observed.RunnerID != original.ID || observed.ProofID != saved.Proof.ExitID {
 		t.Fatalf("reopened runner lost the original actual exit: %+v, %v", observed, err)
 	}
@@ -156,18 +150,18 @@ func startInstalledRunner(t *testing.T, ctx context.Context, binary, directory s
 type managedHost struct {
 	host   framehost.Host
 	store  sqlite.Store
-	driver *process.Driver
+	driver *managed.Driver
 	plugin *framehost.Plugin
 	source framehost.ExportRef
 }
 
-type approvedProgram process.Program
+type approvedProgram managed.Program
 
-func (program approvedProgram) Program(context.Context, framehost.UnitBinding) (process.Program, error) {
-	return process.Program(program), nil
+func (program approvedProgram) Program(context.Context, framehost.UnitBinding) (managed.Program, error) {
+	return managed.Program(program), nil
 }
 
-func openManagedHost(t *testing.T, ctx context.Context, directory string, authority process.Runner) managedHost {
+func openManagedHost(t *testing.T, ctx context.Context, directory string, authority managed.Runner) managedHost {
 	t.Helper()
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(directory, "host.sqlite"), Admission: framehost.NewAdmission()})
 	if err != nil {
@@ -178,7 +172,7 @@ func openManagedHost(t *testing.T, ctx context.Context, directory string, author
 			t.Error(err)
 		}
 	})
-	executable := testExecutable(t)
+	executable := os.Getenv("FRAME_INSTALLED_GO_WORKER")
 	data, err := os.ReadFile(executable)
 	if err != nil {
 		t.Fatal(err)
@@ -189,7 +183,7 @@ func openManagedHost(t *testing.T, ctx context.Context, directory string, author
 	}
 	program := approvedProgram{Command: executable, ExecutableDigest: value.Hash(data), Directory: directory, Env: environment,
 		Args: []string{"-test.run=^TestInstalledManagedGoWorker$"}}
-	driver, err := process.New(process.Config{Runner: authority, Store: store, Source: program, CloseTimeout: 5 * time.Second, MaxFrameBytes: 64 << 10})
+	driver, err := managed.New(managed.Config{Runner: authority, Store: store, Source: program, CloseTimeout: 5 * time.Second, MaxFrameBytes: 64 << 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +271,7 @@ func exerciseOriginalHost(t *testing.T, ctx context.Context, directory string) {
 		t.Fatalf("query cancellation advanced execution exit: %+v, %v", attempts, err)
 	}
 	attempt := attempts[0].Attempt
-	if busy, err := client.Inspect(ctx, process.RunnerAttempt(attempt)); err != nil || busy.State != runner.Running {
+	if busy, err := client.Inspect(ctx, managed.RunnerAttempt(attempt)); err != nil || busy.State != runner.Running {
 		t.Fatalf("query cancellation hid the live child: %+v, %v", busy, err)
 	}
 	if err := app.host.Disable(ctx, managedInstallation); err != nil {
@@ -342,49 +336,4 @@ func testExecutable(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return path
-}
-
-func managedCapability(t *testing.T) *frame.Capability {
-	t.Helper()
-	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: managedMethod, Kind: frame.Query, Target: managedInstallation, Description: "Read exact editor text."})
-	if err != nil {
-		t.Fatal(err)
-	}
-	capability, err := frame.NewCapability(managedMethod, method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return capability
-}
-
-func TestInstalledManagedGoWorker(t *testing.T) {
-	started := os.Getenv(workerStartedVariable)
-	if started == "" {
-		return
-	}
-	waiting, err := value.EncodeJSON(waitForCancellation)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = process.ServeStdio(context.Background(), process.Unit{
-		ID: managedUnit, Exports: map[string]*frame.Capability{managedExport: managedCapability(t)},
-		Prepare: func(context.Context, process.Setup) (process.Prepared, error) {
-			read := frame.Handler(func(ctx context.Context, invocation frame.Invocation) (value.JSON, error) {
-				if invocation.Input() != waiting {
-					return invocation.Input(), nil
-				}
-				if err := os.WriteFile(started, nil, 0600); err != nil {
-					return value.JSON{}, err
-				}
-				<-ctx.Done()
-				return value.JSON{}, frame.ContextError(ctx)
-			})
-			return process.Prepared{Exports: map[string]frame.Service{managedExport: read}}, nil
-		},
-	})
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	os.Exit(0)
 }

@@ -96,7 +96,8 @@ over local stdio on POSIX. [TypeScript SDK guide](https://github.com/Tangerg/fra
 | JSON/schema admission, Go codec models and SHA-256 identities | `value/` |
 | Pure calling-owner identity, provenance, concrete targets and refusal values | `call/`; contains no execution, authorization or receipt ownership |
 | Published contract projections for Go and TypeScript | `contractgen/` |
-| Managed local execution | `process/` for admission of an attached session, `process/runner/` for child ownership, `process/mcp/` for optional MCP interoperability |
+| Go process SDK | [Portable units and duplex sessions](sdk/go/process/WIRE.md), imported as `github.com/Tangerg/frame/sdk/go/process` |
+| Managed local execution | `sdk/go/managed/` for supervised process execution, `process/runner/` for child ownership, `process/mcp/` for optional MCP interoperability |
 | Browser execution and its control messages | `browser/` for the Go bridge and DTOs, `sdk/typescript/src/browser/` for the browser runtime |
 | Artifact distribution and durable evidence | `distribution/` and `sqlite/` |
 | TypeScript consumption | `sdk/typescript/`, published as `@frame/sdk` with subpath imports |

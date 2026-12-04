@@ -10,7 +10,7 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/process"
+	"github.com/Tangerg/frame/sdk/go/process"
 	"github.com/Tangerg/frame/value"
 )
 

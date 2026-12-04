@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Go process plugins import `github.com/Tangerg/frame/sdk/go/process` for
+  `Unit` and `ServeStdio`. Hosts use `github.com/Tangerg/frame/sdk/go/managed`
+  for supervised execution. The standalone plugin builds without the Runner or SQLite.
+  The reflected message schema has a new identity. Drain existing sessions
+  and upgrade the Go Host and its Go, Node and Python process peers together.
+
 - **Breaking for Go remote transport users.** Import
   `github.com/Tangerg/frame/process/remote` to configure the TLS driver or server.
 

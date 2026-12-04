@@ -1,6 +1,6 @@
 //go:build frame_python_interop
 
-package process_test
+package managed_test
 
 import (
 	"context"
@@ -17,7 +17,7 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/process"
+	"github.com/Tangerg/frame/sdk/go/process"
 	framevalue "github.com/Tangerg/frame/value"
 )
 

@@ -1,3 +1,4 @@
+// Package process serves portable Go units and binds approved Frame sessions to duplex channels.
 package process
 
 import (

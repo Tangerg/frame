@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/frame/process"
+	"github.com/Tangerg/frame/sdk/go/process"
 	"github.com/Tangerg/frame/value"
 )
 

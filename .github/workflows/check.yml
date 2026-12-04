@@ -117,7 +117,7 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: |
-          go test -count=1 -timeout=3m -v ./process -run '^(TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt|TestDisableDuringRealProcessSetupCannotPublishOrActivate|TestRecoverOriginalExitHandoffAcrossHostRestart)$'
+          go test -count=1 -timeout=3m -v ./sdk/go/managed -run '^(TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt|TestDisableDuringRealProcessSetupCannotPublishOrActivate|TestRecoverOriginalExitHandoffAcrossHostRestart)$'
       - name: Verify installed Windows Runner with an independent Go Host
         if: ${{ !cancelled() }}
         run: python scripts/go-consumer.py --managed-go

@@ -2,7 +2,7 @@
 
 `remote.Driver` connects each configured exact installed `host.UnitRef` to its
 own TCP endpoint using TLS 1.3 and mutual certificate authentication. It uses Frame's
-existing bounded [process conversation](../WIRE.md), including exact
+existing bounded [process conversation](../../sdk/go/process/WIRE.md), including exact
 capability identities, ordered import grants, reverse calls, streaming and
 original command identities. It does not discover providers or launch a remote
 program.

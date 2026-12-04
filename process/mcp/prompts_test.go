@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame"
-	"github.com/Tangerg/frame/process"
+	"github.com/Tangerg/frame/sdk/go/managed"
 	"github.com/Tangerg/frame/value"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
@@ -60,7 +60,7 @@ func TestPromptPeer(t *testing.T) {
 }
 
 func TestApprovedPromptOnManagedStdio(t *testing.T) {
-	checkExecution(t, Prompts(), promptCapability(t), func(t *testing.T, dir string) process.Program {
+	checkExecution(t, Prompts(), promptCapability(t), func(t *testing.T, dir string) managed.Program {
 		executable, err := os.Executable()
 		if err != nil {
 			t.Fatal(err)
@@ -69,7 +69,7 @@ func TestApprovedPromptOnManagedStdio(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return process.Program{Command: executable, ExecutableDigest: value.Hash(program), Directory: dir,
+		return managed.Program{Command: executable, ExecutableDigest: value.Hash(program), Directory: dir,
 			Args: []string{"-test.run=^TestPromptPeer$"}, Env: append(os.Environ(), promptFixture+"=1")}
 	}, nil, func(ctx context.Context, svc frame.Service, _ string) { verifyPrompt(t, ctx, svc) })
 }

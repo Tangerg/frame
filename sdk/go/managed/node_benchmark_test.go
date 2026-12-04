@@ -1,6 +1,6 @@
 //go:build frame_interop
 
-package process_test
+package managed_test
 
 import (
 	"context"

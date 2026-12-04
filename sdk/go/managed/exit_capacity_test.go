@@ -1,4 +1,4 @@
-package process_test
+package managed_test
 
 import (
 	"bytes"
@@ -15,8 +15,8 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/process"
 	"github.com/Tangerg/frame/process/runner"
+	"github.com/Tangerg/frame/sdk/go/managed"
 	"github.com/Tangerg/frame/sqlite"
 	"github.com/Tangerg/frame/value"
 )
@@ -98,8 +98,8 @@ func (*exitCapacityRunner) ProveAbsent(context.Context, runner.AttemptRef) (runn
 
 type emptyProcessProgram struct{}
 
-func (emptyProcessProgram) Program(context.Context, framehost.UnitBinding) (process.Program, error) {
-	return process.Program{Command: "/approved/executable", ExecutableDigest: value.Hash(nil)}, nil
+func (emptyProcessProgram) Program(context.Context, framehost.UnitBinding) (managed.Program, error) {
+	return managed.Program{Command: "/approved/executable", ExecutableDigest: value.Hash(nil)}, nil
 }
 
 func exitCapacityHost(t *testing.T, requestBytes int, authority *exitCapacityRunner) (framehost.Host, sqlite.Store, framehost.UnitRef) {
@@ -114,7 +114,7 @@ func exitCapacityHost(t *testing.T, requestBytes int, authority *exitCapacityRun
 			t.Error(err)
 		}
 	})
-	driver, err := process.New(process.Config{Runner: authority, Store: store, Source: emptyProcessProgram{}, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: cleanupProtocol{connection: &cleanupConnection{}}})
+	driver, err := managed.New(managed.Config{Runner: authority, Store: store, Source: emptyProcessProgram{}, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: cleanupProtocol{connection: &cleanupConnection{}}})
 	if err != nil {
 		t.Fatal(err)
 	}

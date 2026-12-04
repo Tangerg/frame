@@ -1,4 +1,4 @@
-package process_test
+package managed_test
 
 import (
 	"context"
@@ -14,8 +14,9 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/process"
 	"github.com/Tangerg/frame/process/runner"
+	"github.com/Tangerg/frame/sdk/go/managed"
+	"github.com/Tangerg/frame/sdk/go/process"
 	"github.com/Tangerg/frame/sqlite"
 	"github.com/Tangerg/frame/value"
 )
@@ -81,7 +82,7 @@ func TestLocalProcessHelper(t *testing.T) {
 }
 
 type source struct {
-	program      process.Program
+	program      managed.Program
 	programCalls atomic.Int32
 }
 
@@ -92,7 +93,7 @@ func programEnvironment() []string {
 	return nil
 }
 
-func (s *source) Program(context.Context, framehost.UnitBinding) (process.Program, error) {
+func (s *source) Program(context.Context, framehost.UnitBinding) (managed.Program, error) {
 	s.programCalls.Add(1)
 	return s.program, nil
 }
@@ -101,7 +102,7 @@ type environment struct {
 	ctx       context.Context
 	store     sqlite.Store
 	runner    *runner.Client
-	driver    *process.Driver
+	driver    *managed.Driver
 	host      framehost.Host
 	source    *source
 	ref       framehost.ExportRef
@@ -210,11 +211,11 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol process.Protocol
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := &source{program: process.Program{Command: executable, ExecutableDigest: value.Hash(data), Args: []string{"-test.run=^TestLocalProcessHelper$"}, Env: append(programEnvironment(), "FRAME_PROCESS_HELPER="+directory), Directory: directory}}
+	source := &source{program: managed.Program{Command: executable, ExecutableDigest: value.Hash(data), Args: []string{"-test.run=^TestLocalProcessHelper$"}, Env: append(programEnvironment(), "FRAME_PROCESS_HELPER="+directory), Directory: directory}}
 	if wait {
 		source.program.Env = append(source.program.Env, "FRAME_PROCESS_WAIT=1")
 	}
-	driver, err := process.New(process.Config{Runner: client, Store: store, Source: source, CloseTimeout: 3 * time.Second, MaxFrameBytes: 1 << 20, Protocol: protocol})
+	driver, err := managed.New(managed.Config{Runner: client, Store: store, Source: source, CloseTimeout: 3 * time.Second, MaxFrameBytes: 1 << 20, Protocol: protocol})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +303,7 @@ func TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt(t *testing.
 	if err != nil || len(attempts) != 1 || !attempts[0].ExitProven() || attempts[0].Proof == nil {
 		t.Fatalf("original attempt release: %+v %v", attempts, err)
 	}
-	observed, err := e.runner.Inspect(e.ctx, process.RunnerAttempt(attempts[0].Attempt))
+	observed, err := e.runner.Inspect(e.ctx, managed.RunnerAttempt(attempts[0].Attempt))
 	if err != nil || observed.State != runner.Exited || observed.ProofID != attempts[0].Proof.ExitID {
 		t.Fatalf("actual runner exit: %+v %v", observed, err)
 	}

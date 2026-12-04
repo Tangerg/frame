@@ -46,7 +46,7 @@ npm after changing a manifest.
 
 Run `make hooks` to enable local whitespace and conventional commit checks. Go formatting, vet, races, known vulnerabilities and npm lint, formatting, types, tests and packed-package consumption are checked independently in CI. `make security` runs the vulnerability gate separately with the selected Go toolchain.
 
-`scripts/check-browser-workflows.sh` builds the Go hosts and runs the browser author and document workflows against real local servers. Set `FRAME_CHROME_EXECUTABLE` to a Chromium executable to include real browser crash and reconnect scenarios and the controlled development loop in Chromium. `go test -tags frame_interop -count=1 ./process` runs the two-way streaming and cancellation exercise after the SDK has been built.
+`scripts/check-browser-workflows.sh` builds the Go hosts and runs the browser author and document workflows against real local servers. Set `FRAME_CHROME_EXECUTABLE` to a Chromium executable to include real browser crash and reconnect scenarios and the controlled development loop in Chromium. `go test -tags frame_interop -count=1 ./sdk/go/managed` runs the two-way streaming and cancellation exercise after the SDK has been built.
 
 For a committed tree, `python3 scripts/go-consumer.py` creates a temporary Go
 module proxy for an independent consumer. Its fixture exercises public APIs

@@ -1,4 +1,4 @@
-package process_test
+package managed_test
 
 import (
 	"context"

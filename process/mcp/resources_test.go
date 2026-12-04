@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame"
-	"github.com/Tangerg/frame/process"
+	"github.com/Tangerg/frame/sdk/go/managed"
 	"github.com/Tangerg/frame/value"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
@@ -52,7 +52,7 @@ func TestTextResourceUsesExactApprovedTargetOnManagedStdio(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkExecution(t, TextResources(), capability, func(t *testing.T, dir string) process.Program {
+	checkExecution(t, TextResources(), capability, func(t *testing.T, dir string) managed.Program {
 		executable, err := os.Executable()
 		if err != nil {
 			t.Fatal(err)
@@ -61,7 +61,7 @@ func TestTextResourceUsesExactApprovedTargetOnManagedStdio(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return process.Program{Command: executable, ExecutableDigest: value.Hash(program), Directory: dir,
+		return managed.Program{Command: executable, ExecutableDigest: value.Hash(program), Directory: dir,
 			Args: []string{"-test.run=^TestTextResourcePeer$"}, Env: append(os.Environ(), resourceFixture+"=1")}
 	}, nil, func(ctx context.Context, svc frame.Service, _ string) {
 		call := func(member string, raw string) (value.JSON, error) {

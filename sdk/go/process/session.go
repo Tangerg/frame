@@ -89,9 +89,10 @@ func (s *hostSession) dispatch(ctx context.Context, method string, raw jsontext.
 	return dispatchCall(work.Context(), s.peer, s.grants, raw)
 }
 
-type localProtocol struct{}
+// Stdio negotiates the Frame protocol on an attached child channel.
+type Stdio struct{}
 
-func (localProtocol) Profile() framehost.Profile { return framehost.LocalProcess }
+func (Stdio) Profile() framehost.Profile { return framehost.LocalProcess }
 
 type wireConnection struct {
 	setup      framehost.Setup
@@ -102,7 +103,7 @@ type wireConnection struct {
 	negotiated bool
 }
 
-func (localProtocol) Prepare(setup framehost.Setup, metadata ExportMetadata, maxFrameBytes int) (Connection, error) {
+func (Stdio) Prepare(setup framehost.Setup, metadata ExportMetadata, maxFrameBytes int) (Connection, error) {
 	return prepareConnection(setup, metadata, maxFrameBytes)
 }
 

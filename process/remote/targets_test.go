@@ -13,8 +13,8 @@ import (
 	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/distribution"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/process"
 	"github.com/Tangerg/frame/process/remote"
+	"github.com/Tangerg/frame/sdk/go/process"
 	"github.com/Tangerg/frame/value"
 )
 

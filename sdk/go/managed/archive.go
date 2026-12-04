@@ -1,4 +1,4 @@
-package process
+package managed
 
 import (
 	"github.com/Tangerg/frame/distribution"

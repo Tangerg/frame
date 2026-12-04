@@ -1,0 +1,66 @@
+package editor
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"testing"
+
+	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/sdk/go/process"
+	"github.com/Tangerg/frame/value"
+)
+
+const (
+	workerStartedVariable = "FRAME_INSTALLED_GO_WORKER_STARTED"
+	managedMethod         = "editor.read"
+	managedInstallation   = "editor"
+	managedUnit           = "reader"
+	managedExport         = "read"
+	waitForCancellation   = "wait for cancellation"
+)
+
+func managedCapability(t *testing.T) *frame.Capability {
+	t.Helper()
+	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: managedMethod, Kind: frame.Query, Target: managedInstallation, Description: "Read exact editor text."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	capability, err := frame.NewCapability(managedMethod, method.Descriptor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return capability
+}
+
+func TestInstalledManagedGoWorker(t *testing.T) {
+	started := os.Getenv(workerStartedVariable)
+	if started == "" {
+		return
+	}
+	waiting, err := value.EncodeJSON(waitForCancellation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = process.ServeStdio(context.Background(), process.Unit{
+		ID: managedUnit, Exports: map[string]*frame.Capability{managedExport: managedCapability(t)},
+		Prepare: func(context.Context, process.Setup) (process.Prepared, error) {
+			read := frame.Handler(func(ctx context.Context, invocation frame.Invocation) (value.JSON, error) {
+				if invocation.Input() != waiting {
+					return invocation.Input(), nil
+				}
+				if err := os.WriteFile(started, nil, 0600); err != nil {
+					return value.JSON{}, err
+				}
+				<-ctx.Done()
+				return value.JSON{}, frame.ContextError(ctx)
+			})
+			return process.Prepared{Exports: map[string]frame.Service{managedExport: read}}, nil
+		},
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Exit(0)
+}

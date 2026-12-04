@@ -1,4 +1,4 @@
-package process_test
+package managed_test
 
 import (
 	"context"
@@ -13,8 +13,8 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/process"
 	"github.com/Tangerg/frame/process/runner"
+	"github.com/Tangerg/frame/sdk/go/managed"
 	"github.com/Tangerg/frame/sqlite"
 	"github.com/Tangerg/frame/value"
 )
@@ -34,7 +34,7 @@ type capacityProtocol struct{ cleanupProtocol }
 
 func (capacityProtocol) Profile() framehost.Profile { return capacityProfile }
 
-type capacityPreparation struct{ driver *process.Driver }
+type capacityPreparation struct{ driver *managed.Driver }
 
 func (capacityPreparation) Profile() framehost.Profile { return capacityProfile }
 
@@ -58,7 +58,7 @@ func (p capacityPreparation) Prepare(ctx context.Context, setup framehost.Setup)
 
 func TestPreparationReservesExitBeforeDurableCreation(t *testing.T) {
 	e := newSettlementEnvironment(t)
-	driver, err := process.New(process.Config{Runner: e.runner, Store: e.store, Source: e.source, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: capacityProtocol{cleanupProtocol{connection: &cleanupConnection{}}}})
+	driver, err := managed.New(managed.Config{Runner: e.runner, Store: e.store, Source: e.source, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: capacityProtocol{cleanupProtocol{connection: &cleanupConnection{}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ type settlementEnvironment struct {
 	owner           frame.Lifetime
 	host            framehost.Host
 	store           sqlite.Store
-	driver          *process.Driver
+	driver          *managed.Driver
 	runner          *settlementRunner
 	source          *source
 	unit            framehost.UnitRef
@@ -158,11 +158,11 @@ func newSettlementEnvironment(t *testing.T) *settlementEnvironment {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.source = &source{program: process.Program{
+	e.source = &source{program: managed.Program{
 		Command: executable, ExecutableDigest: value.Hash(data), Args: []string{"-test.run=^TestLocalProcessHelper$"},
 		ReleaseContent: func() error { e.contentReleased.Add(1); return nil },
 	}}
-	e.driver, err = process.New(process.Config{Runner: e.runner, Store: e.store, Source: e.source, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: cleanupProtocol{connection: &cleanupConnection{}}})
+	e.driver, err = managed.New(managed.Config{Runner: e.runner, Store: e.store, Source: e.source, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: cleanupProtocol{connection: &cleanupConnection{}}})
 	if err != nil {
 		t.Fatal(err)
 	}

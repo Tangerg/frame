@@ -1,4 +1,4 @@
-package process_test
+package managed_test
 
 import (
 	"context"
@@ -11,17 +11,17 @@ import (
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/process"
+	"github.com/Tangerg/frame/sdk/go/managed"
 	"github.com/Tangerg/frame/sqlite"
 )
 
-type contentSource func(context.Context, framehost.UnitBinding) (process.Program, error)
+type contentSource func(context.Context, framehost.UnitBinding) (managed.Program, error)
 
-func (s contentSource) Program(ctx context.Context, binding framehost.UnitBinding) (process.Program, error) {
+func (s contentSource) Program(ctx context.Context, binding framehost.UnitBinding) (managed.Program, error) {
 	return s(ctx, binding)
 }
 
-type saturatedProcessDriver struct{ process *process.Driver }
+type saturatedProcessDriver struct{ process *managed.Driver }
 
 func (d saturatedProcessDriver) Profile() framehost.Profile { return d.process.Profile() }
 
@@ -46,7 +46,7 @@ func contentHost(t *testing.T, source contentSource, saturated bool) (framehost.
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	processDriver, err := process.New(process.Config{
+	processDriver, err := managed.New(managed.Config{
 		Runner: &exitCapacityRunner{}, Store: store, Source: source,
 		CloseTimeout: time.Second, MaxFrameBytes: 4096,
 	})
@@ -77,9 +77,9 @@ func contentHost(t *testing.T, source contentSource, saturated bool) (framehost.
 
 func TestContentCapacityIsReservedBeforeSourceAcquisition(t *testing.T) {
 	var acquisitions atomic.Int32
-	host, unit := contentHost(t, func(context.Context, framehost.UnitBinding) (process.Program, error) {
+	host, unit := contentHost(t, func(context.Context, framehost.UnitBinding) (managed.Program, error) {
 		acquisitions.Add(1)
-		return process.Program{}, errors.New("source must not run without ownership capacity")
+		return managed.Program{}, errors.New("source must not run without ownership capacity")
 	}, true)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -100,8 +100,8 @@ func TestSourceFailureRetainsItsReturnedContentLease(t *testing.T) {
 	resolutionFailure := errors.New("program resolution failed after content acquisition")
 	releaseFailure := errors.New("content lease release temporarily failed")
 	var releases atomic.Int32
-	host, unit := contentHost(t, func(context.Context, framehost.UnitBinding) (process.Program, error) {
-		return process.Program{ReleaseContent: func() error {
+	host, unit := contentHost(t, func(context.Context, framehost.UnitBinding) (managed.Program, error) {
+		return managed.Program{ReleaseContent: func() error {
 			releases.Add(1)
 			return releaseFailure
 		}}, resolutionFailure
@@ -123,8 +123,8 @@ func TestSourceFailureRetainsItsReturnedContentLease(t *testing.T) {
 func TestSourceFailureReleasesReturnedContentExactlyOnce(t *testing.T) {
 	failure := errors.New("program resolution failed after acquisition")
 	var releases atomic.Int32
-	host, unit := contentHost(t, func(context.Context, framehost.UnitBinding) (process.Program, error) {
-		return process.Program{ReleaseContent: func() error { releases.Add(1); return nil }}, failure
+	host, unit := contentHost(t, func(context.Context, framehost.UnitBinding) (managed.Program, error) {
+		return managed.Program{ReleaseContent: func() error { releases.Add(1); return nil }}, failure
 	}, false)
 	if _, err := host.ActivateUnit(t.Context(), "application", unit); !errors.Is(err, failure) {
 		t.Fatalf("source failure: %v", err)
@@ -136,8 +136,8 @@ func TestSourceFailureReleasesReturnedContentExactlyOnce(t *testing.T) {
 
 func TestSourceFailureWithoutContentLeavesNoResource(t *testing.T) {
 	failure := errors.New("program resolution refused")
-	host, unit := contentHost(t, func(context.Context, framehost.UnitBinding) (process.Program, error) {
-		return process.Program{}, failure
+	host, unit := contentHost(t, func(context.Context, framehost.UnitBinding) (managed.Program, error) {
+		return managed.Program{}, failure
 	}, false)
 	if _, err := host.ActivateUnit(t.Context(), "application", unit); !errors.Is(err, failure) {
 		t.Fatalf("source failure: %v", err)

@@ -1,14 +1,14 @@
 # Managed local processes
 
-`process.Driver` implements the `local-process` profile using the independent
-`frame-runner` and the [public stdio protocol](WIRE.md). It receives an already
+`managed.Driver` implements the `local-process` profile using the independent
+`frame-runner` and the [public stdio protocol](../process/WIRE.md). It receives an already
 approved Frame `Setup`; it performs no global provider lookup. The optional
-[MCP adapter](mcp/README.md) can replace the wire protocol for a registered driver.
+[MCP adapter](../../../process/mcp/README.md) can replace the wire protocol for a registered driver.
 Every protocol selected by this managed local Driver uses the same durable
 attempt, runner, and exit-proof path.
 
 `Connect` binds the same Frame wire to an opener supplied by a channel adapter,
-including [remote TLS](remote/README.md). The opener authenticates or starts
+including [remote TLS](../../../process/remote/README.md). The opener authenticates or starts
 its peer and transfers the channel on success. Frame claims the original Setup
 before opening the channel, rechecks admission after the open and again after
 hello, and registers the peer's local release with that Setup's Lifetime. Local
@@ -26,7 +26,7 @@ exclude secret values; environment credentials are supplied only to the runner.
 The caller explicitly supplies frame and retirement limits.
 
 For the managed Go stdio profile on Windows, use the runner's [local named
-pipe](runner/README.md) with a private NTFS state directory and an explicit
+pipe](../../../process/runner/README.md) with a private NTFS state directory and an explicit
 `SystemRoot` in the launch environment. Supply the approved Windows executable
 and digest through the same `Source` contract. The runner's original process
 handle and SQLite retain direct-child evidence through reopening.
@@ -105,7 +105,7 @@ identity, and commands cannot execute without it. Transport request IDs remain
 separate from business command identity and never authorize replay.
 
 Typed method construction, local implementations, schema derivation and invocation
-validation belong to [Frame contracts](../docs/architecture.md#contract-and-value-owners).
+validation belong to [Frame contracts](../../../docs/architecture.md#contract-and-value-owners).
 A process protocol consumes those admitted contracts through `Setup.Capability`;
 it never reparses descriptors or chooses a different callable identity.
 `frame.Service` and `frame.StreamingService` are shared by native and remote calls.

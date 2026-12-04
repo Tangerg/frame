@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"sync"
 
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
@@ -45,15 +44,4 @@ func (m ExportMetadata) Export(decl framehost.ExportDeclaration, service frame.S
 		v.Metadata = metadata
 	}
 	return v
-}
-
-type attachment struct {
-	io.ReadWriteCloser
-	once sync.Once
-	err  error
-}
-
-func (a *attachment) Close() error {
-	a.once.Do(func() { a.err = a.ReadWriteCloser.Close() })
-	return a.err
 }

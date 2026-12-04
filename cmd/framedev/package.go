@@ -11,7 +11,7 @@ import (
 	"runtime"
 	"strings"
 
-	browserauthor "github.com/Tangerg/frame/browser/author"
+	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
 	"github.com/Tangerg/frame/internal/localfile"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"

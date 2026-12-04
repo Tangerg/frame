@@ -23,7 +23,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Tangerg/frame/browser"
+	"github.com/Tangerg/frame/sdk/go/browser"
 	"github.com/Tangerg/frame/examples/document"
 	"github.com/Tangerg/frame/sdk/go"
 )

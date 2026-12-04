@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/frame/browser"
-	browserauthor "github.com/Tangerg/frame/browser/author"
+	"github.com/Tangerg/frame/sdk/go/browser"
+	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sqlite"
+	"github.com/Tangerg/frame/sdk/go/sqlite"
 )
 
 func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T) {

@@ -3,12 +3,12 @@
 `managed.Driver` implements the `local-process` profile using the independent
 `frame-runner` and the [public stdio protocol](../process/WIRE.md). It receives an already
 approved Frame `Setup`; it performs no global provider lookup. The optional
-[MCP adapter](../../../process/mcp/README.md) can replace the wire protocol for a registered driver.
+[MCP adapter](../mcp/README.md) can replace the wire protocol for a registered driver.
 Every protocol selected by this managed local Driver uses the same durable
 attempt, runner, and exit-proof path.
 
 `Connect` binds the same Frame wire to an opener supplied by a channel adapter,
-including [remote TLS](../../../process/remote/README.md). The opener authenticates or starts
+including [remote TLS](../remote/README.md). The opener authenticates or starts
 its peer and transfers the channel on success. Frame claims the original Setup
 before opening the channel, rechecks admission after the open and again after
 hello, and registers the peer's local release with that Setup's Lifetime. Local

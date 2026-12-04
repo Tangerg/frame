@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- All supported Go imports start at `github.com/Tangerg/frame/sdk/go`.
+  Append `browser`, `browser/author`, `contractgen`, `distribution`,
+  `mcp`, `remote`, `retirement`, `sqlite` or `wasm` for those integrations.
+  The offline attempt converter runs with `go run ./cmd/attemptroot`.
+
 - Host applications select a `managed.Supervisor` through `OpenLocal`,
   `DialSupervisor` or `NewDaemon`. The runner control protocol is private.
   Use `Supervisor.Observe` for original exit evidence, `frame.ErrUnconfirmedRelease`
@@ -19,7 +24,7 @@
   and upgrade the Go Host and its Go, Node and Python process peers together.
 
 - **Breaking for Go remote transport users.** Import
-  `github.com/Tangerg/frame/process/remote` to configure the TLS driver or server.
+  `github.com/Tangerg/frame/sdk/go/remote` to configure the TLS driver or server.
 
 - The Go, TypeScript and Python SDKs live under `sdk/`. Build the
   npm tarball and Python wheel from those directories. The wheel carries the
@@ -130,10 +135,10 @@
   Pass the original proof to `store.AcceptExit(ctx, proof)` and
   `store.ReleaseAttempt(ctx, proof)`. For a Realm Use call
   `store.ReleaseRealmUse(ctx, useID, proof)`. Convert a closed copy of an
-  existing SQLite database using the [execution protection migration](sqlite/README.md#migrate-execution-protection).
+  existing SQLite database using the [execution protection migration](sdk/go/sqlite/README.md#migrate-execution-protection).
 
 - **Breaking for author hosts.** The browser author project protocol moved from
-  `examples/authoring/browser` to `browser/author`. Retirement diagnostics are
+  `examples/authoring/browser` to `sdk/go/browser/author`. Retirement diagnostics are
   the public `retirement` package, and `browser.ServeWorkbench` serves a page
   hosting a Bridge with prompt long-poll shutdown.
 
@@ -154,7 +159,7 @@
 - **Breaking for SQLite stores.** A Use stays protected while its proof is SQL
   `NULL`. Settlement writes only its original Host or Realm proof. An attempt
   records its original exit proof once and its final acknowledgement separately.
-  Convert a backup with [the offline migrations](sqlite/README.md#migrate-execution-protection)
+  Convert a backup with [the offline migrations](sdk/go/sqlite/README.md#migrate-execution-protection)
   before opening an existing authority with this version.
 
 - **Breaking for browser control peers.** Send the original Lifetime's
@@ -944,7 +949,7 @@ Upgrade guidance and release qualification are in [the v0.3.0 release notes](doc
 - The private Host schema and runner journal require fresh state. Stop existing
   executions through their original owners before switching state directories.
   No automatic persisted-state migration or old-protocol adapter is included.
-  See [SQLite](sqlite/README.md) and [runner](internal/runner/README.md) contracts.
+  See [SQLite](sdk/go/sqlite/README.md) and [runner](internal/runner/README.md) contracts.
 
 ## v0.1.1 — 2026-11-05
 

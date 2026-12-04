@@ -9,7 +9,7 @@ import (
 
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sqlite"
+	"github.com/Tangerg/frame/sdk/go/sqlite"
 )
 
 var ErrTaskOutcomeUnknown = errors.New("document: original execution outcome is unknown; it will not be replayed")

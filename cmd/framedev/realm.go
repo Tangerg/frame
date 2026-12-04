@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Tangerg/frame/browser"
-	browserauthor "github.com/Tangerg/frame/browser/author"
+	"github.com/Tangerg/frame/sdk/go/browser"
+	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
 	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"

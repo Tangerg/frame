@@ -10,7 +10,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/Tangerg/frame/contractgen"
+	"github.com/Tangerg/frame/sdk/go/contractgen"
 	"github.com/Tangerg/frame/sdk/go"
 )
 

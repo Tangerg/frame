@@ -27,8 +27,8 @@ and resource lifetimes. `host` owns installation, declarations, catalog selectio
 exact binding and admission. `value` owns the pure JSON/schema language,
 codec/type admission and bounded validation. `process` translates those admitted
 calls into an attached process session. `internal/runner` proves direct child exit;
-`process/remote` authenticates a TLS endpoint before handing it to that session.
-`process/mcp` translates optional external protocols. `browser`, `sqlite` and
+`sdk/go/remote` authenticates a TLS endpoint before handing it to that session.
+`sdk/go/mcp` translates optional external protocols. `browser`, `sqlite` and
 `distribution` keep their own realm, transaction and artifact guarantees.
 `contractgen` publishes language projections and is never a core dependency.
 
@@ -402,7 +402,7 @@ Generated Go numbers retain their JSON lexemes through `value.Number`, and
 open objects retain every admitted member. Shapes that cannot be represented
 faithfully as static fields retain a lossless JSON value; the original canonical
 schema still validates them. Date and time strings keep their original text.
-See [contract generation](../contractgen/README.md) for its public
+See [contract generation](../sdk/go/contractgen/README.md) for its public
 surface and projection guarantees.
 
 Every Point publication retains one admitted immutable JSON value. The Host
@@ -645,7 +645,7 @@ command or release a durable attempt.
 | Command result and receipt | Plugin implementing the command | Observation of the original operation |
 | Direct child exit | Original runner | The same durable evidence used by every process protocol |
 
-See the [MCP guide](../process/mcp/README.md) for protocol-specific requirements.
+See the [MCP guide](../sdk/go/mcp/README.md) for protocol-specific requirements.
 
 ## Migrating source imports
 
@@ -654,12 +654,12 @@ See the [MCP guide](../process/mcp/README.md) for protocol-specific requirements
 | Root Host, Setup, Unit, declaration, selection, binding and admission APIs | `github.com/Tangerg/frame/sdk/go/host`; construct with `host.New(ctx, host.Config{})` and `host.Limits` |
 | Pointer Lifetime, Host and Admission values | `frame.Lifetime`, `host.Host` and `host.Admission` value handles; check `Valid()` for an issued owner |
 | Host-specific stale, unavailable, in-use, ambiguity, cycle, recovery, fenced and resync errors | `host.ErrStaleBinding`, `ErrUnavailable`, `ErrInUse`, `ErrAmbiguous`, `ErrDependencyCycle`, `ErrRecoveryRequired`, `ErrFenced`, `ErrResyncRequired` |
-| `frame/integrity`, `frame/jsonvalue` | `frame/value`: `Digest`, `Hash`, `ParseJSON`, `EncodeJSON` and `JSON.Bytes()` |
-| `frame/control`, `frame/control/host` | `frame/browser` for both control DTOs and the host bridge |
-| `frame/runner` | `frame/internal/runner` |
-| `frame/portable/contractgen` | `frame/contractgen` |
+| `frame/integrity`, `frame/jsonvalue` | `frame/sdk/go/value`: `Digest`, `Hash`, `ParseJSON`, `EncodeJSON` and `JSON.Bytes()` |
+| `frame/control`, `frame/control/host` | `frame/sdk/go/browser` for both control DTOs and the host bridge |
+| `frame/runner` | `frame/sdk/go/managed` for supervisor construction and original exit observations |
+| `frame/portable/contractgen` | `frame/sdk/go/contractgen` |
 | `frame/portable` method, capability and invocation APIs | Root `frame` package |
-| `frame/portable` schema, codec projection and value-budget APIs | `frame/value` |
+| `frame/portable` schema, codec projection and value-budget APIs | `frame/sdk/go/value` |
 | `portable.RuntimeProfile`, `portable.CurrentRuntimeProfile` | `frame.PortableProfile`, `frame.CurrentPortableProfile` |
 | `portable.Limits`, `portable.ProfileLimits` | `value.PortableProfileLimits`, `value.PortableLimits` for value budgets; Frame owns `MaxCapabilityMethods`, `MaxNameBytes`, `MaxCommandIDCharacters` |
 | `portable.Protocol`, `portable.ValidToken` | `frame.CapabilityProtocol`, `frame.ValidName` |
@@ -669,8 +669,8 @@ See the [MCP guide](../process/mcp/README.md) for protocol-specific requirements
 | `@frame/browser`, `@frame/node`, `@frame/react` | `@frame/sdk/browser`, `@frame/sdk/node`, `@frame/sdk/react` from one tarball |
 | SDK `acquire(owner, label, create)` and `AcquiredResource` wrappers | `owner.acquire(label, create, release)`; creators return resources directly |
 | SDK `withResource(owner, label, create, work)` | `owner.withResource(label, create, release, work)` |
-| Calling-owner invocation, origin, target and identity conflict | Pure `frame/call`; protocol projections and execution adapters share its values and validation |
-| Business refusal and identity-conflict code | Pure `frame/call` values; the application protocol that decodes the original reply alone proves its transport outcome |
+| Calling-owner invocation, origin, target and identity conflict | Pure `frame/sdk/go/call`; protocol projections and execution adapters share its values and validation |
+| Business refusal and identity-conflict code | Pure `frame/sdk/go/call` values; the application protocol that decodes the original reply alone proves its transport outcome |
 | `frame/cancellation` | Removed. `frame.ContextError` preserves the standard cancellation category and original owner cause across adapters |
 
 Here `frame/` stands for `github.com/Tangerg/frame/`. Native and local wire

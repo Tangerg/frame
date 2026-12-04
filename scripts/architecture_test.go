@@ -40,6 +40,9 @@ func TestArchitecture(t *testing.T) {
 		}
 		dir := filepath.ToSlash(filepath.Dir(path))
 		test := strings.HasSuffix(path, "_test.go")
+		if !test && file.Name.Name != "main" && !withinPackage(dir, "sdk/go") && !withinPackage(dir, "internal") && !withinPackage(dir, "examples") {
+			t.Errorf("%s: importable framework code belongs in sdk/go or internal", path)
+		}
 		if !test && dir != "internal/localfile" && bytes.Contains(source, []byte(".Flock(")) {
 			t.Errorf("%s: exclusive authority locks belong to internal/localfile", path)
 		}
@@ -201,25 +204,25 @@ var (
 var sharedCategory = regexp.MustCompile(`(?m)^\s*(var\s+)?Err(Invalid|Capacity)\s*=`)
 
 var ownerDependencies = map[string][]string{
-	"sdk/go":             {"sdk/go/value"},
-	"browser":            {"sdk/go", "sdk/go/host", "sqlite", "sdk/go/value", "internal/tsliteral"},
-	"browser/author":     {"sdk/go", "browser", "distribution", "sdk/go/host", "sdk/go/value", "internal/localfile"},
-	"sdk/go/value":       {},
-	"sdk/go/call":        {"sdk/go", "sdk/go/value"},
-	"contractgen":        {"sdk/go", "sdk/go/value", "internal/boundedio", "internal/localfile", "internal/tsliteral"},
-	"distribution":       {"sdk/go", "sdk/go/host", "sdk/go/value", "internal/boundedio", "internal/localfile"},
-	"sdk/go/host":        {"sdk/go", "sdk/go/value"},
-	"internal/boundedio": {"sdk/go"},
-	"internal/localfile": {"internal/boundedio"},
-	"retirement":         {"sdk/go", "sdk/go/host", "sqlite", "sdk/go/value"},
-	"internal/tsliteral": {},
-	"sdk/go/process":     {"sdk/go", "sdk/go/host", "sdk/go/value"},
-	"sdk/go/managed":     {"sdk/go", "distribution", "sdk/go/host", "internal/runner", "sdk/go/process", "sdk/go/value"},
-	"process/mcp":        {"sdk/go", "distribution", "sdk/go/host", "sdk/go/process", "sdk/go/value"},
-	"internal/runner":    {"sdk/go", "sdk/go/value", "internal/boundedio", "internal/localfile"},
-	"process/remote":     {"sdk/go", "distribution", "sdk/go/host", "sdk/go/process", "sdk/go/value"},
-	"sqlite":             {"sdk/go", "sdk/go/host", "sdk/go/value", "internal/localfile"},
-	"wasm":               {"sdk/go", "distribution", "sdk/go/host", "sdk/go/value"},
+	"sdk/go":                {"sdk/go/value"},
+	"sdk/go/browser":        {"sdk/go", "sdk/go/host", "sdk/go/sqlite", "sdk/go/value", "internal/tsliteral"},
+	"sdk/go/browser/author": {"sdk/go", "sdk/go/browser", "sdk/go/distribution", "sdk/go/host", "sdk/go/value", "internal/localfile"},
+	"sdk/go/value":          {},
+	"sdk/go/call":           {"sdk/go", "sdk/go/value"},
+	"sdk/go/contractgen":    {"sdk/go", "sdk/go/value", "internal/boundedio", "internal/localfile", "internal/tsliteral"},
+	"sdk/go/distribution":   {"sdk/go", "sdk/go/host", "sdk/go/value", "internal/boundedio", "internal/localfile"},
+	"sdk/go/host":           {"sdk/go", "sdk/go/value"},
+	"internal/boundedio":    {"sdk/go"},
+	"internal/localfile":    {"internal/boundedio"},
+	"sdk/go/retirement":     {"sdk/go", "sdk/go/host", "sdk/go/sqlite", "sdk/go/value"},
+	"internal/tsliteral":    {},
+	"sdk/go/process":        {"sdk/go", "sdk/go/host", "sdk/go/value"},
+	"sdk/go/managed":        {"sdk/go", "sdk/go/distribution", "sdk/go/host", "internal/runner", "sdk/go/process", "sdk/go/value"},
+	"sdk/go/mcp":            {"sdk/go", "sdk/go/distribution", "sdk/go/host", "sdk/go/process", "sdk/go/value"},
+	"internal/runner":       {"sdk/go", "sdk/go/value", "internal/boundedio", "internal/localfile"},
+	"sdk/go/remote":         {"sdk/go", "sdk/go/distribution", "sdk/go/host", "sdk/go/process", "sdk/go/value"},
+	"sdk/go/sqlite":         {"sdk/go", "sdk/go/host", "sdk/go/value", "internal/localfile"},
+	"sdk/go/wasm":           {"sdk/go", "sdk/go/distribution", "sdk/go/host", "sdk/go/value"},
 }
 
 func withinPackage(path, root string) bool {
@@ -231,11 +234,11 @@ func importViolation(module, dir, target string, test bool) string {
 	case withinPackage(target, "github.com/Tangerg/flame"), withinPackage(target, "github.com/Tangerg/qimu"):
 		return "Frame is independent of its consumers and former framework"
 	case strings.HasPrefix(target, "github.com/modelcontextprotocol/"), strings.HasPrefix(target, "github.com/Tangerg/go-sdk/"):
-		if !withinPackage(dir, "process/mcp") {
+		if !withinPackage(dir, "sdk/go/mcp") {
 			return "the MCP SDK belongs to its adapter"
 		}
-	case target == module+"/process/mcp":
-		if !withinPackage(dir, "process/mcp") && !withinPackage(dir, "examples") {
+	case target == module+"/sdk/go/mcp":
+		if !withinPackage(dir, "sdk/go/mcp") && !withinPackage(dir, "examples") {
 			return "MCP is an optional adapter"
 		}
 	}
@@ -243,7 +246,7 @@ func importViolation(module, dir, target string, test bool) string {
 		return ""
 	}
 	// Credential signing is HMAC, not a content digest.
-	if target == "crypto/sha256" && dir != "sdk/go/value" && dir != "browser" {
+	if target == "crypto/sha256" && dir != "sdk/go/value" && dir != "sdk/go/browser" {
 		return "content digests belong to value.Digest"
 	}
 

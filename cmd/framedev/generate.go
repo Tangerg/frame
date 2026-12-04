@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/Tangerg/frame/browser"
+	"github.com/Tangerg/frame/sdk/go/browser"
 	"github.com/Tangerg/frame/internal/localfile"
 )
 

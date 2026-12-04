@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/Tangerg/frame/browser"
-	"github.com/Tangerg/frame/distribution"
+	"github.com/Tangerg/frame/sdk/go/browser"
+	"github.com/Tangerg/frame/sdk/go/distribution"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )

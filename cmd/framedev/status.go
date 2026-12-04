@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Tangerg/frame/retirement"
+	"github.com/Tangerg/frame/sdk/go/retirement"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 

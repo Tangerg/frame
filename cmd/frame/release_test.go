@@ -17,8 +17,8 @@ import (
 	"strings"
 	"testing"
 
-	browserauthor "github.com/Tangerg/frame/browser/author"
-	"github.com/Tangerg/frame/distribution"
+	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
+	"github.com/Tangerg/frame/sdk/go/distribution"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )

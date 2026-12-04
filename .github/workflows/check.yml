@@ -109,7 +109,7 @@ jobs:
       - name: Verify Windows runner and storage authority
         shell: pwsh
         run: |
-          go test -count=1 -timeout=3m -v ./internal/runner ./sqlite -run '^(TestWindowsRunnerPinsAuthorityAndRejectsForeignAccess|TestWindowsStopJoinsOriginalExitBeforeAndAfterWait|TestWindowsJobExitWaitsForActualDescendants|TestWindowsDatabaseAuthorityPinsItsLock|TestAttemptStartsOnceAndAttachCarriesActualProcessIO|TestJournalContainsNoEnvironmentSecrets|TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch|TestShutdownRequestsEveryChildBeforeJoiningExit|TestOversizedLaunchIsRejectedBeforeStartingDaemon|TestControlRequestLimitIncludesLineFeed)$'
+          go test -count=1 -timeout=3m -v ./internal/runner ./sdk/go/sqlite -run '^(TestWindowsRunnerPinsAuthorityAndRejectsForeignAccess|TestWindowsStopJoinsOriginalExitBeforeAndAfterWait|TestWindowsJobExitWaitsForActualDescendants|TestWindowsDatabaseAuthorityPinsItsLock|TestAttemptStartsOnceAndAttachCarriesActualProcessIO|TestJournalContainsNoEnvironmentSecrets|TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch|TestShutdownRequestsEveryChildBeforeJoiningExit|TestOversizedLaunchIsRejectedBeforeStartingDaemon|TestControlRequestLimitIncludesLineFeed)$'
       - name: Exercise racing Windows child shutdown
         shell: pwsh
         run: go test -count=30 -timeout=2m ./internal/runner -run '^TestAttemptStartsOnceAndAttachCarriesActualProcessIO$'
@@ -135,7 +135,7 @@ jobs:
           node-version: 26
           cache: npm
       - name: Verify original archive authority and document recovery on NTFS
-        run: go test -count=1 -v ./distribution ./examples/document -run '^(TestWindowsStorePinsOriginalAuthority|TestCachedArchiveStillRequiresItsApprovedPublisher|TestReadAndDurableProtectionPreventCollection|TestQueuedTaskRestoresExactGraphAndRejectsChangedSource|TestPublishedArtifactSurvivesAReplyLossAndHostReopen)$'
+        run: go test -count=1 -v ./sdk/go/distribution ./examples/document -run '^(TestWindowsStorePinsOriginalAuthority|TestCachedArchiveStillRequiresItsApprovedPublisher|TestReadAndDurableProtectionPreventCollection|TestQueuedTaskRestoresExactGraphAndRejectsChangedSource|TestPublishedArtifactSurvivesAReplyLossAndHostReopen)$'
       - run: npm ci
       - name: Verify the Windows workbench in Chromium
         shell: pwsh

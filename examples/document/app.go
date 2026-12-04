@@ -8,12 +8,12 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/Tangerg/frame/browser"
-	"github.com/Tangerg/frame/distribution"
+	"github.com/Tangerg/frame/sdk/go/browser"
+	"github.com/Tangerg/frame/sdk/go/distribution"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
-	"github.com/Tangerg/frame/sqlite"
+	"github.com/Tangerg/frame/sdk/go/sqlite"
 )
 
 type Config struct {

@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Tangerg/frame/browser"
+	"github.com/Tangerg/frame/sdk/go/browser"
 	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/process"
@@ -69,7 +69,7 @@ func generate(root string) error {
 		path string
 		body []byte
 	}{
-		{"browser/protocol_identity.generated.go", control.Bytes()},
+		{"sdk/go/browser/protocol_identity.generated.go", control.Bytes()},
 		{"sdk/typescript/src/protocol.generated.ts", types.Bytes()},
 		{"sdk/typescript/src/node/profile.generated.json", append(encodedProfile, '\n')},
 		{"sdk/typescript/src/node/wire-profile.generated.json", append(encodedWire, '\n')},

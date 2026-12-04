@@ -1,7 +1,7 @@
 package managed
 
 import (
-	"github.com/Tangerg/frame/distribution"
+	"github.com/Tangerg/frame/sdk/go/distribution"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 

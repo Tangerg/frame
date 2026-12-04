@@ -8,7 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/Tangerg/frame/process/remote"
+	"github.com/Tangerg/frame/sdk/go/remote"
 	"github.com/Tangerg/frame/sdk/go"
 )
 

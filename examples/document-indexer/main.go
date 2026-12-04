@@ -18,7 +18,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go/managed"
 	"github.com/Tangerg/frame/sdk/go/process"
 	"github.com/Tangerg/frame/sdk/go/value"
-	"github.com/Tangerg/frame/sqlite"
+	"github.com/Tangerg/frame/sdk/go/sqlite"
 )
 
 //go:embed contracts.json

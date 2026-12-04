@@ -8,11 +8,11 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Tangerg/frame/retirement"
+	"github.com/Tangerg/frame/sdk/go/retirement"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
-	"github.com/Tangerg/frame/sqlite"
+	"github.com/Tangerg/frame/sdk/go/sqlite"
 )
 
 type ConverterUpdateRequest struct {

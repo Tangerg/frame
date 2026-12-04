@@ -12,7 +12,7 @@ import (
 func projectionDirectory(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	for _, path := range []string{"browser", "cmd/frame", "sdk/python/src/frame_sdk", "sdk/typescript/src/node"} {
+	for _, path := range []string{"sdk/go/browser", "cmd/frame", "sdk/python/src/frame_sdk", "sdk/typescript/src/node"} {
 		if err := os.MkdirAll(filepath.Join(root, path), localfile.PublicDirectoryMode); err != nil {
 			t.Fatal(err)
 		}

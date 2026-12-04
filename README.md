@@ -31,11 +31,11 @@ These guides describe the source in this checkout.
 | Process author | [Node unit](examples/document-indexer/index.mjs) and [Go host](examples/document-indexer/main.go) | Local duplex stdio supports exact session handles, cancellation and backpressured streaming. |
 | Python author | [Python SDK](sdk/python/README.md) · [Document analysis plugin](examples/authoring/python/README.md) | Use exact JSON, approved query and command slots and acknowledged streaming through the original session. |
 | Local plugin development | [Development workflow](examples/authoring/development/README.md) | Build an isolated browser candidate, commit through the original Host record and join the retired Realm. |
-| Remote service integrator | [Authenticated connection](process/remote/README.md) | Configure exact targets with separate mTLS credentials and retain the original peer for each admitted session. |
-| MCP host integrator | [Tools, text resources and prompts](process/mcp/README.md) | Bind approved operations through managed stdio or a configured HTTPS session. |
+| Remote service integrator | [Authenticated connection](sdk/go/remote/README.md) | Configure exact targets with separate mTLS credentials and retain the original peer for each admitted session. |
+| MCP host integrator | [Tools, text resources and prompts](sdk/go/mcp/README.md) | Bind approved operations through managed stdio or a configured HTTPS session. |
 | Browser and React author | [Browser exercise](examples/authoring/browser) · [React adapter](sdk/typescript/src/react/README.md) | Native objects remain in their original realm and are held for the duration of their use. |
-| Wasm author | [Transforms and WASI commands](wasm/README.md) | Expose one portable query through a bounded, isolated WebAssembly guest. |
-| Distribution or operations | [Archive tools](cmd/frame/README.md) · [Archive format](distribution/README.md) · [Runner](internal/runner/README.md) · [SQLite](sqlite/README.md) | Content identity, installation authority, real process exit and business settlement have separate owners. |
+| Wasm author | [Transforms and WASI commands](sdk/go/wasm/README.md) | Expose one portable query through a bounded, isolated WebAssembly guest. |
+| Distribution or operations | [Archive tools](cmd/frame/README.md) · [Archive format](sdk/go/distribution/README.md) · [Runner](internal/runner/README.md) · [SQLite](sdk/go/sqlite/README.md) | Content identity, installation authority, real process exit and business settlement have separate owners. |
 
 For a rejected declaration plan, [Host import diagnostics](sdk/go/host/README.md)
 retain the original consumer, slot and providers for Go, JSON and human output.
@@ -95,14 +95,14 @@ over local stdio on POSIX. [TypeScript SDK guide](https://github.com/Tangerg/fra
 | Plugin installation, contracts, selection, exact binding and admission | `sdk/go/host/` |
 | JSON/schema admission, Go codec models and SHA-256 identities | `sdk/go/value/` |
 | Pure calling-owner identity, provenance, concrete targets and refusal values | `sdk/go/call/`; contains no execution, authorization or receipt ownership |
-| Published contract projections for Go and TypeScript | `contractgen/` |
+| Published contract projections for Go and TypeScript | `sdk/go/contractgen/` |
 | Go process SDK | [Portable units and duplex sessions](sdk/go/process/WIRE.md), imported as `github.com/Tangerg/frame/sdk/go/process` |
-| Managed local execution | `sdk/go/managed/` for supervised process execution, `internal/runner/` for child ownership, `process/mcp/` for optional MCP interoperability |
-| Browser execution and its control messages | `browser/` for the Go bridge and DTOs, `sdk/typescript/src/browser/` for the browser runtime |
-| Artifact distribution and durable evidence | `distribution/` and `sqlite/` |
+| Managed local execution | `sdk/go/managed/` for supervised process execution, `internal/runner/` for child ownership, `sdk/go/mcp/` for optional MCP interoperability |
+| Browser execution and its control messages | `sdk/go/browser/` for the Go bridge and DTOs, `sdk/typescript/src/browser/` for the browser runtime |
+| Artifact distribution and durable evidence | `sdk/go/distribution/` and `sdk/go/sqlite/` |
 | TypeScript consumption | `sdk/typescript/`, published as `@frame/sdk` with subpath imports |
 | Python consumption | `sdk/python/`, packaged as `tangerg-frame` with the `frame_sdk` import; semantic profiles are generated from their Go owners |
-| Authenticated remote sessions | `process/remote/` owns TLS credentials and authentication; `process.Connect` owns the transferred channel and wire conversation |
+| Authenticated remote sessions | `sdk/go/remote/` owns TLS credentials and authentication; `process.Connect` owns the transferred channel and wire conversation |
 | Executables | [Framework commands](cmd) provide project tooling, child supervision and the development loop. [Installable example commands](examples/cmd) are `authorhost`, `buildcheck`, `document` and `remote-inspector`. |
 
 [Architecture and migration](docs/architecture.md) · [Authoring adoption and verification](docs/authoring-adoption.md) · [Original design proposal (PDF)](docs/Frame-Framework-Proposal-ZH.pdf) · [Original proposal source](docs/Frame-Framework-Proposal-ZH.md) · [Development and verification](DEVELOPMENT.md) · [Code rules](AGENTS.md)

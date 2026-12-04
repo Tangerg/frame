@@ -45,9 +45,9 @@ Unit 是独立装配与激活的单位，可有零到多个命名 import 和 exp
 go.mod                  # github.com/Tangerg/frame
 *.go                    # package frame: contracts, host, binding, lifetime
 portable/  jsonvalue/  integrity/
-distribution/  process/  runner/  sqlite/
+sdk/go/distribution/  process/  runner/  sdk/go/sqlite/
 control/                # control protocol and browser host adapter
-contractgen/            # contract projections and author tooling
+sdk/go/contractgen/            # contract projections and author tooling
 cmd/{frame,frame-runner}/
 packages/{sdk,node,browser,react}/
 examples/{buildcheck,document-indexer,browser-preview}/

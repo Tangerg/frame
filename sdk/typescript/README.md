@@ -9,7 +9,7 @@ and runs the installed tarball's native, browser, Node and React entry checks on
 that runtime. The repository development toolchain is specified separately in
 `DEVELOPMENT.md`.
 Public control messages and executable response decoders are generated from
-`frame/browser` Go types. They share the original fields, omission rules, enum
+`frame/sdk/go/browser` Go types. They share the original fields, omission rules, enum
 values and encoding models.
 
 `defineUnit` accepts a bare service for a required import and `optional(service)`

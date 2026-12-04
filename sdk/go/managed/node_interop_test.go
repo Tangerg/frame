@@ -19,7 +19,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go/managed"
 
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
-	"github.com/Tangerg/frame/sqlite"
+	"github.com/Tangerg/frame/sdk/go/sqlite"
 )
 
 //go:embed testdata/duplex.json

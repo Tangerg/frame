@@ -94,11 +94,11 @@ transitive holds through activation, declaration admission and recovery.
 
 ```sh
 export GOWORK=off GOMAXPROCS=4
-go test -p=1 -run '^$' -bench . -benchmem -benchtime=250ms -count=7 ./sdk/go/host ./process/remote
+go test -p=1 -run '^$' -bench . -benchmem -benchtime=250ms -count=7 ./sdk/go/host ./sdk/go/remote
 npm ci
 npm run build
 go test -tags frame_interop -run '^$' -bench '^BenchmarkNode' -benchmem -benchtime=250ms -count=7 ./sdk/go/managed
 python3 scripts/check-python-sdk.py --benchmark
-go test -p=1 -run '^$' -bench 'Benchmark(ArchiveAdmission|SQLiteAuthority|PublicationArtifact)$' -benchmem -benchtime=250ms -count=7 ./distribution ./sqlite ./examples/document
+go test -p=1 -run '^$' -bench 'Benchmark(ArchiveAdmission|SQLiteAuthority|PublicationArtifact)$' -benchmem -benchtime=250ms -count=7 ./sdk/go/distribution ./sdk/go/sqlite ./examples/document
 go test -run '^$' -bench '^BenchmarkManagedProcessRetirement$' -benchmem -benchtime=1x -count=7 ./sdk/go/managed
 ```

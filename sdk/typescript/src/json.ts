@@ -248,6 +248,41 @@ export function projectNumbers(value: FrozenJSONValue): ProjectedJSONValue {
   );
 }
 
+/** Captures the enumerable input a wire schema will check and send.
+ * Presence, sparse indexes and exact numbers must survive until validation.
+ */
+export function captureJSONInput(input: unknown): unknown {
+  const ancestors = new Set<object>();
+  function capture(value: unknown): unknown {
+    if (
+      value === null ||
+      typeof value !== "object" ||
+      value instanceof ExactNumber
+    )
+      return value;
+    if (value instanceof Date) return value.toJSON();
+    if (ancestors.has(value)) throw new TypeError("cyclic JSON value");
+    ancestors.add(value);
+    let copy: object;
+    if (Array.isArray(value)) {
+      const items: unknown[] = [];
+      items.length = value.length;
+      for (let index = 0; index < items.length; index++) {
+        if (Object.hasOwn(value, index)) items[index] = capture(value[index]);
+      }
+      copy = items;
+    } else {
+      copy = Object.fromEntries(
+        Object.entries(value).map(([key, item]) => [key, capture(item)]),
+      );
+      Object.setPrototypeOf(copy, Object.getPrototypeOf(value));
+    }
+    ancestors.delete(value);
+    return copy;
+  }
+  return capture(input);
+}
+
 // Structured cloning strips ExactNumber's encoding from captured JSON evidence.
 export function cloneJSON(value: unknown): JSONValue | undefined {
   return value === undefined ? value : parseJSON(stringifyJSON(value));

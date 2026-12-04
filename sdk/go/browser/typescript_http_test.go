@@ -22,7 +22,9 @@ type httpProjectionQuery struct {
 }
 
 type httpProjectionCreate struct {
-	Title string `json:"title"`
+	Title  string                 `json:"title"`
+	Detail *httpProjectionSummary `json:"detail,omitempty"`
+	Tags   []string               `json:"tags,omitempty"`
 }
 
 type httpProjectionSummary struct {
@@ -54,6 +56,7 @@ func TestGeneratedHTTPConsumerPreservesOperationAndWireContracts(t *testing.T) {
 		{Name: "create", Method: http.MethodPost, Path: "/api/items", SuccessStatus: http.StatusOK, Input: reflect.TypeFor[httpProjectionCreate](), Output: reflect.TypeFor[httpProjectionValue]()},
 		{Name: "summary", Method: http.MethodGet, Path: "/api/summary", SuccessStatus: http.StatusOK, Output: reflect.TypeFor[httpProjectionSummary]()},
 		{Name: "close", Method: http.MethodPost, Path: "/api/close", SuccessStatus: http.StatusNoContent},
+		{Name: "echo", Method: http.MethodPost, Path: "/api/echo", SuccessStatus: http.StatusOK, Input: reflect.TypeFor[nullableWireJSON]()},
 		{Name: "opaque", Method: http.MethodGet, Path: "/api/opaque", SuccessStatus: http.StatusOK, Output: reflect.TypeFor[nullableWireJSON]()},
 		{Name: "__proto__", Method: http.MethodGet, Path: "/api/prototype-name", SuccessStatus: http.StatusOK, Output: reflect.TypeFor[httpProjectionSummary]()},
 	}
@@ -132,13 +135,33 @@ assert.throws(() => httpRequest("lookup", {}), TypeError);
 assert.throws(() => httpRequest("lookup", {id: 1}), TypeError);
 assert.throws(() => httpRequest("lookup", {id: "item", extra: true}), TypeError);
 assert.throws(() => httpRequest("create", {id: "item"}), TypeError);
-assert.throws(() => httpRequest("summary", {}), TypeError);
+assert.throws(() => httpRequest("summary", {get unexpected() { assert.fail("read unexpected input"); }}), TypeError);
 assert.throws(() => httpRequest("toString", undefined), TypeError);
 const input = {title: "title"};
 const prepared = httpRequest("create", input);
 input.title = "replacement";
 assert.equal(prepared.body, '{"title":"title"}');
 assert.equal(prepared.path, "/api/items");
+for (const [operation, key] of [["lookup", "id"], ["create", "title"]]) {
+  let reads = 0;
+  const prepared = httpRequest(operation, {get [key]() { return ++reads === 1 ? "original" : "replacement"; }});
+  const sent = operation === "lookup" ? new URLSearchParams(prepared.path.split("?")[1]).get(key) : parseJSON(prepared.body)[key];
+  assert.equal(sent, "original", operation);
+  assert.equal(reads, 1, operation);
+}
+let detailReads = 0;
+const detail = {get count() { return new ExactNumber(++detailReads === 1 ? "42.0" : "43.0"); }};
+assert.equal(httpRequest("create", {title: "nested", detail}).body, '{"title":"nested","detail":{"count":42.0}}');
+assert.equal(detailReads, 1);
+const date = new Date("2020-02-01T00:00:00Z");
+assert.equal(httpRequest("echo", {date}).body, '{"date":"2020-02-01T00:00:00.000Z"}');
+const shared = {["__proto__"]: "own"};
+assert.equal(httpRequest("echo", [shared, shared]).body, '[{"__proto__":"own"},{"__proto__":"own"}]');
+shared.cycle = shared;
+assert.throws(() => httpRequest("echo", shared), TypeError);
+assert.throws(() => httpRequest("create", {title: "a", tags: Array(1)}), TypeError);
+assert.throws(() => httpRequest("create", {title: "a", extra: undefined}), TypeError);
+assert.throws(() => httpRequest("lookup", Object.defineProperty({}, "id", {value: "invisible"})), TypeError);
 assert.equal(httpRequest("summary", undefined).path, "/api/summary");
 for (const id of ["item", ".", "..", "", "slash?/%", "空 格", "a+b&x=y#fragment"]) {
   const url = new URL(httpRequest("lookup", {id}).path, "https://example.invalid");

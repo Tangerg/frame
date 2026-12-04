@@ -16,7 +16,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 
 | Source graph | Nodes | Direct internal edges |
 | --- | ---: | ---: |
-| Go | 35 | 130 |
+| Go | 36 | 130 |
 | JavaScript and TypeScript | 122 | 340 |
 | Python | 23 | 42 |
 
@@ -42,6 +42,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [internal/boundedio](../internal/boundedio) | `sdk/go` |
 | [internal/localfile](../internal/localfile) | `internal/boundedio` |
 | [internal/runner](../internal/runner) | `internal/boundedio`, `internal/localfile`, `sdk/go`, `sdk/go/value` |
+| [internal/testcheck](../internal/testcheck) | — |
 | [internal/tsliteral](../internal/tsliteral) | — |
 | [scripts](../scripts) | `internal/localfile`, `sdk/go`, `sdk/go/browser`, `sdk/go/process`, `sdk/go/value` |
 | [sdk/go](../sdk/go) | `sdk/go/value` |

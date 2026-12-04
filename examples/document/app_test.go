@@ -20,6 +20,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func application(t *testing.T) (*document.App, document.Config, context.Context) {
@@ -108,6 +109,51 @@ func TestTaskLookupUsesTheAdmittedDefinitionID(t *testing.T) {
 	}
 	if _, err := reopened.Task(ctx, "alias"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("independent alias was persisted: %v", err)
+	}
+}
+
+func TestRecoveryReadsExecutionEvidenceInsideAdmission(t *testing.T) {
+	app, config, ctx := application(t)
+	record, ok := app.Host.Installation("converter")
+	if !ok {
+		t.Fatal("missing converter")
+	}
+	unit := record.Unit("converter")
+	attempt := framehost.Attempt{
+		ID: "pending", Epoch: app.Store.Epoch(), Source: unit,
+		Units:   []framehost.UnitBinding{{Source: unit, Configuration: value.Hash(nil)}},
+		Profile: framehost.LocalProcess, Realm: "workbench", Scope: "workbench", ScopeGeneration: 1, Generation: 1,
+	}
+	if _, err := app.Store.RecordAttempt(ctx, attempt); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := document.Open(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close(ctx)
+	err = reopened.Host.Admission().Maintenance(ctx, func(context.Context) error {
+		wait, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+		defer cancel()
+		return reopened.Recover(wait)
+	})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("recovery observed execution evidence outside its admission: %v", err)
+	}
+	if err := reopened.Recover(ctx); !errors.Is(err, framehost.ErrRecoveryRequired) {
+		t.Fatalf("unconfirmed attempt permitted recovery: %v", err)
+	}
+	if err := reopened.Store.ReleaseAttempt(ctx, attempt.LocalExit("not-started", "original launch never began")); err != nil {
+		t.Fatal(err)
+	}
+	if err := reopened.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := reopened.Queue(ctx, "recovered", "hello.md"); err != nil {
+		t.Fatalf("confirmed recovery did not reopen task admission: %v", err)
 	}
 }
 

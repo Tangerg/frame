@@ -103,7 +103,7 @@ func TestUnresolvedCommitRecoversItsOriginalIntentAfterRestart(t *testing.T) {
 	if admission.RecoveryError() == nil {
 		t.Fatal("one settlement cleared the host recovery barrier")
 	}
-	if err := admission.Recover(t.Context(), func() error { return nil }); err != nil {
+	if err := admission.Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	_, err = owner.Commit(t.Context(), cut.IDs[0], []byte("unresolved-commit"), func(context.Context, Executor) ([]byte, error) {
@@ -144,7 +144,7 @@ func TestPrepareAcknowledgementCrashRecoversAllocatedOriginalIntent(t *testing.T
 	if err := owner.Confirm(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
-	if err := admission.Recover(t.Context(), func() error { return nil }); err != nil {
+	if err := admission.Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	_, err = owner.Commit(t.Context(), id, []byte("prepare-committed"), func(context.Context, Executor) ([]byte, error) {

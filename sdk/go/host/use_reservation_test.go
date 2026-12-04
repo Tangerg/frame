@@ -97,7 +97,7 @@ func TestUnpublishedUseKeepsItsOriginalSettlement(t *testing.T) {
 				if err := host.Admission().RecoveryError(); !errors.Is(err, framehost.ErrRecoveryRequired) {
 					t.Errorf("failed release left admission open: %v", err)
 				}
-				if err := host.Admission().Recover(t.Context(), func() error { return nil }); err != nil {
+				if err := host.Admission().Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
 					t.Fatal(err)
 				}
 				outcome, err := host.Close(testContext(t))
@@ -105,7 +105,7 @@ func TestUnpublishedUseKeepsItsOriginalSettlement(t *testing.T) {
 				if outcome.Released || !errors.Is(err, failure) || protection.releaseCalls.Load() != 2 || cleanups.Load() != 0 {
 					t.Errorf("one close did not preserve exactly its failed attempt: %+v, %v, calls=%d, cleanups=%d", outcome, err, protection.releaseCalls.Load(), cleanups.Load())
 				}
-				if err := host.Admission().Recover(t.Context(), func() error { return nil }); err != nil {
+				if err := host.Admission().Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
 					t.Fatal(err)
 				}
 				outcome, err = host.Close(testContext(t))

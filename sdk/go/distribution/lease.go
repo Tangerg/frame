@@ -41,7 +41,7 @@ func (s *storeAuthority) Acquire(ctx context.Context, digest value.Digest) (_ Le
 	// Claim the content before reading it. The gate protects this claim and
 	// collection; hashing the immutable tree does not block unrelated admission.
 	var lease Lease
-	if err := s.admission.Under(ctx, func() error {
+	if err := s.admission.Admit(ctx, func(context.Context) error {
 		lease = s.claimRelease(Release{Digest: digest}, nil)
 		return nil
 	}); err != nil {

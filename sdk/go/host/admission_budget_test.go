@@ -69,7 +69,7 @@ func TestRecoveryDiagnosticsRetainTheFirstCauseWithoutAccumulatingErrorGraphs(t 
 	if err := admission.CheckUnused(t.Context(), "original"); !errors.Is(err, framehost.ErrInUse) {
 		t.Fatalf("diagnostic compaction erased an original business dependency: %v", err)
 	}
-	if err := admission.Recover(t.Context(), func() error { return nil }); err != nil {
+	if err := admission.Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if err := admission.RecoveryError(); err != nil {
@@ -87,7 +87,7 @@ func TestRepeatedRecoveryCauseInvalidatesInFlightRecovery(t *testing.T) {
 	admission := framehost.NewAdmission()
 	cause := errors.New("original operation remains unsettled")
 	admission.RequireRecovery(cause)
-	err := admission.Recover(t.Context(), func() error {
+	err := admission.Recover(t.Context(), func(context.Context) error {
 		admission.RequireRecovery(cause)
 		return nil
 	})
@@ -107,7 +107,7 @@ func TestAdditionalRecoveryReportPreventsAnOlderRecoveryFromClearingTheFence(t *
 	entered, release := make(chan struct{}), make(chan struct{})
 	finished := make(chan error, 1)
 	go func() {
-		finished <- admission.Recover(ctx, func() error {
+		finished <- admission.Recover(ctx, func(context.Context) error {
 			close(entered)
 			<-release
 			return nil
@@ -125,13 +125,13 @@ func TestAdditionalRecoveryReportPreventsAnOlderRecoveryFromClearingTheFence(t *
 		t.Fatalf("late recovery cleared a newly reported failure: %v", err)
 	}
 	called := false
-	if err := admission.Under(ctx, func() error { called = true; return nil }); !errors.Is(err, framehost.ErrRecoveryRequired) || called {
+	if err := admission.Admit(ctx, func(context.Context) error { called = true; return nil }); !errors.Is(err, framehost.ErrRecoveryRequired) || called {
 		t.Fatalf("new admission crossed the retained fence: called=%v, %v", called, err)
 	}
-	if err := admission.Recover(ctx, func() error { return nil }); err != nil || admission.RecoveryError() != nil {
+	if err := admission.Recover(ctx, func(context.Context) error { return nil }); err != nil || admission.RecoveryError() != nil {
 		t.Fatalf("fresh original-owner recovery could not clear its own fence: %v", err)
 	}
-	if err := admission.Under(ctx, func() error { called = true; return nil }); err != nil || !called {
+	if err := admission.Admit(ctx, func(context.Context) error { called = true; return nil }); err != nil || !called {
 		t.Fatalf("confirmed recovery left admission closed: called=%v, %v", called, err)
 	}
 }

@@ -306,7 +306,7 @@ func TestInFlightCommitRetainsAdmissionThroughCallerCancellation(t *testing.T) {
 			}
 			wait, stop := context.WithTimeout(t.Context(), 25*time.Millisecond)
 			var entered bool
-			err = admission.Under(wait, func() error { entered = true; return nil })
+			err = admission.Admit(wait, func(context.Context) error { entered = true; return nil })
 			stop()
 			if entered || !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("admission reopened around in-flight COMMIT: entered=%t error=%v", entered, err)
@@ -367,7 +367,7 @@ func TestFailedRollbackJoinsOriginalConnectionDisposal(t *testing.T) {
 	}()
 	<-reached
 	wait, stop := context.WithTimeout(t.Context(), 25*time.Millisecond)
-	err = admission.Under(wait, func() error { t.Error("admission reopened before rollback/disposal"); return nil })
+	err = admission.Admit(wait, func(context.Context) error { t.Error("admission reopened before rollback/disposal"); return nil })
 	stop()
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("rollback wait did not retain admission: %v", err)
@@ -377,7 +377,7 @@ func TestFailedRollbackJoinsOriginalConnectionDisposal(t *testing.T) {
 	if value.settlement.State != framehost.NotCommitted || !value.settlement.Synchronized || !errors.Is(value.err, mutationFailure) || disposed.Load() != 1 {
 		t.Fatalf("original disposal did not settle rollback: %+v error=%v disposed=%d", value.settlement, value.err, disposed.Load())
 	}
-	if err := admission.Under(t.Context(), func() error { return nil }); err != nil {
+	if err := admission.Admit(t.Context(), func(context.Context) error { return nil }); err != nil {
 		t.Fatalf("confirmed disposal left an unresolved admission: %v", err)
 	}
 	assertFaultDocumentCount(t, store, 0)

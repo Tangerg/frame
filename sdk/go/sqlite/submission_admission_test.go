@@ -182,7 +182,7 @@ func TestPostcommitPanicFencesAdmissionUntilTheOwnerRestores(t *testing.T) {
 	if err := owner.Confirm(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Recover(t.Context(), func() error { return nil }); err != nil {
+	if err := a.Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := owner.Prepare(t.Context(), []byte("next")); err != nil {
@@ -284,7 +284,7 @@ func TestInterruptedInstallationProjectionReleasesReceiptBeforeHostRecovery(t *t
 		if err := host.Restore(t.Context(), nil); err != nil {
 			t.Fatal(err)
 		}
-		if err := admission.Recover(t.Context(), func() error { return nil }); err != nil {
+		if err := admission.Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 	}

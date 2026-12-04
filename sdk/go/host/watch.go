@@ -38,7 +38,7 @@ const watchResourceName = "contract watch"
 func (h *hostState) Watch(ctx context.Context, points ...ContractRef) (Snapshot, Watch, error) {
 	var snapshot Snapshot
 	var watch *catalogWatch
-	err := h.admission.Under(ctx, func() error {
+	err := h.admission.Admit(ctx, func(context.Context) error {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		if h.lifetime.IsClosing() {

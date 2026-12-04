@@ -73,7 +73,7 @@ func TestRecoveredInstallationEnableAdvancesOriginalAuthority(t *testing.T) {
 	if err := host.Restore(t.Context(), []*framehost.Plugin{plugin}); err != nil {
 		t.Fatal(err)
 	}
-	if err := admission.Recover(t.Context(), func() error { return nil }); err != nil {
+	if err := admission.Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	retryErr := host.Enable(t.Context(), installation)

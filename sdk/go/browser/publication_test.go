@@ -24,7 +24,7 @@ func TestReadyValidationFailureRetainsItsCauseAndOriginalReport(t *testing.T) {
 	}
 	e.host.Admission().RequireRecovery(errors.New("interrupted storage acknowledgement"))
 	result, err = e.bridge.Ready(e.ctx, e.credentials.Token, report)
-	if recoverErr := e.host.Admission().Recover(e.ctx, func() error { return nil }); recoverErr != nil {
+	if recoverErr := e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }); recoverErr != nil {
 		t.Fatal(recoverErr)
 	}
 	if !errors.Is(err, framehost.ErrRecoveryRequired) || result.Decision == browser.Rejected {
@@ -53,7 +53,7 @@ func TestPublicationRefusalRemainsObservableAfterAdmissionRecovers(t *testing.T)
 	if err != nil || first.Decision != browser.Rejected {
 		t.Fatalf("known non-publication became uncertain: %+v %v", first, err)
 	}
-	if err := e.host.Admission().Recover(e.ctx, func() error { return nil }); err != nil {
+	if err := e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	withdrawn, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, browser.Withdrawal{Authority: plan.Authority, OperationID: request.OperationID})

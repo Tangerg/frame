@@ -259,14 +259,16 @@ func (a *App) Recover(ctx context.Context) error {
 	if a.currentScope().Valid() {
 		return a.Host.Admission().RecoveryError()
 	}
-	dependencies, err := a.Store.ExecutionDependencies(ctx)
-	if err != nil {
-		return err
-	}
-	if len(dependencies) != 0 {
-		return framehost.ErrRecoveryRequired
-	}
-	if err := a.Host.Admission().Recover(ctx, func() error { return nil }); err != nil {
+	if err := a.Host.Admission().Recover(ctx, func(ctx context.Context) error {
+		dependencies, err := a.Store.ExecutionDependencies(ctx)
+		if err != nil {
+			return err
+		}
+		if len(dependencies) != 0 {
+			return framehost.ErrRecoveryRequired
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 	scope, err := a.Host.Admission().OpenScope(ctx, "document:tasks")

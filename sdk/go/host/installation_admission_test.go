@@ -97,7 +97,7 @@ func TestInstallationRevalidatesAfterRetentionRead(t *testing.T) {
 					}
 					invalidate = func() {}
 					if !boundary.cancellation {
-						if err := host.Admission().Recover(t.Context(), func() error { return nil }); err != nil {
+						if err := host.Admission().Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
 							t.Fatal(err)
 						}
 					}

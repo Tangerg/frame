@@ -29,7 +29,7 @@ func (s *storeAuthority) RecordAttempt(ctx context.Context, attempt framehost.At
 		return framehost.NotCommitted, err
 	}
 	state := framehost.NotCommitted
-	err = s.admission.Under(ctx, func() error {
+	err = s.admission.Admit(ctx, func(ctx context.Context) error {
 		var err error
 		state, err = recordProtection(ctx, s, attemptByID, attempt.ID, encoded, (*protectedRecord).attempt, func(tx Executor) error {
 			return insertAttempt(ctx, tx, attempt, encoded)

@@ -322,7 +322,7 @@ func TestInterruptedInstallationWriteRequiresRecovery(t *testing.T) {
 					t.Fatalf("interrupted installation left admission open: %v", err)
 				}
 				admitted := false
-				err = host.Admission().Under(ctx, func() error { admitted = true; return nil })
+				err = host.Admission().Admit(ctx, func(context.Context) error { admitted = true; return nil })
 				if admitted || !errors.Is(err, framehost.ErrRecoveryRequired) {
 					t.Fatalf("new work passed the recovery barrier: admitted=%t, error=%v", admitted, err)
 				}
@@ -371,7 +371,7 @@ func TestInterruptedEnableRecoversOriginalTransition(t *testing.T) {
 	}()
 	<-done
 	store.commit = nil
-	if err := host.Admission().Recover(t.Context(), func() error { return nil }); err != nil {
+	if err := host.Admission().Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if err := host.Disable(t.Context(), "provider"); !errors.Is(err, framehost.ErrRecoveryRequired) {
@@ -384,7 +384,7 @@ func TestInterruptedEnableRecoversOriginalTransition(t *testing.T) {
 	if err := host.Restore(t.Context(), []*framehost.Plugin{plugin}); err != nil {
 		t.Fatal(err)
 	}
-	if err := host.Admission().Recover(t.Context(), func() error { return nil }); err != nil {
+	if err := host.Admission().Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := host.ActivateUnit(t.Context(), "", records[0].Unit("main")); err != nil || prepared.Load() != 1 {

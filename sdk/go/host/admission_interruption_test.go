@@ -31,13 +31,13 @@ func TestInterruptedAdmissionReadAndRecoveryRequireRecovery(t *testing.T) {
 			if err := admission.RegisterUseOwner(owner); err != nil {
 				t.Fatal(err)
 			}
-			read := func() error {
+			read := func(ctx context.Context) error {
 				return admission.CheckUnused(ctx, "original")
 			}
-			apply := func() error { return admission.Under(ctx, read) }
+			apply := func() error { return admission.Admit(ctx, read) }
 			if boundary.restore {
 				apply = func() error {
-					return admission.Recover(ctx, func() error { panic(cause) })
+					return admission.Recover(ctx, func(context.Context) error { panic(cause) })
 				}
 			}
 			finished := make(chan any, 1)
@@ -58,14 +58,14 @@ func TestInterruptedAdmissionReadAndRecoveryRequireRecovery(t *testing.T) {
 				t.Errorf("interrupted %s left admission open: %v", boundary.name, err)
 			}
 			called := false
-			if err := admission.Under(ctx, func() error { called = true; return nil }); called || !errors.Is(err, framehost.ErrRecoveryRequired) {
+			if err := admission.Admit(ctx, func(context.Context) error { called = true; return nil }); called || !errors.Is(err, framehost.ErrRecoveryRequired) {
 				t.Errorf("new work escaped the interrupted owner: called=%t, error=%v", called, err)
 			}
 			repaired = true
 			if err := admission.Recover(ctx, read); err != nil {
 				t.Fatalf("original owner could not recover: %v", err)
 			}
-			if err := admission.Under(ctx, func() error { return nil }); err != nil {
+			if err := admission.Admit(ctx, func(context.Context) error { return nil }); err != nil {
 				t.Fatalf("completed recovery did not reopen admission: %v", err)
 			}
 		})

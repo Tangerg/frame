@@ -26,7 +26,7 @@ func TestPublicationPreparationCancelsItsAdmissionWait(t *testing.T) {
 		}
 		entered, resume, left := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 		go func() {
-			left <- host.Admission().Under(t.Context(), func() error {
+			left <- host.Admission().Admit(t.Context(), func(context.Context) error {
 				close(entered)
 				<-resume
 				return nil

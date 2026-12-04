@@ -100,7 +100,7 @@ func openChildAcceptance(t *testing.T, path string, initialize bool) *childAccep
 				t.Fatal(err)
 			}
 		}
-		if err := f.admission.Recover(t.Context(), func() error {
+		if err := f.admission.Recover(t.Context(), func(context.Context) error {
 			_, err := f.owner.Held(t.Context(), "child-provider")
 			return err
 		}); err != nil {

@@ -96,7 +96,7 @@ func TestReadyRevalidatesAfterMetadataPreparation(t *testing.T) {
 			if !errors.Is(err, cause) || result.Decision == browser.Accepted {
 				t.Fatalf("metadata preparation advanced Ready after %s: result=%+v, error=%v", boundary.name, result, err)
 			}
-			if err := e.host.Admission().Recover(e.ctx, func() error { return nil }); err != nil {
+			if err := e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }); err != nil {
 				t.Fatal(err)
 			}
 			if result, err := e.bridge.Ready(e.ctx, e.credentials.Token, report); err != nil || result.Decision != browser.Accepted {

@@ -508,7 +508,7 @@ func TestRestoredUseReauthorizesTheOriginalRecordAfterPreparation(t *testing.T) 
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
-			err = h.Admission().Under(ctx, func() error {
+			err = h.Admission().Admit(ctx, func(context.Context) error {
 				switch change {
 				case "revoked":
 					refusal = framehost.ErrUnavailable

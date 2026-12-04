@@ -17,6 +17,28 @@ func ownerHolding(id string, releases ...value.Digest) framehost.UseOwner {
 	}}
 }
 
+func TestRecoveryOwnsOnlyItsMaintenanceInterval(t *testing.T) {
+	admission := framehost.NewAdmission()
+	if err := admission.Recover(t.Context(), nil); !errors.Is(err, frame.ErrInvalid) || admission.RecoveryError() != nil {
+		t.Fatalf("missing restoration changed admission: %v, %v", err, admission.RecoveryError())
+	}
+	admission.RequireRecovery(errors.New("original operation needs confirmation"))
+	var observed context.Context
+	err := admission.Recover(t.Context(), func(ctx context.Context) error {
+		observed = ctx
+		if err := admission.CheckAdmitted(ctx); !errors.Is(err, frame.ErrInvalid) {
+			t.Fatalf("restoration authorized a new mutation: %v", err)
+		}
+		return admission.CheckMaintenance(ctx)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := admission.CheckMaintenance(observed); !errors.Is(err, frame.ErrInvalid) {
+		t.Fatalf("restoration proof survived its interval: %v", err)
+	}
+}
+
 func TestUnavailableUseOwnerFencesAdmissionUntilRecovered(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
@@ -39,7 +61,7 @@ func TestUnavailableUseOwnerFencesAdmissionUntilRecovered(t *testing.T) {
 	if _, err := host.Install(ctx, framehost.InstallationConfig{ID: "after-failure", Plugin: plugin, Enabled: true}); !errors.Is(err, framehost.ErrRecoveryRequired) {
 		t.Fatalf("new admission escaped the required owner: %v", err)
 	}
-	restore := func() error {
+	restore := func(ctx context.Context) error {
 		_, err := host.Admission().Retained(ctx, "retained")
 		return err
 	}
@@ -130,7 +152,7 @@ func TestDestructiveReadSealsItsBusinessOwnerSet(t *testing.T) {
 	}
 	finished := make(chan error, 1)
 	go func() {
-		finished <- a.Under(t.Context(), func() error { return a.CheckUnused(t.Context(), "install") })
+		finished <- a.Admit(t.Context(), func(context.Context) error { return a.CheckUnused(t.Context(), "install") })
 	}()
 	<-entered
 	late := ownerHolding("late", value.Hash(nil))

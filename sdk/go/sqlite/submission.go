@@ -399,7 +399,7 @@ func (o Owner) RetainEvidence(ctx context.Context, id SubmissionID, holder strin
 	if !frame.ValidName(holder) {
 		return errors.New("sqlite: invalid evidence holder")
 	}
-	return o.store.admission.Under(ctx, func() error {
+	return o.store.admission.Admit(ctx, func(ctx context.Context) error {
 		return o.store.transaction(ctx, func(tx Executor) error {
 			if _, _, err := o.readSubmission(ctx, tx, id); err != nil {
 				return err

@@ -27,7 +27,7 @@ func (s *storeAuthority) publishHeld(ctx context.Context, staged *staging, sourc
 		return Lease{}, err
 	}
 	var lease Lease
-	err = s.admission.Under(ctx, func() error {
+	err = s.admission.Admit(ctx, func(context.Context) error {
 		destination := release.Digest.String()
 		info, err := s.root.Lstat(destination)
 		switch {

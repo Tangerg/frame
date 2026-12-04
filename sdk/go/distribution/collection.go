@@ -26,7 +26,7 @@ func (s *storeAuthority) Remove(ctx context.Context, digest value.Digest) error 
 	}
 	retiring := retiringDirectoryPrefix + rand.Text()
 	var withdrawn fs.FileInfo
-	err = s.admission.Under(ctx, func() error {
+	err = s.admission.Admit(ctx, func(context.Context) error {
 		if err := s.ensureUnused(ctx, digest); err != nil {
 			return err
 		}

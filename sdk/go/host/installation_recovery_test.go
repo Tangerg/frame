@@ -297,7 +297,7 @@ func TestInterruptedRestorationReadFencesOriginalAdmission(t *testing.T) {
 	if recovered := <-done; recovered != failure {
 		t.Fatalf("original read interruption changed: %v", recovered)
 	}
-	if err := host.Admission().Under(t.Context(), func() error {
+	if err := host.Admission().Admit(t.Context(), func(context.Context) error {
 		t.Error("interrupted restoration left normal admission open")
 		return nil
 	}); !errors.Is(err, framehost.ErrRecoveryRequired) {

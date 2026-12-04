@@ -135,14 +135,9 @@ func (a *admissionState) acquire(ctx context.Context) (func(), error) {
 	return release, nil
 }
 
-// Under accepts trusted bounded work. It must not invoke a plugin, perform
-// network I/O or reenter this admission boundary.
-func (a *admissionState) Under(ctx context.Context, apply func() error) error {
-	return a.Admit(ctx, func(context.Context) error { return apply() })
-}
-
 // Admit supplies proof of this exact bounded admission to trusted storage and
-// binding validation. A retained context stops authorizing work when it returns.
+// binding validation. Its callback must not reenter the gate or invoke a plugin.
+// A retained context stops authorizing work when the callback returns.
 func (a *admissionState) Admit(ctx context.Context, apply func(context.Context) error) error {
 	return a.run(ctx, mutationAdmission, apply)
 }
@@ -219,10 +214,13 @@ func (a *admissionState) recoveryErrorLocked() error {
 	return a.recovery
 }
 
-// Recover only clears the barrier it observed. A new failure raised during
-// restoration cannot be erased by an older recovery completing late.
-func (a *admissionState) Recover(ctx context.Context, restore func() error) error {
-	return a.Maintenance(ctx, func(context.Context) error {
+// Recover supplies maintenance admission while restore checks the original
+// evidence. It only clears the barrier it observed before calling restore.
+func (a *admissionState) Recover(ctx context.Context, restore func(context.Context) error) error {
+	if restore == nil {
+		return frame.ErrInvalid
+	}
+	return a.Maintenance(ctx, func(ctx context.Context) error {
 		a.mu.Lock()
 		observed := a.recovery
 		a.mu.Unlock()
@@ -232,7 +230,7 @@ func (a *admissionState) Recover(ctx context.Context, restore func() error) erro
 				a.RequireRecovery(fmt.Errorf("%w: restoration interrupted", ErrRecoveryRequired))
 			}
 		}()
-		err := restore()
+		err := restore(ctx)
 		returned = true
 		if err != nil {
 			a.RequireRecovery(err)

@@ -228,6 +228,11 @@ admission. It reports unavailable owners as read failures. Only the destructive
 `CheckUnused` decision can require recovery when it cannot establish that the
 installation is unused.
 
+Trusted mutations enter through `Admission.Admit`. During recovery,
+`Admission.Recover` gives its callback a maintenance context. Read the evidence
+needed to clear the barrier inside that callback. Either context authorizes
+work only during the callback that received it.
+
 Native units and drivers return their complete export set from preparation.
 A typed slot's `Value` method constructs an export using its declaration.
 A required or optional import slot uses that same declaration in `Get(setup)`,

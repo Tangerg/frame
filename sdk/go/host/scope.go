@@ -98,7 +98,7 @@ func (a *admissionState) OpenScope(ctx context.Context, id ScopeID) (ScopeGrant,
 		return ScopeGrant{}, err
 	}
 	var grant ScopeGrant
-	err := a.Under(ctx, func() error {
+	err := a.Admit(ctx, func(context.Context) error {
 		var err error
 		grant, err = a.openScope(applicationScope(id))
 		return err

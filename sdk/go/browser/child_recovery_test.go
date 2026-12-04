@@ -246,8 +246,8 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	}
 	prove(executionProof(fixture.Unrelated.Plan))
 	assertDependencies()
-	if err := e.host.Admission().Recover(e.ctx, func() error {
-		dependencies, err := e.store.ExecutionDependencies(e.ctx)
+	if err := e.host.Admission().Recover(e.ctx, func(ctx context.Context) error {
+		dependencies, err := e.store.ExecutionDependencies(ctx)
 		if err != nil {
 			return err
 		}

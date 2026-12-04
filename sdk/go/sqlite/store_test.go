@@ -75,7 +75,7 @@ func TestSubmissionAtomicBindingAndStableConclusion(t *testing.T) {
 	if err != nil || settlement.State != framehost.Committed || !settlement.Synchronized {
 		t.Fatalf("commit: %+v %v", settlement, err)
 	}
-	if err := admission.Under(ctx, func() error { return admission.CheckUnused(ctx, "converter") }); !errors.Is(err, framehost.ErrInUse) {
+	if err := admission.Admit(ctx, func(context.Context) error { return admission.CheckUnused(ctx, "converter") }); !errors.Is(err, framehost.ErrInUse) {
 		t.Fatalf("binding was not visible: %v", err)
 	}
 	replayed, err := owner.Commit(ctx, id, request, func(context.Context, Executor) ([]byte, error) { mutations++; return nil, nil }, nil)
@@ -243,7 +243,7 @@ func TestSynchronizedFailureKeepsRecoveryBarrier(t *testing.T) {
 	if admission.RecoveryError() == nil {
 		t.Fatal("confirmation cleared unrelated recovery")
 	}
-	if err := admission.Recover(ctx, func() error { return nil }); err != nil {
+	if err := admission.Recover(ctx, func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -320,7 +320,7 @@ func TestCurrentReferencesDoNotUseOldWALSnapshot(t *testing.T) {
 	if err := old.QueryRow(`SELECT count(*) FROM documents`).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("fixture did not retain old WAL view: %d %v", count, err)
 	}
-	if err := admission.Under(ctx, func() error { return admission.CheckUnused(ctx, "converter") }); !errors.Is(err, framehost.ErrInUse) {
+	if err := admission.Admit(ctx, func(context.Context) error { return admission.CheckUnused(ctx, "converter") }); !errors.Is(err, framehost.ErrInUse) {
 		t.Fatalf("current admission missed a committed reference: %v", err)
 	}
 }

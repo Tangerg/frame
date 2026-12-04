@@ -84,7 +84,7 @@ func TestAcquireKeepsItsOriginalPlanAcrossAdmissionWait(t *testing.T) {
 	t.Cleanup(func() { resume.Do(func() { close(release) }) })
 	gate := make(chan error, 1)
 	go func() {
-		gate <- fixture.host.Admission().Under(ctx, func() error {
+		gate <- fixture.host.Admission().Admit(ctx, func(context.Context) error {
 			close(held)
 			<-release
 			return nil

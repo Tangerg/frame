@@ -36,7 +36,7 @@ func TestReconnectTransientFailurePreservesRealm(t *testing.T) {
 				t.Fatalf("unavailable validation changed realm authority: %+v, %v", result, err)
 			}
 			if mode == "recovery" {
-				if err := e.host.Admission().Recover(e.ctx, func() error { return nil }); err != nil {
+				if err := e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }); err != nil {
 					t.Fatal(err)
 				}
 			}

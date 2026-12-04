@@ -291,7 +291,7 @@ func (i *unitInstance) validateCurrentLocked() error {
 }
 
 func (i *unitInstance) validateCurrent(ctx context.Context) error {
-	return i.host.admission.Under(ctx, func() error {
+	return i.host.admission.Admit(ctx, func(context.Context) error {
 		i.host.mu.Lock()
 		defer i.host.mu.Unlock()
 		return i.validateCurrentLocked()

@@ -23,7 +23,7 @@ func TestWithdrawalPreservesAnOccupiedRetirementName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = store.admission.Under(t.Context(), func() error {
+	err = store.admission.Admit(t.Context(), func(context.Context) error {
 		withdrawn, err := store.withdraw(release.Digest, name)
 		if withdrawn != nil {
 			t.Fatal("refused withdrawal surrendered the original tree")
@@ -74,7 +74,7 @@ func TestInvalidatedRetentionReadCannotWithdrawRelease(t *testing.T) {
 				if err := store.admission.RecoveryError(); !errors.Is(err, cause) {
 					t.Errorf("original recovery barrier changed: %v", err)
 				}
-				if err := store.admission.Recover(t.Context(), func() error { return nil }); err != nil {
+				if err := store.admission.Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
 					t.Fatal(err)
 				}
 			}

@@ -136,7 +136,7 @@ func TestProtectionCommitUncertaintyStillFencesStore(t *testing.T) {
 			if !injected.Load() || !errors.Is(err, failure) {
 				t.Fatalf("original lost acknowledgement changed: injected=%t error=%v", injected.Load(), err)
 			}
-			if err := admission.Under(t.Context(), func() error { t.Error("unknown COMMIT admitted a write"); return nil }); !errors.Is(err, framehost.ErrRecoveryRequired) {
+			if err := admission.Admit(t.Context(), func(context.Context) error { t.Error("unknown COMMIT admitted a write"); return nil }); !errors.Is(err, framehost.ErrRecoveryRequired) {
 				t.Fatalf("unknown original COMMIT did not fence admission: %v", err)
 			}
 		})
@@ -163,7 +163,7 @@ func TestMalformedProtectionDigestStillFencesStore(t *testing.T) {
 			if err := apply(); !errors.Is(err, errProtectionIntegrity) {
 				t.Fatalf("malformed stored digest lost its integrity evidence: %v", err)
 			}
-			if err := admission.Under(t.Context(), func() error { t.Error("corrupt Store admitted a write"); return nil }); !errors.Is(err, framehost.ErrRecoveryRequired) {
+			if err := admission.Admit(t.Context(), func(context.Context) error { t.Error("corrupt Store admitted a write"); return nil }); !errors.Is(err, framehost.ErrRecoveryRequired) {
 				t.Fatalf("malformed protection did not fence admission: %v", err)
 			}
 		})

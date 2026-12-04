@@ -19,6 +19,7 @@ import (
 	"github.com/Tangerg/frame/examples/document"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/sqlite"
 )
 
 func application(t *testing.T) (*document.App, document.Config, context.Context) {
@@ -72,6 +73,41 @@ func TestQueueRejectsInvalidTaskIdentityBeforeSourceLookup(t *testing.T) {
 	app, _, ctx := application(t)
 	if _, _, err := app.Queue(ctx, "", "missing.md"); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("invalid task identity reached source lookup: %v", err)
+	}
+}
+
+func TestTaskLookupUsesTheAdmittedDefinitionID(t *testing.T) {
+	app, config, ctx := application(t)
+	queued, submission, err := app.Queue(ctx, "original", "hello.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := app.Store.Owner(submission.Owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
+		_, err := tx.ExecContext(ctx, `UPDATE document_tasks SET id='alias' WHERE id='original'`)
+		return err
+	})
+	if err == nil {
+		alias, err := app.Task(ctx, "alias")
+		t.Fatalf("independently renamed task resolves to %q: %v", alias.Definition.ID, err)
+	}
+	if err := app.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := document.Open(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close(ctx)
+	task, err := reopened.Task(ctx, queued.Definition.ID)
+	if err != nil || task.Submission != submission || task.Definition.ID != queued.Definition.ID {
+		t.Fatalf("original identity after reopening: %+v, %v", task, err)
+	}
+	if _, err := reopened.Task(ctx, "alias"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("independent alias was persisted: %v", err)
 	}
 }
 

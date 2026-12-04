@@ -97,14 +97,21 @@ type PreparedTask struct {
 func (p *PreparedTask) Submission() sqlite.SubmissionID { return p.submission }
 
 type taskCapture struct {
-	id      string
 	request []byte
 	plan    framehost.BindingPlan
 }
 
 func taskSchema() sqlite.OwnerSchema {
 	states := taskStateSQL(TaskState("").JSONSchemaEnum())
-	taskTable := `CREATE TABLE document_tasks (id TEXT PRIMARY KEY,admission_sequence INTEGER NOT NULL UNIQUE,definition BLOB NOT NULL,state TEXT NOT NULL CHECK(state IN (` + states + `)),run_epoch INTEGER NOT NULL DEFAULT 0,result BLOB,failure TEXT NOT NULL DEFAULT '')`
+	taskTable := `CREATE TABLE document_tasks (
+		admission_sequence INTEGER PRIMARY KEY CHECK(admission_sequence > 0),
+		definition BLOB NOT NULL,
+		id TEXT GENERATED ALWAYS AS (json_extract(CAST(definition AS TEXT),'$.id')) VIRTUAL NOT NULL UNIQUE,
+		state TEXT NOT NULL CHECK(state IN (` + states + `)),
+		run_epoch INTEGER NOT NULL DEFAULT 0,
+		result BLOB,
+		failure TEXT NOT NULL DEFAULT ''
+	) WITHOUT ROWID`
 	return sqlite.OwnerSchema{ID: taskOwnerID, ReclaimSettledOnCapacity: true, Statements: []string{taskTable, `CREATE TABLE document_bootstrap (singleton INTEGER PRIMARY KEY CHECK(singleton=1))`}, References: func(ctx context.Context, tx sqlite.Reader, id framehost.InstallationID) ([]value.Digest, error) {
 		tasks, err := retainedTasks(ctx, tx, id)
 		if err != nil {
@@ -193,7 +200,7 @@ func (a *App) captureTask(ctx context.Context, id string, source DocumentRef) (t
 	if err != nil {
 		return taskCapture{}, err
 	}
-	return taskCapture{id: id, request: request, plan: plan}, nil
+	return taskCapture{request: request, plan: plan}, nil
 }
 
 func (a *App) PrepareTask(ctx context.Context, id string, source DocumentRef) (*PreparedTask, error) {
@@ -243,10 +250,9 @@ func (a *App) commitTask(ctx context.Context, prepared *PreparedTask) (sqlite.Se
 		if _, err := a.Host.ValidatePlanUnder(ctx, capture.plan); err != nil {
 			return nil, err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO document_tasks(id,admission_sequence,definition,state) VALUES(?,?,?,?)`, capture.id, prepared.submission.Sequence, capture.request, Queued); err != nil {
-			return nil, err
-		}
-		return []byte(capture.id), nil
+		var evidence []byte
+		err := tx.QueryRowContext(ctx, `INSERT INTO document_tasks(admission_sequence,definition,state) VALUES(?,?,?) RETURNING id`, prepared.submission.Sequence, capture.request, Queued).Scan(&evidence)
+		return evidence, err
 	}, nil)
 }
 
@@ -375,7 +381,7 @@ func (a *App) readQueuedBinding(ctx context.Context, id string, grant framehost.
 	if err != nil {
 		return framehost.BindingSnapshot{}, err
 	}
-	if task.State != Queued || task.Definition.ID != id || task.Definition.Policy != taskPolicy {
+	if task.State != Queued || task.Definition.Policy != taskPolicy {
 		return framehost.BindingSnapshot{}, framehost.ErrUnavailable
 	}
 	return task.Definition.Binding, nil

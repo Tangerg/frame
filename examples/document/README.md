@@ -10,7 +10,12 @@ The consumer captures one converter and an ordered validator collection in one
 Snapshot. `CommitTask` validates that capture under the same Admission and SQLite
 transaction that creates the original queued task. The business table retains
 its complete binding while queued or unsettled, so replacement is refused even
-when no callback is executing. Starting and finishing update the original task row under admission and never allocate a second submission. The owner compacts synchronized, unretained submission evidence when its admission budget fills. The task row remains observable by its original ID.
+when no callback is executing. SQLite indexes the ID in the admitted task
+definition and returns that same ID as the submission evidence. Starting and
+finishing update the row identified by the original submission sequence.
+When the receipt budget fills, the owner can reclaim synchronized, unretained
+evidence while reserving the next submission. The task remains readable by ID.
+Use a fresh workbench database with this schema.
 
 Completion removes the business reference while
 preserving the original task and its submission conclusion. Each original run

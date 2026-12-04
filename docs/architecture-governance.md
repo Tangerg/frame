@@ -24,6 +24,7 @@ The fifteenth round starts at `77ae377`.
 The sixteenth round starts at `740899b` on `main`.
 The seventeenth round starts at `f70fba0` on `main`.
 The eighteenth round starts at `18447ebe1d91afd1b55f7548571eb2c63eba26bc` on `main`.
+The nineteenth round starts at `e5718fc53098cffcad37b1ca577b7452c2b59e8f` on `main`.
 
 ## Module dependencies
 
@@ -2384,3 +2385,59 @@ Node version. All commands below passed.
 - `CGO_ENABLED=0 GOARCH=amd64 GOOS=linux go build ./...` and the same
   command with `GOOS=windows` passed. Native Linux cgroup and Windows Job
   Object behavior remains covered by their platform jobs.
+
+## Nineteenth-round decisions and verification
+
+The local `main` checkout is `/Users/tangerg/Desktop/frame`. The integrated
+code revision is `de28862a6d59e1bd130623e71110c33703559918`.
+
+| Commit | Owner and removed path | Verification |
+| --- | --- | --- |
+| `b8a64b1` | `LocalPlan.execution.id` is the Host instance ID. The plan exposes the installed Unit through `unit.source`. The Runtime locates the original provider through the execution table. The second ID and instance registry were removed. | Two concurrent executions of the same installation served their own values. Relabeling a pending execution failed before setup. |
+| `3d7d91c` | Each execution registers its objects by export name. A local slot resolves through its provider. A Use pins the exact object it borrowed. The Realm-wide object table and its register and release writes were removed. | Two executions with the same export name and object ID reproduced a failed borrow before the change. Both originals are now callable in one Use. A withdrawn object's reference cannot call its successor under the same export name. |
+| `4618ebc` | Each import carries one local export, one remote descriptor or the explicitly absent contract. The Go kind enum, repeated selected contract and SDK's reconstructed binding objects were removed. The remote adapter takes the selected `{source, token}` directly. | A Go activation polled the local export of its original provider alongside an explicitly absent slot. Missing or competing sources and native remote routes failed before admission. Selected remote resources still closed after failure or cancellation. |
+| `de28862` | The execution checks the complete module import and export declaration after loading. The binding loop only materializes approved values. | Three malformed later slots previously opened the first remote adapter. All three now fail before any remote adapter or unit setup runs. |
+
+Upgrade the Go Host and browser SDK together after draining the running Realm
+and its outstanding proofs. The generated peers at the baseline, first batch
+and integrated revision each accepted their own plan and rejected the two
+other shapes. A baseline Host wrote a pending execution and Use to a temporary
+SQLite database. The integrated Host resumed its original Realm, settled the
+obligations and acknowledged the repeated original proof. The durable rows
+and proof format are shared across these revisions.
+
+The adjacent Flame web application pins Frame v0.8.1. Its
+`apps/web/src/features/plugins/adapters/componentModules.ts` loader and
+`apps/web/tests/integration/runtime-http/plugins.e2e.test.ts` fixture need
+`plan.unit.source` on upgrade. Its `apps/web/lab/scenarios/compositionTransport.ts`
+fixture also needs the singular `unit` and the Host execution ID. These are
+consumer changes in the Flame checkout.
+
+The import graph and the current control paths were checked against the
+previous rounds' ownership inventory. The Host still compares the entire
+returned plan with the approved plan before admitting module execution. The
+Realm's Use exit proof names the provider instances it held. The Bridge checks
+that evidence against the original approval retained in SQLite across restarts.
+
+**Verification on macOS arm64.** Use Node 24.22.2 and `GOWORK=off`.
+
+- `npm ci`, `go generate ./...` and `git diff --exit-code` checked the lockfile
+  and generated clients. `make check` passed the Go race suite, vet, lint,
+  vulnerability scan, 483 SDK tests, the packed SDK checks and 31 Python tests.
+- `make build` and `make example` passed, including the document indexer and
+  Go/Node stdio interoperability. With `FRAME_CHROME_EXECUTABLE` set,
+  `./scripts/check-browser-workflows.sh` passed all 18 tests, including eight
+  document recovery and publication scenarios and both independent author projects.
+  Earlier author runs hit their existing deadlines under concurrent builds. The
+  serial run used the SDK tarball and `framedev` binary built from this checkout
+  through `FRAME_DEV_SDK_ARCHIVE` and `FRAME_DEV_BINARY`. The author cases took
+  29 and 14 seconds against limits of 120 and 90 seconds.
+- `go test -count=1 -run TestHostReconstructionAcceptsOriginalProofWithoutRecreation ./browser`
+  exercises durable recovery. The upgrade check used the same case with its
+  child process built from `e5718fc` to write the starting database.
+- `python3 scripts/go-consumer.test.py` and `python3 scripts/go-consumer.py`
+  passed. The `--managed-go` profile exercised the installed Runner and its
+  original recovery. The `--development` profile installed `framedev` and
+  ran both independent Chromium author projects against the packed SDK.
+- `CGO_ENABLED=0 GOARCH=amd64 GOOS=linux go build ./...` and the Windows
+  amd64 cross-build passed. Platform-specific execution belongs to their native CI jobs.

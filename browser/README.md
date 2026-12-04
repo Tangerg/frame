@@ -101,13 +101,14 @@ identity covers method input and output schemas, mutation semantics, public
 error categories and the shared envelope and validation constants. A changed
 control contract requires a matching peer before a plan can run.
 
-Each `LocalPlan.execution.id` names the Host instance being prepared. Its generation
-binds control messages to the original execution. `unit.source` names the installed Unit. Only `configurationJson` crosses to the
-Realm. The Host retains its original configuration identity in the binding.
-The Host prepares providers before their consumers. Each slot carries its exact
-local export, its remote source and token, or its explicitly absent contract. The Realm pins those original provider lifetimes across
-admission and setup. Object references carry the producing
-execution’s ID in `export.instanceId`.
+The Host instance being prepared is `LocalPlan.execution.id`. Its generation
+binds control messages to the original execution. The installed Unit is
+`unit.source`. The Realm receives `configurationJson`, and the Host keeps its
+original configuration identity in the binding. The Host prepares providers
+before their consumers. Each slot carries its exact local export, its remote
+source and token, or its explicitly absent contract. The Realm pins the original
+providers across admission and setup. An object's `export.instanceId` identifies
+the execution that produced it.
 
 `Poll` returns complete pending plans and fences without transferring execution
 responsibility. Each response reflects the current owners directly, and callers

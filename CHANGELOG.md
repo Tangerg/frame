@@ -6,13 +6,16 @@
   slot as `{slot, local}`, `{slot, remote}` or `{slot, absent: contract}`.
   Read the selected contract from `local.contract` or `remote.source.contract`.
   Implement `remote({source, token}, lifetime)` with the generated `RemoteImport`
-  from `@frame/sdk/protocol`. Rebuild both control peers together.
+  from `@frame/sdk/protocol`. The browser entry point drops `AdmittedImport` and
+  `RemoteImportBinding`. Rebuild both control peers together.
 
 - **Breaking for browser Hosts and SDK clients.** Read the installed Unit from
   `plan.unit.source` and use `plan.execution.id` as the instance ID in local
-  export references. Read the generation from `plan.execution.generation` and
+  export references. Go callers use `plan.Unit.Source` and `plan.Execution.ID`.
+  Read the generation from `plan.execution.generation` and
   public configuration from `unit.configurationJson`. The Host retains the unit
-  profile and the private configuration digest. Rebuild the Host and browser client together.
+  profile and the private configuration digest. Drain active Realms and their
+  pending proofs before upgrading the Host and browser client together.
 
 - **Breaking for managed process Hosts and Runner clients.** Pass
   `client.Inspect(ctx, process.RunnerAttempt(record.Attempt))` or the

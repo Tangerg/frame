@@ -215,10 +215,8 @@ type Withdrawal struct {
 }
 
 type RouteGrant struct {
-	ID       string      `json:"id"`
-	Use      UseGrant    `json:"use"`
-	Source   LocalExport `json:"source"`
-	Receiver LocalExport `json:"receiver"`
+	ID  string   `json:"id"`
+	Use UseGrant `json:"use"`
 }
 
 type CloseProof struct {

@@ -570,34 +570,17 @@ export class Runtime {
   ): Promise<EventRoute<T>> {
     this.#assertConnected();
     const grant = captureProtocol("RouteGrant", received);
-    if (
-      event.ref.mode !== "native" ||
-      !sameContract(event.ref, grant.source.contract) ||
-      !sameContract(event.ref, grant.receiver.contract)
-    )
-      throw new FrameError(
-        "contract_mismatch",
-        "local event route requires one exact native event contract",
-      );
     const revision = this.#connectionRevision;
-    await this.#channel.observe((control, signal) =>
+    const contract = await this.#channel.observe((control, signal) =>
       control.validateRoute(grant, signal),
     );
     this.#assertRevision(revision);
-    const use = await this.accept(grant.use);
-    const instanceIds = new Set(
-      grant.use.objects.map((object) => object.export.instanceId),
-    );
-    if (
-      !instanceIds.has(grant.source.instanceId) ||
-      !instanceIds.has(grant.receiver.instanceId)
-    ) {
-      await use.close();
+    if (event.ref.mode !== "native" || !sameContract(event.ref, contract))
       throw new FrameError(
-        "permission_denied",
-        "event route exceeds its approved use",
+        "contract_mismatch",
+        "local event route requires its approved native event contract",
       );
-    }
+    const use = await this.accept(grant.use);
     return eventRouteView(use, {
       listener,
       admit: () => this.#assertConnected(),

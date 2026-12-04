@@ -40,11 +40,6 @@ func (t *boundedTable[K, V]) commit(key K, value V) {
 
 func (t *boundedTable[K, V]) get(key K) V { return t.entries[key] }
 
-func (t *boundedTable[K, V]) lookup(key K) (V, bool) {
-	value, exists := t.entries[key]
-	return value, exists
-}
-
 func (t *boundedTable[K, V]) remove(key K) { delete(t.entries, key) }
 
 func (t *boundedTable[K, V]) all() iter.Seq2[K, V] { return maps.All(t.entries) }

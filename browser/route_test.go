@@ -1,13 +1,14 @@
 package browser_test
 
 import (
+	"encoding/json"
 	"errors"
+	"net/http"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/browser"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/value"
@@ -90,43 +91,40 @@ func TestRouteGrantsEventDeliveryWithinItsOriginalUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if route.Use.ID != grant.ID || route.Source != export || route.Receiver != export {
-		t.Fatalf("route changed its original grant: %+v", route)
+	if route.Use.ID != grant.ID {
+		t.Fatalf("route changed its original Use: %+v", route)
 	}
-	if err := e.bridge.ValidateRoute(e.ctx, e.credentials.Token, route); err != nil {
-		t.Fatalf("issued route is not valid: %v", err)
+	if contract, err := e.bridge.ValidateRoute(e.ctx, e.credentials.Token, route); err != nil || contract != export.Contract {
+		t.Fatalf("route contract: %+v, %v", contract, err)
 	}
-	forged := route
-	forged.Receiver.Name = "forged"
-	if err := e.bridge.ValidateRoute(e.ctx, e.credentials.Token, forged); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("relabelled route was accepted: %v", err)
+	response := controlReply(t, e.bridge, e.credentials.Token, "validateRoute", route)
+	var approved framehost.ContractRef
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &approved) != nil || approved != export.Contract {
+		t.Fatalf("route control response: %d %s", response.Code, response.Body)
 	}
-	original := route
-	original.Use.Objects = slices.Clone(route.Use.Objects)
-	route.Use.Objects[0].ObjectID = "changed"
-	if err := e.bridge.ValidateRoute(e.ctx, e.credentials.Token, route); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("route admitted a different object: %v", err)
-	}
-	if err := e.bridge.ValidateRoute(e.ctx, e.credentials.Token, original); err != nil {
-		t.Fatalf("caller mutation changed the issued route: %v", err)
-	}
-}
-
-func TestIssuedRoutesCountAgainstRouteCapacity(t *testing.T) {
-	const capacity = 4
-	e := openConfiguredBridge(t, filepath.Join(t.TempDir(), "route-capacity.db"), true, func(config *browser.BridgeConfig) { config.MaxRoutes = capacity })
-	grant, export := routedUse(t, e)
 	undeclared := export
 	undeclared.Name = "undeclared"
 	if _, err := e.bridge.Route(e.ctx, e.credentials.Token, grant, export, undeclared); !errors.Is(err, framehost.ErrStaleBinding) {
 		t.Fatalf("route outside its grant: %v", err)
 	}
-	for range capacity {
-		if _, err := e.bridge.Route(e.ctx, e.credentials.Token, grant, export, export); err != nil {
-			t.Fatalf("route within capacity: %v", err)
-		}
+	forged := route
+	forged.ID = "unissued"
+	if _, err := e.bridge.ValidateRoute(e.ctx, e.credentials.Token, forged); !errors.Is(err, framehost.ErrStaleBinding) {
+		t.Fatalf("unissued route: %v", err)
 	}
-	if _, err := e.bridge.Route(e.ctx, e.credentials.Token, grant, export, export); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("route beyond capacity: %v", err)
+	original := route
+	original.Use.Objects = slices.Clone(route.Use.Objects)
+	route.Use.Objects[0].ObjectID = "changed"
+	if _, err := e.bridge.ValidateRoute(e.ctx, e.credentials.Token, route); !errors.Is(err, framehost.ErrStaleBinding) {
+		t.Fatalf("route admitted a different object: %v", err)
+	}
+	if _, err := e.bridge.ValidateRoute(e.ctx, e.credentials.Token, original); err != nil {
+		t.Fatalf("caller mutation changed the issued route: %v", err)
+	}
+	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, useProof(e.plans[0], grant)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.bridge.ValidateRoute(e.ctx, e.credentials.Token, original); !errors.Is(err, framehost.ErrStaleBinding) {
+		t.Fatalf("route survived its original Use: %v", err)
 	}
 }

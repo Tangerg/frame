@@ -12,6 +12,7 @@ import {
 import type {
   AcquireRequest,
   CloseProof,
+  ContractRef,
   DecisionResult,
   LocalPlan,
   PlanAdmission,
@@ -185,7 +186,7 @@ export class HTTPControl implements HostControl {
   validateUse(grant: UseGrant, signal?: AbortSignal): Promise<void> {
     return this.#request("validateUse", grant, signal);
   }
-  validateRoute(grant: RouteGrant, signal?: AbortSignal): Promise<void> {
+  validateRoute(grant: RouteGrant, signal?: AbortSignal): Promise<ContractRef> {
     return this.#request("validateRoute", grant, signal);
   }
   snapshot(request: SnapshotRequest, signal?: AbortSignal): Promise<Snapshot> {

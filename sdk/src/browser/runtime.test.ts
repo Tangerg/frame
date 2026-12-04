@@ -14,6 +14,7 @@ import {
 } from "../index.js";
 import {
   type CloseProof,
+  type ContractRef,
   type LocalPlan,
   type PlanAdmission,
   type Poll,
@@ -1805,13 +1806,14 @@ describe("approved browser execution", () => {
     );
     const grant = f.grant("a", live.objects);
     const listener = vi.fn();
+    vi.mocked(f.control.validateRoute).mockResolvedValueOnce(files.ref);
+    await expect(
+      f.runtime.route({ id: "route", use: grant }, event, listener),
+    ).rejects.toMatchObject({ code: "contract_mismatch" });
+    expect(f.control.validateUse).not.toHaveBeenCalled();
+    vi.mocked(f.control.validateRoute).mockResolvedValueOnce(event.ref);
     const route = await f.runtime.route(
-      {
-        id: "route",
-        use: grant,
-        source: live.objects[0]!.export,
-        receiver: live.objects[0]!.export,
-      },
+      { id: "route", use: grant },
       event,
       listener,
     );
@@ -1819,7 +1821,7 @@ describe("approved browser execution", () => {
     await route.dispatch(payload);
     await route.dispatch(payload);
     expect(listener.mock.calls[0]![0]).toBe(payload);
-    expect(f.control.validateRoute).toHaveBeenCalledOnce();
+    expect(f.control.validateRoute).toHaveBeenCalledTimes(2);
     expect(f.control.validateUse).toHaveBeenCalledOnce();
     await route.close();
     await expect(route.dispatch(payload)).rejects.toMatchObject({
@@ -1846,17 +1848,12 @@ describe("approved browser execution", () => {
     );
     const approved = f.grant("a", live.objects);
     const replacement = f.grant("a", live.objects);
-    const received = {
-      id: "route",
-      use: approved,
-      source: live.objects[0]!.export,
-      receiver: live.objects[0]!.export,
-    };
-    const validation = Promise.withResolvers<void>();
+    const received = { id: "route", use: approved };
+    const validation = Promise.withResolvers<ContractRef>();
     vi.mocked(f.control.validateRoute).mockReturnValueOnce(validation.promise);
     const pending = f.runtime.route(received, event, () => {});
     received.use = replacement;
-    validation.resolve();
+    validation.resolve(event.ref);
     const route = await pending;
     expect(f.control.validateUse).toHaveBeenCalledWith(
       approved,
@@ -2525,7 +2522,7 @@ async function closedHandles() {
     ready: async () => ({ decision: "accepted" }),
     acquire: unavailable,
     validateUse: async () => {},
-    validateRoute: async () => {},
+    validateRoute: async () => event.ref,
     snapshot: unavailable,
     closeSnapshot: unavailable,
     publish: async (request) => ({
@@ -2583,16 +2580,8 @@ async function closedHandles() {
     objects: execution.objects,
   };
   const use = await runtime.accept(grant);
-  const eventObject = execution.objects.find(
-    (object) => object.export.name === "changes",
-  )!;
   const route = await runtime.route(
-    {
-      id: "retention-route",
-      use: grant,
-      source: eventObject.export,
-      receiver: eventObject.export,
-    },
+    { id: "retention-route", use: grant },
     event,
     () => {},
   );

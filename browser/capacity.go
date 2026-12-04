@@ -14,7 +14,6 @@ import (
 const (
 	defaultMaxRealms       = 64
 	defaultMaxPending      = 4096
-	defaultMaxRoutes       = 4096
 	defaultMaxMessageBytes = 4 << 20
 )
 
@@ -80,11 +79,6 @@ func (b *Bridge) checkPublicationCapacity(plan LocalPlan, request PublicationReq
 		return err
 	}
 	return b.checkExitCapacity(plan, PublicationScope, identity, []string{plan.Execution.ID})
-}
-
-func (b *Bridge) checkRouteCapacity(grant UseGrant, source, receiver LocalExport) error {
-	route := RouteGrant{ID: maximumEncodedName(), Use: grant, Source: source, Receiver: receiver}
-	return b.checkRequest(validateRouteMethod, route)
 }
 
 // A complete pending projection must remain transportable even when every

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking for browser event routes.** Pass `{id, use}` to
+  `runtime.route(grant, event, listener)`. The `validateRoute` control method
+  returns the Host's event contract. Configure `host.Limits.MaxEventRoutes`
+  for native and browser routes. Upgrade both control peers together.
+
 - **Breaking for browser import plans and remote adapters.** Send one source per
   slot as `{slot, local}`, `{slot, remote}` or `{slot, absent: contract}`.
   Read the selected contract from `local.contract` or `remote.source.contract`.

@@ -256,8 +256,8 @@ a separate lookup that guesses which stored request wins. The execution retains
 its original resource and commit conclusion directly, without a registration
 wrapper or an error-derived uncertainty flag.
 
-MaxRealms bounds resident Realms, MaxPending bounds active control identities
-and MaxRoutes bounds the event routes granted to Realms. A control identity keeps
+MaxRealms bounds resident Realms and MaxPending bounds active control identities.
+The Host's `Limits.MaxEventRoutes` bounds native and browser routes together. A control identity keeps
 one slot through receipt lookup, execution and archival retry. A single Snapshot
 occupies one lease slot regardless of its Point count. Request and response limits
 bound that capture's payload. On seal, an empty Realm relinquishes its slot. Its
@@ -283,8 +283,10 @@ before handing responsibility to the Runtime. Each Realm
 also reserves encoded bytes for its complete pending and reconnect projections;
 ready executions retain that reservation until their original release. An
 admission cannot turn a pending backlog into an oversized response.
-Event routes admit the complete validation envelope before allocating a Host
-route, so a transport-capacity refusal cannot retain an inaccessible route slot.
+A route grant carries the Host route ID and the original Use. The Host resolves
+that ID for its original sender and receiver Uses and returns the event contract.
+The SDK compares it with the listener's event before accepting the Use.
+The Bridge checks the validation envelope's size before allocating the route.
 
 A browser control request sends one `ReadyReport.objects` entry per prepared
 object. Each entry contains its exact `object` reference. Point entries require

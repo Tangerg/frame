@@ -123,8 +123,10 @@ async function fixture(suspended: SuspendedMethod) {
         result = grant(input as AcquireRequest);
         break;
       case "validateUse":
-      case "validateRoute":
         result = null;
+        break;
+      case "validateRoute":
+        result = updates.ref;
         break;
       case "poll":
         result = { authority, realm, plans: [], fences: [] };
@@ -241,15 +243,7 @@ async function fixture(suspended: SuspendedMethod) {
         await prepared.close();
         start = () => runtime.flushProofs();
       } else if (suspended === "validateRoute") {
-        const reference = prepared.objects.find(
-          (object) => object.export.name === "updates",
-        )!;
-        const route: RouteGrant = {
-          id: "original-route",
-          use: grant(),
-          source: reference.export,
-          receiver: reference.export,
-        };
+        const route: RouteGrant = { id: "original-route", use: grant() };
         start = () => runtime.route(route, updates, () => {});
       } else start = () => runtime.acquire(acquisition);
     }

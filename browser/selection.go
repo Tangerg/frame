@@ -153,114 +153,77 @@ func (g UseGrant) detached() UseGrant {
 	return g
 }
 
-func (b *Bridge) ValidateUse(ctx context.Context, token string, grant UseGrant) error {
-	session, err := b.liveSession(token)
+func (b *Bridge) originalUse(token string, grant UseGrant) (*browserUse, error) {
+	session, err := b.anySession(token)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	b.mu.Lock()
-	retained := b.uses[grant.ID]
-	b.mu.Unlock()
-	if retained == nil || retained.grant.Realm != session.realm || !sameWire(retained.grant, grant) {
-		return framehost.ErrStaleBinding
+	if session.sealed {
+		b.mu.Unlock()
+		return nil, errRealmSealed
 	}
-	return b.validateOriginalUse(ctx, session, retained)
+	retained := b.uses[grant.ID]
+	current := retained != nil && !retained.exitObserved && retained.grant.Realm == session.realm
+	b.mu.Unlock()
+	if !current || !sameWire(retained.grant, grant) {
+		return nil, framehost.ErrStaleBinding
+	}
+	return retained, nil
 }
 
-func (b *Bridge) validateOriginalUse(ctx context.Context, session *realmSession, retained *browserUse) error {
-	b.mu.Lock()
-	valid := retained.grant.Realm == session.realm && b.uses[retained.grant.ID] == retained && !retained.exitObserved
-	b.mu.Unlock()
-	if !valid {
-		return framehost.ErrStaleBinding
-	}
-	if err := retained.use.Context().Err(); err != nil {
-		return frame.ErrClosed
+func (b *Bridge) ValidateUse(ctx context.Context, token string, grant UseGrant) error {
+	retained, err := b.originalUse(token, grant)
+	if err != nil {
+		return err
 	}
 	return b.config.Host.ValidateUse(ctx, retained.use)
 }
 
-func (b *Bridge) Route(ctx context.Context, token string, grant UseGrant, source, receiver LocalExport) (route RouteGrant, returned error) {
-	if err := b.ValidateUse(ctx, token, grant); err != nil {
+func (b *Bridge) Route(ctx context.Context, token string, grant UseGrant, source, receiver LocalExport) (RouteGrant, error) {
+	retained, err := b.originalUse(token, grant)
+	if err != nil {
 		return RouteGrant{}, err
 	}
-	if source.Contract != receiver.Contract || source.Contract.Kind != framehost.EventKind || source.Contract.Mode != framehost.NativeMode {
+	if source.Contract.Mode != framehost.NativeMode {
 		return RouteGrant{}, frame.ErrContractMismatch
 	}
-	if !grant.grants(source) || !grant.grants(receiver) {
-		return RouteGrant{}, framehost.ErrStaleBinding
-	}
-	if err := b.checkRouteCapacity(grant, source, receiver); err != nil {
-		return RouteGrant{}, err
-	}
-	retained, err := b.reserveRoute(grant.ID)
+	sourceRef, err := localSource(ctx, retained.use, source)
 	if err != nil {
 		return RouteGrant{}, err
 	}
-	committed := false
-	defer func() {
-		if !committed {
-			b.mu.Lock()
-			b.routes.cancel()
-			b.mu.Unlock()
-		}
-	}()
-	original, err := b.newEventRoute(ctx, retained.use, source, receiver)
+	receiverRef, err := localSource(ctx, retained.use, receiver)
 	if err != nil {
 		return RouteGrant{}, err
 	}
-	route = RouteGrant{ID: original.ID(), Use: grant, Source: source, Receiver: receiver}
+	route := RouteGrant{ID: maximumEncodedName(), Use: retained.grant.detached()}
+	if err := b.checkRequest(validateRouteMethod, route); err != nil {
+		return RouteGrant{}, err
+	}
+	original, err := b.config.Host.NewEventRoute(ctx, retained.use, retained.use, sourceRef, receiverRef)
+	if err != nil {
+		return RouteGrant{}, err
+	}
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.uses[grant.ID] != retained || retained.exitObserved {
+	closed := retained.exitObserved
+	b.mu.Unlock()
+	if closed {
 		return RouteGrant{}, frame.ErrClosed
 	}
-	b.routes.commit(route.ID, browserRoute{use: retained, source: source, receiver: receiver, original: original})
-	committed = true
+	route.ID = original.ID()
 	return route, nil
 }
 
-func (g UseGrant) grants(export LocalExport) bool {
-	return slices.ContainsFunc(g.Objects, func(object ObjectRef) bool { return object.Export == export })
-}
-
-func (b *Bridge) reserveRoute(useID string) (*browserUse, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	retained := b.uses[useID]
-	if retained == nil {
-		return nil, frame.ErrClosed
-	}
-	return retained, b.routes.reserve()
-}
-
-func (b *Bridge) newEventRoute(ctx context.Context, use framehost.Use, source, receiver LocalExport) (framehost.EventRoute, error) {
-	sourceRef, err := localSource(ctx, use, source)
+func (b *Bridge) ValidateRoute(ctx context.Context, token string, grant RouteGrant) (framehost.ContractRef, error) {
+	retained, err := b.originalUse(token, grant.Use)
 	if err != nil {
-		return framehost.EventRoute{}, err
+		return framehost.ContractRef{}, err
 	}
-	receiverRef, err := localSource(ctx, use, receiver)
+	route, err := b.config.Host.EventRoute(ctx, grant.ID, retained.use, retained.use)
 	if err != nil {
-		return framehost.EventRoute{}, err
+		return framehost.ContractRef{}, err
 	}
-	return b.config.Host.NewEventRoute(ctx, use, use, sourceRef, receiverRef)
-}
-
-func (b *Bridge) ValidateRoute(ctx context.Context, token string, route RouteGrant) error {
-	b.mu.Lock()
-	original, exists := b.routes.lookup(route.ID)
-	b.mu.Unlock()
-	if !exists || original.source != route.Source || original.receiver != route.Receiver || !sameWire(original.use.grant, route.Use) {
-		return framehost.ErrStaleBinding
-	}
-	session, err := b.liveSession(token)
-	if err != nil {
-		return err
-	}
-	if err := b.validateOriginalUse(ctx, session, original.use); err != nil {
-		return err
-	}
-	return b.config.Host.ValidateEventRoute(ctx, original.original)
+	return route.Source().Contract, nil
 }
 
 func localSource(ctx context.Context, use framehost.Use, local LocalExport) (framehost.ExportRef, error) {
@@ -274,5 +237,5 @@ func localSource(ctx context.Context, use framehost.Use, local LocalExport) (fra
 			return source, nil
 		}
 	}
-	return framehost.ExportRef{}, frame.ErrContractMismatch
+	return framehost.ExportRef{}, framehost.ErrStaleBinding
 }

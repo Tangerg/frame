@@ -315,11 +315,6 @@ func (b *Bridge) settleUse(ctx context.Context, record sqlite.UseRecord, origina
 		}
 		b.mu.Lock()
 		delete(b.uses, id)
-		for routeID, route := range b.routes.all() {
-			if route.use.grant.ID == id {
-				b.routes.remove(routeID)
-			}
-		}
 		b.mu.Unlock()
 		// Released cleanup diagnostics are retained by the original Close. They
 		// do not turn confirmed release back into uncertainty.
@@ -386,11 +381,6 @@ func (b *Bridge) forgetExecutionLocked(attempt framehost.Attempt, entry *browser
 	for id, use := range b.uses {
 		if use.grant.Execution.ID == attempt.ID {
 			delete(b.uses, id)
-		}
-	}
-	for id, route := range b.routes.all() {
-		if route.use.grant.Execution.ID == attempt.ID {
-			b.routes.remove(id)
 		}
 	}
 	for id, operation := range b.publications {

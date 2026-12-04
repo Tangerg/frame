@@ -87,6 +87,24 @@ func occupyUseWork(t *testing.T, use framehost.Use) []frame.Work {
 	return held
 }
 
+func TestEventRouteResolvesOnlyForItsOriginalParticipants(t *testing.T) {
+	ctx := testContext(t)
+	f := newEventDeliveryFixture(t)
+	sender, receiver := f.acquire(t), f.acquire(t)
+	original, err := f.host.NewEventRoute(ctx, sender, receiver, f.source, f.receiver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found, err := f.host.EventRoute(ctx, original.ID(), sender, receiver); err != nil || found != original {
+		t.Fatalf("original route: %+v, %v", found, err)
+	}
+	for _, pair := range [][2]framehost.Use{{receiver, sender}, {sender, sender}, {receiver, receiver}, {{}, receiver}} {
+		if _, err := f.host.EventRoute(ctx, original.ID(), pair[0], pair[1]); !errors.Is(err, framehost.ErrStaleBinding) {
+			t.Fatalf("substituted participants acquired route: %v", err)
+		}
+	}
+}
+
 func TestEventDeliveryReservesOneIntervalPerDistinctUse(t *testing.T) {
 	ctx := testContext(t)
 	fixture := newEventDeliveryFixture(t)

@@ -74,7 +74,7 @@ var controlMethods = []controlMethod{
 	requestMethod(readyMethod, mutates, (*Bridge).Ready),
 	requestMethod(acquireMethod, mutates, (*Bridge).Acquire),
 	acknowledgement(validateUseMethod, observes, (*Bridge).ValidateUse),
-	acknowledgement(validateRouteMethod, observes, (*Bridge).ValidateRoute),
+	requestMethod(validateRouteMethod, observes, (*Bridge).ValidateRoute),
 	requestMethod(snapshotMethod, mutates, (*Bridge).Snapshot),
 	acknowledgement(closeSnapshotMethod, mutates, (*Bridge).CloseSnapshot),
 	requestMethod(publishMethod, mutates, (*Bridge).Publish),

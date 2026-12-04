@@ -88,7 +88,9 @@ export function fixture(
       if (JSON.stringify(grants.get(grant.id)) !== JSON.stringify(grant))
         throw new FrameError("stale_binding", "invalid use approval");
     }),
-    validateRoute: vi.fn<HostControl["validateRoute"]>(async () => {}),
+    validateRoute: vi.fn<HostControl["validateRoute"]>(async () => {
+      throw new Error("fixture requires an explicit event route");
+    }),
     snapshot: vi.fn<HostControl["snapshot"]>(async () => ({
       id: "snapshot",
       authority,

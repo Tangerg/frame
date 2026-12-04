@@ -160,6 +160,23 @@ func (h *hostState) liveRouteLocked(token EventRoute) (*eventRoute, error) {
 	return route, h.validateRouteUsesLocked(route)
 }
 
+// EventRoute resolves a transport identifier only for the two original Uses.
+func (h *hostState) EventRoute(ctx context.Context, id string, sourceUse, receiverUse Use) (EventRoute, error) {
+	if err := frame.ContextError(ctx); err != nil {
+		return EventRoute{}, err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	route := h.routes[id]
+	if route == nil || route.source != sourceUse.borrow || route.receiver != receiverUse.borrow {
+		return EventRoute{}, ErrStaleBinding
+	}
+	if err := h.validateRouteUsesLocked(route); err != nil {
+		return EventRoute{}, err
+	}
+	return EventRoute{identity: route.identity}, nil
+}
+
 func (h *hostState) ValidateEventRoute(ctx context.Context, route EventRoute) error {
 	if err := frame.ContextError(ctx); err != nil {
 		return err

@@ -34,7 +34,6 @@ type BridgeConfig struct {
 	PublicConfiguration func(context.Context, framehost.Setup) ([]byte, error)
 	MaxRealms           int
 	MaxPending          int
-	MaxRoutes           int
 	MaxMessageBytes     int64
 	Points              []framehost.ContractRef
 }
@@ -65,7 +64,6 @@ type Bridge struct {
 	publications map[string]*controlOperation
 	snapshots    map[string]*snapshotLease
 	uses         map[string]*browserUse
-	routes       boundedTable[string, browserRoute]
 }
 
 // An observed exit closes admission before the original Use joins settlement.
@@ -74,12 +72,6 @@ type browserUse struct {
 	use          framehost.Use
 	resource     frame.ResourceHandle
 	exitObserved bool
-}
-
-type browserRoute struct {
-	use              *browserUse
-	source, receiver LocalExport
-	original         framehost.EventRoute
 }
 
 func NewBridge(ctx context.Context, config BridgeConfig) (*Bridge, error) {
@@ -91,9 +83,6 @@ func NewBridge(ctx context.Context, config BridgeConfig) (*Bridge, error) {
 		return nil, err
 	}
 	if config.MaxPending, err = frame.ResolveLimit("browser pending executions", config.MaxPending, defaultMaxPending); err != nil {
-		return nil, err
-	}
-	if config.MaxRoutes, err = frame.ResolveLimit("browser event routes", config.MaxRoutes, defaultMaxRoutes); err != nil {
 		return nil, err
 	}
 	if config.MaxMessageBytes, err = frame.ResolveLimit("browser message bytes", config.MaxMessageBytes, defaultMaxMessageBytes); err != nil {
@@ -114,7 +103,6 @@ func NewBridge(ctx context.Context, config BridgeConfig) (*Bridge, error) {
 		publications: make(map[string]*controlOperation),
 		snapshots:    make(map[string]*snapshotLease),
 		uses:         make(map[string]*browserUse),
-		routes:       newBoundedTable[string, browserRoute]("event routes", config.MaxRoutes),
 	}
 	if err := bridge.recoverDocuments(ctx); err != nil {
 		return nil, err

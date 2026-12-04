@@ -57,7 +57,7 @@ func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	acquire := func(id, name, version string) (browser.UseGrant, browser.LocalExport) {
+	acquire := func(id, operation, name, version string) (browser.UseGrant, browser.LocalExport) {
 		t.Helper()
 		event, err := framehost.NewEvent[string](name, version)
 		if err != nil {
@@ -84,7 +84,7 @@ func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
 		}
 		acquired := make(chan result, 1)
 		go func() {
-			grant, err := bridge.AcquirePlan(ctx, credentials.Token, "acquire-"+id, plan, "")
+			grant, err := bridge.AcquirePlan(ctx, credentials.Token, operation, plan, "")
 			acquired <- result{grant, err}
 		}()
 		local := e.pendingPlan(framehost.InstallationID(id))
@@ -100,8 +100,9 @@ func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
 		}
 		return resultValue.grant, export
 	}
-	large, largeExport := acquire("large", strings.Repeat("<", frame.MaxNameBytes), strings.Repeat("<", frame.MaxNameBytes))
-	small, smallExport := acquire("small", "test.short-event", "1")
+	escaped := strings.Repeat("<", frame.MaxNameBytes)
+	large, largeExport := acquire("large", escaped, escaped, escaped)
+	small, smallExport := acquire("small", "acquire-small", "test.short-event", "1")
 	if _, err := bridge.Route(ctx, credentials.Token, large, largeExport, largeExport); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("large route expected bounded refusal: %v", err)
 	}
@@ -109,8 +110,16 @@ func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("refused route retained the original Host slot: %v", err)
 	}
-	if err := bridge.ValidateRoute(ctx, credentials.Token, route); err != nil {
+	if _, err := bridge.ValidateRoute(ctx, credentials.Token, route); err != nil {
 		t.Fatalf("valid route did not retain its original grant: %v", err)
+	}
+	if _, err := bridge.Route(ctx, credentials.Token, small, smallExport, smallExport); !errors.Is(err, frame.ErrCapacity) {
+		t.Fatalf("second route exceeded the Host limit: %v", err)
+	}
+	mixed := route
+	mixed.Use = large
+	if _, err := bridge.ValidateRoute(ctx, credentials.Token, mixed); !errors.Is(err, framehost.ErrStaleBinding) {
+		t.Fatalf("a different accepted Use validated the route: %v", err)
 	}
 	for index, grant := range []browser.UseGrant{large, small} {
 		if _, err := bridge.Prove(ctx, credentials.Token, useProof(e.plans[index], grant)); err != nil {

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Browser hosts open one session with `connectRealm(options)` from
+  `@frame/sdk/browser`. It owns the HTTP channels, module evaluations, control
+  pump and exit-proof delivery. Resume with `session.reconnect(transport)` and
+  await `session.close()`. Author clients expose the same operations on
+  `client.session`.
+
 - All supported Go imports start at `github.com/Tangerg/frame/sdk/go`.
   Append `browser`, `browser/author`, `contractgen`, `distribution`,
   `mcp`, `remote`, `retirement`, `sqlite` or `wasm` for those integrations.

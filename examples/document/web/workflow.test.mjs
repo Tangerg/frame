@@ -391,8 +391,8 @@ test("dynamic native publication exits through its original execution and resend
         load(id) {
           if (id === fixture)
             return [
-              'export { HTTPControl, RealmModules, Runtime, select } from "@frame/sdk/browser";',
-              'export { Lifetime, Point } from "@frame/sdk";',
+              'export { connectRealm, select } from "@frame/sdk/browser";',
+              'export { Point } from "@frame/sdk";',
             ].join("\n");
         },
       },
@@ -406,8 +406,9 @@ test("dynamic native publication exits through its original execution and resend
       },
     },
   });
-  const { HTTPControl, RealmModules, Runtime, select, Lifetime, Point } =
-    await import(pathToFileURL(join(state, "fixture/runtime.mjs")).href);
+  const { connectRealm, select, Point } = await import(
+    pathToFileURL(join(state, "fixture/runtime.mjs")).href
+  );
   const server = spawn(
     binary,
     [
@@ -429,7 +430,7 @@ test("dynamic native publication exits through its original execution and resend
     diagnostics += chunk;
   });
   let completed = false;
-  const transport = new Lifetime("document control workflow");
+
   try {
     await until(
       () => /listening at http:\/\/[^;]+;/.test(diagnostics),
@@ -459,11 +460,10 @@ test("dynamic native publication exits through its original execution and resend
     const point = new Point((await api("/api/contracts")).previews);
     const proofs = [];
     let loseAcknowledgement = true;
-    const control = new HTTPControl({
+    const transport = {
       endpoint: origin + "/frame/control",
       credential: credentials.token,
       maximumMessageBytes: credentials.maxMessageBytes,
-      lifetime: transport,
       async fetch(input, init) {
         const request = JSON.parse(init.body);
         if (request.method === "prove") proofs.push(request.input);
@@ -480,8 +480,8 @@ test("dynamic native publication exits through its original execution and resend
         }
         return response;
       },
-    });
-    const modules = new RealmModules(async (unit, signal) => {
+    };
+    const openModule = async (unit, signal) => {
       const response = await fetch(new URL(unit.module.path, origin), {
         signal,
       });
@@ -491,14 +491,22 @@ test("dynamic native publication exits through its original execution and resend
         bytes,
         close() {},
       };
-    });
+    };
     let cleanups = 0;
-    const runtime = new Runtime({
+    let execution;
+    const session = connectRealm({
       authority: credentials.authority,
       realm: credentials.realm,
-      control,
+      transport,
+      modules: openModule,
+      intervalMilliseconds: 10,
+      preparationCapacity: 1,
+      onError(error) {
+        diagnostics += String(error);
+      },
       proofCapacity: 128,
-      load(plan, owner) {
+      load(plan, owner, modules) {
+        execution = plan.execution;
         owner.cleanup(() => {
           cleanups++;
         });
@@ -508,28 +516,18 @@ test("dynamic native publication exits through its original execution and resend
         throw new Error("this consumer has no remote import contract");
       },
     });
-    const activating = api("/api/preview/activate", credentials);
-    let plan;
-    const deadline = Date.now() + 15000;
-    while (!plan) {
-      plan = (await control.poll({ wait: false })).plans[0];
-      if (!plan) {
-        assert.ok(Date.now() < deadline, diagnostics);
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-    }
-    await runtime.prepare(plan);
-    await activating;
+    await api("/api/preview/activate", credentials);
+    assert.ok(execution);
     const native = { mount() {} };
-    const publication = await runtime.publish(
-      plan.execution,
+    const publication = await session.publish(
+      execution,
       point,
       "dynamic-preview",
       { format: "html", priority: 99 },
       native,
     );
     assert.equal(publication.outcome.decision, "accepted");
-    const snapshot = await control.snapshot({
+    const snapshot = await session.snapshot({
       operationId: crypto.randomUUID(),
       points: [point.ref.name],
     });
@@ -544,10 +542,10 @@ test("dynamic native publication exits through its original execution and resend
       (metadata) => metadata,
     );
     assert.equal(choice.candidates.length, 1);
-    const use = await runtime.acquire({
+    const use = await session.acquire({
       operationId: crypto.randomUUID(),
       snapshotId: snapshot.id,
-      execution: plan.execution,
+      execution: execution,
       selections: [choice],
     });
     await use.with(publication.object, point, (value) => {
@@ -557,16 +555,21 @@ test("dynamic native publication exits through its original execution and resend
         "the approved Use must retain the original native object",
       );
     });
-    await assert.rejects(runtime.close(), { code: "outcome_unknown" });
+    await assert.rejects(
+      session.close(),
+      (error) =>
+        error instanceof AggregateError &&
+        error.errors.some((cause) => cause.code === "outcome_unknown"),
+    );
     assert.equal(cleanups, 1);
     assert.deepEqual(
-      runtime.pendingProofs.map((proof) => proof.scopeKind),
+      session.pendingProofs.map((proof) => proof.scopeKind),
       ["execution"],
     );
-    const original = runtime.pendingProofs[0];
-    await runtime.close();
+    const original = session.pendingProofs[0];
+    await session.close();
     assert.equal(cleanups, 1, "proof retry must not repeat cleanup");
-    assert.equal(runtime.pendingProofs.length, 0);
+    assert.equal(session.pendingProofs.length, 0);
     assert.deepEqual(
       proofs.filter((proof) => proof.scopeKind === "execution"),
       [original, original],
@@ -576,7 +579,7 @@ test("dynamic native publication exits through its original execution and resend
       false,
       "execution-owned cleanup must not manufacture a separately withdrawn publication exit",
     );
-    await transport.close();
+
     completed = true;
   } finally {
     if (server.exitCode === null) server.kill(completed ? "SIGINT" : "SIGKILL");

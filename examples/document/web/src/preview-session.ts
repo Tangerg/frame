@@ -1,12 +1,9 @@
 import { FrameError, Point, type Lifetime } from "@frame/sdk";
 import {
-  ControlPump,
+  connectRealm,
+  type RealmSession,
   isControlRefusal,
-  readResponseBytes,
-  RealmModules,
-  Runtime,
   select,
-  type HTTPControl,
   type Use,
 } from "@frame/sdk/browser";
 import { compareJSONNumbers } from "@frame/sdk/json";
@@ -55,13 +52,10 @@ type PreviewActivation = {
 
 export class PreviewSession {
   readonly #server: DocumentServer;
-  readonly #runtime: Runtime;
+  readonly #session: RealmSession;
   readonly #point: Point<PreviewMetadata, Preview>;
   readonly #previews: SerialActions;
-  readonly #pump: ControlPump;
-  readonly #pumpWork: Promise<void>;
   #credentials: Credentials;
-  readonly #controls = new Set<HTTPControl>();
   #activation?: PreviewActivation;
   #preview?: PreviewState;
 
@@ -75,27 +69,19 @@ export class PreviewSession {
     this.#server = server;
     this.#credentials = credentials;
     this.#point = new Point(contract);
-    const control = server.control(credentials);
-    this.#controls.add(control);
     this.#previews = new SerialActions(actions);
-    const modules = new RealmModules(async (unit, signal) => {
-      const response = await fetch(unit.module.path, {
-        signal,
-        credentials: "omit",
-        redirect: "error",
-      });
-      if (!response.ok) throw new Error("approved module is unavailable");
-      return {
-        bytes: await readResponseBytes(response, maximumPreviewModuleBytes),
-        close() {},
-      };
-    });
-    this.#runtime = new Runtime({
+    this.#session = connectRealm({
+      transport: server.transport(credentials),
+      modules: { maximumBytes: maximumPreviewModuleBytes },
+      seal: () =>
+        this.#server.request("sealRealm", { token: this.#credentials.token }),
+      intervalMilliseconds: pollIntervalMilliseconds,
+      preparationCapacity,
+      onError: report,
       authority: credentials.authority,
       realm: credentials.realm,
-      control,
       proofCapacity,
-      load: (plan, owner) => {
+      load: (plan, owner, modules) => {
         const activation: PreviewActivation = {
           execution: plan.execution,
           lifetime: owner,
@@ -112,12 +98,6 @@ export class PreviewSession {
         throw new Error("this consumer has no remote import contract");
       },
     });
-    this.#pump = new ControlPump(this.#runtime, {
-      intervalMilliseconds: pollIntervalMilliseconds,
-      preparationCapacity,
-      onError: report,
-    });
-    this.#pumpWork = this.#pump.run().catch(report);
   }
 
   get description(): string {
@@ -137,14 +117,14 @@ export class PreviewSession {
   }
 
   async reconnect(signal: AbortSignal): Promise<string> {
-    if (this.#runtime.connection === "closed")
+    if (this.#session.connection === "closed")
       throw new Error("reload this page before opening another Realm");
     await this.#resumeControl(signal);
-    if (this.#runtime.connection === "connected") {
+    if (this.#session.connection === "connected") {
       await this.#previews.run(() => this.#recover());
       await this.activate(signal);
     }
-    return `Original Realm: ${this.#runtime.connection}`;
+    return `Original Realm: ${this.#session.connection}`;
   }
 
   async #resumeControl(signal?: AbortSignal): Promise<void> {
@@ -155,25 +135,8 @@ export class PreviewSession {
       signal,
     );
     signal?.throwIfAborted();
-    const control = this.#server.control(credentials);
-    this.#controls.add(control);
     this.#credentials = credentials;
-    const failures: unknown[] = [];
-    try {
-      await this.#runtime.reconnect(control);
-    } catch (error) {
-      failures.push(error);
-    }
-    try {
-      await this.#closeControls(
-        [...this.#controls].filter((owned) => owned !== this.#runtime.control),
-      );
-    } catch (error) {
-      failures.push(error);
-    }
-    if (failures.length === 1) throw failures[0];
-    if (failures.length)
-      throw new AggregateError(failures, "control channel replacement failed");
+    await this.#session.reconnect(this.#server.transport(credentials));
     signal?.throwIfAborted();
   }
 
@@ -190,43 +153,18 @@ export class PreviewSession {
   async close(): Promise<void> {
     // Action admission stays sealed. A close retry refreshes only the original
     // Realm's cleanup channel, including after Host credential rotation.
-    if (this.#runtime.connection === "closed") await this.#resumeControl();
-    const settled = await Promise.allSettled([
-      this.#server.request("sealRealm", {
-        token: this.#credentials.token,
-      }),
-      this.#pump.close(),
-      this.#pumpWork,
-    ]);
-    const failures = settled.flatMap((result) =>
-      result.status === "rejected" ? [result.reason] : [],
-    );
-    if (failures.length)
-      throw new AggregateError(
-        failures,
-        "original preview session release did not complete",
-      );
-    await this.#closeControls([...this.#controls]);
-  }
-
-  async #closeControls(controls: readonly HTTPControl[]): Promise<void> {
-    const results = await Promise.allSettled(
-      controls.map(async (control) => {
-        const outcome = await control.close();
-        if (outcome.status !== "released")
-          throw new Error("original control channel release is unconfirmed");
-        this.#controls.delete(control);
-      }),
-    );
-    const failures = results.flatMap((result) =>
-      result.status === "rejected" ? [result.reason] : [],
-    );
-    if (failures.length)
-      throw new AggregateError(failures, "control channel cleanup failed");
+    if (this.#session.connection === "closed") await this.#resumeControl();
+    try {
+      await this.#session.close();
+    } catch (cause) {
+      throw new Error("original preview session release did not complete", {
+        cause,
+      });
+    }
   }
 
   #assertConnected(): void {
-    if (this.#runtime.connection !== "connected")
+    if (this.#session.connection !== "connected")
       throw new Error("connect the original Realm before using its preview");
   }
 
@@ -241,7 +179,7 @@ export class PreviewSession {
     const operationId = crypto.randomUUID();
     this.#preview = { status: "snapshot", id: operationId };
     try {
-      const snapshot = await this.#runtime.control.snapshot({
+      const snapshot = await this.#session.snapshot({
         operationId,
         points: [this.#point.ref.name],
       });
@@ -260,7 +198,7 @@ export class PreviewSession {
 
   async #closeSnapshot(): Promise<void> {
     if (this.#preview?.status !== "snapshot") return;
-    await this.#runtime.control.closeSnapshot(this.#preview.id);
+    await this.#session.closeSnapshot(this.#preview.id);
     this.#preview = undefined;
   }
 
@@ -279,12 +217,12 @@ export class PreviewSession {
   async #acquire(request: AcquireRequest): Promise<Use> {
     this.#preview = { status: "acquiring", request };
     try {
-      const use = await this.#runtime.acquire(request);
+      const use = await this.#session.acquire(request);
       this.#preview = { status: "mounted", use };
       return use;
     } catch (error) {
       // An uncertain grant keeps its original operation and snapshot together.
-      if (this.#runtime.hasPendingAcquisition(request.operationId)) throw error;
+      if (this.#session.hasPendingAcquisition(request.operationId)) throw error;
       this.#preview = { status: "snapshot", id: request.snapshotId };
       return this.#closeSnapshotAfterFailure(error);
     }
@@ -295,7 +233,7 @@ export class PreviewSession {
     const outcome = await this.#preview.use.close();
     if (outcome.status !== "released")
       throw new Error("preview release is unconfirmed");
-    await this.#runtime.flushProofs();
+    await this.#session.flushProofs();
     this.#preview = undefined;
   }
 

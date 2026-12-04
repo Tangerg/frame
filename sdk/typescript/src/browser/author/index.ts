@@ -1,12 +1,6 @@
 import { FrameError, Lifetime, type Unit } from "../../index.js";
 import { parseJSON, projectNumber, type JSONNumber } from "../../json.js";
-import {
-  ControlPump,
-  readResponseBytes,
-  HTTPControl,
-  RealmModules,
-  Runtime,
-} from "../index.js";
+import { connectRealm, readResponseBytes } from "../index.js";
 import type { Authority, Execution, Realm } from "../../protocol.generated.js";
 import { QueryTask, type Query } from "./query-task.js";
 import { ConnectionFailures } from "./failures.js";
@@ -68,40 +62,26 @@ export function connectAuthor(
   );
   const application = new Lifetime("author application requests");
   const transport = new Lifetime("author control transport");
-  const control = new HTTPControl({
-    endpoint: applicationURL(protocol.controlPath).href,
-    credential,
-    maximumMessageBytes,
-    lifetime: transport,
-  });
-  const modules = new RealmModules(async (unit, signal) => {
-    const response = await fetch(new URL(unit.module.path, origin), {
-      signal,
-      redirect: "error",
-      credentials: "omit",
-    });
-    if (!response.ok) throw new Error("approved module is unavailable");
-    const bytes = await readResponseBytes(
-      response,
-      protocol.maximumModuleBytes,
-    );
-    return {
-      bytes,
-      close() {},
-    };
-  });
   const queries = new Set<QueryTask<unknown>>();
   let closeWork: Promise<void> | undefined;
   const failures = new ConnectionFailures();
   const report = (error: unknown) => {
     failures.report(error, observeError);
   };
-  const runtime = new Runtime({
+  const session = connectRealm({
     authority: bootstrap.credentials.authority,
     realm: bootstrap.credentials.realm,
-    control,
+    transport: {
+      endpoint: applicationURL(protocol.controlPath).href,
+      credential,
+      maximumMessageBytes,
+    },
+    modules: { maximumBytes: protocol.maximumModuleBytes },
+    intervalMilliseconds: 5,
+    preparationCapacity: 4,
+    onError: report,
     proofCapacity: 128,
-    async load(plan, owner) {
+    async load(plan, owner, modules) {
       const exported = await modules.evaluate(plan, owner);
       const definitions = exported.units as readonly Unit[] | undefined;
       const definition = definitions?.find(
@@ -117,12 +97,6 @@ export function connectAuthor(
       );
     },
   });
-  const pump = new ControlPump(runtime, {
-    intervalMilliseconds: 5,
-    preparationCapacity: 4,
-    onError: report,
-  });
-  const pumping = pump.run().catch((error) => failures.record(error));
   const send = async <T>(
     owner: Lifetime,
     request: ApplicationRequest<T>,
@@ -177,18 +151,16 @@ export function connectAuthor(
 
   const release = async (): Promise<void> => {
     await Promise.all([...queries].map((task) => task.close()));
-    // Cancelling an activation only stops its waiter. Seal the original Realm
-    // before stopping the pump, including plans the Runtime has not observed.
+    // An activation can outlive its waiter. Join the Host seal before retiring
+    // the author pump so even a plan it has not observed is accounted for.
     await send(transport, protocol.httpRequest("sealRealm", {}));
-    await pump.close();
-    await pumping;
+    await session.close();
     await application.wait();
     await transport.close();
   };
 
   return {
-    runtime,
-    control,
+    session,
     get failures() {
       return failures.records;
     },
@@ -207,7 +179,7 @@ export function connectAuthor(
       application.assertOpen();
       if (queries.size >= maximumQueries)
         throw new FrameError("capacity", "author query capacity reached");
-      const task = new QueryTask(runtime, control, execution, query, () => {
+      const task = new QueryTask(session, execution, query, () => {
         queries.delete(task);
       });
       queries.add(task);

@@ -116,7 +116,7 @@ test("close seals application admission, cancels requests, and joins their actua
   activation.resolve(json(converter));
   assert.deepEqual(await activating, converter);
   await closing;
-  assert.equal(client.runtime.connection, "closed");
+  assert.equal(client.session.connection, "closed");
   for (const request of requests)
     assert.equal(request.headers.Authorization, `Bearer ${credentials.token}`);
 });
@@ -213,7 +213,7 @@ test("cancelling a dispatched activation reports an unknown outcome and still se
   await client.close();
   await cancelled;
   assert.equal(requests.filter(({ path }) => path === sealRealmPath).length, 1);
-  assert.equal(client.runtime.connection, "closed");
+  assert.equal(client.session.connection, "closed");
 });
 
 for (const failure of ["lost acknowledgement", "invalid acknowledgement"]) {
@@ -228,17 +228,13 @@ for (const failure of ["lost acknowledgement", "invalid acknowledgement"]) {
     const closing = client.close();
     assert.equal(client.close(), closing);
     await assert.rejects(closing, { code: "outcome_unknown" });
-    assert.equal(client.runtime.connection, "connected");
-    assert.deepEqual(await client.control.poll({ wait: false }), {
-      authority,
-      realm,
-      plans: [],
-      fences: [],
-    });
+    assert.equal(client.session.connection, "connected");
+    await client.session.synchronize();
+    assert.ok(requests.some((request) => request.path === controlPath));
     await assert.rejects(client.activate("converter"), { code: "closed" });
     await client.close();
     assert.equal(attempts, 2);
-    assert.equal(client.runtime.connection, "closed");
+    assert.equal(client.session.connection, "closed");
     for (const request of requests.filter(({ path }) => path === sealRealmPath))
       assert.equal(
         request.headers.Authorization,
@@ -276,7 +272,7 @@ test("close keeps proof transport alive until the original execution is acknowle
         }),
       );
   });
-  await client.runtime.prepare({
+  await client.session.prepare({
     protocol: PROTOCOL,
     approvalToken: "approved-empty-execution",
     authority,
@@ -308,7 +304,7 @@ test("close keeps proof transport alive until the original execution is acknowle
   assert.equal(observed.signal.aborted, false);
   await setImmediate();
   assert.equal(closed, false);
-  assert.equal(client.runtime.pendingProofs.length, 1);
+  assert.equal(client.session.pendingProofs.length, 1);
   acknowledgement.resolve(
     json({
       closeId: proof.closeId,
@@ -317,6 +313,6 @@ test("close keeps proof transport alive until the original execution is acknowle
     }),
   );
   await closing;
-  assert.equal(client.runtime.pendingProofs.length, 0);
+  assert.equal(client.session.pendingProofs.length, 0);
   assert.equal(observed.signal.aborted, true);
 });

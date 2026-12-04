@@ -1,12 +1,12 @@
 import { defineUnit } from "@frame/sdk";
 import { Lifetime } from "@frame/sdk/lifetime";
 import { connectAuthor } from "@frame/sdk/browser/author";
-import { Runtime } from "@frame/sdk/browser";
+import { connectRealm } from "@frame/sdk/browser";
 import { PROTOCOL } from "@frame/sdk/protocol";
 import { parseJSON } from "@frame/sdk/json";
 
 if (
-  ![defineUnit, Lifetime, Runtime, connectAuthor].every(
+  ![defineUnit, Lifetime, connectRealm, connectAuthor].every(
     (v) => typeof v === "function",
   ) ||
   !PROTOCOL
@@ -38,7 +38,7 @@ if (
   throw new Error("broken scoped borrowing");
 await owner.close();
 
-type RemoteAdapter = import("@frame/sdk/browser").RuntimeOptions["remote"];
+type RemoteAdapter = import("@frame/sdk/browser").RealmOptions["remote"];
 const scalarProxy: RemoteAdapter = () => 0;
 const booleanProxy: RemoteAdapter = () => false;
 // @ts-expect-error Only the Host may admit an absent provider.

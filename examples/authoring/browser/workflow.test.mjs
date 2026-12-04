@@ -44,6 +44,24 @@ test(
         pathToFileURL(join(directory, "dist/client.mjs")).href
       );
       let releasedURL;
+      const lostAcquisitionReply = (error) =>
+        error.code === "outcome_unknown" &&
+        error.cause?.message === "lost acquisition reply";
+      let observeAcquire;
+      const originalFetch = globalThis.fetch;
+      t.mock.method(globalThis, "fetch", async (input, init) => {
+        const response = await originalFetch(input, init);
+        if (
+          observeAcquire &&
+          new URL(input).pathname === "/frame/control" &&
+          init.body
+        ) {
+          const message = JSON.parse(init.body);
+          if (message.method === "acquire")
+            await observeAcquire(message.input, response);
+        }
+        return response;
+      });
       client = connect(bootstrap, (error) => {
         if (error?.name === "PartialSetupFailure")
           releasedURL = error.releasedURL;
@@ -60,14 +78,14 @@ test(
       await t.test(
         "a first Snapshot refusal settles its task without a close request",
         async () => {
-          const snapshot = client.control.snapshot.bind(client.control);
-          const closeSnapshot = client.control.closeSnapshot.bind(
-            client.control,
+          const snapshot = client.session.snapshot.bind(client.session);
+          const closeSnapshot = client.session.closeSnapshot.bind(
+            client.session,
           );
           const closed = [];
-          client.control.snapshot = (request) =>
+          client.session.snapshot = (request) =>
             snapshot({ ...request, points: ["author.missing-point"] });
-          client.control.closeSnapshot = async (id) => {
+          client.session.closeSnapshot = async (id) => {
             closed.push(id);
             await closeSnapshot(id);
           };
@@ -78,8 +96,8 @@ test(
             assert.deepEqual(closed, []);
             await assert.rejects(task.run(), { code: "closed" });
           } finally {
-            client.control.snapshot = snapshot;
-            client.control.closeSnapshot = closeSnapshot;
+            client.session.snapshot = snapshot;
+            client.session.closeSnapshot = closeSnapshot;
           }
         },
       );
@@ -87,16 +105,16 @@ test(
       await t.test(
         "failed selection closes its original snapshot through the real Host",
         async () => {
-          const snapshot = client.control.snapshot.bind(client.control);
-          const close = client.control.closeSnapshot.bind(client.control);
+          const snapshot = client.session.snapshot.bind(client.session);
+          const close = client.session.closeSnapshot.bind(client.session);
           const selected = [];
           const closed = [];
-          client.control.snapshot = async (request) => {
+          client.session.snapshot = async (request) => {
             const value = await snapshot(request);
             selected.push(value.id);
             return value;
           };
-          client.control.closeSnapshot = async (id) => {
+          client.session.closeSnapshot = async (id) => {
             await close(id);
             closed.push(id);
           };
@@ -110,8 +128,8 @@ test(
             assert.deepEqual(closed, selected);
             assert.equal(closed.length, 4);
           } finally {
-            client.control.snapshot = snapshot;
-            client.control.closeSnapshot = close;
+            client.session.snapshot = snapshot;
+            client.session.closeSnapshot = close;
           }
         },
       );
@@ -120,28 +138,27 @@ test(
       await t.test(
         "one task recovers a lost acquisition acknowledgement",
         async () => {
-          const acquire = client.control.acquire.bind(client.control);
-          const snapshot = client.control.snapshot.bind(client.control);
+          const snapshot = client.session.snapshot.bind(client.session);
           const requests = [];
           const captures = [];
-          client.control.snapshot = async (request) => {
+          client.session.snapshot = async (request) => {
             captures.push(request);
             return snapshot(request);
           };
-          client.control.acquire = async (request) => {
+          observeAcquire = async (request, response) => {
             requests.push(request);
-            const grant = await acquire(request);
+            assert.ok(response.ok);
+            await response.clone().arrayBuffer();
             if (requests.length === 1)
               throw new Error("lost acquisition reply");
-            return grant;
           };
           const task = client.createConversion(converter, reference);
           try {
             assert.equal(requests.length, 0);
             assert.equal(captures.length, 0);
-            await assert.rejects(task.run(), /lost acquisition reply/);
+            await assert.rejects(task.run(), lostAcquisitionReply);
             assert.equal(
-              client.runtime.hasPendingAcquisition(task.operationId),
+              client.session.hasPendingAcquisition(task.operationId),
               true,
             );
             const [rendered, concurrent] = await Promise.all([
@@ -158,13 +175,13 @@ test(
             assert.equal(requests[0].operationId, task.operationId);
             await task.close();
             assert.equal(
-              client.runtime.hasPendingAcquisition(task.operationId),
+              client.session.hasPendingAcquisition(task.operationId),
               false,
             );
             await assert.rejects(task.run(), { code: "closed" });
           } finally {
-            client.control.acquire = acquire;
-            client.control.snapshot = snapshot;
+            observeAcquire = undefined;
+            client.session.snapshot = snapshot;
             await task.close();
           }
         },
@@ -173,24 +190,23 @@ test(
       await t.test(
         "closing an uncertain task recovers its Use without running conversion",
         async () => {
-          const acquire = client.control.acquire.bind(client.control);
           const requests = [];
           const before = await client.activity();
-          client.control.acquire = async (request) => {
+          observeAcquire = async (request, response) => {
             requests.push(request);
-            const grant = await acquire(request);
+            assert.ok(response.ok);
+            await response.clone().arrayBuffer();
             if (requests.length <= 2) throw new Error("lost acquisition reply");
-            return grant;
           };
           const task = client.createConversion(converter, {
             ...reference,
             path: "wait.md",
           });
           try {
-            await assert.rejects(task.run(), /lost acquisition reply/);
-            await assert.rejects(task.close(), /lost acquisition reply/);
+            await assert.rejects(task.run(), lostAcquisitionReply);
+            await assert.rejects(task.close(), lostAcquisitionReply);
             assert.equal(
-              client.runtime.hasPendingAcquisition(task.operationId),
+              client.session.hasPendingAcquisition(task.operationId),
               true,
             );
             await task.close();
@@ -198,12 +214,12 @@ test(
             assert.deepEqual(requests[0], requests[1]);
             assert.deepEqual(requests[1], requests[2]);
             assert.equal(
-              client.runtime.hasPendingAcquisition(task.operationId),
+              client.session.hasPendingAcquisition(task.operationId),
               false,
             );
             assert.deepEqual(await client.activity(), before);
           } finally {
-            client.control.acquire = acquire;
+            observeAcquire = undefined;
             await task.close();
           }
         },
@@ -212,9 +228,9 @@ test(
       await t.test(
         "one task retries the original Snapshot after its reply is lost",
         async () => {
-          const snapshot = client.control.snapshot.bind(client.control);
+          const snapshot = client.session.snapshot.bind(client.session);
           const captures = [];
-          client.control.snapshot = async (request) => {
+          client.session.snapshot = async (request) => {
             captures.push(request);
             const captured = await snapshot(request);
             if (captures.length === 1) throw new Error("lost snapshot reply");
@@ -230,7 +246,7 @@ test(
             assert.equal(captures.length, 2);
             assert.deepEqual(captures[0], captures[1]);
           } finally {
-            client.control.snapshot = snapshot;
+            client.session.snapshot = snapshot;
             await task.close();
           }
         },
@@ -239,9 +255,9 @@ test(
       await t.test(
         "a refused retry preserves an earlier uncertain Snapshot for close",
         async () => {
-          const snapshot = client.control.snapshot.bind(client.control);
-          const closeSnapshot = client.control.closeSnapshot.bind(
-            client.control,
+          const snapshot = client.session.snapshot.bind(client.session);
+          const closeSnapshot = client.session.closeSnapshot.bind(
+            client.session,
           );
           const refusal = await snapshot({
             operationId: crypto.randomUUID(),
@@ -250,13 +266,13 @@ test(
           assert.equal(refusal.code, "contract_mismatch");
           const captures = [];
           const closed = [];
-          client.control.snapshot = async (request) => {
+          client.session.snapshot = async (request) => {
             captures.push(request);
             if (captures.length > 1) throw refusal;
             await snapshot(request);
             throw new Error("lost snapshot reply");
           };
-          client.control.closeSnapshot = async (id) => {
+          client.session.closeSnapshot = async (id) => {
             await closeSnapshot(id);
             closed.push(id);
           };
@@ -269,8 +285,8 @@ test(
             await task.close();
             assert.deepEqual(closed, [captures[0].operationId]);
           } finally {
-            client.control.snapshot = snapshot;
-            client.control.closeSnapshot = closeSnapshot;
+            client.session.snapshot = snapshot;
+            client.session.closeSnapshot = closeSnapshot;
             await task.close();
           }
         },
@@ -298,7 +314,7 @@ test(
             code: "closed",
           });
           await until(
-            () => client.runtime.pendingProofs.length === 0,
+            () => client.session.pendingProofs.length === 0,
             () => diagnostics,
           );
           const untitled = client.createConversion(converter, {
@@ -316,7 +332,7 @@ test(
           });
           assert.equal((await validation.close()).status, "released");
           await until(
-            () => client.runtime.pendingProofs.length === 0,
+            () => client.session.pendingProofs.length === 0,
             () => diagnostics,
           );
           assert.deepEqual(client.failures, []);
@@ -362,7 +378,7 @@ test(
             () => diagnostics,
           );
           await until(
-            () => client.runtime.pendingProofs.length === 0,
+            () => client.session.pendingProofs.length === 0,
             () => diagnostics,
           );
         },
@@ -378,7 +394,7 @@ test(
           assert.ok(failure, client.failures.map(String).join("\n"));
           assert.equal(typeof releasedURL, "string");
           await assert.rejects(fetch(releasedURL));
-          const snapshot = await client.control.snapshot({
+          const snapshot = await client.session.snapshot({
             operationId: crypto.randomUUID(),
             points: [validators.ref.name],
           });
@@ -388,9 +404,9 @@ test(
             ),
             false,
           );
-          await client.control.closeSnapshot(snapshot.id);
+          await client.session.closeSnapshot(snapshot.id);
           await until(
-            () => client.runtime.pendingProofs.length === 0,
+            () => client.session.pendingProofs.length === 0,
             () => diagnostics,
           );
           assert.deepEqual(
@@ -405,18 +421,18 @@ test(
       await t.test(
         "application shutdown closes a task whose Snapshot reply was lost",
         async () => {
-          const snapshot = client.control.snapshot.bind(client.control);
-          const closeSnapshot = client.control.closeSnapshot.bind(
-            client.control,
+          const snapshot = client.session.snapshot.bind(client.session);
+          const closeSnapshot = client.session.closeSnapshot.bind(
+            client.session,
           );
           let captured;
           const closed = [];
-          client.control.snapshot = async (request) => {
+          client.session.snapshot = async (request) => {
             captured = request.operationId;
             await snapshot(request);
             throw new Error("lost snapshot reply");
           };
-          client.control.closeSnapshot = async (id) => {
+          client.session.closeSnapshot = async (id) => {
             await closeSnapshot(id);
             closed.push(id);
           };
@@ -426,7 +442,7 @@ test(
           );
           await client.close();
           assert.deepEqual(closed, [captured]);
-          assert.equal(client.runtime.pendingProofs.length, 0);
+          assert.equal(client.session.pendingProofs.length, 0);
         },
       );
       client = undefined;

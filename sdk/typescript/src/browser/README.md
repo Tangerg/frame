@@ -1,4 +1,4 @@
-# Frame Browser Runtime
+# Browser Realm SDK
 
 `@frame/sdk/browser` executes immutable Host-approved LocalPlans. The Go Host owns
 installation state, public contribution membership, exact binding selection,
@@ -31,7 +31,7 @@ and join its work.
 A trusted application creates a Realm session through its Host integration. The
 session supplies an authority identity, Realm identity, and credential. Keep that
 credential in the bootstrap control adapter rather than exposing it to units.
-`HTTPControl` validates successful replies and problem bodies with Go-generated
+The SDK transport validates successful replies and problem bodies with Go-generated
 decoders before accepting them. A malformed mutation acknowledgement remains
 `outcome_unknown`; a malformed observation reports `unavailable`. A void
 acknowledgement must carry JSON null on the wire.
@@ -43,121 +43,49 @@ cannot carry it, and acceptance cannot carry a problem. A contradictory reply
 cannot release an object or overwrite its original publication outcome.
 
 The control endpoint must use HTTPS or HTTP to a loopback host, following W3C
-Secure Contexts. The artifact adapter supplies bounded bytes; `RealmModules`
+Secure Contexts. The artifact adapter supplies bounded bytes. The session
 hashes their captured content before importing those exact bytes, using the
 digest in the Host-approved plan. See the ESM module contract below.
 
 ```ts
-import { Lifetime } from "@frame/sdk";
-import {
-  ControlPump,
-  HTTPControl,
-  RealmModules,
-  Runtime,
-} from "@frame/sdk/browser";
+import { connectRealm } from "@frame/sdk/browser";
 
-const transport = new Lifetime("realm-control");
-const control = new HTTPControl({
-  endpoint: session.endpoint,
-  credential: session.credential,
-  maximumMessageBytes: session.maxMessageBytes,
-  lifetime: transport,
-});
-const modules = new RealmModules(openArtifactBytes);
-const runtime = new Runtime({
-  authority: session.authority,
-  realm: session.realm,
-  proofCapacity: applicationProofBudget,
-  control,
-  load: (plan, owner) => modules.load(plan, owner),
-  remote: createApprovedPortableProxy,
-});
-const pump = new ControlPump(runtime, {
-  intervalMilliseconds: applicationPollInterval,
-  preparationCapacity: applicationPreparationBudget,
+const session = connectRealm({
+  authority: bootstrap.authority,
+  realm: bootstrap.realm,
+  transport: {
+    endpoint: bootstrap.endpoint,
+    credential: bootstrap.credential,
+    maximumMessageBytes: bootstrap.maxMessageBytes,
+  },
+  modules: { maximumBytes: maximumModuleBytes },
+  proofCapacity,
+  intervalMilliseconds: pollInterval,
+  preparationCapacity,
+  remote: openApprovedImport,
+  seal: sealOriginalRealm,
   onError: reportControlFailure,
 });
 ```
 
-Run the pump under the application's bootstrap owner. `synchronize()` completes
-one control poll without waiting for module loading, setup or Ready delivery.
-The pump retains at most `preparationCapacity` preparation tasks, with one task
-per original execution; deferred plans remain in the Host's complete pending
-projection. Recording local exit evidence wakes proof delivery even while the
-Host holds an idle poll. A custom pump can subscribe with
-`runtime.observeProofs(listener, signal)` and join delivery with
-`runtime.flushProofs()`.
+The session starts one poller. Each pending Host plan reserves its original
+execution before preparation. The capacity bound leaves excess plans at the
+Host for the next poll. Proofs wake their own delivery while a poll waits.
+Use `session.synchronize()` to join a poll and `session.flushProofs()` to join
+delivery. A diagnostic observer that fails stops the poller.
 
-`onError` may return a promise. A synchronous exception or asynchronous rejection
-stops the pump through its original failure policy. Diagnostic observers do not
-retain runtime resources or delay shutdown; a failure arriving after shutdown
-cannot change that completed resource-release observation.
+Pass replacement credentials to `session.reconnect(transport)`. The Host
+revalidates the original Realm and its live executions. A new authority epoch
+admits cleanup only. The session retires displaced and rejected transports.
+A late response from a superseded transport cannot schedule an execution or
+change which transport owns the next request. A Use retains its original
+objects across a disconnected interval and rechecks admission for each borrow.
 
-The original execution remains locally owned after resource release until its
-proof is acknowledged. Polling cannot schedule that terminal execution again.
-Acknowledgement invalidates older plan observations without retaining execution
-tombstones or holding proof capacity for a stalled poll. Such a response still
-delivers its fences; the next poll supplies the Host's current pending plans.
-`runtime.poll(schedule)` delivers plans to a synchronous callback so scheduling
-reserves their original owners before another acknowledgement can invalidate the
-observation. A custom scheduler must start its bounded preparations in that
-callback, without deferring the received plans.
-
-The Runtime owns the current control channel and consumes its authority, Realm
-and fence projection. An unavailable current channel seals new framework work;
-reconnect requires Host revalidation. Call `runtime.reconnect(replacement)` to
-replace the authenticated channel while the same pump runs. A late poll from the
-retired channel cannot fence or disconnect the replacement. A new authority
-epoch makes old executions cleanup-only. The read-only `runtime.control` property
-projects the authenticated control adapter currently selected by this owner.
-Control replies, including replies from custom `HostControl` adapters, are
-captured and validated before advancing their original owners. Reconnection and
-polling recheck admission after this capture, so reentrant adapter accessors
-cannot reopen a closed Runtime or schedule work after closure.
-A replacement retires earlier operation observations and signals cancellation of
-their network attempts. Retrying preparation or acquisition waits for that prior
-observation to exit, then resumes the original admission and operation identity;
-it cannot rerun prepared setup or create another Use owner.
-Every new `Use.with` interval checks this current admission. A paused channel
-does not cancel an already admitted interval or release its Use; successful
-revalidation can admit a later interval on the same original Use.
-While revalidation is pending, polling joins that same observation instead of
-reconnecting the retired channel. An explicit replacement may supersede the
-observation; its late completion cannot replace or discard the newer channel.
-
-`run(signal?)` owns the pump's bootstrap lifetime. Aborting its signal, or calling
-`pump.close()`, stops new scheduling, begins Runtime closure and joins scheduled
-operation observations, actual preparation callbacks and proof acknowledgements.
-Closure first retires the ordinary work channel, including a suspended poll,
-Ready, acquisition or validation. A separate cleanup observation on the same
-control adapter settles original preparation admissions and sends their proofs;
-retiring a request is never a definitive refusal of its business operation.
-Successful completion requires resource release and durable proof acknowledgement. An unconfirmed close remains an
-error with the original Runtime; aborting is never evidence that setup exited.
-Close the transport Lifetime only after this join. A failed close can be retried
-to observe the original resources and redeliver the same proofs; it never
-restarts scheduling or setup. A pump cannot be restarted.
-If recovery needs a replacement authenticated transport, a closed Runtime still
-accepts `reconnect(replacement)` for cleanup. It remains closed to new work;
-retry the original close after that channel is available.
-
-Each `HostControl` method accepts an optional final AbortSignal for that network
-attempt (the only argument to `poll`). Adapters must forward cancellation to
-their transport and keep owning each dispatched request until it actually exits.
-A Runtime can detach a retired observation; it cannot prove an adapter's network
-resource has exited. `HTTPControl` combines each attempt signal with a private
-child of the supplied transport Lifetime. `control.close()` cancels and joins
-that child's requests, clears its credential, and returns its CloseOutcome.
-The parent Lifetime also joins that child when the entire transport closes.
-
-Bootstrap retains every control adapter until its resources have released.
-After a replacement attempt, close the HTTPControl instances other than
-`runtime.control`, including a rejected candidate. Check the current adapter
-even if reconnect throws: revalidation may have selected it before proof delivery
-failed. Keep that selected adapter for cleanup retries. After pump closure and
-durable acknowledgement, close the remaining HTTPControl and then its transport
-Lifetime. Repeated replacements return their child capacity instead of retaining
-credentials in the parent's resource history.
+`await session.close()` joins the supplied Host seal and local retirement before
+releasing its transports. Local retirement stops polling and joins preparations,
+resource release and proof acknowledgements. A failed seal keeps the original
+control channel available for cleanup. If exit delivery fails, reconnect the same session with
+fresh credentials and retry its close. Reload the page after close succeeds.
 
 `prepare(plan)` reserves one original execution and proof slot before sending
 `admitPlan`. Only an `admitted` response permits loading code. An uncertain reply
@@ -203,13 +131,13 @@ const capture = {
   operationId: crypto.randomUUID(),
   points: [previews.ref.name],
 };
-const snapshot = await control.snapshot(capture);
+const snapshot = await session.snapshot(capture);
 ```
 
-Retry `control.snapshot(capture)` with that same request after a lost response;
+Retry `session.snapshot(capture)` with that same request after a lost response;
 the Host returns the original capture rather than allocating another lease.
 Close a discarded or read-only selection with
-`control.closeSnapshot(capture.operationId)`, including when the reply containing
+`session.closeSnapshot(capture.operationId)`, including when the reply containing
 `snapshot.id` was lost. A close acknowledged before a delayed capture prevents
 that capture from starting. An admitted `acquire` consumes the original lease,
 including a failed selection; retry the acquisition's operation ID to recover
@@ -244,7 +172,7 @@ closes the prepared execution. After an unknown acknowledgement, later transport
 refusals retain the original report and objects for retry. Only a terminal Ready
 decision or the original execution's close can settle that earlier uncertainty.
 
-`runtime.publish(execution, point, key, metadata, value)` creates a contribution
+`session.publish(execution, point, key, metadata, value)` creates a contribution
 on the one instance approved by the plan. Its Point must be declared by that unit.
 Unknown acknowledgement retains its original operation and object. `observe`
 queries that operation. `withdraw` uses the same operation ID to request the Host membership change; existing
@@ -277,30 +205,17 @@ each pending proof separately. A replacement channel starts its own delivery
 attempt immediately, even when the retired transport has not answered, and cancels
 the obsolete delivery attempt. Both attempts carry the same immutable proof; the first valid acknowledgement advances
 that proof once. A late result cannot reverse its acknowledgement or affect a
-different proof. Cancellation of a `close(signal)` observer ends that wait only;
-resource closure and proof delivery continue independently.
-The transport Lifetime still owns every dispatched request, including obsolete
-proof sends. An acknowledgement completes the proof obligation without claiming
-that those requests exited; closing their HTTPControl or the transport joins them.
-Failure diagnostics stay on the local Exit and
-cannot enlarge release evidence. Use the Host's `maxMessageBytes` bootstrap
-projection for the transport budget so accepted messages share one effective
-wire capacity.
-
-Close the pump and obtain durable proof acknowledgement before closing the
-transport Lifetime. A Runtime used without a pump must be closed directly.
-`reload(callback, signal?)` calls the callback only after all
-resources have released and every proof has been durably acknowledged. Aborting
-the wait leaves the original exits and proof delivery owned.
+different proof. The session joins dispatched HTTP requests before reporting
+release. Failure diagnostics stay on the local Exit. Use the Host's
+`maxMessageBytes` for the transport budget.
 
 ## ESM modules
 
-Create one `RealmModules` owner for the actual JavaScript Realm and reuse it
-across plans. Constructing a new helper is not a Realm replacement.
-
-`RealmModules` acquires artifact bytes before evaluation. The consumer owns the
-authenticated, bounded fetch and returns a `ModuleLease` containing `bytes` plus
-its resource closure capability. `RealmModules` captures those bytes once, checks
+Create one session for the actual JavaScript Realm and reuse it across plans.
+A `modules: { maximumBytes }` source reads bounded same-origin artifact bytes.
+For authenticated storage, provide `modules(unit, signal)` returning a
+`ModuleLease` with the captured bytes and its resource closure capability.
+The SDK captures those bytes once, checks
 their SHA-256 digest against the approved plan, and constructs the evaluation
 data URL from that exact capture. A lease supplies neither a trusted digest nor
 a separately fetched import URL. Serve standalone or bundled ESM: relative

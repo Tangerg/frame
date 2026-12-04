@@ -181,12 +181,9 @@ survives contract discovery failure. `PreviewSession` owns
 the original preview acquisition, snapshot and native Use. Connection recovery
 and preview mounting compose `SerialActions` with the same action Lifetime, so
 release seals both queues before waiting for their actual work. The workbench
-renders these owners without keeping a second set of session flags. The Runtime
-alone selects the current authenticated control adapter. PreviewSession owns all
-channel resources, closes retired or rejected HTTPControl instances after
-replacement, and closes the current one after release acknowledgement. Each
-channel has its own transport child Lifetime, so completed replacements return
-capacity and clear their credentials without closing application HTTP requests.
+renders these owners without keeping a second set of session flags. The browser SDK owns the authenticated control channel, joins retired
+requests and releases each credential when its transport closes. The preview
+supplies the application-specific Realm seal and selection policy.
 A failed release retains that original session. Retrying **Release preview**
 resumes its cleanup channel even after Host credentials rotate; action admission
 stays closed, and recovery never opens another Realm or reactivates the preview.

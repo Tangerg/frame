@@ -17,7 +17,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | Source graph | Nodes | Direct internal edges |
 | --- | ---: | ---: |
 | Go | 36 | 133 |
-| JavaScript and TypeScript | 120 | 331 |
+| JavaScript and TypeScript | 122 | 340 |
 | Python | 23 | 42 |
 
 ## Go packages
@@ -122,7 +122,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [sdk/typescript/src/browser/http_validation.test.ts](../sdk/typescript/src/browser/http_validation.test.ts) | `./http.ts`, `../index.ts`, `../protocol.generated.ts` |
 | [sdk/typescript/src/browser/identity.ts](../sdk/typescript/src/browser/identity.ts) | `../contracts.ts`, `../protocol.generated.ts` |
 | [sdk/typescript/src/browser/import.test.ts](../sdk/typescript/src/browser/import.test.ts) | `./runtime.test.fixture.ts`, `./runtime.ts`, `../index.ts`, `../protocol.generated.ts` |
-| [sdk/typescript/src/browser/index.ts](../sdk/typescript/src/browser/index.ts) | `./control.ts`, `./execution.ts`, `./http.ts`, `./modules.ts`, `./publication.ts`, `./pump.ts`, `./response.ts`, `./runtime.ts`, `./selection.ts`, `./use.ts` |
+| [sdk/typescript/src/browser/index.ts](../sdk/typescript/src/browser/index.ts) | `./control.ts`, `./execution.ts`, `./modules.ts`, `./publication.ts`, `./response.ts`, `./runtime.ts`, `./selection.ts`, `./session.ts`, `./use.ts` |
 | [sdk/typescript/src/browser/modules.test.ts](../sdk/typescript/src/browser/modules.test.ts) | `./modules.ts`, `../index.ts`, `../protocol.generated.ts` |
 | [sdk/typescript/src/browser/modules.ts](../sdk/typescript/src/browser/modules.ts) | `./identity.ts`, `../index.ts`, `../promise-observation.ts`, `../protocol.generated.ts` |
 | [sdk/typescript/src/browser/outbox.test.ts](../sdk/typescript/src/browser/outbox.test.ts) | `./control.ts`, `./outbox.ts`, `../protocol.generated.ts` |
@@ -138,6 +138,8 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [sdk/typescript/src/browser/runtime.ts](../sdk/typescript/src/browser/runtime.ts) | `./control.ts`, `./execution.ts`, `./identity.ts`, `./outbox.ts`, `./publication.ts`, `./use.ts`, `../index.ts`, `../json.ts`, `../promise-observation.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
 | [sdk/typescript/src/browser/selection.test.ts](../sdk/typescript/src/browser/selection.test.ts) | `./selection.ts`, `../contracts.ts`, `../protocol.generated.ts` |
 | [sdk/typescript/src/browser/selection.ts](../sdk/typescript/src/browser/selection.ts) | `../index.ts`, `../json.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/session.test.ts](../sdk/typescript/src/browser/session.test.ts) | `./runtime.test.fixture.ts`, `./session.ts` |
+| [sdk/typescript/src/browser/session.ts](../sdk/typescript/src/browser/session.ts) | `./http.ts`, `./modules.ts`, `./pump.ts`, `./response.ts`, `./runtime.ts`, `../callback-observation.ts`, `../index.ts`, `../protocol.generated.ts` |
 | [sdk/typescript/src/browser/trust.test.ts](../sdk/typescript/src/browser/trust.test.ts) | `./trust.ts` |
 | [sdk/typescript/src/browser/trust.ts](../sdk/typescript/src/browser/trust.ts) | — |
 | [sdk/typescript/src/browser/use.ts](../sdk/typescript/src/browser/use.ts) | `./control.ts`, `./execution.ts`, `./identity.ts`, `../index.ts`, `../json.ts`, `../protocol.generated.ts` |

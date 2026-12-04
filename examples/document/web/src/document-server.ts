@@ -1,5 +1,5 @@
 import { FrameError, Lifetime } from "@frame/sdk";
-import { HTTPControl, readResponseBytes } from "@frame/sdk/browser";
+import { type RealmTransport, readResponseBytes } from "@frame/sdk/browser";
 import { parseJSON, projectNumber } from "@frame/sdk/json";
 import {
   decodeWireValue,
@@ -123,12 +123,11 @@ export class DocumentServer {
     });
   }
 
-  control(session: Credentials): HTTPControl {
-    return new HTTPControl({
+  transport(session: Credentials): RealmTransport {
+    return {
       endpoint: new URL("/frame/control", this.#baseURL).href,
       credential: session.token,
       maximumMessageBytes: projectNumber(session.maxMessageBytes),
-      lifetime: this.#transport,
-    });
+    };
   }
 }

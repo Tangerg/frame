@@ -133,7 +133,7 @@ connection recovery. The client does not wait for observers during shutdown.
 
 The maintainer consulted Frame's README, the SDK and Browser README files, the
 public `defineUnit`, `Setup`, `Lifetime`, `acquire`, `select`, `Runtime`,
-`RealmModules`, `ControlPump` and Bridge APIs, and the document contract source.
+`connectRealm` and the Go Bridge APIs, and the document contract source.
 Prior experience implementing these packages is part of this exercise.
 
 The value returned from setup uses the declared export key. A Point returns a

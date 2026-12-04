@@ -1,10 +1,5 @@
 import { FrameError } from "../../index.js";
-import {
-  isControlRefusal,
-  type HostControl,
-  type Runtime,
-  type Use,
-} from "../index.js";
+import { isControlRefusal, type RealmSession, type Use } from "../index.js";
 import type {
   AcquireRequest,
   Execution,
@@ -23,8 +18,7 @@ export class QueryTask<T> {
   readonly #capture: SnapshotRequest;
   readonly #execution: Execution;
   readonly #query: Query<T>;
-  #runtime?: Runtime;
-  #control?: HostControl;
+  #session?: RealmSession;
   #request?: AcquireRequest;
   #captureDispatched = false;
   #acquiring?: Promise<Use>;
@@ -35,14 +29,12 @@ export class QueryTask<T> {
   #onSettled?: () => void;
 
   constructor(
-    runtime: Runtime,
-    control: HostControl,
+    session: RealmSession,
     execution: Execution,
     query: Query<T>,
     onSettled: () => void,
   ) {
-    this.#runtime = runtime;
-    this.#control = control;
+    this.#session = session;
     this.#execution = Object.freeze({ ...execution });
     this.#query = query;
     this.#capture = Object.freeze({
@@ -89,7 +81,7 @@ export class QueryTask<T> {
           this.#captureDispatched = true;
           let snapshot: Snapshot;
           try {
-            snapshot = await this.#control!.snapshot(this.#capture);
+            snapshot = await this.#session!.snapshot(this.#capture);
           } catch (error) {
             if (!previouslyDispatched && isControlRefusal(error))
               this.#forget();
@@ -107,7 +99,7 @@ export class QueryTask<T> {
           } catch (error) {
             this.#closing = true;
             try {
-              await this.#control!.closeSnapshot(this.#capture.operationId);
+              await this.#session!.closeSnapshot(this.#capture.operationId);
             } catch (closeFailure) {
               throw new AggregateError(
                 [error, closeFailure],
@@ -118,7 +110,7 @@ export class QueryTask<T> {
             throw error;
           }
         }
-        const use = await this.#runtime!.acquire(this.#request);
+        const use = await this.#session!.acquire(this.#request);
         this.#use = use;
         use.lifetime.observeExit((outcome) => {
           if (outcome.status === "released" && !this.#closing) this.#forget();
@@ -132,11 +124,10 @@ export class QueryTask<T> {
   }
 
   async #release(): Promise<void> {
-    const control = this.#control;
-    const runtime = this.#runtime;
-    if (!control || !runtime) return;
+    const session = this.#session;
+    if (!session) return;
     if (!this.#use && this.#captureDispatched)
-      await control.closeSnapshot(this.#capture.operationId);
+      await session.closeSnapshot(this.#capture.operationId);
     try {
       await this.#acquiring;
     } catch {
@@ -145,12 +136,12 @@ export class QueryTask<T> {
     if (
       !this.#use &&
       this.#request &&
-      runtime.hasPendingAcquisition(this.operationId)
+      session.hasPendingAcquisition(this.operationId)
     ) {
       try {
         await this.#acquire();
       } catch (error) {
-        if (runtime.hasPendingAcquisition(this.operationId)) throw error;
+        if (session.hasPendingAcquisition(this.operationId)) throw error;
       }
     }
     if (this.#use) {
@@ -161,7 +152,7 @@ export class QueryTask<T> {
           "query use has not released",
           { cause: outcome },
         );
-      await runtime.flushProofs();
+      await session.flushProofs();
     }
     this.#forget();
   }
@@ -171,8 +162,7 @@ export class QueryTask<T> {
     this.#request = undefined;
     this.#use = undefined;
     this.#result = undefined;
-    this.#control = undefined;
-    this.#runtime = undefined;
+    this.#session = undefined;
     const onSettled = this.#onSettled;
     this.#onSettled = undefined;
     onSettled?.();

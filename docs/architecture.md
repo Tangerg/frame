@@ -665,8 +665,6 @@ acknowledge outstanding exit proofs. Regenerate protocol clients, deploy the
 matching Host, Runner and SDKs together, and open fresh sessions. Rebuild and
 approve plugin archives whose manifest or bundled code changed.
 
-The Go package moves preserve native contract names, versions and the SQLite
-record encoding. If the stored schema also changes, stop its writers, take a
-consistent backup and follow the recovery procedure for that schema. The
-`frame-migrate` command handles the documented execution protection layouts.
-[SQLite recovery and migration instructions](../sdk/go/sqlite/README.md#reopen-and-replace-a-state-directory)
+After a schema change, settle outstanding work with its original Host and
+regenerate development data in a fresh directory using the current declarations.
+[SQLite state directories and recovery](../sdk/go/sqlite/README.md#reopen-and-replace-a-state-directory)

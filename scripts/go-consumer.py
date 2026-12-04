@@ -96,7 +96,7 @@ def main() -> None:
                        GOPRIVATE="none", GOSUMDB="sum.golang.org")
         binaries = temp / "bin"
         command_env = dict(env, GOBIN=str(binaries))
-        names = ("frame-runner",) if args.managed_go else ("frame", "frame-runner", "frame-migrate", "framedev", "authorhost", "buildcheck", "document", "remote-inspector")
+        names = ("frame-runner",) if args.managed_go else ("frame", "frame-runner", "framedev", "authorhost", "buildcheck", "document", "remote-inspector")
         suffix = subprocess.check_output(["go", "env", "GOEXE"], cwd=consumer, env=env, text=True).strip()
         commands = {name: binaries / (name + suffix) for name in names}
         packages = ("cmd/frame-runner",) if args.managed_go else ("cmd/...", "examples/cmd/...")

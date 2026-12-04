@@ -86,37 +86,8 @@ An unsupported schema is refused during `Open`, before a Host can run plugin
 setup. Applications that change the schema provide their own offline data
 export and import policy with one writable authority at a time.
 
-### Migrate execution protection
-
-Close the previous Host and take a consistent SQLite backup. Apply the
-corresponding conversion for each table that still has a `state` column.
-
-```sh
-go run ./cmd/frame-migrate use-release-proof /path/to/backup.db
-go run ./cmd/frame-migrate attempt-acknowledgement /path/to/backup.db
-```
-
-Both transactions check the old state against its evidence before removing
-it and its index. An attempt with a proof can still await Runner acknowledgement.
-Only a fully released attempt receives the acknowledgement bit. The
-original approval, proof bytes, outstanding Uses, and application tables stay
-in place. Reopen the converted copy with the same owner configuration. The
-Host validates every stored approval and proof before advancing the epoch.
-Make that verified copy the sole writable authority when resuming the application.
-
-Execution requests now store one `source` and its exact `units`. For a database
-with the former `binding` field, run this conversion on a **closed backup** from
-the repository root before reopening it:
-
-```sh
-GOWORK=off go run ./cmd/frame-migrate attempt-root /path/to/backup.db
-```
-
-The transaction verifies the stored request digests, checks that every old root
-belongs to the original source, and validates reachability from that source.
-It rewrites only the request and its digest. A disagreement rolls back the
-whole conversion. Exit proofs, acknowledgements and business rows retain their
-original bytes. A repeated conversion of the same copy is safe.
+For development data, point the application at a fresh state directory and
+regenerate its fixtures with its current owner declarations.
 
 ## Business submission
 

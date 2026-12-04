@@ -68,6 +68,8 @@ execution. OS-level memory, aggregate CPU budgets, and isolation from engine
 defects require an additional process boundary in public multi-tenant deployments.
 
 `go test -race ./wasm` installs and executes the archives through the public
-Host path. The suite runs WAT transform fixtures and builds a real Go WASI
-command. It verifies the file, environment and network boundary alongside
-timeout, memory, function table and JSON limits.
+Host path. The fixtures in `testdata/` include a Go WASI command and small
+WAT modules for transform behavior and WASI import linking. The suite checks
+file, environment and network access alongside timeout, memory, function table
+and JSON limits. Rebuild a changed WAT fixture with
+`wat2wasm testdata/<name>.wat -o testdata/<name>.wasm` from this directory.

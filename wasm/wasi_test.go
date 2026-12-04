@@ -18,13 +18,13 @@ import (
 )
 
 func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
-	module := compileWASI(t, "command")
+	module := compileWASI(t)
 	limits := wasm.WASILimits{
 		Limits:        wasm.Limits{ModuleBytes: 8 << 20, MemoryPages: 256, InputBytes: 512, OutputBytes: 128, CallTimeout: 15 * time.Second},
 		TableElements: 16 << 10,
 	}
 	t.Run("incompatible import", func(t *testing.T) {
-		app := installWASI(t, compileWASI(t, "wrong-abi"), limits)
+		app := installWASI(t, readGuest(t, "testdata/wrong-wasi-import.wasm"), limits)
 		if _, err := app.acquire(); !errors.Is(err, frame.ErrContractMismatch) {
 			t.Fatalf("prepare with an incompatible WASI import: %v", err)
 		}
@@ -118,17 +118,13 @@ func installWASI(t *testing.T, module []byte, limits wasm.WASILimits) applicatio
 	})
 }
 
-func compileWASI(t *testing.T, guest string) []byte {
+func compileWASI(t *testing.T) []byte {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "command.wasm")
-	command := exec.CommandContext(t.Context(), "go", "build", "-o", path, "./testdata/"+guest)
+	command := exec.CommandContext(t.Context(), "go", "build", "-o", path, "./testdata/wasi-command.go")
 	command.Env = append(command.Environ(), "GOOS=wasip1", "GOARCH=wasm", "GOWORK=off")
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("compile wasi command: %v\n%s", err, output)
 	}
-	module, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return module
+	return readGuest(t, path)
 }

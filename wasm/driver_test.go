@@ -138,13 +138,19 @@ func (a application) query(use framehost.Use, input string) (output string, err 
 
 func newApplication(t *testing.T, guest string, outputBytes uint32, kind frame.MethodKind) application {
 	t.Helper()
-	module, err := os.ReadFile(filepath.Join("testdata", guest+".wasm"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	module := readGuest(t, filepath.Join("testdata", guest+".wasm"))
 	return installGuest(t, module, kind, func(store distribution.Store) (*wasm.Driver, error) {
 		return wasm.New(store, wasm.Limits{ModuleBytes: 4096, MemoryPages: 1, InputBytes: guestInputLimit, OutputBytes: outputBytes, CallTimeout: 150 * time.Millisecond})
 	})
+}
+
+func readGuest(t *testing.T, path string) []byte {
+	t.Helper()
+	module, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return module
 }
 
 func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor func(distribution.Store) (*wasm.Driver, error)) application {

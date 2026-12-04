@@ -1,20 +1,33 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import {
-  cp,
-  mkdtemp,
-  readFile,
-  readdir,
-  rename,
-  rm,
-  writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { cp, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 import test from "node:test";
-import { developmentBinary, execute, sdkArchive, until } from "./fixtures.mjs";
+import {
+  developmentBinary,
+  developmentWorkspace,
+  execute,
+  sdkArchive,
+  until,
+} from "./fixtures.mjs";
+
+test("a finished workflow reaps its waiting CLI and removes its state", async (t) => {
+  let fixture, child;
+  try {
+    await t.test("leave the CLI waiting for input", async (owner) => {
+      fixture = await developmentWorkspace(owner, "frame-dev-exit-", "SIGTERM");
+      child = await fixture.start(process.execPath, [
+        "-e",
+        "process.stdin.resume()",
+      ]);
+    });
+    assert.ok(child.host.exitCode !== null || child.host.signalCode !== null);
+    await assert.rejects(readdir(fixture.work), { code: "ENOENT" });
+    await assert.rejects(fixture.start(process.execPath, ["--version"]));
+  } finally {
+    if (child && child.host.exitCode === null && child.host.signalCode === null)
+      child.host.kill("SIGKILL");
+  }
+});
 
 const python = process.env.FRAME_PYTHON_EXECUTABLE;
 
@@ -29,8 +42,11 @@ if (python) {
 }
 
 async function reloadProcess(t, runtime, entry, interpreter) {
-  const work = await mkdtemp(join(tmpdir(), "frame-dev-process-"));
-  t.after(() => rm(work, { recursive: true, force: true }));
+  const { work, start } = await developmentWorkspace(
+    t,
+    "frame-dev-process-",
+    "SIGTERM",
+  );
   const author = join(work, "author");
   await cp(new URL("./process/", import.meta.url), author, { recursive: true });
   if (runtime === "node") {
@@ -47,39 +63,27 @@ async function reloadProcess(t, runtime, entry, interpreter) {
     await writeFile(staged, text);
     await rename(staged, source);
   };
-  const host = spawn(
-    binary,
-    [
-      "process",
-      "-author",
-      author,
-      "-runtime",
-      runtime,
-      "-interpreter",
-      interpreter,
-      "-entry",
-      entry,
-      "-contract",
-      "service.json",
-      "-query",
-      "greet",
-      "-input",
-      '"Frame"',
-    ],
-    { cwd: work, stdio: ["pipe", "pipe", "pipe"] },
-  );
-  const exited = once(host, "exit");
-  let diagnostics = "";
-  host.stderr.setEncoding("utf8").on("data", (chunk) => {
-    diagnostics += chunk;
-  });
-  const events = [];
-  const output = createInterface({ input: host.stdout });
-  output.on("line", (line) => events.push(JSON.parse(line)));
+  const { host, exited, events, diagnostics } = await start(binary, [
+    "process",
+    "-author",
+    author,
+    "-runtime",
+    runtime,
+    "-interpreter",
+    interpreter,
+    "-entry",
+    entry,
+    "-contract",
+    "service.json",
+    "-query",
+    "greet",
+    "-input",
+    '"Frame"',
+  ]);
   const waitFor = (predicate, after = 0) =>
     until(
       () => events.slice(after).find(predicate),
-      () => diagnostics + JSON.stringify(events.slice(-4)),
+      () => diagnostics() + JSON.stringify(events.slice(-4)),
     );
   const terminal = async (phase, after = 0) =>
     (
@@ -96,58 +100,48 @@ async function reloadProcess(t, runtime, entry, interpreter) {
     host.stdin.write(`${name}\n`);
     return await waitFor((event) => event.kind === kind, after);
   };
-  try {
-    const first = await terminal("callable");
-    assert.equal(first.result.greeting, "Hello, Frame");
-    let after = events.length;
-    await save("= invalid syntax\n");
-    await terminal("build_failed", after);
-    const preserved = await command("query");
-    assert.deepEqual(preserved.result, first.result);
+  const first = await terminal("callable");
+  assert.equal(first.result.greeting, "Hello, Frame");
+  let after = events.length;
+  await save("= invalid syntax\n");
+  await terminal("build_failed", after);
+  const preserved = await command("query");
+  assert.deepEqual(preserved.result, first.result);
 
-    after = events.length;
-    await save(original.replace("Hello,", "Welcome,"));
-    const second = await terminal("callable", after);
-    assert.equal(second.result.greeting, "Welcome, Frame");
-    assert.notEqual(second.result.pid, first.result.pid);
-    assert.notEqual(second.release, first.release);
-    assert.equal(second.originalInstances.length, 1);
-    const status = await command("status");
-    assert.equal(status.operation.id, second.id);
-    const old = status.diagnostics.executions.find(
-      ({ id }) => id === second.originalInstances[0],
-    );
-    assert.equal(old.state, "released");
-    assert.ok(old.exit.id);
-    assert.ok(
-      events
-        .slice(after)
-        .some(
-          ({ operation }) =>
-            operation?.id === second.id && operation.phase === "retiring",
-        ),
-    );
-
-    after = events.length;
-    host.stdin.write("reload\n");
-    const unchanged = await terminal("unchanged", after);
-    assert.equal(unchanged.release, second.release);
-    assert.deepEqual(unchanged.result, second.result);
-    assert.equal(unchanged.originalInstances, undefined);
-    const closed = await command("quit", "closed");
-    assert.equal(closed.error, undefined);
-    assert.deepEqual(await exited, [0, null], diagnostics);
-    assert.equal(
-      (await readdir(author)).some((name) =>
-        name.startsWith(".frame-process-"),
+  after = events.length;
+  await save(original.replace("Hello,", "Welcome,"));
+  const second = await terminal("callable", after);
+  assert.equal(second.result.greeting, "Welcome, Frame");
+  assert.notEqual(second.result.pid, first.result.pid);
+  assert.notEqual(second.release, first.release);
+  assert.equal(second.originalInstances.length, 1);
+  const status = await command("status");
+  assert.equal(status.operation.id, second.id);
+  const old = status.diagnostics.executions.find(
+    ({ id }) => id === second.originalInstances[0],
+  );
+  assert.equal(old.state, "released");
+  assert.ok(old.exit.id);
+  assert.ok(
+    events
+      .slice(after)
+      .some(
+        ({ operation }) =>
+          operation?.id === second.id && operation.phase === "retiring",
       ),
-      false,
-    );
-  } finally {
-    if (host.exitCode === null && host.signalCode === null) {
-      host.kill();
-      await exited;
-    }
-    output.close();
-  }
+  );
+
+  after = events.length;
+  host.stdin.write("reload\n");
+  const unchanged = await terminal("unchanged", after);
+  assert.equal(unchanged.release, second.release);
+  assert.deepEqual(unchanged.result, second.result);
+  assert.equal(unchanged.originalInstances, undefined);
+  const closed = await command("quit", "closed");
+  assert.equal(closed.error, undefined);
+  assert.deepEqual(await exited, [0, null], diagnostics());
+  assert.equal(
+    (await readdir(author)).some((name) => name.startsWith(".frame-process-")),
+    false,
+  );
 }

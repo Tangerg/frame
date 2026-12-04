@@ -1,24 +1,26 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
   appendFile,
   mkdir,
-  mkdtemp,
   readFile,
   rename,
   rm,
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { developmentBinary, execute, sdkArchive, until } from "./fixtures.mjs";
+import {
+  developmentBinary,
+  developmentWorkspace,
+  execute,
+  sdkArchive,
+  until,
+} from "./fixtures.mjs";
 import { writeProject } from "./project.mjs";
 
 const authoring = fileURLToPath(new URL("../", import.meta.url));
@@ -47,8 +49,11 @@ test(
   `an independent packed SDK author completes the controlled development loop in ${chromium ? "Chromium" : "Node"}`,
   { timeout: 120000 },
   async (t) => {
-    const work = await mkdtemp(join(tmpdir(), "frame-development-workflow-"));
-    t.after(() => rm(work, { recursive: true, force: true }));
+    const { work, start } = await developmentWorkspace(
+      t,
+      "frame-development-workflow-",
+      "SIGKILL",
+    );
     let dependencyAvailable = false;
     let holdPreview = false;
     let holdBuild = false;
@@ -77,9 +82,10 @@ test(
     await listening;
     t.after(
       () =>
-        new Promise((resolve, reject) =>
-          dependency.close((error) => (error ? reject(error) : resolve())),
-        ),
+        new Promise((resolve, reject) => {
+          dependency.close((error) => (error ? reject(error) : resolve()));
+          dependency.closeAllConnections();
+        }),
     );
     const dependencyOrigin = `http://127.0.0.1:${dependency.address().port}`;
     const dependencyURL = `${dependencyOrigin}/availability`;
@@ -100,19 +106,14 @@ test(
       await writeFile(stagedSave, content);
       await rename(stagedSave, path);
     }
-    const host = spawn(
-      binary,
-      ["-author", author, "-realm", realm, "-state", join(work, "state")],
-      { cwd: work, stdio: ["pipe", "pipe", "pipe"] },
-    );
-    const exited = once(host, "exit");
-    let diagnostics = "";
-    host.stderr.setEncoding("utf8").on("data", (chunk) => {
-      diagnostics += chunk;
-    });
-    const events = [];
-    const input = createInterface({ input: host.stdout });
-    input.on("line", (line) => events.push(JSON.parse(line)));
+    const { host, exited, events, diagnostics } = await start(binary, [
+      "-author",
+      author,
+      "-realm",
+      realm,
+      "-state",
+      join(work, "state"),
+    ]);
     const terminal = (phase, after = 0) =>
       until(
         () =>
@@ -124,7 +125,7 @@ test(
                 event.operation?.phase === phase &&
                 event.operation.complete,
             ),
-        () => diagnostics,
+        diagnostics,
       );
     const command = (text) => host.stdin.write(text + "\n");
     const observe = () => {
@@ -132,10 +133,9 @@ test(
       command("status");
       return until(
         () => events.slice(after).find(({ kind }) => kind === "status"),
-        () => diagnostics,
+        diagnostics,
       );
     };
-    let completed = false;
     try {
       const first = await terminal("callable");
       assert.equal(first.operation.result.document.title, "Public author");
@@ -215,7 +215,7 @@ test(
       command("query");
       const preserved = await until(
         () => events.slice(after).find((event) => event.kind === "query"),
-        () => diagnostics,
+        diagnostics,
       );
       assert.equal(preserved.result.document.title, "Public author");
 
@@ -227,16 +227,13 @@ test(
       assert.notEqual(updated, original);
       holdBuild = true;
       await save(sourcePath, updated.replace('"Reloaded "', '"First saved "'));
-      const originalBuild = await until(
-        () => blockedBuilds[0],
-        () => diagnostics,
-      );
+      const originalBuild = await until(() => blockedBuilds[0], diagnostics);
       const statusAfter = events.length;
       const statusRequested = Date.now();
       command("status");
       const status = await until(
         () => events.slice(statusAfter).find((event) => event.operation),
-        () => diagnostics,
+        diagnostics,
       );
       assert.equal(status.kind, "status");
       const observedAt = Date.parse(status.observedAt);
@@ -337,7 +334,7 @@ test(
               (event) =>
                 event.kind === "error" && event.error.includes("not callable"),
             ),
-        () => diagnostics + "\n" + JSON.stringify(events.slice(after)),
+        () => diagnostics() + "\n" + JSON.stringify(events.slice(after)),
       );
 
       after = events.length;
@@ -381,7 +378,7 @@ test(
       command("query");
       const originalPreview = await until(
         () => blockedPreviews[0],
-        () => diagnostics,
+        diagnostics,
       );
       const previewExited = once(originalPreview, "close");
       after = events.length;
@@ -393,7 +390,7 @@ test(
             .some((event) =>
               event.error?.includes("query already in progress"),
             ),
-        () => diagnostics,
+        diagnostics,
       );
       after = events.length;
       await save(
@@ -426,19 +423,13 @@ test(
       );
       command("quit");
       const [code] = await exited;
-      assert.equal(code, 0, diagnostics);
+      assert.equal(code, 0, diagnostics());
       await previewExited;
       assert.equal(blockedPreviews.length, 1);
       assert.equal(events.at(-1).kind, "closed");
-      completed = true;
     } finally {
       for (const response of [...blockedPreviews, ...blockedBuilds])
         response.end();
-      if (!completed && host.exitCode === null) {
-        host.kill("SIGKILL");
-        await exited;
-      }
-      input.close();
     }
   },
 );
@@ -447,8 +438,11 @@ test(
   `an independent image author queries and replaces its inspector in ${chromium ? "Chromium" : "Node"}`,
   { timeout: 90000 },
   async (t) => {
-    const work = await mkdtemp(join(tmpdir(), "frame-image-workflow-"));
-    t.after(() => rm(work, { recursive: true, force: true }));
+    const { work, start } = await developmentWorkspace(
+      t,
+      "frame-image-workflow-",
+      "SIGKILL",
+    );
     const [binary, author] = await Promise.all([
       developmentBinary(work),
       installAuthor(work, "image"),
@@ -474,107 +468,82 @@ test(
           "return transpose ? { width: height, height: width } : { width, height };",
         ),
     );
-    const host = spawn(
+    const { host, exited, events, diagnostics } = await start(
       binary,
       ["-realm", "realm.mjs", "-state", join(shared, "state")],
-      { cwd: author, stdio: ["pipe", "pipe", "pipe"] },
+      author,
     );
-    const exited = once(host, "exit");
-    let diagnostics = "";
-    host.stderr.setEncoding("utf8").on("data", (chunk) => {
-      diagnostics += chunk;
-    });
-    const events = [];
-    const input = createInterface({ input: host.stdout });
-    input.on("line", (line) => events.push(JSON.parse(line)));
     const next = (after, match) =>
-      until(
-        () => events.slice(after).find(match),
-        () => diagnostics,
-      );
+      until(() => events.slice(after).find(match), diagnostics);
     const callable = (after = 0) =>
       next(
         after,
         ({ operation }) =>
           operation?.complete && operation.phase === "callable",
       );
-    try {
-      const first = await callable();
-      assert.deepEqual(first.operation.result, { width: 3, height: 2 });
+    const first = await callable();
+    assert.deepEqual(first.operation.result, { width: 3, height: 2 });
 
-      let after = events.length;
-      host.stdin.write("reload\n");
-      const same = await next(
-        after,
-        ({ operation }) =>
-          operation?.complete && operation.phase === "unchanged",
-      );
-      assert.equal(
-        same.operation.observedInputs,
-        first.operation.observedInputs,
-      );
+    let after = events.length;
+    host.stdin.write("reload\n");
+    const same = await next(
+      after,
+      ({ operation }) => operation?.complete && operation.phase === "unchanged",
+    );
+    assert.equal(same.operation.observedInputs, first.operation.observedInputs);
 
-      after = events.length;
-      host.stdin.write("query\n");
-      const query = await next(after, ({ kind }) => kind === "query");
-      assert.deepEqual(query.result, first.operation.result);
+    after = events.length;
+    host.stdin.write("query\n");
+    const query = await next(after, ({ kind }) => kind === "query");
+    assert.deepEqual(query.result, first.operation.result);
 
-      const save = join(work, "inspector-save");
-      after = events.length;
-      await writeFile(save, axisSetting(true));
-      await rename(save, axes);
-      const replacement = await callable(after);
-      assert.notEqual(
-        replacement.operation.observedInputs,
-        first.operation.observedInputs,
-      );
-      assert.notEqual(replacement.operation.release, first.operation.release);
-      assert.equal(replacement.operation.originalInstances.length, 1);
-      assert.deepEqual(replacement.operation.result, { width: 2, height: 3 });
+    const save = join(work, "inspector-save");
+    after = events.length;
+    await writeFile(save, axisSetting(true));
+    await rename(save, axes);
+    const replacement = await callable(after);
+    assert.notEqual(
+      replacement.operation.observedInputs,
+      first.operation.observedInputs,
+    );
+    assert.notEqual(replacement.operation.release, first.operation.release);
+    assert.equal(replacement.operation.originalInstances.length, 1);
+    assert.deepEqual(replacement.operation.result, { width: 2, height: 3 });
 
-      after = events.length;
-      await rm(axes);
-      await next(
-        after,
-        ({ operation }) =>
-          operation?.complete && operation.phase === "build_failed",
-      );
-      after = events.length;
-      host.stdin.write("query\n");
-      const preserved = await next(after, ({ kind }) => kind === "query");
-      assert.deepEqual(preserved.result, replacement.operation.result);
-      after = events.length;
-      await writeFile(save, axisSetting(true));
-      await rename(save, axes);
-      await next(
-        after,
-        ({ operation }) =>
-          operation?.complete && operation.phase === "unchanged",
-      );
+    after = events.length;
+    await rm(axes);
+    await next(
+      after,
+      ({ operation }) =>
+        operation?.complete && operation.phase === "build_failed",
+    );
+    after = events.length;
+    host.stdin.write("query\n");
+    const preserved = await next(after, ({ kind }) => kind === "query");
+    assert.deepEqual(preserved.result, replacement.operation.result);
+    after = events.length;
+    await writeFile(save, axisSetting(true));
+    await rename(save, axes);
+    await next(
+      after,
+      ({ operation }) => operation?.complete && operation.phase === "unchanged",
+    );
 
-      after = events.length;
-      const image = join(author, "src", "assets", "sample.png");
-      await writeFile(save, "broken image");
-      await rename(save, image);
-      await next(
-        after,
-        ({ operation }) =>
-          operation?.complete && operation.phase === "unchanged",
-      );
-      after = events.length;
-      host.stdin.write("query\n");
-      const invalid = await next(after, ({ kind }) => kind === "error");
-      assert.match(invalid.error, /image has no PNG header/);
-      host.stdin.write("quit\n");
-      const [code] = await exited;
-      assert.equal(code, 0, diagnostics);
-      assert.equal(events.at(-1).kind, "closed");
-    } finally {
-      if (host.exitCode === null) {
-        host.kill("SIGKILL");
-        await exited;
-      }
-      input.close();
-    }
+    after = events.length;
+    const image = join(author, "src", "assets", "sample.png");
+    await writeFile(save, "broken image");
+    await rename(save, image);
+    await next(
+      after,
+      ({ operation }) => operation?.complete && operation.phase === "unchanged",
+    );
+    after = events.length;
+    host.stdin.write("query\n");
+    const invalid = await next(after, ({ kind }) => kind === "error");
+    assert.match(invalid.error, /image has no PNG header/);
+    host.stdin.write("quit\n");
+    const [code] = await exited;
+    assert.equal(code, 0, diagnostics());
+    assert.equal(events.at(-1).kind, "closed");
   },
 );

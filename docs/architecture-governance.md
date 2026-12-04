@@ -25,6 +25,7 @@ The sixteenth round starts at `740899b` on `main`.
 The seventeenth round starts at `f70fba0` on `main`.
 The eighteenth round starts at `18447ebe1d91afd1b55f7548571eb2c63eba26bc` on `main`.
 The nineteenth round starts at `e5718fc53098cffcad37b1ca577b7452c2b59e8f` on `main`.
+The twentieth round starts at `fe60fab3f872bedead5f08a8cb8025c08321b209` on `main`.
 
 ## Module dependencies
 
@@ -2441,3 +2442,62 @@ that evidence against the original approval retained in SQLite across restarts.
   ran both independent Chromium author projects against the packed SDK.
 - `CGO_ENABLED=0 GOARCH=amd64 GOOS=linux go build ./...` and the Windows
   amd64 cross-build passed. Platform-specific execution belongs to their native CI jobs.
+
+## Twentieth-round decisions and verification
+
+The integrated code revision in `/Users/tangerg/Desktop/frame` is
+`cbf52439bf98b8f9fa4186c4b3fe553b03636701` on `main`.
+
+| Commit | Removed maintenance path | Evidence from the public entry |
+| --- | --- | --- |
+| `f963faa` | The Bridge route registry, its capacity setting and its Use and execution cleanup scans were removed. The Host resolves a route from the ordered original Uses and supplies its event contract. | The HTTP handler returned that contract. A grant with another Use failed. An oversized grant left the single Host slot available for the next route. |
+| `fd013e3` | Setup slots and dynamic operation receipts now retain only catalog keys. The catalog owns visibility and an accepted Use retains its original payload. | Two withdrawn 1 MiB objects survived 100 forced collections at the baseline after their final Use closed. Both now remain borrowable through that Use and become collectible when it closes, with the publisher still running. |
+| `de04e68` | Withdrawing or proving a browser publication resolves its original operation receipt. The Bridge's membership-to-operation registry and its publish, proof and retirement writes were removed. | A foreign Realm was refused. A cancelled withdrawal left the original visible. Repeated withdrawal and proof for a 256-byte operation ID left a later publication intact. |
+| `cbf5243` | All three author workflows hand their CLI and temporary directory to the test that created them. Teardown joins the original process before releasing its state. | A timed-out browser author had left a live CLI. A deliberate timeout with a waiting child now reports failure, reaps that PID and removes its directory. Both Chromium authors and the installed Node and Python process workflows passed. |
+
+**Upgrade.** Drain active Realms and flush outstanding publication proofs before
+upgrading the Go Host and browser SDK together. Pass `{id, use}` to
+`runtime.route(grant, event, listener)` and set `host.Limits.MaxEventRoutes`.
+Raw withdrawal takes `{authority, operationId: handle.operationId}`. Publication
+exit evidence carries `publicationOperationId`. Snapshot selection uses the
+candidate's catalog membership ID. Both generated peers accepted their
+own grant, validation reply, withdrawal and publication proof and rejected the
+other revision's shape in all four cases.
+
+A baseline binary published and withdrew an object, recorded its exit, and
+left a Use and execution outstanding in a temporary SQLite database. The
+integrated Host read the old publication evidence byte for byte, resumed the
+original Realm and acknowledged both original proofs twice. The execution
+dependency set was empty after settlement. The existing file opens directly.
+A search of the adjacent Flame apps, packages and runtime found zero direct
+callers of the changed Frame wire contracts.
+
+The final ownership check traced catalog selection, borrowed values and lost
+acknowledgements. The Host catalog decides what can be selected. An accepted
+Use pins the selected values. The browser outbox retains the actual local exit
+until the Host acknowledges it.
+
+**Integrated checks on macOS arm64.** With Node 24.22.2 and `GOWORK=off`,
+`npm ci`, `go generate ./...` and `git diff --exit-code` verified the install
+and generated files. `make check`, `make build` and `make example` passed,
+including the Go race suite, vet, lint, vulnerability scan, 483 SDK tests,
+31 installed Python tests, the document indexer and Go/Node stdio interop.
+With `FRAME_CHROME_EXECUTABLE` set, `./scripts/check-browser-workflows.sh` passed
+18 tests, including eight document scenarios and both independent author projects.
+The two authors took 23 and 24 seconds with the candidate tarball and CLI.
+The focused checks are `go test -race -count=1 ./host ./browser ./sqlite` and
+`node --test examples/authoring/development/process.test.mjs` after `npm run build`.
+The external package checks passed with `python3 scripts/go-consumer.test.py`
+and `python3 scripts/go-consumer.py` in its default, `--managed-go` and
+`--development` profiles. The development profile installed the candidate CLI
+and ran both Chromium authors against its packed SDK. Cross-builds passed with
+`CGO_ENABLED=0 GOARCH=amd64 GOOS=linux go build ./...` and `GOOS=windows`.
+Platform-specific execution belongs to the respective native CI jobs.
+
+**Release comparison.** From v0.8.1 (`83a6b37`) to `cbf5243`, the handwritten
+framework and SDK implementation went from 45,587 to 44,942 physical lines.
+The diff adds 6,215 and removes 6,860. This counts Go source, TypeScript under
+`sdk/src` and Python under `python/frame/src/frame_sdk`, excluding tests, test
+data, generated files, examples, scripts and conformance fixtures. Across the
+same two revisions the Bridge's route and publication registries and the
+SDK Runtime's Realm-wide instance and object registries were removed.

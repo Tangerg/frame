@@ -322,6 +322,106 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 	}
 }
 
+func TestQueuedPublicationFollowsTheOriginalDirectory(t *testing.T) {
+	initial, config, ctx := application(t)
+	if err := initial.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	withPublisher := func(path string, work func(*document.App, *document.PublicationStore)) {
+		t.Helper()
+		store, err := document.OpenPublicationStore(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		config.Publisher = store
+		app, err := document.Open(ctx, config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := app.Close(ctx); err != nil {
+				t.Error(err)
+			}
+		}()
+		work(app, store)
+	}
+	base := t.TempDir()
+	path, moved := filepath.Join(base, "publications"), filepath.Join(base, "moved")
+	const id = "original-publication"
+	var command value.Digest
+	withPublisher(path, func(app *document.App, _ *document.PublicationStore) {
+		task, _, err := app.Queue(ctx, id, "hello.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		command = task.Definition.Publication.CommandID
+	})
+	if err := os.Rename(path, moved); err != nil {
+		t.Fatal(err)
+	}
+	withPublisher(path, func(app *document.App, store *document.PublicationStore) {
+		if task, err := app.Run(ctx, id); err == nil || task.State != document.Queued {
+			t.Errorf("replacement directory took over a queued publication: state=%s error=%v", task.State, err)
+		}
+		if _, err := store.Receipt(ctx, command); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("replacement directory received the external effect: %v", err)
+		}
+	})
+	withPublisher(moved, func(app *document.App, store *document.PublicationStore) {
+		task, err := app.Run(ctx, id)
+		if err != nil || task.State != document.Completed {
+			t.Fatalf("original publisher could not finish the task: state=%s error=%v", task.State, err)
+		}
+		if receipt, err := store.Receipt(ctx, command); err != nil || receipt != *task.Result.Publication {
+			t.Errorf("task lost its original publisher receipt: %+v, %v", receipt, err)
+		}
+	})
+}
+
+func TestPublicationStoreFirstOpenEstablishesOneIdentity(t *testing.T) {
+	dir := t.TempDir()
+	start := make(chan struct{})
+	var identities [8]value.Digest
+	var opens sync.WaitGroup
+	for i := range identities {
+		opens.Go(func() {
+			<-start
+			store, err := document.OpenPublicationStore(dir)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			identities[i] = store.Identity()
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	close(start)
+	opens.Wait()
+	for _, id := range identities {
+		if id.IsZero() || id != identities[0] {
+			t.Fatalf("concurrent opens identified different publishers: %v", identities)
+		}
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 1 {
+		t.Fatalf("unexpected initial directory contents: %v, %v", files, err)
+	}
+	if err := os.Truncate(filepath.Join(dir, files[0].Name()), 0); err != nil {
+		t.Fatal(err)
+	}
+	if store, err := document.OpenPublicationStore(dir); err == nil {
+		_ = store.Close()
+		t.Fatal("an incomplete identity created a replacement publisher")
+	}
+}
+
 func TestCancelledPublicationKeepsPartialBytesPrivate(t *testing.T) {
 	dir := t.TempDir()
 	publisher, err := document.OpenPublicationStore(dir)
@@ -329,6 +429,10 @@ func TestCancelledPublicationKeepsPartialBytesPrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer publisher.Close()
+	before, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	id := value.Hash([]byte("original-publication"))
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
@@ -339,7 +443,7 @@ func TestCancelledPublicationKeepsPartialBytesPrivate(t *testing.T) {
 		t.Fatalf("partial bytes became a valid artifact: %v", err)
 	}
 	files, err := os.ReadDir(dir)
-	if err != nil || len(files) != 0 {
+	if err != nil || !slices.EqualFunc(files, before, func(a, b os.DirEntry) bool { return a.Name() == b.Name() }) {
 		t.Fatalf("publication retained partial files: %v, %v", files, err)
 	}
 }

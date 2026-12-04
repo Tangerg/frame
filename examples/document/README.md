@@ -115,6 +115,9 @@ clients send the application bearer token to that task's `result.publication.pat
 The application opens the original publisher's file and verifies all bytes
 against the recorded receipt before returning the attachment. The publisher
 retains the rendering at `<commandId>.html` in its private directory.
+Its durable identity lives in the private `.frame-publisher` file. Move or
+restore this file with the receipts. A fresh directory opened at the same path
+gets its own identity and cannot take over an earlier task.
 
 If the write's reply is lost, call `-command run -task <original-id>` with the
 same publication directory to check the original receipt. The task completes

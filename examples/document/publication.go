@@ -56,17 +56,62 @@ func OpenPublicationStore(directory string) (*PublicationStore, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &PublicationStore{root: root, identity: value.Hash([]byte(path))}, nil
+	store := &PublicationStore{root: root}
+	store.identity, err = store.loadIdentity()
+	if err != nil {
+		return nil, errors.Join(err, root.Close())
+	}
+	return store, nil
+}
+
+// The seed travels with the receipts. Concurrent first opens must all read
+// the seed that won the directory's exclusive publication.
+func (s *PublicationStore) loadIdentity() (_ value.Digest, err error) {
+	const name = ".frame-publisher"
+	var seed [32]byte
+	file, err := openRegularIn(s.root, name)
+	if errors.Is(err, os.ErrNotExist) {
+		if _, err := rand.Read(seed[:]); err != nil {
+			return value.Digest{}, err
+		}
+		_, err = s.write(context.Background(), bytes.NewReader(seed[:]), func(staged string) error {
+			err := s.publish(staged, name)
+			if errors.Is(err, os.ErrExist) {
+				return nil
+			}
+			return err
+		})
+		if err != nil {
+			return value.Digest{}, err
+		}
+		file, err = openRegularIn(s.root, name)
+	}
+	if err != nil {
+		return value.Digest{}, err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	data, err := readBounded(file, int64(len(seed)))
+	if err != nil {
+		return value.Digest{}, err
+	}
+	if len(data) != len(seed) {
+		return value.Digest{}, errors.New("document: incomplete publisher identity")
+	}
+	return value.Hash(data), s.confirmPublication(name)
 }
 
 func (s *PublicationStore) Identity() value.Digest { return s.identity }
 
 func (s *PublicationStore) Close() error { return s.root.Close() }
 
-func (s *PublicationStore) Publish(ctx context.Context, id value.Digest, content io.Reader) (_ PublicationReceipt, err error) {
+func (s *PublicationStore) Publish(ctx context.Context, id value.Digest, content io.Reader) (PublicationReceipt, error) {
 	if id.Validate() != nil {
 		return PublicationReceipt{}, frame.ErrInvalid
 	}
+	return s.write(ctx, content, func(staged string) error { return s.publish(staged, publicationFile(id)) })
+}
+
+func (s *PublicationStore) write(ctx context.Context, content io.Reader, commit func(string) error) (_ PublicationReceipt, err error) {
 	staged := ".publishing-" + rand.Text()
 	file, err := s.root.OpenFile(staged, os.O_WRONLY|os.O_CREATE|os.O_EXCL, privateFileMode)
 	if err != nil {
@@ -84,7 +129,7 @@ func (s *PublicationStore) Publish(ctx context.Context, id value.Digest, content
 	if err := errors.Join(err, file.Close(), frame.ContextError(ctx)); err != nil {
 		return PublicationReceipt{}, err
 	}
-	if err := s.publish(staged, publicationFile(id)); err != nil {
+	if err := commit(staged); err != nil {
 		return PublicationReceipt{}, err
 	}
 	return receipt, nil

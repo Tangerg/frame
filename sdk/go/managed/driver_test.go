@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/frame/process/runner"
+	"github.com/Tangerg/frame/internal/runner"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/managed"
@@ -113,44 +113,16 @@ type environment struct {
 // until the Host has finished its cleanup calls.
 func startTestRunner(t testing.TB) *runner.Client {
 	t.Helper()
-	directory, err := os.MkdirTemp("", "frame-runner-")
+	supervisor, err := managed.OpenLocal(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := os.RemoveAll(directory); err != nil {
+		if err := supervisor.Close(context.Background()); err != nil {
 			t.Error(err)
 		}
 	})
-	server, err := runner.Open(runner.Config{Directory: directory})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := server.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	socket := filepath.Join(directory, "socket")
-	listener, err := server.Listen(socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	served := make(chan error, 1)
-	go func() { served <- server.Serve(ctx, listener) }()
-	t.Cleanup(func() {
-		cancel()
-		_ = listener.Close()
-		if err := <-served; !errors.Is(err, context.Canceled) {
-			t.Errorf("runner stopped serving before its fixture: %v", err)
-		}
-	})
-	client, err := runner.NewClient(socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return client
+	return managed.ControlOfTestSupervisor(supervisor).(*runner.Client)
 }
 
 func openProcessBackend(t testing.TB, ctx context.Context) (*runner.Client, sqlite.Store) {
@@ -215,7 +187,7 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol process.Protocol
 	if wait {
 		source.program.Env = append(source.program.Env, "FRAME_PROCESS_WAIT=1")
 	}
-	driver, err := managed.New(managed.Config{Runner: client, Store: store, Source: source, CloseTimeout: 3 * time.Second, MaxFrameBytes: 1 << 20, Protocol: protocol})
+	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(client), Store: store, Source: source, CloseTimeout: 3 * time.Second, MaxFrameBytes: 1 << 20, Protocol: protocol})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +275,7 @@ func TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt(t *testing.
 	if err != nil || len(attempts) != 1 || !attempts[0].ExitProven() || attempts[0].Proof == nil {
 		t.Fatalf("original attempt release: %+v %v", attempts, err)
 	}
-	observed, err := e.runner.Inspect(e.ctx, managed.RunnerAttempt(attempts[0].Attempt))
+	observed, err := e.runner.Inspect(e.ctx, managed.RunnerAttemptForTest(attempts[0].Attempt))
 	if err != nil || observed.State != runner.Exited || observed.ProofID != attempts[0].Proof.ExitID {
 		t.Fatalf("actual runner exit: %+v %v", observed, err)
 	}

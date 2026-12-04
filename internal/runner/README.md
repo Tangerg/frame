@@ -6,7 +6,7 @@ or decide plugin business results. The Host records an exact durable StartAttemp
 before calling Launch.
 
 Attachment checks the original attempt's runner identity and epoch before its
-availability. `ErrUnavailable` means that exact child has exited, was not created,
+availability. `frame.ErrProcessUnavailable` means that exact child has exited, was not created,
 or is no longer accepting an attachment. `frame.ErrClosed` means the runner
 itself is closing. `ErrUnknown` retains a missing exit conclusion; none of these
 errors substitutes for the original exit receipt. Control replies preserve these
@@ -90,9 +90,8 @@ Child exit and output-pipe release remain separate resource obligations.
 
 Launch accepts an absolute executable, its exact SHA-256 digest, explicit arguments,
 working directory and environment, plus configuration and credential revisions.
-`runner.CommandSpec` carries the command, executable digest, arguments,
-environment and directory from source resolution through OS creation. The
-driver captures these values when the source returns. The Host supplies the
+The driver captures the command, digest, arguments, environment and directory
+from `managed.Program` when the source returns. The Host supplies the
 configuration digest, and the source supplies its opaque credential revision.
 Program paths, arguments and environment entries must be valid UTF-8 without NUL.
 The request owns this admission through `LaunchRequest.Validate`. Both the driver

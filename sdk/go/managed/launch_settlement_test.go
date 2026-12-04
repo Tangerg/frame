@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/frame/process/runner"
+	"github.com/Tangerg/frame/internal/runner"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/managed"
@@ -58,7 +58,7 @@ func (p capacityPreparation) Prepare(ctx context.Context, setup framehost.Setup)
 
 func TestPreparationReservesExitBeforeDurableCreation(t *testing.T) {
 	e := newSettlementEnvironment(t)
-	driver, err := managed.New(managed.Config{Runner: e.runner, Store: e.store, Source: e.source, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: capacityProtocol{cleanupProtocol{connection: &cleanupConnection{}}}})
+	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(e.runner), Store: e.store, Source: e.source, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: capacityProtocol{cleanupProtocol{connection: &cleanupConnection{}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func (*settlementRunner) Attach(context.Context, runner.AttemptRef) (io.ReadWrit
 func (r *settlementRunner) CloseAttempt(ctx context.Context, ref runner.AttemptRef) (runner.Observation, error) {
 	r.closeCalls.Add(1)
 	if r.unreachable.Load() {
-		return runner.Observation{}, runner.ErrUnavailable
+		return runner.Observation{}, frame.ErrProcessUnavailable
 	}
 	return r.Server.CloseAttempt(ctx, ref)
 }
@@ -162,7 +162,7 @@ func newSettlementEnvironment(t *testing.T) *settlementEnvironment {
 		Command: executable, ExecutableDigest: value.Hash(data), Args: []string{"-test.run=^TestLocalProcessHelper$"},
 		ReleaseContent: func() error { e.contentReleased.Add(1); return nil },
 	}}
-	e.driver, err = managed.New(managed.Config{Runner: e.runner, Store: e.store, Source: e.source, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: cleanupProtocol{connection: &cleanupConnection{}}})
+	e.driver, err = managed.New(managed.Config{Supervisor: managed.SupervisorForTest(e.runner), Store: e.store, Source: e.source, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: cleanupProtocol{connection: &cleanupConnection{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +262,7 @@ func TestCapacityRefusalSettlesTheOriginalAttemptInTheCurrentEpoch(t *testing.T)
 		t.Fatal(err)
 	}
 	program := e.source.program
-	occupied := runner.LaunchRequest{AttemptRef: runner.AttemptRef{AttemptID: "occupied", Epoch: identity.Epoch, RunnerID: identity.ID}, CommandSpec: program.CommandSpec, Configuration: value.Hash(nil)}
+	occupied := runner.LaunchRequest{AttemptRef: runner.AttemptRef{AttemptID: "occupied", Epoch: identity.Epoch, RunnerID: identity.ID}, Command: program.Command, ExecutableDigest: program.ExecutableDigest, Args: program.Args, Directory: program.Directory, Env: program.Env, Configuration: value.Hash(nil)}
 	if _, err := e.runner.Server.Launch(t.Context(), occupied); err != nil {
 		t.Fatal(err)
 	}

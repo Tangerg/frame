@@ -114,7 +114,7 @@ def main() -> None:
             dependencies = subprocess.check_output(
                 ["go", "list", "-mod=mod", "-test", "-deps", worker_source], cwd=consumer, env=env, text=True,
             ).splitlines()
-            if "modernc.org/sqlite" in dependencies or module + "/process/runner" in dependencies:
+            if "modernc.org/sqlite" in dependencies or module + "/internal/runner" in dependencies:
                 raise RuntimeError("the standalone plugin SDK pulled in host execution or storage")
             subprocess.run(["go", "test", "-mod=mod", "-c", "-o", str(worker), worker_source],
                            cwd=consumer, env=env, check=True)

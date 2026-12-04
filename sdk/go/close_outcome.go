@@ -82,6 +82,8 @@ func (outcome CloseOutcome) ResourceState(err error) (ReleaseState, error) {
 }
 
 var (
+	// ErrProcessUnavailable identifies an original child that cannot be attached.
+	ErrProcessUnavailable = errors.New("frame: original process is unavailable")
 	ErrUnconfirmedRelease = errors.New("frame: resource release unconfirmed")
 	ErrCloseFailed        = errors.New("frame: resource cleanup failed")
 )

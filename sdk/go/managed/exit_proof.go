@@ -3,7 +3,7 @@ package managed
 import (
 	json "encoding/json/v2"
 
-	"github.com/Tangerg/frame/process/runner"
+	"github.com/Tangerg/frame/internal/runner"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
@@ -25,7 +25,14 @@ func undispatchedProof(attempt framehost.Attempt) framehost.ExitProof {
 
 // Runner diagnostics remain with its original observation. Durable handoff
 // retains only the immutable identity that the runner itself acknowledges.
-func runnerExitProof(attempt framehost.Attempt, receipt runner.ExitReceipt) (framehost.ExitProof, error) {
+func runnerExitProof(attempt framehost.Attempt, observed runner.Observation) (framehost.ExitProof, error) {
+	if observed.AttemptRef != runnerAttempt(attempt) {
+		return framehost.ExitProof{}, runner.ErrUnknown
+	}
+	receipt, err := observed.ExitReceipt()
+	if err != nil {
+		return framehost.ExitProof{}, err
+	}
 	evidence, err := json.Marshal(receipt)
 	return framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: receipt.ProofID, Kind: runnerExitProofKind, Evidence: evidence}, err
 }

@@ -47,7 +47,7 @@ func contentHost(t *testing.T, source contentSource, saturated bool) (framehost.
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	processDriver, err := managed.New(managed.Config{
-		Runner: &exitCapacityRunner{}, Store: store, Source: source,
+		Supervisor: managed.SupervisorForTest(&exitCapacityRunner{}), Store: store, Source: source,
 		CloseTimeout: time.Second, MaxFrameBytes: 4096,
 	})
 	if err != nil {

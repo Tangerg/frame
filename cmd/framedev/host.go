@@ -233,19 +233,13 @@ func (d *development) close(ctx context.Context) (bool, error) {
 		return false, errors.Join(realmErr, err, frame.ErrUnconfirmedRelease)
 	}
 	if d.process != nil {
-		p := d.process
-		if runnerErr := p.runner.Close(); runnerErr != nil {
+		if runnerErr := d.process.supervisor.Close(ctx); runnerErr != nil {
 			return false, errors.Join(err, runnerErr)
-		}
-		<-p.served
-		serveErr := p.serveError
-		if errors.Is(serveErr, context.Canceled) || errors.Is(serveErr, frame.ErrClosed) {
-			serveErr = nil
 		}
 		if storeErr := d.store.Close(); storeErr != nil {
 			return false, errors.Join(err, storeErr)
 		}
-		return true, errors.Join(err, serveErr, os.RemoveAll(p.runnerDirectory))
+		return true, err
 	}
 	if shutdownErr := d.server.Shutdown(ctx); shutdownErr != nil {
 		return false, errors.Join(realmErr, err, shutdownErr)

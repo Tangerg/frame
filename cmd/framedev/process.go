@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/internal/localfile"
-	"github.com/Tangerg/frame/process/runner"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/managed"
@@ -46,10 +45,7 @@ type processTarget struct {
 	export                       string
 	probe                        frame.Invocation
 	scope                        framehost.ScopeGrant
-	runner                       *runner.Server
-	runnerDirectory              string
-	served                       chan struct{}
-	serveError                   error
+	supervisor                   *managed.Supervisor
 
 	mu     sync.Mutex
 	staged *scriptCandidate
@@ -201,33 +197,15 @@ func openProcessDevelopment(p *processTarget) (_ *development, returned error) {
 	if err := os.WriteFile(filepath.Join(p.state, scriptLauncherFile), []byte(scriptLauncher), 0o500); err != nil {
 		return nil, err
 	}
-	controlDirectory, err := os.MkdirTemp("", "frame-dev-runner-")
+	supervisor, err := managed.OpenLocal(os.Stderr)
 	if err != nil {
 		return nil, err
 	}
 	defer func() {
 		if returned != nil {
-			returned = errors.Join(returned, os.RemoveAll(controlDirectory))
+			returned = errors.Join(returned, supervisor.Close(ctx))
 		}
 	}()
-	resolved, err := filepath.EvalSymlinks(controlDirectory)
-	if err != nil {
-		return nil, err
-	}
-	originalRunner, err := runner.Open(runner.Config{Directory: controlDirectory, Stderr: os.Stderr})
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if returned != nil {
-			returned = errors.Join(returned, originalRunner.Close())
-		}
-	}()
-	socket := filepath.Join(resolved, "control")
-	client, err := runner.NewClient(socket)
-	if err != nil {
-		return nil, err
-	}
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(p.state, "development.db"), Admission: framehost.NewAdmission()})
 	if err != nil {
 		return nil, err
@@ -250,7 +228,7 @@ func openProcessDevelopment(p *processTarget) (_ *development, returned error) {
 	if err := host.Register(p.contract); err != nil {
 		return nil, err
 	}
-	driver, err := managed.New(managed.Config{Runner: client, Store: store, Source: p, CloseTimeout: processCloseTimeout, MaxFrameBytes: process.MaxFrameBytes()})
+	driver, err := managed.New(managed.Config{Supervisor: supervisor, Store: store, Source: p, CloseTimeout: processCloseTimeout, MaxFrameBytes: process.MaxFrameBytes()})
 	if err != nil {
 		return nil, err
 	}
@@ -261,15 +239,7 @@ func openProcessDevelopment(p *processTarget) (_ *development, returned error) {
 	if err != nil {
 		return nil, err
 	}
-	listener, err := originalRunner.Listen(socket)
-	if err != nil {
-		return nil, err
-	}
-	p.runner, p.runnerDirectory, p.served = originalRunner, controlDirectory, make(chan struct{})
-	go func() {
-		p.serveError = originalRunner.Serve(ctx, listener)
-		close(p.served)
-	}()
+	p.supervisor = supervisor
 	owner, cancel := context.WithCancel(ctx)
 	return &development{process: p, host: host, store: store, toolchain: p.toolchain, owner: owner, cancel: cancel, emit: eventEmitter()}, nil
 }

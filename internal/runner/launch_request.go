@@ -4,7 +4,6 @@ import (
 	json "encoding/json/v2"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -12,25 +11,13 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-// CommandSpec is the exact program and environment supplied to the OS.
-type CommandSpec struct {
-	Command          string            `json:"command"`
-	ExecutableDigest framevalue.Digest `json:"executableDigest"`
-	Args             []string          `json:"args,omitempty"`
-	Env              []string          `json:"env"`
-	Directory        string            `json:"directory,omitempty"`
-}
-
-// Clone captures the source-owned argument and environment buffers.
-func (command CommandSpec) Clone() CommandSpec {
-	command.Args = slices.Clone(command.Args)
-	command.Env = slices.Clone(command.Env)
-	return command
-}
-
 type LaunchRequest struct {
 	AttemptRef
-	CommandSpec
+	Command            string            `json:"command"`
+	ExecutableDigest   framevalue.Digest `json:"executableDigest"`
+	Args               []string          `json:"args,omitempty"`
+	Env                []string          `json:"env"`
+	Directory          string            `json:"directory,omitempty"`
 	Configuration      framevalue.Digest `json:"configuration"`
 	CredentialRevision string            `json:"credentialRevision,omitempty"`
 }

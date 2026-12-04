@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/frame/process/runner"
+	"github.com/Tangerg/frame/internal/runner"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/managed"
@@ -114,7 +114,7 @@ func exitCapacityHost(t *testing.T, requestBytes int, authority *exitCapacityRun
 			t.Error(err)
 		}
 	})
-	driver, err := managed.New(managed.Config{Runner: authority, Store: store, Source: emptyProcessProgram{}, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: cleanupProtocol{connection: &cleanupConnection{}}})
+	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(authority), Store: store, Source: emptyProcessProgram{}, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: cleanupProtocol{connection: &cleanupConnection{}}})
 	if err != nil {
 		t.Fatal(err)
 	}

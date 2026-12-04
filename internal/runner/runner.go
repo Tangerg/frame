@@ -21,12 +21,11 @@ import (
 )
 
 var (
-	ErrUnknown     = errors.New("runner: original process ownership is unknown")
-	ErrConflict    = errors.New("runner: attempt identity conflict")
-	ErrFenced      = errors.New("runner: creation domain is fenced")
-	ErrAttached    = errors.New("runner: attempt already attached")
-	ErrNotFound    = errors.New("runner: attempt does not exist")
-	ErrUnavailable = errors.New("runner: original process is unavailable")
+	ErrUnknown  = fmt.Errorf("runner: original process ownership is unknown: %w", frame.ErrUnconfirmedRelease)
+	ErrConflict = errors.New("runner: attempt identity conflict")
+	ErrFenced   = errors.New("runner: creation domain is fenced")
+	ErrAttached = errors.New("runner: attempt already attached")
+	ErrNotFound = errors.New("runner: attempt does not exist")
 )
 
 type State string

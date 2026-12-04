@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Host applications select a `managed.Supervisor` through `OpenLocal`,
+  `DialSupervisor` or `NewDaemon`. The runner control protocol is private.
+  Use `Supervisor.Observe` for original exit evidence, `frame.ErrUnconfirmedRelease`
+  for unknown ownership and `frame.ErrProcessUnavailable` for a refused attachment.
+
 - Import the Go SDK as `github.com/Tangerg/frame/sdk/go` (package `frame`).
   Host embedding, values and call identities use its `host`, `value` and
   `call` subpackages. The repository still publishes one Go module. Regenerate
@@ -16,7 +21,7 @@
 - **Breaking for Go remote transport users.** Import
   `github.com/Tangerg/frame/process/remote` to configure the TLS driver or server.
 
-- The two SDK package roots are `sdk/typescript` and `sdk/python`. Build the
+- The Go, TypeScript and Python SDKs live under `sdk/`. Build the
   npm tarball and Python wheel from those directories. The wheel carries the
   generated JSON profiles alongside the `frame_sdk` loader.
 
@@ -939,7 +944,7 @@ Upgrade guidance and release qualification are in [the v0.3.0 release notes](doc
 - The private Host schema and runner journal require fresh state. Stop existing
   executions through their original owners before switching state directories.
   No automatic persisted-state migration or old-protocol adapter is included.
-  See [SQLite](sqlite/README.md) and [runner](process/runner/README.md) contracts.
+  See [SQLite](sqlite/README.md) and [runner](internal/runner/README.md) contracts.
 
 ## v0.1.1 — 2026-11-05
 

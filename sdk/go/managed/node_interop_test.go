@@ -102,7 +102,7 @@ func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
 	if err != nil {
 		t.Fatal(err)
 	}
-	driver, err := managed.New(managed.Config{Runner: client, Store: store, MaxFrameBytes: 1 << 20, CloseTimeout: 5 * time.Second, Source: &source{program: managed.Program{Command: node, ExecutableDigest: framevalue.Hash(data), Args: []string{entry}, Directory: filepath.Dir(entry)}}})
+	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(client), Store: store, MaxFrameBytes: 1 << 20, CloseTimeout: 5 * time.Second, Source: &source{program: managed.Program{Command: node, ExecutableDigest: framevalue.Hash(data), Args: []string{entry}, Directory: filepath.Dir(entry)}}})
 	if err != nil {
 		t.Fatal(err)
 	}

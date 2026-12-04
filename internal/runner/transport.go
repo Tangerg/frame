@@ -187,14 +187,14 @@ func (s *Server) attachableProcess(ref AttemptRef) (*process, error) {
 		return nil, ErrUnknown
 	}
 	if item.Observation.State == Exited || item.Observation.State == NotCreated {
-		return nil, ErrUnavailable
+		return nil, frame.ErrProcessUnavailable
 	}
 	live := s.processes[ref.AttemptID]
 	if live == nil || live.closeState == processWaitUnconfirmed {
 		return nil, ErrUnknown
 	}
 	if live.closeState != processOpen {
-		return nil, ErrUnavailable
+		return nil, frame.ErrProcessUnavailable
 	}
 	return live, nil
 }
@@ -339,7 +339,7 @@ func (c *Client) request(ctx context.Context, request controlRequest) (controlRe
 func controlTransportError(ctx context.Context, err error) error {
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) ||
 		errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) {
-		err = errors.Join(ErrUnavailable, err)
+		err = errors.Join(frame.ErrProcessUnavailable, err)
 	}
 	return errors.Join(err, frame.ContextError(ctx))
 }
@@ -461,7 +461,7 @@ var controlErrors = []struct {
 	err  error
 }{
 	{"unknown", ErrUnknown}, {"conflict", ErrConflict}, {"fenced", ErrFenced}, {"attached", ErrAttached},
-	{"not_found", ErrNotFound}, {"unavailable", ErrUnavailable}, {"closed", frame.ErrClosed}, {"capacity", frame.ErrCapacity}, {"invalid", frame.ErrInvalid},
+	{"not_found", ErrNotFound}, {"unavailable", frame.ErrProcessUnavailable}, {"closed", frame.ErrClosed}, {"capacity", frame.ErrCapacity}, {"invalid", frame.ErrInvalid},
 }
 
 func errorCode(err error) string {

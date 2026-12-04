@@ -13,10 +13,10 @@ import (
 	"github.com/Tangerg/frame/browser"
 	"github.com/Tangerg/frame/contractgen"
 	"github.com/Tangerg/frame/distribution"
-	"github.com/Tangerg/frame/process/runner"
 	frame "github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/call"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/managed"
 	"github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sqlite"
 )
@@ -35,9 +35,7 @@ var _ func(*browser.Bridge, context.Context, string, string, framehost.BindingPl
 var _ func(frame.Lifetime, error) frame.Close = frame.Lifetime.BeginClose
 var _ func(*frame.CloseCauses, ...error) error = (*frame.CloseCauses).Join
 var _ func(context.Context) error = frame.ContextError
-var _ interface{ Validate() error } = runner.AttemptRef{}
-var _ interface{ Validate() error } = runner.ExitReceipt{}
-var _ error = runner.ErrUnavailable
+var _ managed.AttemptStore = sqlite.Store{}
 var _ error = call.ErrConflict
 
 func TestCallingEvidence(t *testing.T) {

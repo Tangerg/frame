@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"github.com/Tangerg/frame/sdk/go"
 	"io"
 	"net"
 	"sync"
@@ -40,7 +41,7 @@ func (a *attachment) bindStream(connection net.Conn) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.closed {
-		return ErrUnavailable
+		return frame.ErrProcessUnavailable
 	}
 	if a.stream != nil {
 		return ErrAttached

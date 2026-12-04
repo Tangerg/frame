@@ -21,7 +21,7 @@ func TestAttachmentAfterOriginalExitIsUnavailable(t *testing.T) {
 	if err != nil || exit.State != Exited || exit.ProofID == "" {
 		t.Fatalf("original child exit: %+v %v", exit, err)
 	}
-	if _, err := client.Attach(ctx, request.AttemptRef); !errors.Is(err, ErrUnavailable) || errors.Is(err, frame.ErrClosed) {
+	if _, err := client.Attach(ctx, request.AttemptRef); !errors.Is(err, frame.ErrProcessUnavailable) || errors.Is(err, frame.ErrClosed) {
 		t.Errorf("confirmed child exit became runner shutdown: %v", err)
 	}
 	for _, acknowledged := range []bool{false, true} {
@@ -35,7 +35,7 @@ func TestAttachmentAfterOriginalExitIsUnavailable(t *testing.T) {
 			}
 		}
 		for _, method := range []controlMethod{methodAttachControl, methodAttachStream} {
-			if _, _, _, err := openAttachmentPipe(t, server, ctx, method, request.AttemptRef); !errors.Is(err, ErrUnavailable) {
+			if _, _, _, err := openAttachmentPipe(t, server, ctx, method, request.AttemptRef); !errors.Is(err, frame.ErrProcessUnavailable) {
 				t.Errorf("%s lost confirmed original exit: %v", method, err)
 			}
 			for _, foreign := range []AttemptRef{
@@ -73,7 +73,7 @@ func TestFailedLaunchAttachmentIsUnavailable(t *testing.T) {
 		t.Fatalf("failed launch lost original non-creation proof: %+v %v", result, err)
 	}
 	for _, method := range []controlMethod{methodAttachControl, methodAttachStream} {
-		if _, _, _, err := openAttachmentPipe(t, server, ctx, method, request.AttemptRef); !errors.Is(err, ErrUnavailable) || errors.Is(err, frame.ErrClosed) {
+		if _, _, _, err := openAttachmentPipe(t, server, ctx, method, request.AttemptRef); !errors.Is(err, frame.ErrProcessUnavailable) || errors.Is(err, frame.ErrClosed) {
 			t.Errorf("%s confused failed creation with runner shutdown: %v", method, err)
 		}
 	}

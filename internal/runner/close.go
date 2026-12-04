@@ -1,6 +1,10 @@
 package runner
 
-import "errors"
+import (
+	"context"
+	"errors"
+	"github.com/Tangerg/frame/sdk/go"
+)
 
 type processCloseState uint8
 
@@ -30,7 +34,11 @@ func (p *process) requestClose() error {
 	return nil
 }
 
-func (s *Server) Close() error {
+func (s *Server) Close() error { return s.CloseContext(context.Background()) }
+
+// CloseContext joins the original shutdown. An interrupted wait leaves the
+// shutdown in flight once its request has reached the owner.
+func (s *Server) CloseContext(ctx context.Context) error {
 	if s == nil {
 		return nil
 	}
@@ -44,6 +52,8 @@ func (s *Server) Close() error {
 	})
 	result := make(chan error, 1)
 	select {
+	case <-ctx.Done():
+		return frame.ContextError(ctx)
 	case <-s.closeDone:
 		return s.closeErr
 	case s.closeRequests <- result:
@@ -51,6 +61,8 @@ func (s *Server) Close() error {
 	select {
 	case err := <-result:
 		return err
+	case <-ctx.Done():
+		return frame.ContextError(ctx)
 	case <-s.closeDone:
 		return s.closeErr
 	}

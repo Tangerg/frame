@@ -20,13 +20,20 @@ When either stdio or an authenticated channel loses its peer, the conversation
 cancels the original Host instance. The Host withdraws its exports and retires
 that instance through the same resource graph.
 
+Open a temporary supervisor with `managed.OpenLocal(stderr)`, connect to an
+operator-owned endpoint with `managed.DialSupervisor(endpoint)`, or use
+`managed.NewDaemon(executable, directory, startTimeout)` for the installed
+runner. Pass it in `managed.Config.Supervisor` and close owned supervisors
+after the Host releases its instances. A repeated close can join an interrupted
+shutdown. `Observe` returns exit evidence from the original runner.
+
 Supply the SQLite Store that is the Host's `Authority`. `Source` resolves
 the approved executable, arguments and optional contribution metadata; the Host supplies exact published descriptors. Configuration hashes
 exclude secret values; environment credentials are supplied only to the runner.
 The caller explicitly supplies frame and retirement limits.
 
 For the managed Go stdio profile on Windows, use the runner's [local named
-pipe](../../../process/runner/README.md) with a private NTFS state directory and an explicit
+pipe](../../../internal/runner/README.md) with a private NTFS state directory and an explicit
 `SystemRoot` in the launch environment. Supply the approved Windows executable
 and digest through the same `Source` contract. The runner's original process
 handle and SQLite retain direct-child evidence through reopening.

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/distribution"
-	"github.com/Tangerg/frame/process/runner"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/managed"
@@ -29,11 +28,11 @@ func TestInstallToolArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer state.Close()
-	client, err := runner.NewClient(filepath.Join(t.TempDir(), "unused"))
+	client, err := managed.DialSupervisor(filepath.Join(t.TempDir(), "unused"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	driver, err := managed.New(managed.Config{Runner: client, Store: state, Source: fixtureSource{}, CloseTimeout: time.Second, MaxFrameBytes: 1024, Protocol: Tools(ToolConfig{MaxCatalogPages: 1})})
+	driver, err := managed.New(managed.Config{Supervisor: client, Store: state, Source: fixtureSource{}, CloseTimeout: time.Second, MaxFrameBytes: 1024, Protocol: Tools(ToolConfig{MaxCatalogPages: 1})})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -35,7 +35,7 @@ These guides describe the source in this checkout.
 | MCP host integrator | [Tools, text resources and prompts](process/mcp/README.md) | Bind approved operations through managed stdio or a configured HTTPS session. |
 | Browser and React author | [Browser exercise](examples/authoring/browser) · [React adapter](sdk/typescript/src/react/README.md) | Native objects remain in their original realm and are held for the duration of their use. |
 | Wasm author | [Transforms and WASI commands](wasm/README.md) | Expose one portable query through a bounded, isolated WebAssembly guest. |
-| Distribution or operations | [Archive tools](cmd/frame/README.md) · [Archive format](distribution/README.md) · [Runner](process/runner/README.md) · [SQLite](sqlite/README.md) | Content identity, installation authority, real process exit and business settlement have separate owners. |
+| Distribution or operations | [Archive tools](cmd/frame/README.md) · [Archive format](distribution/README.md) · [Runner](internal/runner/README.md) · [SQLite](sqlite/README.md) | Content identity, installation authority, real process exit and business settlement have separate owners. |
 
 For a rejected declaration plan, [Host import diagnostics](sdk/go/host/README.md)
 retain the original consumer, slot and providers for Go, JSON and human output.
@@ -97,7 +97,7 @@ over local stdio on POSIX. [TypeScript SDK guide](https://github.com/Tangerg/fra
 | Pure calling-owner identity, provenance, concrete targets and refusal values | `sdk/go/call/`; contains no execution, authorization or receipt ownership |
 | Published contract projections for Go and TypeScript | `contractgen/` |
 | Go process SDK | [Portable units and duplex sessions](sdk/go/process/WIRE.md), imported as `github.com/Tangerg/frame/sdk/go/process` |
-| Managed local execution | `sdk/go/managed/` for supervised process execution, `process/runner/` for child ownership, `process/mcp/` for optional MCP interoperability |
+| Managed local execution | `sdk/go/managed/` for supervised process execution, `internal/runner/` for child ownership, `process/mcp/` for optional MCP interoperability |
 | Browser execution and its control messages | `browser/` for the Go bridge and DTOs, `sdk/typescript/src/browser/` for the browser runtime |
 | Artifact distribution and durable evidence | `distribution/` and `sqlite/` |
 | TypeScript consumption | `sdk/typescript/`, published as `@frame/sdk` with subpath imports |

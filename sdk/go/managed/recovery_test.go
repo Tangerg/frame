@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/frame/process/runner"
+	"github.com/Tangerg/frame/internal/runner"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/managed"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -18,14 +18,14 @@ import (
 // A restart can replace the endpoint between two successful control calls.
 // Each response here still comes from a real, independently owned runner.
 type replaceAfterIdentity struct {
-	managed.Runner
-	replacement managed.Runner
+	managed.ControlForTest
+	replacement managed.ControlForTest
 }
 
 func (r *replaceAfterIdentity) Identity(ctx context.Context) (runner.Identity, error) {
-	identity, err := r.Runner.Identity(ctx)
+	identity, err := r.ControlForTest.Identity(ctx)
 	if err == nil && r.replacement != nil {
-		r.Runner, r.replacement = r.replacement, nil
+		r.ControlForTest, r.replacement = r.replacement, nil
 	}
 	return identity, err
 }
@@ -58,16 +58,16 @@ func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var current managed.Runner = original
+			var current managed.ControlForTest = original
 			if scenario != "same-runner" {
 				replacement := startTestRunner(t)
 				current = replacement
 				if scenario == "replacement-after-identity" {
-					current = &replaceAfterIdentity{Runner: original, replacement: replacement}
+					current = &replaceAfterIdentity{ControlForTest: original, replacement: replacement}
 				}
 			}
 			source := &source{}
-			driver, err := managed.New(managed.Config{Runner: current, Store: store, Source: source, CloseTimeout: time.Second, MaxFrameBytes: 1 << 20})
+			driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(current), Store: store, Source: source, CloseTimeout: time.Second, MaxFrameBytes: 1 << 20})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -96,7 +96,7 @@ func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
 			if source.programCalls.Load() != 0 {
 				t.Fatal("recovery tried to recreate the approved attempt")
 			}
-			if _, err := original.Inspect(t.Context(), managed.RunnerAttempt(attempt)); !errors.Is(err, runner.ErrNotFound) {
+			if _, err := original.Inspect(t.Context(), managed.RunnerAttemptForTest(attempt)); !errors.Is(err, runner.ErrNotFound) {
 				t.Fatalf("the original runner received a replacement creation: %v", err)
 			}
 		})
@@ -140,7 +140,7 @@ func TestRecoverOriginalExitHandoffAcrossHostRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 			attempt := recordAttempt(t, store, identity)
-			req := runner.LaunchRequest{AttemptRef: managed.RunnerAttempt(attempt), Command: filepath.Join(directory, "missing"), ExecutableDigest: value.Hash([]byte("missing")), Configuration: attempt.Units[0].Configuration, Env: programEnvironment()}
+			req := runner.LaunchRequest{AttemptRef: managed.RunnerAttemptForTest(attempt), Command: filepath.Join(directory, "missing"), ExecutableDigest: value.Hash([]byte("missing")), Configuration: attempt.Units[0].Configuration, Env: programEnvironment()}
 			exit, err := original.Launch(ctx, req)
 			if err == nil || exit.State != runner.NotCreated {
 				t.Fatalf("failed start: %+v %v", exit, err)
@@ -167,7 +167,7 @@ func TestRecoverOriginalExitHandoffAcrossHostRestart(t *testing.T) {
 			}
 			store = open()
 			defer store.Close()
-			driver, err := managed.New(managed.Config{Runner: original, Store: store, Source: &source{}, CloseTimeout: time.Second, MaxFrameBytes: 1 << 20})
+			driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(original), Store: store, Source: &source{}, CloseTimeout: time.Second, MaxFrameBytes: 1 << 20})
 			if err != nil {
 				t.Fatal(err)
 			}

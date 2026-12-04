@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/frame/process/runner"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/managed"
@@ -33,22 +32,12 @@ func checkExecution(t *testing.T, protocol process.Protocol, capability *frame.C
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	realm, err := runner.Open(runner.Config{Directory: filepath.Join(dir, "runner")})
+	supervisor, err := managed.OpenLocal(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	socket := filepath.Join(dir, "runner", "sock")
-	listener, err := realm.Listen(socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stopped := make(chan error, 1)
-	go func() { stopped <- realm.Serve(ctx, listener) }()
 	defer func() {
-		cancel()
-		_ = listener.Close()
-		<-stopped
-		if err := realm.Close(); err != nil {
+		if err := supervisor.Close(context.Background()); err != nil {
 			t.Error(err)
 		}
 	}()
@@ -58,11 +47,7 @@ func checkExecution(t *testing.T, protocol process.Protocol, capability *frame.C
 		t.Fatal(err)
 	}
 	defer store.Close()
-	client, err := runner.NewClient(socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg := managed.Config{Runner: client, Store: store, Source: fixtureSource{source(t, dir)}, CloseTimeout: 3 * time.Second, MaxFrameBytes: 1 << 20, Protocol: protocol}
+	cfg := managed.Config{Supervisor: supervisor, Store: store, Source: fixtureSource{source(t, dir)}, CloseTimeout: 3 * time.Second, MaxFrameBytes: 1 << 20, Protocol: protocol}
 	driver, err := managed.New(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -139,8 +124,8 @@ func checkExecution(t *testing.T, protocol process.Protocol, capability *frame.C
 	if err != nil || len(records) != 1 || records[0].Attempt.Profile != protocol.Profile() || !records[0].ExitProven() || records[0].Proof == nil {
 		t.Fatalf("original attempt: %+v %v", records, err)
 	}
-	exit, err := client.Inspect(ctx, managed.RunnerAttempt(records[0].Attempt))
-	if err != nil || exit.State != runner.Exited || exit.ProofID != records[0].Proof.ExitID {
+	exit, err := supervisor.Observe(ctx, records[0].Attempt)
+	if err != nil || exit.State != "exited" || exit.Exit == nil || exit.Exit.ExitID != records[0].Proof.ExitID {
 		t.Fatalf("actual process exit: %+v %v", exit, err)
 	}
 }

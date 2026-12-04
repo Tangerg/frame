@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Tangerg/frame/process/runner"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/managed"
@@ -189,39 +188,18 @@ func run(ctx context.Context, entry string) (answer string, returned error) {
 		return "", err
 	}
 	defer os.RemoveAll(dir)
-	server, err := runner.Open(runner.Config{Directory: filepath.Join(dir, "runner")})
+	supervisor, err := managed.OpenLocal(nil)
 	if err != nil {
 		return "", err
 	}
-	defer func() { returned = errors.Join(returned, server.Close()) }()
-	socket := filepath.Join(dir, "runner", "socket")
-	listener, err := server.Listen(socket)
-	if err != nil {
-		return "", err
-	}
-	control, stop := context.WithCancel(context.Background())
-	served := make(chan error, 1)
-	go func() { served <- server.Serve(control, listener) }()
-	defer func() {
-		stop()
-		closeErr := listener.Close()
-		serveErr := <-served
-		if errors.Is(serveErr, context.Canceled) {
-			serveErr = nil
-		}
-		returned = errors.Join(returned, closeErr, serveErr)
-	}()
+	defer func() { returned = errors.Join(returned, supervisor.Close(context.Background())) }()
 	gate := framehost.NewAdmission()
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(dir, "state.db"), Admission: gate})
 	if err != nil {
 		return "", err
 	}
 	defer func() { returned = errors.Join(returned, store.Close()) }()
-	client, err := runner.NewClient(socket)
-	if err != nil {
-		return "", err
-	}
-	driver, err := managed.New(managed.Config{Runner: client, Store: store, Source: program, CloseTimeout: closeTimeout, MaxFrameBytes: process.MaxFrameBytes()})
+	driver, err := managed.New(managed.Config{Supervisor: supervisor, Store: store, Source: program, CloseTimeout: closeTimeout, MaxFrameBytes: process.MaxFrameBytes()})
 	if err != nil {
 		return "", err
 	}

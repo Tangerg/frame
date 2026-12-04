@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/frame/process/runner"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/managed"
@@ -57,26 +57,21 @@ func TestInstalledManagedGo(t *testing.T) {
 	stopOriginal()
 
 	reopened, replacement, _ := startInstalledRunner(t, ctx, binary, directory)
-	if replacement.ID == original.ID {
+	if replacement == original {
 		t.Fatal("runner restart retained the original live identity")
 	}
-	application := openManagedHost(t, ctx, directory, reopened)
+	application := openManagedHost(t, ctx, directory, reopened, nil)
 	pending, err := application.store.PendingAttempts(ctx)
 	if err != nil || len(pending) != 1 || pending[0].State() != framehost.AttemptHandoff || pending[0].Proof == nil {
 		t.Fatalf("missing original exit handoff: %+v, %v", pending, err)
 	}
 	saved := pending[0]
-	observed, err := reopened.Inspect(ctx, managed.RunnerAttempt(saved.Attempt))
-	if err != nil || observed.State != runner.Exited || observed.RunnerID != original.ID || observed.ProofID != saved.Proof.ExitID {
+	observed, err := reopened.Observe(ctx, saved.Attempt)
+	if err != nil || observed.State != "exited" || observed.Exit == nil || observed.Exit.Realm != original || observed.Exit.ExitID != saved.Proof.ExitID {
 		t.Fatalf("reopened runner lost the original actual exit: %+v, %v", observed, err)
 	}
-	receipt, err := observed.ExitReceipt()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var recorded runner.ExitReceipt
-	if err := value.DecodeValue(saved.Proof.Evidence, &recorded, "stored exit"); err != nil || recorded != receipt {
-		t.Fatalf("Host and runner disagree on the original receipt: %+v, %+v, %v", recorded, receipt, err)
+	if !bytes.Equal(saved.Proof.Evidence, observed.Exit.Evidence) {
+		t.Fatalf("Host and runner disagree on the original receipt: %s, %s", saved.Proof.Evidence, observed.Exit.Evidence)
 	}
 	if err := application.driver.Recover(ctx); err != nil {
 		t.Fatal(err)
@@ -86,7 +81,7 @@ func TestInstalledManagedGo(t *testing.T) {
 	}
 	records, err := application.store.Attempts(ctx)
 	if err != nil || len(records) != 1 || records[0].State() != framehost.AttemptReleased ||
-		records[0].Attempt.ID != saved.Attempt.ID || records[0].Proof == nil || records[0].Proof.ExitID != receipt.ProofID {
+		records[0].Attempt.ID != saved.Attempt.ID || records[0].Proof == nil || records[0].Proof.ExitID != saved.Proof.ExitID {
 		t.Fatalf("recovery changed or failed to settle the original attempt: %+v, %v", records, err)
 	}
 	if dependencies, err := application.store.ExecutionDependencies(ctx); err != nil || len(dependencies) != 0 {
@@ -103,14 +98,14 @@ func runnerEndpoint(directory string) string {
 	return filepath.Join(runnerDirectory(directory), "control")
 }
 
-func startInstalledRunner(t *testing.T, ctx context.Context, binary, directory string) (*runner.Client, runner.Identity, func()) {
+func startInstalledRunner(t *testing.T, ctx context.Context, binary, directory string) (*managed.Supervisor, string, func()) {
 	t.Helper()
 	endpoint := runnerEndpoint(directory)
-	client, err := runner.NewClient(endpoint)
+	client, err := managed.DialSupervisor(endpoint)
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := exec.Command(binary, "-"+runner.DirectoryFlag, runnerDirectory(directory), "-"+runner.SocketFlag, endpoint)
+	command := exec.Command(binary, "-directory", runnerDirectory(directory), "-socket", endpoint)
 	command.Stderr = t.Output()
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
@@ -161,7 +156,7 @@ func (program approvedProgram) Program(context.Context, framehost.UnitBinding) (
 	return managed.Program(program), nil
 }
 
-func openManagedHost(t *testing.T, ctx context.Context, directory string, authority managed.Runner) managedHost {
+func openManagedHost(t *testing.T, ctx context.Context, directory string, supervisor *managed.Supervisor, interrupted chan framehost.ExitProof) managedHost {
 	t.Helper()
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(directory, "host.sqlite"), Admission: framehost.NewAdmission()})
 	if err != nil {
@@ -183,11 +178,15 @@ func openManagedHost(t *testing.T, ctx context.Context, directory string, author
 	}
 	program := approvedProgram{Command: executable, ExecutableDigest: value.Hash(data), Directory: directory, Env: environment,
 		Args: []string{"-test.run=^TestInstalledManagedGoWorker$"}}
-	driver, err := managed.New(managed.Config{Runner: authority, Store: store, Source: program, CloseTimeout: 5 * time.Second, MaxFrameBytes: 64 << 10})
+	var authority managed.AttemptStore = store
+	if interrupted != nil {
+		authority = &interruptedHandoff{Store: store, committed: interrupted}
+	}
+	driver, err := managed.New(managed.Config{Supervisor: supervisor, Store: authority, Source: program, CloseTimeout: 5 * time.Second, MaxFrameBytes: 64 << 10})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := framehost.New(ctx, framehost.Config{Authority: store, Drivers: []framehost.Driver{driver}})
+	h, err := framehost.New(ctx, framehost.Config{Authority: authority, Drivers: []framehost.Driver{driver}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,30 +207,30 @@ func openManagedHost(t *testing.T, ctx context.Context, directory string, author
 	return managedHost{host: h, store: store, driver: driver, plugin: plugin, source: source.Export(managedExport, contract.Ref())}
 }
 
-type lostExitAcknowledgement struct {
-	*runner.Client
-	committed chan runner.ExitReceipt
+// ReleaseAttempt follows acknowledgement by the real runner. Interrupting this
+// write leaves an actual receipt for the successor Host to recover.
+type interruptedHandoff struct {
+	sqlite.Store
+	committed chan framehost.ExitProof
 }
 
-func (r lostExitAcknowledgement) AcknowledgeExit(ctx context.Context, receipt runner.ExitReceipt) error {
-	if err := r.Client.AcknowledgeExit(ctx, receipt); err != nil {
-		return err
+func (s *interruptedHandoff) ReleaseAttempt(ctx context.Context, proof framehost.ExitProof) error {
+	select {
+	case s.committed <- proof:
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	r.committed <- receipt
-	return runner.ErrUnavailable
+	return framehost.ErrUnavailable
 }
 
 func exerciseOriginalHost(t *testing.T, ctx context.Context, directory string) {
 	t.Helper()
-	client, err := runner.NewClient(runnerEndpoint(directory))
+	client, err := managed.DialSupervisor(runnerEndpoint(directory))
 	if err != nil {
 		t.Fatal(err)
 	}
-	authority := lostExitAcknowledgement{Client: client, committed: make(chan runner.ExitReceipt, 1)}
-	app := openManagedHost(t, ctx, directory, authority)
-	if err := client.Fence(ctx, app.store.Epoch()); err != nil {
-		t.Fatal(err)
-	}
+	committed := make(chan framehost.ExitProof, 1)
+	app := openManagedHost(t, ctx, directory, client, committed)
 	if _, err := app.host.Install(ctx, framehost.InstallationConfig{ID: managedInstallation, Plugin: app.plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -271,15 +270,15 @@ func exerciseOriginalHost(t *testing.T, ctx context.Context, directory string) {
 		t.Fatalf("query cancellation advanced execution exit: %+v, %v", attempts, err)
 	}
 	attempt := attempts[0].Attempt
-	if busy, err := client.Inspect(ctx, managed.RunnerAttempt(attempt)); err != nil || busy.State != runner.Running {
+	if busy, err := client.Observe(ctx, attempt); err != nil || busy.State != "running" || busy.Exit != nil {
 		t.Fatalf("query cancellation hid the live child: %+v, %v", busy, err)
 	}
 	if err := app.host.Disable(ctx, managedInstallation); err != nil {
 		t.Fatal(err)
 	}
 	select {
-	case receipt := <-authority.committed:
-		if receipt.State != runner.Exited || receipt.AttemptID != attempt.ID || receipt.RunnerID != attempt.Realm {
+	case receipt := <-committed:
+		if !receipt.Proves(attempt.ID, attempt.Realm) {
 			t.Fatalf("original child did not produce the exit receipt: %+v", receipt)
 		}
 	case <-ctx.Done():

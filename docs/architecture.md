@@ -26,7 +26,7 @@ owns callable identity, method kind and invocation semantics, typed service call
 and resource lifetimes. `host` owns installation, declarations, catalog selection,
 exact binding and admission. `value` owns the pure JSON/schema language,
 codec/type admission and bounded validation. `process` translates those admitted
-calls into an attached process session. `process/runner` proves direct child exit;
+calls into an attached process session. `internal/runner` proves direct child exit;
 `process/remote` authenticates a TLS endpoint before handing it to that session.
 `process/mcp` translates optional external protocols. `browser`, `sqlite` and
 `distribution` keep their own realm, transaction and artifact guarantees.
@@ -656,7 +656,7 @@ See the [MCP guide](../process/mcp/README.md) for protocol-specific requirements
 | Host-specific stale, unavailable, in-use, ambiguity, cycle, recovery, fenced and resync errors | `host.ErrStaleBinding`, `ErrUnavailable`, `ErrInUse`, `ErrAmbiguous`, `ErrDependencyCycle`, `ErrRecoveryRequired`, `ErrFenced`, `ErrResyncRequired` |
 | `frame/integrity`, `frame/jsonvalue` | `frame/value`: `Digest`, `Hash`, `ParseJSON`, `EncodeJSON` and `JSON.Bytes()` |
 | `frame/control`, `frame/control/host` | `frame/browser` for both control DTOs and the host bridge |
-| `frame/runner` | `frame/process/runner` |
+| `frame/runner` | `frame/internal/runner` |
 | `frame/portable/contractgen` | `frame/contractgen` |
 | `frame/portable` method, capability and invocation APIs | Root `frame` package |
 | `frame/portable` schema, codec projection and value-budget APIs | `frame/value` |

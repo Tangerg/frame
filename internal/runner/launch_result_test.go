@@ -9,28 +9,23 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
 func capacityFixture(t *testing.T) (*Server, LaunchRequest, AttemptRef) {
 	t.Helper()
 	directory, err := os.MkdirTemp("", "frame-launch-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(directory) })
 	server, err := Open(Config{Directory: directory, MaxAttempts: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := server.Close(); err != nil {
 			t.Error(err)
 		}
 	})
-	if err := server.Fence(t.Context(), 1); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, server.Fence(t.Context(), 1))
 	first := launchFixture(t, server, "occupied", 1, t.TempDir())
 	if _, err := server.Launch(t.Context(), first); err != nil {
 		t.Fatal(err)
@@ -49,9 +44,7 @@ func TestCapacityRefusalHasAnOriginalDurableReceiptWithoutAnActiveSlot(t *testin
 	done := make(chan struct{})
 	go func() { defer close(done); defer endpoint.Close(); server.handle(t.Context(), endpoint, func() {}) }()
 	data, err := encodeRequest(launchControlRequest{request})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	response, dispatch, err := exchangeControl(t.Context(), host, methodLaunch, data)
 	if !errors.Is(err, frame.ErrCapacity) || dispatch != controlDispatchUnknown {
 		t.Fatalf("wire refusal: %+v %v", response, err)
@@ -65,16 +58,10 @@ func TestCapacityRefusalHasAnOriginalDurableReceiptWithoutAnActiveSlot(t *testin
 		t.Fatal("refusal consumed active capacity")
 	}
 	occupied, err := server.Inspect(t.Context(), first)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	receipt, err := occupied.ExitReceipt()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := server.AcknowledgeExit(t.Context(), receipt); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, server.AcknowledgeExit(t.Context(), receipt))
 	if result, err := server.Launch(t.Context(), request); err != nil || result.State != NotCreated || result.ProofID != original.ProofID || result.NotDispatched(request) {
 		t.Fatalf("refusal identity was recreated: %+v %v", result, err)
 	}
@@ -86,13 +73,9 @@ func TestCapacityRefusalHasAnOriginalDurableReceiptWithoutAnActiveSlot(t *testin
 	if _, err := server.Launch(t.Context(), conflict); !errors.Is(err, ErrConflict) {
 		t.Fatalf("refusal failed to bind original request: %v", err)
 	}
-	if err := server.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, server.Close())
 	replacement, err := Open(server.config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := replacement.Close(); err != nil {
 			t.Error(err)
@@ -105,9 +88,7 @@ func TestCapacityRefusalHasAnOriginalDurableReceiptWithoutAnActiveSlot(t *testin
 
 func TestCapacityRefusalWithUnavailableReceiptStorageRemainsUnknown(t *testing.T) {
 	server, request, _ := capacityFixture(t)
-	if err := os.Symlink("unavailable-receipt-parent", filepath.Join(server.config.Directory, receiptDirectory)); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Symlink("unavailable-receipt-parent", filepath.Join(server.config.Directory, receiptDirectory)))
 	defer os.Remove(filepath.Join(server.config.Directory, receiptDirectory))
 	result, err := server.Launch(t.Context(), request)
 	if !errors.Is(err, ErrUnknown) || !errors.Is(err, frame.ErrCapacity) || result.State != Unknown || result.ProofID != "" || result.NotDispatched(request) {
@@ -121,9 +102,7 @@ func TestCapacityRefusalWithUnavailableReceiptStorageRemainsUnknown(t *testing.T
 	if observed, err := server.CloseAttempt(t.Context(), request.AttemptRef); !errors.Is(err, ErrUnknown) || observed.ProofID != "" {
 		t.Fatalf("storage failure leaked release proof: %+v %v", observed, err)
 	}
-	if err := os.Remove(filepath.Join(server.config.Directory, receiptDirectory)); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Remove(filepath.Join(server.config.Directory, receiptDirectory)))
 	settled, err := server.CloseAttempt(t.Context(), request.AttemptRef)
 	if err != nil || settled.State != NotCreated || settled.ProofID != original.ProofID {
 		t.Fatalf("restored storage replaced the original refusal: %+v %v", settled, err)
@@ -139,9 +118,7 @@ func TestLaunchNonDispatchEvidenceBindsOnlyTheOriginalInvocation(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(cause)
 	client, err := NewClient(filepath.Join(server.config.Directory, "missing-socket"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, authority := range []interface {
 		Launch(context.Context, LaunchRequest) (LaunchResult, error)
 	}{server, client} {
@@ -175,9 +152,7 @@ func TestControlWriteWithoutReplyCannotProveNonDispatch(t *testing.T) {
 	defer host.Close()
 	go func() { defer endpoint.Close(); data := make([]byte, 1); _, _ = endpoint.Read(data) }()
 	data, err := encodeRequest(launchControlRequest{request})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	response, dispatch, err := exchangeControl(t.Context(), host, methodLaunch, data)
 	if err == nil || dispatch != controlDispatchUnknown || response != nil {
 		t.Fatalf("partial write became nondispatch: %+v dispatch=%d error=%v", response, dispatch, err)
@@ -187,24 +162,14 @@ func TestControlWriteWithoutReplyCannotProveNonDispatch(t *testing.T) {
 func TestDurableNonCreationReceiptSurvivesAnInterruptedJournalProjection(t *testing.T) {
 	server, request, first := capacityFixture(t)
 	occupied, err := server.Inspect(t.Context(), first)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	receipt, err := occupied.ExitReceipt()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := server.AcknowledgeExit(t.Context(), receipt); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, server.AcknowledgeExit(t.Context(), receipt))
 	digest, err := request.durableIdentity()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	server.journal.Attempts[request.AttemptID] = storedAttempt{Observation: Observation{AttemptRef: AttemptRef{AttemptID: request.AttemptID, Epoch: request.Epoch, RunnerID: request.RunnerID}, State: Starting}, RequestDigest: digest}
-	if err := server.persist(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, server.persist())
 	restore := interruptJournal(t, server)
 	server.mu.Lock()
 	result, err := server.failedStart(request.AttemptID, "creation refused", frame.ErrCapacity)
@@ -215,13 +180,9 @@ func TestDurableNonCreationReceiptSurvivesAnInterruptedJournalProjection(t *test
 	}
 	restore()
 	loaded, err := loadJournal(server.directory, server.config.MaxAttempts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	projection := &Server{config: server.config, directory: server.directory, journal: loaded}
-	if err := projection.restoreReceipts(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, projection.restoreReceipts())
 	recovered, found, err := projection.lookupAttempt(request.AttemptID)
 	if err != nil || !found || recovered.Observation.State != NotCreated || recovered.Observation.ProofID != original.ProofID {
 		t.Fatalf("disk reconstruction lost terminal receipt: %+v %v", recovered, err)

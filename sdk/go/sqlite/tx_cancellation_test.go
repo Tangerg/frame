@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
 )
 
@@ -23,9 +24,7 @@ func TestRunInTxCancellationDoesNotDependOnNesting(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			database, err := sqlite.OpenSchema(t.Context(), filepath.Join(t.TempDir(), "owner.db"), []string{`CREATE TABLE entries (id INTEGER)`})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer database.Close()
 			cause := errors.New("operation canceled")
 			run := func(parent context.Context) error {
@@ -48,11 +47,9 @@ func TestRunInTxCancellationDoesNotDependOnNesting(t *testing.T) {
 				t.Fatalf("transaction lost its completion causes: %v", err)
 			}
 			var count int
-			if err := database.Read(t.Context(), func(reader sqlite.Reader) error {
+			testcheck.NoError(t, database.Read(t.Context(), func(reader sqlite.Reader) error {
 				return reader.QueryRowContext(t.Context(), `SELECT count(*) FROM entries`).Scan(&count)
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 			if count != 0 {
 				t.Fatalf("canceled transaction committed %d rows", count)
 			}

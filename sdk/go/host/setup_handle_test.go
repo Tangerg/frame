@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -14,12 +15,8 @@ func TestSetupPublishesItsReturnedExports(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	contract, err := framehost.NewContract[string]("setup.result", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(contract); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(contract))
 	first := framehost.Export("first", contract)
 	returned := framehost.Export("returned", contract)
 	var original framehost.Setup
@@ -46,22 +43,18 @@ func TestSetupPublishesItsReturnedExports(t *testing.T) {
 	}
 	owner, grant := ownerAndScope(t, host)
 	use, err := host.Acquire(ctx, binding, framehost.UseConfig{Owner: owner, Scope: grant})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer use.Close(context.Background())
 	for _, expected := range []struct {
 		source framehost.ExportRef
 		value  string
 	}{{firstSource, "first value"}, {returnedSource, "returned value"}} {
-		if err := framehost.BorrowExport(ctx, use, expected.source, func(_ context.Context, value string) error {
+		testcheck.NoError(t, framehost.BorrowExport(ctx, use, expected.source, func(_ context.Context, value string) error {
 			if value != expected.value {
 				t.Errorf("original result changed: %q", value)
 			}
 			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 	}
 	if err := original.OnActivate(func(context.Context) error { return nil }); !errors.Is(err, frame.ErrClosed) {
 		t.Fatalf("activation registration outlived the original call: %v", err)
@@ -72,12 +65,8 @@ func TestSetupRejectsDuplicatesAcrossItsWholeResult(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	contract, err := framehost.NewContract[string]("setup.duplicate", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(contract); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(contract))
 	output := framehost.Export("value", contract)
 	var activated, cleaned atomic.Int32
 	plugin := installNative(t, host, "duplicate-result", framehost.Unit{
@@ -95,13 +84,9 @@ func TestSetupRejectsDuplicatesAcrossItsWholeResult(t *testing.T) {
 	if _, err := host.Activate(ctx, source("duplicate-result", plugin, "main", "value", contract.Ref())); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("duplicate was not refused at whole-result admission: %v", err)
 	}
-	if err := host.WaitRetired(ctx, "duplicate-result"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.WaitRetired(ctx, "duplicate-result"))
 	snapshot, err := host.Snapshot(ctx, contract.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	candidates, err := snapshot.Candidates(contract.Ref())
 	if err != nil || len(candidates) != 0 || activated.Load() != 0 || cleaned.Load() != 1 {
 		t.Fatalf("refused result escaped its original preparation: candidates=%d activations=%d cleanups=%d error=%v", len(candidates), activated.Load(), cleaned.Load(), err)
@@ -121,12 +106,8 @@ func TestInterruptedSetupSealsItsWholeResult(t *testing.T) {
 			ctx := testContext(t)
 			host := testHost(t, framehost.Config{})
 			contract, err := framehost.NewContract[string]("setup.interrupted", "1")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := host.Register(contract); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, host.Register(contract))
 			output := framehost.Export("value", contract)
 			var original framehost.Setup
 			var activated, cleaned atomic.Int32
@@ -148,9 +129,7 @@ func TestInterruptedSetupSealsItsWholeResult(t *testing.T) {
 			if !errors.Is(err, cause) {
 				t.Fatalf("original interruption did not conclude preparation: %v", err)
 			}
-			if err := host.WaitRetired(ctx, "interrupted-result"); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, host.WaitRetired(ctx, "interrupted-result"))
 			if activated.Load() != 0 || cleaned.Load() != 1 {
 				t.Fatalf("interruption changed the original exit: activations=%d cleanups=%d", activated.Load(), cleaned.Load())
 			}

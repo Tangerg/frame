@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func TestWindowsJobExitWaitsForActualDescendants(t *testing.T) {
@@ -13,9 +15,7 @@ func TestWindowsJobExitWaitsForActualDescendants(t *testing.T) {
 func observeOriginalChild(t *testing.T, pid int) func() {
 	t.Helper()
 	handle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = windows.CloseHandle(handle) })
 	return func() {
 		state, err := windows.WaitForSingleObject(handle, 5000)

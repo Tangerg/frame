@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/examples/buildcheck"
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -44,9 +45,7 @@ func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing
 			return []framehost.ExportValue{framehost.Offer("tail", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "tail", Order: 20}, marked("original remainder"))}, nil
 		},
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := e.Host().Install(ctx, framehost.InstallationConfig{ID: "mutable-around", Plugin: plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -66,13 +65,9 @@ func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing
 		t.Fatal("around did not reach its original admitted call")
 	}
 	snapshot, err := e.Host().Snapshot(ctx, e.Contracts().Around.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, e.Contracts().Around)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var originalID string
 	for _, candidate := range candidates {
 		if candidate.Source() == root {
@@ -82,13 +77,9 @@ func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing
 	if originalID == "" {
 		t.Fatal("original remainder was not published")
 	}
-	if err := e.Host().Withdraw(ctx, originalID); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.Host().Withdraw(ctx, originalID))
 	request, err := e.Host().PreparePublication(ctx, instanceID, framehost.Offer("tail", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "tail", Order: 20}, marked("new remainder")))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := e.Host().Publish(ctx, "replace-tail", request); err != nil {
 		t.Fatal(err)
 	}

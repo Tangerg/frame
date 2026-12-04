@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
 )
 
@@ -17,9 +18,7 @@ func readScopeDatabase(t *testing.T) (sqlite.Database, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "read-scopes.db")
 	database, err := sqlite.OpenSchema(t.Context(), path, []string{`CREATE TABLE facts (value TEXT NOT NULL)`})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := database.Close(); err != nil {
 			t.Error(err)
@@ -98,9 +97,7 @@ func TestOverlappingReadScopesKeepTheirOriginalConnectionReadOnly(t *testing.T) 
 				_, err := database.Executor(writer).ExecContext(writer, `INSERT INTO facts VALUES('original writer')`)
 				return err
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if writeFailure == nil {
 				t.Fatal("an earlier scope restored write mode while another reader was still admitted")
 			}
@@ -115,9 +112,7 @@ func TestOverlappingReadScopesKeepTheirOriginalConnectionReadOnly(t *testing.T) 
 func TestTransactionSealsAndJoinsAcceptedReadScopesBeforeCommit(t *testing.T) {
 	database, path := readScopeDatabase(t)
 	observer, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer observer.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -191,12 +186,8 @@ func TestTransactionSealsAndJoinsAcceptedReadScopesBeforeCommit(t *testing.T) {
 		t.Fatalf("original COMMIT overtook its accepted read scope: count=%d error=%v", visible, err)
 	}
 	unblock()
-	if err := <-readDone; err != nil {
-		t.Fatal(err)
-	}
-	if err := <-committed; err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, <-readDone)
+	testcheck.NoError(t, <-committed)
 	if err := observer.QueryRowContext(ctx, `SELECT count(*) FROM facts`).Scan(&visible); err != nil || visible != 1 {
 		t.Fatalf("joined reader lost its original commit: count=%d error=%v", visible, err)
 	}

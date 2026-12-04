@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/distribution"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -43,9 +44,7 @@ func (w failedOutput) Write([]byte) (int, error) { return 0, w.cause }
 
 func TestArchiveOutputFailurePreservesOperationalCause(t *testing.T) {
 	source := t.TempDir()
-	if err := os.WriteFile(filepath.Join(source, "theme.css"), []byte("x"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(source, "theme.css"), []byte("x"), 0600))
 	manifest := distribution.Manifest{
 		Package:   "theme",
 		Version:   "1",
@@ -53,16 +52,10 @@ func TestArchiveOutputFailurePreservesOperationalCause(t *testing.T) {
 		Units:     []distribution.Unit{{ID: "theme", Profile: framehost.StaticResource, Resources: []string{"theme.css"}}},
 	}
 	data, err := json.Marshal(manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(source, distribution.ManifestName), data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, os.WriteFile(filepath.Join(source, distribution.ManifestName), data, 0600))
 	archive := filepath.Join(t.TempDir(), "theme.zip")
-	if err := runPackage([]string{"--source", source, "--out", archive}, io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, runPackage([]string{"--source", source, "--out", archive}, io.Discard))
 	packageOutput := filepath.Join(t.TempDir(), "theme.zip")
 	cause := errors.New("output storage unavailable")
 	for _, operation := range []struct {
@@ -88,9 +81,7 @@ func TestArchiveOutputFailurePreservesOperationalCause(t *testing.T) {
 
 func TestInvalidArchiveRetainsInputCategory(t *testing.T) {
 	archive := filepath.Join(t.TempDir(), "invalid.zip")
-	if err := os.WriteFile(archive, []byte("invalid archive"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(archive, []byte("invalid archive"), 0600))
 	err := runInspect([]string{archive}, failedOutput{cause: errors.New("unexpected output")})
 	if !errors.Is(err, frame.ErrInvalid) || classifyDiagnostic(err) != diagnosticInvalidRequest {
 		t.Fatalf("invalid archive lost its input category: %v", err)

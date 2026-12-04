@@ -9,22 +9,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestHandlerPanicReturnsUnknownAndReleasesCallCapacity(t *testing.T) {
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "exit", Kind: frame.Query})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	service := connectedService(t, method.Descriptor(), frame.Handler(func(context.Context, frame.Invocation) (value.JSON, error) {
 		panic("handler interrupted")
 	}))
 	input, err := value.EncodeJSON("content")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	for attempt := range wire.MaxInFlight + 1 {
@@ -37,13 +34,9 @@ func TestHandlerPanicReturnsUnknownAndReleasesCallCapacity(t *testing.T) {
 
 func TestStreamConsumerPanicRejectsAnUnconfirmedFinalResult(t *testing.T) {
 	method, err := frame.NewStreamingMethod[string, string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	contract, err := frame.NewCapability("test.interrupted-stream", method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	a, b := net.Pipe()
 	delivery := &deliveries{}
 	left := newPeer(a, wire.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (jsontext.Value, error) {
@@ -68,9 +61,7 @@ func TestStreamConsumerPanicRejectsAnUnconfirmedFinalResult(t *testing.T) {
 	})
 	service := &remote{left, "one", contract, delivery}
 	input, err := value.EncodeJSON("content")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	result, err := service.Stream(ctx, queryInvocation(t, method.Name(), input), func(context.Context, value.JSON) error {

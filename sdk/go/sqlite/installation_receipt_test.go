@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -24,9 +25,7 @@ func TestInstallationConfirmationAdvancesOnlyItsOriginalReceipt(t *testing.T) {
 		}
 		return store.ConfirmInstallation(admitted, "second")
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	pending, err := store.control.Pending(ctx)
 	if err != nil || len(pending) != 1 || pending[0].State != framehost.Committed || string(pending[0].Evidence) != "first" {
 		t.Fatalf("confirmation affected unrelated evidence: %+v, %v", pending, err)
@@ -43,19 +42,13 @@ func TestCanceledInstallationPreparationReleasesItsPrivateReceipt(t *testing.T) 
 		return nil
 	}
 	store, err := Open(t.Context(), config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer store.Close()
 	host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer host.Close(context.Background())
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash(nil)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	var canceled atomic.Bool

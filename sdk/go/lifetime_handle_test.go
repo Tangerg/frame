@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -19,15 +20,11 @@ func TestCloseCopiesObserveOriginalLateCleanup(t *testing.T) {
 		<-resume
 		return frame.ResourceReleased, nil
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	consumer, err := owner.Own(frame.Resource{Name: "consumer", Close: func(context.Context) (frame.ReleaseState, error) {
 		return frame.ResourceUnconfirmed, nil
 	}}, provider)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		release.Do(func() { close(resume) })
 		_ = consumer.ConfirmReleased(nil)
@@ -40,9 +37,7 @@ func TestCloseCopiesObserveOriginalLateCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	copied := operation
-	if err := consumer.ConfirmReleased(nil); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, consumer.ConfirmReleased(nil))
 	select {
 	case <-entered:
 	case <-ctx.Done():
@@ -65,9 +60,7 @@ func TestReplacingCloseHandleCannotResetOriginalRetirement(t *testing.T) {
 	resource, err := owner.Own(frame.Resource{Name: "late proof", Close: func(context.Context) (frame.ReleaseState, error) {
 		return frame.ResourceUnconfirmed, nil
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		_ = resource.ConfirmReleased(nil)
 		if _, err := owner.Close(testContext(t)); err != nil {

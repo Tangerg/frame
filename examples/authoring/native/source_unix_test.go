@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/examples/document"
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -18,18 +19,12 @@ func TestSourceRejectsFIFOWithoutWaitingForWriter(t *testing.T) {
 	ctx := authorContext(t)
 	directory := t.TempDir()
 	path := filepath.Join(directory, "source.fifo")
-	if err := syscall.Mkfifo(path, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, syscall.Mkfifo(path, 0600))
 	root, err := os.OpenRoot(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer root.Close()
 	reader, err := document.NewFileReader(root, maxSourceBytes)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	result := make(chan error, 1)
 	go func() {
 		_, err := reader.Read(ctx, document.DocumentRef{Path: "source.fifo", Revision: value.Hash(nil)})

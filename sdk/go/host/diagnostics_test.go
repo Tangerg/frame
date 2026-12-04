@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -35,9 +36,7 @@ func TestConfirmedInstanceExitAllowsSuccessorBeforeDiagnosticForwarding(t *testi
 		t.Run(name, func(t *testing.T) {
 			ctx := testContext(t)
 			host, err := framehost.New(ctx, framehost.Config{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			var resource frame.ResourceHandle
 			t.Cleanup(func() {
 				if resource.Valid() {
@@ -76,9 +75,7 @@ func TestConfirmedInstanceExitAllowsSuccessorBeforeDiagnosticForwarding(t *testi
 			if _, err := host.ActivateUnit(ctx, "", root); err != nil {
 				t.Fatal(err)
 			}
-			if err := host.RetireInstance(ctx, originalID); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, host.RetireInstance(ctx, originalID))
 			exit := diagnostic.lifetime.BeginClose(frame.ErrClosed)
 			outcome, err := exit.Wait(ctx)
 			if lateProof {
@@ -88,15 +85,11 @@ func TestConfirmedInstanceExitAllowsSuccessorBeforeDiagnosticForwarding(t *testi
 				if _, err := host.ActivateUnit(ctx, "", root); !errors.Is(err, framehost.ErrInUse) || prepares.Load() != 1 {
 					t.Fatalf("successor overlapped unconfirmed resources: prepares=%d error=%v", prepares.Load(), err)
 				}
-				if err := resource.ConfirmReleased(nil); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, resource.ConfirmReleased(nil))
 			} else if !outcome.Released || !errors.Is(err, frame.ErrCloseFailed) {
 				t.Fatalf("original exit lost its conclusion: %+v, %v", outcome, err)
 			}
-			if err := host.WaitInstanceRetired(ctx, originalID); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, host.WaitInstanceRetired(ctx, originalID))
 			if successorErr != nil || prepares.Load() != 2 || successorID == "" || successorID == originalID {
 				t.Fatalf("confirmed exit still blocked its successor: prepares=%d successor=%q error=%v", prepares.Load(), successorID, successorErr)
 			}
@@ -107,9 +100,7 @@ func TestConfirmedInstanceExitAllowsSuccessorBeforeDiagnosticForwarding(t *testi
 func TestInstanceObservationProjectsOriginalCloseEvidence(t *testing.T) {
 	ctx := testContext(t)
 	host, err := framehost.New(context.Background(), framehost.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var handle frame.ResourceHandle
 	t.Cleanup(func() {
 		if handle.Valid() {
@@ -123,12 +114,8 @@ func TestInstanceObservationProjectsOriginalCloseEvidence(t *testing.T) {
 		}
 	})
 	service, err := framehost.NewContract[string]("diagnostics.output", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(service); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(service))
 	cleanupFailure := errors.New("original connection still lacks termination evidence")
 	var setup framehost.Setup
 	var cleanupCalls atomic.Int64
@@ -161,9 +148,7 @@ func TestInstanceObservationProjectsOriginalCloseEvidence(t *testing.T) {
 	if len(ready) != 1 || ready[0].State != framehost.Ready || ready[0].Close != nil {
 		t.Fatalf("ready observation invented an exit: %+v", ready)
 	}
-	if err := host.RetireInstance(ctx, setup.InstanceID()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.RetireInstance(ctx, setup.InstanceID()))
 	exit := setup.Lifetime().BeginClose(frame.ErrClosed)
 	original, err := exit.Wait(ctx)
 	if !errors.Is(err, frame.ErrUnconfirmedRelease) || original.Released {
@@ -186,12 +171,8 @@ func TestInstanceObservationProjectsOriginalCloseEvidence(t *testing.T) {
 	if fresh.ID != original.ID || !slices.Equal(fresh.Pending, original.Pending) || !slices.Equal(fresh.Failures, original.Failures) {
 		t.Fatalf("mutable observation changed the original exit: %+v", fresh)
 	}
-	if err := handle.ConfirmReleased(nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := host.WaitInstanceRetired(ctx, setup.InstanceID()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, handle.ConfirmReleased(nil))
+	testcheck.NoError(t, host.WaitInstanceRetired(ctx, setup.InstanceID()))
 	final, err := exit.WaitReleased(ctx)
 	if !final.Released || final.ID != original.ID || err == nil || !slices.Equal(final.Failures, original.Failures) {
 		t.Fatalf("late proof replaced original diagnostics: %+v, %v", final, err)
@@ -220,14 +201,10 @@ func TestRetainedDependenciesIdentifyTheirOriginalOwners(t *testing.T) {
 	documents := &diagnosticUseOwner{id: "consumer.documents", values: []value.Digest{dependency.Release}}
 	tasks := &diagnosticUseOwner{id: "consumer.tasks", values: []value.Digest{dependency.Release, dependency.Release}}
 	for _, owner := range []*diagnosticUseOwner{tasks, documents} {
-		if err := admission.RegisterUseOwner(owner.registration()); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, admission.RegisterUseOwner(owner.registration()))
 	}
 	retained, err := admission.Retained(t.Context(), "original")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	expected := []framehost.RetainedDependency{
 		{OwnerID: documents.id, Dependency: dependency},
 		{OwnerID: tasks.id, Dependency: dependency},
@@ -262,9 +239,7 @@ func TestScopeObservationDoesNotReopenAFencedGenerationDuringRecovery(t *testing
 		t.Fatalf("unknown scope was invented: %+v", observed)
 	}
 	grant, err := admission.OpenScope(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	original, exists := admission.Scope(id)
 	if !exists || original.ID != id || original.Generation != grant.Generation() || original.Fenced {
 		t.Fatalf("scope observation does not identify original grant: %+v", original)
@@ -310,30 +285,22 @@ func TestScopeObservationDoesNotReopenAFencedGenerationDuringRecovery(t *testing
 	}
 	close(release)
 	released = true
-	if err := <-maintenance; err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, <-maintenance)
 	if _, err := admission.OpenScope(ctx, id); !errors.Is(err, framehost.ErrRecoveryRequired) {
 		t.Fatalf("scope reopened before recovery completed: %v", err)
 	}
-	if err := admission.Recover(ctx, func(context.Context) error { return nil }); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, admission.Recover(ctx, func(context.Context) error { return nil }))
 	recovered, _ := admission.Scope(id)
 	if recovered != observed || !errors.Is(admission.ValidateScope(grant), framehost.ErrFenced) {
 		t.Fatalf("recovery reopened the original scope: %+v", recovered)
 	}
 	renewed, err := admission.OpenScope(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	current, _ := admission.Scope(id)
 	if current.Fenced || current.Generation != original.Generation+1 || renewed.Generation() != current.Generation {
 		t.Fatalf("explicit reopening did not create a new generation: %+v", current)
 	}
-	if err := admission.ValidateScope(renewed); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, admission.ValidateScope(renewed))
 	if err := admission.ValidateScope(grant); !errors.Is(err, framehost.ErrFenced) {
 		t.Fatalf("new scope generation revived an old grant: %v", err)
 	}
@@ -354,18 +321,12 @@ func TestInstallationRestorationPreservesScopeRevocation(t *testing.T) {
 				},
 			})
 			plan, err := host.PlanUnit(ctx, "", framehost.UnitRef{InstallationID: "original", Release: plugin.Revision(), UnitID: "main"}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if _, err := host.ActivatePlan(ctx, "", plan); err != nil {
 				t.Fatal(err)
 			}
-			if err := host.Retire(ctx, "original"); err != nil {
-				t.Fatal(err)
-			}
-			if err := host.WaitRetired(ctx, "original"); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, host.Retire(ctx, "original"))
+			testcheck.NoError(t, host.WaitRetired(ctx, "original"))
 			record, found := host.Installation("original")
 			if !found {
 				t.Fatal("retirement erased the installation")
@@ -373,18 +334,14 @@ func TestInstallationRestorationPreservesScopeRevocation(t *testing.T) {
 			records := []framehost.InstallationRecord{record}
 			switch change {
 			case "fence":
-				if err := host.Disable(ctx, "original"); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, host.Disable(ctx, "original"))
 			case "disable":
 				records[0].Enabled = false
 			case "remove":
 				records = nil
 			}
 			store.setRecords(records...)
-			if err := host.Restore(ctx, []*framehost.Plugin{plugin}); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, host.Restore(ctx, []*framehost.Plugin{plugin}))
 			if err := host.Admission().ValidateScope(grant); !errors.Is(err, framehost.ErrFenced) {
 				t.Fatalf("restoration changed original revocation: %v", err)
 			}

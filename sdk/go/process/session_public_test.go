@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/process"
@@ -29,9 +30,7 @@ func TestConnectOwnsOneChannelPerSetup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	h, err := framehost.New(ctx, framehost.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if _, err := h.Close(context.Background()); err != nil {
 			t.Error(err)
@@ -65,28 +64,18 @@ func TestConnectOwnsOneChannelPerSetup(t *testing.T) {
 			return values, nil
 		},
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := h.Install(ctx, framehost.InstallationConfig{ID: "example", Plugin: plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	root := framehost.UnitRef{ReleaseRef: framehost.ReleaseRef{InstallationID: "example", Release: plugin.Revision()}, UnitID: "empty"}
 	gate := h.Admission()
 	scope, err := gate.OpenScope(ctx, "session-test")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	running, err := h.StartUnit(ctx, scope, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := running.Stop(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-served; err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, running.Stop(ctx))
+	testcheck.NoError(t, <-served)
 	if local.closes.Load() != 1 || other.closes.Load() != 1 {
 		t.Fatalf("channel closed %d times locally and %d times by the peer", local.closes.Load(), other.closes.Load())
 	}

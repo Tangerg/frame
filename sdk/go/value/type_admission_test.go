@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -39,17 +40,11 @@ func TestTypedSchemaKeepsOmissionOpaqueNullAndNarrowingConstraints(t *testing.T)
 		Count   int     `json:"count,omitzero" jsonschema:"required,minimum=1"`
 	}
 	rawSchema, err := value.SchemaFor[input]()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	schema, err := value.AdmitSchema(rawSchema)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	raw := jsontext.Value(`{"payload":null,"count":1.0}`)
-	if err := schema.Validate(raw); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, schema.Validate(raw))
 	var decoded input
 	if err := value.DecodeValue(raw, &decoded, "input"); err != nil || decoded.Payload != nil || decoded.Count != 1 || decoded.Name != nil {
 		t.Fatalf("admitted value did not decode: %+v, %v", decoded, err)
@@ -72,17 +67,11 @@ func TestTypedSchemaPreservesOpaqueJSONNull(t *testing.T) {
 		Payload value.JSON `json:"payload"`
 	}
 	rawSchema, err := value.SchemaFor[input]()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	schema, err := value.AdmitSchema(rawSchema)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	raw := jsontext.Value(`{"payload":null}`)
-	if err := schema.Validate(raw); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, schema.Validate(raw))
 	var decoded input
 	if err := value.DecodeValue(raw, &decoded, "input"); err != nil || decoded.Payload.String() != "null" {
 		t.Fatalf("opaque JSON lost null: %s, %v", decoded.Payload.String(), err)

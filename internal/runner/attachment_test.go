@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 type countedPipe struct {
@@ -78,24 +80,18 @@ func TestFailedAttachmentReleasesOriginalStdout(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			server, err := Open(Config{Directory: t.TempDir()})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			t.Cleanup(func() { _ = server.Close() })
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			if err := server.Fence(ctx, 1); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, server.Fence(ctx, 1))
 			request := launchFixture(t, server, "failed-attachment", 1, t.TempDir())
 			if _, err := server.Launch(ctx, request); err != nil {
 				t.Fatal(err)
 			}
 			pipe := trackStdout(t, server, request.AttemptID)
 			encoded, err := encodeRequest(attachControlRequest{request.AttemptRef})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			connection := failedAttachConnection{bytes.NewReader(encoded), test.writeErr, test.deadlineErr}
 			server.handle(ctx, connection, func() { t.Error("failed attachment was admitted for streaming") })
 			if exit, err := server.Inspect(ctx, request.AttemptRef); err != nil || exit.State != Exited {
@@ -114,18 +110,14 @@ func TestAttachmentReleaseJoinsOriginalChildAndPipe(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			server, client, ctx := serveFixture(t)
-			if err := client.Fence(ctx, 1); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, client.Fence(ctx, 1))
 			request := launchFixture(t, client, "attached-pipe", 1, t.TempDir())
 			if _, err := client.Launch(ctx, request); err != nil {
 				t.Fatal(err)
 			}
 			pipe := trackStdout(t, server, request.AttemptID)
 			stream, err := client.Attach(ctx, request.AttemptRef)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			t.Cleanup(func() { _ = stream.Close() })
 			if _, err := io.WriteString(stream, "ready\n"); err != nil {
 				t.Fatal(err)
@@ -154,9 +146,7 @@ func TestAttachmentReleaseJoinsOriginalChildAndPipe(t *testing.T) {
 				if output, err := io.ReadAll(stream); err != nil || len(output) != 0 {
 					t.Fatalf("original output stream did not reach EOF: %q %v", output, err)
 				}
-				if err := server.Close(); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, server.Close())
 			}
 			assertPipeReleased(t, pipe)
 		})

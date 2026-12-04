@@ -10,13 +10,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func TestShutdownRequestsEveryChildBeforeJoiningExit(t *testing.T) {
 	server, client, ctx := serveFixture(t)
-	if err := client.Fence(ctx, 1); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, client.Fence(ctx, 1))
 	ids := []string{"first-child", "second-child"}
 	requested := make(chan string, len(ids))
 	var terminate []func() error
@@ -72,9 +72,7 @@ func TestShutdownRequestsEveryChildBeforeJoiningExit(t *testing.T) {
 	exitChildren()
 	select {
 	case err := <-closed:
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 	case <-ctx.Done():
 		t.Fatal("shutdown did not join the original children")
 	}
@@ -88,9 +86,7 @@ func TestFailedKillRetainsOriginalCloseAndAuthority(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			server, client, ctx := serveFixture(t)
-			if err := client.Fence(ctx, 1); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, client.Fence(ctx, 1))
 			request := launchFixture(t, client, "original-kill", 1, t.TempDir())
 			for i, entry := range request.Env {
 				if strings.HasPrefix(entry, "FRAME_RUNNER_HELPER=") {
@@ -101,9 +97,7 @@ func TestFailedKillRetainsOriginalCloseAndAuthority(t *testing.T) {
 				t.Fatal(err)
 			}
 			stream, err := client.Attach(ctx, request.AttemptRef)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer stream.Close()
 			if ready, err := bufio.NewReader(stream).ReadString('\n'); err != nil || ready != "ready\n" {
 				t.Fatalf("original child was not ready: %q %v", ready, err)
@@ -149,16 +143,12 @@ func TestFailedKillRetainsOriginalCloseAndAuthority(t *testing.T) {
 			if err != nil || observation.State != Exited || observation.ProofID == "" {
 				t.Fatalf("original Wait did not provide exit evidence: %+v %v", observation, err)
 			}
-			if err := server.Close(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, server.Close())
 			replacement, err := Open(server.config)
 			if err != nil {
 				t.Fatalf("confirmed original release retained authority: %v", err)
 			}
-			if err := replacement.Close(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, replacement.Close())
 		})
 	}
 }

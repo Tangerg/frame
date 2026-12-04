@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -49,16 +50,12 @@ func TestInstallationRevalidatesAfterRetentionRead(t *testing.T) {
 					}
 					host := testHost(t, config)
 					original, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("original"))})
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 					if _, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "original", Plugin: original}); err != nil {
 						t.Fatal(err)
 					}
 					replacement, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("replacement"))})
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 					apply := func(ctx context.Context) error { return host.Uninstall(ctx, "original") }
 					if operation.replace {
 						apply = func(ctx context.Context) error { return host.Replace(ctx, "original", replacement, nil) }
@@ -76,9 +73,7 @@ func TestInstallationRevalidatesAfterRetentionRead(t *testing.T) {
 						invalidate()
 						return nil, nil
 					}}
-					if err := host.Admission().RegisterUseOwner(owner); err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, host.Admission().RegisterUseOwner(owner))
 					commits := storage.commits
 					err = apply(ctx)
 					if !errors.Is(err, expected) || !errors.Is(err, cause) || framehost.InstallationConclusion(err) != framehost.NotCommitted {
@@ -97,9 +92,7 @@ func TestInstallationRevalidatesAfterRetentionRead(t *testing.T) {
 					}
 					invalidate = func() {}
 					if !boundary.cancellation {
-						if err := host.Admission().Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
-							t.Fatal(err)
-						}
+						testcheck.NoError(t, host.Admission().Recover(t.Context(), func(context.Context) error { return nil }))
 					}
 					if err := apply(t.Context()); err != nil {
 						t.Errorf("new request could not apply its own transition: %v", err)

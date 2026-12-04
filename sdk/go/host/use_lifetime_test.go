@@ -9,6 +9,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -21,9 +22,7 @@ func TestWithUseRetainsEarlyRetirementFailures(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			host, err := framehost.New(t.Context(), framehost.Config{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			t.Cleanup(func() {
 				if outcome, err := host.Close(testContext(t)); !outcome.Released || err != nil && !errors.Is(err, frame.ErrCloseFailed) {
 					t.Errorf("Host did not retire original resources: outcome=%+v error=%v", outcome, err)
@@ -31,13 +30,9 @@ func TestWithUseRetainsEarlyRetirementFailures(t *testing.T) {
 			})
 			plugin := installNative(t, host, "worker", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil }})
 			plan, err := host.PlanUnit(t.Context(), "", framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			grant, err := host.Admission().OpenScope(t.Context(), "scope-owner")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			original := errors.New("original scoped cleanup failure")
 			err = host.WithUse(t.Context(), grant, plan, func(use framehost.Use) error {
 				if _, err := use.Lifetime().Own(frame.Resource{Name: "original scoped resource", Close: func(context.Context) (frame.ReleaseState, error) { return frame.ResourceReleased, original }}); err != nil {
@@ -107,15 +102,11 @@ func TestUseRetiresWhenItsOriginalLifetimeCloses(t *testing.T) {
 					Setup:       func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil },
 				})
 				plan, err := host.PlanUnit(ctx, "", framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				owner, scope := ownerAndScope(t, host)
 				config := framehost.UseConfig{Owner: owner, Scope: scope}
 				use, err := host.Acquire(ctx, plan, config)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				var closes atomic.Int64
 				resource, err := use.Lifetime().Own(frame.Resource{Name: "original resource", Close: func(context.Context) (frame.ReleaseState, error) {
 					closes.Add(1)
@@ -124,9 +115,7 @@ func TestUseRetiresWhenItsOriginalLifetimeCloses(t *testing.T) {
 					}
 					return frame.ResourceReleased, nil
 				}})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				first, err := test.close(ctx, use)
 				if lateProof {
 					if first.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) {
@@ -135,9 +124,7 @@ func TestUseRetiresWhenItsOriginalLifetimeCloses(t *testing.T) {
 					if _, err := host.Acquire(ctx, plan, config); !errors.Is(err, frame.ErrCapacity) {
 						t.Fatalf("unconfirmed Use released capacity: %v", err)
 					}
-					if err := resource.ConfirmReleased(nil); err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, resource.ConfirmReleased(nil))
 				} else if !first.Released || err != nil {
 					t.Fatalf("resource close: %+v, %v", first, err)
 				}
@@ -166,9 +153,7 @@ func TestConfirmedUseRetirementWinsCanceledWait(t *testing.T) {
 	})
 	owner, scope := ownerAndScope(t, host)
 	use, err := host.AcquireUnit(ctx, "", framehost.UnitRef{InstallationID: "retired", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	original, err := use.Close(ctx)
 	if err != nil || !original.Released {
 		t.Fatalf("original Use did not retire: %+v, %v", original, err)
@@ -225,9 +210,7 @@ func TestUseOwnerCancellationSettlesOnceAcrossAdmission(t *testing.T) {
 				},
 			})
 			scope, err := host.Admission().OpenScope(ctx, "test-caller")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			unit := framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
 			use, err := host.AcquireUnit(ctx, "test-realm", unit, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "test-execution"})
 			var outcome frame.CloseOutcome
@@ -236,9 +219,7 @@ func TestUseOwnerCancellationSettlesOnceAcrossAdmission(t *testing.T) {
 					t.Fatalf("closed owner accepted publication: %v, %v", use, err)
 				}
 			} else {
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				cancel()
 				select {
 				case <-use.Context().Done():
@@ -284,12 +265,8 @@ func TestUseFollowsInstallationScopeForPreactivatedInstance(t *testing.T) {
 				ctx := testContext(t)
 				host := testHost(t, framehost.Config{})
 				point, err := framehost.NewPoint[string, string]("scope.original", "1")
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := host.Register(point); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
+				testcheck.NoError(t, host.Register(point))
 				var grant framehost.ScopeGrant
 				var instanceID string
 				var cleanups atomic.Int32
@@ -308,38 +285,24 @@ func TestUseFollowsInstallationScopeForPreactivatedInstance(t *testing.T) {
 				plan, err := host.Plan(ctx, root)
 				if scenario.captured {
 					snapshot, snapshotErr := host.Snapshot(ctx, point.Ref())
-					if snapshotErr != nil {
-						t.Fatal(snapshotErr)
-					}
+					testcheck.NoError(t, snapshotErr)
 					candidates, selectionErr := framehost.Candidates(snapshot, point)
-					if selectionErr != nil {
-						t.Fatal(selectionErr)
-					}
+					testcheck.NoError(t, selectionErr)
 					selection, selectionErr := framehost.Select(snapshot, point, "original", candidates...)
-					if selectionErr != nil {
-						t.Fatal(selectionErr)
-					}
+					testcheck.NoError(t, selectionErr)
 					plan, err = framehost.Capture(snapshot, selection.Ref())
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				owner := frame.NewLifetime(t.Context())
 				defer owner.Close(context.Background())
 				use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: grant})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				defer use.Close(context.Background())
 				originalContext := use.Context()
 				if scenario.draining {
-					if err := host.RetireInstance(ctx, instanceID); err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, host.RetireInstance(ctx, instanceID))
 				}
-				if err := host.Disable(ctx, "provider"); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, host.Disable(ctx, "provider"))
 				synctest.Wait()
 				select {
 				case <-originalContext.Done():
@@ -383,21 +346,15 @@ func TestInstallationScopeFenceKeepsOriginalFailedSettlement(t *testing.T) {
 			t.Fatal(err)
 		}
 		plan, err := host.PlanUnit(ctx, "realm", root, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		owner := frame.NewLifetime(t.Context())
 		defer owner.Close(context.Background())
 		use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: grant, ExecutionID: "original-execution"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		defer use.Close(context.Background())
 		originalContext := use.Context()
 		protection.approval.Instances[0] = "changed-after-approval"
-		if err := host.Disable(ctx, "provider"); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, host.Disable(ctx, "provider"))
 		synctest.Wait()
 		select {
 		case <-originalContext.Done():
@@ -458,12 +415,8 @@ func TestUseRetiresAfterOriginalAuthorityCancellation(t *testing.T) {
 				hostLifetime := frame.NewLifetime(t.Context())
 				host := testHost(t, framehost.Config{Lifetime: hostLifetime, Authority: protectionAuthority(protection)})
 				input, err := framehost.NewContract[string]("execution.original", "1")
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := host.Register(input); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
+				testcheck.NoError(t, host.Register(input))
 				var providerLifetime, instanceLifetime frame.Lifetime
 				var cleanups atomic.Int32
 				provider := installNative(t, host, "provider", framehost.Unit{
@@ -485,9 +438,7 @@ func TestUseRetiresAfterOriginalAuthorityCancellation(t *testing.T) {
 				owner, grant := ownerAndScope(t, host)
 				root := framehost.UnitRef{InstallationID: "consumer", Release: consumer.Revision(), UnitID: "main"}
 				use, err := host.AcquireUnit(ctx, "realm", root, framehost.UseConfig{Owner: owner, Scope: grant, ExecutionID: "original-execution"})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				defer use.Close(context.Background())
 				originalContext := use.Context()
 				stopped := instanceLifetime

@@ -10,27 +10,22 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestGenerateAdmitsTheCompleteSourceBeforeCallingItsDecoder(t *testing.T) {
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	descriptor, err := featureDescriptor(method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	maximum := framevalue.PortableLimits().MaxDescriptorBytes
 	atLimit := append(descriptor, bytes.Repeat([]byte(" "), maximum-len(descriptor))...)
 	for _, excess := range []int{0, 2} {
 		path := filepath.Join(t.TempDir(), "source.json")
 		data := append(bytes.Clone(atLimit), bytes.Repeat([]byte(" "), excess)...)
-		if err := os.WriteFile(path, data, 0600); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, os.WriteFile(path, data, 0600))
 		decoded := false
 		err := Generate(GenerateConfig{Source: path, Decode: func(input []byte) (Publication, error) {
 			decoded = true
@@ -51,13 +46,9 @@ func TestGenerateAdmitsTheCompleteSourceBeforeCallingItsDecoder(t *testing.T) {
 
 func TestInvalidGoOutputPreservesEveryDestination(t *testing.T) {
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	descriptor, err := featureDescriptor(method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, output := range []GoOutput{
 		{Package: "_"}, {Package: ""}, {Package: "for"}, {Package: "two words"},
 		{Package: "consumer", Prefix: "private"}, {Package: "consumer", Prefix: "_"},
@@ -65,15 +56,11 @@ func TestInvalidGoOutputPreservesEveryDestination(t *testing.T) {
 		t.Run(output.Package+"/"+output.Prefix, func(t *testing.T) {
 			directory := t.TempDir()
 			source := filepath.Join(directory, "source.json")
-			if err := os.WriteFile(source, descriptor, 0600); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, os.WriteFile(source, descriptor, 0600))
 			original := []byte("original output")
 			destinations := []string{"schema.json", "methods.generated.ts", "valid.go", "invalid.go"}
 			for _, destination := range destinations {
-				if err := os.WriteFile(filepath.Join(directory, destination), original, 0600); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, os.WriteFile(filepath.Join(directory, destination), original, 0600))
 			}
 			output.Path = filepath.Join(directory, "invalid.go")
 			err := Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, TypeScriptDirectory: directory, Go: []GoOutput{{Path: filepath.Join(directory, "valid.go"), Package: "consumer"}, output}})
@@ -98,21 +85,13 @@ func TestFeatureConsumerGenerationAcceptsAnUndocumentedMethod(t *testing.T) {
 	directory := t.TempDir()
 	t.Chdir(directory)
 	method, err := frame.NewMethod[struct{}, string](frame.MethodConfig{Name: "acme/read", Kind: frame.Query, Target: "installation"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	data, err := featureDescriptor(method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	source := filepath.Join(directory, "capability.generated.json")
-	if err := os.WriteFile(source, data, 0644); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(source, data, 0644))
 	projection := filepath.Join(directory, "consumer", "contract.generated.go")
-	if err := Generate(GenerateConfig{Source: source, Go: []GoOutput{{Path: projection, Package: "consumer"}}}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, Generate(GenerateConfig{Source: source, Go: []GoOutput{{Path: projection, Package: "consumer"}}}))
 	retained, err := os.ReadFile(source)
 	if err != nil || string(retained) != string(data) {
 		t.Fatalf("publisher descriptor changed: %v", err)
@@ -128,29 +107,19 @@ func TestFeatureConsumerGenerationAcceptsAnUndocumentedMethod(t *testing.T) {
 
 func TestFeatureCanonicalDescriptorCanGenerateConsumers(t *testing.T) {
 	method, err := frame.NewMethod[struct{}, string](frame.MethodConfig{Name: "acme/read", Kind: frame.Query, Description: "Read the retained value."})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	data, err := featureDescriptor(method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	capability, err := frame.ParseCapability(data)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	canonical := capability.Identity().Bytes()
 	if _, err := frame.ParseCapability(canonical); err != nil {
 		t.Fatal(err)
 	}
 	directory := t.TempDir()
 	source := filepath.Join(directory, "capability.json")
-	if err := os.WriteFile(source, canonical, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := Generate(GenerateConfig{Source: source, TypeScriptDirectory: directory, Go: []GoOutput{{Path: filepath.Join(directory, "types.go"), Package: "consumer"}}}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(source, canonical, 0600))
+	testcheck.NoError(t, Generate(GenerateConfig{Source: source, TypeScriptDirectory: directory, Go: []GoOutput{{Path: filepath.Join(directory, "types.go"), Package: "consumer"}}}))
 }
 
 func TestFeatureGenerationCannotOverwriteDescriptorSource(t *testing.T) {
@@ -159,9 +128,7 @@ func TestFeatureGenerationCannotOverwriteDescriptorSource(t *testing.T) {
 			directory := t.TempDir()
 			source := filepath.Join(directory, name)
 			data := []byte(`{"authored":"retained"}`)
-			if err := os.WriteFile(source, data, 0600); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, os.WriteFile(source, data, 0600))
 			if err := Generate(GenerateConfig{Source: source, ArtifactDirectory: directory}); err == nil {
 				t.Fatal("generator overwrote its descriptor input")
 			}
@@ -179,22 +146,14 @@ func featureDescriptor(methods ...frame.MethodDescriptor) ([]byte, error) {
 
 func TestFeatureGenerationRefusesSourceHardLinkBeforeWritingAnyProjection(t *testing.T) {
 	method, err := frame.NewMethod[struct{}, string](frame.MethodConfig{Name: "acme/read", Kind: frame.Query, Target: "installation", Description: "Read."})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	data, err := featureDescriptor(method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	directory := t.TempDir()
 	source := filepath.Join(directory, "source.json")
-	if err := os.WriteFile(source, data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(source, data, 0600))
 	target := filepath.Join(directory, "aliased.go")
-	if err := os.Link(source, target); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Link(source, target))
 	outputs := filepath.Join(directory, "projections")
 	if err := Generate(GenerateConfig{Source: source, ArtifactDirectory: outputs, Go: []GoOutput{{Path: target, Package: "consumer"}}}); err == nil {
 		t.Fatal("overwrote source through hard link")
@@ -212,17 +171,11 @@ func TestPublicationAdmitsEveryPhysicalDestinationBeforeReplacingFiles(t *testin
 	directory := t.TempDir()
 	first := filepath.Join(directory, "first.go")
 	initial := []byte("original contents")
-	if err := os.WriteFile(first, initial, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(first, initial, 0600))
 	hardlink := filepath.Join(directory, "hardlink.go")
-	if err := os.Link(first, hardlink); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Link(first, hardlink))
 	alias := filepath.Join(directory, "alias")
-	if err := os.Symlink(directory, alias); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Symlink(directory, alias))
 	for _, outputs := range [][]artifact{
 		{{first, []byte("new")}, {hardlink, []byte("different")}},
 		{{filepath.Join(directory, "new", "out.go"), []byte("first")}, {filepath.Join(alias, "new", "out.go"), []byte("second")}},
@@ -237,33 +190,21 @@ func TestPublicationAdmitsEveryPhysicalDestinationBeforeReplacingFiles(t *testin
 			t.Fatalf("altered earlier projection: %s, %v", content, err)
 		}
 	}
-	if err := os.Remove(hardlink); err != nil {
-		t.Fatal(err)
-	}
-	if err := publishArtifacts("-", nil, []artifact{{first, []byte("new")}, {hardlink, []byte("separate")}}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Remove(hardlink))
+	testcheck.NoError(t, publishArtifacts("-", nil, []artifact{{first, []byte("new")}, {hardlink, []byte("separate")}}))
 }
 
 func TestCommitFailureRestoresPreviouslyPublishedProjections(t *testing.T) {
 	directory := t.TempDir()
 	target := filepath.Join(directory, "first.go")
-	if err := os.WriteFile(target, []byte("original"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(target, []byte("original"), 0600))
 	original, err := os.Stat(target)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	stages := []stagedArtifact{{target: target, original: original}, {target: filepath.Join(directory, "second.go")}}
 	for i := range stages {
-		if err := stages[i].prepare([]byte("next")); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, stages[i].prepare([]byte("next")))
 	}
-	if err := os.Remove(filepath.Join(stages[1].stage, "next")); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Remove(filepath.Join(stages[1].stage, "next")))
 	if err := commitArtifacts(stages); err == nil {
 		t.Fatal("missing projection committed")
 	}

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -56,22 +57,14 @@ func TestEveryStartClaimJoinsAuthoritativeRetirement(t *testing.T) {
 					},
 				})
 				grant, err := host.Admission().OpenScope(t.Context(), "original-owner")
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				root := framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
 				first, err := host.StartUnit(t.Context(), grant, root)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				second, err := host.StartUnit(t.Context(), grant, root)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				host.Admission().RequireRecovery(errors.New("original recovery barrier"))
-				if err := operation.retire(t.Context(), host, first, grant); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, operation.retire(t.Context(), host, first, grant))
 				synctest.Wait()
 				canceled, cancel := context.WithCancel(t.Context())
 				cancel()
@@ -80,12 +73,8 @@ func TestEveryStartClaimJoinsAuthoritativeRetirement(t *testing.T) {
 						t.Errorf("claim did not join the original pending retirement: %v", err)
 					}
 				}
-				if err := original.ConfirmReleased(nil); err != nil {
-					t.Fatal(err)
-				}
-				if err := host.WaitInstanceRetired(t.Context(), first.ID()); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, original.ConfirmReleased(nil))
+				testcheck.NoError(t, host.WaitInstanceRetired(t.Context(), first.ID()))
 				for _, claim := range []framehost.RunningUnit{first, second} {
 					if err := claim.Stop(canceled); err != nil {
 						t.Errorf("completed retirement lost its original proof: %v", err)
@@ -113,14 +102,10 @@ func TestStartClaimsShareOriginalInstanceWorkCapacity(t *testing.T) {
 		},
 	})
 	grant, err := host.Admission().OpenScope(t.Context(), "original-capacity")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	root := framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
 	first, err := host.StartUnit(t.Context(), grant, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer first.Stop(t.Context())
 	var holds []frame.Work
 	defer func() {
@@ -148,9 +133,7 @@ func TestStartClaimsShareOriginalInstanceWorkCapacity(t *testing.T) {
 		hold.Finish()
 	}
 	second, err := host.StartUnit(t.Context(), grant, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if second.ID() != first.ID() || preparations.Load() != 1 {
 		t.Fatal("capacity refusal replaced the original preparation")
 	}
@@ -190,9 +173,7 @@ func TestPendingStartClaimsRetainTheirOriginalPreparation(t *testing.T) {
 					},
 				})
 				grant, err := host.Admission().OpenScope(t.Context(), "worker-owner")
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				root := framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
 				firstContext, cancelFirst := context.WithCancel(t.Context())
 				defer cancelFirst()
@@ -232,9 +213,7 @@ func TestPendingStartClaimsRetainTheirOriginalPreparation(t *testing.T) {
 					if result.err != nil || !result.running.Valid() {
 						t.Fatalf("original remaining claim did not start: %+v", result)
 					}
-					if err := result.running.Stop(t.Context()); err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, result.running.Stop(t.Context()))
 				}
 				if cleanups.Load() != 1 || preparations.Load() != 1 {
 					t.Errorf("original preparation did not retire once: preparations=%d, cleanups=%d", preparations.Load(), cleanups.Load())
@@ -272,9 +251,7 @@ func TestCanceledStartRetainsOriginalUnconfirmedExit(t *testing.T) {
 			},
 		})
 		grant, err := host.Admission().OpenScope(t.Context(), "worker-owner")
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		root := framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
 		if running, err := host.StartUnit(request, grant, root); running.Valid() || !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled start handed off its claim: valid=%v, error=%v", running.Valid(), err)
@@ -286,14 +263,10 @@ func TestCanceledStartRetainsOriginalUnconfirmedExit(t *testing.T) {
 		if running, err := host.StartUnit(t.Context(), grant, root); running.Valid() || !errors.Is(err, framehost.ErrInUse) {
 			t.Fatalf("cancellation replaced an unconfirmed execution: valid=%v, error=%v", running.Valid(), err)
 		}
-		if err := original.ConfirmReleased(nil); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, original.ConfirmReleased(nil))
 		synctest.Wait()
 		next, err := host.StartUnit(t.Context(), grant, root)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if err := next.Stop(t.Context()); err != nil || cleanups.Load() != 2 || preparations.Load() != 2 {
 			t.Errorf("late proof replaced or repeated original cleanup: preparations=%d, cleanups=%d, error=%v", preparations.Load(), cleanups.Load(), err)
 		}
@@ -317,9 +290,7 @@ func TestCanceledStartRetiresOnlyItsOriginalPreparation(t *testing.T) {
 			},
 		})
 		grant, err := host.Admission().OpenScope(t.Context(), "worker-owner")
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		root := framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
 		if running, err := host.StartUnit(request, grant, root); running.Valid() || !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled request acquired a start claim: valid=%v, error=%v", running.Valid(), err)
@@ -332,9 +303,7 @@ func TestCanceledStartRetiresOnlyItsOriginalPreparation(t *testing.T) {
 			t.Fatalf("canceled request fenced another owner's permission: %v", err)
 		}
 		next, err := host.StartUnit(t.Context(), grant, root)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if preparations.Load() != 2 {
 			t.Errorf("fresh start adopted abandoned preparation: preparations=%d", preparations.Load())
 		}
@@ -356,26 +325,18 @@ func TestRunningUnitCopiesShareOneStartClaim(t *testing.T) {
 		},
 	})
 	grant, err := host.Admission().OpenScope(ctx, "worker-owner")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	root := framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
 	first, err := host.StartUnit(ctx, grant, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	second, err := host.StartUnit(ctx, grant, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	copied := first
 	stopped := make(chan error, 2)
 	go func() { stopped <- first.Stop(ctx) }()
 	go func() { stopped <- copied.Stop(ctx) }()
 	for range cap(stopped) {
-		if err := <-stopped; err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, <-stopped)
 	}
 	if first.ID() != copied.ID() || first.ID() != second.ID() || cleanups.Load() != 0 {
 		t.Fatalf("copies consumed an independent start claim: first=%s, copy=%s, second=%s, cleanups=%d", first.ID(), copied.ID(), second.ID(), cleanups.Load())
@@ -387,15 +348,11 @@ func TestRunningUnitCopiesShareOneStartClaim(t *testing.T) {
 	if third.ID() != second.ID() {
 		t.Fatal("copy stopping replaced the original instance")
 	}
-	if err := second.Stop(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, second.Stop(ctx))
 	if cleanups.Load() != 0 {
 		t.Fatal("an independent claim stopped the remaining client")
 	}
-	if err := third.Stop(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, third.Stop(ctx))
 	stoppedCopy := copied
 	if err := stoppedCopy.Stop(ctx); err != nil || cleanups.Load() != 1 {
 		t.Fatalf("original retirement changed: cleanups=%d, error=%v", cleanups.Load(), err)
@@ -414,47 +371,29 @@ func TestOriginalStartClaimsCannotWithdrawSuccessor(t *testing.T) {
 		},
 	})
 	grant, err := host.Admission().OpenScope(ctx, "worker-owner")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	root := framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
 	original, err := host.StartUnit(ctx, grant, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	other, err := host.StartUnit(ctx, grant, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.RetireInstance(ctx, original.ID()); err != nil {
-		t.Fatal(err)
-	}
-	if err := host.WaitInstanceRetired(ctx, original.ID()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.RetireInstance(ctx, original.ID()))
+	testcheck.NoError(t, host.WaitInstanceRetired(ctx, original.ID()))
 	successor, err := host.StartUnit(ctx, grant, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if successor.ID() == original.ID() || other.ID() != original.ID() || cleanups.Load() != 1 {
 		t.Fatal("successor did not follow the original instance's confirmed exit")
 	}
 	for _, claim := range []framehost.RunningUnit{original, other} {
-		if err := claim.Stop(ctx); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, claim.Stop(ctx))
 	}
 	current, err := host.StartUnit(ctx, grant, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if current.ID() != successor.ID() || cleanups.Load() != 1 {
 		t.Fatal("an original start claim withdrew its successor")
 	}
 	for _, claim := range []framehost.RunningUnit{current, successor} {
-		if err := claim.Stop(ctx); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, claim.Stop(ctx))
 	}
 	if cleanups.Load() != 2 {
 		t.Fatalf("original and successor cleanup count = %d", cleanups.Load())

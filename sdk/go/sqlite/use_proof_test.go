@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
@@ -20,18 +21,14 @@ func TestUseReleasePersistsOriginalCloseWithoutDiagnostics(t *testing.T) {
 	const requestBytes = 4096
 	admission := framehost.NewAdmission()
 	store, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: admission, MaxRequestBytes: requestBytes})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			t.Error(err)
 		}
 	})
 	host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner := frame.NewLifetime(context.Background())
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -44,21 +41,15 @@ func TestUseReleasePersistsOriginalCloseWithoutDiagnostics(t *testing.T) {
 		}
 	})
 	contract, err := framehost.NewContract[string]("value", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(contract); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(contract))
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash(nil), Units: []framehost.Unit{{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 			return []framehost.ExportValue{framehost.Export("value", contract).Value("value")}, nil
 		},
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "provider", Plugin: plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -68,32 +59,22 @@ func TestUseReleasePersistsOriginalCloseWithoutDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan, err := host.PlanWith(t.Context(), realm, nil, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	scope, err := admission.OpenScope(t.Context(), "scope")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.WithUse(t.Context(), scope, plan, func(local framehost.Use) error {
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.WithUse(t.Context(), scope, plan, func(local framehost.Use) error {
 		if _, err := store.Use(t.Context(), local.ID()); !errors.Is(err, sql.ErrNoRows) {
 			t.Fatalf("host-owned callback created an execution approval: %v", err)
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	use, err := host.Acquire(t.Context(), plan, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "execution"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for range 3 {
 		_, err := use.Lifetime().Own(frame.Resource{Name: strings.Repeat("name", 1<<19), Close: func(context.Context) (frame.ReleaseState, error) {
 			return frame.ResourceReleased, errors.New(strings.Repeat("diagnostic", 1<<10))
 		}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 	}
 	outcome, err := use.Lifetime().Close(t.Context())
 	if !outcome.Released || !errors.Is(err, frame.ErrCloseFailed) {

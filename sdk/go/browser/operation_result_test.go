@@ -6,6 +6,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
 )
@@ -41,9 +42,7 @@ func TestGrantReplayWaitsForTheOriginalArchive(t *testing.T) {
 func originalTestPublication(t *testing.T) Publication {
 	t.Helper()
 	point, err := framehost.NewPoint[string, Object]("test.publication", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return Publication{ID: "publication", OperationID: "operation", Object: ObjectRef{
 		ObjectID: "original", Export: LocalExport{InstanceID: "execution", Name: "entry", Contract: point.Ref()},
 	}}
@@ -143,9 +142,7 @@ func TestDeliveryUncertaintyCannotReplaceBusinessResult(t *testing.T) {
 				t.Fatalf("delivery failure became business refusal: %v", receipt.Failures)
 			}
 			restored, err := receipt.operation("operation", &realmSigner{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			test.check(t, restored)
 			test.check(t, operation)
 			if receipt.Grant != nil {
@@ -164,9 +161,7 @@ func TestInterruptedOperationCannotBecomeSuccessful(t *testing.T) {
 				t.Fatalf("unfinished operation appeared successful: %v", err)
 			}
 			restored, err := operation.receipt().operation("operation", &realmSigner{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if kind == publishOperation {
 				_, err = restored.replayPublication(t.Context())
 			} else {

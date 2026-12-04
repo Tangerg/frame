@@ -8,6 +8,7 @@ import (
 	"testing"
 	"weak"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -43,17 +44,13 @@ func TestCloseCausesFollowLateProofWithoutAnotherOwner(t *testing.T) {
 	}
 	initial, proof := errors.New("initial cleanup failure"), errors.New("late proof diagnostic")
 	resource, err := owner.Own(frame.Resource{Name: "original", Close: func(context.Context) (frame.ReleaseState, error) { return frame.ResourceUnconfirmed, initial }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	closing := owner.BeginClose(frame.ErrClosed)
 	first, err := closing.Wait(testContext(t))
 	if first.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) || !errors.Is(causes.Err(), initial) {
 		t.Fatalf("missing original failure: %+v, %v", first, err)
 	}
-	if err := resource.ConfirmReleased(proof); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, resource.ConfirmReleased(proof))
 	last, err := closing.WaitReleased(testContext(t))
 	if !last.Released || last.ID != first.ID || !errors.Is(err, frame.ErrCloseFailed) || !errors.Is(causes.Err(), initial) || !errors.Is(causes.Err(), proof) {
 		t.Fatalf("late proof replaced original cause observation: %+v, %v", last, err)
@@ -88,9 +85,7 @@ func TestTerminalCloseDoesNotRetainDiscardedCauseObservation(t *testing.T) {
 func TestHostClosePreservesNestedResourceCause(t *testing.T) {
 	ctx := testContext(t)
 	host, err := framehost.New(context.Background(), framehost.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	original := &cleanupCause{}
 	plugin := installNative(t, host, "failure", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo}, Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 		_, err := setup.Own(frame.Resource{Name: "plugin resource", Close: func(context.Context) (frame.ReleaseState, error) { return frame.ResourceReleased, original }})
@@ -108,9 +103,7 @@ func TestHostClosePreservesNestedResourceCause(t *testing.T) {
 func TestNestedUseClosePreservesEachOriginalCauseOnce(t *testing.T) {
 	ctx := testContext(t)
 	host, err := framehost.New(context.Background(), framehost.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if outcome, err := host.Close(testContext(t)); !outcome.Released {
 			t.Errorf("host close: %+v, %v", outcome, err)
@@ -125,23 +118,15 @@ func TestNestedUseClosePreservesEachOriginalCauseOnce(t *testing.T) {
 		}
 	})
 	scope, err := host.Admission().OpenScope(ctx, "nested-consumer")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	root, err := host.AcquireUnit(ctx, "", unit, framehost.UseConfig{Owner: owner, Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	plan, err := host.PlanUnit(ctx, root.Realm(), unit, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	deepest := root
 	for range 8 {
 		deepest, err = host.AcquireChild(ctx, deepest, plan)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 	}
 	original := &cleanupCause{}
 	if _, err := deepest.Lifetime().Own(frame.Resource{Name: "deep resource", Close: func(context.Context) (frame.ReleaseState, error) { return frame.ResourceReleased, original }}); err != nil {

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -29,13 +30,9 @@ func TestConcurrentRetirementRequestsShareOriginalWorker(t *testing.T) {
 			},
 		})
 		grant, err := host.Admission().OpenScope(t.Context(), "worker-owner")
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		running, err := host.StartUnit(t.Context(), grant, framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		canceled, cancel := context.WithCancel(t.Context())
 		cancel()
 		var requests sync.WaitGroup
@@ -65,9 +62,7 @@ func TestConcurrentRetirementRequestsShareOriginalWorker(t *testing.T) {
 		if err := host.WaitInstanceRetired(canceled, running.ID()); !errors.Is(err, context.Canceled) {
 			t.Errorf("retirement requests invented exit proof: %v", err)
 		}
-		if err := original.ConfirmReleased(nil); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, original.ConfirmReleased(nil))
 		if err := host.WaitInstanceRetired(t.Context(), running.ID()); err != nil || cleanups.Load() != 1 {
 			t.Fatalf("late proof did not complete one original retirement: cleanups=%d error=%v", cleanups.Load(), err)
 		}
@@ -92,9 +87,7 @@ func TestHostCloseJoinsOriginalChildRetirement(t *testing.T) {
 	}
 	host := testHost(t, framehost.Config{Lifetime: lifetime})
 	_, watch, err := host.Watch(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer watch.Close()
 	cause := errors.New("original application stopped")
 	lifetime.Cancel(cause)
@@ -130,16 +123,10 @@ func TestHostAdmissionEndsWithItsOriginalLifetime(t *testing.T) {
 			lifetime := frame.NewLifetime(parent)
 			host := testHost(t, framehost.Config{Lifetime: lifetime})
 			point, err := framehost.NewPoint[string, string]("example.host-lifetime", "1")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := host.Register(point); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, host.Register(point))
 			_, watch, err := host.Watch(ctx, point.Ref())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer watch.Close()
 			cause := frame.ErrClosed
 			if closeParent {
@@ -190,14 +177,10 @@ func TestHostAdmissionEndsWithItsOriginalLifetime(t *testing.T) {
 func TestHostWatchResourceBudgetTracksActualSubscriptions(t *testing.T) {
 	ctx := testContext(t)
 	lifetime, err := frame.NewLifetimeWithLimits(context.Background(), frame.LifetimeLimits{MaxResources: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	host := testHost(t, framehost.Config{Lifetime: lifetime, Limits: framehost.Limits{MaxWatches: 2}})
 	_, watch, err := host.Watch(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if snapshot, extra, err := host.Watch(ctx); !errors.Is(err, frame.ErrCapacity) || snapshot != (framehost.Snapshot{}) || extra.Valid() {
 		t.Fatalf("watch escaped its lifetime capacity: %v, %v, %v", snapshot, extra, err)
 	}
@@ -251,9 +234,7 @@ func TestRetirementRemainsAvailableDuringRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatalf("recovery blocked original retirement: %v", err)
 			}
-			if err := host.WaitInstanceRetired(testContext(t), original); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, host.WaitInstanceRetired(testContext(t), original))
 			if cleanups.Load() != 1 {
 				t.Fatalf("original cleanup count = %d", cleanups.Load())
 			}

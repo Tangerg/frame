@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/remote"
@@ -32,9 +33,7 @@ func TestDriverRegistrationRequiresAnInstance(t *testing.T) {
 func TestDeclarationRegistrationRejectsNilHandleAtomically(t *testing.T) {
 	host := testHost(t, framehost.Config{})
 	service, err := framehost.NewContract[string]("example.original", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var missing *framehost.Contract[string]
 	if err := host.Register(service, missing); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("registered absent declaration: %v", err)
@@ -58,12 +57,8 @@ func TestFailedHostConstructionDoesNotRegisterPartialBusinessOwners(t *testing.T
 func TestActualExportsRejectNilValues(t *testing.T) {
 	host := testHost(t, framehost.Config{})
 	contract, err := framehost.NewContract[any]("example.present", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(contract); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(contract))
 	plugin := installNative(t, host, "absent-value", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "actual", Contract: contract.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
@@ -85,9 +80,7 @@ func TestContractBatchRejectsConflictsWithoutPartialRegistration(t *testing.T) {
 	eventPayload, _ := framehost.NewEvent[int]("example.batch", "1")
 	portable := func(descriptor string) framehost.Contract[string] {
 		value, err := framehost.NewDescriptorContract[string]("example.batch", "1", []byte(descriptor))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		return value
 	}
 	for _, test := range []struct {
@@ -145,23 +138,17 @@ func TestDescriptorRegistrationPreservesGoTypeAdmission(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			host := testHost(t, framehost.Config{})
 			text, err := framehost.NewContract[string]("example.local-type", "1")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			published := publishedDeclaration(t, text)
 			registrations := []framehost.Declaration{published, text}
 			if typedFirst {
 				registrations = []framehost.Declaration{text, published}
 			}
 			for _, declaration := range registrations {
-				if err := host.Register(declaration); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, host.Register(declaration))
 			}
 			number, err := framehost.NewContract[int](text.Ref().Name, text.Ref().Version)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if err := host.Register(number); !errors.Is(err, frame.ErrContractMismatch) {
 				t.Fatalf("descriptor registration replaced the Go binding: %v", err)
 			}
@@ -180,16 +167,12 @@ func TestDescriptorRegistrationPreservesGoTypeAdmission(t *testing.T) {
 
 func TestGoExportsRequireTheirLocalTypeBinding(t *testing.T) {
 	contract, err := framehost.NewContract[string]("example.required-go-type", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	driver := realmValueDriver{contract: contract}
 	for _, profile := range []framehost.Profile{framehost.NativeGo, driver.Profile()} {
 		t.Run(string(profile), func(t *testing.T) {
 			host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}})
-			if err := host.Register(publishedDeclaration(t, contract)); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, host.Register(publishedDeclaration(t, contract)))
 			unit := framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: profile, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}}
 			if profile == framehost.NativeGo {
 				unit.Setup = func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
@@ -207,8 +190,6 @@ func TestGoExportsRequireTheirLocalTypeBinding(t *testing.T) {
 func publishedDeclaration(t *testing.T, local framehost.Declaration) framehost.Declaration {
 	t.Helper()
 	declaration, err := framehost.ParseDeclaration(local.Ref(), local.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return declaration
 }

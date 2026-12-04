@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
 	"github.com/Tangerg/frame/sdk/go/distribution"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -25,9 +26,7 @@ import (
 
 func TestPackageAndVerifyPreserveTheExactArtifactAndRefusePartialOutput(t *testing.T) {
 	source := t.TempDir()
-	if err := os.WriteFile(filepath.Join(source, "theme.css"), []byte("body { color: blue }\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(source, "theme.css"), []byte("body { color: blue }\n"), 0600))
 	manifest := distribution.Manifest{
 		Package: "example.theme", Version: "1.0.0",
 		Artifacts:    []distribution.Artifact{{Path: "theme.css"}},
@@ -37,23 +36,15 @@ func TestPackageAndVerifyPreserveTheExactArtifactAndRefusePartialOutput(t *testi
 	writeManifest := func() {
 		t.Helper()
 		data, err := json.Marshal(manifest)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(source, distribution.ManifestName), data, 0600); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
+		testcheck.NoError(t, os.WriteFile(filepath.Join(source, distribution.ManifestName), data, 0600))
 	}
 	writeManifest()
 	archive := filepath.Join(t.TempDir(), "theme.zip")
 	var output bytes.Buffer
-	if err := runPackage([]string{"--source", source, "--out", archive}, &output); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, runPackage([]string{"--source", source, "--out", archive}, &output))
 	var report packageReceipt
-	if err := json.Unmarshal(output.Bytes(), &report); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(output.Bytes(), &report))
 	if len(report.Manifest.Dependencies) != 1 || report.Manifest.Dependencies[0] != manifest.Dependencies[0] {
 		t.Fatal("package command lost canonical manifest dependencies")
 	}
@@ -62,9 +53,7 @@ func TestPackageAndVerifyPreserveTheExactArtifactAndRefusePartialOutput(t *testi
 		t.Fatalf("archive receipt: %v, %v", report.ArchiveDigest, err)
 	}
 	output.Reset()
-	if err := runVerify([]string{archive, "--digest", report.ArchiveDigest.String()}, &output); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, runVerify([]string{archive, "--digest", report.ArchiveDigest.String()}, &output))
 	var verified inspection
 	if err := json.Unmarshal(output.Bytes(), &verified); err != nil || verified.ReleaseDigest != report.ReleaseDigest {
 		t.Fatalf("verified identity: %v, %v", verified.ReleaseDigest, err)
@@ -75,9 +64,7 @@ func TestPackageAndVerifyPreserveTheExactArtifactAndRefusePartialOutput(t *testi
 	if actual, err := os.ReadFile(archive); err != nil || !bytes.Equal(actual, data) {
 		t.Fatal("rejected publication changed the original archive")
 	}
-	if err := os.WriteFile(archive, append(data, 'x'), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(archive, append(data, 'x'), 0600))
 	if err := runVerify([]string{archive, "--digest", report.ArchiveDigest.String()}, &output); err == nil {
 		t.Fatal("changed bytes retained the original archive identity")
 	}
@@ -96,24 +83,14 @@ func TestPackageMatchesTheAuthorHostRelease(t *testing.T) {
 	source := t.TempDir()
 	name := filepath.Join(source, distribution.ManifestName)
 	recipe := `{"package":"authored","version":"1","artifacts":[{"path":"view.mjs"}],"units":[{"id":"view","profile":"browser-js","module":{"entry":"view.mjs"}}]}`
-	if err := os.WriteFile(name, []byte(recipe), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(source, "view.mjs"), []byte("export const units = []"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(name, []byte(recipe), 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(source, "view.mjs"), []byte("export const units = []"), 0600))
 	author, err := browserauthor.ReadArtifact(t.Context(), source)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(name, []byte("\n"+recipe+"\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, os.WriteFile(name, []byte("\n"+recipe+"\n"), 0600))
 	var output bytes.Buffer
 	archive := filepath.Join(t.TempDir(), "author.zip")
-	if err := runPackage([]string{"--source", source, "--out", archive}, &output); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, runPackage([]string{"--source", source, "--out", archive}, &output))
 	verified, err := distribution.VerifyArchive(t.Context(), archive, nil, distribution.Limits{})
 	if err != nil || verified.Release.Digest != author.Plugin().Revision() {
 		t.Fatalf("archive and installed author disagree: %v, %v, %v", verified.Release.Digest, author.Release(), err)
@@ -122,14 +99,10 @@ func TestPackageMatchesTheAuthorHostRelease(t *testing.T) {
 
 func TestArchiveInspectionSeparatesIntegrityTrustAndExecution(t *testing.T) {
 	source := t.TempDir()
-	if err := os.WriteFile(filepath.Join(source, "theme.css"), []byte("x"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(source, "theme.css"), []byte("x"), 0600))
 	manifest := distribution.Manifest{Package: "theme", Version: "1", Artifacts: []distribution.Artifact{{Path: "theme.css"}}, Units: []distribution.Unit{{ID: "theme", Profile: framehost.StaticResource, Resources: []string{"theme.css"}}}}
 	data, err := json.Marshal(manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	input := filepath.Join(source, distribution.ManifestName)
 	if err = os.WriteFile(input, data, 0600); err != nil {
 		t.Fatal(err)
@@ -149,9 +122,7 @@ func TestArchiveInspectionSeparatesIntegrityTrustAndExecution(t *testing.T) {
 	}
 	policy := filepath.Join(source, "trust.json")
 	data, err = json.Marshal(publisherPolicy{Archives: []value.Digest{result.ArchiveDigest}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err = os.WriteFile(policy, data, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -169,41 +140,27 @@ func TestArchiveInspectionSeparatesIntegrityTrustAndExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	key, signer, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	signed, err := distribution.SignArchiveDigest(result.ArchiveDigest, signer)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	signature := filepath.Join(source, "theme.sig")
-	if err := os.WriteFile(signature, signed, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(signature, signed, 0600))
 	public := filepath.Join(source, "publisher.pem")
 	writeKey := func(key ed25519.PublicKey) {
 		t.Helper()
 		encoded, err := x509.MarshalPKIXPublicKey(key)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(public, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: encoded}), 0600); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
+		testcheck.NoError(t, os.WriteFile(public, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: encoded}), 0600))
 	}
 	writeKey(key)
 	options := []string{archive, "--publisher-key", public, "--signature", signature}
 	output.Reset()
-	if err := runVerify(options, &output); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, runVerify(options, &output))
 	if err := json.Unmarshal(output.Bytes(), &result); err != nil || result.PublisherTrust != publisherSignedArchive || result.Execution != executionNotAuthorized {
 		t.Fatalf("publisher proof changed execution authority: %+v, %v", result, err)
 	}
 	another, _, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	writeKey(another)
 	if err := runVerify(options, &output); !errors.Is(err, distribution.ErrUntrusted) {
 		t.Fatalf("intact archive was accepted under another publisher: %v", err)
@@ -237,9 +194,7 @@ func TestContractFlagFailureHasOneJSONDiagnostic(t *testing.T) {
 
 func TestArchiveInspectionDoesNotClaimHostBindingsOrRuntimeSupport(t *testing.T) {
 	source := t.TempDir()
-	if err := os.WriteFile(filepath.Join(source, "plugin"), []byte("not a runnable program\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(source, "plugin"), []byte("not a runnable program\n"), 0700))
 	dependency := framehost.ContractRef{
 		Name: "example/dependency", Version: "1", Digest: value.Hash([]byte("dependency descriptor")),
 		Kind: framehost.ServiceKind, Mode: framehost.PortableMode,
@@ -258,21 +213,13 @@ func TestArchiveInspectionDoesNotClaimHostBindingsOrRuntimeSupport(t *testing.T)
 	}
 	var archive bytes.Buffer
 	release, err := distribution.Build(t.Context(), source, manifest, &archive)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	path := filepath.Join(t.TempDir(), "consumer.zip")
-	if err := os.WriteFile(path, archive.Bytes(), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(path, archive.Bytes(), 0600))
 	var output bytes.Buffer
-	if err := runInspect([]string{path}, &output); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, runInspect([]string{path}, &output))
 	var result inspection
-	if err := json.Unmarshal(output.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(output.Bytes(), &result))
 	if result.ReleaseDigest != release.Digest || result.Integrity != integrityVerified ||
 		result.HostSupport != hostSupportNotAssessed || result.HostBinding != hostBindingNotAssessed ||
 		result.Execution != executionNotAuthorized || len(result.Manifest.Units[0].Imports) != 1 {
@@ -287,9 +234,7 @@ func TestArchiveInspectionDoesNotClaimHostBindingsOrRuntimeSupport(t *testing.T)
 	} {
 		t.Run(command.name, func(t *testing.T) {
 			var text bytes.Buffer
-			if err := command.run([]string{path, "--format", "text"}, &text); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, command.run([]string{path, "--format", "text"}, &text))
 			for _, detail := range []string{
 				fmt.Sprintf("archive digest: %s", result.ArchiveDigest),
 				fmt.Sprintf("release digest: %s", result.ReleaseDigest),

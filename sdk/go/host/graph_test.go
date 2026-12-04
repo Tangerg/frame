@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -29,9 +30,7 @@ func TestDeclarationPlanRechecksOptionalAbsenceAtAdmission(t *testing.T) {
 			host := testHost(t, framehost.Config{})
 			output, _ := framehost.NewContract[string]("example.consumer", "1")
 			optional, _ := framehost.NewContract[string]("example.optional", "1")
-			if err := host.Register(output, optional); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, host.Register(output, optional))
 			var setups atomic.Int64
 			consumer := installNative(t, host, "consumer", framehost.Unit{
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: output.Ref()}}, Imports: []framehost.ImportDeclaration{{Slot: "optional", Contract: optional.Ref(), Optional: true}}},
@@ -58,9 +57,7 @@ func TestDeclarationPlanRechecksOptionalAbsenceAtAdmission(t *testing.T) {
 			case "business commit":
 				plan, err = host.PlanWith(ctx, "", nil, root)
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			optionalExport(t, host, optional, "late")
 			committed := false
 			switch boundary {
@@ -86,22 +83,16 @@ func TestDeclarationPlanRechecksOptionalAbsenceAtAdmission(t *testing.T) {
 				t.Fatalf("preparation absence escaped revalidation: %v; setups=%d; committed=%v", err, setups.Load(), committed)
 			}
 			fresh, err := host.Plan(ctx, root)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			owner, scope := ownerAndScope(t, host)
 			use, err := host.Acquire(ctx, fresh, framehost.UseConfig{Owner: owner, Scope: scope})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := framehost.BorrowExport(ctx, use, root, func(_ context.Context, value string) error {
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, framehost.BorrowExport(ctx, use, root, func(_ context.Context, value string) error {
 				if value != "late" {
 					t.Fatalf("fresh plan did not use the newly admitted provider: %q", value)
 				}
 				return nil
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 		})
 	}
 }
@@ -112,12 +103,8 @@ func TestExplicitBindingDoesNotReadUnchosenProviders(t *testing.T) {
 			ctx := testContext(t)
 			h := testHost(t, framehost.Config{})
 			contract, err := framehost.NewContract[string]("example.explicit", "1")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := h.Register(contract); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, h.Register(contract))
 			var providers []framehost.ExportRef
 			if selection == "selected" {
 				providers = append(providers, optionalExport(t, h, contract, selection))
@@ -141,23 +128,17 @@ func TestExplicitBindingDoesNotReadUnchosenProviders(t *testing.T) {
 			})
 			root := source("consumer", consumer, "main", "result", contract.Ref())
 			plan, err := h.PlanWith(ctx, "", []framehost.BindingChoice{{Unit: root.UnitRef, Slot: "input", Providers: providers}}, root)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			optionalExport(t, h, contract, "unrelated")
 			owner, scope := ownerAndScope(t, h)
 			use, err := h.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := framehost.BorrowExport(ctx, use, root, func(_ context.Context, result string) error {
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, framehost.BorrowExport(ctx, use, root, func(_ context.Context, result string) error {
 				if result != selection {
 					t.Errorf("explicit choice produced %q, want %q", result, selection)
 				}
 				return nil
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 		})
 	}
 }
@@ -169,9 +150,7 @@ func TestOptionalPreparationPremiseSurvivesSlowSetupAndActivation(t *testing.T) 
 			host := testHost(t, framehost.Config{})
 			output, _ := framehost.NewContract[string]("example.preparing", "1")
 			optional, _ := framehost.NewContract[string]("example.optional", "1")
-			if err := host.Register(output, optional); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, host.Register(output, optional))
 			entered := make(chan struct{})
 			resume := make(chan struct{})
 			released := make(chan struct{})
@@ -221,9 +200,7 @@ func TestOptionalPreparationPremiseSurvivesSlowSetupAndActivation(t *testing.T) 
 			}
 			// Another request that sees Preparing must retain the same premise.
 			pending, err := host.Plan(ctx, root)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			optionalExport(t, host, optional, "late")
 			if _, err := host.ActivatePlan(ctx, "", pending); !errors.Is(err, framehost.ErrStaleBinding) {
 				t.Fatalf("preparing instance froze absence before approval: %v", err)
@@ -244,9 +221,7 @@ func TestOptionalPreparationPremiseSurvivesSlowSetupAndActivation(t *testing.T) 
 				t.Fatal("rejected preparation did not close its original resource")
 			}
 			snapshot, err := host.Snapshot(ctx, output.Ref())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			values, err := snapshot.Candidates(output.Ref())
 			if err != nil || len(values) != 0 {
 				t.Fatalf("failed preparation leaked public exports: %+v, %v", values, err)
@@ -260,9 +235,7 @@ func TestCommittedAbsenceRestoresExactlyBeforeFirstActivation(t *testing.T) {
 	original := testHost(t, framehost.Config{})
 	output, _ := framehost.NewContract[string]("example.retained", "1")
 	optional, _ := framehost.NewContract[string]("example.optional", "1")
-	if err := original.Register(output, optional); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, original.Register(output, optional))
 	consumer := installNative(t, original, "consumer", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: output.Ref()}}, Imports: []framehost.ImportDeclaration{{Slot: "optional", Contract: optional.Ref(), Optional: true}}},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
@@ -278,20 +251,16 @@ func TestCommittedAbsenceRestoresExactlyBeforeFirstActivation(t *testing.T) {
 	})
 	root := source("consumer", consumer, "main", "value", output.Ref())
 	plan, err := original.Plan(ctx, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var retained value.JSON
-	if err := original.Admission().Admit(ctx, func(admitted context.Context) error {
+	testcheck.NoError(t, original.Admission().Admit(ctx, func(admitted context.Context) error {
 		binding, err := original.ValidatePlanUnder(admitted, plan)
 		if err != nil {
 			return err
 		}
 		retained, err = binding.Canonical()
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if len(original.Observations()) != 0 {
 		t.Fatal("committing a binding started execution")
 	}
@@ -304,9 +273,7 @@ func TestCommittedAbsenceRestoresExactlyBeforeFirstActivation(t *testing.T) {
 		}
 		return framehost.ParseBinding(retained.Bytes())
 	}})
-	if err := restored.Register(output, optional); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, restored.Register(output, optional))
 	if _, err := restored.Install(ctx, framehost.InstallationConfig{ID: "consumer", Plugin: consumer, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -317,42 +284,28 @@ func TestCommittedAbsenceRestoresExactlyBeforeFirstActivation(t *testing.T) {
 		t.Fatalf("missing owner record was acquired: %v", err)
 	}
 	use, err := restored.AcquireRecord(ctx, "", "original", framehost.UseConfig{Owner: owner, Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := framehost.BorrowExport(ctx, use, root, func(_ context.Context, value string) error {
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, framehost.BorrowExport(ctx, use, root, func(_ context.Context, value string) error {
 		if value != "absent" {
 			t.Fatalf("recovery rediscovered optional providers: %q", value)
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if _, err := use.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := restored.Retire(ctx, "consumer"); err != nil {
-		t.Fatal(err)
-	}
-	if err := restored.WaitRetired(ctx, "consumer"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, restored.Retire(ctx, "consumer"))
+	testcheck.NoError(t, restored.WaitRetired(ctx, "consumer"))
 	fresh, err := restored.Plan(ctx, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	rebuilt, err := restored.Acquire(ctx, fresh, framehost.UseConfig{Owner: owner, Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := framehost.BorrowExport(ctx, rebuilt, root, func(_ context.Context, value string) error {
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, framehost.BorrowExport(ctx, rebuilt, root, func(_ context.Context, value string) error {
 		if value != "late" {
 			t.Fatalf("explicit rebuild did not adopt the new optional binding: %q", value)
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 }
 
 func TestFixedDeclarationBindingsDoNotReadOtherProviders(t *testing.T) {
@@ -366,9 +319,7 @@ func TestFixedDeclarationBindingsDoNotReadOtherProviders(t *testing.T) {
 			host := testHost(t, framehost.Config{})
 			output, _ := framehost.NewContract[string]("example.fixed", "1")
 			optional, _ := framehost.NewContract[string]("example.optional", "1")
-			if err := host.Register(output, optional); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, host.Register(output, optional))
 			providers := []framehost.ExportRef{}
 			if present {
 				providers = append(providers, optionalExport(t, host, optional, "selected"))
@@ -388,9 +339,7 @@ func TestFixedDeclarationBindingsDoNotReadOtherProviders(t *testing.T) {
 			})
 			root := source("consumer", consumer, "main", "value", output.Ref())
 			plan, err := host.Plan(ctx, root)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			optionalExport(t, host, optional, "unselected")
 			if _, err := host.ActivatePlan(ctx, "", plan); err != nil {
 				t.Fatalf("unread candidate invalidated a fixed declaration: %v", err)
@@ -404,9 +353,7 @@ func TestFreshPlanCannotCommitAfterAnotherSetupOwnsItsUnit(t *testing.T) {
 	host := testHost(t, framehost.Config{})
 	output, _ := framehost.NewContract[string]("example.setup-owner", "1")
 	dependency, _ := framehost.NewContract[string]("example.dependency", "1")
-	if err := host.Register(output, dependency); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(output, dependency))
 	first := optionalExport(t, host, dependency, "first")
 	second := optionalExport(t, host, dependency, "second")
 	consumer := installNative(t, host, "consumer", framehost.Unit{
@@ -421,22 +368,14 @@ func TestFreshPlanCannotCommitAfterAnotherSetupOwnsItsUnit(t *testing.T) {
 	})
 	root := source("consumer", consumer, "main", "value", output.Ref())
 	firstPlan, err := host.PlanWith(ctx, "", []framehost.BindingChoice{{Unit: root.UnitRef, Slot: "dependency", Providers: []framehost.ExportRef{first}}}, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	secondChoice := []framehost.BindingChoice{{Unit: root.UnitRef, Slot: "dependency", Providers: []framehost.ExportRef{second}}}
 	secondPlan, err := host.PlanWith(ctx, "", secondChoice, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	prepared, err := host.ActivatePlan(ctx, "", secondPlan)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	accepted, err := prepared.Snapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := host.PlanWith(ctx, "", secondChoice, root); err != nil {
 		t.Fatalf("plan did not accept the original setup choice: %v", err)
 	}
@@ -474,9 +413,7 @@ func TestRestoredUseReauthorizesTheOriginalRecordAfterPreparation(t *testing.T) 
 			}})
 			entered, resume := make(chan struct{}), make(chan struct{})
 			contract, _ := framehost.NewContract[string]("records.text", "1")
-			if err := h.Register(contract); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, h.Register(contract))
 			plugin := installNative(t, h, "provider", framehost.Unit{
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
 				Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
@@ -486,13 +423,9 @@ func TestRestoredUseReauthorizesTheOriginalRecordAfterPreparation(t *testing.T) 
 				},
 			})
 			plan, err := h.Plan(ctx, source("provider", plugin, "main", "value", contract.Ref()))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			original, err = plan.Snapshot()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			owner, scope := ownerAndScope(t, h)
 			result := make(chan error, 1)
 			go func() {
@@ -518,9 +451,7 @@ func TestRestoredUseReauthorizesTheOriginalRecordAfterPreparation(t *testing.T) 
 				return nil
 			})
 			close(resume)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			err = <-result
 			var want error
 			switch change {
@@ -541,9 +472,7 @@ func TestConsumerChoiceCannotOverrideFixedProviders(t *testing.T) {
 	host := testHost(t, framehost.Config{})
 	output, _ := framehost.NewContract[string]("example.fixed.output", "1")
 	input, _ := framehost.NewContract[string]("example.fixed.input", "1")
-	if err := host.Register(output, input); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(output, input))
 	fixed := optionalExport(t, host, input, "fixed")
 	other := optionalExport(t, host, input, "other")
 	consumer := installNative(t, host, "consumer", framehost.Unit{
@@ -578,9 +507,7 @@ func TestPlanRejectsChoicesOutsideItsDependencyGraph(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	input, _ := framehost.NewContract[string]("example.choice.input", "1")
-	if err := host.Register(input); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(input))
 	setup := func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 		t.Fatal("planning executed plugin code")
 		return nil, nil
@@ -608,14 +535,10 @@ func TestDeclaredExportsListOnlyEnabledInstallations(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	contract, _ := framehost.NewContract[string]("example.declared", "1")
-	if err := host.Register(contract); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(contract))
 	enabled := optionalExport(t, host, contract, "enabled")
 	disabled := optionalExport(t, host, contract, "disabled")
-	if err := host.Disable(ctx, "disabled"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Disable(ctx, "disabled"))
 	if declared := host.DeclaredExports(contract.Ref()); len(declared) != 1 || declared[0] != enabled || declared[0] == disabled {
 		t.Fatalf("declared exports: %+v", declared)
 	}
@@ -625,25 +548,17 @@ func TestPreparedPlanRechecksOpenSelectionAtUseHandoff(t *testing.T) {
 	ctx := testContext(t)
 	h := testHost(t, framehost.Config{})
 	input, err := framehost.NewContract[string]("example.late-input", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := h.Register(input); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, h.Register(input))
 	plugin := installNative(t, h, "consumer", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "index", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "maybe", Contract: input.Ref(), Optional: true}}},
 		Setup:       func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil },
 	})
 	root := framehost.UnitRef{InstallationID: "consumer", Release: plugin.Revision(), UnitID: "index"}
 	declared, err := h.PlanUnit(ctx, "", root, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	prepared, err := h.ActivatePlan(ctx, "", declared)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	optionalExport(t, h, input, "late")
 	owner, scope := ownerAndScope(t, h)
 	if use, err := h.Acquire(ctx, prepared, framehost.UseConfig{Owner: owner, Scope: scope}); use.Valid() || !errors.Is(err, framehost.ErrStaleBinding) {
@@ -658,9 +573,7 @@ func TestHandoffKeepsCandidateReadsWhileAnotherRootPrepares(t *testing.T) {
 			h := testHost(t, framehost.Config{})
 			output, _ := framehost.NewContract[string]("example.output", "1")
 			optional, _ := framehost.NewContract[string]("example.optional", "1")
-			if err := h.Register(output, optional); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, h.Register(output, optional))
 			entered, resume := make(chan struct{}), make(chan struct{})
 			plugin := installNative(t, h, "roots", framehost.Unit{
 				Declaration: framehost.UnitDeclaration{ID: "fast", Profile: framehost.NativeGo,
@@ -684,9 +597,7 @@ func TestHandoffKeepsCandidateReadsWhileAnotherRootPrepares(t *testing.T) {
 			})
 			fast := source("roots", plugin, "fast", "value", output.Ref())
 			plan, err := h.Plan(ctx, fast, source("roots", plugin, "slow", "value", output.Ref()))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			owner, scope := ownerAndScope(t, h)
 			finished := make(chan error, 1)
 			go func() {

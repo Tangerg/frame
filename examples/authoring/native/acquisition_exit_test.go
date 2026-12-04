@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/examples/document"
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -25,9 +26,7 @@ func TestInterruptedAcquisitionClosesItsUndeliveredUse(t *testing.T) {
 			},
 		}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := workbench.Host().Install(ctx, framehost.InstallationConfig{ID: "interrupted", Plugin: plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -36,9 +35,7 @@ func TestInterruptedAcquisitionClosesItsUndeliveredUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	prepared, err := workbench.Prepare(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner := authorOwner(t)
 	exited := make(chan any, 1)
 	go func() {

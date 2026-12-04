@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -12,19 +13,13 @@ import (
 
 func TestKnownCapabilityIsAdmittedBeforeBindingOrRegistration(t *testing.T) {
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	capability, err := frame.NewCapability("test.admitted", method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	invalid := capability.Descriptor()
 	invalid.Methods[0].Kind = frame.MethodKind("invented")
 	malformed, err := json.Marshal(invalid)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, sample := range []struct {
 		name       string
 		reference  string
@@ -44,48 +39,32 @@ func TestKnownCapabilityIsAdmittedBeforeBindingOrRegistration(t *testing.T) {
 
 func TestRegistryRetainsOriginalCapabilityAcrossRegistrationAndHandleReplacement(t *testing.T) {
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query, Description: "Publisher documentation."})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	original, err := frame.NewCapability("test.retained", method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	replacement, err := frame.NewCapability("test.replacement", method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	identity := original.Identity()
 	for _, construction := range []string{"model", "descriptor"} {
 		t.Run(construction, func(t *testing.T) {
 			model := new(*original)
 			contract, err := framehost.NewPortableContract[frame.Service]("1", model)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if construction == "descriptor" {
 				descriptor := contract.Descriptor()
 				contract, err = framehost.BindContract[frame.Service](contract.Ref(), descriptor)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				descriptor[0] = '!'
 			}
 			*model = *replacement
 			point, err := framehost.NewPortablePoint[struct{}]("test.retained.members", "1", []byte(`true`), contract)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			for _, descriptorFirst := range []bool{false, true} {
 				host := testHost(t, framehost.Config{})
 				if descriptorFirst {
-					if err := host.Register(publishedDeclaration(t, contract)); err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, host.Register(publishedDeclaration(t, contract)))
 				}
-				if err := host.Register(contract, point); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, host.Register(contract, point))
 				for _, ref := range []framehost.ContractRef{contract.Ref(), point.Ref()} {
 					view, err := host.Capability(ref)
 					if err != nil || view.Identity() != identity {
@@ -115,13 +94,9 @@ func TestRegistryRetainsOriginalCapabilityAcrossRegistrationAndHandleReplacement
 func TestForeignDescriptorCannotAcquireFrameCapabilitySemantics(t *testing.T) {
 	descriptor := []byte(`{"protocol":"example","methods":["read"]}`)
 	contract, err := framehost.NewDescriptorContract[string]("example.foreign", "1", descriptor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	host := testHost(t, framehost.Config{})
-	if err := host.Register(contract); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(contract))
 	if _, err := host.Capability(contract.Ref()); !errors.Is(err, frame.ErrContractMismatch) {
 		t.Fatalf("foreign descriptor acquired Frame semantics: %v", err)
 	}
@@ -129,9 +104,7 @@ func TestForeignDescriptorCannotAcquireFrameCapabilitySemantics(t *testing.T) {
 
 func TestPublishedNativeIdentityComesFromItsDeclaration(t *testing.T) {
 	point, err := framehost.NewPoint[string, int]("example.native-member", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, change := range []struct {
 		name  string
 		alter func(*framehost.ContractRef)

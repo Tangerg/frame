@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/managed"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -41,26 +42,16 @@ func policyServer() *sdk.Server {
 
 func TestTextResourceUsesExactApprovedTargetOnManagedStdio(t *testing.T) {
 	read, err := frame.NewMethod[struct{}, string](frame.MethodConfig{Name: "policy", Kind: frame.Query, Target: approvedResource})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	drift, err := frame.NewMethod[struct{}, string](frame.MethodConfig{Name: "drift", Kind: frame.Query, Target: mismatchedResource})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	capability, err := frame.NewCapability("workspace.policy", read.Descriptor(), drift.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	checkExecution(t, TextResources(), capability, func(t *testing.T, dir string) managed.Program {
 		executable, err := os.Executable()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		program, err := os.ReadFile(executable)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		return managed.Program{Command: executable, ExecutableDigest: value.Hash(program), Directory: dir,
 			Args: []string{"-test.run=^TestTextResourcePeer$"}, Env: append(os.Environ(), resourceFixture+"=1")}
 	}, nil, func(ctx context.Context, svc frame.Service, _ string) {

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -106,9 +107,7 @@ func TestInterruptedUseApprovalKeepsOriginalSettlement(t *testing.T) {
 					},
 				}
 				host, err := framehost.New(t.Context(), framehost.Config{Authority: protectionAuthority(protection)})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				var cleanups atomic.Int64
 				plugin := installNative(t, host, "provider", framehost.Unit{
 					Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},

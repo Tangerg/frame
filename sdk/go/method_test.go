@@ -5,6 +5,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
@@ -12,9 +13,7 @@ import (
 func TestMethodOwnsStructuralAdmissionAndImmutableIdentity(t *testing.T) {
 	descriptor := testMethod("acme/read", frame.Query)
 	method, err := frame.AdmitMethod(descriptor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	original := method.Identity()
 	descriptor.Input[0] = 'x'
 	descriptor.Output[0] = 'x'
@@ -26,9 +25,7 @@ func TestMethodOwnsStructuralAdmissionAndImmutableIdentity(t *testing.T) {
 	}
 	for _, raw := range []string{`{}`, `{"revision":null}`, `{"revision":"one"}`, `{"revision":1,"extra":true}`} {
 		input, err := framevalue.ParseJSON([]byte(raw))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if err := method.ValidateInput(input); err == nil {
 			t.Fatalf("invalid input admitted: %s", raw)
 		}
@@ -37,18 +34,12 @@ func TestMethodOwnsStructuralAdmissionAndImmutableIdentity(t *testing.T) {
 		t.Fatal("unadmitted input accepted")
 	}
 	input, err := framevalue.ParseJSON([]byte(`{"revision":9007199254740993}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := method.ValidateInput(input); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, method.ValidateInput(input))
 	if string(input.Bytes()) != `{"revision":9007199254740993}` {
 		t.Fatal("structural admission changed received number")
 	}
-	if err := method.ValidateOutput([]byte(`"value"`)); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, method.ValidateOutput([]byte(`"value"`)))
 	for _, raw := range []string{`null`, `7`, `{}`, `"unfinished`} {
 		if err := method.ValidateOutput([]byte(raw)); err == nil {
 			t.Fatalf("invalid output admitted: %s", raw)
@@ -106,12 +97,8 @@ func TestBooleanOutputContractRejectsIntegerEvidence(t *testing.T) {
 	descriptor := testMethod("acme/read", frame.Query)
 	descriptor.Output = []byte(`{"type":"boolean"}`)
 	method, err := frame.AdmitMethod(descriptor)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := method.ValidateOutput([]byte(`true`)); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, method.ValidateOutput([]byte(`true`)))
 	for _, value := range []string{`1`, `18446744073709551615`, `-9223372036854775808`} {
 		if err := method.ValidateOutput([]byte(value)); err == nil {
 			t.Fatalf("boolean contract admitted integer %s", value)

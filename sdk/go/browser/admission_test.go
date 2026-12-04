@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -54,15 +55,11 @@ func TestPollKeepsUnadmittedExitWithHost(t *testing.T) {
 	if _, err := e.store.ExitProof(e.ctx, plan.Execution.ID, proof.CloseID); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("refused proof changed durable evidence: %v", err)
 	}
-	if err := e.bridge.SealRealm(e.ctx, e.credentials.Token); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
 	if err := <-done; err == nil {
 		t.Fatal("sealed preparation succeeded")
 	}
-	if err := e.host.WaitInstanceRetired(e.ctx, plan.Execution.ID); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, plan.Execution.ID))
 	admission, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan)
 	if err != nil || admission.Decision != browser.PlanNotAdmitted || admission.Realm != plan.Realm || admission.Execution != plan.Execution {
 		t.Fatalf("original non-admission was not recoverable: %+v %v", admission, err)
@@ -80,9 +77,7 @@ func TestAdmissionRetainsOriginalBrowserExitAcrossLostReply(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 	plan, done := pendingBrowserPlan(e, "pending")
 	e.admit(plan)
-	if err := e.bridge.SealRealm(e.ctx, e.credentials.Token); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
 	if err := <-done; err == nil {
 		t.Fatal("sealed preparation succeeded")
 	}
@@ -123,9 +118,7 @@ func TestReconnectBeforeFirstAdmissionPreservesTheRealm(t *testing.T) {
 	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, useProof(live, grant)); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.bridge.SealRealm(e.ctx, e.credentials.Token); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
 	if err := <-done; err == nil {
 		t.Fatal("sealed preparation succeeded")
 	}
@@ -162,9 +155,7 @@ func TestUncommittedNonAdmissionKeepsPendingOwner(t *testing.T) {
 	e := openBridge(t, path, true)
 	plan, done := pendingBrowserPlan(e, "pending")
 	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer db.Close()
 	if _, err := db.Exec("CREATE TRIGGER refuse_admission_exit BEFORE UPDATE OF proof ON frame_attempts BEGIN SELECT RAISE(ABORT,'injected'); END"); err != nil {
 		t.Fatal(err)
@@ -189,9 +180,7 @@ func TestUncommittedNonAdmissionKeepsPendingOwner(t *testing.T) {
 	if err := <-done; err == nil {
 		t.Fatal("sealed preparation succeeded")
 	}
-	if err := e.host.WaitInstanceRetired(e.ctx, plan.Execution.ID); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, plan.Execution.ID))
 }
 
 func TestAdmissionAndRealmSealHaveOneExitOwner(t *testing.T) {
@@ -207,16 +196,10 @@ func TestAdmissionAndRealmSealHaveOneExitOwner(t *testing.T) {
 			}()
 			close(start)
 			admission, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := <-sealed; err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, <-sealed)
 			record, err := e.store.Attempt(e.ctx, plan.Execution.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if record.ExitProven() {
 				if admission.Decision != browser.PlanNotAdmitted || record.Proof.Kind != "not-admitted" {
 					t.Fatalf("Host and browser both acquired exit ownership: %+v %+v", admission, record)
@@ -233,9 +216,7 @@ func TestAdmissionAndRealmSealHaveOneExitOwner(t *testing.T) {
 			if err := <-done; err == nil {
 				t.Fatal("sealed preparation succeeded")
 			}
-			if err := e.host.WaitInstanceRetired(e.ctx, plan.Execution.ID); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, plan.Execution.ID))
 		})
 	}
 }
@@ -251,13 +232,9 @@ func TestPendingAdmissionRecoveryHelper(t *testing.T) {
 	case "admitted":
 		e.admit(plan)
 	case "notAdmitted":
-		if err := e.bridge.SealRealm(e.ctx, e.credentials.Token); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
 	}
-	if err := json.NewEncoder(os.Stdout).Encode(recoveryFixture{Credentials: e.credentials, Plan: plan}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.NewEncoder(os.Stdout).Encode(recoveryFixture{Credentials: e.credentials, Plan: plan}))
 	os.Exit(0)
 }
 
@@ -272,14 +249,10 @@ func TestReconstructedHostResolvesOriginalPendingAdmission(t *testing.T) {
 				t.Fatalf("helper: %v %s", err, output)
 			}
 			var fixture recoveryFixture
-			if err := json.Unmarshal(output, &fixture); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, json.Unmarshal(output, &fixture))
 			e := openBridge(t, path, true)
 			credentials, err := e.bridge.ResumeRealm(e.ctx, fixture.Credentials.Realm, fixture.Credentials.ResumeToken)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			admission, err := e.bridge.AdmitPlan(e.ctx, credentials.Token, fixture.Plan)
 			want := browser.PlanCleanupRequired
 			if state == "notAdmitted" {

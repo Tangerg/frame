@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -20,9 +21,7 @@ func TestBoundedArchiveDirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, writer.Close())
 	limits := DefaultLimits()
 	limits.MaxEntries = 2
 	if _, err := limits.openArchive(data.Bytes()); !errors.Is(err, frame.ErrCapacity) {
@@ -60,12 +59,8 @@ func TestBuildRejectsReservedNamespaceBeforePublication(t *testing.T) {
 	for _, name := range []string{"MANIFEST.JSON", "Manifest.Json", "manifest.json/entry"} {
 		dir := t.TempDir()
 		path := filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("artifact"), 0600); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0700))
+		testcheck.NoError(t, os.WriteFile(path, []byte("artifact"), 0600))
 		manifest := Manifest{Package: "demo", Version: "1", Artifacts: []Artifact{{Path: name}}}
 		var out bytes.Buffer
 		if _, err := Build(t.Context(), dir, manifest, &out); !errors.Is(err, frame.ErrInvalid) || out.Len() != 0 {
@@ -79,9 +74,7 @@ func TestReimportFinishesInterruptedSeal(t *testing.T) {
 	store := storeFixture(t, nil)
 	release := installArchive(t, store, archive)
 	tree := filepath.Join(store.directory, release.Digest.String())
-	if err := os.Chmod(tree, 0700); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Chmod(tree, 0700))
 	restored := installArchive(t, store, archive)
 	if restored.Digest != release.Digest {
 		t.Fatal("release changed on reimport")

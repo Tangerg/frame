@@ -1,6 +1,7 @@
 package browser_test
 
 import (
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/browser"
 
 	"database/sql"
@@ -17,9 +18,7 @@ func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
 		t.Fatalf("ready execution was already fenced: %+v %v", before, err)
 	}
 	fault, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if _, err := fault.Exec(`DROP TRIGGER IF EXISTS refuse_release`); err != nil {
 			t.Error(err)

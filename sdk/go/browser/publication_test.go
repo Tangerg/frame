@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -24,18 +25,14 @@ func TestReadyValidationFailureRetainsItsCauseAndOriginalReport(t *testing.T) {
 	}
 	e.host.Admission().RequireRecovery(errors.New("interrupted storage acknowledgement"))
 	result, err = e.bridge.Ready(e.ctx, e.credentials.Token, report)
-	if recoverErr := e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }); recoverErr != nil {
-		t.Fatal(recoverErr)
-	}
+	testcheck.NoError(t, e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }))
 	if !errors.Is(err, framehost.ErrRecoveryRequired) || result.Decision == browser.Rejected {
 		t.Fatalf("temporary recovery failure became a terminal Ready decision: %+v %v", result, err)
 	}
 	if result, err = e.bridge.Ready(e.ctx, e.credentials.Token, report); err != nil || result.Decision != browser.Accepted {
 		t.Fatalf("original Ready report did not recover: %+v %v", result, err)
 	}
-	if err := <-activated; err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, <-activated)
 }
 
 func TestPublicationRefusalRemainsObservableAfterAdmissionRecovers(t *testing.T) {
@@ -53,9 +50,7 @@ func TestPublicationRefusalRemainsObservableAfterAdmissionRecovers(t *testing.T)
 	if err != nil || first.Decision != browser.Rejected {
 		t.Fatalf("known non-publication became uncertain: %+v %v", first, err)
 	}
-	if err := e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }))
 	withdrawn, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, browser.Withdrawal{Authority: plan.Authority, OperationID: request.OperationID})
 	if err != nil || withdrawn.Decision != browser.Rejected || withdrawn.Problem != first.Problem {
 		t.Fatalf("withdrawal lost the original publication refusal: %+v, %v", withdrawn, err)
@@ -96,9 +91,7 @@ func TestWithdrawalRetriesTheOriginalPublicationAfterCancellation(t *testing.T) 
 		t.Fatalf("publish: %+v %v", published, err)
 	}
 	foreign, err := e.bridge.OpenRealm(e.ctx, "foreign", "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := e.bridge.Withdraw(e.ctx, foreign.Token, withdrawal); !errors.Is(err, framehost.ErrFenced) {
 		t.Fatalf("another realm withdrew the publication: %v", err)
 	}

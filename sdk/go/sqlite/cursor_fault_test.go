@@ -11,6 +11,8 @@ import (
 	"time"
 
 	modernc "modernc.org/sqlite"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 type cursorFaultRows struct {
@@ -37,12 +39,8 @@ func cursorFaultDatabase(t *testing.T, fault transactionFault) Database {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "cursors.db")
 	seed, err := OpenSchema(t.Context(), path, []string{`CREATE TABLE facts (value TEXT NOT NULL)`})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := seed.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, seed.Close())
 	database := Database{databaseOwner: &databaseOwner{db: sql.OpenDB(&faultConnector{driver: &modernc.Driver{}, dsn: storeDataSource(path), fault: fault})}}
 	database.db.SetMaxOpenConns(1)
 	database.db.SetMaxIdleConns(1)

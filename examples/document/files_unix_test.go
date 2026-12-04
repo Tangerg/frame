@@ -8,24 +8,17 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/examples/document"
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func TestReferenceAndConversionShareTheAdmittedFileRoot(t *testing.T) {
 	app, config, ctx := application(t)
 	original, _, err := app.Queue(ctx, "original", "hello.md")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	directory := config.DocumentsDirectory
-	if err := os.Rename(directory, directory+"-original"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(directory, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(directory, "hello.md"), []byte("# Replacement\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Rename(directory, directory+"-original"))
+	testcheck.NoError(t, os.Mkdir(directory, 0700))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "hello.md"), []byte("# Replacement\n"), 0600))
 	queued, _, err := app.Queue(ctx, "after-move", "hello.md")
 	if err != nil || queued.Definition.Source != original.Definition.Source {
 		t.Fatalf("reference escaped the original directory: %+v, %v", queued.Definition.Source, err)

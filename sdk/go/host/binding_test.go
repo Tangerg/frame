@@ -7,6 +7,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -62,9 +63,7 @@ func TestDefinitionValidatesExplicitProviders(t *testing.T) {
 
 func TestFixedImportSurvivesDeclarationRoundTripOnlyOnItsSlot(t *testing.T) {
 	contract, err := framehost.NewContract[string]("example.file", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	provider := framehost.ExportRef{InstallationID: "provider", Release: value.Hash([]byte("release")), UnitID: "main", Export: "read", Contract: contract.Ref()}
 	unit := framehost.UnitDeclaration{ID: "worker", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{
 		{Slot: "auto", Contract: contract.Ref(), Optional: true},
@@ -74,23 +73,15 @@ func TestFixedImportSurvivesDeclarationRoundTripOnlyOnItsSlot(t *testing.T) {
 	copy := unit.Clone()
 	copy.Imports[2].Fixed[0].Export = "other"
 	wire, err := json.Marshal(unit)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var decoded framehost.UnitDeclaration
-	if err := value.DecodeValue(wire, &decoded, "unit"); err != nil {
-		t.Fatal(err)
-	}
-	if err := decoded.Validate(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, value.DecodeValue(wire, &decoded, "unit"))
+	testcheck.NoError(t, decoded.Validate())
 	if decoded.Imports[0].Fixed != nil || decoded.Imports[1].Fixed == nil || len(decoded.Imports[1].Fixed) != 0 || len(decoded.Imports[2].Fixed) != 1 || decoded.Imports[2].Fixed[0] != provider {
 		t.Fatalf("unit lost its original import wiring: %s", wire)
 	}
 	pinned, err := json.Marshal(decoded.Imports[1])
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var portable framehost.ImportRequirement
 	if err := value.DecodeValue(pinned, &portable, "package import"); err == nil {
 		t.Fatalf("package import accepted Host wiring: %s", pinned)
@@ -98,9 +89,7 @@ func TestFixedImportSurvivesDeclarationRoundTripOnlyOnItsSlot(t *testing.T) {
 	ref := framehost.UnitRef{InstallationID: "consumer", Release: provider.Release, UnitID: unit.ID}
 	record := framehost.BindingSnapshot{UnitRoots: []framehost.UnitRef{ref}, Units: []framehost.UnitBinding{{Source: ref, Configuration: value.Hash([]byte("{}")), Imports: []framehost.ImportBinding{{ImportRequirement: decoded.Imports[1].ImportRequirement, Providers: []framehost.ExportRef{}}}}}}
 	retained, err := record.Canonical()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if bytes.Contains(retained.Bytes(), []byte(`"fixed"`)) {
 		t.Fatalf("retained setup leaked declaration wiring: %s", retained.String())
 	}

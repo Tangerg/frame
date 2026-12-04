@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -23,17 +24,11 @@ func (c admissionObservedContext) Err() error {
 
 func TestCancellationWhileWaitingForAdmissionDoesNotDispatch(t *testing.T) {
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "write", Kind: frame.Command})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	contract, err := frame.NewCapability("test.writer", method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	input, err := value.EncodeJSON("effect")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	base, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	observed := make(chan struct{})

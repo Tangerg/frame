@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -23,9 +24,7 @@ func TestStartDoesNotReserveUseResources(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			ctx := testContext(t)
 			lifetime, err := frame.NewLifetimeWithLimits(t.Context(), frame.LifetimeLimits{MaxResources: scenario.maxResources})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			host := testHost(t, framehost.Config{Lifetime: lifetime, Limits: framehost.Limits{MaxUses: 1}})
 			owner, grant := ownerAndScope(t, host)
 			if scenario.occupiedUse {
@@ -52,9 +51,7 @@ func TestStartDoesNotReserveUseResources(t *testing.T) {
 				t.Fatalf("start claim required an unrelated Use reservation: %v", err)
 			}
 			second, err := host.StartUnit(ctx, grant, root)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if first.ID() != second.ID() {
 				t.Fatal("independent claims did not share the original instance")
 			}
@@ -72,9 +69,7 @@ func TestStartRefusesGrantFencedDuringPreparation(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	grant, err := host.Admission().OpenScope(ctx, "worker")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var cleanups atomic.Int32
 	plugin := installNative(t, host, "worker", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
@@ -92,9 +87,7 @@ func TestStartRefusesGrantFencedDuringPreparation(t *testing.T) {
 	if running, err := host.StartUnit(ctx, grant, root); running.Valid() || err == nil {
 		t.Fatalf("preparation replaced the original fenced grant: running=%v error=%v", running, err)
 	}
-	if err := host.WaitRetired(ctx, "worker"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.WaitRetired(ctx, "worker"))
 	if cleanups.Load() != 1 {
 		t.Fatalf("refused start did not retire its original preparation once: %d", cleanups.Load())
 	}
@@ -119,13 +112,9 @@ func TestRunningStopJoinsOriginalRetirementAfterCanceledWait(t *testing.T) {
 		},
 	})
 	grant, err := host.Admission().OpenScope(t.Context(), "worker-scope")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	running, err := host.StartUnit(t.Context(), grant, framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := running.Stop(canceled); !errors.Is(err, context.Canceled) {
@@ -145,9 +134,7 @@ func TestRunningStopJoinsOriginalRetirementAfterCanceledWait(t *testing.T) {
 	}
 	unblock()
 	for range cap(finished) {
-		if err := <-finished; err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, <-finished)
 	}
 	if err := running.Stop(canceled); err != nil || cleanups.Load() != 1 {
 		t.Fatalf("completed retirement changed: cleanups=%d error=%v", cleanups.Load(), err)

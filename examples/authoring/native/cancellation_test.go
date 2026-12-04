@@ -8,19 +8,16 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/examples/document"
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func TestAuthoredSourceAndValidationPreserveCancellation(t *testing.T) {
 	configuration, _, reference := authorFiles(t)
 	root, err := os.OpenRoot(configuration.SourceDirectory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer root.Close()
 	reader, err := document.NewFileReader(root, maxSourceBytes)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	cause := errors.New("caller stopped the document task")
 	for _, deadline := range []bool{false, true} {
 		ctx, cancel := context.WithCancelCause(t.Context())

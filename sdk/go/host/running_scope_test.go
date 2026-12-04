@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -31,17 +32,11 @@ func TestScopedRetirementKeepsOriginalCancellationCause(t *testing.T) {
 		},
 	})
 	grant, err := host.Admission().OpenScope(ctx, "original-start")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	running, err := host.StartUnit(ctx, grant, framehost.UnitRef{InstallationID: "original-cause", Release: plugin.Revision(), UnitID: "main"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	host.Admission().FenceScope(grant.ID())
-	if err := host.WaitInstanceRetired(ctx, running.ID()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.WaitInstanceRetired(ctx, running.ID()))
 	select {
 	case cause := <-notified:
 		if !errors.Is(cause, framehost.ErrFenced) {
@@ -74,9 +69,7 @@ func TestScopedStartDoesNotAdoptInstallationScopedInstance(t *testing.T) {
 	}
 	original := <-prepared
 	grant, err := host.Admission().OpenScope(ctx, "scoped-worker")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if running, err := host.StartUnit(ctx, grant, root); running.Valid() || !errors.Is(err, framehost.ErrFenced) {
 		t.Fatalf("installation-scoped runtime was adopted by another grant: %+v, %v", running, err)
 	}
@@ -87,20 +80,12 @@ func TestScopedStartDoesNotAdoptInstallationScopedInstance(t *testing.T) {
 	if _, err := host.ActivateUnit(ctx, "", root); err != nil || len(prepared) != 0 {
 		t.Fatalf("refused scoped start replaced the shared instance: %v", err)
 	}
-	if err := host.Retire(ctx, "worker"); err != nil {
-		t.Fatal(err)
-	}
-	if err := host.WaitRetired(ctx, "worker"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Retire(ctx, "worker"))
+	testcheck.NoError(t, host.WaitRetired(ctx, "worker"))
 	grant, err = host.Admission().OpenScope(ctx, "scoped-worker")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	running, err := host.StartUnit(ctx, grant, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if actual := <-prepared; actual != grant {
 		t.Fatalf("new scoped instance used another authority: got=%s, want=%s", actual.ID(), grant.ID())
 	}
@@ -117,12 +102,8 @@ func TestScopedStartKeepsInstallationScopedProviderAlive(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	service, err := framehost.NewContract[string]("shared.text", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(service); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(service))
 	var providerPrepares, providerCleanups atomic.Int32
 	provider := installNative(t, host, "provider", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "text", Contract: service.Ref()}}},
@@ -143,9 +124,7 @@ func TestScopedStartKeepsInstallationScopedProviderAlive(t *testing.T) {
 	var roots []framehost.UnitRef
 	for _, id := range []string{"consumer-one", "consumer-two"} {
 		grant, err := host.Admission().OpenScope(ctx, framehost.ScopeID(id))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		consumer := installNative(t, host, id, framehost.Unit{
 			Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "text", Contract: service.Ref(), Fixed: []framehost.ExportRef{providerRef}}}},
 			Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
@@ -164,21 +143,15 @@ func TestScopedStartKeepsInstallationScopedProviderAlive(t *testing.T) {
 		})
 		root := framehost.UnitRef{InstallationID: framehost.InstallationID(id), Release: consumer.Revision(), UnitID: "main"}
 		handle, err := host.StartUnit(ctx, grant, root)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		running = append(running, handle)
 		grants = append(grants, grant)
 		roots = append(roots, root)
 	}
 	for i, grant := range grants {
 		host.Admission().FenceScope(grant.ID())
-		if err := host.WaitInstanceRetired(ctx, running[i].ID()); err != nil {
-			t.Fatal(err)
-		}
-		if err := running[i].Stop(ctx); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, host.WaitInstanceRetired(ctx, running[i].ID()))
+		testcheck.NoError(t, running[i].Stop(ctx))
 		for j := i + 1; j < len(running); j++ {
 			additional, err := host.StartUnit(ctx, grants[j], roots[j])
 			if err != nil {
@@ -187,9 +160,7 @@ func TestScopedStartKeepsInstallationScopedProviderAlive(t *testing.T) {
 			if additional.ID() != running[j].ID() {
 				t.Fatal("revocation replaced another consumer's instance")
 			}
-			if err := additional.Stop(ctx); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, additional.Stop(ctx))
 		}
 		if _, err := host.Activate(ctx, providerRef); err != nil || providerPrepares.Load() != 1 || providerCleanups.Load() != 0 {
 			t.Fatalf("consumer revocation changed its shared provider: prepares=%d, cleanups=%d, error=%v", providerPrepares.Load(), providerCleanups.Load(), err)
@@ -223,9 +194,7 @@ func TestScopedStartRefusesInstallationScopedPreparationBeforeWaiting(t *testing
 		t.Fatal(ctx.Err())
 	}
 	grant, err := host.Admission().OpenScope(ctx, "scoped-start")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if running, err := host.StartUnit(ctx, grant, root); running.Valid() || !errors.Is(err, framehost.ErrFenced) {
 		t.Fatalf("scoped start waited for another authority's plugin preparation: %+v, %v", running, err)
 	}

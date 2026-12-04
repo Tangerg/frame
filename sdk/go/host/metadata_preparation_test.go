@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -27,17 +28,11 @@ func TestPreparedMetadataKeepsItsOriginalContractAndProjection(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			host := testHost(t, framehost.Config{})
 			first, err := framehost.NewPoint[string, string]("test.original-metadata", "1")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			second, err := framehost.NewPoint[string, string]("test.different-metadata", "1")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if scenario.kind == newProjection {
-				if err := host.Register(publishedDeclaration(t, first)); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, host.Register(publishedDeclaration(t, first)))
 			} else if err := host.Register(first, second); err != nil {
 				t.Fatal(err)
 			}
@@ -48,9 +43,7 @@ func TestPreparedMetadataKeepsItsOriginalContractAndProjection(t *testing.T) {
 					input = []byte(`42`)
 				}
 				metadata, err = host.PrepareMetadata(first.Ref(), input)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				captured := metadata.JSON().String()
 				input[0] = 'x'
 				if metadata.JSON().String() != captured {
@@ -58,9 +51,7 @@ func TestPreparedMetadataKeepsItsOriginalContractAndProjection(t *testing.T) {
 				}
 			}
 			if scenario.kind == newProjection {
-				if err := host.Register(first); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, host.Register(first))
 				if _, err := host.PrepareMetadata(first.Ref(), []byte(`42`)); err == nil {
 					t.Fatal("new Go projection accepted an invalid value")
 				}

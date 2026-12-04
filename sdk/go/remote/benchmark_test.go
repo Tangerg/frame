@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/process"
@@ -19,9 +20,7 @@ func BenchmarkRemoteReverseQuery(b *testing.B) {
 		b.Run("serial-"+strconv.Itoa(size), func(b *testing.B) {
 			benchmarkReverseQuery(b, size, func(call func() error) {
 				for b.Loop() {
-					if err := call(); err != nil {
-						b.Fatal(err)
-					}
+					testcheck.NoError(b, call())
 				}
 			})
 		})
@@ -53,13 +52,9 @@ func benchmarkReverseQuery(b *testing.B, size int, run func(func() error)) {
 	app := newApplication(b, contracts, network.address, certs.clientTLS(), prepareTimeout, frame.Handler(echo))
 	use := app.acquire(b)
 	payload, err := value.EncodeJSON(strings.Repeat("x", size))
-	if err != nil {
-		b.Fatal(err)
-	}
+	testcheck.NoError(b, err)
 	query, err := frame.NewQueryInvocation(contracts.query.Descriptor().Name, payload)
-	if err != nil {
-		b.Fatal(err)
-	}
+	testcheck.NoError(b, err)
 	b.SetBytes(int64(size))
 	b.ReportAllocs()
 	err = framehost.BorrowExport(b.Context(), use, app.export, func(ctx context.Context, service frame.Service) error {
@@ -72,7 +67,5 @@ func benchmarkReverseQuery(b *testing.B, size int, run func(func() error)) {
 		})
 		return nil
 	})
-	if err != nil {
-		b.Fatal(err)
-	}
+	testcheck.NoError(b, err)
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -13,27 +14,19 @@ func TestNativeEventRouteIsOwnedByUsesAndCallbackCanReenter(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	event, _ := framehost.NewEvent[*int]("example.progress", "1")
-	if err := host.Register(event); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(event))
 	plugin := installNative(t, host, "event", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "source", Contract: event.Ref()}, {Name: "receiver", Contract: event.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 		return []framehost.ExportValue{{Name: "source", Contract: event.Ref()}, {Name: "receiver", Contract: event.Ref()}}, nil
 	}})
 	sender := source("event", plugin, "main", "source", event.Ref())
 	receiver := source("event", plugin, "main", "receiver", event.Ref())
 	binding, err := host.Activate(ctx, sender, receiver)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner, scope := ownerAndScope(t, host)
 	use, err := host.Acquire(ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	route, err := host.NewEventRoute(ctx, use, use, sender, receiver)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	wrong, _ := framehost.NewEvent[string]("example.progress", "1")
 	if err := framehost.DeliverEvent(ctx, host, route, wrong, "different type", func(context.Context, string) error {
 		t.Fatal("unregistered payload reached native receiver")
@@ -42,19 +35,15 @@ func TestNativeEventRouteIsOwnedByUsesAndCallbackCanReenter(t *testing.T) {
 		t.Fatalf("mismatched local event type: %v", err)
 	}
 	value := 7
-	if err := framehost.DeliverEvent(ctx, host, route, event, &value, func(callbackCtx context.Context, payload *int) error {
+	testcheck.NoError(t, framehost.DeliverEvent(ctx, host, route, event, &value, func(callbackCtx context.Context, payload *int) error {
 		if payload != &value {
 			t.Fatal("native payload was serialized")
 		}
 		_, err := host.Snapshot(callbackCtx, event.Ref())
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	work, err := use.Enter(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer work.Finish()
 	use.Lifetime().BeginClose(frame.ErrClosed)
 	if err := host.ValidateEventRoute(ctx, route); !errors.Is(err, frame.ErrClosed) {
@@ -73,9 +62,7 @@ func TestWatchOverflowRequiresResnapshot(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{Limits: framehost.Limits{WatchBuffer: 1}})
 	point, _ := framehost.NewPoint[string, string]("example.watch", "1")
-	if err := host.Register(point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(point))
 	var setup framehost.Setup
 	plugin := installNative(t, host, "watch", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "initial", Contract: point.Ref()}}}, Setup: func(_ context.Context, s framehost.Setup) ([]framehost.ExportValue, error) {
 		setup = s
@@ -85,9 +72,7 @@ func TestWatchOverflowRequiresResnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	initial, watch, err := host.Watch(ctx, point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	revision, err := initial.Revision(point.Ref())
 	if err != nil || watch.Err() != nil {
 		t.Fatalf("opening watch: revision=%d, err=%v, watch=%v", revision, err, watch.Err())

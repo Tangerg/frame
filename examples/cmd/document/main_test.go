@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/examples/document"
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func TestRejectedCommandsCannotCreateApplicationState(t *testing.T) {
@@ -43,11 +44,9 @@ func TestGenerateDoesNotOpenTheApplication(t *testing.T) {
 	root := t.TempDir()
 	state, documents := filepath.Join(root, "state"), filepath.Join(root, "documents")
 	target := filepath.Join(root, "api.ts")
-	if err := run(t.Context(), []string{
+	testcheck.NoError(t, run(t.Context(), []string{
 		"-command", "generate", "-out", target, "-state", state, "-documents", documents,
-	}, io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	}, io.Discard))
 	data, err := os.ReadFile(target)
 	if err != nil || len(data) == 0 {
 		t.Fatalf("API projection was not written: %v", err)
@@ -100,12 +99,8 @@ func TestCommandsObserveTheOriginalTaskAcrossReopening(t *testing.T) {
 		}
 	})
 	documents := filepath.Join(root, "documents")
-	if err := os.Mkdir(documents, privateDirectoryMode); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(documents, "hello.md"), []byte("# Original\nHello\n"), privateFileMode); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Mkdir(documents, privateDirectoryMode))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(documents, "hello.md"), []byte("# Original\nHello\n"), privateFileMode))
 	arguments := []string{
 		"-state", filepath.Join(root, "state"), "-documents", documents,
 		"-document", "hello.md", "-task", "original-task",
@@ -123,13 +118,9 @@ func TestCommandsObserveTheOriginalTaskAcrossReopening(t *testing.T) {
 	} {
 		var output bytes.Buffer
 		args := append(append([]string(nil), arguments...), "-command", string(sample.command))
-		if err := run(t.Context(), args, &output); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, run(t.Context(), args, &output))
 		var task document.Task
-		if err := json.Unmarshal(output.Bytes(), &task); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, json.Unmarshal(output.Bytes(), &task))
 		if task.Definition.ID != "original-task" || task.State != sample.state {
 			t.Fatalf("%s changed task identity or state: %#v", sample.command, task)
 		}

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/examples/document"
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -18,25 +19,19 @@ import (
 func TestAuthoredViewCopiesKeepTheOriginalFileOwner(t *testing.T) {
 	workbench, _, output, reference, ctx := authorWorkbench(t)
 	prepared, err := workbench.Prepare(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner := authorOwner(t)
 	view, err := prepared.Acquire(ctx, owner, reference)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	copied := *view
 	*view = View{}
-	if err := copied.WithReader(ctx, func(_ context.Context, reader io.Reader) error {
+	testcheck.NoError(t, copied.WithReader(ctx, func(_ context.Context, reader io.Reader) error {
 		content, err := io.ReadAll(reader)
 		if err == nil && string(content) != copied.Report().Converted.HTML {
 			return errors.New("copied view lost its original content")
 		}
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if outcome, err := owner.Close(ctx); err != nil || !outcome.Released {
 		t.Fatalf("original owner close: %+v, %v", outcome, err)
 	}
@@ -52,14 +47,10 @@ func TestAuthoredViewCopiesKeepTheOriginalFileOwner(t *testing.T) {
 func TestAuthoredResourceCancellationJoinsTheOriginalReader(t *testing.T) {
 	workbench, _, output, reference, ctx := authorWorkbench(t)
 	prepared, err := workbench.Prepare(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner := authorOwner(t)
 	view, err := prepared.Acquire(ctx, owner, reference)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	entered, cancelled, finish := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var finishOnce sync.Once
 	releaseReader := func() { finishOnce.Do(func() { close(finish) }) }
@@ -111,9 +102,7 @@ func TestAuthoredResourceCancellationJoinsTheOriginalReader(t *testing.T) {
 func TestAuthoredMultiPointCaptureRefusesAChangedValidatorSet(t *testing.T) {
 	workbench, _, output, reference, ctx := authorWorkbench(t)
 	prepared, err := workbench.Prepare(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	point := workbench.Contracts().Validators
 	addition, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("authoring/extra-validator/1")), Units: []framehost.Unit{{
 		Declaration: framehost.UnitDeclaration{ID: "validation", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "extra", Contract: point.Ref()}}},
@@ -121,9 +110,7 @@ func TestAuthoredMultiPointCaptureRefusesAChangedValidatorSet(t *testing.T) {
 			return []framehost.ExportValue{framehost.Offer("extra", point).Value(document.ValidatorMetadata{Name: "extra", Order: 30}, document.Validator(func(context.Context, document.Converted) ([]document.Diagnostic, error) { return nil, nil }))}, nil
 		},
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := workbench.Host().Install(ctx, framehost.InstallationConfig{ID: "additional-validator", Plugin: addition, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -139,12 +126,8 @@ func TestAuthoredMultiPointCaptureRefusesAChangedValidatorSet(t *testing.T) {
 func TestAuthoredFileReaderRejectsAChangedSourceRevision(t *testing.T) {
 	workbench, config, output, reference, ctx := authorWorkbench(t)
 	prepared, err := workbench.Prepare(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(config.SourceDirectory, reference.Path), []byte("another revision"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, os.WriteFile(filepath.Join(config.SourceDirectory, reference.Path), []byte("another revision"), 0600))
 	if view, err := prepared.Acquire(ctx, authorOwner(t), reference); !errors.Is(err, document.ErrSourceChanged) || view != nil {
 		t.Fatalf("FileReader consumed a different source revision: view=%v, %v", view, err)
 	}

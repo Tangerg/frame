@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -81,31 +82,19 @@ func openChildAcceptance(t *testing.T, path string, initialize bool) *childAccep
 		}
 	})
 	f.owner, err = f.store.Owner("jobs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.admission.RegisterUseOwner(f.owner.UseOwner()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, f.admission.RegisterUseOwner(f.owner.UseOwner()))
 	if !initialize {
-		if err := f.owner.RecoverPrepared(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, f.owner.RecoverPrepared(t.Context()))
 		pending, err := f.owner.Pending(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		for _, conclusion := range pending {
-			if err := f.owner.Confirm(t.Context(), conclusion.ID); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, f.owner.Confirm(t.Context(), conclusion.ID))
 		}
-		if err := f.admission.Recover(t.Context(), func(context.Context) error {
+		testcheck.NoError(t, f.admission.Recover(t.Context(), func(context.Context) error {
 			_, err := f.owner.Held(t.Context(), "child-provider")
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 	}
 	f.host, err = framehost.New(t.Context(), framehost.Config{Authority: f.admission, ReadAcceptedBinding: func(ctx context.Context, id string, _ framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
 		var data []byte
@@ -116,9 +105,7 @@ func openChildAcceptance(t *testing.T, path string, initialize bool) *childAccep
 		}
 		return framehost.ParseBinding(data)
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -128,12 +115,8 @@ func openChildAcceptance(t *testing.T, path string, initialize bool) *childAccep
 		}
 	})
 	f.contract, err = framehost.NewContract[func() string]("jobs.run", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.host.Register(f.contract); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, f.host.Register(f.contract))
 	for _, id := range []framehost.InstallationID{"parent-provider", "child-provider"} {
 		plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(id)), Units: []framehost.Unit{{
 			Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "run", Contract: f.contract.Ref()}}},
@@ -141,9 +124,7 @@ func openChildAcceptance(t *testing.T, path string, initialize bool) *childAccep
 				return []framehost.ExportValue{framehost.Export("run", f.contract).Value(func() string { f.calls.Add(1); return string(id) })}, nil
 			},
 		}}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if _, err := f.host.Install(t.Context(), framehost.InstallationConfig{ID: id, Plugin: plugin, Enabled: true}); err != nil {
 			t.Fatal(err)
 		}
@@ -180,18 +161,14 @@ func openChildAcceptance(t *testing.T, path string, initialize bool) *childAccep
 func (f *childAcceptanceFixture) prepare(t *testing.T, request []byte) SubmissionID {
 	t.Helper()
 	id, err := f.owner.Prepare(t.Context(), request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return id
 }
 
 func (f *childAcceptanceFixture) plan(t *testing.T, root framehost.ExportRef) framehost.BindingPlan {
 	t.Helper()
 	plan, err := f.host.Plan(t.Context(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return plan
 }
 
@@ -226,15 +203,11 @@ func (f *childAcceptanceFixture) childBinding(t *testing.T) (string, framehost.B
 	t.Helper()
 	var operation string
 	var encoded []byte
-	if err := f.store.Read(t.Context(), func(tx Reader) error {
+	testcheck.NoError(t, f.store.Read(t.Context(), func(tx Reader) error {
 		return tx.QueryRowContext(t.Context(), `SELECT operation,binding FROM child_jobs WHERE id='child'`).Scan(&operation, &encoded)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	binding, err := framehost.ParseBinding(encoded)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return operation, binding
 }
 
@@ -329,13 +302,9 @@ func TestCommittedChildSurvivesParentUseClosureWithoutAutomaticDispatch(t *testi
 	caller := frame.NewLifetime(context.Background())
 	t.Cleanup(func() { _, _ = caller.Close(context.Background()) })
 	scope, err := f.admission.OpenScope(t.Context(), "parent-execution")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	parentUse, err := f.host.Acquire(t.Context(), f.plan(t, f.parent), framehost.UseConfig{Owner: caller, Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	request := []byte("child-after-parent-use")
 	id := f.prepare(t, request)
 	plan := f.plan(t, f.child)
@@ -391,18 +360,12 @@ func TestDurableChildCrashRecoveryUsesOriginalAcceptanceAndOperation(t *testing.
 			command := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestDurableChildCommitCutProcess$")
 			command.Env = append(os.Environ(), "FRAME_CHILD_CUT="+phase, "FRAME_CHILD_PATH="+path)
 			stdout, err := command.StdoutPipe()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			stdin, err := command.StdinPipe()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			var stderr bytes.Buffer
 			command.Stderr = &stderr
-			if err := command.Start(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, command.Start())
 			kill := sync.OnceFunc(func() {
 				if err := command.Process.Kill(); err != nil {
 					t.Errorf("kill original child admission owner: %v", err)
@@ -428,9 +391,7 @@ func TestDurableChildCrashRecoveryUsesOriginalAcceptanceAndOperation(t *testing.
 				t.Fatal("recovery replayed the original child submission")
 				return nil, nil
 			}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if phase != "committed-before-response" {
 				if settlement.State != framehost.NotCommitted {
 					t.Fatalf("uncommitted child became accepted: %+v", settlement)
@@ -456,21 +417,15 @@ func TestDurableChildCrashRecoveryUsesOriginalAcceptanceAndOperation(t *testing.
 			caller := frame.NewLifetime(context.Background())
 			t.Cleanup(func() { _, _ = caller.Close(context.Background()) })
 			scope, err := f.admission.OpenScope(t.Context(), "explicit-child-recovery")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			use, err := f.host.AcquireRecord(t.Context(), "", operation, framehost.UseConfig{Owner: caller, Scope: scope})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := framehost.BorrowExport(t.Context(), use, binding.Roots[0], func(_ context.Context, run func() string) error {
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, framehost.BorrowExport(t.Context(), use, binding.Roots[0], func(_ context.Context, run func() string) error {
 				if run() != "child-provider" {
 					t.Fatal("recovery invoked another provider")
 				}
 				return nil
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 			if f.calls.Load() != 1 {
 				t.Fatalf("explicit original child dispatch count=%d", f.calls.Load())
 			}
@@ -490,9 +445,7 @@ func TestDurableChildCommitCutProcess(t *testing.T) {
 	cut := childCommitCut{Phase: phase, ID: id}
 	pause := func() {
 		cut.Calls = f.calls.Load()
-		if err := json.NewEncoder(os.Stdout).Encode(cut); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, json.NewEncoder(os.Stdout).Encode(cut))
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		t.Fatal("parent did not kill the original child commit at its declared cut")
 	}

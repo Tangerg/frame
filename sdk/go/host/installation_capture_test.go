@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -16,12 +17,8 @@ func TestNativeReleaseKeepsOneOriginalDefinition(t *testing.T) {
 	store := newRestorationStore()
 	h := testHost(t, framehost.Config{Authority: installationAuthority(store)})
 	contract, err := framehost.NewContract[string]("native.definition", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := h.Register(contract); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, h.Register(contract))
 	release := value.Hash([]byte("native-definition"))
 	define := func(result string) *framehost.Plugin {
 		t.Helper()
@@ -31,17 +28,13 @@ func TestNativeReleaseKeepsOneOriginalDefinition(t *testing.T) {
 				return []framehost.ExportValue{framehost.Export("read", contract).Value(result)}, nil
 			},
 		}}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		return plugin
 	}
 	original, replacement := define("original"), define("replacement")
 	alias := *original
 	first, err := h.Install(t.Context(), framehost.InstallationConfig{ID: "first", Plugin: original, Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	second, err := h.Install(t.Context(), framehost.InstallationConfig{ID: "second", Plugin: &alias, Enabled: true})
 	if err != nil {
 		t.Fatalf("another installation could not reuse the original definition: %v", err)
@@ -80,28 +73,18 @@ func TestRetiringInstanceRetainsItsReleaseDefinition(t *testing.T) {
 				return nil, err
 			},
 		}}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		replacement, err := framehost.Define(framehost.Definition{Revision: release, Units: []framehost.Unit{{
 			Declaration: declaration,
 			Setup:       func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil },
 		}}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		record, err := h.Install(t.Context(), framehost.InstallationConfig{ID: "original", Plugin: original, Enabled: true})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		grant, err := h.Admission().OpenScope(t.Context(), "worker-owner")
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		running, err := h.StartUnit(t.Context(), grant, record.Unit(declaration.ID))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		defer func() {
 			if err := resource.ConfirmReleased(nil); err != nil {
 				t.Error(err)
@@ -110,9 +93,7 @@ func TestRetiringInstanceRetainsItsReleaseDefinition(t *testing.T) {
 				t.Error(err)
 			}
 		}()
-		if err := h.Uninstall(t.Context(), record.ID); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, h.Uninstall(t.Context(), record.ID))
 		synctest.Wait()
 		if _, err := h.Install(t.Context(), framehost.InstallationConfig{ID: "replacement", Plugin: replacement}); !errors.Is(err, frame.ErrContractMismatch) {
 			t.Errorf("another definition claimed a release still in use: %v", err)
@@ -136,25 +117,17 @@ func TestDeclaredPlanCannotActivateReplacementNativeCode(t *testing.T) {
 				return nil, nil
 			},
 		}}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		return plugin
 	}
 	var original, replacement int
 	config := framehost.InstallationConfig{ID: "worker", Plugin: define(&original), Enabled: true}
 	record, err := h.Install(t.Context(), config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	root := record.Unit(unit.ID)
 	plan, err := h.PlanUnit(t.Context(), "", root, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := h.Uninstall(t.Context(), config.ID); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, h.Uninstall(t.Context(), config.ID))
 	config.Plugin = define(&replacement)
 	if _, err := h.Install(t.Context(), config); err != nil {
 		t.Fatal(err)
@@ -193,24 +166,16 @@ func TestDeclaredPlanCannotActivateReplacementDriver(t *testing.T) {
 		plugin, err := framehost.Define(framehost.Definition{Revision: release, Units: []framehost.Unit{{
 			Declaration: framehost.UnitDeclaration{ID: unitID, Profile: profile},
 		}}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		record, err := h.Install(t.Context(), framehost.InstallationConfig{ID: "worker", Plugin: plugin, Enabled: true})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		return record
 	}
 	original := install(first.Profile())
 	root := original.Unit(unitID)
 	plan, err := h.PlanUnit(t.Context(), "", root, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := h.Uninstall(t.Context(), original.ID); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, h.Uninstall(t.Context(), original.ID))
 	install(replacement.Profile())
 	if err := h.Admission().Admit(t.Context(), func(ctx context.Context) error {
 		_, err := h.ValidatePlanUnder(ctx, plan)
@@ -235,21 +200,15 @@ func TestInstallationRetainsItsCapturedPlugin(t *testing.T) {
 			ctx := t.Context()
 			store := newRestorationStore()
 			host, err := framehost.New(ctx, framehost.Config{Authority: installationAuthority(store)})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			t.Cleanup(func() {
 				if outcome, err := host.Close(context.Background()); err != nil || !outcome.Released {
 					t.Errorf("host close: %+v, %v", outcome, err)
 				}
 			})
 			contract, err := framehost.NewContract[string]("captured.plugin", "1")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := host.Register(contract); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, host.Register(contract))
 			define := func(revision, result string) *framehost.Plugin {
 				t.Helper()
 				plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(revision)), Units: []framehost.Unit{{
@@ -258,9 +217,7 @@ func TestInstallationRetainsItsCapturedPlugin(t *testing.T) {
 						return []framehost.ExportValue{framehost.Export("result", contract).Value(result)}, nil
 					},
 				}}})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				return plugin
 			}
 			original := define("original-release", "original implementation")
@@ -283,9 +240,7 @@ func TestInstallationRetainsItsCapturedPlugin(t *testing.T) {
 				store.setRecords(expected)
 				err = host.Restore(ctx, []*framehost.Plugin{original})
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			*original = *define("replacement-release", "replacement implementation")
 			record, exists := host.Installation(expected.ID)
 			if !exists || !reflect.DeepEqual(record, expected) {
@@ -293,23 +248,17 @@ func TestInstallationRetainsItsCapturedPlugin(t *testing.T) {
 			}
 			source := framehost.ExportRef{InstallationID: record.ID, Release: record.Release, UnitID: "main", Export: "result", Contract: contract.Ref()}
 			plan, err := host.Plan(ctx, source)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			scope, err := host.Admission().OpenScope(ctx, "capture.consumer")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
 				return framehost.BorrowExport(ctx, use, source, func(_ context.Context, got string) error {
 					if got != "original implementation" {
 						t.Errorf("captured release executed %q", got)
 					}
 					return nil
 				})
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 		})
 	}
 }

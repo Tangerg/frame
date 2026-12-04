@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -20,24 +21,14 @@ func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
 	t.Cleanup(cancel)
 	admission := framehost.NewAdmission()
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "routes.db"), Admission: admission})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	host, err := framehost.New(ctx, framehost.Config{Authority: store, Limits: framehost.Limits{MaxEventRoutes: 1}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	bridge, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Source: testModules{}, MaxMessageBytes: 6500})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.RegisterDriver(bridge); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.RegisterDriver(bridge))
 	credentials, err := bridge.OpenRealm(ctx, "route-realm", "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	e := &bridgeEnvironment{t: t, ctx: ctx, store: store, host: host, bridge: bridge, credentials: credentials}
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 2*time.Second)
@@ -60,24 +51,16 @@ func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
 	acquire := func(id, operation, name, version string) (browser.UseGrant, browser.LocalExport) {
 		t.Helper()
 		event, err := framehost.NewEvent[string](name, version)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := host.Register(event); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
+		testcheck.NoError(t, host.Register(event))
 		plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(id)), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "emitter", Profile: framehost.BrowserJS, Exports: []framehost.ExportDeclaration{{Name: "ping", Contract: event.Ref()}}}}}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if _, err := host.Install(ctx, framehost.InstallationConfig{ID: framehost.InstallationID(id), Plugin: plugin, Enabled: true}); err != nil {
 			t.Fatal(err)
 		}
 		root := framehost.ExportRef{InstallationID: framehost.InstallationID(id), Release: plugin.Revision(), UnitID: "emitter", Export: "ping", Contract: event.Ref()}
 		plan, err := host.PlanWith(ctx, credentials.Realm.HostRealm(), nil, root)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		type result struct {
 			grant browser.UseGrant
 			err   error

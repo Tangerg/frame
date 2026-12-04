@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
@@ -128,18 +129,12 @@ func installTransactionFault(t *testing.T, store Store, fault transactionFault) 
 	t.Helper()
 	var sequence int
 	var name, path string
-	if err := store.db.QueryRow(`PRAGMA database_list`).Scan(&sequence, &name, &path); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, store.db.QueryRow(`PRAGMA database_list`).Scan(&sequence, &name, &path))
+	testcheck.NoError(t, store.db.Close())
 	store.db = sql.OpenDB(&faultConnector{driver: &modernc.Driver{}, dsn: storeDataSource(path), fault: fault})
 	store.db.SetMaxOpenConns(1)
 	store.db.SetMaxIdleConns(1)
-	if err := store.db.PingContext(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, store.db.PingContext(t.Context()))
 	return path
 }
 
@@ -208,9 +203,7 @@ func TestCommitResponseLossSettlesOriginalDurableConclusion(t *testing.T) {
 	store, owner, admission := testStore(t)
 	request := []byte("commit-response-loss")
 	id, err := owner.Prepare(t.Context(), request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var lost atomic.Bool
 	var disposed atomic.Int64
 	installTransactionFault(t, store, transactionFault{
@@ -249,9 +242,7 @@ func TestInFlightCommitRetainsAdmissionThroughCallerCancellation(t *testing.T) {
 			store, owner, admission := testStore(t)
 			request := []byte(phase)
 			id, err := owner.Prepare(t.Context(), request)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			reached, release := make(chan struct{}), make(chan struct{})
 			var releaseOnce sync.Once
 			unblock := func() { releaseOnce.Do(func() { close(release) }) }
@@ -289,9 +280,7 @@ func TestInFlightCommitRetainsAdmissionThroughCallerCancellation(t *testing.T) {
 			}
 			cancel()
 			reader, err := sql.Open("sqlite", path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			var visible int
 			err = reader.QueryRowContext(t.Context(), `SELECT count(*) FROM documents`).Scan(&visible)
 			if closeErr := reader.Close(); err != nil || closeErr != nil {
@@ -332,9 +321,7 @@ func TestFailedRollbackJoinsOriginalConnectionDisposal(t *testing.T) {
 	store, owner, admission := testStore(t)
 	request := []byte("rollback-disposal")
 	id, err := owner.Prepare(t.Context(), request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	reached, release := make(chan struct{}), make(chan struct{})
 	var releaseOnce sync.Once
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
@@ -385,9 +372,7 @@ func TestFailedRollbackJoinsOriginalConnectionDisposal(t *testing.T) {
 		t.Fatal("the original rejected mutation replayed")
 		return nil, nil
 	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 }
 
 func TestPrepareResponseLossPreservesOneIssuedIntent(t *testing.T) {
@@ -419,9 +404,7 @@ func TestStoreCloseJoinsAnInFlightOriginalCommit(t *testing.T) {
 	store, owner, _ := testStore(t)
 	request := []byte("close-with-commit")
 	id, err := owner.Prepare(t.Context(), request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	reached, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	unblock := func() { once.Do(func() { close(release) }) }
@@ -464,13 +447,9 @@ func TestStoreCloseJoinsAnInFlightOriginalCommit(t *testing.T) {
 	if value.settlement.State != framehost.Committed || value.err != nil && !errors.Is(value.err, frame.ErrClosed) {
 		t.Fatalf("original commit result during shutdown: %+v error=%v", value.settlement, value.err)
 	}
-	if err := <-closed; err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, <-closed)
 	reopened, err := Open(t.Context(), testConfig(path, framehost.NewAdmission()))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer reopened.Close()
 	original, _ := reopened.Owner("documents")
 	settlement, err := original.Settlement(t.Context(), id, request)

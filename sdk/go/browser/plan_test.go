@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -15,12 +16,8 @@ import (
 func TestOptionalSlotInPolledPlanCarriesItsAbsentContract(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	service, err := framehost.NewContract[browser.Object]("test.optional", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := e.host.Register(service); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, e.host.Register(service))
 	e.plugin, err = framehost.Define(framehost.Definition{
 		Revision: value.Hash([]byte("optional-consumer")),
 		Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{
@@ -29,9 +26,7 @@ func TestOptionalSlotInPolledPlanCarriesItsAbsentContract(t *testing.T) {
 			Imports: []framehost.ImportDeclaration{{Slot: "files", Contract: service.Ref(), Optional: true}},
 		}}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	imports := e.start("consumer").Unit.Imports
 	if len(imports) != 1 {
 		t.Fatalf("polled imports: %+v", imports)
@@ -45,36 +40,24 @@ func TestOptionalSlotInPolledPlanCarriesItsAbsentContract(t *testing.T) {
 func TestBridgeFreshPlanPreservesPreparationPremises(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	optional, err := framehost.NewContract[browser.Object]("test.optional", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := e.host.Register(optional); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, e.host.Register(optional))
 	consumer, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("optional-browser")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{
 		ID: "view", Profile: framehost.BrowserJS,
 		Exports: []framehost.ExportDeclaration{{Name: "preview", Contract: e.first.Ref()}},
 		Imports: []framehost.ImportDeclaration{{Slot: "optional", Contract: optional.Ref(), Optional: true}},
 	}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: "consumer", Plugin: consumer, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	e.credentials, err = e.bridge.OpenRealm(e.ctx, "prepared-realm", "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	root := framehost.ExportRef{InstallationID: "consumer", Release: consumer.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
 	plan, err := e.host.PlanWith(e.ctx, e.credentials.Realm.HostRealm(), nil, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	provider, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("late-provider")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "provider", Profile: framehost.BrowserJS, Exports: []framehost.ExportDeclaration{{Name: "optional", Contract: optional.Ref()}}}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: "late", Plugin: provider, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -92,13 +75,9 @@ func TestBridgeAcquiresDeclarationPlanInItsOriginalRealm(t *testing.T) {
 	execution := e.start("component")
 	root := framehost.ExportRef{InstallationID: "component", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
 	plan, err := e.host.PlanWith(e.ctx, e.credentials.Realm.HostRealm(), nil, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	grant, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "component-use", plan, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	repeated, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "component-use", plan, "")
 	if err != nil || repeated.ID != grant.ID || grant.Execution != execution.Execution || len(grant.Objects) != 1 {
 		t.Fatalf("original plan lost its execution or repeated its grant: %+v, %+v, %v", grant, repeated, err)
@@ -116,9 +95,7 @@ func TestActivateUnitOnlyDispatchesIntoTheAuthenticatedRealm(t *testing.T) {
 		t.Fatalf("activation returned a different execution: %+v %v", got, err)
 	}
 	other, err := e.bridge.OpenRealm(e.ctx, "other-window", "abcdef0123456789abcdef0123456789")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	done := make(chan error, 1)
 	go func() {
 		_, err := e.bridge.ActivateUnit(e.ctx, other.Token, root)
@@ -128,9 +105,7 @@ func TestActivateUnitOnlyDispatchesIntoTheAuthenticatedRealm(t *testing.T) {
 	if err != nil || len(poll.Plans) != 1 || poll.Plans[0].Realm != other.Realm || poll.Plans[0].Execution == original.Execution {
 		t.Fatalf("activation crossed Realms: %+v %v", poll, err)
 	}
-	if err := e.bridge.SealRealm(e.ctx, other.Token); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, other.Token))
 	if err := <-done; err == nil {
 		t.Fatal("sealed activation handed off an execution")
 	}
@@ -151,25 +126,17 @@ func TestBrowserActivationRefusesNativeRootBeforeSetup(t *testing.T) {
 			return nil, errors.New("native setup dispatched")
 		},
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	installed, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: "native", Plugin: plugin, Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	credentials, err := e.bridge.OpenRealm(e.ctx, "window", "abcdef0123456789abcdef0123456789")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	root := installed.Unit("native")
 	if _, err := e.bridge.ActivateUnit(e.ctx, credentials.Token, root); !errors.Is(err, framehost.ErrUnavailable) {
 		t.Fatalf("native activation: %v", err)
 	}
 	plan, err := e.host.PlanWith(e.ctx, credentials.Realm.HostRealm(), nil, root.Export("preview", e.first.Ref()))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := e.bridge.AcquirePlan(e.ctx, credentials.Token, "native-grant", plan, ""); !errors.Is(err, framehost.ErrUnavailable) {
 		t.Fatalf("native acquisition: %v", err)
 	}

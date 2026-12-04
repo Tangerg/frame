@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -40,17 +41,13 @@ func TestCleanupPanicSettlesWithoutInventingReleaseProof(t *testing.T) {
 		calls.Add(1)
 		panic("cleanup interrupted")
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	closing := lifetime.BeginClose(frame.ErrClosed)
 	outcome, err := closing.Wait(testContext(t))
 	if outcome.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) || !errors.Is(err, frame.ErrCloseFailed) {
 		t.Fatalf("ended cleanup did not settle as unconfirmed: %+v, %v", outcome, err)
 	}
-	if err := resource.ConfirmReleased(nil); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, resource.ConfirmReleased(nil))
 	outcome, err = closing.WaitReleased(testContext(t))
 	if !outcome.Released || calls.Load() != 1 || !errors.Is(err, frame.ErrCloseFailed) {
 		t.Fatalf("original release proof could not finish cleanup: %+v, %v, calls=%d", outcome, err, calls.Load())
@@ -71,16 +68,12 @@ func TestResourcePanicRetainsOriginalErrorCause(t *testing.T) {
 				resource.Close = func(context.Context) (frame.ReleaseState, error) { panic(original) }
 			}
 			handle, err := lifetime.Own(resource)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			_, err = lifetime.Close(testContext(t))
 			if !errors.Is(err, original) {
 				t.Errorf("%s panic lost its original cause: %v", phase, err)
 			}
-			if err := handle.ConfirmReleased(nil); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, handle.ConfirmReleased(nil))
 			_, _ = lifetime.BeginClose(frame.ErrClosed).WaitReleased(testContext(t))
 		})
 	}
@@ -108,9 +101,7 @@ func TestPreparationPanicRetainsOriginalErrorCause(t *testing.T) {
 			if !errors.Is(err, original) {
 				t.Fatalf("%s panic lost its original cause: %v", phase, err)
 			}
-			if err := host.WaitRetired(testContext(t), framehost.InstallationID(phase)); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, host.WaitRetired(testContext(t), framehost.InstallationID(phase)))
 			if closed.Load() != 1 {
 				t.Fatalf("interrupted preparation retained its original resource: %d", closed.Load())
 			}

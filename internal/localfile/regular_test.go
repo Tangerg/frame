@@ -10,13 +10,12 @@ import (
 
 	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/internal/localfile"
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func TestReadRegularRefusesOnlyFilesBeyondItsLimit(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "input")
-	if err := os.WriteFile(path, []byte("four"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(path, []byte("four"), 0o600))
 	for _, limit := range []int64{4, math.MaxInt64} {
 		if data, err := localfile.ReadRegular(path, limit); err != nil || !bytes.Equal(data, []byte("four")) {
 			t.Fatalf("limit %d changed admitted bytes to %q: %v", limit, data, err)

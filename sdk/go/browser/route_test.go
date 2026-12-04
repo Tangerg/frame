@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -18,29 +19,19 @@ import (
 func routedUse(t *testing.T, e *bridgeEnvironment) (browser.UseGrant, browser.LocalExport) {
 	t.Helper()
 	event, err := framehost.NewEvent[string]("test.ping", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := e.host.Register(event); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, e.host.Register(event))
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("test-browser-emitter")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "emitter", Profile: framehost.BrowserJS, Exports: []framehost.ExportDeclaration{{Name: "ping", Contract: event.Ref()}}}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	credentials, err := e.bridge.OpenRealm(e.ctx, "open-route", "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	e.credentials = credentials
 	if _, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: "emitter", Plugin: plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	root := framehost.ExportRef{InstallationID: "emitter", Release: plugin.Revision(), UnitID: "emitter", Export: "ping", Contract: event.Ref()}
 	plan, err := e.host.PlanWith(e.ctx, credentials.Realm.HostRealm(), nil, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	type acquisition struct {
 		grant browser.UseGrant
 		err   error
@@ -88,9 +79,7 @@ func TestRouteGrantsEventDeliveryWithinItsOriginalUse(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "route.db"), true)
 	grant, export := routedUse(t, e)
 	route, err := e.bridge.Route(e.ctx, e.credentials.Token, grant, export, export)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if route.Use.ID != grant.ID {
 		t.Fatalf("route changed its original Use: %+v", route)
 	}

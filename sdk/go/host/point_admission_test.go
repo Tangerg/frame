@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
@@ -17,9 +18,7 @@ func TestMultiPointCaptureValidatesItsWholeReadSet(t *testing.T) {
 			second, _ := framehost.NewPoint[string, string]("example.second", "1")
 			empty, _ := framehost.NewPoint[string, string]("example.empty", "1")
 			unrelated, _ := framehost.NewPoint[string, string]("example.unrelated", "1")
-			if err := host.Register(first, second, empty, unrelated); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, host.Register(first, second, empty, unrelated))
 			var instanceID string
 			plugin := installNative(t, host, "points", framehost.Unit{
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{
@@ -43,20 +42,14 @@ func TestMultiPointCaptureValidatesItsWholeReadSet(t *testing.T) {
 				t.Fatal(err)
 			}
 			seedSnapshot, err := host.Snapshot(ctx, empty.Ref())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			seed, err := framehost.Candidates(seedSnapshot, empty)
 			if err != nil || len(seed) != 1 {
 				t.Fatalf("empty Point seed: %+v, %v", seed, err)
 			}
-			if err := host.Withdraw(ctx, seed[0].ID()); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, host.Withdraw(ctx, seed[0].ID()))
 			snapshot, err := host.Snapshot(ctx, first.Ref(), second.Ref(), empty.Ref())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			firstCandidates, err := framehost.Candidates(snapshot, first)
 			if err != nil || len(firstCandidates) != 2 {
 				t.Fatalf("first Point: %+v, %v", firstCandidates, err)
@@ -66,21 +59,13 @@ func TestMultiPointCaptureValidatesItsWholeReadSet(t *testing.T) {
 				t.Fatalf("second Point: %+v, %v", secondCandidates, err)
 			}
 			firstSelection, err := framehost.Select(snapshot, first, "first@1", firstCandidates[0])
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			secondSelection, err := framehost.Select(snapshot, second, "second@1", secondCandidates[0])
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			emptySelection, err := framehost.Select(snapshot, empty, "none@1")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			plan, err := framehost.Capture(snapshot, firstSelection.Ref(), secondSelection.Ref(), emptySelection.Ref())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			switch change {
 			case "selected member":
 				err = host.Withdraw(ctx, secondCandidates[0].ID())
@@ -91,16 +76,12 @@ func TestMultiPointCaptureValidatesItsWholeReadSet(t *testing.T) {
 			case "metadata":
 				// Membership metadata is immutable. A revision publishes a new
 				// member under the same logical source after withdrawing the old.
-				if err := host.Withdraw(ctx, firstCandidates[1].ID()); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, host.Withdraw(ctx, firstCandidates[1].ID()))
 				_, err = host.Publish(ctx, "metadata-revised", preparePublication(t, host, instanceID, framehost.Offer("other", first).Value("now preferred", "unused-value")))
 			case "unrelated point":
 				_, err = host.Publish(ctx, "unrelated-added", preparePublication(t, host, instanceID, framehost.Offer("another-unrelated", unrelated).Value("new", "new-value")))
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			committed := false
 			commitErr := host.Admission().Admit(ctx, func(admitted context.Context) error {
 				if _, err := host.ValidatePlanUnder(admitted, plan); err != nil {
@@ -110,9 +91,7 @@ func TestMultiPointCaptureValidatesItsWholeReadSet(t *testing.T) {
 				return nil
 			})
 			scope, err := host.Admission().OpenScope(ctx, "whole-composition")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			calls := 0
 			useErr := host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
 				calls++

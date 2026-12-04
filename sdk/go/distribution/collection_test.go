@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
@@ -16,13 +17,9 @@ func TestWithdrawalPreservesAnOccupiedRetirementName(t *testing.T) {
 	_, _, archive, _ := packageFixture(t)
 	release := installArchive(t, store, archive)
 	name := retiringDirectoryPrefix + "occupied"
-	if err := store.root.Mkdir(name, privateDirectoryMode); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, store.root.Mkdir(name, privateDirectoryMode))
 	original, err := store.root.Lstat(name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	err = store.admission.Admit(t.Context(), func(context.Context) error {
 		withdrawn, err := store.withdraw(release.Digest, name)
 		if withdrawn != nil {
@@ -74,9 +71,7 @@ func TestInvalidatedRetentionReadCannotWithdrawRelease(t *testing.T) {
 				if err := store.admission.RecoveryError(); !errors.Is(err, cause) {
 					t.Errorf("original recovery barrier changed: %v", err)
 				}
-				if err := store.admission.Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, store.admission.Recover(t.Context(), func(context.Context) error { return nil }))
 			}
 			lease, err := store.Acquire(t.Context(), release.Digest)
 			if err != nil {
@@ -86,9 +81,7 @@ func TestInvalidatedRetentionReadCannotWithdrawRelease(t *testing.T) {
 			if _, err := lease.Read(t.Context(), "theme.css"); err != nil {
 				t.Fatalf("invalidated collection changed original content: %v", err)
 			}
-			if err := lease.Close(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, lease.Close())
 			invalidate = func() {}
 			if err := store.Remove(t.Context(), release.Digest); err != nil {
 				t.Fatalf("new collection could not withdraw the original release: %v", err)

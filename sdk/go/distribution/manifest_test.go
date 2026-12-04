@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -15,9 +16,7 @@ func TestContractRoleIsPartOfNominalIdentity(t *testing.T) {
 	point := service
 	point.Kind, point.Digest = framehost.PointKind, value.Hash([]byte("point"))
 	metadata, err := value.EncodeJSON("report")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	manifest := Manifest{Package: "example.report", Version: "1", AdditionalContracts: []framehost.ContractRef{service},
 		Units: []Unit{{ID: "report", Profile: framehost.NativeGo, Exports: []Export{{
 			ExportDeclaration: framehost.ExportDeclaration{Name: "report", Contract: point}, Metadata: metadata,
@@ -55,26 +54,18 @@ func TestContractRoleIsPartOfNominalIdentity(t *testing.T) {
 func TestExplicitNullPointMetadataSurvivesAuthorEncoding(t *testing.T) {
 	point := framehost.ContractRef{Name: "example/actions", Version: "1", Digest: value.Hash([]byte("point")), Kind: framehost.PointKind, Mode: framehost.PortableMode}
 	metadata, err := value.ParseJSON([]byte(value.Null))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	manifest := Manifest{Package: "example.actions", Version: "1", Artifacts: []Artifact{},
 		Units: []Unit{{ID: "actions", Profile: framehost.NativeGo, Exports: []Export{{
 			ExportDeclaration: framehost.ExportDeclaration{Name: "action", Contract: point}, Metadata: metadata,
 		}}}},
 	}
 	original, err := manifest.Identity()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	encoded, err := json.Marshal(manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	decoded, err := parseRelease(encoded)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	actual, err := decoded.Manifest.Identity()
 	if err != nil || original != actual || decoded.Manifest.Units[0].Exports[0].Metadata != metadata {
 		t.Fatalf("the author writer changed explicit null to omission: %s, %v", encoded, err)
@@ -89,9 +80,7 @@ func TestExplicitNullPointMetadataSurvivesAuthorEncoding(t *testing.T) {
 func TestManifestParsingValidatesItsArtifactAndContractInventory(t *testing.T) {
 	digest := value.Hash([]byte("artifact"))
 	contract, err := framehost.NewContract[string]("inventory.contract", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, test := range []struct {
 		name      string
 		artifacts []Artifact
@@ -109,9 +98,7 @@ func TestManifestParsingValidatesItsArtifactAndContractInventory(t *testing.T) {
 				manifest.Artifacts = []Artifact{}
 			}
 			encoded, err := json.Marshal(manifest)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if _, err := parseRelease(encoded); !errors.Is(err, frame.ErrInvalid) {
 				t.Fatalf("invalid inventory was admitted: %v", err)
 			}

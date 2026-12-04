@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -33,16 +34,10 @@ func BenchmarkArchiveAdmission(b *testing.B) {
 				b.ReportAllocs()
 				for b.Loop() {
 					lease, err := store.ImportArchive(ctx, path, new(archive), nil)
-					if err != nil {
-						b.Fatal(err)
-					}
-					if err := lease.Close(); err != nil {
-						b.Fatal(err)
-					}
+					testcheck.NoError(b, err)
+					testcheck.NoError(b, lease.Close())
 					b.StopTimer()
-					if err := store.Remove(ctx, release); err != nil {
-						b.Fatal(err)
-					}
+					testcheck.NoError(b, store.Remove(ctx, release))
 					b.StartTimer()
 				}
 			})
@@ -50,20 +45,14 @@ func BenchmarkArchiveAdmission(b *testing.B) {
 				ctx := b.Context()
 				store := storeFixture(b, nil)
 				original, err := store.ImportArchive(ctx, path, new(archive), nil)
-				if err != nil {
-					b.Fatal(err)
-				}
+				testcheck.NoError(b, err)
 				defer original.Close()
 				b.SetBytes(int64(shape.files * shape.bytesPerFile))
 				b.ReportAllocs()
 				for b.Loop() {
 					lease, err := store.Acquire(ctx, release)
-					if err != nil {
-						b.Fatal(err)
-					}
-					if err := lease.Close(); err != nil {
-						b.Fatal(err)
-					}
+					testcheck.NoError(b, err)
+					testcheck.NoError(b, lease.Close())
 				}
 			})
 		})
@@ -81,21 +70,15 @@ func archiveFixture(b *testing.B, fileCount, bytesPerFile int) (string, value.Di
 		if _, err := random.Read(data); err != nil {
 			b.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(directory, name), data, 0600); err != nil {
-			b.Fatal(err)
-		}
+		testcheck.NoError(b, os.WriteFile(filepath.Join(directory, name), data, 0600))
 		manifest.Artifacts = append(manifest.Artifacts, Artifact{Path: name})
 		manifest.Units[0].Resources = append(manifest.Units[0].Resources, name)
 	}
 	var archive bytes.Buffer
 	release, err := Build(b.Context(), directory, manifest, &archive)
-	if err != nil {
-		b.Fatal(err)
-	}
+	testcheck.NoError(b, err)
 	path := filepath.Join(b.TempDir(), "assets.zip")
-	if err := os.WriteFile(path, archive.Bytes(), 0600); err != nil {
-		b.Fatal(err)
-	}
+	testcheck.NoError(b, os.WriteFile(path, archive.Bytes(), 0600))
 	b.Logf("archive bytes = %d", archive.Len())
 	return path, value.Hash(archive.Bytes()), release.Digest
 }

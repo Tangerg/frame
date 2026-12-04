@@ -9,15 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
 )
 
 func TestWALAdmissionKeepsCallerCancellationBeforeSchemaInitialization(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rollback.db")
 	blocker, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer blocker.Close()
 	for _, statement := range seededSchema {
 		if _, err := blocker.ExecContext(t.Context(), statement); err != nil {
@@ -25,14 +24,10 @@ func TestWALAdmissionKeepsCallerCancellationBeforeSchemaInitialization(t *testin
 		}
 	}
 	read, err := blocker.BeginTx(t.Context(), &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer read.Rollback()
 	var value string
-	if err := read.QueryRowContext(t.Context(), `SELECT value FROM identity WHERE id=1`).Scan(&value); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, read.QueryRowContext(t.Context(), `SELECT value FROM identity WHERE id=1`).Scan(&value))
 	cause := errors.New("wal admission caller stopped")
 	ctx, cancel := context.WithTimeoutCause(t.Context(), 25*time.Millisecond, cause)
 	defer cancel()
@@ -69,18 +64,12 @@ func TestWALAdmissionKeepsCallerCancellationBeforeSchemaInitialization(t *testin
 	if !errors.Is(err, cause) {
 		t.Fatalf("WAL admission lost its caller's cancellation cause: %v", err)
 	}
-	if err := read.Rollback(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, read.Rollback())
 	db, err = sqlite.OpenSchema(t.Context(), path, seededSchema)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer db.Close()
 	observer, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer observer.Close()
 	var mode string
 	if err := observer.QueryRowContext(t.Context(), `PRAGMA journal_mode`).Scan(&mode); err != nil || mode != "wal" {
@@ -93,9 +82,7 @@ func TestWALAdmissionKeepsCallerCancellationBeforeSchemaInitialization(t *testin
 
 func TestSchemaAdmissionSupportsExplicitMemoryDatabase(t *testing.T) {
 	db, err := sqlite.OpenSchema(t.Context(), ":memory:", seededSchema)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer db.Close()
 	var value string
 	if err := databaseQuery(db, t.Context(), `SELECT value FROM identity WHERE id=1`).Scan(&value); err != nil || value != "original" {
@@ -111,19 +98,13 @@ var seededSchema = []string{
 func TestCurrentSchemaAdmissionDoesNotAcquireAnotherOwnersWriteSet(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "current.db")
 	owner, err := sqlite.OpenSchema(t.Context(), path, seededSchema)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer owner.Close()
 	blocker, err := sql.Open("sqlite", "file:"+path+"?_txlock=immediate")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer blocker.Close()
 	write, err := blocker.BeginTx(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer write.Rollback()
 	if _, err := write.ExecContext(t.Context(), `UPDATE identity SET value='uncommitted' WHERE id=1`); err != nil {
 		t.Fatal(err)
@@ -134,9 +115,7 @@ func TestCurrentSchemaAdmissionDoesNotAcquireAnotherOwnersWriteSet(t *testing.T)
 	}
 	defer reader.Close()
 	var value string
-	if err := databaseQuery(reader, t.Context(), `SELECT value FROM identity WHERE id=1`).Scan(&value); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, databaseQuery(reader, t.Context(), `SELECT value FROM identity WHERE id=1`).Scan(&value))
 	if value != "original" {
 		t.Fatalf("schema admission read an uncommitted owner fact: %q", value)
 	}
@@ -145,24 +124,16 @@ func TestCurrentSchemaAdmissionDoesNotAcquireAnotherOwnersWriteSet(t *testing.T)
 func TestCurrentSchemaAdmissionNeverRecreatesAnOwnersMissingFact(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "current.db")
 	owner, err := sqlite.OpenSchema(t.Context(), path, seededSchema)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := execDatabase(owner, t.Context(), `DELETE FROM identity`); err != nil {
 		t.Fatal(err)
 	}
-	if err := owner.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, owner.Close())
 	reader, err := sqlite.OpenSchema(t.Context(), path, seededSchema)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer reader.Close()
 	var count int
-	if err := databaseQuery(reader, t.Context(), `SELECT count(*) FROM identity`).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, databaseQuery(reader, t.Context(), `SELECT count(*) FROM identity`).Scan(&count))
 	if count != 0 {
 		t.Fatal("schema admission recreated an owner fact from initialization SQL")
 	}
@@ -201,9 +172,7 @@ func TestSchemaRoundTripUsesSQLiteObjectDefinitions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "facts.db")
 	for range 2 {
 		db, err := sqlite.OpenSchema(t.Context(), path, statements)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		var n int
 		err = databaseQuery(db, t.Context(), `SELECT count(*) FROM "user facts"`).Scan(&n)
 		if closeErr := db.Close(); err != nil || closeErr != nil || n != 1 {
@@ -216,24 +185,16 @@ func TestIndependentWriterCanCancelWhileAnotherOwnerHoldsTheSlot(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "busy.db")
 	schema := []string{`CREATE TABLE facts (n INTEGER)`}
 	owner, err := sqlite.OpenSchema(t.Context(), path, schema)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer owner.Close()
 	peer, err := sqlite.OpenSchema(t.Context(), path, schema)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer peer.Close()
 	blocker, err := sql.Open("sqlite", "file:"+path+"?_txlock=immediate")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer blocker.Close()
 	writer, err := blocker.BeginTx(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer writer.Rollback()
 	cause := errors.New("caller stopped waiting")
 	ctx, cancel := context.WithTimeoutCause(t.Context(), 50*time.Millisecond, cause)
@@ -252,13 +213,9 @@ func TestIndependentWriterCanCancelWhileAnotherOwnerHoldsTheSlot(t *testing.T) {
 		<-done
 		t.Fatal("BEGIN waited for the other writer despite cancellation")
 	}
-	if err := writer.Rollback(); err != nil {
-		t.Fatal(err)
-	}
-	if err := peer.RunInTx(t.Context(), func(ctx context.Context) error {
+	testcheck.NoError(t, writer.Rollback())
+	testcheck.NoError(t, peer.RunInTx(t.Context(), func(ctx context.Context) error {
 		_, err := peer.Executor(ctx).ExecContext(ctx, "INSERT INTO facts VALUES(1)")
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 }

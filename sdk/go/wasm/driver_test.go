@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/distribution"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -27,9 +28,7 @@ const (
 func TestArchiveTransformUsesExactContractAndFreshGuest(t *testing.T) {
 	fixture := newApplication(t, "lowercase", 32, frame.Query)
 	use, err := fixture.acquire()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	got, err := fixture.query(use, "Hello FRAME")
 	if err != nil || got != "hello frame" {
 		t.Fatalf("transform = %q, %v", got, err)
@@ -38,13 +37,9 @@ func TestArchiveTransformUsesExactContractAndFreshGuest(t *testing.T) {
 		t.Fatalf("oversize input reached the guest: %v", err)
 	}
 	input, err := value.EncodeJSON([]string{strings.Repeat("a", guestInputLimit)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	invocation, err := frame.NewQueryInvocation(exportName, input)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	err = framehost.BorrowExport(fixture.ctx, use, fixture.export, func(ctx context.Context, service frame.Service) error {
 		_, err := service.Invoke(ctx, invocation)
 		return err
@@ -55,20 +50,14 @@ func TestArchiveTransformUsesExactContractAndFreshGuest(t *testing.T) {
 	if _, err := use.Close(fixture.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := fixture.host.Retire(fixture.ctx, fixture.export.InstallationID); err != nil {
-		t.Fatal(err)
-	}
-	if err := fixture.host.WaitRetired(fixture.ctx, fixture.export.InstallationID); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, fixture.host.Retire(fixture.ctx, fixture.export.InstallationID))
+	testcheck.NoError(t, fixture.host.WaitRetired(fixture.ctx, fixture.export.InstallationID))
 }
 
 func TestGuestLimitsSettleOnlyTheirOriginalCall(t *testing.T) {
 	fixture := newApplication(t, "budgets", 32, frame.Query)
 	use, err := fixture.acquire()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := fixture.query(use, "loop"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("unbounded guest ran past the call budget: %v", err)
 	}
@@ -95,9 +84,7 @@ func TestGuestDeniesHostImportCommandAndOversizeOutput(t *testing.T) {
 	t.Run("output", func(t *testing.T) {
 		fixture := newApplication(t, "budgets", 5, frame.Query)
 		use, err := fixture.acquire()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if _, err := fixture.query(use, "grow"); !errors.Is(err, frame.ErrCapacity) {
 			t.Fatalf("oversize output left guest memory: %v", err)
 		}
@@ -147,9 +134,7 @@ func newApplication(t *testing.T, guest string, outputBytes uint32, kind frame.M
 func readGuest(t *testing.T, path string) []byte {
 	t.Helper()
 	module, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return module
 }
 
@@ -158,26 +143,18 @@ func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor 
 	ctx := t.Context()
 	cleanup := context.WithoutCancel(ctx)
 	method, err := frame.NewTypedMethod[string, string](frame.MethodConfig{Name: exportName, Kind: kind})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	capability, err := frame.NewCapability("examples.wasm.transform", method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	contract, err := framehost.NewPortableContract[frame.Service]("1", capability)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	gate := framehost.NewAdmission()
 	store, err := distribution.Open(distribution.Config{
 		Directory: t.TempDir(), Admission: gate,
 		Trust:    func(context.Context, distribution.Source, distribution.Release) error { return nil },
 		Retained: func(context.Context, value.Digest) (bool, error) { return false, nil },
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var imported value.Digest
 	t.Cleanup(func() {
 		if imported.Validate() == nil {
@@ -190,25 +167,17 @@ func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor 
 		}
 	})
 	driver, err := driverFor(store)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	host, err := framehost.New(ctx, framehost.Config{Authority: gate, Drivers: []framehost.Driver{driver}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if _, err := host.Close(cleanup); err != nil {
 			t.Error(err)
 		}
 	})
-	if err := host.Register(contract); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(contract))
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, guestEntry), module, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, guestEntry), module, 0600))
 	var archive bytes.Buffer
 	_, err = distribution.Build(ctx, root, distribution.Manifest{
 		Package: "examples.wasm", Version: "1",
@@ -218,27 +187,17 @@ func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor 
 			Exports: []distribution.Export{{ExportDeclaration: framehost.ExportDeclaration{Name: exportName, Contract: contract.Ref()}}},
 		}},
 	}, &archive)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	path := filepath.Join(t.TempDir(), "plugin.zip")
-	if err := os.WriteFile(path, archive.Bytes(), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(path, archive.Bytes(), 0600))
 	lease, err := store.ImportArchive(ctx, path, new(value.Hash(archive.Bytes())), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	imported = lease.Snapshot().Digest
 	defer lease.Close()
 	record, err := lease.Install(ctx, host, distribution.Installation{ID: "transformer", Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	scope, err := gate.OpenScope(ctx, "wasm-consumer")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner := frame.NewLifetime(context.Background())
 	t.Cleanup(func() {
 		if _, err := owner.Close(cleanup); err != nil {

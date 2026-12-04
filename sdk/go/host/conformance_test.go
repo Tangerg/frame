@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
@@ -19,9 +20,7 @@ func TestCandidateProvenanceCannotCrossCaptureBoundaries(t *testing.T) {
 	var calls atomic.Int64
 	makeHost := func() (framehost.Host, framehost.Snapshot) {
 		host := testHost(t, framehost.Config{})
-		if err := host.Register(point, other); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, host.Register(point, other))
 		plugin := installNative(t, host, "provider", framehost.Unit{
 			Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "primary", Contract: point.Ref()}, {Name: "other", Contract: other.Ref()}}},
 			Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
@@ -33,9 +32,7 @@ func TestCandidateProvenanceCannotCrossCaptureBoundaries(t *testing.T) {
 			t.Fatal(err)
 		}
 		snapshot, err := host.Snapshot(ctx, point.Ref(), other.Ref())
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		return host, snapshot
 	}
 	host, snapshot := makeHost()
@@ -61,9 +58,7 @@ func TestCandidateProvenanceCannotCrossCaptureBoundaries(t *testing.T) {
 		})
 	}
 	selection, err := framehost.Select(snapshot, point, "consumer.first/1", candidates[0])
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := framehost.Capture(snapshot, framehost.SelectionRef{}); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("forged selection accepted: %v", err)
 	}
@@ -71,20 +66,14 @@ func TestCandidateProvenanceCannotCrossCaptureBoundaries(t *testing.T) {
 		t.Fatalf("foreign selection accepted: %v", err)
 	}
 	plan, err := framehost.Capture(snapshot, selection.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner, scope := ownerAndScope(t, foreignHost)
 	if use, err := foreignHost.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope}); err == nil || use.Valid() {
 		t.Fatalf("another Host admitted the original plan: %v, %v", use, err)
 	}
-	if err := host.Withdraw(ctx, candidates[0].ID()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Withdraw(ctx, candidates[0].ID()))
 	fresh, err := host.Snapshot(ctx, point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := framehost.Select(fresh, point, "consumer.first/1", candidates[0]); !errors.Is(err, frame.ErrContractMismatch) {
 		t.Fatalf("old publication crossed into a fresh snapshot: %v", err)
 	}
@@ -97,9 +86,7 @@ func TestSameContributionKeyKeepsOldAndNewUsesDistinct(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	point, _ := framehost.NewPoint[string, func() string]("conformance.replaceable", "1")
-	if err := host.Register(point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(point))
 	var instanceID string
 	plugin := installNative(t, host, "provider", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: point.Ref()}}},
@@ -113,36 +100,24 @@ func TestSameContributionKeyKeepsOldAndNewUsesDistinct(t *testing.T) {
 	}
 	capture := func() (framehost.Candidate[string, func() string], framehost.Selection[string, func() string], framehost.BindingPlan) {
 		snapshot, err := host.Snapshot(ctx, point.Ref())
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		candidates, err := framehost.Candidates(snapshot, point)
 		if err != nil || len(candidates) != 1 {
 			t.Fatalf("visible publication: %v, %v", candidates, err)
 		}
 		selection, err := framehost.Select(snapshot, point, "consumer.first/1", candidates[0])
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		plan, err := framehost.Capture(snapshot, selection.Ref())
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		return candidates[0], selection, plan
 	}
 	oldCandidate, oldSelection, oldPlan := capture()
 	owner, scope := ownerAndScope(t, host)
 	oldUse, err := host.Acquire(ctx, oldPlan, framehost.UseConfig{Owner: owner, Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Withdraw(ctx, oldCandidate.ID()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Withdraw(ctx, oldCandidate.ID()))
 	publication, err := host.Publish(ctx, "replace-original-key", preparePublication(t, host, instanceID, framehost.Offer("value", point).Value("new", func() string { return "new implementation" })))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	newCandidate, newSelection, newPlan := capture()
 	if oldCandidate.Source() != newCandidate.Source() || oldCandidate.ID() == newCandidate.ID() || publication.ID != newCandidate.ID() {
 		t.Fatalf("same key lost publication identity: old=%s new=%s publication=%+v", oldCandidate.ID(), newCandidate.ID(), publication)
@@ -151,19 +126,15 @@ func TestSameContributionKeyKeepsOldAndNewUsesDistinct(t *testing.T) {
 		t.Fatalf("old publication was newly admitted after republishing: %v, %v", use, err)
 	}
 	newUse, err := host.Acquire(ctx, newPlan, framehost.UseConfig{Owner: owner, Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	read := func(use framehost.Use, selection framehost.Selection[string, func() string], want string) {
 		t.Helper()
-		if err := framehost.Borrow(ctx, use, selection, func(_ context.Context, values []func() string) error {
+		testcheck.NoError(t, framehost.Borrow(ctx, use, selection, func(_ context.Context, values []func() string) error {
 			if len(values) != 1 || values[0]() != want {
 				t.Fatalf("Use changed its original publication: want %q", want)
 			}
 			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 	}
 	read(oldUse, oldSelection, "old implementation")
 	read(newUse, newSelection, "new implementation")
@@ -171,9 +142,7 @@ func TestSameContributionKeyKeepsOldAndNewUsesDistinct(t *testing.T) {
 		t.Fatal(err)
 	}
 	read(newUse, newSelection, "new implementation")
-	if err := host.Withdraw(ctx, newCandidate.ID()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Withdraw(ctx, newCandidate.ID()))
 	read(newUse, newSelection, "new implementation")
 }
 
@@ -184,9 +153,7 @@ func TestUnresolvableGraphsDoNotStartOrPublishPartialInstances(t *testing.T) {
 			host := testHost(t, framehost.Config{})
 			input, _ := framehost.NewContract[string]("conformance.input", "1")
 			output, _ := framehost.NewContract[string]("conformance.output", "1")
-			if err := host.Register(input, output); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, host.Register(input, output))
 			var setups atomic.Int64
 			providerSetup := func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 				setups.Add(1)
@@ -223,9 +190,7 @@ func TestUnresolvableGraphsDoNotStartOrPublishPartialInstances(t *testing.T) {
 				t.Fatalf("invalid graph started %d units", setups.Load())
 			}
 			snapshot, err := host.Snapshot(ctx, input.Ref(), output.Ref())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			for _, contract := range []framehost.ContractRef{input.Ref(), output.Ref()} {
 				candidates, err := snapshot.Candidates(contract)
 				if err != nil || len(candidates) != 0 {
@@ -245,9 +210,7 @@ func TestOneReleaseHasIndependentInstallationConfigurationAndLifetime(t *testing
 		installation  framehost.InstallationID
 	}
 	contract, _ := framehost.NewContract[value]("conformance.configured", "1")
-	if err := host.Register(contract); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(contract))
 	released := map[framehost.InstallationID]chan struct{}{"left": make(chan struct{}), "right": make(chan struct{})}
 	plugin, err := framehost.Define(framehost.Definition{Revision: framevalue.Hash([]byte("one immutable release")), Units: []framehost.Unit{{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
@@ -259,9 +222,7 @@ func TestOneReleaseHasIndependentInstallationConfigurationAndLifetime(t *testing
 			return []framehost.ExportValue{framehost.Export("value", contract).Value(value{configuration: string(setup.Configuration()), instance: setup.InstanceID(), installation: id})}, nil
 		},
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner, _ := ownerAndScope(t, host)
 	type accepted struct {
 		root    framehost.ExportRef
@@ -278,21 +239,13 @@ func TestOneReleaseHasIndependentInstallationConfigurationAndLifetime(t *testing
 		}
 		root := source(string(id), plugin, "main", "value", contract.Ref())
 		binding, err := host.Activate(ctx, root)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		scope, err := host.Admission().OpenScope(ctx, framehost.ScopeID("consumer:"+string(id)))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		use, err := host.Acquire(ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		var original value
-		if err := framehost.BorrowExport(ctx, use, root, func(_ context.Context, actual value) error { original = actual; return nil }); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, framehost.BorrowExport(ctx, use, root, func(_ context.Context, actual value) error { original = actual; return nil }))
 		if original.configuration != string(configuration) || original.installation != id {
 			t.Fatalf("installation configuration or source was shared: %+v", original)
 		}
@@ -312,9 +265,7 @@ func TestOneReleaseHasIndependentInstallationConfigurationAndLifetime(t *testing
 	if _, err := left.use.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := host.Uninstall(ctx, "left"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Uninstall(ctx, "left"))
 	select {
 	case <-released["left"]:
 	case <-ctx.Done():
@@ -325,20 +276,16 @@ func TestOneReleaseHasIndependentInstallationConfigurationAndLifetime(t *testing
 		t.Fatal("left retirement released the right installation")
 	default:
 	}
-	if err := framehost.BorrowExport(ctx, right.use, right.root, func(_ context.Context, actual value) error {
+	testcheck.NoError(t, framehost.BorrowExport(ctx, right.use, right.root, func(_ context.Context, actual value) error {
 		if actual != right.value {
 			t.Fatal("the independent right binding changed")
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if _, err := right.use.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := host.Uninstall(ctx, "right"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Uninstall(ctx, "right"))
 	select {
 	case <-released["right"]:
 	case <-ctx.Done():
@@ -350,12 +297,8 @@ func TestPluginDeclaredPointDoesNotCreateAnImplicitSetupDependency(t *testing.T)
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	point, err := framehost.NewPoint[string, func() string]("publisher.validators", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(point))
 	var declarerSetups, contributorSetups, calls atomic.Int64
 	installNative(t, host, "declaration-publisher", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "optional-runtime", Profile: framehost.NativeGo},
@@ -375,37 +318,27 @@ func TestPluginDeclaredPointDoesNotCreateAnImplicitSetupDependency(t *testing.T)
 		t.Fatal(err)
 	}
 	snapshot, err := host.Snapshot(ctx, point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	if err != nil || len(candidates) != 1 {
 		t.Fatalf("independent contribution: %v, %v", candidates, err)
 	}
 	selection, err := framehost.Select(snapshot, point, "application.validators/1", candidates...)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	plan, err := framehost.Capture(snapshot, selection.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner, scope := ownerAndScope(t, host)
 	use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err := host.Uninstall(ctx, "declaration-publisher"); err != nil {
 		t.Fatalf("contract reference invented a setup dependency: %v", err)
 	}
-	if err := framehost.Borrow(ctx, use, selection, func(_ context.Context, validators []func() string) error {
+	testcheck.NoError(t, framehost.Borrow(ctx, use, selection, func(_ context.Context, validators []func() string) error {
 		if validators[0]() != "valid" {
 			t.Fatal("independent contribution changed")
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if declarerSetups.Load() != 0 || contributorSetups.Load() != 1 || calls.Load() != 1 {
 		t.Fatalf("declaration ownership caused implicit execution: declarer=%d contributor=%d calls=%d", declarerSetups.Load(), contributorSetups.Load(), calls.Load())
 	}
@@ -415,9 +348,7 @@ func TestConvenientAndExplicitUsesKeepTheSameAdmissionAndOutcome(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	point, _ := framehost.NewPoint[string, func() error]("conformance.operations", "1")
-	if err := host.Register(point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(point))
 	unknown := errors.New("original mutation response was lost")
 	var outcome error
 	var calls, closed atomic.Int64
@@ -431,21 +362,15 @@ func TestConvenientAndExplicitUsesKeepTheSameAdmissionAndOutcome(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot, err := host.Snapshot(ctx, point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	if err != nil || len(candidates) != 1 {
 		t.Fatalf("operation candidates: %v, %v", candidates, err)
 	}
 	selection, err := framehost.Select(snapshot, point, "consumer.operation/1", candidates[0])
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	plan, err := framehost.Capture(snapshot, selection.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	_, scope := ownerAndScope(t, host)
 	var bindingIdentity framevalue.Digest
 	var lastUse framehost.Use
@@ -505,12 +430,8 @@ func TestConvenientAndExplicitUsesKeepTheSameAdmissionAndOutcome(t *testing.T) {
 		}
 	}
 	scope, err = host.Admission().OpenScope(ctx, scope.ID())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Withdraw(ctx, candidates[0].ID()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Withdraw(ctx, candidates[0].ID()))
 	for _, path := range paths {
 		if err := path.run(); !errors.Is(err, framehost.ErrStaleBinding) {
 			t.Fatalf("%s bypassed the original capture: %v", path.name, err)
@@ -527,9 +448,7 @@ func TestBorrowedHandlerCanRequestItsOwnDisableOrReplacementWithoutWaitingOnItse
 			ctx := testContext(t)
 			host := testHost(t, framehost.Config{})
 			contract, _ := framehost.NewContract[func(context.Context) error]("conformance.self-change", "1")
-			if err := host.Register(contract); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, host.Register(contract))
 			var plugin *framehost.Plugin
 			var calls, closes atomic.Int64
 			change := func(ctx context.Context) error {
@@ -549,14 +468,10 @@ func TestBorrowedHandlerCanRequestItsOwnDisableOrReplacementWithoutWaitingOnItse
 			})
 			root := source("self", plugin, "main", "change", contract.Ref())
 			plan, err := host.Plan(ctx, root)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			owner, scope := ownerAndScope(t, host)
 			use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			err = framehost.BorrowExport(ctx, use, root, func(callbackCtx context.Context, request func(context.Context) error) error {
 				err := request(callbackCtx)
 				if closes.Load() != 0 {
@@ -576,9 +491,7 @@ func TestBorrowedHandlerCanRequestItsOwnDisableOrReplacementWithoutWaitingOnItse
 			if err := change(ctx); err != nil {
 				t.Fatalf("same change did not succeed after the original Use exited: %v", err)
 			}
-			if err := host.WaitRetired(ctx, "self"); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, host.WaitRetired(ctx, "self"))
 			if closes.Load() != 1 {
 				t.Fatalf("original provider exit count=%d", closes.Load())
 			}

@@ -7,46 +7,33 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestSetupPublicationAndReadinessCommitTogether(t *testing.T) {
 	host, err := New(t.Context(), Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer host.Close(context.Background())
 	contract, err := NewContract[string]("preparation.atomic", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(contract); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(contract))
 	plugin, err := Define(Definition{Revision: framevalue.Hash([]byte("preparation atomic")), Units: []Unit{{
 		Declaration: UnitDeclaration{ID: "main", Profile: NativeGo, Exports: []ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
 		Setup:       func(context.Context, Setup) ([]ExportValue, error) { return nil, nil },
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	record, err := host.Install(t.Context(), InstallationConfig{ID: "publisher", Plugin: plugin, Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	source := ExportRef{InstallationID: record.ID, Release: record.Release, UnitID: "main", Export: "value", Contract: contract.Ref()}
 	plan, err := host.Plan(t.Context(), source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	declared := plan.plan.(*declaredPlan)
 	host.mu.Lock()
 	preparation := &bindingPreparation{host: host.hostState, binding: declared.binding}
 	instance, _, err := preparation.planInstanceLocked(declared.binding.Units[0], declared.reads, preparationScope{})
 	host.mu.Unlock()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	prepared, err := host.prepareSetupExports(t.Context(), instance, []ExportValue{Export("value", contract).Value("implementation")})
 	if err == nil {
 		host.mu.Lock()
@@ -57,9 +44,7 @@ func TestSetupPublicationAndReadinessCommitTogether(t *testing.T) {
 	if err != nil {
 		instance.failPreparation(err)
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(observations) != 1 || observations[0].State != Ready {
 		t.Fatalf("published setup was observable before readiness committed: %+v", observations)
 	}
@@ -69,17 +54,11 @@ func TestActivationReadsOriginalProviderCancellation(t *testing.T) {
 	for _, notification := range []string{"queued", "delivered"} {
 		t.Run(notification, func(t *testing.T) {
 			host, err := New(t.Context(), Config{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer host.Close(context.Background())
 			input, err := NewContract[string]("preparation.provider", "1")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := host.Register(input); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, host.Register(input))
 			revision := framevalue.Hash([]byte("original provider cancellation"))
 			providerRef := ExportRef{InstallationID: "graph", Release: revision, UnitID: "provider", Export: "value", Contract: input.Ref()}
 			var provider *unitInstance
@@ -129,13 +108,9 @@ func TestActivationReadsOriginalProviderCancellation(t *testing.T) {
 					},
 				},
 			}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			record, err := host.Install(t.Context(), InstallationConfig{ID: "graph", Plugin: plugin, Enabled: true})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if _, err := host.ActivateUnit(t.Context(), "", record.Unit("consumer")); !errors.Is(err, ErrStaleBinding) || activated.Load() != 0 {
 				t.Fatalf("original provider cancellation did not fence activation: activations=%d error=%v", activated.Load(), err)
 			}

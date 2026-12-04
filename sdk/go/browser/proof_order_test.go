@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
 )
@@ -12,12 +13,8 @@ import (
 func TestUseProofFencesLiveDescendantsBeforeReadingProjection(t *testing.T) {
 	ctx := context.Background()
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: framehost.NewAdmission()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, store.Close())
 	realm := Realm{ID: "realm", Epoch: "1"}
 	execution := Execution{ID: "execution", Generation: "1"}
 	bridge := &Bridge{store: store, uses: map[string]*browserUse{

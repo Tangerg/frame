@@ -8,19 +8,16 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func localTypedService(t *testing.T, implementation Implementation) Service {
 	t.Helper()
 	contract, err := NewCapability("typed.cancellation", implementation.method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	service, err := Implement(contract, implementation)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return service
 }
 
@@ -28,9 +25,7 @@ func TestTypedLocalMethodRefusesCancellationBeforeDispatch(t *testing.T) {
 	for _, kind := range []MethodKind{Query, Command} {
 		t.Run(string(kind), func(t *testing.T) {
 			member, err := NewTypedMethod[string, string](MethodConfig{Name: "perform", Kind: kind})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			effects := 0
 			var implementation Implementation
 			if kind == Query {
@@ -44,17 +39,13 @@ func TestTypedLocalMethodRefusesCancellationBeforeDispatch(t *testing.T) {
 					return "completed", nil
 				})
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			service := localTypedService(t, implementation)
 			cause := errors.New("caller abandoned operation")
 			ctx, cancel := context.WithCancelCause(t.Context())
 			cancel(cause)
 			input, err := value.EncodeJSON("content")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			var invocation Invocation
 			if kind == Query {
 				invocation = queryInvocation(t, "perform", input)
@@ -93,9 +84,7 @@ func TestTypedCallerChecksCancellationAroundInputEncoding(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			member, err := NewTypedMethod[encodingCancellationInput, string](MethodConfig{Name: "perform", Kind: Command})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			if beforeEncoding {
@@ -139,16 +128,12 @@ func (delayedMethodInput) JSONSchemaModel() any { return "" }
 func TestTypedLocalMethodChecksCancellationAfterInputDecoding(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		member, err := NewTypedMethod[delayedMethodInput, string](MethodConfig{Name: "perform", Kind: Command})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		implementation, err := member.ImplementCommand(func(context.Context, string, delayedMethodInput) (string, error) {
 			t.Error("input decoding outlived cancellation and entered its handler")
 			return "completed", nil
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		service := localTypedService(t, implementation)
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
@@ -167,9 +152,7 @@ func TestTypedLocalMethodPreservesResultsAfterDispatchCancellation(t *testing.T)
 		}
 		t.Run(name, func(t *testing.T) {
 			member, err := NewTypedMethod[string, string](MethodConfig{Name: "perform", Kind: Command})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			effects := 0
@@ -184,9 +167,7 @@ func TestTypedLocalMethodPreservesResultsAfterDispatchCancellation(t *testing.T)
 				}
 				return "completed", nil
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			result, err := member.Command(ctx, localTypedService(t, implementation), "original-command", "content")
 			if effects != 1 {
 				t.Fatalf("command executed %d times", effects)

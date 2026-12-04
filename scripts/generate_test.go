@@ -7,24 +7,19 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/internal/localfile"
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func projectionDirectory(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	for _, path := range []string{"sdk/go/browser", "cmd/frame", "sdk/python/src/frame_sdk", "sdk/typescript/src/node"} {
-		if err := os.MkdirAll(filepath.Join(root, path), localfile.PublicDirectoryMode); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, path), localfile.PublicDirectoryMode))
 	}
 	for _, path := range []string{"sdk/typescript/package.json", "go.mod"} {
 		data, err := os.ReadFile(filepath.Join("..", path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(root, path), data, localfile.PublicFileMode); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
+		testcheck.NoError(t, os.WriteFile(filepath.Join(root, path), data, localfile.PublicFileMode))
 	}
 	return root
 }
@@ -32,16 +27,10 @@ func projectionDirectory(t *testing.T) string {
 func TestGenerationPreservesPreviousHardLinks(t *testing.T) {
 	root := projectionDirectory(t)
 	previous := filepath.Join(root, "previous.ts")
-	if err := os.WriteFile(previous, []byte("previous protocol"), localfile.PublicFileMode); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(previous, []byte("previous protocol"), localfile.PublicFileMode))
 	target := filepath.Join(root, "sdk/typescript/src/protocol.generated.ts")
-	if err := os.Link(previous, target); err != nil {
-		t.Fatal(err)
-	}
-	if err := generate(root); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Link(previous, target))
+	testcheck.NoError(t, generate(root))
 	data, err := os.ReadFile(previous)
 	if err != nil || string(data) != "previous protocol" {
 		t.Fatalf("generation changed the previous file through its hard link: %v", err)
@@ -55,13 +44,9 @@ func TestGenerationPreservesPreviousHardLinks(t *testing.T) {
 func TestGenerationRejectsSymlinkTargets(t *testing.T) {
 	root := projectionDirectory(t)
 	previous := filepath.Join(root, "unrelated.ts")
-	if err := os.WriteFile(previous, []byte("unrelated source"), localfile.PublicFileMode); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(previous, []byte("unrelated source"), localfile.PublicFileMode))
 	target := filepath.Join(root, "sdk/typescript/src/protocol.generated.ts")
-	if err := os.Symlink(previous, target); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Symlink(previous, target))
 	if err := generate(root); !errors.Is(err, os.ErrInvalid) {
 		t.Fatalf("generation admitted a symlink target: %v", err)
 	}

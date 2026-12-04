@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
@@ -23,9 +24,7 @@ func generateConsumer(t *testing.T, directory string, samples []projectionSample
 		methods = append(methods, frame.MethodDescriptor{Name: sample.name, Kind: frame.Query, Description: "Read the declared value.", Input: []byte(`{"type":"object","properties":{"body":{"type":"object"}}}`), Output: []byte(sample.schema)})
 	}
 	capability, err := frame.NewCapability("test/projection", methods...)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, sample := range samples {
 		if sample.wire == "" {
 			continue
@@ -36,16 +35,10 @@ func generateConsumer(t *testing.T, directory string, samples []projectionSample
 		}
 	}
 	data, err := json.Marshal(capability.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	source := filepath.Join(directory, "capability.json")
-	if err := os.WriteFile(source, data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := Generate(GenerateConfig{Source: source, ArtifactDirectory: filepath.Join(directory, "schema"), TypeScriptDirectory: directory, Go: []GoOutput{{Path: filepath.Join(directory, "types.go"), Package: "consumer"}}}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(source, data, 0600))
+	testcheck.NoError(t, Generate(GenerateConfig{Source: source, ArtifactDirectory: filepath.Join(directory, "schema"), TypeScriptDirectory: directory, Go: []GoOutput{{Path: filepath.Join(directory, "types.go"), Package: "consumer"}}}))
 }
 
 func TestGeneratedGoConsumersPreserveAllAdmittedValues(t *testing.T) {
@@ -82,9 +75,7 @@ func TestGeneratedGoConsumersPreserveAllAdmittedValues(t *testing.T) {
 	}
 	consumer.WriteString("}\n")
 	test := filepath.Join(directory, "consumer_test.go")
-	if err := os.WriteFile(test, []byte(consumer.String()), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(test, []byte(consumer.String()), 0600))
 	command := exec.CommandContext(t.Context(), "go", "test", filepath.Join(directory, "types.go"), test)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("generated consumer: %s\n%v", output, err)
@@ -140,18 +131,14 @@ const invalidAdditional: RequiredAdditionalOutput = {id:42};
 const missingApplicatorId: ApplicatorOutput = {};
 void [array,union,open,input,nested,exact,invalidNumber,nullable,nullableRecord,requiredAdditional,applicator,missingId,scalar,missingDetail,impossible,contradictory,forbidden,missingNullableId,invalidAdditional,missingApplicatorId];
 `
-	if err := os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(source), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(source), 0600))
 	runTypeScriptConsumer(t, directory)
 }
 
 func runTypeScriptConsumer(t *testing.T, directory string) {
 	t.Helper()
 	root, err := filepath.Abs("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	config := struct {
 		CompilerOptions map[string]any `json:"compilerOptions"`
 		Files           []string       `json:"files"`
@@ -159,13 +146,9 @@ func runTypeScriptConsumer(t *testing.T, directory string) {
 		CompilerOptions: map[string]any{"strict": true, "noEmit": true, "target": "ES2022", "module": "NodeNext", "paths": map[string][]string{"@frame/sdk/json": {filepath.Join(root, "sdk", "typescript", "src", "json.ts")}}}, Files: []string{"consumer.ts"},
 	}
 	data, err := json.Marshal(config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	path := filepath.Join(directory, "tsconfig.json")
-	if err := os.WriteFile(path, data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(path, data, 0600))
 	command := exec.CommandContext(t.Context(), filepath.Join(root, "node_modules", ".bin", "tsc"), "-p", path)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("generated TypeScript consumer (run npm ci first): %s\n%v", output, err)
@@ -186,31 +169,23 @@ func TestGenerationResolvesLocalPointersAndPreservesTheirPredicates(t *testing.T
 	directory := t.TempDir()
 	generateConsumer(t, directory, samples)
 	data, err := os.ReadFile(filepath.Join(directory, "schema", "schema.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var bundle struct {
 		Defs map[string]jsontext.Value `json:"$defs"`
 	}
-	if err := json.Unmarshal(data, &bundle); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(data, &bundle))
 	for _, sample := range samples {
 		raw, err := json.Marshal(struct {
 			Ref  string                    `json:"$ref"`
 			Defs map[string]jsontext.Value `json:"$defs"`
 		}{RefPrefix + goFeatureIdentifier(sample.name) + "Output", bundle.Defs})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		projected, err := framevalue.AdmitSchema(raw)
 		if err != nil {
 			t.Fatalf("%s projected graph: %v", sample.name, err)
 		}
 		original, err := framevalue.AdmitSchema([]byte(sample.schema))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		for _, wire := range []string{sample.wire, `null`, `42`, `"other"`, `{}`, `[]`} {
 			if (original.Validate([]byte(wire)) == nil) != (projected.Validate([]byte(wire)) == nil) {
 				t.Fatalf("%s changed predicate for %s", sample.name, wire)
@@ -222,9 +197,7 @@ func TestGenerationResolvesLocalPointersAndPreservesTheirPredicates(t *testing.T
 		t.Fatalf("referenced Go consumer: %s %v", output, err)
 	}
 	ts := `import type * as C from "./methods.generated.js"; const recursive:C.RecursiveOutput=[[],[[]]]; const escaped:C.EscapedOutput="ok"; const nested:C.NestedOutput="ok"; const legacy:C.LegacyOutput="ok"; const nullable:C.NullableReferenceOutput=null; void [recursive,escaped,nested,legacy,nullable];`
-	if err := os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(ts), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(ts), 0600))
 	runTypeScriptConsumer(t, directory)
 }
 
@@ -232,9 +205,7 @@ func TestSharedDefinitionEqualityUsesCanonicalJSON(t *testing.T) {
 	first := jsontext.Value(`{"$defs":{"Value":{"type":"string","minLength":1}},"$ref":"#/$defs/Value"}`)
 	second := jsontext.Value(`{"$defs":{"Value":{"minLength":1,"type":"string"}},"$ref":"#/$defs/Value"}`)
 	before, err := framevalue.ParseJSON(first)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	after, err := framevalue.ParseJSON(second)
 	if err != nil || before != after {
 		t.Fatalf("bad test identities: %v", err)
@@ -249,9 +220,7 @@ func TestSharedDefinitionEqualityUsesCanonicalJSON(t *testing.T) {
 
 func TestExactNumberPublishesItsNumericShape(t *testing.T) {
 	method, err := frame.NewMethod[struct{}, framevalue.Number](frame.MethodConfig{Name: "number", Kind: frame.Query, Description: "Read an exact number."})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, sample := range []string{"2.50", "1e400", "18446744073709551616"} {
 		if err := method.ValidateOutput([]byte(sample)); err != nil {
 			t.Fatalf("numeric shape rejects %s: %v", sample, err)

@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -27,9 +28,7 @@ func (*panickingMetadataDecoder) UnmarshalJSON([]byte) error { panic(metadataFai
 
 func TestMetadataCallbacksConcludeOriginalPreparation(t *testing.T) {
 	encoded, err := value.ParseJSON([]byte(`"metadata"`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Run("encoder panic", func(t *testing.T) {
 		testMetadataPreparationFailure(t, panickingMetadataEncoder{encoded}, metadataFailure)
 	})
@@ -42,16 +41,10 @@ func metadataTestPoint[M any](t *testing.T, host framehost.Host) framehost.Point
 	t.Helper()
 	descriptor := []byte(`{"protocol":"metadata-boundary"}`)
 	service, err := framehost.NewDescriptorContract[string]("metadata.value", "1", descriptor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	point, err := framehost.NewPortablePoint[M]("metadata.point", "1", []byte(`true`), service)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(service, point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(service, point))
 	return point
 }
 
@@ -73,16 +66,12 @@ func testMetadataPreparationFailure[M any](t *testing.T, metadata M, cause error
 	if !errors.Is(err, cause) {
 		t.Fatalf("metadata callback lost original preparation result: %v", err)
 	}
-	if err := host.WaitRetired(testContext(t), "provider"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.WaitRetired(testContext(t), "provider"))
 	if cleanups.Load() != 1 {
 		t.Fatalf("failed preparation did not release its original resource once: %d", cleanups.Load())
 	}
 	snapshot, err := host.Snapshot(testContext(t), point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	if err != nil || len(candidates) != 0 {
 		t.Fatalf("failed preparation published a partial contribution: %d, %v", len(candidates), err)
@@ -107,22 +96,16 @@ func (*panickingExportDriver) ValidateExport(string, framehost.ExportValue) erro
 
 func TestExportValidatorPanicConcludesOriginalPreparation(t *testing.T) {
 	contract, err := framehost.NewContract[string]("test.value", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	driver := &panickingExportDriver{contract: contract}
 	host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}})
-	if err := host.Register(contract); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(contract))
 	plugin := installNative(t, host, "provider", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "service", Contract: contract.Ref()}}}})
 	_, err = host.Activate(testContext(t), source("provider", plugin, "main", "service", contract.Ref()))
 	if !errors.Is(err, metadataFailure) {
 		t.Fatalf("driver validation panic lost its original cause: %v", err)
 	}
-	if err := host.WaitRetired(testContext(t), "provider"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.WaitRetired(testContext(t), "provider"))
 	if driver.cleanups.Load() != 1 {
 		t.Fatalf("driver validation panic retained its original resource: %d", driver.cleanups.Load())
 	}
@@ -145,9 +128,7 @@ func TestScopeFencedDuringSetupRefusesMetadataCallback(t *testing.T) {
 	point := metadataTestPoint[observedMetadata](t, host)
 	owner, grant := ownerAndScope(t, host)
 	encoded, err := value.ParseJSON([]byte(`"metadata"`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var encodes atomic.Int64
 	plugin := installNative(t, host, "provider", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "member", Contract: point.Ref()}}},

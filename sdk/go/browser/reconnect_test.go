@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -36,18 +37,14 @@ func TestReconnectTransientFailurePreservesRealm(t *testing.T) {
 				t.Fatalf("unavailable validation changed realm authority: %+v, %v", result, err)
 			}
 			if mode == "recovery" {
-				if err := e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }))
 			}
 			result, err = e.bridge.Reconnect(e.ctx, e.credentials.Token, request)
 			_, snapshotErr := e.bridge.Snapshot(e.ctx, e.credentials.Token, browser.SnapshotRequest{OperationID: "after-transient", Points: []string{e.first.Ref().Name}})
 			if err != nil || result.Mode != browser.Revalidated || snapshotErr != nil {
 				t.Fatalf("transient %s validation permanently sealed original realm: retry=%+v err=%v snapshot=%v", mode, result, err, snapshotErr)
 			}
-			if err := e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, "after-transient"); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, "after-transient"))
 		})
 	}
 }

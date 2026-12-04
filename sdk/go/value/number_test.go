@@ -5,6 +5,7 @@ import (
 	json "encoding/json/v2"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -12,9 +13,7 @@ func TestNumberCodecPreservesExactLexemesAcrossBothJSONAPIs(t *testing.T) {
 	for _, literal := range []string{"0", "-0", "2.50", "1e0", "9007199254740993", "18446744073709551616", "1e400"} {
 		t.Run(literal, func(t *testing.T) {
 			number, err := value.ParseNumber([]byte(literal))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if number.String() != literal {
 				t.Fatalf("number changed %s", number.String())
 			}
@@ -29,9 +28,7 @@ func TestNumberCodecPreservesExactLexemesAcrossBothJSONAPIs(t *testing.T) {
 					Value value.Number `json:"value"`
 				}
 				wire := []byte(`{"value":` + literal + `}`)
-				if err := codec.unmarshal(wire, &decoded); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, codec.unmarshal(wire, &decoded))
 				encoded, err := codec.marshal(decoded)
 				if err != nil || string(encoded) != string(wire) {
 					t.Fatalf("roundtrip %s: %s, %v", wire, encoded, err)
@@ -43,9 +40,7 @@ func TestNumberCodecPreservesExactLexemesAcrossBothJSONAPIs(t *testing.T) {
 
 func TestNumberRefusesNonNumbersWithoutReplacingTheOriginalValue(t *testing.T) {
 	number, err := value.ParseNumber([]byte("2.50"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, wire := range []string{"", `null`, `"1"`, `true`, `{}`, `[]`, `01`, `NaN`} {
 		if err := number.UnmarshalJSON([]byte(wire)); err == nil {
 			t.Fatalf("accepted %q", wire)

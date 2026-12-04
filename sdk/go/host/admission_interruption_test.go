@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -28,9 +29,7 @@ func TestInterruptedAdmissionReadAndRecoveryRequireRecovery(t *testing.T) {
 				}
 				return nil, nil
 			}}
-			if err := admission.RegisterUseOwner(owner); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, admission.RegisterUseOwner(owner))
 			read := func(ctx context.Context) error {
 				return admission.CheckUnused(ctx, "original")
 			}

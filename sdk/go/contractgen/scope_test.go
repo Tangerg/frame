@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
@@ -39,17 +40,13 @@ func TestGeneratedConsumersPreserveIndependentSchemaScopes(t *testing.T) {
 		},
 	}
 	descriptor, err := featureDescriptor(methods...)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := frame.ParseCapability(descriptor); err != nil {
 		t.Fatalf("original descriptor: %v", err)
 	}
 	directory := t.TempDir()
 	source := filepath.Join(directory, "source.json")
-	if err := os.WriteFile(source, descriptor, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(source, descriptor, 0600))
 	goOutput := GoOutput{Path: filepath.Join(directory, "types.go"), Package: "consumer"}
 	if err := Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, TypeScriptDirectory: directory, Go: []GoOutput{goOutput}}); err != nil {
 		t.Fatalf("independently admitted schema documents: %v", err)
@@ -58,20 +55,12 @@ func TestGeneratedConsumersPreserveIndependentSchemaScopes(t *testing.T) {
 		Defs map[string]jsontext.Value `json:"$defs"`
 	}
 	data, err := os.ReadFile(filepath.Join(directory, "schema.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(data, &bundle); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, json.Unmarshal(data, &bundle))
 	data, err = os.ReadFile(filepath.Join(directory, "methods.generated.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var projectedMethods []featureMethod
-	if err := json.Unmarshal(data, &projectedMethods); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(data, &projectedMethods))
 	for _, method := range methods {
 		var projected featureMethod
 		for _, candidate := range projectedMethods {
@@ -88,16 +77,12 @@ func TestGeneratedConsumersPreserveIndependentSchemaScopes(t *testing.T) {
 				continue
 			}
 			before, err := framevalue.AdmitSchema(frame.raw)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			raw, err := json.Marshal(struct {
 				Defs map[string]jsontext.Value `json:"$defs"`
 				Ref  string                    `json:"$ref"`
 			}{bundle.Defs, strings.TrimPrefix(frame.ref, "schema.json")})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			after, err := framevalue.AdmitSchema(raw)
 			if err != nil {
 				t.Fatalf("projected %s: %v", frame.ref, err)
@@ -112,13 +97,9 @@ func TestGeneratedConsumersPreserveIndependentSchemaScopes(t *testing.T) {
 	generated := make(map[string][]byte)
 	for _, name := range []string{"schema.json", "methods.generated.ts", "types.go"} {
 		generated[name], err = os.ReadFile(filepath.Join(directory, name))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 	}
-	if err := Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, TypeScriptDirectory: directory, Go: []GoOutput{goOutput}}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, TypeScriptDirectory: directory, Go: []GoOutput{goOutput}}))
 	for name, original := range generated {
 		repeated, err := os.ReadFile(filepath.Join(directory, name))
 		if err != nil || !bytes.Equal(original, repeated) {
@@ -143,9 +124,7 @@ func TestScopedValues(t *testing.T) {
 }
 `
 	test := filepath.Join(directory, "consumer_test.go")
-	if err := os.WriteFile(test, []byte(goConsumer), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(test, []byte(goConsumer), 0600))
 	command := exec.CommandContext(t.Context(), "go", "test", goOutput.Path, test)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("generated Go scopes: %s\n%v", output, err)
@@ -166,8 +145,6 @@ const wrongOutput: MethodOutputs["first"] = true;
 const wrongReference: MethodOutputs["fourth"] = {value:true,copy:"text"};
 void [input,output,chunk,streaming,recursive,text,boolean,wrongInput,wrongOutput,wrongReference];
 `
-	if err := os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(typeScriptConsumer), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(typeScriptConsumer), 0600))
 	runTypeScriptConsumer(t, directory)
 }

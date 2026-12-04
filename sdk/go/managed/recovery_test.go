@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/internal/runner"
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/managed"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
@@ -37,27 +38,17 @@ func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
 			original := startTestRunner(t)
 			path := filepath.Join(directory, "state.sqlite")
 			store, err := sqlite.Open(t.Context(), sqlite.Config{Path: path, Admission: framehost.NewAdmission()})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			t.Cleanup(func() { _ = store.Close() })
-			if err := original.Fence(t.Context(), store.Epoch()); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, original.Fence(t.Context(), store.Epoch()))
 			identity, err := original.Identity(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			attempt := recordAttempt(t, store, identity)
 
 			// The Host crashes after its durable approval and before Launch.
-			if err := store.Close(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, store.Close())
 			store, err = sqlite.Open(t.Context(), sqlite.Config{Path: path, Admission: framehost.NewAdmission()})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			var current managed.ControlForTest = original
 			if scenario != "same-runner" {
 				replacement := startTestRunner(t)
@@ -68,14 +59,10 @@ func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
 			}
 			source := &source{}
 			host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer host.Close(t.Context())
 			driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(current), Host: host, Source: source, CloseTimeout: time.Second, MaxFrameBytes: 1 << 20})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			err = driver.Recover(t.Context())
 			if scenario == "same-runner" && err != nil {
 				t.Fatalf("original sealed runner could not prove non-creation: %v", err)
@@ -88,9 +75,7 @@ func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
 				t.Fatalf("original attempt changed: %+v %v", records, err)
 			}
 			dependencies, err := store.ExecutionDependencies(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if scenario == "same-runner" {
 				if !records[0].ExitProven() || records[0].Proof == nil || records[0].Proof.Kind != "sealed-not-started" || records[0].Proof.Realm != identity.ID || len(dependencies) != 0 {
 					t.Fatalf("original non-creation evidence was not settled: %+v %+v", records, dependencies)
@@ -130,20 +115,14 @@ func TestRecoverOriginalExitHandoffAcrossHostRestart(t *testing.T) {
 			hostPath := filepath.Join(directory, "state.sqlite")
 			open := func() sqlite.Store {
 				store, err := sqlite.Open(ctx, sqlite.Config{Path: hostPath, Admission: framehost.NewAdmission()})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				return store
 			}
 			original := startTestRunner(t)
 			store := open()
-			if err := original.Fence(ctx, store.Epoch()); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, original.Fence(ctx, store.Epoch()))
 			identity, err := original.Identity(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			attempt := recordAttempt(t, store, identity)
 			req := runner.LaunchRequest{AttemptRef: managed.RunnerAttemptForTest(attempt), Command: filepath.Join(directory, "missing"), ExecutableDigest: value.Hash([]byte("missing")), Configuration: attempt.Units[0].Configuration, Env: programEnvironment()}
 			exit, err := original.Launch(ctx, req)
@@ -151,39 +130,23 @@ func TestRecoverOriginalExitHandoffAcrossHostRestart(t *testing.T) {
 				t.Fatalf("failed start: %+v %v", exit, err)
 			}
 			receipt, err := exit.ExitReceipt()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			evidence, err := json.Marshal(receipt)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			proof := framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: exit.ProofID, Kind: "runner-exit", Evidence: evidence}
-			if err := store.AcceptExit(ctx, proof); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, store.AcceptExit(ctx, proof))
 			if alreadyAcknowledged {
-				if err := original.AcknowledgeExit(ctx, receipt); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, original.AcknowledgeExit(ctx, receipt))
 			}
-			if err := store.Close(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, store.Close())
 			store = open()
 			defer store.Close()
 			host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer host.Close(t.Context())
 			driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(original), Host: host, Source: &source{}, CloseTimeout: time.Second, MaxFrameBytes: 1 << 20})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := driver.Recover(ctx); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, driver.Recover(ctx))
 			records, err := store.Attempts(ctx)
 			if err != nil || len(records) != 1 || (records[0].State() == framehost.AttemptHandoff) || !records[0].ExitProven() || records[0].Proof.ExitID != exit.ProofID {
 				t.Fatalf("unsettled original handoff: %+v %v", records, err)

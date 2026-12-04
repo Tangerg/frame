@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -13,13 +14,9 @@ import (
 func TestBridgeRejectsUnusablePointConfiguration(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 	service, err := framehost.NewContract[string]("test.service", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	otherVersion, err := framehost.NewPoint[testMetadata, browser.Object](e.first.Ref().Name, "2")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, test := range []struct {
 		name   string
 		points []framehost.ContractRef

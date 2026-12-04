@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
@@ -28,9 +29,7 @@ func TestStoreHandlesKeepIssuedCapabilitiesWithTheirOriginalAuthority(t *testing
 				}},
 			}
 			store, err := sqlite.Open(t.Context(), config)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			copied := store
 			t.Cleanup(func() {
 				if err := copied.Close(); err != nil {
@@ -38,13 +37,9 @@ func TestStoreHandlesKeepIssuedCapabilitiesWithTheirOriginalAuthority(t *testing
 				}
 			})
 			owner, err := store.Owner("business")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			reservation, err := store.ReserveRealmReceipt(t.Context(), "original-operation", value.Hash([]byte("request")), 128)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			id, epoch := store.ID(), store.Epoch()
 			if replacement == "zero" {
 				store = sqlite.Store{}
@@ -52,9 +47,7 @@ func TestStoreHandlesKeepIssuedCapabilitiesWithTheirOriginalAuthority(t *testing
 				config.Path = filepath.Join(t.TempDir(), "other.db")
 				config.Admission = framehost.NewAdmission()
 				other, err := sqlite.Open(t.Context(), config)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				t.Cleanup(func() {
 					if err := other.Close(); err != nil {
 						t.Error(err)
@@ -83,9 +76,7 @@ func TestStoreHandlesKeepIssuedCapabilitiesWithTheirOriginalAuthority(t *testing
 			if receipt, err := copied.RealmReceipt(t.Context(), "original-operation"); err != nil || string(receipt) != "original receipt" {
 				t.Fatalf("copy lost the original receipt: %q, %v", receipt, err)
 			}
-			if err := copied.Close(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, copied.Close())
 			if err := owner.Update(t.Context(), func(context.Context, sqlite.Executor) error {
 				t.Fatal("issued capability outlived its original authority")
 				return nil

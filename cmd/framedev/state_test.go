@@ -6,14 +6,14 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func TestExplicitStateIsClaimedOnCreation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state")
 	state, err := claimState(path, "", "unused-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if state.temporary {
 		t.Fatal("explicit state must be retained")
 	}

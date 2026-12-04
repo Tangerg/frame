@@ -5,6 +5,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -28,9 +29,7 @@ func TestPublicationPreparationRetainsItsInstanceUntilCallbackReturns(t *testing
 		host := testHost(t, framehost.Config{})
 		point := metadataTestPoint[blockedPublicationMetadata](t, host)
 		encoded, err := value.ParseJSON([]byte(`"metadata"`))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		var instance string
 		cleaned := make(chan struct{})
 		plugin := installNative(t, host, "publisher", framehost.Unit{
@@ -56,9 +55,7 @@ func TestPublicationPreparationRetainsItsInstanceUntilCallbackReturns(t *testing
 			finished <- err
 		}()
 		<-entered
-		if err := host.Retire(t.Context(), "publisher"); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, host.Retire(t.Context(), "publisher"))
 		synctest.Wait()
 		select {
 		case <-cleaned:
@@ -69,9 +66,7 @@ func TestPublicationPreparationRetainsItsInstanceUntilCallbackReturns(t *testing
 		if err := <-finished; err == nil {
 			t.Fatal("publication preparation accepted a retired instance")
 		}
-		if err := host.WaitInstanceRetired(t.Context(), instance); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, host.WaitInstanceRetired(t.Context(), instance))
 		select {
 		case <-cleaned:
 		default:

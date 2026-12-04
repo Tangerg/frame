@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -15,9 +16,7 @@ func TestCachedTrustPanicLeavesContentUnclaimed(t *testing.T) {
 	store := storeFixture(t, nil)
 	release := installArchive(t, store, archive)
 	file := filepath.Join(t.TempDir(), "plugin.zip")
-	if err := os.WriteFile(file, archive, privateFileMode); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(file, archive, privateFileMode))
 	refusal := errors.New("cached trust panicked")
 	checks := 0
 	store.trust = func(context.Context, Source, Release) error {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/internal/runner"
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/managed"
@@ -114,9 +115,7 @@ type environment struct {
 func startTestRunner(t testing.TB) *runner.Client {
 	t.Helper()
 	supervisor, err := managed.OpenLocal(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := supervisor.Close(context.Background()); err != nil {
 			t.Error(err)
@@ -129,9 +128,7 @@ func openProcessBackend(t testing.TB, ctx context.Context) (*runner.Client, sqli
 	t.Helper()
 	client := startTestRunner(t)
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: framehost.NewAdmission()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			t.Error(err)
@@ -143,13 +140,9 @@ func openProcessBackend(t testing.TB, ctx context.Context) (*runner.Client, sqli
 func installTestUnit(t testing.TB, ctx context.Context, host framehost.Host, id framehost.InstallationID, unit framehost.Unit) framehost.UnitRef {
 	t.Helper()
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(id)), Units: []framehost.Unit{unit}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	installed, err := host.Install(ctx, framehost.InstallationConfig{ID: id, Plugin: plugin, Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return installed.Unit(unit.Declaration.ID)
 }
 
@@ -163,34 +156,22 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol process.Protocol
 	t.Cleanup(cancel)
 	directory := t.TempDir()
 	client, store := openProcessBackend(t, ctx)
-	if err := client.Fence(ctx, store.Epoch()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, client.Fence(ctx, store.Epoch()))
 	_, capability, err := echoContract()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	contract, err := framehost.NewPortableContract[frame.Service]("1", capability)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	ref := contract.Ref()
 	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	data, err := os.ReadFile(executable)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	source := &source{program: managed.Program{Command: executable, ExecutableDigest: value.Hash(data), Args: []string{"-test.run=^TestLocalProcessHelper$"}, Env: append(programEnvironment(), "FRAME_PROCESS_HELPER="+directory), Directory: directory}}
 	if wait {
 		source.program.Env = append(source.program.Env, "FRAME_PROCESS_WAIT=1")
 	}
 	host, err := framehost.New(ctx, framehost.Config{Authority: store})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		closeCtx, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
@@ -210,19 +191,11 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol process.Protocol
 		}
 	})
 	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(client), Host: host, Source: source, CloseTimeout: 3 * time.Second, MaxFrameBytes: 1 << 20, Protocol: protocol})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.RegisterDriver(driver); err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(contract); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.RegisterDriver(driver))
+	testcheck.NoError(t, host.Register(contract))
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("echo release")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "backend", Profile: framehost.LocalProcess, Exports: []framehost.ExportDeclaration{{Name: "echo", Contract: ref}}}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := host.Install(ctx, framehost.InstallationConfig{ID: "echo", Plugin: plugin, Configuration: []byte(`{}`), Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -232,22 +205,14 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol process.Protocol
 func TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt(t *testing.T) {
 	e := newEnvironment(t, false)
 	binding, err := e.host.Plan(e.ctx, e.ref)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner := frame.NewLifetime(e.ctx)
 	scope, err := e.host.Admission().OpenScope(e.ctx, "document")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	use, err := e.host.Acquire(e.ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	input, err := value.EncodeJSON("document exact text")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	err = framehost.BorrowExport[frame.Service](e.ctx, use, e.ref, func(ctx context.Context, capability frame.Service) error {
 		invocation, err := frame.NewQueryInvocation("document.echo", input)
 		if err != nil {
@@ -259,21 +224,15 @@ func TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt(t *testing.
 		}
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := use.Close(e.ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := owner.Close(e.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.host.Disable(e.ctx, "echo"); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.host.WaitRetired(e.ctx, "echo"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.host.Disable(e.ctx, "echo"))
+	testcheck.NoError(t, e.host.WaitRetired(e.ctx, "echo"))
 	attempts, err := e.store.Attempts(e.ctx)
 	if err != nil || len(attempts) != 1 || !attempts[0].ExitProven() || attempts[0].Proof == nil {
 		t.Fatalf("original attempt release: %+v %v", attempts, err)
@@ -296,9 +255,7 @@ func TestManagedCloseReportsCleanupAfterFailedPreparation(t *testing.T) {
 	if _, err := e.host.Activate(e.ctx, e.ref); !errors.Is(err, frame.ErrOutcomeUnknown) {
 		t.Fatalf("failed preparation: %v", err)
 	}
-	if err := e.host.WaitRetired(e.ctx, "echo"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.host.WaitRetired(e.ctx, "echo"))
 	attempts, err := e.store.Attempts(e.ctx)
 	if err != nil || len(attempts) != 1 || !attempts[0].ExitProven() {
 		t.Fatalf("original child exit: %+v %v", attempts, err)
@@ -351,9 +308,7 @@ func TestDisableDuringRealProcessSetupCannotPublishOrActivate(t *testing.T) {
 			}
 		}
 	}
-	if err := e.host.Disable(e.ctx, "echo"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.host.Disable(e.ctx, "echo"))
 	select {
 	case err := <-result:
 		if err == nil {
@@ -362,9 +317,7 @@ func TestDisableDuringRealProcessSetupCannotPublishOrActivate(t *testing.T) {
 	case <-e.ctx.Done():
 		t.Fatal(context.Cause(e.ctx))
 	}
-	if err := e.host.WaitRetired(e.ctx, "echo"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.host.WaitRetired(e.ctx, "echo"))
 	if _, err := os.Stat(filepath.Join(e.directory, "activated")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("withdrawn setup activated: %v", err)
 	}
@@ -390,9 +343,7 @@ func TestProcessCapturesSelectionBeforeCallingAnotherOwner(t *testing.T) {
 	protocol := &sourceCaptureProtocol{cleanupProtocol: cleanupProtocol{connection: &cleanupConnection{}}}
 	e := newConfiguredEnvironment(t, false, protocol, nil)
 	original, err := value.EncodeJSON("original metadata")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	e.source.program.Metadata = process.ExportMetadata{"selection": original}
 	protocol.reuse = func() {
 		e.source.program.Args[0] = "reused\x00argument"

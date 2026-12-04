@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -20,9 +21,7 @@ func TestAdmissionCopiesFenceTheOriginalScopeAuthority(t *testing.T) {
 	original := framehost.NewAdmission()
 	copied := original
 	grant, err := copied.OpenScope(t.Context(), "original")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err := original.ValidateScope(grant); err != nil {
 		t.Fatalf("copy issued another authority: %v", err)
 	}
@@ -38,9 +37,7 @@ func TestAdmissionCopiesFenceTheOriginalScopeAuthority(t *testing.T) {
 
 func TestHostCopiesAdvanceOneInstanceGenerationOwner(t *testing.T) {
 	original, err := framehost.New(context.Background(), framehost.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer original.Close(context.Background())
 	copied := original
 	units := make([]framehost.Unit, 0, 2)
@@ -51,13 +48,9 @@ func TestHostCopiesAdvanceOneInstanceGenerationOwner(t *testing.T) {
 		})
 	}
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("owner handles")), Units: units})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	installed, err := original.Install(t.Context(), framehost.InstallationConfig{ID: "owner", Plugin: plugin, Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := original.ActivateUnit(t.Context(), "", installed.Unit("first")); err != nil {
 		t.Fatal(err)
 	}
@@ -78,9 +71,7 @@ func TestHostCapturesTheIssuedApplicationLifetime(t *testing.T) {
 	owner := frame.NewLifetime(context.Background())
 	original := owner
 	host, err := framehost.New(t.Context(), framehost.Config{Lifetime: owner})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner = frame.Lifetime{}
 	if owner.Valid() {
 		t.Fatal("replacement handle stayed issued")

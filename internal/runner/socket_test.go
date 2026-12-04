@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -20,9 +21,7 @@ func TestInvalidSocketAddressNeverCreatesOrReconnectsAnAuthority(t *testing.T) {
 		t.Fatalf("long daemon address: %v", err)
 	}
 	server, err := Open(Config{Directory: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = server.Close() })
 	if _, err := server.Listen(socket); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("long listener address: %v", err)
@@ -37,31 +36,23 @@ func TestInvalidSocketAddressNeverCreatesOrReconnectsAnAuthority(t *testing.T) {
 
 func TestSocketParentUsesTheOriginalPhysicalDirectory(t *testing.T) {
 	directory, err := os.MkdirTemp("", "frame-alias-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(directory) })
 	owned := filepath.Join(directory, "owned")
 	server, err := Open(Config{Directory: owned})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := server.Close(); err != nil {
 			t.Error(err)
 		}
 	})
 	alias := filepath.Join(directory, "alias")
-	if err := os.Symlink(owned, alias); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Symlink(owned, alias))
 	listener, err := server.Listen(filepath.Join(alias, "socket"))
 	if err != nil {
 		t.Fatalf("physical directory alias was refused: %v", err)
 	}
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, listener.Close())
 	if listener, err := server.Listen(filepath.Join(directory, "foreign.sock")); err == nil {
 		_ = listener.Close()
 		t.Fatal("socket escaped its original directory")
@@ -70,9 +61,7 @@ func TestSocketParentUsesTheOriginalPhysicalDirectory(t *testing.T) {
 
 func TestRunnerRejectsAuthorityDirectoryWithForeignWriters(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.Chmod(dir, 0777); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Chmod(dir, 0777))
 	if s, err := Open(Config{Directory: dir}); err == nil {
 		_ = s.Close()
 		t.Fatal("accepted shared state directory")

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -42,9 +43,7 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 			host, err := New(context.Background(), Config{ReadAcceptedBinding: func(context.Context, string, ScopeGrant) (BindingSnapshot, error) {
 				return accepted.Clone(), nil
 			}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			owner := frame.NewLifetime(context.Background())
 			t.Cleanup(func() {
 				cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -57,29 +56,19 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 				}
 			})
 			scope, err := host.Admission().OpenScope(ctx, "identity-consumer")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			input, err := NewContract[string]("test.identity-input", "1")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			output, err := NewContract[string]("test.identity-output", "1")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := host.Register(input, output); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, host.Register(input, output))
 			dependency, err := Define(Definition{Revision: value.Hash([]byte("identity-dependency")), Units: []Unit{{
 				Declaration: UnitDeclaration{ID: "provider", Profile: NativeGo, Exports: []ExportDeclaration{{Name: "value", Contract: input.Ref()}}},
 				Setup: func(_ context.Context, setup Setup) ([]ExportValue, error) {
 					return []ExportValue{Export("value", input).Value(string(setup.Configuration()))}, nil
 				},
 			}}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			rootPlugin, err := Define(Definition{Revision: value.Hash([]byte("identity-root")), Units: []Unit{{
 				Declaration: UnitDeclaration{ID: "consumer", Profile: NativeGo, Imports: []ImportDeclaration{{Slot: "input", Contract: input.Ref()}}, Exports: []ExportDeclaration{{Name: "value", Contract: output.Ref()}}},
 				Setup: func(_ context.Context, setup Setup) ([]ExportValue, error) {
@@ -90,9 +79,7 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 					return []ExportValue{Export("value", output).Value(string(setup.Configuration()) + "/" + provider)}, nil
 				},
 			}}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			for _, config := range []InstallationConfig{{ID: "dependency", Plugin: dependency, Configuration: []byte("before"), Enabled: true}, {ID: "root", Plugin: rootPlugin, Configuration: []byte("before"), Enabled: true}} {
 				if _, err := host.Install(ctx, config); err != nil {
 					t.Fatal(err)
@@ -106,13 +93,9 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 				return host.Activate(ctx, root)
 			}
 			prepared, err := activateRoot()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			accepted, err = prepared.Snapshot()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			original := accepted.Clone()
 			plugin := rootPlugin
 			if scenario.changed == "dependency" {
@@ -121,30 +104,18 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 			// The two existing acquisition stages provide a deterministic pause
 			// without adding a production hook or relying on scheduler timing.
 			if !scenario.sameBinding {
-				if err := host.Replace(ctx, scenario.changed, plugin, []byte("after")); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, host.Replace(ctx, scenario.changed, plugin, []byte("after")))
 			}
 			for _, installation := range []InstallationID{"root", scenario.changed} {
-				if err := host.Retire(ctx, installation); err != nil {
-					t.Fatal(err)
-				}
-				if err := host.WaitRetired(ctx, installation); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, host.Retire(ctx, installation))
+				testcheck.NoError(t, host.WaitRetired(ctx, installation))
 			}
 			replacement, err := activateRoot()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			fresh, err := replacement.Snapshot()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			firstID, err := prepared.RootInstance()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			nextID, err := replacement.RootInstance()
 			if err != nil || firstID == nextID {
 				t.Fatalf("successor reused execution identity: %s, %v", nextID, err)

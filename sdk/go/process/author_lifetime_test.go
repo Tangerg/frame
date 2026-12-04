@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -33,9 +34,7 @@ func TestServeRetirementJoinsPreparationBeforeResourceCleanup(t *testing.T) {
 		host.start()
 		defer host.end(context.Canceled)
 		var description description
-		if err := host.request(context.Background(), wire.Methods.Hello, hello{currentWire().Protocol, int64(wire.MaxFrameBytes)}, &description); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, host.request(context.Background(), wire.Methods.Hello, hello{currentWire().Protocol, int64(wire.MaxFrameBytes)}, &description))
 		prepared := make(chan error, 1)
 		go func() {
 			prepared <- host.acknowledge(context.Background(), wire.Methods.Prepare, preparation{Imports: map[string][]offered{}})
@@ -89,13 +88,9 @@ func TestInvalidPreparationGrantLeavesTheOriginalUnitAdmissible(t *testing.T) {
 	life := frame.NewLifetime(t.Context())
 	t.Cleanup(func() { _, _ = life.Close(context.Background()) })
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	contract, err := frame.NewCapability("test.original-import", method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var calls int
 	s := &server{state: described, life: life, unit: Unit{
 		Imports: map[string]*frame.Capability{"original": contract},

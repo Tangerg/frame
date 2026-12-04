@@ -7,6 +7,7 @@ import (
 	"testing"
 	"weak"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
@@ -51,16 +52,10 @@ func closedUse(t *testing.T) (Use, weak.Pointer[hostState], weak.Pointer[retaine
 	t.Helper()
 	ctx := t.Context()
 	host, err := New(ctx, Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	service, err := NewContract[*retainedHostPayload]("retention.value", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(service); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(service))
 	value := new(retainedHostPayload)
 	value.bytes[0] = 1
 	plugin, err := Define(Definition{Revision: framevalue.Hash([]byte("retention")), Units: []Unit{{
@@ -69,34 +64,24 @@ func closedUse(t *testing.T) (Use, weak.Pointer[hostState], weak.Pointer[retaine
 			return []ExportValue{Export("value", service).Value(value)}, nil
 		},
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := host.Install(ctx, InstallationConfig{ID: "retention", Plugin: plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	source := ExportRef{InstallationID: "retention", Release: plugin.Revision(), UnitID: "value", Export: "value", Contract: service.Ref()}
 	binding, err := host.Activate(ctx, source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner := frame.NewLifetime(ctx)
 	scope, err := host.Admission().OpenScope(ctx, "retention")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	use, err := host.Acquire(ctx, binding, UseConfig{Owner: owner, Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := BorrowExport(ctx, use, source, func(_ context.Context, actual *retainedHostPayload) error {
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, BorrowExport(ctx, use, source, func(_ context.Context, actual *retainedHostPayload) error {
 		if actual != value {
 			t.Fatal("borrow did not preserve the original native object")
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	copied := use
 	if outcome, err := use.Close(ctx); err != nil || !outcome.Released {
 		t.Fatalf("use close: %+v, %v", outcome, err)
@@ -132,9 +117,7 @@ func TestTerminalUseDoesNotRetainHostOrNativeObject(t *testing.T) {
 func retiredRunningUnit(t *testing.T, stop bool) (RunningUnit, weak.Pointer[hostState], weak.Pointer[retainedHostPayload]) {
 	t.Helper()
 	host, err := New(context.Background(), Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	value := new(retainedHostPayload)
 	value.bytes[0] = 1
 	unit := Unit{Declaration: UnitDeclaration{ID: "worker", Profile: NativeGo},
@@ -146,32 +129,20 @@ func retiredRunningUnit(t *testing.T, stop bool) (RunningUnit, weak.Pointer[host
 		},
 	}
 	plugin, err := Define(Definition{Revision: framevalue.Hash([]byte("running retention")), Units: []Unit{unit}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	installed, err := host.Install(t.Context(), InstallationConfig{ID: "worker", Plugin: plugin, Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	grant, err := host.Admission().OpenScope(t.Context(), "running-retention")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	running, err := host.StartUnit(t.Context(), grant, installed.Unit("worker"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if stop {
-		if err := running.Stop(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, running.Stop(t.Context()))
 	}
 	if outcome, err := host.Close(t.Context()); err != nil || !outcome.Released {
 		t.Fatalf("host close: %+v, %v", outcome, err)
 	}
-	if err := host.WaitInstanceRetired(t.Context(), running.ID()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.WaitInstanceRetired(t.Context(), running.ID()))
 	return running, weak.Make(host.hostState), weak.Make(value)
 }
 

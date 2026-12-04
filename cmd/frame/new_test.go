@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -15,9 +16,7 @@ func TestNewRefusesExistingAuthorDirectory(t *testing.T) {
 	directory := t.TempDir()
 	file := filepath.Join(directory, "plugins.go")
 	original := []byte("author-owned implementation")
-	if err := os.WriteFile(file, original, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(file, original, 0600))
 	err := runNew([]string{"--out", directory, "--module", "example.org/plugin"}, io.Discard)
 	if !errors.Is(err, os.ErrExist) {
 		t.Fatalf("existing author project was admitted: %v", err)

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/scope/jsonschema"
@@ -144,9 +145,7 @@ func TestPortableSchemaReferencesHaveFiniteAdmissionWork(t *testing.T) {
 		refs[index] = map[string]any{"$ref": "#/$defs/value"}
 	}
 	raw, err := json.Marshal(map[string]any{"$defs": map[string]any{"value": true}, "allOf": refs})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := framevalue.AdmitSchema(raw); !errors.Is(err, framevalue.ErrLimit) {
 		t.Fatalf("reference count: %v", err)
 	}
@@ -159,15 +158,11 @@ func nestedObject(depth int) []byte {
 func TestPortableRecursiveSchemaBoundsQueryOutputAndStreamBeforeValidation(t *testing.T) {
 	shape := jsontext.Value(`{"type":"object","properties":{"next":{"$ref":"#"}},"additionalProperties":false}`)
 	method, err := frame.AdmitMethod(frame.MethodDescriptor{Name: "tree/read", Kind: frame.Query, Target: "workspace", Input: shape, Output: shape, Stream: shape})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, depth := range []int{3, framevalue.PortableLimits().MaxJSONDepth, framevalue.PortableLimits().MaxJSONDepth + 1} {
 		raw := nestedObject(depth)
 		input, err := framevalue.ParseJSON(raw)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		for name, err := range map[string]error{"input": method.ValidateInput(input), "output": method.ValidateOutput(raw), "chunk": method.ValidateChunk(raw)} {
 			if depth <= framevalue.PortableLimits().MaxJSONDepth && err != nil {
 				t.Fatalf("%s depth %d: %v", name, depth, err)
@@ -178,9 +173,7 @@ func TestPortableRecursiveSchemaBoundsQueryOutputAndStreamBeforeValidation(t *te
 		}
 	}
 	branching, err := framevalue.AdmitSchema([]byte(`{"type":"object","allOf":[{"properties":{"next":{"$ref":"#"}}},{"properties":{"next":{"$ref":"#"}}}]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err := branching.Validate(nestedObject(4)); err != nil {
 		t.Fatalf("bounded structural recursion: %v", err)
 	}
@@ -195,22 +188,16 @@ func TestPortableNumericLimitsKeepWideEvidenceWithoutExpandingHostileExponents(t
 	method := testMethod("number/read", frame.Query)
 	method.Output, method.Stream = []byte(`{"type":"number"}`), []byte(`{"type":"number"}`)
 	contract, err := frame.AdmitMethod(method)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, raw := range numbers {
 		if err := contract.ValidateOutput([]byte(raw)); err != nil {
 			t.Fatalf("normal exact number %s: %v", raw[:min(len(raw), 32)], err)
 		}
-		if err := contract.ValidateChunk([]byte(raw)); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, contract.ValidateChunk([]byte(raw)))
 	}
 	for _, raw := range []string{"1e1000000000", "1e-1000000000", "1e" + strconv.Itoa(limits.MaxAbsExponent+1), strings.Repeat("9", limits.MaxNumberBytes+1)} {
 		input, err := framevalue.ParseJSON([]byte(`{"revision":` + raw + `}`))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		for name, err := range map[string]error{"input": contract.ValidateInput(input), "output": contract.ValidateOutput([]byte(raw)), "stream": contract.ValidateChunk([]byte(raw))} {
 			if !errors.Is(err, framevalue.ErrLimit) {
 				t.Fatalf("%s hostile number: %v", name, err)
@@ -234,36 +221,26 @@ func TestPortableValueBudgetsPreserveLargeConsumerPayloads(t *testing.T) {
 		Vectors [][]float32 `json:"vectors"`
 	}
 	derived, err := jsonschema.For[embeddings]()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	schema, err := framevalue.AdmitSchema(derived.JSON())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	output := embeddings{Space: "captured-model", Vectors: make([][]float32, 64)}
 	for index := range output.Vectors {
 		output.Vectors[index] = make([]float32, 3072)
 	}
 	raw, err := json.Marshal(output)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err := schema.Validate(raw); err != nil {
 		t.Fatalf("64 x 3072 vector response: %v", err)
 	}
 	chat, err := framevalue.AdmitSchema([]byte(`{"type":"object","properties":{"messages":{"type":"array","items":{"type":"object","properties":{"role":{"enum":["user","assistant"]},"content":{"type":"string"}}}}},"required":["messages"]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	messages := make([]map[string]string, 128)
 	for index := range messages {
 		messages[index] = map[string]string{"role": "user", "content": strings.Repeat("x", 16*1024)}
 	}
 	raw, err = json.Marshal(map[string]any{"messages": messages})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(raw) <= framevalue.PortableLimits().MaxDescriptorBytes {
 		t.Fatal("fixture must exercise payload bytes beyond the descriptor limit")
 	}
@@ -291,9 +268,7 @@ func TestPortableEqualityWorkIncludesTextAndOnlyChargesRelevantSchemas(t *testin
 	large := strings.Repeat("x", framevalue.PortableLimits().MaxEqualityWork/8)
 	values := []any{"a" + large, "b" + large, "c" + large, "d" + large}
 	raw, err := json.Marshal(map[string]any{"enum": values})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(raw) >= framevalue.PortableLimits().MaxDescriptorBytes {
 		t.Fatal("enum fixture must fit the descriptor byte budget")
 	}
@@ -306,22 +281,16 @@ func TestPortableEqualityWorkIncludesTextAndOnlyChargesRelevantSchemas(t *testin
 			repeated[index] = large
 		}
 		encoded, err := json.Marshal(map[string]any{"enum": repeated})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		_, err = framevalue.AdmitSchema(encoded)
 		if count == 3 && err != nil || count == 4 && !errors.Is(err, framevalue.ErrLimit) {
 			t.Fatalf("repeated enum %d comparison budget: %v", count, err)
 		}
 	}
 	unique, err := framevalue.AdmitSchema([]byte(`{"type":"array","uniqueItems":true}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	ordinary, err := framevalue.AdmitSchema([]byte(`{"type":"array"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	keys := make([]any, len(values))
 	for index := range keys {
 		keys[index] = map[string]int{strconv.Itoa(index) + large: index}
@@ -329,9 +298,7 @@ func TestPortableEqualityWorkIncludesTextAndOnlyChargesRelevantSchemas(t *testin
 	numbers := []byte("[" + strings.Repeat(strings.Repeat("9", 512)+",", 63) + strings.Repeat("8", 512) + "]")
 	for name, value := range map[string]any{"strings": values, "keys": keys} {
 		raw, err := json.Marshal(value)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if err := ordinary.Validate(raw); err != nil {
 			t.Fatalf("ordinary %s payload: %v", name, err)
 		}
@@ -339,9 +306,7 @@ func TestPortableEqualityWorkIncludesTextAndOnlyChargesRelevantSchemas(t *testin
 			t.Fatalf("unique %s comparison budget: %v", name, err)
 		}
 	}
-	if err := ordinary.Validate(numbers); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, ordinary.Validate(numbers))
 	if err := unique.Validate(numbers); !errors.Is(err, framevalue.ErrLimit) || !strings.Contains(err.Error(), "equality work") {
 		t.Fatalf("number literal comparison budget: %v", err)
 	}
@@ -355,16 +320,12 @@ func TestPortableEqualityWorkIncludesTextAndOnlyChargesRelevantSchemas(t *testin
 
 func TestSchemaSizeConstraintsUseExactNonnegativeIntegers(t *testing.T) {
 	data, err := os.ReadFile("value/testdata/schema_sizes.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var samples []struct {
 		Literal  string `json:"literal"`
 		Admitted bool   `json:"admitted"`
 	}
-	if err := json.Unmarshal(data, &samples); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(data, &samples))
 	for _, sample := range samples {
 		for _, keyword := range []string{"minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties"} {
 			_, err := framevalue.AdmitSchema([]byte(fmt.Sprintf("{%q:%s}", keyword, sample.Literal)))

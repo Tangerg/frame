@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -31,9 +32,7 @@ func TestRecoveryOwnsOnlyItsMaintenanceInterval(t *testing.T) {
 		}
 		return admission.CheckMaintenance(ctx)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err := admission.CheckMaintenance(observed); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("restoration proof survived its interval: %v", err)
 	}
@@ -49,9 +48,7 @@ func TestUnavailableUseOwnerFencesAdmissionUntilRecovered(t *testing.T) {
 	owner := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, framehost.InstallationID) ([]value.Digest, error) {
 		return nil, unavailable
 	}}
-	if err := host.Admission().RegisterUseOwner(owner); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Admission().RegisterUseOwner(owner))
 	if err := host.Uninstall(ctx, "retained"); !errors.Is(err, unavailable) || !errors.Is(err, framehost.ErrRecoveryRequired) {
 		t.Fatalf("unknown business retention was treated as unused: %v", err)
 	}
@@ -75,9 +72,7 @@ func TestUnavailableUseOwnerFencesAdmissionUntilRecovered(t *testing.T) {
 	if err := host.Admission().RecoveryError(); err != nil {
 		t.Fatalf("completed owner restoration retained a stale barrier: %v", err)
 	}
-	if err := host.Uninstall(ctx, "retained"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Uninstall(ctx, "retained"))
 	if _, err := host.Install(ctx, framehost.InstallationConfig{ID: "after-recovery", Plugin: plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -88,9 +83,7 @@ func TestInvalidUseOwnerReleaseRequiresRecovery(t *testing.T) {
 	owner := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, framehost.InstallationID) ([]value.Digest, error) {
 		return []value.Digest{{}}, nil
 	}}
-	if err := admission.RegisterUseOwner(owner); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, admission.RegisterUseOwner(owner))
 	if err := admission.CheckUnused(t.Context(), "original"); !errors.Is(err, frame.ErrInvalid) || !errors.Is(err, framehost.ErrRecoveryRequired) {
 		t.Fatalf("invalid required owner release was accepted: %v", err)
 	}
@@ -121,9 +114,7 @@ func TestUseOwnerCancellationDoesNotHideConcurrentFailure(t *testing.T) {
 				}
 				return nil, fmt.Errorf("read original rows: %w", failure)
 			}}
-			if err := admission.RegisterUseOwner(owner); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, admission.RegisterUseOwner(owner))
 			err := admission.CheckUnused(ctx, "original")
 			if !errors.Is(err, context.Canceled) || !errors.Is(err, requestCause) {
 				t.Fatalf("request cancellation was lost: %v", err)
@@ -147,9 +138,7 @@ func TestDestructiveReadSealsItsBusinessOwnerSet(t *testing.T) {
 		<-resume
 		return nil, nil
 	}}
-	if err := a.RegisterUseOwner(original); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, a.RegisterUseOwner(original))
 	finished := make(chan error, 1)
 	go func() {
 		finished <- a.Admit(t.Context(), func(context.Context) error { return a.CheckUnused(t.Context(), "install") })
@@ -161,9 +150,7 @@ func TestDestructiveReadSealsItsBusinessOwnerSet(t *testing.T) {
 	if !errors.Is(err, frame.ErrClosed) {
 		t.Errorf("late business owner entered destructive decision: %v", err)
 	}
-	if err := <-finished; err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, <-finished)
 }
 
 func TestAdmissionProofRequiresAnActiveUncancelledContext(t *testing.T) {
@@ -182,7 +169,7 @@ func TestAdmissionProofRequiresAnActiveUncancelledContext(t *testing.T) {
 	}
 	var retained context.Context
 	cause := errors.New("original admitted request cancelled")
-	if err := admission.Admit(t.Context(), func(admitted context.Context) error {
+	testcheck.NoError(t, admission.Admit(t.Context(), func(admitted context.Context) error {
 		retained = admitted
 		if err := admission.CheckAdmitted(admitted); err != nil {
 			t.Fatal(err)
@@ -193,9 +180,7 @@ func TestAdmissionProofRequiresAnActiveUncancelledContext(t *testing.T) {
 			t.Errorf("cancelled capability still authorized work: %v", err)
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if err := admission.CheckAdmitted(retained); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("retained admission capability: %v", err)
 	}

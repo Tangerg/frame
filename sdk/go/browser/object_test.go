@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -20,25 +21,17 @@ func TestNativeAndBrowserShareContractWithRealmLocalValues(t *testing.T) {
 		t.Run(order.name, func(t *testing.T) {
 			e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 			point, err := framehost.NewPoint[testMetadata, string]("test.shared-realm-contract", "1")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			descriptor, err := framehost.ParseDeclaration(point.Ref(), point.Descriptor())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			registerDescriptor := func() {
 				t.Helper()
-				if err := e.host.Register(descriptor); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, e.host.Register(descriptor))
 			}
 			if order.descriptorFirst {
 				registerDescriptor()
 			}
-			if err := e.host.Register(point); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, e.host.Register(point))
 			if !order.descriptorFirst {
 				registerDescriptor()
 			}
@@ -48,33 +41,23 @@ func TestNativeAndBrowserShareContractWithRealmLocalValues(t *testing.T) {
 					return []framehost.ExportValue{framehost.Offer("shared", point).Value(testMetadata{Label: "native"}, "native value")}, nil
 				},
 			}}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if _, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: "native", Plugin: native, Enabled: true}); err != nil {
 				t.Fatal(err)
 			}
 			nativeSource := framehost.ExportRef{InstallationID: "native", Release: native.Revision(), UnitID: "view", Export: "shared", Contract: point.Ref()}
 			plan, err := e.host.Plan(e.ctx, nativeSource)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			scope, err := e.host.Admission().OpenScope(e.ctx, "native-contract-use")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			use, err := e.host.Acquire(e.ctx, plan, framehost.UseConfig{Owner: frame.NewLifetime(e.ctx), Scope: scope})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := framehost.BorrowExport(e.ctx, use, nativeSource, func(_ context.Context, actual string) error {
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, framehost.BorrowExport(e.ctx, use, nativeSource, func(_ context.Context, actual string) error {
 				if actual != "native value" {
 					t.Errorf("native value was replaced: %q", actual)
 				}
 				return nil
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 			if _, err := use.Close(e.ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -82,9 +65,7 @@ func TestNativeAndBrowserShareContractWithRealmLocalValues(t *testing.T) {
 				ID: "view", Profile: framehost.BrowserJS,
 				Exports: []framehost.ExportDeclaration{{Name: "preview", Contract: e.first.Ref()}, {Name: "theme", Contract: e.second.Ref()}, {Name: "shared", Contract: point.Ref()}},
 			}}}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			browserPlan := e.start("browser")
 			reference := browser.ObjectRef{Export: browser.LocalExport{InstanceID: browserPlan.Execution.ID, Name: "additional", Contract: point.Ref()}, ObjectID: "additional-object"}
 			published, err := e.bridge.Publish(e.ctx, e.credentials.Token, browser.PublicationRequest{
@@ -101,23 +82,15 @@ func TestNativeAndBrowserShareContractWithRealmLocalValues(t *testing.T) {
 func TestBrowserMetadataSurvivesGoTypeRegistrationAfterPublication(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 	point, err := framehost.NewPoint[testMetadata, string]("test.late-go-projection", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	descriptor, err := framehost.ParseDeclaration(point.Ref(), point.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := e.host.Register(descriptor); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, e.host.Register(descriptor))
 	e.plugin, err = framehost.Define(framehost.Definition{Revision: value.Hash([]byte("browser-late-projection")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{
 		ID: "view", Profile: framehost.BrowserJS,
 		Exports: []framehost.ExportDeclaration{{Name: "preview", Contract: e.first.Ref()}, {Name: "theme", Contract: e.second.Ref()}, {Name: "shared", Contract: point.Ref()}},
 	}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	plan := e.start("browser")
 	publish := func(name string) {
 		t.Helper()
@@ -132,12 +105,8 @@ func TestBrowserMetadataSurvivesGoTypeRegistrationAfterPublication(t *testing.T)
 	}
 	publish("before")
 	original, err := e.host.SnapshotIn(e.ctx, plan.Realm.HostRealm(), point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := e.host.Register(point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, e.host.Register(point))
 	assertMetadata := func(snapshot framehost.Snapshot, labels map[string]string) {
 		t.Helper()
 		candidates, err := framehost.Candidates(snapshot, point)
@@ -154,9 +123,7 @@ func TestBrowserMetadataSurvivesGoTypeRegistrationAfterPublication(t *testing.T)
 	assertMetadata(original, map[string]string{"shared": "browser", "before": "before"})
 	publish("after")
 	current, err := e.host.SnapshotIn(e.ctx, plan.Realm.HostRealm(), point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	assertMetadata(current, map[string]string{"shared": "browser", "before": "before", "after": "after"})
 	assertMetadata(original, map[string]string{"shared": "browser", "before": "before"})
 }

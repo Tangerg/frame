@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -21,13 +22,9 @@ func TestUseCopiesShareOriginalAdmissionAndRetirement(t *testing.T) {
 	owner, scope := ownerAndScope(t, host)
 	root := framehost.UnitRef{InstallationID: "use-handle", Release: plugin.Revision(), UnitID: "main"}
 	plan, err := host.PlanUnit(ctx, "", root, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	copied := use
 	if err := host.ValidateUse(ctx, copied); err != nil {
 		t.Fatalf("copy lost its original admission: %v", err)
@@ -77,15 +74,11 @@ func TestChildAdmissionCapturesOriginalParentBeforePreparation(t *testing.T) {
 	root := framehost.UnitRef{InstallationID: "use-parent", Release: plugin.Revision(), UnitID: "parent"}
 	var err error
 	parent, err = host.AcquireUnit(ctx, "", root, framehost.UseConfig{Owner: owner, Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	original := parent
 	root.UnitID = "child"
 	plan, err := host.PlanUnit(ctx, "", root, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	child, err := host.AcquireChild(ctx, parent, plan)
 	if err != nil {
 		t.Fatalf("preparation replaced the admitted parent: %v", err)

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -43,9 +44,7 @@ func TestJointSubmissionRequiresTheOriginalLiveAdmission(t *testing.T) {
 		}
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := owner.PrepareUnder(escaped, []byte("late")); err == nil {
 		t.Fatal("expired admission context created a submission")
 	}
@@ -68,28 +67,18 @@ func TestSubmissionCapacityRetainsUnsettledPrefixAndReclaimsOnlyConfirmedEvidenc
 	config := testConfig(filepath.Join(t.TempDir(), "bounded.db"), admission)
 	config.MaxSubmissionsPerOwner = 2
 	store, err := Open(t.Context(), config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	owner, err := store.Owner("documents")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	first, err := owner.Prepare(t.Context(), []byte("first"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	second, err := owner.Prepare(t.Context(), []byte("second"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := owner.Prepare(t.Context(), []byte("third")); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("unsettled capacity = %v", err)
 	}
-	if err := owner.CompactSettled(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, owner.CompactSettled(t.Context()))
 	if _, err := owner.Prepare(t.Context(), []byte("third")); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("compaction guessed an unsettled outcome: %v", err)
 	}
@@ -101,9 +90,7 @@ func TestSubmissionCapacityRetainsUnsettledPrefixAndReclaimsOnlyConfirmedEvidenc
 	if _, err := owner.Prepare(t.Context(), []byte("third")); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("the owner retained its receipts until explicit compaction: %v", err)
 	}
-	if err := owner.CompactSettled(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, owner.CompactSettled(t.Context()))
 	third, err := owner.Prepare(t.Context(), []byte("third"))
 	if err != nil || third.Sequence != second.Sequence+1 {
 		t.Fatalf("reclaimed capacity = %+v, %v", third, err)
@@ -123,9 +110,7 @@ func TestOnlyTheMatchedRequestCanSettleOrSynchronize(t *testing.T) {
 	_, owner, admission := testStore(t)
 	request := []byte("original")
 	id, err := owner.Prepare(t.Context(), request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	checkedReplay := func() {
 		t.Helper()
 		err := admission.Admit(t.Context(), func(admitted context.Context) error {
@@ -160,9 +145,7 @@ func TestPostcommitPanicFencesAdmissionUntilTheOwnerRestores(t *testing.T) {
 	_, owner, a := testStore(t)
 	req := []byte("original")
 	id, err := owner.Prepare(t.Context(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	failure := errors.New("projection panicked")
 	func() {
 		defer func() {
@@ -179,12 +162,8 @@ func TestPostcommitPanicFencesAdmissionUntilTheOwnerRestores(t *testing.T) {
 	if _, err := owner.Prepare(t.Context(), []byte("next")); !errors.Is(err, framehost.ErrRecoveryRequired) {
 		t.Fatalf("new work crossed the unsynchronized commit: %v", err)
 	}
-	if err := owner.Confirm(t.Context(), id); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, owner.Confirm(t.Context(), id))
+	testcheck.NoError(t, a.Recover(t.Context(), func(context.Context) error { return nil }))
 	if _, err := owner.Prepare(t.Context(), []byte("next")); err != nil {
 		t.Fatal(err)
 	}
@@ -197,19 +176,13 @@ func TestRejectedInstallationReclaimsItsPrivateSubmissionCapacity(t *testing.T) 
 	reject := errors.New("index unavailable")
 	cfg.Owners[0].ProjectInstallation = func(context.Context, Executor, framehost.InstallationChange) error { return reject }
 	store, err := Open(t.Context(), cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer store.Close()
 	h, err := framehost.New(t.Context(), framehost.Config{Authority: store})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer h.Close(context.Background())
 	p, err := framehost.Define(framehost.Definition{Revision: value.Hash(nil)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	install := framehost.InstallationConfig{ID: "example", Plugin: p}
 	if _, err := h.Install(t.Context(), install); !errors.Is(err, reject) {
 		t.Fatalf("first rejection: %v", err)
@@ -233,19 +206,13 @@ func TestInterruptedInstallationProjectionReleasesReceiptBeforeHostRecovery(t *t
 		return nil
 	}
 	store, err := Open(t.Context(), config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer store.Close()
 	host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer host.Close(context.Background())
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash(nil)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	installation := framehost.InstallationConfig{ID: "example", Plugin: plugin}
 	for range 3 {
 		finished := make(chan any, 1)
@@ -281,12 +248,8 @@ func TestInterruptedInstallationProjectionReleasesReceiptBeforeHostRecovery(t *t
 		if err != nil || len(records) != 0 {
 			t.Fatalf("recovery changed the original rollback: records=%v error=%v", records, err)
 		}
-		if err := host.Restore(t.Context(), nil); err != nil {
-			t.Fatal(err)
-		}
-		if err := admission.Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, host.Restore(t.Context(), nil))
+		testcheck.NoError(t, admission.Recover(t.Context(), func(context.Context) error { return nil }))
 	}
 	interrupts = false
 	if _, err := host.Install(t.Context(), installation); err != nil {
@@ -297,7 +260,7 @@ func TestInterruptedInstallationProjectionReleasesReceiptBeforeHostRecovery(t *t
 func TestApplicationCapabilitiesExpireWithTheirOwnerCallback(t *testing.T) {
 	store, owner, _ := testStore(t)
 	var issuedRead Reader
-	if err := store.Read(t.Context(), func(reader Reader) error {
+	testcheck.NoError(t, store.Read(t.Context(), func(reader Reader) error {
 		issuedRead = reader
 		if _, writable := reader.(Executor); writable {
 			t.Fatal("read projection exposes write authority")
@@ -307,9 +270,7 @@ func TestApplicationCapabilitiesExpireWithTheirOwnerCallback(t *testing.T) {
 			t.Fatal("query-only projection originated a business write")
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if _, err := issuedRead.QueryContext(t.Context(), `SELECT * FROM documents`); !errors.Is(err, sql.ErrTxDone) {
 		t.Fatalf("read capability survived its callback: %v", err)
 	}

@@ -9,24 +9,19 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/browser"
 )
 
 func TestControlHTTPRejectsInvalidShapeBeforeDispatch(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 	credentials, err := e.bridge.OpenRealm(e.ctx, "http-shape", "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	e.credentials = credentials
 	authority, err := json.Marshal(credentials.Authority)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	realm, err := json.Marshal(credentials.Realm)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	reconnect := `{"authority":` + string(authority) + `,"realm":` + string(realm)
 	proof := `{"closeId":"close","authority":` + string(authority) + `,"realm":` + string(realm) + `,"execution":{"id":"unavailable","generation":"1"},"scopeId":"scope","scopeGeneration":"1","scopeKind":"invented","instances":[],"status":"released"}`
 	cases := []struct {
@@ -56,9 +51,7 @@ func TestControlHTTPRejectsInvalidShapeBeforeDispatch(t *testing.T) {
 			response := httptest.NewRecorder()
 			e.bridge.Handler().ServeHTTP(response, request)
 			var problem browser.HTTPProblem
-			if err := json.Unmarshal(response.Body.Bytes(), &problem); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &problem))
 			if response.Code != http.StatusBadRequest || problem.Code != "invalid_plan" {
 				t.Fatalf("invalid request admitted: status=%d body=%s", response.Code, response.Body.String())
 			}
@@ -67,9 +60,7 @@ func TestControlHTTPRejectsInvalidShapeBeforeDispatch(t *testing.T) {
 	request := browser.ReconnectRequest{Authority: credentials.Authority, Realm: credentials.Realm, Executions: []browser.Execution{}}
 	response := controlReply(t, e.bridge, credentials.Token, "reconnect", request)
 	var result browser.ReconnectResult
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if response.Code != http.StatusOK || result.Mode != browser.Revalidated || len(result.Executions) != 0 {
 		t.Fatalf("malformed requests sealed the original Realm: status=%d body=%s", response.Code, response.Body.String())
 	}
@@ -85,9 +76,7 @@ func (b failingBody) Read([]byte) (int, error) { return 0, b.err }
 func TestControlHTTPSeparatesReadFailureFromByteLimit(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 	credentials, err := e.bridge.OpenRealm(e.ctx, "http-read", "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, test := range []struct {
 		name   string
 		body   io.Reader

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/process"
@@ -26,9 +27,7 @@ type catalogExport struct {
 func prepareCatalog(t *testing.T, ctx context.Context, exports []catalogExport, check func(context.Context, framehost.Setup) error) error {
 	t.Helper()
 	host, err := framehost.New(ctx, framehost.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
@@ -39,12 +38,8 @@ func prepareCatalog(t *testing.T, ctx context.Context, exports []catalogExport, 
 	var declarations []framehost.ExportDeclaration
 	for _, export := range exports {
 		contract, err := framehost.NewPortableContract[frame.Service]("1", export.capability)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := host.Register(contract); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
+		testcheck.NoError(t, host.Register(contract))
 		declarations = append(declarations, framehost.ExportDeclaration{Name: export.name, Contract: contract.Ref()})
 	}
 	prepared := errors.New("catalog preparation observed")
@@ -60,9 +55,7 @@ func prepareCatalog(t *testing.T, ctx context.Context, exports []catalogExport, 
 			},
 		}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := host.Install(ctx, framehost.InstallationConfig{ID: "catalog", Plugin: plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -79,9 +72,7 @@ func connectPreparedCatalog(t *testing.T, ctx context.Context, connection proces
 	clientPipe, serverPipe := net.Pipe()
 	t.Cleanup(func() { _ = clientPipe.Close(); _ = serverPipe.Close() })
 	serverSession, err := server.Connect(ctx, &sdk.IOTransport{Reader: serverPipe, Writer: serverPipe}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = serverSession.Close() })
 	t.Cleanup(func() { _ = connection.Close(context.Background()) })
 	return connection.Connect(ctx, clientPipe)
@@ -94,9 +85,7 @@ func TestToolsPrepareRequiresImplicitToolTarget(t *testing.T) {
 				Name: "lookup", Kind: frame.Query, Target: target,
 				Input: []byte(inputSchema), Output: []byte(outputSchema),
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			err = prepareCatalog(t, t.Context(), []catalogExport{{"search", capability}}, func(_ context.Context, setup framehost.Setup) error {
 				_, err := Tools(ToolConfig{MaxCatalogPages: 1}).Prepare(setup, nil, 1<<20)
 				return err
@@ -124,9 +113,7 @@ func TestToolsPrepareRejectsContradictorySharedSchemas(t *testing.T) {
 					}
 				}
 				capability, err := frame.NewCapability("catalog."+name, member)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				exports = append(exports, catalogExport{name, capability})
 			}
 			err := prepareCatalog(t, ctx, exports, func(_ context.Context, setup framehost.Setup) error {
@@ -163,9 +150,7 @@ func TestToolsPrepareRetainsSharedViewsAndRemoteRequirements(t *testing.T) {
 						member.Output = []byte(`{"type":"object","required":["content"],"properties":{"content":{"type":"array"}}}`)
 					}
 					capability, err := frame.NewCapability("catalog."+name, member)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 					exports = append(exports, catalogExport{name, capability})
 				}
 				if envelopeFirst {

@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -25,9 +26,7 @@ func TestLifetimeCloseKeepsOriginalCancellation(t *testing.T) {
 			defer cancelParent(frame.ErrClosed)
 			owner := frame.NewLifetime(parent)
 			work, err := owner.Enter(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer func() {
 				work.Finish()
 				if outcome, err := owner.Close(context.Background()); !outcome.Released || err != nil {
@@ -96,9 +95,7 @@ func TestLifetimeDeadlineKeepsParentCategoryAndCause(t *testing.T) {
 		defer cancel()
 		owner := frame.NewLifetime(parent)
 		work, err := owner.Enter(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		defer func() {
 			work.Finish()
 			if outcome, err := owner.Close(context.Background()); !outcome.Released || err != nil {

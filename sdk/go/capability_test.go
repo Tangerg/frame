@@ -5,6 +5,7 @@ import (
 	json "encoding/json/v2"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -12,30 +13,20 @@ func TestCapabilityDecodingRequiresDeclaredPrimitiveFields(t *testing.T) {
 	contract := testCapability(t, testMethod("acme/read", frame.Query))
 	for _, absent := range []bool{false, true} {
 		data, err := json.Marshal(contract.Descriptor())
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		var descriptor map[string]jsontext.Value
-		if err := json.Unmarshal(data, &descriptor); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, json.Unmarshal(data, &descriptor))
 		var methods []map[string]jsontext.Value
-		if err := json.Unmarshal(descriptor["methods"], &methods); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, json.Unmarshal(descriptor["methods"], &methods))
 		if absent {
 			delete(methods[0], "description")
 		} else {
 			methods[0]["description"] = jsontext.Value("null")
 		}
 		descriptor["methods"], err = json.Marshal(methods)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		data, err = json.Marshal(descriptor)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if _, err := frame.ParseCapability(data); err == nil {
 			t.Fatalf("description absence/null became empty prose: %s", data)
 		}
@@ -49,21 +40,15 @@ func testMethod(name string, kind frame.MethodKind) frame.MethodDescriptor {
 func testCapability(t *testing.T, methods ...frame.MethodDescriptor) *frame.Capability {
 	t.Helper()
 	contract, err := frame.NewCapability("acme/records", methods...)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return contract
 }
 
 func TestCapabilityOwnsAnImmutableCanonicalContract(t *testing.T) {
 	read, err := frame.AdmitMethod(testMethod("acme/read", frame.Query))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	write, err := frame.AdmitMethod(testMethod("acme/write", frame.Command))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	methods := []frame.MethodDescriptor{write.Descriptor(), read.Descriptor()}
 	contract := testCapability(t, methods...)
 	methods[0].Input[0] = 'x'
@@ -90,9 +75,7 @@ func TestCapabilityOwnsAnImmutableCanonicalContract(t *testing.T) {
 		t.Fatal("method order or prose changed callable identity")
 	}
 	encoded, err := json.Marshal(contract.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	parsed, err := frame.ParseCapability(encoded)
 	if err != nil || parsed.Identity() != contract.Identity() {
 		t.Fatalf("generated projection changed callable identity: %v", err)
@@ -110,9 +93,7 @@ func TestCapabilityOwnsAnImmutableCanonicalContract(t *testing.T) {
 			descriptor := contract.Descriptor()
 			change.change(&descriptor)
 			data, err := json.Marshal(descriptor)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			changed, err := frame.ParseCapability(data)
 			if err != nil || changed.Identity() == contract.Identity() {
 				t.Fatalf("changed callable identity was lost: %v", err)
@@ -123,9 +104,7 @@ func TestCapabilityOwnsAnImmutableCanonicalContract(t *testing.T) {
 
 func TestCapabilityRefusesInvalidDeclarationsWithoutActivation(t *testing.T) {
 	method, err := frame.AdmitMethod(testMethod("acme/read", frame.Query))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	contract := testCapability(t, method.Descriptor())
 	for _, change := range []func(*frame.CapabilityDescriptor){
 		func(d *frame.CapabilityDescriptor) { d.Protocol = "old" },
@@ -140,17 +119,13 @@ func TestCapabilityRefusesInvalidDeclarationsWithoutActivation(t *testing.T) {
 		descriptor := contract.Descriptor()
 		change(&descriptor)
 		data, err := json.Marshal(descriptor)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if _, err := frame.ParseCapability(data); err == nil {
 			t.Fatalf("invalid declaration admitted: %s", data)
 		}
 	}
 	data, err := json.Marshal(contract.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	data = append(data[:len(data)-1], []byte(`,"extra":true}`)...)
 	if _, err := frame.ParseCapability(data); err == nil {
 		t.Fatal("unknown declaration member admitted")

@@ -3,6 +3,8 @@ package host
 import (
 	"errors"
 	"testing"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func TestRestoredScopeAdvancesOnlyOriginalAdmittedRevision(t *testing.T) {
@@ -15,18 +17,14 @@ func TestRestoredScopeAdvancesOnlyOriginalAdmittedRevision(t *testing.T) {
 			admission := NewAdmission()
 			key := installationScope("provider")
 			original, err := admission.openScope(key)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			admission.fenceScope(key)
 			admitted := admission.captureScope(key)
 			if laterFence {
 				admission.fenceScope(key)
 			}
 			restored, err := admission.restoreScope(key, admitted)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if err := admission.ValidateScope(original); !errors.Is(err, ErrFenced) {
 				t.Fatalf("restoration revived an old grant: %v", err)
 			}

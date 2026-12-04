@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -27,24 +28,14 @@ func TestMetadataReadReportsOriginalCodecFailure(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	capability, err := frame.NewCapability("metadata.codec", frame.MethodDescriptor{Name: "read", Kind: frame.Query, Input: []byte(`{"type":"string"}`), Output: []byte(`{"type":"string"}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	service, err := framehost.NewPortableContract[string]("1", capability)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	point, err := framehost.NewPortablePoint[fallibleMetadata]("metadata.fallible", "1", []byte(`true`), service)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(service, point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(service, point))
 	encoded, err := value.ParseJSON([]byte(`"published"`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	plugin := installNative(t, host, "metadata", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "member", Contract: point.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
@@ -55,9 +46,7 @@ func TestMetadataReadReportsOriginalCodecFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot, err := host.Snapshot(ctx, point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { metadataDecodeUnavailable.Store(false) })
 	metadataDecodeUnavailable.Store(true)
 	if _, err := framehost.Candidates(snapshot, point); !errors.Is(err, errMetadataDecode) {
@@ -65,25 +54,17 @@ func TestMetadataReadReportsOriginalCodecFailure(t *testing.T) {
 	}
 	metadataDecodeUnavailable.Store(false)
 	candidates, err := framehost.Candidates(snapshot, point)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	metadataDecodeUnavailable.Store(true)
 	refs, err := snapshot.Candidates(point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if raw := refs[0].MetadataJSON(); raw != encoded {
 		t.Fatalf("typed decoding changed the admitted wire value: %s", raw)
 	}
 	selection, err := framehost.Select(snapshot, point, "one", candidates...)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	plan, err := framehost.Capture(snapshot, selection.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	_, scope := ownerAndScope(t, host)
 	if err := host.With(ctx, scope, plan, func(access framehost.Access) error {
 		_, err := selection.One(access)

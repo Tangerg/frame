@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -53,9 +54,7 @@ func TestAttemptSettlementJoinsOriginalApproval(t *testing.T) {
 				}
 			}
 			records, err := store.Attempts(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if !scenario.stored {
 				if len(records) != 0 {
 					t.Errorf("refused approval gained a settlement record: %+v", records)
@@ -97,9 +96,7 @@ func TestAttemptSettlementCannotReplaceOriginalRequest(t *testing.T) {
 	if err != nil || original.State() != framehost.AttemptApproved || original.Proof != nil {
 		t.Fatalf("refused settlement advanced the original: %+v, %v", original, err)
 	}
-	if err := store.SettleAttempt(t.Context(), attempt, proof); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, store.SettleAttempt(t.Context(), attempt, proof))
 	proof.Evidence = []byte("different exit evidence")
 	if err := store.SettleAttempt(t.Context(), attempt, proof); !errors.Is(err, ErrConflict) {
 		t.Fatalf("settled proof was replaced: %v", err)
@@ -140,9 +137,7 @@ func TestInterruptedAttemptApprovalKeepsOriginalSettlement(t *testing.T) {
 				t.Errorf("interrupted approval returned: %v", err)
 			}()
 			<-finished
-			if err := store.SettleAttempt(t.Context(), attempt, attempt.LocalExit("not-dispatched", "original creation was never dispatched")); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, store.SettleAttempt(t.Context(), attempt, attempt.LocalExit("not-dispatched", "original creation was never dispatched")))
 			records, err := store.Attempts(t.Context())
 			if err != nil || !interrupted.Load() || len(records) > 1 || (len(records) == 1) != committed {
 				t.Fatalf("interruption lost the original outcome: %+v, %v", records, err)
@@ -159,9 +154,7 @@ func TestAttemptRefusalCreatesNoProtection(t *testing.T) {
 	config := testConfig(filepath.Join(t.TempDir(), "state.sqlite"), admission)
 	config.MaxRequestBytes = 1
 	store, err := Open(t.Context(), config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			t.Error(err)
@@ -185,17 +178,13 @@ func TestAcknowledgingExitDoesNotRewriteOriginalEvidence(t *testing.T) {
 	store, _, _ := testStore(t)
 	attempt := protectedAttempt(t, store)
 	proof := attempt.LocalExit("not-started", "original did not start")
-	if err := store.AcceptExit(t.Context(), proof); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, store.AcceptExit(t.Context(), proof))
 	if _, err := store.db.ExecContext(t.Context(), `CREATE TRIGGER original_exit_is_final
 		BEFORE UPDATE OF proof ON frame_attempts WHEN OLD.proof IS NOT NULL
 		BEGIN SELECT RAISE(ABORT,'original exit proof was rewritten'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.ReleaseAttempt(t.Context(), proof); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, store.ReleaseAttempt(t.Context(), proof))
 	record, err := store.Attempt(t.Context(), attempt.ID)
 	if err != nil || record.State() != framehost.AttemptReleased || !record.ExitProven() {
 		t.Fatalf("acknowledged exit = %+v, %v", record, err)

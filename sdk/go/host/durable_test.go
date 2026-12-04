@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
@@ -105,9 +106,7 @@ func (zeroEpochDurable) Epoch() uint64                                        { 
 func TestHostDerivesAdmissionAndEpochFromItsDurableAuthority(t *testing.T) {
 	admission := framehost.NewAdmission()
 	store, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "host.db"), Admission: admission})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			t.Error(err)
@@ -142,15 +141,11 @@ func (s resultStore) Installations(context.Context) ([]framehost.InstallationRec
 
 func TestInstallationReportsTheOriginalCommit(t *testing.T) {
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("test")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "sample", Profile: framehost.NativeGo}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil }}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, state := range []framehost.CommitState{framehost.NotCommitted, framehost.CommitIndeterminate, framehost.Committed} {
 		t.Run(string(state), func(t *testing.T) {
 			host, err := framehost.New(t.Context(), framehost.Config{Authority: installationAuthority(resultStore{state, errors.New("confirmation unavailable")})})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			record, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "sample", Plugin: plugin})
 			if err == nil || framehost.InstallationConclusion(err) != state {
 				t.Fatalf("state %s: %v", state, err)

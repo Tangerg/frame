@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -14,9 +15,7 @@ import (
 func TestRecoveredInstallationEnableAdvancesOriginalAuthority(t *testing.T) {
 	store, _, admission := testStore(t)
 	host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
@@ -30,16 +29,12 @@ func TestRecoveredInstallationEnableAdvancesOriginalAuthority(t *testing.T) {
 			return nil, nil
 		},
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	const installation framehost.InstallationID = "original-enable"
 	if _, err := host.Install(t.Context(), framehost.InstallationConfig{ID: installation, Plugin: plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err := host.Disable(t.Context(), installation); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Disable(t.Context(), installation))
 	var commits atomic.Int64
 	var lostAck, failedReconciliation atomic.Bool
 	ackLost := errors.New("test: enable COMMIT acknowledgement was lost")
@@ -64,18 +59,12 @@ func TestRecoveredInstallationEnableAdvancesOriginalAuthority(t *testing.T) {
 		t.Fatalf("expected committed enable with unavailable acknowledgement: %v", enableErr)
 	}
 	records, err := store.RecoverInstallations(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(records) != 1 || !records[0].Enabled {
 		t.Fatalf("enable did not actually commit: %+v", records)
 	}
-	if err := host.Restore(t.Context(), []*framehost.Plugin{plugin}); err != nil {
-		t.Fatal(err)
-	}
-	if err := admission.Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Restore(t.Context(), []*framehost.Plugin{plugin}))
+	testcheck.NoError(t, admission.Recover(t.Context(), func(context.Context) error { return nil }))
 	retryErr := host.Enable(t.Context(), installation)
 	_, activateErr := host.ActivateUnit(t.Context(), "", records[0].Unit("main"))
 	restored, _ := host.Installation(installation)

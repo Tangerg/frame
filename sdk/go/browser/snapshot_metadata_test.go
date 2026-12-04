@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -34,21 +35,15 @@ func (d snapshotMetadataDriver) Prepare(context.Context, framehost.Setup) ([]fra
 
 func TestSnapshotsReadTheOriginalEncodedPublication(t *testing.T) {
 	point, err := framehost.NewPoint[string, string]("test.snapshot-metadata", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	e := openConfiguredBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true, func(config *browser.BridgeConfig) {
 		config.Points = append(config.Points, point.Ref())
 		config.MaxPending = 1
 	})
-	if err := e.host.Register(point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.host.Register(point))
 	var encodes atomic.Int32
 	driver := snapshotMetadataDriver{point.Ref(), countedMetadata{&encodes}}
-	if err := e.host.RegisterDriver(driver); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.host.RegisterDriver(driver))
 	unit := framehost.UnitDeclaration{
 		ID: "metadata", Profile: driver.Profile(),
 		Exports: []framehost.ExportDeclaration{{Name: "metadata", Contract: point.Ref()}},
@@ -56,16 +51,12 @@ func TestSnapshotsReadTheOriginalEncodedPublication(t *testing.T) {
 	plugin, err := framehost.Define(framehost.Definition{
 		Revision: value.Hash([]byte("snapshot-metadata")), Units: []framehost.Unit{{Declaration: unit}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: "metadata", Plugin: plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	e.credentials, err = e.bridge.OpenRealm(e.ctx, "open", "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	root := framehost.ExportRef{InstallationID: "metadata", Release: plugin.Revision(), UnitID: "metadata", Export: "metadata", Contract: point.Ref()}
 	if _, err := e.host.ActivateIn(e.ctx, e.credentials.Realm.HostRealm(), root); err != nil {
 		t.Fatal(err)
@@ -79,9 +70,7 @@ func TestSnapshotsReadTheOriginalEncodedPublication(t *testing.T) {
 				t.Fatalf("snapshot %s: %+v, %v", id, snapshot, err)
 			}
 		}
-		if err := e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, id); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, id))
 	}
 	if n := encodes.Load(); n != 1 {
 		t.Fatalf("publication encoded %d times", n)

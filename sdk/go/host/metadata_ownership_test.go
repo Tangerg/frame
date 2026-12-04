@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
@@ -31,12 +32,8 @@ func TestMetadataEncodingCannotMutatePublication(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	point, err := framehost.NewPoint[mutatingMetadata, string]("encoding.metadata", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(point))
 	plugin := installNative(t, host, "metadata", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "member", Contract: point.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
@@ -47,42 +44,28 @@ func TestMetadataEncodingCannotMutatePublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot, err := host.Snapshot(ctx, point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	beforeRevision, err := snapshot.Revision(point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	before, err := framehost.Candidates(snapshot, point)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	beforeMetadata := before[0].Metadata
 	if beforeMetadata.Items[0] != "after" {
 		t.Fatalf("typed reader did not see the published value: %v", beforeMetadata.Items)
 	}
 	refs, err := snapshot.Candidates(point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	encoded := refs[0].MetadataJSON()
 	if encoded.String() != `{"items":["after"]}` {
 		t.Fatalf("wire metadata: %s", encoded)
 	}
 	beforeMetadata.Items[0] = "edited by reader"
 	fresh, err := host.Snapshot(ctx, point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	freshRevision, err := fresh.Revision(point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	after, err := framehost.Candidates(fresh, point)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	afterMetadata := after[0].Metadata
 	if got := afterMetadata.Items[0]; got != "after" || beforeRevision != freshRevision {
 		t.Fatalf("metadata encoder mutated the admitted publication: metadata=%s revision before=%d after=%d", got, beforeRevision, freshRevision)

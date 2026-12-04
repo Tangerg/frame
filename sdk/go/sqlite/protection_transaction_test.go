@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -172,13 +173,9 @@ func TestMalformedProtectionDigestStillFencesStore(t *testing.T) {
 
 func TestConfirmedRollbackCannotClearDatabaseCorruption(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "corrupt.db")
-	if err := os.WriteFile(path, []byte(strings.Repeat("not a SQLite database", 8)), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(path, []byte(strings.Repeat("not a SQLite database", 8)), 0600))
 	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer db.Close()
 	var name string
 	failure := db.QueryRowContext(t.Context(), `SELECT name FROM sqlite_schema`).Scan(&name)

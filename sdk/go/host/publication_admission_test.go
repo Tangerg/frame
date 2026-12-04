@@ -6,6 +6,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
@@ -52,8 +53,6 @@ func TestPublicationPreparationCancelsItsAdmissionWait(t *testing.T) {
 			t.Error("publication preparation waited on instance lifetime after caller cancellation")
 		}
 		close(resume)
-		if err := <-left; err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, <-left)
 	})
 }

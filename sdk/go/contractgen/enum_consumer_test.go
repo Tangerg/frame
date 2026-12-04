@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func TestGeneratedConsumersShareAdmittedStringEnums(t *testing.T) {
@@ -54,9 +56,7 @@ func TestEnums(t *testing.T) {
 }
 `
 	test := filepath.Join(directory, "consumer_test.go")
-	if err := os.WriteFile(test, []byte(goConsumer), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(test, []byte(goConsumer), 0600))
 	command := exec.CommandContext(t.Context(), "go", "test", filepath.Join(directory, "types.go"), test)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("generated Go enum consumer: %s\n%v", output, err)
@@ -76,8 +76,6 @@ const invalidExclusive: ExclusiveOutput = "denied";
 const invalidImpossible: ImpossibleOutput = "denied";
 void [review,other,exclusive,open,invalidReview,invalidOther,invalidExclusive,invalidImpossible];
 `
-	if err := os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(typeScriptConsumer), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(typeScriptConsumer), 0600))
 	runTypeScriptConsumer(t, directory)
 }

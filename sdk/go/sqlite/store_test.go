@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -40,21 +41,15 @@ func testStore(t *testing.T) (Store, Owner, framehost.Admission) {
 	t.Helper()
 	admission := framehost.NewAdmission()
 	store, err := Open(context.Background(), testConfig(filepath.Join(t.TempDir(), "store.db"), admission))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			t.Error(err)
 		}
 	})
 	owner, err := store.Owner("documents")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := admission.RegisterUseOwner(owner.UseOwner()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, admission.RegisterUseOwner(owner.UseOwner()))
 	return store, owner, admission
 }
 
@@ -63,9 +58,7 @@ func TestSubmissionAtomicBindingAndStableConclusion(t *testing.T) {
 	ctx := context.Background()
 	request := []byte(`{"operation":"convert-a"}`)
 	id, err := owner.Prepare(ctx, request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	mutations := 0
 	settlement, err := owner.Commit(ctx, id, request, func(ctx context.Context, tx Executor) ([]byte, error) {
 		mutations++
@@ -88,19 +81,13 @@ func TestSubmissionAtomicBindingAndStableConclusion(t *testing.T) {
 	// The business owner can release its reference without erasing its earlier
 	// admission evidence. The conclusion remains framehost.Committed after completion.
 	finish, err := owner.Prepare(ctx, []byte("finish"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	_, err = owner.Commit(ctx, finish, []byte("finish"), func(ctx context.Context, tx Executor) ([]byte, error) {
 		_, err := tx.ExecContext(ctx, `UPDATE documents SET active=0 WHERE id='a'`)
 		return nil, err
 	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := admission.CheckUnused(ctx, "converter"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, admission.CheckUnused(ctx, "converter"))
 	settlement, err = owner.Settlement(ctx, id, request)
 	if err != nil || settlement.State != framehost.Committed {
 		t.Fatalf("history followed current references: %+v %v", settlement, err)
@@ -115,9 +102,7 @@ func TestCanceledMutationSettlesBeforeAdmissionReopens(t *testing.T) {
 	store, owner, admission := testStore(t)
 	request := []byte("cancel-before-commit")
 	id, err := owner.Prepare(context.Background(), request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	settlement, err := owner.Commit(ctx, id, request, func(ctx context.Context, tx Executor) ([]byte, error) {
 		_, err := tx.ExecContext(ctx, `INSERT INTO documents VALUES('cancelled','converter',?,1)`, value.Hash(nil))
@@ -133,52 +118,34 @@ func TestCanceledMutationSettlesBeforeAdmissionReopens(t *testing.T) {
 	}); err != nil || count != 0 {
 		t.Fatalf("mutation survived rollback: %d %v", count, err)
 	}
-	if err := admission.CheckUnused(context.Background(), "converter"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, admission.CheckUnused(context.Background(), "converter"))
 	_, err = owner.Commit(context.Background(), id, request, func(context.Context, Executor) ([]byte, error) {
 		t.Fatal("terminal framehost.NotCommitted was replayed")
 		return nil, nil
 	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 }
 
 func TestCompactionPinsContinuousPrefixAndRejectsOldReplay(t *testing.T) {
 	store, owner, _ := testStore(t)
 	ctx := context.Background()
 	first, err := owner.Prepare(ctx, []byte("first"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	second, err := owner.Prepare(ctx, []byte("second"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	_, err = owner.Commit(ctx, second, []byte("second"), func(context.Context, Executor) ([]byte, error) { return []byte("second-record"), nil }, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err := owner.Compact(ctx, second.Sequence); !errors.Is(err, ErrUnsettled) {
 		t.Fatalf("compacted across prepared intent: %v", err)
 	}
 	_, err = owner.Commit(ctx, first, []byte("first"), func(context.Context, Executor) ([]byte, error) { return []byte("first-record"), nil }, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := owner.RetainEvidence(ctx, first, "recovery-a"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, owner.RetainEvidence(ctx, first, "recovery-a"))
 	if err := owner.Compact(ctx, second.Sequence); !errors.Is(err, ErrUnsettled) {
 		t.Fatalf("compacted retained evidence: %v", err)
 	}
-	if err := owner.ReleaseEvidence(ctx, first, "recovery-a"); err != nil {
-		t.Fatal(err)
-	}
-	if err := owner.RetainEvidence(ctx, second, "recovery-b"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, owner.ReleaseEvidence(ctx, first, "recovery-a"))
+	testcheck.NoError(t, owner.RetainEvidence(ctx, second, "recovery-b"))
 	var reads, writes int
 	installTransactionFault(t, store, transactionFault{beforeExec: func(statement string) error {
 		switch statement {
@@ -189,9 +156,7 @@ func TestCompactionPinsContinuousPrefixAndRejectsOldReplay(t *testing.T) {
 		}
 		return nil
 	}})
-	if err := owner.CompactSettled(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, owner.CompactSettled(ctx))
 	if reads != 0 || writes != 1 {
 		t.Fatalf("automatic compaction opened %d read and %d write transactions", reads, writes)
 	}
@@ -201,12 +166,8 @@ func TestCompactionPinsContinuousPrefixAndRejectsOldReplay(t *testing.T) {
 	if _, err := owner.Settlement(ctx, second, []byte("second")); err != nil {
 		t.Fatalf("automatic compaction discarded retained evidence: %v", err)
 	}
-	if err := owner.ReleaseEvidence(ctx, second, "recovery-b"); err != nil {
-		t.Fatal(err)
-	}
-	if err := owner.Compact(ctx, second.Sequence); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, owner.ReleaseEvidence(ctx, second, "recovery-b"))
+	testcheck.NoError(t, owner.Compact(ctx, second.Sequence))
 	if _, err := owner.Commit(ctx, second, []byte("second"), func(context.Context, Executor) ([]byte, error) {
 		t.Fatal("expired operation executed")
 		return nil, nil
@@ -214,9 +175,7 @@ func TestCompactionPinsContinuousPrefixAndRejectsOldReplay(t *testing.T) {
 		t.Fatalf("expired replay: %v", err)
 	}
 	third, err := owner.Prepare(ctx, []byte("third"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if third.Sequence <= second.Sequence {
 		t.Fatal("compacted identity was reused")
 	}
@@ -226,9 +185,7 @@ func TestSynchronizedFailureKeepsRecoveryBarrier(t *testing.T) {
 	_, owner, admission := testStore(t)
 	ctx := context.Background()
 	id, err := owner.Prepare(ctx, []byte("sync"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	failed := errors.New("local authority unavailable")
 	settlement, err := owner.Commit(ctx, id, []byte("sync"), func(context.Context, Executor) ([]byte, error) { return []byte("accepted"), nil }, func(Settlement) error { return failed })
 	if !errors.Is(err, failed) || settlement.State != framehost.Committed {
@@ -237,42 +194,30 @@ func TestSynchronizedFailureKeepsRecoveryBarrier(t *testing.T) {
 	if _, err := owner.Prepare(ctx, []byte("new")); !errors.Is(err, framehost.ErrRecoveryRequired) {
 		t.Fatalf("barrier opened: %v", err)
 	}
-	if err := owner.Confirm(ctx, id); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, owner.Confirm(ctx, id))
 	if admission.RecoveryError() == nil {
 		t.Fatal("confirmation cleared unrelated recovery")
 	}
-	if err := admission.Recover(ctx, func(context.Context) error { return nil }); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, admission.Recover(ctx, func(context.Context) error { return nil }))
 }
 
 func TestSingleAuthorityAndOwnerSchema(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "state.db")
 	first, err := Open(ctx, testConfig(path, framehost.NewAdmission()))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if second, err := Open(ctx, testConfig(path, framehost.NewAdmission())); err == nil {
 		_ = second.Close()
 		t.Fatal("second authority opened")
 	}
 	id, epoch := first.ID(), first.Epoch()
-	if err := first.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, first.Close())
 	second, err := Open(ctx, testConfig(path, framehost.NewAdmission()))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if second.ID() != id || second.Epoch() <= epoch {
 		t.Fatal("authority identity was not preserved")
 	}
-	if err := second.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, second.Close())
 	config := testConfig(path, framehost.NewAdmission())
 	config.Owners[0].Statements = []string{`CREATE TABLE altered (id TEXT PRIMARY KEY)`}
 	if altered, err := Open(ctx, config); err == nil {
@@ -285,38 +230,26 @@ func TestCurrentReferencesDoNotUseOldWALSnapshot(t *testing.T) {
 	store, owner, admission := testStore(t)
 	ctx := context.Background()
 	var file string
-	if err := store.Read(ctx, func(tx Reader) error {
+	testcheck.NoError(t, store.Read(ctx, func(tx Reader) error {
 		var sequence int
 		var name string
 		return tx.QueryRowContext(ctx, `PRAGMA database_list`).Scan(&sequence, &name, &file)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	reader, err := sql.Open("sqlite", file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer reader.Close()
 	old, err := reader.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer old.Rollback()
 	var count int
-	if err := old.QueryRow(`SELECT count(*) FROM documents`).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, old.QueryRow(`SELECT count(*) FROM documents`).Scan(&count))
 	id, err := owner.Prepare(ctx, []byte("wal"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	_, err = owner.Commit(ctx, id, []byte("wal"), func(ctx context.Context, tx Executor) ([]byte, error) {
 		_, err := tx.ExecContext(ctx, `INSERT INTO documents VALUES('wal','converter',?,1)`, value.Hash(nil))
 		return nil, err
 	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err := old.QueryRow(`SELECT count(*) FROM documents`).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("fixture did not retain old WAL view: %d %v", count, err)
 	}
@@ -332,14 +265,10 @@ func TestCrashSettlementUsesOriginalIntent(t *testing.T) {
 			command := exec.Command(os.Args[0], "-test.run=^TestSQLiteCrashChild$")
 			command.Env = append(os.Environ(), "FRAME_SQLITE_CHILD="+phase, "FRAME_SQLITE_PATH="+path)
 			stdout, err := command.StdoutPipe()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			var stderr bytes.Buffer
 			command.Stderr = &stderr
-			if err := command.Start(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, command.Start())
 			var id SubmissionID
 			if err := json.NewDecoder(bufio.NewReader(stdout)).Decode(&id); err != nil {
 				_ = command.Process.Kill()
@@ -351,23 +280,17 @@ func TestCrashSettlementUsesOriginalIntent(t *testing.T) {
 			}
 			admission := framehost.NewAdmission()
 			store, err := Open(context.Background(), testConfig(path, admission))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer store.Close()
 			owner, _ := store.Owner("documents")
 			if phase == "before-commit" {
 				if admission.RecoveryError() == nil {
 					t.Fatal("unsettled intent did not fence admission")
 				}
-				if err := owner.RecoverPrepared(context.Background()); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, owner.RecoverPrepared(context.Background()))
 			}
 			settlement, err := owner.Settlement(context.Background(), id, []byte("crash"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			want := framehost.NotCommitted
 			if phase == "after-commit" {
 				want = framehost.Committed
@@ -376,11 +299,9 @@ func TestCrashSettlementUsesOriginalIntent(t *testing.T) {
 				t.Fatalf("settlement %s, want %s", settlement.State, want)
 			}
 			var count int
-			if err := store.Read(context.Background(), func(tx Reader) error {
+			testcheck.NoError(t, store.Read(context.Background(), func(tx Reader) error {
 				return tx.QueryRowContext(context.Background(), `SELECT count(*) FROM documents`).Scan(&count)
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 			if (count == 1) != (want == framehost.Committed) {
 				t.Fatalf("mutation and evidence diverged: %d %s", count, settlement.State)
 			}
@@ -441,12 +362,8 @@ func TestExecutionProtectionOutlivesBusinessAndEpoch(t *testing.T) {
 	}
 	admission.RequireRecovery(errors.New("host restarted"))
 	proof := framehost.ExitProof{AttemptID: "attempt-1", Realm: "runner-1", ExitID: "wait-1", Kind: "direct-child-wait", Evidence: []byte("original runner wait completed")}
-	if err := store.ReleaseAttempt(context.Background(), proof); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.ReleaseAttempt(context.Background(), proof); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, store.ReleaseAttempt(context.Background(), proof))
+	testcheck.NoError(t, store.ReleaseAttempt(context.Background(), proof))
 	dependencies, err = store.ExecutionDependencies(context.Background())
 	if err != nil || len(dependencies) != 0 {
 		t.Fatalf("proven exit retained protection: %v %v", dependencies, err)
@@ -464,9 +381,7 @@ func TestInitialStoreRefusesAnyForeignSchemaObject(t *testing.T) {
 	for _, ddl := range []string{`CREATE VIEW outside AS SELECT 1`, `CREATE TABLE sqliteX(id)`, `CREATE TABLE sqliteY(id); CREATE TRIGGER sqliteZ AFTER INSERT ON sqliteY BEGIN SELECT 1; END`} {
 		path := filepath.Join(t.TempDir(), "store.sqlite")
 		db, err := sql.Open("sqlite", path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if _, err := db.Exec(ddl); err != nil {
 			t.Fatal(err)
 		}
@@ -481,9 +396,7 @@ func TestInitialStoreRefusesAnyForeignSchemaObject(t *testing.T) {
 				t.Fatalf("unexpected initialization: %d %v", initialized, err)
 			}
 		}
-		if err := db.Close(); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, db.Close())
 	}
 }
 
@@ -497,9 +410,7 @@ func TestProtectionQueriesExcludeProvenHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	approval := framehost.UseApproval{ID: "use", ExecutionID: active.ID, Realm: "realm", Scope: "scope", ScopeGeneration: 1, Epoch: store.Epoch(), Binding: binding}
-	if err := a.Admit(ctx, func(ctx context.Context) error { _, err := store.ApproveUse(ctx, approval); return err }); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, a.Admit(ctx, func(ctx context.Context) error { _, err := store.ApproveUse(ctx, approval); return err }))
 	historical := active
 	historical.ID = "closed-execution"
 	if _, err := store.RecordAttempt(ctx, historical); err != nil {
@@ -508,15 +419,9 @@ func TestProtectionQueriesExcludeProvenHistory(t *testing.T) {
 	historicalApproval := approval
 	historicalApproval.ID = "closed-use"
 	historicalApproval.ExecutionID = historical.ID
-	if err := a.Admit(ctx, func(ctx context.Context) error { _, err := store.ApproveUse(ctx, historicalApproval); return err }); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.ReleaseAttempt(ctx, historical.LocalExit("not-started", "original execution never started")); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SettleUse(ctx, historicalApproval, frame.ReleaseProof{CloseID: 1}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, a.Admit(ctx, func(ctx context.Context) error { _, err := store.ApproveUse(ctx, historicalApproval); return err }))
+	testcheck.NoError(t, store.ReleaseAttempt(ctx, historical.LocalExit("not-started", "original execution never started")))
+	testcheck.NoError(t, store.SettleUse(ctx, historicalApproval, frame.ReleaseProof{CloseID: 1}))
 	deps, err := store.ExecutionDependencies(ctx)
 	if err != nil || len(deps) != 1 || deps[0] != ref.ReleaseRef {
 		t.Fatalf("active protection=%+v %v", deps, err)
@@ -534,16 +439,12 @@ func TestProtectionQueriesExcludeProvenHistory(t *testing.T) {
 		t.Fatalf("missing original: %v", err)
 	}
 	proof := framehost.ExitProof{AttemptID: active.ID, Realm: active.Realm, ExitID: "exit", Kind: "exit", Evidence: []byte("original")}
-	if err := store.AcceptExit(ctx, proof); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, store.AcceptExit(ctx, proof))
 	pending, err := store.PendingAttempts(ctx)
 	if err != nil || len(pending) != 1 || pending[0].State() != framehost.AttemptHandoff {
 		t.Fatalf("pending handoff=%+v %v", pending, err)
 	}
-	if err := store.ReleaseAttempt(ctx, proof); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, store.ReleaseAttempt(ctx, proof))
 	pending, err = store.PendingAttempts(ctx)
 	if err != nil || len(pending) != 0 {
 		t.Fatalf("acknowledged exit still pending: %+v %v", pending, err)

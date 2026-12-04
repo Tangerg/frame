@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -16,12 +17,8 @@ func TestUseOwnershipCycleIsRefusedBeforePreparation(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	service, err := framehost.NewContract[string]("owner.preparation", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(service); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(service))
 	var providerOwner frame.Lifetime
 	provider := installNative(t, host, "provider", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "service", Contract: service.Ref()}}},
@@ -51,9 +48,7 @@ func TestUseOwnershipCycleIsRefusedBeforePreparation(t *testing.T) {
 	if preparations.Load() != 0 {
 		t.Fatalf("refused ownership executed consumer preparation %d times", preparations.Load())
 	}
-	if err := host.WaitRetired(ctx, "consumer"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.WaitRetired(ctx, "consumer"))
 	accepted, err := host.AcquireUnit(ctx, "", root, framehost.UseConfig{Owner: owner, Scope: scope})
 	if err != nil {
 		t.Fatalf("refused preparation retained its original binding: %v", err)
@@ -130,9 +125,7 @@ func (e *retirementReentryError) Error() string {
 func TestReleasedUseDropsOriginalEdgesBeforeForwardingDiagnostics(t *testing.T) {
 	ctx := testContext(t)
 	host, err := framehost.New(ctx, framehost.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var reverse framehost.Use
 	t.Cleanup(func() {
 		if reverse.Valid() {
@@ -166,13 +159,9 @@ func TestReleasedUseDropsOriginalEdgesBeforeForwardingDiagnostics(t *testing.T) 
 		}
 	}
 	scope, err := host.Admission().OpenScope(ctx, "borrow")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	use, err := host.AcquireUnit(ctx, "", rightRoot, framehost.UseConfig{Owner: left, Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var acquireErr error
 	cause := &retirementReentryError{use: use, reenter: func() {
 		reverse, acquireErr = host.AcquireUnit(ctx, "", leftRoot, framehost.UseConfig{Owner: right, Scope: scope})
@@ -225,9 +214,7 @@ func TestDynamicUseCyclesAreRejectedWithoutRetainingInstances(t *testing.T) {
 				t.Fatalf("dynamic cycle admitted: use=%v error=%v", use, err)
 			}
 			for _, root := range roots {
-				if err := host.Retire(ctx, root.InstallationID); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, host.Retire(ctx, root.InstallationID))
 			}
 			for _, root := range roots {
 				if err := host.WaitRetired(ctx, root.InstallationID); err != nil {
@@ -242,12 +229,8 @@ func TestUseAdmissionRejectsOriginalOwnerCycles(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	service, err := framehost.NewContract[string]("owner.provider", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(service); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(service))
 	setups := make(map[framehost.UnitID]framehost.Setup)
 	prepare := func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 		setups[setup.Unit().ID] = setup
@@ -280,9 +263,7 @@ func TestUseAdmissionRejectsOriginalOwnerCycles(t *testing.T) {
 	acquire := func(id framehost.UnitID, config framehost.UseConfig) (framehost.Use, error) {
 		t.Helper()
 		plan, err := host.PlanUnit(ctx, "", refs[id], nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		return host.Acquire(ctx, plan, config)
 	}
 	for _, id := range []framehost.UnitID{"provider", "consumer"} {
@@ -291,13 +272,9 @@ func TestUseAdmissionRejectsOriginalOwnerCycles(t *testing.T) {
 		}
 	}
 	parent, err := acquire("independent", framehost.UseConfig{Owner: setups["provider"].Lifetime(), Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	plan, err := host.PlanUnit(ctx, parent.Realm(), refs["consumer"], nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if use, err := host.AcquireChild(ctx, parent, plan); !errors.Is(err, framehost.ErrDependencyCycle) || use.Valid() {
 		t.Fatalf("nested owner cycle accepted: use=%v error=%v", use, err)
 	}
@@ -314,9 +291,7 @@ func TestUseAdmissionRejectsOriginalOwnerCycles(t *testing.T) {
 		}
 	}
 	for _, id := range []framehost.UnitID{"consumer", "provider", "independent"} {
-		if err := host.RetireInstance(ctx, setups[id].InstanceID()); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, host.RetireInstance(ctx, setups[id].InstanceID()))
 		if err := host.WaitInstanceRetired(ctx, setups[id].InstanceID()); err != nil {
 			t.Fatalf("rejected Use retained %s: %v", id, err)
 		}

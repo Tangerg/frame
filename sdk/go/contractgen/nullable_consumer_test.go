@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -16,18 +17,12 @@ func TestGeneratedNullableOutputAndChunkUseTheDeclaredCodec(t *testing.T) {
 		Output: []byte(`{"type":["string","null"]}`),
 		Stream: []byte(`{"type":["string","null"]}`),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	directory := t.TempDir()
 	source := filepath.Join(directory, "capability.json")
-	if err := os.WriteFile(source, descriptor, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(source, descriptor, 0600))
 	generated := filepath.Join(directory, "types.go")
-	if err := Generate(GenerateConfig{Source: source, TypeScriptDirectory: directory, Go: []GoOutput{{Path: generated, Package: "consumer"}}}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, Generate(GenerateConfig{Source: source, TypeScriptDirectory: directory, Go: []GoOutput{{Path: generated, Package: "consumer"}}}))
 	consumer := `package consumer
 import (
     "testing"
@@ -54,9 +49,7 @@ func TestNullableFrames(t *testing.T) {
 }
 `
 	test := filepath.Join(directory, "consumer_test.go")
-	if err := os.WriteFile(test, []byte(consumer), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(test, []byte(consumer), 0600))
 	command := exec.CommandContext(t.Context(), "go", "test", generated, test)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("generated nullable consumer: %s\n%v", output, err)
@@ -71,8 +64,6 @@ const invalidOutput: ReadOutput = 7;
 const invalidChunk: ReadChunk = 7;
 void [output, chunk, present, invalidOutput, invalidChunk];
 `
-	if err := os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(typescript), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(typescript), 0600))
 	runTypeScriptConsumer(t, directory)
 }

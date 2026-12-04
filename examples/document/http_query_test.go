@@ -9,15 +9,14 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/examples/document"
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func TestHTTPQueryPreservesOriginalTaskIdentity(t *testing.T) {
 	app, _, ctx := application(t)
 	token := strings.Repeat("q", 32)
 	handler, err := app.Handler(document.HTTPConfig{ApplicationToken: token})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, id := range []string{".", "..", "slash?/%", "文档", "a+b&x=y#fragment"} {
 		t.Run(id, func(t *testing.T) {
 			if _, _, err := app.Queue(ctx, id, "hello.md"); err != nil {
@@ -32,9 +31,7 @@ func TestHTTPQueryPreservesOriginalTaskIdentity(t *testing.T) {
 			if err := json.Unmarshal(response.Body.Bytes(), &task); err != nil || response.Code != http.StatusOK || task.ID != id {
 				t.Fatalf("original task lookup: status %d, task %+v, error %v", response.Code, task, err)
 			}
-			if err := app.Cancel(ctx, id); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, app.Cancel(ctx, id))
 		})
 	}
 }
@@ -43,9 +40,7 @@ func TestHTTPQueryRejectsUnboundOrAmbiguousInputs(t *testing.T) {
 	app, _, ctx := application(t)
 	token := strings.Repeat("q", 32)
 	handler, err := app.Handler(document.HTTPConfig{ApplicationToken: token})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, path := range []string{
 		"/api/tasks", "/api/tasks?id=first&id=second", "/api/tasks?id=first&other=value",
 		"/api/tasks?id=%", "/api/theme?unexpected=value", "/api/contracts?unexpected=value",

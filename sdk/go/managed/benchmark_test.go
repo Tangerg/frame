@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/internal/runner"
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/managed"
@@ -16,21 +17,15 @@ func BenchmarkManagedProcessRetirement(b *testing.B) {
 	owner := frame.NewLifetime(ctx)
 	defer owner.Close(ctx)
 	scope, err := env.host.Admission().OpenScope(ctx, "benchmark")
-	if err != nil {
-		b.Fatal(err)
-	}
+	testcheck.NoError(b, err)
 	var activation, useDrain, physicalRetirement, settlementRead time.Duration
 	b.ReportAllocs()
 	for b.Loop() {
 		plan, err := env.host.Plan(ctx, env.ref)
-		if err != nil {
-			b.Fatal(err)
-		}
+		testcheck.NoError(b, err)
 		started := time.Now()
 		use, err := env.host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
-		if err != nil {
-			b.Fatal(err)
-		}
+		testcheck.NoError(b, err)
 		activation += time.Since(started)
 		b.StopTimer()
 		records, err := env.store.PendingAttempts(ctx)
@@ -39,18 +34,14 @@ func BenchmarkManagedProcessRetirement(b *testing.B) {
 		}
 		attemptID := records[0].Attempt.ID
 		b.StartTimer()
-		if err := env.host.Retire(ctx, env.ref.InstallationID); err != nil {
-			b.Fatal(err)
-		}
+		testcheck.NoError(b, env.host.Retire(ctx, env.ref.InstallationID))
 		started = time.Now()
 		if result, err := use.Close(ctx); err != nil || !result.Released {
 			b.Fatalf("original Use drain: %+v, %v", result, err)
 		}
 		useDrain += time.Since(started)
 		started = time.Now()
-		if err := env.host.WaitRetired(ctx, env.ref.InstallationID); err != nil {
-			b.Fatal(err)
-		}
+		testcheck.NoError(b, env.host.WaitRetired(ctx, env.ref.InstallationID))
 		physicalRetirement += time.Since(started)
 		started = time.Now()
 		record, err := env.store.Attempt(ctx, attemptID)

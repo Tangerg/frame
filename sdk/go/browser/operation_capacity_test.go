@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
@@ -27,9 +28,7 @@ func TestArchiveRetryKeepsOneControlSlot(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: framehost.NewAdmission()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer store.Close()
 	bridge := &Bridge{
 		store:      store,
@@ -40,12 +39,8 @@ func TestArchiveRetryKeepsOneControlSlot(t *testing.T) {
 	original, _, err := bridge.begin(ctx, originalID, controlRequestIdentity{
 		Kind: closeSnapshotOperation, Realm: Realm{ID: "realm", Epoch: "epoch"},
 	}, func(*controlOperation) error { return nil })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := bridge.reserveReceipt(ctx, original); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, bridge.reserveReceipt(ctx, original))
 	// An interrupted archive leaves the original result and its durable reservation.
 	original.conclude(nil)
 	close(original.done)
@@ -90,9 +85,7 @@ func TestArchiveRetryKeepsOneControlSlot(t *testing.T) {
 	}
 	unblock()
 	for _, done := range []<-chan error{reading, retry, independent} {
-		if err := <-done; err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, <-done)
 	}
 	if _, err := store.RealmReceipt(ctx, originalID); err != nil {
 		t.Fatalf("retry did not archive the original operation: %v", err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -11,9 +12,7 @@ import (
 func TestCanonicalBindingRetainsSharedProviderIdentity(t *testing.T) {
 	must := func(err error) {
 		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 	}
 	ctx := testContext(t)
 	var accepted framehost.BindingSnapshot
@@ -125,12 +124,8 @@ func TestCanonicalBindingRetainsSharedProviderIdentity(t *testing.T) {
 func TestBindingIdentitySurvivesPublicJSONRoundTrip(t *testing.T) {
 	host := testHost(t, framehost.Config{})
 	service, err := framehost.NewContract[string]("binding.text", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(service); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(service))
 	plugin := installNative(t, host, "provider", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "text", Contract: service.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
@@ -138,31 +133,19 @@ func TestBindingIdentitySurvivesPublicJSONRoundTrip(t *testing.T) {
 		},
 	})
 	plan, err := host.Plan(t.Context(), source("provider", plugin, "main", "text", service.Ref()))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	original, err := plan.Snapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	before, err := original.Identity()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, unitRoots := range [][]framehost.UnitRef{nil, {}} {
 		original.UnitRoots = unitRoots
 		encoded, err := value.EncodeJSON(original)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		decoded, err := framehost.ParseBinding(encoded.Bytes())
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		after, err := decoded.Identity()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if before != after {
 			t.Fatalf("public serialization changed binding identity: before=%s, after=%s", before, after)
 		}

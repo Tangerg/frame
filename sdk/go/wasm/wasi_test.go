@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/distribution"
 	"github.com/Tangerg/frame/sdk/go/wasm"
@@ -31,20 +32,14 @@ func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 	})
 	app := installWASI(t, module, limits)
 	use, err := app.acquire()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	file := filepath.Join(t.TempDir(), "host-document.txt")
-	if err := os.WriteFile(file, []byte("private fixture"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(file, []byte("private fixture"), 0600))
 	const env = "FRAME_WASI_HOST_FIXTURE"
 	t.Setenv(env, "private fixture")
 	var listen net.ListenConfig
 	listener, err := listen.Listen(t.Context(), "tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
 	for _, probe := range []struct{ input, want string }{
 		{"Hello FRAME", "hello frame"},
@@ -80,20 +75,14 @@ func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 	if _, err := use.Close(app.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.host.Retire(app.ctx, app.export.InstallationID); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.host.WaitRetired(app.ctx, app.export.InstallationID); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, app.host.Retire(app.ctx, app.export.InstallationID))
+	testcheck.NoError(t, app.host.WaitRetired(app.ctx, app.export.InstallationID))
 	t.Run("call deadline", func(t *testing.T) {
 		timed := limits
 		timed.CallTimeout = time.Second
 		app := installWASI(t, module, timed)
 		use, err := app.acquire()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if _, err := app.query(use, "loop"); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("computation did not hit its deadline: %v", err)
 		}

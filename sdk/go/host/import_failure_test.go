@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -17,12 +18,8 @@ func TestPlanImportFailureKeepsOriginalCandidates(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	service, err := framehost.NewContract[string]("example.import-diagnostic", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(service); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(service))
 	var setups atomic.Int64
 	setup := func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 		setups.Add(1)
@@ -54,26 +51,20 @@ func TestPlanImportFailureKeepsOriginalCandidates(t *testing.T) {
 		t.Fatalf("human diagnostic lost consumer or slot: %v", failure)
 	}
 	encoded, err := json.Marshal(detail)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var projection struct {
 		Consumer  framehost.UnitRef           `json:"consumer"`
 		Import    framehost.ImportRequirement `json:"import"`
 		Providers []framehost.ExportRef       `json:"providers"`
 	}
-	if err := json.Unmarshal(encoded, &projection); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(encoded, &projection))
 	if projection.Consumer != root || projection.Import != required || !slices.Equal(projection.Providers, providers) {
 		t.Fatalf("json lost original import facts: %s", encoded)
 	}
 	returned := detail.Providers()
 	returned[0] = framehost.ExportRef{}
 	detail = framehost.ImportFailure{}
-	if err := host.Disable(ctx, "first"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Disable(ctx, "first"))
 	if _, err := host.PlanUnit(ctx, "", root, nil); err != nil {
 		t.Fatalf("remaining provider did not resolve a fresh plan: %v", err)
 	}
@@ -93,16 +84,10 @@ func TestPlanImportFailureDistinguishesExplicitCardinalityFromCollections(t *tes
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	service, err := framehost.NewContract[string]("example.selected-service", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	point, err := framehost.NewPoint[string, string]("example.selected-point", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(service, point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(service, point))
 	setup := func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 		t.Fatal("planning executed plugin code")
 		return nil, nil
@@ -152,9 +137,7 @@ func TestPlanImportFailureDistinguishesExplicitCardinalityFromCollections(t *tes
 			t.Fatalf("point collection was rejected as an ambiguous service: %v", err)
 		}
 		binding, err := plan.Snapshot()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		found := false
 		for _, unit := range binding.Units {
 			if unit.Source == collection {

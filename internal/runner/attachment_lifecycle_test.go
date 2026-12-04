@@ -12,15 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
 func attachmentFixture(t *testing.T, helper string) (*Server, LaunchRequest, *process, *countedPipe, context.Context, context.CancelFunc) {
 	t.Helper()
 	server, err := Open(Config{Directory: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(func() {
 		cancel()
@@ -28,9 +27,7 @@ func attachmentFixture(t *testing.T, helper string) (*Server, LaunchRequest, *pr
 			t.Error(err)
 		}
 	})
-	if err := server.Fence(ctx, 1); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, server.Fence(ctx, 1))
 	request := launchFixture(t, server, "attachment", 1, t.TempDir())
 	request.Env = []string{"FRAME_RUNNER_HELPER=" + helper}
 	if _, err := server.Launch(ctx, request); err != nil {
@@ -59,9 +56,7 @@ func openAttachmentPipe(t *testing.T, server *Server, ctx context.Context, metho
 		waitAttachment(t, joined, done)
 	})
 	if deadline, ok := ctx.Deadline(); ok {
-		if err := host.SetDeadline(deadline); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, host.SetDeadline(deadline))
 	}
 	var request controlRequest
 	switch method {
@@ -108,16 +103,12 @@ func fillChildInput(t *testing.T, input *os.File) {
 	data := bytes.Repeat([]byte("x"), 8<<20)
 	// A timed-out write establishes real OS-pipe backpressure before the test
 	// disconnects anything; production attachment shutdown has no write timeout.
-	if err := input.SetWriteDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, input.SetWriteDeadline(time.Now().Add(100*time.Millisecond)))
 	n, err := input.Write(data)
 	if !errors.Is(err, os.ErrDeadlineExceeded) || n == 0 || n == len(data) {
 		t.Fatalf("child stdin did not become backpressured: bytes=%d error=%v", n, err)
 	}
-	if err := input.SetWriteDeadline(time.Time{}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, input.SetWriteDeadline(time.Time{}))
 }
 
 func TestAttachmentControlClosesBackpressuredOriginalChild(t *testing.T) {
@@ -130,13 +121,9 @@ func TestAttachmentControlClosesBackpressuredOriginalChild(t *testing.T) {
 			live.stdin = input
 			server.mu.Unlock()
 			control, _, controlDone, err := openAttachmentPipe(t, server, ctx, methodAttachControl, request.AttemptRef)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			stream, reader, streamDone, err := openAttachmentPipe(t, server, ctx, methodAttachStream, request.AttemptRef)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if line, err := reader.ReadString('\n'); err != nil || line != "ready\n" {
 				t.Fatalf("child readiness: %q %v", line, err)
 			}
@@ -151,9 +138,7 @@ func TestAttachmentControlClosesBackpressuredOriginalChild(t *testing.T) {
 				_ = control.Close()
 			case "client-close":
 				client := &clientAttachment{stream: stream, reader: reader, control: control}
-				if err := client.Close(); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, client.Close())
 			case "server-cancel":
 				cancel()
 			}
@@ -185,13 +170,9 @@ func TestFailedAttachmentStreamReleasesControlAndOriginalChild(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			server, request, _, pipe, ctx, _ := attachmentFixture(t, "wait-for-kill")
 			_, _, controlDone, err := openAttachmentPipe(t, server, ctx, methodAttachControl, request.AttemptRef)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			requestJSON, err := encodeRequest(attachStreamRequest{request.AttemptRef})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			connection := failedAttachConnection{bytes.NewReader(requestJSON), test.writeErr, test.deadlineErr}
 			server.handle(ctx, connection, func() { t.Error("failed stream was admitted for forwarding") })
 			waitAttachment(t, ctx, controlDone)
@@ -209,9 +190,7 @@ func TestAttachmentControlRetiresBeforeStreamConnects(t *testing.T) {
 		t.Run(interrupt, func(t *testing.T) {
 			server, request, live, pipe, ctx, cancel := attachmentFixture(t, "wait-for-kill")
 			control, _, done, err := openAttachmentPipe(t, server, ctx, methodAttachControl, request.AttemptRef)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			switch interrupt {
 			case "host-disconnect":
 				_ = control.Close()
@@ -240,18 +219,14 @@ func TestAttachmentRequiresOriginalControlAndOneStream(t *testing.T) {
 		t.Fatalf("data connection acquired attachment ownership: %v", err)
 	}
 	control, _, controlDone, err := openAttachmentPipe(t, server, ctx, methodAttachControl, request.AttemptRef)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	foreign := request.AttemptRef
 	foreign.Epoch++
 	if _, _, _, err := openAttachmentPipe(t, server, ctx, methodAttachStream, foreign); !errors.Is(err, ErrFenced) {
 		t.Fatalf("foreign stream joined original attachment: %v", err)
 	}
 	_, reader, streamDone, err := openAttachmentPipe(t, server, ctx, methodAttachStream, request.AttemptRef)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, _, _, err := openAttachmentPipe(t, server, ctx, methodAttachStream, request.AttemptRef); !errors.Is(err, ErrAttached) {
 		t.Fatalf("original attachment admitted a second stream: %v", err)
 	}
@@ -267,13 +242,9 @@ func TestAttachmentRequiresOriginalControlAndOneStream(t *testing.T) {
 func TestAttachmentDrainsFinalOutputAfterOriginalWait(t *testing.T) {
 	server, request, live, pipe, ctx, _ := attachmentFixture(t, "reply-and-exit")
 	_, _, controlDone, err := openAttachmentPipe(t, server, ctx, methodAttachControl, request.AttemptRef)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	stream, reader, streamDone, err := openAttachmentPipe(t, server, ctx, methodAttachStream, request.AttemptRef)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := stream.Write([]byte("x")); err != nil {
 		t.Fatal(err)
 	}
@@ -281,9 +252,7 @@ func TestAttachmentDrainsFinalOutputAfterOriginalWait(t *testing.T) {
 	if _, err := stream.Write([]byte("pipelined input")); err != nil {
 		t.Fatal(err)
 	}
-	if err := stream.SetWriteDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, stream.SetWriteDeadline(time.Now().Add(100*time.Millisecond)))
 	if _, err := stream.Write([]byte("more input")); !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("stopped stdin disconnected the unread output: %v", err)
 	}

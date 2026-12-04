@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -36,38 +37,28 @@ func TestControlRequestsHaveClosedOperationParameters(t *testing.T) {
 	for _, test := range requests {
 		t.Run(string(test.request.method()), func(t *testing.T) {
 			encoded, err := encodeRequest(test.request)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			decoded, err := readRequest(bufio.NewReader(bytes.NewReader(encoded)))
 			if err != nil || !reflect.DeepEqual(decoded, test.request) {
 				t.Fatalf("request changed across wire: %+v %v", decoded, err)
 			}
 			var envelope controlRequestWire[jsontext.Value]
-			if err := json.Unmarshal(encoded, &envelope); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, json.Unmarshal(encoded, &envelope))
 			for _, field := range append(test.required, "foreign") {
 				for _, replacement := range []jsontext.Value{nil, jsontext.Value("null")} {
 					if field == "foreign" && replacement == nil {
 						continue
 					}
 					var params map[string]jsontext.Value
-					if err := json.Unmarshal(envelope.Params, &params); err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, json.Unmarshal(envelope.Params, &params))
 					delete(params, field)
 					if replacement != nil {
 						params[field] = replacement
 					}
 					data, err := json.Marshal(params)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 					mutated, err := json.Marshal(controlRequestWire[jsontext.Value]{Operation: envelope.Operation, Params: data})
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 					if _, err := readRequest(bufio.NewReader(bytes.NewReader(append(mutated, '\n')))); !errors.Is(err, frame.ErrInvalid) {
 						t.Fatalf("admitted missing/null/foreign parameter %q in %s: %v", field, mutated, err)
 					}
@@ -97,9 +88,7 @@ func TestControlRequestEnvelopeRequiresExactlyOneKnownVariant(t *testing.T) {
 func TestControlResponseEvidenceRequiresEveryNonNullMember(t *testing.T) {
 	ref := AttemptRef{AttemptID: "attempt", Epoch: 1, RunnerID: "runner"}
 	proof, err := ref.absenceProof(2)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, test := range []struct {
 		method   controlMethod
 		result   controlResult
@@ -110,23 +99,17 @@ func TestControlResponseEvidenceRequiresEveryNonNullMember(t *testing.T) {
 		{methodInspect, Observation{AttemptRef: AttemptRef{AttemptID: "attempt", Epoch: 1, RunnerID: "runner"}, State: NotCreated, ProofID: "proof"}, []string{"attemptId", "epoch", "runnerId", "state", "proofId"}},
 	} {
 		data, err := json.Marshal(test.result)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		for _, field := range test.required {
 			for _, replacement := range []jsontext.Value{nil, jsontext.Value("null")} {
 				var object map[string]jsontext.Value
-				if err := json.Unmarshal(data, &object); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, json.Unmarshal(data, &object))
 				delete(object, field)
 				if replacement != nil {
 					object[field] = replacement
 				}
 				response, err := json.Marshal(controlResponseWire[map[string]jsontext.Value, string]{Result: object})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				if admitted, err := decodeResponse(response, test.method); admitted != nil || !errors.Is(err, frame.ErrInvalid) {
 					t.Fatalf("invented %s evidence %q in %s: %+v %v", test.method, field, response, admitted, err)
 				}

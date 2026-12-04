@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -18,9 +19,7 @@ func BenchmarkDecodeNumericDocument(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		var decoded document
-		if err := value.DecodeValue(raw, &decoded, "document"); err != nil {
-			b.Fatal(err)
-		}
+		testcheck.NoError(b, value.DecodeValue(raw, &decoded, "document"))
 	}
 }
 

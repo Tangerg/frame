@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
@@ -18,13 +19,9 @@ func TestDuplexStreamingAllowsNestedCallsWithAcknowledgedChunks(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	method, err := frame.NewStreamingMethod[string, string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	contract, err := frame.NewCapability("test.stream", method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	a, b := net.Pipe()
 	delivery := &deliveries{}
 	left := newPeer(a, wire.MaxFrameBytes, func(ctx context.Context, method string, data jsontext.Value) (jsontext.Value, error) {
@@ -117,9 +114,7 @@ func TestPeerExitRetiresAnAbandonedOutboundRequest(t *testing.T) {
 		<-p.joined
 	})
 	deadline, _ := ctx.Deadline()
-	if err := remote.SetReadDeadline(deadline); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, remote.SetReadDeadline(deadline))
 	result := make(chan error, 1)
 	go func() { result <- p.acknowledge(call, wire.Methods.Activate, struct{}{}) }()
 	if _, err := bufio.NewReader(remote).ReadString('\n'); err != nil {
@@ -135,9 +130,7 @@ func TestPeerExitRetiresAnAbandonedOutboundRequest(t *testing.T) {
 	if pending != 1 {
 		t.Fatalf("the still-connected peer retained %d original slots, want 1", pending)
 	}
-	if err := remote.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, remote.Close())
 	select {
 	case <-p.joined:
 	case <-ctx.Done():
@@ -158,9 +151,7 @@ func TestClosedPeerDoesNotAdmitBufferedRequest(t *testing.T) {
 	})
 	p.end(frame.ErrClosed)
 	request, err := parseEnvelope([]byte(`{"id":"1","method":"activate","params":{}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	err = request.deliverTo(p)
 	p.workers.Wait()
 	if !errors.Is(err, frame.ErrClosed) || ran {
@@ -174,9 +165,7 @@ func TestNegotiatedLimitAppliesBeforeTerminator(t *testing.T) {
 	p.start()
 	defer b.Close()
 	defer p.end(context.Canceled)
-	if err := p.reduceFrame(32); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, p.reduceFrame(32))
 	if _, err := b.Write(make([]byte, 32)); err != nil {
 		t.Fatal(err)
 	}

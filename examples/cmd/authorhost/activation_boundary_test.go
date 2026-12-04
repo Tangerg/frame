@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -35,9 +36,7 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 				Path:      filepath.Join(t.TempDir(), "author.db"),
 				Admission: admission,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			t.Cleanup(func() {
 				if err := store.Close(); err != nil {
 					t.Error(err)
@@ -46,9 +45,7 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 			host, err := framehost.New(ctx, framehost.Config{
 				Authority: store,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			t.Cleanup(func() {
 				if err := closeHost(host); err != nil {
 					t.Error(err)
@@ -60,22 +57,14 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 				Host:   host,
 				Source: modules,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := host.RegisterDriver(bridge); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, host.RegisterDriver(bridge))
 			installed, err := host.Install(ctx, framehost.InstallationConfig{
 				ID: installationID, Plugin: author.Plugin(), Enabled: true,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			credentials, err := bridge.OpenRealm(ctx, "audit-client", "0123456789abcdef0123456789abcdef")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			t.Cleanup(func() {
 				if err := bridge.SealRealm(context.Background(), credentials.Token); err != nil {
 					t.Error(err)
@@ -99,9 +88,7 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 		observe:
 			for {
 				projection, err := bridge.Poll(ctx, credentials.Token, browser.PollRequest{})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				if len(projection.Plans) != 0 {
 					plan = projection.Plans[0]
 					break
@@ -121,13 +108,9 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
-			if err := bridge.SealRealm(ctx, credentials.Token); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, bridge.SealRealm(ctx, credentials.Token))
 			if plan.Execution.ID != "" {
-				if err := host.WaitInstanceRetired(ctx, plan.Execution.ID); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, host.WaitInstanceRetired(ctx, plan.Execution.ID))
 				t.Fatalf("invalid complete request activated BrowserJS execution: bodyBytes=%d limit=%d execution=%s unit=%s responseAfterWaitCancellation=%d; expected boundary rejection before activation",
 					len(tc.body), browserauthor.MaxRequestBytes, plan.Execution.ID,
 					plan.Unit.Source.UnitID, response.Code)

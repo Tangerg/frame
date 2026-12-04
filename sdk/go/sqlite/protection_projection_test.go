@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -30,9 +31,7 @@ func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "store.db")
 			store, err := Open(t.Context(), testConfig(path, framehost.NewAdmission()))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			t.Cleanup(func() { _ = store.Close() })
 			attempt := protectedAttempt(t, store)
 			proof := attempt.LocalExit("not-started", "original execution never started")
@@ -42,15 +41,11 @@ func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
 			var encoded []byte
 			if test.use {
 				approval := protectedUse(t, store, attempt)
-				if err := store.ReleaseAttempt(t.Context(), attempt.LocalExit("not-started", "original execution never started")); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, store.ReleaseAttempt(t.Context(), attempt.LocalExit("not-started", "original execution never started")))
 				encoded = []byte(test.proofJSON)
 				if test.withProof {
 					encoded, err = json.Marshal(UseProof{Realm: &proof})
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 				}
 				if _, err := store.db.ExecContext(t.Context(), `UPDATE frame_use_approvals SET proof=CAST(? AS BLOB) WHERE id=?`, string(encoded), approval.ID); err != nil {
 					t.Fatal(err)
@@ -61,9 +56,7 @@ func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
 			} else {
 				if test.withProof {
 					encoded, err = json.Marshal(proof)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 				}
 				// Simulate on-disk corruption that bypassed the schema constraint.
 				if _, err := store.db.ExecContext(t.Context(), `PRAGMA ignore_check_constraints=ON`); err != nil {
@@ -83,18 +76,14 @@ func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
 				t.Fatalf("dependency query accepted invalid evidence: %+v", dependencies)
 			}
 			epoch := store.Epoch()
-			if err := store.Close(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, store.Close())
 			reopened, err := Open(t.Context(), testConfig(path, framehost.NewAdmission()))
 			_ = reopened.Close()
 			if err == nil {
 				t.Fatal("reopen accepted invalid protection evidence")
 			}
 			database, err := sql.Open("sqlite", path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer database.Close()
 			var persistedEpoch uint64
 			if err := database.QueryRowContext(t.Context(), `SELECT epoch FROM frame_meta`).Scan(&persistedEpoch); err != nil || persistedEpoch != epoch {
@@ -123,17 +112,13 @@ func TestReopenDerivesProtectionRecoveryFromValidatedRecords(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "store.db")
 			store, err := Open(t.Context(), testConfig(path, framehost.NewAdmission()))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			t.Cleanup(func() { _ = store.Close() })
 			attempt := protectedAttempt(t, store)
 			if test.approveUse || test.settleUse {
 				approval := protectedUse(t, store, attempt)
 				if test.settleUse {
-					if err := store.SettleUse(t.Context(), approval, frame.ReleaseProof{CloseID: 1}); err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, store.SettleUse(t.Context(), approval, frame.ReleaseProof{CloseID: 1}))
 				}
 			}
 			proof := attempt.LocalExit("not-started", "original execution never started")
@@ -143,17 +128,11 @@ func TestReopenDerivesProtectionRecoveryFromValidatedRecords(t *testing.T) {
 			case framehost.AttemptReleased:
 				err = store.ReleaseAttempt(t.Context(), proof)
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := store.Close(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, store.Close())
 			admission := framehost.NewAdmission()
 			reopened, err := Open(t.Context(), testConfig(path, admission))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer reopened.Close()
 			if got := admission.RecoveryError() != nil; got != test.recoveryRequired {
 				t.Fatalf("recovery required=%v want=%v", got, test.recoveryRequired)

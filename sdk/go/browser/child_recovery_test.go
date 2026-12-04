@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
@@ -43,21 +44,15 @@ func TestBridgeChildRecoveryHelper(t *testing.T) {
 		plan := e.start(id)
 		root := framehost.ExportRef{InstallationID: framehost.InstallationID(id), Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
 		binding, err := e.host.PlanWith(e.ctx, e.credentials.Realm.HostRealm(), nil, root)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		child, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "child:"+id, binding, parent.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		fixture.Providers = append(fixture.Providers, childRecoveryProvider{Plan: plan, Grant: child})
 	}
 	otherPlan := e.start("unrelated")
 	_, other := e.acquire(otherPlan, "unrelated-use")
 	fixture.Unrelated = childRecoveryProvider{Plan: otherPlan, Grant: other}
-	if err := json.NewEncoder(os.Stdout).Encode(fixture); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.NewEncoder(os.Stdout).Encode(fixture))
 	// The parent kills the actual process after it receives the durable grants.
 	// No Host, Store, Use or execution cleanup runs before the crash.
 	_, _ = io.Copy(io.Discard, os.Stdin)
@@ -73,17 +68,11 @@ func crashBridgeWithChildren(t *testing.T, path string) childRecoveryFixture {
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
 	input, err := command.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer input.Close()
 	output, err := command.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := command.Start(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, command.Start())
 	stopped := false
 	defer func() {
 		if !stopped {
@@ -98,9 +87,7 @@ func crashBridgeWithChildren(t *testing.T, path string) childRecoveryFixture {
 		stopped = true
 		t.Fatalf("receive original child grants: %v\n%s", err, stderr.String())
 	}
-	if err := command.Process.Kill(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, command.Process.Kill())
 	err = command.Wait()
 	stopped = true
 	var exit *exec.ExitError
@@ -122,9 +109,7 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	if _, err := e.store.RecoverInstallations(e.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.host.Restore(e.ctx, []*framehost.Plugin{e.plugin}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.host.Restore(e.ctx, []*framehost.Plugin{e.plugin}))
 	if len(e.host.Observations()) != 0 {
 		t.Fatal("restoration created new executions for surviving browser objects")
 	}
@@ -166,9 +151,7 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	assertDependencies := func(expected ...framehost.InstallationID) {
 		t.Helper()
 		dependencies, err := e.store.ExecutionDependencies(e.ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		actual := make([]framehost.InstallationID, 0, len(dependencies))
 		for _, dependency := range dependencies {
 			if dependency.Release != e.plugin.Revision() {
@@ -184,9 +167,7 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	}
 	assertDependencies("parent", "provider-a", "provider-b", "unrelated")
 	credentials, err := e.bridge.ResumeRealm(e.ctx, fixture.Parent.Credentials.Realm, fixture.Parent.Credentials.ResumeToken)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	result, err := e.bridge.Reconnect(e.ctx, credentials.Token, browser.ReconnectRequest{Authority: fixture.Parent.Credentials.Authority, Realm: credentials.Realm, Executions: []browser.Execution{fixture.Parent.Plan.Execution}})
 	if err != nil || result.Mode != browser.CleanupOnly || credentials.Authority.Epoch == fixture.Parent.Credentials.Authority.Epoch {
 		t.Fatalf("old Realm did not enter cleanup-only in the new epoch: %+v %v", result, err)
@@ -195,9 +176,7 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 		t.Fatalf("old parent admitted new work after reconstruction: %v", err)
 	}
 	replacement, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("replacement-browser-plugin")), Units: []framehost.Unit{{Declaration: e.plugin.Units()[0]}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err := e.host.Replace(e.ctx, "provider-a", replacement, nil); !errors.Is(err, framehost.ErrRecoveryRequired) {
 		t.Fatalf("replacement crossed unresolved original child protection: %v", err)
 	}
@@ -230,9 +209,7 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 		t.Fatalf("parent proof failed to settle exactly its delegated closure: %+v", uses)
 	}
 	attempts, err = e.store.Attempts(e.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, record := range attempts {
 		if record.Attempt.ID != first.Plan.Execution.ID && record.ExitProven() {
 			t.Fatalf("a subordinate Use proof released an independent execution: %+v", record)
@@ -246,7 +223,7 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	}
 	prove(executionProof(fixture.Unrelated.Plan))
 	assertDependencies()
-	if err := e.host.Admission().Recover(e.ctx, func(ctx context.Context) error {
+	testcheck.NoError(t, e.host.Admission().Recover(e.ctx, func(ctx context.Context) error {
 		dependencies, err := e.store.ExecutionDependencies(ctx)
 		if err != nil {
 			return err
@@ -255,9 +232,7 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 			return framehost.ErrRecoveryRequired
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if err := e.host.Replace(e.ctx, "provider-a", replacement, nil); err != nil {
 		t.Fatalf("confirmed original exits did not unblock replacement: %v", err)
 	}

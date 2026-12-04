@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -16,14 +17,10 @@ func TestClientRejectsExitEvidenceForAnotherAttempt(t *testing.T) {
 	server := openListenerServer(t, directory)
 	socket := filepath.Join(directory, "socket")
 	listener, err := server.Listen(socket)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer listener.Close()
 	client, err := NewClient(socket)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	ref := AttemptRef{AttemptID: "child", Epoch: 1, RunnerID: "runner"}
 	other := ref
 	other.Epoch++
@@ -44,9 +41,7 @@ func TestClientRejectsExitEvidenceForAnotherAttempt(t *testing.T) {
 	if !errors.Is(err, ErrUnknown) || errors.Is(err, frame.ErrCapacity) || observed != (Observation{}) {
 		t.Fatalf("foreign exit or diagnostic reached the caller: %+v %v", observed, err)
 	}
-	if err := <-reply; err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, <-reply)
 }
 
 func TestControlResponsesRejectMissingNullAndForeignResults(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"golang.org/x/sys/windows"
 )
@@ -16,9 +17,7 @@ func TestWindowsDatabaseAuthorityPinsItsLock(t *testing.T) {
 		return Open(t.Context(), Config{Path: path, Admission: framehost.NewAdmission()})
 	}
 	store, err := open()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer store.Close()
 	if next, err := open(); !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
 		if next.Valid() {
@@ -31,13 +30,9 @@ func TestWindowsDatabaseAuthorityPinsItsLock(t *testing.T) {
 		t.Fatal("windows replaced the original database lock")
 	}
 	epoch := store.Epoch()
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, store.Close())
 	next, err := open()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer next.Close()
 	if next.Epoch() <= epoch {
 		t.Fatal("reopen lost the original database state")

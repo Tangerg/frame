@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -38,13 +39,9 @@ func (streamingJSON) JSONSchemaModel() any { return jsonv1.RawMessage{} }
 func modelRoundTrip[T any](t *testing.T, raw, expected string) {
 	t.Helper()
 	descriptor, err := value.SchemaFor[T]()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	schema, err := value.AdmitSchema(descriptor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err := schema.Validate([]byte(raw)); err != nil {
 		t.Fatalf("schema refused %s: %v", raw, err)
 	}
@@ -203,27 +200,17 @@ func TestEncodingModelRequiresTheCodecThatOwnsIt(t *testing.T) {
 
 func TestNullableModelAdmitsMethodOutputsAndChunks(t *testing.T) {
 	method, err := frame.NewStreamingMethod[struct{}, streamingJSON, wrappedJSON](frame.MethodConfig{Name: "read", Kind: frame.Query})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := method.ValidateOutput(jsontext.Value(`null`)); err != nil {
-		t.Fatal(err)
-	}
-	if err := method.ValidateChunk(jsontext.Value(`null`)); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, method.ValidateOutput(jsontext.Value(`null`)))
+	testcheck.NoError(t, method.ValidateChunk(jsontext.Value(`null`)))
 }
 
 func rejectTypedNull[T any](t *testing.T) {
 	t.Helper()
 	descriptor, err := value.SchemaFor[T]()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	schema, err := value.AdmitSchema(descriptor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err := schema.Validate([]byte(`null`)); err == nil {
 		t.Fatal("schema admitted null")
 	}

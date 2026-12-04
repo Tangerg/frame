@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
@@ -24,9 +25,7 @@ func TestReadyBelongsToTheOriginalRuntimeAdmission(t *testing.T) {
 			t.Fatalf("original Ready was not accepted: %+v, %v", result, err)
 		}
 	}
-	if err := <-activated; err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, <-activated)
 	report.OperationID = "replacement-ready"
 	if _, err := e.bridge.Ready(e.ctx, e.credentials.Token, report); !errors.Is(err, sqlite.ErrConflict) {
 		t.Fatalf("another Ready identity replaced the original result: %v", err)
@@ -70,9 +69,7 @@ func TestReadyPreservesEachObjectAndItsExactMetadataOwner(t *testing.T) {
 			if result, err := e.bridge.Ready(e.ctx, e.credentials.Token, e.readyReport(plan)); err != nil || result.Decision != browser.Accepted {
 				t.Fatalf("valid report could not finish original preparation: %+v %v", result, err)
 			}
-			if err := <-activated; err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, <-activated)
 		})
 	}
 }
@@ -89,21 +86,15 @@ func TestReadyPublishesAdditionalObjectWithItsOwnMetadata(t *testing.T) {
 	if result, err := e.bridge.Ready(e.ctx, e.credentials.Token, report); err != nil || result.Decision != browser.Accepted {
 		t.Fatalf("additional point object refused: %+v %v", result, err)
 	}
-	if err := <-activated; err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, <-activated)
 	point := e.first
 	if point.Ref() != extra.Object.Export.Contract {
 		point = e.second
 	}
 	snapshot, err := e.host.SnapshotIn(e.ctx, plan.Realm.HostRealm(), point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, candidate := range candidates {
 		if candidate.Source().Export == "extra" && candidate.Metadata.Label == "extra label" {
 			return
@@ -128,14 +119,10 @@ func TestReadyAcceptanceSurvivesRetirement(t *testing.T) {
 			e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 			plan := e.start("publisher")
 			report := e.readyReport(plan)
-			if err := revoke.run(e, plan); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, revoke.run(e, plan))
 			for {
 				poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				if len(poll.Fences) != 0 {
 					break
 				}
@@ -161,9 +148,7 @@ func TestReadyAcceptanceSurvivesRetirement(t *testing.T) {
 				t.Fatalf("retirement permitted another Ready payload: %v", err)
 			}
 			snapshot, err := e.host.SnapshotIn(e.ctx, plan.Realm.HostRealm(), e.first.Ref())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			candidates, err := framehost.Candidates(snapshot, e.first)
 			if err != nil || len(candidates) != 0 {
 				t.Fatalf("Ready replay republished retired exports: %+v, %v", candidates, err)
@@ -175,9 +160,7 @@ func TestReadyAcceptanceSurvivesRetirement(t *testing.T) {
 func TestSealedRealmCannotAcceptItsFirstReadyReport(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	plan, activated := e.beginActivation("publisher")
-	if err := e.bridge.SealRealm(e.ctx, e.credentials.Token); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
 	if result, err := e.bridge.Ready(e.ctx, e.credentials.Token, e.readyReport(plan)); err != nil || result.Decision != browser.Rejected {
 		t.Fatalf("sealed Realm admitted a new Ready report: %+v, %v", result, err)
 	}

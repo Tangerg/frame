@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/internal/runner"
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/managed"
@@ -59,9 +60,7 @@ func (p capacityPreparation) Prepare(ctx context.Context, setup framehost.Setup)
 func TestDriverRefusesAnotherHostSharingItsStore(t *testing.T) {
 	e := newSettlementEnvironment(t)
 	other, err := framehost.New(t.Context(), framehost.Config{Authority: e.store, Drivers: []framehost.Driver{e.driver}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer other.Close(t.Context())
 	unit := installTestUnit(t, t.Context(), other, "other-provider", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.LocalProcess},
@@ -74,12 +73,8 @@ func TestDriverRefusesAnotherHostSharingItsStore(t *testing.T) {
 func TestPreparationReservesExitBeforeDurableCreation(t *testing.T) {
 	e := newSettlementEnvironment(t)
 	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(e.runner), Host: e.host, Source: e.source, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: capacityProtocol{cleanupProtocol{connection: &cleanupConnection{}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := e.host.RegisterDriver(capacityPreparation{driver}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, e.host.RegisterDriver(capacityPreparation{driver}))
 	unit := installTestUnit(t, t.Context(), e.host, "capacity-provider", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: capacityProfile},
 	})
@@ -90,9 +85,7 @@ func TestPreparationReservesExitBeforeDurableCreation(t *testing.T) {
 		t.Fatalf("refused preparation did not retire: %+v, %v", outcome, err)
 	}
 	records, err := e.store.Attempts(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(records) != 0 {
 		t.Errorf("preparation without an exit reservation wrote compensating attempt records: %+v", records)
 	}
@@ -146,9 +139,7 @@ func newSettlementEnvironment(t *testing.T) *settlementEnvironment {
 	t.Helper()
 	e := &settlementEnvironment{owner: frame.NewLifetime(t.Context())}
 	server, err := runner.Open(runner.Config{Directory: filepath.Join(t.TempDir(), "runner"), MaxAttempts: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := server.Close(); err != nil {
 			t.Error(err)
@@ -157,30 +148,22 @@ func newSettlementEnvironment(t *testing.T) *settlementEnvironment {
 	e.runner = &settlementRunner{Server: server}
 	admission := framehost.NewAdmission()
 	e.store, err = sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: admission})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := e.store.Close(); err != nil {
 			t.Error(err)
 		}
 	})
 	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	data, err := os.ReadFile(executable)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	e.source = &source{program: managed.Program{
 		Command: executable, ExecutableDigest: value.Hash(data), Args: []string{"-test.run=^TestLocalProcessHelper$"},
 		ReleaseContent: func() error { e.contentReleased.Add(1); return nil },
 	}}
 	e.host, err = framehost.New(t.Context(), framehost.Config{Lifetime: e.owner, Authority: e.store})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -189,12 +172,8 @@ func newSettlementEnvironment(t *testing.T) *settlementEnvironment {
 		}
 	})
 	e.driver, err = managed.New(managed.Config{Supervisor: managed.SupervisorForTest(e.runner), Host: e.host, Source: e.source, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: cleanupProtocol{connection: &cleanupConnection{}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := e.host.RegisterDriver(e.driver); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, e.host.RegisterDriver(e.driver))
 	e.unit = installTestUnit(t, t.Context(), e.host, "provider", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.LocalProcess},
 	})
@@ -205,9 +184,7 @@ func (e *settlementEnvironment) assertRunnerExit(t *testing.T, state runner.Stat
 	t.Helper()
 	e.assertReleased(t, "runner-exit")
 	records, err := e.store.Attempts(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var receipt runner.ExitReceipt
 	if err := json.Unmarshal(records[0].Proof.Evidence, &receipt); err != nil || receipt.State != state {
 		t.Fatalf("runner proof settled %q, want %q: %v", receipt.State, state, err)
@@ -272,13 +249,9 @@ func TestOriginalUndispatchedLaunchReleasesApprovedAttempt(t *testing.T) {
 
 func TestCapacityRefusalSettlesTheOriginalAttemptInTheCurrentEpoch(t *testing.T) {
 	e := newSettlementEnvironment(t)
-	if err := e.runner.Fence(t.Context(), e.store.Epoch()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.runner.Fence(t.Context(), e.store.Epoch()))
 	identity, err := e.runner.Identity(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	program := e.source.program
 	occupied := runner.LaunchRequest{AttemptRef: runner.AttemptRef{AttemptID: "occupied", Epoch: identity.Epoch, RunnerID: identity.ID}, Command: program.Command, ExecutableDigest: program.ExecutableDigest, Args: program.Args, Directory: program.Directory, Env: program.Env, Configuration: value.Hash(nil)}
 	if _, err := e.runner.Server.Launch(t.Context(), occupied); err != nil {
@@ -369,9 +342,7 @@ func TestReconcileContinuesTheStoredExitHandoff(t *testing.T) {
 	if err != nil || len(records) != 1 || records[0].State() != framehost.AttemptHandoff || !records[0].ExitProven() {
 		t.Fatalf("lost acknowledgement discarded the accepted proof: %+v %v", records, err)
 	}
-	if err := e.driver.Reconcile(t.Context(), records[0].Attempt.ID); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.driver.Reconcile(t.Context(), records[0].Attempt.ID))
 	e.assertRunnerExit(t, runner.Exited)
 	if e.runner.closeCalls.Load() != 1 || len(receipts) != 2 || receipts[0] != receipts[1] {
 		t.Fatalf("handoff recovery changed the original operation: close calls=%d, receipts=%+v", e.runner.closeCalls.Load(), receipts)

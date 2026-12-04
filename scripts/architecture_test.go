@@ -15,14 +15,14 @@ import (
 	"testing"
 
 	"golang.org/x/mod/modfile"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func TestArchitecture(t *testing.T) {
 	t.Chdir("..")
 	manifest, err := os.ReadFile("go.mod")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	module := modfile.ModulePath(manifest)
 	if module == "" {
 		t.Fatal("go.mod does not declare a module")
@@ -31,13 +31,9 @@ func TestArchitecture(t *testing.T) {
 	files := token.NewFileSet()
 	for _, path := range goSources(t) {
 		source, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		file, err := parser.ParseFile(files, path, source, parser.ImportsOnly)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		dir := filepath.ToSlash(filepath.Dir(path))
 		test := strings.HasSuffix(path, "_test.go")
 		if !test && file.Name.Name != "main" && !withinPackage(dir, "sdk/go") && !withinPackage(dir, "internal") && !withinPackage(dir, "examples") {
@@ -51,9 +47,7 @@ func TestArchitecture(t *testing.T) {
 		}
 		for _, imported := range file.Imports {
 			target, err := strconv.Unquote(imported.Path.Value)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if rule := importViolation(module, dir, target, test); rule != "" {
 				t.Errorf("%s imports %s: %s", files.Position(imported.Pos()), target, rule)
 			}
@@ -82,9 +76,7 @@ func goSources(t *testing.T) []string {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return sources
 }
 
@@ -102,9 +94,7 @@ func TestSchemaEnumsNameEveryConstant(t *testing.T) {
 			continue
 		}
 		file, err := parser.ParseFile(files, path, nil, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		dir := filepath.Dir(path)
 		for _, decl := range file.Decls {
 			switch decl := decl.(type) {
@@ -165,23 +155,17 @@ func TestWorkflowsSelectExistingTests(t *testing.T) {
 			continue
 		}
 		source, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		for _, match := range testFunction.FindAllSubmatch(source, -1) {
 			defined[string(match[1])] = true
 		}
 	}
 	workflows, err := filepath.Glob(".github/workflows/*.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	selections := 0
 	for _, workflow := range workflows {
 		source, err := os.ReadFile(workflow)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		for _, match := range selectedTests.FindAllSubmatch(source, -1) {
 			for name := range strings.SplitSeq(string(match[1]), "|") {
 				selections++

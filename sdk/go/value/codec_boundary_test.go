@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -49,13 +50,9 @@ func TestFieldProjectionUsesTheCodecsWireModel(t *testing.T) {
 
 func TestDecodeValueUsesThePublishedEnumVocabulary(t *testing.T) {
 	descriptor, err := value.SchemaFor[boundaryPhase]()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	schema, err := value.AdmitSchema(descriptor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, raw := range []string{`"invented"`, `""`, `null`, `42`} {
 		if err := schema.Validate([]byte(raw)); err == nil {
 			t.Fatalf("published vocabulary admitted %s", raw)
@@ -67,9 +64,7 @@ func TestDecodeValueUsesThePublishedEnumVocabulary(t *testing.T) {
 	}
 	for _, raw := range []string{`"draft"`, `"ready"`} {
 		var phase boundaryPhase
-		if err := value.DecodeValue(jsontext.Value(raw), &phase, "phase"); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, value.DecodeValue(jsontext.Value(raw), &phase, "phase"))
 	}
 }
 
@@ -141,14 +136,10 @@ func TestDecodeReadsTypeDeclarationsIndependentlyOfArrayLength(t *testing.T) {
 	digest := value.Hash([]byte("release"))
 	for _, n := range []int{1, 32} {
 		raw, err := json.Marshal(slices.Repeat([]value.Digest{digest}, n))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		var decoded []observedDigest
 		digestModelReads = 0
-		if err := value.DecodeValue(raw, &decoded, "releases"); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, value.DecodeValue(raw, &decoded, "releases"))
 		if len(decoded) != n || slices.ContainsFunc(decoded, func(d observedDigest) bool { return d.Digest != digest }) {
 			t.Fatalf("decoded release digests: %v", decoded)
 		}
@@ -161,13 +152,9 @@ func TestDecodeReadsTypeDeclarationsIndependentlyOfArrayLength(t *testing.T) {
 func checkComposedEnum[T any](t *testing.T) {
 	t.Helper()
 	descriptor, err := value.SchemaFor[T]()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	schema, err := value.AdmitSchema(descriptor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, raw := range []string{`"ready"`, `"draft"`, `"closed"`, `"invented"`} {
 		var decoded T
 		admitted := raw == `"ready"`

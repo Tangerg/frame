@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/contractgen"
 	"github.com/Tangerg/frame/sdk/go/host"
@@ -17,9 +18,7 @@ import (
 func capability(t *testing.T, method frame.MethodDescriptor) *frame.Capability {
 	t.Helper()
 	c, err := frame.NewCapability("document.query", method)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return c
 }
 
@@ -31,9 +30,7 @@ func TestFiniteComparisonRequiresAConclusiveValidation(t *testing.T) {
 	encode := func(v any) jsontext.Value {
 		t.Helper()
 		raw, err := json.Marshal(v)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		return raw
 	}
 	batch := encode(ids)
@@ -91,21 +88,13 @@ func TestContractComparisonKeepsDirectionSeparateFromExactIdentity(t *testing.T)
 	}
 
 	h, err := host.New(t.Context(), host.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer h.Close(t.Context())
 	initial, err := host.NewPortableContract[frame.Service]("1", before)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := h.Register(initial); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, h.Register(initial))
 	duplicate, err := host.NewPortableContract[frame.Service]("1", expanded)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err := h.Register(duplicate); !errors.Is(err, frame.ErrContractMismatch) {
 		t.Fatalf("shape-compatible descriptor reused the original identity: %v", err)
 	}

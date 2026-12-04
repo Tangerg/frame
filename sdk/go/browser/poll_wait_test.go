@@ -7,15 +7,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/browser"
 )
 
 func TestWaitingPollIsCancellableAndDeliversTheOriginalPlanAndFence(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "poll.sqlite"), true)
 	credentials, err := e.bridge.OpenRealm(e.ctx, "wait-realm", "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	e.credentials = credentials
 	wait := browser.PollRequest{Wait: true}
 	idle, cancel := context.WithTimeout(e.ctx, 80*time.Millisecond)
@@ -43,14 +42,10 @@ func TestWaitingPollIsCancellableAndDeliversTheOriginalPlanAndFence(t *testing.T
 	if _, err := e.bridge.Ready(e.ctx, credentials.Token, e.readyReport(plan)); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-activated; err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, <-activated)
 	e.plans = append(e.plans, plan)
 	fences := next()
-	if err := e.bridge.SealRealm(e.ctx, credentials.Token); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, credentials.Token))
 	observed = <-fences
 	if observed.err != nil {
 		t.Fatal(observed.err)

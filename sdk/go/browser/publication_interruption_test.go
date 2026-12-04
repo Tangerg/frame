@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
@@ -33,17 +34,11 @@ func (m *interruptedPublicationMetadata) UnmarshalJSON(raw []byte) error {
 
 func TestPublicationInterruptionRetainsOriginalFailure(t *testing.T) {
 	point, err := framehost.NewPoint[interruptedPublicationMetadata, browser.Object]("test.interrupted-publication", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.db"), true)
-	if err := e.host.Register(point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.host.Register(point))
 	e.plugin, err = framehost.Define(framehost.Definition{Revision: value.Hash([]byte("interrupted-publication")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "view", Profile: framehost.BrowserJS, Exports: []framehost.ExportDeclaration{{Name: "preview", Contract: e.first.Ref()}, {Name: "theme", Contract: e.second.Ref()}, {Name: "interrupted", Contract: point.Ref()}}}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	plan, activated := e.beginActivation("publisher")
 	report := e.readyReport(plan)
 	for i := range report.Objects {
@@ -54,9 +49,7 @@ func TestPublicationInterruptionRetainsOriginalFailure(t *testing.T) {
 	if result, err := e.bridge.Ready(e.ctx, e.credentials.Token, report); err != nil || result.Decision != browser.Accepted {
 		t.Fatalf("Ready: %+v %v", result, err)
 	}
-	if err := <-activated; err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, <-activated)
 	request := browser.PublicationRequest{OperationID: "interrupted", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, Object: browser.ObjectRef{ObjectID: "dynamic-object", Export: browser.LocalExport{InstanceID: plan.Execution.ID, Name: "dynamic", Contract: point.Ref()}}, MetadataJSON: `"panic"`}
 	done := make(chan struct{})
 	var returned bool

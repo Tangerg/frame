@@ -11,30 +11,23 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestLaunchRejectsUnrepresentableProgramBeforeReservation(t *testing.T) {
 	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	program, err := os.ReadFile(executable)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, invalid := range []struct{ name, text string }{{"invalid-utf8", "\xff"}, {"NUL", "\x00"}} {
 		for _, field := range []string{"argument", "environment", "command", "directory"} {
 			t.Run(field+"/"+invalid.name, func(t *testing.T) {
 				server, err := Open(Config{Directory: t.TempDir()})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				t.Cleanup(func() { _ = server.Close() })
-				if err := server.Fence(t.Context(), 1); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, server.Fence(t.Context(), 1))
 				request := LaunchRequest{
 					AttemptRef: AttemptRef{AttemptID: "original", Epoch: 1, RunnerID: server.id},
 					Command:    executable, ExecutableDigest: value.Hash(program), Configuration: value.Hash(nil),
@@ -78,9 +71,7 @@ func TestControlRequestPreservesProgramTextOrRejectsBeforeWriting(t *testing.T) 
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			decoded, err := readRequest(bufio.NewReader(&output))
 			actual, ok := decoded.(launchControlRequest)
 			if err != nil || !ok || len(actual.Args) != 1 || actual.Args[0] != input.text {
@@ -103,15 +94,11 @@ func TestControlLaunchPreservesExactEnvironmentWithoutSocketTransport(t *testing
 	} {
 		t.Run(input.name, func(t *testing.T) {
 			server, err := Open(Config{Directory: t.TempDir()})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			t.Cleanup(func() { _ = server.Close() })
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			if err := server.Fence(ctx, 1); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, server.Fence(ctx, 1))
 			request := launchFixture(t, server, "wire-original", 1, t.TempDir())
 			request.Args = append(request.Args, "--", "report-environment")
 			request.Env = input.env
@@ -123,13 +110,9 @@ func TestControlLaunchPreservesExactEnvironmentWithoutSocketTransport(t *testing
 				defer endpoint.Close()
 				server.handle(ctx, endpoint, func() {})
 			}()
-			if err := writeRequest(host, launchControlRequest{request}); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, writeRequest(host, launchControlRequest{request}))
 			raw, err := readLine(bufio.NewReader(host))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			response, err := decodeResponse(raw, methodLaunch)
 			if err != nil || response == nil || response.(Observation).AttemptRef != request.AttemptRef {
 				t.Fatalf("control launch changed the original attempt: %+v, %v", response, err)

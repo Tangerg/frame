@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -21,9 +22,7 @@ func BenchmarkNodeReverseQuery(b *testing.B) {
 			ctx := b.Context()
 			env := newNodeEnvironment(b, ctx)
 			input, err := value.EncodeJSON(strings.Repeat("x", size))
-			if err != nil {
-				b.Fatal(err)
-			}
+			testcheck.NoError(b, err)
 			query := queryInvocation(b, "probe", input)
 			b.SetBytes(int64(size))
 			b.ReportAllocs()
@@ -41,9 +40,7 @@ func BenchmarkNodeReverseQuery(b *testing.B) {
 					return nil
 				})
 			})
-			if err != nil {
-				b.Fatal(err)
-			}
+			testcheck.NoError(b, err)
 		})
 	}
 }
@@ -53,9 +50,7 @@ func BenchmarkNodeSlowStreamCancellation(b *testing.B) {
 	env := newNodeEnvironment(b, ctx)
 	env.original.streamJoined = make(chan struct{}, 1)
 	input, err := value.EncodeJSON("cancel after first chunk")
-	if err != nil {
-		b.Fatal(err)
-	}
+	testcheck.NoError(b, err)
 	query := queryInvocation(b, "read", input)
 	var firstChunk, cancelJoin time.Duration
 	const consumerHold = time.Millisecond
@@ -89,9 +84,7 @@ func BenchmarkNodeSlowStreamCancellation(b *testing.B) {
 			return nil
 		})
 	})
-	if err != nil {
-		b.Fatal(err)
-	}
+	testcheck.NoError(b, err)
 	b.ReportMetric(float64(firstChunk)/float64(b.N), "first-chunk-ns/op")
 	b.ReportMetric(float64(cancelJoin)/float64(b.N), "cancel-to-join-ns/op")
 }

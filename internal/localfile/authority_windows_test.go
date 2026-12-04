@@ -4,19 +4,17 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func TestWindowsDirectoryLockPinsItsFile(t *testing.T) {
 	directory := t.TempDir()
 	root, err := os.OpenRoot(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer root.Close()
 	lock, err := LockDirectory(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer lock.Close()
 	path := filepath.Join(directory, directoryLockName)
 	if err := os.Remove(path); err == nil {

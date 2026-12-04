@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 	sdk "github.com/Tangerg/go-sdk/mcp"
@@ -24,13 +25,9 @@ func connectedToolService(t *testing.T, binding *sessionBinding, form ToolResult
 		members = append(members, operation(form.call).implementation(binding, method))
 	}
 	capability, err := frame.NewCapability("test.tools", descriptors...)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	service, err := frame.Implement(capability, members...)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return service
 }
 
@@ -65,9 +62,7 @@ func toolWireService(t *testing.T, result string, form ToolResult, outputSchema 
 	}()
 	conn := connectToolClient(t, ctx, client)
 	method, err := frame.AdmitMethod(frame.MethodDescriptor{Name: "write", Kind: frame.Command, Input: []byte(`{"type":"object","additionalProperties":false}`), Output: []byte(outputSchema)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return connectedToolService(t, conn, form, method)
 }
 
@@ -100,9 +95,7 @@ func TestToolResultAdmitsNegotiatedCompleteEnvelope(t *testing.T) {
 		Name: "read", Kind: frame.Query, Input: []byte(`{"type":"object","additionalProperties":false}`),
 		Output: []byte(`{"type":"object","required":["content","resultType"],"properties":{"resultType":{"const":"complete"}}}`),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	server := sdk.NewServer(&sdk.Implementation{Name: "full-result-version", Version: "1"}, nil)
 	server.AddTool(&sdk.Tool{
 		Name: method.Name(), InputSchema: json.RawMessage(method.Descriptor().Input), OutputSchema: json.RawMessage(method.Descriptor().Output),
@@ -111,9 +104,7 @@ func TestToolResultAdmitsNegotiatedCompleteEnvelope(t *testing.T) {
 		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "result"}}}, nil
 	})
 	service, err := connectCatalogOverPipe(t, t.Context(), server, method, 1, EnvelopeResult)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	reply, err := service.Invoke(t.Context(), catalogInvocation(t, method))
 	if err != nil {
 		t.Fatalf("negotiated result was rejected: %s %v", reply.String(), err)

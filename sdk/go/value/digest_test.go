@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func TestParseDigestAdmitsOnlyCanonicalSHA256(t *testing.T) {
@@ -30,9 +32,7 @@ func TestDigesterMatchesTheSHA256OfItsCompleteInput(t *testing.T) {
 		}
 	}
 	want, err := ParseDigest("e9f7359e3fad0ccdab66e940bc938312b0393330c5467fb52c6c3859c6f01879")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if got := digester.Digest(); got != want || Hash([]byte("release manifest")) != want {
 		t.Fatalf("streamed digest = %s, want %s", got, want)
 	}
@@ -41,9 +41,7 @@ func TestDigesterMatchesTheSHA256OfItsCompleteInput(t *testing.T) {
 func TestDigestTextEncodingRoundTripsWithoutRepair(t *testing.T) {
 	digest := Hash([]byte("release"))
 	text, err := digest.MarshalText()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var decoded Digest
 	if err := decoded.UnmarshalText(text); err != nil || decoded != digest {
 		t.Fatalf("round trip = %q, %v", decoded, err)
@@ -56,9 +54,7 @@ func TestDigestTextEncodingRoundTripsWithoutRepair(t *testing.T) {
 func TestDigestSQLEncodingRoundTripsThroughParsing(t *testing.T) {
 	digest := Hash([]byte("release"))
 	stored, err := digest.Value()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var scanned Digest
 	if err := scanned.Scan(stored); err != nil || scanned != digest {
 		t.Fatalf("scan = %q, %v", scanned, err)

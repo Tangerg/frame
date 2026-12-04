@@ -5,18 +5,15 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
 func TestWorkCopiesShareTheOriginalInterval(t *testing.T) {
 	lifetime, err := frame.NewLifetimeWithLimits(t.Context(), frame.LifetimeLimits{MaxWork: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	work, err := lifetime.Enter(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer work.Finish()
 	duplicate := work
 	duplicate.Finish()
@@ -41,19 +38,13 @@ func TestFinishedIntervalsCannotReleaseSuccessorWork(t *testing.T) {
 		t.Run(acquisition.name, func(t *testing.T) {
 			ctx := testContext(t)
 			lifetime, err := frame.NewLifetimeWithLimits(context.Background(), frame.LifetimeLimits{MaxWork: 1})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			original, err := acquisition.acquire(lifetime)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			copied := original
 			copied.Finish()
 			successor, err := acquisition.acquire(lifetime)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer successor.Finish()
 			original.Finish()
 			if extra, err := lifetime.Enter(t.Context()); !errors.Is(err, frame.ErrCapacity) || extra.Valid() {
@@ -65,9 +56,7 @@ func TestFinishedIntervalsCannotReleaseSuccessorWork(t *testing.T) {
 			}
 			successor.Finish()
 			original.Finish()
-			if err := lifetime.AwaitUnheld(ctx); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, lifetime.AwaitUnheld(ctx))
 			if outcome, err := lifetime.Close(ctx); !outcome.Released || err != nil {
 				t.Fatalf("original interval prevented close: %+v, %v", outcome, err)
 			}
@@ -78,9 +67,7 @@ func TestFinishedIntervalsCannotReleaseSuccessorWork(t *testing.T) {
 func TestFinishedWorkCannotBeReopenedThroughACopy(t *testing.T) {
 	lifetime := frame.NewLifetime(t.Context())
 	work, err := lifetime.Enter(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	duplicate := work
 	work.Finish()
 	if _, err := duplicate.Cleanup("late", func() error { return nil }); !errors.Is(err, frame.ErrClosed) {

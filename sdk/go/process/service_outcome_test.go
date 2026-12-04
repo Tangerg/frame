@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -16,9 +17,7 @@ import (
 func connectedService(t *testing.T, descriptor frame.MethodDescriptor, implementation frame.Service) *remote {
 	t.Helper()
 	contract, err := frame.NewCapability("test.outcome", descriptor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	a, b := net.Pipe()
 	delivery := &deliveries{}
 	left := newPeer(a, wire.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (jsontext.Value, error) {
@@ -41,9 +40,7 @@ func connectedService(t *testing.T, descriptor frame.MethodDescriptor, implement
 
 func TestStreamFailureCannotBeErasedByProducerSuccess(t *testing.T) {
 	method, err := frame.NewStreamingMethod[string, string, string](frame.MethodConfig{Name: "stream", Kind: frame.Query})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	consumerFailure := errors.New("consumer rejected the chunk")
 	input, _ := value.EncodeJSON("content")
 	invalid, _ := value.EncodeJSON(1)
@@ -88,9 +85,7 @@ func TestStreamFailureCannotBeErasedByProducerSuccess(t *testing.T) {
 
 func TestStreamFinalResultJoinsPendingConsumer(t *testing.T) {
 	method, err := frame.NewStreamingMethod[string, string, string](frame.MethodConfig{Name: "stream", Kind: frame.Query})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	entered, consumed, emitted := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	service := connectedService(t, method.Descriptor(), testStream{func(ctx context.Context, in value.JSON, emit frame.Emit) (value.JSON, error) {
 		go func() { defer close(emitted); _ = emit(ctx, in) }()
@@ -123,9 +118,7 @@ func TestStreamFinalResultJoinsPendingConsumer(t *testing.T) {
 
 func TestEscapedEmitterCannotPublishAfterFinalResult(t *testing.T) {
 	method, err := frame.NewStreamingMethod[string, string, string](frame.MethodConfig{Name: "stream", Kind: frame.Query})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	emitter := make(chan frame.Emit, 1)
 	service := connectedService(t, method.Descriptor(), testStream{func(_ context.Context, in value.JSON, emit frame.Emit) (value.JSON, error) {
 		emitter <- emit
@@ -146,9 +139,7 @@ func TestEscapedEmitterCannotPublishAfterFinalResult(t *testing.T) {
 
 func TestHandlerFailureCannotClaimNonDispatchAfterAnEffect(t *testing.T) {
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "mutate", Kind: frame.Command})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, failure := range []error{context.Canceled, &Problem{wire.Errors.Contract, "handler failed after its effect"}} {
 		t.Run(failure.Error(), func(t *testing.T) {
 			var effects atomic.Int32
@@ -170,9 +161,7 @@ func TestHandlerFailureCannotClaimNonDispatchAfterAnEffect(t *testing.T) {
 
 func TestRejectionBeforeHandlerDoesNotClaimAnUnknownEffect(t *testing.T) {
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "mutate", Kind: frame.Command})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	service := connectedService(t, method.Descriptor(), frame.Handler(func(context.Context, frame.Invocation) (value.JSON, error) {
 		t.Error("rejected invocation entered the handler")
 		return value.JSON{}, nil

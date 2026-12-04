@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 const stderrDescendantMode = "FRAME_STDERR_DESCENDANT"
@@ -23,9 +25,7 @@ func TestDirectChildExitDoesNotWaitForDescendantStderr(t *testing.T) {
 
 func TestDirectChildWaitWithNoControlTransport(t *testing.T) {
 	server, err := Open(Config{Directory: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := server.Close(); err != nil {
 			t.Error(err)
@@ -38,9 +38,7 @@ func TestDirectChildWaitWithNoControlTransport(t *testing.T) {
 
 func checkDirectChildExit(t *testing.T, server *Server, ctx context.Context) {
 	t.Helper()
-	if err := server.Fence(ctx, 1); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, server.Fence(ctx, 1))
 	directory := t.TempDir()
 	request := launchFixture(t, server, "stderr-descendant", 1, directory)
 	request.Args = []string{"-test.run=^TestStderrDescendantHelper$"}
@@ -63,9 +61,7 @@ func checkDirectChildExit(t *testing.T, server *Server, ctx context.Context) {
 	defer ticker.Stop()
 	for {
 		observation, err := server.Inspect(deadline, request.AttemptRef)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if observation.State == Exited {
 			if observation.ProofID == "" {
 				t.Fatal("direct child exit lost its proof")
@@ -79,13 +75,9 @@ func checkDirectChildExit(t *testing.T, server *Server, ctx context.Context) {
 		}
 	}
 	data, err := os.ReadFile(filepath.Join(directory, "descendant"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	pid, err := strconv.Atoi(string(data))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err := syscall.Kill(pid, 0); err != nil {
 		t.Fatalf("descendant exited before direct-child proof: %v", err)
 	}
@@ -97,9 +89,7 @@ func TestStderrDescendantHelper(t *testing.T) {
 		child := exec.Command(os.Args[0], "-test.run=^TestStderrDescendantHelper$")
 		child.Env = append(os.Environ(), stderrDescendantMode+"=descendant")
 		child.Stderr = os.Stderr
-		if err := child.Start(); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, child.Start())
 		if err := os.WriteFile("descendant", []byte(strconv.Itoa(child.Process.Pid)), 0600); err != nil {
 			_ = child.Process.Kill()
 			_ = child.Wait()

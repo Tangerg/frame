@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -28,19 +29,15 @@ func TestStoreSchemaIdentityComparesInstalledLayoutAndOwnerGrants(t *testing.T) 
 	a.Statements = []string{left, `INSERT INTO left_facts VALUES('original')`}
 	b.Statements = []string{right}
 	original, err := Open(t.Context(), Config{Path: path, Admission: framehost.NewAdmission(), Owners: []OwnerSchema{a, b}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := original.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, original.Close())
 
 	a.Statements = []string{formattedLeft, `INSERT INTO left_facts VALUES('new seed')`}
 	reopened, err := Open(t.Context(), Config{Path: path, Admission: framehost.NewAdmission(), Owners: []OwnerSchema{b, a}})
 	if err != nil {
 		t.Fatalf("layout or bootstrap source changed the schema identity: %v", err)
 	}
-	if err := reopened.Read(t.Context(), func(tx Reader) error {
+	testcheck.NoError(t, reopened.Read(t.Context(), func(tx Reader) error {
 		var fact string
 		if err := tx.QueryRowContext(t.Context(), `SELECT value FROM left_facts`).Scan(&fact); err != nil {
 			return err
@@ -49,12 +46,8 @@ func TestStoreSchemaIdentityComparesInstalledLayoutAndOwnerGrants(t *testing.T) 
 			t.Errorf("reopening replayed initialization: %q", fact)
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := reopened.Close(); err != nil {
-		t.Fatal(err)
-	}
+	}))
+	testcheck.NoError(t, reopened.Close())
 
 	changed := a
 	changed.Statements = []string{strings.ReplaceAll(formattedLeft, "two  spaces", "two spaces")}

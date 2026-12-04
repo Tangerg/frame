@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -27,13 +28,9 @@ func TestNestedReleaseRetainsItsFinalSealWhenTheStoreReopens(t *testing.T) {
 	unit := Unit{ID: "theme", Profile: "static-resource"}
 	for _, file := range files {
 		path := filepath.Join(source, filepath.FromSlash(file.path))
-		if err := os.MkdirAll(filepath.Dir(path), privateDirectoryMode); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), privateDirectoryMode))
 		artifact := Artifact{Path: file.path, Executable: file.executable}
-		if err := os.WriteFile(path, file.content, artifact.fileMode(unsealedTree)); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, os.WriteFile(path, file.content, artifact.fileMode(unsealedTree)))
 		manifest.Artifacts = append(manifest.Artifacts, artifact)
 		unit.Resources = append(unit.Resources, file.path)
 	}
@@ -46,21 +43,13 @@ func TestNestedReleaseRetainsItsFinalSealWhenTheStoreReopens(t *testing.T) {
 	release := installArchive(t, store, archive.Bytes())
 	releasePath := filepath.Join(store.directory, release.Digest.String())
 	original, err := os.Stat(releasePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, store.Close(t.Context()))
 	reopened, err := Open(Config{Directory: store.directory, Admission: framehost.NewAdmission(), Trust: store.trust, Retained: store.retained})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer reopened.Close(context.Background())
 	lease, err := reopened.Acquire(t.Context(), release.Digest)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer lease.Close()
 	for _, file := range files {
 		content, err := lease.Read(t.Context(), file.path)
@@ -90,9 +79,7 @@ func TestNestedReleaseRetainsItsFinalSealWhenTheStoreReopens(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 }
 
 func TestCachedArtifactDriftRequiresExplicitPublicationRepair(t *testing.T) {
@@ -100,9 +87,7 @@ func TestCachedArtifactDriftRequiresExplicitPublicationRepair(t *testing.T) {
 	store := storeFixture(t, nil)
 	release := installArchive(t, store, archive)
 	path := filepath.Join(store.directory, release.Digest.String(), "theme.css")
-	if err := os.Chmod(path, privateFileMode); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Chmod(path, privateFileMode))
 	lease, err := store.Acquire(t.Context(), release.Digest)
 	if lease.Valid() {
 		_ = lease.Close()
@@ -115,17 +100,13 @@ func TestCachedArtifactDriftRequiresExplicitPublicationRepair(t *testing.T) {
 		t.Fatalf("acquire changed the cached artifact: %v", err)
 	}
 	file := filepath.Join(t.TempDir(), "original.zip")
-	if err := os.WriteFile(file, archive, privateFileMode); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(file, archive, privateFileMode))
 	imported, importErr := store.ImportArchive(t.Context(), file, new(value.Hash(archive)), nil)
 	if imported.Valid() {
 		defer imported.Close()
 	}
 	info, statErr := os.Stat(path)
-	if statErr != nil {
-		t.Fatal(statErr)
-	}
+	testcheck.NoError(t, statErr)
 	t.Logf("reimport error=%v; final artifact mode=%o", importErr, info.Mode().Perm())
 	if importErr != nil || info.Mode().Perm() != sealedFileMode {
 		t.Fatal("successful cached import returned a mutable artifact as a sealed release")

@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/examples/document"
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -41,20 +42,14 @@ func (p *queuePublisher) Identity() value.Digest {
 
 func TestConcurrentQueueReservesOneOriginalSubmission(t *testing.T) {
 	initial, config, ctx := application(t)
-	if err := initial.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, initial.Close(ctx))
 	store, err := document.OpenPublicationStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer store.Close()
 	publisher := &queuePublisher{PublicationStore: store}
 	config.Publisher = publisher
 	app, err := document.Open(ctx, config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer app.Close(context.Background())
 	capturing, advance := make(chan struct{}, 2), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(advance) })
@@ -99,19 +94,13 @@ func TestConcurrentQueueReservesOneOriginalSubmission(t *testing.T) {
 
 func TestPublicationRunsTheHostOrderedValidatorBindings(t *testing.T) {
 	initial, config, ctx := application(t)
-	if err := initial.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, initial.Close(ctx))
 	publisher, err := document.OpenPublicationStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer publisher.Close()
 	config.Publisher = publisher
 	app, err := document.Open(ctx, config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer app.Close(context.Background())
 	const first, last = "review-first", "review-last"
 	var called []string
@@ -135,12 +124,8 @@ func TestPublicationRunsTheHostOrderedValidatorBindings(t *testing.T) {
 	if !slices.Equal(called, []string{first, last}) {
 		t.Fatalf("installation order replaced host validator order: %v", called)
 	}
-	if err := app.Host().Uninstall(ctx, first); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.Host().WaitRetired(ctx, first); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, app.Host().Uninstall(ctx, first))
+	testcheck.NoError(t, app.Host().WaitRetired(ctx, first))
 	called = nil
 	publish("after-early-validator-retired")
 	if !slices.Equal(called, []string{last}) {
@@ -164,26 +149,18 @@ func (p *lostPublicationReply) Receipt(ctx context.Context, command value.Digest
 
 func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 	initial, config, ctx := application(t)
-	if err := initial.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, initial.Close(ctx))
 	const controlFrameBytes = 1 << 20
 	source := "# Published\n" + strings.Repeat("a", controlFrameBytes)
-	if err := os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte(source), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte(source), 0600))
 	directory := t.TempDir()
 	store, err := document.OpenPublicationStore(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer store.Close()
 	publisher := &lostPublicationReply{PublicationStore: store}
 	config.Publisher = publisher
 	app, err := document.Open(ctx, config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = app.Close(context.Background()) })
 	const taskID = "publication?original/+&version"
 	token := strings.Repeat("p", 32)
@@ -191,9 +168,7 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 	get := func(app document.App, path, credential string) *httptest.ResponseRecorder {
 		t.Helper()
 		handler, err := app.Handler(document.HTTPConfig{ApplicationToken: token})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		request := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
 		if credential != "" {
 			request.Header.Set("Authorization", "Bearer "+credential)
@@ -242,9 +217,7 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 		t.Fatalf("the original execution had already exited: %v", err)
 	}
 	restored, err := document.Open(ctx, config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer restored.Close(context.Background())
 	publisher.observeReply = func(receipt document.PublicationReceipt) document.PublicationReceipt {
 		receipt.Bytes++
@@ -268,9 +241,7 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 		t.Fatal("recovery reissued the original effect or changed its identity")
 	}
 	content, err := os.ReadFile(artifactPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	published := observed.Result.Publication
 	result, err := json.Marshal(observed.Result)
 	if err != nil || published.Digest != value.Hash(content) || published.Bytes != int64(len(content)) ||
@@ -296,9 +267,7 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 		t.Fatalf("download status %d, headers %v, bytes %d, error %v", response.Code, response.Header(), response.Body.Len(), err)
 	}
 	content[0] ^= 1
-	if err := os.WriteFile(artifactPath, content, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(artifactPath, content, 0600))
 	response = get(restored, download.Path, token)
 	if response.Code != http.StatusInternalServerError || response.Header().Get("Content-Disposition") != "" || response.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("changed artifact escaped integrity checks: %d, %v", response.Code, response.Header())
@@ -309,9 +278,7 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 		t.Fatal("a data-plane failure rewrote the business conclusion")
 	}
 	beginUpdate(t, ctx, restored, "settled-publication", "2", document.ConverterReady)
-	if err := os.WriteFile(filepath.Join(config.DocumentsDirectory, "untitled.md"), []byte("Body without a title."), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "untitled.md"), []byte("Body without a title."), 0600))
 	const rejected = "rejected-publication"
 	if _, _, err := restored.Queue(ctx, rejected, "untitled.md"); err != nil {
 		t.Fatal(err)
@@ -324,15 +291,11 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 
 func TestQueuedPublicationFollowsTheOriginalDirectory(t *testing.T) {
 	initial, config, ctx := application(t)
-	if err := initial.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, initial.Close(ctx))
 	withPublisher := func(path string, work func(document.App, *document.PublicationStore)) {
 		t.Helper()
 		store, err := document.OpenPublicationStore(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		defer func() {
 			if err := store.Close(); err != nil {
 				t.Error(err)
@@ -340,9 +303,7 @@ func TestQueuedPublicationFollowsTheOriginalDirectory(t *testing.T) {
 		}()
 		config.Publisher = store
 		app, err := document.Open(ctx, config)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		defer func() {
 			if err := app.Close(ctx); err != nil {
 				t.Error(err)
@@ -356,14 +317,10 @@ func TestQueuedPublicationFollowsTheOriginalDirectory(t *testing.T) {
 	var command value.Digest
 	withPublisher(path, func(app document.App, _ *document.PublicationStore) {
 		task, _, err := app.Queue(ctx, id, "hello.md")
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		command = task.Definition.Publication.CommandID
 	})
-	if err := os.Rename(path, moved); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Rename(path, moved))
 	withPublisher(path, func(app document.App, store *document.PublicationStore) {
 		if task, err := app.Run(ctx, id); err == nil || task.State != document.Queued {
 			t.Errorf("replacement directory took over a queued publication: state=%s error=%v", task.State, err)
@@ -413,9 +370,7 @@ func TestPublicationStoreFirstOpenEstablishesOneIdentity(t *testing.T) {
 	if err != nil || len(files) != 1 {
 		t.Fatalf("unexpected initial directory contents: %v, %v", files, err)
 	}
-	if err := os.Truncate(filepath.Join(dir, files[0].Name()), 0); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Truncate(filepath.Join(dir, files[0].Name()), 0))
 	if store, err := document.OpenPublicationStore(dir); err == nil {
 		_ = store.Close()
 		t.Fatal("an incomplete identity created a replacement publisher")
@@ -425,14 +380,10 @@ func TestPublicationStoreFirstOpenEstablishesOneIdentity(t *testing.T) {
 func TestCancelledPublicationKeepsPartialBytesPrivate(t *testing.T) {
 	dir := t.TempDir()
 	publisher, err := document.OpenPublicationStore(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer publisher.Close()
 	before, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	id := value.Hash([]byte("original-publication"))
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)

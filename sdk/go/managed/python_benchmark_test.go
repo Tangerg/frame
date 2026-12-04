@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -19,13 +20,9 @@ func BenchmarkPythonDocumentQuery(b *testing.B) {
 			input, err := value.EncodeJSON(struct {
 				HTML string `json:"html"`
 			}{HTML: "<p>" + strings.Repeat("x", size) + "</p>"})
-			if err != nil {
-				b.Fatal(err)
-			}
+			testcheck.NoError(b, err)
 			query, err := frame.NewQueryInvocation("analyze", input)
-			if err != nil {
-				b.Fatal(err)
-			}
+			testcheck.NoError(b, err)
 			b.SetBytes(int64(size))
 			b.ReportAllocs()
 			env.withService(b, func(ctx context.Context, service frame.Service) error {

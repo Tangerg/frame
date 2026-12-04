@@ -7,24 +7,21 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func queryInvocation(t *testing.T, member string, input value.JSON) Invocation {
 	t.Helper()
 	invocation, err := NewQueryInvocation(member, input)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return invocation
 }
 
 func commandInvocation(t *testing.T, id, member string, input value.JSON) Invocation {
 	t.Helper()
 	invocation, err := NewCommandInvocation(id, member, input)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return invocation
 }
 
@@ -38,13 +35,9 @@ func TestImplementationRequiresAnAdmittedCapability(t *testing.T) {
 
 func TestUnaryHandlerCannotImplementAStreamingCapability(t *testing.T) {
 	method, err := NewStreamingMethod[string, string, string](MethodConfig{Name: "watch", Kind: Query})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	capability, err := NewCapability("events.watch", method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	member := method.Handle(func(context.Context, Invocation) (value.JSON, error) {
 		t.Fatal("streaming invocation reached a unary handler")
 		return value.JSON{}, nil
@@ -59,26 +52,16 @@ func TestTypedMemberConsumesSchemaIntegerSpellings(t *testing.T) {
 		Count int64 `json:"count"`
 	}
 	member, err := NewTypedMethod[input, int64](MethodConfig{Name: "count", Kind: Query})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	implementation, err := member.ImplementQuery(func(_ context.Context, in input) (int64, error) { return in.Count, nil })
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	contract, err := NewCapability("typed-count", member.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	service, err := Implement(contract, implementation)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, spelling := range []string{"9007199254740993.0", "9.007199254740993e15"} {
 		input, err := value.ParseJSON([]byte(`{"count":` + spelling + "}"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		result, err := service.Invoke(t.Context(), queryInvocation(t, "count", input))
 		if err != nil || result.String() != "9007199254740993" {
 			t.Fatalf("schema-valid integer did not reach handler: %s, %v", result.String(), err)
@@ -96,9 +79,7 @@ func (undecodableReply) JSONSchemaModel() any           { return "" }
 
 func TestTypedCommandDecodeFailureKeepsUnknownOutcome(t *testing.T) {
 	member, err := NewTypedMethod[string, undecodableReply](MethodConfig{Name: "mutate", Kind: Command})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var effects atomic.Int32
 	service := Handler(func(context.Context, Invocation) (value.JSON, error) {
 		effects.Add(1)
@@ -133,25 +114,17 @@ func TestTypedLocalCommandKeepsPostDispatchFailureUnknown(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			member, err := NewTypedMethod[string, unencodableReply](MethodConfig{Name: "mutate", Kind: Command})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			var effects int
 			implementation, err := member.ImplementCommand(func(context.Context, string, string) (unencodableReply, error) {
 				effects++
 				return "completed", failure
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			contract, err := NewCapability("typed.local-outcome", member.Descriptor())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			service, err := Implement(contract, implementation)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			_, err = member.Command(t.Context(), service, "original-effect", "input")
 			cause := failure
 			if cause == nil {
@@ -166,24 +139,16 @@ func TestTypedLocalCommandKeepsPostDispatchFailureUnknown(t *testing.T) {
 
 func TestTypedInputDecodeFailureRemainsBeforeDispatch(t *testing.T) {
 	member, err := NewTypedMethod[undecodableReply, string](MethodConfig{Name: "mutate", Kind: Command})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	implementation, err := member.ImplementCommand(func(context.Context, string, undecodableReply) (string, error) {
 		t.Error("undecodable request reached its handler")
 		return "", nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	contract, err := NewCapability("typed.input-decode", member.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	service, err := Implement(contract, implementation)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	_, err = member.Command(t.Context(), service, "original-effect", "input")
 	if !errors.Is(err, errReplyDecode) || errors.Is(err, ErrOutcomeUnknown) {
 		t.Fatalf("input decoding was classified after dispatch: %v", err)

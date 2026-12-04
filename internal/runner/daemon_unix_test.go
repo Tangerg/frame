@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func TestDaemonCloseDistinguishesItsStopFromAnOriginalCrash(t *testing.T) {
@@ -20,18 +22,12 @@ func TestDaemonCloseDistinguishesItsStopFromAnOriginalCrash(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			directory, err := os.MkdirTemp("", "frame-daemon-")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			t.Cleanup(func() { _ = os.RemoveAll(directory) })
 			executable := filepath.Join(directory, "unready")
-			if err := os.WriteFile(executable, []byte("#!/bin/sh\nexec /bin/sleep 60\n"), 0700); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, os.WriteFile(executable, []byte("#!/bin/sh\nexec /bin/sleep 60\n"), 0700))
 			original, err := NewDaemon(DaemonConfig{Executable: executable, Directory: directory, StartTimeout: time.Second})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			t.Cleanup(func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
@@ -44,9 +40,7 @@ func TestDaemonCloseDistinguishesItsStopFromAnOriginalCrash(t *testing.T) {
 				t.Fatal("startup did not create the original process")
 			}
 			if external {
-				if err := original.command.Process.Signal(os.Interrupt); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, original.command.Process.Signal(os.Interrupt))
 				<-original.exited
 			}
 			err = original.Close(t.Context())

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -28,17 +29,13 @@ func TestCapturedBindingReconstructionUsesOriginalInstanceRealms(t *testing.T) {
 					ctx := testContext(t)
 					descriptor := []byte(`{"protocol":"original-realm-reconstruction"}`)
 					contract, err := framehost.NewDescriptorContract[string]("binding.reconstruction", "1", descriptor)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 					driver := &countedRealmValueDriver{realmValueDriver: realmValueDriver{contract: contract, bound: realmBound}}
 					var accepted framehost.BindingSnapshot
 					host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}, ReadAcceptedBinding: func(context.Context, string, framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
 						return accepted.Clone(), nil
 					}})
-					if err := host.Register(contract); err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, host.Register(contract))
 					provider := installNative(t, host, "provider", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}})
 					root := source("provider", provider, "main", "value", contract.Ref())
 					for _, id := range graph.consumers {
@@ -55,13 +52,9 @@ func TestCapturedBindingReconstructionUsesOriginalInstanceRealms(t *testing.T) {
 						t.Fatal(err)
 					}
 					snapshot, err := host.SnapshotIn(ctx, realm, contract.Ref())
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 					candidates, err := snapshot.Candidates(contract.Ref())
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 					var original framehost.CandidateRef
 					for _, candidate := range candidates {
 						if candidate.Source() == root {
@@ -69,13 +62,9 @@ func TestCapturedBindingReconstructionUsesOriginalInstanceRealms(t *testing.T) {
 						}
 					}
 					selection, err := framehost.SelectRefs(snapshot, contract.Ref(), "original", original)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 					plan, err := framehost.Capture(snapshot, selection)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 					owner, scope := ownerAndScope(t, host)
 					config := framehost.UseConfig{Owner: owner, Scope: scope}
 					use, err := host.Acquire(ctx, plan, config)
@@ -87,14 +76,12 @@ func TestCapturedBindingReconstructionUsesOriginalInstanceRealms(t *testing.T) {
 					if realmBound {
 						expected = "original-realm"
 					}
-					if err := framehost.BorrowExport(ctx, use, root, func(_ context.Context, actual string) error {
+					testcheck.NoError(t, framehost.BorrowExport(ctx, use, root, func(_ context.Context, actual string) error {
 						if actual != expected {
 							t.Errorf("portable borrow retargeted the captured instance: got=%q want=%q", actual, expected)
 						}
 						return nil
-					}); err != nil {
-						t.Fatal(err)
-					}
+					}))
 					accepted, err = plan.Snapshot()
 					foreign := realmBound && realm != "original-realm"
 					if foreign {
@@ -108,14 +95,10 @@ func TestCapturedBindingReconstructionUsesOriginalInstanceRealms(t *testing.T) {
 						t.Fatalf("original Use did not release its holds: outcome=%+v error=%v", outcome, err)
 					}
 					for _, id := range append([]string{"provider"}, graph.consumers...) {
-						if err := host.Retire(ctx, framehost.InstallationID(id)); err != nil {
-							t.Fatal(err)
-						}
+						testcheck.NoError(t, host.Retire(ctx, framehost.InstallationID(id)))
 					}
 					for _, id := range append([]string{"provider"}, graph.consumers...) {
-						if err := host.WaitRetired(ctx, framehost.InstallationID(id)); err != nil {
-							t.Fatal(err)
-						}
+						testcheck.NoError(t, host.WaitRetired(ctx, framehost.InstallationID(id)))
 					}
 					if foreign {
 						if _, err := plan.Snapshot(); !errors.Is(err, frame.ErrInvalid) {

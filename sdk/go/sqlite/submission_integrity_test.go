@@ -7,15 +7,14 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 func TestSubmissionSchemaRejectsImpossibleStates(t *testing.T) {
 	store, owner, _ := testStore(t)
 	id, err := owner.Prepare(t.Context(), []byte("original intent"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, query := range []string{
 		`UPDATE frame_submissions SET synchronized=1 WHERE sequence=?`,
 		`UPDATE frame_submissions SET evidence=x'01' WHERE sequence=?`,
@@ -41,9 +40,7 @@ func TestCorruptSubmissionFencesEverySettlementBoundary(t *testing.T) {
 				store, owner, admission := testStore(t)
 				request := []byte("original intent")
 				id, err := owner.Prepare(t.Context(), request)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				for _, query := range []string{`PRAGMA ignore_check_constraints=ON`, corruption, `PRAGMA ignore_check_constraints=OFF`} {
 					if _, err := store.db.ExecContext(t.Context(), query); err != nil {
 						t.Fatal(err)
@@ -85,14 +82,10 @@ func TestMissingIssuedEvidenceFencesTheWholeRetainedInterval(t *testing.T) {
 				admission := framehost.NewAdmission()
 				config := testConfig(filepath.Join(t.TempDir(), "evidence.db"), admission)
 				store, err := Open(t.Context(), config)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				defer store.Close()
 				owner, err := store.Owner("documents")
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				for range 3 {
 					if _, err := owner.Prepare(t.Context(), []byte("original intent")); err != nil {
 						t.Fatal(err)
@@ -111,9 +104,7 @@ func TestMissingIssuedEvidenceFencesTheWholeRetainedInterval(t *testing.T) {
 				case "compact-settled":
 					err = owner.CompactSettled(t.Context())
 				case "reopen":
-					if err := store.Close(); err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, store.Close())
 					admission = framehost.NewAdmission()
 					config.Admission = admission
 					var reopened Store
@@ -132,23 +123,15 @@ func TestUnissuedAndCompactedIdentitiesDoNotFenceAdmission(t *testing.T) {
 	_, owner, admission := testStore(t)
 	request := []byte("original intent")
 	id, err := owner.Prepare(t.Context(), request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	unissued := id
 	unissued.Sequence++
 	if _, err := owner.Settlement(t.Context(), unissued, request); !errors.Is(err, ErrUnknownSubmission) {
 		t.Fatalf("unissued identity: %v", err)
 	}
-	if err := owner.RecoverPrepared(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if err := owner.Confirm(t.Context(), id); err != nil {
-		t.Fatal(err)
-	}
-	if err := owner.CompactSettled(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, owner.RecoverPrepared(t.Context()))
+	testcheck.NoError(t, owner.Confirm(t.Context(), id))
+	testcheck.NoError(t, owner.CompactSettled(t.Context()))
 	if _, err := owner.Settlement(t.Context(), id, request); !errors.Is(err, ErrEvidenceExpired) {
 		t.Fatalf("compacted identity: %v", err)
 	}
@@ -165,13 +148,9 @@ func TestPendingValidatesSynchronizedRowsAfterTheFirstPendingIntent(t *testing.T
 	ctx := t.Context()
 	request := []byte("original request")
 	first, err := owner.Prepare(ctx, request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	second, err := owner.Prepare(ctx, request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := owner.Commit(ctx, second, request, func(context.Context, Executor) ([]byte, error) {
 		return []byte("original evidence"), nil
 	}, nil); err != nil {

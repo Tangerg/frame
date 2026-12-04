@@ -12,6 +12,8 @@ import (
 	"os/signal"
 	"testing"
 	"time"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 const daemonRetirementFixture = "FRAME_DAEMON_RETIREMENT_FIXTURE"
@@ -33,12 +35,8 @@ func TestDaemonCloseCanAdvanceItsRetainedOriginalShutdown(t *testing.T) {
 	command := exec.Command(os.Args[0], "-test.run=^TestDaemonRetirementProcess$")
 	command.Env = append(os.Environ(), daemonRetirementFixture+"=1")
 	stdout, err := command.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := command.Start(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, command.Start())
 	directory, err := os.MkdirTemp("", "frame-close-")
 	if err != nil {
 		_ = command.Process.Kill()

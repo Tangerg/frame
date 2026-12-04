@@ -8,6 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -32,9 +33,7 @@ func TestCleanupDiagnosticsCanObserveTheirOwnerAndRemainValidJSON(t *testing.T) 
 				}
 				return frame.ResourceReleased, lifetimeDiagnostic{owner}
 			}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			completed := make(chan frame.CloseOutcome, 1)
 			go func() {
 				closing := owner.BeginClose(frame.ErrClosed)
@@ -65,23 +64,17 @@ func TestUnconfirmedConsumerPinsProviderAndLateProofResumesOriginalClose(t *test
 		providerClosed.Add(1)
 		return frame.ResourceReleased, nil
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	consumer, err := lifetime.Own(frame.Resource{Name: "consumer", Close: func(context.Context) (frame.ReleaseState, error) {
 		consumerClosed.Add(1)
 		return frame.ResourceUnconfirmed, errors.New("connection lost")
 	}}, provider)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	_, err = lifetime.Own(frame.Resource{Name: "independent", Close: func(context.Context) (frame.ReleaseState, error) {
 		independentClosed.Add(1)
 		return frame.ResourceReleased, nil
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	closing := lifetime.BeginClose(frame.ErrClosed)
 	first, err := closing.Wait(ctx)
 	if !errors.Is(err, frame.ErrUnconfirmedRelease) || first.Released {
@@ -90,9 +83,7 @@ func TestUnconfirmedConsumerPinsProviderAndLateProofResumesOriginalClose(t *test
 	if providerClosed.Load() != 0 || consumerClosed.Load() != 1 || independentClosed.Load() != 1 {
 		t.Fatalf("incorrect close order: %d %d %d", providerClosed.Load(), consumerClosed.Load(), independentClosed.Load())
 	}
-	if err := consumer.ConfirmReleased(nil); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, consumer.ConfirmReleased(nil))
 	final, err := closing.WaitReleased(ctx)
 	if !final.Released || final.ID != first.ID || providerClosed.Load() != 1 || consumerClosed.Load() != 1 {
 		t.Fatalf("late proof restarted or skipped original close: %+v %v", final, err)
@@ -103,9 +94,7 @@ func TestCanceledWaiterDoesNotCancelOwnerAndLateAcquisitionIsCanceled(t *testing
 	ctx := testContext(t)
 	lifetime := frame.NewLifetime(context.Background())
 	work, err := lifetime.Enter(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	closing := lifetime.BeginClose(errors.New("owner shutdown"))
 	waitCtx, cancel := context.WithCancelCause(ctx)
 	cause := errors.New("caller stopped waiting")
@@ -115,9 +104,7 @@ func TestCanceledWaiterDoesNotCancelOwnerAndLateAcquisitionIsCanceled(t *testing
 	}
 	var canceled, closed atomic.Int64
 	_, err = work.Own(frame.Resource{Name: "late", Cancel: func(error) { canceled.Add(1) }, Close: func(context.Context) (frame.ReleaseState, error) { closed.Add(1); return frame.ResourceReleased, nil }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if canceled.Load() != 1 {
 		t.Fatal("late resource missed cancellation")
 	}
@@ -176,21 +163,15 @@ func TestResourceNamesRemainBoundedInCloseEvidence(t *testing.T) {
 			var err error
 			if late {
 				work, err := lifetime.Enter(ctx)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				closing = lifetime.BeginClose(frame.ErrClosed)
 				resource.Cancel = func(error) { panic(diagnostic) }
 				handle, err = work.Own(resource)
 				work.Finish()
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 			} else {
 				handle, err = lifetime.Own(resource)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				closing = lifetime.BeginClose(frame.ErrClosed)
 			}
 			first, err := closing.Wait(ctx)
@@ -205,9 +186,7 @@ func TestResourceNamesRemainBoundedInCloseEvidence(t *testing.T) {
 				if first.Released || len(first.Pending) != 1 || first.Pending[0] != bounded {
 					t.Fatalf("pending resource lost its bounded label: %+v", first)
 				}
-				if err := handle.ConfirmReleased(diagnostic); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, handle.ConfirmReleased(diagnostic))
 			}
 			final, err := closing.WaitReleased(ctx)
 			if !final.Released || !errors.Is(err, frame.ErrCloseFailed) {
@@ -228,9 +207,7 @@ func TestReleaseProofRequiresTheOriginalCloseToRelease(t *testing.T) {
 	resource, err := lifetime.Own(frame.Resource{Name: "original resource", Close: func(context.Context) (frame.ReleaseState, error) {
 		return frame.ResourceUnconfirmed, nil
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	closing := lifetime.BeginClose(frame.ErrClosed)
 	first, err := closing.Wait(ctx)
 	if first.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) {
@@ -244,9 +221,7 @@ func TestReleaseProofRequiresTheOriginalCloseToRelease(t *testing.T) {
 	if pending, err := closing.WaitReleased(wait); pending.ID != first.ID || pending.Released || !errors.Is(err, context.Canceled) {
 		t.Fatalf("waiting for the original proof: %+v, %v", pending, err)
 	}
-	if err := resource.ConfirmReleased(errors.New("release diagnostic")); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, resource.ConfirmReleased(errors.New("release diagnostic")))
 	final, err := closing.WaitReleased(ctx)
 	if !final.Released || !errors.Is(err, frame.ErrCloseFailed) {
 		t.Fatalf("late release: %+v, %v", final, err)

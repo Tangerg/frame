@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/examples/document"
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -36,9 +37,7 @@ func TestCloseSealsNewTaskAdmissionBeforeWaitingForSettlement(t *testing.T) {
 		}
 	}
 	database, err := sql.Open("sqlite", config.Database)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer database.Close()
 	if _, err := database.ExecContext(ctx, `CREATE TRIGGER block_settlement BEFORE UPDATE OF state ON document_tasks WHEN NEW.state='completed' BEGIN SELECT RAISE(ABORT,'settlement unavailable'); END`); err != nil {
 		t.Fatal(err)
@@ -80,12 +79,8 @@ func TestCloseSealsNewTaskAdmissionBeforeWaitingForSettlement(t *testing.T) {
 		t.Errorf("shutdown waiting for settlement still admitted a new run: %v", err)
 	}
 	finish()
-	if err := <-held; err != nil {
-		t.Fatal(err)
-	}
-	if err := <-closed; err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, <-held)
+	testcheck.NoError(t, <-closed)
 	var state document.TaskState
 	if err := database.QueryRowContext(ctx, `SELECT state FROM document_tasks WHERE id=?`, originalID).Scan(&state); err != nil || state != document.Completed {
 		t.Fatalf("shutdown lost the original result: %s, %v", state, err)
@@ -108,9 +103,7 @@ func TestCloseObservesSettlementFailureAfterAnActiveRunExits(t *testing.T) {
 		t.Fatal(err)
 	}
 	database, err := sql.Open("sqlite", config.Database)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer database.Close()
 	if _, err := database.ExecContext(ctx, `CREATE TRIGGER block_late_settlement BEFORE UPDATE OF state ON document_tasks WHEN NEW.state='completed' BEGIN SELECT RAISE(ABORT,'late settlement unavailable'); END`); err != nil {
 		t.Fatal(err)
@@ -148,12 +141,8 @@ func TestCloseObservesSettlementFailureAfterAnActiveRunExits(t *testing.T) {
 	if err := <-closed; !errors.Is(err, frame.ErrUnconfirmedRelease) || !strings.Contains(err.Error(), "late settlement unavailable") {
 		t.Fatalf("shutdown lost the original write failure: %v", err)
 	}
-	if err := dropTrigger(); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, dropTrigger())
+	testcheck.NoError(t, app.Close(ctx))
 	var state document.TaskState
 	if err := database.QueryRowContext(ctx, `SELECT state FROM document_tasks WHERE id=?`, id).Scan(&state); err != nil || state != document.Completed {
 		t.Fatalf("shutdown did not persist the original result: %s, %v", state, err)
@@ -181,9 +170,7 @@ func TestCloseJoinsTaskSettlementBeforeClosingItsStore(t *testing.T) {
 			},
 		}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := app.Host().Install(ctx, framehost.InstallationConfig{ID: "settlement", Plugin: validator, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -228,9 +215,7 @@ func TestCloseJoinsTaskSettlementBeforeClosingItsStore(t *testing.T) {
 		t.Errorf("close discarded the outstanding business settlement: %v", closeErr)
 	}
 	unblock()
-	if err := <-admitted; err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, <-admitted)
 	select {
 	case err := <-run:
 		if err != nil {
@@ -239,18 +224,12 @@ func TestCloseJoinsTaskSettlementBeforeClosingItsStore(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(context.Cause(ctx))
 	}
-	if err := app.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, app.Close(ctx))
 	database, err := sql.Open("sqlite", config.Database)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer database.Close()
 	var state document.TaskState
-	if err := database.QueryRowContext(ctx, `SELECT state FROM document_tasks WHERE id=?`, taskID).Scan(&state); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, database.QueryRowContext(ctx, `SELECT state FROM document_tasks WHERE id=?`, taskID).Scan(&state))
 	if state != document.Completed {
 		t.Fatalf("shutdown left an already completed task in %q", state)
 	}

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/examples/document"
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -31,9 +32,7 @@ func installDocumentValidator(t *testing.T, app document.App, metadata document.
 			return []framehost.ExportValue{framehost.Offer(validatorExport, app.Contracts().Validators).Value(metadata, validate)}, nil
 		},
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := app.Host().Install(t.Context(), framehost.InstallationConfig{ID: framehost.InstallationID(metadata.Name), Plugin: plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -85,9 +84,7 @@ func TestInterruptedTaskCanBeSettledAfterItsOriginalRunExits(t *testing.T) {
 	if err != nil || task.State != document.Cancelled || task.RunStatus != "" {
 		t.Fatalf("explicit cancellation: %+v, %v", task, err)
 	}
-	if err := app.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, app.Close(ctx))
 }
 
 func TestActiveTaskDoesNotAcceptCancellationAsExitEvidence(t *testing.T) {
@@ -125,9 +122,7 @@ func TestActiveTaskDoesNotAcceptCancellationAsExitEvidence(t *testing.T) {
 	unblock()
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
@@ -157,9 +152,7 @@ func TestTaskRetainsItsKnownConclusionUntilPersistenceRecovers(t *testing.T) {
 				t.Fatal(err)
 			}
 			database, err := sql.Open("sqlite", config.Database)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer database.Close()
 			if _, err := database.ExecContext(ctx, `CREATE TRIGGER refuse_task_settlement BEFORE UPDATE OF state ON document_tasks WHEN NEW.state IN ('completed','failed') BEGIN SELECT RAISE(ABORT,'settlement unavailable'); END`); err != nil {
 				t.Fatal(err)
@@ -183,9 +176,7 @@ func TestTaskRetainsItsKnownConclusionUntilPersistenceRecovers(t *testing.T) {
 			if _, err := database.ExecContext(ctx, `DROP TRIGGER refuse_task_settlement`); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte("# Changed after original execution"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte("# Changed after original execution"), 0600))
 			switch scenario.settle {
 			case "run":
 				task, err = app.Run(ctx, id)
@@ -203,9 +194,7 @@ func TestTaskRetainsItsKnownConclusionUntilPersistenceRecovers(t *testing.T) {
 			}
 			var state document.TaskState
 			var result []byte
-			if err := database.QueryRowContext(ctx, `SELECT state,result FROM document_tasks WHERE id=?`, id).Scan(&state, &result); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, database.QueryRowContext(ctx, `SELECT state,result FROM document_tasks WHERE id=?`, id).Scan(&state, &result))
 			want := document.Completed
 			if scenario.cause != nil {
 				want = document.Failed
@@ -224,20 +213,14 @@ func TestRecoveredUnsettledTaskRequiresAnExplicitDecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	database, err := sql.Open("sqlite", config.Database)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer database.Close()
 	if _, err := database.ExecContext(ctx, `UPDATE document_tasks SET state=?,run_epoch=? WHERE id=?`, document.Unsettled, app.Store().Epoch(), id); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, app.Close(ctx))
 	restored, err := document.Open(ctx, config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer restored.Close(context.Background())
 	task, err := restored.Run(ctx, id)
 	if !errors.Is(err, document.ErrTaskOutcomeUnknown) || task.State != document.Unsettled || task.RunStatus != document.TaskOutcomeUnknown {

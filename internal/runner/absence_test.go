@@ -3,24 +3,20 @@ package runner
 import (
 	"errors"
 	"testing"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func TestAbsentProofRequiresTheOriginalDurableFence(t *testing.T) {
 	_, client, ctx := serveFixture(t)
-	if err := client.Fence(ctx, 1); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, client.Fence(ctx, 1))
 	identity, err := client.Identity(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	request := AttemptRef{AttemptID: "approved-not-dispatched", Epoch: 1, RunnerID: identity.ID}
 	if _, err := client.ProveAbsent(ctx, request); !errors.Is(err, ErrUnknown) {
 		t.Fatalf("absence in an open creation epoch became proof: %v", err)
 	}
-	if err := client.Fence(ctx, 2); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, client.Fence(ctx, 2))
 	proof, err := client.ProveAbsent(ctx, request)
 	if err != nil || proof.Validate(request) != nil || proof.FenceEpoch != 2 {
 		t.Fatalf("sealed original absence: %+v %v", proof, err)
@@ -42,9 +38,7 @@ func TestAbsentProofRequiresTheOriginalDurableFence(t *testing.T) {
 	if _, err := client.Launch(ctx, current); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.Fence(ctx, 3); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, client.Fence(ctx, 3))
 	if _, err := client.ProveAbsent(ctx, AttemptRef{AttemptID: current.AttemptID, Epoch: current.Epoch, RunnerID: identity.ID}); !errors.Is(err, ErrUnknown) {
 		t.Fatalf("a recorded creation became non-creation evidence: %v", err)
 	}
@@ -57,9 +51,7 @@ func TestAnotherRunnerCannotLaunchOrControlOriginalAttempt(t *testing.T) {
 	_, original, ctx := serveFixture(t)
 	_, other, _ := serveFixture(t)
 	for _, c := range []*Client{original, other} {
-		if err := c.Fence(ctx, 1); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, c.Fence(ctx, 1))
 	}
 	req := launchFixture(t, original, "original", 1, t.TempDir())
 	if _, err := other.Launch(ctx, req); !errors.Is(err, ErrFenced) {
@@ -72,9 +64,7 @@ func TestAnotherRunnerCannotLaunchOrControlOriginalAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	replacement, err := other.Identity(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	foreign := req.AttemptRef
 	foreign.RunnerID = replacement.ID
 	if _, err = original.Attach(ctx, foreign); !errors.Is(err, ErrFenced) {

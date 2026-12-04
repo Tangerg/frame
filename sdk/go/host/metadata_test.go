@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -13,12 +14,8 @@ func TestMetadataSnapshotDetachesOverlappingSliceViews(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	point, err := framehost.NewPoint[any, string]("example.metadata", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(point))
 	label := map[string][]string{"label": {"original"}}
 	metadata := make([]any, 2)
 	metadata[0] = label
@@ -33,9 +30,7 @@ func TestMetadataSnapshotDetachesOverlappingSliceViews(t *testing.T) {
 		t.Fatalf("finite overlapping metadata was rejected: %v", err)
 	}
 	snapshot, err := host.Snapshot(ctx, point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	if err != nil || len(candidates) != 1 {
 		t.Fatalf("metadata candidates: %v, %v", candidates, err)
@@ -47,9 +42,7 @@ func TestMetadataSnapshotDetachesOverlappingSliceViews(t *testing.T) {
 	}
 	first[1].([]any)[0].(map[string]any)["label"].([]any)[0] = "consumer mutation"
 	reread, err := framehost.Candidates(snapshot, point)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	second := reread[0].Metadata.([]any)
 	if second[1].([]any)[0].(map[string]any)["label"].([]any)[0] != "original" {
 		t.Fatal("candidate metadata exposed its original nested references")
@@ -72,12 +65,8 @@ func TestMetadataRefusesCyclesAndLiveValues(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			host := testHost(t, framehost.Config{})
 			point, err := framehost.NewPoint[any, string]("example.invalid-metadata", "1")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := host.Register(point); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, host.Register(point))
 			plugin := installNative(t, host, "metadata", framehost.Unit{
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "entry", Contract: point.Ref()}}},
 				Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -23,15 +24,11 @@ func TestDaemonKeepsTheOriginalProcessAuthorityAndJoinsItsExit(t *testing.T) {
 		t.Fatalf("build runner: %v\n%s", err, output)
 	}
 	directory, err := os.MkdirTemp("", "frame-daemon-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(directory) })
 	config := DaemonConfig{Executable: executable, Directory: directory, StartTimeout: 5 * time.Second}
 	original, err := NewDaemon(config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		wait, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
@@ -56,9 +53,7 @@ func TestDaemonKeepsTheOriginalProcessAuthorityAndJoinsItsExit(t *testing.T) {
 	close(identities)
 	close(failures)
 	for err := range failures {
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 	}
 	var first Identity
 	for identity := range identities {
@@ -70,24 +65,18 @@ func TestDaemonKeepsTheOriginalProcessAuthorityAndJoinsItsExit(t *testing.T) {
 		}
 	}
 	attached, err := NewDaemon(config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if actual, err := attached.Identity(ctx); err != nil || actual != first {
 		t.Fatalf("reconnect replaced original authority: %+v %v", actual, err)
 	}
-	if err := attached.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, attached.Close(ctx))
 	if _, err := original.Identity(ctx); err != nil {
 		t.Fatalf("non-owner stopped the runner: %v", err)
 	}
 	if _, err := attached.Identity(ctx); !errors.Is(err, frame.ErrClosed) {
 		t.Fatalf("closed client reopened: %v", err)
 	}
-	if err := original.Fence(ctx, 1); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, original.Fence(ctx, 1))
 	request := launchFixture(t, original, "daemon-original", 1, t.TempDir())
 	if actual, err := original.Launch(ctx, request); err != nil || actual.State != Running {
 		t.Fatalf("launch: %+v %v", actual, err)
@@ -105,13 +94,9 @@ func TestDaemonKeepsTheOriginalProcessAuthorityAndJoinsItsExit(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if err := original.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, original.Close(ctx))
 	client, err := NewClient(filepath.Join(directory, "control.sock"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := client.Identity(ctx); err == nil {
 		t.Fatal("original runner still served after its Wait completed")
 	}

@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -33,11 +34,9 @@ func TestFullRealmHistoryRefusesNewEffectsAndPreservesOriginalCleanup(t *testing
 	const fillerID = "reserved-history"
 	fillerDigest := value.Hash([]byte(fillerID))
 	var used int64
-	if err := e.store.Read(e.ctx, func(reader sqlite.Reader) error {
+	testcheck.NoError(t, e.store.Read(e.ctx, func(reader sqlite.Reader) error {
 		return reader.QueryRowContext(e.ctx, `SELECT coalesce((SELECT sum(history_bytes) FROM frame_realms),0)+coalesce((SELECT sum(history_bytes) FROM frame_realm_receipts),0)`).Scan(&used)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if _, err := e.store.ReserveRealmReceipt(e.ctx, fillerID, fillerDigest, defaultHistoryBytes-used-int64(len(fillerID)+len(fillerDigest.String()))); err != nil {
 		t.Fatal(err)
 	}

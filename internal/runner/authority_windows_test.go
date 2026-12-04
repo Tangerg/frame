@@ -9,15 +9,15 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func TestWindowsRunnerPinsAuthorityAndRejectsForeignAccess(t *testing.T) {
 	parent := t.TempDir()
 	directory := filepath.Join(parent, "private")
 	original, err := Open(Config{Directory: directory})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer original.Close()
 	if competing, err := Open(Config{Directory: directory}); !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
 		if competing != nil {
@@ -28,20 +28,12 @@ func TestWindowsRunnerPinsAuthorityAndRejectsForeignAccess(t *testing.T) {
 	if err := os.Rename(directory, filepath.Join(parent, "replacement")); err == nil {
 		t.Fatal("windows replaced a live authority path")
 	}
-	if err := original.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, original.Close())
 	descriptor, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;WD)")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	acl, _, err := descriptor.DACL()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := windows.SetNamedSecurityInfo(directory, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, windows.SetNamedSecurityInfo(directory, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil))
 	if wrong, err := Open(Config{Directory: directory}); err == nil {
 		_ = wrong.Close()
 		t.Fatal("runner accepted foreign access to its journal and socket")
@@ -50,13 +42,9 @@ func TestWindowsRunnerPinsAuthorityAndRejectsForeignAccess(t *testing.T) {
 
 func TestWindowsStopJoinsOriginalExitBeforeAndAfterWait(t *testing.T) {
 	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	command := exec.Command(executable, "-test.run=^$")
-	if err := command.Start(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, command.Start())
 	defer func() {
 		if command.ProcessState == nil {
 			_ = command.Process.Kill()
@@ -77,9 +65,7 @@ func TestWindowsStopJoinsOriginalExitBeforeAndAfterWait(t *testing.T) {
 	if command.ProcessState != nil {
 		t.Fatal("shutdown manufactured an os/exec wait result")
 	}
-	if err := command.Wait(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, command.Wait())
 	if err := requestChildTermination(command); err != nil {
 		t.Fatalf("shutdown refused the already-waited original child: %v", err)
 	}

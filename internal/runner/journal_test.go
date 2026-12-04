@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func interruptJournal(t *testing.T, server *Server) func() {
@@ -16,9 +18,7 @@ func interruptJournal(t *testing.T, server *Server) func() {
 	defer server.mu.Unlock()
 	path := filepath.Join(server.config.Directory, "attempts.json")
 	original := path + ".original"
-	if err := os.Rename(path, original); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Rename(path, original))
 	if err := os.Mkdir(path, 0700); err != nil {
 		_ = os.Rename(original, path)
 		t.Fatal(err)
@@ -41,13 +41,9 @@ func interruptJournal(t *testing.T, server *Server) func() {
 func TestUnconfirmedFenceRetriesTheSameEpoch(t *testing.T) {
 	server, client, ctx := serveFixture(t)
 	const previousEpoch, nextEpoch = 1, 2
-	if err := client.Fence(ctx, previousEpoch); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, client.Fence(ctx, previousEpoch))
 	identity, err := client.Identity(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	missing := AttemptRef{AttemptID: "never-dispatched", Epoch: previousEpoch, RunnerID: identity.ID}
 	restore := interruptJournal(t, server)
 	if err := client.Fence(ctx, nextEpoch); err == nil {
@@ -75,17 +71,13 @@ func TestUnconfirmedFenceRetriesTheSameEpoch(t *testing.T) {
 
 func TestWaitEvidenceSurvivesJournalFailureAndCompletesHandoff(t *testing.T) {
 	server, client, ctx := serveFixture(t)
-	if err := client.Fence(ctx, 1); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, client.Fence(ctx, 1))
 	request := launchFixture(t, client, "recover-original-wait", 1, t.TempDir())
 	if _, err := client.Launch(ctx, request); err != nil {
 		t.Fatal(err)
 	}
 	stream, err := client.Attach(ctx, request.AttemptRef)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = stream.Close() })
 	if _, err := io.WriteString(stream, "ready\n"); err != nil {
 		t.Fatal(err)
@@ -112,9 +104,7 @@ func TestWaitEvidenceSurvivesJournalFailureAndCompletesHandoff(t *testing.T) {
 		t.Fatalf("original Wait fact was lost: %+v", original)
 	}
 	uncommitted, err := original.ExitReceipt()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err := client.AcknowledgeExit(ctx, uncommitted); !errors.Is(err, ErrUnknown) {
 		t.Fatalf("acknowledgement released an uncommitted exit: %v", err)
 	}
@@ -141,13 +131,9 @@ func TestWaitEvidenceSurvivesJournalFailureAndCompletesHandoff(t *testing.T) {
 	if err != nil || string(count) != request.Command+"\n" {
 		t.Fatalf("evidence recovery recreated the child: %q %v", count, err)
 	}
-	if err := server.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, server.Close())
 	replacement, err := Open(server.config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = replacement.Close() })
 	if persisted, err := replacement.Inspect(ctx, request.AttemptRef); err != nil || persisted.ProofID != original.ProofID {
 		t.Fatalf("restart lost original receipt: %+v %v", persisted, err)
@@ -156,9 +142,7 @@ func TestWaitEvidenceSurvivesJournalFailureAndCompletesHandoff(t *testing.T) {
 
 func TestCloseRetainsAuthorityUntilOriginalWaitIsDurable(t *testing.T) {
 	server, client, ctx := serveFixture(t)
-	if err := client.Fence(ctx, 1); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, client.Fence(ctx, 1))
 	request := launchFixture(t, client, "close-with-pending-evidence", 1, t.TempDir())
 	if _, err := client.Launch(ctx, request); err != nil {
 		t.Fatal(err)
@@ -182,9 +166,7 @@ func TestCloseRetainsAuthorityUntilOriginalWaitIsDurable(t *testing.T) {
 		t.Fatalf("shutdown could not commit the original Wait: %v", err)
 	}
 	replacement, err := Open(server.config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = replacement.Close() })
 	if observation, err := replacement.Inspect(ctx, request.AttemptRef); err != nil || observation.State != Exited || observation.ProofID != original.ProofID {
 		t.Fatalf("replacement changed the original proof: %+v %v", observation, err)
@@ -193,14 +175,10 @@ func TestCloseRetainsAuthorityUntilOriginalWaitIsDurable(t *testing.T) {
 
 func TestReservationFailureRetainsOriginalNonCreationEvidence(t *testing.T) {
 	server, err := Open(Config{Directory: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = server.Close() })
 	ctx := t.Context()
-	if err := server.Fence(ctx, 1); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, server.Fence(ctx, 1))
 	request := launchFixture(t, server, "failed-reservation", 1, t.TempDir())
 	restore := interruptJournal(t, server)
 	initial, err := server.Launch(ctx, request)
@@ -235,13 +213,9 @@ func TestReservationFailureRetainsOriginalNonCreationEvidence(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(request.Directory, "created")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("failed reservation created a child: %v", err)
 	}
-	if err := server.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, server.Close())
 	replacement, err := Open(server.config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = replacement.Close() })
 	if recovered, err := replacement.Inspect(ctx, request.AttemptRef); err != nil || recovered.State != NotCreated || recovered.ProofID != original.ProofID {
 		t.Fatalf("authority transfer lost original non-creation evidence: %+v %v", recovered, err)

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
@@ -14,16 +15,10 @@ func TestPortablePointUsesTheOriginalProfileBudgets(t *testing.T) {
 	host := testHost(t, framehost.Config{})
 	descriptor := []byte(`{"protocol":"example","methods":["read"]}`)
 	value, err := framehost.NewDescriptorContract[string]("example.point-budget-value", "1", descriptor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	point, err := framehost.NewPortablePoint[framevalue.JSON]("example.point-budget", "1", []byte(`true`), value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(value, point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(value, point))
 	if _, err := host.PrepareMetadata(point.Ref(), []byte(`{"priority":1}`)); err != nil {
 		t.Fatalf("bounded metadata was refused: %v", err)
 	}

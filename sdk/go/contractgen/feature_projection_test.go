@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/scope/jsonschema"
@@ -20,17 +21,11 @@ import (
 
 func TestFeatureCapabilityJSONPreservesIntegerSchemaLexemes(t *testing.T) {
 	method, err := frame.NewMethod[struct{}, uint64](frame.MethodConfig{Name: "acme/count", Kind: frame.Query, Target: "installation", Description: "Read the original count."})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	data, err := featureDescriptor(method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	artifacts, err := buildFeature(data, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	prefix := "export const CAPABILITY_JSON = "
 	_, encoded, found := strings.Cut(artifacts.renderTypeScript(), prefix)
 	if !found {
@@ -38,9 +33,7 @@ func TestFeatureCapabilityJSONPreservesIntegerSchemaLexemes(t *testing.T) {
 	}
 	encoded, _, _ = strings.Cut(encoded, ";\n")
 	original, err := strconv.Unquote(encoded)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if !strings.Contains(original, "18446744073709551615") {
 		t.Fatal("uint64 schema bound lost its exact lexeme")
 	}
@@ -71,13 +64,9 @@ type featurePage[T any] struct {
 
 func TestFeatureGenerationPreservesGenericOwnerReferences(t *testing.T) {
 	method, err := frame.NewMethod[struct{}, featurePage[featureOutput]](frame.MethodConfig{Name: "acme/read", Kind: frame.Query, Target: "installation", Description: "Read."})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	data, err := featureDescriptor(method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := buildFeature(data, nil); err != nil {
 		t.Fatalf("generic owner references cannot be generated: %v", err)
 	}
@@ -85,18 +74,12 @@ func TestFeatureGenerationPreservesGenericOwnerReferences(t *testing.T) {
 
 func TestFeatureGenerationReusesTheAdmittedSchemas(t *testing.T) {
 	method, err := frame.NewMethod[featureInput, featureOutput](frame.MethodConfig{Name: "acme/reviews.update", Kind: frame.Command, Target: "installation", Description: "Update review."})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	descriptor := method.Descriptor()
 	data, err := featureDescriptor(descriptor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	generated, err := buildFeature(data, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(generated.methods) != 1 || generated.methods[0].Name != descriptor.Name || !strings.Contains(generated.renderTypeScript(), `"open" | "resolved"`) || !strings.Contains(generated.renderTypeScript(), "revision: JSONNumber;") || !strings.Contains(generated.renderTypeScript(), "accepted: boolean;") {
 		t.Fatalf("generated surface lost contract: %+v\n%s", generated.methods, generated.renderTypeScript())
 	}
@@ -105,18 +88,14 @@ func TestFeatureGenerationReusesTheAdmittedSchemas(t *testing.T) {
 		t.Fatalf("generator changed canonical capability identity: %v", err)
 	}
 	original, err := jsonschema.Parse(descriptor.Input)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	root := strings.TrimPrefix(generated.methods[0].Input, "schema.json")
 	bundle, err := json.Marshal(struct {
 		Schema string                    `json:"$schema"`
 		Ref    string                    `json:"$ref"`
 		Defs   map[string]jsontext.Value `json:"$defs"`
 	}{framevalue.SchemaDialect, root, generated.definitions})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	projected, err := jsonschema.Parse(bundle)
 	if err != nil {
 		t.Fatalf("generated Schema references are broken: %v", err)
@@ -130,15 +109,11 @@ func TestFeatureGenerationReusesTheAdmittedSchemas(t *testing.T) {
 
 func TestFeatureGenerationRefusesDuplicatesAndExternalSchemas(t *testing.T) {
 	method, err := frame.NewMethod[struct{}, string](frame.MethodConfig{Name: "acme/read", Kind: frame.Query, Target: "installation", Description: "Read."})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	descriptor := method.Descriptor()
 	for _, descriptors := range [][]frame.MethodDescriptor{{descriptor, descriptor}, {{Name: "bad", Kind: frame.Query, Target: "installation", Description: "Read.", Input: []byte(`{"$ref":"https://example.invalid/schema"}`), Output: descriptor.Output}}} {
 		data, err := featureDescriptor(descriptors...)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if _, err := buildFeature(data, nil); err == nil {
 			t.Fatalf("invalid feature contract admitted: %s", data)
 		}
@@ -159,21 +134,13 @@ func TestFeatureGoProjectionPreservesTypedFramesAndIntegerBounds(t *testing.T) {
 		Labels   map[string]string
 	}
 	method, err := frame.NewMethod[Input, Output](frame.MethodConfig{Name: "acme/read.v1", Kind: frame.Query, Target: "installation", Description: "Read a typed frame."})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	descriptor, err := featureDescriptor(method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	artifacts, err := buildFeature(descriptor, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	generated, err := artifacts.goProjection(GoOutput{Package: "consumer", Prefix: "Example"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	source := string(generated)
 	for _, required := range []string{"Revision framevalue.Number", "At", "string", "map[string]string", "*bool", "framevalue.Number", "ExampleReadV1Method", "18446744073709551615"} {
 		if !strings.Contains(source, required) {
@@ -181,15 +148,11 @@ func TestFeatureGoProjectionPreservesTypedFramesAndIntegerBounds(t *testing.T) {
 		}
 	}
 	file, err := parser.ParseFile(token.NewFileSet(), "generated.go", generated, parser.AllErrors)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	ast.Inspect(file, func(node ast.Node) bool {
 		if declared, ok := node.(*ast.ValueSpec); ok && len(declared.Names) == 1 && declared.Names[0].Name == "ExampleCapabilityJSON" {
 			encoded, err := strconv.Unquote(declared.Values[0].(*ast.BasicLit).Value)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			published, err := frame.ParseCapability([]byte(encoded))
 			if err != nil || published.Identity() != artifacts.publication.Identity {
 				t.Fatalf("Go projection changed the published contract: %v", err)
@@ -205,9 +168,7 @@ func TestFeatureGoProjectionPreservesTypedFramesAndIntegerBounds(t *testing.T) {
 		return true
 	})
 	scoped, err := artifacts.goProjection(GoOutput{Package: "consumer"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, required := range []string{"const CapabilityJSON", "const ReadV1Method", "type Input struct", "type Output struct"} {
 		if !strings.Contains(string(scoped), required) {
 			t.Fatalf("package-scoped projection lost %s", required)
@@ -227,16 +188,10 @@ func TestGeneratedConsumersRoundTripDateAndMixedObjectOutputs(t *testing.T) {
 		{Name: "mixed", Kind: frame.Query, Description: "Read object.", Input: []byte(`{"type":"object"}`), Output: []byte(`{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"],"additionalProperties":{"type":"string"}} `)},
 	}
 	descriptor, err := featureDescriptor(methods...)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	source := filepath.Join(directory, "source.json")
-	if err := os.WriteFile(source, descriptor, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := Generate(GenerateConfig{Source: source, TypeScriptDirectory: directory, Go: []GoOutput{{Path: filepath.Join(directory, "types.go"), Package: "consumer"}}}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(source, descriptor, 0600))
+	testcheck.NoError(t, Generate(GenerateConfig{Source: source, TypeScriptDirectory: directory, Go: []GoOutput{{Path: filepath.Join(directory, "types.go"), Package: "consumer"}}}))
 	ts, err := os.ReadFile(filepath.Join(directory, "methods.generated.ts"))
 	if err != nil || !strings.Contains(string(ts), "{ id: JSONNumber } & Record<string, string | JSONNumber>") {
 		t.Fatalf("unusable mixed object projection: %s, %v", ts, err)
@@ -254,9 +209,7 @@ func TestConsumer(t *testing.T){
  }
 }
 `
-	if err := os.WriteFile(filepath.Join(directory, "consumer_test.go"), []byte(test), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer_test.go"), []byte(test), 0600))
 	cmd := exec.CommandContext(t.Context(), "go", "test", filepath.Join(directory, "types.go"), filepath.Join(directory, "consumer_test.go"))
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("actual generated consumer: %s %v", output, err)

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/browser"
 )
 
@@ -20,9 +21,7 @@ func TestShutdownCompletesAPollAndClosesABrowserPreconnect(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	accepted := make(chan struct{}, 2)
 	observe := server.ConnState
 	server.ConnState = func(c net.Conn, state http.ConnState) {
@@ -53,20 +52,14 @@ func TestShutdownCompletesAPollAndClosesABrowserPreconnect(t *testing.T) {
 	<-entered
 	<-accepted
 	preconnect, err := net.Dial("tcp", listener.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer preconnect.Close()
 	<-accepted
 
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	if err := server.Shutdown(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-reply; err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, server.Shutdown(ctx))
+	testcheck.NoError(t, <-reply)
 	if _, err := preconnect.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
 		t.Fatalf("preconnected socket after shutdown: %v", err)
 	}
@@ -74,9 +67,7 @@ func TestShutdownCompletesAPollAndClosesABrowserPreconnect(t *testing.T) {
 
 func TestServeDeliversAnAdmittedPollAfterItsOwnerStops(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	entered := make(chan struct{})
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()

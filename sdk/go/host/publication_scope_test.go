@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -23,16 +24,10 @@ func scopedPublisher(t *testing.T) (framehost.Host, framehost.ScopeGrant, frameh
 	host := testHost(t, framehost.Config{})
 	descriptor := []byte(`{"protocol":"publication-test"}`)
 	value, err := framehost.NewDescriptorContract[string]("publication.value", "1", descriptor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	point, err := framehost.NewPortablePoint[string]("publication.point", "1", []byte(`{"type":"string"}`), value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(point, value); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(point, value))
 	release := make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
 	t.Cleanup(unblock)
@@ -47,13 +42,9 @@ func scopedPublisher(t *testing.T) (framehost.Host, framehost.ScopeGrant, frameh
 		},
 	})
 	grant, err := host.Admission().OpenScope(t.Context(), "publisher-scope")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	running, err := host.StartUnit(t.Context(), grant, framehost.UnitRef{InstallationID: "publisher", Release: plugin.Revision(), UnitID: "main"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		unblock()
 		if err := running.Stop(testContext(t)); err != nil {
@@ -103,9 +94,7 @@ func TestPublicationRechecksOriginalGrantAfterMetadataPreparation(t *testing.T) 
 func preparePublication(t *testing.T, host framehost.Host, instanceID string, value framehost.ExportValue) framehost.PublicationRequest {
 	t.Helper()
 	request, err := host.PreparePublication(t.Context(), instanceID, value)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return request
 }
 
@@ -114,9 +103,7 @@ func TestPublicationReplayRetainsItsOriginalIdentity(t *testing.T) {
 	value := framehost.Offer("dynamic", point).Value("metadata", "value")
 	request := preparePublication(t, host, running.ID(), value)
 	first, err := host.Publish(t.Context(), "original", request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	copied := request
 	if replayed, err := host.Publish(t.Context(), "original", copied); err != nil || replayed != first {
 		t.Fatalf("copied request replaced its original prepared value: %+v, %v", replayed, err)
@@ -137,9 +124,7 @@ func TestPublicationReplayRetainsItsOriginalIdentity(t *testing.T) {
 			t.Fatalf("publication identity accepted a different request: %v", err)
 		}
 	}
-	if err := host.Withdraw(t.Context(), first.ID); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Withdraw(t.Context(), first.ID))
 	if _, err := host.Publish(t.Context(), "original", request); !errors.Is(err, framehost.ErrStaleBinding) {
 		t.Fatalf("withdrawn original was republished by replay: %v", err)
 	}

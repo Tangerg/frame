@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -17,9 +18,7 @@ func TestLeaseCopiesShareOneContentClaim(t *testing.T) {
 	store := storeFixture(t, nil)
 	release := installArchive(t, store, archive)
 	lease, err := store.Acquire(t.Context(), release.Digest)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	checkCopiedLeaseClaim(t, store, lease)
 }
 
@@ -36,13 +35,9 @@ func TestPublishedLeaseCopiesShareOneContentClaim(t *testing.T) {
 				installArchive(t, store, archive)
 			}
 			path := filepath.Join(t.TempDir(), "plugin.zip")
-			if err := os.WriteFile(path, archive, privateFileMode); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, os.WriteFile(path, archive, privateFileMode))
 			lease, err := store.ImportArchive(t.Context(), path, new(value.Hash(archive)), nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			checkCopiedLeaseClaim(t, store, lease)
 		})
 	}
@@ -53,9 +48,7 @@ func checkCopiedLeaseClaim(t *testing.T, store Store, original Lease) {
 	t.Cleanup(func() { _ = original.Close() })
 	release := original.Snapshot()
 	independent, err := store.Acquire(t.Context(), release.Digest)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = independent.Close() })
 	copied := original
 	var closers sync.WaitGroup
@@ -84,9 +77,7 @@ func checkCopiedLeaseClaim(t *testing.T, store Store, original Lease) {
 	if _, err := independent.Read(t.Context(), "theme.css"); err != nil {
 		t.Fatalf("independent lease lost content: %v", err)
 	}
-	if err := independent.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, independent.Close())
 	if err := store.Remove(t.Context(), release.Digest); err != nil {
 		t.Fatalf("final claim retained content: %v", err)
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
@@ -23,9 +24,7 @@ func testContext(t *testing.T) context.Context {
 func testHost(t *testing.T, config framehost.Config) framehost.Host {
 	t.Helper()
 	host, err := framehost.New(context.Background(), config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -40,9 +39,7 @@ func testHost(t *testing.T, config framehost.Config) framehost.Host {
 func installNative(t *testing.T, host framehost.Host, id string, units ...framehost.Unit) *framehost.Plugin {
 	t.Helper()
 	plugin, err := framehost.Define(framehost.Definition{Revision: framevalue.Hash([]byte(id)), Units: units})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := host.Install(testContext(t), framehost.InstallationConfig{ID: framehost.InstallationID(id), Plugin: plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -63,9 +60,7 @@ func ownerAndScope(t *testing.T, host framehost.Host) (frame.Lifetime, framehost
 		}
 	})
 	scope, err := host.Admission().OpenScope(testContext(t), "test-caller")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return owner, scope
 }
 
@@ -73,9 +68,7 @@ func TestExactSlotsAndFrozenOptionalAbsence(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	service, _ := framehost.NewContract[string]("example.text", "1")
-	if err := host.Register(service); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(service))
 	makeProvider := func(id, text string) (*framehost.Plugin, framehost.ExportRef) {
 		plugin := installNative(t, host, id, framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "text", Contract: service.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 			return []framehost.ExportValue{framehost.Export("text", service).Value(text)}, nil
@@ -85,9 +78,7 @@ func TestExactSlotsAndFrozenOptionalAbsence(t *testing.T) {
 	_, left := makeProvider("left", "L")
 	_, right := makeProvider("right", "R")
 	optional, _ := framehost.NewContract[string]("example.optional", "1")
-	if err := host.Register(optional); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(optional))
 	var setups atomic.Int64
 	consumer := installNative(t, host, "consumer", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "text", Contract: service.Ref()}}, Imports: []framehost.ImportDeclaration{{Slot: "left", Contract: service.Ref(), Fixed: []framehost.ExportRef{left}}, {Slot: "right", Contract: service.Ref(), Fixed: []framehost.ExportRef{right}}, {Slot: "optional", Contract: optional.Ref(), Optional: true}}}, Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 		setups.Add(1)
@@ -110,25 +101,17 @@ func TestExactSlotsAndFrozenOptionalAbsence(t *testing.T) {
 	}})
 	root := source("consumer", consumer, "main", "text", service.Ref())
 	binding, err := host.Activate(ctx, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	installNative(t, host, "late", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "optional", Contract: optional.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 		return []framehost.ExportValue{framehost.Export("optional", optional).Value("late")}, nil
 	}})
 	again, err := host.Plan(ctx, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	snapshot, err := binding.Snapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	before, _ := snapshot.Identity()
 	againBinding, err := again.Snapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	after, _ := againBinding.Identity()
 	if before != after || setups.Load() != 1 {
 		t.Fatalf("active setup was rebound: %s %s %d", before, after, setups.Load())
@@ -139,17 +122,13 @@ func TestExactSlotsAndFrozenOptionalAbsence(t *testing.T) {
 		t.Fatalf("the original absence admitted a newly eligible provider: %v", err)
 	}
 	use, err := host.Acquire(ctx, again, config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := framehost.BorrowExport(ctx, use, root, func(_ context.Context, value string) error {
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, framehost.BorrowExport(ctx, use, root, func(_ context.Context, value string) error {
 		if value != "LR" {
 			t.Fatalf("slots mixed: %s", value)
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if _, err := use.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -160,9 +139,7 @@ func TestExactSlotsAndFrozenOptionalAbsence(t *testing.T) {
 
 func TestOptionalImportRefusesMissingSetup(t *testing.T) {
 	contract, err := framehost.NewContract[string]("example.optional", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, found, err := framehost.Optional("optional", contract).Get(framehost.Setup{}); !errors.Is(err, frame.ErrInvalid) || found {
 		t.Fatalf("missing setup was accepted: found=%v, %v", found, err)
 	}
@@ -172,9 +149,7 @@ func TestPointReadSetMetadataAndWithdrawal(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	point, _ := framehost.NewPoint[map[string]string, func() string]("example.formatters", "1")
-	if err := host.Register(point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(point))
 	metadata := map[string]string{"label": "first"}
 	var setup framehost.Setup
 	plugin := installNative(t, host, "format", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "one", Contract: point.Ref()}}}, Setup: func(_ context.Context, s framehost.Setup) ([]framehost.ExportValue, error) {
@@ -186,13 +161,9 @@ func TestPointReadSetMetadataAndWithdrawal(t *testing.T) {
 	}
 	metadata["label"] = "mutated"
 	snapshot, err := host.Snapshot(ctx, point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if candidates[0].Metadata["label"] != "first" {
 		t.Fatal("metadata aliased setup")
 	}
@@ -201,36 +172,24 @@ func TestPointReadSetMetadataAndWithdrawal(t *testing.T) {
 		t.Fatal("candidate exposes mutable metadata")
 	}
 	selection, err := framehost.Select(snapshot, point, "first@1", candidates[0])
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	plan, err := framehost.Capture(snapshot, selection.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner, scope := ownerAndScope(t, host)
 	use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Withdraw(ctx, candidates[0].ID()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Withdraw(ctx, candidates[0].ID()))
 	if _, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope}); !errors.Is(err, framehost.ErrStaleBinding) {
 		t.Fatalf("old read set accepted: %v", err)
 	}
-	if err := framehost.Borrow(ctx, use, selection, func(_ context.Context, values []func() string) error {
+	testcheck.NoError(t, framehost.Borrow(ctx, use, selection, func(_ context.Context, values []func() string) error {
 		if values[0]() != "one" {
 			t.Fatal("old use value changed")
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	dynamic, err := host.Publish(ctx, "publish-2", preparePublication(t, host, setup.InstanceID(), framehost.Offer("dynamic", point).Value(map[string]string{"label": "two"}, func() string { return "two" })))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if dynamic.Source.Export != "dynamic" {
 		t.Fatal("wrong dynamic identity")
 	}
@@ -238,9 +197,7 @@ func TestPointReadSetMetadataAndWithdrawal(t *testing.T) {
 	dynamicCandidates, _ := framehost.Candidates(next, point)
 	nextSelection, _ := framehost.Select(next, point, "all@1", dynamicCandidates...)
 	nextPlan, err := framehost.Capture(next, nextSelection.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := nextPlan.Snapshot(); err == nil {
 		t.Fatal("dynamic contribution gained durable reconstruction")
 	}
@@ -253,9 +210,7 @@ func TestLateReadyCannotEscapeScopeFence(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	contract, _ := framehost.NewContract[string]("example.late", "1")
-	if err := host.Register(contract); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(contract))
 	started := make(chan struct{})
 	resume := make(chan struct{})
 	released := make(chan struct{})
@@ -273,9 +228,7 @@ func TestLateReadyCannotEscapeScopeFence(t *testing.T) {
 		activated <- err
 	}()
 	<-started
-	if err := host.Disable(ctx, "late"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Disable(ctx, "late"))
 	close(resume)
 	if err := <-activated; err == nil {
 		t.Fatal("late ready published after disable")
@@ -296,9 +249,7 @@ func TestParentCloseRacingChildAcquireLeavesNoReference(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	point, _ := framehost.NewPoint[string, string]("example.children", "1")
-	if err := host.Register(point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(point))
 	plugin := installNative(t, host, "child", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: point.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 		return []framehost.ExportValue{framehost.Offer("value", point).Value("metadata", "value")}, nil
 	}})
@@ -312,9 +263,7 @@ func TestParentCloseRacingChildAcquireLeavesNoReference(t *testing.T) {
 	owner, scope := ownerAndScope(t, host)
 	for range 100 {
 		parent, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		var child framehost.Use
 		var acquireErr error
 		var group sync.WaitGroup
@@ -344,22 +293,16 @@ func TestPortablePointHasIndependentMetadataAndValueIdentity(t *testing.T) {
 	host := testHost(t, framehost.Config{})
 	descriptor := []byte(`{"protocol":"example","methods":["format"]}`)
 	valueContract, err := framehost.NewDescriptorContract[func() string]("example.portable.format", "1", descriptor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	type Metadata struct {
 		Priority int `json:"priority"`
 	}
 	point, err := framehost.NewPortablePoint[Metadata]("example.portable.formatters", "1", []byte(`{"type":"object","properties":{"priority":{"type":"integer"}},"required":["priority"],"additionalProperties":false}`), valueContract)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if point.Ref().Digest == valueContract.Ref().Digest || point.ValueContract() != valueContract.Ref() {
 		t.Fatal("point relabelled callable contract")
 	}
-	if err := host.Register(valueContract, point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(valueContract, point))
 	metadata, _ := framevalue.ParseJSON([]byte(`{"priority":2}`))
 	plugin := installNative(t, host, "portable", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "format", Contract: point.Ref()}}}, Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 		actual, err := setup.ValueContract(point.Ref())
@@ -373,9 +316,7 @@ func TestPortablePointHasIndependentMetadataAndValueIdentity(t *testing.T) {
 	}
 	snapshot, _ := host.Snapshot(ctx, point.Ref())
 	candidates, err := framehost.Candidates(snapshot, point)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if candidates[0].Metadata.Priority != 2 {
 		t.Fatal("portable metadata not decoded through original schema")
 	}
@@ -389,9 +330,7 @@ func TestReleaseDeclarationsAreImmutableAcrossInstallationTransitions(t *testing
 	plugin := installNative(t, h, "original")
 	before, _ := h.Installation("original")
 	changed, err := framehost.Define(framehost.Definition{Revision: plugin.Revision(), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "new", Profile: framehost.NativeGo}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil }}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	_, updateErr := h.Update(t.Context(), before, framehost.InstallationConfig{ID: before.ID, Plugin: changed, Enabled: true})
 	for _, actual := range []error{
 		updateErr,
@@ -440,16 +379,12 @@ func TestHostCloseJoinsAdmittedInstallationChanges(t *testing.T) {
 			store := &pausedInstallationStore{entered: make(chan struct{}), resume: make(chan struct{})}
 			h := testHost(t, framehost.Config{Authority: installationAuthority(store)})
 			plugin, err := framehost.Define(framehost.Definition{Revision: framevalue.Hash([]byte("original"))})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			config := framehost.InstallationConfig{ID: "change", Plugin: plugin, Enabled: true}
 			var before framehost.InstallationRecord
 			if action != "install" {
 				before, err = h.Install(ctx, config)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 			}
 			store.paused = true
 			finished := make(chan error, 1)
@@ -501,16 +436,10 @@ func TestActivationRegistrationEndsWhenPreparationReturns(t *testing.T) {
 	h := testHost(t, framehost.Config{})
 	descriptor := []byte(`{"protocol":"example"}`)
 	value, err := framehost.NewDescriptorContract[string]("stage.value", "1", descriptor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	point, err := framehost.NewPortablePoint[string]("stage.point", "1", []byte(`{"type":"string"}`), value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := h.Register(point, value); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, h.Register(point, value))
 	metadata := waitingMetadata{make(chan struct{}), make(chan struct{})}
 	prepared := make(chan framehost.Setup, 1)
 	plugin := installNative(t, h, "p", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "u", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "e", Contract: point.Ref()}}}, Setup: func(_ context.Context, s framehost.Setup) ([]framehost.ExportValue, error) {
@@ -530,7 +459,5 @@ func TestActivationRegistrationEndsWhenPreparationReturns(t *testing.T) {
 	if !errors.Is(err, frame.ErrClosed) {
 		t.Errorf("late activation registration: %v", err)
 	}
-	if err := <-finished; err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, <-finished)
 }

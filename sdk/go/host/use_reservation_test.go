@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -52,9 +53,7 @@ func TestUnpublishedUseKeepsItsOriginalSettlement(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				lifetime, err := frame.NewLifetimeWithLimits(t.Context(), frame.LifetimeLimits{MaxResources: 2})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				owner := lifetime
 				if !scenario.hostOwned {
 					owner = frame.NewLifetime(t.Context())
@@ -70,9 +69,7 @@ func TestUnpublishedUseKeepsItsOriginalSettlement(t *testing.T) {
 					return framehost.Committed, nil
 				}
 				host, err := framehost.New(t.Context(), framehost.Config{Lifetime: lifetime, Authority: protectionAuthority(protection), Limits: framehost.Limits{MaxUses: 1}})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				var cleanups atomic.Int64
 				plugin := installNative(t, host, "provider", framehost.Unit{
 					Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
@@ -82,9 +79,7 @@ func TestUnpublishedUseKeepsItsOriginalSettlement(t *testing.T) {
 					},
 				})
 				scope, err := host.Admission().OpenScope(t.Context(), "consumer")
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				root := framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
 				use, err := host.AcquireUnit(t.Context(), "realm", root, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
 				if use.Valid() || !errors.Is(err, frame.ErrClosed) {
@@ -97,17 +92,13 @@ func TestUnpublishedUseKeepsItsOriginalSettlement(t *testing.T) {
 				if err := host.Admission().RecoveryError(); !errors.Is(err, framehost.ErrRecoveryRequired) {
 					t.Errorf("failed release left admission open: %v", err)
 				}
-				if err := host.Admission().Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, host.Admission().Recover(t.Context(), func(context.Context) error { return nil }))
 				outcome, err := host.Close(testContext(t))
 				synctest.Wait()
 				if outcome.Released || !errors.Is(err, failure) || protection.releaseCalls.Load() != 2 || cleanups.Load() != 0 {
 					t.Errorf("one close did not preserve exactly its failed attempt: %+v, %v, calls=%d, cleanups=%d", outcome, err, protection.releaseCalls.Load(), cleanups.Load())
 				}
-				if err := host.Admission().Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, host.Admission().Recover(t.Context(), func(context.Context) error { return nil }))
 				outcome, err = host.Close(testContext(t))
 				if !outcome.Released || err != nil && !errors.Is(err, frame.ErrCloseFailed) {
 					t.Errorf("host could not retire its original unpublished use: %+v, %v", outcome, err)
@@ -146,15 +137,11 @@ func TestUseReservesLocalCapacityBeforeProtection(t *testing.T) {
 				hostLimit = 1
 			}
 			lifetime, err := frame.NewLifetimeWithLimits(t.Context(), frame.LifetimeLimits{MaxResources: hostLimit})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			protection := &reservedUseProtection{releases: make(chan recordedUseRelease, 1)}
 			host := testHost(t, framehost.Config{Lifetime: lifetime, Authority: protectionAuthority(protection)})
 			owner, err := frame.NewLifetimeWithLimits(t.Context(), frame.LifetimeLimits{MaxResources: 1})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if !hostFull {
 				if _, err := owner.Cleanup("occupied", func() error { return nil }); err != nil {
 					t.Fatal(err)
@@ -165,9 +152,7 @@ func TestUseReservesLocalCapacityBeforeProtection(t *testing.T) {
 				Setup:       func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil },
 			})
 			scope, err := host.Admission().OpenScope(t.Context(), "consumer")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			root := framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
 			use, err := host.AcquireUnit(t.Context(), "realm", root, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
 			if use.Valid() || !errors.Is(err, frame.ErrCapacity) || protection.approvals.Load() != 0 {

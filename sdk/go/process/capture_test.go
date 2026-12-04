@@ -7,19 +7,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestServeRetainsTheCapabilityItDescribed(t *testing.T) {
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	contract, err := frame.NewCapability("test.capture", method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	admitted := *contract
 	a, b := net.Pipe()
 	served := make(chan error, 1)
@@ -42,31 +39,19 @@ func TestServeRetainsTheCapabilityItDescribed(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	var actual description
-	if err := client.request(ctx, wire.Methods.Hello, hello{currentWire().Protocol, int64(wire.MaxFrameBytes)}, &actual); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, client.request(ctx, wire.Methods.Hello, hello{currentWire().Protocol, int64(wire.MaxFrameBytes)}, &actual))
 	if actual.Exports["reader"] != admitted.Identity().Digest().String() {
 		t.Fatal("handshake changed the declared contract")
 	}
 	replacement, err := frame.NewMethod[int, bool](frame.MethodConfig{Name: "read", Kind: frame.Command})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	replacementContract, err := frame.NewCapability("test.capture", replacement.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	*contract = *replacementContract
-	if err := client.acknowledge(ctx, wire.Methods.Prepare, preparation{Imports: map[string][]offered{}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := client.acknowledge(ctx, wire.Methods.Activate, struct{}{}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, client.acknowledge(ctx, wire.Methods.Prepare, preparation{Imports: map[string][]offered{}}))
+	testcheck.NoError(t, client.acknowledge(ctx, wire.Methods.Activate, struct{}{}))
 	input, err := value.EncodeJSON("content")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	service := remote{peer: client, handle: "reader", contract: &admitted}
 	result, err := service.Invoke(ctx, queryInvocation(t, method.Name(), input))
 	if err != nil || result != input {

@@ -13,6 +13,7 @@ import (
 	"testing/iotest"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/go-sdk/jsonrpc"
 	sdk "github.com/Tangerg/go-sdk/mcp"
@@ -26,9 +27,7 @@ func (inputStream) Close() error                   { return nil }
 func mustTransport(t *testing.T, channel io.ReadWriteCloser, maximum int) *Transport {
 	t.Helper()
 	transport, err := NewTransport(channel, maximum)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return transport
 }
 
@@ -66,9 +65,7 @@ func TestTransportTransfersItsAttachedStreamOnce(t *testing.T) {
 	transport := mustTransport(t, attached, 256)
 	copied := *transport
 	original, err := transport.Connect(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer original.Close()
 	if duplicate, err := copied.Connect(t.Context()); !errors.Is(err, frame.ErrClosed) || duplicate != nil {
 		if duplicate != nil {
@@ -86,12 +83,8 @@ func TestTransportTransfersItsAttachedStreamOnce(t *testing.T) {
 	if _, err := original.Read(ctx); err != nil {
 		t.Fatalf("the original SDK reader lost its attachment: %v", err)
 	}
-	if err := <-written; err != nil {
-		t.Fatal(err)
-	}
-	if err := original.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, <-written)
+	testcheck.NoError(t, original.Close())
 	if _, err := transport.Connect(t.Context()); !errors.Is(err, frame.ErrClosed) {
 		t.Fatalf("closed session's stream was offered again: %v", err)
 	}
@@ -111,9 +104,7 @@ func TestCanceledConnectLeavesItsUnclaimedAttachment(t *testing.T) {
 		t.Fatalf("canceled connect claimed the original stream: %v", err)
 	}
 	session, err := transport.Connect(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer session.Close()
 }
 
@@ -170,9 +161,7 @@ func TestInboundFrameBudgetIsIndependentOfEarlierFramesAndReadBoundaries(t *test
 				t.Run(chunks.name, func(t *testing.T) {
 					channel := inputStream{chunks.read(strings.NewReader(test.input))}
 					connection, err := mustTransport(t, channel, maximum).Connect(t.Context())
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 					defer connection.Close()
 					for index := range test.accepted {
 						if _, err := connection.Read(t.Context()); err != nil {
@@ -193,9 +182,7 @@ func TestUnterminatedInboundFrameFailsAtBudgetWithoutWaitingForEOF(t *testing.T)
 	from, to := net.Pipe()
 	defer to.Close()
 	connection, err := mustTransport(t, from, maximum).Connect(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer connection.Close()
 	written := make(chan error, 1)
 	go func() { _, err := io.WriteString(to, strings.Repeat(" ", maximum)); written <- err }()
@@ -204,9 +191,7 @@ func TestUnterminatedInboundFrameFailsAtBudgetWithoutWaitingForEOF(t *testing.T)
 	if _, err := connection.Read(ctx); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("unterminated frame admission: %v", err)
 	}
-	if err := <-written; err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, <-written)
 }
 
 type blockedWriter struct {
@@ -225,14 +210,10 @@ func TestCanceledBlockedWriteReleasesStream(t *testing.T) {
 	writer := blockedWriter{from, make(chan struct{})}
 	transport := mustTransport(t, writer, 1<<10)
 	conn, err := transport.Connect(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer conn.Close()
 	message, err := jsonrpc.DecodeMessage([]byte(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)
@@ -266,14 +247,10 @@ func TestCancelQueuedWriteKeepsActiveSenderAndReader(t *testing.T) {
 	defer to.Close()
 	writer := blockedWriter{from, make(chan struct{})}
 	conn, err := mustTransport(t, writer, 1<<10).Connect(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer conn.Close()
 	message, err := jsonrpc.DecodeMessage([]byte(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	first := make(chan error, 1)
 	go func() { first <- conn.Write(t.Context(), message) }()
 	select {
@@ -301,9 +278,7 @@ func TestCancelQueuedWriteKeepsActiveSenderAndReader(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("queued cancellation waited for the active writer")
 	}
-	if err := to.SetDeadline(time.Now().Add(time.Second)); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, to.SetDeadline(time.Now().Add(time.Second)))
 	if _, err := bufio.NewReader(to).ReadBytes('\n'); err != nil {
 		t.Fatalf("active frame lost: %v", err)
 	}
@@ -330,15 +305,11 @@ func TestCustomProtocolClientConnectsThroughTransport(t *testing.T) {
 	})
 	clientPipe, serverPipe := net.Pipe()
 	serverSession, err := server.Connect(ctx, &sdk.IOTransport{Reader: serverPipe, Writer: serverPipe}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer serverSession.Close()
 	client := sdk.NewClient(&sdk.Implementation{Name: "custom-host", Version: "1"}, nil)
 	session, err := client.Connect(ctx, mustTransport(t, clientPipe, 1<<10), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer session.Close()
 	if _, err := session.ListTools(ctx, nil); err != nil {
 		t.Fatalf("frame within budget: %v", err)

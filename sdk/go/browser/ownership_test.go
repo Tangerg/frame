@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -24,9 +25,7 @@ func TestReturnedGrantCannotChangeAdmission(t *testing.T) {
 		t.Fatalf("changed grant: %v", err)
 	}
 	replay, err := e.bridge.Acquire(e.ctx, e.credentials.Token, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err = e.bridge.ValidateUse(e.ctx, e.credentials.Token, replay); err != nil {
 		t.Fatal(err)
 	}
@@ -44,9 +43,7 @@ func TestRefusedPreparationRetainsNoRuntimeOrRealmObligation(t *testing.T) {
 		config.MaxPending = 1
 	})
 	credentials, err := e.bridge.OpenRealm(e.ctx, "original", "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	e.credentials = credentials
 	if _, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: "refused", Plugin: e.plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
@@ -62,9 +59,7 @@ func TestRefusedPreparationRetainsNoRuntimeOrRealmObligation(t *testing.T) {
 	if err != nil || len(poll.Plans) != 0 || len(poll.Fences) != 0 {
 		t.Fatalf("refused preparation transferred a Runtime obligation: %+v, %v", poll, err)
 	}
-	if err := e.bridge.SealRealm(e.ctx, credentials.Token); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, credentials.Token))
 	if _, err := e.bridge.OpenRealm(e.ctx, "next", "1123456789abcdef0123456789abcdef"); err != nil {
 		t.Fatalf("refused preparation retained Realm capacity: %v", err)
 	}
@@ -77,13 +72,9 @@ func TestRefusedPreparationRetainsNoRuntimeOrRealmObligation(t *testing.T) {
 func TestSealedEmptyRealmReturnsLiveCapacity(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 	b, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Source: testModules{}, MaxRealms: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	first, err := b.OpenRealm(e.ctx, "first", "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err = b.SealRealm(e.ctx, first.Token); err != nil {
 		t.Fatal(err)
 	}
@@ -102,9 +93,7 @@ func TestRealmApplicationOutlivesItsOpeningRequest(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 	opening, cancel := context.WithCancel(e.ctx)
 	credentials, err := e.bridge.OpenRealm(opening, "open-application", "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	cancel()
 	e.credentials = credentials
 	plan := e.start("application")
@@ -118,9 +107,7 @@ func TestApplicationUseRetainsItsRetiringProviderUntilExecutionProof(t *testing.
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 	plan := e.start("provider")
 	_, grant := e.acquire(plan, "application-use")
-	if err := e.host.RetireInstance(e.ctx, plan.Execution.ID); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.host.RetireInstance(e.ctx, plan.Execution.ID))
 	retained, err := e.store.Use(e.ctx, grant.ID)
 	if err != nil || retained.Released() {
 		t.Fatalf("provider retirement substituted for the application's exit: %+v %v", retained, err)
@@ -145,23 +132,15 @@ func TestPrepareRefusesForeignHostBeforeSource(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "original.sqlite"), true)
 	source := new(foreignSource)
 	b, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Source: source})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	cred, err := b.OpenRealm(e.ctx, "original", "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	gate := framehost.NewAdmission()
 	db, err := sqlite.Open(e.ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "foreign.sqlite"), Admission: gate})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer db.Close()
 	h, err := framehost.New(e.ctx, framehost.Config{Authority: db})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer h.Close(e.ctx)
 	if err = h.Register(e.first, e.second); err != nil {
 		t.Fatal(err)
@@ -181,17 +160,13 @@ func TestPrepareRefusesForeignHostBeforeSource(t *testing.T) {
 func TestAcquisitionRefusalDoesNotConsumePendingBudget(t *testing.T) {
 	e, b := snapshotBridge(t)
 	r, err := b.OpenRealm(e.ctx, "one", "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "component", Plugin: e.plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	root := framehost.ExportRef{InstallationID: "component", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
 	plan, err := e.host.PlanWith(e.ctx, r.Realm.HostRealm(), nil, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, op := range []string{"first", "second", "third", "first"} {
 		_, err = b.AcquirePlan(e.ctx, r.Token, op, plan, "missing")
 		if !errors.Is(err, framehost.ErrStaleBinding) {
@@ -204,9 +179,7 @@ func TestUnadmittedRetirementRetriesOriginalProof(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.sqlite")
 	e := openBridge(t, path, true)
 	cred, err := e.bridge.OpenRealm(e.ctx, "op", "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "component", Plugin: e.plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -218,9 +191,7 @@ func TestUnadmittedRetirementRetriesOriginalProof(t *testing.T) {
 	var id string
 	for id == "" {
 		records, err := e.store.Attempts(e.ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if len(records) > 0 {
 			id = records[0].Attempt.ID
 			break
@@ -232,9 +203,7 @@ func TestUnadmittedRetirementRetriesOriginalProof(t *testing.T) {
 		}
 	}
 	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer db.Close()
 	if _, err = db.Exec("CREATE TRIGGER refuse_exit BEFORE UPDATE OF proof ON frame_attempts BEGIN SELECT RAISE(ABORT,'injected'); END"); err != nil {
 		t.Fatal(err)
@@ -287,9 +256,7 @@ func TestPrepareReservesCapacityBeforeResolvingAModule(t *testing.T) {
 	source := blockingModules{make(chan struct{}, 2), make(chan struct{})}
 	e := openConfiguredBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true, func(c *browser.BridgeConfig) { c.Source = source; c.MaxPending = 1 })
 	cred, err := e.bridge.OpenRealm(e.ctx, "original", "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, id := range []framehost.InstallationID{"first", "second"} {
 		if _, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: id, Plugin: e.plugin, Enabled: true}); err != nil {
 			t.Fatal(err)
@@ -364,15 +331,11 @@ func TestUnicodeAcquisitionReceiptDoesNotConsumeCapacity(t *testing.T) {
 	plan := e.start("test")
 	root := framehost.ExportRef{InstallationID: "test", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
 	binding, err := e.host.PlanWith(e.ctx, e.credentials.Realm.HostRealm(), nil, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var original browser.UseGrant
 	for _, id := range []string{"操作一", "操作二", "操作一"} {
 		grant, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, id, binding, "")
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if original.ID == "" {
 			original = grant
 		}
@@ -399,9 +362,7 @@ func (c *databaseWait) Done() <-chan struct{} {
 func TestReceiptLookupsShareAndRespectPendingCapacity(t *testing.T) {
 	e := openConfiguredBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true, func(c *browser.BridgeConfig) { c.MaxPending = 1 })
 	cred, err := e.bridge.OpenRealm(e.ctx, "readers", "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	locked, release := make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
 	defer unblock()
@@ -433,9 +394,7 @@ func TestReceiptLookupsShareAndRespectPendingCapacity(t *testing.T) {
 	}
 	unblock()
 	for _, done := range []<-chan error{readDone, first, second} {
-		if err := <-done; err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, <-done)
 	}
 }
 
@@ -454,9 +413,7 @@ func TestBrowserOwnsCleanupBeforeRecordingCreation(t *testing.T) {
 		}
 	})
 	cred, err := e.bridge.OpenRealm(e.ctx, "full", "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "component", Plugin: e.plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -468,7 +425,5 @@ func TestBrowserOwnsCleanupBeforeRecordingCreation(t *testing.T) {
 	if err != nil || len(records) != 0 {
 		t.Fatalf("creation approved without reserved cleanup: %v, %v", records, err)
 	}
-	if err := e.host.WaitRetired(e.ctx, "component"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.host.WaitRetired(e.ctx, "component"))
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -30,9 +31,7 @@ func TestUseOwnerRejectsForeignDependencyAuthority(t *testing.T) {
 	owner, firstScope := ownerAndScope(t, first)
 	_, secondScope := ownerAndScope(t, second)
 	firstUse, err := first.AcquireUnit(ctx, "", firstRoot, framehost.UseConfig{Owner: owner, Scope: firstScope})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	secondUse, err := second.AcquireUnit(ctx, "", secondRoot, framehost.UseConfig{Owner: owner, Scope: secondScope})
 	if err != nil {
 		t.Fatalf("external owner could not compose independent Hosts: %v", err)

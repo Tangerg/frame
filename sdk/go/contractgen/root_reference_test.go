@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
@@ -28,9 +29,7 @@ func TestExpandedRootKeepsAddressedSubschemas(t *testing.T) {
 		}`),
 	}
 	data, err := featureDescriptor(method)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := frame.ParseCapability(data); err != nil {
 		t.Fatalf("original contract: %v", err)
 	}
@@ -42,26 +41,20 @@ func TestExpandedRootKeepsAddressedSubschemas(t *testing.T) {
 		Ref  string                    `json:"$ref"`
 		Defs map[string]jsontext.Value `json:"$defs"`
 	}{RefPrefix + "ReadOutput", feature.definitions})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	projected, err := framevalue.AdmitSchema(projectedJSON)
 	if err != nil {
 		t.Fatalf("projected schema lost an addressed subschema: %v", err)
 	}
 	original, err := framevalue.AdmitSchema(method.Output)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, wire := range []string{`{"copy":"kept","value":"kept"}`, `{"copy":42,"value":"kept"}`, `{"copy":"kept"}`, `null`, `42`, `[]`} {
 		if (projected.Validate([]byte(wire)) == nil) != (original.Validate([]byte(wire)) == nil) {
 			t.Fatalf("relocating the root changed the predicate for %s", wire)
 		}
 	}
 	goSource, err := feature.goProjection(GoOutput{Package: "consumer"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	directory := t.TempDir()
 	for name, body := range map[string][]byte{
 		"types.go":             goSource,
@@ -89,9 +82,7 @@ const invalidMirror: Mirror = "refused";
 void [original,mirrored,invalid,invalidMirror];
 `),
 	} {
-		if err := os.WriteFile(filepath.Join(directory, name), body, 0600); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, name), body, 0600))
 	}
 	command := exec.CommandContext(t.Context(), "go", "test", filepath.Join(directory, "types.go"), filepath.Join(directory, "consumer_test.go"))
 	if output, err := command.CombinedOutput(); err != nil {

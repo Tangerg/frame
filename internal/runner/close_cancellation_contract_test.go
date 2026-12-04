@@ -10,13 +10,13 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func TestCloseAttemptPreservesWaitCancellationAndCompletedExit(t *testing.T) {
 	server, err := Open(Config{Directory: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := server.Close(); err != nil {
 			t.Error(err)
@@ -24,9 +24,7 @@ func TestCloseAttemptPreservesWaitCancellationAndCompletedExit(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	if err := server.Fence(ctx, 1); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, server.Fence(ctx, 1))
 	request := launchFixture(t, server, "cancel-wait", 1, t.TempDir())
 	for i, entry := range request.Env {
 		if strings.HasPrefix(entry, "FRAME_RUNNER_HELPER=") {
@@ -68,9 +66,7 @@ func TestCloseAttemptPreservesWaitCancellationAndCompletedExit(t *testing.T) {
 			}
 		})
 	}
-	if err := originalKill(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, originalKill())
 	select {
 	case <-live.done:
 	case <-ctx.Done():
@@ -111,9 +107,7 @@ func (c cancellationControlConnection) Read(data []byte) (int, error) {
 
 func TestControlExchangePreservesCancellationAtIOBoundaries(t *testing.T) {
 	encoded, err := encodeRequest(identityRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, category := range []error{context.Canceled, context.DeadlineExceeded} {
 		for _, stage := range []string{"before-write", "write", "read"} {
 			t.Run(category.Error()+"/"+stage, func(t *testing.T) {

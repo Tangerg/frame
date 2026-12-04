@@ -8,14 +8,13 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestOpenRejectsIncompleteJournalWithoutRewriting(t *testing.T) {
 	valid, err := json.Marshal(journal{Attempts: map[string]storedAttempt{}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, test := range []struct {
 		name string
 		data string
@@ -37,9 +36,7 @@ func TestOpenRejectsIncompleteJournalWithoutRewriting(t *testing.T) {
 			config := Config{Directory: t.TempDir()}
 			path := filepath.Join(config.Directory, journalFilename)
 			original := []byte(test.data)
-			if err := os.WriteFile(path, original, 0600); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, os.WriteFile(path, original, 0600))
 			server, err := Open(config)
 			if server != nil {
 				_ = server.Close()
@@ -50,16 +47,12 @@ func TestOpenRejectsIncompleteJournalWithoutRewriting(t *testing.T) {
 			if current, err := os.ReadFile(path); err != nil || !bytes.Equal(current, original) {
 				t.Fatalf("refused journal was rewritten: %q %v", current, err)
 			}
-			if err := os.WriteFile(path, valid, 0600); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, os.WriteFile(path, valid, 0600))
 			server, err = Open(config)
 			if err != nil {
 				t.Fatalf("failed admission retained authority or rejected complete epoch zero: %v", err)
 			}
-			if err := server.Close(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, server.Close())
 		})
 	}
 }
@@ -68,16 +61,12 @@ func TestOpenCreatesAndRestoresExplicitInitialJournal(t *testing.T) {
 	config := Config{Directory: t.TempDir()}
 	for range 2 {
 		server, err := Open(config)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		identity, err := server.Identity(t.Context())
 		if err != nil || identity.Epoch != 0 || !identity.Fenced {
 			t.Fatalf("initial identity=%+v err=%v", identity, err)
 		}
-		if err := server.Close(); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, server.Close())
 	}
 }
 
@@ -89,13 +78,9 @@ func TestOpenValidatesAttemptEpochBeforeRestoringWait(t *testing.T) {
 			original, err := json.Marshal(journal{Epoch: 1, Attempts: map[string]storedAttempt{
 				observation.AttemptID: {Observation: observation, RequestDigest: value.Hash(nil)},
 			}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			path := filepath.Join(config.Directory, journalFilename)
-			if err := os.WriteFile(path, original, 0600); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, os.WriteFile(path, original, 0600))
 			server, err := Open(config)
 			if epoch > 1 {
 				if server != nil {
@@ -109,9 +94,7 @@ func TestOpenValidatesAttemptEpochBeforeRestoringWait(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer server.Close()
 			restored, err := server.Inspect(t.Context(), observation.AttemptRef)
 			if err != nil || restored.AttemptRef != observation.AttemptRef || restored.State != Unknown || restored.PID != 0 || restored.ProofID != "" {

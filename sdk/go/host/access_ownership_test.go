@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
@@ -12,25 +13,17 @@ import (
 func TestAccessCopiesEndWithOriginalBorrow(t *testing.T) {
 	ctx := t.Context()
 	host, err := New(ctx, Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	point, err := NewPoint[string, string]("example.access-copy", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(point))
 	plugin, err := Define(Definition{Revision: framevalue.Hash([]byte("access-copy")), Units: []Unit{{
 		Declaration: UnitDeclaration{ID: "main", Profile: NativeGo, Exports: []ExportDeclaration{{Name: "original", Contract: point.Ref()}}},
 		Setup: func(context.Context, Setup) ([]ExportValue, error) {
 			return []ExportValue{Offer("original", point).Value("metadata", "implementation")}, nil
 		},
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := host.Install(ctx, InstallationConfig{ID: "provider", Plugin: plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -38,33 +31,21 @@ func TestAccessCopiesEndWithOriginalBorrow(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot, err := host.Snapshot(ctx, point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	candidates, err := Candidates(snapshot, point)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	selection, err := Select(snapshot, point, "original", candidates...)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	plan, err := Capture(snapshot, selection.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner := frame.NewLifetime(ctx)
 	grant, err := host.Admission().OpenScope(ctx, "consumer")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	use, err := host.Acquire(ctx, plan, UseConfig{Owner: owner, Scope: grant})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var original Access
 	var copied Access
-	if err := withAccess(ctx, use, func(access Access) error {
+	testcheck.NoError(t, withAccess(ctx, use, func(access Access) error {
 		original = access
 		copied = access
 		member, err := selection.One(copied)
@@ -79,9 +60,7 @@ func TestAccessCopiesEndWithOriginalBorrow(t *testing.T) {
 			t.Fatalf("overwriting the user handle changed an admitted access: %+v, %v", member, err)
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	for _, access := range []Access{original, copied} {
 		if member, err := selection.One(access); !errors.Is(err, frame.ErrClosed) {
 			t.Errorf("ended borrow still exposed its member: %+v, %v", member, err)

@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -16,18 +17,14 @@ import (
 func queryInvocation(t *testing.T, member string, input value.JSON) frame.Invocation {
 	t.Helper()
 	invocation, err := frame.NewQueryInvocation(member, input)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return invocation
 }
 
 func commandInvocation(t *testing.T, id, member string, input value.JSON) frame.Invocation {
 	t.Helper()
 	invocation, err := frame.NewCommandInvocation(id, member, input)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return invocation
 }
 
@@ -41,9 +38,7 @@ func (relayedReply) JSONSchemaModel() any           { return "" }
 
 func TestTypedCommandRelayKeepsDecodeFailureUnknown(t *testing.T) {
 	method, err := frame.NewTypedMethod[string, relayedReply](frame.MethodConfig{Name: "mutate", Kind: frame.Command})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var effects atomic.Int32
 	service := connectedService(t, method.Descriptor(), frame.Handler(func(context.Context, frame.Invocation) (value.JSON, error) {
 		effects.Add(1)
@@ -57,15 +52,11 @@ func TestTypedCommandRelayKeepsDecodeFailureUnknown(t *testing.T) {
 
 func TestCommandIdentitySurvivesNeutralRelayAndRejectionsDoNotEnterHandler(t *testing.T) {
 	input, err := value.EncodeJSON("original")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, kind := range []frame.MethodKind{frame.Query, frame.Command} {
 		t.Run(string(kind), func(t *testing.T) {
 			method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "invoke", Kind: kind})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			seen := make(chan frame.Invocation, 1)
 			service := connectedService(t, method.Descriptor(), frame.Handler(func(_ context.Context, invocation frame.Invocation) (value.JSON, error) {
 				seen <- invocation
@@ -105,26 +96,18 @@ func TestCommandIdentitySurvivesNeutralRelayAndRejectionsDoNotEnterHandler(t *te
 
 func TestTypedCommandHandlerReceivesOriginalIdentity(t *testing.T) {
 	member, err := frame.NewTypedMethod[string, string](frame.MethodConfig{Name: "replace", Kind: frame.Command})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	implementation, err := member.ImplementCommand(func(_ context.Context, id, input string) (string, error) {
 		if id != "business-owner" {
 			t.Fatal("command identity changed")
 		}
 		return input, nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	contract, err := frame.NewCapability("typed.commands", member.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	service, err := frame.Implement(contract, implementation)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if output, err := member.Command(t.Context(), service, "business-owner", "input"); err != nil || output != "input" {
 		t.Fatal(output, err)
 	}
@@ -139,13 +122,9 @@ func TestTypedCommandHandlerReceivesOriginalIdentity(t *testing.T) {
 func TestWireStreamTokenIsAdmittedBeforeDispatch(t *testing.T) {
 	config := frame.MethodConfig{Name: "read", Kind: frame.Query}
 	unary, err := frame.NewMethod[string, string](config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	streaming, err := frame.NewStreamingMethod[string, string, string](config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var calls atomic.Int32
 	plain := connectedService(t, unary.Descriptor(), frame.Handler(func(_ context.Context, invocation frame.Invocation) (value.JSON, error) {
 		calls.Add(1)
@@ -185,9 +164,7 @@ func TestWireCommandIdentityRejectsExplicitNullAndPreservesUnicode(t *testing.T)
 	}
 	identity := "original-𐀀"
 	raw, err := json.Marshal(identity)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	invocation, err := (callParams{Member: "write", Input: input, CommandID: raw}).invocation()
 	if err != nil || invocation.CommandID() != identity {
 		t.Fatal(invocation, err)

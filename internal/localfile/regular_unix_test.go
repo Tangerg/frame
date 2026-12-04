@@ -10,13 +10,13 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func TestFIFORefusedWithoutWaitingForWriter(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "source")
-	if err := syscall.Mkfifo(path, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, syscall.Mkfifo(path, 0600))
 	done := make(chan error, 1)
 	go func() {
 		file, err := OpenRegular(path)

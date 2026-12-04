@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/internal/tsliteral"
 )
 
@@ -28,9 +29,7 @@ func TestGeneratedNamespacesPreserveLegalContractNames(t *testing.T) {
 		properties[name] = map[string]string{"$ref": RefPrefix + name}
 	}
 	schema, err := json.Marshal(map[string]any{"$defs": definitions, "type": "object", "properties": properties, "additionalProperties": false})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	directory := t.TempDir()
 	var samples []projectionSample
 	for _, name := range []string{"__proto__", "constructor", "toString", "first/read", "second/read"} {
@@ -46,9 +45,7 @@ const second:MethodOutputs["second/read"]=output;
 const wrong: MethodOutputs["__proto__"] = {JSONNumber:42};
 void [input,output,first,second,wrong];
 `
-	if err := os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(source), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(source), 0600))
 	runTypeScriptConsumer(t, directory)
 	command := exec.CommandContext(t.Context(), "go", "test", filepath.Join(directory, "types.go"))
 	if output, err := command.CombinedOutput(); err != nil {
@@ -81,9 +78,7 @@ func TestTypeScriptNumberImportUsesProjectionSemantics(t *testing.T) {
 	directory := t.TempDir()
 	generateConsumer(t, directory, []projectionSample{{name: "literal", schema: `{"const":"JSONNumber"}`, wire: `"JSONNumber"`}})
 	source, err := os.ReadFile(filepath.Join(directory, "methods.generated.ts"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if strings.Contains(string(source), "import type") {
 		t.Fatalf("application string literal created an import:\n%s", source)
 	}

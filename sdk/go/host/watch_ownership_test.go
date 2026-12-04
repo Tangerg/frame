@@ -5,19 +5,16 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 func TestCopiedWatchReleasesItsOriginalSubscription(t *testing.T) {
 	host, err := framehost.New(context.Background(), framehost.Config{Limits: framehost.Limits{MaxWatches: 1}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	_, original, err := host.Watch(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	copied := original
 	copied.Close()
 	_, replacement, err := host.Watch(context.Background())

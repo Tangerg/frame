@@ -4,19 +4,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestInvocationRetainsOriginalCommandIdentityAcrossMethodValidation(t *testing.T) {
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "document.replace", Kind: frame.Command})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	input, err := value.EncodeJSON("original")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	const identity = "caller-owned-effect"
 	command, err := frame.NewCommandInvocation(identity, method.Name(), input)
 	if err != nil || method.ValidateInvocation(command) != nil {
@@ -26,9 +23,7 @@ func TestInvocationRetainsOriginalCommandIdentityAcrossMethodValidation(t *testi
 		t.Fatal("command projection changed its original evidence")
 	}
 	query, err := frame.NewQueryInvocation(method.Name(), input)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err := method.ValidateInvocation(query); err == nil {
 		t.Fatal("query invocation admitted for a command")
 	}
@@ -39,9 +34,7 @@ func TestInvocationRetainsOriginalCommandIdentityAcrossMethodValidation(t *testi
 
 func TestInvocationConstructorsRejectInvalidEvidenceAndCountUnicodeCharacters(t *testing.T) {
 	input, err := value.EncodeJSON("input")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	maximum := frame.MaxCommandIDCharacters
 	for _, id := range []string{"", strings.Repeat("x", maximum+1), strings.Repeat("界", maximum+1), string([]byte{0xff})} {
 		if _, err := frame.NewCommandInvocation(id, "write", input); err == nil {

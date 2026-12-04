@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -46,21 +47,13 @@ func TestAllocatableEmbeddedFieldsShareSchemaAndCodec(t *testing.T) {
 		{"public pointer", reflect.TypeFor[publicPointerEmbedding](), value.SchemaFor[publicPointerEmbedding]},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if err := value.ValidateType(test.target); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, value.ValidateType(test.target))
 			descriptor, err := test.schema()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			schema, err := value.AdmitSchema(descriptor)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			raw := jsontext.Value(`{"value":"preserved"}`)
-			if err := schema.Validate(raw); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, schema.Validate(raw))
 			destination := reflect.New(test.target).Interface()
 			if err := value.DecodeValue(raw, destination, "input"); err != nil {
 				t.Fatalf("schema admitted a value the decoder refused: %v", err)

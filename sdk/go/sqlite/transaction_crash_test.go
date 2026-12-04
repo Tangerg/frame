@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
@@ -31,18 +32,12 @@ func startTransactionCut(t *testing.T, phase string) (string, transactionCut, fu
 	command := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestSQLiteTransactionCutChild$")
 	command.Env = append(os.Environ(), "FRAME_TRANSACTION_CUT="+phase, "FRAME_TRANSACTION_PATH="+path)
 	stdout, err := command.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	stdin, err := command.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
-	if err := command.Start(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, command.Start())
 	var stopped sync.Once
 	kill := func() {
 		stopped.Do(func() {
@@ -75,20 +70,14 @@ func TestUnresolvedCommitRecoversItsOriginalIntentAfterRestart(t *testing.T) {
 	kill()
 	admission := framehost.NewAdmission()
 	store, err := Open(t.Context(), testConfig(path, admission))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer store.Close()
 	owner, err := store.Owner("documents")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if admission.RecoveryError() == nil {
 		t.Fatal("reopening an unfinished original intent did not require recovery")
 	}
-	if err := owner.RecoverPrepared(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, owner.RecoverPrepared(t.Context()))
 	if len(cut.IDs) != 1 {
 		t.Fatal("child did not report its original issued intent")
 	}
@@ -97,22 +86,16 @@ func TestUnresolvedCommitRecoversItsOriginalIntentAfterRestart(t *testing.T) {
 		t.Fatalf("original connection committed after process exit: %+v error=%v", settlement, err)
 	}
 	assertFaultDocumentCount(t, store, 0)
-	if err := owner.Confirm(t.Context(), cut.IDs[0]); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, owner.Confirm(t.Context(), cut.IDs[0]))
 	if admission.RecoveryError() == nil {
 		t.Fatal("one settlement cleared the host recovery barrier")
 	}
-	if err := admission.Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, admission.Recover(t.Context(), func(context.Context) error { return nil }))
 	_, err = owner.Commit(t.Context(), cut.IDs[0], []byte("unresolved-commit"), func(context.Context, Executor) ([]byte, error) {
 		t.Fatal("the unresolved original transaction replayed after recovery")
 		return nil, nil
 	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 }
 
 func TestPrepareAcknowledgementCrashRecoversAllocatedOriginalIntent(t *testing.T) {
@@ -120,9 +103,7 @@ func TestPrepareAcknowledgementCrashRecoversAllocatedOriginalIntent(t *testing.T
 	kill()
 	admission := framehost.NewAdmission()
 	store, err := Open(t.Context(), testConfig(path, admission))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer store.Close()
 	owner, _ := store.Owner("documents")
 	pending, err := owner.Pending(t.Context())
@@ -133,27 +114,19 @@ func TestPrepareAcknowledgementCrashRecoversAllocatedOriginalIntent(t *testing.T
 		t.Fatal("undelivered Prepared intent did not fence normal admission")
 	}
 	assertFaultDocumentCount(t, store, 0)
-	if err := owner.RecoverPrepared(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, owner.RecoverPrepared(t.Context()))
 	id := pending[0].ID
 	settlement, err := owner.Settlement(t.Context(), id, []byte("prepare-committed"))
 	if err != nil || settlement.State != framehost.NotCommitted {
 		t.Fatalf("undispatched allocation was not settled from its original evidence: %+v error=%v", settlement, err)
 	}
-	if err := owner.Confirm(t.Context(), id); err != nil {
-		t.Fatal(err)
-	}
-	if err := admission.Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, owner.Confirm(t.Context(), id))
+	testcheck.NoError(t, admission.Recover(t.Context(), func(context.Context) error { return nil }))
 	_, err = owner.Commit(t.Context(), id, []byte("prepare-committed"), func(context.Context, Executor) ([]byte, error) {
 		t.Fatal("an allocation with a settled original outcome dispatched on replay")
 		return nil, nil
 	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	next, err := owner.Prepare(t.Context(), []byte("after-recovery"))
 	if err != nil || next.Sequence != id.Sequence+1 {
 		t.Fatalf("allocated sequence was lost or reused: %+v error=%v", next, err)
@@ -166,20 +139,16 @@ func TestCompactionCrashKeepsWatermarkAndEvidenceAtomic(t *testing.T) {
 			path, cut, kill := startTransactionCut(t, phase)
 			kill()
 			store, err := Open(t.Context(), testConfig(path, framehost.NewAdmission()))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer store.Close()
 			owner, _ := store.Owner("documents")
 			if len(cut.IDs) != 2 {
 				t.Fatalf("compaction did not retain its original issued range: %+v", cut)
 			}
 			var watermark uint64
-			if err := store.Read(t.Context(), func(tx Reader) error {
+			testcheck.NoError(t, store.Read(t.Context(), func(tx Reader) error {
 				return tx.QueryRowContext(t.Context(), `SELECT compacted_through FROM frame_owners WHERE id='documents'`).Scan(&watermark)
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 			wantWatermark := uint64(0)
 			if phase == "compact-committed" {
 				wantWatermark = cut.IDs[1].Sequence
@@ -225,15 +194,11 @@ func TestSQLiteTransactionCutChild(t *testing.T) {
 	}
 	admission := framehost.NewAdmission()
 	store, err := Open(context.Background(), testConfig(os.Getenv("FRAME_TRANSACTION_PATH"), admission))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner, _ := store.Owner("documents")
 	cut := transactionCut{Phase: phase}
 	pause := func() {
-		if err := json.NewEncoder(os.Stdout).Encode(cut); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, json.NewEncoder(os.Stdout).Encode(cut))
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		t.Fatal("parent did not SIGKILL the original owner at the declared cut")
 	}
@@ -250,9 +215,7 @@ func TestSQLiteTransactionCutChild(t *testing.T) {
 	}
 	if phase == "unresolved-commit" {
 		id, err := owner.Prepare(t.Context(), []byte(phase))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		cut.IDs = []SubmissionID{id}
 		installTransactionFault(t, store, transactionFault{
 			beforeExec: func(query string) error {
@@ -270,9 +233,7 @@ func TestSQLiteTransactionCutChild(t *testing.T) {
 		}
 		cut.State = settlement.State
 		cut.Recovery = errors.Is(admission.RecoveryError(), framehost.ErrRecoveryRequired)
-		if err := store.Close(); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, store.Close())
 		pause()
 	}
 	if !strings.HasPrefix(phase, "compact-") {
@@ -280,9 +241,7 @@ func TestSQLiteTransactionCutChild(t *testing.T) {
 	}
 	for _, request := range []string{"first", "second"} {
 		id, err := owner.Prepare(t.Context(), []byte(request))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if _, err := owner.Commit(t.Context(), id, []byte(request), func(ctx context.Context, tx Executor) ([]byte, error) {
 			return insertFaultDocument(ctx, tx, request)
 		}, nil); err != nil {
@@ -298,8 +257,6 @@ func TestSQLiteTransactionCutChild(t *testing.T) {
 		}
 		return nil
 	}})
-	if err := owner.Compact(t.Context(), cut.IDs[1].Sequence); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, owner.Compact(t.Context(), cut.IDs[1].Sequence))
 	t.Fatal("compaction returned before the selected crash cut")
 }

@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 type recursiveEmbedding struct{ *recursiveEmbedding }
@@ -281,9 +283,7 @@ func TestFieldProjectionMatchesStandardEncoding(t *testing.T) {
 				t.Fatalf("standard encoder rejected valid tag %s: %v", declaration.tag, err)
 			}
 			var object map[string]string
-			if err := json.Unmarshal(encoded, &object); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, json.Unmarshal(encoded, &object))
 			if len(object) != 1 || object[declaration.wireName] != "kept" {
 				t.Fatalf("standard field name differs: %s", encoded)
 			}

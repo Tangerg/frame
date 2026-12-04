@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 type publishedPhase string
@@ -17,9 +19,7 @@ func (publishedPhase) JSONSchemaEnum() []string { return []string{"draft", "read
 
 func TestTypeScriptUsesThePublishedEnumVocabulary(t *testing.T) {
 	var out strings.Builder
-	if err := WriteTypeScriptTypes(&out, reflect.TypeFor[publishedPhase]()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[publishedPhase]()))
 	checkTypeScriptConsumer(t, out.String(), `
 import type { publishedPhase } from "./types.generated.js";
 const admitted: publishedPhase = "ready";
@@ -48,9 +48,7 @@ func (v *publishedWrappedPhase) UnmarshalJSON(raw []byte) error {
 
 func TestGeneratedConsumerKeepsComposedEnumConstraints(t *testing.T) {
 	var out strings.Builder
-	if err := WriteTypeScriptHTTP(&out, []HTTPOperation{{Name: "phase", Method: http.MethodGet, Path: "/phase", SuccessStatus: http.StatusOK, Output: reflect.TypeFor[publishedWrappedPhase]()}}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, WriteTypeScriptHTTP(&out, []HTTPOperation{{Name: "phase", Method: http.MethodGet, Path: "/phase", SuccessStatus: http.StatusOK, Output: reflect.TypeFor[publishedWrappedPhase]()}}))
 	checkTypeScriptConsumer(t, out.String(), `
 import type {publishedWrappedPhase} from "./types.generated.js";
 const admitted: publishedWrappedPhase = "ready";
@@ -61,9 +59,7 @@ const closed: publishedWrappedPhase = "closed";
 void [admitted, draft, closed];
 `)
 	directory := t.TempDir()
-	if err := os.WriteFile(filepath.Join(directory, "types.generated.ts"), []byte(out.String()), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "types.generated.ts"), []byte(out.String()), 0600))
 	const consumer = `import assert from "node:assert/strict";
 import {httpRequest} from "./types.generated.ts";
 assert.equal(httpRequest("phase", undefined).decode("ready"), "ready");
@@ -71,9 +67,7 @@ for (const invalid of ["draft", "closed", "invented", null, 42])
   assert.throws(() => httpRequest("phase", undefined).decode(invalid), TypeError);
 `
 	path := filepath.Join(directory, "consumer.mjs")
-	if err := os.WriteFile(path, []byte(consumer), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(path, []byte(consumer), 0600))
 	if output, err := exec.CommandContext(t.Context(), "node", path).CombinedOutput(); err != nil {
 		t.Fatalf("generated enum admission changed its model: %s, %v", output, err)
 	}

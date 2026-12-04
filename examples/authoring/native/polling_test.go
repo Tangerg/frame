@@ -8,6 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -68,13 +69,9 @@ func TestAuthoredPollingJoinsItsOriginalCallback(t *testing.T) {
 			Revision: value.Hash([]byte("authored-polling")),
 			Units:    []framehost.Unit{unit},
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		host, err := framehost.New(t.Context(), framehost.Config{})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		t.Cleanup(func() {
 			if _, err := host.Close(context.Background()); err != nil {
 				t.Error(err)
@@ -83,17 +80,11 @@ func TestAuthoredPollingJoinsItsOriginalCallback(t *testing.T) {
 		installed, err := host.Install(t.Context(), framehost.InstallationConfig{
 			ID: "poller", Plugin: plugin, Enabled: true,
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		scope, err := host.Admission().OpenScope(t.Context(), "polling")
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		running, err := host.StartUnit(t.Context(), scope, installed.Unit("poll"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		callbackContext := <-entered
 		if err := frame.ContextError(callbackContext); err != nil {
 			t.Fatalf("polling retained the finished preparation context: %v", err)
@@ -130,9 +121,7 @@ func TestAuthoredPollingJoinsItsOriginalCallback(t *testing.T) {
 		default:
 		}
 		release <- struct{}{}
-		if err := <-stopped; err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, <-stopped)
 		if err := <-reported; !errors.Is(err, failure) {
 			t.Fatalf("polling lost the original business failure: %v", err)
 		}

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -20,9 +21,7 @@ func testInstallationRefusalAndRetirement(t *testing.T) {
 	host := testHost(t, framehost.Config{})
 	input, _ := framehost.NewContract[string]("test.provider", "1")
 	output, _ := framehost.NewContract[string]("test.consumer", "1")
-	if err := host.Register(input, output); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(input, output))
 	var providerID, consumerID string
 	providerPlugin := installNative(t, host, "provider", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{
@@ -65,14 +64,10 @@ func testInstallationRefusalAndRetirement(t *testing.T) {
 	})
 	root := source("consumer", consumer, "main", "output", output.Ref())
 	plan, err := host.Plan(ctx, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner, scope := ownerAndScope(t, host)
 	use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	refused := host.Uninstall(ctx, provider.InstallationID)
 	conflict, found := errors.AsType[*framehost.InstallationUseConflict](refused)
 	if !found || !errors.Is(refused, framehost.ErrInUse) || framehost.InstallationConclusion(refused) != framehost.NotCommitted {
@@ -99,9 +94,7 @@ func testInstallationRefusalAndRetirement(t *testing.T) {
 	if observation := observe(consumerID); !slices.Equal(observation.Uses, []string{use.ID()}) {
 		t.Fatalf("consumer lost its original Use: %+v", observation)
 	}
-	if err := host.Retire(ctx, provider.InstallationID); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Retire(ctx, provider.InstallationID))
 	if _, err := use.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -131,13 +124,9 @@ func testInstallationRefusalAndRetirement(t *testing.T) {
 		!slices.Equal(waiting.Close.Pending, []string{resource}) || observe(consumerID).Close.ID != waiting.Close.ID {
 		t.Fatalf("consumer lost its original exit evidence: %+v", waiting)
 	}
-	if err := connection.ConfirmReleased(nil); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, connection.ConfirmReleased(nil))
 	for _, id := range retiring {
-		if err := host.WaitInstanceRetired(ctx, id); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, host.WaitInstanceRetired(ctx, id))
 	}
 	if conflict.Dependency() != provider.ReleaseRef || conflict.Binding().Roots[0] != root {
 		t.Fatal("provider retirement rewrote an earlier refusal")

@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -15,13 +16,9 @@ import (
 func admissionClient(t *testing.T, life frame.Lifetime, callback bool, handler frame.Handler) *remote {
 	t.Helper()
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "write", Kind: frame.Command})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	contract, err := frame.NewCapability("test.admission", method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	bound := map[string]boundService{"service": {contract, handler}}
 	left, right := net.Pipe()
 	caller := newPeer(left, wire.MaxFrameBytes, nil)
@@ -59,17 +56,13 @@ func TestLifetimeRejectionsStayBeforeHandlerDispatch(t *testing.T) {
 		}{{"capacity", frame.ErrCapacity, wire.Errors.Capacity}, {"closed", frame.ErrClosed, wire.Errors.Closed}} {
 			t.Run(direction.name+"/"+rejection.name, func(t *testing.T) {
 				life, err := frame.NewLifetimeWithLimits(t.Context(), frame.LifetimeLimits{MaxWork: 1})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				defer life.Close(context.Background())
 				if errors.Is(rejection.cause, frame.ErrClosed) {
 					life.BeginClose(frame.ErrClosed)
 				} else {
 					work, err := life.Enter(t.Context())
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 					defer work.Finish()
 				}
 				client := admissionClient(t, life, direction.callback, func(context.Context, frame.Invocation) (value.JSON, error) {
@@ -115,17 +108,13 @@ func TestLifecycleAdmissionClassifiesOnlyEntryFailures(t *testing.T) {
 		for _, cause := range []error{frame.ErrCapacity, frame.ErrClosed} {
 			t.Run(operation.method+"/"+cause.Error(), func(t *testing.T) {
 				life, err := frame.NewLifetimeWithLimits(t.Context(), frame.LifetimeLimits{MaxWork: 1})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				defer life.Close(context.Background())
 				if errors.Is(cause, frame.ErrClosed) {
 					life.BeginClose(cause)
 				} else {
 					work, err := life.Enter(t.Context())
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 					defer work.Finish()
 				}
 				server := &server{life: life, state: operation.state}

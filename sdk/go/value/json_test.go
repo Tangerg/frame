@@ -4,6 +4,8 @@ import (
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"testing"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func TestObjectRepresentationCannotChangeRequestIdentity(t *testing.T) {
@@ -12,19 +14,13 @@ func TestObjectRepresentationCannotChangeRequestIdentity(t *testing.T) {
 		A map[string]int `json:"a"`
 	}{"same", map[string]int{"b": 2, "a": 1}}
 	a, err := EncodeJSON(typed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	b, err := EncodeJSON(map[string]any{"a": map[string]int{"a": 1, "b": 2}, "z": "same"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	const spelling = ` { "z":"\u0073ame", "a": {"b":2,"a":1} } `
 	input := []byte(spelling)
 	c, err := ParseJSON(input)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if string(input) != spelling {
 		t.Fatalf("parsing rewrote the caller's input: %s", input)
 	}
@@ -44,9 +40,7 @@ func TestNumericLexemesAndArrayOrderRemainExact(t *testing.T) {
 	seen := map[Digest]bool{}
 	for _, value := range values {
 		input, err := ParseJSON([]byte(value))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		encoded, err := json.Marshal(input)
 		if err != nil || string(encoded) != value || seen[input.Digest()] {
 			t.Fatalf("exact input collapsed or changed: %s, %s, %v", value, encoded, err)
@@ -83,18 +77,14 @@ func TestDecodeAppliesTheCodecPolicyOfAdmittedValues(t *testing.T) {
 		Label string `json:"label,omitzero"`
 	}
 	admitted, err := ParseJSON([]byte(`{"id":18446744073709551615}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var decoded input
 	if err := admitted.Decode(&decoded); err != nil || decoded.ID != 18446744073709551615 {
 		t.Fatalf("exact machine integer: %+v %v", decoded, err)
 	}
 	for _, document := range []string{`{"id":1,"extra":true}`, `{"label":"missing id"}`, `{"id":1.5}`} {
 		value, err := ParseJSON([]byte(document))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		previous := decoded
 		if err := value.Decode(&decoded); err == nil || decoded != previous {
 			t.Errorf("%s decoded or changed its destination: %+v %v", document, decoded, err)

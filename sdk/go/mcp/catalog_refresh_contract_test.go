@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/go-sdk/jsonrpc"
@@ -23,9 +24,7 @@ func catalogContract(t *testing.T, kind frame.MethodKind) (*frame.Method, *sdk.T
 		Input:  []byte(`{"type":"object","additionalProperties":false}`),
 		Output: []byte(`{"type":"object","required":["accepted"],"properties":{"accepted":{"type":"boolean"}},"additionalProperties":false}`),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	tool := &sdk.Tool{
 		Name: method.Name(), InputSchema: json.RawMessage(method.Descriptor().Input),
 		OutputSchema: json.RawMessage(method.Descriptor().Output),
@@ -39,14 +38,10 @@ func connectCatalogOverPipe(t *testing.T, ctx context.Context, server *sdk.Serve
 	clientPipe, serverPipe := net.Pipe()
 	t.Cleanup(func() { _ = clientPipe.Close(); _ = serverPipe.Close() })
 	serverSession, err := server.Connect(ctx, &sdk.IOTransport{Reader: serverPipe, Writer: serverPipe}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = serverSession.Close() })
 	required := make(toolRequirements)
-	if err := required.admit("service", method, form); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, required.admit("service", method, form))
 	catalog := toolCatalog{pages: pages, required: required}
 	connection := &sessionBinding{maximum: 1 << 20, admit: catalog.admit}
 	t.Cleanup(func() { _ = connection.Close(ctx) })
@@ -61,18 +56,14 @@ func connectCatalogOverPipe(t *testing.T, ctx context.Context, server *sdk.Serve
 func catalogInvocation(t *testing.T, method *frame.Method) frame.Invocation {
 	t.Helper()
 	input, err := value.ParseJSON([]byte(`{}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var invocation frame.Invocation
 	if method.Kind() == frame.Command {
 		invocation, err = frame.NewCommandInvocation("original-command", method.Name(), input)
 	} else {
 		invocation, err = frame.NewQueryInvocation(method.Name(), input)
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return invocation
 }
 
@@ -103,9 +94,7 @@ func TestToolsRejectImplicitCatalogRefreshAfterBinding(t *testing.T) {
 				}
 			})
 			service, err := connectCatalogOverPipe(t, ctx, server, method, 1, StructuredResult)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			_, err = service.Invoke(ctx, catalogInvocation(t, method))
 			var mismatch *jsonrpc.Error
 			if !errors.Is(err, frame.ErrOutcomeUnknown) || !errors.As(err, &mismatch) || mismatch.Code != sdk.CodeHeaderMismatch {

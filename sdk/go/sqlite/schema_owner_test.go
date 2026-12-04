@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -22,9 +23,7 @@ func schemaOwnerStore(t *testing.T, owners ...sqlite.OwnerSchema) (sqlite.Store,
 	t.Helper()
 	admission := framehost.NewAdmission()
 	store, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "owners.db"), Admission: admission, Owners: owners})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			t.Error(err)
@@ -44,9 +43,7 @@ func requireSchemaDenied(t *testing.T, err error) {
 func TestBusinessOwnerCannotEraseExecutionProtection(t *testing.T) {
 	store, admission := schemaOwnerStore(t, sqlite.OwnerSchema{ID: "documents", References: noSchemaReferences})
 	owner, err := store.Owner("documents")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	source := framehost.UnitRef{InstallationID: "provider", Release: value.Hash(nil), UnitID: "main"}
 	units := []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil)}}
 	if _, err := store.RecordAttempt(t.Context(), framehost.Attempt{ID: "running", Epoch: store.Epoch(), Source: source, Units: units, Realm: "realm", Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}); err != nil {
@@ -66,14 +63,10 @@ func TestBusinessOwnerCannotEraseExecutionProtection(t *testing.T) {
 func TestBusinessOwnerCannotReopenSettledSubmission(t *testing.T) {
 	store, _ := schemaOwnerStore(t, sqlite.OwnerSchema{ID: "documents", Statements: []string{`CREATE TABLE documents (id TEXT)`}, References: noSchemaReferences})
 	owner, err := store.Owner("documents")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	request := []byte("create-document")
 	id, err := owner.Prepare(t.Context(), request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	runs := 0
 	mutate := func(ctx context.Context, tx sqlite.Executor) ([]byte, error) {
 		runs++
@@ -112,17 +105,13 @@ func TestSchemaGrantCoversViewsTriggersAndCascades(t *testing.T) {
 		}},
 	)
 	owner, err := store.Owner("a")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var escaped sqlite.Executor
-	if err := owner.Update(t.Context(), func(ctx context.Context, tx sqlite.Executor) error {
+	testcheck.NoError(t, owner.Update(t.Context(), func(ctx context.Context, tx sqlite.Executor) error {
 		escaped = tx
 		_, err := tx.ExecContext(ctx, `INSERT INTO DOCUMENT_VIEW(label) VALUES('original')`)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if _, err := escaped.ExecContext(t.Context(), `DELETE FROM frame_attempts`); !errors.Is(err, sql.ErrTxDone) {
 		t.Fatalf("schema capability outlived its grant: %v", err)
 	}
@@ -152,7 +141,7 @@ func TestSchemaGrantCoversViewsTriggersAndCascades(t *testing.T) {
 		return err
 	})
 	requireSchemaDenied(t, err)
-	if err := store.Read(t.Context(), func(tx sqlite.Reader) error {
+	testcheck.NoError(t, store.Read(t.Context(), func(tx sqlite.Reader) error {
 		var documents, foreign int
 		if err := tx.QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM documents),(SELECT count(*) FROM foreign_rows)`).Scan(&documents, &foreign); err != nil {
 			return err
@@ -161,9 +150,7 @@ func TestSchemaGrantCoversViewsTriggersAndCascades(t *testing.T) {
 			t.Errorf("unauthorized effects survived: documents=%d foreign=%d", documents, foreign)
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 }
 
 func TestSchemaDeclarationCannotChangeAnotherOwnersFacts(t *testing.T) {
@@ -205,14 +192,10 @@ func TestInstallationProjectionUsesItsOriginalSchemaOwner(t *testing.T) {
 			}
 			store, _ := schemaOwnerStore(t, declaration)
 			host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer host.Close(context.Background())
 			plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash(nil)})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			_, err = host.Install(t.Context(), framehost.InstallationConfig{ID: "plugin", Plugin: plugin})
 			if !allowed {
 				requireSchemaDenied(t, err)

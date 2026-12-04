@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -41,9 +42,7 @@ type escapedWireFields struct {
 
 func TestTypeScriptProjectionPreservesEscapedFieldAndEnumValues(t *testing.T) {
 	var out strings.Builder
-	if err := WriteTypeScriptTypes(&out, reflect.TypeFor[escapedWireFields]()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[escapedWireFields]()))
 	checkTypeScriptConsumer(t, out.String(), `import { escapedWireValueValues, type escapedWireFields } from "./types.generated.js";
 const wire: escapedWireFields = {"\u0007": "\u{e0001}", "\u{e0001}": "text"};
 const values: readonly ["\u0007", "\u{e0001}"] = escapedWireValueValues;
@@ -53,9 +52,7 @@ void [wire, values];
 
 func TestTypeScriptProjectionUsesJSONFieldOwnership(t *testing.T) {
 	var out strings.Builder
-	if err := WriteTypeScriptTypes(&out, reflect.TypeFor[projectionWireFields]()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[projectionWireFields]()))
 	for _, field := range []string{`readonly "job-id": string;`, `readonly count?: import("@frame/sdk/json").JSONNumber;`} {
 		if !strings.Contains(out.String(), field) {
 			t.Fatalf("missing field %q in %s", field, out.String())
@@ -68,9 +65,7 @@ func TestTypeScriptProjectionUsesJSONFieldOwnership(t *testing.T) {
 
 func TestTypeScriptProjectionKeepsRecursiveStructReferences(t *testing.T) {
 	var out strings.Builder
-	if err := WriteTypeScriptTypes(&out, reflect.TypeFor[recursiveProjection]()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[recursiveProjection]()))
 	if strings.Count(out.String(), "export interface recursiveProjection {") != 1 {
 		t.Fatalf("recursive owner was not emitted once: %s", out.String())
 	}
@@ -157,16 +152,12 @@ func (v *nullableWireJSON) UnmarshalJSON(raw []byte) error {
 
 func TestGeneratedTypeScriptConsumerPreservesCodecAndNullContracts(t *testing.T) {
 	var nested nestedWireDTO
-	if err := value.DecodeValue([]byte(`{"rows":[["cell"]],"content":"text","title":"title"}`), &nested, "request"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, value.DecodeValue([]byte(`{"rows":[["cell"]],"content":"text","title":"title"}`), &nested, "request"))
 	if err := value.DecodeValue([]byte(`{"rows":[],"content":"text","title":null}`), &nested, "request"); err == nil {
 		t.Fatal("required pointer accepted null")
 	}
 	var modeled modeledWireDTO
-	if err := value.DecodeValue([]byte(`{"code":"accepted","number":1.000000000000000000001e400,"payload":null}`), &modeled, "request"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, value.DecodeValue([]byte(`{"code":"accepted","number":1.000000000000000000001e400,"payload":null}`), &modeled, "request"))
 	var opaque nullableWireJSON
 	for _, wire := range []string{`"text"`, `42`, `[]`, `{}`, `null`} {
 		if err := value.DecodeValue([]byte(wire), &opaque, "payload"); err != nil {
@@ -174,9 +165,7 @@ func TestGeneratedTypeScriptConsumerPreservesCodecAndNullContracts(t *testing.T)
 		}
 	}
 	var out strings.Builder
-	if err := WriteTypeScriptTypes(&out, reflect.TypeFor[nestedWireDTO](), reflect.TypeFor[modeledWireDTO](), reflect.TypeFor[nullableWireJSON]()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[nestedWireDTO](), reflect.TypeFor[modeledWireDTO](), reflect.TypeFor[nullableWireJSON]()))
 	checkTypeScriptConsumer(t, out.String(), `import type { nestedWireDTO, modeledWireDTO, nullableWireJSON } from "./types.generated.js";
 const required: nestedWireDTO = {rows: [["cell"]], content: "text", title: "title"};
 const modeled: modeledWireDTO = {code: "code", number: 9007199254740993n, payload: null};
@@ -211,14 +200,10 @@ func checkTypeScriptConsumer(t *testing.T, generated, consumer string) {
 	t.Helper()
 	directory := t.TempDir()
 	for name, source := range map[string]string{"types.generated.ts": generated, "consumer.ts": consumer} {
-		if err := os.WriteFile(filepath.Join(directory, name), []byte(source), 0600); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, name), []byte(source), 0600))
 	}
 	root, err := filepath.Abs("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	config := struct {
 		CompilerOptions struct {
 			Strict bool                `json:"strict"`
@@ -235,13 +220,9 @@ func checkTypeScriptConsumer(t *testing.T, generated, consumer string) {
 	config.CompilerOptions.Module = "NodeNext"
 	config.CompilerOptions.Paths = map[string][]string{"@frame/sdk/json": {filepath.Join(root, "sdk", "typescript", "src", "json.ts")}}
 	data, err := json.Marshal(config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	path := filepath.Join(directory, "tsconfig.json")
-	if err := os.WriteFile(path, data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(path, data, 0600))
 	command := exec.CommandContext(t.Context(), filepath.Join(root, "node_modules", ".bin", "tsc"), "-p", path)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("generated TypeScript consumer: %s\n%v\n%s", output, err, generated)
@@ -259,9 +240,7 @@ type integerWireDTO struct {
 
 func TestTypeScriptIntegerProjectionPreservesWideAndSafeValues(t *testing.T) {
 	var out strings.Builder
-	if err := WriteTypeScriptTypes(&out, reflect.TypeFor[integerWireDTO]()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[integerWireDTO]()))
 	checkTypeScriptConsumer(t, out.String(), `import type { integerWireDTO } from "./types.generated.js";
 import { ExactNumber } from "@frame/sdk/json";
 const wide: integerWireDTO = {signed: -9223372036854775808n, unsigned: 18446744073709551615n, native: 9007199254740993n, nativeUnsigned: 9007199254740993n, small: -2147483648, smallUnsigned: 4294967295};
@@ -276,13 +255,9 @@ const nullWide: integerWireDTO = {...wide, signed: null};
 void [wide, safe, exponent, text, bigintSmall, nullWide];
 `)
 	encoded, err := value.EncodeJSON(integerWireDTO{Signed: math.MinInt64, Unsigned: math.MaxUint64, Native: 42, NativeUnsigned: 42, Small: math.MinInt32, SmallUnsigned: math.MaxUint32})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	module, err := filepath.Abs("../../typescript/src/json.ts")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	command := exec.CommandContext(t.Context(), "node", "--input-type=module", "-e", `
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -313,9 +288,7 @@ type genericWireDTO struct {
 func TestTypeScriptProjectionNamesGenericDeclarationsAndReferences(t *testing.T) {
 	roots := []reflect.Type{reflect.TypeFor[genericWireDTO](), reflect.TypeFor[genericWireEnvelope[string]]()}
 	var out strings.Builder
-	if err := WriteTypeScriptTypes(&out, roots...); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, WriteTypeScriptTypes(&out, roots...))
 	checkTypeScriptConsumer(t, out.String(), `import type { genericWireDTO, genericWireEnvelope_string, genericWireEnvelope_int32 } from "./types.generated.js";
 const text: genericWireEnvelope_string = {value: "text", children: [{value: "child"}]};
 const count: genericWireEnvelope_int32 = {value: 42};
@@ -328,9 +301,7 @@ void [text, count, values, swapped, wrongChild];
 `)
 	slices.Reverse(roots)
 	var reordered strings.Builder
-	if err := WriteTypeScriptTypes(&reordered, roots...); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, WriteTypeScriptTypes(&reordered, roots...))
 	if reordered.String() != out.String() {
 		t.Fatal("root ordering changed the generated names")
 	}
@@ -388,9 +359,7 @@ func TestTypeScriptProjectionPreservesLegalDeclarationNamespaces(t *testing.T) {
 		Unique   unique   `json:"unique"`
 	}
 	var out strings.Builder
-	if err := WriteTypeScriptTypes(&out, reflect.TypeFor[declarationNames](), reflect.TypeFor[enum_Values]()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[declarationNames](), reflect.TypeFor[enum_Values]()))
 	checkTypeScriptConsumer(t, out.String(), `import { enum_Values, type enum_, type number_, type await_, type private_, type async, type readonly_, type declarationNames, type enum_Values as ValuesDTO } from "./types.generated.js";
 const state: enum_ = enum_Values[0];
 const listProjection: ValuesDTO = {label: "independent type namespace"};
@@ -433,9 +402,7 @@ func TestTypeScriptProjectionPreservesContextualNames(t *testing.T) {
 		Namespace namespace `json:"namespace"`
 	}
 	var out strings.Builder
-	if err := WriteTypeScriptTypes(&out, reflect.TypeFor[contextualNames]()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[contextualNames]()))
 	checkTypeScriptConsumer(t, out.String(), `import type { as_, asserts, is, satisfies, intrinsic, namespace, contextualNames } from "./types.generated.js";
 const alias: as_ = "alias";
 const assertion: asserts = "assertion";

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -50,20 +51,12 @@ func newMetadataAccess(t *testing.T) metadataAccessFixture {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	capability, err := frame.NewCapability("test.access-metadata-service", frame.MethodDescriptor{Name: "read", Kind: frame.Query, Input: []byte(`{"type":"string"}`), Output: []byte(`{"type":"string"}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	service, err := framehost.NewPortableContract[string]("1", capability)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	point, err := framehost.NewPortablePoint[accessCodecMetadata]("test.access-metadata", "1", []byte(`{"type":"string"}`), service)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(service, point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(service, point))
 	plugin := installNative(t, host, "metadata", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "member", Contract: point.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
@@ -74,21 +67,13 @@ func newMetadataAccess(t *testing.T) metadataAccessFixture {
 		t.Fatal(err)
 	}
 	snapshot, err := host.Snapshot(ctx, point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	selection, err := framehost.Select(snapshot, point, "test.metadata-access", candidates...)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	plan, err := framehost.Capture(snapshot, selection.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner, scope := ownerAndScope(t, host)
 	return metadataAccessFixture{host, owner, scope, plan, selection}
 }
@@ -185,9 +170,7 @@ func TestMetadataReadUsesTheOriginalBorrowWorkBudget(t *testing.T) {
 	f := newMetadataAccess(t)
 	ctx := testContext(t)
 	use, err := f.host.Acquire(ctx, f.plan, framehost.UseConfig{Owner: f.owner, Scope: f.scope})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var held []frame.Work
 	defer func() {
 		for _, work := range held {
@@ -202,9 +185,7 @@ func TestMetadataReadUsesTheOriginalBorrowWorkBudget(t *testing.T) {
 		if errors.Is(err, frame.ErrCapacity) {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		held = append(held, work)
 	}
 	if len(held) == 0 {

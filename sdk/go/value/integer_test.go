@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -37,9 +38,7 @@ func TestIntegerDecodingUsesExactNumericValue(t *testing.T) {
 	} {
 		t.Run(fmt.Sprintf("%s/%T", sample.raw, sample.want), func(t *testing.T) {
 			target := reflect.New(reflect.TypeOf(sample.want))
-			if err := value.DecodeValue(jsontext.Value(sample.raw), target.Interface(), "value"); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, value.DecodeValue(jsontext.Value(sample.raw), target.Interface(), "value"))
 			if !reflect.DeepEqual(target.Elem().Interface(), sample.want) {
 				t.Fatalf("got %v, want %v", target.Elem().Interface(), sample.want)
 			}
@@ -92,9 +91,7 @@ func TestIntegerDecodingPreservesCustomDecoderAuthority(t *testing.T) {
 		List   []signedAlias  `json:"list"`
 		Map    map[string]int `json:"map"`
 	}
-	if err := json.Unmarshal([]byte(`{"custom":1.0,"list":[2e0],"map":{"n":3.0}}`), &result, value.Numbers()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal([]byte(`{"custom":1.0,"list":[2e0],"map":{"n":3.0}}`), &result, value.Numbers()))
 	if result.Custom != 42 || result.List[0] != 2 || result.Map["n"] != 3 {
 		t.Fatalf("nested or custom decoding changed: %+v", result)
 	}

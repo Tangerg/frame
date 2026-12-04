@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/distribution"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -32,9 +33,7 @@ func TestModuleArtifactURLsPreserveLiteralFileNames(t *testing.T) {
 		Trust:    func(context.Context, distribution.Source, distribution.Release) error { return nil },
 		Retained: func(context.Context, value.Digest) (bool, error) { return false, nil },
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := store.Close(context.Background()); err != nil {
 			t.Error(err)
@@ -43,9 +42,7 @@ func TestModuleArtifactURLsPreserveLiteralFileNames(t *testing.T) {
 	source := t.TempDir()
 	manifest := distribution.Manifest{Package: "test.module-url", Version: "1"}
 	for _, name := range []string{"preview#hash.js", "preview%20literal.js", "preview%escape.js"} {
-		if err := os.WriteFile(filepath.Join(source, name), []byte(name), 0600); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, os.WriteFile(filepath.Join(source, name), []byte(name), 0600))
 		manifest.Artifacts = append(manifest.Artifacts, distribution.Artifact{Path: name})
 		manifest.Units = append(manifest.Units, distribution.Unit{ID: framehost.UnitID(name), Profile: framehost.BrowserJS, Module: &distribution.Module{Entry: name}})
 	}
@@ -54,17 +51,11 @@ func TestModuleArtifactURLsPreserveLiteralFileNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	archivePath := filepath.Join(directory, "plugin.zip")
-	if err := os.WriteFile(archivePath, archive.Bytes(), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(archivePath, archive.Bytes(), 0600))
 	lease, err := store.ImportArchive(t.Context(), archivePath, new(value.Hash(archive.Bytes())), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	release := lease.Snapshot()
-	if err := lease.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, lease.Close())
 	app := App{&applicationState{content: store, preview: release}}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _, err := app.artifact(r.Context(), strings.TrimPrefix(r.URL.Path, "/frame/artifacts/"))
@@ -80,13 +71,9 @@ func TestModuleArtifactURLsPreserveLiteralFileNames(t *testing.T) {
 			module, err := (moduleSource{store: store}).Module(t.Context(), framehost.UnitBinding{Source: framehost.UnitRef{
 				InstallationID: "preview", Release: release.Digest, UnitID: unit.ID,
 			}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			response, err := server.Client().Get(server.URL + module.Path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer response.Body.Close()
 			body, err := io.ReadAll(response.Body)
 			if err != nil || response.StatusCode != http.StatusOK || string(body) != unit.Module.Entry {

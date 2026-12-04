@@ -11,6 +11,7 @@ import (
 	"testing"
 	"testing/iotest"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -35,9 +36,7 @@ func controlLaunchFixture(t *testing.T, arg string) LaunchRequest {
 func TestControlRequestLimitIncludesLineFeed(t *testing.T) {
 	req := launchControlRequest{controlLaunchFixture(t, "")}
 	encoded, err := encodeRequest(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	req.Args[0] += strings.Repeat("x", maxControlBytes-len(encoded))
 	var wire bytes.Buffer
 	if err = writeRequest(&wire, req); err != nil {
@@ -63,14 +62,10 @@ func TestControlReaderRefusesAnImpossibleLineBeforeTheNextRead(t *testing.T) {
 
 func TestRunnerCannotServeAnUnrestrictedNetworkListener(t *testing.T) {
 	server, err := Open(Config{Directory: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer server.Close()
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer listener.Close()
 	if err = server.Serve(t.Context(), listener); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("unsupported listener: %v", err)

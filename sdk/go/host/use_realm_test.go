@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -45,14 +46,10 @@ func (d *countedRealmValueDriver) Prepare(ctx context.Context, setup framehost.S
 func TestPendingConsumerRetainsItsOriginalProviderInstances(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		contract, err := framehost.NewContract[string]("preparation.original-realm", "1")
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		driver := &countedRealmValueDriver{realmValueDriver: realmValueDriver{contract: contract, bound: true}}
 		host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}})
-		if err := host.Register(contract); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, host.Register(contract))
 		provider := installNative(t, host, "provider", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}})
 		entered, release := make(chan struct{}), make(chan struct{})
 		consumer := installNative(t, host, "consumer", framehost.Unit{
@@ -102,17 +99,13 @@ func TestBindingPreparationRetainsExactProviderInstances(t *testing.T) {
 			t.Run(name+"/"+entry, func(t *testing.T) {
 				ctx := testContext(t)
 				contract, err := framehost.NewContract[string]("binding.original-realm", "1")
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				driver := &countedRealmValueDriver{realmValueDriver: realmValueDriver{contract: contract, bound: true}}
 				var accepted framehost.BindingSnapshot
 				host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}, ReadAcceptedBinding: func(context.Context, string, framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
 					return accepted.Clone(), nil
 				}})
-				if err := host.Register(contract); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, host.Register(contract))
 				provider := installNative(t, host, "provider", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}})
 				forward := func(id string, dependency framehost.ExportRef) *framehost.Plugin {
 					return installNative(t, host, id, framehost.Unit{
@@ -131,18 +124,12 @@ func TestBindingPreparationRetainsExactProviderInstances(t *testing.T) {
 				consumer := forward("consumer", dependency)
 				root := source("consumer", consumer, "main", "value", contract.Ref())
 				prepared, err := host.ActivateIn(ctx, "realm-a", root)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				accepted, err = prepared.Snapshot()
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				owner, scope := ownerAndScope(t, host)
 				original, err := host.Acquire(ctx, prepared, framehost.UseConfig{Owner: owner, Scope: scope})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				defer original.Close(context.Background())
 				originals := make(map[string]bool)
 				for _, observation := range host.Observations() {
@@ -186,22 +173,14 @@ func TestBindingPreparationRetainsExactProviderInstances(t *testing.T) {
 				if err := host.Admission().RecoveryError(); err != nil {
 					t.Fatalf("binding refusal fenced unrelated work: %v", err)
 				}
-				if err := host.Retire(ctx, "consumer"); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, host.Retire(ctx, "consumer"))
 				if outcome, err := original.Close(ctx); !outcome.Released || err != nil {
 					t.Fatalf("original borrow did not retire: %+v, %v", outcome, err)
 				}
-				if err := host.WaitRetired(ctx, "consumer"); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, host.WaitRetired(ctx, "consumer"))
 				if transitive {
-					if err := host.Retire(ctx, "middle"); err != nil {
-						t.Fatal(err)
-					}
-					if err := host.WaitRetired(ctx, "middle"); err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, host.Retire(ctx, "middle"))
+					testcheck.NoError(t, host.WaitRetired(ctx, "middle"))
 				}
 				next, err := host.AcquireRecord(ctx, "realm-b", "original-record", config)
 				if err != nil {
@@ -235,21 +214,15 @@ func TestExactRootUsesItsDriverRealmWhenOtherRealmsAreReady(t *testing.T) {
 				if mode == framehost.PortableMode {
 					contract, err = framehost.BindContract[string](framehost.ContractRef{Name: "test.realm-value", Version: "1", Kind: framehost.ServiceKind, Mode: mode, Digest: value.Hash(descriptor)}, descriptor)
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				driver := realmValueDriver{contract: contract, bound: bound}
 				var accepted framehost.BindingSnapshot
 				host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}, ReadAcceptedBinding: func(context.Context, string, framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
 					return accepted.Clone(), nil
 				}})
-				if err := host.Register(contract); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, host.Register(contract))
 				plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("realm-value-test")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "value", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}}}})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				if _, err := host.Install(ctx, framehost.InstallationConfig{ID: "provider", Plugin: plugin, Enabled: true}); err != nil {
 					t.Fatal(err)
 				}
@@ -262,13 +235,9 @@ func TestExactRootUsesItsDriverRealmWhenOtherRealmsAreReady(t *testing.T) {
 				}
 				for _, realm := range []framehost.RealmID{"realm-a", "realm-b"} {
 					plan, err := host.PlanWith(ctx, realm, nil, root)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 					accepted, err = plan.Snapshot()
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 					for _, restore := range []bool{false, true} {
 						var use framehost.Use
 						config := framehost.UseConfig{Owner: owner, Scope: scope}
@@ -280,7 +249,7 @@ func TestExactRootUsesItsDriverRealmWhenOtherRealmsAreReady(t *testing.T) {
 						if err != nil {
 							t.Fatalf("acquire %s: %v", realm, err)
 						}
-						if err := framehost.BorrowExport(ctx, use, root, func(_ context.Context, actual string) error {
+						testcheck.NoError(t, framehost.BorrowExport(ctx, use, root, func(_ context.Context, actual string) error {
 							var expected string
 							if bound {
 								expected = string(realm)
@@ -289,9 +258,7 @@ func TestExactRootUsesItsDriverRealmWhenOtherRealmsAreReady(t *testing.T) {
 								t.Errorf("borrowed another execution's root: got %q, want %q", actual, expected)
 							}
 							return nil
-						}); err != nil {
-							t.Fatal(err)
-						}
+						}))
 						if outcome, err := use.Close(ctx); err != nil || !outcome.Released {
 							t.Fatalf("close: %+v, %v", outcome, err)
 						}
@@ -310,33 +277,21 @@ func TestAcquireChildInheritsTheOriginalExecution(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			contract, err := framehost.NewContract[string]("example.inherited-realm", "1")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			driver := realmValueDriver{contract: contract, bound: bound}
 			host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}, Authority: protectionAuthority(realmUseProtection{})})
-			if err := host.Register(contract); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, host.Register(contract))
 			plugin := installNative(t, host, "provider", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}})
 			root := framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
 			owner, scope := ownerAndScope(t, host)
 			parent, err := host.AcquireUnit(t.Context(), "original-realm", root, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			plan, err := host.PlanUnit(t.Context(), parent.Realm(), root, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			child, err := host.AcquireChild(t.Context(), parent, plan)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			grandchild, err := host.AcquireChild(t.Context(), child, plan)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if child.Realm() != parent.Realm() || grandchild.Realm() != parent.Realm() {
 				t.Fatal("a descendant changed its original realm")
 			}
@@ -344,9 +299,7 @@ func TestAcquireChildInheritsTheOriginalExecution(t *testing.T) {
 				t.Fatalf("descendant prepared another unit or execution: %+v", binding)
 			}
 			other, err := host.PlanUnit(t.Context(), "other-realm", root, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if use, err := host.AcquireChild(t.Context(), parent, other); use.Valid() || !errors.Is(err, frame.ErrContractMismatch) {
 				t.Fatalf("child acquired a plan for another realm: %v, %v", use, err)
 			}

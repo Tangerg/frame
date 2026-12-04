@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
@@ -55,9 +56,7 @@ func TestReceiptPreservesCategoriesHiddenByHTTPProjection(t *testing.T) {
 		t.Fatalf("HTTP projection discarded the full receipt: %v", codes)
 	}
 	restored, err := restoreControlFailure(codes)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, cause := range causes {
 		if !errors.Is(restored, cause) {
 			t.Fatalf("receipt lost %v", cause)
@@ -90,9 +89,7 @@ func TestReceiptFailureAdmissionRejectsAliasesAndDuplicateCategories(t *testing.
 	}
 	codes := []string{contractMismatchFailure, staleBindingFailure}
 	restored, err := restoreControlFailure(codes)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	codes[0] = "changed"
 	projected := captureReceiptFailures(restored)
 	projected[0] = "changed"

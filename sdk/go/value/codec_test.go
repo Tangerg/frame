@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -70,17 +71,11 @@ func TestOpaqueDecodersPreserveNull(t *testing.T) {
 
 func TestModeledNumberPreservesValuesBeyondMachineFloats(t *testing.T) {
 	schemaJSON, err := value.SchemaFor[value.Number]()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	schema, err := value.AdmitSchema(schemaJSON)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	const raw = "1.000000000000000000001e400"
-	if err := schema.Validate([]byte(raw)); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, schema.Validate([]byte(raw)))
 	var number value.Number
 	if err := value.DecodeValue(jsontext.Value(raw), &number, "number"); err != nil || number.String() != raw {
 		t.Fatalf("owned numeric codec lost its model: %s, %v", number.String(), err)

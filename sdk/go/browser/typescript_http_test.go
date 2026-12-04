@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -55,9 +56,7 @@ func TestGeneratedHTTPConsumerPreservesOperationAndWireContracts(t *testing.T) {
 		{Name: "__proto__", Method: http.MethodGet, Path: "/api/prototype-name", SuccessStatus: http.StatusOK, Output: reflect.TypeFor[httpProjectionSummary]()},
 	}
 	var out strings.Builder
-	if err := WriteTypeScriptHTTP(&out, operations, reflect.TypeFor[httpInputs](), reflect.TypeFor[wireObject]()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, WriteTypeScriptHTTP(&out, operations, reflect.TypeFor[httpInputs](), reflect.TypeFor[wireObject]()))
 	checkTypeScriptConsumer(t, out.String(), `
 import { decodeWireValue, httpRequest, type HTTPOutputs, type httpProjectionValue } from "./types.generated.js";
 import { ExactNumber } from "@frame/sdk/json";
@@ -154,14 +153,10 @@ await import("./consumer.mjs");
 		{name: "consumer.mjs", source: consumer},
 		{name: "loader.mjs", source: loader},
 	} {
-		if err := os.WriteFile(filepath.Join(directory, file.name), []byte(file.source), 0600); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, file.name), []byte(file.source), 0600))
 	}
 	module, err := filepath.Abs("../../typescript/src/json.ts")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	command := exec.CommandContext(t.Context(), "node", filepath.Join(directory, "loader.mjs"), module)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("generated HTTP boundary changed its source contract: %s\n%v", output, err)

@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"weak"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -58,22 +59,16 @@ func TestUseReleasePanicPreservesUnsettledProtection(t *testing.T) {
 func acquireProtectedUse(t *testing.T, protection framehost.ExecutionProtection) (framehost.Host, frame.Lifetime, framehost.Use) {
 	t.Helper()
 	host, err := framehost.New(context.Background(), framehost.Config{Authority: protectionAuthority(protection)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner := frame.NewLifetime(context.Background())
 	grant, err := host.Admission().OpenScope(testContext(t), "consumer")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	plugin := installNative(t, host, "provider", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
 		Setup:       func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil },
 	})
 	use, err := host.AcquireUnit(testContext(t), "realm", framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: grant, ExecutionID: "original-execution"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return host, owner, use
 }
 

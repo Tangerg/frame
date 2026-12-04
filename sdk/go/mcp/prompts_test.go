@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/managed"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -28,9 +29,7 @@ func promptCapability(t *testing.T) *frame.Capability {
 		Input:  []byte(`{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}`),
 		Output: []byte(`{"type":"object","properties":{"messages":{"type":"array","minItems":1}},"required":["messages"]}`),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return capability
 }
 
@@ -62,13 +61,9 @@ func TestPromptPeer(t *testing.T) {
 func TestApprovedPromptOnManagedStdio(t *testing.T) {
 	checkExecution(t, Prompts(), promptCapability(t), func(t *testing.T, dir string) managed.Program {
 		executable, err := os.Executable()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		program, err := os.ReadFile(executable)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		return managed.Program{Command: executable, ExecutableDigest: value.Hash(program), Directory: dir,
 			Args: []string{"-test.run=^TestPromptPeer$"}, Env: append(os.Environ(), promptFixture+"=1")}
 	}, nil, func(ctx context.Context, svc frame.Service, _ string) { verifyPrompt(t, ctx, svc) })
@@ -78,9 +73,7 @@ func verifyPrompt(t *testing.T, ctx context.Context, service frame.Service) {
 	t.Helper()
 	call := func(member, raw string) (value.JSON, error) {
 		data, err := value.ParseJSON([]byte(raw))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		return service.Invoke(ctx, queryInvocation(t, member, data))
 	}
 	if reply, err := call(promptMember, `{"name":"Frame"}`); err != nil || !strings.Contains(reply.String(), `"text":"Hello, Frame"`) {

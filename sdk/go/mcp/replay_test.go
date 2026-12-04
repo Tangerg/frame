@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 	sdk "github.com/Tangerg/go-sdk/mcp"
@@ -23,9 +24,7 @@ func TestInputRequiredCannotReplayAnInvocation(t *testing.T) {
 				Name: "invoke", Kind: kind,
 				Input: []byte(`{"type":"object","additionalProperties":false}`), Output: []byte(`{"type":"boolean"}`),
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			var calls atomic.Int32
 			server := sdk.NewServer(&sdk.Implementation{Name: "input-required-test", Version: "1"}, nil)
 			server.AddTool(&sdk.Tool{Name: method.Name(), InputSchema: json.RawMessage(method.Descriptor().Input)}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
@@ -36,15 +35,11 @@ func TestInputRequiredCannotReplayAnInvocation(t *testing.T) {
 			})
 			clientPipe, serverPipe := net.Pipe()
 			serverSession, err := server.Connect(ctx, &sdk.IOTransport{Reader: serverPipe, Writer: serverPipe}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			t.Cleanup(func() { _ = serverSession.Close() })
 			service := connectedToolService(t, connectToolClient(t, ctx, clientPipe), StructuredResult, method)
 			input, err := value.ParseJSON([]byte(`{}`))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			invocation := queryInvocation(t, method.Name(), input)
 			if kind == frame.Command {
 				invocation = commandInvocation(t, "original-command", method.Name(), input)

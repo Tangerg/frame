@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -24,9 +25,7 @@ func TestAttemptProtectionRequiresOneRealizableInstallationGraph(t *testing.T) {
 	provider := consumer
 	provider.UnitID = "dependency"
 	service, err := framehost.NewContract[string]("text", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	attempt.Units[0].Imports = []framehost.ImportBinding{{Slot: "text", Contract: service.Ref(), Providers: []framehost.ExportRef{provider.Export("text", service.Ref())}}}
 	attempt.Units = append(attempt.Units, framehost.UnitBinding{Source: provider, Configuration: value.Hash(nil)})
 	attempt.Source = provider
@@ -69,9 +68,7 @@ func protectedAttempt(t *testing.T, store Store) framehost.Attempt {
 func protectedUse(t *testing.T, store Store, attempt framehost.Attempt) framehost.UseApproval {
 	t.Helper()
 	approval := framehost.UseApproval{ID: "use", ExecutionID: attempt.ID, Realm: framehost.RealmID(attempt.Realm), Scope: "scope", ScopeGeneration: 1, Epoch: store.Epoch(), Binding: attempt.Binding()}
-	if err := store.admission.Admit(t.Context(), func(ctx context.Context) error { _, err := store.ApproveUse(ctx, approval); return err }); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, store.admission.Admit(t.Context(), func(ctx context.Context) error { _, err := store.ApproveUse(ctx, approval); return err }))
 	return approval
 }
 
@@ -116,9 +113,7 @@ func TestProtectionSettlementValidatesOriginalRequest(t *testing.T) {
 				t.Error("storage integrity failure did not require recovery")
 			}
 			var protected bool
-			if err := store.db.QueryRowContext(t.Context(), protectedQuery, id).Scan(&protected); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, store.db.QueryRowContext(t.Context(), protectedQuery, id).Scan(&protected))
 			if !protected {
 				t.Error("refused settlement released the original protection")
 			}
@@ -178,9 +173,7 @@ func TestStoredAttemptProofMustProveItsOriginalExit(t *testing.T) {
 				proof.Evidence = nil
 			}
 			encoded, err := json.Marshal(proof)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if _, err := store.db.ExecContext(t.Context(), `UPDATE frame_attempts SET proof=? WHERE id=?`, encoded, attempt.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -207,9 +200,7 @@ func TestStoredRealmUseProofMustMatchItsOriginalExecution(t *testing.T) {
 				proof.Evidence = nil
 			}
 			encoded, err := json.Marshal(UseProof{Realm: &proof})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if _, err := store.db.ExecContext(t.Context(), `UPDATE frame_use_approvals SET proof=? WHERE id=?`, encoded, approval.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -231,9 +222,7 @@ func TestStoredAttemptRequiresCompleteScope(t *testing.T) {
 	attempt := protectedAttempt(t, store)
 	attempt.ScopeGeneration = 0
 	encoded, err := json.Marshal(attempt)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := store.db.ExecContext(t.Context(), `UPDATE frame_attempts SET request=?,request_digest=? WHERE id=?`, encoded, value.Hash(encoded), attempt.ID); err != nil {
 		t.Fatal(err)
 	}

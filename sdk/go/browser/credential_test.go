@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -31,9 +32,7 @@ func TestResumedRealmPreservesItsExactBoundedIdentity(t *testing.T) {
 				t.Fatal(err)
 			}
 			credentials, err := e.bridge.ResumeRealm(e.ctx, test.realm, resumeToken)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			projection, err := e.bridge.Poll(e.ctx, credentials.Token, browser.PollRequest{})
 			if err != nil || projection.Realm != test.realm {
 				t.Fatalf("resumed credential lost its Realm: %+v, %v", projection.Realm, err)
@@ -54,9 +53,7 @@ func TestRealmComponentsCannotAliasAnotherRealmsExecutionProof(t *testing.T) {
 		t.Fatal(err)
 	}
 	credentials, err := e.bridge.ResumeRealm(e.ctx, foreign, resumeToken)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	source := framehost.UnitRef{InstallationID: "provider", Release: value.Hash([]byte("provider")), UnitID: "view"}
 	attempt := framehost.Attempt{
 		ID: "original-execution", Epoch: e.store.Epoch(), Source: source,
@@ -81,9 +78,7 @@ func TestRealmComponentsCannotAliasAnotherRealmsExecutionProof(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner, err := e.bridge.ResumeRealm(e.ctx, original, resumeToken)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	proof.Realm, proof.CloseID = original, "original-close"
 	if ack, err := e.bridge.Prove(e.ctx, owner.Token, proof); err != nil || !ack.Recorded {
 		t.Fatalf("original Realm cannot settle its execution: %+v, %v", ack, err)
@@ -94,9 +89,7 @@ func TestResumeRealmPreservesCredentialReadFailures(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), false)
 	t.Cleanup(func() { _ = e.store.Close() })
 	credentials, err := e.bridge.OpenRealm(e.ctx, "realm", "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, realm := range []browser.Realm{credentials.Realm, {ID: "missing", Epoch: "missing"}} {
 		if _, err := e.bridge.ResumeRealm(e.ctx, realm, "wrong-token"); !errors.Is(err, framehost.ErrFenced) {
 			t.Fatalf("invalid credential classification: %v", err)
@@ -107,9 +100,7 @@ func TestResumeRealmPreservesCredentialReadFailures(t *testing.T) {
 	if _, err := e.bridge.ResumeRealm(canceled, credentials.Realm, credentials.ResumeToken); !errors.Is(err, context.Canceled) || errors.Is(err, framehost.ErrFenced) {
 		t.Fatalf("cancellation cause was lost: %v", err)
 	}
-	if err := e.store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.store.Close())
 	if _, err := e.bridge.ResumeRealm(e.ctx, credentials.Realm, credentials.ResumeToken); err == nil || errors.Is(err, framehost.ErrFenced) {
 		t.Fatalf("storage failure was reported as a credential refusal: %v", err)
 	}

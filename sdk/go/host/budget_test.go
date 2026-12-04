@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -13,9 +14,7 @@ import (
 func TestLifetimeWorkCapacityDoesNotCancelAcceptedWork(t *testing.T) {
 	ctx := testContext(t)
 	lifetime, err := frame.NewLifetimeWithLimits(context.Background(), frame.LifetimeLimits{MaxWork: 2, MaxResources: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if _, err := lifetime.Close(testContext(t)); err != nil {
 			t.Error(err)
@@ -61,17 +60,13 @@ func TestLifetimeWorkCapacityDoesNotCancelAcceptedWork(t *testing.T) {
 func TestLifetimeResourceCapacityWaitsForOriginalProof(t *testing.T) {
 	ctx := testContext(t)
 	lifetime, err := frame.NewLifetimeWithLimits(context.Background(), frame.LifetimeLimits{MaxWork: 1, MaxResources: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var originalCloses, rejectedCloses atomic.Int64
 	original, err := lifetime.Own(frame.Resource{Name: "original", Close: func(context.Context) (frame.ReleaseState, error) {
 		originalCloses.Add(1)
 		return frame.ResourceUnconfirmed, nil
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	rejected := frame.Resource{Name: "new", Close: func(context.Context) (frame.ReleaseState, error) {
 		rejectedCloses.Add(1)
 		return frame.ResourceReleased, nil
@@ -80,18 +75,14 @@ func TestLifetimeResourceCapacityWaitsForOriginalProof(t *testing.T) {
 		t.Fatalf("resource capacity was not enforced: %v", err)
 	}
 	work, err := lifetime.Enter(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := work.Own(rejected); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("work ownership bypassed the resource budget: %v", err)
 	}
 	if originalCloses.Load() != 0 || rejectedCloses.Load() != 0 {
 		t.Fatal("capacity admission evicted or closed a resource")
 	}
-	if err := original.ConfirmReleased(nil); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, original.ConfirmReleased(nil))
 	pending, err := lifetime.Own(frame.Resource{Name: "pending", Close: func(context.Context) (frame.ReleaseState, error) {
 		originalCloses.Add(1)
 		return frame.ResourceUnconfirmed, nil
@@ -108,9 +99,7 @@ func TestLifetimeResourceCapacityWaitsForOriginalProof(t *testing.T) {
 	if !errors.Is(err, frame.ErrUnconfirmedRelease) || first.Released || len(first.Pending) != 1 || first.Pending[0] != "pending" || originalCloses.Load() != 1 {
 		t.Fatalf("original unknown resource was lost: %+v, %v; closes=%d", first, err, originalCloses.Load())
 	}
-	if err := pending.ConfirmReleased(nil); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, pending.ConfirmReleased(nil))
 	final, err := closing.WaitReleased(ctx)
 	if err != nil || !final.Released || final.ID != first.ID || originalCloses.Load() != 1 {
 		t.Fatalf("proof did not finish the original retirement: %+v, %v", final, err)
@@ -121,9 +110,7 @@ func TestHostUseCapacityIncludesUnconfirmedRetirement(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{Limits: framehost.Limits{MaxUses: 1}})
 	point, _ := framehost.NewPoint[string, string]("example.capacity", "1")
-	if err := host.Register(point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(point))
 	plugin := installNative(t, host, "provider", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: point.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
@@ -134,46 +121,32 @@ func TestHostUseCapacityIncludesUnconfirmedRetirement(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot, err := host.Snapshot(ctx, point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	selection, err := framehost.Select(snapshot, point, "original@1", candidates[0])
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	plan, err := framehost.Capture(snapshot, selection.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner, scope := ownerAndScope(t, host)
 	config := framehost.UseConfig{Owner: owner, Scope: scope}
 	use, err := host.Acquire(ctx, plan, config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := host.Acquire(ctx, plan, config); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("new Use exceeded the Host budget: %v", err)
 	}
-	if err := framehost.Borrow(ctx, use, selection, func(_ context.Context, values []string) error {
+	testcheck.NoError(t, framehost.Borrow(ctx, use, selection, func(_ context.Context, values []string) error {
 		if len(values) != 1 || values[0] != "original" {
 			t.Fatal("capacity refusal changed the original Use")
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	var closes atomic.Int64
 	resource, err := use.Lifetime().Own(frame.Resource{Name: "browser object", Close: func(context.Context) (frame.ReleaseState, error) {
 		closes.Add(1)
 		return frame.ResourceUnconfirmed, nil
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	outcome, err := use.Close(ctx)
 	if !errors.Is(err, frame.ErrUnconfirmedRelease) || outcome.Released || closes.Load() != 1 {
 		t.Fatalf("uncertain Use retirement became final: %+v, %v", outcome, err)
@@ -181,9 +154,7 @@ func TestHostUseCapacityIncludesUnconfirmedRetirement(t *testing.T) {
 	if _, err := host.Acquire(ctx, plan, config); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("unknown Use released its capacity: %v", err)
 	}
-	if err := resource.ConfirmReleased(nil); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, resource.ConfirmReleased(nil))
 	if _, err := use.Lifetime().BeginClose(frame.ErrClosed).WaitReleased(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -203,13 +174,9 @@ func TestWatchCapacityRefusesNewStreamsWithoutEvictingOriginal(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{Limits: framehost.Limits{MaxWatches: 1, WatchBuffer: 1}})
 	point, _ := framehost.NewPoint[string, string]("example.watched", "1")
-	if err := host.Register(point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(point))
 	_, original, err := host.Watch(ctx, point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer original.Close()
 	if snapshot, watch, err := host.Watch(ctx, point.Ref()); !errors.Is(err, frame.ErrCapacity) || snapshot != (framehost.Snapshot{}) || watch.Valid() {
 		t.Fatalf("watch capacity admitted a partial stream: %v, %v, %v", snapshot, watch, err)
@@ -255,24 +222,16 @@ func TestNegativeCoreBudgetsAreRejected(t *testing.T) {
 func TestHostResourceCapacityRefusalClosesItsOriginalUnpublishedUse(t *testing.T) {
 	ctx := testContext(t)
 	hostLifetime, err := frame.NewLifetimeWithLimits(context.Background(), frame.LifetimeLimits{MaxResources: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	host := testHost(t, framehost.Config{Lifetime: hostLifetime})
 	contract, _ := framehost.NewContract[string]("example.host-resource-budget", "1")
-	if err := host.Register(contract); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(contract))
 	root := optionalExport(t, host, contract, "provider")
 	binding, err := host.Activate(ctx, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner := frame.NewLifetime(context.Background())
 	scope, err := host.Admission().OpenScope(ctx, "capacity-owner")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := host.Acquire(ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope}); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("Host resource budget did not reject the new Use: %v", err)
 	}

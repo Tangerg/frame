@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -60,12 +61,8 @@ func TestReadyRevalidatesAfterMetadataPreparation(t *testing.T) {
 		t.Run(boundary.name, func(t *testing.T) {
 			e := openBridge(t, filepath.Join(t.TempDir(), "metadata.db"), true)
 			point, err := framehost.NewPoint[boundaryMetadata, browser.Object]("test.metadata-admission", "1")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := e.host.Register(point); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, e.host.Register(point))
 			e.plugin, err = framehost.Define(framehost.Definition{
 				Revision: value.Hash([]byte("metadata-admission")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{
 					ID: "view", Profile: framehost.BrowserJS, Exports: []framehost.ExportDeclaration{
@@ -73,9 +70,7 @@ func TestReadyRevalidatesAfterMetadataPreparation(t *testing.T) {
 					},
 				}}},
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			plan, activated := e.beginActivation("publisher")
 			report := e.readyReport(plan)
 			for index, contribution := range report.Objects {
@@ -96,15 +91,11 @@ func TestReadyRevalidatesAfterMetadataPreparation(t *testing.T) {
 			if !errors.Is(err, cause) || result.Decision == browser.Accepted {
 				t.Fatalf("metadata preparation advanced Ready after %s: result=%+v, error=%v", boundary.name, result, err)
 			}
-			if err := e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }))
 			if result, err := e.bridge.Ready(e.ctx, e.credentials.Token, report); err != nil || result.Decision != browser.Accepted {
 				t.Fatalf("original report did not resume: result=%+v, error=%v", result, err)
 			}
-			if err := <-activated; err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, <-activated)
 		})
 	}
 }
@@ -114,20 +105,12 @@ func TestPortablePublicationsPreserveOriginalWireMetadata(t *testing.T) {
 	capability, err := frame.NewCapability("test.metadata-value", frame.MethodDescriptor{
 		Name: "read", Kind: frame.Query, Input: []byte(`{"type":"string"}`), Output: []byte(`{"type":"string"}`),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	service, err := framehost.NewPortableContract[browser.Object]("1", capability)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	point, err := framehost.NewPortablePoint[foldedMetadata]("test.precise-metadata", "1", []byte(`{"type":"string"}`), service)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := e.host.Register(service, point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, e.host.Register(service, point))
 	e.plugin, err = framehost.Define(framehost.Definition{
 		Revision: value.Hash([]byte("precise-metadata")),
 		Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{
@@ -138,9 +121,7 @@ func TestPortablePublicationsPreserveOriginalWireMetadata(t *testing.T) {
 			},
 		}}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	plan, activated := e.beginActivation("publisher")
 	report := e.readyReport(plan)
 	const originalMetadata = `"Original"`
@@ -152,9 +133,7 @@ func TestPortablePublicationsPreserveOriginalWireMetadata(t *testing.T) {
 	if result, err := e.bridge.Ready(e.ctx, e.credentials.Token, report); err != nil || result.Decision != browser.Accepted {
 		t.Fatalf("Ready: %+v, %v", result, err)
 	}
-	if err := <-activated; err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, <-activated)
 	request := browser.PublicationRequest{
 		OperationID: "precise-dynamic", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution,
 		Object: browser.ObjectRef{ObjectID: "precise-object", Export: browser.LocalExport{
@@ -166,9 +145,7 @@ func TestPortablePublicationsPreserveOriginalWireMetadata(t *testing.T) {
 		t.Fatalf("Publish: %+v, %v", result, err)
 	}
 	snapshot, err := e.host.Snapshot(e.ctx, point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	candidates, err := snapshot.Candidates(point.Ref())
 	if err != nil || len(candidates) != 2 {
 		t.Fatalf("published metadata: candidates=%d, error=%v", len(candidates), err)

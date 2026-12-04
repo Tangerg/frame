@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/examples/document"
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/retirement"
@@ -43,13 +44,9 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 			},
 		}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	consumer, err := app.Host().Install(ctx, framehost.InstallationConfig{ID: "dependent", Plugin: plugin, Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := app.Host().ActivateUnit(ctx, "", consumer.Unit("consumer")); err != nil {
 		t.Fatal(err)
 	}
@@ -83,15 +80,11 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 		t.Fatal("converter installation is missing")
 	}
 	grant, err := app.Host().Admission().OpenScope(ctx, "external-use")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	use, err := app.Host().AcquireUnit(ctx, "external-realm", installation.Unit("converter"), framehost.UseConfig{
 		Owner: frame.NewLifetime(ctx), Scope: grant, ExecutionID: "original-execution",
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	proof, err := use.Close(ctx)
 	if err != nil || !proof.Released {
 		t.Fatalf("original durable Use did not settle: %+v %v", proof, err)
@@ -142,15 +135,11 @@ func TestConverterUpdateShowsReleasedUseWithFailedSettlement(t *testing.T) {
 		t.Fatal("converter installation is missing")
 	}
 	grant, err := app.Host().Admission().OpenScope(ctx, "protected-use")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	use, err := app.Host().AcquireUnit(ctx, "original-realm", installation.Unit("converter"), framehost.UseConfig{
 		Owner: frame.NewLifetime(ctx), Scope: grant, ExecutionID: "original-execution",
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	const id = "blocked-by-protected-use"
 	blocked := beginUpdate(t, ctx, app, id, "2", document.ConverterBlocked)
 	if len(blocked.Diagnostics.Uses) != 1 || blocked.Diagnostics.Uses[0].ID != use.ID() ||
@@ -158,9 +147,7 @@ func TestConverterUpdateShowsReleasedUseWithFailedSettlement(t *testing.T) {
 		t.Fatalf("original active Use was not observed: %+v", blocked.Diagnostics)
 	}
 	db, err := sql.Open("sqlite", config.Database)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	const settlementError = "settlement write unavailable"
 	if _, err := db.ExecContext(ctx, `CREATE TRIGGER fail_use_settlement BEFORE UPDATE ON frame_use_approvals BEGIN SELECT RAISE(ABORT,'`+settlementError+`'); END`); err != nil {
@@ -209,12 +196,8 @@ func TestConverterContinuationKeepsItsOriginalExpectedRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	blocked := beginUpdate(t, ctx, app, "stale-update", "2", document.ConverterBlocked)
-	if err := app.Cancel(ctx, "retained"); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.Host().Disable(ctx, "converter"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, app.Cancel(ctx, "retained"))
+	testcheck.NoError(t, app.Host().Disable(ctx, "converter"))
 	if _, err := app.ContinueConverterUpdate(ctx, blocked.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -241,9 +224,7 @@ func waitConverterUpdate(t *testing.T, ctx context.Context, app document.App, id
 	defer ticker.Stop()
 	for {
 		update, err := app.ConverterUpdate(ctx, id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if update.Phase == phase {
 			return update
 		}

@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -19,18 +20,12 @@ func TestRetentionReadKeepsItsOwnersWhileAnotherOwnerRegisters(t *testing.T) {
 	original := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, framehost.InstallationID) ([]value.Digest, error) {
 		return releases, registerFirst()
 	}}
-	if err := admission.RegisterUseOwner(original); err != nil {
-		t.Fatal(err)
-	}
-	if err := admission.RegisterUseOwner(ownerHolding("z-last", releases...)); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, admission.RegisterUseOwner(original))
+	testcheck.NoError(t, admission.RegisterUseOwner(ownerHolding("z-last", releases...)))
 
 	for _, want := range [][]string{{original.ID, "z-last"}, {"a-first", original.ID, "z-last"}} {
 		rows, err := admission.Retained(t.Context(), "installation")
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		var got []string
 		for _, row := range rows {
 			got = append(got, row.OwnerID)
@@ -50,9 +45,7 @@ func TestUseOwnerRegistrationCapturesIdentityAndReader(t *testing.T) {
 	testHost(t, framehost.Config{Authority: admission, UseOwners: owners})
 	clear(owners)
 	got, err := admission.Retained(t.Context(), "installation")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	want := []framehost.RetainedDependency{
 		{OwnerID: "owner-a", Dependency: framehost.ReleaseRef{InstallationID: "installation", Release: value.Hash([]byte("a"))}},
 		{OwnerID: "owner-z", Dependency: framehost.ReleaseRef{InstallationID: "installation", Release: value.Hash([]byte("z"))}},

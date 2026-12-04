@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/distribution"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -48,13 +49,9 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 		Package: "remote.workers", Version: "1",
 		Units: []distribution.Unit{{ID: unitID, Profile: remote.Profile, Exports: []distribution.Export{{ExportDeclaration: framehost.ExportDeclaration{Name: output, Contract: contracts.ref.Ref()}}}}},
 	}, &archive)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	archivePath := filepath.Join(t.TempDir(), "workers.zip")
-	if err := os.WriteFile(archivePath, archive.Bytes(), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(archivePath, archive.Bytes(), 0600))
 	first := serve(framehost.UnitRef{ReleaseRef: framehost.ReleaseRef{InstallationID: "east", Release: release.Digest}, UnitID: unitID}, "east")
 	second := serve(framehost.UnitRef{ReleaseRef: framehost.ReleaseRef{InstallationID: "west", Release: release.Digest}, UnitID: unitID}, "west")
 	replacement := serve(second.target.Unit, "west after rotation")
@@ -63,18 +60,14 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 	driver, err := remote.New(remote.Config{
 		Targets: []remote.Target{first.target, mismatched}, MaxFrameBytes: 1 << 20, PrepareTimeout: prepareTimeout,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	gate := framehost.NewAdmission()
 	authority, err := distribution.Open(distribution.Config{
 		Directory: t.TempDir(), Admission: gate,
 		Trust:    func(context.Context, distribution.Source, distribution.Release) error { return nil },
 		Retained: func(context.Context, value.Digest) (bool, error) { return false, nil },
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		ctx := waitContext(t)
 		if err := authority.Remove(ctx, release.Digest); err != nil {
@@ -85,22 +78,16 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 		}
 	})
 	lease, err := authority.ImportArchive(ctx, archivePath, new(value.Hash(archive.Bytes())), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer lease.Close()
 	host, err := framehost.New(ctx, framehost.Config{Authority: gate, Drivers: []framehost.Driver{driver}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if _, err := host.Close(waitContext(t)); err != nil {
 			t.Error(err)
 		}
 	})
-	if err := host.Register(contracts.ref); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(contracts.ref))
 	if _, err := lease.Install(ctx, host, distribution.Installation{ID: "absent", Enabled: true}); !errors.Is(err, framehost.ErrUnavailable) {
 		t.Fatalf("unconfigured exact target was installed: %v", err)
 	}
@@ -119,9 +106,7 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 		}
 	}
 	scope, err := gate.OpenScope(ctx, "approved-targets")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner := frame.NewLifetime(context.Background())
 	t.Cleanup(func() {
 		if _, err := owner.Close(waitContext(t)); err != nil {
@@ -144,30 +129,18 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 			}
 			return err
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 	}
 	if _, err := acquire(second.target); err == nil || errors.Is(err, remote.ErrEndpointUnavailable) {
 		t.Fatalf("first target's credentials admitted the second target: %v", err)
 	}
-	if err := host.WaitRetired(ctx, second.target.Unit.InstallationID); err != nil {
-		t.Fatal(err)
-	}
-	if err := driver.SetTargets([]remote.Target{first.target, second.target}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.WaitRetired(ctx, second.target.Unit.InstallationID))
+	testcheck.NoError(t, driver.SetTargets([]remote.Target{first.target, second.target}))
 	east, err := acquire(first.target)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	west, err := acquire(second.target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := driver.SetTargets([]remote.Target{first.target, replacement.target}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, driver.SetTargets([]remote.Target{first.target, replacement.target}))
 	if err := driver.SetTargets([]remote.Target{first.target, first.target}); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("duplicate targets advanced configuration: %v", err)
 	}
@@ -176,16 +149,10 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 	if _, err := west.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := host.Retire(ctx, second.target.Unit.InstallationID); err != nil {
-		t.Fatal(err)
-	}
-	if err := host.WaitRetired(ctx, second.target.Unit.InstallationID); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Retire(ctx, second.target.Unit.InstallationID))
+	testcheck.NoError(t, host.WaitRetired(ctx, second.target.Unit.InstallationID))
 	fresh, err := acquire(second.target)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	query(second.target, fresh, "west after rotation")
 	query(first.target, east, "east")
 	if first.network.count.Load() != 1 || replacement.network.count.Load() != 1 {
@@ -196,13 +163,9 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 func TestOnlyTCPConnectionFailureIsClassifiedAsEndpointUnavailable(t *testing.T) {
 	certs, contracts := makeCertificates(t), makeContracts(t)
 	conn, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	address := conn.Addr().String()
-	if err := conn.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, conn.Close())
 	unavailable := newApplication(t, contracts, address, certs.clientTLS(), prepareTimeout, frame.Handler(echo))
 	if _, err := unavailable.prepare(waitContext(t)); !errors.Is(err, remote.ErrEndpointUnavailable) {
 		t.Fatalf("TCP refusal lost its availability category: %v", err)

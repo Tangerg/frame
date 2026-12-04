@@ -11,15 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
 func listenerDirectory(t *testing.T) string {
 	t.Helper()
 	directory, err := os.MkdirTemp("", "frame-listener-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(directory) })
 	return directory
 }
@@ -27,9 +26,7 @@ func listenerDirectory(t *testing.T) string {
 func openListenerServer(t *testing.T, directory string) *Server {
 	t.Helper()
 	server, err := Open(Config{Directory: directory})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := server.Close(); err != nil {
 			t.Error(err)
@@ -51,12 +48,8 @@ func TestClosedServerAndListenerCannotReplaceSuccessorSocket(t *testing.T) {
 	first := openListenerServer(t, directory)
 	path := filepath.Join(directory, "socket")
 	old, err := first.Listen(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := first.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, first.Close())
 	if _, err := old.Accept(); !errors.Is(err, net.ErrClosed) {
 		t.Fatalf("closed authority left its listener open: %v", err)
 	}
@@ -65,9 +58,7 @@ func TestClosedServerAndListenerCannotReplaceSuccessorSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	original, err := os.Lstat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if stale, err := first.Listen(path); !errors.Is(err, frame.ErrClosed) {
 		if stale != nil {
 			_ = stale.Close()
@@ -75,9 +66,7 @@ func TestClosedServerAndListenerCannotReplaceSuccessorSocket(t *testing.T) {
 		t.Fatalf("closed authority published an endpoint: %v", err)
 	}
 	assertSocketIdentity(t, path, original)
-	if err := old.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, old.Close())
 	assertSocketIdentity(t, path, original)
 }
 
@@ -86,13 +75,9 @@ func TestListenerPublicationHasOneActiveOwner(t *testing.T) {
 	server := openListenerServer(t, directory)
 	path := filepath.Join(directory, "socket")
 	first, err := server.Listen(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	original, err := os.Lstat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if duplicate, err := server.Listen(path); !errors.Is(err, ErrConflict) {
 		if duplicate != nil {
 			_ = duplicate.Close()
@@ -100,19 +85,13 @@ func TestListenerPublicationHasOneActiveOwner(t *testing.T) {
 		t.Fatalf("duplicate publication: %v", err)
 	}
 	assertSocketIdentity(t, path, original)
-	if err := first.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, first.Close())
 	if _, err := server.Listen(path); err != nil {
 		t.Fatalf("released publication retained its slot: %v", err)
 	}
 	replacement, err := os.Lstat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := first.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, first.Close())
 	assertSocketIdentity(t, path, replacement)
 }
 
@@ -121,22 +100,12 @@ func TestListenerCloseDoesNotUnlinkAReplacedPath(t *testing.T) {
 	server := openListenerServer(t, directory)
 	path := filepath.Join(directory, "socket")
 	listener, err := server.Listen(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte("another owner's file"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, os.Remove(path))
+	testcheck.NoError(t, os.WriteFile(path, []byte("another owner's file"), 0600))
 	original, err := os.Lstat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, listener.Close())
 	assertSocketIdentity(t, path, original)
 }
 
@@ -163,13 +132,9 @@ func TestListenAndCloseSerializeDirectoryAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	original, err := os.Lstat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if listener != nil {
-		if err := listener.Close(); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, listener.Close())
 	}
 	assertSocketIdentity(t, path, original)
 }
@@ -177,19 +142,13 @@ func TestListenAndCloseSerializeDirectoryAuthority(t *testing.T) {
 func TestServerCloseJoinsItsAcceptedConnections(t *testing.T) {
 	server, client, ctx := serveFixture(t)
 	connection, err := client.dial(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = connection.Close() })
 	if _, err := client.Identity(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := server.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := connection.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, server.Close())
+	testcheck.NoError(t, connection.SetReadDeadline(time.Now().Add(time.Second)))
 	if _, err := connection.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
 		t.Fatalf("shutdown did not close its accepted connection: %v", err)
 	}
@@ -207,9 +166,7 @@ func TestServeRefusesAnUnownedUnixListener(t *testing.T) {
 	directory := listenerDirectory(t)
 	server := openListenerServer(t, directory)
 	listener, err := net.Listen("unix", filepath.Join(directory, "foreign"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
 	if err := server.Serve(context.Background(), listener); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("Serve adopted an independent publication owner: %v", err)

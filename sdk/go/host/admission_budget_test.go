@@ -10,6 +10,7 @@ import (
 	"testing"
 	"weak"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
@@ -42,9 +43,7 @@ func reportAdditionalRecovery(admission framehost.Admission) []weak.Pointer[reco
 func TestRecoveryDiagnosticsRetainTheFirstCauseWithoutAccumulatingErrorGraphs(t *testing.T) {
 	admission := framehost.NewAdmission()
 	dependency := framehost.ReleaseRef{InstallationID: "original", Release: value.Hash([]byte("original-release"))}
-	if err := admission.RegisterUseOwner(ownerHolding("consumer.original", dependency.Release)); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, admission.RegisterUseOwner(ownerHolding("consumer.original", dependency.Release)))
 	first := &recoveryBudgetCause{detail: strings.Repeat("original failure ", 1000)}
 	first.onError = func() { admission.Scope("diagnostic") }
 	admission.RequireRecovery(first)
@@ -69,9 +68,7 @@ func TestRecoveryDiagnosticsRetainTheFirstCauseWithoutAccumulatingErrorGraphs(t 
 	if err := admission.CheckUnused(t.Context(), "original"); !errors.Is(err, framehost.ErrInUse) {
 		t.Fatalf("diagnostic compaction erased an original business dependency: %v", err)
 	}
-	if err := admission.Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, admission.Recover(t.Context(), func(context.Context) error { return nil }))
 	if err := admission.RecoveryError(); err != nil {
 		t.Fatalf("successful recovery retained old diagnostics: %v", err)
 	}
@@ -138,17 +135,13 @@ func TestAdditionalRecoveryReportPreventsAnOlderRecoveryFromClearingTheFence(t *
 
 func TestScopeCapacityRetainsFencedGenerations(t *testing.T) {
 	admission, err := framehost.NewAdmissionWithLimits(framehost.AdmissionLimits{MaxScopes: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	admission.FenceScope("never-opened")
 	if _, exists := admission.Scope("never-opened"); exists {
 		t.Fatal("fencing a scope with no authority allocated a tombstone")
 	}
 	original, err := admission.OpenScope(t.Context(), "original")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := admission.OpenScope(t.Context(), "another"); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("scope capacity was not enforced: %v", err)
 	}
@@ -173,14 +166,10 @@ func TestScopeCapacityRetainsFencedGenerations(t *testing.T) {
 
 func TestUseOwnerCapacityDoesNotEvictOriginalBusinessReferences(t *testing.T) {
 	admission, err := framehost.NewAdmissionWithLimits(framehost.AdmissionLimits{MaxUseOwners: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	dependency := framehost.ReleaseRef{InstallationID: "original", Release: value.Hash([]byte("release"))}
 	original := ownerHolding("consumer.original", dependency.Release)
-	if err := admission.RegisterUseOwner(original); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, admission.RegisterUseOwner(original))
 	if err := admission.RegisterUseOwner(ownerHolding("consumer.another")); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("new owner bypassed its capacity: %v", err)
 	}
@@ -196,13 +185,9 @@ func TestUseOwnerCapacityDoesNotEvictOriginalBusinessReferences(t *testing.T) {
 func TestInstallationScopeCapacityIsCheckedBeforeTheDurableMutation(t *testing.T) {
 	ctx := t.Context()
 	admission, err := framehost.NewAdmissionWithLimits(framehost.AdmissionLimits{MaxScopes: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "host.db"), Admission: admission})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			t.Error(err)
@@ -230,23 +215,17 @@ func TestInstallationScopeCapacityIsCheckedBeforeTheDurableMutation(t *testing.T
 		t.Fatalf("enable bypassed scope capacity: %v", err)
 	}
 	stored, err = store.Installations(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, record := range stored {
 		if record.ID == "disabled" && record.Enabled {
 			t.Fatal("scope refusal durably enabled an installation")
 		}
 	}
-	if err := host.Disable(ctx, "original"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Disable(ctx, "original"))
 	if err := host.Enable(ctx, "original"); err != nil {
 		t.Fatalf("original installation could not reopen its own scope: %v", err)
 	}
-	if err := host.Uninstall(ctx, "original"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Uninstall(ctx, "original"))
 	if err := host.Enable(ctx, "disabled"); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("uninstall erased a fenced generation: %v", err)
 	}
@@ -257,9 +236,7 @@ func TestInstallationScopeCapacityIsCheckedBeforeTheDurableMutation(t *testing.T
 
 func TestRestorationChecksTheWholeScopeBudgetBeforeProjection(t *testing.T) {
 	admission, err := framehost.NewAdmissionWithLimits(framehost.AdmissionLimits{MaxScopes: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	store := newRestorationStore()
 	host := testHost(t, framehost.Config{Authority: durableDouble{InstallationStore: store, ExecutionProtection: acceptedProtection{}, admission: admission}})
 	plugin, err := framehost.Define(framehost.Definition{
@@ -269,9 +246,7 @@ func TestRestorationChecksTheWholeScopeBudgetBeforeProjection(t *testing.T) {
 			Setup:       func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil },
 		}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	records := []framehost.InstallationRecord{
 		{ID: "first", Release: plugin.Revision(), Enabled: true},
 		{ID: "second", Release: plugin.Revision(), Enabled: true},

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -72,9 +73,7 @@ func TestRecoveredRealmUseRetainsItsFirstReleaseProof(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "store.db")
 	store, err := Open(ctx, testConfig(path, framehost.NewAdmission()))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			t.Error(err)
@@ -94,13 +93,9 @@ func TestRecoveredRealmUseRetainsItsFirstReleaseProof(t *testing.T) {
 	if err := store.SettleUse(ctx, otherScope, frame.ReleaseProof{CloseID: 1}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("local close matched another approval with the same ID: %v", err)
 	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, store.Close())
 	store, err = Open(ctx, testConfig(path, framehost.NewAdmission()))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err := store.SettleUse(ctx, approval, frame.ReleaseProof{CloseID: 1}); !errors.Is(err, framehost.ErrFenced) {
 		t.Fatalf("new Host accepted a local close for an earlier epoch: %v", err)
 	}
@@ -128,9 +123,7 @@ func TestRecoveredRealmUseRetainsItsFirstReleaseProof(t *testing.T) {
 			t.Errorf("%s: %v", defect.name, err)
 		}
 	}
-	if err := release(proof); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, release(proof))
 	other := proof
 	other.ExitID = "another-exit"
 	if err := release(other); !errors.Is(err, ErrConflict) {

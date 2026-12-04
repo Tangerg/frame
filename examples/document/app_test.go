@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/examples/document"
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
@@ -36,17 +37,11 @@ func application(t *testing.T) (document.App, document.Config, context.Context) 
 		})
 	})
 	documents := filepath.Join(directory, "documents")
-	if err := os.Mkdir(documents, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(documents, "hello.md"), []byte("# Original\nHello <world>\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Mkdir(documents, 0700))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(documents, "hello.md"), []byte("# Original\nHello <world>\n"), 0600))
 	config := document.Config{Database: filepath.Join(directory, "workbench.db"), ContentDirectory: filepath.Join(directory, "content"), DocumentsDirectory: documents}
 	app, err := document.Open(ctx, config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		closeCtx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
@@ -62,9 +57,7 @@ func TestReferenceRequiresTheAdmittedFileReader(t *testing.T) {
 	if _, err := app.Reference(ctx, "hello.md"); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.Host().Disable(ctx, "files"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, app.Host().Disable(ctx, "files"))
 	if _, err := app.Reference(ctx, "hello.md"); !errors.Is(err, framehost.ErrUnavailable) {
 		t.Fatalf("disabled file authority still supplied a reference: %v", err)
 	}
@@ -85,9 +78,7 @@ func TestHandlerKeepsTheApplicationThatIssuedIt(t *testing.T) {
 	}
 	token := strings.Repeat("a", 32)
 	handler, err := first.Handler(document.HTTPConfig{ApplicationToken: token})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	first = second
 	if _, err := first.Task(ctx, "first-task"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("replacement should have its own database: %v", err)
@@ -105,13 +96,9 @@ func TestHandlerKeepsTheApplicationThatIssuedIt(t *testing.T) {
 func TestTaskLookupUsesTheAdmittedDefinitionID(t *testing.T) {
 	app, config, ctx := application(t)
 	queued, submission, err := app.Queue(ctx, "original", "hello.md")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner, err := app.Store().Owner(submission.Owner)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	err = owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
 		_, err := tx.ExecContext(ctx, `UPDATE document_tasks SET id='alias' WHERE id='original'`)
 		return err
@@ -120,13 +107,9 @@ func TestTaskLookupUsesTheAdmittedDefinitionID(t *testing.T) {
 		alias, err := app.Task(ctx, "alias")
 		t.Fatalf("independently renamed task resolves to %q: %v", alias.Definition.ID, err)
 	}
-	if err := app.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, app.Close(ctx))
 	reopened, err := document.Open(ctx, config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer reopened.Close(ctx)
 	task, err := reopened.Task(ctx, queued.Definition.ID)
 	if err != nil || task.Submission != submission || task.Definition.ID != queued.Definition.ID {
@@ -152,13 +135,9 @@ func TestRecoveryReadsExecutionEvidenceInsideAdmission(t *testing.T) {
 	if _, err := app.Store().RecordAttempt(ctx, attempt); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, app.Close(ctx))
 	reopened, err := document.Open(ctx, config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer reopened.Close(ctx)
 	err = reopened.Host().Admission().Maintenance(ctx, func(context.Context) error {
 		wait, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
@@ -171,12 +150,8 @@ func TestRecoveryReadsExecutionEvidenceInsideAdmission(t *testing.T) {
 	if err := reopened.Recover(ctx); !errors.Is(err, framehost.ErrRecoveryRequired) {
 		t.Fatalf("unconfirmed attempt permitted recovery: %v", err)
 	}
-	if err := reopened.Store().ReleaseAttempt(ctx, attempt.LocalExit("not-started", "original launch never began")); err != nil {
-		t.Fatal(err)
-	}
-	if err := reopened.Recover(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, reopened.Store().ReleaseAttempt(ctx, attempt.LocalExit("not-started", "original launch never began")))
+	testcheck.NoError(t, reopened.Recover(ctx))
 	if _, _, err := reopened.Queue(ctx, "recovered", "hello.md"); err != nil {
 		t.Fatalf("confirmed recovery did not reopen task admission: %v", err)
 	}
@@ -185,13 +160,9 @@ func TestRecoveryReadsExecutionEvidenceInsideAdmission(t *testing.T) {
 func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.T) {
 	app, config, ctx := application(t)
 	reference, err := app.Reference(ctx, "hello.md")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	prepared, err := app.PrepareTask(ctx, "task-one", reference)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	settlement, err := app.CommitTask(ctx, prepared)
 	if err != nil || settlement.State != framehost.Committed || settlement.ID != prepared.Submission() {
 		t.Fatalf("admission: %+v %v", settlement, err)
@@ -213,9 +184,7 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 	}
 	token := strings.Repeat("a", 32)
 	handler, err := app.Handler(document.HTTPConfig{ApplicationToken: token})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	const updateID = "original-update"
 	request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/converter/updates", strings.NewReader(`{"id":"original-update","revision":"2","path":"hello.md"}`))
 	request.Header.Set("Authorization", "Bearer "+token)
@@ -247,9 +216,7 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 		*ready.Diagnostics.RetainedConflict != want {
 		t.Fatalf("the original update lost its readiness or earlier refusal: %+v", ready)
 	}
-	if err := os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte("# Changed"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte("# Changed"), 0600))
 	again, err := app.Run(ctx, "task-one")
 	if err != nil || again.Result.Converted.Title != "Original" {
 		t.Fatalf("original task was replayed: %+v %v", again, err)
@@ -260,9 +227,7 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 	}
 	const nextTaskID = "task-two"
 	fresh, _, err := app.Queue(ctx, nextTaskID, "hello.md")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if !slices.ContainsFunc(fresh.Definition.Binding.Roots, func(ref framehost.ExportRef) bool {
 		return ref.ReleaseRef == (framehost.ReleaseRef{InstallationID: current.ID, Release: current.Release})
 	}) {
@@ -285,16 +250,10 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 func TestPreparedCaptureIsRejectedAfterConcurrentDisable(t *testing.T) {
 	app, _, ctx := application(t)
 	reference, err := app.Reference(ctx, "hello.md")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	prepared, err := app.PrepareTask(ctx, "stale", reference)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := app.Host().Disable(ctx, "converter"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, app.Host().Disable(ctx, "converter"))
 	settlement, err := app.CommitTask(ctx, prepared)
 	if !errors.Is(err, framehost.ErrStaleBinding) || settlement.State != framehost.NotCommitted {
 		t.Fatalf("stale capture committed: %+v %v", settlement, err)
@@ -307,16 +266,10 @@ func TestPreparedCaptureIsRejectedAfterConcurrentDisable(t *testing.T) {
 func TestQueuedTaskRestoresExactGraphAndRejectsChangedSource(t *testing.T) {
 	app, config, ctx := application(t)
 	original, receipt, err := app.Queue(ctx, "retained", "hello.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := app.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, app.Close(ctx))
 	restored, err := document.Open(ctx, config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := restored.Close(context.Background()); err != nil {
 			t.Error(err)
@@ -335,9 +288,7 @@ func TestQueuedTaskRestoresExactGraphAndRejectsChangedSource(t *testing.T) {
 	if len(blocked.BlockingTasks) != 1 || blocked.BlockingTasks[0].ID != "retained" {
 		t.Fatalf("restored task did not retain exact dependency: %+v", blocked)
 	}
-	if err := os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte("# New revision"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte("# New revision"), 0600))
 	failed, err := restored.Run(ctx, "retained")
 	if !errors.Is(err, document.ErrSourceChanged) || failed.State != document.Failed {
 		t.Fatalf("changed source was consumed: %+v %v", failed, err)
@@ -356,13 +307,9 @@ func TestBootstrapResumesEachCommittedPrefix(t *testing.T) {
 	for installed := 0; installed <= 4; installed++ {
 		t.Run(fmt.Sprint(installed), func(t *testing.T) {
 			first, config, ctx := application(t)
-			if err := first.Close(ctx); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, first.Close(ctx))
 			db, err := sql.Open("sqlite", config.Database)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if _, err = db.Exec(`DELETE FROM document_bootstrap`); err != nil {
 				t.Fatal(err)
 			}
@@ -375,9 +322,7 @@ func TestBootstrapResumesEachCommittedPrefix(t *testing.T) {
 				t.Fatal(err)
 			}
 			restored, err := document.Open(ctx, config)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer restored.Close(ctx)
 			records, err := restored.Store().Installations(ctx)
 			if err != nil || len(records) != 4 {
@@ -389,16 +334,10 @@ func TestBootstrapResumesEachCommittedPrefix(t *testing.T) {
 
 func TestCompletedBootstrapHonorsLaterUninstall(t *testing.T) {
 	first, config, ctx := application(t)
-	if err := first.Host().Uninstall(ctx, "preview"); err != nil {
-		t.Fatal(err)
-	}
-	if err := first.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, first.Host().Uninstall(ctx, "preview"))
+	testcheck.NoError(t, first.Close(ctx))
 	restored, err := document.Open(ctx, config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer restored.Close(ctx)
 	if _, present := restored.Host().Installation("preview"); present {
 		t.Fatal("uninstalled default resurrected")
@@ -407,15 +346,11 @@ func TestCompletedBootstrapHonorsLaterUninstall(t *testing.T) {
 
 func TestTaskFinishesWithNoReceiptCapacity(t *testing.T) {
 	a, cfg, ctx := application(t)
-	if err := a.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, a.Close(ctx))
 	cfg.MaxSubmissionsPerOwner = 2
 	var err error
 	a, err = document.Open(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer a.Close(ctx)
 	if _, _, err = a.Queue(ctx, "first", "hello.md"); err != nil {
 		t.Fatal(err)
@@ -437,30 +372,20 @@ func TestTaskFinishesWithNoReceiptCapacity(t *testing.T) {
 
 func TestFailedQueueKeepsEarlierSubmissionEvidence(t *testing.T) {
 	initial, config, ctx := application(t)
-	if err := initial.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, initial.Close(ctx))
 	config.MaxSubmissionsPerOwner = 1
 	app, err := document.Open(ctx, config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer app.Close(ctx)
 	source, err := app.Reference(ctx, "hello.md")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	original, err := app.PrepareTask(ctx, "original", source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := app.CommitTask(ctx, original); err != nil {
 		t.Fatal(err)
 	}
 	db, err := sql.Open("sqlite", config.Database)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer db.Close()
 	if _, err := db.ExecContext(ctx, `CREATE TRIGGER refuse_reservation BEFORE INSERT ON frame_submissions BEGIN SELECT RAISE(ABORT,'reservation unavailable'); END`); err != nil {
 		t.Fatal(err)
@@ -475,18 +400,12 @@ func TestFailedQueueKeepsEarlierSubmissionEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner, err := app.Store().Owner(original.Submission().Owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := owner.RetainEvidence(ctx, original.Submission(), "reader"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, owner.RetainEvidence(ctx, original.Submission(), "reader"))
 	if _, _, err := app.Queue(ctx, "next", "hello.md"); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("a new reservation displaced a pinned receipt: %v", err)
 	}
-	if err := owner.ReleaseEvidence(ctx, original.Submission(), "reader"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, owner.ReleaseEvidence(ctx, original.Submission(), "reader"))
 	if _, next, err := app.Queue(ctx, "next", "hello.md"); err != nil || next.Sequence != original.Submission().Sequence+1 {
 		t.Fatalf("retry did not reserve the next sequence: %+v, %v", next, err)
 	}
@@ -494,9 +413,7 @@ func TestFailedQueueKeepsEarlierSubmissionEvidence(t *testing.T) {
 
 func TestExplicitHeadingCanMatchDocumentName(t *testing.T) {
 	a, cfg, ctx := application(t)
-	if err := os.WriteFile(filepath.Join(cfg.DocumentsDirectory, "hello.md"), []byte("# hello.md"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(cfg.DocumentsDirectory, "hello.md"), []byte("# hello.md"), 0600))
 	if _, _, err := a.Queue(ctx, "title", "hello.md"); err != nil {
 		t.Fatal(err)
 	}
@@ -510,9 +427,7 @@ func TestHTTPDistinguishesCredentialsAndMissingTasks(t *testing.T) {
 	a, _, _ := application(t)
 	token := strings.Repeat("a", 32)
 	h, err := a.Handler(document.HTTPConfig{ApplicationToken: token})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, tc := range []struct {
 		auth   string
 		status int

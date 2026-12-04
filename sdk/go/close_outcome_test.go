@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -36,9 +37,7 @@ func TestCloseConclusionsDoNotCreateOriginalFailures(t *testing.T) {
 			resource, err := owner.Own(frame.Resource{Name: "child conclusion", Close: func(context.Context) (frame.ReleaseState, error) {
 				return outcome.ResourceState(outcome.Err())
 			}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			closing := owner.BeginClose(frame.ErrClosed)
 			first, err := closing.Wait(t.Context())
 			if first.Released != released || errors.Is(err, frame.ErrCloseFailed) != (failures > 0) || errors.Is(err, frame.ErrUnconfirmedRelease) == released {
@@ -48,9 +47,7 @@ func TestCloseConclusionsDoNotCreateOriginalFailures(t *testing.T) {
 				t.Errorf("derived close conclusion became another original failure: %v", causes.Err())
 			}
 			if !released {
-				if err := resource.ConfirmReleased(nil); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, resource.ConfirmReleased(nil))
 				if outcome, _ := closing.WaitReleased(t.Context()); !outcome.Released {
 					t.Errorf("original late proof did not conclude close: %+v", outcome)
 				}

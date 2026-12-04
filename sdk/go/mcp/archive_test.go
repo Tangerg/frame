@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/distribution"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -24,32 +25,20 @@ func TestInstallToolArchive(t *testing.T) {
 	ctx := t.Context()
 	gate := framehost.NewAdmission()
 	state, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "state.db"), Admission: gate})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer state.Close()
 	client, err := managed.DialSupervisor(filepath.Join(t.TempDir(), "unused"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	host, err := framehost.New(ctx, framehost.Config{Authority: state})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer host.Close(ctx)
 	driver, err := managed.New(managed.Config{Supervisor: client, Host: host, Source: fixtureSource{}, CloseTimeout: time.Second, MaxFrameBytes: 1024, Protocol: Tools(ToolConfig{MaxCatalogPages: 1})})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	store, err := distribution.Open(distribution.Config{Directory: t.TempDir(), Admission: gate, Trust: func(context.Context, distribution.Source, distribution.Release) error { return nil }, Retained: func(context.Context, value.Digest) (bool, error) { return false, nil }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer store.Close(ctx)
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "backend"), []byte("fixture"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "backend"), []byte("fixture"), 0700))
 	variant := distribution.Variant{OS: runtime.GOOS, Arch: runtime.GOARCH, Path: "backend"}
 	for i, tc := range []struct {
 		name     string
@@ -66,14 +55,10 @@ func TestInstallToolArchive(t *testing.T) {
 				t.Fatal(err)
 			}
 			path := filepath.Join(t.TempDir(), "plugin.zip")
-			if err := os.WriteFile(path, archive.Bytes(), 0600); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, os.WriteFile(path, archive.Bytes(), 0600))
 			digest := value.Hash(archive.Bytes())
 			lease, err := store.ImportArchive(ctx, path, new(digest), nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer func() {
 				if err := errors.Join(lease.Close(), store.Remove(ctx, lease.Snapshot().Digest)); err != nil {
 					t.Error(err)
@@ -84,9 +69,7 @@ func TestInstallToolArchive(t *testing.T) {
 				if _, err := lease.Install(ctx, host, config); !errors.Is(err, framehost.ErrUnavailable) {
 					t.Fatalf("unregistered driver: %v", err)
 				}
-				if err := host.RegisterDriver(driver); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, host.RegisterDriver(driver))
 			}
 			if _, err := lease.Install(ctx, host, config); !errors.Is(err, tc.want) {
 				t.Fatalf("install: %v, want %v", err, tc.want)

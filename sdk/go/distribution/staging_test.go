@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 type stagingRead func([]byte) (int, error)
@@ -13,9 +15,7 @@ func (f stagingRead) Read(buffer []byte) (int, error) { return f(buffer) }
 
 func TestStagingWritesEachChunkBeforeReadingTheNext(t *testing.T) {
 	root, err := os.OpenRoot(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer root.Close()
 	staged := &staging{root: root, limits: DefaultLimits()}
 	const name = "artifact.txt"
@@ -26,7 +26,5 @@ func TestStagingWritesEachChunkBeforeReadingTheNext(t *testing.T) {
 		}
 		return 0, io.EOF
 	}))
-	if err := staged.writeFile(t.Context(), name, privateFileMode, reader); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, staged.writeFile(t.Context(), name, privateFileMode, reader))
 }

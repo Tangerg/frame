@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/managed"
@@ -42,14 +43,10 @@ func contentHost(t *testing.T, source contentSource, saturated bool) (framehost.
 	t.Helper()
 	gate := framehost.NewAdmission()
 	store, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: gate})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -59,16 +56,12 @@ func contentHost(t *testing.T, source contentSource, saturated bool) (framehost.
 		Supervisor: managed.SupervisorForTest(&exitCapacityRunner{}), Host: host, Source: source,
 		CloseTimeout: time.Second, MaxFrameBytes: 4096,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var driver framehost.Driver = processDriver
 	if saturated {
 		driver = saturatedProcessDriver{process: processDriver}
 	}
-	if err := host.RegisterDriver(driver); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.RegisterDriver(driver))
 	unit := installTestUnit(t, t.Context(), host, "provider", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "worker", Profile: framehost.LocalProcess},
 	})
@@ -93,9 +86,7 @@ func TestContentCapacityIsReservedBeforeSourceAcquisition(t *testing.T) {
 
 func TestSourceFailureRetainsItsReturnedContentLease(t *testing.T) {
 	file, err := os.CreateTemp(t.TempDir(), "content-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = file.Close() })
 	resolutionFailure := errors.New("program resolution failed after content acquisition")
 	releaseFailure := errors.New("content lease release temporarily failed")

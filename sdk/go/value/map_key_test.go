@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -58,21 +59,13 @@ func TestStringMapKeysRetainTheirNames(t *testing.T) {
 func checkMapKeyNames[K ~string](t *testing.T) {
 	t.Helper()
 	rawSchema, err := value.SchemaFor[map[K]string]()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	schema, err := value.AdmitSchema(rawSchema)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	const raw = `{"arbitrary/name":"value","世界":"字"}`
-	if err := schema.Validate([]byte(raw)); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, schema.Validate([]byte(raw)))
 	var decoded map[K]string
-	if err := value.DecodeValue([]byte(raw), &decoded, "map"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, value.DecodeValue([]byte(raw), &decoded, "map"))
 	if !reflect.DeepEqual(decoded, map[K]string{"arbitrary/name": "value", "世界": "字"}) {
 		t.Fatalf("map names changed: %v", decoded)
 	}

@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -24,12 +25,8 @@ func newSelectionHandles(t *testing.T) selectionHandles {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	point, err := framehost.NewPoint[string, string]("selection.handles", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(point))
 	plugin := installNative(t, host, "providers", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "first", Contract: point.Ref()}, {Name: "second", Contract: point.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
@@ -40,9 +37,7 @@ func newSelectionHandles(t *testing.T) selectionHandles {
 		t.Fatal(err)
 	}
 	snapshot, err := host.Snapshot(ctx, point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	if err != nil || len(candidates) != 2 {
 		t.Fatalf("candidates: %d, %v", len(candidates), err)
@@ -50,13 +45,9 @@ func newSelectionHandles(t *testing.T) selectionHandles {
 	fixture := selectionHandles{host: host, point: point, snapshot: snapshot}
 	for _, candidate := range candidates {
 		selected, err := framehost.Select(snapshot, point, "original", candidate)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		plan, err := framehost.Capture(snapshot, selected.Ref())
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		fixture.selections = append(fixture.selections, selected)
 		fixture.plans = append(fixture.plans, plan)
 		fixture.sources = append(fixture.sources, candidate.Source())
@@ -117,9 +108,7 @@ func TestAcquireKeepsItsOriginalPlanAcrossAdmissionWait(t *testing.T) {
 	}
 	plan = fixture.plans[1]
 	resume.Do(func() { close(release) })
-	if err := <-gate; err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, <-gate)
 	var result acquired
 	select {
 	case result = <-completed:
@@ -147,9 +136,7 @@ func TestSnapshotCopiesRetainCandidateProvenance(t *testing.T) {
 	fixture := newSelectionHandles(t)
 	copied := fixture.snapshot
 	candidates, err := fixture.snapshot.Candidates(fixture.point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := framehost.SelectRefs(copied, fixture.point.Ref(), "copied", candidates[0]); err != nil {
 		t.Fatalf("copy lost its original catalog read: %v", err)
 	}
@@ -161,11 +148,9 @@ func TestOnePlanKeepsItsSelectionAcrossIndependentUses(t *testing.T) {
 	owner, scope := ownerAndScope(t, fixture.host)
 	plan := fixture.plans[0]
 	first, err := fixture.host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer first.Close(ctx)
-	if err := fixture.host.With(ctx, scope, plan, func(access framehost.Access) error {
+	testcheck.NoError(t, fixture.host.With(ctx, scope, plan, func(access framehost.Access) error {
 		if _, err := first.Close(ctx); err != nil {
 			return err
 		}
@@ -177,18 +162,14 @@ func TestOnePlanKeepsItsSelectionAcrossIndependentUses(t *testing.T) {
 			t.Errorf("another Use's exit changed the captured selection: %+v", members)
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 }
 
 func TestReplacingSnapshotCannotRewriteExistingSelection(t *testing.T) {
 	fixture := newSelectionHandles(t)
 	original := fixture.snapshot
 	fresh, err := fixture.host.Snapshot(t.Context(), fixture.point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	fixture.snapshot = fresh
 	if _, err := framehost.Capture(fixture.snapshot, fixture.selections[0].Ref()); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("another catalog read rewrote selection provenance: %v", err)

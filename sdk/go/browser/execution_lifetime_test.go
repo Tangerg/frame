@@ -6,6 +6,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
@@ -21,9 +22,7 @@ func TestExecutionRetirementJoinsItsOriginalApproval(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				store, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: framehost.NewAdmission()})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				defer func() {
 					if err := store.Close(); err != nil {
 						t.Error(err)
@@ -49,13 +48,9 @@ func TestExecutionRetirementJoinsItsOriginalApproval(t *testing.T) {
 				entry := &browserExecution{attempt: attempt, plan: LocalPlan{Realm: realm, Execution: Execution{ID: attempt.ID, Generation: "1"}}, approvalDone: make(chan struct{})}
 				lifetime := frame.NewLifetime(context.Background())
 				resource, err := lifetime.Own(frame.Resource{Name: "original execution", Close: func(ctx context.Context) (frame.ReleaseState, error) { return bridge.closeExecution(ctx, entry) }})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				entry.reserveExit(resource)
-				if err := bridge.executions.reserve(); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, bridge.executions.reserve())
 				bridge.executions.commit(attempt.ID, entry)
 				entries, current := bridge.reportedExecutions(&realmSession{realm: realm}, ReconnectRequest{Authority: bridge.authority, Executions: []Execution{entry.plan.Execution}})
 				if current || len(entries) != 0 {
@@ -93,9 +88,7 @@ func TestExecutionRetirementJoinsItsOriginalApproval(t *testing.T) {
 					}
 				}
 				records, err := store.Attempts(t.Context())
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				if stored {
 					if len(records) != 1 || !isUnadmittedRecord(records[0]) {
 						t.Fatalf("original non-admission proof did not settle: %+v", records)

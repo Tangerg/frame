@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -28,21 +29,15 @@ func (d *countedDirectory) ReadDir(n int) ([]fs.DirEntry, error) {
 func TestDirectoryEnumerationUsesTheOriginalEntryBudget(t *testing.T) {
 	source := t.TempDir()
 	for index := range 2 * directoryReadBatch {
-		if err := os.WriteFile(filepath.Join(source, fmt.Sprintf("entry-%04d", index)), nil, privateFileMode); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, os.WriteFile(filepath.Join(source, fmt.Sprintf("entry-%04d", index)), nil, privateFileMode))
 	}
 	root, err := os.OpenRoot(source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer root.Close()
 	for _, limit := range []int{1, 2, directoryReadBatch - 1, directoryReadBatch + 1} {
 		t.Run(fmt.Sprint(limit), func(t *testing.T) {
 			file, err := root.Open(".")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer file.Close()
 			directory := &countedDirectory{ReadDirFile: file}
 			paths := reservedMetadataPaths()
@@ -66,17 +61,11 @@ func TestDirectoryWalkCountsEveryDirectoryAndFileOnce(t *testing.T) {
 	source := t.TempDir()
 	for _, name := range []string{"branch/inner/file", "branch/sibling", "leaf"} {
 		filename := filepath.Join(source, name)
-		if err := os.MkdirAll(filepath.Dir(filename), privateDirectoryMode); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filename, nil, privateFileMode); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, os.MkdirAll(filepath.Dir(filename), privateDirectoryMode))
+		testcheck.NoError(t, os.WriteFile(filename, nil, privateFileMode))
 	}
 	root, err := os.OpenRoot(source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer root.Close()
 	expected := []string{"branch", "branch/inner", "branch/inner/file", "branch/sibling", "leaf"}
 	for _, limit := range []int{len(expected) - 1, len(expected)} {
@@ -101,13 +90,9 @@ func TestDirectoryWalkCountsEveryDirectoryAndFileOnce(t *testing.T) {
 func TestDirectoryWalkRefusesReplacementBeforeDescending(t *testing.T) {
 	source := t.TempDir()
 	nested := filepath.Join(source, "nested")
-	if err := os.Mkdir(nested, privateDirectoryMode); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Mkdir(nested, privateDirectoryMode))
 	root, err := os.OpenRoot(source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer root.Close()
 	paths := pathInventory{}
 	err = paths.walk(t.Context(), root, DefaultLimits().MaxEntries, func(name string, _ fs.DirEntry) error {

@@ -10,14 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
 func TestStandaloneCloseJoinsAdmittedTransaction(t *testing.T) {
 	database, err := OpenSchema(t.Context(), ":memory:", []string{`CREATE TABLE facts (value TEXT)`})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer database.Close()
 	entered, release := make(chan struct{}), make(chan struct{})
 	finished := make(chan error, 1)
@@ -46,19 +45,13 @@ func TestStandaloneCloseJoinsAdmittedTransaction(t *testing.T) {
 	default:
 	}
 	close(release)
-	if err := <-finished; err != nil {
-		t.Fatal(err)
-	}
-	if err := <-closing; err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, <-finished)
+	testcheck.NoError(t, <-closing)
 }
 
 func TestStandaloneConnectionRequiresOriginalTransaction(t *testing.T) {
 	database, err := OpenSchema(t.Context(), ":memory:", []string{`CREATE TABLE facts (value TEXT)`})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer database.Close()
 	if _, err := database.Executor(t.Context()).ExecContext(t.Context(), `INSERT INTO facts VALUES ('outside')`); !errors.Is(err, sql.ErrTxDone) {
 		t.Fatalf("unscoped executor admitted work: %v", err)
@@ -67,22 +60,16 @@ func TestStandaloneConnectionRequiresOriginalTransaction(t *testing.T) {
 
 func TestDatabaseCopiesJoinTheOriginalTransaction(t *testing.T) {
 	database, err := OpenSchema(t.Context(), ":memory:", []string{`CREATE TABLE facts (value TEXT)`})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer database.Close()
 	duplicate := database
-	if err := database.RunInTx(t.Context(), func(ctx context.Context) error {
+	testcheck.NoError(t, database.RunInTx(t.Context(), func(ctx context.Context) error {
 		return duplicate.RunInTx(ctx, func(ctx context.Context) error {
 			_, err := duplicate.Executor(ctx).ExecContext(ctx, `INSERT INTO facts VALUES ('original')`)
 			return err
 		})
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := duplicate.Close(); err != nil {
-		t.Fatal(err)
-	}
+	}))
+	testcheck.NoError(t, duplicate.Close())
 	if err := database.Read(t.Context(), func(Reader) error { t.Fatal("copy close did not close original owner"); return nil }); !errors.Is(err, frame.ErrClosed) {
 		t.Fatal(err)
 	}
@@ -99,9 +86,7 @@ func TestUnresolvedCommitClosesItsOriginalDatabaseAfterHandleReplacement(t *test
 	original := database
 	defer original.Close()
 	replacement, err := OpenSchema(t.Context(), ":memory:", []string{`CREATE TABLE facts (value TEXT)`})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer replacement.Close()
 	err = database.RunIndependentTx(t.Context(), func(ctx context.Context) error {
 		if _, err := database.Executor(ctx).ExecContext(ctx, `INSERT INTO facts VALUES ('original')`); err != nil {
@@ -180,9 +165,7 @@ func TestStandaloneUnresolvedCommitFencesQueuedTransactions(t *testing.T) {
 
 func TestStandaloneRollbackPreservesCallbackAndCancellationCauses(t *testing.T) {
 	database, err := OpenSchema(t.Context(), ":memory:", []string{`CREATE TABLE facts (value TEXT)`})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer database.Close()
 	callbackCause := errors.New("callback rejected")
 	cancellationCause := errors.New("caller canceled")

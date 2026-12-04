@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -98,9 +99,7 @@ func TestCommittedWithdrawalRetiresBeforeStorageConfirmation(t *testing.T) {
 					}()
 					<-entered
 					if !pending {
-						if err := <-activated; err != nil {
-							t.Fatal(err)
-						}
+						testcheck.NoError(t, <-activated)
 					}
 					confirming, confirm := make(chan struct{}), make(chan struct{})
 					storage.confirm = func() { close(confirming); <-confirm }
@@ -143,9 +142,7 @@ func TestCommittedWithdrawalDrainsUsesDuringStorageConfirmation(t *testing.T) {
 		})
 		owner, scope := ownerAndScope(t, host)
 		use, err := host.AcquireUnit(t.Context(), "", framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: scope})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		confirming, confirm := make(chan struct{}), make(chan struct{})
 		storage.confirm = func() { close(confirming); <-confirm }
 		changed := make(chan error, 1)
@@ -175,9 +172,7 @@ func TestCommittedWithdrawalDrainsUsesDuringStorageConfirmation(t *testing.T) {
 			t.Errorf("drained Use did not finish its original retirement during confirmation: cleanups=%d outcome=%+v error=%v", cleanups.Load(), result.outcome, result.err)
 		}
 		close(confirm)
-		if err := <-changed; err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, <-changed)
 		if err := host.WaitRetired(t.Context(), "worker"); err != nil || cleanups.Load() != 1 {
 			t.Fatalf("confirmation repeated the original retirement: cleanups=%d error=%v", cleanups.Load(), err)
 		}
@@ -222,28 +217,18 @@ func TestCommittedWithdrawalRetainsOriginalExitProof(t *testing.T) {
 			t.Errorf("withdrawal did not retain the original unconfirmed exit: closing=%t cleanups=%d outcome=%+v", closing, cleanups.Load(), outcome)
 		}
 		close(confirm)
-		if err := <-changed; err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, <-changed)
 		storage.confirm = nil
-		if err := host.Enable(t.Context(), "worker"); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, host.Enable(t.Context(), "worker"))
 		if _, err := host.ActivateUnit(t.Context(), "", root); !errors.Is(err, framehost.ErrInUse) || preparations.Load() != 1 {
 			t.Errorf("confirmation substituted for original exit proof: preparations=%d error=%v", preparations.Load(), err)
 		}
-		if err := original.ConfirmReleased(nil); err != nil {
-			t.Fatal(err)
-		}
-		if err := host.WaitRetired(t.Context(), "worker"); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, original.ConfirmReleased(nil))
+		testcheck.NoError(t, host.WaitRetired(t.Context(), "worker"))
 		if _, err := host.ActivateUnit(t.Context(), "", root); err != nil || preparations.Load() != 2 {
 			t.Fatalf("late original proof did not admit fresh preparation: preparations=%d error=%v", preparations.Load(), err)
 		}
-		if err := host.Retire(t.Context(), "worker"); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, host.Retire(t.Context(), "worker"))
 		if err := host.WaitRetired(t.Context(), "worker"); err != nil || cleanups.Load() != 2 {
 			t.Fatalf("late proof replaced or repeated original cleanup: cleanups=%d error=%v", cleanups.Load(), err)
 		}
@@ -271,18 +256,14 @@ func TestInterruptedInstallationWriteRequiresRecovery(t *testing.T) {
 						},
 					}},
 				})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				apply := func() error {
 					_, err := host.Install(ctx, framehost.InstallationConfig{ID: "worker", Plugin: plugin, Enabled: true})
 					return err
 				}
 				var instanceID string
 				if operation != "install" {
-					if err := apply(); err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, apply())
 					root := framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
 					if _, err := host.ActivateUnit(ctx, "", root); err != nil {
 						t.Fatal(err)
@@ -358,9 +339,7 @@ func TestInterruptedEnableRecoversOriginalTransition(t *testing.T) {
 			return nil, nil
 		},
 	})
-	if err := host.Disable(t.Context(), "provider"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Disable(t.Context(), "provider"))
 	store.commit = func() { panic("original enable interrupted") }
 	done := make(chan struct{})
 	go func() {
@@ -371,9 +350,7 @@ func TestInterruptedEnableRecoversOriginalTransition(t *testing.T) {
 	}()
 	<-done
 	store.commit = nil
-	if err := host.Admission().Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Admission().Recover(t.Context(), func(context.Context) error { return nil }))
 	if err := host.Disable(t.Context(), "provider"); !errors.Is(err, framehost.ErrRecoveryRequired) {
 		t.Fatalf("another operation replaced the original unresolved enable: %v", err)
 	}
@@ -381,12 +358,8 @@ func TestInterruptedEnableRecoversOriginalTransition(t *testing.T) {
 	if err != nil || len(records) != 1 || !records[0].Enabled {
 		t.Fatalf("interrupted enable did not actually commit: %+v, %v", records, err)
 	}
-	if err := host.Restore(t.Context(), []*framehost.Plugin{plugin}); err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Admission().Recover(t.Context(), func(context.Context) error { return nil }); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Restore(t.Context(), []*framehost.Plugin{plugin}))
+	testcheck.NoError(t, host.Admission().Recover(t.Context(), func(context.Context) error { return nil }))
 	if _, err := host.ActivateUnit(t.Context(), "", records[0].Unit("main")); err != nil || prepared.Load() != 1 {
 		t.Fatalf("recovered enable retained the old fence: setups=%d, error=%v", prepared.Load(), err)
 	}

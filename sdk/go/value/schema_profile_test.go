@@ -5,14 +5,13 @@ import (
 	"os"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestSharedSchemaProfileCorpus(t *testing.T) {
 	data, err := os.ReadFile("testdata/schema-profile.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var cases []struct {
 		Name     string          `json:"name"`
 		Schema   json.RawMessage `json:"schema"`
@@ -23,9 +22,7 @@ func TestSharedSchemaProfileCorpus(t *testing.T) {
 			Valid bool            `json:"valid"`
 		} `json:"values"`
 	}
-	if err := json.Unmarshal(data, &cases); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(data, &cases))
 	for _, test := range cases {
 		t.Run(test.Name, func(t *testing.T) {
 			document, err := value.ParseJSON(test.Schema)

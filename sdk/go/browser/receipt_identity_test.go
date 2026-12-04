@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
@@ -17,16 +18,12 @@ func TestSharedStoreReservesSnapshotForItsOriginalRealm(t *testing.T) {
 		config.Points = config.Points[:1]
 	})
 	other, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Source: testModules{}, Points: []framehost.ContractRef{e.first.Ref()}, MaxPending: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	bridges := []*browser.Bridge{e.bridge, other}
 	credentials := make([]browser.Credentials, len(bridges))
 	for i, bridge := range bridges {
 		credentials[i], err = bridge.OpenRealm(e.ctx, fmt.Sprintf("open-realm-%d", i), "0123456789abcdef0123456789abcdef")
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		t.Cleanup(func() {
 			if err := bridge.SealRealm(e.ctx, credentials[i].Token); err != nil {
 				t.Error(err)
@@ -78,9 +75,7 @@ func TestSharedStoreReservesSnapshotForItsOriginalRealm(t *testing.T) {
 			if err != nil || snapshot.ID != fresh.OperationID {
 				t.Fatalf("bridge %d retained a stranded operation or lease: %+v, %v", i, snapshot, err)
 			}
-			if err := bridge.CloseSnapshot(e.ctx, credentials[i].Token, snapshot.ID); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, bridge.CloseSnapshot(e.ctx, credentials[i].Token, snapshot.ID))
 		}
 	}
 }

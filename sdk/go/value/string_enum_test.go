@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func BenchmarkProjectStringEnums(b *testing.B) {
@@ -50,9 +52,7 @@ func TestStringEnumProjectionKeepsTheOriginalSchemaScope(t *testing.T) {
 		}
 	}`)
 	projections, err := ProjectStringEnums(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	want := []StringEnumeration{
 		{Pointer: "/$defs/decision~1type", Values: []string{"approved", "denied"}},
 		{Pointer: "/$defs/unused", Values: []string{"2026-11-12"}},
@@ -112,18 +112,14 @@ func FuzzStringEnumProjectionAgreesWithSchema(f *testing.F) {
 		if errors.Is(err, ErrLimit) {
 			return
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		for _, projection := range projections {
 			if projection.Pointer != "" {
 				continue
 			}
 			for _, member := range append(slices.Clone(projection.Values), "", "approved", "denied", "invented", "2026-11-12") {
 				encoded, err := json.Marshal(member)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				admission := schema.Validate(encoded)
 				if errors.Is(admission, ErrLimit) {
 					continue

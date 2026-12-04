@@ -10,6 +10,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -38,26 +39,16 @@ func TestGoStringEnumsOnlyPublishAdmittedStringLiterals(t *testing.T) {
 				Input: []byte(`{"type":"boolean"}`), Output: []byte(test.schema),
 			}
 			method, err := frame.AdmitMethod(descriptor)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			data, err := featureDescriptor(method.Descriptor())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			feature, err := buildFeature(data, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			projection, err := feature.goProjection(GoOutput{Package: "consumer"})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			files := token.NewFileSet()
 			file, err := parser.ParseFile(files, "contract.go", projection, parser.AllErrors)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			compiled, err := (&types.Config{}).Check("consumer", files, []*ast.File{file}, nil)
 			if err != nil {
 				t.Fatalf("generated enum does not compile: %v\n%s", err, projection)
@@ -74,9 +65,7 @@ func TestGoStringEnumsOnlyPublishAdmittedStringLiterals(t *testing.T) {
 				}
 				value := constant.StringVal(member.Val())
 				encoded, err := json.Marshal(value)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				if err := method.ValidateOutput(encoded); err != nil {
 					t.Fatalf("generated member %s=%q violates its original contract: %v", name, value, err)
 				}

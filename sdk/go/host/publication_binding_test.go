@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -39,9 +40,7 @@ func TestDynamicPublicationCannotReplaceDeclaredSetup(t *testing.T) {
 			host := testHost(t, framehost.Config{UseOwners: []framehost.UseOwner{business}})
 			point, _ := framehost.NewPoint[string, string]("example.binding.inputs", "1")
 			service, _ := framehost.NewContract[string]("example.binding.output", "1")
-			if err := host.Register(point, service); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, host.Register(point, service))
 			var providerID string
 			provider := installNative(t, host, "provider", framehost.Unit{
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "input", Contract: point.Ref()}}},
@@ -77,11 +76,9 @@ func TestDynamicPublicationCannotReplaceDeclaredSetup(t *testing.T) {
 				root = source(id, consumer, "main", "output", service.Ref())
 			}
 			plan, err := host.Plan(ctx, root)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			owner, grant := ownerAndScope(t, host)
-			if err := host.Admission().Admit(ctx, func(admitted context.Context) error {
+			testcheck.NoError(t, host.Admission().Admit(ctx, func(admitted context.Context) error {
 				if err := host.Admission().ValidateScope(grant); err != nil {
 					return err
 				}
@@ -91,20 +88,14 @@ func TestDynamicPublicationCannotReplaceDeclaredSetup(t *testing.T) {
 				}
 				retained, err = binding.Canonical()
 				return err
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 			snapshot, err := host.Snapshot(ctx, point.Ref())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			candidates, err := framehost.Candidates(snapshot, point)
 			if err != nil || len(candidates) != 1 {
 				t.Fatalf("original candidate: %v, %v", candidates, err)
 			}
-			if err := host.Withdraw(ctx, candidates[0].ID()); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, host.Withdraw(ctx, candidates[0].ID()))
 			if _, err := host.Publish(ctx, "replacement", preparePublication(t, host, providerID, framehost.Offer("input", point).Value("dynamic", "dynamic-value"))); err != nil {
 				t.Fatal(err)
 			}
@@ -144,29 +135,19 @@ func TestDynamicPublicationCannotReplaceDeclaredSetup(t *testing.T) {
 					return framehost.ParseBinding(retained.Bytes())
 				},
 			})
-			if err := restored.Register(point, service); err != nil {
-				t.Fatal(err)
-			}
-			if err := restored.Restore(ctx, plugins); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, restored.Register(point, service))
+			testcheck.NoError(t, restored.Restore(ctx, plugins))
 			newOwner, newScope := ownerAndScope(t, restored)
 			recovered, err := restored.AcquireRecord(ctx, "", "original-record", framehost.UseConfig{Owner: newOwner, Scope: newScope})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := framehost.BorrowExport(ctx, recovered, root, func(_ context.Context, value string) error {
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, framehost.BorrowExport(ctx, recovered, root, func(_ context.Context, value string) error {
 				if value != "original-value" {
 					t.Fatalf("reconstructed setup used %q", value)
 				}
 				return nil
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 			binding, err := framehost.ParseBinding(retained.Bytes())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			originalID, _ := binding.Identity()
 			restoredID, _ := recovered.Binding().Identity()
 			if originalID != restoredID || setups.Load() != int64(depth) {
@@ -181,9 +162,7 @@ func TestSetupRechecksOriginalExportAfterSlowPreparation(t *testing.T) {
 	host := testHost(t, framehost.Config{})
 	point, _ := framehost.NewPoint[string, string]("example.slow.inputs", "1")
 	service, _ := framehost.NewContract[string]("example.slow.output", "1")
-	if err := host.Register(point, service); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(point, service))
 	var providerID string
 	provider := installNative(t, host, "provider", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "input", Contract: point.Ref()}}},
@@ -224,16 +203,12 @@ func TestSetupRechecksOriginalExportAfterSlowPreparation(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	snapshot, err := host.Snapshot(ctx, point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	if err != nil || len(candidates) != 1 {
 		t.Fatalf("original candidate: %v, %v", candidates, err)
 	}
-	if err := host.Withdraw(ctx, candidates[0].ID()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Withdraw(ctx, candidates[0].ID()))
 	if _, err := host.Publish(ctx, "replacement", preparePublication(t, host, providerID, framehost.Offer("input", point).Value("dynamic", "dynamic-value"))); err != nil {
 		t.Fatal(err)
 	}

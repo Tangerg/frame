@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -42,13 +43,9 @@ func beginBrowserActivation(e *bridgeEnvironment, id string) <-chan error {
 func controlReply(t *testing.T, bridge *browser.Bridge, token, method string, input any) *httptest.ResponseRecorder {
 	t.Helper()
 	encoded, err := json.Marshal(input)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	body, err := json.Marshal(browser.HTTPEnvelope{Method: method, Input: encoded})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	request := httptest.NewRequest(http.MethodPost, "/control", bytes.NewReader(body))
 	request.Header.Set("Authorization", "Bearer "+token)
 	response := httptest.NewRecorder()
@@ -98,9 +95,7 @@ func TestAdmittedExecutionCanPersistMaximumExitIdentity(t *testing.T) {
 			if err != nil || !ack.Recorded {
 				t.Fatalf("original proof cannot be observed: %+v %v", ack, err)
 			}
-			if err := e.host.WaitInstanceRetired(e.ctx, plan.Execution.ID); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, plan.Execution.ID))
 			e.plans = nil
 		})
 	}
@@ -124,9 +119,7 @@ func TestCompletePendingProjectionReservesEncodedBytesAndReturnsCapacityOnReleas
 		for !observed && !refused {
 			var err error
 			last, err = e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			encoded, err := json.Marshal(last)
 			if err != nil || len(encoded) > messageBytes {
 				t.Fatalf("complete poll cannot be transported: %d %v", len(encoded), err)
@@ -139,9 +132,7 @@ func TestCompletePendingProjectionReservesEncodedBytesAndReturnsCapacityOnReleas
 				e.plans = append(e.plans, plan)
 				if index == 0 {
 					encoded, err := json.Marshal(plan)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 					limit = messageBytes/len(encoded) + 1
 				}
 				if response := controlReply(t, e.bridge, e.credentials.Token, "admitPlan", plan); response.Code != http.StatusOK {
@@ -183,9 +174,7 @@ func TestCompletePendingProjectionReservesEncodedBytesAndReturnsCapacityOnReleas
 	done := beginBrowserActivation(e, "replacement")
 	for {
 		poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		for _, plan := range poll.Plans {
 			if plan.Unit.Source.InstallationID == "replacement" {
 				e.admit(plan)

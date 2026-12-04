@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/retirement"
@@ -45,12 +46,8 @@ func TestStatusJoinsTheOriginalUseAndItsDurableBusinessHolder(t *testing.T) {
 	d := statusDevelopment(t, schema)
 	ctx := t.Context()
 	input, err := framehost.NewContract[string]("diagnostics.provider", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := d.host.Register(input); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, d.host.Register(input))
 	var providerID, consumerID string
 	provider := framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "provider", Profile: framehost.NativeGo,
@@ -74,33 +71,21 @@ func TestStatusJoinsTheOriginalUseAndItsDurableBusinessHolder(t *testing.T) {
 	}
 	application := installForStatus(t, d.host, "dependent", consumer)
 	owner, err := d.store.Owner(ownerID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := d.host.Admission().RegisterUseOwner(owner.UseOwner()); err != nil {
-		t.Fatal(err)
-	}
-	if err := owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, d.host.Admission().RegisterUseOwner(owner.UseOwner()))
+	testcheck.NoError(t, owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO retained_documents VALUES(?,?)`, expected.ID, expected.Release)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	scope, err := d.host.Admission().OpenScope(ctx, "diagnostic-consumer")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	use, err := d.host.AcquireUnit(ctx, "", application.Unit(consumer.Declaration.ID), framehost.UseConfig{
 		Owner: frame.NewLifetime(ctx), Scope: scope,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("replacement")), Units: []framehost.Unit{provider}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	replacement := framehost.InstallationConfig{ID: expected.ID, Plugin: plugin, Enabled: true}
 	_, refused := d.host.Update(ctx, expected, replacement)
 	if !errors.Is(refused, framehost.ErrInUse) {
@@ -161,9 +146,7 @@ func TestStatusKeepsWorkAndDurableExitHandoffDistinct(t *testing.T) {
 		t.Fatal(err)
 	}
 	work, err := setup.Lifetime().Hold()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer work.Finish()
 	attempt := framehost.NewAttempt(setup, "original-owner")
 	state, err := d.store.RecordAttempt(ctx, attempt)
@@ -171,9 +154,7 @@ func TestStatusKeepsWorkAndDurableExitHandoffDistinct(t *testing.T) {
 		t.Fatalf("record attempt: %v %v", state, err)
 	}
 	d.operation = observedOperation(expected, []string{attempt.ID}, nil)
-	if err := d.host.RetireInstance(ctx, attempt.ID); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, d.host.RetireInstance(ctx, attempt.ID))
 	exit := setup.Lifetime().BeginClose(frame.ErrClosed)
 	blocked := d.status(ctx).Diagnostics
 	instance := instanceByID(t, blocked.Instances, attempt.ID)
@@ -185,9 +166,7 @@ func TestStatusKeepsWorkAndDurableExitHandoffDistinct(t *testing.T) {
 	if outcome, err := exit.WaitReleased(ctx); !outcome.Released || err != nil {
 		t.Fatalf("original lifetime did not release: %+v %v", outcome, err)
 	}
-	if err := d.host.WaitInstanceRetired(ctx, attempt.ID); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, d.host.WaitInstanceRetired(ctx, attempt.ID))
 
 	subject := retirement.Subject{Expected: attempt.Source.ReleaseRef}
 	orphaned := retirement.Observe(ctx, d.host, subject)
@@ -195,17 +174,13 @@ func TestStatusKeepsWorkAndDurableExitHandoffDistinct(t *testing.T) {
 		t.Fatalf("pending protection disappeared with the live instance: %+v", orphaned)
 	}
 	proof := framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: "original-exit", Kind: "runner", Evidence: []byte("original evidence")}
-	if err := d.store.AcceptExit(ctx, proof); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, d.store.AcceptExit(ctx, proof))
 	handoff := d.status(ctx).Diagnostics
 	if len(handoff.Instances) != 0 || len(handoff.Executions) != 1 || handoff.Executions[0].State != framehost.AttemptHandoff ||
 		handoff.Executions[0].Exit == nil || handoff.Executions[0].Exit.ID != proof.ExitID {
 		t.Fatalf("handoff lost exit evidence or was shown as settled: %+v", handoff)
 	}
-	if err := d.store.ReleaseAttempt(ctx, proof); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, d.store.ReleaseAttempt(ctx, proof))
 	if unrelated := retirement.Observe(ctx, d.host, subject); len(unrelated.Executions) != 0 {
 		t.Fatalf("settled history became a current blocker: %+v", unrelated)
 	}
@@ -220,18 +195,14 @@ func statusDevelopment(t *testing.T, owners ...sqlite.OwnerSchema) *development 
 	store, err := sqlite.Open(t.Context(), sqlite.Config{
 		Path: filepath.Join(t.TempDir(), "status.db"), Owners: owners, Admission: framehost.NewAdmission(),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			t.Error(err)
 		}
 	})
 	h, err := framehost.New(t.Context(), framehost.Config{Authority: store})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if _, err := h.Close(context.Background()); err != nil {
 			t.Error(err)
@@ -243,13 +214,9 @@ func statusDevelopment(t *testing.T, owners ...sqlite.OwnerSchema) *development 
 func installForStatus(t *testing.T, h framehost.Host, id framehost.InstallationID, unit framehost.Unit) framehost.InstallationRecord {
 	t.Helper()
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(id)), Units: []framehost.Unit{unit}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	record, err := h.Install(t.Context(), framehost.InstallationConfig{ID: id, Plugin: plugin, Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return record
 }
 

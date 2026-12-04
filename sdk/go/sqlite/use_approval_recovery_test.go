@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -20,18 +21,14 @@ func TestRefusedUseApprovalDoesNotCreateSettlementOrRecovery(t *testing.T) {
 	config := testConfig(filepath.Join(t.TempDir(), "state.sqlite"), admission)
 	config.MaxRequestBytes = 512
 	store, err := Open(t.Context(), config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			t.Error(err)
 		}
 	})
 	host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -43,17 +40,11 @@ func TestRefusedUseApprovalDoesNotCreateSettlementOrRecovery(t *testing.T) {
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
 		Setup:       func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil },
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	installed, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "provider", Plugin: plugin, Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	scope, err := admission.OpenScope(t.Context(), "caller")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var settlementReads atomic.Int64
 	installTransactionFault(t, store, transactionFault{queryRows: func(_ context.Context, query string, rows driver.Rows) driver.Rows {
 		if strings.Contains(query, "frame_use_approvals") {
@@ -131,9 +122,7 @@ func TestUseApprovalReportsOriginalTransactionConclusion(t *testing.T) {
 				t.Errorf("recovery disagrees with original transaction evidence: state=%s recovery=%v", state, recovery)
 			}
 			records, err := store.Uses(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if (len(records) == 1) != scenario.stored || len(records) > 1 {
 				t.Fatalf("original approval records=%+v, want stored=%v", records, scenario.stored)
 			}
@@ -153,25 +142,17 @@ func TestUseApprovalSettlementMatchesOriginalCommit(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			store, _, admission := testStore(t)
 			host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			contract, err := framehost.NewContract[string]("original.value", "1")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := host.Register(contract); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, host.Register(contract))
 			plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("original")), Units: []framehost.Unit{{
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
 				Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 					return []framehost.ExportValue{framehost.Export("value", contract).Value("original")}, nil
 				},
 			}}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if _, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "original-provider", Plugin: plugin, Enabled: true}); err != nil {
 				t.Fatal(err)
 			}
@@ -181,13 +162,9 @@ func TestUseApprovalSettlementMatchesOriginalCommit(t *testing.T) {
 				t.Fatal(err)
 			}
 			plan, err := host.PlanWith(t.Context(), realm, nil, root)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			scope, err := admission.OpenScope(t.Context(), "original-scope")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			owner := frame.NewLifetime(context.Background())
 			ackLost := errors.New("test: sqlite committed but acknowledgement was lost")
 			var injected atomic.Bool
@@ -227,9 +204,7 @@ func TestUseApprovalSettlementMatchesOriginalCommit(t *testing.T) {
 				t.Errorf("approval required %d reads, want %d", approvalReads.Load(), reads)
 			}
 			records, err := store.Uses(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if !ownerOutcome.Released || ownerErr != nil || !hostOutcome.Released || hostErr != nil {
 				t.Fatalf("original settlement did not conclude: owner=%+v (%v), host=%+v (%v)", ownerOutcome, ownerErr, hostOutcome, hostErr)
 			}

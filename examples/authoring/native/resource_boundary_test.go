@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -15,16 +16,10 @@ import (
 func TestUnlinkedViewReleasesItsOriginalFileAndProviders(t *testing.T) {
 	workbench, _, output, reference, ctx := authorWorkbench(t)
 	prepared, err := workbench.Prepare(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	view, err := prepared.Acquire(ctx, authorOwner(t), reference)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(view.resource.file.Name()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, os.Remove(view.resource.file.Name()))
 	if err := view.Close(ctx); err != nil {
 		t.Fatalf("already absent path prevented release: %v", err)
 	}
@@ -34,9 +29,7 @@ func TestUnlinkedViewReleasesItsOriginalFileAndProviders(t *testing.T) {
 	if err := workbench.Host().Uninstall(ctx, Installation); err != nil {
 		t.Fatalf("released file retained its providers: %v", err)
 	}
-	if err := workbench.Host().WaitRetired(ctx, Installation); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, workbench.Host().WaitRetired(ctx, Installation))
 	assertDirectoryEmpty(t, output)
 }
 
@@ -45,13 +38,9 @@ func TestViewReaderRejectsItsFencedOriginalGrant(t *testing.T) {
 	defer runtime.GOMAXPROCS(previous)
 	workbench, _, _, reference, ctx := authorWorkbench(t)
 	prepared, err := workbench.Prepare(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	view, err := prepared.Acquire(ctx, authorOwner(t), reference)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	workbench.Host().Admission().FenceScope(workbench.scope.ID())
 	called := false
 	err = view.WithReader(ctx, func(context.Context, io.Reader) error { called = true; return nil })

@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -51,17 +52,11 @@ func TestPointRejectsUnencodableMetadataProjection(t *testing.T) {
 	capability, err := frame.NewCapability("test.metadata-projection", frame.MethodDescriptor{
 		Name: "read", Kind: frame.Query, Input: []byte(`{"type":"string"}`), Output: []byte(`{"type":"string"}`),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	service, err := framehost.NewPortableContract[string]("1", capability)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	point, err := framehost.NewPortablePoint[value.JSON]("test.metadata-projection", "1", []byte(`true`), service)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := framehost.NewPortablePoint[float64]("test.lossy-projection", "1", []byte(`true`), service); err == nil {
 		t.Error("constructor admitted a lossy metadata projection")
 	}
@@ -76,13 +71,9 @@ func TestPointRejectsUnencodableMetadataProjection(t *testing.T) {
 func checkPortableMetadata[M any](t *testing.T, document string, mutate ...func(M)) {
 	t.Helper()
 	rawSchema, err := value.SchemaFor[M]()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	schema, err := value.AdmitSchema(rawSchema)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err := schema.Validate([]byte(document)); err != nil {
 		t.Fatalf("canonical schema refused input: %v", err)
 	}
@@ -91,21 +82,13 @@ func checkPortableMetadata[M any](t *testing.T, document string, mutate ...func(
 		t.Fatalf("canonical value decoder refused input: %v", err)
 	}
 	capability, err := frame.NewCapability("portable.metadata.service", frame.MethodDescriptor{Name: "read", Kind: frame.Query, Input: []byte(`{"type":"string"}`), Output: []byte(`{"type":"string"}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	service, err := framehost.NewPortableContract[string]("1", capability)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	point, err := framehost.NewPortablePoint[M]("portable.metadata.point", "1", rawSchema, service)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	host := testHost(t, framehost.Config{})
-	if err := host.Register(service, point); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(service, point))
 	if _, err := host.PrepareMetadata(point.Ref(), []byte(document)); err != nil {
 		t.Fatalf("registered portable metadata rejected its own admitted representation: %v", err)
 	}
@@ -121,22 +104,16 @@ func checkPortableMetadata[M any](t *testing.T, document string, mutate ...func(
 		t.Fatal(err)
 	}
 	snapshot, err := host.Snapshot(ctx, point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(candidates) != 1 {
 		t.Fatalf("candidates=%d", len(candidates))
 	}
 	check := func(metadata M) {
 		t.Helper()
 		wire, err := value.EncodeJSON(metadata)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if wire.String() != document {
 			t.Fatalf("metadata wire=%s, want %s", wire, document)
 		}
@@ -144,9 +121,7 @@ func checkPortableMetadata[M any](t *testing.T, document string, mutate ...func(
 	read := func() M {
 		t.Helper()
 		fresh, err := framehost.Candidates(snapshot, point)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		return fresh[0].Metadata
 	}
 	check(read())
@@ -156,23 +131,17 @@ func checkPortableMetadata[M any](t *testing.T, document string, mutate ...func(
 		check(read())
 	}
 	refs, err := snapshot.Candidates(point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	wire := refs[0].MetadataJSON().String()
 	if wire != document {
 		t.Fatalf("candidate wire=%s, want %s", wire, document)
 	}
 	selection, err := framehost.Select(snapshot, point, "only-member", candidates...)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	plan, err := framehost.Capture(snapshot, selection.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	_, scope := ownerAndScope(t, host)
-	if err := host.With(ctx, scope, plan, func(access framehost.Access) error {
+	testcheck.NoError(t, host.With(ctx, scope, plan, func(access framehost.Access) error {
 		member, err := selection.One(access)
 		if err != nil {
 			return err
@@ -182,7 +151,5 @@ func checkPortableMetadata[M any](t *testing.T, document string, mutate ...func(
 			t.Fatalf("value=%q", member.Value)
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 }

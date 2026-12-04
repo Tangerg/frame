@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -13,30 +14,20 @@ func TestEventRouteHandleCopiesRetainOnlyTheirOriginalAuthority(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{Limits: framehost.Limits{MaxEventRoutes: 1}})
 	event, err := framehost.NewEvent[string]("test.event-handle", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Register(event); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(event))
 	plugin := installNative(t, host, "event", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "source", Contract: event.Ref()}, {Name: "receiver", Contract: event.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 		return []framehost.ExportValue{{Name: "source", Contract: event.Ref()}, {Name: "receiver", Contract: event.Ref()}}, nil
 	}})
 	sender := source("event", plugin, "main", "source", event.Ref())
 	receiver := source("event", plugin, "main", "receiver", event.Ref())
 	binding, err := host.Activate(ctx, sender, receiver)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner, scope := ownerAndScope(t, host)
 	use, err := host.Acquire(ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	route, err := host.NewEventRoute(ctx, use, use, sender, receiver)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	original := route
 	route = framehost.EventRoute{}
 	if err := host.ValidateEventRoute(ctx, route); !errors.Is(err, frame.ErrInvalid) {
@@ -65,9 +56,7 @@ func TestEventRouteHandleCopiesRetainOnlyTheirOriginalAuthority(t *testing.T) {
 		t.Fatalf("copy outlived its original Use: %v", err)
 	}
 	next, err := host.Acquire(ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := host.NewEventRoute(ctx, next, next, sender, receiver); err != nil {
 		t.Fatalf("overwritten handle retained Host capacity: %v", err)
 	}

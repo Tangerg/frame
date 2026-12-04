@@ -18,6 +18,7 @@ import (
 	"time"
 
 	remoteauthor "github.com/Tangerg/frame/examples/authoring/remote"
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/process"
@@ -40,31 +41,21 @@ type certificates struct {
 func makeCertificates(t testing.TB) certificates {
 	t.Helper()
 	public, key, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	now := time.Now()
 	ca := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "remote acceptance CA"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
 	der, err := x509.CreateCertificate(rand.Reader, ca, ca, public, key)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	issuer, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	roots := x509.NewCertPool()
 	roots.AddCert(issuer)
 	leaf := func(serial int64, usage x509.ExtKeyUsage) tls.Certificate {
 		public, private, err := ed25519.GenerateKey(rand.Reader)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		cert := &x509.Certificate{SerialNumber: big.NewInt(serial), DNSNames: []string{"worker.test"}, NotBefore: ca.NotBefore, NotAfter: ca.NotAfter, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{usage}}
 		encoded, err := x509.CreateCertificate(rand.Reader, cert, issuer, public, key)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		return tls.Certificate{Certificate: [][]byte{encoded}, PrivateKey: private}
 	}
 	return certificates{roots: roots, server: leaf(2, x509.ExtKeyUsageServerAuth), client: leaf(3, x509.ExtKeyUsageClientAuth), different: leaf(4, x509.ExtKeyUsageClientAuth)}
@@ -77,9 +68,7 @@ func (c certificates) clientTLS() remote.ClientTLS {
 func (c certificates) serverAdapter(t testing.TB) *remote.Server {
 	t.Helper()
 	server, err := remote.NewServer(remote.ServerConfig{Identity: c.server, ClientCAs: c.roots, ClientCertificate: value.Hash(c.client.Certificate[0]), HandshakeTimeout: 5 * time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return server
 }
 
@@ -93,21 +82,13 @@ type contracts struct {
 func makeContracts(t testing.TB) contracts {
 	t.Helper()
 	query, err := frame.NewTypedMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	command, err := frame.NewTypedMethod[string, string](frame.MethodConfig{Name: "write", Kind: frame.Command})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	api, err := frame.NewCapability("test.remote", query.Descriptor(), command.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	ref, err := framehost.NewPortableContract[frame.Service]("1", api)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return contracts{query, command, api, ref}
 }
 
@@ -129,9 +110,7 @@ type listener struct {
 func listen(t testing.TB, serve func(context.Context, net.Conn) error) *listener {
 	t.Helper()
 	network, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	ctx, stop := context.WithCancel(context.Background())
 	result := &listener{address: network.Addr().String(), sessions: make(chan accepted, 16)}
 	var workers sync.WaitGroup
@@ -177,9 +156,7 @@ func newApplication(t testing.TB, c contracts, address string, client remote.Cli
 	gate := framehost.NewAdmission()
 	// Cleanup owns the Host lifetime. Each operation gets its own wait deadline.
 	h, err := framehost.New(context.Background(), framehost.Config{Authority: gate})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner := frame.NewLifetime(context.Background())
 	t.Cleanup(func() {
 		if _, err := owner.Close(waitContext(t)); err != nil {
@@ -189,15 +166,11 @@ func newApplication(t testing.TB, c contracts, address string, client remote.Cli
 			t.Error(err)
 		}
 	})
-	if err := h.Register(c.ref); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, h.Register(c.ref))
 	hostPlugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("test host")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "native", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "host", Contract: c.ref.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 		return []framehost.ExportValue{framehost.Export("host", c.ref).Value(service)}, nil
 	}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := h.Install(waitContext(t), framehost.InstallationConfig{ID: "host", Plugin: hostPlugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -205,33 +178,23 @@ func newApplication(t testing.TB, c contracts, address string, client remote.Cli
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("test remote")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{
 		ID: "worker", Profile: remote.Profile, Imports: []framehost.ImportDeclaration{{Slot: "host", Contract: c.ref.Ref(), Fixed: []framehost.ExportRef{provider}}}, Exports: []framehost.ExportDeclaration{{Name: "remote", Contract: c.ref.Ref()}},
 	}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	target := framehost.UnitRef{ReleaseRef: framehost.ReleaseRef{InstallationID: "worker", Release: plugin.Revision()}, UnitID: "worker"}
 	driver, err := remote.New(remote.Config{Targets: []remote.Target{{Unit: target, Address: address, TLS: client}}, MaxFrameBytes: 1 << 20, PrepareTimeout: timeout})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := h.RegisterDriver(driver); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, h.RegisterDriver(driver))
 	if _, err := h.Install(waitContext(t), framehost.InstallationConfig{ID: "worker", Plugin: plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	scope, err := gate.OpenScope(waitContext(t), "approved-client")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return application{h, gate, scope, owner, target, target.Export("remote", c.ref.Ref())}
 }
 
 func (a application) acquire(t testing.TB) framehost.Use {
 	t.Helper()
 	use, err := a.prepare(waitContext(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return use
 }
 
@@ -265,26 +228,22 @@ func TestAuthenticatedConnectionCarriesBoundedCallsBothWays(t *testing.T) {
 	}))
 	use := app.acquire(t)
 	for _, input := range []string{strings.Repeat("x", 768<<10), "small after large"} {
-		if err := framehost.BorrowExport(waitContext(t), use, app.export, func(ctx context.Context, service frame.Service) error {
+		testcheck.NoError(t, framehost.BorrowExport(waitContext(t), use, app.export, func(ctx context.Context, service frame.Service) error {
 			output, err := c.query.Query(ctx, service, input)
 			if err == nil && output != input {
 				return errors.New("duplex result changed")
 			}
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 	}
-	if err := framehost.BorrowExport(waitContext(t), use, app.export, func(ctx context.Context, service frame.Service) error {
+	testcheck.NoError(t, framehost.BorrowExport(waitContext(t), use, app.export, func(ctx context.Context, service frame.Service) error {
 		_, err := c.query.Query(ctx, service, strings.Repeat("x", 1<<20))
 		var problem *process.Problem
 		if !errors.As(err, &problem) || problem.Code != "capacity" || errors.Is(err, frame.ErrOutcomeUnknown) {
 			return errors.New("oversized request was not refused before dispatch")
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if prepared.Load() != 1 || reverse.Load() != 2 || network.count.Load() != 1 {
 		t.Fatalf("unexpected execution: preparations=%d reverse=%d connections=%d", prepared.Load(), reverse.Load(), network.count.Load())
 	}
@@ -321,9 +280,7 @@ func TestAuthenticationAndScopeRefusalsNeverPrepareTheUnit(t *testing.T) {
 			if _, err := app.prepare(waitContext(t)); err == nil {
 				t.Fatal("invalid authentication or admission executed a unit")
 			}
-			if err := app.host.WaitRetired(waitContext(t), "worker"); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, app.host.WaitRetired(waitContext(t), "worker"))
 			if preparations.Load() != 0 {
 				t.Fatal("refused peer reached author preparation")
 			}
@@ -343,9 +300,7 @@ func TestAuthenticationAndScopeRefusalsNeverPrepareTheUnit(t *testing.T) {
 func TestUnauthenticatedConnectionCannotWaitWithoutBound(t *testing.T) {
 	certs, c := makeCertificates(t), makeContracts(t)
 	server, err := remote.NewServer(remote.ServerConfig{Identity: certs.server, ClientCAs: certs.roots, ClientCertificate: value.Hash(certs.client.Certificate[0]), HandshakeTimeout: 100 * time.Millisecond})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var preparations atomic.Int32
 	unit := c.unit(func(context.Context, process.Setup) (process.Prepared, error) {
 		preparations.Add(1)
@@ -353,9 +308,7 @@ func TestUnauthenticatedConnectionCannotWaitWithoutBound(t *testing.T) {
 	})
 	network := listen(t, func(ctx context.Context, channel net.Conn) error { return server.Serve(ctx, channel, unit) })
 	channel, err := net.Dial("tcp", network.address)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer channel.Close()
 	session := <-network.sessions
 	if err := <-session.done; !errors.Is(err, context.DeadlineExceeded) {
@@ -379,16 +332,12 @@ func TestSilentServerCannotRetainHostPreparation(t *testing.T) {
 	if _, err := app.prepare(ctx); !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
 		t.Fatalf("preparation did not enforce its own deadline: %v", err)
 	}
-	if err := app.host.WaitRetired(ctx, "worker"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, app.host.WaitRetired(ctx, "worker"))
 	select {
 	case session := <-network.sessions:
 		select {
 		case err := <-session.done:
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 		case <-ctx.Done():
 			t.Fatal("cancelled TLS dial retained its socket")
 		}
@@ -443,9 +392,7 @@ func TestDisconnectKeepsOriginalCommandUnknownAcrossNewSession(t *testing.T) {
 	if _, err := use.Close(waitContext(t)); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.host.WaitRetired(waitContext(t), "worker"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, app.host.WaitRetired(waitContext(t), "worker"))
 	select {
 	case err := <-first.done:
 		t.Fatalf("connection close pretended the original remote handler exited: %v", err)
@@ -464,15 +411,13 @@ func TestDisconnectKeepsOriginalCommandUnknownAcrossNewSession(t *testing.T) {
 			t.Fatal("old reference rebound to a new session")
 		}
 	}
-	if err := framehost.BorrowExport(waitContext(t), newUse, app.export, func(ctx context.Context, service frame.Service) error {
+	testcheck.NoError(t, framehost.BorrowExport(waitContext(t), newUse, app.export, func(ctx context.Context, service frame.Service) error {
 		output, err := c.query.Query(ctx, service, "new session")
 		if err == nil && output != "new session" {
 			return errors.New("new session returned an old result")
 		}
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	finishOnce()
 	<-first.done
 	if calls.Load() != 1 || !errors.Is(lost, frame.ErrOutcomeUnknown) {
@@ -518,9 +463,7 @@ func TestDisconnectJoinsOriginalReverseHandlerBeforeLocalRelease(t *testing.T) {
 	if _, err := use.Close(waitContext(t)); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.host.WaitRetired(waitContext(t), "worker"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, app.host.WaitRetired(waitContext(t), "worker"))
 }
 
 type pausedHello struct {
@@ -565,9 +508,7 @@ func TestAdmissionIsRecheckedAfterAuthenticatedSlowHello(t *testing.T) {
 	if err := <-result; err == nil {
 		t.Fatal("revoked original scope survived hello")
 	}
-	if err := app.host.WaitRetired(waitContext(t), "worker"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, app.host.WaitRetired(waitContext(t), "worker"))
 	if preparations.Load() != 0 {
 		t.Fatal("slow hello dispatched author preparation after fencing")
 	}
@@ -576,28 +517,20 @@ func TestAdmissionIsRecheckedAfterAuthenticatedSlowHello(t *testing.T) {
 func TestAuthoredTextInspectorUsesActualRemoteService(t *testing.T) {
 	certs := makeCertificates(t)
 	contracts, err := remoteauthor.NewContracts()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	server := certs.serverAdapter(t)
 	network := listen(t, func(ctx context.Context, channel net.Conn) error { return server.Serve(ctx, channel, contracts.Unit()) })
 	for _, label := range []string{"first workspace", "second workspace"} {
 		client, err := remoteauthor.Open(waitContext(t), network.address, certs.clientTLS(), label)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		report, inspectErr := client.Inspect(waitContext(t), "first\nsecond\n")
 		closeErr := client.Close(waitContext(t))
-		if err := errors.Join(inspectErr, closeErr); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, errors.Join(inspectErr, closeErr))
 		if report.Label != label || report.Bytes != 13 || report.Lines != 2 || report.Digest != value.Hash([]byte("first\nsecond\n")) {
 			t.Fatalf("authored remote service returned %+v", report)
 		}
 		session := <-network.sessions
-		if err := <-session.done; err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, <-session.done)
 	}
 	if network.count.Load() != 2 {
 		t.Fatal("an explicitly reopened client did not create a new session")

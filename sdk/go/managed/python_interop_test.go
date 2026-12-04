@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/process"
@@ -174,9 +175,7 @@ func newPythonEnvironment(t testing.TB) *pythonEnvironment {
 	}
 	driver := &pythonPipeDriver{executable: executable, directory: directory}
 	host, err := framehost.New(t.Context(), framehost.Config{Drivers: []framehost.Driver{driver}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	e := &pythonEnvironment{host: host, driver: driver, store: &pythonDocumentStore{started: make(chan struct{}), stopped: make(chan struct{})}}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -196,20 +195,12 @@ func newPythonEnvironment(t testing.TB) *pythonEnvironment {
 	readContract := func(name string) framehost.Contract[frame.Service] {
 		t.Helper()
 		data, err := os.ReadFile(filepath.Join(directory, name))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		capability, err := frame.ParseCapability(data)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		contract, err := framehost.NewPortableContract[frame.Service]("1", capability)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := host.Register(contract); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
+		testcheck.NoError(t, host.Register(contract))
 		return contract
 	}
 	store, document := readContract("store.json"), readContract("document.json")
@@ -228,27 +219,19 @@ func (e *pythonEnvironment) withService(t testing.TB, call func(context.Context,
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	plan, err := e.host.Plan(ctx, e.export)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	grant, err := e.host.Admission().OpenScope(ctx, "python-consumer")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	err = e.host.WithUse(ctx, grant, plan, func(use framehost.Use) error {
 		return framehost.BorrowExport[frame.Service](ctx, use, e.export, call)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 }
 
 func pythonInput(t *testing.T, text string) framevalue.JSON {
 	t.Helper()
 	value, err := framevalue.ParseJSON([]byte(text))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return value
 }
 

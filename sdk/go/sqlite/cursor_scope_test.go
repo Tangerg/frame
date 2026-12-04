@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
 )
 
@@ -54,9 +55,7 @@ func TestReadSnapshotClosesItsCursorsBeforeRestoringWriter(t *testing.T) {
 		_, err := database.Executor(writer).ExecContext(writer, `INSERT INTO facts VALUES('original writer')`)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err := database.RunInTx(expiredWriter, func(context.Context) error {
 		t.Fatal("expired writer context issued another callback")
 		return nil
@@ -74,9 +73,7 @@ func TestRowKeepsSingleRowScanSemantics(t *testing.T) {
 	err := database.Read(t.Context(), func(access sqlite.Reader) error {
 		t.Run("first result", func(t *testing.T) {
 			row := access.QueryRowContext(t.Context(), `SELECT 'first' UNION ALL SELECT 'second'`)
-			if err := row.Err(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, row.Err())
 			var value string
 			if err := row.Scan(&value); err != nil || value != "first" {
 				t.Fatalf("single-row result: value=%q error=%v", value, err)
@@ -84,9 +81,7 @@ func TestRowKeepsSingleRowScanSemantics(t *testing.T) {
 		})
 		t.Run("no result", func(t *testing.T) {
 			row := access.QueryRowContext(t.Context(), `SELECT value FROM facts`)
-			if err := row.Err(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, row.Err())
 			var value string
 			if err := row.Scan(&value); !errors.Is(err, sql.ErrNoRows) {
 				t.Fatalf("empty result: %v", err)
@@ -130,9 +125,7 @@ func TestRowKeepsSingleRowScanSemantics(t *testing.T) {
 		})
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 }
 
 func TestHandledCursorErrorsDoNotBecomeConnectionCleanupFailures(t *testing.T) {
@@ -174,9 +167,7 @@ func TestHandledCursorErrorsDoNotBecomeConnectionCleanupFailures(t *testing.T) {
 		_, err := database.Executor(writer).ExecContext(writer, `INSERT INTO facts VALUES('handled cursor errors')`)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var count int
 	if err := databaseQuery(database, ctx, `SELECT count(*) FROM facts`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("handled statement errors poisoned the original writer: count=%d error=%v", count, err)

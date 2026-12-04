@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -22,16 +23,10 @@ func authorFixture(t *testing.T) browserauthor.Artifact {
 	directory := t.TempDir()
 	declaration := filepath.Join(directory, "manifest.json")
 	module := filepath.Join(directory, "plugin.mjs")
-	if err := os.WriteFile(declaration, []byte(`{"package":"test","version":"dev","artifacts":[{"path":"plugin.mjs"}],"units":[{"id":"view","profile":"browser-js","module":{"entry":"plugin.mjs"}}]}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(module, []byte("export const units = [{id: 'view', imports: {}, exports: {}}];\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(declaration, []byte(`{"package":"test","version":"dev","artifacts":[{"path":"plugin.mjs"}],"units":[{"id":"view","profile":"browser-js","module":{"entry":"plugin.mjs"}}]}`), 0600))
+	testcheck.NoError(t, os.WriteFile(module, []byte("export const units = [{id: 'view', imports: {}, exports: {}}];\n"), 0600))
 	artifact, err := browserauthor.ReadArtifact(t.Context(), directory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return artifact
 }
 
@@ -40,18 +35,14 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	defer cancel()
 	admission := framehost.NewAdmission()
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "author.db"), Admission: admission})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			t.Error(err)
 		}
 	})
 	host, err := framehost.New(ctx, framehost.Config{Authority: store})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := closeHost(host); err != nil {
 			t.Error(err)
@@ -60,29 +51,19 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	author := authorFixture(t)
 	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return author })
 	bridge, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Source: modules})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.RegisterDriver(bridge); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.RegisterDriver(bridge))
 	installed, err := host.Install(ctx, framehost.InstallationConfig{ID: installationID, Plugin: author.Plugin(), Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	credentials, err := bridge.OpenRealm(ctx, "author-client", "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := bridge.SealRealm(context.Background(), credentials.Token); err != nil {
 			t.Error(err)
 		}
 	})
 	other, err := bridge.OpenRealm(ctx, "other-client", "fedcba9876543210fedcba9876543210")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	view := installed.Unit("view")
 	handler := routes(bridge, modules, view.ReleaseRef, credentials)
 	for _, token := range []string{"", other.Token} {
@@ -107,9 +88,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	var plan browser.LocalPlan
 	for plan.Execution.ID == "" {
 		pending, err := bridge.Poll(ctx, credentials.Token, browser.PollRequest{})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if len(pending.Plans) == 1 {
 			plan = pending.Plans[0]
 			break
@@ -151,9 +130,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 			t.Fatalf("seal did not acknowledge original Realm: %d %s", reply.Code, reply.Body)
 		}
 	}
-	if err := host.WaitInstanceRetired(ctx, plan.Execution.ID); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.WaitInstanceRetired(ctx, plan.Execution.ID))
 	record, err := store.Attempt(ctx, plan.Execution.ID)
 	if err != nil || !record.ExitProven() || record.Proof.Kind != "not-admitted" {
 		t.Fatalf("unobserved plan was not retired by its Host owner: %+v %v", record, err)

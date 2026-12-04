@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
@@ -26,22 +27,14 @@ func TestRebindingAnOwnerHandlePreservesTheRegisteredAuthority(t *testing.T) {
 			}},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer store.Close()
 	owner, err := store.Owner("retained")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	other, err := store.Owner("unretained")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	handle := &owner
-	if err := admission.RegisterUseOwner(handle.UseOwner()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, admission.RegisterUseOwner(handle.UseOwner()))
 	if err := admission.CheckUnused(t.Context(), dependency.InstallationID); !errors.Is(err, framehost.ErrInUse) {
 		t.Fatalf("fixture did not retain the original provider: %v", err)
 	}
@@ -50,9 +43,7 @@ func TestRebindingAnOwnerHandlePreservesTheRegisteredAuthority(t *testing.T) {
 		t.Fatal("caller could not rebind its local capability")
 	}
 	original, err := store.Owner("retained")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if original.ID() != "retained" {
 		t.Errorf("rebound handle rewrote the Store's original owner: %q", original.ID())
 	}

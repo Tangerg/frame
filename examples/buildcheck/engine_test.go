@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/examples/buildcheck"
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -18,9 +19,7 @@ func engine(t *testing.T, text string) (buildcheck.Engine, context.Context) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	t.Cleanup(cancel)
 	e, err := buildcheck.New(ctx, buildcheck.NewSource(text))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		closeCtx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
@@ -38,9 +37,7 @@ func install(t *testing.T, ctx context.Context, e buildcheck.Engine, id string, 
 		declarations = append(declarations, framehost.ExportDeclaration{Name: export.Name, Contract: export.Contract})
 	}
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(id)), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: declarations}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return exports, nil }}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := e.Host().Install(ctx, framehost.InstallationConfig{ID: framehost.InstallationID(id), Plugin: plugin, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -56,9 +53,7 @@ func install(t *testing.T, ctx context.Context, e buildcheck.Engine, id string, 
 func TestConsumerComposesPassesDiagnosticsFormatterAndAround(t *testing.T) {
 	e, ctx := engine(t, "  TODO hello  ")
 	result, err := e.Run(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if result.Output != "compiled(TODO hello)" {
 		t.Fatalf("sequential passes: %q", result.Output)
 	}
@@ -123,9 +118,7 @@ func TestParallelAnalysisAndRevisionSafeWriteback(t *testing.T) {
 func TestEngineKeepsItsOriginalSource(t *testing.T) {
 	source := buildcheck.NewSource("original")
 	engine, err := buildcheck.New(t.Context(), source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer engine.Close(t.Context())
 	source = buildcheck.NewSource("replacement")
 	result, err := engine.Run(t.Context())
@@ -139,9 +132,7 @@ func TestFormatterPatchCannotWriteAnotherSourceAtTheSameRevision(t *testing.T) {
 	other := buildcheck.NewSource("another source")
 	original := other.Read()
 	result, err := e.Run(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := other.Apply(result.Patch); !errors.Is(err, buildcheck.ErrStaleRevision) {
 		t.Fatalf("another source accepted the patch at the same revision: %v", err)
 	}

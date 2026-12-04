@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
@@ -53,13 +54,9 @@ func TestScopeFencedDuringAcceptedReadDoesNotPrepare(t *testing.T) {
 	})
 	root := framehost.UnitRef{InstallationID: "reader-provider", Release: plugin.Revision(), UnitID: "main"}
 	plan, err := host.PlanUnit(t.Context(), "", root, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	accepted, err = plan.Snapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	owner, scope := ownerAndScope(t, host)
 	done := make(chan error, 1)
 	go func() {

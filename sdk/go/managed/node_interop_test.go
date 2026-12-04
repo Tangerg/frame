@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/managed"
@@ -81,47 +82,31 @@ type nodeEnvironment struct {
 func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
 	t.Helper()
 	supervisor, err := managed.OpenLocal(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := supervisor.Close(context.Background()); err != nil {
 			t.Error(err)
 		}
 	})
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: framehost.NewAdmission()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			t.Error(err)
 		}
 	})
 	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	node, err = filepath.EvalSymlinks(node)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	data, err := os.ReadFile(node)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	entry, err := filepath.Abs("../../../scripts/testdata/duplex.mjs")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	descriptor, err := os.ReadFile(filepath.Join(filepath.Dir(entry), "duplex.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	h, err := framehost.New(ctx, framehost.Config{Authority: store})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		c, stop := context.WithTimeout(context.Background(), 10*time.Second)
 		defer stop()
@@ -131,20 +116,12 @@ func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
 		}
 	})
 	driver, err := managed.New(managed.Config{Supervisor: supervisor, Host: h, MaxFrameBytes: 1 << 20, CloseTimeout: 5 * time.Second, Source: &source{program: managed.Program{Command: node, ExecutableDigest: framevalue.Hash(data), Args: []string{entry}, Directory: filepath.Dir(entry)}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := h.RegisterDriver(driver); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, h.RegisterDriver(driver))
 	c, err := frame.ParseCapability(descriptor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	contract, err := framehost.NewPortableContract[frame.Service]("1", c)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	ref := contract.Ref()
 	if err = h.Register(contract); err != nil {
 		t.Fatal(err)
@@ -157,13 +134,9 @@ func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
 	worker := installTestUnit(t, ctx, h, "node", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "worker", Profile: framehost.LocalProcess, Imports: []framehost.ImportDeclaration{{Slot: "upstream", Contract: ref, Fixed: []framehost.ExportRef{provider}}}, Exports: []framehost.ExportDeclaration{{Name: "relay", Contract: ref}}}})
 	export := framehost.ExportRef{InstallationID: worker.InstallationID, UnitID: worker.UnitID, Release: worker.Release, Export: "relay", Contract: ref}
 	plan, err := h.Plan(ctx, export)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	grant, err := h.Admission().OpenScope(ctx, "document")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return nodeEnvironment{host: h, store: store, original: original, export: export, plan: plan, grant: grant}
 }
 
@@ -228,9 +201,7 @@ func TestNodeRelaysStreamingAndCancelsOriginalGoCall(t *testing.T) {
 			return nil
 		})
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err = env.host.Disable(ctx, env.export.InstallationID); err != nil {
 		t.Fatal(err)
 	}
@@ -246,8 +217,6 @@ func TestNodeRelaysStreamingAndCancelsOriginalGoCall(t *testing.T) {
 func queryInvocation(t testing.TB, member string, input framevalue.JSON) frame.Invocation {
 	t.Helper()
 	invocation, err := frame.NewQueryInvocation(member, input)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return invocation
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -62,13 +63,9 @@ func TestParentCancellationFencesAdmissionBeforeNotification(t *testing.T) {
 	parent := &delayedCancellation{done: make(chan struct{}), deliver: make(chan struct{})}
 	lifetime := frame.NewLifetime(parent)
 	host, err := framehost.New(context.Background(), framehost.Config{Lifetime: lifetime})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	work, err := lifetime.Enter(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	parent.cancel()
 	if extra, err := lifetime.Enter(t.Context()); !errors.Is(err, frame.ErrClosed) {
 		if extra.Valid() {
@@ -82,9 +79,7 @@ func TestParentCancellationFencesAdmissionBeforeNotification(t *testing.T) {
 		t.Errorf("parent cancellation admitted a new resource: %v", err)
 	}
 	contract, err := framehost.NewContract[string]("parent.cancellation", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if err := host.Register(contract); !errors.Is(err, frame.ErrClosed) {
 		t.Errorf("parent cancellation admitted a new contract: %v", err)
 	}
@@ -113,9 +108,7 @@ func TestOriginalParentCauseSurvivesDelayedNotification(t *testing.T) {
 	parent := &delayedCancellation{done: make(chan struct{}), deliver: make(chan struct{})}
 	owner := frame.NewLifetime(parent)
 	work, err := owner.Enter(testContext(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer func() {
 		close(parent.deliver)
 		work.Finish()

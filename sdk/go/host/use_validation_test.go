@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -52,16 +53,10 @@ func TestUseAdmissionReadsOriginalOwners(t *testing.T) {
 			host := testHost(t, framehost.Config{Lifetime: lifetime})
 			owner, scope := ownerAndScope(t, host)
 			input, err := framehost.NewContract[string]("original.input", "1")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			output, err := framehost.NewContract[func() string]("original.output", "1")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := host.Register(input, output); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, host.Register(input, output))
 			var providerLifetime, instanceLifetime frame.Lifetime
 			provider := installNative(t, host, "provider", framehost.Unit{
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: input.Ref()}}},
@@ -83,13 +78,9 @@ func TestUseAdmissionReadsOriginalOwners(t *testing.T) {
 			})
 			root := source("consumer", consumer, "main", "call", output.Ref())
 			plan, err := host.Plan(ctx, root)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			cause := errors.New("original authority cancelled")
 			switch authority {
 			case "host":
@@ -101,9 +92,7 @@ func TestUseAdmissionReadsOriginalOwners(t *testing.T) {
 			case "provider":
 				providerLifetime.Cancel(cause)
 			case "draining":
-				if err := host.Retire(ctx, "consumer"); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, host.Retire(ctx, "consumer"))
 			}
 			validation := host.ValidateUse(ctx, use)
 			err = framehost.BorrowExport(ctx, use, root, func(_ context.Context, call func() string) error {
@@ -137,12 +126,8 @@ func TestUseGrantRechecksRuntimeAfterApproval(t *testing.T) {
 			protection := &useRetirementProtection{releases: make(chan recordedUseRelease, 1)}
 			host := testHost(t, framehost.Config{Authority: protectionAuthority(protection)})
 			input, err := framehost.NewContract[string]("approval.input", "1")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := host.Register(input); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, host.Register(input))
 			var providerLifetime, instanceLifetime frame.Lifetime
 			provider := installNative(t, host, "provider", framehost.Unit{
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: input.Ref()}}},
@@ -196,16 +181,10 @@ func TestCapturedBindingCannotExtendADrainingProvider(t *testing.T) {
 			ctx := testContext(t)
 			host := testHost(t, framehost.Config{})
 			input, err := framehost.NewContract[string]("draining.input", "1")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			output, err := framehost.NewContract[func() string]("draining.output", "1")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := host.Register(input, output); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, host.Register(input, output))
 			var providerID string
 			var cleanups atomic.Int32
 			provider := installNative(t, host, "provider", framehost.Unit{
@@ -239,31 +218,19 @@ func TestCapturedBindingCannotExtendADrainingProvider(t *testing.T) {
 				t.Fatal(err)
 			}
 			snapshot, err := host.Snapshot(ctx, output.Ref())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			candidates, err := snapshot.Candidates(output.Ref())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			selection, err := framehost.SelectRefs(snapshot, output.Ref(), "original", candidates...)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			plan, err := framehost.Capture(snapshot, selection)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			owner, scope := ownerAndScope(t, host)
 			config := framehost.UseConfig{Owner: owner, Scope: scope}
 			original, err := host.Acquire(ctx, plan, config)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer original.Close(context.Background())
-			if err := host.RetireInstance(ctx, providerID); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, host.RetireInstance(ctx, providerID))
 			if next, err := host.Acquire(ctx, plan, config); next.Valid() || !errors.Is(err, framehost.ErrStaleBinding) {
 				if next.Valid() {
 					defer next.Close(context.Background())

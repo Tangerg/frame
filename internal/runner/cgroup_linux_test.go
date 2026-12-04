@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 const cgroupTestRoot = "FRAME_RUNNER_TEST_CGROUP"
@@ -20,9 +22,7 @@ func TestCgroupExitWaitsForActualDescendants(t *testing.T) {
 func observeOriginalChild(t *testing.T, pid int) func() {
 	t.Helper()
 	handle, err := unix.PidfdOpen(pid, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = unix.Close(handle) })
 	return func() {
 		if n, err := unix.Poll([]unix.PollFd{{Fd: int32(handle), Events: unix.POLLIN}}, 5000); err != nil || n != 1 {

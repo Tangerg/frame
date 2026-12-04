@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -60,13 +61,9 @@ func unavailableControls(t *testing.T) (*Client, *Daemon) {
 	t.Helper()
 	directory := listenerDirectory(t)
 	client, err := NewClient(filepath.Join(directory, "missing.sock"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	daemon, err := NewDaemon(DaemonConfig{Executable: filepath.Join(directory, "missing-runner"), Directory: directory, StartTimeout: time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -126,9 +123,7 @@ func TestControlDecoderRejectsInvalidOperationIdentities(t *testing.T) {
 	} {
 		t.Run(string(request.method()), func(t *testing.T) {
 			data, err := json.Marshal(controlRequestWire[controlRequest]{Operation: request.method(), Params: request})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if accepted, err := readRequest(bufio.NewReader(bytes.NewReader(append(data, '\n')))); !errors.Is(err, frame.ErrInvalid) || accepted != nil {
 				t.Fatalf("invalid wire identity acquired a control request: %+v %v", accepted, err)
 			}

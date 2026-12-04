@@ -9,6 +9,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
@@ -17,9 +18,7 @@ import (
 
 func TestRestorationCannotRollBackCommittedConfiguration(t *testing.T) {
 	store, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "restoration.db"), Admission: framehost.NewAdmission()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			t.Error(err)
@@ -34,30 +33,20 @@ func TestRestorationCannotRollBackCommittedConfiguration(t *testing.T) {
 			return nil, nil
 		},
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	installed, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "worker", Plugin: plugin, Configuration: []byte("original"), Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	previous, err := store.Installations(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	updated := []byte("committed update")
-	if err := host.Replace(t.Context(), "worker", plugin, updated); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Replace(t.Context(), "worker", plugin, updated))
 	if len(previous) != 1 || !bytes.Equal(previous[0].Configuration, []byte("original")) {
 		t.Fatalf("previous read did not retain the superseded configuration: %+v", previous)
 	}
 	if err := store.ConfirmRestoredInstallations(t.Context()); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("confirmation outside the original restoration: %v", err)
 	}
-	if err := host.Restore(t.Context(), []*framehost.Plugin{plugin}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Restore(t.Context(), []*framehost.Plugin{plugin}))
 	if _, err := host.ActivateUnit(t.Context(), "", installed.Unit("main")); err != nil {
 		t.Fatal(err)
 	}
@@ -66,9 +55,7 @@ func TestRestorationCannotRollBackCommittedConfiguration(t *testing.T) {
 	}
 	current, found := host.Installation("worker")
 	durable, err := store.Installations(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if !found || len(durable) != 1 || !bytes.Equal(current.Configuration, durable[0].Configuration) {
 		t.Fatalf("restoration advanced a competing installation record: host=%q durable=%+v", current.Configuration, durable)
 	}
@@ -119,12 +106,8 @@ func TestRestorationReadAndConfirmationShareInstallationAdmission(t *testing.T) 
 		default:
 		}
 		finishConfirmation()
-		if err := <-restored; err != nil {
-			t.Fatal(err)
-		}
-		if err := <-changed; err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, <-restored)
+		testcheck.NoError(t, <-changed)
 		store.read = nil
 		records, err := store.Installations(t.Context())
 		current, found := host.Installation("worker")
@@ -202,9 +185,7 @@ func TestHostCloseJoinsOriginalRestorationConfirmation(t *testing.T) {
 			t.Fatalf("blocked confirmation was reported released: %+v %v", outcome, err)
 		}
 		finishConfirmation()
-		if err := <-restored; err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, <-restored)
 		if outcome, err := host.Close(t.Context()); !outcome.Released || err != nil {
 			t.Fatalf("completed confirmation remained active: %+v %v", outcome, err)
 		}
@@ -271,9 +252,7 @@ func TestRestorationConfirmsItsProjectionToTheAuthority(t *testing.T) {
 		}
 		return nil
 	}
-	if err := host.Restore(t.Context(), []*framehost.Plugin{plugin}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Restore(t.Context(), []*framehost.Plugin{plugin}))
 	if err := host.Admission().CheckMaintenance(confirmation); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("confirmation kept its maintenance admission: %v", err)
 	}
@@ -327,21 +306,15 @@ func TestRestorationRequiresOriginalExecutionExitProof(t *testing.T) {
 		if _, err := host.ActivateUnit(t.Context(), "", root); err != nil {
 			t.Fatal(err)
 		}
-		if err := host.Retire(t.Context(), "worker"); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, host.Retire(t.Context(), "worker"))
 		synctest.Wait()
 		var reads int
 		store.read = func(context.Context) error { reads++; return nil }
 		if err := host.Restore(t.Context(), []*framehost.Plugin{plugin}); !errors.Is(err, framehost.ErrInUse) || reads != 0 {
 			t.Fatalf("restoration read past an unconfirmed original exit: reads=%d error=%v", reads, err)
 		}
-		if err := execution.ConfirmReleased(nil); err != nil {
-			t.Fatal(err)
-		}
-		if err := host.WaitRetired(t.Context(), "worker"); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, execution.ConfirmReleased(nil))
+		testcheck.NoError(t, host.WaitRetired(t.Context(), "worker"))
 		if err := host.Restore(t.Context(), []*framehost.Plugin{plugin}); err != nil || reads != 1 || len(host.Observations()) != 0 {
 			t.Fatalf("original proof did not permit resource-free restoration: reads=%d error=%v", reads, err)
 		}

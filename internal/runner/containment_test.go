@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 const treeTestRole = "FRAME_RUNNER_TREE_ROLE"
@@ -23,9 +25,7 @@ func testContainedDescendantExit(t *testing.T, config Config, proof string) {
 	t.Helper()
 	config.Directory = filepath.Join(t.TempDir(), "state")
 	server, err := Open(config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer func() {
 		if err := server.Close(); err != nil {
 			t.Error(err)
@@ -33,31 +33,19 @@ func testContainedDescendantExit(t *testing.T, config Config, proof string) {
 	}()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	if err := server.Fence(ctx, 1); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, server.Fence(ctx, 1))
 	dir := t.TempDir()
 	request := launchFixture(t, server, "tree-descendants", 1, dir)
 	request.Args = []string{"-test.run=^TestTreePeer$"}
 	request.Env = append(request.Env, treeTestRole+"=parent")
 	accepted, err := server.Launch(ctx, request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	awaitOriginalChild := observeOriginalChild(t, accepted.PID)
-	if err := waitForTreeFixture(ctx, filepath.Join(dir, treeReady)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, treeReleaseParent), nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, waitForTreeFixture(ctx, filepath.Join(dir, treeReady)))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, treeReleaseParent), nil, 0600))
 	awaitOriginalChild()
-	if err := os.WriteFile(filepath.Join(dir, treeProbe), nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := waitForTreeFixture(ctx, filepath.Join(dir, treeAlive)); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, treeProbe), nil, 0600))
+	testcheck.NoError(t, waitForTreeFixture(ctx, filepath.Join(dir, treeAlive)))
 	before, err := server.Inspect(ctx, request.AttemptRef)
 	if err != nil || before.State != Running || before.ProofID != "" {
 		t.Fatalf("direct child exit released a populated tree: %+v, %v", before, err)
@@ -80,26 +68,16 @@ func TestTreePeer(t *testing.T) {
 	case "parent":
 		child := exec.Command(os.Args[0], "-test.run=^TestTreePeer$")
 		child.Env = append(os.Environ(), treeTestRole+"=descendant")
-		if err := child.Start(); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, child.Start())
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		if err := waitForTreeFixture(ctx, treeReleaseParent); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, waitForTreeFixture(ctx, treeReleaseParent))
 	case "descendant":
-		if err := os.WriteFile(treeReady, nil, 0600); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, os.WriteFile(treeReady, nil, 0600))
 		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		defer cancel()
-		if err := waitForTreeFixture(ctx, treeProbe); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(treeAlive, nil, 0600); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, waitForTreeFixture(ctx, treeProbe))
+		testcheck.NoError(t, os.WriteFile(treeAlive, nil, 0600))
 		<-ctx.Done()
 	}
 }

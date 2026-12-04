@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/process"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -17,13 +18,9 @@ func BenchmarkPublicationArtifact(b *testing.B) {
 			want := PublicationReceipt{Digest: value.Hash([]byte(html)), Bytes: int64(size)}
 			id := value.Hash([]byte("publication benchmark"))
 			reference, err := json.Marshal(TaskResult{Publication: &want})
-			if err != nil {
-				b.Fatal(err)
-			}
+			testcheck.NoError(b, err)
 			inline, err := json.Marshal(TaskResult{Converted: Converted{HTML: html}})
-			if err != nil {
-				b.Fatal(err)
-			}
+			testcheck.NoError(b, err)
 			if process.ValidateFrameLimit(len(reference)) != nil ||
 				process.ValidateFrameLimit(size) != nil && process.ValidateFrameLimit(len(inline)) == nil {
 				b.Fatal("publication did not move the oversized bytes out of the control plane")
@@ -39,9 +36,7 @@ func BenchmarkPublicationArtifact(b *testing.B) {
 						b.Fatalf("publish = %+v, %v", receipt, err)
 					}
 					b.StopTimer()
-					if err := store.root.Remove(publicationFile(id)); err != nil {
-						b.Fatal(err)
-					}
+					testcheck.NoError(b, store.root.Remove(publicationFile(id)))
 					b.StartTimer()
 				}
 				b.ReportMetric(float64(len(inline)), "inline-json-B")
@@ -69,9 +64,7 @@ func BenchmarkPublicationArtifact(b *testing.B) {
 func openBenchmarkPublisher(b *testing.B) *PublicationStore {
 	b.Helper()
 	store, err := OpenPublicationStore(b.TempDir())
-	if err != nil {
-		b.Fatal(err)
-	}
+	testcheck.NoError(b, err)
 	b.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			b.Error(err)

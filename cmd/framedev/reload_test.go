@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -41,47 +42,33 @@ func (g *buildOutputGate) Write(data []byte) (int, error) {
 func candidateFixture(t *testing.T) (string, string, candidate) {
 	t.Helper()
 	directory := t.TempDir()
-	if err := os.Mkdir(filepath.Join(directory, "dist"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Mkdir(filepath.Join(directory, "dist"), 0700))
 	for name, data := range map[string]string{
 		"manifest.json": `{"package":"test","version":"dev","artifacts":[{"path":"plugin.mjs"}],"units":[{"id":"converter","profile":"browser-js","module":{"entry":"plugin.mjs"}}]}`,
 		"plugin.mjs":    "export const units = [];\n",
 		clientFile:      "export const client = {};\n",
 	} {
-		if err := os.WriteFile(filepath.Join(directory, "dist", name), []byte(data), 0600); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "dist", name), []byte(data), 0600))
 	}
 	npm := filepath.Join(directory, "build")
-	if err := os.WriteFile(npm, []byte("#!/bin/sh\nprintf 'built\\n'\ncp dist/* \"$6\"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(npm, []byte("#!/bin/sh\nprintf 'built\\n'\ncp dist/* \"$6\"\n"), 0700))
 	captured, err := captureCandidate(t.Context(), filepath.Join(directory, "dist"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return directory, npm, captured
 }
 
 func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *testing.T) {
 	directory, npm, captured := candidateFixture(t)
 	host, err := framehost.New(t.Context(), framehost.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.RegisterDriver(unstartedBrowserDriver{}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.RegisterDriver(unstartedBrowserDriver{}))
 	t.Cleanup(func() {
 		if _, err := host.Close(context.Background()); err != nil {
 			t.Error(err)
 		}
 	})
 	expected, err := host.Install(t.Context(), framehost.InstallationConfig{ID: installationID, Plugin: captured.artifact.Plugin(), Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var providerCloses atomic.Int32
 	provider, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("shared-provider")), Units: []framehost.Unit{{
 		Declaration: framehost.UnitDeclaration{ID: "shared", Profile: framehost.NativeGo},
@@ -90,35 +77,23 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 			return nil, err
 		},
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	providerRecord, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "shared-provider", Plugin: provider, Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	scope, err := host.Admission().OpenScope(t.Context(), "shared-consumer")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	running, err := host.StartUnit(t.Context(), scope, providerRecord.Unit("shared"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	gate := &buildOutputGate{entered: make(chan struct{}), release: make(chan struct{})}
 	release := sync.OnceFunc(func() { close(gate.release) })
 	t.Cleanup(release)
-	if err := os.WriteFile(filepath.Join(directory, "dist", "plugin.mjs"), []byte("export const units = [1];\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "dist", "plugin.mjs"), []byte("export const units = [1];\n"), 0600))
 	originalRealm := &realmProcess{readError: errors.New("unexpected retirement dispatch")}
 	d := &development{host: host, owner: t.Context(), realm: originalRealm,
 		build: authorBuild{directory: directory, state: t.TempDir(), npm: npm, diagnostics: gate}, emit: func(event) {}}
 	observed := value.Hash([]byte("original source"))
 	operation, err := d.reload(observedReload{revision: observed, run: (*development).reloadBrowser}, requestedReload)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	<-gate.entered
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -137,9 +112,7 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 		t.Fatal(err)
 	}
 	release()
-	if err := operation.waitReported(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, operation.waitReported(t.Context()))
 	result, err := operation.snapshot()
 	if !errors.Is(err, framehost.ErrStaleBinding) || result.Phase != commitFailed || result.ID != waiting.ID || result.ObservedInputs != observed {
 		t.Fatalf("reload replaced its original expected record: view=%+v error=%v", result, err)
@@ -159,38 +132,28 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 			t.Fatalf("shared provider was withdrawn: %+v", observation)
 		}
 	}
-	if err := running.Stop(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, running.Stop(t.Context()))
 }
 
 func TestRealmServesCapturedModuleAndClientAfterBuildCleanup(t *testing.T) {
 	directory, npm, _ := candidateFixture(t)
 	build := authorBuild{directory: directory, state: t.TempDir(), npm: npm, diagnostics: io.Discard}
 	captured, err := build.build(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if remaining, err := os.ReadDir(build.state); err != nil || len(remaining) != 0 {
 		t.Fatalf("build changed ownership of its temporary output: %v, %v", remaining, err)
 	}
 	module := filepath.Join(directory, "dist", "plugin.mjs")
 	original, err := os.ReadFile(module)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	client := filepath.Join(directory, "dist", clientFile)
 	originalClient, err := os.ReadFile(client)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	release := captured.artifact.Release()
 	plugin := captured.artifact.Plugin()
 	*plugin = framehost.Plugin{}
 	for _, path := range []string{module, client} {
-		if err := os.WriteFile(path, []byte("changed after capture"), 0600); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, os.WriteFile(path, []byte("changed after capture"), 0600))
 	}
 	if captured.artifact.Plugin().Revision() != release {
 		t.Fatal("an installation copy changed the captured release")
@@ -199,9 +162,7 @@ func TestRealmServesCapturedModuleAndClientAfterBuildCleanup(t *testing.T) {
 	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return d.currentCandidate().artifact })
 	binding := framehost.UnitBinding{Source: framehost.UnitRef{InstallationID: installationID, Release: release, UnitID: "converter"}}
 	artifact, err := modules.Module(t.Context(), binding)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	mux := http.NewServeMux()
 	modules.Mount(mux)
 	mux.HandleFunc(http.MethodGet+" "+clientPathPrefix, d.serveClient)
@@ -237,17 +198,11 @@ read -r request
 printf '%s\n' '{"id":1,"method":"close"}'
 exit 7
 `
-	if err := os.WriteFile(script, []byte(code), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(script, []byte(code), 0600))
 	witnessed := make(chan struct{})
 	realm, err := startRealm("/bin/sh", script, captured, browser.Credentials{}, func(context.Context) error { close(witnessed); return nil }, io.Discard)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := realm.open(bootstrap{}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, realm.open(bootstrap{}))
 	for range 2 {
 		released, err := realm.close(t.Context())
 		exit, ok := errors.AsType[*exec.ExitError](err)
@@ -274,20 +229,14 @@ func TestUnexpectedCoordinatorExitProvesOnlyAnInProcessDocument(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			script := filepath.Join(t.TempDir(), "coordinator")
 			code := "read -r bootstrap\nprintf '%s\\n' '" + tc.location + "'\nexit 7\n"
-			if err := os.WriteFile(script, []byte(code), 0600); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, os.WriteFile(script, []byte(code), 0600))
 			var witnessed atomic.Bool
 			realm, err := startRealm("/bin/sh", script, candidate{}, browser.Credentials{}, func(context.Context) error {
 				witnessed.Store(true)
 				return nil
 			}, io.Discard)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := realm.open(bootstrap{}); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, realm.open(bootstrap{}))
 			<-realm.waited
 			released, err := realm.close(t.Context())
 			exit, ok := errors.AsType[*exec.ExitError](err)
@@ -300,9 +249,7 @@ func TestUnexpectedCoordinatorExitProvesOnlyAnInProcessDocument(t *testing.T) {
 
 func TestTerminalReloadEventAdmitsCommandsBeforeItsWriterReturns(t *testing.T) {
 	host, err := framehost.New(t.Context(), framehost.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer host.Close(context.Background())
 	firstRevision := value.Hash([]byte("first revision"))
 	nextRevision := value.Hash([]byte("second revision"))
@@ -334,9 +281,7 @@ func TestTerminalReloadEventAdmitsCommandsBeforeItsWriterReturns(t *testing.T) {
 	}
 	run := func(*development, *reloadOperation) (reloadPhase, error) { return callable, nil }
 	first, err := d.reload(observedReload{revision: firstRevision, run: run}, requestedReload)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	<-terminal
 	defer func() {
 		unblock()

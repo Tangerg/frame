@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -23,18 +24,14 @@ func submissionInterruptionStore(t *testing.T) (sqlite.Store, sqlite.Owner, fram
 			},
 		}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			t.Error(err)
 		}
 	})
 	owner, err := store.Owner("tasks")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return store, owner, admission
 }
 
@@ -42,9 +39,7 @@ func TestSubmissionMutationPanicSettlesTheOriginalRejection(t *testing.T) {
 	store, owner, admission := submissionInterruptionStore(t)
 	request := []byte("original task")
 	id, err := owner.Prepare(t.Context(), request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	mutations := 0
 	cause := errors.New("original mutation interrupted")
 	func() {

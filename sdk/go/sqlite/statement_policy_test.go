@@ -9,6 +9,8 @@ import (
 
 	modernc "modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func requireUnauthorized(t *testing.T, reader Reader, statement string) {
@@ -47,9 +49,7 @@ func TestReaderCannotPromoteItsOriginalConnection(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	assertFaultDocumentCount(t, store, 0)
 }
 
@@ -76,9 +76,7 @@ func TestMutationCannotReplaceConnectionOwnerControl(t *testing.T) {
 
 func TestNestedReaderCannotOutliveItsGrantInsideTheOriginalWriter(t *testing.T) {
 	database, err := OpenSchema(t.Context(), filepath.Join(t.TempDir(), "read-grant.db"), []string{`CREATE TABLE facts (value TEXT)`})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer database.Close()
 	err = database.RunInTx(t.Context(), func(writer context.Context) error {
 		var escaped Executor
@@ -97,9 +95,7 @@ func TestNestedReaderCannotOutliveItsGrantInsideTheOriginalWriter(t *testing.T) 
 		_, err := database.Executor(writer).ExecContext(writer, `INSERT INTO facts VALUES('original writer')`)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var count int
 	if err := databaseQuery(database, t.Context(), `SELECT count(*) FROM facts`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("reader changed writer facts: count=%d error=%v", count, err)

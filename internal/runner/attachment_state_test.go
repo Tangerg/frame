@@ -5,14 +5,13 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
 func TestAttachmentAfterOriginalExitIsUnavailable(t *testing.T) {
 	server, client, ctx := serveFixture(t)
-	if err := client.Fence(ctx, 1); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, client.Fence(ctx, 1))
 	request := launchFixture(t, client, "original-exit", 1, t.TempDir())
 	if _, err := client.Launch(ctx, request); err != nil {
 		t.Fatal(err)
@@ -27,12 +26,8 @@ func TestAttachmentAfterOriginalExitIsUnavailable(t *testing.T) {
 	for _, acknowledged := range []bool{false, true} {
 		if acknowledged {
 			receipt, err := exit.ExitReceipt()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := client.AcknowledgeExit(ctx, receipt); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, client.AcknowledgeExit(ctx, receipt))
 		}
 		for _, method := range []controlMethod{methodAttachControl, methodAttachStream} {
 			if _, _, _, err := openAttachmentPipe(t, server, ctx, method, request.AttemptRef); !errors.Is(err, frame.ErrProcessUnavailable) {
@@ -51,9 +46,7 @@ func TestAttachmentAfterOriginalExitIsUnavailable(t *testing.T) {
 	if identity, err := client.Identity(ctx); err != nil || identity.ID != request.RunnerID {
 		t.Fatalf("child exit closed its runner: %+v %v", identity, err)
 	}
-	if err := server.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, server.Close())
 	for _, method := range []controlMethod{methodAttachControl, methodAttachStream} {
 		if _, _, _, err := openAttachmentPipe(t, server, ctx, method, request.AttemptRef); !errors.Is(err, frame.ErrClosed) {
 			t.Errorf("%s lost original runner shutdown: %v", method, err)
@@ -63,9 +56,7 @@ func TestAttachmentAfterOriginalExitIsUnavailable(t *testing.T) {
 
 func TestFailedLaunchAttachmentIsUnavailable(t *testing.T) {
 	server, client, ctx := serveFixture(t)
-	if err := client.Fence(ctx, 1); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, client.Fence(ctx, 1))
 	request := launchFixture(t, client, "not-created", 1, t.TempDir())
 	request.Directory = filepath.Join(t.TempDir(), "missing")
 	result, err := client.Launch(ctx, request)

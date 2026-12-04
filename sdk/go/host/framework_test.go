@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -30,66 +31,42 @@ func TestScopedStartSharesOnlyTheOriginalGrantAndFinalStop(t *testing.T) {
 		},
 	}
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("one")), Units: []framehost.Unit{unit}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	id := framehost.InstallationID(strings.Repeat("x", frame.MaxNameBytes))
 	installed, err := host.Install(ctx, framehost.InstallationConfig{ID: id, Plugin: plugin, Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	host.Admission().FenceScope(framehost.ScopeID(id))
 	a, err := host.Admission().OpenScope(ctx, "tenant-a")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	b, err := host.Admission().OpenScope(ctx, "tenant-b")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	root := installed.Unit("watcher")
 	first, err := host.StartUnit(ctx, a, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := host.StartUnit(ctx, b, root); !errors.Is(err, framehost.ErrFenced) {
 		t.Fatalf("another scope reused the original runtime: %v", err)
 	}
 	second, err := host.StartUnit(ctx, a, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if first.ID() != second.ID() || starts.Load() != 1 {
 		t.Fatal("duplicate start")
 	}
-	if err := first.Stop(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, first.Stop(ctx))
 	if stops.Load() != 0 {
 		t.Fatal("closing the first handle stopped its sibling")
 	}
-	if err := second.Stop(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := second.Stop(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, second.Stop(ctx))
+	testcheck.NoError(t, second.Stop(ctx))
 	if stops.Load() != 1 {
 		t.Fatalf("stops=%d", stops.Load())
 	}
 	third, err := host.StartUnit(ctx, a, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Disable(ctx, id); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Disable(ctx, id))
 	if err := host.WaitInstanceRetired(ctx, third.ID()); err != nil {
 		t.Fatalf("unclosed start handle blocked disable: %v", err)
 	}
-	if err := third.Stop(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, third.Stop(ctx))
 }
 
 func TestRejectedUseNeverPreparesCode(t *testing.T) {
@@ -102,9 +79,7 @@ func TestRejectedUseNeverPreparesCode(t *testing.T) {
 	}})
 	root := framehost.UnitRef{InstallationID: "watcher", Release: p.Revision(), UnitID: "main"}
 	plan, err := host.PlanUnit(ctx, "", root, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 
 	owner, grant := ownerAndScope(t, host)
 	for _, cfg := range []framehost.UseConfig{{Owner: owner}, {Scope: grant}} {
@@ -116,9 +91,7 @@ func TestRejectedUseNeverPreparesCode(t *testing.T) {
 		}
 	}
 	good, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: grant})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	short, cancel := context.WithTimeout(ctx, time.Millisecond)
 	if _, err := good.WaitRetired(short); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
@@ -181,9 +154,7 @@ func TestOptionalAbsenceRequiresTheDeclaredContract(t *testing.T) {
 	host := testHost(t, framehost.Config{})
 	files, _ := framehost.NewContract[string]("files", "1")
 	count, _ := framehost.NewContract[int]("count", "1")
-	if err := host.Register(files, count); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.Register(files, count))
 	absent := framehost.Optional("source", files)
 	foreign := framehost.Optional("source", count)
 	u := framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: framehost.Imports(absent)},

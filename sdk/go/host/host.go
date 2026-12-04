@@ -172,7 +172,7 @@ func (c Config) authority() (Admission, Durable, error) {
 	return admission, durable, nil
 }
 
-func nilAuthorityPointer(authority Authority) bool {
+func nilAuthorityPointer(authority any) bool {
 	value := reflect.ValueOf(authority)
 	return value.Kind() == reflect.Pointer && value.IsNil()
 }

@@ -178,16 +178,19 @@ func openManagedHost(t *testing.T, ctx context.Context, directory string, superv
 	}
 	program := approvedProgram{Command: executable, ExecutableDigest: value.Hash(data), Directory: directory, Env: environment,
 		Args: []string{"-test.run=^TestInstalledManagedGoWorker$"}}
-	var authority managed.AttemptStore = store
+	var authority framehost.Authority = store
 	if interrupted != nil {
 		authority = &interruptedHandoff{Store: store, committed: interrupted}
 	}
-	driver, err := managed.New(managed.Config{Supervisor: supervisor, Store: authority, Source: program, CloseTimeout: 5 * time.Second, MaxFrameBytes: 64 << 10})
+	h, err := framehost.New(ctx, framehost.Config{Authority: authority})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := framehost.New(ctx, framehost.Config{Authority: authority, Drivers: []framehost.Driver{driver}})
+	driver, err := managed.New(managed.Config{Supervisor: supervisor, Host: h, Source: program, CloseTimeout: 5 * time.Second, MaxFrameBytes: 64 << 10})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.RegisterDriver(driver); err != nil {
 		t.Fatal(err)
 	}
 	contract, err := framehost.NewPortableContract[frame.Service]("1", managedCapability(t))

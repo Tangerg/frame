@@ -32,15 +32,15 @@ func TestInstallToolArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	driver, err := managed.New(managed.Config{Supervisor: client, Store: state, Source: fixtureSource{}, CloseTimeout: time.Second, MaxFrameBytes: 1024, Protocol: Tools(ToolConfig{MaxCatalogPages: 1})})
-	if err != nil {
-		t.Fatal(err)
-	}
-	host, err := framehost.New(ctx, framehost.Config{Authority: gate})
+	host, err := framehost.New(ctx, framehost.Config{Authority: state})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer host.Close(ctx)
+	driver, err := managed.New(managed.Config{Supervisor: client, Host: host, Source: fixtureSource{}, CloseTimeout: time.Second, MaxFrameBytes: 1024, Protocol: Tools(ToolConfig{MaxCatalogPages: 1})})
+	if err != nil {
+		t.Fatal(err)
+	}
 	store, err := distribution.Open(distribution.Config{Directory: t.TempDir(), Admission: gate, Trust: func(context.Context, distribution.Source, distribution.Release) error { return nil }, Retained: func(context.Context, value.Digest) (bool, error) { return false, nil }})
 	if err != nil {
 		t.Fatal(err)

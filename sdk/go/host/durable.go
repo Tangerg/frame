@@ -20,7 +20,6 @@ type Authority interface {
 
 // Durable persists installation and execution protection in its creation epoch.
 type Durable interface {
-	Authority
 	Epoch() uint64
 	InstallationStore
 	ExecutionProtection
@@ -39,13 +38,5 @@ func (h *hostState) Epoch() uint64 {
 	return h.durable.Epoch()
 }
 
-// Durable lets an adapter that writes to the same store refuse a Setup issued
-// by a Host composed with a different one.
+// Durable returns the storage captured when the Host bound its authority.
 func (h *hostState) Durable() Durable { return h.durable }
-
-func (s Setup) Durable() Durable {
-	if s.setupCall == nil {
-		return nil
-	}
-	return s.host.durable
-}

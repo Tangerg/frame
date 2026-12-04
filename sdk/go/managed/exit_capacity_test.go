@@ -114,11 +114,7 @@ func exitCapacityHost(t *testing.T, requestBytes int, authority *exitCapacityRun
 			t.Error(err)
 		}
 	})
-	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(authority), Store: store, Source: emptyProcessProgram{}, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: cleanupProtocol{connection: &cleanupConnection{}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	host, err := framehost.New(t.Context(), framehost.Config{Authority: store, Drivers: []framehost.Driver{driver}})
+	host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,6 +125,13 @@ func exitCapacityHost(t *testing.T, requestBytes int, authority *exitCapacityRun
 			t.Errorf("host release: %v", err)
 		}
 	})
+	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(authority), Host: host, Source: emptyProcessProgram{}, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: cleanupProtocol{connection: &cleanupConnection{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.RegisterDriver(driver); err != nil {
+		t.Fatal(err)
+	}
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash(nil), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.LocalProcess}}}})
 	if err != nil {
 		t.Fatal(err)

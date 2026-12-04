@@ -67,7 +67,12 @@ func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
 				}
 			}
 			source := &source{}
-			driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(current), Store: store, Source: source, CloseTimeout: time.Second, MaxFrameBytes: 1 << 20})
+			host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer host.Close(t.Context())
+			driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(current), Host: host, Source: source, CloseTimeout: time.Second, MaxFrameBytes: 1 << 20})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -167,7 +172,12 @@ func TestRecoverOriginalExitHandoffAcrossHostRestart(t *testing.T) {
 			}
 			store = open()
 			defer store.Close()
-			driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(original), Store: store, Source: &source{}, CloseTimeout: time.Second, MaxFrameBytes: 1 << 20})
+			host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer host.Close(t.Context())
+			driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(original), Host: host, Source: &source{}, CloseTimeout: time.Second, MaxFrameBytes: 1 << 20})
 			if err != nil {
 				t.Fatal(err)
 			}

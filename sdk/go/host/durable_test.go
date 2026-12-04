@@ -23,11 +23,11 @@ type durableDouble struct {
 func (d durableDouble) BindHost() (framehost.Admission, framehost.Durable) { return d.admission, d }
 func (durableDouble) Epoch() uint64                                        { return 1 }
 
-func installationAuthority(store framehost.InstallationStore) framehost.Durable {
+func installationAuthority(store framehost.InstallationStore) durableDouble {
 	return durableDouble{InstallationStore: store, ExecutionProtection: acceptedProtection{}, admission: framehost.NewAdmission()}
 }
 
-func protectionAuthority(protection framehost.ExecutionProtection) framehost.Durable {
+func protectionAuthority(protection framehost.ExecutionProtection) durableDouble {
 	return durableDouble{InstallationStore: acceptedInstallations{}, ExecutionProtection: protection, admission: framehost.NewAdmission()}
 }
 
@@ -73,7 +73,7 @@ func TestHostRejectsUnissuedAuthorityBeforeDriverCallbacks(t *testing.T) {
 		{"unissued store", sqlite.Store{}},
 		{"nil store pointer", (*sqlite.Store)(nil)},
 		{"nil bound store", nilBoundStore{}},
-		{"durable without epoch", zeroEpochDurable{protectionAuthority(acceptedProtection{}).(durableDouble)}},
+		{"durable without epoch", zeroEpochDurable{protectionAuthority(acceptedProtection{})}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			called := false

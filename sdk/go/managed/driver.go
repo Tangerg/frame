@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"reflect"
 	"slices"
 	"sync"
 	"time"
@@ -39,10 +38,7 @@ type Source interface {
 }
 
 // AttemptStore persists approvals and exit handoffs in the same authority as the Host.
-// Its handle must be comparable so a driver cannot accept another Host's Setup.
 type AttemptStore interface {
-	framehost.Durable
-	Valid() bool
 	RecordAttempt(context.Context, framehost.Attempt) (framehost.CommitState, error)
 	PendingAttempts(context.Context) ([]framehost.AttemptRecord, error)
 	Attempt(context.Context, string) (framehost.AttemptRecord, error)
@@ -53,7 +49,7 @@ type AttemptStore interface {
 
 type Config struct {
 	Supervisor    *Supervisor
-	Store         AttemptStore
+	Host          framehost.Host
 	Source        Source
 	CloseTimeout  time.Duration
 	MaxFrameBytes int
@@ -62,6 +58,7 @@ type Config struct {
 
 type Driver struct {
 	config  Config
+	store   AttemptStore
 	profile framehost.Profile
 	// creating admits one creation at a time. The runner serializes creation
 	// in its journal, where a queued request can no longer be withdrawn;
@@ -91,9 +88,12 @@ type execution struct {
 }
 
 func New(config Config) (*Driver, error) {
-	authority := reflect.ValueOf(config.Store)
-	if config.Supervisor == nil || config.Supervisor.control == nil || !authority.IsValid() || !authority.Comparable() || (authority.Kind() == reflect.Pointer && authority.IsNil()) || !config.Store.Valid() || config.Source == nil || config.CloseTimeout <= 0 {
-		return nil, fmt.Errorf("%w: process driver requires runner, store, source and a close timeout", frame.ErrInvalid)
+	if !config.Host.Valid() || config.Supervisor == nil || config.Supervisor.control == nil || config.Source == nil || config.CloseTimeout <= 0 {
+		return nil, fmt.Errorf("%w: process driver requires a host, supervisor, source and a close timeout", frame.ErrInvalid)
+	}
+	store, ok := config.Host.Durable().(AttemptStore)
+	if !ok {
+		return nil, fmt.Errorf("%w: host authority does not store managed attempts", frame.ErrInvalid)
 	}
 	if err := process.ValidateFrameLimit(config.MaxFrameBytes); err != nil {
 		return nil, err
@@ -108,7 +108,7 @@ func New(config Config) (*Driver, error) {
 	if name == framehost.NativeGo {
 		return nil, fmt.Errorf("%w: reserved native profile", frame.ErrInvalid)
 	}
-	return &Driver{config: config, profile: name, creating: make(chan struct{}, 1), live: make(map[string]*execution)}, nil
+	return &Driver{config: config, store: store, profile: name, creating: make(chan struct{}, 1), live: make(map[string]*execution)}, nil
 }
 
 func (d *Driver) Profile() framehost.Profile { return d.profile }
@@ -119,7 +119,7 @@ const (
 )
 
 func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-	if setup.Durable() != framehost.Durable(d.config.Store) {
+	if !d.config.Host.OwnsSetup(setup) {
 		return nil, framehost.ErrFenced
 	}
 	if err := setup.Unit().RequirePortable(); err != nil {
@@ -168,7 +168,7 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 	d.mu.Unlock()
 	defer close(e.ready)
 	e.approvalCommit = framehost.CommitIndeterminate
-	state, err := d.config.Store.RecordAttempt(ctx, attempt)
+	state, err := d.store.RecordAttempt(ctx, attempt)
 	if state == framehost.Committed || state == framehost.NotCommitted {
 		e.approvalCommit = state
 	}
@@ -328,9 +328,9 @@ func (e *execution) settle(ctx context.Context) error {
 	}
 	if e.launch == nil || e.launch.NotDispatched(e.request) {
 		if e.approvalCommit == framehost.CommitIndeterminate {
-			return e.driver.config.Store.SettleAttempt(ctx, e.attempt, undispatchedProof(e.attempt))
+			return e.driver.store.SettleAttempt(ctx, e.attempt, undispatchedProof(e.attempt))
 		}
-		return e.driver.config.Store.ReleaseAttempt(ctx, undispatchedProof(e.attempt))
+		return e.driver.store.ReleaseAttempt(ctx, undispatchedProof(e.attempt))
 	}
 	observed, err := e.driver.config.Supervisor.control.CloseAttempt(ctx, runnerAttempt(e.attempt))
 	if err != nil {
@@ -343,7 +343,7 @@ func (e *execution) resumeSettlement(ctx context.Context) error {
 	if e.approvalCommit != framehost.Committed {
 		return e.settle(ctx)
 	}
-	record, err := e.driver.config.Store.Attempt(ctx, e.attempt.ID)
+	record, err := e.driver.store.Attempt(ctx, e.attempt.ID)
 	if err != nil {
 		return err
 	}
@@ -367,7 +367,7 @@ func (d *Driver) release(ctx context.Context, attempt framehost.Attempt, observe
 	if err != nil {
 		return err
 	}
-	if err := d.config.Store.AcceptExit(ctx, proof); err != nil {
+	if err := d.store.AcceptExit(ctx, proof); err != nil {
 		return err
 	}
 	return d.settleExitHandoff(ctx, attempt, proof)
@@ -387,7 +387,7 @@ func (d *Driver) settleExitHandoff(ctx context.Context, attempt framehost.Attemp
 	if err := d.config.Supervisor.control.AcknowledgeExit(ctx, receipt); err != nil {
 		return err
 	}
-	return d.config.Store.ReleaseAttempt(ctx, proof)
+	return d.store.ReleaseAttempt(ctx, proof)
 }
 
 // A child's exit cannot prove that its protocol's host-side work has stopped.
@@ -417,7 +417,7 @@ func (d *Driver) Reconcile(ctx context.Context, id string) error {
 // Recover seals old creation before examining absence. Only the same live
 // runner can prove an old attempt did not start or has actually exited.
 func (d *Driver) Recover(ctx context.Context) error {
-	records, err := d.config.Store.PendingAttempts(ctx)
+	records, err := d.store.PendingAttempts(ctx)
 	if err != nil {
 		return err
 	}
@@ -431,7 +431,7 @@ func (d *Driver) Recover(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := d.config.Supervisor.control.Fence(ctx, d.config.Store.Epoch()); err != nil {
+	if err := d.config.Supervisor.control.Fence(ctx, d.config.Host.Epoch()); err != nil {
 		return err
 	}
 	var failures error
@@ -446,7 +446,7 @@ func (d *Driver) recoverAttempt(ctx context.Context, identity runner.Identity, r
 	if record.State() == framehost.AttemptHandoff {
 		return d.settleExitHandoff(ctx, attempt, *record.Proof)
 	}
-	if attempt.Epoch >= d.config.Store.Epoch() {
+	if attempt.Epoch >= d.config.Host.Epoch() {
 		return runner.ErrUnknown
 	}
 	if attempt.Realm != identity.ID {
@@ -489,7 +489,7 @@ func (d *Driver) releaseAbsentAttempt(ctx context.Context, attempt framehost.Att
 	if err != nil {
 		return err
 	}
-	return d.config.Store.ReleaseAttempt(ctx, exit)
+	return d.store.ReleaseAttempt(ctx, exit)
 }
 
 type attachment struct {

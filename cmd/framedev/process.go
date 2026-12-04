@@ -228,7 +228,7 @@ func openProcessDevelopment(p *processTarget) (_ *development, returned error) {
 	if err := host.Register(p.contract); err != nil {
 		return nil, err
 	}
-	driver, err := managed.New(managed.Config{Supervisor: supervisor, Store: store, Source: p, CloseTimeout: processCloseTimeout, MaxFrameBytes: process.MaxFrameBytes()})
+	driver, err := managed.New(managed.Config{Host: host, Supervisor: supervisor, Source: p, CloseTimeout: processCloseTimeout, MaxFrameBytes: process.MaxFrameBytes()})
 	if err != nil {
 		return nil, err
 	}

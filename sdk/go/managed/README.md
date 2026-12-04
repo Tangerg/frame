@@ -27,8 +27,9 @@ runner. Pass it in `managed.Config.Supervisor` and close owned supervisors
 after the Host releases its instances. A repeated close can join an interrupted
 shutdown. `Observe` returns exit evidence from the original runner.
 
-Supply the Host's original authority store as the driver's `managed.AttemptStore`.
-The SQLite SDK implements this contract. `Source` resolves
+Pass the issued Host in `managed.Config.Host` and register the driver with
+`host.RegisterDriver(driver)`. The driver uses that Host's durable authority for
+`managed.AttemptStore` and accepts only its Setup handles. SQLite implements the storage contract. `Source` resolves
 the approved executable, arguments and optional contribution metadata; the Host supplies exact published descriptors. Configuration hashes
 exclude secret values; environment credentials are supplied only to the runner.
 The caller explicitly supplies frame and retirement limits.

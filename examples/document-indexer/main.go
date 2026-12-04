@@ -199,11 +199,7 @@ func run(ctx context.Context, entry string) (answer string, returned error) {
 		return "", err
 	}
 	defer func() { returned = errors.Join(returned, store.Close()) }()
-	driver, err := managed.New(managed.Config{Supervisor: supervisor, Store: store, Source: program, CloseTimeout: closeTimeout, MaxFrameBytes: process.MaxFrameBytes()})
-	if err != nil {
-		return "", err
-	}
-	host, err := framehost.New(ctx, framehost.Config{Authority: store, Drivers: []framehost.Driver{driver}})
+	host, err := framehost.New(ctx, framehost.Config{Authority: store})
 	if err != nil {
 		return "", err
 	}
@@ -213,6 +209,13 @@ func run(ctx context.Context, entry string) (answer string, returned error) {
 		_, err := host.Close(closing)
 		returned = errors.Join(returned, err)
 	}()
+	driver, err := managed.New(managed.Config{Supervisor: supervisor, Host: host, Source: program, CloseTimeout: closeTimeout, MaxFrameBytes: process.MaxFrameBytes()})
+	if err != nil {
+		return "", err
+	}
+	if err := host.RegisterDriver(driver); err != nil {
+		return "", err
+	}
 	documents := &documents{indexed: make(chan document, 1)}
 	root, err := documents.install(ctx, host, revision)
 	if err != nil {

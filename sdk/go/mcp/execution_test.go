@@ -47,12 +47,7 @@ func checkExecution(t *testing.T, protocol process.Protocol, capability *frame.C
 		t.Fatal(err)
 	}
 	defer store.Close()
-	cfg := managed.Config{Supervisor: supervisor, Store: store, Source: fixtureSource{source(t, dir)}, CloseTimeout: 3 * time.Second, MaxFrameBytes: 1 << 20, Protocol: protocol}
-	driver, err := managed.New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	host, err := framehost.New(ctx, framehost.Config{Authority: store, Drivers: []framehost.Driver{driver}})
+	host, err := framehost.New(ctx, framehost.Config{Authority: store})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,6 +56,14 @@ func checkExecution(t *testing.T, protocol process.Protocol, capability *frame.C
 			t.Errorf("host close: %+v %v", outcome, err)
 		}
 	}()
+	cfg := managed.Config{Supervisor: supervisor, Host: host, Source: fixtureSource{source(t, dir)}, CloseTimeout: 3 * time.Second, MaxFrameBytes: 1 << 20, Protocol: protocol}
+	driver, err := managed.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.RegisterDriver(driver); err != nil {
+		t.Fatal(err)
+	}
 	contract, err := framehost.NewPortableContract[frame.Service]("1", capability)
 	if err != nil {
 		t.Fatal(err)

@@ -187,11 +187,7 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol process.Protocol
 	if wait {
 		source.program.Env = append(source.program.Env, "FRAME_PROCESS_WAIT=1")
 	}
-	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(client), Store: store, Source: source, CloseTimeout: 3 * time.Second, MaxFrameBytes: 1 << 20, Protocol: protocol})
-	if err != nil {
-		t.Fatal(err)
-	}
-	host, err := framehost.New(ctx, framehost.Config{Authority: store, Drivers: []framehost.Driver{driver}})
+	host, err := framehost.New(ctx, framehost.Config{Authority: store})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,6 +209,13 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol process.Protocol
 			}
 		}
 	})
+	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(client), Host: host, Source: source, CloseTimeout: 3 * time.Second, MaxFrameBytes: 1 << 20, Protocol: protocol})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.RegisterDriver(driver); err != nil {
+		t.Fatal(err)
+	}
 	if err := host.Register(contract); err != nil {
 		t.Fatal(err)
 	}

@@ -56,9 +56,24 @@ func (p capacityPreparation) Prepare(ctx context.Context, setup framehost.Setup)
 	return p.driver.Prepare(ctx, setup)
 }
 
+func TestDriverRefusesAnotherHostSharingItsStore(t *testing.T) {
+	e := newSettlementEnvironment(t)
+	other, err := framehost.New(t.Context(), framehost.Config{Authority: e.store, Drivers: []framehost.Driver{e.driver}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close(t.Context())
+	unit := installTestUnit(t, t.Context(), other, "other-provider", framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.LocalProcess},
+	})
+	if _, err := other.ActivateUnit(t.Context(), "", unit); !errors.Is(err, framehost.ErrFenced) || e.source.programCalls.Load() != 0 {
+		t.Fatalf("foreign setup reached the program source: calls=%d, err=%v", e.source.programCalls.Load(), err)
+	}
+}
+
 func TestPreparationReservesExitBeforeDurableCreation(t *testing.T) {
 	e := newSettlementEnvironment(t)
-	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(e.runner), Store: e.store, Source: e.source, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: capacityProtocol{cleanupProtocol{connection: &cleanupConnection{}}}})
+	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(e.runner), Host: e.host, Source: e.source, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: capacityProtocol{cleanupProtocol{connection: &cleanupConnection{}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,11 +177,7 @@ func newSettlementEnvironment(t *testing.T) *settlementEnvironment {
 		Command: executable, ExecutableDigest: value.Hash(data), Args: []string{"-test.run=^TestLocalProcessHelper$"},
 		ReleaseContent: func() error { e.contentReleased.Add(1); return nil },
 	}}
-	e.driver, err = managed.New(managed.Config{Supervisor: managed.SupervisorForTest(e.runner), Store: e.store, Source: e.source, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: cleanupProtocol{connection: &cleanupConnection{}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.host, err = framehost.New(t.Context(), framehost.Config{Lifetime: e.owner, Authority: e.store, Drivers: []framehost.Driver{e.driver}})
+	e.host, err = framehost.New(t.Context(), framehost.Config{Lifetime: e.owner, Authority: e.store})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,6 +188,13 @@ func newSettlementEnvironment(t *testing.T) *settlementEnvironment {
 			t.Errorf("host close: %+v %v", outcome, err)
 		}
 	})
+	e.driver, err = managed.New(managed.Config{Supervisor: managed.SupervisorForTest(e.runner), Host: e.host, Source: e.source, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: cleanupProtocol{connection: &cleanupConnection{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.host.RegisterDriver(e.driver); err != nil {
+		t.Fatal(err)
+	}
 	e.unit = installTestUnit(t, t.Context(), e.host, "provider", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.LocalProcess},
 	})

@@ -46,8 +46,17 @@ func contentHost(t *testing.T, source contentSource, saturated bool) (framehost.
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
+	host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = host.Close(ctx)
+	})
 	processDriver, err := managed.New(managed.Config{
-		Supervisor: managed.SupervisorForTest(&exitCapacityRunner{}), Store: store, Source: source,
+		Supervisor: managed.SupervisorForTest(&exitCapacityRunner{}), Host: host, Source: source,
 		CloseTimeout: time.Second, MaxFrameBytes: 4096,
 	})
 	if err != nil {
@@ -57,18 +66,9 @@ func contentHost(t *testing.T, source contentSource, saturated bool) (framehost.
 	if saturated {
 		driver = saturatedProcessDriver{process: processDriver}
 	}
-	host, err := framehost.New(t.Context(), framehost.Config{
-		Authority: store,
-		Drivers:   []framehost.Driver{driver},
-	})
-	if err != nil {
+	if err := host.RegisterDriver(driver); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_, _ = host.Close(ctx)
-	})
 	unit := installTestUnit(t, t.Context(), host, "provider", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "worker", Profile: framehost.LocalProcess},
 	})

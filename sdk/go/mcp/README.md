@@ -59,13 +59,13 @@ owns original child exit for stdio.
 
 ## Register a standard tools server
 
-Supply the Host's durable store, its `managed.Supervisor` and the source
+Supply the Host, its `managed.Supervisor` and the source
 for the approved executable. Register one driver per profile. The neutral
 stdio profile uses a second managed driver with the default protocol.
 
 ```go
 driver, err := managed.New(managed.Config{
-    Store: store, Supervisor: supervisor, Source: source,
+    Host: host, Supervisor: supervisor, Source: source,
     CloseTimeout: 5 * time.Second, MaxFrameBytes: 1 << 20,
     Protocol: mcp.Tools(mcp.ToolConfig{MaxCatalogPages: 16}),
 })

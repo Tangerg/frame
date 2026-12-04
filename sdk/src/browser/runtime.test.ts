@@ -14,13 +14,13 @@ import {
 } from "../index.js";
 import {
   type CloseProof,
-  type Import,
   type LocalPlan,
   type PlanAdmission,
   type Poll,
   type PublicationRequest,
   type PublicationResult,
   type ReconnectResult,
+  type RemoteImport,
   type UseGrant,
 } from "../protocol.generated.js";
 import { Runtime, type RuntimeOptions } from "./runtime";
@@ -177,8 +177,8 @@ it("captures runtime callbacks once with their original class receiver", async (
       this.loaded.push(plan.unit.module.path);
       return this.#definition;
     }
-    #remote(binding: Import) {
-      this.resolved.push(binding.slot);
+    #remote(binding: RemoteImport) {
+      this.resolved.push(binding.token);
       return this.#remoteValue;
     }
   }
@@ -202,8 +202,6 @@ it("captures runtime callbacks once with their original class receiver", async (
           [
             {
               slot: "dependency",
-              kind: "remote",
-              contract: dependency.ref,
               remote: {
                 token: "approved",
                 source: {
@@ -221,7 +219,7 @@ it("captures runtime callbacks once with their original class receiver", async (
     );
     expect(imported).toBe(remoteValue);
     expect(options.loaded).toEqual(["consumer"]);
-    expect(options.resolved).toEqual(["dependency"]);
+    expect(options.resolved).toEqual(["approved"]);
     expect(options.reads).toEqual({
       authority: 1,
       realm: 1,
@@ -486,8 +484,7 @@ it.each(["load", "remote"] as const)(
         return definition;
       },
       remote: async (binding, owner) => {
-        // Admission narrows the kind, so the approved source needs no assertion.
-        expect(binding.remote.source.export).toBe("dependency");
+        expect(binding.source.export).toBe("dependency");
         if (phase === "remote") await prepareResource(owner);
         return {};
       },
@@ -502,8 +499,6 @@ it.each(["load", "remote"] as const)(
           [
             {
               slot: "dependency",
-              kind: "remote",
-              contract: dependency.ref,
               remote: {
                 token: "approved",
                 source: {
@@ -568,8 +563,6 @@ function previewPlan(id: string): LocalPlan {
       [
         {
           slot: "source",
-          kind: "local",
-          contract: files.ref,
           local: {
             instanceId: `${id}-source`,
             name: "files",
@@ -578,8 +571,6 @@ function previewPlan(id: string): LocalPlan {
         },
         {
           slot: "destination",
-          kind: "local",
-          contract: files.ref,
           local: {
             instanceId: `${id}-destination`,
             name: "files",
@@ -970,8 +961,6 @@ describe("approved browser execution", () => {
       [
         {
           slot: "self",
-          contract: files.ref,
-          kind: "local",
           local: { instanceId: "cycle", name: "files", contract: files.ref },
         },
       ],
@@ -1006,8 +995,6 @@ describe("approved browser execution", () => {
         [
           {
             slot: "source",
-            kind: "local",
-            contract: files.ref,
             local: {
               instanceId: original.identity.id,
               name: "files",
@@ -1114,8 +1101,6 @@ describe("approved browser execution", () => {
           [
             {
               slot: "source",
-              kind: "local",
-              contract: files.ref,
               local: {
                 instanceId: a.identity.id,
                 name: "files",
@@ -1934,8 +1919,6 @@ describe("approved browser execution", () => {
           [
             {
               slot: "source",
-              contract: files.ref,
-              kind: "local",
               local: {
                 instanceId: source.identity.id,
                 name: "files",
@@ -2659,8 +2642,6 @@ it.each(["disconnect", "reconnect", "fence"])(
       [
         {
           slot: "value",
-          kind: "remote",
-          contract: service.ref,
           remote: {
             token: "approved",
             source: {
@@ -2712,7 +2693,7 @@ it("represents optional prototype-named slots as own absent properties", async (
         "u",
         "sink",
         [],
-        names.map((slot) => ({ slot, contract: files.ref, kind: "absent" })),
+        names.map((slot) => ({ slot, absent: files.ref })),
       ),
     ),
   );

@@ -34,20 +34,13 @@ type RemoteImport struct {
 	Token  string              `json:"token"`
 }
 
-type ImportKind string
-
-const (
-	LocalImportKind  ImportKind = "local"
-	RemoteImportKind ImportKind = "remote"
-	AbsentImportKind ImportKind = "absent"
-)
-
+// An approved slot carries exactly one source. An absent optional slot retains
+// the contract the Host approved without a provider.
 type Import struct {
-	Slot     string                `json:"slot"`
-	Contract framehost.ContractRef `json:"contract"`
-	Kind     ImportKind            `json:"kind"`
-	Local    *LocalExport          `json:"local,omitempty"`
-	Remote   *RemoteImport         `json:"remote,omitempty"`
+	Slot   string                 `json:"slot"`
+	Local  *LocalExport           `json:"local,omitempty"`
+	Remote *RemoteImport          `json:"remote,omitempty"`
+	Absent *framehost.ContractRef `json:"absent,omitempty"`
 }
 
 type Artifact struct {
@@ -280,9 +273,6 @@ const (
 	PublicationScope CloseScopeKind = "publication"
 )
 
-func (ImportKind) JSONSchemaEnum() []string {
-	return []string{string(LocalImportKind), string(RemoteImportKind), string(AbsentImportKind)}
-}
 func (Decision) JSONSchemaEnum() []string {
 	return []string{string(Accepted), string(Rejected), string(Unknown)}
 }

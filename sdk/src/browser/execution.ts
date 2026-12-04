@@ -62,54 +62,15 @@ function executionView(
   });
 }
 
-type ImportSlot = Pick<Import, "slot" | "contract">;
-
-// Admission settles which optional wire member each kind carries, so later
-// readers branch on kind alone.
-export type AdmittedImport =
-  | (ImportSlot & { readonly kind: "local"; readonly local: LocalExport })
-  | (ImportSlot & { readonly kind: "remote"; readonly remote: RemoteImport })
-  | (ImportSlot & { readonly kind: "absent" });
-
-export type RemoteImportBinding = Extract<AdmittedImport, { kind: "remote" }>;
+type AdmittedImport = Pick<Import, "slot"> &
+  (
+    | { readonly local: LocalExport }
+    | { readonly remote: RemoteImport }
+    | { readonly absent: ContractRef }
+  );
 
 export interface AdmittedUnit extends Omit<PlannedUnit, "imports"> {
   readonly imports: readonly AdmittedImport[];
-}
-
-function admitImport(binding: Import): AdmittedImport {
-  const { slot, contract } = binding;
-  switch (binding.kind) {
-    case "local": {
-      const local = binding.local;
-      if (!local || binding.remote || !sameContract(contract, local.contract))
-        throw new FrameError(
-          "contract_mismatch",
-          "local import differs from its approved contract",
-        );
-      return Object.freeze({ slot, contract, kind: "local", local });
-    }
-    case "remote": {
-      const remote = binding.remote;
-      if (
-        !remote ||
-        binding.local ||
-        contract.mode !== "portable" ||
-        !sameContract(remote.source.contract, contract)
-      )
-        throw new FrameError(
-          "contract_mismatch",
-          "remote import requires an exact portable binding",
-        );
-      return Object.freeze({ slot, contract, kind: "remote", remote });
-    }
-    case "absent":
-      if (binding.local || binding.remote)
-        throw new FrameError("invalid_plan", "invalid import kind");
-      return Object.freeze({ slot, contract, kind: "absent" });
-    default:
-      throw new FrameError("invalid_plan", "invalid import kind");
-  }
 }
 
 function checkDeclaredExports(unit: PlannedUnit, definition: Unit): void {
@@ -171,40 +132,8 @@ export class ExecutionResources {
   ) {
     this.plan = plan;
     this.#fingerprint = canonicalJSON(plan);
-    const slots = new Set<string>();
-    const imports = plan.unit.imports.map((binding) => {
-      if (slots.has(binding.slot))
-        throw new FrameError("invalid_plan", "import slot was approved twice");
-      slots.add(binding.slot);
-      const admitted = admitImport(binding);
-      if (admitted.kind === "local") {
-        const { instanceId, name } = admitted.local;
-        if (instanceId === plan.execution.id)
-          throw new FrameError(
-            "invalid_plan",
-            "approved unit has a dependency cycle",
-          );
-        const execution = executions.get(instanceId);
-        const provider = execution && execution.#owned;
-        if (
-          !provider?.unit.exports.some(
-            (entry) =>
-              entry.name === name &&
-              sameContract(entry.contract, admitted.contract),
-          )
-        )
-          throw new FrameError(
-            "invalid_plan",
-            "local import does not identify an exact planned export",
-          );
-        this.#providers.add(provider.lifetime);
-      }
-      return admitted;
-    });
-    this.unit = Object.freeze({
-      ...plan.unit,
-      imports: Object.freeze(imports),
-    });
+    this.#inspectImports(plan.unit, executions);
+    this.unit = plan.unit;
     this.#reservation = `execution:${plan.execution.id}`;
     outbox.reserve(this.#reservation);
     this.#outbox = outbox;
@@ -214,6 +143,48 @@ export class ExecutionResources {
     this.admission = new PreparationAdmission(plan, this.lifetime, (decision) =>
       this.#settleAdmission(decision),
     );
+  }
+
+  #inspectImports(
+    unit: PlannedUnit,
+    executions: ReadonlyMap<string, ExecutionResources>,
+  ): asserts unit is AdmittedUnit {
+    const slots = new Set<string>();
+    for (const { slot, local, remote, absent } of unit.imports) {
+      if (slots.has(slot))
+        throw new FrameError("invalid_plan", "import slot was approved twice");
+      slots.add(slot);
+      if ([local, remote, absent].filter(Boolean).length !== 1)
+        throw new FrameError(
+          "invalid_plan",
+          "import slot requires exactly one approved source",
+        );
+      if (remote && remote.source.contract.mode !== "portable")
+        throw new FrameError(
+          "contract_mismatch",
+          "remote import requires a portable contract",
+        );
+      if (!local) continue;
+      if (local.instanceId === this.plan.execution.id)
+        throw new FrameError(
+          "invalid_plan",
+          "approved unit has a dependency cycle",
+        );
+      const execution = executions.get(local.instanceId);
+      const provider = execution && execution.#owned;
+      if (
+        !provider?.unit.exports.some(
+          (entry) =>
+            entry.name === local.name &&
+            sameContract(entry.contract, local.contract),
+        )
+      )
+        throw new FrameError(
+          "invalid_plan",
+          "local import does not identify an exact planned export",
+        );
+      this.#providers.add(provider.lifetime);
+    }
   }
 
   verify(plan: LocalPlan): void {

@@ -214,18 +214,19 @@ func (b *Bridge) plannedImport(ctx context.Context, setup framehost.Setup, decla
 	if err != nil {
 		return Import{}, err
 	}
-	imported := Import{Slot: declaration.Slot, Contract: declaration.Contract, Kind: AbsentImportKind}
 	switch len(values) {
 	case 0:
-		return imported, nil
+		return Import{Slot: declaration.Slot, Absent: &declaration.Contract}, nil
 	case 1:
 	default:
 		return Import{}, fmt.Errorf("%w: browser import slot requires one exact value", frame.ErrContractMismatch)
 	}
 	if object, ok := values[0].Value.(Object); ok {
 		local := object.Reference.Export
-		imported.Kind, imported.Local = LocalImportKind, &local
-		return imported, nil
+		if local.Contract != declaration.Contract {
+			return Import{}, frame.ErrContractMismatch
+		}
+		return Import{Slot: declaration.Slot, Local: &local}, nil
 	}
 	if declaration.Contract.Mode != framehost.PortableMode || b.config.Remote == nil {
 		return Import{}, frame.ErrContractMismatch
@@ -237,8 +238,7 @@ func (b *Bridge) plannedImport(ctx context.Context, setup framehost.Setup, decla
 	if remote.Source != values[0].Source || remote.Token == "" {
 		return Import{}, frame.ErrContractMismatch
 	}
-	imported.Kind, imported.Remote = RemoteImportKind, &remote
-	return imported, nil
+	return Import{Slot: declaration.Slot, Remote: &remote}, nil
 }
 
 func (b *Bridge) releaseUnadmitted(ctx context.Context, entry *browserExecution) error {

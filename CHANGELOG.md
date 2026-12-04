@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Breaking for browser import plans and remote adapters.** Send one source per
+  slot as `{slot, local}`, `{slot, remote}` or `{slot, absent: contract}`.
+  Read the selected contract from `local.contract` or `remote.source.contract`.
+  Implement `remote({source, token}, lifetime)` with the generated `RemoteImport`
+  from `@frame/sdk/protocol`. Rebuild both control peers together.
+
 - **Breaking for browser Hosts and SDK clients.** Read the installed Unit from
   `plan.unit.source` and use `plan.execution.id` as the instance ID in local
   export references. Read the generation from `plan.execution.generation` and
@@ -235,9 +241,6 @@
   `RuntimePropertyKey` and `QuoteAll` have been removed.
 - `select` freezes every child of decoded metadata, including children of an
   object the decoder already froze.
-- **Breaking.** The browser SDK admits each import kind once.
-  `RuntimeOptions.remote` receives a `RemoteImportBinding` whose `remote`
-  member is always present.
 - The Python `Unit` accepts any mapping for `imports` and `exports`, including
   another unit's published view, and keeps its own read-only copy.
 - `make check` fails with the affected file names when gofmt reports a file or

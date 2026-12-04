@@ -20,8 +20,6 @@ const files = new Service<unknown>({
 function remoteImport(): Import {
   return {
     slot: "files",
-    contract: files.ref,
-    kind: "remote",
     remote: {
       source: {
         installationId: "files",
@@ -116,12 +114,68 @@ it("uses undefined only when the Host admitted an optional absence", async () =>
   const f = importFixture({
     declaration: "optional",
     implementation: undefined,
-    binding: { slot: "files", contract: files.ref, kind: "absent" },
+    binding: { slot: "files", absent: files.ref },
   });
   try {
     await f.runtime.prepare(f.approved);
     expect(f.remote).not.toHaveBeenCalled();
     expect(f.setup.mock.calls[0]![0].imports.files).toBeUndefined();
+  } finally {
+    await f.runtime.close();
+  }
+});
+
+it.each([
+  { slot: "files" },
+  { ...remoteImport(), absent: files.ref },
+  {
+    slot: "files",
+    local: { instanceId: "provider", name: "files", contract: files.ref },
+    remote: remoteImport().remote!,
+  },
+])(
+  "refuses a missing or ambiguous import source before Host admission",
+  async (binding) => {
+    const f = importFixture({
+      declaration: "optional",
+      implementation: false,
+      binding,
+    });
+    try {
+      await expect(f.runtime.prepare(f.approved)).rejects.toMatchObject({
+        code: "invalid_plan",
+      });
+      expect(f.control.admitPlan).not.toHaveBeenCalled();
+      expect(f.remote).not.toHaveBeenCalled();
+      expect(f.setup).not.toHaveBeenCalled();
+    } finally {
+      await f.runtime.close();
+    }
+  },
+);
+
+it("refuses a selected remote native contract before Host admission", async () => {
+  const remote = remoteImport().remote!;
+  const f = importFixture({
+    declaration: "optional",
+    implementation: false,
+    binding: {
+      slot: "files",
+      remote: {
+        ...remote,
+        source: {
+          ...remote.source,
+          contract: { ...files.ref, mode: "native" },
+        },
+      },
+    },
+  });
+  try {
+    await expect(f.runtime.prepare(f.approved)).rejects.toMatchObject({
+      code: "contract_mismatch",
+    });
+    expect(f.control.admitPlan).not.toHaveBeenCalled();
+    expect(f.remote).not.toHaveBeenCalled();
   } finally {
     await f.runtime.close();
   }

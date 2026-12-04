@@ -22,6 +22,7 @@ import type {
   PreparedObject,
   Poll,
   Realm,
+  RemoteImport,
   RouteGrant,
   UseGrant,
 } from "../protocol.generated.js";
@@ -51,7 +52,6 @@ import {
   type AdmittedUnit,
   type ExecutionHandle,
   type ObjectResource,
-  type RemoteImportBinding,
   type UnitResource,
 } from "./execution.js";
 
@@ -66,7 +66,7 @@ export interface RuntimeOptions {
   readonly proofCapacity: number;
   load(plan: LocalPlan, lifetime: Lifetime): Awaitable<Unit>;
   remote(
-    binding: RemoteImportBinding,
+    binding: RemoteImport,
     lifetime: Lifetime,
   ): Awaitable<NonNullable<unknown>>;
 }
@@ -306,23 +306,25 @@ export class Runtime {
         );
       const { contract, optional } = declared;
       const ref = contract?.ref;
-      if (
-        !ref ||
-        typeof optional !== "boolean" ||
-        !sameContract(ref, binding.contract)
-      )
+      const expected =
+        "local" in binding
+          ? binding.local.contract
+          : "remote" in binding
+            ? binding.remote.source.contract
+            : binding.absent;
+      if (!ref || typeof optional !== "boolean" || !sameContract(ref, expected))
         throw new FrameError(
           "contract_mismatch",
           "import slot contract differs from the approved binding",
         );
-      if (binding.kind === "absent") {
+      if ("absent" in binding) {
         if (!optional)
           throw new FrameError(
             "contract_mismatch",
             "required import was approved as absent",
           );
         imports[binding.slot] = undefined;
-      } else if (binding.kind === "local") {
+      } else if ("local" in binding) {
         const object = this.#localObject(binding.local);
         if (!object)
           throw new FrameError(
@@ -332,7 +334,7 @@ export class Runtime {
         imports[binding.slot] = object.value;
       } else {
         const implementation = await owner.run(() =>
-          this.#remote(binding, owner),
+          this.#remote(binding.remote, owner),
         );
         live();
         if (implementation === null || implementation === undefined)

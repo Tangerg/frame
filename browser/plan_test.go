@@ -12,6 +12,36 @@ import (
 	"github.com/Tangerg/frame/value"
 )
 
+func TestOptionalSlotInPolledPlanCarriesItsAbsentContract(t *testing.T) {
+	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
+	service, err := framehost.NewContract[browser.Object]("test.optional", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.host.Register(service); err != nil {
+		t.Fatal(err)
+	}
+	e.plugin, err = framehost.Define(framehost.Definition{
+		Revision: value.Hash([]byte("optional-consumer")),
+		Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{
+			ID: "view", Profile: framehost.BrowserJS,
+			Exports: []framehost.ExportDeclaration{{Name: "preview", Contract: e.first.Ref()}},
+			Imports: []framehost.ImportDeclaration{{Slot: "files", Contract: service.Ref(), Optional: true}},
+		}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	imports := e.start("consumer").Unit.Imports
+	if len(imports) != 1 {
+		t.Fatalf("polled imports: %+v", imports)
+	}
+	slot := imports[0]
+	if slot.Slot != "files" || slot.Absent == nil || *slot.Absent != service.Ref() || slot.Local != nil || slot.Remote != nil {
+		t.Fatalf("approved absence: %+v", slot)
+	}
+}
+
 func TestBridgeFreshPlanPreservesPreparationPremises(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	optional, err := framehost.NewContract[browser.Object]("test.optional", "1")

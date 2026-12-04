@@ -17,4 +17,4 @@ version = {attr = "frame_sdk._version.__version__"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-frame_sdk = ["profiles/*.json", "py.typed"]
+frame_sdk = ["*.generated.json", "py.typed"]

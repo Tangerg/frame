@@ -37,7 +37,7 @@ def run(arguments, directory: Path, environment: dict) -> None:
 
 def build_wheel(python: Path, root: Path, directory: Path, environment: dict) -> Path:
     source = directory / "source"
-    shutil.copytree(root / "python/frame", source,
+    shutil.copytree(root / "sdk/python", source,
                     ignore=shutil.ignore_patterns("__pycache__", "*.egg-info", "build", "dist"))
     wheels = directory / "candidate"
     run([python, "-m", "pip", "wheel", "--no-deps", "--wheel-dir", wheels, source], directory, environment)
@@ -56,8 +56,8 @@ def main() -> None:
     if os.name != "posix":
         raise SystemExit("the managed stdio SDK verification currently requires POSIX pipes")
     root = Path(__file__).resolve().parents[1]
-    expected = json.loads((root / "sdk/package.json").read_text())["version"]
-    package = tomllib.loads((root / "python/frame/pyproject.toml").read_text())["project"]["name"]
+    expected = json.loads((root / "sdk/typescript/package.json").read_text())["version"]
+    package = tomllib.loads((root / "sdk/python/pyproject.toml").read_text())["project"]["name"]
     environment = dict(os.environ)
     environment.pop("PYTHONPATH", None)
     environment.pop("PYTHONHOME", None)
@@ -78,7 +78,7 @@ def main() -> None:
         run([python, "-m", "pip", "install", "--no-index", "--find-links", wheels, wheel], directory, environment)
         run([python, "-c", CHECK_INSTALL, package, expected], directory, environment)
         tests, example, corpus = directory / "tests", directory / "example", directory / "corpus"
-        shutil.copytree(root / "python/frame/tests", tests, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(root / "sdk/python/tests", tests, ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copytree(root / "examples/authoring/python", example, ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copytree(root / "value/testdata", corpus)
         environment.update(FRAME_PYTHON_EXECUTABLE=str(python), FRAME_PYTHON_EXAMPLE_DIR=str(example),

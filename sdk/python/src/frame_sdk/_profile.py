@@ -5,7 +5,7 @@ from importlib.resources import files
 
 
 def _read(name: str) -> dict:
-    return json.loads(files(__package__).joinpath("profiles", name).read_text("utf-8"))
+    return json.loads(files(__package__).joinpath(name).read_text("utf-8"))
 
 
 CONTRACT = _read("contract-profile.generated.json")

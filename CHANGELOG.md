@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The two SDK package roots are `sdk/typescript` and `sdk/python`. Build the
+  npm tarball and Python wheel from those directories. The wheel carries the
+  generated JSON profiles alongside the `frame_sdk` loader.
+
 - The native author example and projects created by `frame new` share the
   same guide. Read `README.md` from the root of `native.Template()`.
 
@@ -218,8 +222,8 @@
   declared wire model of a codec or pointer. Callers inspecting private Go
   layouts can use `reflect.Type` directly.
 
-- Source consumers can read the generated Node profiles in `sdk/src/node`
-  and the Python profiles in `python/frame/src/frame_sdk/profiles`.
+- Source consumers can read the generated Node profiles in `sdk/typescript/src/node`
+  and the Python profiles in `sdk/python/src/frame_sdk`.
   `go generate ./scripts` writes both packages. A fresh checkout supports
   `npm run typecheck -w @frame/sdk` immediately after installing dependencies.
 

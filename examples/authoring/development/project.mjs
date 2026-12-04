@@ -1,7 +1,7 @@
 import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import sdk from "../../../sdk/package.json" with { type: "json" };
+import sdk from "../../../sdk/typescript/package.json" with { type: "json" };
 
 const tools = fileURLToPath(new URL("../browser/", import.meta.url));
 const realm = fileURLToPath(new URL(".", import.meta.url));

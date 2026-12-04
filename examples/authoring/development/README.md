@@ -15,7 +15,7 @@ Playwright. Plugin and npm build code run with the local developer's OS privileg
 ## Run a browser author project
 
 From the repository root, with the Go version declared in `go.mod` and the Node version declared by
-[the SDK manifest](../../../sdk/package.json):
+[the SDK manifest](../../../sdk/typescript/package.json):
 
 ```sh
 npm ci

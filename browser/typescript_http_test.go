@@ -158,7 +158,7 @@ await import("./consumer.mjs");
 			t.Fatal(err)
 		}
 	}
-	module, err := filepath.Abs("../sdk/src/json.ts")
+	module, err := filepath.Abs("../sdk/typescript/src/json.ts")
 	if err != nil {
 		t.Fatal(err)
 	}

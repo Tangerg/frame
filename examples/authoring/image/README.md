@@ -6,14 +6,14 @@ read-only query. The Go generator projects the same exact declaration into the
 Host registration and the TypeScript client.
 
 From the source repository root, with the Node version declared by
-[the SDK manifest](../../../sdk/package.json) and the Go version in `go.mod`:
+[the SDK manifest](../../../sdk/typescript/package.json) and the Go version in `go.mod`:
 
 ```sh
 npm ci
 npm run build
 GOWORK=off go install ./cmd/framedev
 work=$(mktemp -d)
-archive=$(npm pack ./sdk --silent --pack-destination "$work")
+archive=$(npm pack ./sdk/typescript --silent --pack-destination "$work")
 node examples/authoring/development/project.mjs examples/authoring/image "$work/author"
 cd "$work/author"
 npm install "$work/$archive"

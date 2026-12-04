@@ -64,151 +64,151 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 
 | Source | Direct internal imports |
 | --- | --- |
-| [conformance/duplex/worker.mjs](../conformance/duplex/worker.mjs) | `../../sdk/src/node/index.ts` |
+| [conformance/duplex/worker.mjs](../conformance/duplex/worker.mjs) | `../../sdk/typescript/src/node/index.ts` |
 | [examples/authoring/browser/build.mjs](../examples/authoring/browser/build.mjs) | — |
-| [examples/authoring/browser/client.test.mjs](../examples/authoring/browser/client.test.mjs) | `./dist/client.mjs` (outside source graph), `./src/contracts.generated.ts`, `../../../sdk/src/protocol.generated.ts` |
-| [examples/authoring/browser/src/client.ts](../examples/authoring/browser/src/client.ts) | `./contracts.generated.ts`, `./contracts.ts`, `./conversion.ts`, `../../../../sdk/src/browser/author/index.ts`, `../../../../sdk/src/browser/index.ts` |
-| [examples/authoring/browser/src/contracts.generated.ts](../examples/authoring/browser/src/contracts.generated.ts) | `../../../../sdk/src/json.ts` |
-| [examples/authoring/browser/src/contracts.ts](../examples/authoring/browser/src/contracts.ts) | `./contracts.generated.ts`, `../../../../sdk/src/index.ts` |
-| [examples/authoring/browser/src/conversion.ts](../examples/authoring/browser/src/conversion.ts) | `./contracts.generated.ts`, `./contracts.ts`, `../../../../sdk/src/browser/author/index.ts`, `../../../../sdk/src/browser/index.ts`, `../../../../sdk/src/index.ts`, `../../../../sdk/src/json.ts`, `../../../../sdk/src/protocol.generated.ts` |
-| [examples/authoring/browser/src/plugins.ts](../examples/authoring/browser/src/plugins.ts) | `./contracts.generated.ts`, `./contracts.ts`, `../../../../sdk/src/browser/index.ts`, `../../../../sdk/src/index.ts` |
+| [examples/authoring/browser/client.test.mjs](../examples/authoring/browser/client.test.mjs) | `./dist/client.mjs` (outside source graph), `./src/contracts.generated.ts`, `../../../sdk/typescript/src/protocol.generated.ts` |
+| [examples/authoring/browser/src/client.ts](../examples/authoring/browser/src/client.ts) | `./contracts.generated.ts`, `./contracts.ts`, `./conversion.ts`, `../../../../sdk/typescript/src/browser/author/index.ts`, `../../../../sdk/typescript/src/browser/index.ts` |
+| [examples/authoring/browser/src/contracts.generated.ts](../examples/authoring/browser/src/contracts.generated.ts) | `../../../../sdk/typescript/src/json.ts` |
+| [examples/authoring/browser/src/contracts.ts](../examples/authoring/browser/src/contracts.ts) | `./contracts.generated.ts`, `../../../../sdk/typescript/src/index.ts` |
+| [examples/authoring/browser/src/conversion.ts](../examples/authoring/browser/src/conversion.ts) | `./contracts.generated.ts`, `./contracts.ts`, `../../../../sdk/typescript/src/browser/author/index.ts`, `../../../../sdk/typescript/src/browser/index.ts`, `../../../../sdk/typescript/src/index.ts`, `../../../../sdk/typescript/src/json.ts`, `../../../../sdk/typescript/src/protocol.generated.ts` |
+| [examples/authoring/browser/src/plugins.ts](../examples/authoring/browser/src/plugins.ts) | `./contracts.generated.ts`, `./contracts.ts`, `../../../../sdk/typescript/src/browser/index.ts`, `../../../../sdk/typescript/src/index.ts` |
 | [examples/authoring/browser/workflow.test.mjs](../examples/authoring/browser/workflow.test.mjs) | — |
 | [examples/authoring/development/chromium.mjs](../examples/authoring/development/chromium.mjs) | — |
-| [examples/authoring/development/contracts.generated.ts](../examples/authoring/development/contracts.generated.ts) | `../../../sdk/src/json.ts` |
+| [examples/authoring/development/contracts.generated.ts](../examples/authoring/development/contracts.generated.ts) | `../../../sdk/typescript/src/json.ts` |
 | [examples/authoring/development/fixtures.mjs](../examples/authoring/development/fixtures.mjs) | — |
 | [examples/authoring/development/process.test.mjs](../examples/authoring/development/process.test.mjs) | `./fixtures.mjs` |
-| [examples/authoring/development/process/worker.mjs](../examples/authoring/development/process/worker.mjs) | `../../../../sdk/src/node/index.ts` |
+| [examples/authoring/development/process/worker.mjs](../examples/authoring/development/process/worker.mjs) | `../../../../sdk/typescript/src/node/index.ts` |
 | [examples/authoring/development/project.mjs](../examples/authoring/development/project.mjs) | — |
 | [examples/authoring/development/realm.mjs](../examples/authoring/development/realm.mjs) | `./chromium.mjs`, `./contracts.generated.ts` |
 | [examples/authoring/development/workflow.test.mjs](../examples/authoring/development/workflow.test.mjs) | `./fixtures.mjs`, `./project.mjs` |
-| [examples/authoring/image/src/client.ts](../examples/authoring/image/src/client.ts) | `./contracts.generated.ts`, `./contracts.ts`, `../../../../sdk/src/browser/author/index.ts`, `../../../../sdk/src/browser/index.ts` |
-| [examples/authoring/image/src/contracts.generated.ts](../examples/authoring/image/src/contracts.generated.ts) | `../../../../sdk/src/json.ts` |
-| [examples/authoring/image/src/contracts.ts](../examples/authoring/image/src/contracts.ts) | `./contracts.generated.ts`, `../../../../sdk/src/index.ts` |
-| [examples/authoring/image/src/plugins.ts](../examples/authoring/image/src/plugins.ts) | `./contracts.ts`, `../../../../sdk/src/index.ts` |
-| [examples/document-indexer/index.mjs](../examples/document-indexer/index.mjs) | `../../sdk/src/node/index.ts` |
+| [examples/authoring/image/src/client.ts](../examples/authoring/image/src/client.ts) | `./contracts.generated.ts`, `./contracts.ts`, `../../../../sdk/typescript/src/browser/author/index.ts`, `../../../../sdk/typescript/src/browser/index.ts` |
+| [examples/authoring/image/src/contracts.generated.ts](../examples/authoring/image/src/contracts.generated.ts) | `../../../../sdk/typescript/src/json.ts` |
+| [examples/authoring/image/src/contracts.ts](../examples/authoring/image/src/contracts.ts) | `./contracts.generated.ts`, `../../../../sdk/typescript/src/index.ts` |
+| [examples/authoring/image/src/plugins.ts](../examples/authoring/image/src/plugins.ts) | `./contracts.ts`, `../../../../sdk/typescript/src/index.ts` |
+| [examples/document-indexer/index.mjs](../examples/document-indexer/index.mjs) | `../../sdk/typescript/src/node/index.ts` |
 | [examples/document/assets/preview.js](../examples/document/assets/preview.js) | — |
 | [examples/document/web/browser.test.mjs](../examples/document/web/browser.test.mjs) | — |
 | [examples/document/web/connection.test.mjs](../examples/document/web/connection.test.mjs) | `./task-fixture.mjs` |
-| [examples/document/web/control-lifetime.test.mjs](../examples/document/web/control-lifetime.test.mjs) | `./src/document-server.ts`, `./src/preview-session.ts`, `../../../sdk/src/index.ts`, `../../../sdk/src/json.ts` |
-| [examples/document/web/server.test.mjs](../examples/document/web/server.test.mjs) | `./src/document-server.ts`, `./task-fixture.mjs`, `../../../sdk/src/index.ts` |
-| [examples/document/web/src/api.generated.ts](../examples/document/web/src/api.generated.ts) | `../../../../sdk/src/json.ts` |
+| [examples/document/web/control-lifetime.test.mjs](../examples/document/web/control-lifetime.test.mjs) | `./src/document-server.ts`, `./src/preview-session.ts`, `../../../sdk/typescript/src/index.ts`, `../../../sdk/typescript/src/json.ts` |
+| [examples/document/web/server.test.mjs](../examples/document/web/server.test.mjs) | `./src/document-server.ts`, `./task-fixture.mjs`, `../../../sdk/typescript/src/index.ts` |
+| [examples/document/web/src/api.generated.ts](../examples/document/web/src/api.generated.ts) | `../../../../sdk/typescript/src/json.ts` |
 | [examples/document/web/src/converter-update.ts](../examples/document/web/src/converter-update.ts) | `./api.generated.ts` |
-| [examples/document/web/src/document-server.ts](../examples/document/web/src/document-server.ts) | `./api.generated.ts`, `../../../../sdk/src/browser/index.ts`, `../../../../sdk/src/index.ts`, `../../../../sdk/src/json.ts` |
-| [examples/document/web/src/main.ts](../examples/document/web/src/main.ts) | `./api.generated.ts`, `./converter-update.ts`, `./document-server.ts`, `./preview-connection.ts`, `../../../../sdk/src/index.ts` |
-| [examples/document/web/src/preview-connection.ts](../examples/document/web/src/preview-connection.ts) | `./api.generated.ts`, `./document-server.ts`, `./preview-session.ts`, `./serial-actions.ts`, `../../../../sdk/src/index.ts` |
-| [examples/document/web/src/preview-session.ts](../examples/document/web/src/preview-session.ts) | `./api.generated.ts`, `./document-server.ts`, `./serial-actions.ts`, `../../../../sdk/src/browser/index.ts`, `../../../../sdk/src/index.ts`, `../../../../sdk/src/json.ts`, `../../../../sdk/src/protocol.generated.ts` |
-| [examples/document/web/src/serial-actions.ts](../examples/document/web/src/serial-actions.ts) | `../../../../sdk/src/index.ts` |
+| [examples/document/web/src/document-server.ts](../examples/document/web/src/document-server.ts) | `./api.generated.ts`, `../../../../sdk/typescript/src/browser/index.ts`, `../../../../sdk/typescript/src/index.ts`, `../../../../sdk/typescript/src/json.ts` |
+| [examples/document/web/src/main.ts](../examples/document/web/src/main.ts) | `./api.generated.ts`, `./converter-update.ts`, `./document-server.ts`, `./preview-connection.ts`, `../../../../sdk/typescript/src/index.ts` |
+| [examples/document/web/src/preview-connection.ts](../examples/document/web/src/preview-connection.ts) | `./api.generated.ts`, `./document-server.ts`, `./preview-session.ts`, `./serial-actions.ts`, `../../../../sdk/typescript/src/index.ts` |
+| [examples/document/web/src/preview-session.ts](../examples/document/web/src/preview-session.ts) | `./api.generated.ts`, `./document-server.ts`, `./serial-actions.ts`, `../../../../sdk/typescript/src/browser/index.ts`, `../../../../sdk/typescript/src/index.ts`, `../../../../sdk/typescript/src/json.ts`, `../../../../sdk/typescript/src/protocol.generated.ts` |
+| [examples/document/web/src/serial-actions.ts](../examples/document/web/src/serial-actions.ts) | `../../../../sdk/typescript/src/index.ts` |
 | [examples/document/web/task-fixture.mjs](../examples/document/web/task-fixture.mjs) | — |
 | [examples/document/web/vite.config.ts](../examples/document/web/vite.config.ts) | — |
 | [examples/document/web/workflow.test.mjs](../examples/document/web/workflow.test.mjs) | `./task-fixture.mjs` |
 | [scripts/check-pack.mjs](../scripts/check-pack.mjs) | — |
 | [scripts/check-pack.test.mjs](../scripts/check-pack.test.mjs) | — |
-| [scripts/pack-consumer/full.mts](../scripts/pack-consumer/full.mts) | `../../sdk/src/json.ts`, `../../sdk/src/node/index.ts`, `../../sdk/src/react/index.ts` |
-| [scripts/pack-consumer/minimal.mts](../scripts/pack-consumer/minimal.mts) | `../../sdk/src/browser/author/index.ts`, `../../sdk/src/browser/index.ts`, `../../sdk/src/index.ts`, `../../sdk/src/json.ts`, `../../sdk/src/lifetime.ts`, `../../sdk/src/protocol.generated.ts` |
+| [scripts/pack-consumer/full.mts](../scripts/pack-consumer/full.mts) | `../../sdk/typescript/src/json.ts`, `../../sdk/typescript/src/node/index.ts`, `../../sdk/typescript/src/react/index.ts` |
+| [scripts/pack-consumer/minimal.mts](../scripts/pack-consumer/minimal.mts) | `../../sdk/typescript/src/browser/author/index.ts`, `../../sdk/typescript/src/browser/index.ts`, `../../sdk/typescript/src/index.ts`, `../../sdk/typescript/src/json.ts`, `../../sdk/typescript/src/lifetime.ts`, `../../sdk/typescript/src/protocol.generated.ts` |
 | [scripts/source-imports.mjs](../scripts/source-imports.mjs) | — |
-| [sdk/src/acquisition.test.ts](../sdk/src/acquisition.test.ts) | `./errors.ts`, `./lifetime.ts` |
-| [sdk/src/browser/author/failures.test.ts](../sdk/src/browser/author/failures.test.ts) | `./failures.ts` |
-| [sdk/src/browser/author/failures.ts](../sdk/src/browser/author/failures.ts) | — |
-| [sdk/src/browser/author/index.ts](../sdk/src/browser/author/index.ts) | `./failures.ts`, `./query-task.ts`, `../index.ts`, `../../index.ts`, `../../json.ts`, `../../protocol.generated.ts` |
-| [sdk/src/browser/author/query-task.ts](../sdk/src/browser/author/query-task.ts) | `../index.ts`, `../../index.ts`, `../../protocol.generated.ts` |
-| [sdk/src/browser/channel-recovery.test.ts](../sdk/src/browser/channel-recovery.test.ts) | `./http.ts`, `./pump.ts`, `./runtime.ts`, `../index.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/control.test.ts](../sdk/src/browser/control.test.ts) | `./control.ts`, `../errors.ts` |
-| [sdk/src/browser/control.ts](../sdk/src/browser/control.ts) | `../errors.ts`, `../promise-observation.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/decision.test.ts](../sdk/src/browser/decision.test.ts) | `./runtime.test.fixture.ts`, `../index.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/execution.ts](../sdk/src/browser/execution.ts) | `./control.ts`, `./outbox.ts`, `./preparation.ts`, `../index.ts`, `../json.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/http.test.ts](../sdk/src/browser/http.test.ts) | `./http.ts`, `./response.ts`, `./runtime.test.fixture.ts`, `../index.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/http.ts](../sdk/src/browser/http.ts) | `./control.ts`, `./response.ts`, `./trust.ts`, `../index.ts`, `../json.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/http_validation.test.ts](../sdk/src/browser/http_validation.test.ts) | `./http.ts`, `../index.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/identity.ts](../sdk/src/browser/identity.ts) | `../contracts.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/import.test.ts](../sdk/src/browser/import.test.ts) | `./runtime.test.fixture.ts`, `./runtime.ts`, `../index.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/index.ts](../sdk/src/browser/index.ts) | `./control.ts`, `./execution.ts`, `./http.ts`, `./modules.ts`, `./publication.ts`, `./pump.ts`, `./response.ts`, `./runtime.ts`, `./selection.ts`, `./use.ts` |
-| [sdk/src/browser/modules.test.ts](../sdk/src/browser/modules.test.ts) | `./modules.ts`, `../index.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/modules.ts](../sdk/src/browser/modules.ts) | `./identity.ts`, `../index.ts`, `../promise-observation.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/outbox.test.ts](../sdk/src/browser/outbox.test.ts) | `./control.ts`, `./outbox.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/outbox.ts](../sdk/src/browser/outbox.ts) | `./control.ts`, `./identity.ts`, `../index.ts`, `../json.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/preparation.ts](../sdk/src/browser/preparation.ts) | `./control.ts`, `./identity.ts`, `../index.ts`, `../promise-observation.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/publication.test.ts](../sdk/src/browser/publication.test.ts) | `./publication.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/publication.ts](../sdk/src/browser/publication.ts) | `./control.ts`, `./execution.ts`, `./identity.ts`, `./outbox.ts`, `../contracts.ts`, `../errors.ts`, `../json.ts`, `../lifetime.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/pump.test.ts](../sdk/src/browser/pump.test.ts) | `./control.ts`, `./pump.ts`, `./runtime.ts`, `../callback-observation.test.fixture.ts`, `../index.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/pump.ts](../sdk/src/browser/pump.ts) | `./runtime.ts`, `../callback-observation.ts`, `../index.ts` |
-| [sdk/src/browser/response.ts](../sdk/src/browser/response.ts) | — |
-| [sdk/src/browser/runtime.test.fixture.ts](../sdk/src/browser/runtime.test.fixture.ts) | `./control.ts`, `./runtime.ts`, `../index.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/runtime.test.ts](../sdk/src/browser/runtime.test.ts) | `./control.ts`, `./http.ts`, `./runtime.test.fixture.ts`, `./runtime.ts`, `../index.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/runtime.ts](../sdk/src/browser/runtime.ts) | `./control.ts`, `./execution.ts`, `./identity.ts`, `./outbox.ts`, `./publication.ts`, `./use.ts`, `../index.ts`, `../json.ts`, `../promise-observation.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/selection.test.ts](../sdk/src/browser/selection.test.ts) | `./selection.ts`, `../contracts.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/selection.ts](../sdk/src/browser/selection.ts) | `../index.ts`, `../json.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
-| [sdk/src/browser/trust.test.ts](../sdk/src/browser/trust.test.ts) | `./trust.ts` |
-| [sdk/src/browser/trust.ts](../sdk/src/browser/trust.ts) | — |
-| [sdk/src/browser/use.ts](../sdk/src/browser/use.ts) | `./control.ts`, `./execution.ts`, `./identity.ts`, `../index.ts`, `../json.ts`, `../protocol.generated.ts` |
-| [sdk/src/callback-observation.test.fixture.ts](../sdk/src/callback-observation.test.fixture.ts) | — |
-| [sdk/src/callback-observation.ts](../sdk/src/callback-observation.ts) | — |
-| [sdk/src/contracts.test.ts](../sdk/src/contracts.test.ts) | `./contracts.ts`, `./index.ts`, `./protocol.generated.ts`, `./unit.ts` |
-| [sdk/src/contracts.ts](../sdk/src/contracts.ts) | `./errors.ts`, `./identity.ts`, `./protocol.generated.ts` |
-| [sdk/src/errors.ts](../sdk/src/errors.ts) | `./protocol.generated.ts` |
-| [sdk/src/identity.ts](../sdk/src/identity.ts) | `./protocol.generated.ts` |
-| [sdk/src/index.ts](../sdk/src/index.ts) | `./contracts.ts`, `./errors.ts`, `./identity.ts`, `./lifetime.ts`, `./unit.ts` |
-| [sdk/src/json-scalar.ts](../sdk/src/json-scalar.ts) | — |
-| [sdk/src/json.test.ts](../sdk/src/json.test.ts) | `./json.ts` |
-| [sdk/src/json.ts](../sdk/src/json.ts) | `./json-scalar.ts` |
-| [sdk/src/lifetime.test.ts](../sdk/src/lifetime.test.ts) | `./lifetime.ts` |
-| [sdk/src/lifetime.ts](../sdk/src/lifetime.ts) | `./callback-observation.ts`, `./errors.ts`, `./protocol.generated.ts` |
-| [sdk/src/lifetime_failure.test.ts](../sdk/src/lifetime_failure.test.ts) | `./callback-observation.test.fixture.ts`, `./errors.ts`, `./lifetime.ts` |
-| [sdk/src/node/activation.test.ts](../sdk/src/node/activation.test.ts) | `../lifetime.ts`, `./contract.ts`, `./index.ts`, `./peer.ts` |
-| [sdk/src/node/contract.test.ts](../sdk/src/node/contract.test.ts) | `../json.ts`, `./contract.ts` |
-| [sdk/src/node/contract.ts](../sdk/src/node/contract.ts) | `../identity.ts`, `../index.ts`, `../json.ts`, `./limits.ts`, `./schema.ts` |
-| [sdk/src/node/format.ts](../sdk/src/node/format.ts) | — |
-| [sdk/src/node/index.test.ts](../sdk/src/node/index.test.ts) | `./contract.ts`, `./index.ts`, `./limits.ts`, `./peer.ts`, `./unit.ts` |
-| [sdk/src/node/index.ts](../sdk/src/node/index.ts) | `./contract.ts`, `./peer.ts`, `./serve.ts`, `./unit.ts` |
-| [sdk/src/node/instance.ts](../sdk/src/node/instance.ts) | `../identity.ts`, `../lifetime.ts`, `./contract.ts`, `./peer.ts`, `./stream.ts`, `./unit.ts`, `../protocol.generated.ts` |
-| [sdk/src/node/limits.test.ts](../sdk/src/node/limits.test.ts) | `../json.ts`, `./contract.ts`, `./limits.ts`, `./method.test.fixture.ts` |
-| [sdk/src/node/limits.ts](../sdk/src/node/limits.ts) | `../json-scalar.ts`, `../json.ts` |
-| [sdk/src/node/method.test.fixture.ts](../sdk/src/node/method.test.fixture.ts) | `./contract.ts` |
-| [sdk/src/node/pattern.ts](../sdk/src/node/pattern.ts) | `./limits.ts` |
-| [sdk/src/node/payload_capture.test.ts](../sdk/src/node/payload_capture.test.ts) | `./contract.ts`, `./index.ts`, `./peer.ts` |
-| [sdk/src/node/peer.test.ts](../sdk/src/node/peer.test.ts) | `./peer.ts` |
-| [sdk/src/node/peer.ts](../sdk/src/node/peer.ts) | `../json.ts`, `./contract.ts` |
-| [sdk/src/node/profile.test.ts](../sdk/src/node/profile.test.ts) | `../json.ts`, `./contract.ts`, `./method.test.fixture.ts`, `./schema.ts` |
-| [sdk/src/node/schema.ts](../sdk/src/node/schema.ts) | `../json.ts`, `./format.ts`, `./limits.ts`, `./pattern.ts` |
-| [sdk/src/node/schema_capture.test.ts](../sdk/src/node/schema_capture.test.ts) | `../json.ts`, `./contract.ts`, `./method.test.fixture.ts`, `./schema.ts` |
-| [sdk/src/node/schema_reference.test.ts](../sdk/src/node/schema_reference.test.ts) | `./contract.ts`, `./method.test.fixture.ts`, `./schema.ts` |
-| [sdk/src/node/serve.ts](../sdk/src/node/serve.ts) | `../lifetime.ts`, `./instance.ts`, `./peer.ts`, `./unit.ts` |
-| [sdk/src/node/sparse_json.test.ts](../sdk/src/node/sparse_json.test.ts) | `./limits.ts`, `./method.test.fixture.ts`, `./schema.ts` |
-| [sdk/src/node/stream.ts](../sdk/src/node/stream.ts) | `../index.ts`, `./peer.ts` |
-| [sdk/src/node/unit.ts](../sdk/src/node/unit.ts) | `../identity.ts`, `../index.ts`, `./contract.ts` |
-| [sdk/src/promise-observation.test.ts](../sdk/src/promise-observation.test.ts) | `./promise-observation.ts` |
-| [sdk/src/promise-observation.ts](../sdk/src/promise-observation.ts) | — |
-| [sdk/src/protocol-capture.ts](../sdk/src/protocol-capture.ts) | `./json.ts`, `./protocol.generated.ts` |
-| [sdk/src/protocol.generated.ts](../sdk/src/protocol.generated.ts) | — |
-| [sdk/src/protocol.test.ts](../sdk/src/protocol.test.ts) | `./protocol.generated.ts` |
-| [sdk/src/react/index.test.tsx](../sdk/src/react/index.test.tsx) | `../browser/index.ts`, `../index.ts`, `../protocol.generated.ts`, `./index.ts` |
-| [sdk/src/react/index.ts](../sdk/src/react/index.ts) | `../browser/index.ts`, `../index.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
-| [sdk/src/unit.test.ts](../sdk/src/unit.test.ts) | `./contracts.ts`, `./lifetime.ts`, `./unit.ts` |
-| [sdk/src/unit.ts](../sdk/src/unit.ts) | `./contracts.ts`, `./identity.ts`, `./lifetime.ts` |
+| [sdk/typescript/src/acquisition.test.ts](../sdk/typescript/src/acquisition.test.ts) | `./errors.ts`, `./lifetime.ts` |
+| [sdk/typescript/src/browser/author/failures.test.ts](../sdk/typescript/src/browser/author/failures.test.ts) | `./failures.ts` |
+| [sdk/typescript/src/browser/author/failures.ts](../sdk/typescript/src/browser/author/failures.ts) | — |
+| [sdk/typescript/src/browser/author/index.ts](../sdk/typescript/src/browser/author/index.ts) | `./failures.ts`, `./query-task.ts`, `../index.ts`, `../../index.ts`, `../../json.ts`, `../../protocol.generated.ts` |
+| [sdk/typescript/src/browser/author/query-task.ts](../sdk/typescript/src/browser/author/query-task.ts) | `../index.ts`, `../../index.ts`, `../../protocol.generated.ts` |
+| [sdk/typescript/src/browser/channel-recovery.test.ts](../sdk/typescript/src/browser/channel-recovery.test.ts) | `./http.ts`, `./pump.ts`, `./runtime.ts`, `../index.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/control.test.ts](../sdk/typescript/src/browser/control.test.ts) | `./control.ts`, `../errors.ts` |
+| [sdk/typescript/src/browser/control.ts](../sdk/typescript/src/browser/control.ts) | `../errors.ts`, `../promise-observation.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/decision.test.ts](../sdk/typescript/src/browser/decision.test.ts) | `./runtime.test.fixture.ts`, `../index.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/execution.ts](../sdk/typescript/src/browser/execution.ts) | `./control.ts`, `./outbox.ts`, `./preparation.ts`, `../index.ts`, `../json.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/http.test.ts](../sdk/typescript/src/browser/http.test.ts) | `./http.ts`, `./response.ts`, `./runtime.test.fixture.ts`, `../index.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/http.ts](../sdk/typescript/src/browser/http.ts) | `./control.ts`, `./response.ts`, `./trust.ts`, `../index.ts`, `../json.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/http_validation.test.ts](../sdk/typescript/src/browser/http_validation.test.ts) | `./http.ts`, `../index.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/identity.ts](../sdk/typescript/src/browser/identity.ts) | `../contracts.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/import.test.ts](../sdk/typescript/src/browser/import.test.ts) | `./runtime.test.fixture.ts`, `./runtime.ts`, `../index.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/index.ts](../sdk/typescript/src/browser/index.ts) | `./control.ts`, `./execution.ts`, `./http.ts`, `./modules.ts`, `./publication.ts`, `./pump.ts`, `./response.ts`, `./runtime.ts`, `./selection.ts`, `./use.ts` |
+| [sdk/typescript/src/browser/modules.test.ts](../sdk/typescript/src/browser/modules.test.ts) | `./modules.ts`, `../index.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/modules.ts](../sdk/typescript/src/browser/modules.ts) | `./identity.ts`, `../index.ts`, `../promise-observation.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/outbox.test.ts](../sdk/typescript/src/browser/outbox.test.ts) | `./control.ts`, `./outbox.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/outbox.ts](../sdk/typescript/src/browser/outbox.ts) | `./control.ts`, `./identity.ts`, `../index.ts`, `../json.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/preparation.ts](../sdk/typescript/src/browser/preparation.ts) | `./control.ts`, `./identity.ts`, `../index.ts`, `../promise-observation.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/publication.test.ts](../sdk/typescript/src/browser/publication.test.ts) | `./publication.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/publication.ts](../sdk/typescript/src/browser/publication.ts) | `./control.ts`, `./execution.ts`, `./identity.ts`, `./outbox.ts`, `../contracts.ts`, `../errors.ts`, `../json.ts`, `../lifetime.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/pump.test.ts](../sdk/typescript/src/browser/pump.test.ts) | `./control.ts`, `./pump.ts`, `./runtime.ts`, `../callback-observation.test.fixture.ts`, `../index.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/pump.ts](../sdk/typescript/src/browser/pump.ts) | `./runtime.ts`, `../callback-observation.ts`, `../index.ts` |
+| [sdk/typescript/src/browser/response.ts](../sdk/typescript/src/browser/response.ts) | — |
+| [sdk/typescript/src/browser/runtime.test.fixture.ts](../sdk/typescript/src/browser/runtime.test.fixture.ts) | `./control.ts`, `./runtime.ts`, `../index.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/runtime.test.ts](../sdk/typescript/src/browser/runtime.test.ts) | `./control.ts`, `./http.ts`, `./runtime.test.fixture.ts`, `./runtime.ts`, `../index.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/runtime.ts](../sdk/typescript/src/browser/runtime.ts) | `./control.ts`, `./execution.ts`, `./identity.ts`, `./outbox.ts`, `./publication.ts`, `./use.ts`, `../index.ts`, `../json.ts`, `../promise-observation.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/selection.test.ts](../sdk/typescript/src/browser/selection.test.ts) | `./selection.ts`, `../contracts.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/selection.ts](../sdk/typescript/src/browser/selection.ts) | `../index.ts`, `../json.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/browser/trust.test.ts](../sdk/typescript/src/browser/trust.test.ts) | `./trust.ts` |
+| [sdk/typescript/src/browser/trust.ts](../sdk/typescript/src/browser/trust.ts) | — |
+| [sdk/typescript/src/browser/use.ts](../sdk/typescript/src/browser/use.ts) | `./control.ts`, `./execution.ts`, `./identity.ts`, `../index.ts`, `../json.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/callback-observation.test.fixture.ts](../sdk/typescript/src/callback-observation.test.fixture.ts) | — |
+| [sdk/typescript/src/callback-observation.ts](../sdk/typescript/src/callback-observation.ts) | — |
+| [sdk/typescript/src/contracts.test.ts](../sdk/typescript/src/contracts.test.ts) | `./contracts.ts`, `./index.ts`, `./protocol.generated.ts`, `./unit.ts` |
+| [sdk/typescript/src/contracts.ts](../sdk/typescript/src/contracts.ts) | `./errors.ts`, `./identity.ts`, `./protocol.generated.ts` |
+| [sdk/typescript/src/errors.ts](../sdk/typescript/src/errors.ts) | `./protocol.generated.ts` |
+| [sdk/typescript/src/identity.ts](../sdk/typescript/src/identity.ts) | `./protocol.generated.ts` |
+| [sdk/typescript/src/index.ts](../sdk/typescript/src/index.ts) | `./contracts.ts`, `./errors.ts`, `./identity.ts`, `./lifetime.ts`, `./unit.ts` |
+| [sdk/typescript/src/json-scalar.ts](../sdk/typescript/src/json-scalar.ts) | — |
+| [sdk/typescript/src/json.test.ts](../sdk/typescript/src/json.test.ts) | `./json.ts` |
+| [sdk/typescript/src/json.ts](../sdk/typescript/src/json.ts) | `./json-scalar.ts` |
+| [sdk/typescript/src/lifetime.test.ts](../sdk/typescript/src/lifetime.test.ts) | `./lifetime.ts` |
+| [sdk/typescript/src/lifetime.ts](../sdk/typescript/src/lifetime.ts) | `./callback-observation.ts`, `./errors.ts`, `./protocol.generated.ts` |
+| [sdk/typescript/src/lifetime_failure.test.ts](../sdk/typescript/src/lifetime_failure.test.ts) | `./callback-observation.test.fixture.ts`, `./errors.ts`, `./lifetime.ts` |
+| [sdk/typescript/src/node/activation.test.ts](../sdk/typescript/src/node/activation.test.ts) | `../lifetime.ts`, `./contract.ts`, `./index.ts`, `./peer.ts` |
+| [sdk/typescript/src/node/contract.test.ts](../sdk/typescript/src/node/contract.test.ts) | `../json.ts`, `./contract.ts` |
+| [sdk/typescript/src/node/contract.ts](../sdk/typescript/src/node/contract.ts) | `../identity.ts`, `../index.ts`, `../json.ts`, `./limits.ts`, `./schema.ts` |
+| [sdk/typescript/src/node/format.ts](../sdk/typescript/src/node/format.ts) | — |
+| [sdk/typescript/src/node/index.test.ts](../sdk/typescript/src/node/index.test.ts) | `./contract.ts`, `./index.ts`, `./limits.ts`, `./peer.ts`, `./unit.ts` |
+| [sdk/typescript/src/node/index.ts](../sdk/typescript/src/node/index.ts) | `./contract.ts`, `./peer.ts`, `./serve.ts`, `./unit.ts` |
+| [sdk/typescript/src/node/instance.ts](../sdk/typescript/src/node/instance.ts) | `../identity.ts`, `../lifetime.ts`, `./contract.ts`, `./peer.ts`, `./stream.ts`, `./unit.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/node/limits.test.ts](../sdk/typescript/src/node/limits.test.ts) | `../json.ts`, `./contract.ts`, `./limits.ts`, `./method.test.fixture.ts` |
+| [sdk/typescript/src/node/limits.ts](../sdk/typescript/src/node/limits.ts) | `../json-scalar.ts`, `../json.ts` |
+| [sdk/typescript/src/node/method.test.fixture.ts](../sdk/typescript/src/node/method.test.fixture.ts) | `./contract.ts` |
+| [sdk/typescript/src/node/pattern.ts](../sdk/typescript/src/node/pattern.ts) | `./limits.ts` |
+| [sdk/typescript/src/node/payload_capture.test.ts](../sdk/typescript/src/node/payload_capture.test.ts) | `./contract.ts`, `./index.ts`, `./peer.ts` |
+| [sdk/typescript/src/node/peer.test.ts](../sdk/typescript/src/node/peer.test.ts) | `./peer.ts` |
+| [sdk/typescript/src/node/peer.ts](../sdk/typescript/src/node/peer.ts) | `../json.ts`, `./contract.ts` |
+| [sdk/typescript/src/node/profile.test.ts](../sdk/typescript/src/node/profile.test.ts) | `../json.ts`, `./contract.ts`, `./method.test.fixture.ts`, `./schema.ts` |
+| [sdk/typescript/src/node/schema.ts](../sdk/typescript/src/node/schema.ts) | `../json.ts`, `./format.ts`, `./limits.ts`, `./pattern.ts` |
+| [sdk/typescript/src/node/schema_capture.test.ts](../sdk/typescript/src/node/schema_capture.test.ts) | `../json.ts`, `./contract.ts`, `./method.test.fixture.ts`, `./schema.ts` |
+| [sdk/typescript/src/node/schema_reference.test.ts](../sdk/typescript/src/node/schema_reference.test.ts) | `./contract.ts`, `./method.test.fixture.ts`, `./schema.ts` |
+| [sdk/typescript/src/node/serve.ts](../sdk/typescript/src/node/serve.ts) | `../lifetime.ts`, `./instance.ts`, `./peer.ts`, `./unit.ts` |
+| [sdk/typescript/src/node/sparse_json.test.ts](../sdk/typescript/src/node/sparse_json.test.ts) | `./limits.ts`, `./method.test.fixture.ts`, `./schema.ts` |
+| [sdk/typescript/src/node/stream.ts](../sdk/typescript/src/node/stream.ts) | `../index.ts`, `./peer.ts` |
+| [sdk/typescript/src/node/unit.ts](../sdk/typescript/src/node/unit.ts) | `../identity.ts`, `../index.ts`, `./contract.ts` |
+| [sdk/typescript/src/promise-observation.test.ts](../sdk/typescript/src/promise-observation.test.ts) | `./promise-observation.ts` |
+| [sdk/typescript/src/promise-observation.ts](../sdk/typescript/src/promise-observation.ts) | — |
+| [sdk/typescript/src/protocol-capture.ts](../sdk/typescript/src/protocol-capture.ts) | `./json.ts`, `./protocol.generated.ts` |
+| [sdk/typescript/src/protocol.generated.ts](../sdk/typescript/src/protocol.generated.ts) | — |
+| [sdk/typescript/src/protocol.test.ts](../sdk/typescript/src/protocol.test.ts) | `./protocol.generated.ts` |
+| [sdk/typescript/src/react/index.test.tsx](../sdk/typescript/src/react/index.test.tsx) | `../browser/index.ts`, `../index.ts`, `../protocol.generated.ts`, `./index.ts` |
+| [sdk/typescript/src/react/index.ts](../sdk/typescript/src/react/index.ts) | `../browser/index.ts`, `../index.ts`, `../protocol-capture.ts`, `../protocol.generated.ts` |
+| [sdk/typescript/src/unit.test.ts](../sdk/typescript/src/unit.test.ts) | `./contracts.ts`, `./lifetime.ts`, `./unit.ts` |
+| [sdk/typescript/src/unit.ts](../sdk/typescript/src/unit.ts) | `./contracts.ts`, `./identity.ts`, `./lifetime.ts` |
 
 ## Python
 
 | Source | Direct internal imports |
 | --- | --- |
-| [examples/authoring/development/process/worker.py](../examples/authoring/development/process/worker.py) | `../../../../python/frame/src/frame_sdk/__init__.py` |
-| [examples/authoring/python/plugin.py](../examples/authoring/python/plugin.py) | `../../../python/frame/src/frame_sdk/__init__.py` |
-| [python/frame/src/frame_sdk/__init__.py](../python/frame/src/frame_sdk/__init__.py) | `./_peer.py`, `./_version.py`, `./contract.py`, `./json.py`, `./lifetime.py`, `./process.py`, `./schema.py` |
-| [python/frame/src/frame_sdk/_peer.py](../python/frame/src/frame_sdk/_peer.py) | `./_profile.py`, `./json.py` |
-| [python/frame/src/frame_sdk/_predicates.py](../python/frame/src/frame_sdk/_predicates.py) | `./_profile.py` |
-| [python/frame/src/frame_sdk/_profile.py](../python/frame/src/frame_sdk/_profile.py) | — |
-| [python/frame/src/frame_sdk/_stream.py](../python/frame/src/frame_sdk/_stream.py) | `./_peer.py`, `./_profile.py` |
-| [python/frame/src/frame_sdk/_version.py](../python/frame/src/frame_sdk/_version.py) | — |
-| [python/frame/src/frame_sdk/contract.py](../python/frame/src/frame_sdk/contract.py) | `./_profile.py`, `./json.py`, `./schema.py` |
-| [python/frame/src/frame_sdk/json.py](../python/frame/src/frame_sdk/json.py) | `./_profile.py` |
-| [python/frame/src/frame_sdk/lifetime.py](../python/frame/src/frame_sdk/lifetime.py) | — |
-| [python/frame/src/frame_sdk/process.py](../python/frame/src/frame_sdk/process.py) | `./_peer.py`, `./_profile.py`, `./_stream.py`, `./contract.py`, `./json.py`, `./lifetime.py` |
-| [python/frame/src/frame_sdk/schema.py](../python/frame/src/frame_sdk/schema.py) | `./_predicates.py`, `./_profile.py`, `./json.py` |
-| [python/frame/tests/relay_worker.py](../python/frame/tests/relay_worker.py) | `../src/frame_sdk/__init__.py`, `../src/frame_sdk/_profile.py` |
-| [python/frame/tests/test_process.py](../python/frame/tests/test_process.py) | `../src/frame_sdk/__init__.py`, `../src/frame_sdk/_peer.py`, `../src/frame_sdk/_profile.py`, `../src/frame_sdk/process.py` |
-| [python/frame/tests/test_profile.py](../python/frame/tests/test_profile.py) | `../src/frame_sdk/__init__.py`, `../src/frame_sdk/_profile.py` |
-| [python/frame/tests/test_stream.py](../python/frame/tests/test_stream.py) | `../src/frame_sdk/__init__.py`, `../src/frame_sdk/_peer.py`, `../src/frame_sdk/_profile.py`, `../src/frame_sdk/process.py`, `./relay_worker.py` |
-| [python/frame/tests/worker.py](../python/frame/tests/worker.py) | `../src/frame_sdk/__init__.py`, `../src/frame_sdk/_profile.py` |
+| [examples/authoring/development/process/worker.py](../examples/authoring/development/process/worker.py) | `../../../../sdk/python/src/frame_sdk/__init__.py` |
+| [examples/authoring/python/plugin.py](../examples/authoring/python/plugin.py) | `../../../sdk/python/src/frame_sdk/__init__.py` |
 | [scripts/check-imports.py](../scripts/check-imports.py) | — |
 | [scripts/check-published.py](../scripts/check-published.py) | — |
 | [scripts/check-python-sdk.py](../scripts/check-python-sdk.py) | — |
 | [scripts/go-consumer.py](../scripts/go-consumer.py) | — |
 | [scripts/go-consumer.test.py](../scripts/go-consumer.test.py) | — |
+| [sdk/python/src/frame_sdk/__init__.py](../sdk/python/src/frame_sdk/__init__.py) | `./_peer.py`, `./_version.py`, `./contract.py`, `./json.py`, `./lifetime.py`, `./process.py`, `./schema.py` |
+| [sdk/python/src/frame_sdk/_peer.py](../sdk/python/src/frame_sdk/_peer.py) | `./_profile.py`, `./json.py` |
+| [sdk/python/src/frame_sdk/_predicates.py](../sdk/python/src/frame_sdk/_predicates.py) | `./_profile.py` |
+| [sdk/python/src/frame_sdk/_profile.py](../sdk/python/src/frame_sdk/_profile.py) | — |
+| [sdk/python/src/frame_sdk/_stream.py](../sdk/python/src/frame_sdk/_stream.py) | `./_peer.py`, `./_profile.py` |
+| [sdk/python/src/frame_sdk/_version.py](../sdk/python/src/frame_sdk/_version.py) | — |
+| [sdk/python/src/frame_sdk/contract.py](../sdk/python/src/frame_sdk/contract.py) | `./_profile.py`, `./json.py`, `./schema.py` |
+| [sdk/python/src/frame_sdk/json.py](../sdk/python/src/frame_sdk/json.py) | `./_profile.py` |
+| [sdk/python/src/frame_sdk/lifetime.py](../sdk/python/src/frame_sdk/lifetime.py) | — |
+| [sdk/python/src/frame_sdk/process.py](../sdk/python/src/frame_sdk/process.py) | `./_peer.py`, `./_profile.py`, `./_stream.py`, `./contract.py`, `./json.py`, `./lifetime.py` |
+| [sdk/python/src/frame_sdk/schema.py](../sdk/python/src/frame_sdk/schema.py) | `./_predicates.py`, `./_profile.py`, `./json.py` |
+| [sdk/python/tests/relay_worker.py](../sdk/python/tests/relay_worker.py) | `../src/frame_sdk/__init__.py`, `../src/frame_sdk/_profile.py` |
+| [sdk/python/tests/test_process.py](../sdk/python/tests/test_process.py) | `../src/frame_sdk/__init__.py`, `../src/frame_sdk/_peer.py`, `../src/frame_sdk/_profile.py`, `../src/frame_sdk/process.py` |
+| [sdk/python/tests/test_profile.py](../sdk/python/tests/test_profile.py) | `../src/frame_sdk/__init__.py`, `../src/frame_sdk/_profile.py` |
+| [sdk/python/tests/test_stream.py](../sdk/python/tests/test_stream.py) | `../src/frame_sdk/__init__.py`, `../src/frame_sdk/_peer.py`, `../src/frame_sdk/_profile.py`, `../src/frame_sdk/process.py`, `./relay_worker.py` |
+| [sdk/python/tests/worker.py](../sdk/python/tests/worker.py) | `../src/frame_sdk/__init__.py`, `../src/frame_sdk/_profile.py` |

@@ -12,12 +12,12 @@ import (
 func projectionDirectory(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	for _, path := range []string{"browser", "cmd/frame", "python/frame/src/frame_sdk/profiles", "sdk/src/node"} {
+	for _, path := range []string{"browser", "cmd/frame", "sdk/python/src/frame_sdk", "sdk/typescript/src/node"} {
 		if err := os.MkdirAll(filepath.Join(root, path), localfile.PublicDirectoryMode); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, path := range []string{"sdk/package.json", "go.mod"} {
+	for _, path := range []string{"sdk/typescript/package.json", "go.mod"} {
 		data, err := os.ReadFile(filepath.Join("..", path))
 		if err != nil {
 			t.Fatal(err)
@@ -35,7 +35,7 @@ func TestGenerationPreservesPreviousHardLinks(t *testing.T) {
 	if err := os.WriteFile(previous, []byte("previous protocol"), localfile.PublicFileMode); err != nil {
 		t.Fatal(err)
 	}
-	target := filepath.Join(root, "sdk/src/protocol.generated.ts")
+	target := filepath.Join(root, "sdk/typescript/src/protocol.generated.ts")
 	if err := os.Link(previous, target); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestGenerationRejectsSymlinkTargets(t *testing.T) {
 	if err := os.WriteFile(previous, []byte("unrelated source"), localfile.PublicFileMode); err != nil {
 		t.Fatal(err)
 	}
-	target := filepath.Join(root, "sdk/src/protocol.generated.ts")
+	target := filepath.Join(root, "sdk/typescript/src/protocol.generated.ts")
 	if err := os.Symlink(previous, target); err != nil {
 		t.Fatal(err)
 	}

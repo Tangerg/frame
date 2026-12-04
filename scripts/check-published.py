@@ -53,7 +53,7 @@ def main() -> None:
     clean = subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=root).returncode == 0
     if head != tagged or not clean:
         parser.error("published consumption requires the unmodified release tag's tracked sources")
-    sdk = json.loads((root / "sdk/package.json").read_text())
+    sdk = json.loads((root / "sdk/typescript/package.json").read_text())
     if args.tag != "v" + sdk["version"]:
         parser.error("release tag must match the checked-out SDK manifest")
     module = re.search(r"^module github.com/([^\s]+)$", (root / "go.mod").read_text(), re.M)
@@ -63,7 +63,7 @@ def main() -> None:
     release = json.loads(download(f"https://api.github.com/repos/{repository}/releases/tags/{args.tag}", 1 << 20))
     if release.get("draft") or release.get("tag_name") != args.tag:
         raise ValueError("expected the exact published release")
-    package = tomllib.loads((root / "python/frame/pyproject.toml").read_text())["project"]["name"]
+    package = tomllib.loads((root / "sdk/python/pyproject.toml").read_text())["project"]["name"]
     distribution = re.sub(r"[-_.]+", "_", package.lower())
     checksums = download(release_asset(release, "SHA256SUMS"), 1 << 20).decode("utf-8").splitlines()
     with tempfile.TemporaryDirectory(prefix="frame-published-consumer-") as directory:

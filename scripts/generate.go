@@ -70,15 +70,15 @@ func generate(root string) error {
 		body []byte
 	}{
 		{"browser/protocol_identity.generated.go", control.Bytes()},
-		{"sdk/src/protocol.generated.ts", types.Bytes()},
-		{"sdk/src/node/profile.generated.json", append(encodedProfile, '\n')},
-		{"sdk/src/node/wire-profile.generated.json", append(encodedWire, '\n')},
-		{"python/frame/src/frame_sdk/profiles/contract-profile.generated.json", append(encodedProfile, '\n')},
-		{"python/frame/src/frame_sdk/profiles/wire-profile.generated.json", append(encodedWire, '\n')},
-		{"python/frame/src/frame_sdk/profiles/identity.generated.json", append(identity, '\n')},
-		{"python/frame/src/frame_sdk/_version.py", fmt.Appendf(nil, "# Generated from sdk/package.json; do not edit.\n__version__ = %q\n", version)},
+		{"sdk/typescript/src/protocol.generated.ts", types.Bytes()},
+		{"sdk/typescript/src/node/profile.generated.json", append(encodedProfile, '\n')},
+		{"sdk/typescript/src/node/wire-profile.generated.json", append(encodedWire, '\n')},
+		{"sdk/python/src/frame_sdk/contract-profile.generated.json", append(encodedProfile, '\n')},
+		{"sdk/python/src/frame_sdk/wire-profile.generated.json", append(encodedWire, '\n')},
+		{"sdk/python/src/frame_sdk/identity.generated.json", append(identity, '\n')},
+		{"sdk/python/src/frame_sdk/_version.py", fmt.Appendf(nil, "# Generated from sdk/typescript/package.json; do not edit.\n__version__ = %q\n", version)},
 		{"cmd/frame/version.generated.go", fmt.Appendf(nil,
-			"// Code generated from sdk/package.json and go.mod; DO NOT EDIT.\npackage main\n\nconst artifactVersion = %q\nconst artifactGoVersion = %q\nconst artifactModule = %q\n",
+			"// Code generated from sdk/typescript/package.json and go.mod; DO NOT EDIT.\npackage main\n\nconst artifactVersion = %q\nconst artifactGoVersion = %q\nconst artifactModule = %q\n",
 			"v"+version, module.Go.Version, module.Module.Mod.Path)},
 	}
 	for _, projection := range projections {
@@ -90,7 +90,7 @@ func generate(root string) error {
 }
 
 func sdkVersion(root string) (string, error) {
-	manifest, err := os.ReadFile(filepath.Join(root, "sdk/package.json"))
+	manifest, err := os.ReadFile(filepath.Join(root, "sdk/typescript/package.json"))
 	if err != nil {
 		return "", err
 	}

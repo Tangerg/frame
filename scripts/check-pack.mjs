@@ -59,13 +59,13 @@ async function check(programs, excluded = []) {
 }
 
 try {
-  const expected = await readJSON(join(root, "sdk/package.json"));
+  const expected = await readJSON(join(root, "sdk/typescript/package.json"));
   let filename;
   if (args.length === 0) {
     const [packed] = JSON.parse(
       npm(
         ["pack", "--json", "--ignore-scripts", "--pack-destination", directory],
-        join(root, "sdk"),
+        join(root, "sdk/typescript"),
       ),
     );
     filename = packed.filename;

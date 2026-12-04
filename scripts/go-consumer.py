@@ -47,7 +47,7 @@ def main() -> None:
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     commit = git(root, "rev-parse", "HEAD")
-    release_version = "v" + json.loads(git(root, "show", commit + ":sdk/package.json"))["version"]
+    release_version = "v" + json.loads(git(root, "show", commit + ":sdk/typescript/package.json"))["version"]
     version = args.version if args.version is not None else release_version
     if not re.fullmatch(r"v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version):
         parser.error("expected a v0 semantic version")

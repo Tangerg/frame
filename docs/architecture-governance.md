@@ -67,7 +67,7 @@ flowchart TD
 | `process/runner`, `process` | Runner owns local child identity and physical exit. The process driver coordinates the admitted conversation with that runner and SQLite. `process.Connect` binds an already authenticated channel. |
 | `process/mcp`, `remote`, `wasm` | MCP translates SDK tools, prompts and resources. Remote authenticates exact targets before handing their channel to process. Wasm validates and runs a bounded guest with its own exit contract. |
 | `browser`, `contractgen` | Browser owns its bridge operations and Go response projections. Contract publication owns descriptor projections over kernel/value definitions. Both use one TypeScript literal emitter. |
-| `sdk/src`, `python/frame` | Native SDK primitives support Node and browser transport-specific entries. React adapts browser Use. The Python entry composes contract, Lifetime, stream and peer implementations. Both process SDKs consume the Go-derived portable and process profiles. |
+| `sdk/typescript/src`, `sdk/python` | Native SDK primitives support Node and browser transport-specific entries. React adapts browser Use. The Python entry composes contract, Lifetime, stream and peer implementations. Both process SDKs consume the Go-derived portable and process profiles. |
 | `cmd`, `examples`, `internal`, `scripts`, `conformance` | Commands compose owners. Examples supply product rules and demonstrate public contracts. Internal packages supply bounded I/O, local file handling, shutdown and retirement observation to their callers. Scripts generate and qualify consumption artifacts. Tagged conformance joins implementations through real processes. |
 
 ## Technology choices
@@ -77,7 +77,7 @@ flowchart TD
 | Go services and persistence | The standard library supplies HTTP, TLS, filesystem handles and subprocess APIs. `modernc.org/sqlite` supplies transactions and authorizers. The Go module records the toolchain and library versions. |
 | Isolated execution | Wazero hosts the Wasm profile. Runner build tags select Unix or Windows process and file primitives. The MCP SDK is confined to its adapter. |
 | TypeScript and browser | Native DOM and fetch serve the example workbenches. React is an optional presentation adapter. TypeScript, Vite, Vitest and Playwright are pinned by the npm workspace and lockfile. |
-| Python authoring | asyncio drives managed stdio, jsonschema validates portable values, and the wheel declares its dependencies in `python/frame/pyproject.toml`. The checked-in profiles come from Go. |
+| Python authoring | asyncio drives managed stdio, jsonschema validates portable values, and the wheel declares its dependencies in `sdk/python/pyproject.toml`. The checked-in profiles come from Go. |
 
 ## State ownership
 
@@ -104,7 +104,7 @@ flowchart TD
 | --- | --- |
 | UI and design | [Workbench chrome](../examples/document/web/src/style.css) and [plugin-owned document theme](../examples/document/assets/theme.css) serve different surfaces. [Preview connection](../examples/document/web/src/preview-connection.ts) owns the Realm opening. The [preview session](../examples/document/web/src/preview-session.ts) owns the current application borrow. |
 | Domain and state | Host, Lifetime and the document task distinguish live work, durable settlement and what an observer can see. A SQLite scoped executor obtains its connection from its live grant. |
-| API and portable data | [Document operations](../examples/document/http_operations.go) drive HTTP registration and generated client operations. The [generated process profile](../sdk/src/node/wire-profile.generated.json) carries its vocabulary, Go message shapes and digest together for Node and Python. Browser and capability projections share lexical rules and each owns its source model. |
+| API and portable data | [Document operations](../examples/document/http_operations.go) drive HTTP registration and generated client operations. The [generated process profile](../sdk/typescript/src/node/wire-profile.generated.json) carries its vocabulary, Go message shapes and digest together for Node and Python. Browser and capability projections share lexical rules and each owns its source model. |
 | Storage, caches and files | Distribution verifies cached bytes against the manifest. SQLite leases cursors and connection policy to the original transaction. Bounded whole-input reads share the byte limit mechanism. [Local authority locks](../internal/localfile/authority.go) and directory durability serve the content Store, the Runner and SQLite through one owner. |
 | Configuration | Constructors own capacities and business composition roots supply targets, credentials and scopes. `go.mod` owns the Go version and module path. The SDK manifest owns the coordinated release and minimum SDK Node version. |
 | Errors, recovery and access | [Process wire errors](../process/wire.json) and [browser failure categories](../browser/failure.go) serve separate protocols. Post-dispatch uncertainty and original exit replay remain distinct. Every Go package reports invalid input and exhausted capacity through `frame.ErrInvalid` and `frame.ErrCapacity`. mTLS, publisher trust and workbench bearer policy live at their respective boundaries. |

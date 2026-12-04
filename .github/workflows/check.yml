@@ -26,7 +26,7 @@ jobs:
         run: |
           node --input-type=module <<'JS'
           import { readFileSync } from "node:fs";
-          const { version } = JSON.parse(readFileSync("sdk/package.json", "utf8"));
+          const { version } = JSON.parse(readFileSync("sdk/typescript/package.json", "utf8"));
           if (process.env.RELEASE_TAG !== `v${version}`) {
             throw new Error("release tag must match the SDK artifact version");
           }
@@ -75,8 +75,8 @@ jobs:
           import tomllib
           from pathlib import Path
 
-          node = json.loads(Path("sdk/package.json").read_text())["engines"]["node"]
-          python = tomllib.loads(Path("python/frame/pyproject.toml").read_text())["project"]["requires-python"]
+          node = json.loads(Path("sdk/typescript/package.json").read_text())["engines"]["node"]
+          python = tomllib.loads(Path("sdk/python/pyproject.toml").read_text())["project"]["requires-python"]
           for name, spec, version in (("node", node, r"\d+\.\d+\.\d+"), ("python", python, r"\d+\.\d+(?:\.\d+)?")):
               minimum = re.fullmatch(r">=(" + version + ")", spec)
               if not minimum:

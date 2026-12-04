@@ -3,9 +3,12 @@ import { posix as path } from "node:path";
 import { parsers } from "prettier/plugins/typescript";
 
 const files = new Set(JSON.parse(readFileSync(0, "utf8")));
-const sdk = JSON.parse(readFileSync("sdk/package.json", "utf8"));
+const sdkRoot = "sdk/typescript";
+const sdk = JSON.parse(
+  readFileSync(path.join(sdkRoot, "package.json"), "utf8"),
+);
 const { rootDir, outDir } = JSON.parse(
-  readFileSync("sdk/tsconfig.build.json", "utf8"),
+  readFileSync(path.join(sdkRoot, "tsconfig.build.json"), "utf8"),
 ).compilerOptions;
 
 function resolve(source, specifier) {
@@ -13,7 +16,7 @@ function resolve(source, specifier) {
   if (specifier === sdk.name || specifier.startsWith(sdk.name + "/")) {
     const entry = sdk.exports["." + specifier.slice(sdk.name.length)];
     if (!entry) throw new Error(`${source}: unknown SDK export ${specifier}`);
-    base = path.join("sdk", rootDir, path.relative(outDir, entry.import));
+    base = path.join(sdkRoot, rootDir, path.relative(outDir, entry.import));
   } else if (specifier.startsWith(".")) {
     base = path.join(path.dirname(source), specifier);
     if (/\.(json|css)$/.test(base)) return;

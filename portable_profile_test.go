@@ -10,7 +10,7 @@ import (
 )
 
 func TestGeneratedRuntimeProfileMatchesOwner(t *testing.T) {
-	data, err := os.ReadFile("sdk/src/node/profile.generated.json")
+	data, err := os.ReadFile("sdk/typescript/src/node/profile.generated.json")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-// Code generated from sdk/package.json and go.mod; DO NOT EDIT.
+// Code generated from sdk/typescript/package.json and go.mod; DO NOT EDIT.
 package main
 
 const artifactVersion = "v0.8.1"

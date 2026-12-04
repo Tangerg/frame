@@ -12,11 +12,11 @@ test("downloaded SDK cannot borrow a different dependency contract from the chec
   try {
     const packagePath = join(directory, "package");
     await mkdir(packagePath);
-    await cp(join(root, "sdk/dist"), join(packagePath, "dist"), {
+    await cp(join(root, "sdk/typescript/dist"), join(packagePath, "dist"), {
       recursive: true,
     });
     const manifest = JSON.parse(
-      await readFile(join(root, "sdk/package.json"), "utf8"),
+      await readFile(join(root, "sdk/typescript/package.json"), "utf8"),
     );
     manifest.dependencies["frame-undeclared-release-dependency"] = "1.0.0";
     await writeFile(

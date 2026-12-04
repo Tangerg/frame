@@ -156,7 +156,7 @@ func runTypeScriptConsumer(t *testing.T, directory string) {
 		CompilerOptions map[string]any `json:"compilerOptions"`
 		Files           []string       `json:"files"`
 	}{
-		CompilerOptions: map[string]any{"strict": true, "noEmit": true, "target": "ES2022", "module": "NodeNext", "paths": map[string][]string{"@frame/sdk/json": {filepath.Join(root, "sdk", "src", "json.ts")}}}, Files: []string{"consumer.ts"},
+		CompilerOptions: map[string]any{"strict": true, "noEmit": true, "target": "ES2022", "module": "NodeNext", "paths": map[string][]string{"@frame/sdk/json": {filepath.Join(root, "sdk", "typescript", "src", "json.ts")}}}, Files: []string{"consumer.ts"},
 	}
 	data, err := json.Marshal(config)
 	if err != nil {

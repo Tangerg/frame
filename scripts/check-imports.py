@@ -22,7 +22,7 @@ def source_files():
         children[:] = [
             name for name in children
             if name not in {".git", ".venv", "node_modules", "dist", "out", "coverage", "__pycache__"}
-            and directory / name != Path("python/frame/build")
+            and directory / name != Path("sdk/python/build")
         ]
         files.update(directory / name for name in names if Path(name).suffix in JS | {".py"})
     return files
@@ -48,7 +48,7 @@ def go_packages():
 
 
 def python_modules(files):
-    sdk = Path("python/frame/src")
+    sdk = Path("sdk/python/src")
     graph = {}
     for file in files:
         targets = set()

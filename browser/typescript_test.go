@@ -233,7 +233,7 @@ func checkTypeScriptConsumer(t *testing.T, generated, consumer string) {
 	config.CompilerOptions.NoEmit = true
 	config.CompilerOptions.Target = "ES2022"
 	config.CompilerOptions.Module = "NodeNext"
-	config.CompilerOptions.Paths = map[string][]string{"@frame/sdk/json": {filepath.Join(root, "sdk", "src", "json.ts")}}
+	config.CompilerOptions.Paths = map[string][]string{"@frame/sdk/json": {filepath.Join(root, "sdk", "typescript", "src", "json.ts")}}
 	data, err := json.Marshal(config)
 	if err != nil {
 		t.Fatal(err)
@@ -279,7 +279,7 @@ void [wide, safe, exponent, text, bigintSmall, nullWide];
 	if err != nil {
 		t.Fatal(err)
 	}
-	module, err := filepath.Abs("../sdk/src/json.ts")
+	module, err := filepath.Abs("../sdk/typescript/src/json.ts")
 	if err != nil {
 		t.Fatal(err)
 	}

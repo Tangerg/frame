@@ -62,7 +62,7 @@ export async function sdkArchive(work) {
   const { stdout } = await execute(
     "npm",
     ["pack", "--json", "--ignore-scripts", "--pack-destination", work],
-    { cwd: join(root, "sdk") },
+    { cwd: join(root, "sdk/typescript") },
   );
   const [packed] = JSON.parse(stdout);
   return join(work, packed.filename);

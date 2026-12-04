@@ -77,7 +77,7 @@ func openBridgeEnvironment(t *testing.T, storeConfig sqlite.Config, cleanup bool
 	if err := host.Register(first, second); err != nil {
 		t.Fatal(err)
 	}
-	config := browser.BridgeConfig{Host: host, Store: store, Source: testModules{}, Points: []framehost.ContractRef{first.Ref(), second.Ref()}}
+	config := browser.BridgeConfig{Host: host, Source: testModules{}, Points: []framehost.ContractRef{first.Ref(), second.Ref()}}
 	if configure != nil {
 		configure(&config)
 	}

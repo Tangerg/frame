@@ -109,7 +109,7 @@ func (b *Bridge) OpenRealm(ctx context.Context, operationID, resumeToken string)
 }
 
 func (b *Bridge) openRealm(ctx context.Context, operationID, resumeToken string, opening *realmOpening) (Credentials, error) {
-	previous, err := b.config.Store.RealmOperation(ctx, operationID)
+	previous, err := b.store.RealmOperation(ctx, operationID)
 	if err == nil {
 		if !sameDigest(opening.verifier, previous.ResumeVerifier) {
 			b.settleRealmCandidate(opening, nil)
@@ -126,7 +126,7 @@ func (b *Bridge) openRealm(ctx context.Context, operationID, resumeToken string,
 	if err != nil {
 		return Credentials{}, err
 	}
-	state, err := b.config.Store.RegisterRealm(ctx, sqlite.RealmCredential{
+	state, err := b.store.RegisterRealm(ctx, sqlite.RealmCredential{
 		ID: realm.ID, Epoch: realm.Epoch, OperationID: operationID, ResumeVerifier: opening.verifier,
 	})
 	switch state {
@@ -169,7 +169,7 @@ func (b *Bridge) settleRealmCandidate(opening *realmOpening, registered *Realm) 
 }
 
 func (b *Bridge) ResumeRealm(ctx context.Context, realm Realm, resumeToken string) (Credentials, error) {
-	credential, err := b.config.Store.RealmCredential(ctx, realm.ID, realm.Epoch)
+	credential, err := b.store.RealmCredential(ctx, realm.ID, realm.Epoch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Credentials{}, errors.Join(framehost.ErrFenced, err)
 	}

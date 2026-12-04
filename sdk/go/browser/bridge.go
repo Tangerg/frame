@@ -25,7 +25,6 @@ type RemoteSource interface {
 
 type BridgeConfig struct {
 	Host   framehost.Host
-	Store  sqlite.Store
 	Source ModuleSource
 	Remote RemoteSource
 	// PublicConfiguration is the consumer's explicit public projection. Opaque
@@ -52,6 +51,7 @@ type Credentials struct {
 // channel. Its tables project Host and SQLite owners for one authority epoch.
 type Bridge struct {
 	config    BridgeConfig
+	store     sqlite.Store
 	authority Authority
 	signer    realmSigner
 
@@ -74,8 +74,12 @@ type browserUse struct {
 }
 
 func NewBridge(ctx context.Context, config BridgeConfig) (*Bridge, error) {
-	if !config.Host.Valid() || config.Source == nil || config.Host.Durable() != framehost.Durable(config.Store) {
+	if !config.Host.Valid() || config.Source == nil {
 		return nil, frame.ErrInvalid
+	}
+	store, ok := config.Host.Durable().(sqlite.Store)
+	if !ok {
+		return nil, fmt.Errorf("%w: browser bridge requires a SQLite host authority", frame.ErrInvalid)
 	}
 	var err error
 	if config.MaxRealms, err = frame.ResolveLimit("browser realms", config.MaxRealms, defaultMaxRealms); err != nil {
@@ -93,7 +97,8 @@ func NewBridge(ctx context.Context, config BridgeConfig) (*Bridge, error) {
 	}
 	bridge := &Bridge{
 		config:     config,
-		authority:  Authority{ID: config.Store.ID(), Epoch: strconv.FormatUint(config.Store.Epoch(), 10)},
+		store:      store,
+		authority:  Authority{ID: store.ID(), Epoch: strconv.FormatUint(store.Epoch(), 10)},
 		signer:     newRealmSigner(),
 		openings:   make(map[string]*realmOpening),
 		sessions:   newBoundedTable[framehost.RealmID, *realmSession]("realms", config.MaxRealms),

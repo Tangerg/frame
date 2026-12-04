@@ -205,7 +205,7 @@ func (b *Bridge) operationLocked(ctx context.Context, id string) (*controlOperat
 }
 
 func (b *Bridge) readReceipt(ctx context.Context, id string) (*controlOperation, error) {
-	raw, err := b.config.Store.RealmReceipt(ctx, id)
+	raw, err := b.store.RealmReceipt(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -250,6 +250,6 @@ func (b *Bridge) reserveReceipt(ctx context.Context, operation *controlOperation
 		}
 		maximum += b.config.MaxMessageBytes
 	}
-	operation.receiptReservation, err = b.config.Store.ReserveRealmReceipt(ctx, operation.id, identity, maximum)
+	operation.receiptReservation, err = b.store.ReserveRealmReceipt(ctx, operation.id, identity, maximum)
 	return err
 }

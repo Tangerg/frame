@@ -304,7 +304,7 @@ func (a *App) ConverterUpdate(ctx context.Context, id string) (ConverterUpdateVi
 		ID: id, Revision: update.request.Revision, Release: update.release().Release, ObservedAt: at.Format(time.RFC3339Nano),
 		Phase: progress.phase, Commit: progress.commit, OriginalInstances: originals, RetiredInstances: slices.Clone(originals[:progress.joined]),
 		Failure: retirement.Detail(progress.failure),
-		Diagnostics: retirement.Observe(ctx, a.Host, a.Store, retirement.Subject{
+		Diagnostics: retirement.Observe(ctx, a.Host, retirement.Subject{
 			Expected: expected, OriginalInstances: originals, Refusal: errors.Join(progress.refusal, progress.failure),
 		}),
 	}

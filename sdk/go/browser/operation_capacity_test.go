@@ -32,7 +32,8 @@ func TestArchiveRetryKeepsOneControlSlot(t *testing.T) {
 	}
 	defer store.Close()
 	bridge := &Bridge{
-		config:     BridgeConfig{Store: store, MaxPending: 2},
+		store:      store,
+		config:     BridgeConfig{MaxPending: 2},
 		operations: make(map[string]*operationSlot),
 	}
 	const originalID = "original"

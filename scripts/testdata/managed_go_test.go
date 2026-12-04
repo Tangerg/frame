@@ -214,6 +214,10 @@ type interruptedHandoff struct {
 	committed chan framehost.ExitProof
 }
 
+func (s *interruptedHandoff) BindHost() (framehost.Admission, framehost.Durable) {
+	return s.Admission(), s
+}
+
 func (s *interruptedHandoff) ReleaseAttempt(ctx context.Context, proof framehost.ExitProof) error {
 	select {
 	case s.committed <- proof:

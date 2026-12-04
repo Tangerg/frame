@@ -26,7 +26,7 @@ func snapshotRequest(points ...string) browser.SnapshotRequest {
 func snapshotBridge(t *testing.T) (*bridgeEnvironment, *browser.Bridge) {
 	t.Helper()
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
-	bridge, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Store: e.store, Source: testModules{}, Points: []framehost.ContractRef{e.first.Ref()}, MaxPending: 2})
+	bridge, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Source: testModules{}, Points: []framehost.ContractRef{e.first.Ref()}, MaxPending: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

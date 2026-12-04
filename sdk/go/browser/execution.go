@@ -103,7 +103,7 @@ func (b *Bridge) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 	// barrier also opens on panic, so retirement cannot lose its owner.
 	approvalErr := func() error {
 		defer close(entry.approvalDone)
-		state, err := b.config.Store.RecordAttempt(ctx, attempt)
+		state, err := b.store.RecordAttempt(ctx, attempt)
 		b.mu.Lock()
 		entry.recordApproval(state)
 		session.wakePollers()
@@ -247,9 +247,9 @@ func (b *Bridge) releaseUnadmitted(ctx context.Context, entry *browserExecution)
 	case framehost.NotCommitted:
 		return nil
 	case framehost.CommitIndeterminate:
-		return b.config.Store.SettleAttempt(ctx, attempt, unadmittedExitProof(attempt))
+		return b.store.SettleAttempt(ctx, attempt, unadmittedExitProof(attempt))
 	}
-	return b.config.Store.ReleaseAttempt(ctx, unadmittedExitProof(attempt))
+	return b.store.ReleaseAttempt(ctx, unadmittedExitProof(attempt))
 }
 
 // closeExecution settles an execution the Runtime never admitted. An admitted

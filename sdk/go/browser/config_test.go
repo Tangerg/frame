@@ -30,14 +30,14 @@ func TestBridgeRejectsUnusablePointConfiguration(t *testing.T) {
 		{name: "ambiguous versions", points: []framehost.ContractRef{e.first.Ref(), otherVersion.Ref()}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Store: e.store, Source: testModules{}, Points: test.points})
+			_, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Source: testModules{}, Points: test.points})
 			if !errors.Is(err, frame.ErrInvalid) {
 				t.Fatalf("unusable point configuration was admitted: %v", err)
 			}
 		})
 	}
 	for _, points := range [][]framehost.ContractRef{nil, {e.first.Ref(), e.second.Ref()}} {
-		if _, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Store: e.store, Source: testModules{}, Points: points}); err != nil {
+		if _, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Source: testModules{}, Points: points}); err != nil {
 			t.Fatalf("valid point configuration was refused: %v", err)
 		}
 	}

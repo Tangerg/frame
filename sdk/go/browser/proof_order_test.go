@@ -20,7 +20,7 @@ func TestUseProofFencesLiveDescendantsBeforeReadingProjection(t *testing.T) {
 	}
 	realm := Realm{ID: "realm", Epoch: "1"}
 	execution := Execution{ID: "execution", Generation: "1"}
-	bridge := &Bridge{config: BridgeConfig{Store: store}, uses: map[string]*browserUse{
+	bridge := &Bridge{store: store, uses: map[string]*browserUse{
 		"parent":     {grant: UseGrant{ID: "parent", Realm: realm, Execution: execution}},
 		"child":      {grant: UseGrant{ID: "child", ParentUseID: "parent", Realm: realm, Execution: execution}},
 		"grandchild": {grant: UseGrant{ID: "grandchild", ParentUseID: "child", Realm: realm, Execution: execution}},

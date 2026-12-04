@@ -20,7 +20,8 @@ also binds its local Go type.
 `Host` and `Admission` are value handles to private owners. Copies observe the
 same catalog, generation sequence, recovery barrier and scope authority.
 Replacing a caller's handle cannot redirect an in-flight operation. `Config`
-captures one `Authority` and the application Lifetime handle. An `Admission` is
+calls `Authority.BindHost()` once and captures the returned gate and durable handle
+alongside the application Lifetime. An `Admission` is
 a volatile authority; a `Durable` authority such as the SQLite Store also owns
 the creation epoch, installation persistence and execution protection, so the
 Host derives the gate and epoch from it.

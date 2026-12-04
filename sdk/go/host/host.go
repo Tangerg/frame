@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"sync"
 
@@ -158,14 +159,22 @@ func (c Config) authority() (Admission, Durable, error) {
 	if c.Authority == nil {
 		return NewAdmission(), nil, nil
 	}
-	if !c.Authority.Admission().Valid() {
+	if nilAuthorityPointer(c.Authority) {
+		return Admission{}, nil, fmt.Errorf("%w: nil host authority", frame.ErrInvalid)
+	}
+	admission, durable := c.Authority.BindHost()
+	if !admission.Valid() {
 		return Admission{}, nil, fmt.Errorf("%w: authority requires an issued admission", frame.ErrInvalid)
 	}
-	durable, persistent := c.Authority.(Durable)
-	if persistent && durable.Epoch() == 0 {
+	if durable != nil && (nilAuthorityPointer(durable) || durable.Epoch() == 0) {
 		return Admission{}, nil, fmt.Errorf("%w: durable authority requires its epoch", frame.ErrInvalid)
 	}
-	return c.Authority.Admission(), durable, nil
+	return admission, durable, nil
+}
+
+func nilAuthorityPointer(authority Authority) bool {
+	value := reflect.ValueOf(authority)
+	return value.Kind() == reflect.Pointer && value.IsNil()
 }
 
 func (h *hostState) Admission() Admission { return h.admission }

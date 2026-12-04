@@ -54,7 +54,7 @@ func (d *development) status(ctx context.Context) event {
 			diagnostics.Realms = append(diagnostics.Realms, realm.observation())
 		}
 	}
-	diagnostics.View = retirement.Observe(ctx, d.host, d.store, subject)
+	diagnostics.View = retirement.Observe(ctx, d.host, subject)
 	return event{Kind: statusEvent, Operation: &view, ObservedAt: observedAt, Diagnostics: &diagnostics}
 }
 

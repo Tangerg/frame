@@ -189,6 +189,11 @@ func TestStatusKeepsWorkAndDurableExitHandoffDistinct(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	subject := retirement.Subject{Expected: attempt.Source.ReleaseRef}
+	orphaned := retirement.Observe(ctx, d.host, subject)
+	if len(orphaned.Executions) != 1 || orphaned.Executions[0].ID != attempt.ID {
+		t.Fatalf("pending protection disappeared with the live instance: %+v", orphaned)
+	}
 	proof := framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: "original-exit", Kind: "runner", Evidence: []byte("original evidence")}
 	if err := d.store.AcceptExit(ctx, proof); err != nil {
 		t.Fatal(err)
@@ -200,6 +205,9 @@ func TestStatusKeepsWorkAndDurableExitHandoffDistinct(t *testing.T) {
 	}
 	if err := d.store.ReleaseAttempt(ctx, proof); err != nil {
 		t.Fatal(err)
+	}
+	if unrelated := retirement.Observe(ctx, d.host, subject); len(unrelated.Executions) != 0 {
+		t.Fatalf("settled history became a current blocker: %+v", unrelated)
 	}
 	released := d.status(ctx).Diagnostics.Executions[0]
 	if released.State != framehost.AttemptReleased || released.ID != handoff.Executions[0].ID || !reflect.DeepEqual(released.Exit, handoff.Executions[0].Exit) {

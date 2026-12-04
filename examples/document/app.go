@@ -119,7 +119,7 @@ func (a *App) openHost(ctx context.Context, admission framehost.Admission, confi
 	if err := host.RegisterDriver(resources); err != nil {
 		return err
 	}
-	bridge, err := browser.NewBridge(ctx, browser.BridgeConfig{Host: host, Store: a.Store, Source: moduleSource{store: content}, Points: []framehost.ContractRef{contracts.Previews.Ref()}})
+	bridge, err := browser.NewBridge(ctx, browser.BridgeConfig{Host: host, Source: moduleSource{store: content}, Points: []framehost.ContractRef{contracts.Previews.Ref()}})
 	if err != nil {
 		return err
 	}

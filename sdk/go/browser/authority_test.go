@@ -6,30 +6,20 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
 )
 
-func TestBridgeRequiresTheOriginalDurableAuthority(t *testing.T) {
-	gate := framehost.NewAdmission()
-	a, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "a.db"), Admission: gate})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer a.Close()
-	b, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "b.db"), Admission: gate})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer b.Close()
-	host, err := framehost.New(t.Context(), framehost.Config{Authority: a})
+func TestBridgeRequiresSQLiteHostAuthority(t *testing.T) {
+	host, err := framehost.New(t.Context(), framehost.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer host.Close(t.Context())
-	if _, err = browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Store: b, Source: testModules{}}); err == nil {
-		t.Fatal("substituted an unrelated store at the same epoch")
+	if _, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Source: testModules{}}); !errors.Is(err, frame.ErrInvalid) {
+		t.Fatalf("volatile host opened a browser bridge: %v", err)
 	}
 }
 
@@ -46,24 +36,15 @@ func TestStoreHandleReplacementCannotRetargetTheHostAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer replacement.Close()
-	host, err := framehost.New(t.Context(), framehost.Config{Authority: original})
+	host, err := framehost.New(t.Context(), framehost.Config{Authority: &original})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer host.Close(t.Context())
-	bridge, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Store: original, Source: testModules{}})
+	original = replacement
+	bridge, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Source: testModules{}})
 	if err != nil {
 		t.Fatal(err)
-	}
-	original = replacement
-	if host.Durable() == framehost.Durable(original) {
-		t.Fatal("replacing a caller-owned Store retargeted the Host authority")
-	}
-	if host.Durable() != framehost.Durable(copied) {
-		t.Fatal("copy no longer denotes the Host's original durable authority")
-	}
-	if _, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Store: copied, Source: testModules{}}); err != nil {
-		t.Fatalf("original authority cannot compose its browser driver: %v", err)
 	}
 	credentials, err := bridge.OpenRealm(t.Context(), "open-original", "0123456789abcdef0123456789abcdef")
 	if err != nil {

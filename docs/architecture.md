@@ -332,7 +332,7 @@ that can authorize maintenance calls only while its gate is held.
 
 ## Execution boundaries
 
-A durable Host has one `Authority`: the SQLite Store. It owns the admission gate, the creation epoch, installation persistence and execution protection, so the Host derives all four from that value instead of receiving copies that could disagree. An `Admission` alone is a volatile authority. The process driver and browser bridge write to their configured Store and refuse a Setup or Host whose `Durable()` is another one. An ordinary scope named like an installation cannot fence the Host's internal installation scope. Validate an authorized grant before starting any unit and revalidate after preparation.
+A Host calls `Authority.BindHost()` once to capture its admission gate and durable storage. SQLite returns its issued Store by value. A custom storage decorator returns its own stable handle when it owns the writes. The durable store owns the creation epoch, installation persistence and execution protection. An `Admission` alone is a volatile authority. The managed process driver checks its configured store against the Setup. The browser bridge and retirement diagnostics read the Host's durable authority directly. An ordinary scope named like an installation cannot fence the Host's internal installation scope. Validate an authorized grant before starting any unit and revalidate after preparation.
 
 Browser Realm affinity hashes one component-encoded identity tuple. The same
 tuple encoding is authenticated by its opaque credential, so punctuation cannot

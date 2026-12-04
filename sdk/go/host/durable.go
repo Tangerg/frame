@@ -12,15 +12,13 @@ func (CommitState) JSONSchemaEnum() []string {
 	return []string{string(Committed), string(NotCommitted), string(CommitIndeterminate)}
 }
 
-// Authority supplies the admission gate a Host enters. An Admission alone is a
-// volatile authority: nothing it admits outlives the process.
+// Authority binds a Host to its original admission gate and storage. The Host
+// calls BindHost once. Return a stable storage handle, or nil for a volatile Host.
 type Authority interface {
-	Admission() Admission
+	BindHost() (Admission, Durable)
 }
 
-// Durable is an Authority that also persists installations and protects
-// surviving executions. It owns the creation epoch fencing its records, so the
-// Host derives the gate and the epoch from it instead of holding copies.
+// Durable persists installation and execution protection in its creation epoch.
 type Durable interface {
 	Authority
 	Epoch() uint64
@@ -28,7 +26,7 @@ type Durable interface {
 	ExecutionProtection
 }
 
-func (a Admission) Admission() Admission { return a }
+func (a Admission) BindHost() (Admission, Durable) { return a, nil }
 
 // volatileEpoch numbers the single creation generation of a Host without a
 // Durable authority: no older epoch can hold work that must be fenced.

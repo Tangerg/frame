@@ -45,7 +45,7 @@ func (d *Document) Destroyed(ctx context.Context) error {
 	}
 	entries := b.fenceSession(session)
 	realm := d.credentials.Realm
-	if err := b.config.Store.MarkRealmDestroyed(ctx, realm.ID, realm.Epoch); err != nil {
+	if err := b.store.MarkRealmDestroyed(ctx, realm.ID, realm.Epoch); err != nil {
 		return err
 	}
 	if err := b.retireSealed(ctx, entries); err != nil {
@@ -57,7 +57,7 @@ func (d *Document) Destroyed(ctx context.Context) error {
 const documentDestroyed = "browser-document-destroyed"
 
 func (b *Bridge) recoverDocuments(ctx context.Context) error {
-	observed, err := b.config.Store.ObserveProtection(ctx)
+	observed, err := b.store.ObserveProtection(ctx)
 	if err != nil {
 		return err
 	}
@@ -94,7 +94,7 @@ func (b *Bridge) recoverDocuments(ctx context.Context) error {
 		if errors.Is(err, sqlite.ErrConflict) {
 			// The document can die while its last control request is committing
 			// the execution's own proof. Finish that exact committed exit.
-			settled, lookupErr := b.config.Store.Attempt(ctx, record.Attempt.ID)
+			settled, lookupErr := b.store.Attempt(ctx, record.Attempt.ID)
 			if lookupErr != nil {
 				err = errors.Join(err, lookupErr)
 			} else if settled.ExitProven() && settled.Attempt.Realm == record.Attempt.Realm {
@@ -118,7 +118,7 @@ type Retention struct {
 // Retained projects only unsettled browser obligations from one durable read.
 // It discloses neither session credentials nor application command outcomes.
 func (b *Bridge) Retained(ctx context.Context) ([]Retention, error) {
-	observed, err := b.config.Store.ObserveProtection(ctx)
+	observed, err := b.store.ObserveProtection(ctx)
 	if err != nil {
 		return nil, err
 	}

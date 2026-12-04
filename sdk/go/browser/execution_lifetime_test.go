@@ -42,7 +42,7 @@ func TestExecutionRetirementJoinsItsOriginalApproval(t *testing.T) {
 					}
 				}
 				bridge := &Bridge{
-					config:     BridgeConfig{Store: store},
+					store:      store,
 					executions: newBoundedTable[string, *browserExecution]("executions", 1),
 					sessions:   newBoundedTable[framehost.RealmID, *realmSession]("realms", 1),
 				}

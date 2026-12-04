@@ -98,7 +98,7 @@ func openDevelopment(config options) (_ *development, returned error) {
 	origin := "http://" + listener.Addr().String()
 	d := &development{host: host, store: store, build: config.build, toolchain: config.build.toolchain, node: config.node, realmScript: config.realmScript, origin: origin, assets: assets, emit: config.emit, served: make(chan struct{})}
 	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return d.currentCandidate().artifact })
-	bridge, err := browser.NewBridge(context.Background(), browser.BridgeConfig{Host: host, Store: store, Source: modules, Points: points, PublicConfiguration: func(context.Context, framehost.Setup) ([]byte, error) {
+	bridge, err := browser.NewBridge(context.Background(), browser.BridgeConfig{Host: host, Source: modules, Points: points, PublicConfiguration: func(context.Context, framehost.Setup) ([]byte, error) {
 		return json.Marshal(d.sourceConfiguration())
 	}})
 	if err != nil {

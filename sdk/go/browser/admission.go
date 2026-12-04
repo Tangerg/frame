@@ -103,7 +103,7 @@ func (b *Bridge) admitCurrent(ctx context.Context, session *realmSession, entry 
 }
 
 func (b *Bridge) recordedPlanAdmission(ctx context.Context, plan LocalPlan, result PlanAdmission) (PlanAdmission, error) {
-	record, err := b.config.Store.Attempt(ctx, plan.Execution.ID)
+	record, err := b.store.Attempt(ctx, plan.Execution.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PlanAdmission{}, framehost.ErrUnavailable
 	}

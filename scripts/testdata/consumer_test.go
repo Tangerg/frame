@@ -436,7 +436,7 @@ func TestDurableAuthority(t *testing.T) {
 	}
 	original := store
 	defer original.Close()
-	host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
+	host, err := framehost.New(t.Context(), framehost.Config{Authority: &store})
 	if err != nil {
 		t.Fatal(err)
 	}

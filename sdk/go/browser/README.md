@@ -1,7 +1,7 @@
 # Browser Host adapter
 
 This package owns the browser control DTOs, their TypeScript projection, the authenticated Go driver and its HTTP port.
-It depends on the original Frame Host and SQLite Store value, which share one Admission.
+The Host supplies its original SQLite Store for Realm credentials and execution protection.
 Root Use admission takes the exact instance from the prepared Host plan and
 checks its original selection again at handoff. A child inherits its parent's
 execution and enters through the parent Use grant.
@@ -37,8 +37,8 @@ result. GET inputs use query parameters so URL path normalization cannot change
 their identity. Invalid declarations and generated value-name collisions fail
 before publishing bytes.
 
-The application creates the Host and Store, constructs `NewBridge`, and registers
-the Bridge as the `browser-js` driver. `ModuleSource` projects an approved unit to
+Construct a Host with a SQLite Store as its authority, pass the Host and module
+source to `NewBridge`, and register the Bridge as its `browser-js` driver. `ModuleSource` projects an approved unit to
 one immutable artifact. Configured Points are captured at construction and must
 be valid Point references with unique names: the Snapshot request selects a
 configured contract by name. This configuration never owns Host membership.

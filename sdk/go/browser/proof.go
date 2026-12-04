@@ -35,7 +35,7 @@ func (b *Bridge) Prove(ctx context.Context, token string, proof CloseProof) (Pro
 	if err != nil {
 		return ProofAcknowledgement{}, err
 	}
-	prior, err := b.config.Store.ExitProof(ctx, attempt.ID, proof.CloseID)
+	prior, err := b.store.ExitProof(ctx, attempt.ID, proof.CloseID)
 	if err == nil && !bytes.Equal(prior, encoded) {
 		return ProofAcknowledgement{}, sqlite.ErrConflict
 	}
@@ -50,7 +50,7 @@ func (b *Bridge) Prove(ctx context.Context, token string, proof CloseProof) (Pro
 	if err != nil {
 		return ProofAcknowledgement{}, err
 	}
-	if err := b.config.Store.RecordExitProof(ctx, attempt.ID, scope, proof.CloseID, encoded); err != nil {
+	if err := b.store.RecordExitProof(ctx, attempt.ID, scope, proof.CloseID, encoded); err != nil {
 		return ProofAcknowledgement{}, err
 	}
 	switch proof.ScopeKind {
@@ -89,7 +89,7 @@ func (b *Bridge) provenAttempt(ctx context.Context, session *realmSession, proof
 	if unadmitted {
 		return framehost.Attempt{}, framehost.ErrStaleBinding
 	}
-	record, err := b.config.Store.Attempt(ctx, proof.Execution.ID)
+	record, err := b.store.Attempt(ctx, proof.Execution.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return framehost.Attempt{}, framehost.ErrUnavailable
 	}
@@ -131,7 +131,7 @@ func (b *Bridge) bindProofScope(ctx context.Context, session *realmSession, atte
 }
 
 func (b *Bridge) bindProofUse(ctx context.Context, session *realmSession, attempt framehost.Attempt, proof CloseProof) error {
-	record, err := b.config.Store.Use(ctx, proof.UseID)
+	record, err := b.store.Use(ctx, proof.UseID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return framehost.ErrStaleBinding
 	}
@@ -148,7 +148,7 @@ func (b *Bridge) bindProofUse(ctx context.Context, session *realmSession, attemp
 func (b *Bridge) bindProofPublication(ctx context.Context, session *realmSession, attempt framehost.Attempt, operationID string) error {
 	// A reconstructed authority has no catalog or publication receipts from the
 	// old epoch. Its observation records evidence only for the original attempt.
-	if attempt.Epoch != b.config.Store.Epoch() {
+	if attempt.Epoch != b.store.Epoch() {
 		return nil
 	}
 	result, err := b.publicationForCleanup(ctx, session.realm, operationID)
@@ -194,7 +194,7 @@ func (b *Bridge) releaseUseTree(ctx context.Context, id string, attempt framehos
 			return err
 		}
 	}
-	records, err := b.config.Store.ExecutionUses(ctx, attempt.ID)
+	records, err := b.store.ExecutionUses(ctx, attempt.ID)
 	if err != nil {
 		return err
 	}
@@ -310,10 +310,10 @@ func (b *Bridge) settleUse(ctx context.Context, record sqlite.UseRecord, origina
 	if record.Released() {
 		return nil
 	}
-	if attempt.Epoch == b.config.Store.Epoch() {
+	if attempt.Epoch == b.store.Epoch() {
 		return frame.ErrUnconfirmedRelease
 	}
-	return b.config.Store.ReleaseRealmUse(ctx, id, proof)
+	return b.store.ReleaseRealmUse(ctx, id, proof)
 }
 
 // releaseExecution settles an admitted execution from its exit proof: its
@@ -337,7 +337,7 @@ func (b *Bridge) releaseExecution(ctx context.Context, attempt framehost.Attempt
 			return err
 		}
 	}
-	records, err := b.config.Store.ExecutionUses(ctx, attempt.ID)
+	records, err := b.store.ExecutionUses(ctx, attempt.ID)
 	if err != nil {
 		return err
 	}
@@ -350,7 +350,7 @@ func (b *Bridge) releaseExecution(ctx context.Context, attempt framehost.Attempt
 	if err := b.releaseCovered(ctx, served, records, attempt, proof); err != nil {
 		return err
 	}
-	if err := b.config.Store.ReleaseAttempt(ctx, proof); err != nil {
+	if err := b.store.ReleaseAttempt(ctx, proof); err != nil {
 		return err
 	}
 	if entry != nil {

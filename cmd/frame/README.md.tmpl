@@ -1,0 +1,13 @@
+# Native word-count plugin
+
+Run the installed plugin through its Host with the public Go SDK.
+
+~~~sh
+go mod tidy
+go test -race .
+~~~
+
+The Host registers the typed service contract. The plugin in [plugin.go](plugin.go)
+exports a word counter through that contract. The [acceptance test](plugin_test.go)
+installs the plugin, plans its export and calls it within a scoped Use.
+The release digest is derived from the plugin source.

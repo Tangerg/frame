@@ -9,17 +9,12 @@ go mod tidy
 go test -race ./...
 ```
 
-The command creates a new directory from the embedded native author example
-and its Host acceptance test. The original example supplies those source files.
-The generated module consumes the public Frame dependency. The dependency and Go
-versions come from the tool's generated release metadata; `--version v0.x.y`
-selects another published or locally distributed candidate. Project creation
-does not fetch dependencies or execute plugin code.
-
-The template has one native document workflow: file imports, conversion,
-validation contributions, an owned output and failed-setup cleanup. Browser
-development uses the separate `framedev` application. There is no template
-registry, project manifest or general deployment configuration.
+The command writes an SDK-only native service, its Host acceptance test and a
+README into a new directory. The test registers a contract, installs the plugin
+and calls its word counter through a scoped Use. The dependency and Go versions
+come from the tool's generated metadata. Use `--version v0.x.y` to select a
+published or locally distributed candidate. The complete document workflow is
+a separate [author example](../../examples/authoring/native/README.md).
 
 ## Package and project contracts
 

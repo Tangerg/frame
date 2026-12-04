@@ -52,9 +52,9 @@ an independent author's completion time.
 
 `python3 scripts/go-consumer.py` installs the committed Frame module, creates a
 standalone project with its `frame new` command and runs that project's tests.
-The generated project includes the [native guide](native/README.md) and the
-same acceptance tests as the checkout. The checkout also tests regular-file
-and byte limits, cancellation and retirement with an outstanding view.
+The generated project contains an SDK-only word-count service and its Host
+acceptance test. The document exercise covers file imports, conversion and
+validation against the document application's contracts.
 
 The [polling example](native/polling_test.go) starts a unit through
 `Host.StartUnit` and closes its original `RunningUnit`. Its activation starts

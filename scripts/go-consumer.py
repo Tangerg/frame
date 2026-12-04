@@ -139,6 +139,11 @@ def main() -> None:
         scaffold = temp / "authored-project"
         subprocess.run([str(commands["frame"]), "new", "--out", str(scaffold), "--module", "example.org/authored",
                         "--version", version], cwd=consumer, env=command_env, check=True)
+        dependencies = subprocess.check_output(
+            ["go", "list", "-deps", "-test", "-mod=mod", "."], cwd=scaffold, env=env, text=True,
+        ).splitlines()
+        if "modernc.org/sqlite" in dependencies or any(name.startswith(module + "/examples/") for name in dependencies):
+            raise RuntimeError("the generated native project depends on a sample application or its storage")
         subprocess.run(["go", "test", "-mod=mod", "-count=1", "./..."], cwd=scaffold, env=env, check=True)
         module_source = Path(subprocess.check_output(["go", "list", "-m", "-f", "{{.Dir}}", module],
                                                    cwd=consumer, env=env, text=True).strip())

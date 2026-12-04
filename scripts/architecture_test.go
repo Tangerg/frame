@@ -255,11 +255,8 @@ func importViolation(module, dir, target string, test bool) string {
 		dependency, local = ".", true
 	}
 	if local {
-		// `frame new` ships the native example as its project template, so the
-		// template stays compiled and tested where authors read it.
-		if withinPackage(dependency, "examples") && !withinPackage(dir, "examples") &&
-			(dir != "cmd/frame" || dependency != "examples/authoring/native") {
-			return "only examples, and the project scaffolder's template, compose example applications"
+		if withinPackage(dependency, "examples") && !withinPackage(dir, "examples") {
+			return "framework packages and installed tools cannot depend on example applications"
 		}
 		// An example is copied out of this module; it can rely only on what a
 		// consumer can import.

@@ -21,7 +21,7 @@ The Go generator writes the portable and wire profiles into the Node and
 Python package sources. Both SDKs can read their profiles in a clean checkout.
 The generator projects the SDK manifest's release version into Python and the
 CLI, and reads the Go module path and language version from `go.mod`.
-`frame new` embeds the native author sources directly. Each example owns its
+`frame new` embeds its SDK-only starter and acceptance test. Each example owns its
 domain projection at its command entry point. Generating
 the document API uses `go run ./examples/cmd/document -command generate -out <path>`
 without opening application state.
@@ -50,12 +50,13 @@ Run `make hooks` to enable local whitespace and conventional commit checks. Go f
 
 For a committed tree, `python3 scripts/go-consumer.py` creates a temporary Go
 module proxy for an independent consumer. Its fixture exercises public APIs
-against the packaged module. The `frame new` project exercises the actual
-native plugin, including owned output and cleanup after failed preparation.
+against the packaged module. The `frame new` project calls a native word-count service through a scoped
+Use. Its external module test checks the dependency graph for leaks from example
+applications and database storage.
 
 The product and example commands are installed from that module artifact with their documented
 executable names. The buildcheck and document generator run outside the checkout.
-The installed `frame new` creates the native document author project. The Go
+The installed `frame new` creates the SDK-only native author project. The Go
 import policy author project is copied from the module artifact and tested in a
 second independent module. `--proxy <new-directory>` retains the qualified
 candidate for local distribution after the requested checks pass.

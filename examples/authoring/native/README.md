@@ -1,7 +1,6 @@
 # Native document plugin
 
-Run the acceptance tests in this directory. In a project created by `frame new`,
-run `go mod tidy` first to resolve the Frame version in its `go.mod`.
+Run the document workbench acceptance tests in this directory.
 
 ```sh
 go test -race .

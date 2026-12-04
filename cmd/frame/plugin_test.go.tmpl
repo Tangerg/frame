@@ -1,0 +1,56 @@
+package plugin
+
+import (
+	"context"
+	"testing"
+
+	"github.com/Tangerg/frame/sdk/go/host"
+)
+
+func TestCountWords(t *testing.T) {
+	ctx := t.Context()
+	h, err := host.New(ctx, host.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if outcome, err := h.Close(ctx); err != nil || !outcome.Released {
+			t.Errorf("close Host: %+v, %v", outcome, err)
+		}
+	}()
+	contract, err := host.NewContract[CountWords]("text.words", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Register(contract); err != nil {
+		t.Fatal(err)
+	}
+	plugin, err := Plugin(contract)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed, err := h.Install(ctx, host.InstallationConfig{ID: "example", Plugin: plugin, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := installed.Unit("words").Export("count", contract.Ref())
+	plan, err := h.Plan(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope, err := h.Admission().OpenScope(ctx, "document")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = h.WithUse(ctx, scope, plan, func(use host.Use) error {
+		return host.BorrowExport(ctx, use, root, func(_ context.Context, count CountWords) error {
+			if got := count("one  two\nthree"); got != 3 {
+				t.Errorf("counted %d words, want 3", got)
+			}
+			return nil
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

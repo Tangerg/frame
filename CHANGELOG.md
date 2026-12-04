@@ -36,8 +36,9 @@
   npm tarball and Python wheel from those directories. The wheel carries the
   generated JSON profiles alongside the `frame_sdk` loader.
 
-- The native author example and projects created by `frame new` share the
-  same guide. Read `README.md` from the root of `native.Template()`.
+- `frame new` generates an SDK-only native word-count service and Host acceptance
+  test. It no longer embeds the document workbench. The full native document
+  example is in `examples/authoring/native`.
 
 - **Breaking for browser publication cleanup.** Withdraw with
   `{authority, operationId}`; a publication exit names

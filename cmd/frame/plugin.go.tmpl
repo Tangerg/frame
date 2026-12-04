@@ -1,0 +1,33 @@
+package plugin
+
+import (
+	"context"
+	_ "embed"
+	"strings"
+
+	"github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/value"
+)
+
+//go:embed plugin.go
+var source []byte
+
+type CountWords func(string) int
+
+// Plugin publishes a native service under the Host's exact contract.
+func Plugin(contract host.Contract[CountWords]) (*host.Plugin, error) {
+	count := host.Export("count", contract)
+	return host.Define(host.Definition{
+		Revision: value.Hash(source),
+		Units: []host.Unit{{
+			Declaration: host.UnitDeclaration{
+				ID: "words", Profile: host.NativeGo, Exports: host.Exports(count),
+			},
+			Setup: func(context.Context, host.Setup) ([]host.ExportValue, error) {
+				return []host.ExportValue{count.Value(func(text string) int {
+					return len(strings.Fields(text))
+				})}, nil
+			},
+		}},
+	})
+}

@@ -1,20 +1,23 @@
 package main
 
 import (
+	"embed"
 	json "encoding/json/v2"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
+	"strings"
 
-	"github.com/Tangerg/frame/examples/authoring/native"
 	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/sdk/go"
 	"golang.org/x/mod/module"
 	"golang.org/x/mod/semver"
 )
+
+//go:embed *.tmpl
+var starter embed.FS
 
 func runNew(args []string, output io.Writer) error {
 	flags := flag.NewFlagSet("frame new", flag.ContinueOnError)
@@ -37,8 +40,7 @@ func runNew(args []string, output io.Writer) error {
 	if semver.Canonical(*version) != *version || semver.Major(*version) != "v0" {
 		return fmt.Errorf("%w: Frame requires a canonical v0 module version", frame.ErrInvalid)
 	}
-	template := native.Template()
-	entries, err := fs.ReadDir(template, ".")
+	entries, err := starter.ReadDir(".")
 	if err != nil {
 		return err
 	}
@@ -61,11 +63,11 @@ func runNew(args []string, output io.Writer) error {
 		return errors.Join(err, file.Close())
 	}
 	for _, entry := range entries {
-		data, err := fs.ReadFile(template, entry.Name())
+		data, err := starter.ReadFile(entry.Name())
 		if err != nil {
 			return err
 		}
-		if err := write(entry.Name(), data); err != nil {
+		if err := write(strings.TrimSuffix(entry.Name(), ".tmpl"), data); err != nil {
 			return err
 		}
 	}

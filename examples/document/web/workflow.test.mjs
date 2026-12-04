@@ -1,16 +1,6 @@
-import { taskView } from "./task-fixture.mjs";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import {
-  chmod,
-  mkdtemp,
-  mkdir,
-  readFile,
-  readdir,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { documentHost, removeDocumentState } from "./host-fixture.mjs";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -19,12 +9,10 @@ import { Window } from "happy-dom";
 import { build } from "vite";
 
 const directory = fileURLToPath(new URL(".", import.meta.url));
-const binary = process.env.FRAME_DOCUMENT_BINARY;
 
 // This is a real HTTP/Go-process integration using a DOM implementation. It
 // does not claim browser-engine coverage or make browser unload an exit proof.
 test("document CLI, Host control, actual JS preview and durable exit", async (t) => {
-  assert.ok(binary, "build the document command and set FRAME_DOCUMENT_BINARY");
   const state = await mkdtemp(join(tmpdir(), "frame-document-workflow-"));
   const documents = join(state, "documents");
   await mkdir(documents);
@@ -32,28 +20,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
     join(documents, "hello.md"),
     "# Frame document\nA retained conversion.\n",
   );
-  const server = spawn(
-    binary,
-    [
-      "-command",
-      "serve",
-      "-state",
-      state,
-      "-documents",
-      documents,
-      "-listen",
-      "127.0.0.1:0",
-      "-web",
-      join(directory, "dist"),
-    ],
-    { stdio: ["ignore", "ignore", "pipe"] },
-  );
-  const exited = once(server, "exit");
-  let diagnostics = "";
-  server.stderr.setEncoding("utf8");
-  server.stderr.on("data", (chunk) => {
-    diagnostics += chunk;
-  });
+  const host = documentHost(state, documents, join(directory, "dist"));
   let window;
   let completed = false;
   let initialized = false;
@@ -73,7 +40,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
         element("close").click();
         await until(
           () => !element("close").disabled,
-          () => element("error").textContent + diagnostics,
+          () => element("error").textContent + host.diagnostics,
         );
         assert.equal(element("error").textContent, "");
         assert.equal(
@@ -84,19 +51,12 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
     } finally {
       await window?.happyDOM.close();
       Object.assign(globalThis, originalGlobals);
-      if (server.exitCode === null)
-        server.kill(completed ? "SIGINT" : "SIGKILL");
-      const [code] = await exited;
-      await writable(state);
-      await rm(state, { recursive: true, force: true });
-      if (completed) assert.equal(code, 0, diagnostics);
+      const exit = await host.stop(completed ? "SIGINT" : "SIGKILL");
+      await removeDocumentState(state);
+      if (completed) assert.equal(exit[0], 0, host.diagnostics);
     }
   });
-  await until(
-    () => /listening at http:\/\/[^;]+;/.test(diagnostics),
-    () => diagnostics,
-  );
-  const origin = /listening at (http:\/\/[^;]+);/.exec(diagnostics)[1];
+  const origin = await host.start();
   window = new Window({
     url: origin,
     settings: {
@@ -227,7 +187,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
   element("connect").click();
   await until(
     () => !element("connect").disabled,
-    () => element("error").textContent + diagnostics,
+    () => element("error").textContent + host.diagnostics,
   );
   assert.match(element("error").textContent, /not observed: activatePreview/);
   assert.equal(activationRequests, 1);
@@ -236,7 +196,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
   element("connect").click();
   await until(
     () => !element("connect").disabled,
-    () => element("error").textContent + diagnostics,
+    () => element("error").textContent + host.diagnostics,
   );
   assert.match(element("error").textContent, /not observed: activatePreview/);
   assert.equal(activationRequests, 2);
@@ -245,7 +205,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
   element("reconnect").click();
   await until(
     () => !element("reconnect").disabled,
-    () => element("error").textContent + diagnostics,
+    () => element("error").textContent + host.diagnostics,
   );
   assert.equal(element("error").textContent, "");
   assert.equal(
@@ -259,13 +219,13 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
   element("convert").click();
   await until(
     () => !element("convert").disabled && !!refusedSnapshot,
-    () => element("error").textContent + diagnostics,
+    () => element("error").textContent + host.diagnostics,
   );
   assert.match(element("error").textContent, /the control request/);
   element("run").click();
   await until(
     () => !element("run").disabled && !!lostSnapshot,
-    () => element("error").textContent + diagnostics,
+    () => element("error").textContent + host.diagnostics,
   );
   assert.equal(
     closedRefusedSnapshot,
@@ -278,7 +238,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
     await until(
       () =>
         !element("reconnect").disabled && snapshotCloses.length === observed,
-      () => element("error").textContent + diagnostics,
+      () => element("error").textContent + host.diagnostics,
     );
     assert.equal(snapshotCloses[observed - 1], lostSnapshot);
     if (observed === 1)
@@ -290,7 +250,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
     () =>
       !element("run").disabled &&
       element("error").textContent === "theme failure",
-    () => element("error").textContent + diagnostics,
+    () => element("error").textContent + host.diagnostics,
   );
   assert.equal(
     releasedPreviewUses,
@@ -302,14 +262,14 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
   element("run").click();
   await until(
     () => !element("run").disabled && !!lostRequest,
-    () => diagnostics,
+    () => host.diagnostics,
   );
   assert.match(element("error").textContent, /control transport/);
   assert.equal(releasedPreviewUses, 1);
   element("reconnect").click();
   await until(
     () => !element("reconnect").disabled && recovered,
-    () => element("error").textContent + diagnostics,
+    () => element("error").textContent + host.diagnostics,
   );
   assert.ok(
     replayed,
@@ -324,7 +284,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
   element("run").click();
   await until(
     () => window.document.querySelector("iframe.document-preview"),
-    () => element("error").textContent + diagnostics,
+    () => element("error").textContent + host.diagnostics,
   );
   const frame = window.document.querySelector("iframe.document-preview");
   assert.match(frame.srcdoc, /<h1>Frame document<\/h1>/);
@@ -360,7 +320,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
     () =>
       element("connection-state").textContent ===
       "Original Realm released and acknowledged",
-    () => element("error").textContent + diagnostics,
+    () => element("error").textContent + host.diagnostics,
   );
   assert.equal(window.document.querySelector("iframe.document-preview"), null);
   assert.equal(element("error").textContent, "");
@@ -373,7 +333,6 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
 });
 
 test("dynamic native publication exits through its original execution and resends a lost proof acknowledgement", async () => {
-  assert.ok(binary, "build the document command and set FRAME_DOCUMENT_BINARY");
   const state = await mkdtemp(join(tmpdir(), "frame-document-publication-"));
   const documents = join(state, "documents");
   await mkdir(documents);
@@ -409,34 +368,12 @@ test("dynamic native publication exits through its original execution and resend
   const { connectRealm, select, Point } = await import(
     pathToFileURL(join(state, "fixture/runtime.mjs")).href
   );
-  const server = spawn(
-    binary,
-    [
-      "-command",
-      "serve",
-      "-state",
-      state,
-      "-documents",
-      documents,
-      "-listen",
-      "127.0.0.1:0",
-    ],
-    { stdio: ["ignore", "ignore", "pipe"] },
-  );
-  const exited = once(server, "exit");
-  let diagnostics = "";
-  server.stderr.setEncoding("utf8");
-  server.stderr.on("data", (chunk) => {
-    diagnostics += chunk;
-  });
+  const host = documentHost(state, documents);
+  let sessionDiagnostics = "";
   let completed = false;
 
   try {
-    await until(
-      () => /listening at http:\/\/[^;]+;/.test(diagnostics),
-      () => diagnostics,
-    );
-    const origin = /listening at (http:\/\/[^;]+);/.exec(diagnostics)[1];
+    const origin = await host.start();
     const token = (
       await readFile(join(state, "application-token"), "utf8")
     ).trim();
@@ -502,7 +439,7 @@ test("dynamic native publication exits through its original execution and resend
       intervalMilliseconds: 10,
       preparationCapacity: 1,
       onError(error) {
-        diagnostics += String(error);
+        sessionDiagnostics += String(error);
       },
       proofCapacity: 128,
       load(plan, owner, modules) {
@@ -582,100 +519,10 @@ test("dynamic native publication exits through its original execution and resend
 
     completed = true;
   } finally {
-    if (server.exitCode === null) server.kill(completed ? "SIGINT" : "SIGKILL");
-    const [code] = await exited;
-    await writable(state);
-    await rm(state, { recursive: true, force: true });
-    if (completed) assert.equal(code, 0, diagnostics);
-  }
-});
-
-test("document actions retain their original task when the selection changes", async () => {
-  const window = new Window({
-    url: "http://127.0.0.1:8088",
-    settings: {
-      disableCSSFileLoading: true,
-      disableJavaScriptFileLoading: true,
-      disableIframePageLoading: true,
-    },
-  });
-  const original = {
-    window: globalThis.window,
-    document: globalThis.document,
-    HTMLElement: globalThis.HTMLElement,
-    MutationObserver: globalThis.MutationObserver,
-    fetch: globalThis.fetch,
-  };
-  const queue = Promise.withResolvers();
-  const cancel = Promise.withResolvers();
-  const calls = [];
-  try {
-    window.document.write(
-      await readFile(join(directory, "dist/index.html"), "utf8"),
-    );
-    Object.assign(globalThis, {
-      window,
-      document: window.document,
-      HTMLElement: window.HTMLElement,
-      MutationObserver: window.MutationObserver,
-      fetch: async (input, init) => {
-        const url = new URL(input, window.location.href);
-        const path = url.pathname + url.search;
-        const id = init.body
-          ? JSON.parse(init.body).id
-          : url.searchParams.get("id");
-        calls.push({ path, id });
-        if (path === "/api/queue") await queue.promise;
-        if (path === "/api/cancel") await cancel.promise;
-        return Response.json(path === "/api/cancel" ? null : taskView(id));
-      },
-    });
-    const main = entryModule(window.document);
-    await import(main + "?original-task-actions");
-    const element = (id) => window.document.getElementById(id);
-    element("token").value = "action-test-credential";
-    element("task").value = "convert-original";
-    element("convert").click();
-    await until(
-      () => calls.length === 1,
-      () => JSON.stringify(calls),
-    );
-    element("task").value = "convert-new-selection";
-    element("status").textContent = "new selection";
-    queue.resolve();
-    await until(
-      () => !element("convert").disabled,
-      () => element("error").textContent,
-    );
-    assert.deepEqual(calls, [
-      { path: "/api/queue", id: "convert-original" },
-      { path: "/api/run", id: "convert-original" },
-    ]);
-    assert.equal(element("status").textContent, "new selection");
-
-    element("task").value = "cancel-original";
-    element("cancel").click();
-    await until(
-      () => calls.length === 3,
-      () => JSON.stringify(calls),
-    );
-    element("task").value = "cancel-new-selection";
-    cancel.resolve();
-    await until(
-      () => !element("cancel").disabled,
-      () => element("error").textContent,
-    );
-    assert.deepEqual(calls.slice(2), [
-      { path: "/api/cancel", id: "cancel-original" },
-      { path: "/api/tasks?id=cancel-original", id: "cancel-original" },
-    ]);
-    assert.equal(element("status").textContent, "new selection");
-    assert.equal(element("error").textContent, "");
-  } finally {
-    queue.resolve();
-    cancel.resolve();
-    Object.assign(globalThis, original);
-    await window.happyDOM.close();
+    const exit = await host.stop(completed ? "SIGINT" : "SIGKILL");
+    await removeDocumentState(state);
+    if (completed)
+      assert.equal(exit[0], 0, host.diagnostics + sessionDiagnostics);
   }
 });
 
@@ -687,13 +534,6 @@ async function until(predicate, diagnostic) {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
-async function writable(path) {
-  await chmod(path, 0o700);
-  for (const entry of await readdir(path, { withFileTypes: true })) {
-    if (entry.isDirectory()) await writable(join(path, entry.name));
-  }
-}
-
 function entryModule(document) {
   const source = document
     .querySelector('script[type="module"][src]')
@@ -703,7 +543,6 @@ function entryModule(document) {
 }
 
 test("a closed preview resumes its original cleanup channel after the Go Host is reconstructed", async () => {
-  assert.ok(binary, "build the document command and set FRAME_DOCUMENT_BINARY");
   const state = await mkdtemp(join(tmpdir(), "frame-document-close-recovery-"));
   const documents = join(state, "documents");
   await mkdir(documents);
@@ -718,45 +557,12 @@ test("a closed preview resumes its original cleanup channel after the Go Host is
     MutationObserver: globalThis.MutationObserver,
     fetch: globalThis.fetch,
   };
-  let server,
-    exited,
-    origin,
-    window,
-    diagnostics = "",
+  const host = documentHost(state, documents, join(directory, "dist"));
+  let window,
     completed = false;
   const requests = [];
-  async function start(address = "127.0.0.1:0") {
-    let current = "";
-    server = spawn(
-      binary,
-      [
-        "-command",
-        "serve",
-        "-state",
-        state,
-        "-documents",
-        documents,
-        "-listen",
-        address,
-        "-web",
-        join(directory, "dist"),
-      ],
-      { stdio: ["ignore", "ignore", "pipe"] },
-    );
-    exited = once(server, "exit");
-    server.stderr.setEncoding("utf8");
-    server.stderr.on("data", (chunk) => {
-      current += chunk;
-      diagnostics += chunk;
-    });
-    await until(
-      () => /listening at http:\/\/[^;]+;/.test(current),
-      () => diagnostics,
-    );
-    origin = /listening at (http:\/\/[^;]+);/.exec(current)[1];
-  }
   try {
-    await start();
+    const origin = await host.start();
     window = new Window({
       url: origin,
       settings: {
@@ -788,7 +594,7 @@ test("a closed preview resumes its original cleanup channel after the Go Host is
       element(id).click();
       await until(
         () => !element(id).disabled,
-        () => element("error").textContent + diagnostics,
+        () => element("error").textContent + host.diagnostics,
       );
     }
     element("token").value = (
@@ -801,9 +607,8 @@ test("a closed preview resumes its original cleanup channel after the Go Host is
     assert.equal(element("error").textContent, "");
     assert.ok(window.document.querySelector("iframe.document-preview"));
     const address = new URL(origin).host;
-    server.kill("SIGKILL");
-    await exited;
-    await start(address);
+    await host.stop("SIGKILL");
+    assert.equal(await host.start(address), origin);
 
     await click("close");
     assert.match(element("error").textContent, /release did not complete/);
@@ -853,12 +658,9 @@ test("a closed preview resumes its original cleanup channel after the Go Host is
       );
     completed = true;
   } finally {
-    if (server?.exitCode === null)
-      server.kill(completed ? "SIGINT" : "SIGKILL");
-    if (exited) await exited;
+    await host.stop(completed ? "SIGINT" : "SIGKILL");
     await window?.happyDOM.close();
     Object.assign(globalThis, original);
-    await writable(state);
-    await rm(state, { recursive: true, force: true });
+    await removeDocumentState(state);
   }
 });

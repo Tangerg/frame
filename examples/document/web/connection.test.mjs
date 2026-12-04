@@ -65,10 +65,11 @@ async function withApplication(t, intercept, inspect) {
     }
   }
   globalThis.fetch = async (input, init) => {
-    const path = new URL(input, window.location.href).pathname;
+    const url = new URL(input, window.location.href);
+    const path = url.pathname;
     const body = init?.body ? JSON.parse(init.body) : undefined;
     requests.push({ path, body });
-    return intercept({ path, body, signal: init?.signal }, async () => {
+    return intercept({ path, url, body, signal: init?.signal }, async () => {
       switch (path) {
         case "/api/realm/open":
         case "/api/realm/resume":
@@ -374,6 +375,62 @@ test("contract discovery retry retains an acknowledged opening without opening a
       );
       await click("close");
       assert.match(element("connection-state").textContent, /released/);
+    },
+  );
+});
+
+test("document actions retain their original task when the selection changes", async (t) => {
+  const queue = Promise.withResolvers();
+  const cancel = Promise.withResolvers();
+  const calls = [];
+  await withApplication(
+    t,
+    async ({ path, url, body }, next) => {
+      if (
+        !["/api/queue", "/api/run", "/api/cancel", "/api/tasks"].includes(path)
+      )
+        return next();
+      const id = body ? body.id : url.searchParams.get("id");
+      calls.push({ path: path + url.search, id });
+      if (path === "/api/queue") await queue.promise;
+      if (path === "/api/cancel") await cancel.promise;
+      return Response.json(path === "/api/cancel" ? null : taskView(id));
+    },
+    async ({ element, click }) => {
+      element("token").value = "action-test-credential";
+      try {
+        element("task").value = "convert-original";
+        const converting = click("convert");
+        await until(() => calls.length === 1, "original task was not queued");
+        element("task").value = "convert-new-selection";
+        element("status").textContent = "new selection";
+        queue.resolve();
+        await converting;
+        assert.deepEqual(calls, [
+          { path: "/api/queue", id: "convert-original" },
+          { path: "/api/run", id: "convert-original" },
+        ]);
+        assert.equal(element("status").textContent, "new selection");
+
+        element("task").value = "cancel-original";
+        const cancelling = click("cancel");
+        await until(
+          () => calls.length === 3,
+          "original cancellation was not submitted",
+        );
+        element("task").value = "cancel-new-selection";
+        cancel.resolve();
+        await cancelling;
+        assert.deepEqual(calls.slice(2), [
+          { path: "/api/cancel", id: "cancel-original" },
+          { path: "/api/tasks?id=cancel-original", id: "cancel-original" },
+        ]);
+        assert.equal(element("status").textContent, "new selection");
+        assert.equal(element("error").textContent, "");
+      } finally {
+        queue.resolve();
+        cancel.resolve();
+      }
     },
   );
 });

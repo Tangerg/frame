@@ -17,7 +17,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | Source graph | Nodes | Direct internal edges |
 | --- | ---: | ---: |
 | Go | 36 | 130 |
-| JavaScript and TypeScript | 123 | 345 |
+| JavaScript and TypeScript | 124 | 346 |
 | Python | 23 | 42 |
 
 ## Go packages
@@ -87,9 +87,10 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [examples/authoring/image/src/plugins.ts](../examples/authoring/image/src/plugins.ts) | `./contracts.ts`, `../../../../sdk/typescript/src/index.ts` |
 | [examples/document-indexer/index.mjs](../examples/document-indexer/index.mjs) | `../../sdk/typescript/src/node/index.ts` |
 | [examples/document/assets/preview.js](../examples/document/assets/preview.js) | — |
-| [examples/document/web/browser.test.mjs](../examples/document/web/browser.test.mjs) | — |
+| [examples/document/web/browser.test.mjs](../examples/document/web/browser.test.mjs) | `./host-fixture.mjs` |
 | [examples/document/web/connection.test.mjs](../examples/document/web/connection.test.mjs) | `./task-fixture.mjs` |
 | [examples/document/web/control-lifetime.test.mjs](../examples/document/web/control-lifetime.test.mjs) | `./src/document-server.ts`, `./src/preview-session.ts`, `../../../sdk/typescript/src/index.ts`, `../../../sdk/typescript/src/json.ts` |
+| [examples/document/web/host-fixture.mjs](../examples/document/web/host-fixture.mjs) | — |
 | [examples/document/web/server.test.mjs](../examples/document/web/server.test.mjs) | `./src/document-server.ts`, `./task-fixture.mjs`, `../../../sdk/typescript/src/index.ts` |
 | [examples/document/web/src/api.generated.ts](../examples/document/web/src/api.generated.ts) | `../../../../sdk/typescript/src/json.ts` |
 | [examples/document/web/src/converter-update.ts](../examples/document/web/src/converter-update.ts) | `./api.generated.ts` |
@@ -100,7 +101,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [examples/document/web/src/serial-actions.ts](../examples/document/web/src/serial-actions.ts) | `../../../../sdk/typescript/src/index.ts` |
 | [examples/document/web/task-fixture.mjs](../examples/document/web/task-fixture.mjs) | — |
 | [examples/document/web/vite.config.ts](../examples/document/web/vite.config.ts) | — |
-| [examples/document/web/workflow.test.mjs](../examples/document/web/workflow.test.mjs) | `./task-fixture.mjs` |
+| [examples/document/web/workflow.test.mjs](../examples/document/web/workflow.test.mjs) | `./host-fixture.mjs` |
 | [scripts/check-pack.mjs](../scripts/check-pack.mjs) | — |
 | [scripts/check-pack.test.mjs](../scripts/check-pack.test.mjs) | — |
 | [scripts/source-imports.mjs](../scripts/source-imports.mjs) | — |

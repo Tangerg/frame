@@ -1,16 +1,7 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { documentHost, removeDocumentState } from "./host-fixture.mjs";
 import { createHash } from "node:crypto";
-import { once } from "node:events";
-import {
-  mkdtemp,
-  mkdir,
-  readFile,
-  writeFile,
-  readdir,
-  chmod,
-  rm,
-} from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,11 +13,6 @@ test(
   "real browser preview, original proofs, Host recovery and publication",
   { timeout: 60000 },
   async (t) => {
-    const binary = process.env.FRAME_DOCUMENT_BINARY;
-    assert.ok(
-      binary,
-      "build the document command and set FRAME_DOCUMENT_BINARY",
-    );
     const web = join(directory, "dist");
     const executablePath = process.env.FRAME_CHROME_EXECUTABLE;
     const reportPath = process.env.FRAME_BROWSER_EVIDENCE;
@@ -37,48 +23,12 @@ test(
       join(documents, "hello.md"),
       "# Frame browser\nOriginal source revision.\n",
     );
-    let server,
-      exited,
-      origin,
-      diagnostics = "",
-      browser;
+    const host = documentHost(state, documents, web);
+    let origin, browser;
     const errors = [];
     const observedPages = [];
     const failedRequests = [];
     const report = { startedAt: new Date().toISOString(), scenarios: {} };
-    async function start(address = "127.0.0.1:0", publications) {
-      let current = "";
-      server = spawn(
-        binary,
-        [
-          "-command",
-          "serve",
-          "-state",
-          state,
-          "-documents",
-          documents,
-          "-listen",
-          address,
-          "-web",
-          web,
-          ...(publications ? ["-publications", publications] : []),
-        ],
-        { stdio: ["ignore", "ignore", "pipe"] },
-      );
-      exited = once(server, "exit");
-      server.stderr.setEncoding("utf8");
-      server.stderr.on("data", (chunk) => {
-        current += chunk;
-        diagnostics += chunk;
-      });
-      const deadline = Date.now() + 15000;
-      while (!/listening at http:\/\/[^;]+;/.test(current)) {
-        if (server.exitCode !== null || Date.now() > deadline)
-          throw new Error("document host failed to listen: " + current);
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      origin = /listening at (http:\/\/[^;]+);/.exec(current)[1];
-    }
     async function openWorkbench(page, navigate = true) {
       observedPages.push(page);
       page.on("pageerror", (error) => errors.push(error.message));
@@ -154,19 +104,12 @@ test(
     }
     async function stopHost() {
       if (process.platform === "win32") {
-        server.kill("SIGTERM");
-        const [, signal] = await exited;
-        assert.equal(signal, "SIGTERM", diagnostics);
+        const [, signal] = await host.stop("SIGTERM");
+        assert.equal(signal, "SIGTERM", host.diagnostics);
         return;
       }
-      server.kill("SIGINT");
-      const [code] = await exited;
-      assert.equal(code, 0, diagnostics);
-    }
-    async function writable(path) {
-      await chmod(path, 0o700);
-      for (const entry of await readdir(path, { withFileTypes: true }))
-        if (entry.isDirectory()) await writable(join(path, entry.name));
+      const [code] = await host.stop("SIGINT");
+      assert.equal(code, 0, host.diagnostics);
     }
     async function recordExitProof(route) {
       const response = await route.fetch({ timeout: 15000 });
@@ -175,7 +118,7 @@ test(
       return response;
     }
     try {
-      await start();
+      origin = await host.start();
       browser = await chromium.launch({
         executablePath,
         headless: true,
@@ -453,14 +396,13 @@ test(
       await preview(survivor, "browser-crash");
       const retained = await task("browser-crash");
       const address = new URL(origin).host;
-      server.kill("SIGKILL");
-      const [, signal] = await exited;
+      const [, signal] = await host.stop("SIGKILL");
       assert.equal(signal, "SIGKILL");
       assert.equal(
         await survivor.locator("iframe.document-preview").count(),
         1,
       );
-      await start(address);
+      origin = await host.start(address);
       assert.deepEqual(await task("browser-crash"), retained);
       await survivor.locator("#reconnect").click();
       await survivor.waitForFunction(
@@ -500,7 +442,7 @@ test(
       report.scenarios.freshApprovalAfterOriginalExit = "passed";
       await fresh.close();
       await stopHost();
-      await start(address, join(state, "publications"));
+      origin = await host.start(address, join(state, "publications"));
 
       const publication = await context.newPage();
       observedPages.push(publication);
@@ -580,16 +522,12 @@ test(
       if (reportPath)
         await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n");
       t.diagnostic(JSON.stringify(report));
-      t.diagnostic(diagnostics);
+      t.diagnostic(host.diagnostics);
       throw error;
     } finally {
       if (browser) await browser.close();
-      if (server && server.exitCode === null && server.signalCode === null) {
-        server.kill("SIGKILL");
-        await exited;
-      }
-      await writable(state);
-      await rm(state, { recursive: true, force: true });
+      await host.stop("SIGKILL");
+      await removeDocumentState(state);
     }
   },
 );

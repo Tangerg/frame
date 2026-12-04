@@ -96,6 +96,10 @@ and a held provider graph that can be realized in the capture's Realm. This chec
 includes Realm-bound providers behind shared instances. A mismatch is rejected
 before a business record can retain routing that would restore another execution.
 
+Every unit in a captured graph identifies its installation's release and
+configuration digest. Binding validation enforces one pair per installation,
+including when decoding a business record or recording an execution attempt.
+
 Use settlement follows explicit pending, failed, retrying and complete states.
 Only a failed attempt observed by an explicit close may be retried. An immutable
 failure identity replaces report-number arbitration; channels project state

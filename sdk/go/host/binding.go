@@ -309,6 +309,7 @@ func (b UnitBinding) equal(other UnitBinding) bool {
 
 // BindingSnapshot is immutable routing evidence when retained by its domain
 // owner. It contains no running pointer, publication grant or business outcome.
+// All units from one installation share its captured release and configuration.
 // Selection identifies the consumer ordering rules a capture applied. Setup
 // bindings have none: provider rules belong to the consumer, not setup identity.
 type BindingSnapshot struct {
@@ -389,7 +390,10 @@ func (b BindingSnapshot) walkProviders() ([]UnitBinding, error) {
 	if err := b.validateRoots(units); err != nil {
 		return nil, err
 	}
-	walk := providerWalk{units: units, visits: make(map[UnitRef]visitState, len(units))}
+	walk := providerWalk{
+		units: units, visits: make(map[UnitRef]visitState, len(units)),
+		installations: make(map[InstallationID]UnitBinding),
+	}
 	for _, root := range b.Roots {
 		if err := walk.visit(root.UnitRef); err != nil {
 			return nil, err
@@ -456,9 +460,10 @@ const (
 )
 
 type providerWalk struct {
-	units   map[UnitRef]UnitBinding
-	visits  map[UnitRef]visitState
-	ordered []UnitBinding
+	units         map[UnitRef]UnitBinding
+	visits        map[UnitRef]visitState
+	installations map[InstallationID]UnitBinding
+	ordered       []UnitBinding
 }
 
 func (w *providerWalk) visit(ref UnitRef) error {
@@ -475,6 +480,10 @@ func (w *providerWalk) visit(ref UnitRef) error {
 	if err := unit.validate(); err != nil {
 		return err
 	}
+	if original, found := w.installations[ref.InstallationID]; found && (original.Source.Release != ref.Release || original.Configuration != unit.Configuration) {
+		return fmt.Errorf("%w: inconsistent release or configuration for installation %s", frame.ErrInvalid, ref.InstallationID)
+	}
+	w.installations[ref.InstallationID] = unit
 	w.visits[ref] = onProviderPath
 	for _, imp := range unit.Imports {
 		for _, provider := range imp.Providers {

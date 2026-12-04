@@ -17,7 +17,7 @@ func testAttempt(store Store) framehost.Attempt {
 	return framehost.Attempt{ID: "execution", Epoch: store.Epoch(), Source: source, Units: units, Realm: "realm", Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
 }
 
-func TestAttemptProtectionCannotNameADependencyAsItsExecution(t *testing.T) {
+func TestAttemptProtectionRequiresOneRealizableInstallationGraph(t *testing.T) {
 	store, _, _ := testStore(t)
 	attempt := testAttempt(store)
 	consumer := attempt.Source
@@ -34,6 +34,24 @@ func TestAttemptProtectionCannotNameADependencyAsItsExecution(t *testing.T) {
 		t.Fatalf("a dependency claimed its consumer's protection: %s, %v", state, err)
 	}
 	attempt.Source = consumer
+	for _, field := range []string{"release", "configuration"} {
+		t.Run(field, func(t *testing.T) {
+			candidate := attempt
+			candidate.ID = field
+			candidate.Units = attempt.Binding().Clone().Units
+			dependency := &candidate.Units[1]
+			other := value.Hash([]byte("another installation state"))
+			if field == "release" {
+				dependency.Source.Release = other
+				candidate.Units[0].Imports[0].Providers[0].UnitRef = dependency.Source
+			} else {
+				dependency.Configuration = other
+			}
+			if state, err := store.RecordAttempt(t.Context(), candidate); state != framehost.NotCommitted || !errors.Is(err, frame.ErrInvalid) {
+				t.Fatalf("recorded conflicting %s for one installation: %s, %v", field, state, err)
+			}
+		})
+	}
 	if state, err := store.RecordAttempt(t.Context(), attempt); state != framehost.Committed || err != nil {
 		t.Fatalf("original root lost its dependencies: %s, %v", state, err)
 	}

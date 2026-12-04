@@ -1,9 +1,7 @@
 package host_test
 
 import (
-	"context"
 	"errors"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
@@ -37,16 +35,8 @@ func TestUseApprovalConclusionOwnsSettlement(t *testing.T) {
 				approve:  func() (framehost.CommitState, error) { return scenario.state, scenario.err },
 			}
 			host := testHost(t, framehost.Config{Authority: protectionAuthority(protection), Limits: framehost.Limits{MaxUses: 1}})
-			var cleanups atomic.Int64
-			plugin := installNative(t, host, "provider", framehost.Unit{
-				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
-				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-					_, err := setup.Cleanup("original provider", func() error { cleanups.Add(1); return nil })
-					return nil, err
-				},
-			})
+			root, cleanups := installCleanupProbe(t, host, "provider", "original provider")
 			owner, scope := ownerAndScope(t, host)
-			root := framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
 			use, err := host.AcquireUnit(testContext(t), "realm", root, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
 			if use.Valid() != scenario.published || !errors.Is(err, scenario.acquireErr) {
 				t.Fatalf("approval conclusion: published=%v, error=%v", use.Valid(), err)
@@ -108,14 +98,7 @@ func TestInterruptedUseApprovalKeepsOriginalSettlement(t *testing.T) {
 				}
 				host, err := framehost.New(t.Context(), framehost.Config{Authority: protectionAuthority(protection)})
 				testcheck.NoError(t, err)
-				var cleanups atomic.Int64
-				plugin := installNative(t, host, "provider", framehost.Unit{
-					Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
-					Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-						_, err := setup.Cleanup("original provider", func() error { cleanups.Add(1); return nil })
-						return nil, err
-					},
-				})
+				root, cleanups := installCleanupProbe(t, host, "provider", "original provider")
 				owner, scope := ownerAndScope(t, host)
 				completed := make(chan struct{})
 				go func() {
@@ -126,7 +109,7 @@ func TestInterruptedUseApprovalKeepsOriginalSettlement(t *testing.T) {
 							t.Errorf("approval panic changed: %v", recovered)
 						}
 					}()
-					use, err := host.AcquireUnit(t.Context(), "realm", framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
+					use, err := host.AcquireUnit(t.Context(), "realm", root, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
 					if interruption != "error" || use.Valid() || !errors.Is(err, approvalFailure) {
 						t.Errorf("interrupted approval conclusion: use=%v, error=%v", use, err)
 					}

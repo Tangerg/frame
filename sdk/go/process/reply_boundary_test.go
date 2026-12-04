@@ -27,14 +27,7 @@ func TestReplyProjectionFailureRetainsItsOriginalCause(t *testing.T) {
 			server := newPeer(remote, wire.MaxFrameBytes, func(context.Context, string, jsontext.Value) (jsontext.Value, error) {
 				return reply.body, nil
 			})
-			client.start()
-			server.start()
-			t.Cleanup(func() {
-				client.end(context.Canceled)
-				server.end(context.Canceled)
-				<-client.joined
-				<-server.joined
-			})
+			startTestPeers(t, client, server)
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 			defer cancel()
 			result := struct {
@@ -58,14 +51,7 @@ func TestFalseLifecycleAcknowledgementHasUnknownOutcome(t *testing.T) {
 	server := newPeer(remote, wire.MaxFrameBytes, func(context.Context, string, jsontext.Value) (jsontext.Value, error) {
 		return jsontext.Value("false"), nil
 	})
-	client.start()
-	server.start()
-	t.Cleanup(func() {
-		client.end(context.Canceled)
-		server.end(context.Canceled)
-		<-client.joined
-		<-server.joined
-	})
+	startTestPeers(t, client, server)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	testcheck.ErrorIs(t, client.acknowledge(ctx, wire.Methods.Close, struct{}{}), frame.ErrOutcomeUnknown, "invalid close reply lost its dispatch evidence")

@@ -209,15 +209,7 @@ func TestRetirementRemainsAvailableDuringRecovery(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			host := testHost(t, framehost.Config{})
-			var cleanups atomic.Int32
-			plugin := installNative(t, host, "retiring", framehost.Unit{
-				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
-				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-					_, err := setup.Cleanup("original resource", func() error { cleanups.Add(1); return nil })
-					return nil, err
-				},
-			})
-			root := framehost.UnitRef{InstallationID: "retiring", Release: plugin.Revision(), UnitID: "main"}
+			root, cleanups := installCleanupProbe(t, host, "retiring", "original resource")
 			if _, err := host.ActivateUnit(t.Context(), "", root); err != nil {
 				t.Fatal(err)
 			}

@@ -15,6 +15,18 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
+func startTestPeers(t *testing.T, client, server *peer) {
+	t.Helper()
+	client.start()
+	server.start()
+	t.Cleanup(func() {
+		client.end(context.Canceled)
+		server.end(context.Canceled)
+		<-client.joined
+		<-server.joined
+	})
+}
+
 func TestDuplexStreamingAllowsNestedCallsWithAcknowledgedChunks(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()

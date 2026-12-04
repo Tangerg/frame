@@ -50,6 +50,20 @@ func source(id string, plugin *framehost.Plugin, unit, name string, contract fra
 	return framehost.ExportRef{InstallationID: framehost.InstallationID(id), Release: plugin.Revision(), UnitID: framehost.UnitID(unit), Export: name, Contract: contract}
 }
 
+func installCleanupProbe(t *testing.T, host framehost.Host, installation, resource string) (framehost.UnitRef, *atomic.Int64) {
+	t.Helper()
+	count := new(atomic.Int64)
+	unit := framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
+		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+			_, err := setup.Cleanup(resource, func() error { count.Add(1); return nil })
+			return nil, err
+		},
+	}
+	plugin := installNative(t, host, installation, unit)
+	return framehost.UnitRef{InstallationID: framehost.InstallationID(installation), Release: plugin.Revision(), UnitID: unit.Declaration.ID}, count
+}
+
 func ownerAndScope(t *testing.T, host framehost.Host) (frame.Lifetime, framehost.ScopeGrant) {
 	t.Helper()
 	owner := frame.NewLifetime(context.Background())

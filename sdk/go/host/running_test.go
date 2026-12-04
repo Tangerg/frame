@@ -36,15 +36,7 @@ func TestStartDoesNotReserveUseResources(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			var cleanups atomic.Int32
-			plugin := installNative(t, host, "worker", framehost.Unit{
-				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
-				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-					_, err := setup.Cleanup("worker", func() error { cleanups.Add(1); return nil })
-					return nil, err
-				},
-			})
-			root := framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
+			root, cleanups := installCleanupProbe(t, host, "worker", "worker")
 			first, err := host.StartUnit(ctx, grant, root)
 			if err != nil {
 				t.Fatalf("start claim required an unrelated Use reservation: %v", err)

@@ -70,17 +70,9 @@ func TestUnpublishedUseKeepsItsOriginalSettlement(t *testing.T) {
 				}
 				host, err := framehost.New(t.Context(), framehost.Config{Lifetime: lifetime, Authority: protectionAuthority(protection), Limits: framehost.Limits{MaxUses: 1}})
 				testcheck.NoError(t, err)
-				var cleanups atomic.Int64
-				plugin := installNative(t, host, "provider", framehost.Unit{
-					Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
-					Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-						_, err := setup.Cleanup("original provider", func() error { cleanups.Add(1); return nil })
-						return nil, err
-					},
-				})
+				root, cleanups := installCleanupProbe(t, host, "provider", "original provider")
 				scope, err := host.Admission().OpenScope(t.Context(), "consumer")
 				testcheck.NoError(t, err)
-				root := framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
 				use, err := host.AcquireUnit(t.Context(), "realm", root, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
 				if use.Valid() || !errors.Is(err, frame.ErrClosed) {
 					t.Errorf("closed owner published its grant: %v, %v", use, err)

@@ -314,17 +314,9 @@ func TestCanceledStartRetiresOnlyItsOriginalPreparation(t *testing.T) {
 func TestRunningUnitCopiesShareOneStartClaim(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
-	var cleanups atomic.Int32
-	plugin := installNative(t, host, "worker", framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
-		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-			_, err := setup.Cleanup("worker", func() error { cleanups.Add(1); return nil })
-			return nil, err
-		},
-	})
+	root, cleanups := installCleanupProbe(t, host, "worker", "worker")
 	grant, err := host.Admission().OpenScope(ctx, "worker-owner")
 	testcheck.NoError(t, err)
-	root := framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
 	first, err := host.StartUnit(ctx, grant, root)
 	testcheck.NoError(t, err)
 	second, err := host.StartUnit(ctx, grant, root)
@@ -360,17 +352,9 @@ func TestRunningUnitCopiesShareOneStartClaim(t *testing.T) {
 func TestOriginalStartClaimsCannotWithdrawSuccessor(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
-	var cleanups atomic.Int32
-	plugin := installNative(t, host, "worker", framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
-		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-			_, err := setup.Cleanup("worker", func() error { cleanups.Add(1); return nil })
-			return nil, err
-		},
-	})
+	root, cleanups := installCleanupProbe(t, host, "worker", "worker")
 	grant, err := host.Admission().OpenScope(ctx, "worker-owner")
 	testcheck.NoError(t, err)
-	root := framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
 	original, err := host.StartUnit(ctx, grant, root)
 	testcheck.NoError(t, err)
 	other, err := host.StartUnit(ctx, grant, root)

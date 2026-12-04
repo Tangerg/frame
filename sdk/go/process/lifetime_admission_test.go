@@ -33,14 +33,7 @@ func admissionClient(t *testing.T, life frame.Lifetime, callback bool, handler f
 		receiver = newPeer(right, wire.MaxFrameBytes, server.handle)
 		server.peer = receiver
 	}
-	caller.start()
-	receiver.start()
-	t.Cleanup(func() {
-		caller.end(context.Canceled)
-		receiver.end(context.Canceled)
-		<-caller.joined
-		<-receiver.joined
-	})
+	startTestPeers(t, caller, receiver)
 	return &remote{peer: caller, handle: "service", contract: contract, deliveries: &deliveries{}}
 }
 

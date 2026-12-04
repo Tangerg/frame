@@ -132,16 +132,9 @@ func TestCommittedWithdrawalDrainsUsesDuringStorageConfirmation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		storage := &interruptedInstallationStore{}
 		host := testHost(t, framehost.Config{Authority: installationAuthority(storage)})
-		var cleanups atomic.Int32
-		plugin := installNative(t, host, "worker", framehost.Unit{
-			Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
-			Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-				_, err := setup.Cleanup("original resource", func() error { cleanups.Add(1); return nil })
-				return nil, err
-			},
-		})
+		root, cleanups := installCleanupProbe(t, host, "worker", "original resource")
 		owner, scope := ownerAndScope(t, host)
-		use, err := host.AcquireUnit(t.Context(), "", framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: scope})
+		use, err := host.AcquireUnit(t.Context(), "", root, framehost.UseConfig{Owner: owner, Scope: scope})
 		testcheck.NoError(t, err)
 		confirming, confirm := make(chan struct{}), make(chan struct{})
 		storage.confirm = func() { close(confirming); <-confirm }

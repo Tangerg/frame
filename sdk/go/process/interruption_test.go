@@ -51,14 +51,7 @@ func TestStreamConsumerPanicRejectsAnUnconfirmedFinalResult(t *testing.T) {
 		_ = right.acknowledge(ctx, wire.Methods.Chunk, chunkParams{*params.Stream, params.Input})
 		return params.Input.Bytes(), nil
 	})
-	left.start()
-	right.start()
-	t.Cleanup(func() {
-		left.end(context.Canceled)
-		right.end(context.Canceled)
-		<-left.joined
-		<-right.joined
-	})
+	startTestPeers(t, left, right)
 	service := &remote{left, "one", contract, delivery}
 	input, err := value.EncodeJSON("content")
 	testcheck.NoError(t, err)
@@ -81,14 +74,7 @@ func TestConsumerPanicCauseCannotBecomeAWireCancellation(t *testing.T) {
 		err := call.deliver(ctx, func(context.Context) error { panic(context.Canceled) })
 		return nil, err
 	})
-	client.start()
-	server.start()
-	t.Cleanup(func() {
-		client.end(context.Canceled)
-		server.end(context.Canceled)
-		<-client.joined
-		<-server.joined
-	})
+	startTestPeers(t, client, server)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	err := client.acknowledge(ctx, "consume", struct{}{})

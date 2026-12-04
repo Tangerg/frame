@@ -27,14 +27,7 @@ func connectedService(t *testing.T, descriptor frame.MethodDescriptor, implement
 	right = newPeer(b, wire.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (jsontext.Value, error) {
 		return dispatchCall(ctx, right, map[string]boundService{"one": {contract, implementation}}, raw)
 	})
-	left.start()
-	right.start()
-	t.Cleanup(func() {
-		left.end(context.Canceled)
-		right.end(context.Canceled)
-		<-left.joined
-		<-right.joined
-	})
+	startTestPeers(t, left, right)
 	return &remote{left, "one", contract, delivery}
 }
 

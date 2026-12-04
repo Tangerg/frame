@@ -65,15 +65,10 @@ func TestPreparationReservesExitBeforeDurableCreation(t *testing.T) {
 	if err := e.host.RegisterDriver(capacityPreparation{driver}); err != nil {
 		t.Fatal(err)
 	}
-	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("capacity preparation")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "main", Profile: capacityProfile}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	installed, err := e.host.Install(t.Context(), framehost.InstallationConfig{ID: "capacity-provider", Plugin: plugin, Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.host.ActivateUnit(t.Context(), "", installed.Unit("main")); !errors.Is(err, frame.ErrCapacity) {
+	unit := installTestUnit(t, t.Context(), e.host, "capacity-provider", framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "main", Profile: capacityProfile},
+	})
+	if _, err := e.host.ActivateUnit(t.Context(), "", unit); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("preparation did not reach the original resource limit: %v", err)
 	}
 	if outcome, err := e.host.Close(t.Context()); !outcome.Released || err != nil {
@@ -182,14 +177,9 @@ func newSettlementEnvironment(t *testing.T) *settlementEnvironment {
 			t.Errorf("host close: %+v %v", outcome, err)
 		}
 	})
-	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash(nil), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.LocalProcess}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.host.Install(t.Context(), framehost.InstallationConfig{ID: "provider", Plugin: plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
-	e.unit = framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
+	e.unit = installTestUnit(t, t.Context(), e.host, "provider", framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.LocalProcess},
+	})
 	return e
 }
 

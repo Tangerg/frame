@@ -4,7 +4,6 @@ import (
 	"context"
 	json "encoding/json/v2"
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -31,44 +30,11 @@ func (r *replaceAfterIdentity) Identity(ctx context.Context) (runner.Identity, e
 	return identity, err
 }
 
-func recoveryRunner(t *testing.T, directory string) *runner.Client {
-	t.Helper()
-	server, err := runner.Open(runner.Config{Directory: directory})
-	if err != nil {
-		t.Fatal(err)
-	}
-	socket := filepath.Join(directory, "socket")
-	listener, err := server.Listen(socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan error, 1)
-	go func() { done <- server.Serve(ctx, listener) }()
-	t.Cleanup(func() {
-		cancel()
-		_ = listener.Close()
-		<-done
-		if err := server.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	client, err := runner.NewClient(socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return client
-}
-
 func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
 	for _, scenario := range []string{"same-runner", "replacement-runner", "replacement-after-identity"} {
 		t.Run(scenario, func(t *testing.T) {
-			directory, err := os.MkdirTemp("", "frame-recovery-")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = os.RemoveAll(directory) })
-			original := recoveryRunner(t, filepath.Join(directory, "original"))
+			directory := t.TempDir()
+			original := startTestRunner(t)
 			path := filepath.Join(directory, "state.sqlite")
 			store, err := sqlite.Open(t.Context(), sqlite.Config{Path: path, Admission: framehost.NewAdmission()})
 			if err != nil {
@@ -94,7 +60,7 @@ func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
 			}
 			var current process.Runner = original
 			if scenario != "same-runner" {
-				replacement := recoveryRunner(t, filepath.Join(directory, "replacement"))
+				replacement := startTestRunner(t)
 				current = replacement
 				if scenario == "replacement-after-identity" {
 					current = &replaceAfterIdentity{Runner: original, replacement: replacement}
@@ -154,11 +120,7 @@ func TestRecoverOriginalExitHandoffAcrossHostRestart(t *testing.T) {
 			name = "needs-host-confirmation"
 		}
 		t.Run(name, func(t *testing.T) {
-			directory, err := os.MkdirTemp("", "frame-receipt-")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { os.RemoveAll(directory) })
+			directory := t.TempDir()
 			ctx := t.Context()
 			hostPath := filepath.Join(directory, "state.sqlite")
 			open := func() sqlite.Store {
@@ -168,7 +130,7 @@ func TestRecoverOriginalExitHandoffAcrossHostRestart(t *testing.T) {
 				}
 				return store
 			}
-			original := recoveryRunner(t, filepath.Join(directory, "runner"))
+			original := startTestRunner(t)
 			store := open()
 			if err := original.Fence(ctx, store.Epoch()); err != nil {
 				t.Fatal(err)

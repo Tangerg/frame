@@ -159,7 +159,7 @@ try {
   );
   npm([...install, "--include=dev", "--include=optional", "--include=peer"]);
   await copyFile(
-    join(root, "conformance/duplex/service.json"),
+    join(root, "process/testdata/duplex.json"),
     join(directory, "service.json"),
   );
   await check(["minimal.mts", "full.mts"]);

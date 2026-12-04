@@ -1,6 +1,6 @@
 //go:build frame_interop
 
-package conformance_test
+package process_test
 
 import (
 	"context"

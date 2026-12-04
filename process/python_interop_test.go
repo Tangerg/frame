@@ -1,6 +1,6 @@
 //go:build frame_python_interop
 
-package conformance_test
+package process_test
 
 import (
 	"context"
@@ -213,23 +213,11 @@ func newPythonEnvironment(t testing.TB) *pythonEnvironment {
 		return contract
 	}
 	store, document := readContract("store.json"), readContract("document.json")
-	install := func(id string, unit framehost.Unit) framehost.UnitRef {
-		t.Helper()
-		plugin, err := framehost.Define(framehost.Definition{Revision: framevalue.Hash([]byte(id)), Units: []framehost.Unit{unit}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		installed, err := host.Install(t.Context(), framehost.InstallationConfig{ID: framehost.InstallationID(id), Plugin: plugin, Enabled: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return installed.Unit(unit.Declaration.ID)
-	}
-	source := install("python-store", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "store", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "documents", Contract: store.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+	source := installTestUnit(t, t.Context(), host, "python-store", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "store", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "documents", Contract: store.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 		return []framehost.ExportValue{framehost.Export("documents", store).Value(frame.Service(e.store))}, nil
 	}})
 	provider := framehost.ExportRef{InstallationID: source.InstallationID, UnitID: source.UnitID, Release: source.Release, Export: "documents", Contract: store.Ref()}
-	worker := install("python-author", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "python-document", Profile: framehost.LocalProcess,
+	worker := installTestUnit(t, t.Context(), host, "python-author", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "python-document", Profile: framehost.LocalProcess,
 		Imports: []framehost.ImportDeclaration{{Slot: "documents", Contract: store.Ref(), Fixed: []framehost.ExportRef{provider}}}, Exports: []framehost.ExportDeclaration{{Name: "document", Contract: document.Ref()}}}})
 	e.export = framehost.ExportRef{InstallationID: worker.InstallationID, Release: worker.Release, UnitID: worker.UnitID, Export: "document", Contract: document.Ref()}
 	return e

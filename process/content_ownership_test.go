@@ -13,7 +13,6 @@ import (
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/process"
 	"github.com/Tangerg/frame/sqlite"
-	"github.com/Tangerg/frame/value"
 )
 
 type contentSource func(context.Context, framehost.UnitBinding) (process.Program, error)
@@ -70,17 +69,10 @@ func contentHost(t *testing.T, source contentSource, saturated bool) (framehost.
 		defer cancel()
 		_, _ = host.Close(ctx)
 	})
-	plugin, err := framehost.Define(framehost.Definition{
-		Revision: value.Hash([]byte("content-ownership")),
-		Units:    []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "worker", Profile: framehost.LocalProcess}}},
+	unit := installTestUnit(t, t.Context(), host, "provider", framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "worker", Profile: framehost.LocalProcess},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "provider", Plugin: plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
-	return host, framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "worker"}
+	return host, unit
 }
 
 func TestContentCapacityIsReservedBeforeSourceAcquisition(t *testing.T) {

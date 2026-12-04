@@ -97,7 +97,7 @@ export GOWORK=off GOMAXPROCS=4
 go test -p=1 -run '^$' -bench . -benchmem -benchtime=250ms -count=7 ./host ./process/remote
 npm ci
 npm run build
-go test -tags frame_interop -run '^$' -bench '^BenchmarkNode' -benchmem -benchtime=250ms -count=7 ./conformance
+go test -tags frame_interop -run '^$' -bench '^BenchmarkNode' -benchmem -benchtime=250ms -count=7 ./process
 python3 scripts/check-python-sdk.py --benchmark
 go test -p=1 -run '^$' -bench 'Benchmark(ArchiveAdmission|SQLiteAuthority|PublicationArtifact)$' -benchmem -benchtime=250ms -count=7 ./distribution ./sqlite ./examples/document
 go test -run '^$' -bench '^BenchmarkManagedProcessRetirement$' -benchmem -benchtime=1x -count=7 ./process

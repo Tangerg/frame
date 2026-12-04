@@ -64,7 +64,6 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 
 | Source | Direct internal imports |
 | --- | --- |
-| [conformance/duplex/worker.mjs](../conformance/duplex/worker.mjs) | `../../sdk/typescript/src/node/index.ts` |
 | [examples/authoring/browser/build.mjs](../examples/authoring/browser/build.mjs) | — |
 | [examples/authoring/browser/client.test.mjs](../examples/authoring/browser/client.test.mjs) | `./dist/client.mjs` (outside source graph), `./src/contracts.generated.ts`, `../../../sdk/typescript/src/protocol.generated.ts` |
 | [examples/authoring/browser/src/client.ts](../examples/authoring/browser/src/client.ts) | `./contracts.generated.ts`, `./contracts.ts`, `./conversion.ts`, `../../../../sdk/typescript/src/browser/author/index.ts`, `../../../../sdk/typescript/src/browser/index.ts` |
@@ -101,6 +100,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [examples/document/web/task-fixture.mjs](../examples/document/web/task-fixture.mjs) | — |
 | [examples/document/web/vite.config.ts](../examples/document/web/vite.config.ts) | — |
 | [examples/document/web/workflow.test.mjs](../examples/document/web/workflow.test.mjs) | `./task-fixture.mjs` |
+| [process/testdata/duplex.mjs](../process/testdata/duplex.mjs) | `../../sdk/typescript/src/node/index.ts` |
 | [scripts/check-pack.mjs](../scripts/check-pack.mjs) | — |
 | [scripts/check-pack.test.mjs](../scripts/check-pack.test.mjs) | — |
 | [scripts/pack-consumer/full.mts](../scripts/pack-consumer/full.mts) | `../../sdk/typescript/src/json.ts`, `../../sdk/typescript/src/node/index.ts`, `../../sdk/typescript/src/react/index.ts` |

@@ -108,27 +108,34 @@ type environment struct {
 	directory string
 }
 
-func newEnvironment(t testing.TB, wait bool) *environment {
-	return newConfiguredEnvironment(t, wait, nil, nil)
-}
-
-func newConfiguredEnvironment(t testing.TB, wait bool, protocol process.Protocol, closeDiagnostic error) *environment {
+// Keep the socket path independent of test names and the server available
+// until the Host has finished its cleanup calls.
+func startTestRunner(t testing.TB) *runner.Client {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	t.Cleanup(cancel)
-	directory, err := os.MkdirTemp("", "frame-process-")
+	directory, err := os.MkdirTemp("", "frame-runner-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(directory) })
-	server, err := runner.Open(runner.Config{Directory: filepath.Join(directory, "runner")})
+	t.Cleanup(func() {
+		if err := os.RemoveAll(directory); err != nil {
+			t.Error(err)
+		}
+	})
+	server, err := runner.Open(runner.Config{Directory: directory})
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := server.Listen(filepath.Join(directory, "runner", "socket"))
+	t.Cleanup(func() {
+		if err := server.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	socket := filepath.Join(directory, "socket")
+	listener, err := server.Listen(socket)
 	if err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(ctx, listener) }()
 	t.Cleanup(func() {
@@ -137,16 +144,18 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol process.Protocol
 		if err := <-served; !errors.Is(err, context.Canceled) {
 			t.Errorf("runner stopped serving before its fixture: %v", err)
 		}
-		if err := server.Close(); err != nil {
-			t.Error(err)
-		}
 	})
-	client, err := runner.NewClient(filepath.Join(directory, "runner", "socket"))
+	client, err := runner.NewClient(socket)
 	if err != nil {
 		t.Fatal(err)
 	}
-	admission := framehost.NewAdmission()
-	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(directory, "state.sqlite"), Admission: admission})
+	return client
+}
+
+func openProcessBackend(t testing.TB, ctx context.Context) (*runner.Client, sqlite.Store) {
+	t.Helper()
+	client := startTestRunner(t)
+	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: framehost.NewAdmission()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,6 +164,32 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol process.Protocol
 			t.Error(err)
 		}
 	})
+	return client, store
+}
+
+func installTestUnit(t testing.TB, ctx context.Context, host framehost.Host, id framehost.InstallationID, unit framehost.Unit) framehost.UnitRef {
+	t.Helper()
+	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(id)), Units: []framehost.Unit{unit}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed, err := host.Install(ctx, framehost.InstallationConfig{ID: id, Plugin: plugin, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return installed.Unit(unit.Declaration.ID)
+}
+
+func newEnvironment(t testing.TB, wait bool) *environment {
+	return newConfiguredEnvironment(t, wait, nil, nil)
+}
+
+func newConfiguredEnvironment(t testing.TB, wait bool, protocol process.Protocol, closeDiagnostic error) *environment {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	t.Cleanup(cancel)
+	directory := t.TempDir()
+	client, store := openProcessBackend(t, ctx)
 	if err := client.Fence(ctx, store.Epoch()); err != nil {
 		t.Fatal(err)
 	}

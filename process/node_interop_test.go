@@ -1,6 +1,6 @@
 //go:build frame_interop
 
-package conformance_test
+package process_test
 
 import (
 	"context"
@@ -17,12 +17,12 @@ import (
 	"github.com/Tangerg/frame"
 	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/process"
-	"github.com/Tangerg/frame/process/runner"
+
 	"github.com/Tangerg/frame/sqlite"
 	framevalue "github.com/Tangerg/frame/value"
 )
 
-//go:embed duplex/service.json
+//go:embed testdata/duplex.json
 var descriptor []byte
 
 type upstream struct {
@@ -74,24 +74,6 @@ func (u *upstream) Stream(ctx context.Context, invocation frame.Invocation, emit
 	return invocation.Input(), nil
 }
 
-type program struct{ p process.Program }
-
-func (p program) Program(context.Context, framehost.UnitBinding) (process.Program, error) {
-	return p.p, nil
-}
-
-func install(ctx context.Context, t testing.TB, h framehost.Host, id framehost.InstallationID, unit framehost.Unit) framehost.UnitRef {
-	t.Helper()
-	release, err := framehost.Define(framehost.Definition{Revision: framevalue.Hash([]byte(id)), Units: []framehost.Unit{unit}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = h.Install(ctx, framehost.InstallationConfig{ID: id, Plugin: release, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
-	return framehost.UnitRef{InstallationID: id, Release: release.Revision(), UnitID: unit.Declaration.ID}
-}
-
 type nodeEnvironment struct {
 	host     framehost.Host
 	store    sqlite.Store
@@ -103,45 +85,7 @@ type nodeEnvironment struct {
 
 func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
 	t.Helper()
-	directory, err := os.MkdirTemp("", "frame-duplex-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(directory) })
-	server, err := runner.Open(runner.Config{Directory: filepath.Join(directory, "runner")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := server.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	socket := filepath.Join(directory, "runner", "socket")
-	listener, err := server.Listen(socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	control, stop := context.WithCancel(context.Background())
-	served := make(chan error, 1)
-	go func() { served <- server.Serve(control, listener) }()
-	t.Cleanup(func() {
-		stop()
-		_ = listener.Close()
-		if err := <-served; !errors.Is(err, context.Canceled) {
-			t.Errorf("runner stopped serving before its fixture: %v", err)
-		}
-	})
-	gate := framehost.NewAdmission()
-	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(directory, "db"), Admission: gate})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	client, store := openProcessBackend(t, ctx)
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Fatal(err)
@@ -154,15 +98,11 @@ func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry, err := filepath.Abs("duplex/worker.mjs")
+	entry, err := filepath.Abs("testdata/duplex.mjs")
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := runner.NewClient(socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	driver, err := process.New(process.Config{Runner: client, Store: store, MaxFrameBytes: 1 << 20, CloseTimeout: 5 * time.Second, Source: program{process.Program{Command: node, ExecutableDigest: framevalue.Hash(data), Args: []string{entry}, Directory: filepath.Dir(entry)}}})
+	driver, err := process.New(process.Config{Runner: client, Store: store, MaxFrameBytes: 1 << 20, CloseTimeout: 5 * time.Second, Source: &source{program: process.Program{Command: node, ExecutableDigest: framevalue.Hash(data), Args: []string{entry}, Directory: filepath.Dir(entry)}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,17 +131,17 @@ func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
 		t.Fatal(err)
 	}
 	original := &upstream{started: make(chan struct{}), stopped: make(chan struct{})}
-	source := install(ctx, t, h, "source", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "provider", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "upstream", Contract: ref}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+	source := installTestUnit(t, ctx, h, "source", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "provider", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "upstream", Contract: ref}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 		return []framehost.ExportValue{framehost.Export("upstream", contract).Value(frame.Service(original))}, nil
 	}})
 	provider := framehost.ExportRef{InstallationID: source.InstallationID, UnitID: source.UnitID, Release: source.Release, Export: "upstream", Contract: ref}
-	worker := install(ctx, t, h, "node", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "worker", Profile: framehost.LocalProcess, Imports: []framehost.ImportDeclaration{{Slot: "upstream", Contract: ref, Fixed: []framehost.ExportRef{provider}}}, Exports: []framehost.ExportDeclaration{{Name: "relay", Contract: ref}}}})
+	worker := installTestUnit(t, ctx, h, "node", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "worker", Profile: framehost.LocalProcess, Imports: []framehost.ImportDeclaration{{Slot: "upstream", Contract: ref, Fixed: []framehost.ExportRef{provider}}}, Exports: []framehost.ExportDeclaration{{Name: "relay", Contract: ref}}}})
 	export := framehost.ExportRef{InstallationID: worker.InstallationID, UnitID: worker.UnitID, Release: worker.Release, Export: "relay", Contract: ref}
 	plan, err := h.Plan(ctx, export)
 	if err != nil {
 		t.Fatal(err)
 	}
-	grant, err := gate.OpenScope(ctx, "document")
+	grant, err := h.Admission().OpenScope(ctx, "document")
 	if err != nil {
 		t.Fatal(err)
 	}

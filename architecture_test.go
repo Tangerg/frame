@@ -231,7 +231,7 @@ func importViolation(module, dir, target string, test bool) string {
 			return "the MCP SDK belongs to its adapter"
 		}
 	case target == module+"/process/mcp":
-		if !withinPackage(dir, "process/mcp") && !withinPackage(dir, "examples") && !withinPackage(dir, "conformance") {
+		if !withinPackage(dir, "process/mcp") && !withinPackage(dir, "examples") {
 			return "MCP is an optional adapter"
 		}
 	}

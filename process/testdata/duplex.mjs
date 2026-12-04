@@ -1,5 +1,5 @@
 import { Capability, serve } from "@frame/sdk/node";
-import declaration from "./service.json" with { type: "json" };
+import declaration from "./duplex.json" with { type: "json" };
 
 const service = new Capability(declaration);
 await serve({

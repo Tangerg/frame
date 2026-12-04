@@ -68,7 +68,7 @@ flowchart TD
 | `process/mcp`, `process/remote`, `wasm` | MCP translates SDK tools, prompts and resources. Remote authenticates exact targets before handing their channel to process. Wasm validates and runs a bounded guest with its own exit contract. |
 | `browser`, `contractgen` | Browser owns its bridge operations and Go response projections. Contract publication owns descriptor projections over kernel/value definitions. Both use one TypeScript literal emitter. |
 | `sdk/typescript/src`, `sdk/python` | Native SDK primitives support Node and browser transport-specific entries. React adapts browser Use. The Python entry composes contract, Lifetime, stream and peer implementations. Both process SDKs consume the Go-derived portable and process profiles. |
-| `cmd`, `examples`, `internal`, `scripts`, `conformance` | Commands compose owners. Examples supply product rules and demonstrate public contracts. Internal packages supply bounded I/O, local file handling, shutdown and retirement observation to their callers. Scripts generate and qualify consumption artifacts. Tagged conformance joins implementations through real processes. |
+| `cmd`, `examples`, `internal`, `scripts` | Commands compose owners. Examples supply product rules and demonstrate public contracts. Internal packages supply bounded I/O, local file handling, shutdown and retirement observation to their callers. Scripts generate and qualify consumption artifacts. Tagged tests in `process` join the installed SDKs through real processes. |
 
 ## Technology choices
 

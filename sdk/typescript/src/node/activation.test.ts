@@ -1,7 +1,6 @@
-import { PassThrough } from "node:stream";
 import { expect, it, onTestFinished } from "vitest";
-import { Capability, serve } from "./index.js";
-import { Peer } from "./peer.js";
+import { Capability } from "./index.js";
+import { prepareUnit } from "./session.test.fixture.js";
 import { PROTOCOL, type Handlers } from "./contract.js";
 import type { Lifetime } from "../lifetime.js";
 import profile from "./wire-profile.generated.json" with { type: "json" };
@@ -26,34 +25,15 @@ async function preparedUnit(
   activate: (lifetime: Lifetime) => Promise<void>,
   read: Handlers<typeof readings>["read"],
 ) {
-  const input = new PassThrough();
-  const output = new PassThrough();
-  const serving = serve(
-    {
-      id: "activation-provider",
-      imports: {},
-      exports: { readings },
-      setup({ lifetime, onActivate }) {
-        onActivate(() => activate(lifetime));
-        return { readings: { read } };
-      },
+  return prepareUnit({
+    id: "activation-provider",
+    imports: {},
+    exports: { readings },
+    setup({ lifetime, onActivate }) {
+      onActivate(() => activate(lifetime));
+      return { readings: { read } };
     },
-    { input, output },
-  );
-  const host = new Peer(output, input);
-  const running = host.run(async () => true);
-  onTestFinished(async () => {
-    host.stop(new Error("activation test completed"));
-    await Promise.allSettled([serving, running]);
   });
-  const signal = new AbortController().signal;
-  await host.request(
-    wire.methods.hello,
-    { protocol: profile.protocol, maxFrameBytes: wire.maxFrameBytes },
-    signal,
-  );
-  await host.request(wire.methods.prepare, { imports: {} }, signal);
-  return { host, serving, input };
 }
 
 it("admits exported calls only after the original activation completes", async () => {

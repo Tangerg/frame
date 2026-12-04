@@ -1,7 +1,7 @@
-import { PassThrough } from "node:stream";
-import { expect, it, onTestFinished } from "vitest";
-import { Capability, serve, type Client } from "./index.js";
-import { Peer } from "./peer.js";
+import type { PassThrough } from "node:stream";
+import { expect, it } from "vitest";
+import { Capability, type Client } from "./index.js";
+import { connectUnit, serviceBinding } from "./session.test.fixture.js";
 import { PROTOCOL } from "./contract.js";
 import profile from "./wire-profile.generated.json" with { type: "json" };
 
@@ -39,35 +39,21 @@ function changingValue() {
   };
 }
 
-it("returns the output value admitted by the method boundary", async () => {
-  const input = new PassThrough(),
-    output = new PassThrough();
+function recordFrames(output: PassThrough) {
   const frames: string[] = [];
   output.on("data", (frame: Buffer) => frames.push(frame.toString()));
+  return frames;
+}
+
+it("returns the output value admitted by the method boundary", async () => {
   const result = changingValue();
-  const serving = serve(
-    {
-      id: "capture-provider",
-      imports: {},
-      exports: { value: contract },
-      setup: () => ({ value: { read: () => result.value } }),
-    },
-    { input, output },
-  );
-  const host = new Peer(output, input);
-  const running = host.run(async () => true);
-  onTestFinished(async () => {
-    host.stop(new Error("session completed"));
-    await Promise.allSettled([serving, running]);
+  const { host, signal, output } = await connectUnit({
+    id: "capture-provider",
+    imports: {},
+    exports: { value: contract },
+    setup: () => ({ value: { read: () => result.value } }),
   });
-  const signal = new AbortController().signal;
-  await host.request(
-    wire.methods.hello,
-    { protocol: profile.protocol, maxFrameBytes: wire.maxFrameBytes },
-    signal,
-  );
-  await host.request(wire.methods.prepare, { imports: {} }, signal);
-  await host.request(wire.methods.activate, {}, signal);
+  const frames = recordFrames(output);
   const actual = await host.request(
     wire.methods.call,
     { handle: "value", member: "read", input: { value: 1 } },
@@ -81,12 +67,9 @@ it("returns the output value admitted by the method boundary", async () => {
 });
 
 it("sends the input value admitted by the method boundary", async () => {
-  const input = new PassThrough(),
-    output = new PassThrough();
-  const frames: string[] = [];
-  output.on("data", (frame: Buffer) => frames.push(frame.toString()));
   let client!: Client<typeof contract>;
-  const serving = serve(
+  let actual: unknown;
+  const { output } = await connectUnit(
     {
       id: "capture-consumer",
       imports: { value: contract },
@@ -96,51 +79,13 @@ it("sends the input value admitted by the method boundary", async () => {
         return {};
       },
     },
-    { input, output },
-  );
-  let actual: unknown;
-  const host = new Peer(output, input);
-  const running = host.run(async (_method, params) => {
-    actual = (params as { input: unknown }).input;
-    return { value: 1 };
-  });
-  onTestFinished(async () => {
-    host.stop(new Error("session completed"));
-    await Promise.allSettled([serving, running]);
-  });
-  const signal = new AbortController().signal;
-  await host.request(
-    wire.methods.hello,
-    { protocol: profile.protocol, maxFrameBytes: wire.maxFrameBytes },
-    signal,
-  );
-  await host.request(
-    wire.methods.prepare,
-    {
-      imports: {
-        value: [
-          {
-            handle: "host-value",
-            source: {
-              installationId: "host",
-              release: "a".repeat(64),
-              unitId: "host",
-              export: "value",
-              contract: {
-                name: contract.descriptor.reference,
-                version: "1",
-                digest: contract.identity,
-                mode: "portable",
-                kind: "service",
-              },
-            },
-          },
-        ],
-      },
+    serviceBinding("value", contract),
+    async (_peer, _method, params) => {
+      actual = (params as { input: unknown }).input;
+      return { value: 1 };
     },
-    signal,
   );
-  await host.request(wire.methods.activate, {}, signal);
+  const frames = recordFrames(output);
   const argument = changingValue();
   await client.read(argument.value);
   expect({ actual, reads: argument.reads(), frame: frames.at(-1) }).toEqual({
@@ -166,12 +111,9 @@ it("emits the chunk value admitted by the method boundary", async () => {
       },
     ],
   });
-  const input = new PassThrough(),
-    output = new PassThrough();
-  const frames: string[] = [];
-  output.on("data", (frame: Buffer) => frames.push(frame.toString()));
   const chunk = changingValue();
-  const serving = serve(
+  let actual: unknown;
+  const { host, signal, output } = await connectUnit(
     {
       id: "capture-stream",
       imports: {},
@@ -185,26 +127,13 @@ it("emits the chunk value admitted by the method boundary", async () => {
         }),
       }),
     },
-    { input, output },
+    {},
+    async (_peer, _method, params) => {
+      actual = (params as { value: unknown }).value;
+      return true;
+    },
   );
-  let actual: unknown;
-  const host = new Peer(output, input);
-  const running = host.run(async (_method, params) => {
-    actual = (params as { value: unknown }).value;
-    return true;
-  });
-  onTestFinished(async () => {
-    host.stop(new Error("session completed"));
-    await Promise.allSettled([serving, running]);
-  });
-  const signal = new AbortController().signal;
-  await host.request(
-    wire.methods.hello,
-    { protocol: profile.protocol, maxFrameBytes: wire.maxFrameBytes },
-    signal,
-  );
-  await host.request(wire.methods.prepare, { imports: {} }, signal);
-  await host.request(wire.methods.activate, {}, signal);
+  const frames = recordFrames(output);
   await host.request(
     wire.methods.call,
     {

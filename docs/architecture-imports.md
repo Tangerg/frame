@@ -17,7 +17,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | Source graph | Nodes | Direct internal edges |
 | --- | ---: | ---: |
 | Go | 36 | 130 |
-| JavaScript and TypeScript | 122 | 340 |
+| JavaScript and TypeScript | 123 | 345 |
 | Python | 23 | 42 |
 
 ## Go packages
@@ -156,18 +156,18 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [sdk/typescript/src/lifetime.test.ts](../sdk/typescript/src/lifetime.test.ts) | `./lifetime.ts` |
 | [sdk/typescript/src/lifetime.ts](../sdk/typescript/src/lifetime.ts) | `./callback-observation.ts`, `./errors.ts`, `./protocol.generated.ts` |
 | [sdk/typescript/src/lifetime_failure.test.ts](../sdk/typescript/src/lifetime_failure.test.ts) | `./callback-observation.test.fixture.ts`, `./errors.ts`, `./lifetime.ts` |
-| [sdk/typescript/src/node/activation.test.ts](../sdk/typescript/src/node/activation.test.ts) | `../lifetime.ts`, `./contract.ts`, `./index.ts`, `./peer.ts` |
+| [sdk/typescript/src/node/activation.test.ts](../sdk/typescript/src/node/activation.test.ts) | `../lifetime.ts`, `./contract.ts`, `./index.ts`, `./session.test.fixture.ts` |
 | [sdk/typescript/src/node/contract.test.ts](../sdk/typescript/src/node/contract.test.ts) | `../json.ts`, `./contract.ts` |
 | [sdk/typescript/src/node/contract.ts](../sdk/typescript/src/node/contract.ts) | `../identity.ts`, `../index.ts`, `../json.ts`, `./limits.ts`, `./schema.ts` |
 | [sdk/typescript/src/node/format.ts](../sdk/typescript/src/node/format.ts) | — |
-| [sdk/typescript/src/node/index.test.ts](../sdk/typescript/src/node/index.test.ts) | `./contract.ts`, `./index.ts`, `./limits.ts`, `./peer.ts`, `./unit.ts` |
+| [sdk/typescript/src/node/index.test.ts](../sdk/typescript/src/node/index.test.ts) | `./contract.ts`, `./index.ts`, `./limits.ts`, `./peer.ts`, `./session.test.fixture.ts`, `./unit.ts` |
 | [sdk/typescript/src/node/index.ts](../sdk/typescript/src/node/index.ts) | `./contract.ts`, `./peer.ts`, `./serve.ts`, `./unit.ts` |
 | [sdk/typescript/src/node/instance.ts](../sdk/typescript/src/node/instance.ts) | `../identity.ts`, `../lifetime.ts`, `./contract.ts`, `./peer.ts`, `./stream.ts`, `./unit.ts`, `../protocol.generated.ts` |
 | [sdk/typescript/src/node/limits.test.ts](../sdk/typescript/src/node/limits.test.ts) | `../json.ts`, `./contract.ts`, `./limits.ts`, `./method.test.fixture.ts` |
 | [sdk/typescript/src/node/limits.ts](../sdk/typescript/src/node/limits.ts) | `../json-scalar.ts`, `../json.ts` |
 | [sdk/typescript/src/node/method.test.fixture.ts](../sdk/typescript/src/node/method.test.fixture.ts) | `./contract.ts` |
 | [sdk/typescript/src/node/pattern.ts](../sdk/typescript/src/node/pattern.ts) | `./limits.ts` |
-| [sdk/typescript/src/node/payload_capture.test.ts](../sdk/typescript/src/node/payload_capture.test.ts) | `./contract.ts`, `./index.ts`, `./peer.ts` |
+| [sdk/typescript/src/node/payload_capture.test.ts](../sdk/typescript/src/node/payload_capture.test.ts) | `./contract.ts`, `./index.ts`, `./session.test.fixture.ts` |
 | [sdk/typescript/src/node/peer.test.ts](../sdk/typescript/src/node/peer.test.ts) | `./peer.ts` |
 | [sdk/typescript/src/node/peer.ts](../sdk/typescript/src/node/peer.ts) | `../json.ts`, `./contract.ts` |
 | [sdk/typescript/src/node/profile.test.ts](../sdk/typescript/src/node/profile.test.ts) | `../json.ts`, `./contract.ts`, `./method.test.fixture.ts`, `./schema.ts` |
@@ -175,6 +175,7 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [sdk/typescript/src/node/schema_capture.test.ts](../sdk/typescript/src/node/schema_capture.test.ts) | `../json.ts`, `./contract.ts`, `./method.test.fixture.ts`, `./schema.ts` |
 | [sdk/typescript/src/node/schema_reference.test.ts](../sdk/typescript/src/node/schema_reference.test.ts) | `./contract.ts`, `./method.test.fixture.ts`, `./schema.ts` |
 | [sdk/typescript/src/node/serve.ts](../sdk/typescript/src/node/serve.ts) | `../lifetime.ts`, `./instance.ts`, `./peer.ts`, `./unit.ts` |
+| [sdk/typescript/src/node/session.test.fixture.ts](../sdk/typescript/src/node/session.test.fixture.ts) | `./contract.ts`, `./index.ts`, `./peer.ts`, `./unit.ts` |
 | [sdk/typescript/src/node/sparse_json.test.ts](../sdk/typescript/src/node/sparse_json.test.ts) | `./limits.ts`, `./method.test.fixture.ts`, `./schema.ts` |
 | [sdk/typescript/src/node/stream.ts](../sdk/typescript/src/node/stream.ts) | `../index.ts`, `./peer.ts` |
 | [sdk/typescript/src/node/unit.ts](../sdk/typescript/src/node/unit.ts) | `../identity.ts`, `../index.ts`, `./contract.ts` |

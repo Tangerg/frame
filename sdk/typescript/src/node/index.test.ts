@@ -1,6 +1,6 @@
 import { PassThrough, Writable } from "node:stream";
 import { createInterface } from "node:readline";
-import { describe, it, expect, onTestFinished } from "vitest";
+import { describe, it, expect } from "vitest";
 import {
   Capability,
   serve,
@@ -9,11 +9,17 @@ import {
   type RequestOptions,
   type ProcessUnit,
 } from "./index.js";
-import { PROTOCOL, exactFields, type ServiceContract } from "./contract.js";
+import { PROTOCOL, exactFields } from "./contract.js";
 import { captureUnit } from "./unit.js";
 import { Peer } from "./peer.js";
 import { PORTABLE_LIMITS } from "./limits.js";
 import profile from "./wire-profile.generated.json" with { type: "json" };
+
+import {
+  connectUnit,
+  serviceBinding,
+  type HostDispatch,
+} from "./session.test.fixture.js";
 
 const { wire } = profile;
 
@@ -31,6 +37,24 @@ const numbers = new Capability({
     },
   ],
 });
+
+async function connectNumbers(id: string, dispatch: HostDispatch) {
+  let client!: Client<typeof numbers>;
+  await connectUnit(
+    {
+      id,
+      imports: { numbers },
+      exports: {},
+      setup({ imports }) {
+        client = imports.numbers;
+        return {};
+      },
+    },
+    serviceBinding("numbers", numbers),
+    dispatch,
+  );
+  return client;
+}
 
 describe("local process author", () => {
   it("keeps a captured setup method on its original class instance", async () => {
@@ -263,48 +287,6 @@ describe("process outcome evidence", () => {
   });
 });
 
-async function connectUnit<
-  I extends Record<string, ServiceContract>,
-  E extends Record<string, ServiceContract>,
->(
-  unit: ProcessUnit<I, E>,
-  imports: unknown = {},
-  dispatch: (
-    peer: Peer,
-    method: string,
-    params: unknown,
-    signal: AbortSignal,
-  ) => Promise<unknown> = async () => true,
-) {
-  const input = new PassThrough();
-  const output = new PassThrough();
-  const serving = serve(unit, { input, output });
-  const host = new Peer(output, input);
-  const running = host.run((method, params, signal) =>
-    dispatch(host, method, params, signal),
-  );
-  const settled = Promise.allSettled([serving, running]);
-  onTestFinished(async () => {
-    input.end();
-    await settled;
-  });
-  await host.request(
-    wire.methods.hello,
-    {
-      protocol: profile.protocol,
-      maxFrameBytes: wire.maxFrameBytes,
-    },
-    new AbortController().signal,
-  );
-  await host.request(
-    wire.methods.prepare,
-    { imports },
-    new AbortController().signal,
-  );
-  await host.request(wire.methods.activate, {}, new AbortController().signal);
-  return { host, settled };
-}
-
 it("prepares callable handlers from one private capture of the exported service tables", async () => {
   let serviceReads = 0;
   let handlerReads = 0;
@@ -350,29 +332,6 @@ it("prepares callable handlers from one private capture of the exported service 
     calls: 1,
   });
 });
-
-function serviceBinding(slot: string, contract: ServiceContract) {
-  return {
-    [slot]: [
-      {
-        handle: `host-${slot}`,
-        source: {
-          installationId: "host",
-          release: "a".repeat(64),
-          unitId: "host-unit",
-          export: slot,
-          contract: {
-            name: contract.descriptor.reference,
-            version: "1",
-            digest: contract.identity,
-            mode: "portable",
-            kind: "service",
-          },
-        },
-      },
-    ],
-  };
-}
 
 it("dispatches composed methods with their admitted handler table as receiver", async () => {
   const composing = new Capability({
@@ -656,7 +615,6 @@ describe("query and command invocation identity", () => {
 
 describe("stream delivery ownership", () => {
   it("captures request fields once and keeps the original class consumer after dispatch", async () => {
-    let client!: Client<typeof numbers>;
     const dispatched = Promise.withResolvers<void>();
     const deliver = Promise.withResolvers<void>();
     const controller = new AbortController();
@@ -683,17 +641,8 @@ describe("stream delivery ownership", () => {
         return this.#chunks;
       }
     }
-    await connectUnit(
-      {
-        id: "captured-consumer",
-        imports: { numbers },
-        exports: {},
-        setup({ imports }) {
-          client = imports.numbers;
-          return {};
-        },
-      },
-      serviceBinding("numbers", numbers),
+    const client = await connectNumbers(
+      "captured-consumer",
       async (peer, _method, params, signal) => {
         exactFields(params, ["handle", "member", "input", "stream"]);
         dispatched.resolve();
@@ -725,19 +674,9 @@ describe("stream delivery ownership", () => {
   });
 
   it("retains consumer rejection when the remote producer ignores the failed acknowledgement", async () => {
-    let client!: Client<typeof numbers>;
     const failure = new Error("original consumer rejected the chunk");
-    await connectUnit(
-      {
-        id: "consumer",
-        imports: { numbers },
-        exports: {},
-        setup({ imports }) {
-          client = imports.numbers;
-          return {};
-        },
-      },
-      serviceBinding("numbers", numbers),
+    const client = await connectNumbers(
+      "consumer",
       async (peer, method, params, signal) => {
         expect(method).toBe(wire.methods.call);
         exactFields(params, ["handle", "member", "input", "stream"]);
@@ -767,19 +706,9 @@ describe("stream delivery ownership", () => {
   });
 
   it("retains the first consumer failure as the cause of an unknown outcome", async () => {
-    let client!: Client<typeof numbers>;
     const failure = new Error("consumer failed");
-    await connectUnit(
-      {
-        id: "failed-diagnostic",
-        imports: { numbers },
-        exports: {},
-        setup({ imports }) {
-          client = imports.numbers;
-          return {};
-        },
-      },
-      serviceBinding("numbers", numbers),
+    const client = await connectNumbers(
+      "failed-diagnostic",
       async (peer, _method, params, signal) => {
         exactFields(params, ["handle", "member", "input", "stream"]);
         await peer
@@ -866,19 +795,10 @@ describe("stream delivery ownership", () => {
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     const final = Promise.withResolvers<void>();
-    let client!: Client<typeof numbers>;
+
     let consumed = false;
-    await connectUnit(
-      {
-        id: "consumer",
-        imports: { numbers },
-        exports: {},
-        setup({ imports }) {
-          client = imports.numbers;
-          return {};
-        },
-      },
-      serviceBinding("numbers", numbers),
+    const client = await connectNumbers(
+      "consumer",
       async (peer, _method, params, signal) => {
         exactFields(params, ["handle", "member", "input", "stream"]);
         void peer

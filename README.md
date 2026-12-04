@@ -56,37 +56,43 @@ go test -race ./...
 
 The generated test installs the plugin in a Host and calls its typed service
 through the public Go SDK. The local replacement selects the source in this
-checkout. When the SDK version is available from your module proxy, choose
-it with `frame new --version` and use the generated module directly.
+checkout. The released `frame new` pins its own SDK version, so a project
+created with the installed CLI can use the generated module directly.
 The [native document example](examples/authoring/native/README.md) covers
 conversion, resource cleanup and failed setup.
 
-## Install v0.8.1
+## Install v0.9.0
 
-Install the Go module in an application:
+Add the Go SDK to an application.
 
 ```sh
-go get github.com/Tangerg/frame@v0.8.1
+go get github.com/Tangerg/frame/sdk/go@v0.9.0
 ```
 
-Install the command-line tools when needed:
+Install the command-line tools you use.
 
 ```sh
-go install github.com/Tangerg/frame/cmd/frame@v0.8.1
-go install github.com/Tangerg/frame/cmd/frame-runner@v0.8.1
+go install github.com/Tangerg/frame/cmd/frame@v0.9.0
+go install github.com/Tangerg/frame/cmd/frame-runner@v0.9.0
+go install github.com/Tangerg/frame/cmd/framedev@v0.9.0
 ```
 
 Download the SDK archives and `SHA256SUMS` from the release. Verify the archives
-against those checksums before installing them in your project. [v0.8.1 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.8.1)
+against those checksums before installing them in your project. [v0.9.0 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.9.0)
 
 ```sh
-npm install ./frame-sdk-0.8.1.tgz
-python3 -m pip install ./tangerg_frame-0.8.1-py3-none-any.whl
+npm install ./frame-sdk-0.9.0.tgz
+python3 -m pip install ./tangerg_frame-0.9.0-py3-none-any.whl
 ```
 
 The tarball includes native, Node, browser and React entries. The wheel requires
 Python 3.12 or later and supports unary and streaming calls in both directions
-over local stdio on POSIX. [TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.8.1/sdk/README.md) · [Python SDK guide](https://github.com/Tangerg/frame/blob/v0.8.1/python/frame/README.md)
+over local stdio on POSIX. [TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.9.0/sdk/typescript/README.md) · [Python SDK guide](https://github.com/Tangerg/frame/blob/v0.9.0/sdk/python/README.md)
+
+When upgrading from v0.8.1, move Go imports under `github.com/Tangerg/frame/sdk/go`.
+Drain active sessions, settle outstanding work with the original Host, then
+upgrade the Host, Runner and SDKs together. Regenerate clients, rebuild affected
+plugins and start with a fresh development database. [Upgrade guide](docs/architecture.md#upgrading-a-host-and-its-sdks)
 
 ## Repository
 

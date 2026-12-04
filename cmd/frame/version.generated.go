@@ -1,6 +1,6 @@
 // Code generated from sdk/typescript/package.json and go.mod; DO NOT EDIT.
 package main
 
-const artifactVersion = "v0.8.1"
+const artifactVersion = "v0.9.0"
 const artifactGoVersion = "1.27.4"
 const artifactModule = "github.com/Tangerg/frame"

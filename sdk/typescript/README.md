@@ -19,11 +19,11 @@ input declaration.
 
 ## Installation and entry points
 
-Download `frame-sdk-0.8.1.tgz`, verify its digest against `SHA256SUMS` and
-install the archive. [v0.8.1 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.8.1)
+Download `frame-sdk-0.9.0.tgz`, verify its digest against `SHA256SUMS` and
+install the archive. [v0.9.0 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.9.0)
 
 ```sh
-npm install ./frame-sdk-0.8.1.tgz
+npm install ./frame-sdk-0.9.0.tgz
 ```
 
 | Import | Use |
@@ -36,7 +36,7 @@ npm install ./frame-sdk-0.8.1.tgz
 | `@frame/sdk/lifetime` | Use lifetime and release primitives directly. |
 | `@frame/sdk/protocol` | Consume the generated control-plane messages and protocol constants. |
 
-The native and browser entries work with `npm install --omit=optional ./frame-sdk-0.8.1.tgz`.
+The native and browser entries work with `npm install --omit=optional ./frame-sdk-0.9.0.tgz`.
 The Node entry uses the SDK's optional validation dependencies, included in a
 standard installation. For React, install `react` and `react-dom` (version 19)
 in the rendering application. TypeScript React applications also need their

@@ -6,10 +6,10 @@ commands. The wheel requires Python 3.12 or later and supports unary and
 streaming calls in both directions over local stdio on POSIX.
 
 Download the wheel and `SHA256SUMS`, verify the wheel against its recorded
-checksum and install it into the plugin's Python environment. [v0.8.1 downloads](https://github.com/Tangerg/frame/releases/tag/v0.8.1)
+checksum and install it into the plugin's Python environment. [v0.9.0 downloads](https://github.com/Tangerg/frame/releases/tag/v0.9.0)
 
 ```sh
-python3 -m pip install ./tangerg_frame-0.8.1-py3-none-any.whl
+python3 -m pip install ./tangerg_frame-0.9.0-py3-none-any.whl
 ```
 
 Configure the Host with that environment's Python executable and the plugin

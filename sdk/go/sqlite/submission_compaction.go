@@ -30,31 +30,36 @@ func (o Owner) CompactSettledUnder(ctx context.Context) error {
 
 func (o Owner) compact(ctx context.Context, requestedThrough *uint64) error {
 	return o.store.transaction(ctx, func(tx Executor) error {
-		ledger, err := o.scanLedger(ctx, tx, nil)
-		if err != nil {
-			return err
-		}
-		if requestedThrough != nil && (*requestedThrough < ledger.compacted || *requestedThrough > ledger.issued) {
-			return ErrUnknownSubmission
-		}
-		var unheldThrough uint64
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MIN(sequence)-1,?) FROM frame_evidence_references WHERE owner_id=?`, ledger.issued, o.id).Scan(&unheldThrough); err != nil {
-			return err
-		}
-		through := min(ledger.synchronizedThrough, unheldThrough)
-		if requestedThrough != nil {
-			if *requestedThrough > through {
-				return ErrUnsettled
-			}
-			through = *requestedThrough
-		}
-		if through == ledger.compacted {
-			return nil
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM frame_submissions WHERE owner_id=? AND sequence<=?`, o.id, through); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE frame_owners SET compacted_through=? WHERE id=?`, through, o.id)
+		_, err := o.compactIn(ctx, tx, requestedThrough)
 		return err
 	})
+}
+
+func (o Owner) compactIn(ctx context.Context, tx Executor, requestedThrough *uint64) (uint64, error) {
+	ledger, err := o.scanLedger(ctx, tx, nil)
+	if err != nil {
+		return 0, err
+	}
+	if requestedThrough != nil && (*requestedThrough < ledger.compacted || *requestedThrough > ledger.issued) {
+		return 0, ErrUnknownSubmission
+	}
+	var unheldThrough uint64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MIN(sequence)-1,?) FROM frame_evidence_references WHERE owner_id=?`, ledger.issued, o.id).Scan(&unheldThrough); err != nil {
+		return 0, err
+	}
+	through := min(ledger.synchronizedThrough, unheldThrough)
+	if requestedThrough != nil {
+		if *requestedThrough > through {
+			return 0, ErrUnsettled
+		}
+		through = *requestedThrough
+	}
+	if through == ledger.compacted {
+		return 0, nil
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM frame_submissions WHERE owner_id=? AND sequence<=?`, o.id, through); err != nil {
+		return 0, err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE frame_owners SET compacted_through=? WHERE id=?`, through, o.id)
+	return through - ledger.compacted, err
 }

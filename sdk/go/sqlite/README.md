@@ -228,6 +228,12 @@ write transaction determines that prefix, deletes the evidence and advances the
 watermark together. Old queries return `ErrEvidenceExpired`. Expiration never
 authorizes recreating an old identity.
 
+An owner whose business records retain their original identity can set
+`OwnerSchema.ReclaimSettledOnCapacity`. A full ledger then reclaims its eligible
+prefix in the transaction that reserves the next submission. A refused or
+rolled-back reservation preserves the previous evidence. Other owners retain
+their receipts until they request compaction.
+
 Installation control receipts have no external recovery holder. The installation
 call owns its private intent from preparation onward and concludes it on every
 exit, including cancellation before mutation and panic. A

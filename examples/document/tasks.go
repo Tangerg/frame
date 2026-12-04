@@ -105,7 +105,7 @@ type taskCapture struct {
 func taskSchema() sqlite.OwnerSchema {
 	states := taskStateSQL(TaskState("").JSONSchemaEnum())
 	taskTable := `CREATE TABLE document_tasks (id TEXT PRIMARY KEY,admission_sequence INTEGER NOT NULL UNIQUE,definition BLOB NOT NULL,state TEXT NOT NULL CHECK(state IN (` + states + `)),run_epoch INTEGER NOT NULL DEFAULT 0,result BLOB,failure TEXT NOT NULL DEFAULT '')`
-	return sqlite.OwnerSchema{ID: taskOwnerID, Statements: []string{taskTable, `CREATE TABLE document_bootstrap (singleton INTEGER PRIMARY KEY CHECK(singleton=1))`}, References: func(ctx context.Context, tx sqlite.Reader, id framehost.InstallationID) ([]value.Digest, error) {
+	return sqlite.OwnerSchema{ID: taskOwnerID, ReclaimSettledOnCapacity: true, Statements: []string{taskTable, `CREATE TABLE document_bootstrap (singleton INTEGER PRIMARY KEY CHECK(singleton=1))`}, References: func(ctx context.Context, tx sqlite.Reader, id framehost.InstallationID) ([]value.Digest, error) {
 		tasks, err := retainedTasks(ctx, tx, id)
 		if err != nil {
 			return nil, err
@@ -215,13 +215,6 @@ func (a *App) PrepareTask(ctx context.Context, id string, source DocumentRef) (*
 
 func (a *App) reserveTask(ctx context.Context, capture taskCapture) (*PreparedTask, error) {
 	submission, err := a.owner.PrepareUnder(ctx, capture.request)
-	if errors.Is(err, frame.ErrCapacity) {
-		// Task rows keep their original identity after synchronized receipts expire.
-		if err := a.owner.CompactSettledUnder(ctx); err != nil {
-			return nil, err
-		}
-		submission, err = a.owner.PrepareUnder(ctx, capture.request)
-	}
 	if err != nil {
 		return nil, err
 	}

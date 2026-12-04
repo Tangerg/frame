@@ -98,6 +98,9 @@ func TestSubmissionCapacityRetainsUnsettledPrefixAndReclaimsOnlyConfirmedEvidenc
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := owner.Prepare(t.Context(), []byte("third")); !errors.Is(err, frame.ErrCapacity) {
+		t.Fatalf("the owner retained its receipts until explicit compaction: %v", err)
+	}
 	if err := owner.CompactSettled(t.Context()); err != nil {
 		t.Fatal(err)
 	}

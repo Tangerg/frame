@@ -56,6 +56,9 @@ type OwnerSchema struct {
 	ID         string
 	Statements []string
 	References func(context.Context, Reader, framehost.InstallationID) ([]framevalue.Digest, error)
+	// ReclaimSettledOnCapacity allows a new reservation to retire synchronized,
+	// unpinned receipts in the same transaction when this owner's ledger is full.
+	ReclaimSettledOnCapacity bool
 	// ProjectInstallation writes this owner's projection in the original
 	// installation transaction, without authority over Frame's state.
 	ProjectInstallation func(context.Context, Executor, framehost.InstallationChange) error
@@ -95,6 +98,7 @@ type storeAuthority struct {
 type Owner struct {
 	store               *storeAuthority
 	id                  string
+	reclaimOnCapacity   bool
 	references          func(context.Context, Reader, framehost.InstallationID) ([]framevalue.Digest, error)
 	schema              schemaWriteSet
 	projectInstallation func(context.Context, Executor, framehost.InstallationChange) error

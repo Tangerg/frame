@@ -328,6 +328,63 @@ func TestTaskFinishesWithNoReceiptCapacity(t *testing.T) {
 	}
 }
 
+func TestFailedQueueKeepsEarlierSubmissionEvidence(t *testing.T) {
+	initial, config, ctx := application(t)
+	if err := initial.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	config.MaxSubmissionsPerOwner = 1
+	app, err := document.Open(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close(ctx)
+	source, err := app.Reference(ctx, "hello.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, err := app.PrepareTask(ctx, "original", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.CommitTask(ctx, original); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", config.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.ExecContext(ctx, `CREATE TRIGGER refuse_reservation BEFORE INSERT ON frame_submissions BEGIN SELECT RAISE(ABORT,'reservation unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := app.Queue(ctx, "next", "hello.md"); err == nil || !strings.Contains(err.Error(), "reservation unavailable") {
+		t.Fatalf("expected the new reservation to fail: %v", err)
+	}
+	if receipt, err := app.ObserveSubmission(ctx, original); err != nil || receipt.State != framehost.Committed || string(receipt.Evidence) != "original" {
+		t.Fatalf("failed reservation consumed earlier task evidence: %+v, %v", receipt, err)
+	}
+	if _, err := db.ExecContext(ctx, `DROP TRIGGER refuse_reservation`); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := app.Store.Owner(original.Submission().Owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.RetainEvidence(ctx, original.Submission(), "reader"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := app.Queue(ctx, "next", "hello.md"); !errors.Is(err, frame.ErrCapacity) {
+		t.Fatalf("a new reservation displaced a pinned receipt: %v", err)
+	}
+	if err := owner.ReleaseEvidence(ctx, original.Submission(), "reader"); err != nil {
+		t.Fatal(err)
+	}
+	if _, next, err := app.Queue(ctx, "next", "hello.md"); err != nil || next.Sequence != original.Submission().Sequence+1 {
+		t.Fatalf("retry did not reserve the next sequence: %+v, %v", next, err)
+	}
+}
+
 func TestExplicitHeadingCanMatchDocumentName(t *testing.T) {
 	a, cfg, ctx := application(t)
 	if err := os.WriteFile(filepath.Join(cfg.DocumentsDirectory, "hello.md"), []byte("# hello.md"), 0600); err != nil {

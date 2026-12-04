@@ -62,7 +62,15 @@ func (o Owner) prepare(ctx context.Context, request []byte) (SubmissionID, error
 		if err != nil {
 			return err
 		}
-		if retained >= uint64(o.store.maxSubmissions) {
+		limit := uint64(o.store.maxSubmissions)
+		if retained >= limit && o.reclaimOnCapacity {
+			reclaimed, err := o.compactIn(ctx, tx, nil)
+			if err != nil {
+				return err
+			}
+			retained -= reclaimed
+		}
+		if retained >= limit {
 			return frame.ErrCapacity
 		}
 		if err := tx.QueryRowContext(ctx, `UPDATE frame_owners SET next_sequence=next_sequence+1 WHERE id=? RETURNING next_sequence`, o.id).Scan(&sequence); err != nil {

@@ -112,7 +112,10 @@ func (s *storeAuthority) registerOwners(owners []OwnerSchema) error {
 		if _, duplicate := s.owners[owner.ID]; duplicate {
 			return errors.New("sqlite: duplicate owner")
 		}
-		s.owners[owner.ID] = Owner{store: s, id: owner.ID, references: owner.References, projectInstallation: owner.ProjectInstallation}
+		s.owners[owner.ID] = Owner{
+			store: s, id: owner.ID, references: owner.References,
+			reclaimOnCapacity: owner.ReclaimSettledOnCapacity, projectInstallation: owner.ProjectInstallation,
+		}
 	}
 	return nil
 }

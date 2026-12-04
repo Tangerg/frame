@@ -6,11 +6,11 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/browser"
-	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/sdk/go"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sqlite"
-	"github.com/Tangerg/frame/value"
 )
 
 func TestFullRealmHistoryRefusesNewEffectsAndPreservesOriginalCleanup(t *testing.T) {

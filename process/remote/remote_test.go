@@ -17,12 +17,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/frame"
 	remoteauthor "github.com/Tangerg/frame/examples/authoring/remote"
-	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/process/remote"
+	"github.com/Tangerg/frame/sdk/go"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/process"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func waitContext(t testing.TB) context.Context {

@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/browser"
-	framehost "github.com/Tangerg/frame/host"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 func pendingBrowserPlan(e *bridgeEnvironment, id string) (browser.LocalPlan, <-chan error) {

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 func listenerDirectory(t *testing.T) string {

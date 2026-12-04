@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Tangerg/frame"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/frame/sdk/go/value"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 	"github.com/tetratelabs/wazero/sys"

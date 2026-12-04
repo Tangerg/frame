@@ -10,8 +10,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/contractgen"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 func main() {

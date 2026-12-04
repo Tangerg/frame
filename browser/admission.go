@@ -6,8 +6,8 @@ import (
 	"errors"
 	"strconv"
 
-	"github.com/Tangerg/frame"
-	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/sdk/go"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 // An unadmitted execution exits without having run, so its proof is a fixed

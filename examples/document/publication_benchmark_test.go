@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/sdk/go/process"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func BenchmarkPublicationArtifact(b *testing.B) {

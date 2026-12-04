@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Tangerg/frame"
-	"github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/frame/sdk/go/host"
 )
 
 func TestFailedAuthorRegistrationLeavesHostAvailableForCorrectedFile(t *testing.T) {

@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame/internal/tsliteral"
-	framevalue "github.com/Tangerg/frame/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 // Typed captures and response admission use the same Go declarations. A JSON

@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 // eventKind names one line of framedev's JSON event stream.

@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/Microsoft/go-winio"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go/value"
 	"golang.org/x/sys/windows"
 )
 

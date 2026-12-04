@@ -7,9 +7,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/distribution"
-	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/sdk/go"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 )

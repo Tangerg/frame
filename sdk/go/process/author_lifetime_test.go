@@ -7,7 +7,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 func TestServeRetirementJoinsPreparationBeforeResourceCleanup(t *testing.T) {

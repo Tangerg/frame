@@ -20,7 +20,7 @@ import {
 describe("feature JSON values", () => {
   it("round-trips the same feature numeric corpus as the Go transport", () => {
     const source = readFileSync(
-      new URL("../../../value/testdata/values.json", import.meta.url),
+      new URL("../../../sdk/go/value/testdata/values.json", import.meta.url),
       "utf8",
     ).trim();
     expect(stringifyJSON(parseJSON(source))).toBe(source);

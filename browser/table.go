@@ -5,7 +5,7 @@ import (
 	"iter"
 	"maps"
 
-	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 // boundedTable is a keyed set whose limit also counts entries still being

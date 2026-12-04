@@ -15,7 +15,7 @@ import (
 
 	"github.com/Tangerg/frame/browser"
 	browserauthor "github.com/Tangerg/frame/browser/author"
-	"github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/sdk/go/host"
 )
 
 type Dimensions struct {

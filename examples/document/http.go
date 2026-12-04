@@ -15,10 +15,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Tangerg/frame"
-	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/sdk/go"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sqlite"
-	"github.com/Tangerg/frame/value"
 )
 
 type HTTPConfig struct {

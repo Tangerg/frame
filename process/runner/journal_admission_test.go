@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestOpenRejectsIncompleteJournalWithoutRewriting(t *testing.T) {

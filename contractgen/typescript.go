@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame/internal/tsliteral"
-	framevalue "github.com/Tangerg/frame/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 const (

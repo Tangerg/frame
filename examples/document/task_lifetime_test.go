@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/examples/document"
-	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 type shutdownWait struct {

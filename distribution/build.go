@@ -13,8 +13,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/internal/localfile"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 // ReadSourceManifest reads a build recipe. Capture measures the listed files,

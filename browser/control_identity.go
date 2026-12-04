@@ -1,8 +1,8 @@
 package browser
 
 import (
-	"github.com/Tangerg/frame"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 // The generator hashes the published schemas. Its Go and TypeScript outputs

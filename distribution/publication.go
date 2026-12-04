@@ -7,7 +7,7 @@ import (
 	"os"
 
 	"github.com/Tangerg/frame/internal/localfile"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func (s *storeAuthority) publishHeld(ctx context.Context, staged *staging, source Source, inspect Inspect) (Lease, error) {

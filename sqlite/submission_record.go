@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"errors"
 
-	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/value"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 type submissionScanner interface{ Scan(...any) error }

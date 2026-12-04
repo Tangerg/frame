@@ -11,7 +11,7 @@ import (
 	"io"
 	"sync"
 
-	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/sdk/go"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
 

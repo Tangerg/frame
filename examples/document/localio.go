@@ -8,7 +8,7 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 // Workbench state is readable only by the local user that owns it, which is

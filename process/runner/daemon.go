@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 // DaemonConfig identifies a separately packaged runner executable and its

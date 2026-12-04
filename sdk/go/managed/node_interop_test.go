@@ -14,12 +14,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/frame"
-	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/sdk/go"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/managed"
 
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sqlite"
-	framevalue "github.com/Tangerg/frame/value"
 )
 
 //go:embed testdata/duplex.json

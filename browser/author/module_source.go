@@ -5,8 +5,8 @@ import (
 	"net/http"
 
 	"github.com/Tangerg/frame/browser"
-	"github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 const (

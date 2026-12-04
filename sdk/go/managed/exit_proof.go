@@ -3,8 +3,8 @@ package managed
 import (
 	json "encoding/json/v2"
 
-	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/process/runner"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 // Proof kinds name the evidence encoding the driver later decodes. A runner

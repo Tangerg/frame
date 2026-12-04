@@ -20,8 +20,8 @@ func TestGeneratedConsumersShareAdmittedStringEnums(t *testing.T) {
 	goConsumer := `package consumer
 import (
     "testing"
-    "github.com/Tangerg/frame"
-    "github.com/Tangerg/frame/value"
+    "github.com/Tangerg/frame/sdk/go"
+    "github.com/Tangerg/frame/sdk/go/value"
 )
 var _ interface{ JSONSchemaEnum() []string } = ReviewOutputState("")
 var _ interface{ JSONSchemaEnum() []string } = OtherOutput("")

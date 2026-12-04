@@ -6,7 +6,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	framehost "github.com/Tangerg/frame/host"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sqlite"
 )
 

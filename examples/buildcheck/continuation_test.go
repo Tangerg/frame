@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	framehost "github.com/Tangerg/frame/host"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 func TestAroundPanicCancelsAndJoinsOriginalContinuation(t *testing.T) {

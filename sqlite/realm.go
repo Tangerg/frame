@@ -5,9 +5,9 @@ import (
 	"database/sql"
 	"errors"
 
-	"github.com/Tangerg/frame"
-	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 // RealmCredential stores only an authentication verifier. It is not release,

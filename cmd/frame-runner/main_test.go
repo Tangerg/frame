@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/process/runner"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 type shutdownDiagnostic struct{ observed chan string }

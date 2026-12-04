@@ -21,7 +21,7 @@ A service defines behavior. A point describes a collection of contributions to w
 
 ## Contract and value owners
 
-The directory tree follows the facts each package owns. The root `frame` package
+The directory tree follows the facts each package owns. The `sdk/go` package
 owns callable identity, method kind and invocation semantics, typed service calls
 and resource lifetimes. `host` owns installation, declarations, catalog selection,
 exact binding and admission. `value` owns the pure JSON/schema language,
@@ -48,7 +48,7 @@ or recovery barrier, and the zero handle is the single unissued state that
 owners; replacing an application variable cannot redirect them.
 
 Host export membership, original setup slots and dynamic publication receipts
-converge in `host/catalog.go`. Each instance delegates its exports to one owned
+converge in `sdk/go/host/catalog.go`. Each instance delegates its exports to one owned
 set. Visibility comes only from the Catalog's member index. Durable
 reconstructibility comes from the original declared setup slot, including after
 a dynamic value takes its name. Publication requests and member records share
@@ -61,8 +61,8 @@ replaced on every fence, including repeated fences of an already closed
 generation. Installation recovery may advance only the exact state it admitted.
 Recovery reports likewise retain immutable identity; a later report invalidates
 an older restoration even when its cause is unchanged. Diagnostic counts cannot
-authorize recovery. The Admission owns these rules in `host/scope.go` and
-`host/admission.go`.
+authorize recovery. The Admission owns these rules in `sdk/go/host/scope.go` and
+`sdk/go/host/admission.go`.
 
 Installation creation, update, enable, replacement and removal share one
 transition lifecycle. Their existence and destructive-change policies are checked
@@ -79,7 +79,7 @@ plan. Acquisition cannot replace them by looking up a successor, even if its
 setup graph has the same durable identity. A new acquisition may prepare a new
 instance plan from an accepted business binding; an in-flight handoff retains
 its original instances.
-`host/plan.go` owns both admission forms. A captured plan's one instance-root set
+`sdk/go/host/plan.go` owns both admission forms. A captured plan's one instance-root set
 is shared by validation and borrowing, including exportless units and several
 publications of one instance. The original holds own the reachable execution
 graph. Catalog checks decide visibility; acquisition does not rebuild roots or
@@ -129,7 +129,7 @@ Preparation owns its pending candidate evidence. Its completion transition
 drops that evidence together with the result, whether publication succeeds,
 preparation fails or graph planning abandons the instance. Ready instances keep
 their exact provider holds instead of continuing to validate discovery candidates.
-`host/preparation.go` also owns the original preparation Work. Graph admission
+`sdk/go/host/preparation.go` also owns the original preparation Work. Graph admission
 reserves it before issuing start claims. The same completion ends the interval,
 so dispatch needs no later capacity admission and refused planning cannot strand
 an entered interval.
@@ -187,7 +187,7 @@ these transitions; a separate registration object and uncertainty flag are absen
 
 Use retirement commits hold release and Host-index removal together before
 forwarding diagnostics, which may reenter admission. Instance registration and
-retirement live together in `host/instance.go`; its retirement wait policy also
+retirement live together in `sdk/go/host/instance.go`; its retirement wait policy also
 serves Uses and start claims. An observer's cancellation cannot replace an
 already confirmed original completion.
 
@@ -205,7 +205,7 @@ claims and observations derive withdrawal from this same membership, while
 accepted Uses retain their original runtime holds until settlement.
 
 The Use close continuation and its failed-settlement coordination live together
-in `host/use_retirement.go`. Retry notifications belong to the particular failed
+in `sdk/go/host/use_retirement.go`. Retry notifications belong to the particular failed
 attempt that produced them. Settlement waits inspect the owner's current
 conclusion after wakeup or cancellation; a cancelled observer cannot hide a
 confirmed completion or a newly recorded failure.
@@ -394,7 +394,7 @@ regular-expression atom meanings and variable-width syntax directly to the
 Node and Python SDKs. Each runtime uses its own predicate compiler. In particular, whitespace uses Go's
 ASCII character set, a dot excludes LF, and the end anchor requires the end of
 the entire string. Fixed repetitions remain bounded by the profile. Both
-runtimes execute `value/testdata/schema-profile.json`, including Unicode,
+runtimes execute `sdk/go/value/testdata/schema-profile.json`, including Unicode,
 pattern properties, references, and positive and negative format cases.
 
 Contract generation consumes one typed projection graph for both languages.
@@ -651,7 +651,7 @@ See the [MCP guide](../process/mcp/README.md) for protocol-specific requirements
 
 | Previous import | Current owner |
 | --- | --- |
-| Root Host, Setup, Unit, declaration, selection, binding and admission APIs | `github.com/Tangerg/frame/host`; construct with `host.New(ctx, host.Config{})` and `host.Limits` |
+| Root Host, Setup, Unit, declaration, selection, binding and admission APIs | `github.com/Tangerg/frame/sdk/go/host`; construct with `host.New(ctx, host.Config{})` and `host.Limits` |
 | Pointer Lifetime, Host and Admission values | `frame.Lifetime`, `host.Host` and `host.Admission` value handles; check `Valid()` for an issued owner |
 | Host-specific stale, unavailable, in-use, ambiguity, cycle, recovery, fenced and resync errors | `host.ErrStaleBinding`, `ErrUnavailable`, `ErrInUse`, `ErrAmbiguous`, `ErrDependencyCycle`, `ErrRecoveryRequired`, `ErrFenced`, `ErrResyncRequired` |
 | `frame/integrity`, `frame/jsonvalue` | `frame/value`: `Digest`, `Hash`, `ParseJSON`, `EncodeJSON` and `JSON.Bytes()` |

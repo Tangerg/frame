@@ -9,7 +9,7 @@ import (
 	"maps"
 	"slices"
 
-	framehost "github.com/Tangerg/frame/host"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 func (s *storeAuthority) CommitInstallation(ctx context.Context, change framehost.InstallationChange) (state framehost.CommitState, err error) {

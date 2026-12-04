@@ -6,9 +6,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/contractgen"
-	"github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/frame/sdk/go/host"
 )
 
 func capability(t *testing.T, method frame.MethodDescriptor) *frame.Capability {

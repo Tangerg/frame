@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/Tangerg/frame"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 // Copies retain the original claim; only that claim can release content.

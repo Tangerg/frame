@@ -3,7 +3,7 @@ package native
 import (
 	"io/fs"
 
-	framevalue "github.com/Tangerg/frame/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func pluginRevision() (framevalue.Digest, error) {

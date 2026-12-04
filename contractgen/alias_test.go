@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	framevalue "github.com/Tangerg/frame/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestGeneratedAliasChainsHaveOneDeterministicOwner(t *testing.T) {

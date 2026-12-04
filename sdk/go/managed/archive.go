@@ -2,7 +2,7 @@ package managed
 
 import (
 	"github.com/Tangerg/frame/distribution"
-	framehost "github.com/Tangerg/frame/host"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 var _ distribution.ArchiveDriver = (*Driver)(nil)

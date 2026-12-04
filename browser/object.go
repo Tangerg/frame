@@ -1,8 +1,8 @@
 package browser
 
 import (
-	"github.com/Tangerg/frame"
-	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/sdk/go"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 // Object references a value in its original Runtime. Its Go representation

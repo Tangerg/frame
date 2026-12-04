@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"slices"
 
-	framehost "github.com/Tangerg/frame/host"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 type Engine struct {

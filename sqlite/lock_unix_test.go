@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	framehost "github.com/Tangerg/frame/host"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 func TestDatabaseAuthoritiesInOneDirectoryRemainIndependent(t *testing.T) {

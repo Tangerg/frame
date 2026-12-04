@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/internal/localfile"
-	framevalue "github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 var (

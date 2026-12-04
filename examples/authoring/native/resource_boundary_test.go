@@ -8,8 +8,8 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/Tangerg/frame"
-	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/sdk/go"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 func TestUnlinkedViewReleasesItsOriginalFileAndProviders(t *testing.T) {

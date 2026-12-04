@@ -4,7 +4,7 @@ import (
 	_ "embed"
 	"reflect"
 
-	framevalue "github.com/Tangerg/frame/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 //go:embed wire.json

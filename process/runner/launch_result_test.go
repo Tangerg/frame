@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 func capacityFixture(t *testing.T) (*Server, LaunchRequest, AttemptRef) {

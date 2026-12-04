@@ -4,8 +4,8 @@ import (
 	"crypto/ed25519"
 	"fmt"
 
-	"github.com/Tangerg/frame"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 const archiveSignatureDomain = frame.ProtocolNamespace + "archive-signature/1\x00"

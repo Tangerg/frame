@@ -7,7 +7,7 @@ import (
 	"os"
 	"sync"
 
-	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/sdk/go"
 	modernc "modernc.org/sqlite"
 )
 

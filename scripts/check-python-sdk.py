@@ -80,7 +80,7 @@ def main() -> None:
         tests, example, corpus = directory / "tests", directory / "example", directory / "corpus"
         shutil.copytree(root / "sdk/python/tests", tests, ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copytree(root / "examples/authoring/python", example, ignore=shutil.ignore_patterns("__pycache__"))
-        shutil.copytree(root / "value/testdata", corpus)
+        shutil.copytree(root / "sdk/go/value/testdata", corpus)
         environment.update(FRAME_PYTHON_EXECUTABLE=str(python), FRAME_PYTHON_EXAMPLE_DIR=str(example),
                            FRAME_PYTHON_CORPUS=str(corpus))
         run([python, "-m", "unittest", "discover", "-s", tests, "-p", "test_*.py", "-v"], directory, environment)

@@ -5,11 +5,11 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Tangerg/frame"
-	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/process/remote"
+	"github.com/Tangerg/frame/sdk/go"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/process"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 type Client struct {

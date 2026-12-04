@@ -8,7 +8,7 @@ actual callers and packaged artifacts.
 
 | Package | Delivered path | Fact owner | Focused verification |
 | --- | --- | --- | --- |
-| W01: explain one failed plan | `host.ImportFailure` exposes the original consumer, import and candidates through Go accessors, text and JSON. | The original Host declaration resolver captures the rejected choice once. | `go test -race ./host`; `python3 scripts/go-consumer.py` |
+| W01: explain one failed plan | `host.ImportFailure` exposes the original consumer, import and candidates through Go accessors, text and JSON. | The original Host declaration resolver captures the rejected choice once. | `go test -race ./sdk/go/host`; `python3 scripts/go-consumer.py` |
 | W02: independent author | The installed `frame new` creates the native document project. The independent Buildcheck project consumes a different native contract from the same module artifact. | Each author project owns its source. The module consumer qualifies both outside the checkout. | [Native author](../examples/authoring/native/README.md), [Buildcheck author](../examples/authoring/importpolicy/README.md), `python3 scripts/go-consumer.py` |
 | W03: precise inspection | `frame inspect` and `frame verify` distinguish verified archive integrity from unassessed Host binding, profile support and execution authority. | Distribution validates content; the CLI renders that result. | `go test ./cmd/frame ./distribution` |
 | W04: controlled development reload | `framedev` observes the input lock, isolates builds, updates against the expected installation and queries the replacement in a fresh Realm. | The application owns the reload. The Host names the affected instances; the Runtime and process own their exit evidence. | `make test-dev`; `python3 scripts/go-consumer.py --development` |
@@ -31,8 +31,8 @@ implementation or verification. Run records are listed in
 | F-05 · Development profiles | Browser authors edit, replace and query in Chromium and a Node-hosted Realm. Independent Node and Python process authors reload the entry script through the managed Runner, join the original child and query the replacement. Native Go authors rebuild and restart. | [Browser workflow](../examples/authoring/development/workflow.test.mjs), [process workflow](../examples/authoring/development/process.test.mjs) |
 | F-06 · Update and exit diagnostics | The development tool and document workbench show original Use and consumer holds. They distinguish physical release, a settlement error in the Host and any proof recorded in SQLite. The workbench identifies blocked and settled tasks by their original IDs. | [Workbench update guide](../examples/document/README.md#replace-the-built-in-converter), [status acceptance](../examples/document/converter_update_test.go) |
 | F-07 · Production update | One workbench update ID retains its original expected record across a task refusal. After continuation it joins the affected original instances and runs a real readiness conversion against the new exact binding. Rollback uses a fresh update decision. | [Workbench update guide](../examples/document/README.md#replace-the-built-in-converter), [Chromium workflow](../examples/document/web/browser.test.mjs) |
-| F-08 · Sharing and isolation | Buildcheck exercises a shared instance and independent installation identities. Start claims retain their original scope and share retirement only within that grant. | [Author isolation acceptance](../examples/authoring/importpolicy/policy_test.go), [Host lifecycle](../host/README.md) |
-| F-09 · Resource ownership | The native polling author uses the existing Lifetime and joins its original work. A reusable helper depends on repeated author implementations. | [Polling acceptance](../examples/authoring/native/polling_test.go), [Use retirement acceptance](../host/use_lifetime_test.go) |
+| F-08 · Sharing and isolation | Buildcheck exercises a shared instance and independent installation identities. Start claims retain their original scope and share retirement only within that grant. | [Author isolation acceptance](../examples/authoring/importpolicy/policy_test.go), [Host lifecycle](../sdk/go/host/README.md) |
+| F-09 · Resource ownership | The native polling author uses the existing Lifetime and joins its original work. A reusable helper depends on repeated author implementations. | [Polling acceptance](../examples/authoring/native/polling_test.go), [Use retirement acceptance](../sdk/go/host/use_lifetime_test.go) |
 | F-10 · Contract evolution | Offline diff reports directional changes and preserves exact binding identity. An old-contract adapter requires an actual retained consumer. | [Contract comparison](../contractgen/README.md), [comparison implementation](../contractgen/compare.go) |
 | F-11 · External result confirmation | A workbench publication recovers its original result from the original publisher receipt, keeping the original command identity and retaining its binding while unsettled. | [Lost reply and reopen acceptance](../examples/document/publication_test.go) |
 | F-12 · Storage upgrades | SQLite documents exclusive original-authority reopen, evidence retention, and replacement of an unsupported state directory. | [SQLite deployment](../sqlite/README.md#reopen-and-replace-a-state-directory) |
@@ -86,7 +86,7 @@ The [document workbench](../examples/document/README.md#replace-the-built-in-con
 shows how durable tasks refuse an update, how the operator finishes the original
 task, and how the same update can resume and prove the replacement. A superseded
 expected record tells the caller another decision intervened. Follow the
-[Host's original retirement observations](../host/README.md) to distinguish a
+[Host's original retirement observations](../sdk/go/host/README.md) to distinguish a
 Use, a provider's holding consumer, a pending resource and durable Use settlement.
 
 The workbench's [publication path](../examples/document/README.md#publish-a-rendered-document)
@@ -106,7 +106,7 @@ scopes and bound request work to the original Lifetime.
 For background work, the [native polling example](../examples/authoring/native/README.md)
 holds the actual callback in its original Lifetime until it returns.
 Cancellation requests work to stop. Close waits for that work and the resource's
-own release. The [Host retirement tests](../host/diagnostics_test.go) exercise
+own release. The [Host retirement tests](../sdk/go/host/diagnostics_test.go) exercise
 pending resources, diagnostic failures and late proof for the same close.
 
 ### Python values, calls and lifetime
@@ -143,7 +143,7 @@ service can continue accepting other authenticated sessions.
 
 | Profile or SDK | Calls and reverse access | Resources, cancellation and exit evidence | Platform and verification entry |
 | --- | --- | --- | --- |
-| Native Go | Typed in-process functions, services, events and Points through exact Host imports. [Host contracts](../host/README.md) | The original Use holds implementations. Work joins the callback and the original Lifetime joins owned resources. [Native author](../examples/authoring/native/README.md) | Go toolchain from [go.mod](../go.mod). The [module consumer](../scripts/go-consumer.py) runs both independent native author projects. |
+| Native Go | Typed in-process functions, services, events and Points through exact Host imports. [Host contracts](../sdk/go/host/README.md) | The original Use holds implementations. Work joins the callback and the original Lifetime joins owned resources. [Native author](../examples/authoring/native/README.md) | Go toolchain from [go.mod](../go.mod). The [module consumer](../scripts/go-consumer.py) runs both independent native author projects. |
 | Local process, Go and Node SDK | Portable query, command and streaming calls in both directions. [Go wire](../sdk/go/process/WIRE.md), [Node SDK](../sdk/typescript/src/node/README.md) | Cancellation joins original call work. The Runner proves direct child exit or, with Linux cgroup v2 enabled, exit of the original group. [Runner](../process/runner/README.md) | Managed Runner uses Unix sockets on Linux/macOS. [Go–Node conformance](../sdk/go/managed/node_interop_test.go), [installed SDK entries](../scripts/check-pack.mjs). |
 | Local process, Windows Go stdio | Exact Go process bindings and managed stdio over a local authenticated named pipe. [Runner](../process/runner/README.md) | The original child handle proves direct-child exit. SQLite and the runner retain and reconcile the original receipt. [Process recovery](../sdk/go/managed/recovery_test.go) | Installed Runner and independent Host, invocation, cancellation, authority exclusion and original exit handoff after restart in [Windows managed verification](https://github.com/Tangerg/frame/actions/runs/46403372245/job/141795292528). |
 | Local process, Python SDK | Unary and streaming queries and commands, including approved reverse calls. [Python SDK](../sdk/python/README.md) | The session joins calls, accepted chunk deliveries, owned tasks and cleanup. The original process owner joins child exit. [Python interoperability](../sdk/go/managed/python_interop_test.go) | POSIX stdio. The [Python manifest](../sdk/python/pyproject.toml) owns the minimum Python version. [Installed wheel check](../scripts/check-python-sdk.py). Windows stdio is unverified. |

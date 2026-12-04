@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/internal/boundedio"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 const (

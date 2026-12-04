@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 func (paths pathInventory) walk(ctx context.Context, root *os.Root, limit int, visit func(string, fs.DirEntry) error) error {

@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/value"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func BenchmarkSQLiteAuthority(b *testing.B) {

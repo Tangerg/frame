@@ -10,8 +10,8 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/internal/boundedio"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 func TestReadAllAdmitsTheFullLimitRange(t *testing.T) {

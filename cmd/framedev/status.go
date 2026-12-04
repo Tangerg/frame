@@ -7,8 +7,8 @@ import (
 	"slices"
 	"time"
 
-	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/retirement"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 type statusView struct {

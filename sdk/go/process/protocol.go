@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/Tangerg/frame"
-	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 // Protocol binds a Frame execution profile to a conversation on an attached

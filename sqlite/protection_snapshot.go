@@ -5,7 +5,7 @@ import (
 	"errors"
 	"slices"
 
-	framehost "github.com/Tangerg/frame/host"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 // Terminal labels cannot release protection before their original proof has

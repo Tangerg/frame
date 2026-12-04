@@ -7,8 +7,8 @@ import (
 	"os"
 	"testing"
 
-	framehost "github.com/Tangerg/frame/host"
-	framevalue "github.com/Tangerg/frame/value"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestWithdrawalPreservesAnOccupiedRetirementName(t *testing.T) {

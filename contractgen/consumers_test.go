@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/frame"
-	framevalue "github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type projectionSample struct{ name, schema, wire string }
@@ -76,7 +76,7 @@ func TestGeneratedGoConsumersPreserveAllAdmittedValues(t *testing.T) {
 	directory := t.TempDir()
 	generateConsumer(t, directory, samples)
 	var consumer strings.Builder
-	consumer.WriteString("package consumer\nimport(\"testing\"; json \"encoding/json/v2\"; \"github.com/Tangerg/frame/value\")\nfunc TestRoundTrip(t *testing.T){\n")
+	fmt.Fprintf(&consumer, "package consumer\nimport(\"testing\"; json \"encoding/json/v2\"; %q)\nfunc TestRoundTrip(t *testing.T){\n", goValuePackage)
 	for _, sample := range samples {
 		fmt.Fprintf(&consumer, "{ var decoded %sOutput; wire:=[]byte(%q); if err:=value.DecodeValue(wire,&decoded,\"output\");err!=nil{t.Fatal(err)}; got,err:=json.Marshal(decoded);if err!=nil{t.Fatal(err)}; before,err:=value.ParseJSON(wire);if err!=nil{t.Fatal(err)};after,err:=value.ParseJSON(got);if err!=nil{t.Fatal(err)};if before!=after{t.Fatalf(\"roundtrip changed %%s into %%s\",wire,got)} }\n", goFeatureIdentifier(sample.name), sample.wire)
 	}

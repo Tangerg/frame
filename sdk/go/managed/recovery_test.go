@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/process/runner"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/managed"
+	"github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sqlite"
-	"github.com/Tangerg/frame/value"
 )
 
 // A restart can replace the endpoint between two successful control calls.

@@ -37,7 +37,7 @@ These guides describe the source in this checkout.
 | Wasm author | [Transforms and WASI commands](wasm/README.md) | Expose one portable query through a bounded, isolated WebAssembly guest. |
 | Distribution or operations | [Archive tools](cmd/frame/README.md) · [Archive format](distribution/README.md) · [Runner](process/runner/README.md) · [SQLite](sqlite/README.md) | Content identity, installation authority, real process exit and business settlement have separate owners. |
 
-For a rejected declaration plan, [Host import diagnostics](host/README.md)
+For a rejected declaration plan, [Host import diagnostics](sdk/go/host/README.md)
 retain the original consumer, slot and providers for Go, JSON and human output.
 Archive inspection remains separate: `frame inspect plugin.zip --format text`
 explains the verified content and the binding and execution decisions that still
@@ -91,10 +91,10 @@ over local stdio on POSIX. [TypeScript SDK guide](https://github.com/Tangerg/fra
 
 | Responsibility | Physical owner |
 | --- | --- |
-| Callable contract semantics and structured resource lifetimes | Root Go package `frame` |
-| Plugin installation, contracts, selection, exact binding and admission | `host/` |
-| JSON/schema admission, Go codec models and SHA-256 identities | `value/` |
-| Pure calling-owner identity, provenance, concrete targets and refusal values | `call/`; contains no execution, authorization or receipt ownership |
+| Callable contract semantics and structured resource lifetimes | [Go SDK](sdk/go), imported as `github.com/Tangerg/frame/sdk/go` with package name `frame` |
+| Plugin installation, contracts, selection, exact binding and admission | `sdk/go/host/` |
+| JSON/schema admission, Go codec models and SHA-256 identities | `sdk/go/value/` |
+| Pure calling-owner identity, provenance, concrete targets and refusal values | `sdk/go/call/`; contains no execution, authorization or receipt ownership |
 | Published contract projections for Go and TypeScript | `contractgen/` |
 | Go process SDK | [Portable units and duplex sessions](sdk/go/process/WIRE.md), imported as `github.com/Tangerg/frame/sdk/go/process` |
 | Managed local execution | `sdk/go/managed/` for supervised process execution, `process/runner/` for child ownership, `process/mcp/` for optional MCP interoperability |

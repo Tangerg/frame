@@ -7,7 +7,7 @@ import (
 	"reflect"
 
 	"github.com/Tangerg/frame/browser"
-	framehost "github.com/Tangerg/frame/host"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 type QueueRequest struct {

@@ -11,8 +11,8 @@ import (
 
 	"github.com/Tangerg/frame/browser"
 	"github.com/Tangerg/frame/distribution"
-	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/value"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 var ErrTaskFinished = errors.New("document: task is already terminal")

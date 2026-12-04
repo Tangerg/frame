@@ -50,7 +50,7 @@ A referenced schema node keeps one Go type in both direct fields and `$ref`
 positions. Regenerate projections to replace former duplicate inline types;
 there are no aliases for those superseded names.
 
-Go projections depend on `github.com/Tangerg/frame/value` when a shape needs
+Go projections depend on `github.com/Tangerg/frame/sdk/go/value` when a shape needs
 exact numeric or opaque JSON storage. Every JSON `number` and `integer` uses
 `value.Number`: machine numeric types cannot preserve all permitted spellings,
 including `-0`, `1.0`, `1e0`, large integers and large exponents. A generated
@@ -100,7 +100,7 @@ capability descriptor or its digest. Numeric imports follow the projected schema
 shape; application strings containing `JSONNumber` do not create dependencies.
 
 The regression suite generates actual Go and TypeScript consumers. Run
-`npm ci` before `go test ./contractgen ./value`; the TypeScript consumer
+`npm ci` before `go test ./contractgen ./sdk/go/value`; the TypeScript consumer
 checks use the repository's pinned compiler and SDK numeric type. Positive
 assignments and `@ts-expect-error` negative assignments run together so a
 weakened generated type also fails the check.

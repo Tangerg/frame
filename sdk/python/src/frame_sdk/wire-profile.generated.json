@@ -1,6 +1,6 @@
 {
-  "protocol": "4c9d623da61c59819538461f69d28eb50ccc2880fda4a30cbcfce9c9104ac3f7",
-  "messageSchema": "d3c05bd409f09ab9e556435a3fedff091837715e360e9862b4302da86acd5088",
+  "protocol": "aa9c544b8a164f5bc356ff6047fc83f7350a3f64ef7d27cd9d499c321e1984f5",
+  "messageSchema": "2e4748915c4a070e83083c65c7d88e2016cf2b4e821d810c31d14dbf1f10bc91",
   "shapes": {
     "call": {
       "required": [

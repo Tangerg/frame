@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 func attachmentFixture(t *testing.T, helper string) (*Server, LaunchRequest, *process, *countedPipe, context.Context, context.CancelFunc) {

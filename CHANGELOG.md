@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Import the Go SDK as `github.com/Tangerg/frame/sdk/go` (package `frame`).
+  Host embedding, values and call identities use its `host`, `value` and
+  `call` subpackages. The repository still publishes one Go module. Regenerate
+  clients and restart browser Realms with the matching Go Host and browser SDK.
+
 - Go process plugins import `github.com/Tangerg/frame/sdk/go/process` for
   `Unit` and `ServeStdio`. Hosts use `github.com/Tangerg/frame/sdk/go/managed`
   for supervised execution. The standalone plugin builds without the Runner or SQLite.
@@ -603,7 +608,7 @@ Upgrade guidance and release qualification are in [the v0.3.0 release notes](doc
   Start claims share the instance's existing Work capacity and can return
   `ErrCapacity`. Preparation reserves its own original Work before claims can
   consume capacity; its one conclusion releases the interval on publication,
-  failure or abandoned planning. `host/preparation.go` owns that complete flow.
+  failure or abandoned planning. `sdk/go/host/preparation.go` owns that complete flow.
 
 - **Breaking:** A captured portable member can still be borrowed across Realms,
   but `BindingPlan.Snapshot` now refuses recovery evidence if its original held

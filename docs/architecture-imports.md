@@ -24,42 +24,42 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 
 | Source | Direct internal imports |
 | --- | --- |
-| [module root](../) | `value` |
-| [browser](../browser) | `.`, `host`, `internal/tsliteral`, `sqlite`, `value` |
-| [browser/author](../browser/author) | `.`, `browser`, `distribution`, `host`, `internal/localfile`, `value` |
-| [call](../call) | `.` |
-| [cmd/frame](../cmd/frame) | `.`, `contractgen`, `distribution`, `examples/authoring/native`, `internal/localfile`, `value` |
+| [browser](../browser) | `internal/tsliteral`, `sdk/go`, `sdk/go/host`, `sdk/go/value`, `sqlite` |
+| [browser/author](../browser/author) | `browser`, `distribution`, `internal/localfile`, `sdk/go`, `sdk/go/host`, `sdk/go/value` |
+| [cmd/frame](../cmd/frame) | `contractgen`, `distribution`, `examples/authoring/native`, `internal/localfile`, `sdk/go`, `sdk/go/value` |
 | [cmd/frame-runner](../cmd/frame-runner) | `process/runner` |
-| [cmd/framedev](../cmd/framedev) | `.`, `browser`, `browser/author`, `host`, `internal/boundedio`, `internal/localfile`, `process/runner`, `retirement`, `sdk/go/managed`, `sdk/go/process`, `sqlite`, `value` |
-| [contractgen](../contractgen) | `.`, `internal/boundedio`, `internal/localfile`, `internal/tsliteral`, `value` |
-| [distribution](../distribution) | `.`, `host`, `internal/boundedio`, `internal/localfile`, `value` |
+| [cmd/framedev](../cmd/framedev) | `browser`, `browser/author`, `internal/boundedio`, `internal/localfile`, `process/runner`, `retirement`, `sdk/go`, `sdk/go/host`, `sdk/go/managed`, `sdk/go/process`, `sdk/go/value`, `sqlite` |
+| [contractgen](../contractgen) | `internal/boundedio`, `internal/localfile`, `internal/tsliteral`, `sdk/go`, `sdk/go/value` |
+| [distribution](../distribution) | `internal/boundedio`, `internal/localfile`, `sdk/go`, `sdk/go/host`, `sdk/go/value` |
 | [examples/authoring/browser](../examples/authoring/browser) | — |
-| [examples/authoring/image](../examples/authoring/image) | `browser`, `browser/author`, `host` |
-| [examples/authoring/importpolicy](../examples/authoring/importpolicy) | `.`, `examples/buildcheck`, `host`, `value` |
-| [examples/authoring/native](../examples/authoring/native) | `.`, `examples/document`, `host`, `value` |
-| [examples/authoring/remote](../examples/authoring/remote) | `.`, `host`, `process/remote`, `sdk/go/process`, `value` |
-| [examples/buildcheck](../examples/buildcheck) | `.`, `host`, `value` |
-| [examples/cmd/authorhost](../examples/cmd/authorhost) | `.`, `browser`, `browser/author`, `examples/authoring/browser`, `examples/document`, `host`, `sqlite` |
+| [examples/authoring/image](../examples/authoring/image) | `browser`, `browser/author`, `sdk/go/host` |
+| [examples/authoring/importpolicy](../examples/authoring/importpolicy) | `examples/buildcheck`, `sdk/go`, `sdk/go/host`, `sdk/go/value` |
+| [examples/authoring/native](../examples/authoring/native) | `examples/document`, `sdk/go`, `sdk/go/host`, `sdk/go/value` |
+| [examples/authoring/remote](../examples/authoring/remote) | `process/remote`, `sdk/go`, `sdk/go/host`, `sdk/go/process`, `sdk/go/value` |
+| [examples/buildcheck](../examples/buildcheck) | `sdk/go`, `sdk/go/host`, `sdk/go/value` |
+| [examples/cmd/authorhost](../examples/cmd/authorhost) | `browser`, `browser/author`, `examples/authoring/browser`, `examples/document`, `sdk/go`, `sdk/go/host`, `sqlite` |
 | [examples/cmd/buildcheck](../examples/cmd/buildcheck) | `examples/buildcheck` |
-| [examples/cmd/document](../examples/cmd/document) | `.`, `browser`, `examples/document` |
-| [examples/cmd/remote-inspector](../examples/cmd/remote-inspector) | `examples/authoring/remote`, `process/remote`, `value` |
-| [examples/document](../examples/document) | `.`, `browser`, `distribution`, `host`, `retirement`, `sqlite`, `value` |
-| [examples/document-indexer](../examples/document-indexer) | `.`, `host`, `process/runner`, `sdk/go/managed`, `sdk/go/process`, `sqlite`, `value` |
-| [host](../host) | `.`, `value` |
-| [internal/boundedio](../internal/boundedio) | `.` |
+| [examples/cmd/document](../examples/cmd/document) | `browser`, `examples/document`, `sdk/go` |
+| [examples/cmd/remote-inspector](../examples/cmd/remote-inspector) | `examples/authoring/remote`, `process/remote`, `sdk/go/value` |
+| [examples/document](../examples/document) | `browser`, `distribution`, `retirement`, `sdk/go`, `sdk/go/host`, `sdk/go/value`, `sqlite` |
+| [examples/document-indexer](../examples/document-indexer) | `process/runner`, `sdk/go`, `sdk/go/host`, `sdk/go/managed`, `sdk/go/process`, `sdk/go/value`, `sqlite` |
+| [internal/boundedio](../internal/boundedio) | `sdk/go` |
 | [internal/localfile](../internal/localfile) | `internal/boundedio` |
 | [internal/tsliteral](../internal/tsliteral) | — |
-| [process/mcp](../process/mcp) | `.`, `distribution`, `host`, `sdk/go/process`, `value` |
-| [process/remote](../process/remote) | `.`, `distribution`, `host`, `sdk/go/process`, `value` |
-| [process/runner](../process/runner) | `.`, `internal/boundedio`, `internal/localfile`, `value` |
-| [retirement](../retirement) | `.`, `host`, `sqlite`, `value` |
-| [scripts](../scripts) | `.`, `browser`, `internal/localfile`, `sdk/go/process`, `value` |
-| [sdk/go/managed](../sdk/go/managed) | `.`, `distribution`, `host`, `process/runner`, `sdk/go/process`, `sqlite`, `value` |
-| [sdk/go/process](../sdk/go/process) | `.`, `host`, `value` |
-| [sqlite](../sqlite) | `.`, `host`, `internal/localfile`, `value` |
-| [sqlite/migrations/attemptroot](../sqlite/migrations/attemptroot) | `host`, `value` |
-| [value](../value) | — |
-| [wasm](../wasm) | `.`, `distribution`, `host`, `value` |
+| [process/mcp](../process/mcp) | `distribution`, `sdk/go`, `sdk/go/host`, `sdk/go/process`, `sdk/go/value` |
+| [process/remote](../process/remote) | `distribution`, `sdk/go`, `sdk/go/host`, `sdk/go/process`, `sdk/go/value` |
+| [process/runner](../process/runner) | `internal/boundedio`, `internal/localfile`, `sdk/go`, `sdk/go/value` |
+| [retirement](../retirement) | `sdk/go`, `sdk/go/host`, `sdk/go/value`, `sqlite` |
+| [scripts](../scripts) | `browser`, `internal/localfile`, `sdk/go`, `sdk/go/process`, `sdk/go/value` |
+| [sdk/go](../sdk/go) | `sdk/go/value` |
+| [sdk/go/call](../sdk/go/call) | `sdk/go` |
+| [sdk/go/host](../sdk/go/host) | `sdk/go`, `sdk/go/value` |
+| [sdk/go/managed](../sdk/go/managed) | `distribution`, `process/runner`, `sdk/go`, `sdk/go/host`, `sdk/go/process`, `sdk/go/value`, `sqlite` |
+| [sdk/go/process](../sdk/go/process) | `sdk/go`, `sdk/go/host`, `sdk/go/value` |
+| [sdk/go/value](../sdk/go/value) | — |
+| [sqlite](../sqlite) | `internal/localfile`, `sdk/go`, `sdk/go/host`, `sdk/go/value` |
+| [sqlite/migrations/attemptroot](../sqlite/migrations/attemptroot) | `sdk/go/host`, `sdk/go/value` |
+| [wasm](../wasm) | `distribution`, `sdk/go`, `sdk/go/host`, `sdk/go/value` |
 
 ## JavaScript and TypeScript
 

@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/browser"
-	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/value"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestOptionalSlotInPolledPlanCarriesItsAbsentContract(t *testing.T) {

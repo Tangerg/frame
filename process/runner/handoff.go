@@ -7,9 +7,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/internal/localfile"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 // The Host persists this original exit identity before acknowledging it, because

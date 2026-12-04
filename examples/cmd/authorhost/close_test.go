@@ -13,7 +13,7 @@ import (
 
 	"github.com/Tangerg/frame/browser"
 	browserauthor "github.com/Tangerg/frame/browser/author"
-	framehost "github.com/Tangerg/frame/host"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sqlite"
 )
 

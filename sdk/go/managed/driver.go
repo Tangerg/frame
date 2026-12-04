@@ -12,12 +12,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Tangerg/frame"
-	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/process/runner"
+	"github.com/Tangerg/frame/sdk/go"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/process"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sqlite"
-	framevalue "github.com/Tangerg/frame/value"
 )
 
 // Program is an immutable distribution projection. Secret material belongs in

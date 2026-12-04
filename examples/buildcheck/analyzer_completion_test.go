@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/examples/buildcheck"
-	framehost "github.com/Tangerg/frame/host"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 func TestAnalyzerCompletion(t *testing.T) {

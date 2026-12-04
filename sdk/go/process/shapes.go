@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"sync"
 
-	framehost "github.com/Tangerg/frame/host"
-	framevalue "github.com/Tangerg/frame/value"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 // The stdio message variants. Each is identified by exactly the members it

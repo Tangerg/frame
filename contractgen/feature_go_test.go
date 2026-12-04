@@ -10,7 +10,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 func TestGoStringEnumsOnlyPublishAdmittedStringLiterals(t *testing.T) {

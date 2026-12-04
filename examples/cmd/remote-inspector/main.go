@@ -18,7 +18,7 @@ import (
 
 	remoteauthor "github.com/Tangerg/frame/examples/authoring/remote"
 	"github.com/Tangerg/frame/process/remote"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func main() {

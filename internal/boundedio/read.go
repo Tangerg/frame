@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 // ErrTooLarge belongs to the capacity category, so callers report an oversized

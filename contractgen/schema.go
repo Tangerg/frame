@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	framevalue "github.com/Tangerg/frame/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 const RefPrefix = "#" + framevalue.DefinitionPointer

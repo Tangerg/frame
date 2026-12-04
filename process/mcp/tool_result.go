@@ -5,7 +5,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 // admitToolResult keeps the server's original result object, extensions

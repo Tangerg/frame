@@ -4,8 +4,8 @@ import (
 	"context"
 	"io"
 
-	"github.com/Tangerg/frame"
-	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/sdk/go"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 // Connect opens one authenticated channel for the original Setup. The opener

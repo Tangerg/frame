@@ -3,9 +3,9 @@ package author
 import (
 	"encoding/json"
 
-	"github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/internal/localfile"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 const RegistrationsFile = "development-contracts.json"

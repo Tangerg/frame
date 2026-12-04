@@ -11,8 +11,8 @@ import (
 	"os"
 	"sync"
 
-	"github.com/Tangerg/frame"
-	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/sdk/go"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 // Unit's contracts are published by the author before a host supplies any grants.

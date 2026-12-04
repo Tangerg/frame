@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/examples/document"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestSourceRejectsFIFOWithoutWaitingForWriter(t *testing.T) {

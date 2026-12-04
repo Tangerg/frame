@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	framehost "github.com/Tangerg/frame/host"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 // Protection has no submission journal to reconcile a lost COMMIT. The

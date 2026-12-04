@@ -10,7 +10,7 @@ import (
 	"slices"
 
 	"github.com/Tangerg/frame/internal/localfile"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 const authorManifest = "package.json"

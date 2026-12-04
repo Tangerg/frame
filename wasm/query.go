@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Tangerg/frame"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/frame/sdk/go/value"
 	"github.com/tetratelabs/wazero"
 )
 

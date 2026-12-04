@@ -120,7 +120,7 @@ One AST pass applies owner-specific rules to production imports and global
 consumer/MCP rules to tests as well. Reading the source includes build-tagged
 files on every development platform. The Go compiler remains responsible for
 cycles. Tests and command composition retain their distinct access to examples.
-The exact allowlists are in [TestArchitecture](../architecture_test.go).
+The exact allowlists are in [TestArchitecture](../scripts/architecture_test.go).
 
 A compiler-only graph check would see one build at a time. Freezing the entire
 graph in a golden file would require updates even for legitimate edges. The AST
@@ -2486,7 +2486,7 @@ including the Go race suite, vet, lint, vulnerability scan, 483 SDK tests,
 With `FRAME_CHROME_EXECUTABLE` set, `./scripts/check-browser-workflows.sh` passed
 18 tests, including eight document scenarios and both independent author projects.
 The two authors took 23 and 24 seconds with the candidate tarball and CLI.
-The focused checks are `go test -race -count=1 ./host ./browser ./sqlite` and
+The focused checks are `go test -race -count=1 ./sdk/go/host ./browser ./sqlite` and
 `node --test examples/authoring/development/process.test.mjs` after `npm run build`.
 The external package checks passed with `python3 scripts/go-consumer.test.py`
 and `python3 scripts/go-consumer.py` in its default, `--managed-go` and

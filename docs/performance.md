@@ -87,14 +87,14 @@ complete setup binding. The same seven-run workload produced these results.
 | 8 units | 0.688 / 1.040 ms | 0.098 / 0.136 ms | 216,499 / 45,744 |
 | 32 units | 4.29 / 7.00 ms | 1.62 / 2.18 ms | 4,215,170 / 598,486 |
 
-The [exact provider tests](../host/use_realm_test.go) exercise direct and
+The [exact provider tests](../sdk/go/host/use_realm_test.go) exercise direct and
 transitive holds through activation, declaration admission and recovery.
 
 ## Reproduce
 
 ```sh
 export GOWORK=off GOMAXPROCS=4
-go test -p=1 -run '^$' -bench . -benchmem -benchtime=250ms -count=7 ./host ./process/remote
+go test -p=1 -run '^$' -bench . -benchmem -benchtime=250ms -count=7 ./sdk/go/host ./process/remote
 npm ci
 npm run build
 go test -tags frame_interop -run '^$' -bench '^BenchmarkNode' -benchmem -benchtime=250ms -count=7 ./sdk/go/managed

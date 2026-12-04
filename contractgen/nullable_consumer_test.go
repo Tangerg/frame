@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Tangerg/frame"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 func TestGeneratedNullableOutputAndChunkUseTheDeclaredCodec(t *testing.T) {
@@ -31,8 +31,8 @@ func TestGeneratedNullableOutputAndChunkUseTheDeclaredCodec(t *testing.T) {
 	consumer := `package consumer
 import (
     "testing"
-    "github.com/Tangerg/frame"
-    "github.com/Tangerg/frame/value"
+    "github.com/Tangerg/frame/sdk/go"
+    "github.com/Tangerg/frame/sdk/go/value"
 )
 func TestNullableFrames(t *testing.T) {
     capability, err := frame.ParseCapability([]byte(CapabilityJSON))

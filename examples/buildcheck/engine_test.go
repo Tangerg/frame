@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/examples/buildcheck"
-	framehost "github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/value"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func engine(t *testing.T, text string) (*buildcheck.Engine, context.Context) {

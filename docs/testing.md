@@ -50,7 +50,7 @@ against released artifacts.
 | Scenario | Public path | Verification |
 | --- | --- | --- |
 | Same snapshot, several points, typed metadata and scoped values | Build/check host | `go test ./examples/buildcheck` |
-| Optional absence vs mismatch; no activation on invalid grant | Host authoring and admission | `go test . ./examples/authoring/native` |
+| Optional absence vs mismatch; no activation on invalid grant | Host authoring and admission | `go test ./sdk/go ./examples/authoring/native` |
 | Real zero-export process receiving two exact imports | Go host, Node backend, SQLite, real Runner | `npm run build && go run ./examples/document-indexer` |
 | External archive profile, offline inspection and fail-closed installation | Distribution and CLI | `go test ./distribution ./cmd/frame` |
 | Identical epoch in different authorities; retirement, stale plans and proof replay | Durable browser/SQLite | `go test ./browser ./sqlite` |

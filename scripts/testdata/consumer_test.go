@@ -10,15 +10,15 @@ import (
 	"strings"
 	"testing"
 
-	frame "github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/browser"
-	"github.com/Tangerg/frame/call"
 	"github.com/Tangerg/frame/contractgen"
 	"github.com/Tangerg/frame/distribution"
-	framehost "github.com/Tangerg/frame/host"
 	"github.com/Tangerg/frame/process/runner"
+	frame "github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/frame/sdk/go/call"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sqlite"
-	"github.com/Tangerg/frame/value"
 )
 
 var _ func(*browser.Bridge, context.Context, string, browser.ReadyReport) (browser.DecisionResult, error) = (*browser.Bridge).Ready

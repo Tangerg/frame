@@ -6,8 +6,8 @@ import (
 	"io"
 	"sync"
 
-	"github.com/Tangerg/frame"
-	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/sdk/go"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
 

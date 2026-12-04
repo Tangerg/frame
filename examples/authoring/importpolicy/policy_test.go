@@ -7,10 +7,10 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/examples/buildcheck"
-	"github.com/Tangerg/frame/host"
-	"github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 const sourceWithFormat = "package example\nimport \"fmt\"\n"

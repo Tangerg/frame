@@ -11,9 +11,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/internal/tsliteral"
-	framevalue "github.com/Tangerg/frame/value"
+	"github.com/Tangerg/frame/sdk/go"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 // The application binds its handlers from these same declarations. Projection

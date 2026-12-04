@@ -24,12 +24,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Tangerg/frame"
 	"github.com/Tangerg/frame/browser"
 	browserauthor "github.com/Tangerg/frame/browser/author"
 	browserexample "github.com/Tangerg/frame/examples/authoring/browser"
 	"github.com/Tangerg/frame/examples/document"
-	framehost "github.com/Tangerg/frame/host"
+	"github.com/Tangerg/frame/sdk/go"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sqlite"
 )
 

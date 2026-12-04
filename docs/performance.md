@@ -94,7 +94,7 @@ transitive holds through activation, declaration admission and recovery.
 
 ```sh
 export GOWORK=off GOMAXPROCS=4
-go test -p=1 -run '^$' -bench . -benchmem -benchtime=250ms -count=7 ./host ./remote
+go test -p=1 -run '^$' -bench . -benchmem -benchtime=250ms -count=7 ./host ./process/remote
 npm ci
 npm run build
 go test -tags frame_interop -run '^$' -bench '^BenchmarkNode' -benchmem -benchtime=250ms -count=7 ./conformance

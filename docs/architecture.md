@@ -27,6 +27,7 @@ and resource lifetimes. `host` owns installation, declarations, catalog selectio
 exact binding and admission. `value` owns the pure JSON/schema language,
 codec/type admission and bounded validation. `process` translates those admitted
 calls into an attached process session. `process/runner` proves direct child exit;
+`process/remote` authenticates a TLS endpoint before handing it to that session.
 `process/mcp` translates optional external protocols. `browser`, `sqlite` and
 `distribution` keep their own realm, transaction and artifact guarantees.
 `contractgen` publishes language projections and is never a core dependency.

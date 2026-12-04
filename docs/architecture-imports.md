@@ -37,12 +37,12 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [examples/authoring/image](../examples/authoring/image) | `browser`, `browser/author`, `host` |
 | [examples/authoring/importpolicy](../examples/authoring/importpolicy) | `.`, `examples/buildcheck`, `host`, `value` |
 | [examples/authoring/native](../examples/authoring/native) | `.`, `examples/document`, `host`, `value` |
-| [examples/authoring/remote](../examples/authoring/remote) | `.`, `host`, `process`, `remote`, `value` |
+| [examples/authoring/remote](../examples/authoring/remote) | `.`, `host`, `process`, `process/remote`, `value` |
 | [examples/buildcheck](../examples/buildcheck) | `.`, `host`, `value` |
 | [examples/cmd/authorhost](../examples/cmd/authorhost) | `.`, `browser`, `browser/author`, `examples/authoring/browser`, `examples/document`, `host`, `sqlite` |
 | [examples/cmd/buildcheck](../examples/cmd/buildcheck) | `examples/buildcheck` |
 | [examples/cmd/document](../examples/cmd/document) | `.`, `browser`, `examples/document` |
-| [examples/cmd/remote-inspector](../examples/cmd/remote-inspector) | `examples/authoring/remote`, `remote`, `value` |
+| [examples/cmd/remote-inspector](../examples/cmd/remote-inspector) | `examples/authoring/remote`, `process/remote`, `value` |
 | [examples/document](../examples/document) | `.`, `browser`, `distribution`, `host`, `retirement`, `sqlite`, `value` |
 | [examples/document-indexer](../examples/document-indexer) | `.`, `host`, `process`, `process/runner`, `sqlite`, `value` |
 | [host](../host) | `.`, `value` |
@@ -51,8 +51,8 @@ packages and runtime-selected plugin URLs fall outside the module graph.
 | [internal/tsliteral](../internal/tsliteral) | — |
 | [process](../process) | `.`, `distribution`, `host`, `process/runner`, `sqlite`, `value` |
 | [process/mcp](../process/mcp) | `.`, `distribution`, `host`, `process`, `value` |
+| [process/remote](../process/remote) | `.`, `distribution`, `host`, `process`, `value` |
 | [process/runner](../process/runner) | `.`, `internal/boundedio`, `internal/localfile`, `value` |
-| [remote](../remote) | `.`, `distribution`, `host`, `process`, `value` |
 | [retirement](../retirement) | `.`, `host`, `sqlite`, `value` |
 | [scripts](../scripts) | `.`, `browser`, `internal/localfile`, `process`, `value` |
 | [sqlite](../sqlite) | `.`, `host`, `internal/localfile`, `value` |

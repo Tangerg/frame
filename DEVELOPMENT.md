@@ -106,7 +106,7 @@ of the original Runtime exit and durable settlement. `make example` runs
 it before the process conformance checks. The development workflow needs the SDK manifest's Node version, the npm registry
 for build dependencies, and loopback TCP for the original Browser Bridge.
 
-`go test -race ./remote` uses real loopback TLS with test certificates. It covers
+`go test -race ./process/remote` uses real loopback TLS with test certificates. It covers
 both directions of the original process wire, authenticated target admission,
 stale handles, cancellation, bounded messages and original handler joining.
 See [the adoption map](docs/authoring-adoption.md) for the public entry and

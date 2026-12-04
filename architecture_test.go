@@ -213,7 +213,7 @@ var ownerDependencies = map[string][]string{
 	"process":            {".", "distribution", "host", "process/runner", "sqlite", "value"},
 	"process/mcp":        {".", "distribution", "host", "process", "value"},
 	"process/runner":     {".", "value", "internal/boundedio", "internal/localfile"},
-	"remote":             {".", "distribution", "host", "process", "value"},
+	"process/remote":     {".", "distribution", "host", "process", "value"},
 	"sqlite":             {".", "host", "value", "internal/localfile"},
 	"wasm":               {".", "distribution", "host", "value"},
 }

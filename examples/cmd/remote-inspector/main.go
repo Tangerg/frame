@@ -17,7 +17,7 @@ import (
 	"time"
 
 	remoteauthor "github.com/Tangerg/frame/examples/authoring/remote"
-	"github.com/Tangerg/frame/remote"
+	"github.com/Tangerg/frame/process/remote"
 	"github.com/Tangerg/frame/value"
 )
 

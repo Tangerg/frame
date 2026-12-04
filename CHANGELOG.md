@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Breaking for Go remote transport users.** Import
+  `github.com/Tangerg/frame/process/remote` to configure the TLS driver or server.
+
 - The two SDK package roots are `sdk/typescript` and `sdk/python`. Build the
   npm tarball and Python wheel from those directories. The wheel carries the
   generated JSON profiles alongside the `frame_sdk` loader.

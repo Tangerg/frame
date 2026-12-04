@@ -2,7 +2,7 @@
 
 `remote.Driver` connects each configured exact installed `host.UnitRef` to its
 own TCP endpoint using TLS 1.3 and mutual certificate authentication. It uses Frame's
-existing bounded [process conversation](../process/WIRE.md), including exact
+existing bounded [process conversation](../WIRE.md), including exact
 capability identities, ordered import grants, reverse calls, streaming and
 original command identities. It does not discover providers or launch a remote
 program.
@@ -79,7 +79,7 @@ business objects keep their own application lifetime; a connection cannot
 settle or destroy them.
 
 The application chooses listener capacity, authentication deadlines and how many
-sessions may coexist. The [text inspection example](../examples/authoring/remote/README.md)
+sessions may coexist. The [text inspection example](../../examples/authoring/remote/README.md)
 uses one connection at a time and waits for its original handlers before
 accepting a successor. `Serve` does not start listeners, rotate credentials,
 schedule nodes, or transfer a remote execution lease.
@@ -105,7 +105,7 @@ replay. Reconcile through the original business operation identity and owner.
 ## Acceptance
 
 ```sh
-GOWORK=off go test -race ./remote ./examples/authoring/remote/...
+GOWORK=off go test -race ./process/remote ./examples/authoring/remote/...
 ```
 
 The tests use real loopback TCP and mutually authenticated TLS. They cover a

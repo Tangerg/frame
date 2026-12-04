@@ -4,7 +4,7 @@ This example exposes one existing Go service over a mutually authenticated TLS
 connection. The service counts UTF-8 bytes and lines and returns a SHA-256 digest.
 It obtains the report's attribution through one exact reverse import from the
 Host. Command outcomes and stale handles are exercised by the
-[adapter acceptance tests](../../../remote/README.md).
+[adapter acceptance tests](../../../process/remote/README.md).
 
 `contracts.go` owns both portable contracts and the server-side Unit.
 `client.go` composes the Host, a native attribution provider, the exact remote
@@ -74,7 +74,7 @@ attached to their original session.
 ## Verify
 
 ```sh
-GOWORK=off go test -race ./remote ./examples/authoring/remote/...
+GOWORK=off go test -race ./process/remote ./examples/authoring/remote/...
 GOWORK=off go build -o /tmp/frame-remote-author ./examples/cmd/remote-inspector
 ```
 

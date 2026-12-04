@@ -12,7 +12,7 @@ Frame's executable checks live beside their semantic owners. Each case below nam
 | Exit handoff before and after original acknowledgement; streaming and cancellation | Managed process and local Runner | `go test -race ./process ./process/runner` |
 | Independent ESM/type entry points and resource ownership | One SDK tarball tested with a minimal install and with Node/React dependencies | `npm run check` |
 | Installed Python wheel, shared schema corpus and actual Go/Python query, command and reverse imports | Independent Python environment and original subprocess exit owner | `make test-python` |
-| Authenticated remote session, stale handles and original handler exit | One real mTLS connection carrying both wire directions | `go test -race ./remote` |
+| Authenticated remote session, stale handles and original handler exit | One real mTLS connection carrying both wire directions | `go test -race ./process/remote` |
 | Browser author development, isolated builds and original Realm retirement | Actual `framedev` command, public Runtime and Go Bridge | `make test-dev` |
 | Native project creation and original author cleanup | A public Go module artifact and the project created by its installed `frame new` | `python3 scripts/go-consumer.py` |
 

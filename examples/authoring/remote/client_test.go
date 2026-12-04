@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame"
-	"github.com/Tangerg/frame/remote"
+	"github.com/Tangerg/frame/process/remote"
 )
 
 func TestInspectionReconnectsOnlyBeforeAdmission(t *testing.T) {

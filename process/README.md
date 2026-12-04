@@ -8,7 +8,7 @@ Every protocol selected by this managed local Driver uses the same durable
 attempt, runner, and exit-proof path.
 
 `Connect` binds the same Frame wire to an opener supplied by a channel adapter,
-including [remote TLS](../remote/README.md). The opener authenticates or starts
+including [remote TLS](remote/README.md). The opener authenticates or starts
 its peer and transfers the channel on success. Frame claims the original Setup
 before opening the channel, rechecks admission after the open and again after
 hello, and registers the peer's local release with that Setup's Lifetime. Local

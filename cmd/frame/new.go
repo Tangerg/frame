@@ -61,9 +61,6 @@ func runNew(args []string, output io.Writer) error {
 		return errors.Join(err, file.Close())
 	}
 	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
 		data, err := fs.ReadFile(template, entry.Name())
 		if err != nil {
 			return err
@@ -74,13 +71,6 @@ func runNew(args []string, output io.Writer) error {
 	}
 	moduleFile := fmt.Appendf(nil, "module %s\n\ngo %s\n\nrequire %s %s\n", *projectModule, artifactGoVersion, artifactModule, *version)
 	if err := write("go.mod", moduleFile); err != nil {
-		return err
-	}
-	readme, err := fs.ReadFile(template, "project/README.md")
-	if err != nil {
-		return err
-	}
-	if err := write("README.md", readme); err != nil {
 		return err
 	}
 	return json.MarshalWrite(output, struct {

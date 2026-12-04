@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The native author example and projects created by `frame new` share the
+  same guide. Read `README.md` from the root of `native.Template()`.
+
 - **Breaking for browser publication cleanup.** Withdraw with
   `{authority, operationId}`; a publication exit names
   `publicationOperationId`. Read the original operation ID from the publication

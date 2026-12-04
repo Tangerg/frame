@@ -47,3 +47,18 @@ the concrete release, commands, materials consulted, errors and corrections,
 and measured command durations outside the source tree. Complete author learning
 time was not measured during implementation; do not turn a command duration into
 an independent author's completion time.
+
+## Native author checks in the Frame checkout
+
+`python3 scripts/go-consumer.py` installs the committed Frame module, creates a
+standalone project with its `frame new` command and runs that project's tests.
+The generated project includes the [native guide](native/README.md) and the
+same acceptance tests as the checkout. The checkout also tests regular-file
+and byte limits, cancellation and retirement with an outstanding view.
+
+The [polling example](native/polling_test.go) starts a unit through
+`Host.StartUnit` and closes its original `RunningUnit`. Its activation starts
+a fixed-delay loop with `setup.Lifetime().Go`. Each callback finishes before
+the timer resets. A canceled stop waiter leaves retirement pending and a
+second handle joins the original exit. Run the example with
+`GOWORK=off go test -race ./examples/authoring/native -run TestAuthoredPolling`.

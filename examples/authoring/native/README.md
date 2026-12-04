@@ -1,15 +1,16 @@
-# Authoring a native document plugin
+# Native document plugin
 
-Run this example's end-to-end author workflow from the repository root:
+Run the acceptance tests in this directory. In a project created by `frame new`,
+run `go mod tidy` first to resolve the Frame version in its `go.mod`.
 
 ```sh
-GOWORK=off go test -race ./examples/authoring/native
+go test -race .
 ```
 
-The plugin in [plugins.go](plugins.go) uses contracts published by the
-[documents host](../../document/contracts.go). Its three units provide file
-access, conversion, and validation. Each unit declares a typed token for every
-import or export and uses that token during preparation:
+The plugin in [plugins.go](plugins.go) publishes file reading, uppercase
+conversion and validation through the Frame document contracts. Each unit
+declares its import and export tokens before setup. The converter uses them as
+follows.
 
 ```go
 files := framehost.Required("files", contracts.Files)
@@ -31,69 +32,16 @@ unit := framehost.Unit{
 }
 ```
 
-The snippet leaves the application's converter factory to the author. The
-complete example loads and validates a template, acquires its temporary
-workspace with `AcquireResource`, and returns the actual converter. Frame
-reserves cleanup capacity before invoking the opener and publishes the staged
-value only after final admission.
+The complete converter loads and validates a template. It reserves cleanup
+capacity with `AcquireResource` before opening its temporary workspace.
+Its release digest covers its embedded implementation sources.
 
-The [workbench](workflow.go) selects a converter and validators from a single
-Point snapshot. Their implementations remain protected while a document view is
-open. The workbench owns source revisions, file limits, validation policy and
-the resulting report. The behavioral tests cover cancellation, cleanup after
-partial preparation, changing sources, and retirement with an outstanding view.
+`Open` in [workflow.go](workflow.go) assembles a Host from the source
+directory, work directory and expected template revision. The workbench selects
+a converter and validators from one Point snapshot. Borrow the resulting view
+through `WithReader` and release it through `Close`. Each reader enters its
+original Use and keeps the providers alive until the callback returns.
 
-Each view reader calls `Use.Enter` before accessing the file. The returned work
-keeps the original providers alive and checks the original scope even before an
-asynchronous fence notification closes the Use. File cleanup is reserved before
-creation; a previously removed temporary path does not invalidate a completed
-file close.
-View handles share a private file owner. Copying or replacing a caller's handle
-cannot change the cleanup retained by its original Use or leave the file behind
-after that Use confirms release.
-
-The installed `frame new` embeds the native implementation and its acceptance
-test from this package. They import only public Frame packages. The author owns its regular-file and
-byte-limit policy; the Unix opener refuses a FIFO without waiting for a writer.
-The release digest includes the plugin implementation and its platform-specific
-source policy. The external-consumer check in `scripts/go-consumer.py` installs
-`frame` from the committed module artifact, runs `frame new` and tests the
-resulting independent module. [consumer_test.go](consumer_test.go) uses
-the author's public entry points to install the real plugin, convert
-and read a document, close the view and retire its providers. A missing-template
-case verifies that partial preparation removes the original workspace before a
-corrected configuration can be activated. These same acceptance tests run in the
-repository.
-
-Run that check from a committed checkout:
-
-```sh
-python3 scripts/go-consumer.py
-```
-
-The module version defaults to the committed SDK manifest. `--version` changes
-the temporary proxy label, not the commit being checked. The output identifies
-the exact committed `HEAD`; uncommitted edits require a new candidate before
-this check can verify them.
-
-## Long-lived polling
-
-[polling_test.go](polling_test.go) is an executable authoring example for
-a unit with no exports. Its activation starts a fixed-delay loop with
-`setup.Lifetime().Go(setup.Lifetime().Context(), ...)`. A timer is reset only after the current
-callback finishes, so slow callbacks neither overlap nor accumulate catch-up
-work. The application receives a callback failure separately from retirement.
-
-The example starts the unit through `Host.StartUnit` and closes it through its
-original `RunningUnit`. A canceled stop waiter leaves retirement pending while
-the callback is still working. Another copy of the same handle joins that
-original exit. `testing/synctest` advances the clock and checks these boundaries
-without wall-clock delays. Run it with:
-
-```sh
-GOWORK=off go test -race ./examples/authoring/native -run TestAuthoredPolling
-```
-
-This loop belongs to the example. It adds no scheduler or parallel completion
-state, and is not part of the document plugin's embedded release sources or the
-copied production author implementation.
+[The acceptance tests](consumer_test.go) install the plugin, convert and read
+a real file, close its view and retire its providers. A missing template exercises
+partial-setup cleanup and recovery after the configuration is corrected.

@@ -208,7 +208,7 @@ func (s *View) observeExecutions(observation sqlite.ProtectionObservation, insta
 	for _, record := range observation.Attempts {
 		attempt := record.Attempt
 		original := instances[attempt.ID] || realms[framehost.RealmID(attempt.Realm)]
-		if !original && !(record.State().Pending() && s.inBinding(attempt.Binding())) {
+		if !original && (!record.State().Pending() || !s.inBinding(attempt.Binding())) {
 			continue
 		}
 		executions[attempt.ID] = true

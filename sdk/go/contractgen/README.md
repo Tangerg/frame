@@ -13,6 +13,10 @@ or emit. The comparison proves finite enum/const sets and simple flat bounds
 against that direction. Other changes report `needs_review`. Method removal,
 call kind changes and adding or removing a stream are breaking.
 
+If a portable validation budget prevents deciding whether a finite value
+violates inclusion, the comparison reports `needs_review`. A different value
+that the original input accepts and the new input rejects still proves a break.
+
 `shape_compatible` describes declared values. Deployment still uses the exact
 contract digest and application policy owns the meaning of each operation.
 

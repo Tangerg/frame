@@ -105,6 +105,13 @@ func (s Schema) Validate(raw []byte) error {
 	return s.compiled.Validate(value)
 }
 
+// IsSchemaMismatch reports whether validation established that the value
+// violates its schema. Malformed JSON and profile limits are separate errors.
+func IsSchemaMismatch(err error) bool {
+	_, rejected := errors.AsType[*jsonschema.ValidationError](err)
+	return rejected
+}
+
 type schemaNode struct {
 	same, descend []int
 	local         int

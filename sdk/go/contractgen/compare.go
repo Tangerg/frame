@@ -195,12 +195,22 @@ func schemaCompatibility(source, destination jsontext.Value) Compatibility {
 		if inputErr != nil || outputErr != nil {
 			return NeedsReview
 		}
+		conclusion := ShapeCompatible
 		for _, candidate := range candidates {
-			if input.Validate(candidate) == nil && output.Validate(candidate) != nil {
+			sourceErr := input.Validate(candidate)
+			if value.IsSchemaMismatch(sourceErr) {
+				continue
+			}
+			destErr := output.Validate(candidate)
+			if destErr == nil {
+				continue
+			}
+			if sourceErr == nil && value.IsSchemaMismatch(destErr) {
 				return Breaking
 			}
+			conclusion = NeedsReview
 		}
-		return ShapeCompatible
+		return conclusion
 	}
 	// The flat fragment excludes applicators and references, whose meaning can
 	// change when another schema member changes. Leave those to the reviewer.

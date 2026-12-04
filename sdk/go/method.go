@@ -69,8 +69,11 @@ func (descriptor MethodDescriptor) compile() (*Method, error) {
 	if err != nil {
 		return nil, fmt.Errorf("frame: %s input contract: %w", descriptor.Name, err)
 	}
-	if input.Validate([]byte(framevalue.Null)) == nil {
+	switch err := input.Validate([]byte(framevalue.Null)); {
+	case err == nil:
 		return nil, errors.New("frame: method input must exclude null")
+	case !framevalue.IsSchemaMismatch(err):
+		return nil, fmt.Errorf("frame: %s input null check: %w", descriptor.Name, err)
 	}
 	output, err := framevalue.AdmitSchema(descriptor.Output)
 	if err != nil {

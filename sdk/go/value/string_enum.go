@@ -1,7 +1,6 @@
 package value
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"net/url"
@@ -62,7 +61,7 @@ func stringEnum(schema *jsonschema.Schema, work int) ([]string, error) {
 	members := make([]string, 0, len(candidates))
 	for _, candidate := range candidates {
 		if err := schema.Validate(candidate); err != nil {
-			if _, rejected := errors.AsType[*jsonschema.ValidationError](err); !rejected {
+			if !IsSchemaMismatch(err) {
 				return nil, err
 			}
 			continue

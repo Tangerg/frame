@@ -2,13 +2,16 @@ package contractgen_test
 
 import (
 	"encoding/json/jsontext"
+	json "encoding/json/v2"
 	"errors"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/contractgen"
 	"github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func capability(t *testing.T, method frame.MethodDescriptor) *frame.Capability {
@@ -18,6 +21,52 @@ func capability(t *testing.T, method frame.MethodDescriptor) *frame.Capability {
 		t.Fatal(err)
 	}
 	return c
+}
+
+func TestFiniteComparisonRequiresAConclusiveValidation(t *testing.T) {
+	ids := make([]string, 512)
+	for i := range ids {
+		ids[i] = "document-" + strconv.Itoa(i)
+	}
+	encode := func(v any) jsontext.Value {
+		t.Helper()
+		raw, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	batch := encode(ids)
+	unique := jsontext.Value(`{"type":"array","uniqueItems":true}`)
+	check, err := value.AdmitSchema(unique)
+	if err != nil || !errors.Is(check.Validate(batch), value.ErrLimit) {
+		t.Fatal("fixture must reach the portable equality budget")
+	}
+	fixed := encode(map[string]any{"const": ids})
+	fixedUnique := encode(map[string]any{"const": ids, "uniqueItems": true})
+	withText := encode(map[string]any{"enum": []any{ids, "text"}, "uniqueItems": true})
+	array := jsontext.Value(`{"type":"array"}`)
+	text := jsontext.Value(`{"type":"string"}`)
+	for _, test := range []struct {
+		name                string
+		source, destination jsontext.Value
+		want                contractgen.Compatibility
+	}{
+		{"source undecided", fixedUnique, text, contractgen.NeedsReview},
+		{"destination undecided", fixed, unique, contractgen.NeedsReview},
+		{"destination accepts", fixedUnique, array, contractgen.ShapeCompatible},
+		{"another value proves a break", withText, jsontext.Value(`{"type":"boolean"}`), contractgen.Breaking},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			method := frame.MethodDescriptor{Name: "read", Kind: frame.Query, Input: test.source, Output: text}
+			before := capability(t, method)
+			method.Input = test.destination
+			diff, err := contractgen.Compare(before, capability(t, method))
+			if err != nil || diff.Compatibility != test.want {
+				t.Fatalf("comparison = %s, %v; want %s", diff.Compatibility, err, test.want)
+			}
+		})
+	}
 }
 
 func TestContractComparisonKeepsDirectionSeparateFromExactIdentity(t *testing.T) {

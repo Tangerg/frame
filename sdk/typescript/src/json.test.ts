@@ -2,6 +2,7 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   ExactNumber,
+  isJSONNumber,
   parseJSON,
   stringifyJSON,
   prettyJSON,
@@ -11,6 +12,7 @@ import {
   isJSONInteger,
   cloneJSON,
   freezeJSON,
+  projectNumber,
   projectNumbers,
   type JSONValue,
   type FrozenJSONValue,
@@ -77,6 +79,20 @@ describe("feature JSON values", () => {
     const values = [1, 2];
     values[Symbol.iterator] = () => [3].values();
     expect(stringifyJSON(values)).toBe("[1,2]");
+  });
+  it("uses the captured numeric literal for comparisons, projection and encoding", () => {
+    class DisplayNumber extends ExactNumber {
+      override toString() {
+        return "1";
+      }
+    }
+    const value = new DisplayNumber("12.0");
+    expect(stringifyJSON(value)).toBe("12.0");
+    expect(compareJSONNumbers(value, 12)).toBe(0);
+    expect(projectNumber(value)).toBe(12);
+    const uninitialized = Object.create(ExactNumber.prototype);
+    expect(isJSONNumber(uninitialized)).toBe(false);
+    expect(() => stringifyJSON(uninitialized)).toThrow(TypeError);
   });
   it("refuses already rounded numbers and unsupported values before dispatch", () => {
     for (const value of [

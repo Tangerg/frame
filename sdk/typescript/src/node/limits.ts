@@ -1,5 +1,5 @@
 import {
-  ExactNumber,
+  jsonNumberLiteral,
   isJSONNumber,
   parseJSON,
   stringifyJSON,
@@ -88,13 +88,10 @@ class JSONCapture {
     this.size.depth = Math.max(this.size.depth, depth);
     this.size.weight++;
     if (isJSONNumber(value)) {
-      if (value instanceof ExactNumber) {
-        const lexeme = value.text;
-        this.#number(lexeme);
-        return new ExactNumber(lexeme);
-      }
       this.#number(
-        typeof value === "number" ? writeNumber(value) : value.toString(),
+        typeof value === "number"
+          ? writeNumber(value)
+          : jsonNumberLiteral(value),
       );
       return value;
     } else if (typeof value === "string") {

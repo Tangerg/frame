@@ -48,6 +48,7 @@ function validateJSON(text: string): void {
 // A feature owns arbitrary numeric ranges and receipt lexemes. Values that a
 // JS number cannot round-trip stay textual without expanding huge exponents.
 export class ExactNumber {
+  static readonly #validated = new WeakSet<object>();
   readonly text: string;
 
   constructor(text: string) {
@@ -61,6 +62,15 @@ export class ExactNumber {
       throw new TypeError("exact number requires one JSON number literal");
     this.text = text;
     Object.freeze(this);
+    ExactNumber.#validated.add(this);
+  }
+
+  static is(value: unknown): value is ExactNumber {
+    return (
+      value !== null &&
+      typeof value === "object" &&
+      ExactNumber.#validated.has(value)
+    );
   }
 
   toString(): string {
@@ -94,8 +104,14 @@ export function isJSONNumber(value: unknown): value is JSONNumber {
   return (
     (typeof value === "number" && Number.isFinite(value)) ||
     typeof value === "bigint" ||
-    value instanceof ExactNumber
+    ExactNumber.is(value)
   );
+}
+
+// Presentation methods may be overridden. Arithmetic uses the same literal as the wire.
+export function jsonNumberLiteral(value: JSONNumber): string {
+  if (!isJSONNumber(value)) throw new TypeError("expected a JSON number");
+  return typeof value === "object" ? value.text : String(value);
 }
 
 // Exponents stay textual evidence; comparison must neither expand them nor
@@ -106,9 +122,7 @@ class DecimalValue {
   readonly exponent: bigint;
 
   constructor(value: JSONNumber) {
-    if (!isJSONNumber(value))
-      throw new TypeError("numeric comparison requires a JSON number");
-    const literal = value.toString();
+    const literal = jsonNumberLiteral(value);
     const exponentAt = literal.search(/[eE]/);
     const mantissa = exponentAt < 0 ? literal : literal.slice(0, exponentAt);
     const pointAt = mantissa.indexOf(".");
@@ -213,8 +227,8 @@ export function projectNumber(value: unknown): number {
     throw new RangeError(
       "wire number is not exactly representable; consume exact query JSON",
     );
-  if (value instanceof ExactNumber || typeof value === "bigint") {
-    const projected = Number(value.toString());
+  if (typeof value !== "number") {
+    const projected = Number(jsonNumberLiteral(value));
     if (
       !Number.isFinite(projected) ||
       (Number.isInteger(projected) && !Number.isSafeInteger(projected)) ||
@@ -254,11 +268,7 @@ export function projectNumbers(value: FrozenJSONValue): ProjectedJSONValue {
 export function captureJSONInput(input: unknown): unknown {
   const ancestors = new Set<object>();
   function capture(value: unknown): unknown {
-    if (
-      value === null ||
-      typeof value !== "object" ||
-      value instanceof ExactNumber
-    )
+    if (value === null || typeof value !== "object" || ExactNumber.is(value))
       return value;
     if (value instanceof Date) return value.toJSON();
     if (ancestors.has(value)) throw new TypeError("cyclic JSON value");
@@ -384,7 +394,7 @@ class JSONWriter {
   }
 
   #writeObject(value: object): string {
-    if (value instanceof ExactNumber) return value.text;
+    if (ExactNumber.is(value)) return value.text;
     if (value instanceof Date) return JSON.stringify(value.toJSON());
     if (
       !Array.isArray(value) &&

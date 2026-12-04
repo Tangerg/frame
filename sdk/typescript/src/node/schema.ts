@@ -13,6 +13,7 @@ import {
   equalJSON as equal,
   isJSONInteger,
   compareJSONNumbers,
+  jsonNumberLiteral,
   type JSONNumber,
 } from "../json.js";
 import {
@@ -44,7 +45,9 @@ const ProfileDecimal = Decimal.clone({
 });
 
 function multipleOf(value: JSONNumber, divisor: JSONNumber): boolean {
-  return new ProfileDecimal(value.toString()).mod(divisor.toString()).isZero();
+  return new ProfileDecimal(jsonNumberLiteral(value))
+    .mod(jsonNumberLiteral(divisor))
+    .isZero();
 }
 
 const schemaChildren = ["map", "schema", "array"] as const;
@@ -145,7 +148,7 @@ function admitNumericConstraints(
     )
       throw new Error("plugin: schema size constraint is invalid");
     // Only the engine projection uses JS numbers. The published identity retains its lexeme.
-    schema[key] = Number(field.toString());
+    schema[key] = Number(jsonNumberLiteral(field));
   }
 }
 

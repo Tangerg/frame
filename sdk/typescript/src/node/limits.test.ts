@@ -158,6 +158,21 @@ describe("Go-owned portable profile budgets", () => {
     expect(() => branching(nestedObject(40))).toThrow(/validation work/);
   });
 
+  it("uses exact wire literals for divisibility and array-size constraints", () => {
+    class DisplayNumber extends ExactNumber {
+      override toString() {
+        return "1";
+      }
+    }
+    const two = new DisplayNumber("2.0");
+    const even = admitOutputSchema({ multipleOf: two });
+    expect(() => even(new DisplayNumber("4.0"))).not.toThrow();
+    expect(() => even(new DisplayNumber("3.0"))).toThrow(/does not satisfy/);
+    const pair = admitOutputSchema({ minItems: two });
+    expect(() => pair([0])).toThrow(/does not satisfy/);
+    expect(() => pair([0, 1])).not.toThrow();
+  });
+
   it("preserves wide exact numbers but rejects hostile literals before Decimal", () => {
     const contract = admittedMethod({
       ...method(),

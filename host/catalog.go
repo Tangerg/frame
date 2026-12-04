@@ -64,9 +64,9 @@ func (c *catalog) revision(contract ContractRef) uint64 {
 	return 0
 }
 
-func (c *catalog) member(contract ContractRef, id string) *publication {
-	if members := c.contracts[contract]; members != nil {
-		return members.members[id]
+func (c *catalog) member(key publicationKey) *publication {
+	if members := c.contracts[key.contract]; members != nil {
+		return members.members[key.id]
 	}
 	return nil
 }
@@ -107,18 +107,14 @@ func (c *catalog) publish(value *publication) {
 	c.notify(value.source.Contract, members.revision)
 }
 
-func (c *catalog) withdraw(value *publication) {
-	if !c.contains(value) {
+func (c *catalog) withdraw(key publicationKey) {
+	members := c.contracts[key.contract]
+	if members == nil || members.members[key.id] == nil {
 		return
 	}
-	members := c.contracts[value.source.Contract]
-	delete(members.members, value.id)
+	delete(members.members, key.id)
 	members.revision++
-	c.notify(value.source.Contract, members.revision)
-}
-
-func (c *catalog) contains(value *publication) bool {
-	return value != nil && c.member(value.source.Contract, value.id) == value
+	c.notify(key.contract, members.revision)
 }
 
 func (c *catalog) notify(contract ContractRef, revision uint64) {
@@ -129,13 +125,20 @@ func (c *catalog) notify(contract ContractRef, revision uint64) {
 	}
 }
 
-// unitExports retains original setup slots and publication receipts. Catalog
-// membership alone decides visibility; neither index can make a value visible.
+// A receipt identifies the original catalog slot without retaining its payload.
+// Accepted Uses hold the actual publication until they release it.
+type publicationKey struct {
+	contract ContractRef
+	id       string
+}
+
+func (p *publication) key() publicationKey { return publicationKey{p.source.Contract, p.id} }
+
 type unitExports struct {
 	catalog       *catalog
 	instance      *unitInstance
-	setup         map[string]*publication
-	operations    map[string]*publication
+	setup         map[string]publicationKey
+	operations    map[string]publicationKey
 	maxOperations int
 }
 
@@ -143,8 +146,8 @@ func newUnitExports(catalog *catalog, instance *unitInstance, maxOperations int)
 	return &unitExports{
 		catalog:       catalog,
 		instance:      instance,
-		setup:         make(map[string]*publication),
-		operations:    make(map[string]*publication),
+		setup:         make(map[string]publicationKey),
+		operations:    make(map[string]publicationKey),
 		maxOperations: maxOperations,
 	}
 }
@@ -154,14 +157,14 @@ func (u *unitExports) bindSetup(values []*publication) error {
 		return err
 	}
 	for _, value := range values {
-		u.setup[value.source.Export] = value
+		u.setup[value.source.Export] = value.key()
 		u.catalog.publish(value)
 	}
 	return nil
 }
 
 func (u *unitExports) reconstructible(value *publication) bool {
-	if u.setup[value.source.Export] != value {
+	if u.setup[value.source.Export] != value.key() {
 		return false
 	}
 	declared, found := u.instance.unit.export(value.source.Export)
@@ -169,19 +172,21 @@ func (u *unitExports) reconstructible(value *publication) bool {
 }
 
 func (u *unitExports) bound(source ExportRef) (*publication, error) {
-	value := u.setup[source.Export]
-	if value == nil || value.source != source {
+	key, found := u.setup[source.Export]
+	if !found || key.contract != source.Contract || u.instance.binding.Source != source.UnitRef {
 		return nil, frame.ErrContractMismatch
 	}
-	if !u.catalog.contains(value) || !u.reconstructible(value) {
+	value := u.catalog.member(key)
+	if value == nil || !u.reconstructible(value) {
 		return nil, ErrUnavailable
 	}
 	return value, nil
 }
 
 func (u *unitExports) publish(operationID string, candidate *publication) (*publication, error) {
-	if original := u.operations[operationID]; original != nil {
-		if original.preparedExport != candidate.preparedExport || !u.catalog.contains(original) {
+	if key, used := u.operations[operationID]; used {
+		original := u.catalog.member(key)
+		if original == nil || original.preparedExport != candidate.preparedExport {
 			return nil, ErrStaleBinding
 		}
 		return original, nil
@@ -195,17 +200,17 @@ func (u *unitExports) publish(operationID string, candidate *publication) (*publ
 	if u.publishes(candidate.source.Export) {
 		return nil, fmt.Errorf("%w: export is already published", frame.ErrInvalid)
 	}
-	u.operations[operationID] = candidate
+	u.operations[operationID] = candidate.key()
 	u.catalog.publish(candidate)
 	return candidate, nil
 }
 
 func (u *unitExports) publishes(name string) bool {
-	if u.catalog.contains(u.setup[name]) {
+	if u.catalog.member(u.setup[name]) != nil {
 		return true
 	}
-	for _, value := range u.operations {
-		if value.source.Export == name && u.catalog.contains(value) {
+	for _, key := range u.operations {
+		if value := u.catalog.member(key); value != nil && value.source.Export == name {
 			return true
 		}
 	}
@@ -213,19 +218,15 @@ func (u *unitExports) publishes(name string) bool {
 }
 
 func (u *unitExports) operation(operationID string) *publication {
-	value := u.operations[operationID]
-	if !u.catalog.contains(value) {
-		return nil
-	}
-	return value
+	return u.catalog.member(u.operations[operationID])
 }
 
 func (u *unitExports) withdraw() {
-	for _, value := range u.setup {
-		u.catalog.withdraw(value)
+	for _, key := range u.setup {
+		u.catalog.withdraw(key)
 	}
-	for _, value := range u.operations {
-		u.catalog.withdraw(value)
+	for _, key := range u.operations {
+		u.catalog.withdraw(key)
 	}
 }
 
@@ -427,7 +428,7 @@ func (h *hostState) Withdraw(ctx context.Context, id string) error {
 		if value == nil {
 			return ErrUnavailable
 		}
-		h.catalog.withdraw(value)
+		h.catalog.withdraw(value.key())
 		return nil
 	})
 }

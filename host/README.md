@@ -185,6 +185,11 @@ and its holds decide execution identity. Acquisition does not reconstruct the
 root set from catalog projections or compare declaration hashes as a second
 instance selector. `selection.go` owns catalog reads and consumer selection.
 
+Setup slots and dynamic operation receipts retain the contract and membership ID.
+Withdrawing a publication drops the catalog's reference to its implementation.
+An accepted Use holds its original value until release, even if the publisher
+has already installed another value under the same name.
+
 A declaration plan's provider refusal exposes `ImportFailure` through
 `errors.As(err, &failure)` with a `var failure host.ImportFailure` value. It
 retains the original consumer, import declaration and provider set from that

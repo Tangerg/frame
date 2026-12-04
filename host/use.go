@@ -370,7 +370,7 @@ func (h *hostState) attachPlanMembers(use *useBorrow, plan *capturedPlan) error 
 		return fmt.Errorf("%w: active uses", frame.ErrCapacity)
 	}
 	for _, member := range plan.members {
-		use.members[member.id] = h.catalog.member(member.source.Contract, member.id)
+		use.members[member.id] = h.catalog.member(publicationKey{member.source.Contract, member.id})
 	}
 	instances := make([]*unitInstance, 0, len(plan.roots))
 	for id := range plan.roots {

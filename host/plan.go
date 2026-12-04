@@ -228,7 +228,7 @@ func (p *capturedPlan) validateLocked(h *hostState) error {
 		}
 	}
 	for _, member := range p.members {
-		actual := h.catalog.member(member.source.Contract, member.id)
+		actual := h.catalog.member(publicationKey{member.source.Contract, member.id})
 		if actual == nil || actual.source != member.source || actual.instance.id != member.instanceID {
 			return ErrStaleBinding
 		}

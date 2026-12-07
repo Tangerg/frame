@@ -44,6 +44,6 @@ a converter and validators from one Point snapshot. Borrow the resulting view
 through `WithReader` and release it through `Close`. Each reader enters its
 original Use and keeps the providers alive until the callback returns.
 
-[The acceptance tests](consumer_test.go) install the plugin, convert and read
+[The acceptance tests](workflow_test.go) install the plugin, convert and read
 a real file, close its view and retire its providers. A missing template exercises
 partial-setup cleanup and recovery after the configuration is corrected.

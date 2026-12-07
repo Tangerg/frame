@@ -1,0 +1,650 @@
+package document_test
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Tangerg/frame/examples/document"
+	"github.com/Tangerg/frame/internal/testcheck"
+	"github.com/Tangerg/frame/sdk/go"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/retirement"
+	"github.com/Tangerg/frame/sdk/go/sqlite"
+	"github.com/Tangerg/frame/sdk/go/value"
+)
+
+type shutdownWait struct {
+	context.Context
+	waiting chan struct{}
+	observe sync.Once
+}
+
+func (w *shutdownWait) Done() <-chan struct{} {
+	w.observe.Do(func() { close(w.waiting) })
+	return w.Context.Done()
+}
+
+func TestCloseSealsNewTaskAdmissionBeforeWaitingForSettlement(t *testing.T) {
+	app, config, ctx := application(t)
+	const originalID = "pending-settlement"
+	const queuedID = "unstarted-task"
+	for _, id := range []string{originalID, queuedID} {
+		if _, _, err := app.Queue(ctx, id, "hello.md"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	database, err := sql.Open("sqlite", config.Database)
+	testcheck.NoError(t, err)
+	defer database.Close()
+	if _, err := database.ExecContext(ctx, `CREATE TRIGGER block_settlement BEFORE UPDATE OF state ON document_tasks WHEN NEW.state='completed' BEGIN SELECT RAISE(ABORT,'settlement unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := app.Run(ctx, originalID); err == nil || pending.RunStatus != document.TaskSettlementPending {
+		t.Fatalf("the original result did not await settlement: %v, %v", pending.RunStatus, err)
+	}
+	_, err = database.ExecContext(ctx, `DROP TRIGGER block_settlement`)
+	testcheck.NoError(t, err)
+	admitted := make(chan struct{})
+	release := make(chan struct{})
+	finish := sync.OnceFunc(func() { close(release) })
+	defer finish()
+	held := make(chan error, 1)
+	go func() {
+		held <- app.Host().Admission().Admit(ctx, func(context.Context) error {
+			close(admitted)
+			<-release
+			return nil
+		})
+	}()
+	select {
+	case <-admitted:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	shutdown := &shutdownWait{Context: ctx, waiting: make(chan struct{})}
+	closed := make(chan error, 1)
+	go func() { closed <- app.Close(shutdown) }()
+	select {
+	case <-shutdown.waiting:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	wait, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	_, err = app.Run(wait, queuedID)
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "shutdown waiting for settlement still admitted a new run")
+	finish()
+	testcheck.NoError(t, <-held)
+	testcheck.NoError(t, <-closed)
+	var state document.TaskState
+	if err := database.QueryRowContext(ctx, `SELECT state FROM document_tasks WHERE id=?`, originalID).Scan(&state); err != nil || state != document.Completed {
+		t.Fatalf("shutdown lost the original result: %s, %v", state, err)
+	}
+}
+
+func TestCloseObservesSettlementFailureAfterAnActiveRunExits(t *testing.T) {
+	app, config, ctx := application(t)
+	entered := make(chan struct{})
+	allowExit := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(allowExit) })
+	defer unblock()
+	installRunValidator(t, app, func(context.Context, document.Converted) ([]document.Diagnostic, error) {
+		close(entered)
+		<-allowExit
+		return nil, nil
+	})
+	const id = "settlement-after-shutdown"
+	if _, _, err := app.Queue(ctx, id, "hello.md"); err != nil {
+		t.Fatal(err)
+	}
+	database, err := sql.Open("sqlite", config.Database)
+	testcheck.NoError(t, err)
+	defer database.Close()
+	if _, err := database.ExecContext(ctx, `CREATE TRIGGER block_late_settlement BEFORE UPDATE OF state ON document_tasks WHEN NEW.state='completed' BEGIN SELECT RAISE(ABORT,'late settlement unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	dropTrigger := func() error {
+		_, err := database.ExecContext(ctx, `DROP TRIGGER IF EXISTS block_late_settlement`)
+		return err
+	}
+	defer func() {
+		testcheck.Check(t, dropTrigger())
+	}()
+	ran := make(chan error, 1)
+	go func() { _, err := app.Run(ctx, id); ran <- err }()
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	closing, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	shutdown := &shutdownWait{Context: closing, waiting: make(chan struct{})}
+	closed := make(chan error, 1)
+	go func() { closed <- app.Close(shutdown) }()
+	select {
+	case <-shutdown.waiting:
+	case <-closing.Done():
+		t.Fatal(closing.Err())
+	}
+	unblock()
+	if err := <-ran; err == nil || !strings.Contains(err.Error(), "late settlement unavailable") {
+		t.Fatalf("original run did not encounter the write failure: %v", err)
+	}
+	if err := <-closed; !errors.Is(err, frame.ErrUnconfirmedRelease) || !strings.Contains(err.Error(), "late settlement unavailable") {
+		t.Fatalf("shutdown lost the original write failure: %v", err)
+	}
+	testcheck.NoError(t, dropTrigger())
+	testcheck.NoError(t, app.Close(ctx))
+	var state document.TaskState
+	if err := database.QueryRowContext(ctx, `SELECT state FROM document_tasks WHERE id=?`, id).Scan(&state); err != nil || state != document.Completed {
+		t.Fatalf("shutdown did not persist the original result: %s, %v", state, err)
+	}
+}
+
+func TestCloseJoinsTaskSettlementBeforeClosingItsStore(t *testing.T) {
+	app, config, ctx := application(t)
+	validating := make(chan struct{})
+	validator, err := framehost.Define(framehost.Definition{
+		Revision: value.Hash([]byte("task-settlement-validator")),
+		Units: []framehost.Unit{{
+			Declaration: framehost.UnitDeclaration{
+				ID: "settlement", Profile: framehost.NativeGo,
+				Exports: []framehost.ExportDeclaration{{Name: "settlement", Contract: app.Contracts().Validators.Ref()}},
+			},
+			Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+				return []framehost.ExportValue{framehost.Offer("settlement", app.Contracts().Validators).Value(
+					document.ValidatorMetadata{Name: "settlement", Order: 100},
+					document.Validator(func(ctx context.Context, _ document.Converted) ([]document.Diagnostic, error) {
+						close(validating)
+						<-ctx.Done()
+						return nil, nil
+					}))}, nil
+			},
+		}},
+	})
+	testcheck.NoError(t, err)
+	_, err = app.Host().Install(ctx, framehost.InstallationConfig{ID: "settlement", Plugin: validator, Enabled: true})
+	testcheck.NoError(t, err)
+	const taskID = "settlement-before-close"
+	if _, _, err := app.Queue(ctx, taskID, "hello.md"); err != nil {
+		t.Fatal(err)
+	}
+	run := make(chan error, 1)
+	go func() {
+		task, err := app.Run(ctx, taskID)
+		if err == nil && (task.State != document.Completed || task.Result == nil) {
+			err = errors.New("task did not preserve its original completed result")
+		}
+		run <- err
+	}()
+	select {
+	case <-validating:
+	case <-ctx.Done():
+		t.Fatal(context.Cause(ctx))
+	}
+	held := make(chan struct{})
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(unblock)
+	admitted := make(chan error, 1)
+	go func() {
+		admitted <- app.Host().Admission().Admit(ctx, func(context.Context) error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	select {
+	case <-held:
+	case <-ctx.Done():
+		t.Fatal(context.Cause(ctx))
+	}
+	closing, cancel := context.WithTimeout(ctx, time.Second)
+	closeErr := app.Close(closing)
+	cancel()
+	if !errors.Is(closeErr, frame.ErrUnconfirmedRelease) || !errors.Is(closeErr, context.DeadlineExceeded) {
+		t.Errorf("close discarded the outstanding business settlement: %v", closeErr)
+	}
+	unblock()
+	testcheck.NoError(t, <-admitted)
+	select {
+	case err := <-run:
+		if err != nil {
+			t.Errorf("original task could not settle: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal(context.Cause(ctx))
+	}
+	testcheck.NoError(t, app.Close(ctx))
+	database, err := sql.Open("sqlite", config.Database)
+	testcheck.NoError(t, err)
+	defer database.Close()
+	var state document.TaskState
+	testcheck.NoError(t, database.QueryRowContext(ctx, `SELECT state FROM document_tasks WHERE id=?`, taskID).Scan(&state))
+	if state != document.Completed {
+		t.Fatalf("shutdown left an already completed task in %q", state)
+	}
+}
+
+func installRunValidator(t *testing.T, app document.App, validate document.Validator) {
+	t.Helper()
+	installDocumentValidator(t, app, document.ValidatorMetadata{Name: "original-run-validator", Order: 100}, validate)
+}
+
+func installDocumentValidator(t *testing.T, app document.App, metadata document.ValidatorMetadata, validate document.Validator) {
+	t.Helper()
+	const validatorExport = "validator"
+	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(metadata.Name)), Units: []framehost.Unit{{
+		Declaration: framehost.UnitDeclaration{ID: validatorExport, Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: validatorExport, Contract: app.Contracts().Validators.Ref()}}},
+		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+			return []framehost.ExportValue{framehost.Offer(validatorExport, app.Contracts().Validators).Value(metadata, validate)}, nil
+		},
+	}}})
+	testcheck.NoError(t, err)
+	_, err = app.Host().Install(t.Context(), framehost.InstallationConfig{ID: framehost.InstallationID(metadata.Name), Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
+}
+
+func TestInterruptedTaskCanBeSettledAfterItsOriginalRunExits(t *testing.T) {
+	panicCause := errors.New("validator interrupted")
+	app, _, ctx := application(t)
+	var calls atomic.Int32
+	installRunValidator(t, app, func(context.Context, document.Converted) ([]document.Diagnostic, error) {
+		calls.Add(1)
+		panic(panicCause)
+	})
+	const id = "interrupted-task"
+	if _, _, err := app.Queue(ctx, id, "hello.md"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	recovered := make(chan any, 1)
+	go func() {
+		defer close(done)
+		defer func() { recovered <- recover() }()
+		_, _ = app.Run(ctx, id)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if got := <-recovered; got != panicCause {
+		t.Fatalf("interruption propagation = %v, want %v", got, panicCause)
+	}
+	task, err := app.Task(ctx, id)
+	if err != nil || task.State != document.Unsettled || task.RunStatus != document.TaskOutcomeUnknown {
+		t.Fatalf("original execution exit: %+v, %v", task, err)
+	}
+	if _, err := app.Run(ctx, id); !errors.Is(err, document.ErrTaskOutcomeUnknown) || calls.Load() != 1 {
+		t.Fatalf("replayed an unknown outcome: calls=%d, %v", calls.Load(), err)
+	}
+	closing, cancel := context.WithCancel(ctx)
+	cancel()
+	testcheck.ErrorIs(t, app.Close(closing), frame.ErrUnconfirmedRelease, "shutdown discarded pending settlement")
+	if err := app.Cancel(ctx, id); err != nil {
+		t.Fatalf("original run cannot settle after shutdown starts: %v", err)
+	}
+	task, err = app.Task(ctx, id)
+	if err != nil || task.State != document.Cancelled || task.RunStatus != "" {
+		t.Fatalf("explicit cancellation: %+v, %v", task, err)
+	}
+	testcheck.NoError(t, app.Close(ctx))
+}
+
+func TestActiveTaskDoesNotAcceptCancellationAsExitEvidence(t *testing.T) {
+	app, _, ctx := application(t)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(unblock)
+	installRunValidator(t, app, func(context.Context, document.Converted) ([]document.Diagnostic, error) {
+		close(entered)
+		<-release
+		return nil, nil
+	})
+	const id = "active-task"
+	if _, _, err := app.Queue(ctx, id, "hello.md"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := app.Run(ctx, id); done <- err }()
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	task, err := app.Task(ctx, id)
+	if err != nil || task.State != document.Unsettled || task.RunStatus != document.TaskRunActive {
+		t.Fatalf("active task projection: %+v, %v", task, err)
+	}
+	testcheck.ErrorIs(t, app.Cancel(ctx, id), framehost.ErrInUse, "cancel declared an active callback stopped")
+	_, err = app.Run(ctx, id)
+	testcheck.ErrorIs(t, err, framehost.ErrInUse, "repeated an active execution")
+	unblock()
+	select {
+	case err := <-done:
+		testcheck.NoError(t, err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+func TestTaskRetainsItsKnownConclusionUntilPersistenceRecovers(t *testing.T) {
+	businessFailure := errors.New("original validation refused the document")
+	for _, scenario := range []struct {
+		name   string
+		settle string
+		cause  error
+	}{
+		{"retry run", "run", nil},
+		{"explicit cancel", "cancel", nil},
+		{"retry close", "close", nil},
+		{"known failure", "run", businessFailure},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			app, config, ctx := application(t)
+			var calls atomic.Int32
+			installRunValidator(t, app, func(context.Context, document.Converted) ([]document.Diagnostic, error) {
+				calls.Add(1)
+				return nil, scenario.cause
+			})
+			const id = "settlement-pending"
+			if _, _, err := app.Queue(ctx, id, "hello.md"); err != nil {
+				t.Fatal(err)
+			}
+			database, err := sql.Open("sqlite", config.Database)
+			testcheck.NoError(t, err)
+			defer database.Close()
+			if _, err := database.ExecContext(ctx, `CREATE TRIGGER refuse_task_settlement BEFORE UPDATE OF state ON document_tasks WHEN NEW.state IN ('completed','failed') BEGIN SELECT RAISE(ABORT,'settlement unavailable'); END`); err != nil {
+				t.Fatal(err)
+			}
+			task, err := app.Run(ctx, id)
+			if err == nil || task.State != document.Unsettled || task.RunStatus != document.TaskSettlementPending {
+				t.Fatalf("known result lost after failed persistence: %+v, %v", task, err)
+			}
+			if scenario.cause == nil {
+				if task.Result == nil || task.Result.Converted.Title != "Original" {
+					t.Fatalf("known result changed: %+v", task)
+				}
+			} else if !errors.Is(err, scenario.cause) || task.Failure != scenario.cause.Error() || task.Result != nil {
+				t.Fatalf("known failure changed: %+v, %v", task, err)
+			}
+			closing, cancel := context.WithCancel(ctx)
+			cancel()
+			testcheck.ErrorIs(t, app.Close(closing), frame.ErrUnconfirmedRelease, "shutdown discarded the known result")
+			_, err = database.ExecContext(ctx, `DROP TRIGGER refuse_task_settlement`)
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte("# Changed after original execution"), 0600))
+			switch scenario.settle {
+			case "run":
+				task, err = app.Run(ctx, id)
+				stored, readErr := app.Task(ctx, id)
+				if readErr != nil || !reflect.DeepEqual(task, stored) {
+					t.Fatalf("retried settlement did not return the committed task: %+v, observed %+v (%v)", task, stored, readErr)
+				}
+			case "cancel":
+				err = app.Cancel(ctx, id)
+			case "close":
+				err = app.Close(ctx)
+			}
+			testcheck.ErrorIs(t, err, scenario.cause, "could not settle original result after shutdown began")
+			var state document.TaskState
+			var result []byte
+			testcheck.NoError(t, database.QueryRowContext(ctx, `SELECT state,result FROM document_tasks WHERE id=?`, id).Scan(&state, &result))
+			want := document.Completed
+			if scenario.cause != nil {
+				want = document.Failed
+			}
+			if state != want || (len(result) != 0) != (scenario.cause == nil) || calls.Load() != 1 {
+				t.Fatalf("original result replaced or execution replayed: state=%s, result=%s, calls=%d", state, result, calls.Load())
+			}
+		})
+	}
+}
+
+func TestRecoveredUnsettledTaskRequiresAnExplicitDecision(t *testing.T) {
+	app, config, ctx := application(t)
+	const id = "recovered-unsettled"
+	if _, _, err := app.Queue(ctx, id, "hello.md"); err != nil {
+		t.Fatal(err)
+	}
+	database, err := sql.Open("sqlite", config.Database)
+	testcheck.NoError(t, err)
+	defer database.Close()
+	_, err = database.ExecContext(ctx, `UPDATE document_tasks SET state=?,run_epoch=? WHERE id=?`, document.Unsettled, app.Store().Epoch(), id)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, app.Close(ctx))
+	restored, err := document.Open(ctx, config)
+	testcheck.NoError(t, err)
+	defer restored.Close(context.Background())
+	task, err := restored.Run(ctx, id)
+	if !errors.Is(err, document.ErrTaskOutcomeUnknown) || task.State != document.Unsettled || task.RunStatus != document.TaskOutcomeUnknown {
+		t.Fatalf("recovered task replayed or acquired a result: %+v, %v", task, err)
+	}
+	if err := restored.Cancel(ctx, id); err != nil {
+		t.Fatalf("recovered original task could not be explicitly settled: %v", err)
+	}
+}
+
+func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
+	app, _, ctx := application(t)
+	cleanupStarted, cleanupRelease := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(cleanupRelease) })
+	t.Cleanup(unblock)
+	var consumerID string
+	plugin, err := framehost.Define(framehost.Definition{
+		Revision: value.Hash([]byte("document-update-consumer")),
+		Units: []framehost.Unit{{
+			Declaration: framehost.UnitDeclaration{
+				ID: "consumer", Profile: framehost.NativeGo,
+				Imports: []framehost.ImportDeclaration{{Slot: "converter", Contract: app.Contracts().Converters.Ref()}},
+			},
+			Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+				consumerID = setup.InstanceID()
+				_, err := setup.Cleanup("consumer connection", func() error {
+					close(cleanupStarted)
+					<-cleanupRelease
+					return nil
+				})
+				return nil, err
+			},
+		}},
+	})
+	testcheck.NoError(t, err)
+	consumer, err := app.Host().Install(ctx, framehost.InstallationConfig{ID: "dependent", Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
+	_, err = app.Host().ActivateUnit(ctx, "", consumer.Unit("consumer"))
+	testcheck.NoError(t, err)
+	if _, _, err := app.Queue(ctx, "retained", "hello.md"); err != nil {
+		t.Fatal(err)
+	}
+	const id = "converter-update"
+	blocked := beginUpdate(t, ctx, app, id, "2", document.ConverterBlocked)
+	if len(blocked.BlockingTasks) != 1 || blocked.BlockingTasks[0].ID != "retained" ||
+		!slices.ContainsFunc(blocked.Diagnostics.Instances, func(instance retirement.Instance) bool {
+			return slices.Contains(instance.ConsumerInstances, consumerID)
+		}) {
+		t.Fatalf("status lost the original task or consumer: %+v", blocked)
+	}
+	_, _, err = app.Queue(ctx, "during-drain", "hello.md")
+	testcheck.ErrorIs(t, err, framehost.ErrInUse, "a new task extended the drain")
+	if repeated, err := app.BeginConverterUpdate(ctx, document.ConverterUpdateRequest{ID: id, Revision: "2", Path: "hello.md"}); err != nil ||
+		repeated.Phase != document.ConverterBlocked {
+		t.Fatalf("reobserving begin retried the original change: %+v %v", repeated, err)
+	}
+	_, err = app.BeginConverterUpdate(ctx, document.ConverterUpdateRequest{ID: id, Revision: "1", Path: "hello.md"})
+	testcheck.ErrorIs(t, err, sqlite.ErrConflict, "same ID changed its original request")
+	task, err := app.Run(ctx, "retained")
+	if err != nil || task.State != document.Completed {
+		t.Fatalf("could not settle the original task: %+v %v", task, err)
+	}
+	installation, ok := app.Host().Installation("converter")
+	if !ok {
+		t.Fatal("converter installation is missing")
+	}
+	grant, err := app.Host().Admission().OpenScope(ctx, "external-use")
+	testcheck.NoError(t, err)
+	use, err := app.Host().AcquireUnit(ctx, "external-realm", installation.Unit("converter"), framehost.UseConfig{
+		Owner: frame.NewLifetime(ctx), Scope: grant, ExecutionID: "original-execution",
+	})
+	testcheck.NoError(t, err)
+	proof, err := use.Close(ctx)
+	if err != nil || !proof.Released {
+		t.Fatalf("original durable Use did not settle: %+v %v", proof, err)
+	}
+	_, err = app.ContinueConverterUpdate(ctx, id)
+	testcheck.NoError(t, err)
+	select {
+	case <-cleanupStarted:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	draining := waitConverterUpdate(t, ctx, app, id, document.ConverterRetiring)
+	if draining.Commit != framehost.Committed || draining.Readiness != nil ||
+		!slices.Contains(draining.OriginalInstances, consumerID) || slices.Contains(draining.RetiredInstances, consumerID) ||
+		!slices.ContainsFunc(draining.Diagnostics.Instances, func(instance retirement.Instance) bool {
+			return instance.ID == consumerID && instance.Close != nil && slices.Contains(instance.Close.Pending, "consumer connection")
+		}) {
+		t.Fatalf("the original live cleanup was reported as settled: %+v", draining)
+	}
+	_, _, err = app.Queue(ctx, "premature", "hello.md")
+	testcheck.ErrorIs(t, err, framehost.ErrInUse, "a task selected the replacement before readiness")
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	failedRead, err := app.ConverterUpdate(canceled, id)
+	if err != nil || len(failedRead.Diagnostics.Errors) == 0 || failedRead.Phase != document.ConverterRetiring ||
+		app.Host().Admission().RecoveryError() != nil {
+		t.Fatalf("a failed observation changed the original update: %+v %v", failedRead, err)
+	}
+	unblock()
+	ready := waitConverterUpdate(t, ctx, app, id, document.ConverterReady)
+	if len(ready.OriginalInstances) != 2 || !slices.Equal(ready.RetiredInstances, ready.OriginalInstances) ||
+		ready.Readiness == nil || ready.Readiness.Title != "Original" || ready.Readiness.Source != task.Definition.Source ||
+		!slices.Equal(ready.TaskSettlements, []document.TaskSettlement{{ID: "retained", State: document.Completed}}) ||
+		!slices.ContainsFunc(ready.Diagnostics.Uses, func(record retirement.Use) bool {
+			return record.ID == use.ID() && record.Protection != nil && record.Protection.HostRelease != nil &&
+				record.Protection.HostRelease.CloseID == proof.ID
+		}) {
+		t.Fatalf("status lost retirement, settlement or the real query: %+v", ready)
+	}
+}
+
+func TestConverterUpdateShowsReleasedUseWithFailedSettlement(t *testing.T) {
+	app, config, ctx := application(t)
+	installation, ok := app.Host().Installation("converter")
+	if !ok {
+		t.Fatal("converter installation is missing")
+	}
+	grant, err := app.Host().Admission().OpenScope(ctx, "protected-use")
+	testcheck.NoError(t, err)
+	use, err := app.Host().AcquireUnit(ctx, "original-realm", installation.Unit("converter"), framehost.UseConfig{
+		Owner: frame.NewLifetime(ctx), Scope: grant, ExecutionID: "original-execution",
+	})
+	testcheck.NoError(t, err)
+	const id = "blocked-by-protected-use"
+	blocked := beginUpdate(t, ctx, app, id, "2", document.ConverterBlocked)
+	if len(blocked.Diagnostics.Uses) != 1 || blocked.Diagnostics.Uses[0].ID != use.ID() ||
+		blocked.Diagnostics.Uses[0].Host == nil || blocked.Diagnostics.Uses[0].Host.Close != nil {
+		t.Fatalf("original active Use was not observed: %+v", blocked.Diagnostics)
+	}
+	db, err := sql.Open("sqlite", config.Database)
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	const settlementError = "settlement write unavailable"
+	if _, err := db.ExecContext(ctx, `CREATE TRIGGER fail_use_settlement BEFORE UPDATE ON frame_use_approvals BEGIN SELECT RAISE(ABORT,'`+settlementError+`'); END`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = db.Exec(`DROP TRIGGER IF EXISTS fail_use_settlement`) })
+	exit, err := use.Close(ctx)
+	if err == nil || exit.Released || !strings.Contains(err.Error(), settlementError) {
+		t.Fatalf("the original durable settlement did not fail: %+v %v", exit, err)
+	}
+	failed := waitConverterUpdate(t, ctx, app, id, document.ConverterBlocked)
+	if len(failed.Diagnostics.Uses) != 1 {
+		t.Fatalf("original Use was lost: %+v", failed.Diagnostics)
+	}
+	original := failed.Diagnostics.Uses[0]
+	if original.ID != use.ID() || original.Host == nil || original.Host.Close == nil ||
+		!original.Host.Close.Released || original.Host.Close.ID != exit.ID ||
+		!strings.Contains(original.Host.SettlementError, settlementError) ||
+		original.Protection == nil || original.Protection.HostRelease != nil {
+		t.Fatalf("physical release was confused with durable settlement: %+v", original)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	partial, err := app.ConverterUpdate(canceled, id)
+	if err != nil || len(partial.Diagnostics.Errors) == 0 || len(partial.Diagnostics.Uses) != 1 ||
+		partial.Diagnostics.Uses[0].Protection != nil || !reflect.DeepEqual(partial.Diagnostics.Uses[0].Host, original.Host) {
+		t.Fatalf("an unavailable durable read hid the original Host facts: %+v %v", partial.Diagnostics, err)
+	}
+	_, err = db.ExecContext(ctx, `DROP TRIGGER fail_use_settlement`)
+	testcheck.NoError(t, err)
+	if settled, err := use.Close(ctx); err != nil || !settled.Released || settled.ID != exit.ID {
+		t.Fatalf("could not settle the original close: %+v %v", settled, err)
+	}
+	final := waitConverterUpdate(t, ctx, app, id, document.ConverterBlocked)
+	if len(final.Diagnostics.Uses) != 1 || final.Diagnostics.Uses[0].ID != use.ID() || final.Diagnostics.Uses[0].Host != nil ||
+		final.Diagnostics.Uses[0].Protection == nil || final.Diagnostics.Uses[0].Protection.HostRelease == nil ||
+		final.Diagnostics.Uses[0].Protection.HostRelease.CloseID != exit.ID {
+		t.Fatalf("the same update lost the original settlement: %+v", final.Diagnostics)
+	}
+}
+
+func TestConverterContinuationKeepsItsOriginalExpectedRecord(t *testing.T) {
+	app, _, ctx := application(t)
+	if _, _, err := app.Queue(ctx, "retained", "hello.md"); err != nil {
+		t.Fatal(err)
+	}
+	blocked := beginUpdate(t, ctx, app, "stale-update", "2", document.ConverterBlocked)
+	testcheck.NoError(t, app.Cancel(ctx, "retained"))
+	testcheck.NoError(t, app.Host().Disable(ctx, "converter"))
+	_, err := app.ContinueConverterUpdate(ctx, blocked.ID)
+	testcheck.NoError(t, err)
+	failed := waitConverterUpdate(t, ctx, app, blocked.ID, document.ConverterFailed)
+	current, ok := app.Host().Installation("converter")
+	if !ok || current.Enabled || failed.Commit != framehost.NotCommitted || len(failed.OriginalInstances) != 0 || failed.Readiness != nil {
+		t.Fatalf("continuation replaced its original expected record: %+v %+v", current, failed)
+	}
+}
+
+func beginUpdate(t *testing.T, ctx context.Context, app document.App, id string, revision document.ConverterRevision, phase document.ConverterUpdatePhase) document.ConverterUpdateView {
+	t.Helper()
+	_, err := app.BeginConverterUpdate(ctx, document.ConverterUpdateRequest{ID: id, Revision: revision, Path: "hello.md"})
+	testcheck.NoError(t, err)
+	return waitConverterUpdate(t, ctx, app, id, phase)
+}
+
+func waitConverterUpdate(t *testing.T, ctx context.Context, app document.App, id string, phase document.ConverterUpdatePhase) document.ConverterUpdateView {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		update, err := app.ConverterUpdate(ctx, id)
+		testcheck.NoError(t, err)
+		if update.Phase == phase {
+			return update
+		}
+		if update.Phase == document.ConverterFailed || update.Phase == document.ConverterReady {
+			t.Fatalf("converter update reached %s while waiting for %s: %+v", update.Phase, phase, update)
+		}
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+			t.Fatalf("converter update remained %s while waiting for %s: %+v", update.Phase, phase, update)
+		}
+	}
+}

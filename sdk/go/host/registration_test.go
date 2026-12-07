@@ -2,12 +2,14 @@ package host_test
 
 import (
 	"context"
+	json "encoding/json/v2"
 	"errors"
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestDriverRegistrationRequiresAnInstance(t *testing.T) {
@@ -169,4 +171,224 @@ func publishedDeclaration(t *testing.T, local framehost.Declaration) framehost.D
 	declaration, err := framehost.ParseDeclaration(local.Ref(), local.Descriptor())
 	testcheck.NoError(t, err)
 	return declaration
+}
+
+func TestKnownCapabilityIsAdmittedBeforeBindingOrRegistration(t *testing.T) {
+	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
+	testcheck.NoError(t, err)
+	capability, err := frame.NewCapability("test.admitted", method.Descriptor())
+	testcheck.NoError(t, err)
+	invalid := capability.Descriptor()
+	invalid.Methods[0].Kind = frame.MethodKind("invented")
+	malformed, err := json.Marshal(invalid)
+	testcheck.NoError(t, err)
+	for _, sample := range []struct {
+		name       string
+		reference  string
+		descriptor []byte
+	}{{"changed reference", "test.other", capability.Identity().Bytes()}, {"invalid method", "test.admitted", malformed}} {
+		t.Run(sample.name, func(t *testing.T) {
+			ref := framehost.ContractRef{Name: sample.reference, Version: "1", Kind: framehost.ServiceKind, Mode: framehost.PortableMode, Digest: value.Hash(sample.descriptor)}
+			_, err := framehost.BindContract[any](ref, sample.descriptor)
+			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "binding accepted an invalid capability")
+			_, err = framehost.ParseDeclaration(ref, sample.descriptor)
+			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "registration accepted an invalid capability")
+		})
+	}
+}
+
+func TestRegistryRetainsOriginalCapabilityAcrossRegistrationAndHandleReplacement(t *testing.T) {
+	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query, Description: "Publisher documentation."})
+	testcheck.NoError(t, err)
+	original, err := frame.NewCapability("test.retained", method.Descriptor())
+	testcheck.NoError(t, err)
+	replacement, err := frame.NewCapability("test.replacement", method.Descriptor())
+	testcheck.NoError(t, err)
+	identity := original.Identity()
+	for _, construction := range []string{"model", "descriptor"} {
+		t.Run(construction, func(t *testing.T) {
+			model := new(*original)
+			contract, err := framehost.NewPortableContract[frame.Service]("1", model)
+			testcheck.NoError(t, err)
+			if construction == "descriptor" {
+				descriptor := contract.Descriptor()
+				contract, err = framehost.BindContract[frame.Service](contract.Ref(), descriptor)
+				testcheck.NoError(t, err)
+				descriptor[0] = '!'
+			}
+			*model = *replacement
+			point, err := framehost.NewPortablePoint[struct{}]("test.retained.members", "1", []byte(`true`), contract)
+			testcheck.NoError(t, err)
+			for _, descriptorFirst := range []bool{false, true} {
+				host := testHost(t, framehost.Config{})
+				if descriptorFirst {
+					testcheck.NoError(t, host.Register(publishedDeclaration(t, contract)))
+				}
+				testcheck.NoError(t, host.Register(contract, point))
+				for _, ref := range []framehost.ContractRef{contract.Ref(), point.Ref()} {
+					view, err := host.Capability(ref)
+					if err != nil || view.Identity() != identity {
+						t.Fatalf("registered identity changed: %v", err)
+					}
+					*view = *replacement
+					retained, err := host.Capability(ref)
+					if err != nil || retained.Identity() != identity {
+						t.Fatalf("read handle replaced the registered identity: %v", err)
+					}
+					read, ok := retained.Method(method.Name())
+					if !ok || read.Identity() != method.Identity() {
+						t.Fatal("read handle replaced the registered method")
+					}
+					if read.Descriptor().Description != "" {
+						t.Fatal("registered identity acquired publisher-only documentation")
+					}
+				}
+			}
+			if original.Descriptor().Methods[0].Description != method.Descriptor().Description {
+				t.Fatal("registration changed the publisher's documentation")
+			}
+		})
+	}
+}
+
+func TestForeignDescriptorCannotAcquireFrameCapabilitySemantics(t *testing.T) {
+	descriptor := []byte(`{"protocol":"example","methods":["read"]}`)
+	contract, err := framehost.NewDescriptorContract[string]("example.foreign", "1", descriptor)
+	testcheck.NoError(t, err)
+	host := testHost(t, framehost.Config{})
+	testcheck.NoError(t, host.Register(contract))
+	_, err = host.Capability(contract.Ref())
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "foreign descriptor acquired Frame semantics")
+}
+
+func TestPublishedNativeIdentityComesFromItsDeclaration(t *testing.T) {
+	point, err := framehost.NewPoint[string, int]("example.native-member", "1")
+	testcheck.NoError(t, err)
+	for _, change := range []struct {
+		name  string
+		alter func(*framehost.ContractRef)
+	}{
+		{"name", func(ref *framehost.ContractRef) { ref.Name = "example.other" }},
+		{"version", func(ref *framehost.ContractRef) { ref.Version = "2" }},
+		{"kind", func(ref *framehost.ContractRef) { ref.Kind = framehost.ServiceKind }},
+	} {
+		t.Run(change.name, func(t *testing.T) {
+			claim := point.Ref()
+			change.alter(&claim)
+			if _, err := framehost.ParseDeclaration(claim, point.Descriptor()); !errors.Is(err, frame.ErrContractMismatch) {
+				t.Fatalf("native descriptor admitted a different %s: %v", change.name, err)
+			}
+		})
+	}
+}
+
+func TestMultiPointCaptureValidatesItsWholeReadSet(t *testing.T) {
+	for _, change := range []string{"selected member", "unselected member", "empty point", "metadata", "unrelated point"} {
+		t.Run(change, func(t *testing.T) {
+			ctx := testContext(t)
+			host := testHost(t, framehost.Config{})
+			first, _ := framehost.NewPoint[string, string]("example.first", "1")
+			second, _ := framehost.NewPoint[string, string]("example.second", "1")
+			empty, _ := framehost.NewPoint[string, string]("example.empty", "1")
+			unrelated, _ := framehost.NewPoint[string, string]("example.unrelated", "1")
+			testcheck.NoError(t, host.Register(first, second, empty, unrelated))
+			var instanceID string
+			plugin := installNative(t, host, "points", framehost.Unit{
+				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{
+					{Name: "first", Contract: first.Ref()},
+					{Name: "second", Contract: second.Ref()},
+					{Name: "empty-seed", Contract: empty.Ref()},
+					{Name: "unrelated-seed", Contract: unrelated.Ref()},
+				}},
+				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+					instanceID = setup.InstanceID()
+					return []framehost.ExportValue{
+						framehost.Offer("first", first).Value("selected", "first-value"),
+						framehost.Offer("other", first).Value("not selected", "unused-value"),
+						framehost.Offer("second", second).Value("selected", "second-value"),
+						framehost.Offer("empty-seed", empty).Value("seed", "empty-value"),
+						framehost.Offer("unrelated-seed", unrelated).Value("seed", "unrelated-value"),
+					}, nil
+				},
+			})
+			_, err := host.Activate(ctx, source("points", plugin, "main", "first", first.Ref()))
+			testcheck.NoError(t, err)
+			seedSnapshot, err := host.Snapshot(ctx, empty.Ref())
+			testcheck.NoError(t, err)
+			seed, err := framehost.Candidates(seedSnapshot, empty)
+			if err != nil || len(seed) != 1 {
+				t.Fatalf("empty Point seed: %+v, %v", seed, err)
+			}
+			testcheck.NoError(t, host.Withdraw(ctx, seed[0].ID()))
+			snapshot, err := host.Snapshot(ctx, first.Ref(), second.Ref(), empty.Ref())
+			testcheck.NoError(t, err)
+			firstCandidates, err := framehost.Candidates(snapshot, first)
+			if err != nil || len(firstCandidates) != 2 {
+				t.Fatalf("first Point: %+v, %v", firstCandidates, err)
+			}
+			secondCandidates, err := framehost.Candidates(snapshot, second)
+			if err != nil || len(secondCandidates) != 1 {
+				t.Fatalf("second Point: %+v, %v", secondCandidates, err)
+			}
+			firstSelection, err := framehost.Select(snapshot, first, "first@1", firstCandidates[0])
+			testcheck.NoError(t, err)
+			secondSelection, err := framehost.Select(snapshot, second, "second@1", secondCandidates[0])
+			testcheck.NoError(t, err)
+			emptySelection, err := framehost.Select(snapshot, empty, "none@1")
+			testcheck.NoError(t, err)
+			plan, err := framehost.Capture(snapshot, firstSelection.Ref(), secondSelection.Ref(), emptySelection.Ref())
+			testcheck.NoError(t, err)
+			switch change {
+			case "selected member":
+				err = host.Withdraw(ctx, secondCandidates[0].ID())
+			case "unselected member":
+				err = host.Withdraw(ctx, firstCandidates[1].ID())
+			case "empty point":
+				_, err = host.Publish(ctx, "empty-added", preparePublication(t, host, instanceID, framehost.Offer("new-empty-member", empty).Value("new", "new-value")))
+			case "metadata":
+				// Membership metadata is immutable. A revision publishes a new
+				// member under the same logical source after withdrawing the old.
+				testcheck.NoError(t, host.Withdraw(ctx, firstCandidates[1].ID()))
+				_, err = host.Publish(ctx, "metadata-revised", preparePublication(t, host, instanceID, framehost.Offer("other", first).Value("now preferred", "unused-value")))
+			case "unrelated point":
+				_, err = host.Publish(ctx, "unrelated-added", preparePublication(t, host, instanceID, framehost.Offer("another-unrelated", unrelated).Value("new", "new-value")))
+			}
+			testcheck.NoError(t, err)
+			committed := false
+			commitErr := host.Admission().Admit(ctx, func(admitted context.Context) error {
+				if _, err := host.ValidatePlanUnder(admitted, plan); err != nil {
+					return err
+				}
+				committed = true
+				return nil
+			})
+			scope, err := host.Admission().OpenScope(ctx, "whole-composition")
+			testcheck.NoError(t, err)
+			calls := 0
+			useErr := host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
+				calls++
+				if err := framehost.Borrow(ctx, use, firstSelection, func(_ context.Context, values []string) error {
+					if len(values) != 1 || values[0] != "first-value" {
+						t.Fatalf("first composition value: %+v", values)
+					}
+					return nil
+				}); err != nil {
+					return err
+				}
+				return framehost.Borrow(ctx, use, secondSelection, func(_ context.Context, values []string) error {
+					if len(values) != 1 || values[0] != "second-value" {
+						t.Fatalf("second composition value: %+v", values)
+					}
+					return nil
+				})
+			})
+			if change == "unrelated point" {
+				if commitErr != nil || useErr != nil || !committed || calls != 1 {
+					t.Fatalf("unread Point invalidated composition: commit=%v, use=%v, committed=%v, calls=%d", commitErr, useErr, committed, calls)
+				}
+			} else if !errors.Is(commitErr, framehost.ErrStaleBinding) || !errors.Is(useErr, framehost.ErrStaleBinding) || committed || calls != 0 {
+				t.Fatalf("part of a stale composition was admitted: commit=%v, use=%v, committed=%v, calls=%d", commitErr, useErr, committed, calls)
+			}
+		})
+	}
 }

@@ -1,19 +1,28 @@
 package browser_test
 
 import (
+	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Tangerg/frame/internal/testcheck"
+	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/sqlite"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func pendingBrowserPlan(e *bridgeEnvironment, id string) (browser.LocalPlan, <-chan error) {
@@ -275,5 +284,350 @@ func TestReconstructedHostResolvesOriginalPendingAdmission(t *testing.T) {
 				t.Fatalf("resolved original attempt retained protection: %+v %v", dependencies, err)
 			}
 		})
+	}
+}
+
+func beginBrowserActivation(e *bridgeEnvironment, id string) <-chan error {
+	e.t.Helper()
+	if e.credentials.Token == "" {
+		credentials, err := e.bridge.OpenRealm(e.ctx, "capacity-realm", "0123456789abcdef0123456789abcdef")
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		e.credentials = credentials
+	}
+	if _, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: framehost.InstallationID(id), Plugin: e.plugin, Enabled: true}); err != nil {
+		e.t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.host.ActivateUnit(e.ctx, e.credentials.Realm.HostRealm(), framehost.UnitRef{InstallationID: framehost.InstallationID(id), Release: e.plugin.Revision(), UnitID: "view"})
+		done <- err
+	}()
+	return done
+}
+
+func controlReply(t *testing.T, bridge *browser.Bridge, token, method string, input any) *httptest.ResponseRecorder {
+	t.Helper()
+	encoded, err := json.Marshal(input)
+	testcheck.NoError(t, err)
+	body, err := json.Marshal(browser.HTTPEnvelope{Method: method, Input: encoded})
+	testcheck.NoError(t, err)
+	request := httptest.NewRequest(http.MethodPost, "/control", bytes.NewReader(body))
+	request.Header.Set("Authorization", "Bearer "+token)
+	response := httptest.NewRecorder()
+	bridge.Handler().ServeHTTP(response, request)
+	return response
+}
+
+func TestPlanCapacityIsRefusedBeforeExposure(t *testing.T) {
+	const messageBytes = 4096
+	e := openConfiguredBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true, func(config *browser.BridgeConfig) {
+		config.MaxMessageBytes = messageBytes
+		config.PublicConfiguration = func(context.Context, framehost.Setup) ([]byte, error) {
+			return json.Marshal(strings.Repeat("x", 2*messageBytes))
+		}
+	})
+	done := beginBrowserActivation(e, "oversized")
+	testcheck.ErrorIs(t, <-done, frame.ErrCapacity, "unsendable plan was not refused")
+	poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
+	if err != nil || len(poll.Plans) != 0 || len(poll.Fences) != 0 {
+		t.Fatalf("refused plan escaped its nondelivery owner: %+v %v", poll, err)
+	}
+	dependencies, err := e.store.ExecutionDependencies(e.ctx)
+	if err != nil || len(dependencies) != 0 {
+		t.Fatalf("unsent plan retained execution protection: %+v %v", dependencies, err)
+	}
+}
+
+// The exit proof is bounded by its own evidence limit, so a request budget
+// that once refused this plan neither refuses it nor blocks its release.
+func TestAdmittedExecutionCanPersistMaximumExitIdentity(t *testing.T) {
+	const requestBytes = 4096
+	for _, spelling := range []struct{ name, character string }{
+		{"HTML", "<"}, {"quote", `"`}, {"backslash", `\`},
+	} {
+		t.Run(spelling.name, func(t *testing.T) {
+			e := openBridgeEnvironment(t, sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), MaxRequestBytes: requestBytes}, true, nil)
+			plan := e.start("component")
+			proof := executionProof(plan)
+			proof.CloseID = strings.Repeat(spelling.character, frame.MaxNameBytes)
+			ack, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof)
+			if err != nil || !ack.Recorded {
+				t.Fatalf("admitted execution cannot settle original proof: %+v %v", ack, err)
+			}
+			ack, err = e.bridge.Prove(e.ctx, e.credentials.Token, proof)
+			if err != nil || !ack.Recorded {
+				t.Fatalf("original proof cannot be observed: %+v %v", ack, err)
+			}
+			testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, plan.Execution.ID))
+			e.plans = nil
+		})
+	}
+}
+
+func TestCompletePendingProjectionReservesEncodedBytesAndReturnsCapacityOnRelease(t *testing.T) {
+	const messageBytes = 16 << 10
+	e := openConfiguredBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true, func(config *browser.BridgeConfig) {
+		config.MaxMessageBytes = messageBytes
+		config.PublicConfiguration = func(context.Context, framehost.Setup) ([]byte, error) {
+			return json.Marshal(strings.Repeat("<", 600))
+		}
+	})
+	var last browser.Poll
+	limit := 1
+	refused := false
+	for index := 0; index <= limit; index++ {
+		id := fmt.Sprintf("pending-%04d", index)
+		done := beginBrowserActivation(e, id)
+		observed := false
+		for !observed && !refused {
+			var err error
+			last, err = e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
+			testcheck.NoError(t, err)
+			encoded, err := json.Marshal(last)
+			if err != nil || len(encoded) > messageBytes {
+				t.Fatalf("complete poll cannot be transported: %d %v", len(encoded), err)
+			}
+			for _, plan := range last.Plans {
+				if plan.Unit.Source.InstallationID != framehost.InstallationID(id) {
+					continue
+				}
+				observed = true
+				e.plans = append(e.plans, plan)
+				if index == 0 {
+					encoded, err := json.Marshal(plan)
+					testcheck.NoError(t, err)
+					limit = messageBytes/len(encoded) + 1
+				}
+				if response := controlReply(t, e.bridge, e.credentials.Token, "admitPlan", plan); response.Code != http.StatusOK {
+					t.Fatalf("pending plan cannot be admitted: %d %s", response.Code, response.Body.String())
+				}
+			}
+			if observed {
+				break
+			}
+			select {
+			case err := <-done:
+				testcheck.ErrorIs(t, err, frame.ErrCapacity, "activation ended before exposure")
+				refused = true
+			case <-e.ctx.Done():
+				t.Fatal(e.ctx.Err())
+			case <-time.After(time.Millisecond):
+			}
+		}
+		if refused {
+			break
+		}
+	}
+	if !refused || len(last.Plans) < 2 {
+		t.Fatalf("pending bytes were not bounded as an aggregate: plans=%d refused=%t", len(last.Plans), refused)
+	}
+	executions := make([]browser.Execution, 0, len(last.Plans))
+	for _, plan := range last.Plans {
+		executions = append(executions, plan.Execution)
+	}
+	reconnect := browser.ReconnectRequest{Authority: e.credentials.Authority, Realm: e.credentials.Realm, Executions: executions}
+	if response := controlReply(t, e.bridge, e.credentials.Token, "reconnect", reconnect); response.Code != http.StatusOK || response.Body.Len() > messageBytes {
+		t.Fatalf("complete recovery cannot be transported: %d %s", response.Code, response.Body.String())
+	}
+	_, err := e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(last.Plans[0]))
+	testcheck.NoError(t, err)
+	done := beginBrowserActivation(e, "replacement")
+	for {
+		poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
+		testcheck.NoError(t, err)
+		for _, plan := range poll.Plans {
+			if plan.Unit.Source.InstallationID == "replacement" {
+				e.admit(plan)
+				return
+			}
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("released projection did not return capacity: %v", err)
+		case <-e.ctx.Done():
+			t.Fatal(e.ctx.Err())
+		case <-time.After(time.Millisecond):
+		}
+	}
+}
+
+func TestHTTPMessageLimitIncludesTheCompleteEnvelope(t *testing.T) {
+	const messageBytes = 8192
+	e := openConfiguredBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true, func(config *browser.BridgeConfig) { config.MaxMessageBytes = messageBytes })
+	e.start("host")
+	if e.credentials.MaxMessageBytes != messageBytes {
+		t.Fatalf("bootstrap did not project the protocol budget: %+v", e.credentials)
+	}
+	for _, extra := range []int{0, 1} {
+		body := []byte(`{"method":"poll","input":{"wait":false}}`)
+		body = append(body, bytes.Repeat([]byte(" "), messageBytes+extra-len(body))...)
+		request := httptest.NewRequest(http.MethodPost, "/control", bytes.NewReader(body))
+		request.Header.Set("Authorization", "Bearer "+e.credentials.Token)
+		response := httptest.NewRecorder()
+		e.bridge.Handler().ServeHTTP(response, request)
+		want := http.StatusOK
+		if extra != 0 {
+			want = http.StatusRequestEntityTooLarge
+		}
+		if response.Code != want {
+			t.Fatalf("envelope size %d returned %d, want %d: %s", len(body), response.Code, want, response.Body.String())
+		}
+	}
+}
+
+func TestFullRealmHistoryRefusesNewEffectsAndPreservesOriginalCleanup(t *testing.T) {
+	e := openBridge(t, filepath.Join(t.TempDir(), "history.db"), true)
+	plan := e.start("publisher")
+	acquisition, grant := e.acquire(plan, "original-use")
+	publication := browser.PublicationRequest{
+		OperationID: "dynamic", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution,
+		Object: browser.ObjectRef{ObjectID: "dynamic-object", Export: browser.LocalExport{
+			InstanceID: plan.Execution.ID, Name: "dynamic", Contract: e.first.Ref(),
+		}},
+		MetadataJSON: `{"label":"dynamic"}`,
+	}
+	published, err := e.bridge.Publish(e.ctx, e.credentials.Token, publication)
+	if err != nil || published.Decision != browser.Accepted {
+		t.Fatalf("publish before capacity: %+v, %v", published, err)
+	}
+	blocked := e.selectionRequest(plan, "unadmitted-use")
+	const defaultHistoryBytes = 256 << 20
+	const fillerID = "reserved-history"
+	fillerDigest := value.Hash([]byte(fillerID))
+	var used int64
+	testcheck.NoError(t, e.store.Read(e.ctx, func(reader sqlite.Reader) error {
+		return reader.QueryRowContext(e.ctx, `SELECT coalesce((SELECT sum(history_bytes) FROM frame_realms),0)+coalesce((SELECT sum(history_bytes) FROM frame_realm_receipts),0)`).Scan(&used)
+	}))
+	_, err = e.store.ReserveRealmReceipt(e.ctx, fillerID, fillerDigest, defaultHistoryBytes-used-int64(len(fillerID)+len(fillerDigest.String())))
+	testcheck.NoError(t, err)
+	_, err = e.bridge.Snapshot(e.ctx, e.credentials.Token, snapshotRequest(e.first.Ref().Name))
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "new capture escaped history capacity")
+	_, err = e.bridge.Acquire(e.ctx, e.credentials.Token, blocked)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "new Use escaped history capacity")
+	replay := browser.SnapshotRequest{OperationID: blocked.SnapshotID, Points: []string{e.first.Ref().Name, e.second.Ref().Name}}
+	if _, err := e.bridge.Snapshot(e.ctx, e.credentials.Token, replay); err != nil {
+		t.Fatalf("refused admission consumed the original selection: %v", err)
+	}
+	replayed, err := e.bridge.Acquire(e.ctx, e.credentials.Token, acquisition)
+	if err != nil || !reflect.DeepEqual(replayed, grant) {
+		t.Fatalf("full history prevented original admission observation: %+v, %v", replayed, err)
+	}
+	publication.OperationID = "unadmitted-publication"
+	_, err = e.bridge.Publish(e.ctx, e.credentials.Token, publication)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "new publication escaped history capacity")
+	_, err = e.host.Publication(plan.Execution.ID, publication.OperationID)
+	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "capacity rejection followed a publication effect")
+	_, err = e.bridge.OpenRealm(e.ctx, "another-realm", "abcdef0123456789abcdef0123456789")
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "new Realm escaped history capacity")
+	resumed, err := e.bridge.OpenRealm(e.ctx, "open-test", "0123456789abcdef0123456789abcdef")
+	if err != nil || resumed != e.credentials {
+		t.Fatalf("original Realm could not resume at capacity: %+v, %v", resumed, err)
+	}
+	if err := e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, blocked.SnapshotID); err != nil {
+		t.Fatalf("accepted snapshot could not close at capacity: %v", err)
+	}
+	withdrawal := browser.Withdrawal{Authority: plan.Authority, OperationID: published.Publication.OperationID}
+	if result, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, withdrawal); err != nil || result.Decision != browser.Accepted {
+		t.Fatalf("accepted publication could not withdraw at capacity: %+v, %v", result, err)
+	}
+	proof := executionProof(plan)
+	proof.ScopeKind, proof.PublicationOperationID = browser.PublicationScope, published.Publication.OperationID
+	proof.CloseID = "publication-close"
+	if result, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil || !result.Recorded {
+		t.Fatalf("accepted publication could not release at capacity: %+v, %v", result, err)
+	}
+	if result, err := e.bridge.Prove(e.ctx, e.credentials.Token, useProof(plan, grant)); err != nil || !result.Recorded {
+		t.Fatalf("accepted Use could not release at capacity: %+v, %v", result, err)
+	}
+	if result, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, withdrawal); err != nil || result.Decision != browser.Accepted {
+		t.Fatalf("late withdrawal could not observe proven cleanup: %+v, %v", result, err)
+	}
+}
+
+func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	t.Cleanup(cancel)
+	admission := framehost.NewAdmission()
+	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "routes.db"), Admission: admission})
+	testcheck.NoError(t, err)
+	host, err := framehost.New(ctx, framehost.Config{Authority: store, Limits: framehost.Limits{MaxEventRoutes: 1}})
+	testcheck.NoError(t, err)
+	bridge, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Source: testModules{}, MaxMessageBytes: 6500})
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.RegisterDriver(bridge))
+	credentials, err := bridge.OpenRealm(ctx, "route-realm", "0123456789abcdef0123456789abcdef")
+	testcheck.NoError(t, err)
+	e := &bridgeEnvironment{t: t, ctx: ctx, store: store, host: host, bridge: bridge, credentials: credentials}
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 2*time.Second)
+		defer stop()
+		for _, plan := range e.plans {
+			if _, err := bridge.Prove(cleanup, credentials.Token, executionProof(plan)); err != nil {
+				t.Error(err)
+			}
+			testcheck.Check(t, host.WaitInstanceRetired(cleanup, plan.Execution.ID))
+		}
+		if result, err := host.Close(cleanup); !result.Released {
+			t.Errorf("Host cleanup: %+v, %v", result, err)
+		}
+		testcheck.Check(t, store.Close())
+	})
+	acquire := func(id, operation, name, version string) (browser.UseGrant, browser.LocalExport) {
+		t.Helper()
+		event, err := framehost.NewEvent[string](name, version)
+		testcheck.NoError(t, err)
+		testcheck.NoError(t, host.Register(event))
+		plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(id)), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "emitter", Profile: framehost.BrowserJS, Exports: []framehost.ExportDeclaration{{Name: "ping", Contract: event.Ref()}}}}}})
+		testcheck.NoError(t, err)
+		_, err = host.Install(ctx, framehost.InstallationConfig{ID: framehost.InstallationID(id), Plugin: plugin, Enabled: true})
+		testcheck.NoError(t, err)
+		root := framehost.ExportRef{InstallationID: framehost.InstallationID(id), Release: plugin.Revision(), UnitID: "emitter", Export: "ping", Contract: event.Ref()}
+		plan, err := host.PlanWith(ctx, credentials.Realm.HostRealm(), nil, root)
+		testcheck.NoError(t, err)
+		type result struct {
+			grant browser.UseGrant
+			err   error
+		}
+		acquired := make(chan result, 1)
+		go func() {
+			grant, err := bridge.AcquirePlan(ctx, credentials.Token, operation, plan, "")
+			acquired <- result{grant, err}
+		}()
+		local := e.pendingPlan(framehost.InstallationID(id))
+		e.admit(local)
+		export := browser.LocalExport{InstanceID: local.Execution.ID, Name: "ping", Contract: event.Ref()}
+		report := browser.ReadyReport{OperationID: "ready-" + id, Authority: local.Authority, Realm: local.Realm, Execution: local.Execution, Objects: []browser.PreparedObject{{Object: browser.ObjectRef{Export: export, ObjectID: id + "-object"}}}}
+		if result, err := bridge.Ready(ctx, credentials.Token, report); err != nil || result.Decision != browser.Accepted {
+			t.Fatalf("ready %s: %+v %v", id, result, err)
+		}
+		resultValue := <-acquired
+		if resultValue.err != nil {
+			t.Fatalf("acquire %s: %v", id, resultValue.err)
+		}
+		return resultValue.grant, export
+	}
+	escaped := strings.Repeat("<", frame.MaxNameBytes)
+	large, largeExport := acquire("large", escaped, escaped, escaped)
+	small, smallExport := acquire("small", "acquire-small", "test.short-event", "1")
+	_, err = bridge.Route(ctx, credentials.Token, large, largeExport, largeExport)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "large route expected bounded refusal")
+	route, err := bridge.Route(ctx, credentials.Token, small, smallExport, smallExport)
+	if err != nil {
+		t.Fatalf("refused route retained the original Host slot: %v", err)
+	}
+	if _, err := bridge.ValidateRoute(ctx, credentials.Token, route); err != nil {
+		t.Fatalf("valid route did not retain its original grant: %v", err)
+	}
+	_, err = bridge.Route(ctx, credentials.Token, small, smallExport, smallExport)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "second route exceeded the Host limit")
+	mixed := route
+	mixed.Use = large
+	_, err = bridge.ValidateRoute(ctx, credentials.Token, mixed)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "a different accepted Use validated the route")
+	for index, grant := range []browser.UseGrant{large, small} {
+		_, err := bridge.Prove(ctx, credentials.Token, useProof(e.plans[index], grant))
+		testcheck.NoError(t, err)
 	}
 }

@@ -33,7 +33,7 @@ browser preview and crash-recovery scenarios. For release acceptance, build
 independent projects from these sources with only the public module and packed
 npm artifacts, and record release, commands and durations outside the tree.
 
-The [polling example](native/polling_test.go) starts a unit with
+The [polling example](native/workflow_test.go) starts a unit with
 `Host.StartUnit`, runs a fixed-delay loop through `setup.Lifetime().Go` and shows
 that a cancelled stop waiter leaves retirement pending while a second handle
 joins the exit.

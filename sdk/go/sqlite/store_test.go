@@ -10,12 +10,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
+	modernc "modernc.org/sqlite"
 )
 
 func testConfig(path string, admission framehost.Admission) Config {
@@ -422,5 +425,158 @@ func TestProtectionQueriesExcludeProvenHistory(t *testing.T) {
 	pending, err = store.PendingAttempts(ctx)
 	if err != nil || len(pending) != 0 {
 		t.Fatalf("acknowledged exit still pending: %+v %v", pending, err)
+	}
+}
+
+type standaloneQuery struct {
+	database  Database
+	ctx       context.Context
+	statement string
+	args      []any
+}
+
+func databaseQuery(database Database, ctx context.Context, statement string, args ...any) standaloneQuery {
+	return standaloneQuery{database, ctx, statement, args}
+}
+func (q standaloneQuery) Scan(dest ...any) error {
+	return q.database.Read(q.ctx, func(reader Reader) error { return reader.QueryRowContext(q.ctx, q.statement, q.args...).Scan(dest...) })
+}
+
+func TestCallbackConclusionKeepsEveryFailure(t *testing.T) {
+	callback, cleanup := errors.New("callback"), errors.New("cleanup")
+	if err := concludeCallback(nil, callback, cleanup); !errors.Is(err, callback) || !errors.Is(err, cleanup) {
+		t.Fatalf("returned failures were not joined: %v", err)
+	}
+	conclude := func(recovered any, cleanup error) (panicked any) {
+		defer func() { panicked = recover() }()
+		_ = concludeCallback(recovered, nil, cleanup)
+		return nil
+	}
+	original := struct{ value string }{"original"}
+	if panicked := conclude(original, nil); panicked != original {
+		t.Fatalf("callback panic was replaced: %v", panicked)
+	}
+	panicked, _ := conclude(callback, cleanup).(error)
+	if !errors.Is(panicked, callback) || !errors.Is(panicked, cleanup) {
+		t.Fatalf("cleanup failure was hidden by the callback panic: %v", panicked)
+	}
+}
+
+func TestReadScopeKeepsSQLitePragmaCaseInsensitivity(t *testing.T) {
+	store, _, _ := testStore(t)
+	for _, statement := range []string{
+		`PRAGMA table_info(frame_meta)`,
+		`PRAGMA TABLE_INFO(frame_meta)`,
+		`PRAGMA TaBlE_InFo(frame_meta)`,
+	} {
+		if err := store.Read(t.Context(), func(reader Reader) error {
+			rows, err := reader.QueryContext(t.Context(), statement)
+			if err != nil {
+				return err
+			}
+			return rows.Close()
+		}); err != nil {
+			t.Errorf("inspection %q changed with keyword spelling: %v", statement, err)
+		}
+	}
+	for _, statement := range []string{
+		`PRAGMA READ_UNCOMMITTED=1`,
+		`PRAGMA WaL_CheCkPoInT(TRUNCATE)`,
+		`PRAGMA foreign_Key_list(frame_meta)`,
+	} {
+		if err := store.Read(t.Context(), func(reader Reader) error {
+			rows, err := reader.QueryContext(t.Context(), statement)
+			if err != nil {
+				return err
+			}
+			return rows.Close()
+		}); err == nil {
+			t.Errorf("case folding admitted connection mutation %q", statement)
+		}
+	}
+}
+
+func TestLocalExitPreservesMaximumLengthAttemptIdentity(t *testing.T) {
+	store, _, _ := testStore(t)
+	ref := framehost.UnitRef{InstallationID: "provider", Release: value.Hash(nil), UnitID: "main"}
+	units := []framehost.UnitBinding{{Source: ref, Configuration: value.Hash(nil)}}
+	attempt := framehost.Attempt{ID: strings.Repeat("<", frame.MaxNameBytes), Epoch: store.Epoch(), Source: ref, Units: units, Realm: "runner", Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
+	proof := attempt.LocalExit("not-started", `{"started":false}`)
+	_, err := store.RecordAttempt(t.Context(), attempt)
+	testcheck.NoError(t, err)
+	if err := store.ReleaseAttempt(context.Background(), proof); err != nil {
+		t.Fatalf("approved attempt could not settle its local exit: %v", err)
+	}
+	record, err := store.Attempt(t.Context(), attempt.ID)
+	if err != nil || record.State() != framehost.AttemptReleased || record.Proof == nil || record.Proof.ExitID != attempt.ID {
+		t.Fatalf("local exit replaced its original attempt identity: %+v %v", record, err)
+	}
+}
+
+func TestExitEvidenceIsBoundedByTheProofNotTheRequestBudget(t *testing.T) {
+	store, _, _ := testStore(t)
+	ref := framehost.UnitRef{InstallationID: "provider", Release: value.Hash(nil), UnitID: "main"}
+	units := []framehost.UnitBinding{{Source: ref, Configuration: value.Hash(nil)}}
+	attempt := framehost.Attempt{ID: "bounded", Epoch: store.Epoch(), Source: ref, Units: units, Realm: "runner", Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
+	_, err := store.RecordAttempt(t.Context(), attempt)
+	testcheck.NoError(t, err)
+	oversized := attempt.LocalExit("not-started", strings.Repeat("x", framehost.MaxExitEvidenceBytes+1))
+	if err := store.ReleaseAttempt(t.Context(), oversized); err == nil {
+		t.Fatal("evidence beyond its bound was recorded")
+	}
+	testcheck.ErrorIs(t, store.RecordExitProof(t.Context(), attempt.ID, "child", "proof", []byte(strings.Repeat("x", framehost.MaxExitEvidenceBytes+1))), frame.ErrInvalid, "subordinate evidence beyond its bound")
+	maximal := attempt.LocalExit("not-started", strings.Repeat("x", framehost.MaxExitEvidenceBytes))
+	if err := store.ReleaseAttempt(t.Context(), maximal); err != nil {
+		t.Fatalf("evidence within its bound could not settle: %v", err)
+	}
+}
+
+type acquisitionBoundary string
+
+const (
+	beginAcquisition  acquisitionBoundary = "begin"
+	policyAcquisition acquisitionBoundary = "read-policy"
+)
+
+func (b acquisitionBoundary) loseAcknowledgement(injected *atomic.Bool) transactionFault {
+	if b == beginAcquisition {
+		return transactionFault{afterExec: func(query string) error {
+			if query == "BEGIN IMMEDIATE" && injected.CompareAndSwap(false, true) {
+				return context.Canceled
+			}
+			return nil
+		}}
+	}
+	return transactionFault{afterAuthorize: func(authorizer modernc.AuthorizerFn) error {
+		if authorizer != nil && authorizer(modernc.AuthInsert, "", "", "", "") == modernc.AuthorizerDeny && injected.CompareAndSwap(false, true) {
+			return context.Canceled
+		}
+		return nil
+	}}
+}
+
+func TestAcquisitionAcknowledgementLossSettlesOriginalConnection(t *testing.T) {
+	for _, boundary := range []acquisitionBoundary{beginAcquisition, policyAcquisition} {
+		t.Run(string(boundary), func(t *testing.T) {
+			store, owner, admission := testStore(t)
+			var injected atomic.Bool
+			installTransactionFault(t, store, boundary.loseAcknowledgement(&injected))
+			var err error
+			if boundary == beginAcquisition {
+				_, err = owner.Prepare(t.Context(), []byte("interrupted acquisition"))
+			} else {
+				err = store.Read(t.Context(), func(Reader) error {
+					t.Fatal("unacknowledged read scope entered its callback")
+					return nil
+				})
+			}
+			if !injected.Load() || !errors.Is(err, context.Canceled) {
+				t.Fatalf("acquisition boundary not reached: injected=%t error=%v", injected.Load(), err)
+			}
+			id, err := owner.Prepare(t.Context(), []byte("next acquisition"))
+			if err != nil || id.Sequence != 1 || admission.RecoveryError() != nil {
+				t.Fatalf("connection returned before its state was restored: id=%+v error=%v recovery=%v", id, err, admission.RecoveryError())
+			}
+		})
 	}
 }

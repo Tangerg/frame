@@ -3,8 +3,10 @@ package value_test
 import (
 	jsonv1 "encoding/json"
 	"encoding/json/jsontext"
+	"os"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
@@ -231,4 +233,184 @@ func TestNonNullableModelsKeepTheirNullBoundary(t *testing.T) {
 	t.Run("text codec", rejectTypedNull[value.Digest])
 	t.Run("slice", rejectTypedNull[[]value.JSON])
 	t.Run("map", rejectTypedNull[map[string]value.JSON])
+}
+
+func TestTypedSchemaRejectsUnrepresentableNullAtConstruction(t *testing.T) {
+	type nullable struct {
+		Name *string `json:"name" jsonschema:"nullable"`
+	}
+	type nested struct {
+		Entries []map[string]nullable `json:"entries"`
+	}
+	for _, derive := range []func() ([]byte, error){
+		value.SchemaFor[nullable], value.SchemaFor[nested],
+	} {
+		if _, err := derive(); err == nil {
+			t.Fatal("schema published values its typed codec cannot consume")
+		}
+	}
+	if _, err := frame.NewMethod[struct{}, nullable](frame.MethodConfig{Name: "read", Kind: frame.Query}); err == nil {
+		t.Fatal("unsupported output type published")
+	}
+	if _, err := frame.NewStreamingMethod[struct{}, nullable, bool](frame.MethodConfig{Name: "read", Kind: frame.Query}); err == nil {
+		t.Fatal("unsupported stream type published")
+	}
+}
+
+func TestTypedSchemaKeepsOmissionOpaqueNullAndNarrowingConstraints(t *testing.T) {
+	type input struct {
+		Name    *string `json:"name,omitzero"`
+		Payload any     `json:"payload"`
+		Count   int     `json:"count,omitzero" jsonschema:"required,minimum=1"`
+	}
+	rawSchema, err := value.SchemaFor[input]()
+	testcheck.NoError(t, err)
+	schema, err := value.AdmitSchema(rawSchema)
+	testcheck.NoError(t, err)
+	raw := jsontext.Value(`{"payload":null,"count":1.0}`)
+	testcheck.NoError(t, schema.Validate(raw))
+	var decoded input
+	if err := value.DecodeValue(raw, &decoded, "input"); err != nil || decoded.Payload != nil || decoded.Count != 1 || decoded.Name != nil {
+		t.Fatalf("admitted value did not decode: %+v, %v", decoded, err)
+	}
+	for _, refused := range []string{`{"payload":null}`, `{"payload":null,"count":0}`, `{"name":null,"payload":null,"count":1}`} {
+		if err := schema.Validate([]byte(refused)); err == nil {
+			t.Fatalf("narrowed schema admitted %s", refused)
+		}
+	}
+	opaque := reflect.StructOf([]reflect.StructField{{
+		Name: "Payload", Type: reflect.TypeFor[any](), Tag: `json:"payload" jsonschema:"nullable"`,
+	}})
+	if err := value.ValidateType(opaque); err == nil {
+		t.Fatal("nullable tag created a second nullability declaration")
+	}
+}
+
+func TestTypedSchemaPreservesOpaqueJSONNull(t *testing.T) {
+	type input struct {
+		Payload value.JSON `json:"payload"`
+	}
+	rawSchema, err := value.SchemaFor[input]()
+	testcheck.NoError(t, err)
+	schema, err := value.AdmitSchema(rawSchema)
+	testcheck.NoError(t, err)
+	raw := jsontext.Value(`{"payload":null}`)
+	testcheck.NoError(t, schema.Validate(raw))
+	var decoded input
+	if err := value.DecodeValue(raw, &decoded, "input"); err != nil || decoded.Payload.String() != "null" {
+		t.Fatalf("opaque JSON lost null: %s, %v", decoded.Payload.String(), err)
+	}
+}
+
+func TestTypedSchemaRefusesImplicitNarrowerCodecs(t *testing.T) {
+	for _, derive := range []func() ([]byte, error){
+		value.SchemaFor[[]byte],
+		value.SchemaFor[map[string][]byte],
+		value.SchemaFor[time.Time],
+		value.SchemaFor[*time.Time],
+		value.SchemaFor[float32],
+		value.SchemaFor[float64],
+	} {
+		if _, err := derive(); err == nil {
+			t.Fatal("implicit codec published a broader wire contract")
+		}
+	}
+}
+
+func TestTypedSchemaDoesNotInterpretAnnotationTextAsShape(t *testing.T) {
+	type input struct {
+		Name string `json:"name" jsonschema:"description=literal\\,type=number\\,nullable"`
+	}
+	if _, err := value.SchemaFor[input](); err != nil {
+		t.Fatalf("annotation text changed field admission: %v", err)
+	}
+}
+
+func TestTypedSchemaRejectsRedundantOpaqueNullModifiers(t *testing.T) {
+	type input struct {
+		Payload value.JSON `json:"payload" jsonschema:"nullable"`
+	}
+	if _, err := value.SchemaFor[input](); err == nil {
+		t.Fatal("redundant nullable branch published a schema that rejects null")
+	}
+}
+
+func TestShapeAdmitsEachMemberOnce(t *testing.T) {
+	shape := value.Shape{Required: []string{"id", "method"}, Optional: []string{"params"}}
+	for _, test := range []struct {
+		name    string
+		present []string
+		admit   bool
+	}{
+		{"required", []string{"id", "method"}, true},
+		{"reordered", []string{"params", "method", "id"}, true},
+		{"missing", []string{"id"}, false},
+		{"duplicate replaces required", []string{"id", "id"}, false},
+		{"duplicate optional", []string{"id", "method", "params", "params"}, false},
+		{"unknown", []string{"id", "method", "extra"}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := shape.Admits(test.present); got != test.admit {
+				t.Fatalf("Admits(%q) = %v, want %v", test.present, got, test.admit)
+			}
+		})
+	}
+}
+
+func TestSharedSchemaProfileCorpus(t *testing.T) {
+	data, err := os.ReadFile("testdata/schema-profile.json")
+	testcheck.NoError(t, err)
+	var cases []struct {
+		Name     string              `json:"name"`
+		Schema   jsonv1.RawMessage   `json:"schema"`
+		Admitted bool                `json:"admitted"`
+		Digest   string              `json:"digest"`
+		Accepts  []jsonv1.RawMessage `json:"accepts"`
+		Rejects  []jsonv1.RawMessage `json:"rejects"`
+	}
+	testcheck.NoError(t, jsonv1.Unmarshal(data, &cases))
+	for _, test := range cases {
+		t.Run(test.Name, func(t *testing.T) {
+			document, err := value.ParseJSON(test.Schema)
+			if err != nil || document.Digest().String() != test.Digest {
+				t.Fatalf("canonical schema identity changed: %v", err)
+			}
+			schema, err := value.AdmitSchema(test.Schema)
+			if (err == nil) != test.Admitted {
+				t.Fatalf("admission=%v: %v", test.Admitted, err)
+			}
+			if err != nil {
+				return
+			}
+			for _, sample := range test.Accepts {
+				if err := schema.Validate(sample); err != nil {
+					t.Errorf("rejected %s: %v", sample, err)
+				}
+			}
+			for _, sample := range test.Rejects {
+				if err := schema.Validate(sample); !value.IsSchemaMismatch(err) {
+					t.Errorf("expected schema mismatch for %s, got %v", sample, err)
+				}
+			}
+		})
+	}
+}
+
+func TestSchemaProfileEditsStayWithItsCaller(t *testing.T) {
+	profile := value.ProfileSchema()
+	delete(profile.Keywords, value.KeywordNot)
+	profile.Keywords["custom"] = value.SchemaKeyword{}
+	profile.Types[0] = value.SchemaTypeString
+
+	not, known := value.LookupSchemaKeyword(value.KeywordNot)
+	if !known || not.Children != value.SchemaChildrenSchema || not.Edge != value.SchemaEdgeSame {
+		t.Fatal("profile edit changed not traversal")
+	}
+	if _, known := value.LookupSchemaKeyword("custom"); known || value.ProfileSchema().Types[0] != value.SchemaTypeNull {
+		t.Fatal("profile edit changed the portable dialect")
+	}
+	schema, err := value.AdmitSchema([]byte(`{"not":{"type":"string"}}`))
+	if err != nil || schema.Validate([]byte(`"text"`)) == nil {
+		t.Fatalf("profile edit changed schema admission: %v", err)
+	}
 }

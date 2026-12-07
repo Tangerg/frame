@@ -3,6 +3,7 @@ package browser_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -674,5 +675,108 @@ func TestReconstructionSettlesWitnessedDestruction(t *testing.T) {
 	uses, err := e.store.ExecutionUses(e.ctx, original.Plan.Execution.ID)
 	if err != nil || len(uses) != 1 || uses[0].Approval.ID != original.Grant.ID || !uses[0].Released() {
 		t.Fatalf("reconstructed original Use: %+v %v", uses, err)
+	}
+}
+
+func TestBridgeRequiresSQLiteHostAuthority(t *testing.T) {
+	host, err := framehost.New(t.Context(), framehost.Config{})
+	testcheck.NoError(t, err)
+	defer host.Close(t.Context())
+	_, err = browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Source: testModules{}})
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "volatile host opened a browser bridge")
+}
+
+func TestStoreHandleReplacementCannotRetargetTheHostAuthority(t *testing.T) {
+	gate := framehost.NewAdmission()
+	original, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "original.db"), Admission: gate})
+	testcheck.NoError(t, err)
+	copied := original
+	defer copied.Close()
+	replacement, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "replacement.db"), Admission: gate})
+	testcheck.NoError(t, err)
+	defer replacement.Close()
+	host, err := framehost.New(t.Context(), framehost.Config{Authority: &original})
+	testcheck.NoError(t, err)
+	defer host.Close(t.Context())
+	original = replacement
+	bridge, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Source: testModules{}})
+	testcheck.NoError(t, err)
+	credentials, err := bridge.OpenRealm(t.Context(), "open-original", "0123456789abcdef0123456789abcdef")
+	testcheck.NoError(t, err)
+	defer bridge.SealRealm(t.Context(), credentials.Token)
+	if credential, err := copied.RealmOperation(t.Context(), "open-original"); err != nil || credential.ID != credentials.Realm.ID {
+		t.Fatalf("original driver lost its database: %+v, %v", credential, err)
+	}
+	_, err = replacement.RealmOperation(t.Context(), "open-original")
+	testcheck.ErrorIs(t, err, sql.ErrNoRows, "original driver wrote to the replacement database")
+}
+
+func TestBridgeRejectsUnusablePointConfiguration(t *testing.T) {
+	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
+	service, err := framehost.NewContract[string]("test.service", "1")
+	testcheck.NoError(t, err)
+	otherVersion, err := framehost.NewPoint[testMetadata, browser.Object](e.first.Ref().Name, "2")
+	testcheck.NoError(t, err)
+	for _, test := range []struct {
+		name   string
+		points []framehost.ContractRef
+	}{
+		{name: "invalid reference", points: []framehost.ContractRef{{}}},
+		{name: "service contract", points: []framehost.ContractRef{service.Ref()}},
+		{name: "duplicate point", points: []framehost.ContractRef{e.first.Ref(), e.first.Ref()}},
+		{name: "ambiguous versions", points: []framehost.ContractRef{e.first.Ref(), otherVersion.Ref()}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Source: testModules{}, Points: test.points})
+			testcheck.ErrorIs(t, err, frame.ErrInvalid, "unusable point configuration was admitted")
+		})
+	}
+	for _, points := range [][]framehost.ContractRef{nil, {e.first.Ref(), e.second.Ref()}} {
+		if _, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Source: testModules{}, Points: points}); err != nil {
+			t.Fatalf("valid point configuration was refused: %v", err)
+		}
+	}
+}
+
+func TestWaitingPollIsCancellableAndDeliversTheOriginalPlanAndFence(t *testing.T) {
+	e := openBridge(t, filepath.Join(t.TempDir(), "poll.sqlite"), true)
+	credentials, err := e.bridge.OpenRealm(e.ctx, "wait-realm", "0123456789abcdef0123456789abcdef")
+	testcheck.NoError(t, err)
+	e.credentials = credentials
+	wait := browser.PollRequest{Wait: true}
+	idle, cancel := context.WithTimeout(e.ctx, 80*time.Millisecond)
+	defer cancel()
+	_, err = e.bridge.Poll(idle, credentials.Token, wait)
+	testcheck.ErrorIs(t, err, context.DeadlineExceeded, "idle poll returned before cancellation")
+	type observation struct {
+		poll browser.Poll
+		err  error
+	}
+	next := func() <-chan observation {
+		received := make(chan observation, 1)
+		go func() { poll, err := e.bridge.Poll(e.ctx, credentials.Token, wait); received <- observation{poll, err} }()
+		return received
+	}
+	plans := next()
+	activated := beginBrowserActivation(e, "view")
+	observed := <-plans
+	if observed.err != nil || len(observed.poll.Plans) != 1 {
+		t.Fatalf("plan=%+v error=%v", observed.poll, observed.err)
+	}
+	plan := observed.poll.Plans[0]
+	e.admit(plan)
+	_, err = e.bridge.Ready(e.ctx, credentials.Token, e.readyReport(plan))
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, <-activated)
+	e.plans = append(e.plans, plan)
+	fences := next()
+	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, credentials.Token))
+	observed = <-fences
+	if observed.err != nil {
+		t.Fatal(observed.err)
+	}
+
+	if len(observed.poll.Fences) != 1 || observed.poll.Fences[0] != plan.ScopeRef {
+		t.Fatalf("lost original fence: %+v", observed.poll)
 	}
 }

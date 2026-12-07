@@ -1,13 +1,16 @@
 package mcp
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +18,8 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/managed"
+	"github.com/Tangerg/frame/sdk/go/process"
+	"github.com/Tangerg/frame/sdk/go/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
@@ -183,4 +188,302 @@ func resultWhen(envelope bool) ToolResult {
 		return EnvelopeResult
 	}
 	return StructuredResult
+}
+
+func TestStandardToolRequestsCarryOnlyOriginalCommandIdentity(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	server := sdk.NewServer(&sdk.Implementation{Name: "identity-test", Version: "1"}, nil)
+	observed := make(chan sdk.Meta, 1)
+	var methods []*frame.Method
+	for _, kind := range []frame.MethodKind{frame.Query, frame.Command} {
+		method, err := frame.AdmitMethod(frame.MethodDescriptor{Name: string(kind), Kind: kind, Input: []byte(`{"type":"object","additionalProperties":false}`), Output: []byte(`{"type":"string"}`)})
+		testcheck.NoError(t, err)
+		methods = append(methods, method)
+		server.AddTool(&sdk.Tool{Name: method.Name(), InputSchema: json.RawMessage(method.Descriptor().Input)}, func(_ context.Context, request *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			observed <- request.Params.Meta
+			return &sdk.CallToolResult{StructuredContent: "ok"}, nil
+		})
+	}
+	clientPipe, serverPipe := net.Pipe()
+	serverSession, err := server.Connect(ctx, &sdk.IOTransport{Reader: serverPipe, Writer: serverPipe}, nil)
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { _ = serverSession.Close() })
+	service := connectedToolService(t, connectToolClient(t, ctx, clientPipe), StructuredResult, methods...)
+	input, err := value.ParseJSON([]byte(`{}`))
+	testcheck.NoError(t, err)
+	for _, invocation := range []frame.Invocation{
+		queryInvocation(t, string(frame.Query), input),
+		commandInvocation(t, "original-身份", string(frame.Command), input),
+	} {
+		reply, err := service.Invoke(ctx, invocation)
+		if err != nil || reply.String() != `"ok"` {
+			t.Fatalf("tool result: %s %v", reply.String(), err)
+		}
+		metadata := <-observed
+		raw, present := metadata[commandIDMetadataKey]
+		if invocation.Kind() == frame.Query {
+			if present {
+				t.Fatal("query acquired a command identity")
+			}
+			continue
+		}
+		var commandID string
+		if !present || json.Unmarshal(raw, &commandID) != nil || commandID != invocation.CommandID() {
+			t.Fatalf("MCP metadata lost original command identity: %s", raw)
+		}
+	}
+}
+
+func connectedToolService(t *testing.T, binding *sessionBinding, form ToolResult, methods ...*frame.Method) frame.Service {
+	t.Helper()
+	var descriptors []frame.MethodDescriptor
+	var members []frame.Implementation
+	for _, method := range methods {
+		descriptors = append(descriptors, method.Descriptor())
+		members = append(members, operation(form.call).implementation(binding, method))
+	}
+	capability, err := frame.NewCapability("test.tools", descriptors...)
+	testcheck.NoError(t, err)
+	service, err := frame.Implement(capability, members...)
+	testcheck.NoError(t, err)
+	return service
+}
+
+func toolWireService(t *testing.T, result string, form ToolResult, outputSchema string) frame.Service {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	t.Cleanup(cancel)
+	client, peer := net.Pipe()
+	t.Cleanup(func() { _ = peer.Close() })
+	go func() {
+		scanner := bufio.NewScanner(peer)
+		for scanner.Scan() {
+			var request struct {
+				Method string          `json:"method"`
+				ID     json.RawMessage `json:"id"`
+			}
+			if json.Unmarshal(scanner.Bytes(), &request) != nil {
+				return
+			}
+			if len(request.ID) == 0 {
+				continue
+			}
+			switch request.Method {
+			case "server/discover":
+				_, _ = fmt.Fprintf(peer, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"error\":{\"code\":-32601,\"message\":\"unsupported\"}}\n", request.ID)
+			case "initialize":
+				_, _ = fmt.Fprintf(peer, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"raw-tool\",\"version\":\"1\"}}}\n", request.ID)
+			case "tools/call":
+				_, _ = fmt.Fprintf(peer, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":%s}\n", request.ID, result)
+			}
+		}
+	}()
+	conn := connectToolClient(t, ctx, client)
+	method, err := frame.AdmitMethod(frame.MethodDescriptor{Name: "write", Kind: frame.Command, Input: []byte(`{"type":"object","additionalProperties":false}`), Output: []byte(outputSchema)})
+	testcheck.NoError(t, err)
+	return connectedToolService(t, conn, form, method)
+}
+
+func TestToolResultRequiresOriginalContentArray(t *testing.T) {
+	for _, result := range []string{"null", `{}`, `{"content":null}`, `{"content":{}}`, `{"Content":[]}`, `{"content":[],"isError":null}`, `{"content":[],"_meta":null}`} {
+		t.Run(result, func(t *testing.T) {
+			service := toolWireService(t, result, EnvelopeResult, `{"type":"object","required":["content"]}`)
+			input, _ := value.ParseJSON([]byte(`{}`))
+			_, err := service.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
+			testcheck.ErrorIs(t, err, frame.ErrOutcomeUnknown, "invalid original result became success")
+		})
+	}
+}
+
+func TestToolResultExtensionsCannotChangeOutcomeClassification(t *testing.T) {
+	const result = `{"content":[],"isError":false,"IsError":true,"ResultType":"input_required"}`
+	service := toolWireService(t, result, EnvelopeResult, `{"type":"object","required":["content"]}`)
+	input, _ := value.ParseJSON([]byte(`{}`))
+	reply, err := service.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
+	want, _ := value.ParseJSON([]byte(result))
+	if err != nil || reply != want {
+		t.Fatalf("extension changed result classification: %s %v", reply.String(), err)
+	}
+}
+
+func TestToolResultAdmitsNegotiatedCompleteEnvelope(t *testing.T) {
+	method, err := frame.AdmitMethod(frame.MethodDescriptor{
+		Name: "read", Kind: frame.Query, Input: []byte(`{"type":"object","additionalProperties":false}`),
+		Output: []byte(`{"type":"object","required":["content","resultType"],"properties":{"resultType":{"const":"complete"}}}`),
+	})
+	testcheck.NoError(t, err)
+	server := sdk.NewServer(&sdk.Implementation{Name: "full-result-version", Version: "1"}, nil)
+	server.AddTool(&sdk.Tool{
+		Name: method.Name(), InputSchema: json.RawMessage(method.Descriptor().Input), OutputSchema: json.RawMessage(method.Descriptor().Output),
+		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true},
+	}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "result"}}}, nil
+	})
+	service, err := connectCatalogOverPipe(t, t.Context(), server, method, 1, EnvelopeResult)
+	testcheck.NoError(t, err)
+	reply, err := service.Invoke(t.Context(), catalogInvocation(t, method))
+	if err != nil {
+		t.Fatalf("negotiated result was rejected: %s %v", reply.String(), err)
+	}
+}
+
+func TestToolResultRetainsEnvelopeExtensions(t *testing.T) {
+	const result = `{"content":[{"type":"text","text":"ok","vendor":{"exact":9007199254740993}}],"runId":"original-run","isError":false}`
+	service := toolWireService(t, result, EnvelopeResult, `{"type":"object","required":["content","runId"],"properties":{"content":{"type":"array"},"runId":{"type":"string"}}}`)
+	input, _ := value.ParseJSON([]byte(`{}`))
+	reply, err := service.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
+	want, _ := value.ParseJSON([]byte(result))
+	if err != nil || reply != want {
+		t.Fatalf("full result changed original fields: %s %v", reply.String(), err)
+	}
+}
+
+func TestToolErrorRetainsOriginalEnvelope(t *testing.T) {
+	const result = `{"content":[],"isError":true,"runId":"refused-run"}`
+	service := toolWireService(t, result, StructuredResult, `{"type":"string"}`)
+	input, _ := value.ParseJSON([]byte(`{}`))
+	_, err := service.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
+	reported, ok := errors.AsType[*ToolError](err)
+	want, _ := value.ParseJSON([]byte(result))
+	if !ok || reported.Result != want {
+		t.Fatalf("tool error lost original result: %v", err)
+	}
+}
+
+func queryInvocation(t *testing.T, member string, input value.JSON) frame.Invocation {
+	t.Helper()
+	invocation, err := frame.NewQueryInvocation(member, input)
+	testcheck.NoError(t, err)
+	return invocation
+}
+
+func commandInvocation(t *testing.T, id, member string, input value.JSON) frame.Invocation {
+	t.Helper()
+	invocation, err := frame.NewCommandInvocation(id, member, input)
+	testcheck.NoError(t, err)
+	return invocation
+}
+
+func TestInputRequiredCannotReplayAnInvocation(t *testing.T) {
+	for _, kind := range []frame.MethodKind{frame.Query, frame.Command} {
+		t.Run(string(kind), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			method, err := frame.AdmitMethod(frame.MethodDescriptor{
+				Name: "invoke", Kind: kind,
+				Input: []byte(`{"type":"object","additionalProperties":false}`), Output: []byte(`{"type":"boolean"}`),
+			})
+			testcheck.NoError(t, err)
+			var calls atomic.Int32
+			server := sdk.NewServer(&sdk.Implementation{Name: "input-required-test", Version: "1"}, nil)
+			server.AddTool(&sdk.Tool{Name: method.Name(), InputSchema: json.RawMessage(method.Descriptor().Input)}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+				if calls.Add(1) == 1 {
+					return &sdk.CallToolResult{InputRequests: sdk.InputRequestMap{}, RequestState: "resume"}, nil
+				}
+				return &sdk.CallToolResult{StructuredContent: true}, nil
+			})
+			clientPipe, serverPipe := net.Pipe()
+			serverSession, err := server.Connect(ctx, &sdk.IOTransport{Reader: serverPipe, Writer: serverPipe}, nil)
+			testcheck.NoError(t, err)
+			t.Cleanup(func() { _ = serverSession.Close() })
+			service := connectedToolService(t, connectToolClient(t, ctx, clientPipe), StructuredResult, method)
+			input, err := value.ParseJSON([]byte(`{}`))
+			testcheck.NoError(t, err)
+			invocation := queryInvocation(t, method.Name(), input)
+			if kind == frame.Command {
+				invocation = commandInvocation(t, "original-command", method.Name(), input)
+			}
+			result, err := service.Invoke(ctx, invocation)
+			if calls.Load() != 1 || result.Validate() == nil || !errors.Is(err, frame.ErrOutcomeUnknown) {
+				t.Fatalf("input round changed dispatch policy: calls=%d, result=%s, error=%v", calls.Load(), result.String(), err)
+			}
+		})
+	}
+}
+
+type fixtureSource struct{ program managed.Program }
+
+func (s fixtureSource) Program(context.Context, framehost.UnitBinding) (managed.Program, error) {
+	return s.program, nil
+}
+
+// Exercise the installed declaration, approved binding, durable launch and final exit proof.
+func checkExecution(t *testing.T, protocol process.Protocol, capability *frame.Capability, source func(*testing.T, string) managed.Program, want error, check func(context.Context, frame.Service, string)) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	dir, err := os.MkdirTemp("", "fm-")
+	testcheck.NoError(t, err)
+	defer os.RemoveAll(dir)
+	supervisor, err := managed.OpenLocal(nil)
+	testcheck.NoError(t, err)
+	defer func() {
+		testcheck.Check(t, supervisor.Close(context.Background()))
+	}()
+	admission := framehost.NewAdmission()
+	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(dir, "state.db"), Admission: admission})
+	testcheck.NoError(t, err)
+	defer store.Close()
+	host, err := framehost.New(ctx, framehost.Config{Authority: store})
+	testcheck.NoError(t, err)
+	defer func() {
+		if outcome, err := host.Close(ctx); err != nil || !outcome.Released {
+			t.Errorf("host close: %+v %v", outcome, err)
+		}
+	}()
+	cfg := managed.Config{Supervisor: supervisor, Host: host, Source: fixtureSource{source(t, dir)}, CloseTimeout: 3 * time.Second, MaxFrameBytes: 1 << 20, Protocol: protocol}
+	driver, err := managed.New(cfg)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.RegisterDriver(driver))
+	contract, err := framehost.NewPortableContract[frame.Service]("1", capability)
+	testcheck.NoError(t, err)
+	ref := contract.Ref()
+	testcheck.NoError(t, host.Register(contract))
+	unit := framehost.UnitDeclaration{ID: "main", Profile: protocol.Profile(), Exports: []framehost.ExportDeclaration{{Name: "service", Contract: ref}}}
+	release, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("process integration fixture")), Units: []framehost.Unit{{Declaration: unit}}})
+	testcheck.NoError(t, err)
+	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "installed", Plugin: release, Configuration: []byte("{}"), Enabled: true})
+	testcheck.NoError(t, err)
+	export := framehost.ExportRef{InstallationID: "installed", Release: release.Revision(), UnitID: "main", Export: "service", Contract: ref}
+	plan, err := host.Plan(ctx, export)
+	testcheck.NoError(t, err)
+	owner := frame.NewLifetime(ctx)
+	scope, err := host.Admission().OpenScope(ctx, "test")
+	testcheck.NoError(t, err)
+	use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
+	if !errors.Is(err, want) {
+		t.Fatalf("acquire = %v, want %v", err, want)
+	}
+	if err == nil {
+		other := cfg
+		other.Protocol = nil
+		neutral, err := managed.New(other)
+		testcheck.NoError(t, err)
+		if err := neutral.Recover(ctx); err != nil {
+			t.Fatalf("neutral recovery touched another profile's live attempt: %v", err)
+		}
+		testcheck.NoError(t, framehost.BorrowExport[frame.Service](ctx, use, export, func(ctx context.Context, svc frame.Service) error {
+			check(ctx, svc, dir)
+			return nil
+		}))
+		_, err = use.Close(ctx)
+		testcheck.NoError(t, err)
+		if _, err := use.Close(ctx); err != nil {
+			t.Fatalf("repeat close: %v", err)
+		}
+	}
+	_, err = owner.Close(ctx)
+	testcheck.NoError(t, err)
+	if outcome, err := host.Close(ctx); err != nil || !outcome.Released {
+		t.Fatalf("retire host: %+v %v", outcome, err)
+	}
+	records, err := store.Attempts(ctx)
+	if err != nil || len(records) != 1 || records[0].Attempt.Profile != protocol.Profile() || !records[0].ExitProven() || records[0].Proof == nil {
+		t.Fatalf("original attempt: %+v %v", records, err)
+	}
+	exit, err := supervisor.Observe(ctx, records[0].Attempt)
+	if err != nil || exit.State != managed.ProcessExited || exit.Exit == nil || exit.Exit.ExitID != records[0].Proof.ExitID {
+		t.Fatalf("actual process exit: %+v %v", exit, err)
+	}
 }

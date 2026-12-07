@@ -4,7 +4,11 @@ import (
 	jsonv1 "encoding/json"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
+	"errors"
+	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
@@ -79,5 +83,551 @@ func TestModeledNumberPreservesValuesBeyondMachineFloats(t *testing.T) {
 	var number value.Number
 	if err := value.DecodeValue(jsontext.Value(raw), &number, "number"); err != nil || number.String() != raw {
 		t.Fatalf("owned numeric codec lost its model: %s, %v", number.String(), err)
+	}
+}
+
+type boundaryPhase string
+
+func (boundaryPhase) JSONSchemaEnum() []string { return []string{"draft", "ready"} }
+
+type boundaryRecord struct {
+	ID    string        `json:"id"`
+	Phase boundaryPhase `json:"phase"`
+	Items []string      `json:"items"`
+	Pair  [2]bool       `json:"pair"`
+	Count int8          `json:"count"`
+}
+
+type boundaryCodec struct{ original string }
+
+var errBoundaryCodec = errors.New("test: admitted value reached its codec")
+
+const boundaryRecordJSON = `{"id":"original","phase":"ready","items":[],"pair":[true,false],"count":127}`
+
+func (boundaryCodec) JSONSchemaModel() any { return boundaryRecord{} }
+func (boundaryCodec) MarshalJSON() ([]byte, error) {
+	return []byte(boundaryRecordJSON), nil
+}
+func (*boundaryCodec) UnmarshalJSON([]byte) error { return errBoundaryCodec }
+
+func TestFieldProjectionUsesTheCodecsWireModel(t *testing.T) {
+	record := reflect.TypeFor[boundaryRecord]()
+	for _, target := range []reflect.Type{reflect.TypeFor[boundaryCodec](), reflect.TypeFor[*boundaryCodec](), reflect.PointerTo(record)} {
+		if got, want := value.Fields(target), value.Fields(record); !slices.Equal(got, want) {
+			t.Errorf("fields of %s = %v, want %v", target, got, want)
+		}
+	}
+	if fields := value.Fields(reflect.TypeFor[value.Digest]()); len(fields) != 0 {
+		t.Errorf("string-encoded digest has object members: %v", fields)
+	}
+}
+
+func TestDecodeValueUsesThePublishedEnumVocabulary(t *testing.T) {
+	descriptor, err := value.SchemaFor[boundaryPhase]()
+	testcheck.NoError(t, err)
+	schema, err := value.AdmitSchema(descriptor)
+	testcheck.NoError(t, err)
+	for _, raw := range []string{`"invented"`, `""`, `null`, `42`} {
+		if err := schema.Validate([]byte(raw)); err == nil {
+			t.Fatalf("published vocabulary admitted %s", raw)
+		}
+		phase := boundaryPhase("ready")
+		if err := value.DecodeValue(jsontext.Value(raw), &phase, "phase"); err == nil || phase != "ready" {
+			t.Errorf("typed decoding contradicted the original enum for %s: %q, %v", raw, phase, err)
+		}
+	}
+	for _, raw := range []string{`"draft"`, `"ready"`} {
+		var phase boundaryPhase
+		testcheck.NoError(t, value.DecodeValue(jsontext.Value(raw), &phase, "phase"))
+	}
+}
+
+func TestDecodeValueAdmitsTheCompleteModelBeforeCallingCodecs(t *testing.T) {
+	for _, raw := range []string{
+		`null`, `{}`, `[]`,
+		`{"id":"changed","phase":"ready","items":[],"pair":[true,false]}`,
+		`{"id":"changed","phase":"ready","items":[],"pair":[true,false],"count":128}`,
+		`{"id":"changed","phase":"ready","items":[],"pair":[true],"count":127}`,
+		`{"id":"changed","phase":"ready","items":null,"pair":[true,false],"count":127}`,
+		`{"id":"changed","phase":"invented","items":[],"pair":[true,false],"count":127}`,
+		`{"id":42,"phase":"ready","items":[],"pair":[true,false],"count":127}`,
+		`{"id":"changed","phase":"ready","items":[],"pair":[true,false],"count":127,"extra":true}`,
+	} {
+		t.Run(raw, func(t *testing.T) {
+			original := boundaryCodec{original: "preserved"}
+			err := value.DecodeValue(jsontext.Value(raw), &original, "record")
+			if err == nil || errors.Is(err, errBoundaryCodec) || original.original != "preserved" {
+				t.Fatalf("invalid wire model reached its codec or changed its owner: %#v, %v", original, err)
+			}
+		})
+	}
+	original := boundaryCodec{original: "preserved"}
+	if err := value.DecodeValue(jsontext.Value(boundaryRecordJSON), &original, "record"); !errors.Is(err, errBoundaryCodec) || original.original != "preserved" {
+		t.Fatalf("admitted codec failure lost its cause or changed the destination: %#v, %v", original, err)
+	}
+}
+
+func TestDecodeValueChecksSiblingFieldsBeforeCallingACodec(t *testing.T) {
+	type request struct {
+		First boundaryCodec `json:"first"`
+		Last  string        `json:"last"`
+	}
+	for _, raw := range []string{
+		`{"first":` + boundaryRecordJSON + `}`,
+		`{"first":` + boundaryRecordJSON + `,"last":42}`,
+		`{"first":` + boundaryRecordJSON + `,"last":"kept","extra":true}`,
+	} {
+		var decoded request
+		if err := value.DecodeValue(jsontext.Value(raw), &decoded, "request"); err == nil || errors.Is(err, errBoundaryCodec) {
+			t.Errorf("incomplete sibling shape reached its first codec: %s, %v", raw, err)
+		}
+	}
+}
+
+type narrowedPhase struct{ value string }
+
+func (narrowedPhase) JSONSchemaModel() any              { return boundaryPhase("") }
+func (narrowedPhase) JSONSchemaEnum() []string          { return []string{"ready", "closed"} }
+func (v narrowedPhase) MarshalJSON() ([]byte, error)    { return json.Marshal(v.value) }
+func (v *narrowedPhase) UnmarshalJSON(raw []byte) error { return json.Unmarshal(raw, &v.value) }
+
+type wrappedPhase struct{ inner narrowedPhase }
+
+func (wrappedPhase) JSONSchemaModel() any              { return narrowedPhase{} }
+func (v wrappedPhase) MarshalJSON() ([]byte, error)    { return json.Marshal(v.inner.value) }
+func (v *wrappedPhase) UnmarshalJSON(raw []byte) error { return json.Unmarshal(raw, &v.inner.value) }
+
+type observedDigest struct{ value.Digest }
+
+var digestModelReads int
+
+func (d observedDigest) JSONSchemaModel() any {
+	digestModelReads++
+	return d.Digest.JSONSchemaModel()
+}
+
+func TestDecodeReadsTypeDeclarationsIndependentlyOfArrayLength(t *testing.T) {
+	digest := value.Hash([]byte("release"))
+	for _, n := range []int{1, 32} {
+		raw, err := json.Marshal(slices.Repeat([]value.Digest{digest}, n))
+		testcheck.NoError(t, err)
+		var decoded []observedDigest
+		digestModelReads = 0
+		testcheck.NoError(t, value.DecodeValue(raw, &decoded, "releases"))
+		if len(decoded) != n || slices.ContainsFunc(decoded, func(d observedDigest) bool { return d.Digest != digest }) {
+			t.Fatalf("decoded release digests: %v", decoded)
+		}
+		if digestModelReads != 1 {
+			t.Errorf("read the same type declaration %d times for %d digests", digestModelReads, n)
+		}
+	}
+}
+
+func checkComposedEnum[T any](t *testing.T) {
+	t.Helper()
+	descriptor, err := value.SchemaFor[T]()
+	testcheck.NoError(t, err)
+	schema, err := value.AdmitSchema(descriptor)
+	testcheck.NoError(t, err)
+	for _, raw := range []string{`"ready"`, `"draft"`, `"closed"`, `"invented"`} {
+		var decoded T
+		admitted := raw == `"ready"`
+		if got := schema.Validate([]byte(raw)) == nil; got != admitted {
+			t.Errorf("published model intersection for %s = %v", raw, got)
+		}
+		if got := value.DecodeValue(jsontext.Value(raw), &decoded, "phase") == nil; got != admitted {
+			t.Errorf("decoded model intersection for %s = %v", raw, got)
+		}
+	}
+}
+
+func TestCodecCompositionPreservesEveryOwnedVocabulary(t *testing.T) {
+	t.Run("narrowed model", checkComposedEnum[narrowedPhase])
+	t.Run("composed model", checkComposedEnum[wrappedPhase])
+}
+
+type numericPhase int
+
+func (numericPhase) JSONSchemaEnum() []string { return []string{"ready"} }
+
+type pointerPhase string
+
+func (*pointerPhase) JSONSchemaEnum() []string { return []string{"ready"} }
+
+type emptyPhase string
+
+func (emptyPhase) JSONSchemaEnum() []string { return nil }
+
+type duplicatePhase string
+
+func (duplicatePhase) JSONSchemaEnum() []string { return []string{"ready", "ready"} }
+
+type invalidUTF8Phase string
+
+func (invalidUTF8Phase) JSONSchemaEnum() []string { return []string{string([]byte{0xff})} }
+
+func TestEnumConstructionRejectsInvalidDeclarations(t *testing.T) {
+	for _, source := range []reflect.Type{reflect.TypeFor[numericPhase](), reflect.TypeFor[pointerPhase](), reflect.TypeFor[emptyPhase](), reflect.TypeFor[duplicatePhase](), reflect.TypeFor[invalidUTF8Phase]()} {
+		if err := value.ValidateType(source); err == nil {
+			t.Errorf("invalid enum declaration %s was admitted", source)
+		}
+	}
+	t.Run("empty published enum", rejectLossyType[emptyPhase])
+}
+
+func FuzzDecodeValueAgreesWithItsDeclaredModel(f *testing.F) {
+	descriptor, err := value.SchemaFor[boundaryCodec]()
+	if err != nil {
+		f.Fatal(err)
+	}
+	schema, err := value.AdmitSchema(descriptor)
+	if err != nil {
+		f.Fatal(err)
+	}
+	for _, seed := range []string{boundaryRecordJSON, `{}`, `null`, `{"phase":"invented"}`, `{"id":"kept","phase":"draft","items":["item"],"pair":[false,true],"count":-128}`} {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		schemaErr := schema.Validate(raw)
+		// Transport profile budgets are separate from the declared value shape.
+		if errors.Is(schemaErr, value.ErrLimit) {
+			return
+		}
+		var decoded boundaryCodec
+		decodeErr := value.DecodeValue(jsontext.Value(raw), &decoded, "record")
+		if errors.Is(decodeErr, errBoundaryCodec) != (schemaErr == nil) {
+			t.Fatalf("wire model and codec admission disagree for %s: schema=%v, decode=%v", raw, schemaErr, decodeErr)
+		}
+	})
+}
+
+type privateEmbeddedValue struct {
+	Value string `json:"value"`
+}
+
+type PublicEmbeddedValue struct {
+	Value string `json:"value"`
+}
+
+type privatePointerEmbedding struct{ *privateEmbeddedValue }
+type privateValueEmbedding struct{ privateEmbeddedValue }
+type publicPointerEmbedding struct{ *PublicEmbeddedValue }
+
+func TestUnallocatableEmbeddedPointerIsRejectedBeforePublishingItsSchema(t *testing.T) {
+	if err := value.ValidateType(reflect.TypeFor[privatePointerEmbedding]()); err == nil {
+		t.Fatal("unexported embedded pointer was admitted")
+	}
+	if _, err := value.SchemaFor[privatePointerEmbedding](); err == nil {
+		t.Fatal("published a schema that the fresh typed decoder cannot consume")
+	}
+	original := privatePointerEmbedding{privateEmbeddedValue: &privateEmbeddedValue{Value: "original"}}
+	if err := value.DecodeValue(jsontext.Value(`{"value":"replacement"}`), &original, "input"); err == nil {
+		t.Fatal("preinitialized destination bypassed type admission")
+	}
+	if original.Value != "original" {
+		t.Fatal("refused input changed its destination")
+	}
+}
+
+func TestAllocatableEmbeddedFieldsShareSchemaAndCodec(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		target reflect.Type
+		schema func() ([]byte, error)
+	}{
+		{"private value", reflect.TypeFor[privateValueEmbedding](), value.SchemaFor[privateValueEmbedding]},
+		{"public pointer", reflect.TypeFor[publicPointerEmbedding](), value.SchemaFor[publicPointerEmbedding]},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			testcheck.NoError(t, value.ValidateType(test.target))
+			descriptor, err := test.schema()
+			testcheck.NoError(t, err)
+			schema, err := value.AdmitSchema(descriptor)
+			testcheck.NoError(t, err)
+			raw := jsontext.Value(`{"value":"preserved"}`)
+			testcheck.NoError(t, schema.Validate(raw))
+			destination := reflect.New(test.target).Interface()
+			if err := value.DecodeValue(raw, destination, "input"); err != nil {
+				t.Fatalf("schema admitted a value the decoder refused: %v", err)
+			}
+			encoded, err := value.EncodeJSON(destination)
+			if err != nil || encoded.String() != string(raw) {
+				t.Fatalf("embedded value did not round trip: %s, %v", encoded.String(), err)
+			}
+		})
+	}
+}
+
+type restrictedMapKey string
+
+func (key restrictedMapKey) MarshalText() ([]byte, error) { return []byte(key), nil }
+func (key *restrictedMapKey) UnmarshalText(raw []byte) error {
+	if string(raw) != "allowed" {
+		return errors.New("key is outside the domain")
+	}
+	*key = restrictedMapKey(raw)
+	return nil
+}
+func (restrictedMapKey) JSONSchemaModel() any { return mapKeyModel("") }
+
+type mapKeyModel string
+
+func (mapKeyModel) JSONSchemaEnum() []string { return []string{"allowed"} }
+
+func TestMapKeysCannotAcquireAnUnprojectedCodec(t *testing.T) {
+	for _, sample := range []struct {
+		typeOf reflect.Type
+		schema func() ([]byte, error)
+	}{
+		{reflect.TypeFor[map[restrictedMapKey]string](), value.SchemaFor[map[restrictedMapKey]string]},
+		{reflect.TypeFor[map[encoderOnly]string](), value.SchemaFor[map[encoderOnly]string]},
+		{reflect.TypeFor[map[decoderOnly]string](), value.SchemaFor[map[decoderOnly]string]},
+	} {
+		t.Run(sample.typeOf.String(), func(t *testing.T) {
+			if err := value.ValidateType(sample.typeOf); err == nil {
+				t.Fatal("map keys acquired an unprojected codec")
+			}
+			if _, err := sample.schema(); err == nil {
+				t.Fatal("map schema omitted its key codec's constraints")
+			}
+		})
+	}
+}
+
+func TestMapKeysCannotAcquireAnUnprojectedEnum(t *testing.T) {
+	rejectLossyType[map[mapKeyModel]string](t)
+}
+
+type plainMapKey string
+
+func TestStringMapKeysRetainTheirNames(t *testing.T) {
+	checkMapKeyNames[string](t)
+	checkMapKeyNames[plainMapKey](t)
+}
+
+func checkMapKeyNames[K ~string](t *testing.T) {
+	t.Helper()
+	rawSchema, err := value.SchemaFor[map[K]string]()
+	testcheck.NoError(t, err)
+	schema, err := value.AdmitSchema(rawSchema)
+	testcheck.NoError(t, err)
+	const raw = `{"arbitrary/name":"value","世界":"字"}`
+	testcheck.NoError(t, schema.Validate([]byte(raw)))
+	var decoded map[K]string
+	testcheck.NoError(t, value.DecodeValue([]byte(raw), &decoded, "map"))
+	if !reflect.DeepEqual(decoded, map[K]string{"arbitrary/name": "value", "世界": "字"}) {
+		t.Fatalf("map names changed: %v", decoded)
+	}
+}
+
+func TestNumberCodecPreservesExactLexemesAcrossBothJSONAPIs(t *testing.T) {
+	for _, literal := range []string{"0", "-0", "2.50", "1e0", "9007199254740993", "18446744073709551616", "1e400"} {
+		t.Run(literal, func(t *testing.T) {
+			number, err := value.ParseNumber([]byte(literal))
+			testcheck.NoError(t, err)
+			if number.String() != literal {
+				t.Fatalf("number changed %s", number.String())
+			}
+			for _, codec := range []struct {
+				marshal   func(any) ([]byte, error)
+				unmarshal func([]byte, any) error
+			}{
+				{jsonv1.Marshal, jsonv1.Unmarshal},
+				{func(v any) ([]byte, error) { return json.Marshal(v) }, func(b []byte, v any) error { return json.Unmarshal(b, v) }},
+			} {
+				var decoded struct {
+					Value value.Number `json:"value"`
+				}
+				wire := []byte(`{"value":` + literal + `}`)
+				testcheck.NoError(t, codec.unmarshal(wire, &decoded))
+				encoded, err := codec.marshal(decoded)
+				if err != nil || string(encoded) != string(wire) {
+					t.Fatalf("roundtrip %s: %s, %v", wire, encoded, err)
+				}
+			}
+		})
+	}
+}
+
+func TestNumberRefusesNonNumbersWithoutReplacingTheOriginalValue(t *testing.T) {
+	number, err := value.ParseNumber([]byte("2.50"))
+	testcheck.NoError(t, err)
+	for _, wire := range []string{"", `null`, `"1"`, `true`, `{}`, `[]`, `01`, `NaN`} {
+		if err := number.UnmarshalJSON([]byte(wire)); err == nil {
+			t.Fatalf("accepted %q", wire)
+		}
+		if number.String() != "2.50" {
+			t.Fatalf("failed decode replaced original value: %s", number.String())
+		}
+	}
+	if _, err := json.Marshal(value.Number{}); err == nil {
+		t.Fatal("absent number encoded as a value")
+	}
+}
+
+func BenchmarkDecodeNumericDocument(b *testing.B) {
+	type document struct {
+		Sequence []uint64 `json:"sequence"`
+		Token    any      `json:"token"`
+	}
+	raw := []byte(`{"sequence":[` + strings.Repeat("18446744073709551615,", 31) + `1e3],"token":9007199254740993}`)
+	b.ReportAllocs()
+	for b.Loop() {
+		var decoded document
+		testcheck.NoError(b, value.DecodeValue(raw, &decoded, "document"))
+	}
+}
+
+// TestNumbersKeepEveryLiteralItDecoded pins the reason this option exists: the
+// values Runtime routes through an any are tool-call identifiers and schema
+// bounds, and float64 either rounds them or refuses them.
+func TestNumbersKeepEveryLiteralItDecoded(t *testing.T) {
+	t.Parallel()
+	const document = `{"id":9007199254740993,"bound":1e400,"nested":{"list":[1,2.50,-0]},` +
+		`"text":"x","flag":true,"absent":null}`
+
+	var decoded any
+	if err := json.Unmarshal([]byte(document), &decoded, value.Numbers()); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	object, isObject := decoded.(map[string]any)
+	if !isObject {
+		t.Fatalf("decoded %T, want map[string]any", decoded)
+	}
+	for member, want := range map[string]string{"id": "9007199254740993", "bound": "1e400"} {
+		number, isNumber := object[member].(jsonv1.Number)
+		if !isNumber {
+			t.Fatalf("member %q decoded %T, want json.Number", member, object[member])
+		}
+		if number.String() != want {
+			t.Errorf("member %q = %s, want %s", member, number, want)
+		}
+	}
+	// Depth is the case a decoder-wide switch covers for free and a per-value
+	// unmarshaler has to be checked for.
+	list, isList := object["nested"].(map[string]any)["list"].([]any)
+	if !isList || len(list) != 3 {
+		t.Fatalf("nested list = %#v", object["nested"])
+	}
+	if number, isNumber := list[2].(jsonv1.Number); !isNumber || number.String() != "-0" {
+		t.Errorf("nested element = %#v, want json.Number(-0)", list[2])
+	}
+
+	if object["text"] != "x" || object["flag"] != true || object["absent"] != nil {
+		t.Errorf("non-numeric members changed: %#v", object)
+	}
+
+	// The literal survives the round trip, which is what makes a decoded
+	// document safe to hash, compare, and persist.
+	encoded, err := json.Marshal(decoded, json.Deterministic(true))
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	const want = `{"absent":null,"bound":1e400,"flag":true,"id":9007199254740993,` +
+		`"nested":{"list":[1,2.50,-0]},"text":"x"}`
+	if string(encoded) != want {
+		t.Errorf("re-encoded\n got %s\nwant %s", encoded, want)
+	}
+}
+
+// TestNumbersLeaveTypedDestinationsAlone keeps the option from becoming a second
+// decoding mode: a caller that named a concrete type still gets that type.
+func TestNumbersLeaveTypedDestinationsAlone(t *testing.T) {
+	t.Parallel()
+	var typed struct {
+		Count int     `json:"count"`
+		Ratio float64 `json:"ratio"`
+	}
+	if err := json.Unmarshal([]byte(`{"count":7,"ratio":0.5}`), &typed, value.Numbers()); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if typed.Count != 7 || typed.Ratio != 0.5 {
+		t.Errorf("typed destination = %+v", typed)
+	}
+}
+
+type signedAlias int64
+type unsignedAlias uint64
+
+func TestIntegerDecodingUsesExactNumericValue(t *testing.T) {
+	for _, sample := range []struct {
+		raw  string
+		want any
+	}{
+		{"1.0", int(1)},
+		{"1e0", int8(1)},
+		{"-1.2500e2", int16(-125)},
+		{"127.000", int8(127)},
+		{"-1.28e2", int8(-128)},
+		{"2550e-1", uint8(255)},
+		{"327670e-1", int16(32767)},
+		{"65535.0", uint16(65535)},
+		{"2147483647e0", int32(2147483647)},
+		{"4294967295.000", uint32(4294967295)},
+		{"9.007199254740993e15", signedAlias(9007199254740993)},
+		{"-9.223372036854775808e18", int64(-9223372036854775808)},
+		{"9.223372036854775807e18", int64(9223372036854775807)},
+		{"1.8446744073709551615e19", unsignedAlias(18446744073709551615)},
+		{"-0.000e999999999999999999999", uint(0)},
+		{"0e-999999999999999999999", int(0)},
+	} {
+		t.Run(fmt.Sprintf("%s/%T", sample.raw, sample.want), func(t *testing.T) {
+			target := reflect.New(reflect.TypeOf(sample.want))
+			testcheck.NoError(t, value.DecodeValue(jsontext.Value(sample.raw), target.Interface(), "value"))
+			if !reflect.DeepEqual(target.Elem().Interface(), sample.want) {
+				t.Fatalf("got %v, want %v", target.Elem().Interface(), sample.want)
+			}
+		})
+	}
+}
+
+func TestIntegerDecodingRefusesFractionsAndOverflowWithoutPublishing(t *testing.T) {
+	for _, sample := range []struct {
+		raw string
+		dst any
+	}{
+		{"1.1", new(int)},
+		{"1e-1", new(int)},
+		{"128e0", new(int8)},
+		{"-129.0", new(int8)},
+		{"256.0", new(uint8)},
+		{"-1e0", new(uint64)},
+		{"9223372036854775808.0", new(int64)},
+		{"18446744073709551616e0", new(uint64)},
+		{"100e9223372036854775807", new(int64)},
+		{"1e-9223372036854775808", new(int64)},
+		{"1e999999999999999999999", new(int)},
+	} {
+		t.Run(fmt.Sprintf("%s/%T", sample.raw, sample.dst), func(t *testing.T) {
+			before := reflect.ValueOf(sample.dst).Elem().Interface()
+			if err := value.DecodeValue(jsontext.Value(sample.raw), sample.dst, "value"); err == nil {
+				t.Fatal("unrepresentable integer admitted")
+			}
+			if !reflect.DeepEqual(reflect.ValueOf(sample.dst).Elem().Interface(), before) {
+				t.Fatal("refused integer changed its destination")
+			}
+		})
+	}
+}
+
+type customInteger int
+
+func (n *customInteger) UnmarshalJSON(raw []byte) error {
+	if string(raw) != "1.0" {
+		return fmt.Errorf("unexpected custom input %s", raw)
+	}
+	*n = 42
+	return nil
+}
+
+func TestIntegerDecodingPreservesCustomDecoderAuthority(t *testing.T) {
+	var result struct {
+		Custom customInteger  `json:"custom"`
+		List   []signedAlias  `json:"list"`
+		Map    map[string]int `json:"map"`
+	}
+	testcheck.NoError(t, json.Unmarshal([]byte(`{"custom":1.0,"list":[2e0],"map":{"n":3.0}}`), &result, value.Numbers()))
+	if result.Custom != 42 || result.List[0] != 2 || result.Map["n"] != 3 {
+		t.Fatalf("nested or custom decoding changed: %+v", result)
 	}
 }

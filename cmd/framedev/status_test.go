@@ -3,9 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
@@ -231,4 +235,52 @@ func instanceByID(t *testing.T, instances []retirement.Instance, id string) reti
 		t.Fatalf("status lost instance %s", id)
 	}
 	return instances[index]
+}
+
+type failingInput struct{ failure error }
+
+func (f failingInput) Read([]byte) (int, error) { return 0, f.failure }
+
+func TestCommandReadingReportsOnlyAFailedRead(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		input  io.Reader
+		events int
+	}{
+		{"end of input", strings.NewReader("status\n"), 0},
+		{"failed read", failingInput{errors.New("terminal detached")}, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			commands := make(chan command, 1)
+			var reported []event
+			readCommands(test.input, commands, make(chan struct{}), func(value event) { reported = append(reported, value) })
+			if len(reported) != test.events {
+				t.Fatalf("reported %d read failures, want %d: %+v", len(reported), test.events, reported)
+			}
+			if test.events == 1 && (reported[0].Kind != errorEvent || !strings.Contains(reported[0].Error, "terminal detached")) {
+				t.Fatalf("read failure lost its cause: %+v", reported[0])
+			}
+		})
+	}
+}
+
+func TestExplicitStateIsClaimedOnCreation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state")
+	state, err := claimState(path, "", "unused-")
+	testcheck.NoError(t, err)
+	if state.temporary {
+		t.Fatal("explicit state must be retained")
+	}
+	_, err = claimState(path, "", "unused-")
+	testcheck.ErrorIs(t, err, fs.ErrExist, "a second session claimed the empty state")
+}
+
+func TestProcessStateOutsideProjectIsNotCreated(t *testing.T) {
+	project, outside := t.TempDir(), t.TempDir()
+	path := filepath.Join(outside, "state")
+	if _, err := claimState(path, project, "unused-"); err == nil {
+		t.Error("claimed a process state directory outside the project")
+	}
+	_, err := os.Stat(path)
+	testcheck.ErrorIs(t, err, fs.ErrNotExist, "refused state directory was created")
 }

@@ -568,3 +568,156 @@ func TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch(t *testing.T) {
 		t.Fatalf("free capacity: %+v %v", o, err)
 	}
 }
+
+func TestAbsentProofRequiresTheOriginalDurableFence(t *testing.T) {
+	_, client, ctx := serveFixture(t)
+	testcheck.NoError(t, client.Fence(ctx, 1))
+	identity, err := client.Identity(ctx)
+	testcheck.NoError(t, err)
+	request := AttemptRef{AttemptID: "approved-not-dispatched", Epoch: 1, RunnerID: identity.ID}
+	_, err = client.ProveAbsent(ctx, request)
+	testcheck.ErrorIs(t, err, ErrUnknown, "absence in an open creation epoch became proof")
+	testcheck.NoError(t, client.Fence(ctx, 2))
+	proof, err := client.ProveAbsent(ctx, request)
+	if err != nil || proof.Validate(request) != nil || proof.FenceEpoch != 2 {
+		t.Fatalf("sealed original absence: %+v %v", proof, err)
+	}
+	replayed, err := client.ProveAbsent(ctx, request)
+	if err != nil || replayed != proof {
+		t.Fatalf("repeated observation changed original evidence: %+v %v", replayed, err)
+	}
+	wrongOwner := request
+	wrongOwner.RunnerID = "another-authority"
+	_, err = client.ProveAbsent(ctx, wrongOwner)
+	testcheck.ErrorIs(t, err, ErrUnknown, "replacement authority was permitted to prove non-creation")
+	late := launchFixture(t, client, request.AttemptID, request.Epoch, t.TempDir())
+	_, err = client.Launch(ctx, late)
+	testcheck.ErrorIs(t, err, ErrFenced, "an old launch entered after its absence proof")
+	current := launchFixture(t, client, "actually-launched", 2, t.TempDir())
+	_, err = client.Launch(ctx, current)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, client.Fence(ctx, 3))
+	_, err = client.ProveAbsent(ctx, AttemptRef{AttemptID: current.AttemptID, Epoch: current.Epoch, RunnerID: identity.ID})
+	testcheck.ErrorIs(t, err, ErrUnknown, "a recorded creation became non-creation evidence")
+	_, err = client.CloseAttempt(ctx, current.AttemptRef)
+	testcheck.NoError(t, err)
+}
+
+func TestAnotherRunnerCannotLaunchOrControlOriginalAttempt(t *testing.T) {
+	_, original, ctx := serveFixture(t)
+	_, other, _ := serveFixture(t)
+	for _, c := range []*Client{original, other} {
+		testcheck.NoError(t, c.Fence(ctx, 1))
+	}
+	req := launchFixture(t, original, "original", 1, t.TempDir())
+	_, err := other.Launch(ctx, req)
+	testcheck.ErrorIs(t, err, ErrFenced, "foreign launch")
+	_, err = other.Inspect(ctx, req.AttemptRef)
+	testcheck.ErrorIs(t, err, ErrNotFound, "foreign creation")
+	_, err = original.Launch(ctx, req)
+	testcheck.NoError(t, err)
+	replacement, err := other.Identity(ctx)
+	testcheck.NoError(t, err)
+	foreign := req.AttemptRef
+	foreign.RunnerID = replacement.ID
+	if _, err = original.Attach(ctx, foreign); !errors.Is(err, ErrFenced) {
+		t.Fatalf("foreign attach: %v", err)
+	}
+	if _, err = original.CloseAttempt(ctx, foreign); !errors.Is(err, ErrFenced) {
+		t.Fatalf("foreign close: %v", err)
+	}
+}
+
+func TestExitReceiptRequiresAnAdmittedTerminalObservation(t *testing.T) {
+	ref := AttemptRef{AttemptID: "original", Epoch: 1, RunnerID: "runner"}
+	for _, test := range []struct {
+		name     string
+		state    State
+		pid      int
+		exitCode *int
+		valid    bool
+	}{
+		{name: "not-created", state: NotCreated, valid: true},
+		{name: "original-wait", state: Exited, pid: 42, exitCode: new(0), valid: true},
+		{name: "not-created-with-process", state: NotCreated, pid: 42},
+		{name: "not-created-with-exit-code", state: NotCreated, exitCode: new(0)},
+		{name: "exited-without-process", state: Exited, exitCode: new(0)},
+		{name: "exited-without-wait", state: Exited, pid: 42},
+		{name: "exited-without-either", state: Exited},
+		{name: "unknown-with-proof", state: Unknown},
+		{name: "running-with-proof", state: Running, pid: 42},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			observation := Observation{AttemptRef: AttemptRef{AttemptID: ref.AttemptID, Epoch: ref.Epoch, RunnerID: ref.RunnerID}, State: test.state, PID: test.pid, ExitCode: test.exitCode, ProofID: "original-proof"}
+			receipt, err := observation.ExitReceipt()
+			if test.valid {
+				if err != nil || !receipt.matches(observation) || receipt.State != test.state {
+					t.Fatalf("valid terminal observation lost its proof: %+v %v", receipt, err)
+				}
+			} else if !errors.Is(err, ErrUnknown) || receipt != (ExitReceipt{}) {
+				t.Fatalf("illegal terminal observation acquired release authority: %+v %v", receipt, err)
+			}
+		})
+	}
+}
+
+func TestStateDirectoryOwnsTheAuthorityLock(t *testing.T) {
+	directory := t.TempDir()
+	server, err := Open(Config{Directory: directory})
+	testcheck.NoError(t, err)
+	defer server.Close()
+	formerLock := filepath.Join(directory, "authority.lock")
+	_, err = os.Stat(formerLock)
+	testcheck.ErrorIs(t, err, os.ErrNotExist, "authority still depends on an unlinkable lock file")
+	testcheck.NoError(t, os.WriteFile(formerLock, nil, 0600))
+	testcheck.NoError(t, os.Remove(formerLock))
+	if replacement, err := Open(Config{Directory: directory}); err == nil {
+		_ = replacement.Close()
+		t.Fatal("unlinking a directory entry created a second owner")
+	}
+}
+
+func TestRenamedAuthorityRetainsOriginalJournalAndCleanup(t *testing.T) {
+	parent := t.TempDir()
+	directory, retired := filepath.Join(parent, "current"), filepath.Join(parent, "original")
+	server, err := Open(Config{Directory: directory})
+	testcheck.NoError(t, err)
+	defer server.Close()
+	testcheck.NoError(t, server.Fence(t.Context(), 1))
+	request := launchFixture(t, server, "original-child", 1, t.TempDir())
+	_, err = server.Launch(t.Context(), request)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, os.Rename(directory, retired))
+	if conflicting, err := Open(Config{Directory: retired}); err == nil {
+		_ = conflicting.Close()
+		t.Fatal("renaming the directory detached its original lock")
+	}
+	replacement, err := Open(Config{Directory: directory})
+	testcheck.NoError(t, err)
+	defer replacement.Close()
+	testcheck.NoError(t, replacement.Fence(t.Context(), 10))
+	testcheck.ErrorIs(t, server.Fence(t.Context(), 2), ErrFenced, "original server accepted replacement pathname")
+	exit, err := server.CloseAttempt(t.Context(), request.AttemptRef)
+	if err != nil || exit.State != Exited {
+		t.Fatalf("original child lost cleanup after directory rename: %+v %v", exit, err)
+	}
+	receipt, err := exit.ExitReceipt()
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, server.AcknowledgeExit(t.Context(), receipt))
+	if observed, err := server.Inspect(t.Context(), request.AttemptRef); err != nil || observed.ProofID != exit.ProofID {
+		t.Fatalf("original receipt was not retained: %+v %v", observed, err)
+	}
+	_, err = replacement.Inspect(t.Context(), request.AttemptRef)
+	testcheck.ErrorIs(t, err, ErrNotFound, "original cleanup wrote into replacement authority")
+	journal, err := loadJournal(replacement.directory, replacement.config.MaxAttempts)
+	if err != nil || journal.Epoch != 10 || len(journal.Attempts) != 0 {
+		t.Fatalf("old authority overwrote replacement journal: %+v %v", journal, err)
+	}
+	entries, err := os.ReadDir(retired)
+	testcheck.NoError(t, err)
+	for _, entry := range entries {
+		if entry.Name() != journalFilename && entry.Name() != receiptDirectory {
+			t.Fatalf("original cleanup left a snapshot or temporary record: %s", entry.Name())
+		}
+	}
+}

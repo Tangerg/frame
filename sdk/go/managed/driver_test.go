@@ -343,3 +343,179 @@ func TestProcessCapturesSelectionBeforeCallingAnotherOwner(t *testing.T) {
 		t.Error("source reuse changed the selected metadata")
 	}
 }
+
+func TestRealProcessDriverRejectsNativeObjectsBeforeCreationOrBusiness(t *testing.T) {
+	for _, direction := range []string{"export", "import"} {
+		t.Run(direction, func(t *testing.T) {
+			e := newEnvironment(t, false)
+			native, err := framehost.NewContract[func() *int]("document.shared-native", "1")
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, e.host.Register(native))
+			declaration := framehost.UnitDeclaration{ID: "backend", Profile: framehost.LocalProcess, Exports: []framehost.ExportDeclaration{{Name: "native", Contract: native.Ref()}}}
+			if direction == "import" {
+				declaration.Exports = []framehost.ExportDeclaration{{Name: "echo", Contract: e.ref.Contract}}
+				declaration.Imports = []framehost.ImportDeclaration{{Slot: "shared", Contract: native.Ref(), Optional: true}}
+			}
+			plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(direction)), Units: []framehost.Unit{{Declaration: declaration}}})
+			testcheck.NoError(t, err)
+			_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "invalid-native", Plugin: plugin, Enabled: true})
+			testcheck.NoError(t, err)
+			root := framehost.ExportRef{InstallationID: "invalid-native", Release: plugin.Revision(), UnitID: "backend", Export: declaration.Exports[0].Name, Contract: declaration.Exports[0].Contract}
+			_, err = e.host.Activate(e.ctx, root)
+			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "process profile accepted a synchronous shared object")
+			if e.source.programCalls.Load() != 0 {
+				t.Fatal("incompatible profile reached executable selection")
+			}
+			_, err = os.Stat(filepath.Join(e.directory, "prepared"))
+			testcheck.ErrorIs(t, err, os.ErrNotExist, "incompatible profile reached the actual backend setup")
+			// The same real runner, store and driver must still admit Portable
+			// execution after rejecting the native contract.
+			prepared, err := e.host.Activate(e.ctx, e.ref)
+			testcheck.NoError(t, err)
+			binding, err := prepared.Snapshot()
+			testcheck.NoError(t, err)
+			if len(binding.Roots) != 1 || binding.Roots[0] != e.ref || e.source.programCalls.Load() != 1 {
+				t.Fatal("profile rejection changed the independent Portable binding")
+			}
+			testcheck.NoError(t, e.host.Disable(context.WithoutCancel(e.ctx), "echo"))
+			testcheck.NoError(t, e.host.WaitRetired(e.ctx, "echo"))
+		})
+	}
+}
+
+func TestUnsupportedPortableDescriptorDoesNotCreateAnAttempt(t *testing.T) {
+	e := newEnvironment(t, false)
+	descriptor := []byte(`{"type":"string"}`)
+	ref := framehost.ContractRef{Name: "domain.data", Version: "1", Kind: framehost.ServiceKind, Mode: framehost.PortableMode, Digest: value.Hash(descriptor)}
+	contract, err := framehost.BindContract[string](ref, descriptor)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, e.host.Register(contract))
+	definition, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("data")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "backend", Profile: framehost.LocalProcess, Exports: []framehost.ExportDeclaration{{Name: "data", Contract: ref}}}}}})
+	testcheck.NoError(t, err)
+	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "data", Plugin: definition, Enabled: true})
+	testcheck.NoError(t, err)
+	_, err = e.host.Activate(e.ctx, framehost.ExportRef{InstallationID: "data", Release: definition.Revision(), UnitID: "backend", Export: "data", Contract: ref})
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "descriptor not refused")
+	attempts, err := e.store.Attempts(e.ctx)
+	if err != nil || len(attempts) != 0 {
+		t.Fatalf("invalid descriptor created attempts: %v %v", attempts, err)
+	}
+}
+
+type contentSource func(context.Context, framehost.UnitBinding) (managed.Program, error)
+
+func (s contentSource) Program(ctx context.Context, binding framehost.UnitBinding) (managed.Program, error) {
+	return s(ctx, binding)
+}
+
+type saturatedProcessDriver struct{ process *managed.Driver }
+
+func (d saturatedProcessDriver) Profile() framehost.Profile { return d.process.Profile() }
+
+func (d saturatedProcessDriver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+	for ctx.Err() == nil {
+		_, err := setup.Cleanup("occupied capacity", func() error { return nil })
+		if errors.Is(err, frame.ErrCapacity) {
+			return d.process.Prepare(ctx, setup)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return nil, ctx.Err()
+}
+
+func contentHost(t *testing.T, source contentSource, saturated bool) (framehost.Host, framehost.UnitRef) {
+	t.Helper()
+	gate := framehost.NewAdmission()
+	store, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: gate})
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
+	testcheck.NoError(t, err)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = host.Close(ctx)
+	})
+	processDriver, err := managed.New(managed.Config{
+		Supervisor: managed.SupervisorForTest(&exitCapacityRunner{}), Host: host, Source: source,
+		CloseTimeout: time.Second, MaxFrameBytes: 4096,
+	})
+	testcheck.NoError(t, err)
+	var driver framehost.Driver = processDriver
+	if saturated {
+		driver = saturatedProcessDriver{process: processDriver}
+	}
+	testcheck.NoError(t, host.RegisterDriver(driver))
+	unit := installTestUnit(t, t.Context(), host, "provider", framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "worker", Profile: framehost.LocalProcess},
+	})
+	return host, unit
+}
+
+func TestContentCapacityIsReservedBeforeSourceAcquisition(t *testing.T) {
+	var acquisitions atomic.Int32
+	host, unit := contentHost(t, func(context.Context, framehost.UnitBinding) (managed.Program, error) {
+		acquisitions.Add(1)
+		return managed.Program{}, errors.New("source must not run without ownership capacity")
+	}, true)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	_, err := host.ActivateUnit(ctx, "application", unit)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "saturated resource admission")
+	if acquisitions.Load() != 0 {
+		t.Fatal("source acquired content before its cleanup capacity was reserved")
+	}
+}
+
+func TestSourceFailureRetainsItsReturnedContentLease(t *testing.T) {
+	file, err := os.CreateTemp(t.TempDir(), "content-")
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { _ = file.Close() })
+	resolutionFailure := errors.New("program resolution failed after content acquisition")
+	releaseFailure := errors.New("content lease release temporarily failed")
+	var releases atomic.Int32
+	host, unit := contentHost(t, func(context.Context, framehost.UnitBinding) (managed.Program, error) {
+		return managed.Program{ReleaseContent: func() error {
+			releases.Add(1)
+			return releaseFailure
+		}}, resolutionFailure
+	}, false)
+	_, err = host.ActivateUnit(t.Context(), "application", unit)
+	testcheck.ErrorIs(t, err, resolutionFailure, "source failure was lost")
+	if outcome, err := host.Close(t.Context()); outcome.Released || !errors.Is(err, releaseFailure) {
+		t.Fatalf("failed content cleanup lost its owner: %+v %v", outcome, err)
+	}
+	if _, err := file.Stat(); err != nil {
+		t.Fatalf("fixture content closed before release: %v", err)
+	}
+	if outcome, err := host.Close(t.Context()); outcome.Released || !errors.Is(err, releaseFailure) || releases.Load() != 1 {
+		t.Fatalf("repeated wait replaced the original cleanup: %+v releases=%d error=%v", outcome, releases.Load(), err)
+	}
+}
+
+func TestSourceFailureReleasesReturnedContentExactlyOnce(t *testing.T) {
+	failure := errors.New("program resolution failed after acquisition")
+	var releases atomic.Int32
+	host, unit := contentHost(t, func(context.Context, framehost.UnitBinding) (managed.Program, error) {
+		return managed.Program{ReleaseContent: func() error { releases.Add(1); return nil }}, failure
+	}, false)
+	_, err := host.ActivateUnit(t.Context(), "application", unit)
+	testcheck.ErrorIs(t, err, failure, "source failure")
+	if outcome, err := host.Close(t.Context()); !outcome.Released || releases.Load() != 1 {
+		t.Fatalf("content release ownership: %+v releases=%d error=%v", outcome, releases.Load(), err)
+	}
+}
+
+func TestSourceFailureWithoutContentLeavesNoResource(t *testing.T) {
+	failure := errors.New("program resolution refused")
+	host, unit := contentHost(t, func(context.Context, framehost.UnitBinding) (managed.Program, error) {
+		return managed.Program{}, failure
+	}, false)
+	_, err := host.ActivateUnit(t.Context(), "application", unit)
+	testcheck.ErrorIs(t, err, failure, "source failure")
+	if outcome, err := host.Close(t.Context()); !outcome.Released {
+		t.Fatalf("empty content reservation retained a resource: %+v %v", outcome, err)
+	}
+}

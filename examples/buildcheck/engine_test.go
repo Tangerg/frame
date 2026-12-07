@@ -5,6 +5,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -235,5 +237,108 @@ func TestAroundContinuationCannotEscapeOrRunTwice(t *testing.T) {
 	}
 	if _, err := saved(ctx); err == nil {
 		t.Fatal("continuation escaped its original call")
+	}
+}
+
+func TestAnalyzerCompletion(t *testing.T) {
+	for _, required := range []bool{true, false} {
+		name := "optional"
+		if required {
+			name = "required"
+		}
+		t.Run(name, func(t *testing.T) {
+			e, ctx := engine(t, "source input")
+			failure := errors.New("analyzer failed")
+			install(t, ctx, e, "completion-analyzer", framehost.Offer("completion", e.Contracts().Analyzers).Value(
+				buildcheck.AnalyzerMetadata{Name: "completion", Required: required},
+				buildcheck.Analyzer(func(context.Context, buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
+					return nil, failure
+				})))
+			result, err := e.Run(ctx)
+			if required && !errors.Is(err, failure) {
+				t.Fatalf("required analyzer failure was not returned: %v", err)
+			}
+			if !required && len(result.Failures) == 0 {
+				t.Error("optional analyzer failure was omitted")
+			}
+		})
+	}
+}
+
+func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing.T) {
+	e, ctx := engine(t, "input")
+	entered, resume := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(resume) })
+	defer release()
+	var first atomic.Bool
+	install(t, ctx, e, "blocking-wrapper", framehost.Offer("outer", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "outer", Order: -100}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
+		if first.CompareAndSwap(false, true) {
+			close(entered)
+			select {
+			case <-resume:
+			case <-ctx.Done():
+				return buildcheck.Report{}, ctx.Err()
+			}
+		}
+		return next(ctx)
+	})))
+	marked := func(mark string) buildcheck.Around {
+		return func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
+			result, err := next(ctx)
+			result.Trace = append(result.Trace, mark)
+			return result, err
+		}
+	}
+	var instanceID string
+	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("mutable-around")), Units: []framehost.Unit{{
+		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "tail", Contract: e.Contracts().Around.Ref()}}},
+		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+			instanceID = setup.InstanceID()
+			return []framehost.ExportValue{framehost.Offer("tail", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "tail", Order: 20}, marked("original remainder"))}, nil
+		},
+	}}})
+	testcheck.NoError(t, err)
+	_, err = e.Host().Install(ctx, framehost.InstallationConfig{ID: "mutable-around", Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
+	root := framehost.ExportRef{InstallationID: "mutable-around", Release: plugin.Revision(), UnitID: "main", Export: "tail", Contract: e.Contracts().Around.Ref()}
+	_, err = e.Host().Activate(ctx, root)
+	testcheck.NoError(t, err)
+	type outcome struct {
+		result buildcheck.Result
+		err    error
+	}
+	finished := make(chan outcome, 1)
+	go func() { result, err := e.Run(ctx); finished <- outcome{result, err} }()
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal("around did not reach its original admitted call")
+	}
+	snapshot, err := e.Host().Snapshot(ctx, e.Contracts().Around.Ref())
+	testcheck.NoError(t, err)
+	candidates, err := framehost.Candidates(snapshot, e.Contracts().Around)
+	testcheck.NoError(t, err)
+	var originalID string
+	for _, candidate := range candidates {
+		if candidate.Source() == root {
+			originalID = candidate.ID()
+		}
+	}
+	if originalID == "" {
+		t.Fatal("original remainder was not published")
+	}
+	testcheck.NoError(t, e.Host().Withdraw(ctx, originalID))
+	request, err := e.Host().PreparePublication(ctx, instanceID, framehost.Offer("tail", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "tail", Order: 20}, marked("new remainder")))
+	testcheck.NoError(t, err)
+	_, err = e.Host().Publish(ctx, "replace-tail", request)
+	testcheck.NoError(t, err)
+	release()
+	firstResult := <-finished
+	if firstResult.err != nil || !slices.Contains(firstResult.result.Trace, "original remainder") || slices.Contains(firstResult.result.Trace, "new remainder") {
+		t.Fatalf("next was redirected by a later Point publication: %+v, %v", firstResult.result, firstResult.err)
+	}
+	secondResult, err := e.Run(ctx)
+	if err != nil || !slices.Contains(secondResult.Trace, "new remainder") || slices.Contains(secondResult.Trace, "original remainder") {
+		t.Fatalf("fresh invocation did not capture the replacement: %+v, %v", secondResult, err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	json "encoding/json/v2"
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
@@ -95,4 +96,449 @@ func TestFixedImportSurvivesDeclarationRoundTripOnlyOnItsSlot(t *testing.T) {
 	}
 	_, err = framehost.ParseBinding(retained.Bytes())
 	testcheck.NoError(t, err)
+}
+
+func TestCanonicalBindingRetainsSharedProviderIdentity(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		testcheck.NoError(t, err)
+	}
+	ctx := testContext(t)
+	var accepted framehost.BindingSnapshot
+	host := testHost(t, framehost.Config{ReadAcceptedBinding: func(context.Context, string, framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
+		return accepted, nil
+	}})
+	a, err := framehost.NewContract[string]("a", "1")
+	must(err)
+	z, err := framehost.NewContract[string]("z", "1")
+	must(err)
+	middle, err := framehost.NewContract[string]("middle", "1")
+	must(err)
+	point, err := framehost.NewPoint[string, string]("points", "1")
+	must(err)
+	must(host.Register(a, z, middle, point))
+	install := func(id string, unit framehost.Unit) framehost.InstallationRecord {
+		p, e := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(id)), Units: []framehost.Unit{unit}})
+		must(e)
+		r, e := host.Install(ctx, framehost.InstallationConfig{ID: framehost.InstallationID(id), Plugin: p, Enabled: true})
+		must(e)
+		return r
+	}
+	source := func(r framehost.InstallationRecord, name string, c framehost.ContractRef) framehost.ExportRef {
+		return framehost.ExportRef{InstallationID: r.ID, Release: r.Release, UnitID: "main", Export: name, Contract: c}
+	}
+	ar := install("a", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "a", Contract: a.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+		return []framehost.ExportValue{framehost.Export("a", a).Value("a")}, nil
+	}})
+	zr := install("z", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "z", Contract: z.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+		return []framehost.ExportValue{framehost.Export("z", z).Value("z")}, nil
+	}})
+	mr := install("middle", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "z", Contract: z.Ref(), Fixed: []framehost.ExportRef{source(zr, "z", z.Ref())}}, {Slot: "a", Contract: a.Ref(), Fixed: []framehost.ExportRef{source(ar, "a", a.Ref())}}}, Exports: []framehost.ExportDeclaration{{Name: "middle", Contract: middle.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+		return []framehost.ExportValue{framehost.Export("middle", middle).Value("middle")}, nil
+	}})
+	makePoint := func(id string) framehost.InstallationRecord {
+		return install(id, framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "middle", Contract: middle.Ref(), Fixed: []framehost.ExportRef{source(mr, "middle", middle.Ref())}}}, Exports: []framehost.ExportDeclaration{{Name: "point", Contract: point.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+			return []framehost.ExportValue{framehost.Offer("point", point).Value(id, id)}, nil
+		}})
+	}
+	first := makePoint("first")
+	second := makePoint("second")
+	_, err = host.Activate(ctx, source(first, "point", point.Ref()))
+	must(err)
+	plan, err := host.Plan(ctx, source(second, "point", point.Ref()))
+	must(err)
+	original, err := plan.Snapshot()
+	must(err)
+	encoded, err := original.Canonical()
+	must(err)
+	accepted, err = framehost.ParseBinding(encoded.Bytes())
+	must(err)
+	id1, err := original.Identity()
+	must(err)
+	id2, err := accepted.Identity()
+	must(err)
+	if id1 != id2 {
+		t.Fatal("canonical serialization changed binding identity")
+	}
+	owner, scope := ownerAndScope(t, host)
+	use, err := host.AcquireRecord(ctx, "", "saved", framehost.UseConfig{Owner: owner, Scope: scope})
+	must(err)
+	restored, err := use.Binding().Canonical()
+	must(err)
+	if restored != encoded {
+		t.Fatal("preparing the saved graph changed its routing evidence")
+	}
+	snapshot, err := host.Snapshot(ctx, point.Ref())
+	must(err)
+	candidates, err := framehost.Candidates(snapshot, point)
+	must(err)
+	selected, err := framehost.Select(snapshot, point, "all", candidates...)
+	must(err)
+	captured, err := framehost.Capture(snapshot, selected.Ref())
+	if len(candidates) != 2 || err != nil {
+		t.Fatalf("canonical shared binding was rejected: members=%d error=%v", len(candidates), err)
+	}
+	projection, err := captured.Snapshot()
+	must(err)
+	captureID, err := projection.Identity()
+	must(err)
+	for _, exposed := range []framehost.BindingSnapshot{accepted, original, use.Binding(), projection} {
+		exposed.Roots[0] = framehost.ExportRef{}
+		for _, unit := range exposed.Units {
+			for _, slot := range unit.Imports {
+				slot.Providers[0] = framehost.ExportRef{}
+			}
+		}
+	}
+	restored, err = use.Binding().Canonical()
+	must(err)
+	if restored != encoded {
+		t.Fatal("mutating a business record or public binding changed an acquired Use")
+	}
+	again, err := framehost.Capture(snapshot, selected.Ref())
+	must(err)
+	for _, check := range []framehost.BindingPlan{captured, again} {
+		binding, err := check.Snapshot()
+		must(err)
+		id, err := binding.Identity()
+		must(err)
+		if id != captureID {
+			t.Fatal("mutating a public binding changed a captured provider")
+		}
+	}
+	_, err = use.Close(ctx)
+	must(err)
+}
+
+func TestBindingIdentitySurvivesPublicJSONRoundTrip(t *testing.T) {
+	host := testHost(t, framehost.Config{})
+	service, err := framehost.NewContract[string]("binding.text", "1")
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(service))
+	plugin := installNative(t, host, "provider", framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "text", Contract: service.Ref()}}},
+		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+			return []framehost.ExportValue{framehost.Export("text", service).Value("value")}, nil
+		},
+	})
+	plan, err := host.Plan(t.Context(), source("provider", plugin, "main", "text", service.Ref()))
+	testcheck.NoError(t, err)
+	original, err := plan.Snapshot()
+	testcheck.NoError(t, err)
+	before, err := original.Identity()
+	testcheck.NoError(t, err)
+	for _, unitRoots := range [][]framehost.UnitRef{nil, {}} {
+		original.UnitRoots = unitRoots
+		encoded, err := value.EncodeJSON(original)
+		testcheck.NoError(t, err)
+		decoded, err := framehost.ParseBinding(encoded.Bytes())
+		testcheck.NoError(t, err)
+		after, err := decoded.Identity()
+		testcheck.NoError(t, err)
+		if before != after {
+			t.Fatalf("public serialization changed binding identity: before=%s, after=%s", before, after)
+		}
+	}
+}
+
+func TestCapturedBindingReconstructionUsesOriginalInstanceRealms(t *testing.T) {
+	for _, graph := range []struct {
+		name      string
+		consumers []string
+	}{
+		{name: "direct provider"},
+		{name: "shared consumer", consumers: []string{"consumer"}},
+		{name: "transitive provider", consumers: []string{"middle", "consumer"}},
+	} {
+		for _, realmBound := range []bool{false, true} {
+			profile := "shared execution"
+			if realmBound {
+				profile = "realm execution"
+			}
+			for _, realm := range []framehost.RealmID{"original-realm", "another-realm"} {
+				t.Run(graph.name+"/"+profile+"/"+string(realm), func(t *testing.T) {
+					ctx := testContext(t)
+					descriptor := []byte(`{"protocol":"original-realm-reconstruction"}`)
+					contract, err := framehost.NewDescriptorContract[string]("binding.reconstruction", "1", descriptor)
+					testcheck.NoError(t, err)
+					driver := &countedRealmValueDriver{realmValueDriver: realmValueDriver{contract: contract, bound: realmBound}}
+					var accepted framehost.BindingSnapshot
+					host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}, ReadAcceptedBinding: func(context.Context, string, framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
+						return accepted.Clone(), nil
+					}})
+					testcheck.NoError(t, host.Register(contract))
+					provider := installNative(t, host, "provider", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}})
+					root := source("provider", provider, "main", "value", contract.Ref())
+					for _, id := range graph.consumers {
+						consumer := installNative(t, host, id, framehost.Unit{
+							Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "value", Contract: contract.Ref(), Fixed: []framehost.ExportRef{root}}}, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
+							Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+								text, err := framehost.Required("value", contract).Get(setup)
+								return []framehost.ExportValue{framehost.Export("value", contract).Value(text)}, err
+							},
+						})
+						root = source(id, consumer, "main", "value", contract.Ref())
+					}
+					_, err = host.ActivateIn(ctx, "original-realm", root)
+					testcheck.NoError(t, err)
+					snapshot, err := host.SnapshotIn(ctx, realm, contract.Ref())
+					testcheck.NoError(t, err)
+					candidates, err := snapshot.Candidates(contract.Ref())
+					testcheck.NoError(t, err)
+					var original framehost.CandidateRef
+					for _, candidate := range candidates {
+						if candidate.Source() == root {
+							original = candidate
+						}
+					}
+					selection, err := framehost.SelectRefs(snapshot, contract.Ref(), "original", original)
+					testcheck.NoError(t, err)
+					plan, err := framehost.Capture(snapshot, selection)
+					testcheck.NoError(t, err)
+					owner, scope := ownerAndScope(t, host)
+					config := framehost.UseConfig{Owner: owner, Scope: scope}
+					use, err := host.Acquire(ctx, plan, config)
+					if err != nil {
+						t.Fatalf("live portable binding lost its original instance: %v", err)
+					}
+					defer use.Close(context.Background())
+					expected := ""
+					if realmBound {
+						expected = "original-realm"
+					}
+					testcheck.NoError(t, framehost.BorrowExport(ctx, use, root, func(_ context.Context, actual string) error {
+						if actual != expected {
+							t.Errorf("portable borrow retargeted the captured instance: got=%q want=%q", actual, expected)
+						}
+						return nil
+					}))
+					accepted, err = plan.Snapshot()
+					foreign := realmBound && realm != "original-realm"
+					if foreign {
+						if !errors.Is(err, frame.ErrInvalid) {
+							t.Fatalf("cross-realm instances became reconstructible routing evidence: binding=%+v error=%v", accepted, err)
+						}
+					} else if err != nil {
+						t.Fatal(err)
+					}
+					if outcome, err := use.Close(ctx); err != nil || !outcome.Released {
+						t.Fatalf("original Use did not release its holds: outcome=%+v error=%v", outcome, err)
+					}
+					for _, id := range append([]string{"provider"}, graph.consumers...) {
+						testcheck.NoError(t, host.Retire(ctx, framehost.InstallationID(id)))
+					}
+					for _, id := range append([]string{"provider"}, graph.consumers...) {
+						testcheck.NoError(t, host.WaitRetired(ctx, framehost.InstallationID(id)))
+					}
+					if foreign {
+						_, err := plan.Snapshot()
+						testcheck.ErrorIs(t, err, frame.ErrInvalid, "release proof erased original Realm provenance")
+						return
+					}
+					restored, err := host.AcquireRecord(ctx, realm, "original-record", config)
+					if err != nil {
+						t.Fatalf("reconstructible binding could not restore: %v", err)
+					}
+					defer restored.Close(context.Background())
+					if err := framehost.BorrowExport(ctx, restored, root, func(_ context.Context, actual string) error {
+						if actual != expected {
+							t.Errorf("restored binding selected another execution: got=%q want=%q", actual, expected)
+						}
+						return nil
+					}); err != nil || driver.preparations.Load() != 2 {
+						t.Fatalf("restoration changed binding or preparation ownership: preparations=%d error=%v", driver.preparations.Load(), err)
+					}
+					if use, err := host.Acquire(ctx, plan, config); use.Valid() || !errors.Is(err, framehost.ErrStaleBinding) {
+						t.Fatalf("original captured roots adopted successor instances: valid=%t error=%v", use.Valid(), err)
+					}
+				})
+			}
+		}
+	}
+}
+
+type selectionHandles struct {
+	host       framehost.Host
+	point      framehost.Point[string, string]
+	snapshot   framehost.Snapshot
+	selections []framehost.Selection[string, string]
+	plans      []framehost.BindingPlan
+	sources    []framehost.ExportRef
+}
+
+func newSelectionHandles(t *testing.T) selectionHandles {
+	t.Helper()
+	ctx := testContext(t)
+	host := testHost(t, framehost.Config{})
+	point, err := framehost.NewPoint[string, string]("selection.handles", "1")
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(point))
+	plugin := installNative(t, host, "providers", framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "first", Contract: point.Ref()}, {Name: "second", Contract: point.Ref()}}},
+		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+			return []framehost.ExportValue{framehost.Offer("first", point).Value("first", "first"), framehost.Offer("second", point).Value("second", "second")}, nil
+		},
+	})
+	_, err = host.ActivateUnit(ctx, "", framehost.UnitRef{InstallationID: "providers", Release: plugin.Revision(), UnitID: "main"})
+	testcheck.NoError(t, err)
+	snapshot, err := host.Snapshot(ctx, point.Ref())
+	testcheck.NoError(t, err)
+	candidates, err := framehost.Candidates(snapshot, point)
+	if err != nil || len(candidates) != 2 {
+		t.Fatalf("candidates: %d, %v", len(candidates), err)
+	}
+	fixture := selectionHandles{host: host, point: point, snapshot: snapshot}
+	for _, candidate := range candidates {
+		selected, err := framehost.Select(snapshot, point, "original", candidate)
+		testcheck.NoError(t, err)
+		plan, err := framehost.Capture(snapshot, selected.Ref())
+		testcheck.NoError(t, err)
+		fixture.selections = append(fixture.selections, selected)
+		fixture.plans = append(fixture.plans, plan)
+		fixture.sources = append(fixture.sources, candidate.Source())
+	}
+	return fixture
+}
+
+type admissionWaitContext struct {
+	context.Context
+	waiting chan struct{}
+	once    sync.Once
+}
+
+func (c *admissionWaitContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.waiting) })
+	return c.Context.Done()
+}
+
+func TestAcquireKeepsItsOriginalPlanAcrossAdmissionWait(t *testing.T) {
+	fixture := newSelectionHandles(t)
+	ctx := testContext(t)
+	owner, scope := ownerAndScope(t, fixture.host)
+	held, release := make(chan struct{}), make(chan struct{})
+	var resume sync.Once
+	t.Cleanup(func() { resume.Do(func() { close(release) }) })
+	gate := make(chan error, 1)
+	go func() {
+		gate <- fixture.host.Admission().Admit(ctx, func(context.Context) error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	select {
+	case <-held:
+	case err := <-gate:
+		t.Fatalf("admission did not enter its original operation: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	wait := &admissionWaitContext{Context: ctx, waiting: make(chan struct{})}
+	type acquired struct {
+		use framehost.Use
+		err error
+	}
+	completed := make(chan acquired, 1)
+	plan := fixture.plans[0]
+	go func() {
+		use, err := fixture.host.Acquire(wait, plan, framehost.UseConfig{Owner: owner, Scope: scope})
+		completed <- acquired{use, err}
+	}()
+	select {
+	case <-wait.waiting:
+	case result := <-completed:
+		t.Fatalf("acquisition did not wait for admission: %v", result.err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	plan = fixture.plans[1]
+	resume.Do(func() { close(release) })
+	testcheck.NoError(t, <-gate)
+	var result acquired
+	select {
+	case result = <-completed:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if result.err != nil {
+		t.Fatal(result.err)
+	}
+	t.Cleanup(func() { _, _ = result.use.Close(context.Background()) })
+	if roots := result.use.Binding().Roots; len(roots) != 1 || roots[0] != fixture.sources[0] {
+		t.Fatalf("original binding changed: %v", roots)
+	}
+	if err := framehost.BorrowExport(ctx, result.use, fixture.sources[0], func(context.Context, string) error { return nil }); err != nil {
+		t.Errorf("original binding did not retain its selected implementation: %v", err)
+	}
+	called := false
+	err := framehost.BorrowExport(ctx, result.use, fixture.sources[1], func(context.Context, string) error { called = true; return nil })
+	if called || !errors.Is(err, frame.ErrContractMismatch) {
+		t.Errorf("replacement plan introduced another implementation: called=%t, %v", called, err)
+	}
+}
+
+func TestSnapshotCopiesRetainCandidateProvenance(t *testing.T) {
+	fixture := newSelectionHandles(t)
+	copied := fixture.snapshot
+	candidates, err := fixture.snapshot.Candidates(fixture.point.Ref())
+	testcheck.NoError(t, err)
+	if _, err := framehost.SelectRefs(copied, fixture.point.Ref(), "copied", candidates[0]); err != nil {
+		t.Fatalf("copy lost its original catalog read: %v", err)
+	}
+}
+
+func TestOnePlanKeepsItsSelectionAcrossIndependentUses(t *testing.T) {
+	fixture := newSelectionHandles(t)
+	ctx := testContext(t)
+	owner, scope := ownerAndScope(t, fixture.host)
+	plan := fixture.plans[0]
+	first, err := fixture.host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
+	testcheck.NoError(t, err)
+	defer first.Close(ctx)
+	testcheck.NoError(t, fixture.host.With(ctx, scope, plan, func(access framehost.Access) error {
+		if _, err := first.Close(ctx); err != nil {
+			return err
+		}
+		members, err := fixture.selections[0].Members(access)
+		if err != nil {
+			return err
+		}
+		if len(members) != 1 || members[0].Source != fixture.sources[0] {
+			t.Errorf("another Use's exit changed the captured selection: %+v", members)
+		}
+		return nil
+	}))
+}
+
+func TestReplacingSnapshotCannotRewriteExistingSelection(t *testing.T) {
+	fixture := newSelectionHandles(t)
+	original := fixture.snapshot
+	fresh, err := fixture.host.Snapshot(t.Context(), fixture.point.Ref())
+	testcheck.NoError(t, err)
+	fixture.snapshot = fresh
+	_, err = framehost.Capture(fixture.snapshot, fixture.selections[0].Ref())
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "another catalog read rewrote selection provenance")
+	if _, err := framehost.Capture(original, fixture.selections[0].Ref()); err != nil {
+		t.Fatalf("replacing a handle invalidated the original selection: %v", err)
+	}
+}
+
+func TestUnissuedSelectionHandlesCannotAdmitWork(t *testing.T) {
+	fixture := newSelectionHandles(t)
+	ctx := testContext(t)
+	var snapshot framehost.Snapshot
+	_, err := snapshot.Candidates(fixture.point.Ref())
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued snapshot returned candidates")
+	_, err = snapshot.Revision(fixture.point.Ref())
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued snapshot returned a catalog revision")
+	_, err = framehost.Capture(snapshot)
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued snapshot produced a plan")
+	var plan framehost.BindingPlan
+	_, err = plan.Snapshot()
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued plan produced a binding")
+	owner, scope := ownerAndScope(t, fixture.host)
+	_, err = fixture.host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued plan admitted a use")
+	_, err = fixture.host.ActivatePlan(ctx, "", plan)
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued plan admitted activation")
 }

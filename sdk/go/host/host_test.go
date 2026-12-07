@@ -3,14 +3,18 @@ package host_test
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+	"weak"
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/sqlite"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -458,4 +462,248 @@ func TestActivationRegistrationEndsWhenPreparationReturns(t *testing.T) {
 	close(metadata.resume)
 	testcheck.ErrorIs(t, err, frame.ErrClosed, "late activation registration")
 	testcheck.NoError(t, <-finished)
+}
+
+type retainedPayload [1 << 20]byte
+
+func awaitCollected[T any](t *testing.T, value weak.Pointer[T]) {
+	t.Helper()
+	for range 100 {
+		runtime.GC()
+		if value.Value() == nil {
+			return
+		}
+		runtime.Gosched()
+	}
+	t.Fatal("terminal handle retained its former resource owner")
+}
+
+func TestUnissuedHostRefusesClose(t *testing.T) {
+	_, err := (framehost.Host{}).Close(t.Context())
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued Host admitted close")
+}
+
+func TestAdmissionCopiesFenceTheOriginalScopeAuthority(t *testing.T) {
+	original := framehost.NewAdmission()
+	copied := original
+	grant, err := copied.OpenScope(t.Context(), "original")
+	testcheck.NoError(t, err)
+	if err := original.ValidateScope(grant); err != nil {
+		t.Fatalf("copy issued another authority: %v", err)
+	}
+	original.FenceScope("original")
+	testcheck.ErrorIs(t, copied.ValidateScope(grant), framehost.ErrFenced, "copy bypassed original fence")
+	copied = framehost.Admission{}
+	if copied.Valid() || !original.Valid() {
+		t.Fatal("handle replacement changed the original authority")
+	}
+}
+
+func TestHostCopiesAdvanceOneInstanceGenerationOwner(t *testing.T) {
+	original, err := framehost.New(context.Background(), framehost.Config{})
+	testcheck.NoError(t, err)
+	defer original.Close(context.Background())
+	copied := original
+	units := make([]framehost.Unit, 0, 2)
+	for _, id := range []framehost.UnitID{"first", "second"} {
+		units = append(units, framehost.Unit{
+			Declaration: framehost.UnitDeclaration{ID: id, Profile: framehost.NativeGo},
+			Setup:       func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil },
+		})
+	}
+	plugin, err := framehost.Define(framehost.Definition{Revision: framevalue.Hash([]byte("owner handles")), Units: units})
+	testcheck.NoError(t, err)
+	installed, err := original.Install(t.Context(), framehost.InstallationConfig{ID: "owner", Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
+	_, err = original.ActivateUnit(t.Context(), "", installed.Unit("first"))
+	testcheck.NoError(t, err)
+	_, err = copied.ActivateUnit(t.Context(), "", installed.Unit("second"))
+	testcheck.NoError(t, err)
+	observations := original.Observations()
+	if len(observations) != 2 || observations[0].Generation == observations[1].Generation {
+		t.Fatalf("copy originated another generation owner: %#v", observations)
+	}
+	copied = framehost.Host{}
+	if copied.Valid() || len(original.Observations()) != 2 {
+		t.Fatal("handle replacement changed the original Host")
+	}
+}
+
+func TestHostCapturesTheIssuedApplicationLifetime(t *testing.T) {
+	owner := frame.NewLifetime(context.Background())
+	original := owner
+	host, err := framehost.New(t.Context(), framehost.Config{Lifetime: owner})
+	testcheck.NoError(t, err)
+	owner = frame.Lifetime{}
+	if owner.Valid() {
+		t.Fatal("replacement handle stayed issued")
+	}
+	if outcome, err := host.Close(t.Context()); err != nil || !outcome.Released {
+		t.Fatal(outcome, err)
+	}
+	if !original.IsClosing() {
+		t.Fatal("Host lost its original lifetime after caller replacement")
+	}
+}
+
+func TestCopiedWatchReleasesItsOriginalSubscription(t *testing.T) {
+	host, err := framehost.New(context.Background(), framehost.Config{Limits: framehost.Limits{MaxWatches: 1}})
+	testcheck.NoError(t, err)
+	_, original, err := host.Watch(context.Background())
+	testcheck.NoError(t, err)
+	copied := original
+	copied.Close()
+	_, replacement, err := host.Watch(context.Background())
+	if err != nil {
+		t.Fatalf("copied handle closed the stream but retained its original subscription: %v", err)
+	}
+	original.Close()
+	copied.Close()
+	if _, extra, err := host.Watch(context.Background()); !errors.Is(err, frame.ErrCapacity) || extra.Valid() {
+		t.Fatalf("original handle released another subscription: %v", err)
+	}
+	select {
+	case _, open := <-original.Changes():
+		if open {
+			t.Fatal("copied handle did not close its original stream")
+		}
+	default:
+		t.Fatal("original stream remains open")
+	}
+	replacement.Close()
+	if outcome, err := host.Close(testContext(t)); err != nil || !outcome.Released {
+		t.Fatalf("closed watch handles retained the host: %+v, %v", outcome, err)
+	}
+}
+
+// durableDouble completes a test's persistence double into a Durable. The
+// half a test does not exercise accepts every request.
+type durableDouble struct {
+	framehost.InstallationStore
+	framehost.ExecutionProtection
+	admission framehost.Admission
+}
+
+func (d durableDouble) BindHost() (framehost.Admission, framehost.Durable) { return d.admission, d }
+func (durableDouble) Epoch() uint64                                        { return 1 }
+
+func installationAuthority(store framehost.InstallationStore) durableDouble {
+	return durableDouble{InstallationStore: store, ExecutionProtection: acceptedProtection{}, admission: framehost.NewAdmission()}
+}
+
+func protectionAuthority(protection framehost.ExecutionProtection) durableDouble {
+	return durableDouble{InstallationStore: acceptedInstallations{}, ExecutionProtection: protection, admission: framehost.NewAdmission()}
+}
+
+type acceptedProtection struct{}
+
+func (acceptedProtection) ApproveUse(context.Context, framehost.UseApproval) (framehost.CommitState, error) {
+	return framehost.Committed, nil
+}
+func (acceptedProtection) SettleUse(context.Context, framehost.UseApproval, frame.ReleaseProof) error {
+	return nil
+}
+
+type acceptedInstallations struct{}
+
+func (acceptedInstallations) CommitInstallation(context.Context, framehost.InstallationChange) (framehost.CommitState, error) {
+	return framehost.Committed, nil
+}
+func (acceptedInstallations) ConfirmRestoredInstallations(context.Context) error { return nil }
+
+func (acceptedInstallations) ConfirmInstallation(context.Context, framehost.InstallationID) error {
+	return nil
+}
+func (acceptedInstallations) Installations(context.Context) ([]framehost.InstallationRecord, error) {
+	return nil, nil
+}
+
+type authorityProbeDriver struct {
+	framehost.Driver
+	called *bool
+}
+
+func (d authorityProbeDriver) Profile() framehost.Profile {
+	*d.called = true
+	return "test.authority-admission"
+}
+
+func TestHostRejectsUnissuedAuthorityBeforeDriverCallbacks(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		authority framehost.Authority
+	}{
+		{"unissued admission", framehost.Admission{}},
+		{"unissued store", sqlite.Store{}},
+		{"durable without epoch", zeroEpochDurable{protectionAuthority(acceptedProtection{})}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			called := false
+			host, err := framehost.New(t.Context(), framehost.Config{Authority: test.authority, Drivers: []framehost.Driver{authorityProbeDriver{called: &called}}})
+			if host.Valid() {
+				_, _ = host.Close(t.Context())
+			}
+			if host.Valid() || !errors.Is(err, frame.ErrInvalid) {
+				t.Errorf("unissued authority admitted: host=%t, error=%v", host.Valid(), err)
+			}
+			if called {
+				t.Error("driver callback ran before authority validation")
+			}
+		})
+	}
+}
+
+type zeroEpochDurable struct{ durableDouble }
+
+func (d zeroEpochDurable) BindHost() (framehost.Admission, framehost.Durable) { return d.admission, d }
+func (zeroEpochDurable) Epoch() uint64                                        { return 0 }
+
+func TestHostDerivesAdmissionAndEpochFromItsDurableAuthority(t *testing.T) {
+	admission := framehost.NewAdmission()
+	store, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "host.db"), Admission: admission})
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
+	host := testHost(t, framehost.Config{Authority: store})
+	if host.Admission() != admission || host.Epoch() != store.Epoch() || host.Durable() != framehost.Durable(store) {
+		t.Fatalf("host kept another authority: epoch=%d, store epoch=%d", host.Epoch(), store.Epoch())
+	}
+	volatile := testHost(t, framehost.Config{Authority: admission})
+	if volatile.Admission() != admission || volatile.Durable() != nil || volatile.Epoch() != 1 {
+		t.Fatalf("volatile host gained durable authority: epoch=%d", volatile.Epoch())
+	}
+}
+
+type resultStore struct {
+	state   framehost.CommitState
+	confirm error
+}
+
+func (s resultStore) CommitInstallation(context.Context, framehost.InstallationChange) (framehost.CommitState, error) {
+	return s.state, nil
+}
+func (resultStore) ConfirmRestoredInstallations(context.Context) error { return nil }
+
+func (s resultStore) ConfirmInstallation(context.Context, framehost.InstallationID) error {
+	return s.confirm
+}
+func (s resultStore) Installations(context.Context) ([]framehost.InstallationRecord, error) {
+	return nil, nil
+}
+
+func TestInstallationReportsTheOriginalCommit(t *testing.T) {
+	plugin, err := framehost.Define(framehost.Definition{Revision: framevalue.Hash([]byte("test")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "sample", Profile: framehost.NativeGo}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil }}}})
+	testcheck.NoError(t, err)
+	for _, state := range []framehost.CommitState{framehost.NotCommitted, framehost.CommitIndeterminate, framehost.Committed} {
+		t.Run(string(state), func(t *testing.T) {
+			host, err := framehost.New(t.Context(), framehost.Config{Authority: installationAuthority(resultStore{state, errors.New("confirmation unavailable")})})
+			testcheck.NoError(t, err)
+			record, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "sample", Plugin: plugin})
+			if err == nil || framehost.InstallationConclusion(err) != state {
+				t.Fatalf("state %s: %v", state, err)
+			}
+			if (record.ID != "") != (state == framehost.Committed) {
+				t.Fatal("only committed records may be returned")
+			}
+		})
+	}
 }

@@ -1,6 +1,7 @@
 package contractgen
 
 import (
+	"bytes"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"fmt"
@@ -228,5 +229,478 @@ func TestExactNumberPublishesItsNumericShape(t *testing.T) {
 	}
 	if err := method.ValidateOutput([]byte(`"1"`)); err == nil {
 		t.Fatal("numeric shape accepted a string")
+	}
+}
+
+func TestGeneratedConsumersShareAdmittedStringEnums(t *testing.T) {
+	directory := t.TempDir()
+	generateConsumer(t, directory, []projectionSample{
+		{name: "review", schema: `{"$defs":{"Decision":{"type":"string","enum":["approved","denied"]}},"type":"object","properties":{"state":{"type":"string","$ref":"#/$defs/Decision","pattern":"^approved$"}},"required":["state"],"additionalProperties":false}`, wire: `{"state":"approved"}`},
+		{name: "other", schema: `{"$defs":{"Decision":{"type":"string","enum":["queued","done"]}},"type":"string","$ref":"#/$defs/Decision","not":{"const":"done"}}`, wire: `"queued"`},
+		{name: "exclusive", schema: `{"type":"string","oneOf":[{"enum":["approved","denied"]},{"const":"denied"}]}`, wire: `"approved"`},
+		{name: "impossible", schema: `{"type":"string","enum":["denied"],"not":{"const":"denied"}}`},
+		{name: "open", schema: `{"type":"string","anyOf":[{"const":"approved"},{"type":"string"}]}`, wire: `"invented"`},
+		{name: "colliding", schema: `{"type":"string","enum":["a-b","a_b"]}`, wire: `"a-b"`},
+	})
+	goConsumer := `package consumer
+import (
+    "testing"
+    "github.com/Tangerg/frame/sdk/go"
+    "github.com/Tangerg/frame/sdk/go/value"
+)
+var _ interface{ JSONSchemaEnum() []string } = ReviewOutputState("")
+var _ interface{ JSONSchemaEnum() []string } = OtherOutput("")
+func TestEnums(t *testing.T) {
+    capability, err := frame.ParseCapability([]byte(CapabilityJSON))
+    if err != nil { t.Fatal(err) }
+    review, _ := capability.Method(ReviewMethod)
+    schema, err := value.SchemaFor[ReviewOutput]()
+    if err != nil { t.Fatal(err) }
+    projected, err := value.AdmitSchema(schema)
+    if err != nil { t.Fatal(err) }
+    for _, sample := range []struct{ wire string; admitted bool }{
+        {"{\"state\":\"approved\"}",true},
+        {"{\"state\":\"denied\"}",false},
+        {"{\"state\":\"invented\"}",false},
+    } {
+        decoded := ReviewOutput{State:ReviewOutputStateApproved}
+        for _, admission := range []error{review.ValidateOutput([]byte(sample.wire)), projected.Validate([]byte(sample.wire)), value.DecodeValue([]byte(sample.wire),&decoded,"review")} {
+            if (admission==nil)!=sample.admitted { t.Fatalf("admission of %s: %v",sample.wire,admission) }
+        }
+        if decoded.State!=ReviewOutputStateApproved { t.Fatal("refusal changed its destination") }
+    }
+    members := OtherOutput("").JSONSchemaEnum()
+    if len(members)!=1 || members[0]!=string(OtherOutputQueued) { t.Fatalf("scope changed: %q",members) }
+    members[0]="invented"
+    if OtherOutput("").JSONSchemaEnum()[0]!=string(OtherOutputQueued) { t.Fatal("vocabulary escaped its owner") }
+    if len(CollidingOutput("").JSONSchemaEnum())!=2 || CollidingOutputAB!="a-b" || CollidingOutputAB2!="a_b" { t.Fatal("colliding names changed the vocabulary") }
+    var exclusive ExclusiveOutput
+    if err:=value.DecodeValue([]byte("\"denied\""),&exclusive,"exclusive");err==nil { t.Fatal("overlapping oneOf branches escaped their contract") }
+}
+`
+	test := filepath.Join(directory, "consumer_test.go")
+	testcheck.NoError(t, os.WriteFile(test, []byte(goConsumer), 0600))
+	command := exec.CommandContext(t.Context(), "go", "test", filepath.Join(directory, "types.go"), test)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("generated Go enum consumer: %s\n%v", output, err)
+	}
+	typeScriptConsumer := `import type {ReviewOutput,OtherOutput,ExclusiveOutput,ImpossibleOutput,OpenOutput} from "./methods.generated.js";
+const review: ReviewOutput = {state:"approved"};
+const other: OtherOutput = "queued";
+const exclusive: ExclusiveOutput = "approved";
+const open: OpenOutput = "invented";
+// @ts-expect-error The original pattern excludes this enum member.
+const invalidReview: ReviewOutput = {state:"denied"};
+// @ts-expect-error The second method retains its own definition scope and negation.
+const invalidOther: OtherOutput = "done";
+// @ts-expect-error Matching both oneOf branches excludes this member.
+const invalidExclusive: ExclusiveOutput = "denied";
+// @ts-expect-error An empty vocabulary cannot admit its original candidate.
+const invalidImpossible: ImpossibleOutput = "denied";
+void [review,other,exclusive,open,invalidReview,invalidOther,invalidExclusive,invalidImpossible];
+`
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(typeScriptConsumer), 0600))
+	runTypeScriptConsumer(t, directory)
+}
+
+func TestGeneratedNullableOutputAndChunkUseTheDeclaredCodec(t *testing.T) {
+	descriptor, err := featureDescriptor(frame.MethodDescriptor{
+		Name: "read", Kind: frame.Query, Description: "Read a nullable value.",
+		Input:  []byte(`{"type":"object","additionalProperties":false}`),
+		Output: []byte(`{"type":["string","null"]}`),
+		Stream: []byte(`{"type":["string","null"]}`),
+	})
+	testcheck.NoError(t, err)
+	directory := t.TempDir()
+	source := filepath.Join(directory, "capability.json")
+	testcheck.NoError(t, os.WriteFile(source, descriptor, 0600))
+	generated := filepath.Join(directory, "types.go")
+	testcheck.NoError(t, Generate(GenerateConfig{Source: source, TypeScriptDirectory: directory, Go: []GoOutput{{Path: generated, Package: "consumer"}}}))
+	consumer := `package consumer
+import (
+    "testing"
+    "github.com/Tangerg/frame/sdk/go"
+    "github.com/Tangerg/frame/sdk/go/value"
+)
+func TestNullableFrames(t *testing.T) {
+    capability, err := frame.ParseCapability([]byte(CapabilityJSON))
+    if err != nil { t.Fatal(err) }
+    method, found := capability.Method(ReadMethod)
+    if !found { t.Fatal("generated method is absent") }
+    for _, wire := range []string{"null", "\"kept\""} {
+        if err := method.ValidateOutput([]byte(wire)); err != nil { t.Fatal(err) }
+        if err := method.ValidateChunk([]byte(wire)); err != nil { t.Fatal(err) }
+        for _, destination := range []any{new(ReadOutput), new(ReadChunk)} {
+            if err := value.DecodeValue([]byte(wire), destination, "result"); err != nil { t.Fatal(err) }
+            encoded, err := value.EncodeJSON(destination)
+            if err != nil || encoded.String() != wire { t.Fatalf("changed %s into %s: %v", wire, encoded, err) }
+        }
+    }
+    if method.ValidateOutput([]byte("7")) == nil || method.ValidateChunk([]byte("7")) == nil {
+        t.Fatal("opaque Go representation widened the canonical predicate")
+    }
+}
+`
+	test := filepath.Join(directory, "consumer_test.go")
+	testcheck.NoError(t, os.WriteFile(test, []byte(consumer), 0600))
+	command := exec.CommandContext(t.Context(), "go", "test", generated, test)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("generated nullable consumer: %s\n%v", output, err)
+	}
+	typescript := `import type {ReadOutput, ReadChunk} from "./methods.generated.js";
+const output: ReadOutput = null;
+const chunk: ReadChunk = null;
+const present: ReadOutput = "kept";
+// @ts-expect-error The descriptor excludes numeric output.
+const invalidOutput: ReadOutput = 7;
+// @ts-expect-error The descriptor excludes numeric chunks.
+const invalidChunk: ReadChunk = 7;
+void [output, chunk, present, invalidOutput, invalidChunk];
+`
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(typescript), 0600))
+	runTypeScriptConsumer(t, directory)
+}
+
+func TestGeneratedConsumersPreserveIndependentSchemaScopes(t *testing.T) {
+	methods := []frame.MethodDescriptor{
+		{
+			Name: "first", Kind: frame.Query, Description: "Read separate method frames.",
+			Input:  []byte(`{"$defs":{"domain.Item":{"type":"string"}},"$ref":"#/$defs/domain.Item"}`),
+			Output: []byte(`{"$defs":{"domain.Item":{"type":"number"}},"$ref":"#/$defs/domain.Item"}`),
+			Stream: []byte(`{"$defs":{"domain.Item":{"type":"boolean"}},"$ref":"#/$defs/domain.Item"}`),
+		},
+		{
+			Name: "second", Kind: frame.Query, Description: "Read a local recursive value.",
+			Input:  []byte(`{"type":"object","additionalProperties":false}`),
+			Output: []byte(`{"$defs":{"domain.Item":{"type":"array","items":{"$ref":"#/$defs/domain.Item"}}},"$ref":"#/$defs/domain.Item"}`),
+		},
+		{
+			Name: "third", Kind: frame.Query, Description: "Read a text reference.",
+			Input:  []byte(`{"type":"object","additionalProperties":false}`),
+			Output: []byte(`{"$defs":{"Item":{"$ref":"#/properties/value"}},"type":"object","properties":{"value":{"type":"string"},"copy":{"$ref":"#/$defs/Item"}},"required":["value","copy"],"additionalProperties":false}`),
+		},
+		{
+			Name: "fourth", Kind: frame.Query, Description: "Read a boolean reference.",
+			Input:  []byte(`{"type":"object","additionalProperties":false}`),
+			Output: []byte(`{"$defs":{"Item":{"$ref":"#/properties/value"}},"type":"object","properties":{"value":{"type":"boolean"},"copy":{"$ref":"#/$defs/Item"}},"required":["value","copy"],"additionalProperties":false}`),
+		},
+	}
+	descriptor, err := featureDescriptor(methods...)
+	testcheck.NoError(t, err)
+	if _, err := frame.ParseCapability(descriptor); err != nil {
+		t.Fatalf("original descriptor: %v", err)
+	}
+	directory := t.TempDir()
+	source := filepath.Join(directory, "source.json")
+	testcheck.NoError(t, os.WriteFile(source, descriptor, 0600))
+	goOutput := GoOutput{Path: filepath.Join(directory, "types.go"), Package: "consumer"}
+	if err := Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, TypeScriptDirectory: directory, Go: []GoOutput{goOutput}}); err != nil {
+		t.Fatalf("independently admitted schema documents: %v", err)
+	}
+	var bundle struct {
+		Defs map[string]jsontext.Value `json:"$defs"`
+	}
+	data, err := os.ReadFile(filepath.Join(directory, "schema.json"))
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, json.Unmarshal(data, &bundle))
+	data, err = os.ReadFile(filepath.Join(directory, "methods.generated.json"))
+	testcheck.NoError(t, err)
+	var projectedMethods []featureMethod
+	testcheck.NoError(t, json.Unmarshal(data, &projectedMethods))
+	for _, method := range methods {
+		var projected featureMethod
+		for _, candidate := range projectedMethods {
+			if candidate.Name == method.Name {
+				projected = candidate
+				break
+			}
+		}
+		for _, frame := range []struct {
+			raw jsontext.Value
+			ref string
+		}{{method.Input, projected.Input}, {method.Output, projected.Output}, {method.Stream, projected.Stream}} {
+			if len(frame.raw) == 0 {
+				continue
+			}
+			before, err := framevalue.AdmitSchema(frame.raw)
+			testcheck.NoError(t, err)
+			raw, err := json.Marshal(struct {
+				Defs map[string]jsontext.Value `json:"$defs"`
+				Ref  string                    `json:"$ref"`
+			}{bundle.Defs, strings.TrimPrefix(frame.ref, "schema.json")})
+			testcheck.NoError(t, err)
+			after, err := framevalue.AdmitSchema(raw)
+			if err != nil {
+				t.Fatalf("projected %s: %v", frame.ref, err)
+			}
+			for _, wire := range []string{`null`, `"text"`, `42`, `true`, `[]`, `[[],[[]]]`, `{}`, `{"value":"text","copy":"text"}`, `{"value":true,"copy":true}`, `{"value":"text","copy":true}`} {
+				if (before.Validate([]byte(wire)) == nil) != (after.Validate([]byte(wire)) == nil) {
+					t.Fatalf("%s changed its local reference target for %s", frame.ref, wire)
+				}
+			}
+		}
+	}
+	generated := make(map[string][]byte)
+	for _, name := range []string{"schema.json", "methods.generated.ts", "types.go"} {
+		generated[name], err = os.ReadFile(filepath.Join(directory, name))
+		testcheck.NoError(t, err)
+	}
+	testcheck.NoError(t, Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, TypeScriptDirectory: directory, Go: []GoOutput{goOutput}}))
+	for name, original := range generated {
+		repeated, err := os.ReadFile(filepath.Join(directory, name))
+		if err != nil || !bytes.Equal(original, repeated) {
+			t.Fatalf("document naming changed on repeated generation for %s: %v", name, err)
+		}
+	}
+	goConsumer := `package consumer
+import ("testing"; json "encoding/json/v2")
+func TestScopedValues(t *testing.T) {
+ for _,sample:=range []struct{wire string;value any}{
+  {"\"text\"",new(FirstInputDomainItem)},
+  {"42",new(FirstOutputDomainItem)},
+  {"true",new(FirstChunkDomainItem)},
+  {"[[],[[]]]",new(SecondOutputDomainItem)},
+  {"{\"copy\":\"text\",\"value\":\"text\"}",new(ThirdOutput)},
+  {"{\"copy\":true,\"value\":true}",new(FourthOutput)},
+ } {
+  if err:=json.Unmarshal([]byte(sample.wire),sample.value);err!=nil{t.Fatal(err)}
+  encoded,err:=json.Marshal(sample.value,json.Deterministic(true))
+  if err!=nil||string(encoded)!=sample.wire{t.Fatalf("%s became %s: %v",sample.wire,encoded,err)}
+ }
+}
+`
+	test := filepath.Join(directory, "consumer_test.go")
+	testcheck.NoError(t, os.WriteFile(test, []byte(goConsumer), 0600))
+	command := exec.CommandContext(t.Context(), "go", "test", goOutput.Path, test)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("generated Go scopes: %s\n%v", output, err)
+	}
+	typeScriptConsumer := `import {METHODS,type MethodInputs,type MethodOutputs,type MethodChunks} from "./methods.generated.js";
+const input: MethodInputs["first"] = "text";
+const output: MethodOutputs["first"] = 42;
+const chunk: MethodChunks["first"] = true;
+const streaming: true = METHODS.first.streaming;
+const recursive: MethodOutputs["second"] = [[],[[]]];
+const text: MethodOutputs["third"] = {value:"text",copy:"text"};
+const boolean: MethodOutputs["fourth"] = {value:true,copy:true};
+// @ts-expect-error Input and output retain different local Item definitions.
+const wrongInput: MethodInputs["first"] = 42;
+// @ts-expect-error A chunk definition cannot replace its output definition.
+const wrongOutput: MethodOutputs["first"] = true;
+// @ts-expect-error Equal reference spellings resolve in their original document.
+const wrongReference: MethodOutputs["fourth"] = {value:true,copy:"text"};
+void [input,output,chunk,streaming,recursive,text,boolean,wrongInput,wrongOutput,wrongReference];
+`
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(typeScriptConsumer), 0600))
+	runTypeScriptConsumer(t, directory)
+}
+
+func TestExpandedRootKeepsAddressedSubschemas(t *testing.T) {
+	method := frame.MethodDescriptor{
+		Name: "read", Kind: frame.Query, Description: "Read the original field shape.",
+		Input: []byte(`{"type":"boolean"}`),
+		Output: []byte(`{
+			"$defs":{"example.Record":{
+				"type":"object",
+				"properties":{"value":{"type":"string","enum":["kept","refused"],"pattern":"^kept$"},"copy":{"$ref":"#/properties/value"}},
+				"required":["value","copy"],"additionalProperties":false
+			},"example.Mirror":{"$ref":"#/properties/value"}},
+			"type":"object",
+			"properties":{"value":{"type":"string","enum":["kept","refused"],"pattern":"^kept$"},"copy":{"$ref":"#/properties/value"}},
+			"required":["value","copy"],"additionalProperties":false
+		}`),
+	}
+	data, err := featureDescriptor(method)
+	testcheck.NoError(t, err)
+	if _, err := frame.ParseCapability(data); err != nil {
+		t.Fatalf("original contract: %v", err)
+	}
+	feature, err := buildFeature(data, nil)
+	if err != nil {
+		t.Fatalf("root projection lost an addressed subschema: %v", err)
+	}
+	projectedJSON, err := json.Marshal(struct {
+		Ref  string                    `json:"$ref"`
+		Defs map[string]jsontext.Value `json:"$defs"`
+	}{RefPrefix + "ReadOutput", feature.definitions})
+	testcheck.NoError(t, err)
+	projected, err := framevalue.AdmitSchema(projectedJSON)
+	if err != nil {
+		t.Fatalf("projected schema lost an addressed subschema: %v", err)
+	}
+	original, err := framevalue.AdmitSchema(method.Output)
+	testcheck.NoError(t, err)
+	for _, wire := range []string{`{"copy":"kept","value":"kept"}`, `{"copy":42,"value":"kept"}`, `{"copy":"kept"}`, `null`, `42`, `[]`} {
+		if (projected.Validate([]byte(wire)) == nil) != (original.Validate([]byte(wire)) == nil) {
+			t.Fatalf("relocating the root changed the predicate for %s", wire)
+		}
+	}
+	goSource, err := feature.goProjection(GoOutput{Package: "consumer"})
+	testcheck.NoError(t, err)
+	directory := t.TempDir()
+	for name, body := range map[string][]byte{
+		"types.go":             goSource,
+		"methods.generated.ts": []byte(feature.renderTypeScript()),
+		"consumer_test.go": []byte(`package consumer
+import("testing"; json "encoding/json/v2")
+func TestRoundTrip(t *testing.T) {
+ const wire = "{\"copy\":\"kept\",\"value\":\"kept\"}"
+ var decoded Record
+ if err:=json.Unmarshal([]byte(wire), &decoded);err!=nil{t.Fatal(err)}
+ got,err:=json.Marshal(decoded,json.Deterministic(true))
+ if err!=nil||string(got)!=wire{t.Fatalf("original fields changed: %s, %v",got,err)}
+ shared:=decoded.Copy
+ decoded.Value=shared
+ decoded.Copy=decoded.Value
+}
+`),
+		"consumer.ts": []byte(`import type {ReadOutput,Mirror} from "./methods.generated.js";
+const original: ReadOutput = {value:"kept",copy:"kept"};
+const mirrored: Mirror = "kept";
+// @ts-expect-error The copied field still has its original string shape.
+const invalid: ReadOutput = {value:"kept",copy:42};
+// @ts-expect-error Relocating the shared node must retain its narrowed vocabulary.
+const invalidMirror: Mirror = "refused";
+void [original,mirrored,invalid,invalidMirror];
+`),
+	} {
+		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, name), body, 0600))
+	}
+	command := exec.CommandContext(t.Context(), "go", "test", filepath.Join(directory, "types.go"), filepath.Join(directory, "consumer_test.go"))
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("generated Go root consumer: %s\n%v", output, err)
+	}
+	runTypeScriptConsumer(t, directory)
+}
+
+func TestGeneratedAliasChainsHaveOneDeterministicOwner(t *testing.T) {
+	const schema = `{
+			"$defs":{
+				"example.Public":{"$ref":"#/$defs/example.first"},
+				"example.first":{"$ref":"#/$defs/example.second"},
+				"example.second":{"$ref":"#/$defs/example.third"},
+				"example.third":{"$ref":"#/$defs/example.text"},
+				"example.text":{"type":"string"}
+			},
+			"type":"object",
+			"properties":{
+				"head":{"$ref":"#/$defs/example.Public"},
+				"middle":{"$ref":"#/$defs/example.second"},
+				"tail":{"$ref":"#/$defs/example.text"}
+			},
+			"required":["head","middle","tail"],
+			"additionalProperties":false
+		}`
+	directory := t.TempDir()
+	read := func(name string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(directory, name))
+		testcheck.NoError(t, err)
+		return data
+	}
+	original := make(map[string][]byte)
+	for iteration := range 24 {
+		generateConsumer(t, directory, []projectionSample{{name: "read", schema: schema}})
+		for _, name := range []string{"schema/schema.json", "methods.generated.ts", "types.go"} {
+			data := read(name)
+			if iteration == 0 {
+				original[name] = data
+			} else if !bytes.Equal(data, original[name]) {
+				t.Fatalf("%s changed on repeated generation", name)
+			}
+		}
+	}
+	var bundle struct {
+		Defs map[string]jsontext.Value `json:"$defs"`
+	}
+	testcheck.NoError(t, json.Unmarshal(original["schema/schema.json"], &bundle))
+	if len(bundle.Defs) != 3 || !sameJSON(bundle.Defs["Public"], []byte(`{"type":"string"}`)) {
+		t.Fatalf("unexpected alias definitions: %v", bundle.Defs)
+	}
+	if !sameJSON(read("capability.json"), read("schema/capability.generated.json")) {
+		t.Fatal("projection changed the published descriptor")
+	}
+	for name, data := range map[string][]byte{
+		"consumer_test.go": []byte(`package consumer
+const text Public = "kept"
+var _ = ReadOutput{Head:text, Middle:text, Tail:text}
+`),
+		"consumer.ts": []byte(`import type {Public,ReadOutput} from "./methods.generated.js";
+const text: Public = "kept";
+const output: ReadOutput = {head:text,middle:text,tail:text};
+// @ts-expect-error Every alias retains the canonical string shape.
+const wrong: ReadOutput["middle"] = 42;
+void [output,wrong];
+`),
+	} {
+		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, name), data, 0600))
+	}
+	command := exec.CommandContext(t.Context(), "go", "test", filepath.Join(directory, "types.go"), filepath.Join(directory, "consumer_test.go"))
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("generated Go alias consumer: %s\n%v", output, err)
+	}
+	runTypeScriptConsumer(t, directory)
+}
+
+func TestGeneratedReferenceSiblingsRetainTheirSchema(t *testing.T) {
+	for _, sample := range []struct {
+		name, sibling, value string
+	}{
+		{"constraint", "maxLength", `2`},
+		{"annotation", "description", `"The public declaration owns this description."`},
+	} {
+		t.Run(sample.name, func(t *testing.T) {
+			alias, err := json.Marshal(map[string]jsontext.Value{"$ref": []byte(`"#/$defs/example.b"`), sample.sibling: []byte(sample.value)})
+			testcheck.NoError(t, err)
+			original, err := json.Marshal(map[string]any{
+				"$defs": map[string]jsontext.Value{"example.A": alias, "example.b": []byte(`{"type":"string"}`)},
+				"$ref":  "#/$defs/example.A",
+			})
+			testcheck.NoError(t, err)
+			directory := t.TempDir()
+			generateConsumer(t, directory, []projectionSample{{name: "read", schema: string(original), wire: `"ok"`}})
+			bundle, err := os.ReadFile(filepath.Join(directory, "schema", "schema.json"))
+			testcheck.NoError(t, err)
+			var projected struct {
+				Defs map[string]jsontext.Value `json:"$defs"`
+			}
+			testcheck.NoError(t, json.Unmarshal(bundle, &projected))
+			var retained map[string]jsontext.Value
+			testcheck.NoError(t, json.Unmarshal(projected.Defs["A"], &retained))
+			var target struct {
+				Type string `json:"type"`
+			}
+			testcheck.NoError(t, json.Unmarshal(projected.Defs["B"], &target))
+			if string(retained["$ref"]) != `"#/$defs/B"` || string(retained[sample.sibling]) != sample.value || target.Type != "string" {
+				t.Fatalf("reference sibling lost its independent schema: %s", bundle)
+			}
+			root, err := json.Marshal(map[string]any{"$defs": projected.Defs, "$ref": RefPrefix + "ReadOutput"})
+			testcheck.NoError(t, err)
+			before, err := framevalue.AdmitSchema(original)
+			testcheck.NoError(t, err)
+			after, err := framevalue.AdmitSchema(root)
+			testcheck.NoError(t, err)
+			for _, wire := range []string{`""`, `"ok"`, `"long"`, `42`, `false`, `null`} {
+				if (before.Validate([]byte(wire)) == nil) != (after.Validate([]byte(wire)) == nil) {
+					t.Fatalf("reference sibling changed admission for %s", wire)
+				}
+			}
+			for name, source := range map[string]string{
+				"consumer_test.go": "package consumer\nvar _ B = \"ok\"\n",
+				"consumer.ts": `import type {ReadOutput} from "./methods.generated.js";
+const value: ReadOutput = "ok";
+// @ts-expect-error The reference still requires a string.
+const wrong: ReadOutput = 42;
+void [value,wrong];
+`,
+			} {
+				testcheck.NoError(t, os.WriteFile(filepath.Join(directory, name), []byte(source), 0600))
+			}
+			command := exec.CommandContext(t.Context(), "go", "test", filepath.Join(directory, "types.go"), filepath.Join(directory, "consumer_test.go"))
+			if output, err := command.CombinedOutput(); err != nil {
+				t.Fatalf("generated Go reference sibling consumer: %s\n%v", output, err)
+			}
+			runTypeScriptConsumer(t, directory)
+		})
 	}
 }

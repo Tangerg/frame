@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
+	"github.com/Tangerg/frame/sdk/go"
 	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
 	"github.com/Tangerg/frame/sdk/go/distribution"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -232,5 +233,116 @@ func TestArchiveInspectionDoesNotClaimHostBindingsOrRuntimeSupport(t *testing.T)
 				}
 			}
 		})
+	}
+}
+
+func TestCommandUsageErrorsHaveInputCategory(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		args []string
+	}{
+		{name: "missing command"},
+		{name: "unknown command", args: []string{"unknown"}},
+		{name: "contract flags", args: []string{"contract", "--unknown"}},
+		{name: "missing feature", args: []string{"contract"}},
+		{name: "package flags", args: []string{"package", "--unknown"}},
+		{name: "missing package input", args: []string{"package"}},
+		{name: "missing archive", args: []string{"inspect"}},
+		{name: "archive flags", args: []string{"inspect", "archive.zip", "--unknown"}},
+		{name: "report format", args: []string{"inspect", "archive.zip", "--format", "unknown"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := run(test.args)
+			if !errors.Is(err, frame.ErrInvalid) || classifyDiagnostic(err) != diagnosticInvalidRequest {
+				t.Fatalf("usage failure lost its input category: %v", err)
+			}
+		})
+	}
+}
+
+type failedOutput struct{ cause error }
+
+func (w failedOutput) Write([]byte) (int, error) { return 0, w.cause }
+
+func TestArchiveOutputFailurePreservesOperationalCause(t *testing.T) {
+	source := t.TempDir()
+	testcheck.NoError(t, os.WriteFile(filepath.Join(source, "theme.css"), []byte("x"), 0600))
+	manifest := distribution.Manifest{
+		Package:   "theme",
+		Version:   "1",
+		Artifacts: []distribution.Artifact{{Path: "theme.css"}},
+		Units:     []distribution.Unit{{ID: "theme", Profile: framehost.StaticResource, Resources: []string{"theme.css"}}},
+	}
+	data, err := json.Marshal(manifest)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, os.WriteFile(filepath.Join(source, distribution.ManifestName), data, 0600))
+	archive := filepath.Join(t.TempDir(), "theme.zip")
+	testcheck.NoError(t, runPackage([]string{"--source", source, "--out", archive}, io.Discard))
+	packageOutput := filepath.Join(t.TempDir(), "theme.zip")
+	cause := errors.New("output storage unavailable")
+	for _, operation := range []struct {
+		name string
+		run  func() error
+	}{
+		{name: "package", run: func() error {
+			return runPackage([]string{"--source", source, "--out", packageOutput}, failedOutput{cause: cause})
+		}},
+		{name: "inspect", run: func() error { return runInspect([]string{archive}, failedOutput{cause: cause}) }},
+		{name: "inspect text", run: func() error {
+			return runInspect([]string{archive, "--format", "text"}, failedOutput{cause: cause})
+		}},
+	} {
+		t.Run(operation.name, func(t *testing.T) {
+			err := operation.run()
+			if !errors.Is(err, cause) || classifyDiagnostic(err) != diagnosticOperationFailed {
+				t.Fatalf("output failure changed its cause or became an input error: %v", err)
+			}
+		})
+	}
+}
+
+func TestInvalidArchiveRetainsInputCategory(t *testing.T) {
+	archive := filepath.Join(t.TempDir(), "invalid.zip")
+	testcheck.NoError(t, os.WriteFile(archive, []byte("invalid archive"), 0600))
+	err := runInspect([]string{archive}, failedOutput{cause: errors.New("unexpected output")})
+	if !errors.Is(err, frame.ErrInvalid) || classifyDiagnostic(err) != diagnosticInvalidRequest {
+		t.Fatalf("invalid archive lost its input category: %v", err)
+	}
+}
+
+func TestNewRefusesExistingAuthorDirectory(t *testing.T) {
+	directory := t.TempDir()
+	file := filepath.Join(directory, "plugins.go")
+	original := []byte("author-owned implementation")
+	testcheck.NoError(t, os.WriteFile(file, original, 0600))
+	err := runNew([]string{"--out", directory, "--module", "example.org/plugin"}, io.Discard)
+	testcheck.ErrorIs(t, err, os.ErrExist, "existing author project was admitted")
+	got, err := os.ReadFile(file)
+	if err != nil || !bytes.Equal(got, original) {
+		t.Fatalf("author source was changed: %q, %v", got, err)
+	}
+}
+
+func TestNewRejectsModuleInjectionBeforeCreatingDirectory(t *testing.T) {
+	for _, module := range []string{"example.org/plugin\nreplace x => y", "../plugin", "example.org/../plugin", "example.org/plugin;command", "Example.org/plugin", "example.org/plugin/v1", "example.org/CON", artifactModule} {
+		directory := filepath.Join(t.TempDir(), "plugin")
+		err := runNew([]string{"--out", directory, "--module", module}, io.Discard)
+		if !errors.Is(err, frame.ErrInvalid) {
+			t.Fatalf("invalid module path was admitted: %q, %v", module, err)
+		}
+		_, err = os.Stat(directory)
+		testcheck.ErrorIs(t, err, os.ErrNotExist, "invalid input created a project")
+	}
+}
+
+func TestNewRejectsNoncanonicalDependencyBeforeCreatingDirectory(t *testing.T) {
+	for _, version := range []string{"v0.01.0", "v0.5.0-alpha..1", "v0.5", "v1.0.0", "v0.5.0+metadata"} {
+		directory := filepath.Join(t.TempDir(), "plugin")
+		err := runNew([]string{"--out", directory, "--module", "example.org/plugin", "--version", version}, io.Discard)
+		if !errors.Is(err, frame.ErrInvalid) {
+			t.Fatalf("invalid dependency version was admitted: %q, %v", version, err)
+		}
+		_, err = os.Stat(directory)
+		testcheck.ErrorIs(t, err, os.ErrNotExist, "invalid version created a project")
 	}
 }

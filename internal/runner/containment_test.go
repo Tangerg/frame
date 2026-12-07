@@ -56,7 +56,7 @@ func testContainedDescendantExit(t *testing.T, config Config, proof string) {
 	if err != nil || exit.State != Exited || exit.ProofID == "" || !strings.Contains(exit.Reason, proof) {
 		t.Fatalf("original tree exit did not become a proof: %+v, %v", exit, err)
 	}
-	_, err := os.Stat(snapshots[0])
+	_, err = os.Stat(snapshots[0])
 	testcheck.ErrorIs(t, err, os.ErrNotExist, "empty tree retained its executable")
 }
 

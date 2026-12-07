@@ -19,6 +19,7 @@ type controlListener struct {
 	closeErr error
 	cancel   context.CancelFunc
 	served   chan struct{}
+	serveErr error
 }
 
 func (l *controlListener) Accept() (net.Conn, error) { return l.endpoint.Accept() }
@@ -71,7 +72,7 @@ func (s *Server) Listen(socket string) (net.Listener, error) {
 	socket = filepath.Join(directory, filepath.Base(socket))
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.phase == authorityClosing {
+	if s.shutdown.Load() != nil {
 		return nil, frame.ErrClosed
 	}
 	if s.listener != nil && !s.listener.released() {
@@ -99,7 +100,7 @@ func (s *Server) admitServe(ctx context.Context, listener net.Listener) (context
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.phase == authorityClosing || owned.closed {
+	if s.shutdown.Load() != nil || owned.closed {
 		return nil, nil, frame.ErrClosed
 	}
 	if owned != s.listener || owned.served != nil {

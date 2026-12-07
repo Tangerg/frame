@@ -2,15 +2,11 @@ package managed
 
 import (
 	"context"
-	"errors"
 	"io"
 	"os"
-	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/Tangerg/frame/internal/runner"
-	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
@@ -35,57 +31,13 @@ type Supervisor struct {
 	close   func(context.Context) error
 }
 
-// OpenLocal owns a temporary journal and joins the original server before removing it.
-func OpenLocal(stderr *os.File) (_ *Supervisor, returned error) {
-	directory, err := os.MkdirTemp("", "frame-runner-")
+// OpenLocal starts a supervisor whose runner owns its temporary journal.
+func OpenLocal(stderr *os.File) (*Supervisor, error) {
+	server, client, err := runner.OpenTemporary(stderr)
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if returned != nil {
-			returned = errors.Join(returned, os.RemoveAll(directory))
-		}
-	}()
-	resolved, err := filepath.EvalSymlinks(directory)
-	if err != nil {
-		return nil, err
-	}
-	socket := filepath.Join(resolved, "control")
-	client, err := runner.NewClient(socket)
-	if err != nil {
-		return nil, err
-	}
-	server, err := runner.Open(runner.Config{Directory: directory, Stderr: stderr})
-	if err != nil {
-		return nil, err
-	}
-	listener, err := server.Listen(socket)
-	if err != nil {
-		return nil, errors.Join(err, server.Close())
-	}
-	served := make(chan struct{})
-	var serveErr error
-	go func() { serveErr = server.Serve(context.Background(), listener); close(served) }()
-	var mu sync.Mutex
-	var removed bool
-	return &Supervisor{control: client, close: func(ctx context.Context) error {
-		if err := server.CloseContext(ctx); err != nil {
-			return err
-		}
-		<-served
-		mu.Lock()
-		defer mu.Unlock()
-		if errors.Is(serveErr, context.Canceled) || errors.Is(serveErr, frame.ErrClosed) {
-			serveErr = nil
-		}
-		if !removed {
-			if err := os.RemoveAll(directory); err != nil {
-				return errors.Join(serveErr, err)
-			}
-			removed = true
-		}
-		return serveErr
-	}}, nil
+	return &Supervisor{control: client, close: server.CloseContext}, nil
 }
 
 // DialSupervisor connects to a runner whose startup and shutdown belong to its operator.

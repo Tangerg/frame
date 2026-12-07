@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -810,6 +811,40 @@ func TestCompletedServerCloseSurvivesObserverCancellation(t *testing.T) {
 	cancel()
 	for range 32 {
 		testcheck.NoError(t, server.CloseContext(ctx))
+	}
+}
+
+func TestFirstCanceledServerCloseJoinsOriginalChild(t *testing.T) {
+	server, client, ctx := serveFixture(t)
+	testcheck.NoError(t, client.Fence(ctx, 1))
+	request := launchFixture(t, client, "canceled-close", 1, t.TempDir())
+	request.Env[0] = "FRAME_RUNNER_HELPER=wait-for-kill"
+	_, err := client.Launch(ctx, request)
+	testcheck.NoError(t, err)
+	stream, err := client.Attach(ctx, request.AttemptRef)
+	testcheck.NoError(t, err)
+	defer stream.Close()
+	if ready, err := bufio.NewReader(stream).ReadString('\n'); err != nil || ready != "ready\n" {
+		t.Fatalf("original child was not ready: %q %v", ready, err)
+	}
+	server.mu.Lock()
+	exited := server.processes[request.AttemptID].done
+	server.mu.Unlock()
+	abandoned, abandon := context.WithCancel(ctx)
+	abandon()
+	workers := runtime.GOMAXPROCS(1)
+	err = server.CloseContext(abandoned)
+	runtime.GOMAXPROCS(workers)
+	if err != nil {
+		testcheck.ErrorIs(t, err, context.Canceled, "interrupted shutdown observation")
+	}
+	wait, stop := context.WithTimeout(ctx, 3*time.Second)
+	defer stop()
+	testcheck.Await(t, wait, exited, "first close must stop the original child without another close")
+	testcheck.NoError(t, server.CloseContext(ctx))
+	observation, err := server.Inspect(ctx, request.AttemptRef)
+	if err != nil || observation.State != Exited || observation.ProofID == "" {
+		t.Fatalf("original Wait did not provide exit evidence: %+v %v", observation, err)
 	}
 }
 

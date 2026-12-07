@@ -44,6 +44,10 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	if err != nil {
 		return err
 	}
+	return s.serve(ctx, owned)
+}
+
+func (s *Server) serve(ctx context.Context, listener *controlListener) (returned error) {
 	var workers sync.WaitGroup
 	slots := make(chan struct{}, s.config.MaxControlConnections)
 	stop := context.AfterFunc(ctx, func() { _ = listener.Close() })
@@ -51,7 +55,8 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	defer func() {
 		_ = listener.Close()
 		workers.Wait()
-		close(owned.served)
+		listener.serveErr = returned
+		close(listener.served)
 	}()
 	for {
 		select {
@@ -174,7 +179,7 @@ func (s *Server) attachableProcess(ref AttemptRef) (*process, error) {
 	if err := ref.Validate(); err != nil {
 		return nil, err
 	}
-	if s.phase == authorityClosing {
+	if s.shutdown.Load() != nil {
 		return nil, frame.ErrClosed
 	}
 	item, err := s.originalAttempt(ref)

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -117,6 +118,85 @@ func startTestRunner(t testing.TB) *runner.Client {
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { testcheck.Check(t, supervisor.Close(context.Background())) })
 	return managed.ControlOfTestSupervisor(supervisor).(*runner.Client)
+}
+
+func localSupervisorFixture(t *testing.T) (*managed.Supervisor, string, context.Context) {
+	t.Helper()
+	var parent string
+	if runtime.GOOS == "windows" {
+		parent = t.TempDir()
+		t.Setenv("TMP", parent)
+		t.Setenv("TEMP", parent)
+	} else {
+		// Keep the nested temporary directory within the Unix socket path limit.
+		var err error
+		parent, err = os.MkdirTemp("/tmp", "frame-test-")
+		testcheck.NoError(t, err)
+		t.Cleanup(func() { testcheck.Check(t, os.RemoveAll(parent)) })
+		t.Setenv("TMPDIR", parent)
+	}
+	supervisor, err := managed.OpenLocal(nil)
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { testcheck.Check(t, supervisor.Close(context.Background())) })
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	t.Cleanup(cancel)
+	_, err = supervisor.Identity(ctx)
+	testcheck.NoError(t, err)
+	entries, err := os.ReadDir(parent)
+	testcheck.NoError(t, err)
+	if len(entries) != 1 {
+		t.Fatalf("expected one temporary journal, found %v", entries)
+	}
+	return supervisor, filepath.Join(parent, entries[0].Name()), ctx
+}
+
+func TestLocalSupervisorRetiresTemporaryJournalAfterCanceledClose(t *testing.T) {
+	supervisor, journal, ctx := localSupervisorFixture(t)
+	abandoned, abandon := context.WithCancel(t.Context())
+	abandon()
+	workers := runtime.GOMAXPROCS(1)
+	err := supervisor.Close(abandoned)
+	runtime.GOMAXPROCS(workers)
+	if err != nil {
+		testcheck.ErrorIs(t, err, context.Canceled, "interrupted local supervisor observation")
+	}
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		_, err := os.Stat(journal)
+		if errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		testcheck.NoError(t, err)
+		testcheck.Await(t, ctx, tick.C, "first close must remove the temporary journal without another close")
+	}
+	testcheck.NoError(t, supervisor.Close(ctx))
+}
+
+func TestLocalSupervisorLeavesReplacementDirectoryIntact(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows prevents renaming the open directory")
+	}
+	supervisor, journal, ctx := localSupervisorFixture(t)
+	original := journal + "-original"
+	testcheck.NoError(t, os.Rename(journal, original))
+	restore := sync.OnceFunc(func() {
+		testcheck.Check(t, os.RemoveAll(journal))
+		testcheck.Check(t, os.Rename(original, journal))
+	})
+	t.Cleanup(restore)
+	testcheck.NoError(t, os.Mkdir(journal, 0700))
+	sentinel := filepath.Join(journal, "successor")
+	testcheck.NoError(t, os.WriteFile(sentinel, []byte("new owner"), 0600))
+	closeErr := supervisor.Close(ctx)
+	contents, err := os.ReadFile(sentinel)
+	testcheck.NoError(t, err)
+	testcheck.Equal(t, string(contents), "new owner", "replacement directory was changed")
+	testcheck.Error(t, closeErr, "original temporary journal was not released")
+	restore()
+	testcheck.NoError(t, supervisor.Close(ctx))
+	_, err = os.Stat(journal)
+	testcheck.ErrorIs(t, err, os.ErrNotExist, "retry must release the original temporary journal")
 }
 
 func openProcessBackend(t testing.TB, ctx context.Context) (*runner.Client, sqlite.Store) {

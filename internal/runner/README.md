@@ -12,8 +12,7 @@ receipt and snapshot operation, so renaming it cannot redirect writes; a changed
 pathname fences new creation. Do not move live state directories.
 
 - Unix locks the directory inode and creates the socket with mode 0600. The full
-  socket path must fit the platform's Unix address limit; an overlong path is
-  refused before any state is created.
+  socket path must fit the platform's Unix address limit.
 - Windows locks a file inside the directory, uses a named pipe admitted to the
   current user and authenticates the pipe owner before dispatch. Keep the NTFS
   directory under a trusted local parent. Requests must supply `SystemRoot`.
@@ -22,7 +21,9 @@ pathname fences new creation. Do not move live state directories.
 
 `Server.Listen` publishes the socket under the directory lock and `Serve` accepts
 only that listener. Shutdown joins the listener and connections before releasing
-the lock. Daemon `Close` joins its original process even before startup
+the lock. Once requested, shutdown continues independently of the caller's wait.
+An in-process runner also releases its own temporary journal. Daemon `Close`
+joins its original process even before startup
 completes; a later call advances the same shutdown and cannot start another daemon.
 
 An interrupt or termination signal asks every child to stop, then waits for

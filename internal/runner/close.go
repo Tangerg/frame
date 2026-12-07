@@ -37,55 +37,62 @@ func (p *process) requestClose() error {
 
 func (s *Server) Close() error { return s.CloseContext(context.Background()) }
 
-// CloseContext joins the original shutdown. An interrupted wait leaves the
-// shutdown in flight once its request has reached the owner.
-func (s *Server) CloseContext(ctx context.Context) error {
-	s.closeOnce.Do(func() {
-		s.mu.Lock()
-		s.phase = authorityClosing
-		s.mu.Unlock()
-		s.closeRequests = make(chan chan error)
-		s.closeDone = make(chan struct{})
-		go s.closeOriginal()
-	})
-	result := make(chan error, 1)
-	select {
-	case <-ctx.Done():
-		return s.awaitClosed(ctx)
-	case <-s.closeDone:
-		return s.closeErr
-	case s.closeRequests <- result:
-	}
-	outcome, err := frame.AwaitCompletion(ctx, result)
-	if err != nil {
-		return s.awaitClosed(ctx)
-	}
-	return outcome
+type shutdownAttempt struct {
+	done     chan struct{}
+	err      error
+	complete bool
 }
 
-func (s *Server) awaitClosed(ctx context.Context) error {
-	if _, err := frame.AwaitCompletion(ctx, s.closeDone); err != nil {
+// CloseContext starts or joins shutdown of the original resources. The context
+// belongs to this wait. A later close can retry a failed release.
+func (s *Server) CloseContext(ctx context.Context) error {
+	for {
+		previous := s.shutdown.Load()
+		if previous != nil {
+			select {
+			case <-previous.done:
+				if previous.complete {
+					return previous.err
+				}
+			default:
+				return previous.wait(ctx)
+			}
+		}
+		next := &shutdownAttempt{done: make(chan struct{})}
+		if s.shutdown.CompareAndSwap(previous, next) {
+			go func() {
+				next.err, next.complete = s.advanceClose()
+				close(next.done)
+			}()
+			return next.wait(ctx)
+		}
+	}
+}
+
+func (a *shutdownAttempt) wait(ctx context.Context) error {
+	if _, err := frame.AwaitCompletion(ctx, a.done); err != nil {
 		return err
 	}
-	return s.closeErr
+	return a.err
 }
 
-// This outstanding shutdown keeps the original child handles and directory lock
-// alive even if its caller drops the Server after an unconfirmed close.
-func (s *Server) closeOriginal() {
-	for result := range s.closeRequests {
-		err := s.advanceClose()
-		if s.lock == nil {
-			s.closeErr = err
-			close(s.closeDone)
-			result <- err
-			return
+func (s *Server) advanceClose() (error, bool) {
+	if s.lock != nil {
+		err := s.releaseAuthority()
+		if s.lock != nil || s.temporary == nil {
+			return err, s.lock == nil
 		}
-		result <- err
+		s.temporary.releaseErr = err
 	}
+	if err := s.temporary.remove(s.config.Directory); err != nil {
+		return errors.Join(s.temporary.releaseErr, err), false
+	}
+	err := s.temporary.releaseErr
+	s.temporary = nil
+	return err, true
 }
 
-func (s *Server) advanceClose() error {
+func (s *Server) releaseAuthority() error {
 	s.mu.Lock()
 	joining := make([]<-chan struct{}, 0, len(s.processes))
 	var closeErr error
@@ -116,14 +123,16 @@ func (s *Server) advanceClose() error {
 		s.mu.Unlock()
 		return errors.Join(ErrUnknown, closeErr)
 	}
-	var served <-chan struct{}
-	if s.listener != nil {
-		closeErr = errors.Join(closeErr, s.listener.close())
-		served = s.listener.served
+	listener := s.listener
+	if listener != nil {
+		closeErr = errors.Join(closeErr, listener.close())
 	}
 	s.mu.Unlock()
-	if served != nil {
-		<-served
+	if listener != nil && listener.served != nil {
+		<-listener.served
+		if s.temporary != nil && !errors.Is(listener.serveErr, context.Canceled) {
+			closeErr = errors.Join(closeErr, listener.serveErr)
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

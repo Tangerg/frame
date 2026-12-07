@@ -18,8 +18,10 @@ Open a temporary supervisor with `managed.OpenLocal(stderr)`, dial an operator's
 endpoint with `managed.DialSupervisor(endpoint)` or use
 `managed.NewDaemon(executable, directory, startTimeout)` for the installed
 runner. Pass it as `managed.Config.Supervisor` and close owned supervisors after
-the Host releases its instances; a repeated close joins an interrupted shutdown.
-`Observe` returns the runner's exit evidence.
+the Host releases its instances. Cancellation stops waiting for shutdown. A
+repeated close joins an in-flight shutdown or retries a failed release. The
+local runner also removes its temporary journal during shutdown. `Observe`
+returns the runner's exit evidence.
 
 Pass the issued Host as `managed.Config.Host` and register the driver with
 `host.RegisterDriver(driver)`; it uses that Host's durable authority as its

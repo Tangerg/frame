@@ -122,35 +122,34 @@ type Subject struct {
 func Observe(ctx context.Context, h framehost.Host, subject Subject) View {
 	view := View{Installation: subject.Expected.InstallationID, ExpectedRelease: subject.Expected.Release}
 	view.observeRefusal(subject.Refusal)
-	realms := lo.SliceToMap(subject.Realms, func(realm framehost.RealmID) (framehost.RealmID, bool) { return realm, true })
-	instances := view.observeInstances(h.Observations(), subject.OriginalInstances, realms)
+	instances := view.observeInstances(h.Observations(), subject.OriginalInstances, subject.Realms)
+	uses := view.originalUses()
 	held, err := h.Admission().Retained(ctx, subject.Expected.InstallationID)
 	view.Retained = held
 	if err != nil {
 		view.Errors = append(view.Errors, ObservationError{RetentionSource, Detail(err)})
 	}
-	protection, err := observeProtection(ctx, h.Durable())
+	protection, err := observeProtection(ctx, h.Durable(), sqlite.ProtectionScope{
+		Release: subject.Expected, Instances: instances, Realms: subject.Realms, Uses: slices.Collect(maps.Keys(uses)),
+	})
 	if err != nil {
 		view.Errors = append(view.Errors, ObservationError{ProtectionSource, Detail(err)})
 	}
-	// A durable execution can outlive its Host instance; its Uses still belong
-	// to this view through the execution it was matched by.
-	related := maps.Clone(instances)
-	maps.Copy(related, view.observeExecutions(protection, instances, realms))
-	view.observeUses(h, protection.Uses, related)
+	view.observeExecutions(protection)
+	view.observeUses(h, protection.Uses, uses)
 	return view
 }
 
 type protectionReader interface {
-	ObserveProtection(context.Context) (sqlite.ProtectionObservation, error)
+	ObserveProtection(context.Context, sqlite.ProtectionScope) (sqlite.ProtectionObservation, error)
 }
 
-func observeProtection(ctx context.Context, authority framehost.Durable) (sqlite.ProtectionObservation, error) {
+func observeProtection(ctx context.Context, authority framehost.Durable, scope sqlite.ProtectionScope) (sqlite.ProtectionObservation, error) {
 	if authority == nil {
 		return sqlite.ProtectionObservation{}, nil
 	}
 	if reader, ok := authority.(protectionReader); ok {
-		return reader.ObserveProtection(ctx)
+		return reader.ObserveProtection(ctx, scope)
 	}
 	return sqlite.ProtectionObservation{}, errors.New("retirement: durable authority does not provide protection observations")
 }
@@ -167,13 +166,13 @@ func (s *View) observeRefusal(err error) {
 	}
 }
 
-func (s *View) observeInstances(observations []framehost.InstanceObservation, originals []string, realms map[framehost.RealmID]bool) map[string]bool {
+func (s *View) observeInstances(observations []framehost.InstanceObservation, originals []string, realms []framehost.RealmID) []string {
 	ids := make(map[string]bool)
 	byID := make(map[string]framehost.InstanceObservation, len(observations))
 	pending := slices.Clone(originals)
 	for _, observed := range observations {
 		byID[observed.ID] = observed
-		if realms[observed.Realm] ||
+		if slices.Contains(realms, observed.Realm) ||
 			(observed.Source.InstallationID == s.Installation && observed.Source.Release == s.ExpectedRelease) {
 			pending = append(pending, observed.ID)
 		}
@@ -194,30 +193,23 @@ func (s *View) observeInstances(observations []framehost.InstanceObservation, or
 			})
 		}
 	}
-	return ids
+	return slices.Collect(maps.Keys(ids))
 }
 
-func (s *View) observeExecutions(observation sqlite.ProtectionObservation, instances map[string]bool, realms map[framehost.RealmID]bool) map[string]bool {
-	executions := make(map[string]bool)
+func (s *View) observeExecutions(observation sqlite.ProtectionObservation) {
 	proofs := lo.GroupByMap(observation.Proofs, func(proof sqlite.RecordedExitProof) (string, RecordedProof) {
 		return proof.AttemptID, RecordedProof{Scope: proof.Scope, ID: proof.ProofID}
 	})
 	for _, record := range observation.Attempts {
 		attempt := record.Attempt
-		original := instances[attempt.ID] || realms[framehost.RealmID(attempt.Realm)]
-		if !original && (!record.State().Pending() || !s.inBinding(attempt.Binding())) {
-			continue
-		}
-		executions[attempt.ID] = true
 		s.Executions = append(s.Executions, Execution{
 			ID: attempt.ID, Generation: attempt.Generation, Source: attempt.Source, Realm: attempt.Realm,
 			Profile: attempt.Profile, State: record.State(), RecordedProofs: proofs[attempt.ID], Exit: executionExit(record.Proof),
 		})
 	}
-	return executions
 }
 
-func (s *View) observeUses(h framehost.Host, records []sqlite.UseRecord, related map[string]bool) {
+func (s *View) originalUses() map[string]*UseProtection {
 	uses := make(map[string]*UseProtection)
 	if s.UseConflict != nil {
 		uses[s.UseConflict.ID] = nil
@@ -227,14 +219,12 @@ func (s *View) observeUses(h framehost.Host, records []sqlite.UseRecord, related
 			uses[id] = nil
 		}
 	}
+	return uses
+}
+
+func (s *View) observeUses(h framehost.Host, records []sqlite.UseRecord, uses map[string]*UseProtection) {
 	for _, record := range records {
 		approval := record.Approval
-		_, original := uses[approval.ID]
-		holdsRelease := !record.Released() && s.inBinding(approval.Binding)
-		if !original && !holdsRelease && !related[approval.ExecutionID] &&
-			!slices.ContainsFunc(approval.Instances, func(id string) bool { return related[id] }) {
-			continue
-		}
 		protection := &UseProtection{ParentID: approval.ParentID, ExecutionID: approval.ExecutionID, Instances: approval.Instances}
 		if record.Proof != nil {
 			protection.HostRelease, protection.RealmExit = record.Proof.Host, executionExit(record.Proof.Realm)
@@ -250,11 +240,6 @@ func (s *View) observeUses(h framehost.Host, records []sqlite.UseRecord, related
 			s.Uses = append(s.Uses, use)
 		}
 	}
-}
-
-// An unsettled record can be the last witness after Host retirement or restart.
-func (s *View) inBinding(binding framehost.BindingSnapshot) bool {
-	return slices.Contains(binding.Dependencies(), framehost.ReleaseRef{InstallationID: s.Installation, Release: s.ExpectedRelease})
 }
 
 func executionExit(proof *framehost.ExitProof) *Exit {

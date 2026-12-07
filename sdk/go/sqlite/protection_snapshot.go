@@ -2,6 +2,8 @@ package sqlite
 
 import (
 	"context"
+	json "encoding/json/v2"
+	"slices"
 
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
@@ -18,19 +20,77 @@ type ProtectionObservation struct {
 	Proofs   []RecordedExitProof
 }
 
-// ObserveProtection reads independent execution and Use settlement alongside
-// any proof already recorded for them, in the same committed view.
-func (s *storeAuthority) ObserveProtection(ctx context.Context) (ProtectionObservation, error) {
+// ProtectionScope names the original participants and the release whose
+// outstanding protection belongs in a retirement observation.
+type ProtectionScope struct {
+	Release   framehost.ReleaseRef
+	Instances []string
+	Realms    []framehost.RealmID
+	Uses      []string
+}
+
+var unitSourcePath = "$." + wireMember[framehost.UnitBinding]("Source")
+var observedRelease = `json_extract(unit.value,'` + unitSourcePath + `.` + wireMember[framehost.UnitRef]("InstallationID") + `')=?3
+	AND json_extract(unit.value,'` + unitSourcePath + `.` + wireMember[framehost.UnitRef]("Release") + `')=?4`
+
+var observedAttempts = attemptRecords + ` WHERE frame_attempts.id IN (
+	SELECT value FROM json_each(?1)
+	UNION ALL SELECT id FROM frame_attempts WHERE realm IN (SELECT value FROM json_each(?2))
+	UNION ALL SELECT frame_attempts.id FROM frame_attempts, json_each(CAST(request AS TEXT),'` + attemptUnitsPath + `') AS unit
+		WHERE acknowledged=0 AND ` + observedRelease + `
+) ORDER BY frame_attempts.id`
+
+var observedUses = useRecords + ` WHERE frame_use_approvals.id IN (
+	SELECT value FROM json_each(?1)
+	UNION ALL SELECT id FROM frame_use_approvals WHERE execution_id IN (SELECT value FROM json_each(?2))
+	UNION ALL SELECT use_id FROM frame_use_instances WHERE instance_id IN (SELECT value FROM json_each(?2))
+	UNION ALL SELECT frame_use_approvals.id FROM frame_use_approvals, json_each(CAST(request AS TEXT),'` + useUnitsPath + `') AS unit
+		WHERE proof IS NULL AND ` + observedRelease + `
+) ORDER BY frame_use_approvals.id`
+
+// ObserveProtection reads the selected executions, Uses and recorded proofs in
+// one committed view. Exact participants retain their original exit evidence.
+func (s *storeAuthority) ObserveProtection(ctx context.Context, scope ProtectionScope) (ProtectionObservation, error) {
+	instances, err := json.Marshal(scope.Instances)
+	if err != nil {
+		return ProtectionObservation{}, err
+	}
+	realms, err := json.Marshal(scope.Realms)
+	if err != nil {
+		return ProtectionObservation{}, err
+	}
+	uses, err := json.Marshal(scope.Uses)
+	if err != nil {
+		return ProtectionObservation{}, err
+	}
+	installation, release := scope.Release.InstallationID, scope.Release.Release.String()
 	var result ProtectionObservation
-	err := s.Read(ctx, func(tx Reader) error {
-		if err := visitProtection(ctx, tx, func(record framehost.AttemptRecord) {
+	err = s.Read(ctx, func(tx Reader) error {
+		var matched []string
+		if err := visitRecords(ctx, tx, observedAttempts, (*protectedRecord).attempt, func(record framehost.AttemptRecord) {
 			result.Attempts = append(result.Attempts, record)
-		}, func(record UseRecord) {
-			result.Uses = append(result.Uses, record)
-		}); err != nil {
+			matched = append(matched, record.Attempt.ID)
+		}, string(instances), string(realms), installation, release); err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT attempt_id,scope,proof_id FROM frame_exit_proofs ORDER BY attempt_id,scope`)
+		related, err := json.Marshal(slices.Concat(scope.Instances, matched))
+		if err != nil {
+			return err
+		}
+		if err := visitRecords(ctx, tx, observedUses, (*protectedRecord).use, func(record UseRecord) {
+			result.Uses = append(result.Uses, record)
+		}, string(uses), string(related), installation, release); err != nil {
+			return err
+		}
+		if len(matched) == 0 {
+			return nil
+		}
+		owners, err := json.Marshal(matched)
+		if err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT attempt_id,scope,proof_id FROM frame_exit_proofs
+			WHERE attempt_id IN (SELECT value FROM json_each(?)) ORDER BY attempt_id,scope`, string(owners))
 		if err != nil {
 			return err
 		}

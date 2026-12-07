@@ -226,6 +226,67 @@ func TestStoredAttemptRequiresCompleteScope(t *testing.T) {
 	testcheck.Error(t, err, "stored attempt accepted a scope without its generations")
 }
 
+func TestRetirementObservationReadsExactParticipantsAndKeepsAuditSeparate(t *testing.T) {
+	store, _, admission := testStore(t)
+	ctx := t.Context()
+	original := protectedAttempt(t, store)
+	foreign := original
+	foreign.ID, foreign.Realm = "foreign", "other-realm"
+	state, err := store.RecordAttempt(ctx, foreign)
+	testcheck.NoError(t, err)
+	testcheck.Equal(t, state, framehost.Committed, "record unrelated attempt")
+	service, err := framehost.NewContract[string]("dependency", "1")
+	testcheck.NoError(t, err)
+	pending := original
+	pending.ID, pending.Realm = "pending-consumer", "consumer-realm"
+	pending.Source.InstallationID = "consumer"
+	pending.Source.Release = value.Hash([]byte("consumer"))
+	dependency := original.Source.Export("dependency", service.Ref())
+	pending.Units = []framehost.UnitBinding{
+		original.Units[0],
+		{Source: pending.Source, Configuration: value.Hash(nil), Imports: []framehost.ImportBinding{{Slot: "dependency", Contract: service.Ref(), Providers: []framehost.ExportRef{dependency}}}},
+	}
+	state, err = store.RecordAttempt(ctx, pending)
+	testcheck.NoError(t, err)
+	testcheck.Equal(t, state, framehost.Committed, "record original release's dependent attempt")
+	approval := framehost.UseApproval{
+		ID: "original-use", ExecutionID: "different-execution", Instances: []string{original.ID}, Realm: framehost.RealmID(original.Realm),
+		Scope: original.Scope, ScopeGeneration: original.ScopeGeneration, Epoch: store.Epoch(), Binding: original.Binding(),
+	}
+	testcheck.NoError(t, admission.Admit(ctx, func(ctx context.Context) error {
+		_, err := store.ApproveUse(ctx, approval)
+		return err
+	}))
+	testcheck.NoError(t, store.SettleUse(ctx, approval, frame.ReleaseProof{CloseID: 1}))
+	held := approval
+	held.ID, held.ExecutionID, held.Realm = "pending-use", "another-execution", framehost.RealmID(pending.Realm)
+	held.Instances, held.Binding = nil, pending.Binding()
+	testcheck.NoError(t, admission.Admit(ctx, func(ctx context.Context) error {
+		_, err := store.ApproveUse(ctx, held)
+		return err
+	}))
+	for _, attempt := range []framehost.Attempt{original, foreign} {
+		testcheck.NoError(t, store.RecordExitProof(ctx, attempt.ID, "use", "exit", []byte("original use exited")))
+		testcheck.NoError(t, store.ReleaseAttempt(ctx, attempt.LocalExit("exited", "original execution ended")))
+	}
+	scope := ProtectionScope{Release: original.Source.ReleaseRef, Realms: []framehost.RealmID{framehost.RealmID(original.Realm)}}
+	observed, err := store.ObserveProtection(ctx, scope)
+	testcheck.NoError(t, err)
+	if len(observed.Attempts) != 2 || observed.Attempts[0].Attempt.ID != original.ID || !observed.Attempts[0].ExitProven() || observed.Attempts[1].Attempt.ID != pending.ID ||
+		len(observed.Uses) != 2 || observed.Uses[0].Approval.ID != approval.ID || !observed.Uses[0].Released() || observed.Uses[1].Approval.ID != held.ID ||
+		len(observed.Proofs) != 1 || observed.Proofs[0].AttemptID != original.ID || observed.Proofs[0].ProofID != "exit" {
+		t.Fatalf("wrong retirement protection: %+v", observed)
+	}
+	_, err = store.db.ExecContext(ctx, `UPDATE frame_attempts SET request_digest=? WHERE id=?`, value.Hash([]byte("corrupted history")), foreign.ID)
+	testcheck.NoError(t, err)
+	observed, err = store.ObserveProtection(ctx, scope)
+	if err != nil || len(observed.Attempts) != 2 {
+		t.Fatalf("unrelated history prevented scoped observation: %+v, %v", observed, err)
+	}
+	_, err = store.ExecutionDependencies(ctx)
+	testcheck.Error(t, err, "full dependency audit accepted corrupted history")
+}
+
 func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
 	for _, test := range []struct {
 		name         string
@@ -285,7 +346,7 @@ func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
 			if dependencies, err := store.ExecutionDependencies(t.Context()); err == nil {
 				t.Fatalf("dependency query accepted invalid evidence: %+v", dependencies)
 			}
-			if observed, err := store.ObserveProtection(t.Context()); err == nil || len(observed.Attempts) != 0 || len(observed.Uses) != 0 {
+			if observed, err := store.ObserveProtection(t.Context(), ProtectionScope{Instances: []string{attempt.ID}}); err == nil || len(observed.Attempts) != 0 || len(observed.Uses) != 0 {
 				t.Fatalf("observation exposed a partial protection snapshot: %+v, %v", observed, err)
 			}
 			epoch := store.Epoch()

@@ -108,8 +108,11 @@ type Owner struct {
 // Each generated column follows the wire member owned by its request type.
 var (
 	attemptRealmPath = "$." + wireMember[framehost.Attempt]("Realm")
+	attemptUnitsPath = "$." + wireMember[framehost.Attempt]("Units")
 	useRealmPath     = "$." + wireMember[framehost.UseApproval]("Realm")
 	useExecutionPath = "$." + wireMember[framehost.UseApproval]("ExecutionID")
+	useInstancesPath = "$." + wireMember[framehost.UseApproval]("Instances")
+	useUnitsPath     = "$." + wireMember[framehost.UseApproval]("Binding") + "." + wireMember[framehost.BindingSnapshot]("Units")
 )
 
 func wireMember[T any](goName string) string {
@@ -171,6 +174,8 @@ CREATE TABLE frame_attempts (
   acknowledged INTEGER NOT NULL DEFAULT 0 CHECK(acknowledged IN (0,1) AND (acknowledged=0 OR proof IS NOT NULL))
 );
 CREATE INDEX frame_open_attempts_by_realm ON frame_attempts(realm,id) WHERE proof IS NULL;
+CREATE INDEX frame_attempts_by_realm ON frame_attempts(realm,id);
+CREATE INDEX frame_pending_attempts ON frame_attempts(id) WHERE acknowledged=0;
 CREATE TABLE frame_installations (
   id TEXT PRIMARY KEY,
   record BLOB NOT NULL
@@ -185,6 +190,19 @@ CREATE TABLE frame_use_approvals (
 );
 CREATE INDEX frame_uses_by_execution ON frame_use_approvals(execution_id,id);
 CREATE INDEX frame_open_uses_by_realm ON frame_use_approvals(realm,id) WHERE proof IS NULL;
+CREATE TABLE frame_use_instances (
+  instance_id TEXT NOT NULL,
+  use_id TEXT NOT NULL REFERENCES frame_use_approvals(id) ON DELETE CASCADE,
+  PRIMARY KEY(instance_id,use_id)
+) WITHOUT ROWID;
+CREATE TRIGGER frame_use_instances_insert AFTER INSERT ON frame_use_approvals BEGIN
+  INSERT INTO frame_use_instances(instance_id,use_id)
+  SELECT value,NEW.id FROM json_each(CAST(NEW.request AS TEXT),'` + useInstancesPath + `');
+END;
+CREATE TRIGGER frame_use_original BEFORE UPDATE OF id,request ON frame_use_approvals
+WHEN OLD.id<>NEW.id OR OLD.request<>NEW.request BEGIN
+  SELECT RAISE(ABORT,'use approval is immutable');
+END;
 CREATE TABLE frame_realms (
   id TEXT NOT NULL PRIMARY KEY,
   operation_id TEXT NOT NULL UNIQUE,

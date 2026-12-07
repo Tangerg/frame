@@ -210,6 +210,59 @@ exit 7
 	}
 }
 
+func TestRealmCloseRetainsOriginalRequestFailureAfterDocumentExit(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "coordinator")
+	code := `read -r bootstrap
+printf '%s\n' '{"documentInProcess":true}'
+read -r request
+printf '%s\n' '{"id":2,"method":"close"}'
+`
+	testcheck.NoError(t, os.WriteFile(script, []byte(code), 0600))
+	var witnessed atomic.Int32
+	realm, err := startRealm("/bin/sh", script, candidate{}, browser.Credentials{}, func(context.Context) error {
+		witnessed.Add(1)
+		return nil
+	}, io.Discard)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, realm.open(bootstrap{}))
+	released, original := realm.close(t.Context())
+	if !released || original == nil || !errors.Is(original, realm.readError) || witnessed.Load() != 1 {
+		t.Fatalf("original close lost its transport failure or exit: released=%v, error=%v, exits=%d", released, original, witnessed.Load())
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if released, err := realm.close(canceled); !released || !errors.Is(err, original) {
+		t.Fatalf("repeated close changed the original conclusion: released=%v, error=%v, original=%v", released, err, original)
+	}
+}
+
+func TestOriginalDocumentExitCanSettleARefusedClose(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "coordinator")
+	code := `read -r bootstrap
+printf '%s\n' '{"documentInProcess":true}'
+read -r request
+printf '%s\n' '{"id":1,"method":"close","error":"runtime needs retry"}'
+read -r retry
+exit 7
+`
+	testcheck.NoError(t, os.WriteFile(script, []byte(code), 0600))
+	realm, err := startRealm("/bin/sh", script, candidate{}, browser.Credentials{}, func(context.Context) error { return nil }, io.Discard)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, realm.open(bootstrap{}))
+	released, err := realm.close(t.Context())
+	if _, ok := errors.AsType[*realmRefusal](err); released || !ok {
+		t.Fatalf("live refusal settled the document: released=%v, error=%v", released, err)
+	}
+	testcheck.NoError(t, realm.input.Close())
+	<-realm.waited
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	released, err = realm.close(canceled)
+	if exit, ok := errors.AsType[*exec.ExitError](err); !released || !ok || exit.ExitCode() != 7 {
+		t.Fatalf("original process exit did not settle the refused close: released=%v, error=%v", released, err)
+	}
+}
+
 func TestUnexpectedCoordinatorExitProvesOnlyAnInProcessDocument(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -288,4 +341,10 @@ func TestTerminalReloadEventAdmitsCommandsBeforeItsWriterReturns(t *testing.T) {
 	}
 	unblock()
 	<-nextReported
+	<-next.reported
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	for range 32 {
+		testcheck.NoError(t, next.waitReported(canceled))
+	}
 }

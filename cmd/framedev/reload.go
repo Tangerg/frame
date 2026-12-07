@@ -106,12 +106,8 @@ func (o *reloadOperation) complete() bool {
 
 // Shutdown joins the final event write before it can emit the closed event.
 func (o *reloadOperation) waitReported(ctx context.Context) error {
-	select {
-	case <-o.reported:
-		return nil
-	case <-ctx.Done():
-		return frame.ContextError(ctx)
-	}
+	_, err := frame.AwaitCompletion(ctx, o.reported)
+	return err
 }
 
 func (d *development) reload(observed observedReload, trigger reloadTrigger) (*reloadOperation, error) {

@@ -220,17 +220,11 @@ func (p *realmProcess) request(ctx context.Context, method realmMethod) (*value.
 	if err != nil {
 		return nil, err
 	}
-	select {
-	case result := <-completion:
-		return result.data, result.err
-	case <-ctx.Done():
-		select {
-		case result := <-completion:
-			return result.data, result.err
-		default:
-			return nil, frame.ContextError(ctx)
-		}
+	result, err := frame.AwaitCompletion(ctx, completion)
+	if err != nil {
+		return nil, err
 	}
+	return result.data, result.err
 }
 
 func (p *realmProcess) send(method realmMethod) (<-chan realmResult, error) {
@@ -271,20 +265,24 @@ func writeRealmRequest(output io.Writer, request any) error {
 	return err
 }
 
-func (p *realmProcess) close(ctx context.Context) (bool, error) {
+func (p *realmProcess) documentExited() bool {
 	select {
 	case <-p.waited:
-		if p.location.DocumentInProcess {
-			return p.process != nil && p.destroyError == nil, errors.Join(p.waitError, p.destroyError)
-		}
+		return p.location.DocumentInProcess
 	default:
+		return false
 	}
+}
+
+func (p *realmProcess) close(ctx context.Context) (bool, error) {
 	p.mu.Lock()
 	closing := p.closing
+	documentExited := p.documentExited()
 	if closing != nil {
 		select {
 		case <-closing.done:
-			if _, refused := errors.AsType[*realmRefusal](closing.err); refused && p.readError == nil {
+			// An actual document exit can settle a request the Runtime refused.
+			if _, refused := errors.AsType[*realmRefusal](closing.err); refused && (documentExited || p.readError == nil) {
 				closing = nil
 			}
 		default:
@@ -293,33 +291,35 @@ func (p *realmProcess) close(ctx context.Context) (bool, error) {
 	if closing == nil {
 		closing = &realmClose{done: make(chan struct{})}
 		p.closing = closing
-		go func() {
-			defer close(closing.done)
-			_, err := p.request(context.Background(), closeRealm)
-			if _, refused := errors.AsType[*realmRefusal](err); refused {
-				closing.err = fmt.Errorf("original Realm cleanup: %w", err)
-				return
-			}
-			closeErr := p.input.Close()
-			if errors.Is(closeErr, os.ErrClosed) {
-				closeErr = nil
-			}
-			<-p.waited
-			<-p.readDone
-			closing.released = p.process != nil && p.destroyError == nil && (err == nil || p.location.DocumentInProcess)
-			closing.err = errors.Join(err, closeErr, p.waitError, p.destroyError)
-		}()
-	}
-	p.mu.Unlock()
-	select {
-	case <-closing.done:
-		return closing.released, closing.err
-	case <-ctx.Done():
-		select {
-		case <-closing.done:
-			return closing.released, closing.err
-		default:
-			return false, frame.ContextError(ctx)
+		if documentExited {
+			p.finishClose(closing, true)
+		} else {
+			go p.finishClose(closing, false)
 		}
 	}
+	p.mu.Unlock()
+	if _, err := frame.AwaitCompletion(ctx, closing.done); err != nil {
+		return false, err
+	}
+	return closing.released, closing.err
+}
+
+func (p *realmProcess) finishClose(closing *realmClose, documentExited bool) {
+	defer close(closing.done)
+	var requestErr, inputErr error
+	if !documentExited {
+		_, requestErr = p.request(context.Background(), closeRealm)
+		if _, refused := errors.AsType[*realmRefusal](requestErr); refused {
+			closing.err = fmt.Errorf("original Realm cleanup: %w", requestErr)
+			return
+		}
+		inputErr = p.input.Close()
+		if errors.Is(inputErr, os.ErrClosed) {
+			inputErr = nil
+		}
+		<-p.waited
+		<-p.readDone
+	}
+	closing.released = p.process != nil && p.destroyError == nil && (requestErr == nil || p.location.DocumentInProcess)
+	closing.err = errors.Join(requestErr, inputErr, p.waitError, p.destroyError)
 }

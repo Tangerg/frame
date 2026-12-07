@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"errors"
 	"slices"
 
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -48,14 +47,15 @@ func (s *storeAuthority) ObserveProtection(ctx context.Context) (ProtectionObser
 		if err != nil {
 			return err
 		}
+		defer realms.Close()
 		for realms.Next() {
 			var realm RealmState
 			if err := realms.Scan(&realm.ID, &realm.Epoch, &realm.Destroyed); err != nil {
-				return errors.Join(err, realms.Close())
+				return err
 			}
 			result.Realms = append(result.Realms, realm)
 		}
-		if err := errors.Join(realms.Err(), realms.Close()); err != nil {
+		if err := realms.Err(); err != nil {
 			return err
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT attempt_id,scope,proof_id FROM frame_exit_proofs ORDER BY attempt_id,scope`)

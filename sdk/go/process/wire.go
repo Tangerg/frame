@@ -41,9 +41,8 @@ func (e wireErrors) publishes(code string) bool {
 	if code == "" {
 		return false
 	}
-	codes := reflect.ValueOf(e)
-	for index := range codes.NumField() {
-		if codes.Field(index).String() == code {
+	for _, field := range reflect.ValueOf(e).Fields() {
+		if field.String() == code {
 			return true
 		}
 	}

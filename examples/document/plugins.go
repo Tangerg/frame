@@ -132,7 +132,7 @@ func converterPlugin(contracts Contracts, revision ConverterRevision) (*framehos
 				}
 				result := Converted{Source: reference}
 				var output strings.Builder
-				for _, line := range strings.Split(document.Text, "\n") {
+				for line := range strings.SplitSeq(document.Text, "\n") {
 					if err := frame.ContextError(ctx); err != nil {
 						return Converted{}, err
 					}

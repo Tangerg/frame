@@ -193,8 +193,7 @@ func TestCanceledBeginDisposesOriginalConnection(t *testing.T) {
 				} else {
 					err = owner.Update(ctx, func(context.Context, Executor) error { t.Error("update ran without an acknowledged begin"); return nil })
 				}
-				var sqliteError *modernc.Error
-				if errors.As(err, &sqliteError) {
+				if _, ok := errors.AsType[*modernc.Error](err); ok {
 					t.Fatalf("canceled begin introduced a SQLite failure: %v", err)
 				}
 				if !errors.Is(err, context.Canceled) || !errors.Is(err, cause) {

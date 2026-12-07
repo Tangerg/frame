@@ -67,15 +67,13 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 			return err
 		}
 		release := sync.OnceFunc(func() { <-slots })
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
+		workers.Go(func() {
 			defer release()
 			defer connection.Close()
 			stop := context.AfterFunc(ctx, func() { _ = connection.Close() })
 			defer stop()
 			s.handle(ctx, connection, release)
-		}()
+		})
 	}
 }
 

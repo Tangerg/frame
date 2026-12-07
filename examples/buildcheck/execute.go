@@ -27,8 +27,8 @@ func execute(ctx context.Context, base *SourceRevision, passes []framehost.Membe
 		}
 		return report, err
 	})
-	for i := len(around) - 1; i >= 0; i-- {
-		run = wrap(source, around[i].Value, run)
+	for _, interceptor := range slices.Backward(around) {
+		run = wrap(source, interceptor.Value, run)
 	}
 	report, err := run(ctx)
 	result := Result{Source: source, Report: report}

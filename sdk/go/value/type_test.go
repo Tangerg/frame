@@ -112,6 +112,36 @@ func TestDecodeValuePublishesOnlyCompleteValues(t *testing.T) {
 	}
 }
 
+func TestDecodeValueAddressesTheRefusedMember(t *testing.T) {
+	type leaf struct {
+		Count int8              `json:"count"`
+		Attrs map[string]string `json:"attrs,omitzero"`
+	}
+	type document struct {
+		Items []leaf  `json:"items"`
+		Pair  [2]bool `json:"pair"`
+	}
+	for raw, field := range map[string]string{
+		`{"items":[{"count":1},{"count":128}],"pair":[true,false]}`:         "items[1].count",
+		`{"items":[{"count":1,"attrs":{"a.b":2}}],"pair":[true,false]}`:     `items[0].attrs["a.b"]`,
+		`{"items":[{}],"pair":[true,false]}`:                                "items[0].count",
+		`{"items":[],"pair":[true]}`:                                        "pair",
+		`{"items":[{"count":1.5}],"pair":[true,false],"extra":null}`:        "items[0].count",
+		`{"items":[{"count":1,"extra":true}],"pair":[true,false,false]}`:    "items[0].extra",
+		`{"items":[{"count":1,"attrs":null}],"pair":[true,false],"x":true}`: "items[0].attrs",
+	} {
+		var decoded document
+		shape, ok := errors.AsType[*ShapeError](DecodeValue(jsontext.Value(raw), &decoded, "document"))
+		if !ok || shape.Field != field {
+			t.Errorf("%s refused at %+v, want field %q", raw, shape, field)
+		}
+	}
+	var decoded document
+	_, ok := errors.AsType[*ShapeError](DecodeValue(jsontext.Value(`{"items":[],"pair":[true,false]} {}`), &decoded, "document"))
+	testcheck.Equal(t, ok, false, "a trailing document is a syntax refusal, not a member's shape")
+	testcheck.Error(t, DecodeValue(jsontext.Value(`{"items":[],"pair":[true,false]} {}`), &decoded, "document"), "trailing document admitted")
+}
+
 func TestDecodeValueRefusesInvalidDestinationsWithoutPanicking(t *testing.T) {
 	for _, target := range []any{nil, 7, (*string)(nil)} {
 		if err := DecodeValue(jsontext.Value(`null`), target, "params"); err == nil {

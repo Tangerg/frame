@@ -98,7 +98,7 @@ func checkJSON(raw []byte, budget jsonBudget) (jsonSize, error) {
 		return jsonSize{}, NewLimitError("descriptor bytes", budget.maxBytes)
 	}
 	counter := jsonCounter{maxNodes: budget.maxNodes, maxDepth: PortableLimits().MaxJSONDepth}
-	decoder := jsontext.NewDecoder(bytes.NewReader(raw))
+	decoder := jsontext.NewDecoder(bytes.NewBuffer(raw))
 	for {
 		token, err := decoder.ReadToken()
 		if err == io.EOF {

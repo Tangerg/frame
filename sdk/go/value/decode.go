@@ -5,10 +5,12 @@ import (
 	jsonv1 "encoding/json"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
+	"errors"
 	"fmt"
-	"maps"
+	"io"
 	"reflect"
 	"slices"
+	"strconv"
 )
 
 // Decode into a fresh value so a refused shape cannot partially change its owner.
@@ -22,7 +24,7 @@ func DecodeValue(raw jsontext.Value, dst any, path string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	if err := shapes.validate(raw, target, ""); err != nil {
+	if err := validateDocument(raw, shapes, target); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	value := reflect.New(target)
@@ -43,111 +45,224 @@ func (e *ShapeError) Error() string {
 	return e.Field + " " + e.Detail
 }
 
-// Admit the complete declared wire model before any codec can run. A codec's
-// private representation cannot waive a sibling's presence or its own model.
-func (shapes typeShapes) validate(raw jsontext.Value, target reflect.Type, path string) error {
-	shape := shapes[target]
+// shapeValidator admits the complete declared wire model in one token pass
+// before any codec can run. A codec's private representation cannot waive a
+// sibling's presence or its own model. The path is rendered only for a refusal.
+type shapeValidator struct {
+	decoder *jsontext.Decoder
+	shapes  typeShapes
+	path    []byte
+}
+
+func validateDocument(raw jsontext.Value, shapes typeShapes, target reflect.Type) error {
+	// A bytes.Buffer is parsed in place instead of being copied.
+	v := shapeValidator{decoder: jsontext.NewDecoder(bytes.NewBuffer(raw)), shapes: shapes}
+	if err := v.validate(target); err != nil {
+		return err
+	}
+	if _, err := v.decoder.ReadToken(); err != io.EOF {
+		if err == nil {
+			err = errors.New("one complete JSON value is required")
+		}
+		return v.decodeError(err)
+	}
+	return nil
+}
+
+func (v *shapeValidator) validate(target reflect.Type) error {
+	shape := v.shapes[target]
 	model := shape.model
-	if shape.enumeration != nil {
-		var member string
-		if err := json.Unmarshal(raw, &member); err != nil {
-			return fmt.Errorf("decode %s: %w", path, err)
-		}
-		if !shape.enumeration.contains(member) {
-			return &ShapeError{Field: path, Detail: "is not a declared enum value"}
-		}
-	}
 	if model.Kind() == reflect.Interface {
-		return nil
+		return v.skip()
 	}
-	if bytes.Equal(bytes.TrimSpace(raw), []byte(Null)) {
-		return &ShapeError{Field: path, Detail: "must not be null"}
+	kind := v.decoder.PeekKind()
+	if kind == 0 {
+		// PeekKind reports malformed or truncated input as kind 0.
+		_, err := v.decoder.ReadToken()
+		return v.decodeError(err)
+	}
+	if kind == 'n' {
+		return v.refuse("must not be null")
 	}
 	if model == reflect.TypeFor[jsonv1.Number]() {
-		if raw.Kind() != '0' {
-			return &ShapeError{Field: path, Detail: "must be a number"}
+		if kind != '0' {
+			return v.refuse("must be a number")
 		}
-		if err := json.Unmarshal(raw, new(jsonv1.Number), numberDecoding); err != nil {
-			return fmt.Errorf("decode %s: %w", path, err)
-		}
-		return nil
+		return v.skip()
 	}
 	switch model.Kind() {
 	case reflect.Struct:
-		return shapes.validateStruct(raw, shape.fields, path)
+		return v.object(shape.fields)
 	case reflect.Slice, reflect.Array:
-		return shapes.validateSequence(raw, model, path)
+		return v.sequence(model)
 	case reflect.Map:
-		return shapes.validateMap(raw, model.Elem(), path)
+		return v.mapping(model.Elem())
+	case reflect.String:
+		return v.text(kind, shape.enumeration)
+	case reflect.Bool:
+		if kind != 't' && kind != 'f' {
+			return v.refuse("must be a boolean")
+		}
+		return v.skip()
+	default:
+		return v.integer(kind, model)
 	}
-	if err := json.Unmarshal(raw, reflect.New(model).Interface(), numberDecoding); err != nil {
-		return fmt.Errorf("decode %s: %w", path, err)
-	}
-	return nil
 }
 
-func (shapes typeShapes) validateStruct(raw jsontext.Value, fields []Field, path string) error {
-	var object map[string]jsontext.Value
-	if err := json.Unmarshal(raw, &object); err != nil {
-		return fmt.Errorf("decode %s: %w", path, err)
+func (v *shapeValidator) object(fields []Field) error {
+	if err := v.open('{', "must be an object"); err != nil {
+		return err
 	}
-	for _, name := range slices.Sorted(maps.Keys(object)) {
-		if !slices.ContainsFunc(fields, func(field Field) bool { return field.Name == name }) {
-			return &ShapeError{Field: fieldPath(path, name), Detail: "is not a declared field"}
+	present := make([]bool, len(fields))
+	for v.decoder.PeekKind() == '"' {
+		name, err := v.decoder.ReadToken()
+		if err != nil {
+			return v.decodeError(err)
 		}
-	}
-	for _, field := range fields {
-		value, present := object[field.Name]
-		if !present {
-			if !field.Optional {
-				return &ShapeError{Field: fieldPath(path, field.Name), Detail: "is required"}
-			}
-			continue
+		member := name.String()
+		index := slices.IndexFunc(fields, func(field Field) bool { return field.Name == member })
+		mark := v.enterField(member)
+		if index < 0 {
+			return v.refuse("is not a declared field")
 		}
-		if err := shapes.validate(value, field.Type, fieldPath(path, field.Name)); err != nil {
+		present[index] = true
+		if err := v.validate(fields[index].Type); err != nil {
 			return err
 		}
+		v.path = v.path[:mark]
 	}
-	return nil
-}
-
-func (shapes typeShapes) validateSequence(raw jsontext.Value, target reflect.Type, path string) error {
-	var values []jsontext.Value
-	if err := json.Unmarshal(raw, &values); err != nil {
-		return fmt.Errorf("decode %s: %w", path, err)
+	if err := v.close(); err != nil {
+		return err
 	}
-	if target.Kind() == reflect.Array && len(values) != target.Len() {
-		return &ShapeError{Field: path, Detail: fmt.Sprintf("must contain exactly %d values", target.Len())}
-	}
-	for index, value := range values {
-		if err := shapes.validate(value, target.Elem(), fmt.Sprintf("%s[%d]", path, index)); err != nil {
-			return err
+	for index, field := range fields {
+		if !present[index] && !field.Optional {
+			v.enterField(field.Name)
+			return v.refuse("is required")
 		}
 	}
 	return nil
 }
 
-func (shapes typeShapes) validateMap(raw jsontext.Value, element reflect.Type, path string) error {
-	var values map[string]jsontext.Value
-	if err := json.Unmarshal(raw, &values); err != nil {
-		return fmt.Errorf("decode %s: %w", path, err)
+func (v *shapeValidator) sequence(target reflect.Type) error {
+	if err := v.open('[', "must be an array"); err != nil {
+		return err
 	}
-	for _, key := range slices.Sorted(maps.Keys(values)) {
-		if err := shapes.validate(values[key], element, MapPath(path, key)); err != nil {
+	fixed := target.Kind() == reflect.Array
+	count := 0
+	for ; v.decoder.PeekKind() != ']'; count++ {
+		if fixed && count == target.Len() {
+			return v.refuse(fmt.Sprintf("must contain exactly %d values", target.Len()))
+		}
+		mark := len(v.path)
+		v.path = strconv.AppendInt(append(v.path, '['), int64(count), 10)
+		v.path = append(v.path, ']')
+		if err := v.validate(target.Elem()); err != nil {
 			return err
 		}
+		v.path = v.path[:mark]
+	}
+	if err := v.close(); err != nil {
+		return err
+	}
+	if fixed && count != target.Len() {
+		return v.refuse(fmt.Sprintf("must contain exactly %d values", target.Len()))
 	}
 	return nil
 }
 
-func fieldPath(parent, field string) string {
-	if parent == "" {
-		return field
+func (v *shapeValidator) mapping(element reflect.Type) error {
+	if err := v.open('{', "must be an object"); err != nil {
+		return err
 	}
-	return parent + "." + field
+	for v.decoder.PeekKind() == '"' {
+		key, err := v.decoder.ReadToken()
+		if err != nil {
+			return v.decodeError(err)
+		}
+		mark := len(v.path)
+		v.path = appendMapKey(v.path, key.String())
+		if err := v.validate(element); err != nil {
+			return err
+		}
+		v.path = v.path[:mark]
+	}
+	return v.close()
+}
+
+func (v *shapeValidator) text(kind jsontext.Kind, enumeration *StringEnum) error {
+	if kind != '"' {
+		return v.refuse("must be a string")
+	}
+	if enumeration == nil {
+		return v.skip()
+	}
+	token, err := v.decoder.ReadToken()
+	if err != nil {
+		return v.decodeError(err)
+	}
+	if !enumeration.contains(token.String()) {
+		return v.refuse("is not a declared enum value")
+	}
+	return nil
+}
+
+// integer applies the machine-integer decoding every Frame codec uses, so an
+// out-of-range or fractional number is refused before a sibling codec runs.
+func (v *shapeValidator) integer(kind jsontext.Kind, model reflect.Type) error {
+	if kind != '0' {
+		return v.refuse("must be an integer")
+	}
+	raw, err := v.decoder.ReadValue()
+	if err != nil {
+		return v.decodeError(err)
+	}
+	if setInteger(reflect.New(model).Elem(), string(raw)) != nil {
+		return v.refuse(fmt.Sprintf("must be an integer within %s range", model.Kind()))
+	}
+	return nil
+}
+
+func (v *shapeValidator) open(want jsontext.Kind, detail string) error {
+	if v.decoder.PeekKind() != want {
+		return v.refuse(detail)
+	}
+	_, err := v.decoder.ReadToken()
+	return v.decodeError(err)
+}
+
+func (v *shapeValidator) close() error {
+	_, err := v.decoder.ReadToken()
+	return v.decodeError(err)
+}
+
+func (v *shapeValidator) skip() error { return v.decodeError(v.decoder.SkipValue()) }
+
+// enterField appends one member segment and returns the parent path length.
+func (v *shapeValidator) enterField(name string) int {
+	mark := len(v.path)
+	if mark != 0 {
+		v.path = append(v.path, '.')
+	}
+	v.path = append(v.path, name...)
+	return mark
+}
+
+func (v *shapeValidator) refuse(detail string) error {
+	return &ShapeError{Field: string(v.path), Detail: detail}
+}
+
+func (v *shapeValidator) decodeError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("decode %s: %w", v.path, err)
 }
 
 // MapPath quotes property names so a map key cannot alias a nested field path.
 func MapPath(parent, key string) string {
-	return fmt.Sprintf("%s[%q]", parent, key)
+	return string(appendMapKey([]byte(parent), key))
+}
+
+func appendMapKey(path []byte, key string) []byte {
+	return append(strconv.AppendQuote(append(path, '['), key), ']')
 }

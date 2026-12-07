@@ -7,6 +7,7 @@ import (
 	json "encoding/json/v2"
 	"fmt"
 	"reflect"
+	"sync"
 )
 
 // Generated projections cannot reproduce shadowing or custom field encodings.
@@ -25,12 +26,20 @@ type typeShape struct {
 // shape as soon as its model is known.
 type typeShapes map[reflect.Type]typeShape
 
+// A Go type's declarations are fixed for the life of the process, so its
+// admitted shapes are derived once and then only read.
+var admittedTypes sync.Map // reflect.Type -> typeShapes
+
 func admitTypes(target reflect.Type) (typeShapes, error) {
+	if admitted, ok := admittedTypes.Load(target); ok {
+		return admitted.(typeShapes), nil
+	}
 	shapes := make(typeShapes)
 	if err := shapes.admit(target); err != nil {
 		return nil, err
 	}
-	return shapes, nil
+	admitted, _ := admittedTypes.LoadOrStore(target, shapes)
+	return admitted.(typeShapes), nil
 }
 
 func (shapes typeShapes) admit(target reflect.Type) error {

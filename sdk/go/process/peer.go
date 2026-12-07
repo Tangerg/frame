@@ -274,7 +274,7 @@ func parseEnvelope(raw []byte) (incoming, error) {
 // A member sent as null is present. Inspect names without copying payloads or
 // allocating a field per unknown input key. The selected codec consumes the full frame.
 func envelopeNames(raw []byte) ([]string, error) {
-	decoder := jsontext.NewDecoder(bytes.NewReader(raw))
+	decoder := jsontext.NewDecoder(bytes.NewBuffer(raw))
 	start, err := decoder.ReadToken()
 	if err != nil || start.Kind() != '{' {
 		return nil, errInvalidEnvelope

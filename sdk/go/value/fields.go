@@ -25,7 +25,7 @@ func Fields(owner reflect.Type) []Field {
 	if err != nil {
 		panic(err)
 	}
-	return shapes[owner].fields
+	return slices.Clone(shapes[owner].fields)
 }
 
 type wireTagOptions struct {

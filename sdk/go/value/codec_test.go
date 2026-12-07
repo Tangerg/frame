@@ -206,20 +206,20 @@ func (d observedDigest) JSONSchemaModel() any {
 	return d.Digest.JSONSchemaModel()
 }
 
-func TestDecodeReadsTypeDeclarationsIndependentlyOfArrayLength(t *testing.T) {
+func TestDecodeReadsTypeDeclarationsOnceIndependentlyOfValueCount(t *testing.T) {
 	digest := value.Hash([]byte("release"))
-	for _, n := range []int{1, 32} {
+	digestModelReads = 0
+	for _, n := range []int{1, 32, 32} {
 		raw, err := json.Marshal(slices.Repeat([]value.Digest{digest}, n))
 		testcheck.NoError(t, err)
 		var decoded []observedDigest
-		digestModelReads = 0
 		testcheck.NoError(t, value.DecodeValue(raw, &decoded, "releases"))
 		if len(decoded) != n || slices.ContainsFunc(decoded, func(d observedDigest) bool { return d.Digest != digest }) {
 			t.Fatalf("decoded release digests: %v", decoded)
 		}
-		if digestModelReads != 1 {
-			t.Errorf("read the same type declaration %d times for %d digests", digestModelReads, n)
-		}
+	}
+	if digestModelReads > 1 {
+		t.Errorf("read the same type declaration %d times across decodes", digestModelReads)
 	}
 }
 

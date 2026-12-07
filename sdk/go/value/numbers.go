@@ -57,7 +57,13 @@ func decodeInteger(decoder *jsontext.Decoder, target any) error {
 	if err != nil {
 		return err
 	}
-	integer, err := integerDecimal(string(raw))
+	return setInteger(value, string(raw))
+}
+
+// setInteger stores an exact JSON integer spelling in an integer value, or
+// refuses a fractional or out-of-range number.
+func setInteger(value reflect.Value, raw string) error {
+	integer, err := integerDecimal(raw)
 	if err != nil {
 		return err
 	}
@@ -77,9 +83,17 @@ func decodeInteger(decoder *jsontext.Decoder, target any) error {
 	return nil
 }
 
+// maxIntegerDigits is the longest decimal spelling of any machine integer.
+var maxIntegerDigits = len(strconv.FormatUint(math.MaxUint64, 10))
+
 // Removing decimal zeroes before applying the exponent keeps exact integer
 // conversion bounded by the machine representation, even for enormous exponents.
 func integerDecimal(raw string) (string, error) {
+	// JSON forbids leading zeroes, so a plain literal other than -0 is already
+	// the decimal spelling strconv parses.
+	if !strings.ContainsAny(raw, ".eE") && raw != "-0" {
+		return raw, nil
+	}
 	coefficient, exponentText := raw, ""
 	if index := strings.IndexAny(raw, "eE"); index >= 0 {
 		coefficient, exponentText = raw[:index], raw[index+1:]
@@ -92,8 +106,7 @@ func integerDecimal(raw string) (string, error) {
 		return "0", nil
 	}
 	significant := strings.TrimRight(digits, "0")
-	maximumDigits := len(strconv.FormatUint(math.MaxUint64, 10))
-	if len(significant) > maximumDigits {
+	if len(significant) > maxIntegerDigits {
 		return "", errors.New("value: integer exceeds machine precision")
 	}
 	var exponent int64
@@ -105,7 +118,7 @@ func integerDecimal(raw string) (string, error) {
 		}
 	}
 	integerExponent := int64(len(fraction) - (len(digits) - len(significant)))
-	if exponent < integerExponent || uint64(exponent)-uint64(integerExponent) > uint64(maximumDigits-len(significant)) {
+	if exponent < integerExponent || uint64(exponent)-uint64(integerExponent) > uint64(maxIntegerDigits-len(significant)) {
 		return "", errors.New("value: integer is fractional or exceeds machine precision")
 	}
 	integer := significant + strings.Repeat("0", int(uint64(exponent)-uint64(integerExponent)))

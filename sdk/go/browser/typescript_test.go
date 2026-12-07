@@ -215,7 +215,7 @@ func checkTypeScriptConsumer(t *testing.T, generated, consumer string) {
 	}{Files: []string{"consumer.ts"}}
 	config.CompilerOptions.Strict = true
 	config.CompilerOptions.NoEmit = true
-	config.CompilerOptions.Target = "ES2022"
+	config.CompilerOptions.Target = "ES2024"
 	config.CompilerOptions.Module = "NodeNext"
 	config.CompilerOptions.Paths = map[string][]string{"@frame/sdk/json": {filepath.Join(root, "sdk", "typescript", "src", "json.ts")}}
 	data, err := json.Marshal(config)

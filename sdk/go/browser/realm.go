@@ -42,6 +42,7 @@ type realmSession struct {
 	application frame.Lifetime
 	changes     chan struct{}
 	executions  map[string]*browserExecution
+	snapshots   map[string]*snapshotLease
 
 	sealed          bool
 	projectionBytes int64
@@ -275,11 +276,8 @@ func (s *realmSession) wakePollers() {
 func (b *Bridge) sealSessionLocked(session *realmSession) {
 	session.sealed = true
 	session.wakePollers()
-	for id, snapshot := range b.snapshots {
-		if snapshot.realm == session.realm {
-			delete(b.snapshots, id)
-		}
-	}
+	b.snapshotSlots -= len(session.snapshots)
+	session.snapshots = nil
 }
 
 // Projection capacity pins the Realm from the original reservation through

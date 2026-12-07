@@ -14,18 +14,13 @@ import (
 // The receipt prevents recapture after this lease has been consumed or closed.
 // Only the live lease retains candidate provenance; a receipt cannot recreate it.
 type snapshotLease struct {
-	realm   framehost.RealmID
-	capture *snapshotCapture
-}
-
-type snapshotCapture struct {
 	original   framehost.Snapshot
 	projection Snapshot // Immutable after capture.
 	candidates map[string]framehost.CandidateRef
 }
 
-func newSnapshotLease(id string, authority Authority, realm framehost.RealmID, original framehost.Snapshot, points []framehost.ContractRef) (*snapshotLease, error) {
-	capture := &snapshotCapture{
+func newSnapshotLease(id string, authority Authority, original framehost.Snapshot, points []framehost.ContractRef) (*snapshotLease, error) {
+	lease := &snapshotLease{
 		original:   original,
 		projection: Snapshot{ID: id, Authority: authority, Points: []PointSnapshot{}},
 		candidates: make(map[string]framehost.CandidateRef),
@@ -42,16 +37,12 @@ func newSnapshotLease(id string, authority Authority, realm framehost.RealmID, o
 		projection := PointSnapshot{Point: point, Revision: strconv.FormatUint(revision, 10), Candidates: []Candidate{}}
 		for _, candidate := range candidates {
 			token := rand.Text()
-			capture.candidates[token] = candidate
+			lease.candidates[token] = candidate
 			projection.Candidates = append(projection.Candidates, Candidate{PublicationID: candidate.ID(), Source: candidate.Source(), MetadataJSON: candidate.MetadataJSON().String(), Token: token})
 		}
-		capture.projection.Points = append(capture.projection.Points, projection)
+		lease.projection.Points = append(lease.projection.Points, projection)
 	}
-	return &snapshotLease{realm: realm, capture: capture}, nil
-}
-
-func (s *snapshotLease) capturedFor(realm framehost.RealmID) bool {
-	return s != nil && s.capture != nil && s.realm == realm
+	return lease, nil
 }
 
 func (s *snapshotLease) bind(requests []Selection) (framehost.BindingPlan, error) {
@@ -59,19 +50,19 @@ func (s *snapshotLease) bind(requests []Selection) (framehost.BindingPlan, error
 	for _, chosen := range requests {
 		candidates := make([]framehost.CandidateRef, 0, len(chosen.Candidates))
 		for _, token := range chosen.Candidates {
-			candidate, exists := s.capture.candidates[token]
+			candidate, exists := s.candidates[token]
 			if !exists || candidate.Source().Contract != chosen.Point {
 				return framehost.BindingPlan{}, framehost.ErrStaleBinding
 			}
 			candidates = append(candidates, candidate)
 		}
-		selected, err := framehost.SelectRefs(s.capture.original, chosen.Point, chosen.Rule, candidates...)
+		selected, err := framehost.SelectRefs(s.original, chosen.Point, chosen.Rule, candidates...)
 		if err != nil {
 			return framehost.BindingPlan{}, err
 		}
 		selections = append(selections, selected)
 	}
-	return framehost.Capture(s.capture.original, selections...)
+	return framehost.Capture(s.original, selections...)
 }
 
 func (b *Bridge) Snapshot(ctx context.Context, token string, request SnapshotRequest) (snapshot Snapshot, returned error) {
@@ -90,24 +81,26 @@ func (b *Bridge) Snapshot(ctx context.Context, token string, request SnapshotReq
 		return Snapshot{}, err
 	}
 	identity := controlRequestIdentity{Kind: snapshotOperation, Realm: session.realm, Digest: digest}
-	// The placeholder lease reserves capacity and lets a racing close or seal
-	// discard the capture before it is published.
-	pending := &snapshotLease{realm: session.realm}
 	operation, replay, err := b.begin(ctx, request.OperationID, identity, func(*controlOperation) error {
 		if session.sealed {
 			return errRealmSealed
 		}
-		if len(b.snapshots) >= b.config.MaxPending {
+		if b.snapshotSlots >= b.config.MaxPending {
 			return fmt.Errorf("%w: snapshots", frame.ErrCapacity)
 		}
-		b.snapshots[request.OperationID] = pending
+		if session.snapshots == nil {
+			session.snapshots = make(map[string]*snapshotLease)
+		}
+		// Nil reserves capacity during capture. Only a published lease can be consumed.
+		session.snapshots[request.OperationID] = nil
+		b.snapshotSlots++
 		return nil
 	})
 	if err != nil {
 		return Snapshot{}, err
 	}
 	if replay {
-		return b.replaySnapshot(ctx, operation)
+		return b.replaySnapshot(ctx, session, operation)
 	}
 	// A reserved operation can return a successful receipt only after its
 	// capture and response are complete.
@@ -115,9 +108,7 @@ func (b *Bridge) Snapshot(ctx context.Context, token string, request SnapshotReq
 	defer func() {
 		if returned != nil {
 			b.mu.Lock()
-			if b.snapshots[operation.id] == pending {
-				delete(b.snapshots, operation.id)
-			}
+			b.discardSnapshotLocked(session, operation.id)
 			b.mu.Unlock()
 		}
 		returned = b.finish(ctx, operation, returned)
@@ -130,14 +121,13 @@ func (b *Bridge) Snapshot(ctx context.Context, token string, request SnapshotReq
 		return Snapshot{}, err
 	}
 	b.mu.Lock()
-	if session.sealed || b.snapshots[operation.id] != pending {
+	if session.sealed {
 		b.mu.Unlock()
 		return Snapshot{}, framehost.ErrFenced
 	}
-	b.snapshots[operation.id] = lease
-	pending = lease
+	session.snapshots[operation.id] = lease
 	b.mu.Unlock()
-	return lease.capture.projection.clone(), nil
+	return lease.projection.clone(), nil
 }
 
 func (b *Bridge) captureLease(ctx context.Context, realm framehost.RealmID, request SnapshotRequest) (*snapshotLease, error) {
@@ -149,14 +139,14 @@ func (b *Bridge) captureLease(ctx context.Context, realm framehost.RealmID, requ
 	if err != nil {
 		return nil, err
 	}
-	lease, err := newSnapshotLease(request.OperationID, b.authority, realm, original, points)
+	lease, err := newSnapshotLease(request.OperationID, b.authority, original, points)
 	if err != nil {
 		return nil, err
 	}
-	return lease, b.checkResponse(lease.capture.projection)
+	return lease, b.checkResponse(lease.projection)
 }
 
-func (b *Bridge) replaySnapshot(ctx context.Context, operation *controlOperation) (Snapshot, error) {
+func (b *Bridge) replaySnapshot(ctx context.Context, session *realmSession, operation *controlOperation) (Snapshot, error) {
 	if _, err := frame.AwaitCompletion(ctx, operation.done); err != nil {
 		return Snapshot{}, err
 	}
@@ -164,12 +154,22 @@ func (b *Bridge) replaySnapshot(ctx context.Context, operation *controlOperation
 		return Snapshot{}, err
 	}
 	b.mu.Lock()
-	lease := b.snapshots[operation.id]
+	lease := session.snapshots[operation.id]
 	b.mu.Unlock()
-	if !lease.capturedFor(operation.Realm) {
+	if lease == nil {
 		return Snapshot{}, frame.ErrClosed
 	}
-	return lease.capture.projection.clone(), nil
+	return lease.projection.clone(), nil
+}
+
+func (b *Bridge) discardSnapshotLocked(session *realmSession, id string) {
+	if _, present := session.snapshots[id]; present {
+		delete(session.snapshots, id)
+		b.snapshotSlots--
+		if len(session.snapshots) == 0 {
+			session.snapshots = nil
+		}
+	}
 }
 
 func (b *Bridge) snapshotPoints(names []string) ([]framehost.ContractRef, error) {
@@ -243,7 +243,7 @@ func (b *Bridge) CloseSnapshot(ctx context.Context, token, snapshotID string) er
 		}
 		select {
 		case <-original.done:
-			delete(b.snapshots, snapshotID)
+			b.discardSnapshotLocked(session, snapshotID)
 			b.mu.Unlock()
 			return nil
 		default:

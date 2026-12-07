@@ -24,11 +24,11 @@ func (b *Bridge) Acquire(ctx context.Context, token string, request AcquireReque
 	var entry *browserExecution
 	var lease *snapshotLease
 	operation, replay, err := b.begin(ctx, request.OperationID, identity, func(operation *controlOperation) error {
-		entry, lease = session.executions[request.Execution.ID], b.snapshots[request.SnapshotID]
+		entry, lease = session.executions[request.Execution.ID], session.snapshots[request.SnapshotID]
 		if session.sealed {
 			return errRealmSealed
 		}
-		if !entry.serves(request.Execution) || !lease.capturedFor(session.realm) {
+		if !entry.serves(request.Execution) || lease == nil {
 			return framehost.ErrStaleBinding
 		}
 		operation.execution = entry.plan.Execution.ID
@@ -60,10 +60,10 @@ func (b *Bridge) Acquire(ctx context.Context, token string, request AcquireReque
 func (b *Bridge) takeLease(session *realmSession, entry *browserExecution, id string, lease *snapshotLease) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if session.sealed || entry.isFenced() || session.executions[entry.attempt.ID] != entry || b.snapshots[id] != lease {
+	if session.sealed || entry.isFenced() || session.executions[entry.attempt.ID] != entry || session.snapshots[id] != lease {
 		return framehost.ErrStaleBinding
 	}
-	delete(b.snapshots, id)
+	b.discardSnapshotLocked(session, id)
 	return nil
 }
 

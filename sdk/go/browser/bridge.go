@@ -61,7 +61,7 @@ type Bridge struct {
 	sessions       boundedTable[framehost.RealmID, *realmSession]
 	executionSlots int
 	operations     map[string]*operationSlot
-	snapshots      map[string]*snapshotLease
+	snapshotSlots  int
 	uses           map[string]*browserUse
 }
 
@@ -103,7 +103,6 @@ func NewBridge(ctx context.Context, config BridgeConfig) (*Bridge, error) {
 		openings:   make(map[string]*realmOpening),
 		sessions:   newBoundedTable[framehost.RealmID, *realmSession]("realms", config.MaxRealms),
 		operations: make(map[string]*operationSlot),
-		snapshots:  make(map[string]*snapshotLease),
 		uses:       make(map[string]*browserUse),
 	}
 	if err := bridge.recoverDocuments(ctx); err != nil {

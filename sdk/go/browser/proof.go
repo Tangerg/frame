@@ -383,26 +383,16 @@ func (b *Bridge) releaseExecution(ctx context.Context, attempt framehost.Attempt
 	if err := b.store.ReleaseAttempt(ctx, proof); err != nil {
 		return err
 	}
-	if entry != nil {
-		if err := entry.resource.ConfirmReleased(nil); err != nil {
-			return err
-		}
+	if entry == nil {
+		return nil
+	}
+	if err := entry.resource.ConfirmReleased(nil); err != nil {
+		return err
 	}
 	b.mu.Lock()
-	b.forgetExecutionLocked(attempt, entry)
+	b.removeExecutionLocked(entry)
 	b.mu.Unlock()
 	return nil
-}
-
-func (b *Bridge) forgetExecutionLocked(attempt framehost.Attempt, entry *browserExecution) {
-	for id, use := range b.uses {
-		if use.grant.Execution.ID == attempt.ID {
-			delete(b.uses, id)
-		}
-	}
-	if entry != nil {
-		b.removeExecutionLocked(entry)
-	}
 }
 
 func (b *Bridge) executionForAttemptLocked(attempt framehost.Attempt) *browserExecution {

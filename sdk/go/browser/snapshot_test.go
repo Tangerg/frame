@@ -169,17 +169,28 @@ func TestBridgeSealingRealmReleasesUnconsumedSnapshots(t *testing.T) {
 	e, bridge := snapshotBridge(t)
 	original, err := bridge.OpenRealm(e.ctx, "original", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
-	for range 2 {
-		snapshot, err := bridge.Snapshot(e.ctx, original.Token, snapshotRequest(e.first.Ref().Name))
-		if err != nil || len(snapshot.Points) != 1 || len(snapshot.Points[0].Candidates) != 0 {
-			t.Fatalf("empty selection snapshot = %+v, %v", snapshot, err)
-		}
-	}
-	testcheck.NoError(t, bridge.SealRealm(e.ctx, original.Token))
 	next, err := bridge.OpenRealm(e.ctx, "next", "abcdef0123456789abcdef0123456789")
 	testcheck.NoError(t, err)
+	local := snapshotRequest(e.first.Ref().Name)
+	snapshot, err := bridge.Snapshot(e.ctx, original.Token, local)
+	if err != nil || len(snapshot.Points) != 1 || len(snapshot.Points[0].Candidates) != 0 {
+		t.Fatalf("empty selection snapshot = %+v, %v", snapshot, err)
+	}
+	foreign := snapshotRequest(e.first.Ref().Name)
+	held, err := bridge.Snapshot(e.ctx, next.Token, foreign)
+	testcheck.NoError(t, err)
+	for range 2 {
+		testcheck.NoError(t, bridge.SealRealm(e.ctx, original.Token))
+	}
+	_, err = bridge.Snapshot(e.ctx, original.Token, local)
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "sealed Realm kept its original lease")
+	if replay, err := bridge.Snapshot(e.ctx, next.Token, foreign); err != nil || !reflect.DeepEqual(replay, held) {
+		t.Fatalf("sealing affected another Realm's snapshot: %+v, %v", replay, err)
+	}
 	_, err = bridge.Snapshot(e.ctx, next.Token, snapshotRequest(e.first.Ref().Name))
 	testcheck.ErrorIs(t, err, nil, "sealed Realm retained snapshot capacity")
+	_, err = bridge.Snapshot(e.ctx, next.Token, snapshotRequest(e.first.Ref().Name))
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "sealing returned capacity more than once")
 }
 
 func TestBridgeConcurrentSnapshotCannotRetainASealedRealmLease(t *testing.T) {

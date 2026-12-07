@@ -17,6 +17,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/process"
 	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 // ErrUnauthorized identifies a certificate that passed chain verification but
@@ -109,10 +110,7 @@ func captureIdentity(identity tls.Certificate) (tls.Certificate, error) {
 	if len(identity.Certificate) == 0 || !ok {
 		return tls.Certificate{}, fmt.Errorf("%w: remote identity requires a certificate and signer", frame.ErrInvalid)
 	}
-	identity.Certificate = slices.Clone(identity.Certificate)
-	for index, cert := range identity.Certificate {
-		identity.Certificate[index] = bytes.Clone(cert)
-	}
+	identity.Certificate = lo.Map(identity.Certificate, cloneBytes)
 	leaf, err := x509.ParseCertificate(identity.Certificate[0])
 	if err != nil {
 		return tls.Certificate{}, fmt.Errorf("%w: remote certificate: %w", frame.ErrInvalid, err)
@@ -127,9 +125,8 @@ func captureIdentity(identity tls.Certificate) (tls.Certificate, error) {
 	identity.Leaf = leaf
 	identity.SupportedSignatureAlgorithms = slices.Clone(identity.SupportedSignatureAlgorithms)
 	identity.OCSPStaple = bytes.Clone(identity.OCSPStaple)
-	identity.SignedCertificateTimestamps = slices.Clone(identity.SignedCertificateTimestamps)
-	for index, timestamp := range identity.SignedCertificateTimestamps {
-		identity.SignedCertificateTimestamps[index] = bytes.Clone(timestamp)
-	}
+	identity.SignedCertificateTimestamps = lo.Map(identity.SignedCertificateTimestamps, cloneBytes)
 	return identity, nil
 }
+
+func cloneBytes(value []byte, _ int) []byte { return bytes.Clone(value) }

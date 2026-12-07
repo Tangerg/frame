@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/Tangerg/frame/sdk/go"
+	"github.com/samber/lo"
 )
 
 // Access borrows every selected member under one admitted work interval.
@@ -137,11 +138,7 @@ func Borrow[M, V any](ctx context.Context, use Use, selection Selection[M, V], c
 		if err != nil {
 			return err
 		}
-		values := make([]V, len(members))
-		for i, member := range members {
-			values[i] = member.Value
-		}
-		return call(a.Context(), values)
+		return call(a.Context(), lo.Map(members, func(member Member[M, V], _ int) V { return member.Value }))
 	})
 }
 

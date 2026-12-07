@@ -2,10 +2,10 @@ package browser
 
 import (
 	"context"
-	"slices"
 
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/samber/lo"
 )
 
 func (b *Bridge) Acquire(ctx context.Context, token string, request AcquireRequest) (grant UseGrant, returned error) {
@@ -108,12 +108,7 @@ func (b *Bridge) acquireUse(ctx context.Context, session *realmSession, entry *b
 		use.Lifetime().BeginClose(err)
 		return UseGrant{}, err
 	}
-	instances := make([]string, 0, len(grant.Objects))
-	for _, object := range grant.Objects {
-		if !slices.Contains(instances, object.Export.InstanceID) {
-			instances = append(instances, object.Export.InstanceID)
-		}
-	}
+	instances := lo.Uniq(lo.Map(grant.Objects, func(object ObjectRef, _ int) string { return object.Export.InstanceID }))
 	if err := b.checkExitCapacity(entry.plan, UseScope, grant.ID, instances); err != nil {
 		use.Lifetime().BeginClose(err)
 		return UseGrant{}, err

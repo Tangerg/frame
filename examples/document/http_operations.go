@@ -8,6 +8,7 @@ import (
 
 	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/samber/lo"
 )
 
 type QueueRequest struct {
@@ -156,10 +157,6 @@ func applicationQueryInput[I, O any](name, path string, call func(App, context.C
 }
 
 func WriteTypeScriptAPI(out io.Writer) error {
-	operations := applicationOperations()
-	contracts := make([]browser.HTTPOperation, len(operations))
-	for index, operation := range operations {
-		contracts[index] = operation.contract
-	}
+	contracts := lo.Map(applicationOperations(), func(operation applicationOperation, _ int) browser.HTTPOperation { return operation.contract })
 	return browser.WriteTypeScriptHTTP(out, contracts, reflect.TypeFor[PreviewMetadata](), reflect.TypeFor[APIFailure]())
 }

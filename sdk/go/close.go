@@ -2,11 +2,14 @@ package frame
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"unicode/utf8"
 	"weak"
+
+	"github.com/samber/lo"
 )
 
 const (
@@ -53,16 +56,10 @@ func (l *lifetimeRecord) BeginClose(cause error) Close {
 	cause = context.Cause(l.ctx)
 	operation := &closeOperation{lifetime: l, id: closeSequence.Add(1)}
 	l.closing = operation
-	work := make([]*workInterval, 0, len(l.work))
-	for item := range l.work {
-		work = append(work, item)
-	}
-	cancellations := make([]func(error), 0, len(l.resources))
-	for _, resource := range l.resources {
-		if resource.resource.Cancel != nil {
-			cancellations = append(cancellations, resource.resource.Cancel)
-		}
-	}
+	work := slices.Collect(maps.Keys(l.work))
+	cancellations := lo.FilterMap(l.resources, func(entry *resourceEntry, _ int) (func(error), bool) {
+		return entry.resource.Cancel, entry.resource.Cancel != nil
+	})
 	l.signalLocked()
 	l.mu.Unlock()
 	for _, item := range work {
@@ -223,13 +220,8 @@ func (l *lifetimeRecord) recordFailureLocked(name, detail string, cause error) {
 }
 
 func (l *lifetimeRecord) outcomeLocked(id uint64) CloseOutcome {
-	outcome := CloseOutcome{ID: id, Released: l.released, ActiveWork: len(l.work), Failures: slices.Clone(l.failures), OmittedFailures: l.omittedFailures, Pending: []string{}}
-	for _, entry := range l.resources {
-		if !entry.released {
-			outcome.Pending = append(outcome.Pending, entry.resource.Name)
-		}
-	}
-	return outcome
+	pending := lo.FilterMap(l.resources, func(entry *resourceEntry, _ int) (string, bool) { return entry.resource.Name, !entry.released })
+	return CloseOutcome{ID: id, Released: l.released, ActiveWork: len(l.work), Failures: slices.Clone(l.failures), OmittedFailures: l.omittedFailures, Pending: pending}
 }
 
 func (c *closeOperation) Outcome() CloseOutcome {

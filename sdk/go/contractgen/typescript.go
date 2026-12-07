@@ -10,6 +10,7 @@ import (
 
 	"github.com/Tangerg/frame/internal/tsliteral"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 const (
@@ -85,33 +86,19 @@ func (t *typeScript) expression(node *projectionNode, inherited framevalue.Schem
 		parts = append(parts, name)
 	}
 	if len(node.literals) > 0 {
-		literals := make([]string, len(node.literals))
-		for i, value := range node.literals {
-			literals[i] = t.literalType(value)
-		}
-		parts = append(parts, unionOf(literals))
+		parts = append(parts, unionOf(lo.Map(node.literals, func(value jsontext.Value, _ int) string { return t.literalType(value) })))
 	}
 	parts = append(parts, t.keyword(kind, contextKind, node))
-	for _, child := range node.allOf {
-		parts = append(parts, t.expression(child, contextKind))
-	}
+	expression := func(child *projectionNode, _ int) string { return t.expression(child, contextKind) }
+	parts = append(parts, lo.Map(node.allOf, expression)...)
 	if len(node.anyOf) > 0 {
-		branches := make([]string, len(node.anyOf))
-		for i, child := range node.anyOf {
-			branches[i] = t.expression(child, contextKind)
-		}
-		parts = append(parts, unionOf(branches))
+		parts = append(parts, unionOf(lo.Map(node.anyOf, expression)))
 	}
 	return intersectionOf(parts)
 }
 
 func (t *typeScript) propertyNames(node *projectionNode) []string {
-	names := slices.Sorted(maps.Keys(node.object.properties))
-	for _, name := range node.object.required {
-		if !slices.Contains(names, name) {
-			names = append(names, name)
-		}
-	}
+	names := lo.Union(slices.Collect(maps.Keys(node.object.properties)), node.object.required)
 	slices.Sort(names)
 	return names
 }
@@ -152,10 +139,10 @@ func (t *typeScript) object(node *projectionNode) string {
 	if node.object.impossible() {
 		return tsNever
 	}
-	var fields []string
-	for _, name := range t.propertyNames(node) {
-		fields = append(fields, fmt.Sprintf("%s%s: %s", tsliteral.PropertyKey(name), node.optionalMark(name), t.TypeOf(node.object.property(name))))
-	}
+	names := t.propertyNames(node)
+	fields := lo.Map(names, func(name string, _ int) string {
+		return fmt.Sprintf("%s%s: %s", tsliteral.PropertyKey(name), node.optionalMark(name), t.TypeOf(node.object.property(name)))
+	})
 	object := "{ " + strings.Join(fields, "; ") + " }"
 	switch {
 	case node.object.patterns || node.object.openness == objectOpen:
@@ -164,10 +151,7 @@ func (t *typeScript) object(node *projectionNode) string {
 		}
 		return object + " & " + typeScriptRecord + "<string, unknown>"
 	case node.object.openness == objectTyped:
-		members := []string{t.TypeOf(node.object.additional)}
-		for _, name := range t.propertyNames(node) {
-			members = append(members, t.TypeOf(node.object.property(name)))
-		}
+		members := append([]string{t.TypeOf(node.object.additional)}, lo.Map(names, func(name string, _ int) string { return t.TypeOf(node.object.property(name)) })...)
 		index := typeScriptRecord + "<string, " + unionOf(members) + ">"
 		if len(fields) == 0 {
 			return index
@@ -197,20 +181,15 @@ func (t *typeScript) literalType(raw jsontext.Value) string {
 		if err := json.Unmarshal(raw, &values); err != nil {
 			panic(err)
 		}
-		members := make([]string, len(values))
-		for i, value := range values {
-			members[i] = t.literalType(value)
-		}
-		return "[" + strings.Join(members, ", ") + "]"
+		return "[" + strings.Join(lo.Map(values, func(value jsontext.Value, _ int) string { return t.literalType(value) }), ", ") + "]"
 	case '{':
 		var values map[string]jsontext.Value
 		if err := json.Unmarshal(raw, &values); err != nil {
 			panic(err)
 		}
-		var fields []string
-		for _, name := range slices.Sorted(maps.Keys(values)) {
-			fields = append(fields, tsliteral.PropertyKey(name)+": "+t.literalType(values[name]))
-		}
+		fields := lo.Map(slices.Sorted(maps.Keys(values)), func(name string, _ int) string {
+			return tsliteral.PropertyKey(name) + ": " + t.literalType(values[name])
+		})
 		return "{ " + strings.Join(fields, "; ") + " }"
 	default:
 		return string(raw)

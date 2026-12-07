@@ -4,9 +4,12 @@ import (
 	"context"
 	json "encoding/json/v2"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 // BindingPlan is an exact graph awaiting admission. A declared plan still
@@ -106,11 +109,8 @@ func Capture(snapshot Snapshot, selections ...SelectionRef) (BindingPlan, error)
 	}
 	plan := &capturedPlan{
 		planHeader:   planHeader{owner: snapshot.owner, realm: snapshot.realm},
-		catalogReads: make(map[ContractRef]uint64, len(snapshot.points)),
+		catalogReads: lo.MapValues(snapshot.points, func(point pointSnapshot, _ ContractRef) uint64 { return point.revision }),
 		selections:   make(map[string][]string, len(selections)),
-	}
-	for ref, point := range snapshot.points {
-		plan.catalogReads[ref] = point.revision
 	}
 	var graph BindingSnapshot
 	units := make(map[UnitRef]UnitBinding)
@@ -134,9 +134,7 @@ func Capture(snapshot Snapshot, selections ...SelectionRef) (BindingPlan, error)
 		}
 		plan.selections[selection.id] = ids
 	}
-	for _, unit := range units {
-		graph.Units = append(graph.Units, unit)
-	}
+	graph.Units = slices.Collect(maps.Values(units))
 	if len(rules) > 0 {
 		encoded, err := json.Marshal(rules, json.Deterministic(true))
 		if err != nil {

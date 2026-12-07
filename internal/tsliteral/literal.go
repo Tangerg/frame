@@ -5,6 +5,8 @@ import (
 	json "encoding/json/v2"
 	"fmt"
 	"regexp"
+
+	"github.com/samber/lo"
 )
 
 var identifier = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
@@ -31,9 +33,5 @@ func ComputedKey(name string) string {
 }
 
 func Strings(values []string) []string {
-	quoted := make([]string, len(values))
-	for i, value := range values {
-		quoted[i] = String(value)
-	}
-	return quoted
+	return lo.Map(values, func(value string, _ int) string { return String(value) })
 }

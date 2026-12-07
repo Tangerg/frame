@@ -7,6 +7,7 @@ import (
 
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 // ReleaseRef names the exact release installed under one installation. Unit
@@ -109,11 +110,7 @@ func DeclareImports(requirements []ImportRequirement) []ImportDeclaration {
 	if requirements == nil {
 		return nil
 	}
-	declarations := make([]ImportDeclaration, len(requirements))
-	for i, r := range requirements {
-		declarations[i] = ImportDeclaration{ImportRequirement: r}
-	}
-	return declarations
+	return lo.Map(requirements, func(r ImportRequirement, _ int) ImportDeclaration { return ImportDeclaration{ImportRequirement: r} })
 }
 
 func (d ImportDeclaration) Validate() error {
@@ -518,11 +515,7 @@ func (b BindingSnapshot) requiredRelease(id InstallationID) (ReleaseRef, bool) {
 }
 
 func (b BindingSnapshot) Dependencies() []ReleaseRef {
-	values := make([]ReleaseRef, 0, len(b.Units))
-	for _, unit := range b.Units {
-		values = append(values, unit.Source.ReleaseRef)
-	}
-	return CompactReleases(values)
+	return CompactReleases(lo.Map(b.Units, func(unit UnitBinding, _ int) ReleaseRef { return unit.Source.ReleaseRef }))
 }
 
 // Canonical is the binding's one identity document: units and slots are
@@ -533,10 +526,8 @@ func (b BindingSnapshot) Canonical() (framevalue.JSON, error) {
 		return framevalue.JSON{}, err
 	}
 	value := b
-	value.Units = slices.SortedFunc(slices.Values(b.Units), func(a, b UnitBinding) int { return a.Source.compare(b.Source) })
-	for i := range value.Units {
-		value.Units[i] = value.Units[i].canonical()
-	}
+	value.Units = lo.Map(b.Units, func(unit UnitBinding, _ int) UnitBinding { return unit.canonical() })
+	slices.SortFunc(value.Units, func(a, b UnitBinding) int { return a.Source.compare(b.Source) })
 	return framevalue.EncodeJSON(value)
 }
 

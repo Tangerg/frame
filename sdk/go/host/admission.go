@@ -11,6 +11,7 @@ import (
 
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 // UseOwner binds an identity to a reader of the original business records.
@@ -302,9 +303,9 @@ func readRetained(ctx context.Context, owners []UseOwner, id InstallationID) ([]
 		if err != nil {
 			return result, err
 		}
-		for _, value := range values {
-			result = append(result, RetainedDependency{OwnerID: owner.ID, Dependency: value})
-		}
+		result = append(result, lo.Map(values, func(value ReleaseRef, _ int) RetainedDependency {
+			return RetainedDependency{OwnerID: owner.ID, Dependency: value}
+		})...)
 	}
 	return result, nil
 }

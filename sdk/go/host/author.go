@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Tangerg/frame/sdk/go"
+	"github.com/samber/lo"
 )
 
 // Slots bind an author's language type to the same declaration inspected by the host.
@@ -40,18 +41,10 @@ type ImportSlot interface{ importDeclaration() ImportDeclaration }
 type OutputSlot interface{ exportDeclaration() ExportDeclaration }
 
 func Imports(slots ...ImportSlot) []ImportDeclaration {
-	out := make([]ImportDeclaration, len(slots))
-	for i, s := range slots {
-		out[i] = s.importDeclaration()
-	}
-	return out
+	return lo.Map(slots, func(s ImportSlot, _ int) ImportDeclaration { return s.importDeclaration() })
 }
 func Exports(slots ...OutputSlot) []ExportDeclaration {
-	out := make([]ExportDeclaration, len(slots))
-	for i, s := range slots {
-		out[i] = s.exportDeclaration()
-	}
-	return out
+	return lo.Map(slots, func(s OutputSlot, _ int) ExportDeclaration { return s.exportDeclaration() })
 }
 
 type ServiceExport[T any] struct {

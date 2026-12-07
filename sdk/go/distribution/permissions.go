@@ -41,10 +41,7 @@ func (a Artifact) fileMode(admission treeAdmission) fs.FileMode {
 }
 
 func sealReleaseContents(ctx context.Context, root *os.Root, manifest Manifest, limit int) error {
-	artifacts := make(map[string]Artifact, len(manifest.Artifacts))
-	for _, artifact := range manifest.Artifacts {
-		artifacts[artifact.Path] = artifact
-	}
+	artifacts := expectArtifacts(manifest)
 
 	type directory struct {
 		name     string

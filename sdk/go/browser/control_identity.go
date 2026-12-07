@@ -3,6 +3,7 @@ package browser
 import (
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 // The generator hashes the published schemas. Its Go and TypeScript outputs
@@ -21,14 +22,10 @@ func protocolIdentity(methods []controlMethod) (string, error) {
 		Status  int  `json:"status"`
 		Refuses bool `json:"refuses"`
 	}
-	operations := make(map[string]operation, len(methods))
-	for _, method := range methods {
-		operations[string(method.name)] = operation{method.input.schema, method.output.schema, method.effect == mutates}
-	}
-	problems := make(map[string]problem, len(controlProblems))
-	for _, p := range controlProblems {
-		problems[p.code] = problem{p.status, p.refuses}
-	}
+	operations := lo.SliceToMap(methods, func(method controlMethod) (string, operation) {
+		return string(method.name), operation{method.input.schema, method.output.schema, method.effect == mutates}
+	})
+	problems := lo.SliceToMap(controlProblems, func(p httpProblemKind) (string, problem) { return p.code, problem{p.status, p.refuses} })
 	contract, err := value.EncodeJSON(struct {
 		Methods       map[string]operation `json:"methods"`
 		Problems      map[string]problem   `json:"problems"`

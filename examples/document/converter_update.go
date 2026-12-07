@@ -13,6 +13,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go/retirement"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 type ConverterUpdateRequest struct {
@@ -203,11 +204,7 @@ func (a App) applyConverterUpdate(ctx context.Context, update *converterUpdate) 
 	case blocked:
 		progress.phase, progress.refusal = ConverterBlocked, err
 		progress.blockerReadError = readErr
-		for _, task := range tasks {
-			if !slices.Contains(progress.blockers, task.ID) {
-				progress.blockers = append(progress.blockers, task.ID)
-			}
-		}
+		progress.blockers = lo.Union(progress.blockers, lo.Map(tasks, func(task TaskRetention, _ int) string { return task.ID }))
 	default:
 		progress.phase, progress.failure = ConverterFailed, err
 	}

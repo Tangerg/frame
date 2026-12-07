@@ -15,6 +15,7 @@ import (
 	"github.com/Tangerg/frame/internal/tsliteral"
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 type featureMethod struct {
@@ -173,10 +174,9 @@ func (f *featureArtifacts) renderTypeScript() string {
 		line("  %s: { kind: %s, target: %s%s },", tsliteral.ComputedKey(method.Name), tsliteral.String(string(method.Kind)), tsliteral.String(method.Target), stream)
 	}
 	line("} as const;")
-	metadata := make([]string, 0, len(f.publication.Metadata)+1)
-	for _, key := range slices.Sorted(maps.Keys(f.publication.Metadata)) {
-		metadata = append(metadata, tsliteral.ComputedKey(key)+": "+tsliteral.String(f.publication.Metadata[key]))
-	}
+	metadata := lo.Map(slices.Sorted(maps.Keys(f.publication.Metadata)), func(key string, _ int) string {
+		return tsliteral.ComputedKey(key) + ": " + tsliteral.String(f.publication.Metadata[key])
+	})
 	identity := f.publication.Identity
 	metadata = append(metadata, "contract: "+tsliteral.String(identity.Digest().String()))
 	line("export const %s = { %s } as const;", capabilityConstant, strings.Join(metadata, ", "))
@@ -210,10 +210,7 @@ func scopedDefinitions(descriptors []frame.MethodDescriptor, roots map[string]st
 // The admitted capability supplies its methods in canonical name order.
 func featureNames(descriptors []frame.MethodDescriptor) (map[string]string, map[schemaDefinition]string, error) {
 	roots := make(map[string]string, len(descriptors))
-	suffixes := make([]string, len(schemaRoles))
-	for i, role := range schemaRoles {
-		suffixes[i] = string(role)
-	}
+	suffixes := lo.Map(schemaRoles, func(role schemaRole, _ int) string { return string(role) })
 	symbols := newSymbolTable()
 	for _, descriptor := range descriptors {
 		root := goFeatureIdentifier(descriptor.Name[strings.LastIndex(descriptor.Name, "/")+1:])
@@ -359,10 +356,7 @@ func (f *featureArtifacts) addSchema(root string, raw jsontext.Value, names map[
 	if err != nil {
 		return err
 	}
-	renamed := make(map[string]string, len(definitions))
-	for name := range definitions {
-		renamed[name] = names[schemaDefinition{root: root, name: name}]
-	}
+	renamed := lo.MapValues(definitions, func(_ jsontext.Value, name string) string { return names[schemaDefinition{root: root, name: name}] })
 	scope := definitionScope{renamed: renamed, root: root}
 	projected, err := scope.definitions(definitions)
 	if err != nil {

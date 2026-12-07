@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/Tangerg/frame/sdk/go"
+	"github.com/samber/lo"
 )
 
 // UseConfig names the owner and scope of a root Use. Set ExecutionID when the
@@ -381,10 +382,7 @@ func (h *hostState) attachPlanMembers(use *useBorrow, plan *capturedPlan) error 
 	for _, member := range plan.members {
 		use.members[member.id] = h.catalog.member(publicationKey{member.source.Contract, member.id})
 	}
-	instances := make([]*unitInstance, 0, len(plan.roots))
-	for id := range plan.roots {
-		instances = append(instances, h.allInstances[id])
-	}
+	instances := lo.MapToSlice(plan.roots, func(id string, _ UnitRef) *unitInstance { return h.allInstances[id] })
 	if err := h.validateUseOwnerLocked(use.owner, slices.Values(instances)); err != nil {
 		return err
 	}
@@ -485,10 +483,7 @@ func (h *hostState) protectUse(admitted context.Context, use *useBorrow) error {
 	if use.executionID == "" {
 		return nil
 	}
-	instanceIDs := make([]string, 0, len(use.instanceHolds))
-	for _, hold := range use.instanceHolds {
-		instanceIDs = append(instanceIDs, hold.instance.id)
-	}
+	instanceIDs := lo.Map(use.instanceHolds, func(hold instanceHold, _ int) string { return hold.instance.id })
 	slices.Sort(instanceIDs)
 	approval := UseApproval{
 		ID:              use.id,
@@ -532,10 +527,7 @@ func (h *hostState) protectUse(admitted context.Context, use *useBorrow) error {
 // The original Use must remain reachable if approval succeeds but publication
 // fails. Both lifetimes reserve its cleanup before durable protection begins.
 func (h *hostState) reserveUse(use *useBorrow) error {
-	instances := make([]frame.ResourceHandle, 0, len(use.instanceHolds))
-	for _, hold := range use.instanceHolds {
-		instances = append(instances, hold.instance.resource)
-	}
+	instances := lo.Map(use.instanceHolds, func(hold instanceHold, _ int) frame.ResourceHandle { return hold.instance.resource })
 	var ownerDependencies []frame.ResourceHandle
 	if use.owner == h.lifetime {
 		ownerDependencies = instances

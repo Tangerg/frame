@@ -57,10 +57,8 @@ func (p statementPolicy) authorize(action modernc.AuthorizerActionCode, first, _
 func (name pragmaName) inspectionOnly() bool {
 	// SQLite reports caller spelling but folds only ASCII command names.
 	// Unicode case aliases must not enter the closed inspection vocabulary.
-	for _, character := range name {
-		if character > unicode.MaxASCII {
-			return false
-		}
+	if strings.ContainsFunc(string(name), func(character rune) bool { return character > unicode.MaxASCII }) {
+		return false
 	}
 	switch pragmaName(strings.ToLower(string(name))) {
 	case pragmaDatabaseList, pragmaTableList, pragmaTableInfo, pragmaTableExtendedInfo,

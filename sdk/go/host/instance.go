@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/Tangerg/frame/sdk/go"
+	"github.com/samber/lo"
 )
 
 type InstanceState string
@@ -424,12 +425,7 @@ func (h *hostState) WaitInstanceRetired(ctx context.Context, id string) error {
 
 func (h *hostState) WaitRetired(ctx context.Context, id InstallationID) error {
 	h.mu.Lock()
-	var instances []*unitInstance
-	for _, instance := range h.allInstances {
-		if instance.binding.Source.InstallationID == id {
-			instances = append(instances, instance)
-		}
-	}
+	instances := lo.FilterValues(h.allInstances, func(_ string, instance *unitInstance) bool { return instance.binding.Source.InstallationID == id })
 	h.mu.Unlock()
 	for _, instance := range instances {
 		if err := awaitRetired(ctx, instance.retired); err != nil {

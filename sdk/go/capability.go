@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 const MaxCapabilityMethods = 256
@@ -87,19 +88,12 @@ func AdmitCapability(descriptor CapabilityDescriptor) (*Capability, error) {
 
 func (c *Capability) IdentityModel() *Capability {
 	model := new(*c)
-	model.methods = make([]*Method, len(c.methods))
-	for i, method := range c.methods {
-		model.methods[i] = method.identityModel()
-	}
+	model.methods = lo.Map(c.methods, func(method *Method, _ int) *Method { return method.identityModel() })
 	return model
 }
 
 func (c *Capability) Descriptor() CapabilityDescriptor {
-	descriptor := CapabilityDescriptor{Protocol: CapabilityProtocol, Reference: c.reference, Methods: make([]MethodDescriptor, len(c.methods))}
-	for i, method := range c.methods {
-		descriptor.Methods[i] = method.Descriptor()
-	}
-	return descriptor
+	return CapabilityDescriptor{Protocol: CapabilityProtocol, Reference: c.reference, Methods: lo.Map(c.methods, func(method *Method, _ int) MethodDescriptor { return method.Descriptor() })}
 }
 
 func (c *Capability) Reference() string    { return c.reference }
@@ -108,11 +102,7 @@ func (c *Capability) Identity() value.JSON { return c.identity }
 // Methods preserves canonical order and lets callers replace their handles
 // without changing the admitted contract.
 func (c *Capability) Methods() []*Method {
-	methods := make([]*Method, len(c.methods))
-	for i, method := range c.methods {
-		methods[i] = new(*method)
-	}
-	return methods
+	return lo.Map(c.methods, func(method *Method, _ int) *Method { return new(*method) })
 }
 
 // Replacing a lookup result cannot change the validation behind the published identity.

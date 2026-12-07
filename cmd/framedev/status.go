@@ -9,6 +9,7 @@ import (
 
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/retirement"
+	"github.com/samber/lo"
 )
 
 type statusView struct {
@@ -61,9 +62,9 @@ func (d *development) status(ctx context.Context) event {
 func (p *realmProcess) observation() realmView {
 	observed := realmView{ID: p.credentials.Realm.HostRealm(), PID: p.pid}
 	p.mu.Lock()
-	for id, request := range p.pending {
-		observed.Requests = append(observed.Requests, realmRequest{ID: id, Method: request.method})
-	}
+	observed.Requests = lo.MapToSlice(p.pending, func(id uint32, request pendingRequest) realmRequest {
+		return realmRequest{ID: id, Method: request.method}
+	})
 	p.mu.Unlock()
 	slices.SortFunc(observed.Requests, func(a, b realmRequest) int { return cmp.Compare(a.ID, b.ID) })
 	select {

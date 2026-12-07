@@ -11,6 +11,7 @@ import (
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 // View is one installation's retirement diagnostics.
@@ -121,10 +122,7 @@ type Subject struct {
 func Observe(ctx context.Context, h framehost.Host, subject Subject) View {
 	view := View{Installation: subject.Expected.InstallationID, ExpectedRelease: subject.Expected.Release}
 	view.observeRefusal(subject.Refusal)
-	realms := make(map[framehost.RealmID]bool, len(subject.Realms))
-	for _, realm := range subject.Realms {
-		realms[realm] = true
-	}
+	realms := lo.SliceToMap(subject.Realms, func(realm framehost.RealmID) (framehost.RealmID, bool) { return realm, true })
 	instances := view.observeInstances(h.Observations(), subject.OriginalInstances, realms)
 	held, err := h.Admission().Retained(ctx, subject.Expected.InstallationID)
 	view.Retained = held
@@ -201,10 +199,9 @@ func (s *View) observeInstances(observations []framehost.InstanceObservation, or
 
 func (s *View) observeExecutions(observation sqlite.ProtectionObservation, instances map[string]bool, realms map[framehost.RealmID]bool) map[string]bool {
 	executions := make(map[string]bool)
-	proofs := make(map[string][]RecordedProof)
-	for _, proof := range observation.Proofs {
-		proofs[proof.AttemptID] = append(proofs[proof.AttemptID], RecordedProof{Scope: proof.Scope, ID: proof.ProofID})
-	}
+	proofs := lo.GroupByMap(observation.Proofs, func(proof sqlite.RecordedExitProof) (string, RecordedProof) {
+		return proof.AttemptID, RecordedProof{Scope: proof.Scope, ID: proof.ProofID}
+	})
 	for _, record := range observation.Attempts {
 		attempt := record.Attempt
 		original := instances[attempt.ID] || realms[framehost.RealmID(attempt.Realm)]

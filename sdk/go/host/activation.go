@@ -9,6 +9,7 @@ import (
 
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 // activationBinding yields the exact graph an activation realizes, in provider
@@ -332,11 +333,7 @@ func (h *hostState) overlappingInstanceLocked(key instanceKey) bool {
 
 // exportsOf names every declared export of this exact unit release.
 func (d UnitDeclaration) exportsOf(source UnitRef) []ExportRef {
-	exports := make([]ExportRef, 0, len(d.Exports))
-	for _, export := range d.Exports {
-		exports = append(exports, source.Export(export.Name, export.Contract))
-	}
-	return exports
+	return lo.Map(d.Exports, func(export ExportDeclaration, _ int) ExportRef { return source.Export(export.Name, export.Contract) })
 }
 
 // setupOf projects the exact graph one unit's setup depends on. The

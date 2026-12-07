@@ -5,6 +5,8 @@ import (
 	"context"
 	json "encoding/json/v2"
 	"errors"
+	"maps"
+	"slices"
 	"sync"
 
 	"github.com/Tangerg/frame/sdk/go"
@@ -242,10 +244,7 @@ func (r *taskRun) cancel(ctx context.Context) error {
 
 func (a App) settleTaskRuns(ctx context.Context) error {
 	a.mu.Lock()
-	runs := make([]*taskRun, 0, len(a.runs))
-	for _, run := range a.runs {
-		runs = append(runs, run)
-	}
+	runs := slices.Collect(maps.Values(a.runs))
 	a.mu.Unlock()
 	var joining sync.WaitGroup
 	failures := make([]error, len(runs))

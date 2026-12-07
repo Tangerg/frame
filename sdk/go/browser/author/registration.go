@@ -6,6 +6,7 @@ import (
 	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 const RegistrationsFile = "development-contracts.json"
@@ -16,12 +17,9 @@ type contractRegistration struct {
 }
 
 func WriteRegistrations(path string, declarations ...host.Declaration) error {
-	registrations := make([]contractRegistration, 0, len(declarations))
-	for _, declaration := range declarations {
-		registrations = append(registrations, contractRegistration{
-			Ref: declaration.Ref(), Descriptor: string(declaration.Descriptor()),
-		})
-	}
+	registrations := lo.Map(declarations, func(declaration host.Declaration, _ int) contractRegistration {
+		return contractRegistration{Ref: declaration.Ref(), Descriptor: string(declaration.Descriptor())}
+	})
 	data, err := json.MarshalIndent(registrations, "", "  ")
 	if err != nil {
 		return err

@@ -10,6 +10,7 @@ import (
 
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 type VerifiedArchive struct {
@@ -180,11 +181,7 @@ func (v *treeVerifier) account(info fs.FileInfo) error {
 type artifactInventory map[string]Artifact
 
 func expectArtifacts(manifest Manifest) artifactInventory {
-	expected := make(artifactInventory, len(manifest.Artifacts))
-	for _, artifact := range manifest.Artifacts {
-		expected[artifact.Path] = artifact
-	}
-	return expected
+	return lo.KeyBy(manifest.Artifacts, func(artifact Artifact) string { return artifact.Path })
 }
 
 func (expected artifactInventory) check(name string, admission treeAdmission, capture func(limit int64) (artifactCapture, error)) error {

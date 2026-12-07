@@ -10,6 +10,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go/distribution"
 	"github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 const (
@@ -51,10 +52,7 @@ func ReadArtifact(ctx context.Context, directory string) (Artifact, error) {
 	if artifact.Size > MaxModuleBytes {
 		return Artifact{}, frame.ErrCapacity
 	}
-	units := make([]host.Unit, len(release.Manifest.Units))
-	for i, unit := range release.Manifest.Units {
-		units[i] = host.Unit{Declaration: unit.Declaration()}
-	}
+	units := lo.Map(release.Manifest.Units, func(unit distribution.Unit, _ int) host.Unit { return host.Unit{Declaration: unit.Declaration()} })
 	plugin, err := host.Define(host.Definition{Revision: release.Digest, Units: units})
 	if err != nil {
 		return Artifact{}, err

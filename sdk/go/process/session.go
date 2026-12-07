@@ -12,6 +12,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 type hello struct {
@@ -33,11 +34,7 @@ func describe(terms hello, unit string, exports, imports map[string]*frame.Capab
 }
 
 func identities(contracts map[string]*frame.Capability) map[string]string {
-	result := make(map[string]string, len(contracts))
-	for name, contract := range contracts {
-		result[name] = contract.Identity().Digest().String()
-	}
-	return result
+	return lo.MapValues(contracts, func(contract *frame.Capability, _ string) string { return contract.Identity().Digest().String() })
 }
 
 type offered struct {

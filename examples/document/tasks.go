@@ -15,6 +15,7 @@ import (
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 const maximumTaskBytes = 32 << 20
@@ -46,11 +47,7 @@ func (TaskState) JSONSchemaEnum() []string {
 }
 
 func taskStateSQL(states []string) string {
-	literals := make([]string, 0, len(states))
-	for _, state := range states {
-		literals = append(literals, "'"+strings.ReplaceAll(state, "'", "''")+"'")
-	}
-	return strings.Join(literals, ",")
+	return strings.Join(lo.Map(states, func(state string, _ int) string { return "'" + strings.ReplaceAll(state, "'", "''") + "'" }), ",")
 }
 
 type TaskDefinition struct {
@@ -117,11 +114,7 @@ func taskSchema() sqlite.OwnerSchema {
 		if err != nil {
 			return nil, err
 		}
-		releases := make([]value.Digest, 0, len(tasks))
-		for _, task := range tasks {
-			releases = append(releases, task.Dependency.Release)
-		}
-		return releases, nil
+		return lo.Map(tasks, func(task TaskRetention, _ int) value.Digest { return task.Dependency.Release }), nil
 	}}
 }
 

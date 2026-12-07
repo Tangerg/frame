@@ -12,6 +12,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 const ManifestName = "manifest.json"
@@ -213,10 +214,7 @@ func (c releaseContracts) reference(ref framehost.ContractRef) error {
 func (u Unit) Declaration() framehost.UnitDeclaration {
 	d := framehost.UnitDeclaration{ID: u.ID, Profile: u.Profile, Imports: framehost.DeclareImports(u.Imports)}
 	if u.Exports != nil {
-		d.Exports = make([]framehost.ExportDeclaration, len(u.Exports))
-		for i, export := range u.Exports {
-			d.Exports[i] = export.ExportDeclaration
-		}
+		d.Exports = lo.Map(u.Exports, func(export Export, _ int) framehost.ExportDeclaration { return export.ExportDeclaration })
 	}
 	return d
 }

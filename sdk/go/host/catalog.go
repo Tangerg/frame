@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 
@@ -85,14 +86,9 @@ func (c *catalog) members(contract ContractRef) []*publication {
 	if members == nil {
 		return nil
 	}
-	result := make([]*publication, 0, len(members.members))
-	for _, value := range members.members {
-		result = append(result, value)
-	}
-	slices.SortFunc(result, func(a, b *publication) int {
+	return slices.SortedFunc(maps.Values(members.members), func(a, b *publication) int {
 		return cmp.Or(a.source.compare(b.source), cmp.Compare(a.id, b.id))
 	})
-	return result
 }
 
 func (c *catalog) publish(value *publication) {

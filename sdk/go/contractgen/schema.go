@@ -278,12 +278,7 @@ func (o objectProjection) impossible() bool {
 	if o.patterns || o.openness != objectClosed {
 		return false
 	}
-	for _, name := range o.required {
-		if o.properties[name] == nil || o.properties[name].forbidden {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(o.required, func(name string) bool { return o.properties[name] == nil || o.properties[name].forbidden })
 }
 
 func (o objectProjection) constrained() bool {

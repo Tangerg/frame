@@ -10,6 +10,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
+	"github.com/samber/lo"
 )
 
 const (
@@ -74,15 +75,10 @@ var receiptFailures = []failureCategory{
 	{deadlineFailure, context.DeadlineExceeded, unavailableProblem},
 }
 
-var controlProblems = func() []httpProblemKind {
-	var problems []httpProblemKind
-	for _, category := range receiptFailures {
-		if !slices.ContainsFunc(problems, func(p httpProblemKind) bool { return p.code == category.problem.code }) {
-			problems = append(problems, category.problem)
-		}
-	}
-	return problems
-}()
+var controlProblems = lo.UniqBy(
+	lo.Map(receiptFailures, func(category failureCategory, _ int) httpProblemKind { return category.problem }),
+	func(problem httpProblemKind) string { return problem.code },
+)
 
 // Only admission writes these categories. The original cause remains available
 // for explicit inspection but cannot change receipt or HTTP classification.
@@ -115,12 +111,9 @@ func captureControlFailure(err error) error {
 	if captured, ok := err.(*controlFailure); ok {
 		return captured
 	}
-	var codes []string
-	for _, category := range receiptFailures {
-		if errors.Is(err, category.err) {
-			codes = append(codes, category.code)
-		}
-	}
+	codes := lo.FilterMap(receiptFailures, func(category failureCategory, _ int) (string, bool) {
+		return category.code, errors.Is(err, category.err)
+	})
 	if len(codes) == 0 {
 		codes = []string{unknownReceiptFailure}
 	}
@@ -148,17 +141,9 @@ func restoreControlFailure(codes []string) (*controlFailure, error) {
 		matched[index] = true
 		causes = append(causes, receiptFailures[index].err)
 	}
-	return &controlFailure{codes: selectedFailureCodes(matched), cause: errors.Join(causes...)}, nil
-}
-
-func selectedFailureCodes(matched []bool) []string {
-	var codes []string
-	for index, category := range receiptFailures {
-		if matched[index] {
-			codes = append(codes, category.code)
-		}
-	}
-	return codes
+	// Restored codes take the canonical category order, whatever order was stored.
+	ordered := lo.FilterMap(receiptFailures, func(category failureCategory, index int) (string, bool) { return category.code, matched[index] })
+	return &controlFailure{codes: ordered, cause: errors.Join(causes...)}, nil
 }
 
 func classifyProblem(err error) httpProblemKind {

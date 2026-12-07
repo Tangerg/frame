@@ -7,6 +7,7 @@ import (
 
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 // The stdio message variants. Each is identified by exactly the members it
@@ -86,10 +87,7 @@ func CurrentWireProfile() WireProfile {
 }
 
 func wireShapes[Messages any]() map[string]framevalue.Shape {
-	fields := framevalue.Fields(reflect.TypeFor[Messages]())
-	shapes := make(map[string]framevalue.Shape, len(fields))
-	for _, field := range fields {
-		shapes[field.Name] = framevalue.ShapeOf(field.Type)
-	}
-	return shapes
+	return lo.SliceToMap(framevalue.Fields(reflect.TypeFor[Messages]()), func(field framevalue.Field) (string, framevalue.Shape) {
+		return field.Name, framevalue.ShapeOf(field.Type)
+	})
 }

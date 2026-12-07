@@ -7,6 +7,7 @@ import (
 
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 // Snapshot is a consistent read of the catalog for selected contracts. Its
@@ -130,11 +131,7 @@ func (s *catalogSnapshot) Candidates(contract ContractRef) ([]CandidateRef, erro
 	if err != nil {
 		return nil, err
 	}
-	result := make([]CandidateRef, len(point.members))
-	for i, member := range point.members {
-		result[i] = CandidateRef{snapshot: s, member: member}
-	}
-	return result, nil
+	return lo.Map(point.members, func(member snapshotMember, _ int) CandidateRef { return CandidateRef{snapshot: s, member: member} }), nil
 }
 
 func (s *catalogSnapshot) Revision(contract ContractRef) (uint64, error) {
@@ -190,10 +187,7 @@ func Select[M, V any](snapshot Snapshot, point Point[M, V], rule string, candida
 	if point.declaration == nil {
 		return Selection[M, V]{}, frame.ErrInvalid
 	}
-	refs := make([]CandidateRef, len(candidates))
-	for i, candidate := range candidates {
-		refs[i] = candidate.CandidateRef
-	}
+	refs := lo.Map(candidates, func(candidate Candidate[M, V], _ int) CandidateRef { return candidate.CandidateRef })
 	ref, err := SelectRefs(snapshot, point.Ref(), rule, refs...)
 	return Selection[M, V]{value: ref}, err
 }

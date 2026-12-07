@@ -5,12 +5,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"slices"
 
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 // Prove acknowledges an actual original exit only after its evidence and every
@@ -139,7 +139,7 @@ func (b *Bridge) bindProofUse(ctx context.Context, session *realmSession, attemp
 		return err
 	}
 	approval := record.Approval
-	if approval.ExecutionID != attempt.ID || approval.Realm != session.realm.HostRealm() || approval.Epoch != attempt.Epoch || approval.Scope != attempt.Scope || approval.ScopeGeneration != attempt.ScopeGeneration || !sameSet(approval.Instances, proof.Instances) {
+	if approval.ExecutionID != attempt.ID || approval.Realm != session.realm.HostRealm() || approval.Epoch != attempt.Epoch || approval.Scope != attempt.Scope || approval.ScopeGeneration != attempt.ScopeGeneration || !lo.ElementsMatch(approval.Instances, proof.Instances) {
 		return framehost.ErrStaleBinding
 	}
 	return nil
@@ -441,9 +441,9 @@ func (b *Bridge) Reconnect(ctx context.Context, token string, request ReconnectR
 		result.Mode = CleanupOnly
 		return result, nil
 	}
-	for _, entry := range entries {
-		result.Executions = append(result.Executions, RevalidatedExecution{Execution: entry.plan.Execution, ScopeRef: entry.plan.ScopeRef})
-	}
+	result.Executions = lo.Map(entries, func(entry *browserExecution, _ int) RevalidatedExecution {
+		return RevalidatedExecution{Execution: entry.plan.Execution, ScopeRef: entry.plan.ScopeRef}
+	})
 	if err := b.checkResponse(result); err != nil {
 		return ReconnectResult{}, err
 	}
@@ -459,10 +459,4 @@ func hasDuplicate(values []string) bool {
 		seen[value] = true
 	}
 	return false
-}
-func sameSet(left, right []string) bool {
-	a, b := slices.Clone(left), slices.Clone(right)
-	slices.Sort(a)
-	slices.Sort(b)
-	return slices.Equal(a, b)
 }

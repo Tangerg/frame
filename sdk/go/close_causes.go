@@ -6,6 +6,8 @@ import (
 	"slices"
 	"sync"
 	"weak"
+
+	"github.com/samber/lo"
 )
 
 // CloseCauses is a local, caller-owned observation of original resource errors.
@@ -36,12 +38,7 @@ func (e *closeCauseReport) merge(other *closeCauseReport) *closeCauseReport {
 	if other == nil || other == e {
 		return e
 	}
-	causes := slices.Clone(e.causes)
-	for _, original := range other.causes {
-		if !slices.Contains(causes, original) {
-			causes = append(causes, original)
-		}
-	}
+	causes := lo.Union(e.causes, other.causes)
 	if len(causes) == len(e.causes) {
 		return e
 	}
@@ -50,11 +47,7 @@ func (e *closeCauseReport) merge(other *closeCauseReport) *closeCauseReport {
 
 func (e *closeCauseReport) Error() string { return errors.Join(e.Unwrap()...).Error() }
 func (e *closeCauseReport) Unwrap() []error {
-	causes := make([]error, len(e.causes))
-	for i, cause := range e.causes {
-		causes[i] = cause
-	}
-	return causes
+	return lo.Map(e.causes, func(cause *closeCause, _ int) error { return cause })
 }
 
 type localCloseError struct {

@@ -8,16 +8,13 @@ import (
 	"strings"
 
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/samber/lo"
 )
 
 type symbolTable struct{ claimed map[string]struct{} }
 
 func newSymbolTable(reserved ...string) *symbolTable {
-	symbols := &symbolTable{claimed: make(map[string]struct{}, len(reserved))}
-	for _, name := range reserved {
-		symbols.claimed[name] = struct{}{}
-	}
-	return symbols
+	return &symbolTable{claimed: lo.Keyify(reserved)}
 }
 
 func (s *symbolTable) claim(preferred string) string {

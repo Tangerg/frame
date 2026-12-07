@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"time"
@@ -366,9 +367,7 @@ func (b *Bridge) pendingLocked(session *realmSession) Poll {
 			result.Plans = append(result.Plans, copyWire(entry.plan))
 		}
 	}
-	for fence := range fences {
-		result.Fences = append(result.Fences, fence)
-	}
+	result.Fences = slices.AppendSeq(result.Fences, maps.Keys(fences))
 	slices.SortFunc(result.Plans, func(a, b LocalPlan) int { return cmp.Compare(a.Execution.ID, b.Execution.ID) })
 	slices.SortFunc(result.Fences, func(a, b ScopeRef) int {
 		return cmp.Or(cmp.Compare(a.ScopeID, b.ScopeID), cmp.Compare(a.ScopeGeneration, b.ScopeGeneration))

@@ -14,6 +14,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 var (
@@ -189,11 +190,7 @@ CREATE TABLE frame_exit_proofs (
 // sqlStrings renders closed state values as an SQL list; the values are
 // package constants, never caller input.
 func sqlStrings[T ~string](values ...T) string {
-	quoted := make([]string, len(values))
-	for i, value := range values {
-		quoted[i] = "'" + string(value) + "'"
-	}
-	return strings.Join(quoted, ",")
+	return strings.Join(lo.Map(values, func(value T, _ int) string { return "'" + string(value) + "'" }), ",")
 }
 
 func schemaShape(ctx context.Context, statements []string) (framevalue.Digest, error) {

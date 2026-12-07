@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
@@ -81,13 +82,10 @@ func finiteStringCandidates(schema *jsonschema.Schema, visiting map[*jsonschema.
 		return []string{}
 	}
 	if schema.Enum != nil {
-		members := []string{}
-		for _, value := range schema.Enum.Values {
-			if member, ok := value.(string); ok && !slices.Contains(members, member) {
-				members = append(members, member)
-			}
-		}
-		return members
+		return lo.Uniq(lo.FilterMap(schema.Enum.Values, func(value any, _ int) (string, bool) {
+			member, ok := value.(string)
+			return member, ok
+		}))
 	}
 	if schema.Const != nil {
 		if member, ok := (*schema.Const).(string); ok {
@@ -115,17 +113,13 @@ func finiteBranchCandidates(branches []*jsonschema.Schema, visiting map[*jsonsch
 	if len(branches) == 0 {
 		return nil
 	}
-	members := []string{}
+	var members []string
 	for _, branch := range branches {
 		candidates := finiteStringCandidates(branch, visiting)
 		if candidates == nil {
 			return nil
 		}
-		for _, member := range candidates {
-			if !slices.Contains(members, member) {
-				members = append(members, member)
-			}
-		}
+		members = append(members, candidates...)
 	}
-	return members
+	return lo.Uniq(members)
 }

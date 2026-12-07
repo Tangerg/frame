@@ -639,6 +639,30 @@ func TestDocumentDestructionReleasesOnlyItsOriginalRealm(t *testing.T) {
 	}
 }
 
+func TestDocumentDestructionLeavesRecoveryForOtherRealms(t *testing.T) {
+	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
+	credentials, earlier, err := e.bridge.OpenDocument(e.ctx)
+	testcheck.NoError(t, err)
+	previous := *e
+	previous.credentials = credentials
+	plan := previous.start("previous-document")
+	_, use := previous.acquire(plan, "previous-use")
+	defer func() { testcheck.Check(t, earlier.Destroyed(e.ctx)) }()
+	// The original caller recorded its witness and lost the rest of its work.
+	testcheck.NoError(t, e.store.MarkRealmDestroyed(e.ctx, plan.Realm.ID, plan.Realm.Epoch))
+
+	_, current, err := e.bridge.OpenDocument(e.ctx)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, current.Destroyed(e.ctx))
+	attempt, err := e.store.Attempt(e.ctx, plan.Execution.ID)
+	testcheck.NoError(t, err)
+	approval, err := e.store.Use(e.ctx, use.ID)
+	testcheck.NoError(t, err)
+	if attempt.ExitProven() || approval.Released() {
+		t.Error("the unrelated document acknowledged an execution or Use belonging to an earlier witness")
+	}
+}
+
 func TestReconstructionSettlesWitnessedDestruction(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "store.db")
 	command := exec.Command(os.Args[0], "-test.run=^TestBridgeRecoveryHelper$")

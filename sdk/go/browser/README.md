@@ -98,9 +98,10 @@ proof names its operation and membership. Reusing a close identity for another
 scope conflicts.
 
 A host owning the environment can use `OpenDocument` and call
-`Document.Destroyed` after witnessing its destruction. Navigation, socket loss and
-missed heartbeats leave the execution outstanding. `Bridge.Retained` lists held
-Realm, execution, Use and release identities.
+`Document.Destroyed` after witnessing its destruction. The handle settles its
+own Realm, and Bridge startup finishes witnessed exits left by an earlier Host.
+Navigation, socket loss and missed heartbeats leave the execution outstanding.
+`Bridge.Retained` lists held Realm, execution, Use and release identities.
 
 | Limit | Bounds |
 | --- | --- |

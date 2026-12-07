@@ -14,8 +14,8 @@ import (
 // it created. Only Credentials cross into the document. A resume credential,
 // a clean network disconnect, and a missing heartbeat cannot mint this handle.
 type Document struct {
-	bridge      *Bridge
-	credentials Credentials
+	bridge *Bridge
+	realm  Realm
 }
 
 // OpenDocument allocates a fresh Realm for one execution environment whose
@@ -25,7 +25,7 @@ func (b *Bridge) OpenDocument(ctx context.Context) (Credentials, *Document, erro
 	if err != nil {
 		return Credentials{}, nil, err
 	}
-	return credentials, &Document{bridge: b, credentials: credentials}, nil
+	return credentials, &Document{bridge: b, realm: credentials.Realm}, nil
 }
 
 // Destroyed is called after the host has witnessed destruction of the original
@@ -36,19 +36,22 @@ func (d *Document) Destroyed(ctx context.Context) error {
 		return err
 	}
 	b := d.bridge
-	session, err := b.anySession(d.credentials.Token)
-	if err != nil {
+	entries := b.fenceSession(b.sessionForRealm(d.realm))
+	if err := b.store.MarkRealmDestroyed(ctx, d.realm.ID, d.realm.Epoch); err != nil {
 		return err
 	}
-	entries := b.fenceSession(session)
-	realm := d.credentials.Realm
-	if err := b.store.MarkRealmDestroyed(ctx, realm.ID, realm.Epoch); err != nil {
-		return err
+	var failures []error
+	for _, entry := range entries {
+		b.mu.Lock()
+		admitted := entry.runtimeOwnsExit()
+		b.mu.Unlock()
+		if admitted {
+			failures = append(failures, b.releaseDestroyedAttempt(ctx, d.realm, entry.attempt))
+		} else {
+			failures = append(failures, b.retireExecution(ctx, entry))
+		}
 	}
-	if err := b.retireSealed(ctx, entries); err != nil {
-		return err
-	}
-	return b.recoverDocuments(ctx)
+	return errors.Join(failures...)
 }
 
 const documentDestroyed = "browser-document-destroyed"
@@ -68,39 +71,31 @@ func (b *Bridge) recoverDocuments(ctx context.Context) error {
 	var failures []error
 	for _, record := range observed.Attempts {
 		realm, ok := destroyed[record.Attempt.Realm]
-		if !ok || record.Attempt.Profile != b.Profile() {
-			continue
+		if ok && record.Attempt.Profile == b.Profile() && !record.ExitProven() {
+			failures = append(failures, b.releaseDestroyedAttempt(ctx, realm, record.Attempt))
 		}
-		b.mu.Lock()
-		live := b.executionForAttemptLocked(record.Attempt) != nil
-		b.mu.Unlock()
-		if record.ExitProven() && !live {
-			continue
-		}
-		var proof framehost.ExitProof
-		if record.ExitProven() {
-			proof = *record.Proof
-		} else {
-			evidence, err := marshalControl(realm)
-			if err != nil {
-				return err
-			}
-			proof = framehost.ExitProof{AttemptID: record.Attempt.ID, Realm: record.Attempt.Realm, ExitID: record.Attempt.Realm, Kind: documentDestroyed, Evidence: evidence}
-		}
-		err := b.releaseExecution(ctx, record.Attempt, proof)
-		if errors.Is(err, sqlite.ErrConflict) {
-			// The document can die while its last control request is committing
-			// the execution's own proof. Finish that exact committed exit.
-			settled, lookupErr := b.store.Attempt(ctx, record.Attempt.ID)
-			if lookupErr != nil {
-				err = errors.Join(err, lookupErr)
-			} else if settled.ExitProven() && settled.Attempt.Realm == record.Attempt.Realm {
-				err = b.releaseExecution(ctx, settled.Attempt, *settled.Proof)
-			}
-		}
-		failures = append(failures, err)
 	}
 	return errors.Join(failures...)
+}
+
+func (b *Bridge) releaseDestroyedAttempt(ctx context.Context, realm Realm, attempt framehost.Attempt) error {
+	evidence, err := marshalControl(realm)
+	if err != nil {
+		return err
+	}
+	proof := framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: attempt.Realm, Kind: documentDestroyed, Evidence: evidence}
+	if err = b.releaseExecution(ctx, attempt, proof); !errors.Is(err, sqlite.ErrConflict) {
+		return err
+	}
+	// The original Runtime can commit its exit as the document dies.
+	settled, lookupErr := b.store.Attempt(ctx, attempt.ID)
+	if lookupErr != nil {
+		return errors.Join(err, lookupErr)
+	}
+	if settled.ExitProven() && settled.Attempt.Realm == attempt.Realm {
+		return b.releaseExecution(ctx, settled.Attempt, *settled.Proof)
+	}
+	return err
 }
 
 // Retention identifies an independent execution or Use still protecting

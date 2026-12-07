@@ -210,12 +210,16 @@ func (b *Bridge) anySession(token string) (*realmSession, error) {
 	if !ok {
 		return nil, framehost.ErrFenced
 	}
+	return b.sessionForRealm(realm), nil
+}
+
+func (b *Bridge) sessionForRealm(realm Realm) *realmSession {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if session := b.sessions.get(realm.HostRealm()); session != nil {
-		return session, nil
+		return session
 	}
-	return &realmSession{realm: realm, sealed: true}, nil
+	return &realmSession{realm: realm, sealed: true}
 }
 
 // SealRealm revokes new creation and public admission in this exact Realm.
@@ -226,7 +230,11 @@ func (b *Bridge) SealRealm(ctx context.Context, token string) error {
 	if err != nil {
 		return err
 	}
-	return b.retireSealed(ctx, b.fenceSession(session))
+	var failures []error
+	for _, entry := range b.fenceSession(session) {
+		failures = append(failures, b.retireExecution(ctx, entry))
+	}
+	return errors.Join(failures...)
 }
 
 func (b *Bridge) fenceSession(session *realmSession) []*browserExecution {
@@ -245,17 +253,12 @@ func (b *Bridge) fenceSession(session *realmSession) []*browserExecution {
 	return entries
 }
 
-func (b *Bridge) retireSealed(ctx context.Context, entries []*browserExecution) error {
-	var failures []error
-	for _, entry := range entries {
-		if err := b.config.Host.RetireInstance(ctx, entry.attempt.ID); err != nil && !errors.Is(err, framehost.ErrUnavailable) {
-			failures = append(failures, err)
-			continue
-		}
-		_, err := b.closeExecution(ctx, entry)
-		failures = append(failures, err)
+func (b *Bridge) retireExecution(ctx context.Context, entry *browserExecution) error {
+	if err := b.config.Host.RetireInstance(ctx, entry.attempt.ID); err != nil && !errors.Is(err, framehost.ErrUnavailable) {
+		return err
 	}
-	return errors.Join(failures...)
+	_, err := b.closeExecution(ctx, entry)
+	return err
 }
 
 func (b *Bridge) sealed(session *realmSession) bool {

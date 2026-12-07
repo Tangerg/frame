@@ -61,6 +61,14 @@ describe("feature JSON values", () => {
     const value = parseJSON('{"__proto__":{"n":18446744073709551615}}');
     expect(Object.getPrototypeOf(value)).toBe(Object.prototype);
     expect(stringifyJSON(value)).toBe('{"__proto__":{"n":18446744073709551615}}');
+    const inherited = parseJSON('{"toString":1,"constructor":{"n":2}}') as Record<string, unknown>;
+    expect(Object.hasOwn(inherited, "toString") && Object.hasOwn(inherited, "constructor")).toBe(true);
+    expect(stringifyJSON(inherited)).toBe('{"toString":1,"constructor":{"n":2}}');
+  });
+  it("refuses unpaired surrogates it would otherwise encode", () => {
+    expect(() => stringifyJSON({ value: "\ud800" })).toThrow(SyntaxError);
+    expect(() => stringifyJSON({ ["\udc00"]: 1 })).toThrow(SyntaxError);
+    expect(stringifyJSON({ ["\udc00"]: undefined, pair: "\ud83d\ude00" })).toBe('{"pair":"\ud83d\ude00"}');
   });
   it("encodes array indices independently of an overridden iterator", () => {
     const values = [1, 2];

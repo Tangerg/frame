@@ -1,5 +1,7 @@
-import { applyEdits, format, parseTree, printParseErrorCode, visit, type Node } from "jsonc-parser";
+import { applyEdits, format, parseTree, printParseErrorCode, visit } from "jsonc-parser";
 import { assertJSONUnicode, writeNumber } from "./json-scalar.js";
+
+const parseOptions = { disallowComments: true, allowTrailingComma: false, allowEmptyContent: false };
 
 function validateJSON(text: string): void {
   const objects: Array<Set<string>> = [];
@@ -27,7 +29,7 @@ function validateJSON(text: string): void {
         throw new SyntaxError(printParseErrorCode(code) + " at offset " + offset);
       },
     },
-    { disallowComments: true, allowTrailingComma: false, allowEmptyContent: false },
+    parseOptions,
   );
 }
 
@@ -235,37 +237,71 @@ export function freezeJSON(value: unknown): FrozenJSONValue | undefined {
   freeze(copy);
   return copy;
 }
+
+function readNumber(raw: string, value: number): JSONNumber {
+  if (
+    Number.isFinite(value) &&
+    (!Number.isInteger(value) || Number.isSafeInteger(value)) &&
+    JSON.stringify(value) === raw
+  )
+    return value;
+  if (/^-?\d+$/.test(raw) && raw !== "-0") return BigInt(raw);
+  return new ExactNumber(raw);
+}
+
+// One visit validates the strict grammar, member uniqueness and Unicode while
+// it builds the value, so a document is scanned once. A member named like an
+// Object.prototype property is defined rather than assigned, so "__proto__"
+// and frozen intrinsics cannot intercept it.
 export function parseJSON(text: string): JSONValue {
-  validateJSON(text);
-  function read(node: Node): JSONValue {
-    if (node.type === "number") {
-      const raw = text.slice(node.offset, node.offset + node.length);
-      const value = node.value as number;
-      if (
-        Number.isFinite(value) &&
-        (!Number.isInteger(value) || Number.isSafeInteger(value)) &&
-        JSON.stringify(value) === raw
-      )
-        return value;
-      if (/^-?\d+$/.test(raw) && raw !== "-0") return BigInt(raw);
-      return new ExactNumber(raw);
-    }
-    if (node.type === "array") return (node.children ?? []).map(read);
-    if (node.type === "object") {
-      const value: Record<string, JSONValue> = {};
-      for (const property of node.children ?? []) {
-        Object.defineProperty(value, property.children![0]!.value as string, {
-          value: read(property.children![1]!),
-          enumerable: true,
-          configurable: true,
-          writable: true,
-        });
-      }
-      return value;
-    }
-    return node.value as JSONValue;
-  }
-  return read(parseTree(text)!);
+  const open: Array<JSONValue[] | Record<string, JSONValue>> = [];
+  let member = "";
+  let root: JSONValue = null;
+  const place = (value: JSONValue): void => {
+    const parent = open.at(-1);
+    if (parent === undefined) root = value;
+    else if (Array.isArray(parent)) parent.push(value);
+    else if (member in Object.prototype)
+      Object.defineProperty(parent, member, { value, enumerable: true, configurable: true, writable: true });
+    else parent[member] = value;
+  };
+  visit(
+    text,
+    {
+      onObjectBegin() {
+        const value: Record<string, JSONValue> = {};
+        place(value);
+        open.push(value);
+      },
+      onObjectProperty(name, offset) {
+        assertJSONUnicode(name, "member", offset);
+        if (Object.hasOwn(open.at(-1)!, name)) throw new SyntaxError("duplicate JSON member at offset " + offset);
+        member = name;
+      },
+      onArrayBegin() {
+        const value: JSONValue[] = [];
+        place(value);
+        open.push(value);
+      },
+      onObjectEnd() {
+        open.pop();
+      },
+      onArrayEnd() {
+        open.pop();
+      },
+      onLiteralValue(value: unknown, offset, length) {
+        if (typeof value === "string") assertJSONUnicode(value, "string", offset);
+        place(
+          typeof value === "number" ? readNumber(text.slice(offset, offset + length), value) : (value as JSONValue),
+        );
+      },
+      onError(code, offset) {
+        throw new SyntaxError(printParseErrorCode(code) + " at offset " + offset);
+      },
+    },
+    parseOptions,
+  );
+  return root;
 }
 
 /** Encodes value exactly, keeping each object's own key order. */
@@ -287,64 +323,86 @@ const sortedOrder: EntryOrder = (entries) =>
 class JSONWriter {
   readonly #order: EntryOrder;
   readonly #ancestors = new Set<object>();
+  #text = "";
 
   constructor(order: EntryOrder) {
     this.#order = order;
   }
 
   encode(value: unknown): string {
-    const text = this.#write(value);
-    if (text === undefined) throw new TypeError("value is not JSON serializable");
-    validateJSON(text);
-    return text;
+    if (value === undefined) throw new TypeError("value is not JSON serializable");
+    this.#write(value);
+    return this.#text;
   }
 
-  /** Returns undefined for a value that JSON omits from an object. */
-  #write(value: unknown): string | undefined {
-    if (value === null) return "null";
-    if (value === undefined) return undefined;
+  // An undefined member is omitted and an undefined item is null, so callers
+  // never pass undefined here.
+  #write(value: unknown): void {
+    if (value === null) {
+      this.#text += "null";
+      return;
+    }
     switch (typeof value) {
       case "string":
+        assertJSONUnicode(value, "string");
+        this.#text += JSON.stringify(value);
+        return;
       case "boolean":
-        return JSON.stringify(value);
       case "bigint":
-        return value.toString();
+        this.#text += String(value);
+        return;
       case "number":
-        return writeNumber(value);
+        this.#text += writeNumber(value);
+        return;
       case "object":
-        return this.#writeObject(value);
+        this.#writeObject(value);
+        return;
       default:
         throw new TypeError("unsupported JSON value");
     }
   }
 
-  #writeObject(value: object): string {
-    if (ExactNumber.is(value)) return value.text;
-    if (value instanceof Date) return JSON.stringify(value.toJSON());
-    if (
-      !Array.isArray(value) &&
-      Object.getPrototypeOf(value) !== Object.prototype &&
-      Object.getPrototypeOf(value) !== null
-    )
+  #writeObject(value: object): void {
+    if (ExactNumber.is(value)) {
+      this.#text += value.text;
+      return;
+    }
+    if (value instanceof Date) {
+      this.#text += JSON.stringify(value.toJSON());
+      return;
+    }
+    const array = Array.isArray(value);
+    const prototype: unknown = Object.getPrototypeOf(value);
+    if (!array && prototype !== Object.prototype && prototype !== null)
       throw new TypeError("JSON object must be a plain record");
     if (this.#ancestors.has(value)) throw new TypeError("cyclic JSON value");
     this.#ancestors.add(value);
-    try {
-      return Array.isArray(value)
-        ? `[${Array.from({ length: value.length }, (_, index) => this.#write(value[index]) ?? "null").join(",")}]`
-        : this.#writeRecord(value as Record<string, unknown>);
-    } finally {
-      this.#ancestors.delete(value);
-    }
+    if (array) this.#writeArray(value);
+    else this.#writeRecord(value as Record<string, unknown>);
+    this.#ancestors.delete(value);
   }
 
-  #writeRecord(value: Record<string, unknown>): string {
-    const fields: string[] = [];
-    for (const [key, field] of this.#order(Object.entries(value))) {
-      const encoded = this.#write(field);
-      if (encoded !== undefined) fields.push(`${JSON.stringify(key)}:${encoded}`);
+  #writeArray(value: unknown[]): void {
+    this.#text += "[";
+    for (let index = 0; index < value.length; index++) {
+      if (index > 0) this.#text += ",";
+      const item = value[index];
+      if (item === undefined) this.#text += "null";
+      else this.#write(item);
     }
-    return `{${fields.join(",")}}`;
+    this.#text += "]";
+  }
+
+  #writeRecord(value: Record<string, unknown>): void {
+    let separator = "{";
+    for (const [key, field] of this.#order(Object.entries(value))) {
+      if (field === undefined) continue;
+      assertJSONUnicode(key, "member");
+      this.#text += separator + JSON.stringify(key) + ":";
+      separator = ",";
+      this.#write(field);
+    }
+    this.#text += separator === "{" ? "{}" : "}";
   }
 }
 

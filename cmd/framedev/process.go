@@ -52,8 +52,9 @@ type processTarget struct {
 }
 
 type scriptCandidate struct {
-	plugin *framehost.Plugin
-	entry  string
+	plugin    *framehost.Plugin
+	entry     string
+	directory *localfile.TemporaryDirectory
 }
 
 type scriptInput struct {
@@ -261,16 +262,16 @@ func (p *processTarget) observeReload() (observedReload, error) {
 }
 
 func (p *processTarget) stage(ctx context.Context, input scriptInput) (_ *scriptCandidate, returned error) {
-	directory, err := os.MkdirTemp(p.state, "script-")
+	directory, err := localfile.NewTemporaryDirectory(p.state, "script-")
 	if err != nil {
 		return nil, err
 	}
 	defer func() {
 		if returned != nil {
-			returned = errors.Join(returned, os.RemoveAll(directory))
+			returned = errors.Join(returned, directory.Remove())
 		}
 	}()
-	entry := filepath.Join(directory, filepath.Base(p.entry))
+	entry := filepath.Join(directory.Path(), filepath.Base(p.entry))
 	if err := os.WriteFile(entry, input.data, 0o400); err != nil {
 		return nil, err
 	}
@@ -289,7 +290,7 @@ func (p *processTarget) stage(ctx context.Context, input scriptInput) (_ *script
 	if err != nil {
 		return nil, err
 	}
-	return &scriptCandidate{plugin: plugin, entry: entry}, nil
+	return &scriptCandidate{plugin: plugin, entry: entry, directory: directory}, nil
 }
 
 func (p *processTarget) current() *scriptCandidate {
@@ -345,7 +346,7 @@ func (d *development) reloadProcess(op *reloadOperation, input scriptInput) (rel
 	if err != nil {
 		phase := commitPhase(err)
 		if next != original && phase == commitFailed {
-			err = errors.Join(err, os.RemoveAll(filepath.Dir(next.entry)))
+			err = errors.Join(err, next.directory.Remove())
 		}
 		return phase, err
 	}
@@ -368,7 +369,7 @@ func (d *development) reloadProcess(op *reloadOperation, input scriptInput) (rel
 			p.staged = next
 			p.mu.Unlock()
 			if original != nil {
-				cleanupErr = os.RemoveAll(filepath.Dir(original.entry))
+				cleanupErr = original.directory.Remove()
 			}
 		}
 		op.report(preparing)

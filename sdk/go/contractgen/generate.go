@@ -156,7 +156,7 @@ const (
 type stagedArtifact struct {
 	target   string
 	original os.FileInfo
-	stage    string
+	stage    *localfile.TemporaryDirectory
 }
 
 // Generated files can span filesystems. Stage beside each destination and retain
@@ -168,8 +168,8 @@ func publishArtifacts(source string, input os.FileInfo, outputs []artifact) (err
 	}
 	defer func() {
 		for _, s := range stages {
-			if s.stage != "" {
-				err = errors.Join(err, os.RemoveAll(s.stage))
+			if s.stage != nil {
+				err = errors.Join(err, s.stage.Remove())
 			}
 		}
 	}()
@@ -250,7 +250,7 @@ func (s stagedArtifact) checkDistinct(source string, input os.FileInfo, earlier 
 func commitArtifacts(stages []stagedArtifact) error {
 	for i := range stages {
 		s := &stages[i]
-		if err := os.Rename(filepath.Join(s.stage, nextStageName), s.target); err != nil {
+		if err := os.Rename(filepath.Join(s.stage.Path(), nextStageName), s.target); err != nil {
 			for j := i - 1; j >= 0; j-- {
 				err = errors.Join(err, stages[j].restore())
 			}
@@ -264,10 +264,10 @@ func (s *stagedArtifact) restore() error {
 	if s.original == nil {
 		return os.Remove(s.target)
 	}
-	if err := os.Rename(filepath.Join(s.stage, originalStageName), s.target); err != nil {
+	if err := os.Rename(filepath.Join(s.stage.Path(), originalStageName), s.target); err != nil {
 		// Preserve the backup when the filesystem refuses rollback as well.
-		backup := s.stage
-		s.stage = ""
+		backup := s.stage.Path()
+		s.stage = nil
 		return fmt.Errorf("contractgen: restore %s from %s: %w", s.target, backup, err)
 	}
 	return nil
@@ -297,17 +297,17 @@ func (s *stagedArtifact) prepare(body []byte) error {
 	if err := os.MkdirAll(directory, localfile.PublicDirectoryMode); err != nil {
 		return err
 	}
-	stage, err := os.MkdirTemp(directory, stagePattern)
+	stage, err := localfile.NewTemporaryDirectory(directory, stagePattern)
 	if err != nil {
 		return err
 	}
 	s.stage = stage
 	mode := localfile.PublicFileMode
 	if s.original != nil {
-		if err := os.Link(s.target, filepath.Join(stage, originalStageName)); err != nil {
+		if err := os.Link(s.target, filepath.Join(stage.Path(), originalStageName)); err != nil {
 			return err
 		}
 		mode = s.original.Mode().Perm()
 	}
-	return os.WriteFile(filepath.Join(stage, nextStageName), body, mode)
+	return os.WriteFile(filepath.Join(stage.Path(), nextStageName), body, mode)
 }

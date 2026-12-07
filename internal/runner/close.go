@@ -102,7 +102,7 @@ func (s *Server) advanceClose() (error, bool) {
 		}
 		s.temporary.releaseErr = err
 	}
-	if err := s.temporary.remove(s.config.Directory); err != nil {
+	if err := s.temporary.owner.Remove(); err != nil {
 		return errors.Join(s.temporary.releaseErr, err), false
 	}
 	err := s.temporary.releaseErr

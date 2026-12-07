@@ -88,29 +88,29 @@ func (b authorBuild) build(ctx context.Context) (_ candidate, returned error) {
 	if err := ctx.Err(); err != nil {
 		return candidate{}, err
 	}
-	output, err := os.MkdirTemp(b.state, "build-")
+	output, err := localfile.NewTemporaryDirectory(b.state, "build-")
 	if err != nil {
 		return candidate{}, err
 	}
 	defer func() {
-		returned = errors.Join(returned, os.RemoveAll(output))
+		returned = errors.Join(returned, output.Remove())
 	}()
 	// npm owns its compiler children. Cancelling an observer must not kill only
 	// their parent and leave unjoined writers behind; shutdown joins this build.
-	command := exec.Command(b.npm, "run", "build", "--prefix", b.directory, "--", output)
+	command := exec.Command(b.npm, "run", "build", "--prefix", b.directory, "--", output.Path())
 	command.Dir = b.directory
 	command.Stdout, command.Stderr = b.diagnostics, b.diagnostics
 	if err := command.Run(); err != nil {
 		return candidate{}, fmt.Errorf("author build: %w", err)
 	}
-	return captureCandidate(ctx, output)
+	return captureCandidate(ctx, output.Path())
 }
 
 // developmentState is the private directory a run owns. A temporary directory
 // is removed once shutdown confirms release; a requested one is kept.
 type developmentState struct {
-	path      string
-	temporary bool
+	path    string
+	cleanup func() error
 }
 
 // The successful creation is the only claim to a development state directory.
@@ -133,8 +133,11 @@ func claimState(requested, project, pattern string) (developmentState, error) {
 		return developmentState{}, err
 	}
 	if requested == "" {
-		path, err := os.MkdirTemp(parent, pattern)
-		return developmentState{path: path, temporary: true}, err
+		directory, err := localfile.NewTemporaryDirectory(parent, pattern)
+		if err != nil {
+			return developmentState{}, err
+		}
+		return developmentState{path: directory.Path(), cleanup: directory.Remove}, nil
 	}
 	path := filepath.Join(parent, filepath.Base(requested))
 	if project != "" {
@@ -150,8 +153,8 @@ func claimState(requested, project, pattern string) (developmentState, error) {
 }
 
 func (s developmentState) release(err error) error {
-	if !s.temporary {
+	if s.cleanup == nil {
 		return err
 	}
-	return errors.Join(err, os.RemoveAll(s.path))
+	return errors.Join(err, s.cleanup())
 }

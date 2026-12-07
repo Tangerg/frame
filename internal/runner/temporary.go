@@ -5,33 +5,26 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+
+	"github.com/Tangerg/frame/internal/localfile"
 )
 
 type temporaryDirectory struct {
-	original   os.FileInfo
+	owner      *localfile.TemporaryDirectory
 	releaseErr error
 }
 
 // OpenTemporary starts one in-process authority that owns its temporary journal.
 func OpenTemporary(stderr *os.File) (_ *Server, _ *Client, returned error) {
-	directory, err := os.MkdirTemp("", "frame-runner-")
+	directory, err := localfile.NewTemporaryDirectory("", "frame-runner-")
 	if err != nil {
 		return nil, nil, err
 	}
-	file, err := os.Open(directory)
+	server, err := Open(Config{Directory: directory.Path(), Stderr: stderr})
 	if err != nil {
-		return nil, nil, errors.Join(err, os.Remove(directory))
+		return nil, nil, errors.Join(err, directory.Remove())
 	}
-	original, statErr := file.Stat()
-	if err := errors.Join(statErr, file.Close()); err != nil {
-		return nil, nil, errors.Join(err, os.Remove(directory))
-	}
-	temporary := &temporaryDirectory{original: original}
-	server, err := Open(Config{Directory: directory, Stderr: stderr})
-	if err != nil {
-		return nil, nil, errors.Join(err, temporary.remove(directory))
-	}
-	server.temporary = temporary
+	server.temporary = &temporaryDirectory{owner: directory}
 	defer func() {
 		if returned != nil {
 			returned = errors.Join(returned, server.Close())
@@ -52,18 +45,4 @@ func OpenTemporary(stderr *os.File) (_ *Server, _ *Client, returned error) {
 	}
 	go func() { _ = server.serve(ctx, owned) }()
 	return server, client, nil
-}
-
-func (d *temporaryDirectory) remove(path string) error {
-	current, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if !os.SameFile(d.original, current) {
-		return errors.New("runner: temporary journal path no longer names its original directory")
-	}
-	return os.RemoveAll(path)
 }

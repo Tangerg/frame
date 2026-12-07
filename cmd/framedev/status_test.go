@@ -267,9 +267,9 @@ func TestExplicitStateIsClaimedOnCreation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state")
 	state, err := claimState(path, "", "unused-")
 	testcheck.NoError(t, err)
-	if state.temporary {
-		t.Fatal("explicit state must be retained")
-	}
+	testcheck.NoError(t, state.release(nil))
+	_, err = os.Stat(path)
+	testcheck.ErrorIs(t, err, nil, "explicit state must be retained")
 	_, err = claimState(path, "", "unused-")
 	testcheck.ErrorIs(t, err, fs.ErrExist, "a second session claimed the empty state")
 }

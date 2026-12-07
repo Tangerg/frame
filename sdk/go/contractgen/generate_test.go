@@ -207,7 +207,7 @@ func TestCommitFailureRestoresPreviouslyPublishedProjections(t *testing.T) {
 	for i := range stages {
 		testcheck.NoError(t, stages[i].prepare([]byte("next")))
 	}
-	testcheck.NoError(t, os.Remove(filepath.Join(stages[1].stage, "next")))
+	testcheck.NoError(t, os.Remove(filepath.Join(stages[1].stage.Path(), nextStageName)))
 	testcheck.Error(t, commitArtifacts(stages), "missing projection committed")
 	restored, err := os.Stat(target)
 	if err != nil || !os.SameFile(original, restored) {

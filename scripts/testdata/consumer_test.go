@@ -40,17 +40,11 @@ var _ error = call.ErrConflict
 
 func TestCallingEvidence(t *testing.T) {
 	original := call.Invocation{ID: "operation", Origin: "consumer", Target: call.Target{Scope: "document", Reference: "document-37"}}
-	if err := original.Validate(); err != nil {
-		t.Fatal(err)
-	}
+	noError(t, original.Validate())
 	encoded, err := value.EncodeJSON(original)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	var decoded call.Invocation
-	if err := value.DecodeValue(encoded.Bytes(), &decoded, "calling evidence"); err != nil {
-		t.Fatal(err)
-	}
+	noError(t, value.DecodeValue(encoded.Bytes(), &decoded, "calling evidence"))
 	if decoded != original {
 		t.Fatalf("calling evidence changed: %#v", decoded)
 	}
@@ -70,22 +64,16 @@ func TestContextErrorKeepsItsCause(t *testing.T) {
 }
 func TestStringEnumProjection(t *testing.T) {
 	projections, err := value.ProjectStringEnums([]byte(`{"type":"string","enum":["approved","denied"],"not":{"const":"denied"}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	if len(projections) != 1 || projections[0].Pointer != "" || len(projections[0].Values) != 1 || projections[0].Values[0] != "approved" {
 		t.Fatalf("published projection changed: %#v", projections)
 	}
 }
 func TestEnumAdmission(t *testing.T) {
 	descriptor, err := value.SchemaFor[browser.Decision]()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	schema, err := value.AdmitSchema(descriptor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	for _, sample := range []struct {
 		raw      string
 		admitted bool
@@ -123,9 +111,8 @@ func TestCloseFailureComposition(t *testing.T) {
 	owner := frame.NewLifetime(t.Context())
 	causes := owner.ObserveCloseCauses()
 	original := errors.New("original artifact cleanup failure")
-	if _, err := owner.Own(frame.Resource{Name: "original", Close: func(context.Context) (frame.ReleaseState, error) { return frame.ResourceReleased, original }}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := owner.Own(frame.Resource{Name: "original", Close: func(context.Context) (frame.ReleaseState, error) { return frame.ResourceReleased, original }})
+	noError(t, err)
 	outcome, err := owner.Close(t.Context())
 	combined := causes.Join(err, outcome.Err())
 	if !outcome.Released || !errors.Is(combined, original) || !errors.Is(combined, frame.ErrCloseFailed) || strings.Count(combined.Error(), original.Error()) != 1 {
@@ -143,47 +130,28 @@ func (d reconstructionDriver) Prepare(_ context.Context, setup framehost.Setup) 
 func TestCapturedRealmReconstruction(t *testing.T) {
 	descriptor := []byte(`{"protocol":"artifact-reconstruction"}`)
 	contract, err := framehost.BindContract[string](framehost.ContractRef{Name: "artifact.reconstruction", Version: "1", Kind: framehost.ServiceKind, Mode: framehost.PortableMode, Digest: value.Hash(descriptor)}, descriptor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	driver := reconstructionDriver{contract: contract}
 	host, err := framehost.New(t.Context(), framehost.Config{Drivers: []framehost.Driver{driver}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	defer host.Close(context.Background())
-	if err := host.Register(contract); err != nil {
-		t.Fatal(err)
-	}
+	noError(t, host.Register(contract))
 	unit := framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}}
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("artifact-reconstruction")), Units: []framehost.Unit{unit}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	installed, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "original", Plugin: plugin, Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := host.ActivateIn(t.Context(), "original-realm", installed.Unit("main").Export("value", contract.Ref())); err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
+	_, err = host.ActivateIn(t.Context(), "original-realm", installed.Unit("main").Export("value", contract.Ref()))
+	noError(t, err)
 	for _, realm := range []framehost.RealmID{"original-realm", "another-realm"} {
 		snapshot, err := host.SnapshotIn(t.Context(), realm, contract.Ref())
-		if err != nil {
-			t.Fatal(err)
-		}
+		noError(t, err)
 		members, err := snapshot.Candidates(contract.Ref())
-		if err != nil {
-			t.Fatal(err)
-		}
+		noError(t, err)
 		selected, err := framehost.SelectRefs(snapshot, contract.Ref(), "original", members...)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noError(t, err)
 		plan, err := framehost.Capture(snapshot, selected)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noError(t, err)
 		_, err = plan.Snapshot()
 		if realm == "original-realm" && err != nil || realm != "original-realm" && !errors.Is(err, frame.ErrInvalid) {
 			t.Fatalf("artifact lost original Realm provenance: %s, %v", realm, err)
@@ -192,9 +160,7 @@ func TestCapturedRealmReconstruction(t *testing.T) {
 }
 func TestStartClaimsJoinOriginalRetirement(t *testing.T) {
 	host, err := framehost.New(t.Context(), framehost.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	defer host.Close(context.Background())
 	entered := make(chan struct{})
 	var original frame.ResourceHandle
@@ -210,29 +176,17 @@ func TestStartClaimsJoinOriginalRetirement(t *testing.T) {
 		},
 	}
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("artifact-start-claims")), Units: []framehost.Unit{unit}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	installed, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "original", Plugin: plugin, Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	grant, err := host.Admission().OpenScope(t.Context(), "original-owner")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	first, err := host.StartUnit(t.Context(), grant, installed.Unit("main"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	defer original.ConfirmReleased(nil)
 	second, err := host.StartUnit(t.Context(), grant, installed.Unit("main"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.RetireInstance(t.Context(), first.ID()); err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
+	noError(t, host.RetireInstance(t.Context(), first.ID()))
 	<-entered
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -241,12 +195,8 @@ func TestStartClaimsJoinOriginalRetirement(t *testing.T) {
 			t.Errorf("pending original exit was lost: %v", err)
 		}
 	}
-	if err := original.ConfirmReleased(nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := host.WaitInstanceRetired(t.Context(), first.ID()); err != nil {
-		t.Fatal(err)
-	}
+	noError(t, original.ConfirmReleased(nil))
+	noError(t, host.WaitInstanceRetired(t.Context(), first.ID()))
 	for _, claim := range []framehost.RunningUnit{first, second} {
 		if err := claim.Stop(canceled); err != nil {
 			t.Errorf("completed original exit was lost: %v", err)
@@ -255,38 +205,26 @@ func TestStartClaimsJoinOriginalRetirement(t *testing.T) {
 }
 func TestPortableContractAndTypedCall(t *testing.T) {
 	method, err := frame.NewTypedMethod[string, string](frame.MethodConfig{Name: "replace", Kind: frame.Command})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	capability, err := frame.NewCapability("editor.portable", method.Descriptor())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	implementation, err := method.ImplementCommand(func(_ context.Context, id, input string) (string, error) {
 		if id != "original-command" {
 			t.Fatal("business identity changed")
 		}
 		return input, nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	service, err := frame.Implement(capability, implementation)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	output, err := method.Command(t.Context(), service, "original-command", "original-input")
 	if err != nil || output != "original-input" {
 		t.Fatalf("typed call=%q: %v", output, err)
 	}
 	contract, err := framehost.NewPortableContract[frame.Service]("1", capability)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	host, err := framehost.New(t.Context(), framehost.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	defer host.Close(t.Context())
 	if err = host.Register(contract); err != nil {
 		t.Fatal(err)
@@ -306,13 +244,9 @@ func TestPortableContractAndTypedCall(t *testing.T) {
 }
 func TestPlugin(t *testing.T) {
 	host, err := framehost.New(t.Context(), framehost.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	service, err := framehost.NewContract[string]("editor.title", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	if err = host.Register(service); err != nil {
 		t.Fatal(err)
 	}
@@ -324,35 +258,23 @@ func TestPlugin(t *testing.T) {
 		},
 	}
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("outline-v1")), Units: []framehost.Unit{unit}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	installed, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "outline", Plugin: plugin, Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	root := framehost.ExportRef{InstallationID: installed.ID, Release: installed.Release, UnitID: "outline", Export: "title", Contract: service.Ref()}
 	plan, err := host.Plan(t.Context(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	grant, err := host.Admission().OpenScope(t.Context(), "document")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	use, err := host.Acquire(t.Context(), plan, framehost.UseConfig{Owner: frame.NewLifetime(t.Context()), Scope: grant})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	err = framehost.BorrowExport(t.Context(), use, root, func(ctx context.Context, title string) error {
 		if title != "Frame" {
 			t.Fatalf("title=%q", title)
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	if _, err = use.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -362,18 +284,14 @@ func TestPlugin(t *testing.T) {
 }
 func TestImportFailure(t *testing.T) {
 	host, err := framehost.New(t.Context(), framehost.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	t.Cleanup(func() {
 		if _, err := host.Close(context.Background()); err != nil {
 			t.Error(err)
 		}
 	})
 	contract, err := framehost.NewContract[string]("editor.title", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	if err = host.Register(contract); err != nil {
 		t.Fatal(err)
 	}
@@ -396,13 +314,9 @@ func TestImportFailure(t *testing.T) {
 		},
 	}
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("artifact-import-failure")), Units: append(units, consumer)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	installed, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "document", Plugin: plugin, Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	source := installed.Unit("consumer")
 	_, err = host.PlanUnit(t.Context(), "", source, nil)
 	var failure framehost.ImportFailure
@@ -413,9 +327,7 @@ func TestImportFailure(t *testing.T) {
 		t.Fatalf("original import facts changed: %v", failure)
 	}
 	encoded, err := json.Marshal(failure)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	var reported struct {
 		Consumer  framehost.UnitRef
 		Import    framehost.ImportRequirement
@@ -431,15 +343,11 @@ func TestImportFailure(t *testing.T) {
 func TestDurableAuthority(t *testing.T) {
 	admission := framehost.NewAdmission()
 	store, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "frame.db"), Admission: admission})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	original := store
 	defer original.Close()
 	host, err := framehost.New(t.Context(), framehost.Config{Authority: &store})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	defer host.Close(t.Context())
 	store = sqlite.Store{}
 	if host.Durable() == framehost.Durable(store) || host.Durable() != framehost.Durable(original) {
@@ -451,14 +359,10 @@ func TestDurableAuthority(t *testing.T) {
 }
 func TestRestorationUsesOriginalCommittedAuthority(t *testing.T) {
 	store, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "restoration.db"), Admission: framehost.NewAdmission()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	defer store.Close()
 	host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	defer host.Close(context.Background())
 	prepared := make(chan string, 1)
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("restoration-original-authority")), Units: []framehost.Unit{{
@@ -468,17 +372,11 @@ func TestRestorationUsesOriginalCommittedAuthority(t *testing.T) {
 			return nil, nil
 		},
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	installed, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "worker", Plugin: plugin, Configuration: []byte("original"), Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	previous, err := store.Installations(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	if err = host.Replace(t.Context(), installed.ID, plugin, []byte("committed update")); err != nil {
 		t.Fatal(err)
 	}
@@ -505,9 +403,7 @@ func TestDistributionAuthority(t *testing.T) {
 		Trust:    func(context.Context, distribution.Source, distribution.Release) error { return nil },
 		Retained: func(context.Context, value.Digest) (bool, error) { return false, nil },
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	original := store
 	defer original.Close(context.Background())
 	if _, err = distribution.NewResourceDriver(store); err != nil {
@@ -529,42 +425,30 @@ func TestDistributionAuthority(t *testing.T) {
 }
 func TestPreparedMetadata(t *testing.T) {
 	host, err := framehost.New(t.Context(), framehost.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	defer host.Close(t.Context())
 	point, err := framehost.NewPoint[string, string]("editor.metadata", "1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	if err = host.Register(point); err != nil {
 		t.Fatal(err)
 	}
 	metadata, err := host.PrepareMetadata(point.Ref(), []byte(`"Original"`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("metadata")), Units: []framehost.Unit{{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "entry", Contract: point.Ref()}}},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 			return []framehost.ExportValue{{Name: "entry", Contract: point.Ref(), Metadata: metadata, Value: "callable"}}, nil
 		},
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	installed, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "metadata", Plugin: plugin, Enabled: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	root := framehost.ExportRef{InstallationID: installed.ID, Release: installed.Release, UnitID: "main", Export: "entry", Contract: point.Ref()}
 	if _, err = host.Activate(t.Context(), root); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := host.Snapshot(t.Context(), point.Ref())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	candidates, err := snapshot.Candidates(point.Ref())
 	if err != nil || len(candidates) != 1 {
 		t.Fatalf("candidates=%d error=%v", len(candidates), err)
@@ -574,17 +458,13 @@ func TestPreparedMetadata(t *testing.T) {
 	}
 	originalSnapshot := snapshot
 	selected, err := framehost.SelectRefs(originalSnapshot, point.Ref(), "original", candidates[0])
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	snapshot = framehost.Snapshot{}
 	if _, err = snapshot.Candidates(point.Ref()); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("unissued snapshot admitted: %v", err)
 	}
 	plan, err := framehost.Capture(originalSnapshot, selected)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	originalPlan := plan
 	plan = framehost.BindingPlan{}
 	if _, err = plan.Snapshot(); !errors.Is(err, frame.ErrInvalid) {
@@ -593,13 +473,9 @@ func TestPreparedMetadata(t *testing.T) {
 	owner := frame.NewLifetime(t.Context())
 	defer owner.Close(context.Background())
 	scope, err := host.Admission().OpenScope(t.Context(), "metadata-consumer")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	use, err := host.Acquire(t.Context(), originalPlan, framehost.UseConfig{Owner: owner, Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	defer use.Close(context.Background())
 	if err = framehost.BorrowExport(t.Context(), use, root, func(_ context.Context, value string) error {
 		if value != "callable" {
@@ -607,6 +483,13 @@ func TestPreparedMetadata(t *testing.T) {
 		}
 		return nil
 	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func noError(t *testing.T, err error) {
+	if err != nil {
+		t.Helper()
 		t.Fatal(err)
 	}
 }

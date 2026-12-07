@@ -19,9 +19,7 @@ func TestBuildcheckAuthorUpdatesPolicyAfterARealCheck(t *testing.T) {
 	ctx := t.Context()
 	engine := newEngine(t, sourceWithFormat)
 	plugin, err := Define(engine.Contracts().Analyzers)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	original := installPolicy(t, engine, "workspace-policy", plugin, Policy{ForbiddenImport: "fmt"})
 	result, err := engine.Run(ctx)
 	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Analyzer != analyzerName || result.Diagnostics[0].Line != 2 {
@@ -37,12 +35,9 @@ func TestBuildcheckAuthorUpdatesPolicyAfterARealCheck(t *testing.T) {
 	if err != nil || len(retiring) != 1 {
 		t.Fatalf("update lost the original analyzer retirement: %v, %v", retiring, err)
 	}
-	if err := engine.Host().WaitInstanceRetired(ctx, retiring[0]); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := engine.Host().Activate(ctx, policyExport(engine, original)); err != nil {
-		t.Fatal(err)
-	}
+	noError(t, engine.Host().WaitInstanceRetired(ctx, retiring[0]))
+	_, err = engine.Host().Activate(ctx, policyExport(engine, original))
+	noError(t, err)
 	engine.Source().Replace(sourceWithFormat)
 	if result, err := engine.Run(ctx); err != nil || len(result.Diagnostics) != 0 {
 		t.Fatalf("the new installation retained the old policy: %+v, %v", result, err)
@@ -57,9 +52,7 @@ func TestScopesShareAnAnalyzerAndInstallationsKeepSeparatePolicies(t *testing.T)
 	ctx := t.Context()
 	engine := newEngine(t, sourceWithFormat)
 	plugin, err := Define(engine.Contracts().Analyzers)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	strict := installPolicy(t, engine, "shared-policy", plugin, Policy{ForbiddenImport: "fmt"})
 	relaxed := installPolicy(t, engine, "independent-policy", plugin, Policy{ForbiddenImport: "os"})
 	if strict.Release != relaxed.Release {
@@ -67,13 +60,9 @@ func TestScopesShareAnAnalyzerAndInstallationsKeepSeparatePolicies(t *testing.T)
 	}
 	const frontendScope host.ScopeID = "workspace:frontend"
 	frontend, err := engine.Host().Admission().OpenScope(ctx, frontendScope)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	backend, err := engine.Host().Admission().OpenScope(ctx, "workspace:backend")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	owner := frame.NewLifetime(ctx)
 	t.Cleanup(func() {
 		if _, err := owner.Close(context.Background()); err != nil {
@@ -83,13 +72,9 @@ func TestScopesShareAnAnalyzerAndInstallationsKeepSeparatePolicies(t *testing.T)
 	acquire := func(installation host.InstallationRecord, scope host.ScopeGrant) host.Use {
 		t.Helper()
 		plan, err := engine.Host().Plan(ctx, policyExport(engine, installation))
-		if err != nil {
-			t.Fatal(err)
-		}
+		noError(t, err)
 		use, err := engine.Host().Acquire(ctx, plan, host.UseConfig{Owner: owner, Scope: scope})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noError(t, err)
 		return use
 	}
 	first := acquire(strict, frontend)
@@ -123,37 +108,27 @@ func TestScopesShareAnAnalyzerAndInstallationsKeepSeparatePolicies(t *testing.T)
 			}
 			return err
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noError(t, err)
 	}
 	check(first, strict, 1)
 	check(shared, strict, 1)
 	check(independent, relaxed, 0)
 
 	engine.Host().Admission().FenceScope(frontendScope)
-	if _, err := first.WaitRetired(ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = first.WaitRetired(ctx)
+	noError(t, err)
 	check(shared, strict, 1)
-	if _, err := shared.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := engine.Host().Uninstall(ctx, strict.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := engine.Host().WaitInstanceRetired(ctx, strictID); err != nil {
-		t.Fatal(err)
-	}
+	_, err = shared.Close(ctx)
+	noError(t, err)
+	noError(t, engine.Host().Uninstall(ctx, strict.ID))
+	noError(t, engine.Host().WaitInstanceRetired(ctx, strictID))
 	check(independent, relaxed, 0)
 }
 
 func newEngine(t *testing.T, input string) buildcheck.Engine {
 	t.Helper()
 	engine, err := buildcheck.New(t.Context(), buildcheck.NewSource(input))
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	t.Cleanup(func() {
 		if err := engine.Close(context.Background()); err != nil {
 			t.Error(err)
@@ -165,24 +140,26 @@ func newEngine(t *testing.T, input string) buildcheck.Engine {
 func installPolicy(t *testing.T, engine buildcheck.Engine, id host.InstallationID, plugin *host.Plugin, policy Policy) host.InstallationRecord {
 	t.Helper()
 	installation, err := engine.Host().Install(t.Context(), policyInstallation(t, id, plugin, policy))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := engine.Host().Activate(t.Context(), policyExport(engine, installation)); err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
+	_, err = engine.Host().Activate(t.Context(), policyExport(engine, installation))
+	noError(t, err)
 	return installation
 }
 
 func policyInstallation(t *testing.T, id host.InstallationID, plugin *host.Plugin, policy Policy) host.InstallationConfig {
 	t.Helper()
 	configuration, err := value.EncodeJSON(policy)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	return host.InstallationConfig{ID: id, Plugin: plugin, Configuration: configuration.Bytes(), Enabled: true}
 }
 
 func policyExport(engine buildcheck.Engine, installation host.InstallationRecord) host.ExportRef {
 	return installation.Unit(analyzerName).Export(analyzerName, engine.Contracts().Analyzers.Ref())
+}
+
+func noError(t *testing.T, err error) {
+	if err != nil {
+		t.Helper()
+		t.Fatal(err)
+	}
 }

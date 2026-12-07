@@ -37,9 +37,7 @@ func TestInstalledManagedGo(t *testing.T) {
 		t.Fatal("install frame-runner and set " + installedRunnerVariable)
 	}
 	directory, err := os.MkdirTemp("", "frame-installed-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	t.Cleanup(func() {
 		if err := os.RemoveAll(directory); err != nil {
 			t.Error(err)
@@ -73,12 +71,8 @@ func TestInstalledManagedGo(t *testing.T) {
 	if !bytes.Equal(saved.Proof.Evidence, observed.Exit.Evidence) {
 		t.Fatalf("Host and runner disagree on the original receipt: %s, %s", saved.Proof.Evidence, observed.Exit.Evidence)
 	}
-	if err := application.driver.Recover(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := application.host.Restore(ctx, []*framehost.Plugin{application.plugin}); err != nil {
-		t.Fatal(err)
-	}
+	noError(t, application.driver.Recover(ctx))
+	noError(t, application.host.Restore(ctx, []*framehost.Plugin{application.plugin}))
 	records, err := application.store.Attempts(ctx)
 	if err != nil || len(records) != 1 || records[0].State() != framehost.AttemptReleased ||
 		records[0].Attempt.ID != saved.Attempt.ID || records[0].Proof == nil || records[0].Proof.ExitID != saved.Proof.ExitID {
@@ -102,14 +96,10 @@ func startInstalledRunner(t *testing.T, ctx context.Context, binary, directory s
 	t.Helper()
 	endpoint := runnerEndpoint(directory)
 	client, err := managed.DialSupervisor(endpoint)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	command := exec.Command(binary, "-directory", runnerDirectory(directory), "-socket", endpoint)
 	command.Stderr = t.Output()
-	if err := command.Start(); err != nil {
-		t.Fatal(err)
-	}
+	noError(t, command.Start())
 	exited := make(chan struct{})
 	var waitErr error
 	go func() {
@@ -159,9 +149,7 @@ func (program approvedProgram) Program(context.Context, framehost.UnitBinding) (
 func openManagedHost(t *testing.T, ctx context.Context, directory string, supervisor *managed.Supervisor, interrupted chan framehost.ExitProof) managedHost {
 	t.Helper()
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(directory, "host.sqlite"), Admission: framehost.NewAdmission()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			t.Error(err)
@@ -169,9 +157,7 @@ func openManagedHost(t *testing.T, ctx context.Context, directory string, superv
 	})
 	executable := os.Getenv("FRAME_INSTALLED_GO_WORKER")
 	data, err := os.ReadFile(executable)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	environment := []string{workerStartedVariable + "=" + workerStartedPath(directory)}
 	if runtime.GOOS == "windows" {
 		environment = append(environment, "SystemRoot="+os.Getenv("SystemRoot"))
@@ -183,29 +169,17 @@ func openManagedHost(t *testing.T, ctx context.Context, directory string, superv
 		authority = &interruptedHandoff{Store: store, committed: interrupted}
 	}
 	h, err := framehost.New(ctx, framehost.Config{Authority: authority})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	driver, err := managed.New(managed.Config{Supervisor: supervisor, Host: h, Source: program, CloseTimeout: 5 * time.Second, MaxFrameBytes: 64 << 10})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := h.RegisterDriver(driver); err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
+	noError(t, h.RegisterDriver(driver))
 	contract, err := framehost.NewPortableContract[frame.Service]("1", managedCapability(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := h.Register(contract); err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
+	noError(t, h.Register(contract))
 	plugin, err := framehost.Define(framehost.Definition{Revision: program.ExecutableDigest, Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{
 		ID: managedUnit, Profile: framehost.LocalProcess, Exports: []framehost.ExportDeclaration{{Name: managedExport, Contract: contract.Ref()}},
 	}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	source := framehost.UnitRef{ReleaseRef: framehost.ReleaseRef{InstallationID: managedInstallation, Release: plugin.Revision()}, UnitID: managedUnit}
 	return managedHost{host: h, store: store, driver: driver, plugin: plugin, source: source.Export(managedExport, contract.Ref())}
 }
@@ -233,22 +207,15 @@ func (s *interruptedHandoff) ReleaseAttempt(ctx context.Context, proof framehost
 func exerciseOriginalHost(t *testing.T, ctx context.Context, directory string) {
 	t.Helper()
 	client, err := managed.DialSupervisor(runnerEndpoint(directory))
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	committed := make(chan framehost.ExitProof, 1)
 	app := openManagedHost(t, ctx, directory, client, committed)
-	if _, err := app.host.Install(ctx, framehost.InstallationConfig{ID: managedInstallation, Plugin: app.plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = app.host.Install(ctx, framehost.InstallationConfig{ID: managedInstallation, Plugin: app.plugin, Enabled: true})
+	noError(t, err)
 	scope, err := app.host.Admission().OpenScope(ctx, managedInstallation)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	plan, err := app.host.Plan(ctx, app.source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	err = app.host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
 		if err := invokeManagedRead(ctx, use, app.source, "installed program"); err != nil {
 			return err
@@ -269,9 +236,7 @@ func exerciseOriginalHost(t *testing.T, ctx context.Context, directory string) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noError(t, err)
 	attempts, err := app.store.PendingAttempts(ctx)
 	if err != nil || len(attempts) != 1 || attempts[0].State() != framehost.AttemptApproved {
 		t.Fatalf("query cancellation advanced execution exit: %+v, %v", attempts, err)
@@ -280,9 +245,7 @@ func exerciseOriginalHost(t *testing.T, ctx context.Context, directory string) {
 	if busy, err := client.Observe(ctx, attempt); err != nil || busy.State != managed.ProcessRunning || busy.Exit != nil {
 		t.Fatalf("query cancellation hid the live child: %+v, %v", busy, err)
 	}
-	if err := app.host.Disable(ctx, managedInstallation); err != nil {
-		t.Fatal(err)
-	}
+	noError(t, app.host.Disable(ctx, managedInstallation))
 	select {
 	case receipt := <-committed:
 		if !receipt.Proves(attempt.ID, attempt.Realm) {
@@ -338,8 +301,13 @@ func workerStartedPath(directory string) string { return filepath.Join(directory
 func testExecutable(t *testing.T) string {
 	t.Helper()
 	path, err := os.Executable()
+	noError(t, err)
+	return path
+}
+
+func noError(t *testing.T, err error) {
 	if err != nil {
+		t.Helper()
 		t.Fatal(err)
 	}
-	return path
 }

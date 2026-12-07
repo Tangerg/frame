@@ -20,6 +20,8 @@ type runnerControl interface {
 	// Launch given a done context must not dispatch: it returns the request's
 	// non-dispatch proof. The Driver relies on this while creation is queued.
 	Launch(context.Context, runner.LaunchRequest) (runner.LaunchResult, error)
+	// Attach returns a stream whose Close is idempotent and safe to call
+	// concurrently: cancellation and session shutdown both close it.
 	Attach(context.Context, runner.AttemptRef) (io.ReadWriteCloser, error)
 	Inspect(context.Context, runner.AttemptRef) (runner.Observation, error)
 	CloseAttempt(context.Context, runner.AttemptRef) (runner.Observation, error)

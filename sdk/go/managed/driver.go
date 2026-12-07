@@ -81,7 +81,7 @@ type execution struct {
 	// may Reconcile accept late exit evidence.
 	cleanedUp bool
 	session   process.Connection
-	channel   *attachment
+	channel   io.ReadWriteCloser
 	launch    *runner.LaunchResult
 	resource  frame.ResourceHandle
 	cancel    context.CancelCauseFunc
@@ -239,11 +239,10 @@ func (e *execution) start(ctx context.Context, connection process.Connection) ([
 	if result.AttemptRef != attempt || result.State != runner.Running {
 		return nil, runner.ErrUnknown
 	}
-	attached, err := e.driver.config.Supervisor.control.Attach(ctx, attempt)
+	channel, err := e.driver.config.Supervisor.control.Attach(ctx, attempt)
 	if err != nil {
 		return nil, err
 	}
-	channel := &attachment{ReadWriteCloser: attached}
 	e.mu.Lock()
 	e.channel, e.session = channel, connection
 	e.mu.Unlock()
@@ -487,15 +486,4 @@ func (d *Driver) releaseAbsentAttempt(ctx context.Context, attempt framehost.Att
 		return err
 	}
 	return d.store.ReleaseAttempt(ctx, exit)
-}
-
-type attachment struct {
-	io.ReadWriteCloser
-	once sync.Once
-	err  error
-}
-
-func (a *attachment) Close() error {
-	a.once.Do(func() { a.err = a.ReadWriteCloser.Close() })
-	return a.err
 }

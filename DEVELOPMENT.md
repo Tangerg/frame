@@ -32,9 +32,10 @@ into Python and the CLI and reads the module path and language version from
 `go.mod`. Each example owns its projection at its command entry point, such as
 `go run ./examples/cmd/document -command generate -out <path>`.
 
-`make check-imports` refuses import cycles in the Go, JavaScript and Python
-source graphs; the [architecture test](scripts/architecture_test.go) enforces Go
-package direction.
+The Go compiler refuses package cycles, oxlint's `import/no-cycle` refuses
+JavaScript and TypeScript module cycles, and `make check-imports` runs pylint's
+`cyclic-import` check over the Python sources (`make tools` installs it); the
+[architecture test](scripts/architecture_test.go) enforces Go package direction.
 
 ## Integration paths
 

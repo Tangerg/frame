@@ -35,14 +35,23 @@ type Limits struct {
 }
 
 type Driver struct {
-	store         distribution.Store
-	limits        Limits
-	profile       framehost.Profile
+	store  distribution.Store
+	limits Limits
+	abi    guestABI
+}
+
+// guestABI is what one profile admits from a guest: the core features it
+// compiles, its function-table budget and the entry its query calls.
+type guestABI struct {
+	profile  framehost.Profile
+	features api.CoreFeatures
+	// tableElements bounds the one function table; zero forbids tables.
 	tableElements uint32
+	bind          func(context.Context, wazero.Runtime, wazero.CompiledModule, uint32) (guestExecution, error)
 }
 
 func New(store distribution.Store, limits Limits) (*Driver, error) {
-	return newDriver(store, Profile, limits, 0)
+	return newDriver(store, limits, guestABI{profile: Profile, features: api.CoreFeaturesV1, bind: bindTransform})
 }
 
 type WASILimits struct {
@@ -54,19 +63,26 @@ func NewWASI(store distribution.Store, limits WASILimits) (*Driver, error) {
 	if limits.TableElements == 0 {
 		return nil, fmt.Errorf("%w: wasi command requires a function table limit", frame.ErrInvalid)
 	}
-	return newDriver(store, WASIProfile, limits.Limits, limits.TableElements)
+	return newDriver(store, limits.Limits, guestABI{
+		profile: WASIProfile,
+		// Go WASI needs bulk memory. Reference types would also permit guest
+		// table growth outside the linear memory limit.
+		features:      api.CoreFeaturesV2.SetEnabled(api.CoreFeatureReferenceTypes, false),
+		tableElements: limits.TableElements,
+		bind:          bindWASI,
+	})
 }
 
-func newDriver(store distribution.Store, profile framehost.Profile, limits Limits, tableElements uint32) (*Driver, error) {
+func newDriver(store distribution.Store, limits Limits, abi guestABI) (*Driver, error) {
 	if !store.Valid() || limits.ModuleBytes == 0 || limits.MemoryPages == 0 ||
 		limits.MemoryPages > maxMemoryPages || limits.InputBytes == 0 ||
 		limits.OutputBytes == 0 || limits.CallTimeout <= 0 {
 		return nil, fmt.Errorf("%w: wasm profile requires a store and positive module, memory, call and JSON limits", frame.ErrInvalid)
 	}
-	return &Driver{store: store, limits: limits, profile: profile, tableElements: tableElements}, nil
+	return &Driver{store: store, limits: limits, abi: abi}, nil
 }
 
-func (d *Driver) Profile() framehost.Profile { return d.profile }
+func (d *Driver) Profile() framehost.Profile { return d.abi.profile }
 
 var _ distribution.ArchiveDriver = (*Driver)(nil)
 
@@ -107,14 +123,8 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 	if err := d.admitModuleSections(module); err != nil {
 		return nil, err
 	}
-	features := api.CoreFeaturesV1
-	if d.profile == WASIProfile {
-		// Go WASI needs bulk memory. Reference types would also permit guest
-		// table growth outside the linear memory limit.
-		features = api.CoreFeaturesV2.SetEnabled(api.CoreFeatureReferenceTypes, false)
-	}
 	config := wazero.NewRuntimeConfigInterpreter().
-		WithCoreFeatures(features).
+		WithCoreFeatures(d.abi.features).
 		WithMemoryLimitPages(d.limits.MemoryPages).
 		WithCloseOnContextDone(true).
 		WithDebugInfoEnabled(false)
@@ -126,12 +136,7 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 	if err != nil {
 		return nil, fmt.Errorf("wasm: compile approved module: %w", err)
 	}
-	var execute guestExecution
-	if d.profile == WASIProfile {
-		execute, err = bindWASI(ctx, runtime, compiled, d.limits.OutputBytes)
-	} else {
-		execute, err = bindTransform(runtime, compiled, d.limits.OutputBytes)
-	}
+	execute, err := d.abi.bind(ctx, runtime, compiled, d.limits.OutputBytes)
 	if err != nil {
 		return nil, err
 	}

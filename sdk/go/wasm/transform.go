@@ -17,7 +17,7 @@ type transform struct {
 	outputBytes uint32
 }
 
-func bindTransform(runtime wazero.Runtime, compiled wazero.CompiledModule, outputBytes uint32) (guestExecution, error) {
+func bindTransform(_ context.Context, runtime wazero.Runtime, compiled wazero.CompiledModule, outputBytes uint32) (guestExecution, error) {
 	functions := compiled.ExportedFunctions()
 	if compiled.ExportedMemories()[memoryExport] == nil ||
 		!signatureMatches(functions[allocateExport], []api.ValueType{api.ValueTypeI32}, api.ValueTypeI32) ||

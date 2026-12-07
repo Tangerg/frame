@@ -47,15 +47,15 @@ func (d *Driver) admitFunctionTable(table []byte) error {
 	if width > 0 && count == 0 {
 		return nil
 	}
-	if d.profile == Profile {
-		return fmt.Errorf("%w: wasm transform forbids tables", frame.ErrContractMismatch)
+	if d.abi.tableElements == 0 {
+		return fmt.Errorf("%w: %s forbids tables", frame.ErrContractMismatch, d.abi.profile)
 	}
 	if count != 1 || width < 1 || len(table[width:]) < 3 || table[width] != functionRefType {
-		return fmt.Errorf("%w: wasi command admits at most one function table", frame.ErrContractMismatch)
+		return fmt.Errorf("%w: %s admits at most one function table", frame.ErrContractMismatch, d.abi.profile)
 	}
 	initial, width := binary.Uvarint(table[width+2:])
-	if width < 1 || width > binary.MaxVarintLen32 || initial > uint64(d.tableElements) {
-		return fmt.Errorf("%w: wasi command table elements", frame.ErrCapacity)
+	if width < 1 || width > binary.MaxVarintLen32 || initial > uint64(d.abi.tableElements) {
+		return fmt.Errorf("%w: %s table elements", frame.ErrCapacity, d.abi.profile)
 	}
 	return nil
 }

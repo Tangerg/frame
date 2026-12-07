@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 const RefPrefix = "#" + framevalue.DefinitionPointer
@@ -233,13 +234,11 @@ func (p *projection) parseCombinators(n *projectionNode, wire schemaDocument, pa
 		if len(entry.children) == 0 {
 			continue
 		}
-		children := make([]*projectionNode, 0, len(entry.children))
-		for index, raw := range entry.children {
-			child, err := p.parse(raw, fmt.Sprintf("%s/%s/%d", path, entry.keyword, index))
-			if err != nil {
-				return err
-			}
-			children = append(children, child)
+		children, err := lo.MapErr(entry.children, func(raw jsontext.Value, index int) (*projectionNode, error) {
+			return p.parse(raw, fmt.Sprintf("%s/%s/%d", path, entry.keyword, index))
+		})
+		if err != nil {
+			return err
 		}
 		if entry.keyword == framevalue.KeywordOneOf && len(wire.AnyOf) > 0 {
 			n.allOf = append(n.allOf, &projectionNode{anyOf: children})

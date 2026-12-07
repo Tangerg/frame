@@ -55,31 +55,31 @@ The generated test installs the plugin in a Host and calls its typed service.
 The released `frame new` pins its own SDK version, so the replacement is only
 needed against a checkout.
 
-## Install v0.9.0
+## Install v0.10.0
 
 Add the Go SDK to an application.
 
 ```sh
-go get github.com/Tangerg/frame/sdk/go@v0.9.0
+go get github.com/Tangerg/frame/sdk/go@v0.10.0
 ```
 
 Install the command-line tools you use.
 
 ```sh
-go install github.com/Tangerg/frame/cmd/frame@v0.9.0
-go install github.com/Tangerg/frame/cmd/frame-runner@v0.9.0
-go install github.com/Tangerg/frame/cmd/framedev@v0.9.0
+go install github.com/Tangerg/frame/cmd/frame@v0.10.0
+go install github.com/Tangerg/frame/cmd/frame-runner@v0.10.0
+go install github.com/Tangerg/frame/cmd/framedev@v0.10.0
 ```
 
 Verify the SDK archives against the release's `SHA256SUMS` before installing.
-[v0.9.0 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.9.0)
+[v0.10.0 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.10.0)
 
 ```sh
-npm install ./frame-sdk-0.9.0.tgz
-python3 -m pip install ./tangerg_frame-0.9.0-py3-none-any.whl
+npm install ./frame-sdk-0.10.0.tgz
+python3 -m pip install ./tangerg_frame-0.10.0-py3-none-any.whl
 ```
 
-[TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.9.0/sdk/typescript/README.md) · [Python SDK guide](https://github.com/Tangerg/frame/blob/v0.9.0/sdk/python/README.md)
+[TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.10.0/sdk/typescript/README.md) · [Python SDK guide](https://github.com/Tangerg/frame/blob/v0.10.0/sdk/python/README.md)
 
 From v0.8.1, move Go imports under `github.com/Tangerg/frame/sdk/go` and follow
 the [upgrade guide](docs/architecture.md#upgrades).

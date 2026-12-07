@@ -11,7 +11,7 @@ import (
 // transfer an exit obligation; only admission creates a Runtime preparation.
 type browserExecution struct {
 	session         *realmSession
-	plan            LocalPlan
+	plan            LocalPlan // Immutable after registration.
 	attempt         framehost.Attempt
 	setup           framehost.Setup
 	prepared        chan []framehost.ExportValue

@@ -3,6 +3,8 @@
 package browser
 
 import (
+	"slices"
+
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -64,6 +66,23 @@ type LocalPlan struct {
 	Execution     Execution `json:"execution"`
 	ScopeRef
 	Unit PlannedUnit `json:"unit"`
+}
+
+func (p LocalPlan) clone() LocalPlan {
+	p.Unit.Exports = append([]framehost.ExportDeclaration{}, p.Unit.Exports...)
+	p.Unit.Imports = slices.Clone(p.Unit.Imports)
+	for index := range p.Unit.Imports {
+		payload := &p.Unit.Imports[index]
+		switch {
+		case payload.Local != nil:
+			payload.Local = new(*payload.Local)
+		case payload.Remote != nil:
+			payload.Remote = new(*payload.Remote)
+		case payload.Absent != nil:
+			payload.Absent = new(*payload.Absent)
+		}
+	}
+	return p
 }
 
 type PlanAdmissionDecision string
@@ -158,6 +177,14 @@ type Snapshot struct {
 	ID        string          `json:"id"`
 	Authority Authority       `json:"authority"`
 	Points    []PointSnapshot `json:"points"`
+}
+
+func (s Snapshot) clone() Snapshot {
+	s.Points = slices.Clone(s.Points)
+	for index := range s.Points {
+		s.Points[index].Candidates = slices.Clone(s.Points[index].Candidates)
+	}
+	return s
 }
 
 type Selection struct {

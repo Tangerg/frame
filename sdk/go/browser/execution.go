@@ -317,6 +317,9 @@ func (b *Bridge) Poll(ctx context.Context, token string, request PollRequest) (P
 		result := b.pendingLocked(session)
 		if !request.Wait || session.sealed || len(result.Plans) != 0 || len(result.Fences) != 0 {
 			b.mu.Unlock()
+			for i := range result.Plans {
+				result.Plans[i] = result.Plans[i].clone()
+			}
 			if err := b.checkResponse(result); err != nil {
 				return Poll{}, err
 			}
@@ -348,7 +351,7 @@ func (b *Bridge) pendingLocked(session *realmSession) Poll {
 	if !session.sealed {
 		for _, entry := range session.executions {
 			if !fences[entry.plan.ScopeRef] && !entry.isFenced() && entry.approved() && !entry.hasReady() {
-				result.Plans = append(result.Plans, copyWire(entry.plan))
+				result.Plans = append(result.Plans, entry.plan)
 			}
 		}
 	}

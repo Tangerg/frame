@@ -20,7 +20,7 @@ type snapshotLease struct {
 
 type snapshotCapture struct {
 	original   framehost.Snapshot
-	projection Snapshot
+	projection Snapshot // Immutable after capture.
 	candidates map[string]framehost.CandidateRef
 }
 
@@ -130,13 +130,14 @@ func (b *Bridge) Snapshot(ctx context.Context, token string, request SnapshotReq
 		return Snapshot{}, err
 	}
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	if session.sealed || b.snapshots[operation.id] != pending {
+		b.mu.Unlock()
 		return Snapshot{}, framehost.ErrFenced
 	}
 	b.snapshots[operation.id] = lease
 	pending = lease
-	return copyWire(lease.capture.projection), nil
+	b.mu.Unlock()
+	return lease.capture.projection.clone(), nil
 }
 
 func (b *Bridge) captureLease(ctx context.Context, realm Realm, request SnapshotRequest) (*snapshotLease, error) {
@@ -163,12 +164,12 @@ func (b *Bridge) replaySnapshot(ctx context.Context, operation *controlOperation
 		return Snapshot{}, err
 	}
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	lease := b.snapshots[operation.id]
+	b.mu.Unlock()
 	if !lease.capturedFor(operation.Realm) {
 		return Snapshot{}, frame.ErrClosed
 	}
-	return copyWire(lease.capture.projection), nil
+	return lease.capture.projection.clone(), nil
 }
 
 func (b *Bridge) snapshotPoints(names []string) ([]framehost.ContractRef, error) {

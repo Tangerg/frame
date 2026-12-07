@@ -19,14 +19,6 @@ func sameWire[T any](a, b T) bool {
 	return bytes.Equal(wireBytes(a), wireBytes(b))
 }
 
-func copyWire[T any](value T) T {
-	var detached T
-	if err := json.Unmarshal(wireBytes(value), &detached); err != nil {
-		panic(fmt.Errorf("browser: protocol value %T does not round-trip: %w", value, err))
-	}
-	return detached
-}
-
 func wireBytes(value any) []byte {
 	encoded, err := marshalControl(value)
 	if err != nil {

@@ -348,7 +348,8 @@ func TestOptionalSlotInPolledPlanCarriesItsAbsentContract(t *testing.T) {
 		}}},
 	})
 	testcheck.NoError(t, err)
-	imports := e.start("consumer").Unit.Imports
+	plan, done := pendingBrowserPlan(e, "consumer")
+	imports := plan.Unit.Imports
 	if len(imports) != 1 {
 		t.Fatalf("polled imports: %+v", imports)
 	}
@@ -356,6 +357,24 @@ func TestOptionalSlotInPolledPlanCarriesItsAbsentContract(t *testing.T) {
 	if slot.Slot != "files" || slot.Absent == nil || *slot.Absent != service.Ref() || slot.Local != nil || slot.Remote != nil {
 		t.Fatalf("approved absence: %+v", slot)
 	}
+	imports[0].Slot = "mutated-slot"
+	slot.Absent.Name = "mutated-contract"
+	plan.Unit.Exports[0].Name = "mutated-export"
+	polled, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
+	testcheck.NoError(t, err)
+	if len(polled.Plans) != 1 {
+		t.Fatalf("pending plan disappeared after mutation: %+v", polled)
+	}
+	original := polled.Plans[0]
+	if got := original.Unit.Imports[0]; got.Absent == nil || *got.Absent != service.Ref() || got.Slot != "files" {
+		t.Fatalf("caller changed the Bridge's original import: %+v", got)
+	}
+	testcheck.Equal(t, original.Unit.Exports[0].Name, "preview", "caller changed the Bridge's original export")
+	e.admit(original)
+	result, err := e.bridge.Ready(e.ctx, e.credentials.Token, e.readyReport(original))
+	testcheck.NoError(t, err)
+	testcheck.Equal(t, result.Decision, browser.Accepted, "the original plan was not ready")
+	testcheck.NoError(t, <-done)
 }
 
 func TestBridgeFreshPlanPreservesPreparationPremises(t *testing.T) {

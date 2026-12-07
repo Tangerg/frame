@@ -117,16 +117,9 @@ func concludeCallback(recovered any, err, cleanup error) error {
 		return errors.Join(err, cleanup)
 	}
 	if cleanup != nil {
-		panic(errors.Join(panicError(recovered), cleanup))
+		panic(errors.Join(frame.CallbackPanicError("sqlite callback", recovered), cleanup))
 	}
 	panic(recovered)
-}
-
-func panicError(recovered any) error {
-	if err, ok := recovered.(error); ok {
-		return err
-	}
-	return fmt.Errorf("sqlite: transaction panicked: %v", recovered)
 }
 
 func beginTransaction(ctx context.Context, conn *sql.Conn, mode transactionMode) error {

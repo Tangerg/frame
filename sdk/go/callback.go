@@ -2,14 +2,19 @@ package frame
 
 import (
 	"context"
+	"errors"
 	"fmt"
 )
 
+// ErrCallbackPanic classifies an error converted from a callback panic. A
+// panic is never a cancellation, even when it aborted a cancellable context.
+var ErrCallbackPanic = errors.New("frame: callback panicked")
+
 func CallbackPanicError(callback string, value any) error {
 	if cause, ok := value.(error); ok {
-		return fmt.Errorf("frame: %s panicked: %w", callback, cause)
+		return fmt.Errorf("%w: %s: %w", ErrCallbackPanic, callback, cause)
 	}
-	return fmt.Errorf("frame: %s panicked: %v", callback, value)
+	return fmt.Errorf("%w: %s: %v", ErrCallbackPanic, callback, value)
 }
 
 // InvokeCallback turns a plugin callback's panic into its error, so one failing

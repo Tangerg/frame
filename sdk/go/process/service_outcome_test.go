@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"net"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -69,8 +70,8 @@ func TestStreamFailureCannotBeErasedByProducerSuccess(t *testing.T) {
 			if (failure == "consumer-error" || failure == "consumer-error-panic") && !errors.Is(err, consumerFailure) {
 				t.Fatalf("original consumer failure was lost: %v", err)
 			}
-			if failure == "consumer-panic" && !errors.Is(err, errConsumerPanic) {
-				t.Fatalf("consumer panic was lost: %v", err)
+			if failure == "consumer-panic" && (!errors.Is(err, frame.ErrCallbackPanic) || !strings.Contains(err.Error(), "consumer failed")) {
+				t.Fatalf("consumer panic or its value was lost: %v", err)
 			}
 		})
 	}

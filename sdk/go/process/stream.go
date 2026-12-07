@@ -12,7 +12,6 @@ var (
 	errStreamClosed       = errors.New("process: stream is closed")
 	errConcurrentDelivery = errors.New("process: concurrent chunk delivery")
 	errPendingDelivery    = errors.New("process: stream ended with pending delivery")
-	errConsumerPanic      = errors.New("process: stream consumer panicked")
 )
 
 // Each endpoint owns its accepted deliveries. A producer's final result cannot
@@ -56,8 +55,7 @@ func (s *streamCall) deliver(wait context.Context, emit func(context.Context) er
 	s.mu.Unlock()
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			cause, _ := recovered.(error)
-			err = errors.Join(errConsumerPanic, cause)
+			err = frame.CallbackPanicError("stream consumer", recovered)
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()

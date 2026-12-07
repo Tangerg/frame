@@ -33,18 +33,12 @@ func (s *storeAuthority) CommitInstallation(ctx context.Context, change framehos
 	}
 	commit := installationCommit{owner: s.control, id: submission, request: request}
 	defer func() {
-		cause := recover()
+		recovered := recover()
 		var cleanupErr error
 		if state != framehost.Committed {
 			state, cleanupErr = commit.conclude(context.WithoutCancel(ctx))
-			err = errors.Join(err, cleanupErr)
 		}
-		if cause != nil {
-			if cleanupErr != nil {
-				panic(errors.Join(panicError(cause), cleanupErr))
-			}
-			panic(cause)
-		}
+		err = concludeCallback(recovered, err, cleanupErr)
 	}()
 	settlement, err := s.control.commit(ctx, submission, request, func(ctx context.Context, tx Executor) ([]byte, error) {
 		return []byte(id), s.applyInstallation(ctx, tx, id, change)

@@ -399,7 +399,7 @@ func unknownProblem() Problem {
 }
 
 func responseProblem(err error) Problem {
-	if errors.Is(err, context.Canceled) && !errors.Is(err, errConsumerPanic) {
+	if errors.Is(err, context.Canceled) && !errors.Is(err, frame.ErrCallbackPanic) {
 		return Problem{wire.Errors.Cancelled, "request cancelled"}
 	}
 	if errors.Is(err, frame.ErrOutcomeUnknown) {

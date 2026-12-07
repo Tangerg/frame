@@ -897,7 +897,6 @@ func TestControlResponsesMatchGeneratedSDK(t *testing.T) {
 		projection, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 		testcheck.NoError(t, err)
 		if len(projection.Plans) > 0 {
-			plan = projection.Plans[0]
 			break
 		}
 		select {

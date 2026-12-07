@@ -85,14 +85,14 @@ func TestExactSlotsAndFrozenOptionalAbsence(t *testing.T) {
 	host := testHost(t, framehost.Config{})
 	service, _ := framehost.NewContract[string]("example.text", "1")
 	testcheck.NoError(t, host.Register(service))
-	makeProvider := func(id, text string) (*framehost.Plugin, framehost.ExportRef) {
+	makeProvider := func(id, text string) framehost.ExportRef {
 		plugin := installNative(t, host, id, framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "text", Contract: service.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 			return []framehost.ExportValue{framehost.Export("text", service).Value(text)}, nil
 		}})
-		return plugin, source(id, plugin, "main", "text", service.Ref())
+		return source(id, plugin, "main", "text", service.Ref())
 	}
-	_, left := makeProvider("left", "L")
-	_, right := makeProvider("right", "R")
+	left := makeProvider("left", "L")
+	right := makeProvider("right", "R")
 	optional, _ := framehost.NewContract[string]("example.optional", "1")
 	testcheck.NoError(t, host.Register(optional))
 	var setups atomic.Int64

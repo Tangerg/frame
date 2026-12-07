@@ -22,13 +22,12 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-func echoContract() (*frame.Method, *frame.Capability, error) {
+func echoContract() (*frame.Capability, error) {
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "document.echo", Kind: frame.Query, Target: "document", Description: "Read the exact document text."})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	contract, err := frame.NewCapability("document.echo", method.Descriptor())
-	return method, contract, err
+	return frame.NewCapability("document.echo", method.Descriptor())
 }
 
 const failPreparationEnv = "FRAME_PROCESS_FAIL_PREPARATION"
@@ -39,7 +38,7 @@ func TestLocalProcessHelper(t *testing.T) {
 		return
 	}
 	err := func() error {
-		_, contract, err := echoContract()
+		contract, err := echoContract()
 		if err != nil {
 			return err
 		}
@@ -149,7 +148,7 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol process.Protocol
 	directory := t.TempDir()
 	client, store := openProcessBackend(t, ctx)
 	testcheck.NoError(t, client.Fence(ctx, store.Epoch()))
-	_, capability, err := echoContract()
+	capability, err := echoContract()
 	testcheck.NoError(t, err)
 	contract, err := framehost.NewPortableContract[frame.Service]("1", capability)
 	testcheck.NoError(t, err)

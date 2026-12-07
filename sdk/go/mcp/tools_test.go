@@ -194,7 +194,7 @@ func TestStandardToolRequestsCarryOnlyOriginalCommandIdentity(t *testing.T) {
 		method, err := frame.AdmitMethod(frame.MethodDescriptor{Name: string(kind), Kind: kind, Input: []byte(`{"type":"object","additionalProperties":false}`), Output: []byte(`{"type":"string"}`)})
 		testcheck.NoError(t, err)
 		methods = append(methods, method)
-		server.AddTool(&sdk.Tool{Name: method.Name(), InputSchema: json.RawMessage(method.Descriptor().Input)}, func(_ context.Context, request *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		server.AddTool(&sdk.Tool{Name: method.Name(), InputSchema: method.Descriptor().Input}, func(_ context.Context, request *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 			observed <- request.Params.Meta
 			return &sdk.CallToolResult{StructuredContent: "ok"}, nil
 		})
@@ -309,7 +309,7 @@ func TestToolResultAdmitsNegotiatedCompleteEnvelope(t *testing.T) {
 	testcheck.NoError(t, err)
 	server := sdk.NewServer(&sdk.Implementation{Name: "full-result-version", Version: "1"}, nil)
 	server.AddTool(&sdk.Tool{
-		Name: method.Name(), InputSchema: json.RawMessage(method.Descriptor().Input), OutputSchema: json.RawMessage(method.Descriptor().Output),
+		Name: method.Name(), InputSchema: method.Descriptor().Input, OutputSchema: method.Descriptor().Output,
 		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true},
 	}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "result"}}}, nil
@@ -371,7 +371,7 @@ func TestInputRequiredCannotReplayAnInvocation(t *testing.T) {
 			testcheck.NoError(t, err)
 			var calls atomic.Int32
 			server := sdk.NewServer(&sdk.Implementation{Name: "input-required-test", Version: "1"}, nil)
-			server.AddTool(&sdk.Tool{Name: method.Name(), InputSchema: json.RawMessage(method.Descriptor().Input)}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			server.AddTool(&sdk.Tool{Name: method.Name(), InputSchema: method.Descriptor().Input}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 				if calls.Add(1) == 1 {
 					return &sdk.CallToolResult{InputRequests: sdk.InputRequestMap{}, RequestState: "resume"}, nil
 				}

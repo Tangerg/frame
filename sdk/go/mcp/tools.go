@@ -87,7 +87,7 @@ func (*ToolError) Error() string { return "mcp tool reported an error" }
 
 func (form ToolResult) call(ctx context.Context, session *sdk.ClientSession, invocation frame.Invocation) (value.JSON, error) {
 	name := invocation.Member()
-	params := &sdk.CallToolParams{Name: name, Arguments: json.RawMessage(invocation.Input().Bytes())}
+	params := &sdk.CallToolParams{Name: name, Arguments: invocation.Input().Bytes()}
 	if invocation.Kind() == frame.Command {
 		if err := params.Meta.Set(commandIDMetadataKey, invocation.CommandID()); err != nil {
 			return value.JSON{}, err

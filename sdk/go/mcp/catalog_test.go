@@ -215,8 +215,8 @@ func catalogContract(t *testing.T, kind frame.MethodKind) (*frame.Method, *sdk.T
 	})
 	testcheck.NoError(t, err)
 	tool := &sdk.Tool{
-		Name: method.Name(), InputSchema: json.RawMessage(method.Descriptor().Input),
-		OutputSchema: json.RawMessage(method.Descriptor().Output),
+		Name: method.Name(), InputSchema: method.Descriptor().Input,
+		OutputSchema: method.Descriptor().Output,
 		Annotations:  &sdk.ToolAnnotations{ReadOnlyHint: kind == frame.Query},
 	}
 	return method, tool

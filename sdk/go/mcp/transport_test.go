@@ -395,10 +395,9 @@ func TestApprovedPromptOverStreamableHTTPS(t *testing.T) {
 			defer httpServer.Close()
 			httpClient := *httpServer.Client()
 			httpClient.Transport = authorizedTransport{httpClient.Transport, credential}
-			const maximum = 4096
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			host, export, scope := installHTTP(t, ctx, Prompts(), promptCapability(t), httpServer.URL+"/mcp", &httpClient, maximum)
+			host, export, scope := installHTTP(t, ctx, Prompts(), promptCapability(t), httpServer.URL+"/mcp", &httpClient)
 			testcheck.Equal(t, authorized.Load(), 0, "install dialed an endpoint before Use admission")
 			plan, err := host.Plan(ctx, export)
 			testcheck.NoError(t, err)
@@ -461,7 +460,7 @@ func TestApprovedToolPreservesOriginalReplyAndCommandOverHTTPS(t *testing.T) {
 			defer httpServer.Close()
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			host, export, scope := installHTTP(t, ctx, Tools(ToolConfig{MaxCatalogPages: 1}), capability, httpServer.URL, httpServer.Client(), 4096)
+			host, export, scope := installHTTP(t, ctx, Tools(ToolConfig{MaxCatalogPages: 1}), capability, httpServer.URL, httpServer.Client())
 			plan, err := host.Plan(ctx, export)
 			testcheck.NoError(t, err)
 			err = host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
@@ -516,7 +515,7 @@ func TestExpiredHTTPSessionRetiresItsHostInstance(t *testing.T) {
 	})
 	endpoint := httptest.NewTLSServer(sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil))
 	defer endpoint.Close()
-	host, export, scope := installHTTP(t, ctx, Tools(ToolConfig{MaxCatalogPages: 1}), capability, endpoint.URL, endpoint.Client(), 4096)
+	host, export, scope := installHTTP(t, ctx, Tools(ToolConfig{MaxCatalogPages: 1}), capability, endpoint.URL, endpoint.Client())
 	plan, err := host.Plan(ctx, export)
 	testcheck.NoError(t, err)
 	call := func() error {
@@ -548,7 +547,7 @@ func TestApprovedTextResourceOverHTTPS(t *testing.T) {
 	defer httpServer.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	host, export, scope := installHTTP(t, ctx, TextResources(), capability, httpServer.URL, httpServer.Client(), 4096)
+	host, export, scope := installHTTP(t, ctx, TextResources(), capability, httpServer.URL, httpServer.Client())
 	plan, err := host.Plan(ctx, export)
 	testcheck.NoError(t, err)
 	err = host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
@@ -582,7 +581,7 @@ func (t authorizedTransport) RoundTrip(r *http.Request) (*http.Response, error) 
 	return t.delegate.RoundTrip(request)
 }
 
-func installHTTP(t *testing.T, ctx context.Context, protocol Protocol, capability *frame.Capability, endpoint string, client *http.Client, maxBytes int) (framehost.Host, framehost.ExportRef, framehost.ScopeGrant) {
+func installHTTP(t *testing.T, ctx context.Context, protocol Protocol, capability *frame.Capability, endpoint string, client *http.Client) (framehost.Host, framehost.ExportRef, framehost.ScopeGrant) {
 	t.Helper()
 	const unit, export, installation = "peer", "service", "source"
 	contract, err := framehost.NewPortableContract[frame.Service]("1", capability)
@@ -613,7 +612,7 @@ func installHTTP(t *testing.T, ctx context.Context, protocol Protocol, capabilit
 	defer lease.Close()
 	imported = lease.Snapshot().Digest
 	ref := framehost.UnitRef{ReleaseRef: framehost.ReleaseRef{InstallationID: installation, Release: imported}, UnitID: unit}
-	driver, err := NewHTTP(HTTPConfig{Protocol: protocol, MaxFrameBytes: maxBytes, PrepareTimeout: 3 * time.Second,
+	driver, err := NewHTTP(HTTPConfig{Protocol: protocol, MaxFrameBytes: 4096, PrepareTimeout: 3 * time.Second,
 		Targets: []HTTPTarget{{Unit: ref, Endpoint: endpoint, Client: client}},
 	})
 	testcheck.NoError(t, err)

@@ -172,21 +172,56 @@ func TestClosedPeerDoesNotAdmitBufferedRequest(t *testing.T) {
 	}
 }
 
-func TestNegotiatedLimitAppliesBeforeTerminator(t *testing.T) {
-	a, b := net.Pipe()
-	p := newPeer(a, wire.MaxFrameBytes, nil)
-	p.start()
-	defer b.Close()
-	defer p.end(context.Canceled)
-	testcheck.NoError(t, p.reduceFrame(32))
-	_, err := b.Write(make([]byte, 32))
-	testcheck.NoError(t, err)
+type observedReads struct {
+	net.Conn
+	started chan struct{}
+}
+
+func (c observedReads) Read(data []byte) (int, error) {
 	select {
-	case <-p.done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("oversized unterminated frame held the session")
+	case c.started <- struct{}{}:
+	default:
 	}
-	testcheck.ErrorIs(t, context.Cause(p.ctx), frame.ErrCapacity, "oversized frame ended the session")
+	return c.Conn.Read(data)
+}
+
+func TestNegotiatedLimitAppliesBeforeTerminator(t *testing.T) {
+	const limit = 32
+	for _, scenario := range []struct {
+		name    string
+		partial bool
+	}{
+		{name: "waiting for first bytes"},
+		{name: "waiting after partial frame", partial: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			a, b := net.Pipe()
+			defer b.Close()
+			deadline, _ := ctx.Deadline()
+			testcheck.NoError(t, b.SetWriteDeadline(deadline))
+			started := make(chan struct{}, 1)
+			p := newPeer(observedReads{Conn: a, started: started}, wire.MaxFrameBytes, nil)
+			p.start()
+			defer func() {
+				p.end(context.Canceled)
+				<-p.joined
+			}()
+			testcheck.Await(t, ctx, started, "first read did not start")
+			if !scenario.partial {
+				testcheck.NoError(t, p.reduceFrame(limit))
+			}
+			_, err := b.Write(make([]byte, limit))
+			testcheck.NoError(t, err)
+			if scenario.partial {
+				testcheck.Await(t, ctx, started, "partial frame did not wait for more bytes")
+				testcheck.ErrorIs(t, p.reduceFrame(limit), frame.ErrCapacity, "already buffered frame exceeds the new limit")
+			}
+			testcheck.Await(t, ctx, p.done, "oversized unterminated frame held the session")
+			testcheck.ErrorIs(t, context.Cause(p.ctx), frame.ErrCapacity, "oversized frame ended the session")
+		})
+	}
 }
 
 func TestProtocolDiscriminatorsCannotBeForgedWithNull(t *testing.T) {

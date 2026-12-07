@@ -55,24 +55,25 @@ type cancelParams struct {
 type dispatch func(context.Context, string, jsontext.Value) (jsontext.Value, error)
 
 type peer struct {
-	transport io.ReadWriteCloser
-	handle    dispatch
-	ctx       context.Context
-	stop      context.CancelCauseFunc
-	done      chan struct{}
-	readDone  chan struct{}
-	writeDone chan struct{}
-	joined    chan struct{}
-	out       chan []byte
-	mu        sync.Mutex
-	maxFrame  int
-	next      uint64
-	lastIn    uint64
-	pending   map[uint64]chan answer
-	running   map[string]context.CancelFunc
-	workers   sync.WaitGroup
-	once      sync.Once
-	closeErr  error
+	transport         io.ReadWriteCloser
+	handle            dispatch
+	ctx               context.Context
+	stop              context.CancelCauseFunc
+	done              chan struct{}
+	readDone          chan struct{}
+	writeDone         chan struct{}
+	joined            chan struct{}
+	out               chan []byte
+	mu                sync.Mutex
+	maxFrame          int
+	partialFrameBytes int // Minimum complete size of the frame waiting for more input.
+	next              uint64
+	lastIn            uint64
+	pending           map[uint64]chan answer
+	running           map[string]context.CancelFunc
+	workers           sync.WaitGroup
+	once              sync.Once
+	closeErr          error
 }
 
 func newPeer(channel io.ReadWriteCloser, maxFrame int, handle dispatch) *peer {
@@ -119,14 +120,35 @@ func (p *peer) completeLocked(id uint64, outcome answer) bool {
 	return true
 }
 
+var errIncomingFrameTooLarge = fmt.Errorf("process: incoming frame: %w", boundedio.ErrTooLarge)
+
 func (p *peer) reduceFrame(size int64) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if size < 1 || size > int64(p.maxFrame) {
+		p.mu.Unlock()
 		return errors.New("process: invalid negotiated frame limit")
 	}
 	p.maxFrame = int(size)
+	tooLarge := p.partialFrameBytes > p.maxFrame
+	p.mu.Unlock()
+	if tooLarge {
+		p.end(errIncomingFrameTooLarge)
+		return errIncomingFrameTooLarge
+	}
 	return nil
+}
+
+func (p *peer) admitFramePrefix(size int, complete bool) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if size > p.maxFrame {
+		return false
+	}
+	p.partialFrameBytes = 0
+	if !complete {
+		p.partialFrameBytes = size
+	}
+	return true
 }
 
 // sendLocked writes one message variant: requestMessage, cancelMessage,
@@ -173,13 +195,9 @@ func (p *peer) readLoop() {
 	defer close(p.readDone)
 	reader := bufio.NewReader(p.transport)
 	for {
-		// Hello may lower the limit; each frame is admitted under the current one.
-		p.mu.Lock()
-		limit := p.maxFrame
-		p.mu.Unlock()
-		line, err := boundedio.ReadLine(reader, limit)
+		line, err := boundedio.ReadLineChecked(reader, p.admitFramePrefix)
 		if errors.Is(err, boundedio.ErrTooLarge) {
-			err = fmt.Errorf("process: incoming frame: %w", err)
+			err = errIncomingFrameTooLarge
 		}
 		if err == nil {
 			var msg incoming

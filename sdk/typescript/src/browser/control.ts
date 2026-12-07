@@ -1,7 +1,6 @@
 import type { Authority, ControlInputs, ControlOutputs } from "../protocol.generated.js";
 import { CONTROL_REFUSAL_CODES } from "../protocol.generated.js";
 import { FrameError } from "../errors.js";
-import { captureProtocol } from "../protocol-capture.js";
 import { observePromise } from "../promise-observation.js";
 
 /**
@@ -32,7 +31,7 @@ export class ControlChannel {
   #admissions?: Promise<void>;
 
   constructor(authority: Authority, control: HostControl) {
-    this.authority = captureProtocol("Authority", authority);
+    this.authority = authority;
     this.control = control;
   }
 

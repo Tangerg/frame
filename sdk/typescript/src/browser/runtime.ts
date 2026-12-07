@@ -96,7 +96,7 @@ export class Runtime {
     if (typeof load !== "function" || typeof remote !== "function")
       throw new TypeError("runtime loaders must be functions");
     this.#realm = captureProtocol("Realm", realm);
-    this.#channel = new ControlChannel(authority, control);
+    this.#channel = new ControlChannel(captureProtocol("Authority", authority), control);
     this.#load = load.bind(options);
     this.#remote = remote.bind(options);
     this.#outbox = new ProofOutbox(proofCapacity);

@@ -294,6 +294,44 @@ func TestSubmissionSchemaRejectsImpossibleStates(t *testing.T) {
 	}
 }
 
+func TestSubmissionSequenceMustRemainAnInteger(t *testing.T) {
+	store, owner, _ := testStore(t)
+	for range 3 {
+		_, err := owner.Prepare(t.Context(), []byte("original intent"))
+		testcheck.NoError(t, err)
+	}
+	_, err := store.db.ExecContext(t.Context(), `UPDATE frame_submissions SET sequence=1.5 WHERE owner_id=? AND sequence=2`, owner.ID())
+	testcheck.Error(t, err, "fractional sequence replaced an issued receipt")
+	_, err = store.db.ExecContext(t.Context(), `INSERT INTO frame_submissions(owner_id,sequence,digest,request,state)
+		SELECT owner_id,1.5,digest,request,state FROM frame_submissions WHERE owner_id=? AND sequence=2`, owner.ID())
+	testcheck.Error(t, err, "fractional sequence entered the retained interval")
+	next, err := owner.Prepare(t.Context(), []byte("later intent"))
+	testcheck.NoError(t, err)
+	testcheck.Equal(t, next.Sequence, uint64(4), "refused write changed issuance")
+}
+
+func TestPrepareFencesWrongEndpointsAtTheOriginalCount(t *testing.T) {
+	store, owner, admission := testStore(t)
+	for range 3 {
+		_, err := owner.Prepare(t.Context(), []byte("original intent"))
+		testcheck.NoError(t, err)
+	}
+	err := store.transaction(t.Context(), func(tx Executor) error {
+		_, err := tx.ExecContext(t.Context(), `INSERT INTO frame_submissions(owner_id,sequence,digest,request,state)
+			SELECT owner_id,4,digest,request,state FROM frame_submissions WHERE owner_id=? AND sequence=2`, owner.ID())
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(t.Context(), `DELETE FROM frame_submissions WHERE owner_id=? AND sequence=2`, owner.ID())
+		return err
+	})
+	testcheck.NoError(t, err)
+	next, err := owner.Prepare(t.Context(), []byte("later intent"))
+	testcheck.ErrorIs(t, err, ErrIndeterminate, "a retained receipt moved outside its issuance interval")
+	testcheck.Equal(t, next, SubmissionID{}, "a damaged interval issued a submission")
+	testcheck.ErrorIs(t, admission.RecoveryError(), ErrIndeterminate, "a damaged interval left admission open")
+}
+
 func TestCorruptSubmissionFencesEverySettlementBoundary(t *testing.T) {
 	for _, corruption := range []string{
 		`UPDATE frame_submissions SET evidence=x'01'`,
@@ -344,7 +382,7 @@ func TestCorruptSubmissionFencesEverySettlementBoundary(t *testing.T) {
 
 func TestMissingIssuedEvidenceFencesTheWholeRetainedInterval(t *testing.T) {
 	for _, sequence := range []uint64{1, 2, 3} {
-		for _, operation := range []string{"prepare", "pending", "recover", "compact-settled", "reopen"} {
+		for _, operation := range []string{"prepare", "pending", "recover", "compact-settled", "reopen", "reopen-stale-count"} {
 			t.Run(operation+"/"+strconv.FormatUint(sequence, 10), func(t *testing.T) {
 				admission := framehost.NewAdmission()
 				config := testConfig(filepath.Join(t.TempDir(), "evidence.db"), admission)
@@ -368,7 +406,11 @@ func TestMissingIssuedEvidenceFencesTheWholeRetainedInterval(t *testing.T) {
 					err = owner.RecoverPrepared(t.Context())
 				case "compact-settled":
 					err = owner.CompactSettled(t.Context())
-				case "reopen":
+				case "reopen", "reopen-stale-count":
+					if operation == "reopen-stale-count" {
+						_, err = store.db.ExecContext(t.Context(), `UPDATE frame_owners SET retained_submissions=3 WHERE id=?`, owner.id)
+						testcheck.NoError(t, err)
+					}
 					testcheck.NoError(t, store.Close())
 					admission = framehost.NewAdmission()
 					config.Admission = admission

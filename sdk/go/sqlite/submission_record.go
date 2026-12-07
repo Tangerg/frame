@@ -49,7 +49,12 @@ func (o Owner) scanSubmission(row submissionScanner) (Settlement, []byte, error)
 type submissionRange struct {
 	issued    uint64
 	compacted uint64
+	count     uint64
 }
+
+var errIncompleteRetainedEvidence = errors.New("sqlite: incomplete retained submission evidence")
+
+const submissionWatermarks = `next_sequence,compacted_through,retained_submissions`
 
 func (r submissionRange) require(sequence uint64) error {
 	if sequence <= r.compacted {
@@ -61,18 +66,23 @@ func (r submissionRange) require(sequence uint64) error {
 	return nil
 }
 
-func (r submissionRange) verify(count, first, last uint64) error {
-	// Unique ordered sequences fill the interval only when both endpoints and
-	// its cardinality agree with the original issuance and compaction watermarks.
-	if count != r.issued-r.compacted || count != 0 && (first != r.compacted+1 || last != r.issued) {
-		return errors.New("sqlite: incomplete retained submission evidence")
+func (r submissionRange) matchesEndpoints(first, last uint64) bool {
+	// Unique integer keys fill the retained interval when its count and both
+	// endpoints agree with the original issuance and compaction watermarks.
+	if r.count == 0 {
+		return first == 0 && last == 0
 	}
-	return nil
+	return first == r.compacted+1 && last == r.issued
 }
 
 func (o Owner) readSubmissionRange(ctx context.Context, tx Reader) (submissionRange, error) {
-	var issued, compacted int64
-	if err := tx.QueryRowContext(ctx, `SELECT next_sequence,compacted_through FROM frame_owners WHERE id=?`, o.id).Scan(&issued, &compacted); err != nil {
+	var issued, compacted, count int64
+	err := tx.QueryRowContext(ctx, `SELECT `+submissionWatermarks+` FROM frame_owners WHERE id=?`, o.id).Scan(&issued, &compacted, &count)
+	return o.checkSubmissionRange(issued, compacted, count, err)
+}
+
+func (o Owner) checkSubmissionRange(issued, compacted, count int64, err error) (submissionRange, error) {
+	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			err = o.corruptSubmission(err)
 		}
@@ -81,7 +91,10 @@ func (o Owner) readSubmissionRange(ctx context.Context, tx Reader) (submissionRa
 	if compacted < 0 || issued < compacted {
 		return submissionRange{}, o.corruptSubmission(errors.New("sqlite: invalid submission watermarks"))
 	}
-	return submissionRange{issued: uint64(issued), compacted: uint64(compacted)}, nil
+	if count != issued-compacted {
+		return submissionRange{}, o.corruptSubmission(errIncompleteRetainedEvidence)
+	}
+	return submissionRange{issued: uint64(issued), compacted: uint64(compacted), count: uint64(count)}, nil
 }
 
 func (o Owner) readSubmission(ctx context.Context, tx Reader, id SubmissionID) (Settlement, []byte, error) {
@@ -96,18 +109,20 @@ func (o Owner) readSubmission(ctx context.Context, tx Reader, id SubmissionID) (
 }
 
 func (o Owner) retainedSubmissions(ctx context.Context, tx Reader) (uint64, error) {
-	retained, err := o.readSubmissionRange(ctx, tx)
+	var issued, compacted, count int64
+	var first, last uint64
+	err := tx.QueryRowContext(ctx, `SELECT `+submissionWatermarks+`,
+		COALESCE((SELECT sequence FROM frame_submissions WHERE owner_id=frame_owners.id ORDER BY sequence LIMIT 1),0),
+		COALESCE((SELECT sequence FROM frame_submissions WHERE owner_id=frame_owners.id ORDER BY sequence DESC LIMIT 1),0)
+		FROM frame_owners WHERE id=?`, o.id).Scan(&issued, &compacted, &count, &first, &last)
+	retained, err := o.checkSubmissionRange(issued, compacted, count, err)
 	if err != nil {
 		return 0, err
 	}
-	var count, first, last uint64
-	if err := tx.QueryRowContext(ctx, `SELECT count(*),COALESCE(MIN(sequence),0),COALESCE(MAX(sequence),0) FROM frame_submissions WHERE owner_id=?`, o.id).Scan(&count, &first, &last); err != nil {
-		return 0, err
+	if !retained.matchesEndpoints(first, last) {
+		return 0, o.corruptSubmission(errIncompleteRetainedEvidence)
 	}
-	if err := retained.verify(count, first, last); err != nil {
-		return 0, o.corruptSubmission(err)
-	}
-	return count, nil
+	return retained.count, nil
 }
 
 type submissionLedger struct {
@@ -159,8 +174,8 @@ func (o Owner) scanLedger(ctx context.Context, tx Reader, pending *[]Settlement)
 	if err := rows.Err(); err != nil {
 		return submissionLedger{}, err
 	}
-	if err := retained.verify(count, first, last); err != nil {
-		return submissionLedger{}, o.corruptSubmission(err)
+	if count != retained.count || !retained.matchesEndpoints(first, last) {
+		return submissionLedger{}, o.corruptSubmission(errIncompleteRetainedEvidence)
 	}
 	return ledger, nil
 }

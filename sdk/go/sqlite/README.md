@@ -37,8 +37,8 @@ reports the release digests an installation still needs.
 - `OwnerSchema.ProjectInstallation` writes the owner's projection inside the
   installation transaction, in owner identity order, under its normal grant.
 
-This format stores write sets in `frame_owners`. Start a fresh state directory
-for it; development data is regenerated from current owner declarations.
+Start a fresh state directory for this format. Development data is regenerated
+from current owner declarations.
 
 ## Business submission
 
@@ -77,8 +77,10 @@ confirms committed installations in one maintenance step.
 
 Submission state is closed: prepared, committed or rejected awaiting
 synchronization, and committed or rejected synchronized. Every transition
-validates the stored request digest; corrupt or missing evidence inside the
-retained interval fences admission instead of being repaired.
+validates the stored request digest. During preparation SQLite's retained row
+count and indexed integer endpoints must agree with the issuance and compaction
+watermarks. Reopening verifies the count and original evidence from the rows.
+Corrupt or missing evidence fences admission.
 
 `Close` seals new transactions, joins admitted ones, closes the pool and
 releases the lock. A lost standalone commit acknowledgement fences that Database;

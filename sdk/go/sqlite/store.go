@@ -128,19 +128,30 @@ CREATE TABLE frame_meta (
 CREATE TABLE frame_owners (
   id TEXT PRIMARY KEY,
   write_set BLOB NOT NULL,
-  next_sequence INTEGER NOT NULL DEFAULT 0,
-  compacted_through INTEGER NOT NULL DEFAULT 0 CHECK(compacted_through<=next_sequence)
-);
+  next_sequence INTEGER NOT NULL DEFAULT 0 CHECK(next_sequence>=0),
+  compacted_through INTEGER NOT NULL DEFAULT 0 CHECK(compacted_through BETWEEN 0 AND next_sequence),
+  retained_submissions INTEGER NOT NULL DEFAULT 0 CHECK(retained_submissions>=0)
+) STRICT;
 CREATE TABLE frame_submissions (
   owner_id TEXT NOT NULL REFERENCES frame_owners(id),
-  sequence INTEGER NOT NULL,
+  sequence INTEGER NOT NULL CHECK(sequence>0),
   digest TEXT NOT NULL,
   request BLOB NOT NULL,
   state TEXT NOT NULL CHECK(state IN (` + sqlStrings(submissionPrepared, submissionCommitted, submissionNotCommitted, submissionCommittedSynchronized, submissionNotCommittedSynchronized) + `)),
   evidence BLOB,
   CHECK(state IN (` + sqlStrings(submissionCommitted, submissionCommittedSynchronized) + `) OR evidence IS NULL),
   PRIMARY KEY(owner_id,sequence)
-);
+) STRICT;
+CREATE TRIGGER frame_submission_insert AFTER INSERT ON frame_submissions BEGIN
+  UPDATE frame_owners SET retained_submissions=retained_submissions+1 WHERE id=NEW.owner_id;
+END;
+CREATE TRIGGER frame_submission_delete AFTER DELETE ON frame_submissions BEGIN
+  UPDATE frame_owners SET retained_submissions=retained_submissions-1 WHERE id=OLD.owner_id;
+END;
+CREATE TRIGGER frame_submission_address BEFORE UPDATE OF owner_id,sequence ON frame_submissions
+WHEN OLD.owner_id<>NEW.owner_id OR OLD.sequence<>NEW.sequence BEGIN
+  SELECT RAISE(ABORT,'submission address is immutable');
+END;
 CREATE TABLE frame_evidence_references (
   owner_id TEXT NOT NULL,
   sequence INTEGER NOT NULL,

@@ -75,12 +75,14 @@ func readRecord[T any](ctx context.Context, store *storeAuthority, query string,
 	return result, nil
 }
 
-func readRecords[T any](ctx context.Context, store *storeAuthority, query string, decode protectionDecoder[T], args ...any) ([]T, error) {
+func readRecords[T any](ctx context.Context, store *storeAuthority, query string, decode protectionDecoder[T], keep func(T) bool, args ...any) ([]T, error) {
 	var records []T
 	err := store.Read(ctx, func(tx Reader) error {
-		var err error
-		records, err = scanRecords(ctx, tx, query, decode, args...)
-		return err
+		return visitRecords(ctx, tx, query, decode, func(record T) {
+			if keep == nil || keep(record) {
+				records = append(records, record)
+			}
+		}, args...)
 	})
 	if err != nil {
 		return nil, err
@@ -88,20 +90,19 @@ func readRecords[T any](ctx context.Context, store *storeAuthority, query string
 	return records, nil
 }
 
-func scanRecords[T any](ctx context.Context, tx Reader, query string, decode protectionDecoder[T], args ...any) ([]T, error) {
+func visitRecords[T any](ctx context.Context, tx Reader, query string, decode protectionDecoder[T], visit func(T), args ...any) error {
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rows.Close()
-	var records []T
 	for rows.Next() {
 		var row protectedRecord
 		record, err := decode(&row, rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		records = append(records, record)
+		visit(record)
 	}
-	return records, rows.Err()
+	return rows.Err()
 }

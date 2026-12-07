@@ -238,11 +238,10 @@ func (s *storeAuthority) resumeEpoch(ctx context.Context, tx Executor) error {
 	if err := verifyRealmHistory(ctx, tx); err != nil {
 		return err
 	}
-	protection, err := readProtectionSnapshot(ctx, tx)
+	recoveryRequired, err := requiresProtectionRecovery(ctx, tx)
 	if err != nil {
 		return err
 	}
-	recoveryRequired := protection.requiresRecovery()
 	for _, owner := range append(slices.Collect(maps.Values(s.owners)), s.control) {
 		ledger, err := owner.scanLedger(ctx, tx, nil)
 		if err != nil {

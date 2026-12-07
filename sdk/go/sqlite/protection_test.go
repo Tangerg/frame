@@ -285,6 +285,9 @@ func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
 			if dependencies, err := store.ExecutionDependencies(t.Context()); err == nil {
 				t.Fatalf("dependency query accepted invalid evidence: %+v", dependencies)
 			}
+			if observed, err := store.ObserveProtection(t.Context()); err == nil || len(observed.Attempts) != 0 || len(observed.Uses) != 0 {
+				t.Fatalf("observation exposed a partial protection snapshot: %+v, %v", observed, err)
+			}
 			epoch := store.Epoch()
 			testcheck.NoError(t, store.Close())
 			reopened, err := Open(t.Context(), testConfig(path, framehost.NewAdmission()))

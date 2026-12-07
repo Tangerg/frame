@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	json "encoding/json/v2"
 	"errors"
-	"slices"
 
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -46,16 +45,15 @@ func insertAttempt(ctx context.Context, tx Executor, attempt framehost.Attempt, 
 
 const attemptRecords = `SELECT id,request,request_digest,proof,acknowledged FROM frame_attempts`
 const attemptByID = attemptRecords + ` WHERE id=?`
+const orderedAttempts = attemptRecords + ` ORDER BY id`
 
 func (s *storeAuthority) Attempts(ctx context.Context) ([]framehost.AttemptRecord, error) {
-	return readRecords(ctx, s, attemptRecords+" ORDER BY id", (*protectedRecord).attempt)
+	return readRecords(ctx, s, orderedAttempts, (*protectedRecord).attempt, nil)
 }
 func (s *storeAuthority) PendingAttempts(ctx context.Context) ([]framehost.AttemptRecord, error) {
-	records, err := s.Attempts(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(records, func(record framehost.AttemptRecord) bool { return !record.State().Pending() }), nil
+	return readRecords(ctx, s, orderedAttempts, (*protectedRecord).attempt, func(record framehost.AttemptRecord) bool {
+		return record.State().Pending()
+	})
 }
 func (s *storeAuthority) Attempt(ctx context.Context, id string) (framehost.AttemptRecord, error) {
 	return readRecord(ctx, s, attemptByID, (*protectedRecord).attempt, id)
@@ -91,25 +89,6 @@ func (r *protectedRecord) attempt(row rowScanner) (record framehost.AttemptRecor
 		return record, errors.New("sqlite: invalid stored exit proof")
 	}
 	return record, nil
-}
-
-// ExecutionDependencies is deliberately separate from business Held queries.
-// A Ready idle instance may be retired first; its protection remains here until
-// actual exit is confirmed, including attempts with an unknown creation result.
-func (s *storeAuthority) ExecutionDependencies(ctx context.Context) ([]framehost.ReleaseRef, error) {
-	var dependencies []framehost.ReleaseRef
-	err := s.Read(ctx, func(tx Reader) error {
-		protection, err := readProtectionSnapshot(ctx, tx)
-		if err != nil {
-			return err
-		}
-		dependencies = protection.dependencies()
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return dependencies, nil
 }
 
 func (s *storeAuthority) ReleaseAttempt(ctx context.Context, proof framehost.ExitProof) error {

@@ -81,15 +81,16 @@ func (p *UseProof) proves(approval framehost.UseApproval) bool {
 
 const useRecords = `SELECT id,request,request_digest,proof FROM frame_use_approvals`
 const useByID = useRecords + ` WHERE id=?`
+const orderedUses = useRecords + ` ORDER BY id`
 
 func (s *storeAuthority) Uses(ctx context.Context) ([]UseRecord, error) {
-	return readRecords(ctx, s, useRecords+" ORDER BY id", (*protectedRecord).use)
+	return readRecords(ctx, s, orderedUses, (*protectedRecord).use, nil)
 }
 func (s *storeAuthority) Use(ctx context.Context, id string) (UseRecord, error) {
 	return readRecord(ctx, s, useByID, (*protectedRecord).use, id)
 }
 func (s *storeAuthority) ExecutionUses(ctx context.Context, id string) ([]UseRecord, error) {
-	return readRecords(ctx, s, useRecords+` WHERE execution_id=? ORDER BY id`, (*protectedRecord).use, id)
+	return readRecords(ctx, s, useRecords+` WHERE execution_id=? ORDER BY id`, (*protectedRecord).use, nil, id)
 }
 
 // use decodes this row as a Use approval; any inconsistency is corruption.

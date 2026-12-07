@@ -2,17 +2,9 @@ package sqlite
 
 import (
 	"context"
-	"slices"
 
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
-
-// Terminal labels cannot release protection before their original proof has
-// passed the same admission as a direct lookup, including during reconstruction.
-type protectionSnapshot struct {
-	attempts []framehost.AttemptRecord
-	uses     []UseRecord
-}
 
 type RecordedExitProof struct {
 	AttemptID string
@@ -38,11 +30,13 @@ type ProtectionObservation struct {
 func (s *storeAuthority) ObserveProtection(ctx context.Context) (ProtectionObservation, error) {
 	var result ProtectionObservation
 	err := s.Read(ctx, func(tx Reader) error {
-		snapshot, err := readProtectionSnapshot(ctx, tx)
-		if err != nil {
+		if err := visitProtection(ctx, tx, func(record framehost.AttemptRecord) {
+			result.Attempts = append(result.Attempts, record)
+		}, func(record UseRecord) {
+			result.Uses = append(result.Uses, record)
+		}); err != nil {
 			return err
 		}
-		result.Attempts, result.Uses = snapshot.attempts, snapshot.uses
 		realms, err := tx.QueryContext(ctx, `SELECT id,epoch,destroyed FROM frame_realms ORDER BY id,epoch`)
 		if err != nil {
 			return err
@@ -78,34 +72,43 @@ func (s *storeAuthority) ObserveProtection(ctx context.Context) (ProtectionObser
 	return result, nil
 }
 
-func readProtectionSnapshot(ctx context.Context, tx Reader) (protectionSnapshot, error) {
-	attempts, err := scanRecords(ctx, tx, attemptRecords+" ORDER BY id", (*protectedRecord).attempt)
-	if err != nil {
-		return protectionSnapshot{}, err
+// A projection can discard settled rows only after their original evidence
+// has passed the same checks as a direct lookup.
+func visitProtection(ctx context.Context, tx Reader, attempt func(framehost.AttemptRecord), use func(UseRecord)) error {
+	if err := visitRecords(ctx, tx, orderedAttempts, (*protectedRecord).attempt, attempt); err != nil {
+		return err
 	}
-	uses, err := scanRecords(ctx, tx, useRecords+" ORDER BY id", (*protectedRecord).use)
-	if err != nil {
-		return protectionSnapshot{}, err
-	}
-	return protectionSnapshot{attempts: attempts, uses: uses}, nil
+	return visitRecords(ctx, tx, orderedUses, (*protectedRecord).use, use)
 }
 
-func (s protectionSnapshot) dependencies() []framehost.ReleaseRef {
+// ExecutionDependencies is deliberately separate from business Held queries.
+// A Ready idle instance may be retired first; its protection remains here until
+// actual exit is confirmed, including attempts with an unknown creation result.
+func (s *storeAuthority) ExecutionDependencies(ctx context.Context) ([]framehost.ReleaseRef, error) {
 	var dependencies []framehost.ReleaseRef
-	for _, record := range s.attempts {
-		if !record.ExitProven() {
-			dependencies = append(dependencies, record.Attempt.Binding().Dependencies()...)
-		}
+	err := s.Read(ctx, func(tx Reader) error {
+		return visitProtection(ctx, tx, func(record framehost.AttemptRecord) {
+			if !record.ExitProven() {
+				dependencies = append(dependencies, record.Attempt.Binding().Dependencies()...)
+			}
+		}, func(record UseRecord) {
+			if !record.Released() {
+				dependencies = append(dependencies, record.Approval.Binding.Dependencies()...)
+			}
+		})
+	})
+	if err != nil {
+		return nil, err
 	}
-	for _, record := range s.uses {
-		if !record.Released() {
-			dependencies = append(dependencies, record.Approval.Binding.Dependencies()...)
-		}
-	}
-	return framehost.CompactReleases(dependencies)
+	return framehost.CompactReleases(dependencies), nil
 }
 
-func (s protectionSnapshot) requiresRecovery() bool {
-	return slices.ContainsFunc(s.attempts, func(record framehost.AttemptRecord) bool { return record.State().Pending() }) ||
-		slices.ContainsFunc(s.uses, func(record UseRecord) bool { return !record.Released() })
+func requiresProtectionRecovery(ctx context.Context, tx Reader) (bool, error) {
+	var required bool
+	err := visitProtection(ctx, tx, func(record framehost.AttemptRecord) {
+		required = required || record.State().Pending()
+	}, func(record UseRecord) {
+		required = required || !record.Released()
+	})
+	return required, err
 }

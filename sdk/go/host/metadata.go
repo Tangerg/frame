@@ -38,8 +38,9 @@ func (c *declaration) validateMetadata(value framevalue.JSON) error {
 	if err := value.Validate(); err != nil {
 		return err
 	}
+	raw := value.Bytes()
 	if c.metadataSchema != nil {
-		if err := c.metadataSchema.Validate(value.Bytes()); err != nil {
+		if err := c.metadataSchema.Validate(raw); err != nil {
 			return fmt.Errorf("point metadata: %w", err)
 		}
 	}
@@ -48,7 +49,7 @@ func (c *declaration) validateMetadata(value framevalue.JSON) error {
 		return nil
 	}
 	destination := reflect.New(metadataType)
-	return framevalue.DecodeValue(value.Bytes(), destination.Interface(), "metadata")
+	return framevalue.DecodeValue(raw, destination.Interface(), "metadata")
 }
 
 func (c *declaration) prepareMetadata(input any) (framevalue.JSON, error) {

@@ -105,10 +105,11 @@ func (m TypedMethod[Input, Output]) call(ctx context.Context, service Service, i
 	if err != nil {
 		return output, err
 	}
-	if err = m.method.ValidateOutput(reply.Bytes()); err != nil {
+	document := reply.Bytes()
+	if err = m.method.ValidateOutput(document); err != nil {
 		return output, errors.Join(ErrOutcomeUnknown, err)
 	}
-	if err := framevalue.DecodeValue(reply.Bytes(), &output, m.method.Name()); err != nil {
+	if err := framevalue.DecodeValue(document, &output, m.method.Name()); err != nil {
 		return output, errors.Join(ErrOutcomeUnknown, err)
 	}
 	return output, nil

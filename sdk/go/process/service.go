@@ -174,10 +174,11 @@ func dispatchCall(ctx context.Context, conn *peer, services map[string]boundServ
 		// Only the business owner can reconcile an absent result.
 		return nil, errors.Join(frame.ErrOutcomeUnknown, err)
 	}
-	if err := method.ValidateOutput(result.Bytes()); err != nil {
+	output := result.Bytes()
+	if err := method.ValidateOutput(output); err != nil {
 		return nil, errors.Join(frame.ErrOutcomeUnknown, err)
 	}
-	return result.Bytes(), nil
+	return output, nil
 }
 
 func sendStream(ctx context.Context, conn *peer, source frame.StreamingService, method *frame.Method, token string, invocation frame.Invocation) (result value.JSON, err error) {

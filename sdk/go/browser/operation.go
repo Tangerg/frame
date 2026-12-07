@@ -173,24 +173,35 @@ func (b *Bridge) operationLocked(ctx context.Context, id string) (*controlOperat
 		pending := &receiptLookup{done: make(chan struct{})}
 		slot.lookup = pending
 		b.mu.Unlock()
-		if original != nil {
-			switch err := original.archive(ctx); {
-			case errors.Is(err, sql.ErrNoRows):
-			case err != nil:
-				pending.err = errors.Join(sqlite.ErrIndeterminate, err)
-			default:
-				pending.operation = original
-			}
-		} else {
-			pending.operation, pending.err = b.readReceipt(ctx, id)
-		}
+		observed, failure := b.observeReceipt(ctx, id, original)
+		stopped := ctx.Err()
+		share := stopped == nil || !errors.Is(failure, stopped)
 		b.mu.Lock()
 		slot.lookup = nil
-		if original == nil || pending.err == nil {
+		if original == nil || failure == nil {
 			delete(b.operations, id)
 		}
+		// The observer lending its context can leave without establishing a
+		// receipt outcome. A remaining observer may then take over the slot.
+		if share {
+			pending.operation, pending.err = observed, failure
+		}
 		close(pending.done)
-		return pending.operation, pending.err
+		return observed, failure
+	}
+}
+
+func (b *Bridge) observeReceipt(ctx context.Context, id string, original *controlOperation) (*controlOperation, error) {
+	if original == nil {
+		return b.readReceipt(ctx, id)
+	}
+	switch err := original.archive(ctx); {
+	case err == nil:
+		return original, nil
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, nil
+	default:
+		return nil, errors.Join(sqlite.ErrIndeterminate, err)
 	}
 }
 

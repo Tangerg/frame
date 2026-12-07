@@ -338,3 +338,79 @@ func TestControlFailureDoesNotCompareUncomparableErrors(t *testing.T) {
 	cause := opaqueControlFailure{"private diagnostic"}
 	testcheck.Equal(t, classifyProblem(cause), uncertainProblem, "unclassified opaque cause became a known refusal")
 }
+
+func TestReceiptLookupCancellationBelongsToTheObserver(t *testing.T) {
+	for _, scenario := range []struct {
+		name     string
+		archived bool
+	}{
+		{name: "lookup", archived: true},
+		{name: "archive retry"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: framehost.NewAdmission()})
+			testcheck.NoError(t, err)
+			defer store.Close()
+			bridge := &Bridge{store: store, config: BridgeConfig{MaxPending: 1}, operations: make(map[string]*operationSlot)}
+			const id = "original"
+			identity := controlRequestIdentity{Kind: closeSnapshotOperation, Realm: Realm{ID: "realm", Epoch: "epoch"}}
+			original, _, err := bridge.begin(ctx, id, identity, func(*controlOperation) error { return nil })
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, bridge.reserveReceipt(ctx, original))
+			if scenario.archived {
+				testcheck.NoError(t, bridge.finish(ctx, original, nil))
+			} else {
+				original.conclude(nil)
+				close(original.done)
+			}
+
+			locked, release := make(chan struct{}), make(chan struct{})
+			unblock := sync.OnceFunc(func() { close(release) })
+			defer unblock()
+			reading := make(chan error, 1)
+			go func() {
+				reading <- store.Read(ctx, func(sqlite.Reader) error { close(locked); <-release; return nil })
+			}()
+			testcheck.Await(t, ctx, locked, "SQLite did not lock the original connection")
+
+			type observation struct {
+				operation *controlOperation
+				err       error
+			}
+			start := func(parent context.Context) <-chan observation {
+				t.Helper()
+				entered, result := make(chan struct{}), make(chan observation, 1)
+				wait := receiptWaitContext{parent, sync.OnceFunc(func() { close(entered) })}
+				go func() {
+					bridge.mu.Lock()
+					op, err := bridge.operationLocked(wait, id)
+					bridge.mu.Unlock()
+					result <- observation{op, err}
+				}()
+				testcheck.Await(t, ctx, entered, "observer did not wait for the original receipt")
+				return result
+			}
+
+			firstCtx, abandon := context.WithCancel(ctx)
+			defer abandon()
+			first, second := start(firstCtx), start(ctx)
+			abandon()
+			interrupted := testcheck.Await(t, ctx, first, "cancelled observer did not return")
+			testcheck.ErrorIs(t, interrupted.err, context.Canceled, "first observer owns its cancellation")
+			unblock()
+			testcheck.NoError(t, testcheck.Await(t, ctx, reading, "SQLite was not released"))
+			observed := testcheck.Await(t, ctx, second, "live observer did not see the receipt")
+			testcheck.NoError(t, observed.err)
+			if observed.operation == nil || observed.operation.controlRequestIdentity != identity {
+				t.Fatalf("live observer lost the original receipt: %+v", observed.operation)
+			}
+			if !scenario.archived && observed.operation != original {
+				t.Fatal("retry replaced the original settled operation")
+			}
+			_, err = store.RealmReceipt(ctx, id)
+			testcheck.NoError(t, err)
+		})
+	}
+}

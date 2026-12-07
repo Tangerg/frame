@@ -444,7 +444,6 @@ func TestFailedLaunchAttachmentIsUnavailable(t *testing.T) {
 			t.Errorf("%s confused failed creation with runner shutdown: %v", method, err)
 		}
 	}
-	if _, err := client.Identity(ctx); err != nil {
-		t.Fatalf("failed child launch closed original runner: %v", err)
-	}
+	_, err = client.Identity(ctx)
+	testcheck.ErrorIs(t, err, nil, "failed child launch closed original runner")
 }

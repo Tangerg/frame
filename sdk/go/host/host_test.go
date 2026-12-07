@@ -147,9 +147,7 @@ func TestExactSlotsAndFrozenOptionalAbsence(t *testing.T) {
 	}))
 	_, err = use.Close(ctx)
 	testcheck.NoError(t, err)
-	if err := host.Replace(ctx, "consumer", consumer, nil); err != nil {
-		t.Fatalf("returned Use.Close still retained installation: %v", err)
-	}
+	testcheck.ErrorIs(t, host.Replace(ctx, "consumer", consumer, nil), nil, "returned Use.Close still retained installation")
 }
 
 func TestOptionalImportRefusesMissingSetup(t *testing.T) {
@@ -293,9 +291,7 @@ func TestParentCloseRacingChildAcquireLeavesNoReference(t *testing.T) {
 		_, err = parent.Close(ctx)
 		testcheck.NoError(t, err)
 	}
-	if err := host.Replace(ctx, "child", plugin, nil); err != nil {
-		t.Fatalf("closed child leaked binding: %v", err)
-	}
+	testcheck.ErrorIs(t, host.Replace(ctx, "child", plugin, nil), nil, "closed child leaked binding")
 }
 
 func TestPortablePointHasIndependentMetadataAndValueIdentity(t *testing.T) {
@@ -349,9 +345,7 @@ func TestReleaseDeclarationsAreImmutableAcrossInstallationTransitions(t *testing
 	}
 	_, err = h.Install(t.Context(), framehost.InstallationConfig{ID: "second", Plugin: changed})
 	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "same release declared by another installation")
-	if err := h.Replace(t.Context(), before.ID, plugin, before.Configuration); err != nil {
-		t.Fatalf("equivalent replacement was refused: %v", err)
-	}
+	testcheck.ErrorIs(t, h.Replace(t.Context(), before.ID, plugin, before.Configuration), nil, "equivalent replacement was refused")
 	if after, _ := h.Installation(before.ID); after.Release != before.Release {
 		t.Fatalf("equivalent replacement advanced release: %s", after.Release)
 	}
@@ -488,9 +482,7 @@ func TestAdmissionCopiesFenceTheOriginalScopeAuthority(t *testing.T) {
 	copied := original
 	grant, err := copied.OpenScope(t.Context(), "original")
 	testcheck.NoError(t, err)
-	if err := original.ValidateScope(grant); err != nil {
-		t.Fatalf("copy issued another authority: %v", err)
-	}
+	testcheck.ErrorIs(t, original.ValidateScope(grant), nil, "copy issued another authority")
 	original.FenceScope("original")
 	testcheck.ErrorIs(t, copied.ValidateScope(grant), framehost.ErrFenced, "copy bypassed original fence")
 	copied = framehost.Admission{}

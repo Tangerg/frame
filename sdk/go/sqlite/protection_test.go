@@ -443,9 +443,7 @@ func TestProtectionRollbackDoesNotFenceHealthyStore(t *testing.T) {
 				if !injected.Load() || rollbacks.Load() != 1 || !errors.Is(err, failure) || canceled && !errors.Is(err, context.Canceled) {
 					t.Fatalf("original rollback or cause lost: injected=%t rollbacks=%d error=%v", injected.Load(), rollbacks.Load(), err)
 				}
-				if err := admission.RecoveryError(); err != nil {
-					t.Errorf("confirmed rollback fenced a healthy Store: %v", err)
-				}
+				testcheck.ErrorIs(t, admission.RecoveryError(), nil, "confirmed rollback fenced a healthy Store")
 				request := []byte("original operation terminal receipt")
 				id, err := owner.Prepare(t.Context(), request)
 				if err != nil {
@@ -560,13 +558,9 @@ func TestRefusedProtectionWritesDoNotFenceTheStore(t *testing.T) {
 	err = a.Admit(ctx, func(ctx context.Context) error { _, err := store.ApproveUse(ctx, anonymous); return err })
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "approval without an execution")
 	unknown := framehost.ExitProof{AttemptID: "execution", Realm: "realm", ExitID: "exit", Kind: "test", Evidence: []byte("{}")}
-	if err := store.SettleUse(ctx, orphan, frame.ReleaseProof{CloseID: 1}); err != nil {
-		t.Fatalf("completed Host close with no stored use: %v", err)
-	}
+	testcheck.ErrorIs(t, store.SettleUse(ctx, orphan, frame.ReleaseProof{CloseID: 1}), nil, "completed Host close with no stored use")
 	testcheck.ErrorIs(t, store.ReleaseRealmUse(ctx, "unknown", unknown), sql.ErrNoRows, "release of an unknown use")
-	if err := a.RecoveryError(); err != nil {
-		t.Fatalf("a refused write fenced the store: %v", err)
-	}
+	testcheck.ErrorIs(t, a.RecoveryError(), nil, "a refused write fenced the store")
 }
 
 func TestChildApprovalCannotChangeItsParentsExecution(t *testing.T) {
@@ -592,9 +586,7 @@ func TestChildApprovalCannotChangeItsParentsExecution(t *testing.T) {
 			t.Fatalf("accepted a child outside its original delegation: %+v, %v", foreign, err)
 		}
 	}
-	if err := approve(child); err != nil {
-		t.Fatalf("original delegation was refused: %v", err)
-	}
+	testcheck.ErrorIs(t, approve(child), nil, "original delegation was refused")
 }
 
 func TestRecoveredRealmUseRetainsItsFirstReleaseProof(t *testing.T) {
@@ -644,7 +636,5 @@ func TestRecoveredRealmUseRetainsItsFirstReleaseProof(t *testing.T) {
 	other.ExitID = "another-exit"
 	testcheck.ErrorIs(t, release(other), ErrConflict, "another Realm proof replaced the original")
 	testcheck.ErrorIs(t, store.SettleUse(ctx, current, frame.ReleaseProof{CloseID: 1}), ErrConflict, "a Host close replaced the Realm proof")
-	if err := release(proof); err != nil {
-		t.Fatalf("original Realm proof failed to replay: %v", err)
-	}
+	testcheck.ErrorIs(t, release(proof), nil, "original Realm proof failed to replay")
 }

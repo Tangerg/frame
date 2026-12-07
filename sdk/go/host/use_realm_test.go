@@ -77,9 +77,7 @@ func TestPendingConsumerRetainsItsOriginalProviderInstances(t *testing.T) {
 			t.Fatal("another provider graph waited for the original consumer's preparation")
 		}
 		close(release)
-		if err := <-first; err != nil {
-			t.Fatalf("refused graph invalidated original preparation: %v", err)
-		}
+		testcheck.ErrorIs(t, <-first, nil, "refused graph invalidated original preparation")
 		if !errors.Is(refused, framehost.ErrInUse) || driver.preparations.Load() != 1 {
 			t.Fatalf("pending consumer acquired competing provider instances: preparations=%d error=%v", driver.preparations.Load(), refused)
 		}
@@ -157,22 +155,16 @@ func TestBindingPreparationRetainsExactProviderInstances(t *testing.T) {
 				}
 				for _, observation := range host.Observations() {
 					if !originals[observation.ID] {
-						if err := host.WaitInstanceRetired(ctx, observation.ID); err != nil {
-							t.Fatalf("refused graph stranded an unstarted instance: %v", err)
-						}
+						testcheck.ErrorIs(t, host.WaitInstanceRetired(ctx, observation.ID), nil, "refused graph stranded an unstarted instance")
 					}
 				}
-				if err := framehost.BorrowExport(ctx, original, root, func(_ context.Context, value string) error {
+				testcheck.ErrorIs(t, framehost.BorrowExport(ctx, original, root, func(_ context.Context, value string) error {
 					if value != "realm-a" {
 						t.Errorf("refused graph rewrote the original provider: %q", value)
 					}
 					return nil
-				}); err != nil {
-					t.Fatalf("refused graph invalidated an accepted borrow: %v", err)
-				}
-				if err := host.Admission().RecoveryError(); err != nil {
-					t.Fatalf("binding refusal fenced unrelated work: %v", err)
-				}
+				}), nil, "refused graph invalidated an accepted borrow")
+				testcheck.ErrorIs(t, host.Admission().RecoveryError(), nil, "binding refusal fenced unrelated work")
 				testcheck.NoError(t, host.Retire(ctx, "consumer"))
 				if outcome, err := original.Close(ctx); !outcome.Released || err != nil {
 					t.Fatalf("original borrow did not retire: %+v, %v", outcome, err)

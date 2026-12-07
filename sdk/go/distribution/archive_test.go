@@ -320,9 +320,7 @@ func TestExecutableInventoryOwnsPublishedPermissions(t *testing.T) {
 					return
 				}
 				testcheck.NoError(t, err)
-				if err := exec.CommandContext(t.Context(), path).Run(); err != nil {
-					t.Fatalf("verified executable could not execute: %v", err)
-				}
+				testcheck.ErrorIs(t, exec.CommandContext(t.Context(), path).Run(), nil, "verified executable could not execute")
 			})
 		}
 	}

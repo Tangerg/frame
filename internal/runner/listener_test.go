@@ -80,9 +80,8 @@ func TestListenerPublicationHasOneActiveOwner(t *testing.T) {
 	}
 	assertSocketIdentity(t, path, original)
 	testcheck.NoError(t, first.Close())
-	if _, err := server.Listen(path); err != nil {
-		t.Fatalf("released publication retained its slot: %v", err)
-	}
+	_, err = server.Listen(path)
+	testcheck.ErrorIs(t, err, nil, "released publication retained its slot")
 	replacement, err := os.Lstat(path)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, first.Close())

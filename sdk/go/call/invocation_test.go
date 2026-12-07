@@ -44,13 +44,9 @@ func TestInvocationValidation(t *testing.T) {
 			if err := candidate.Validate(); err == nil {
 				t.Fatal("invalid calling evidence admitted")
 			}
-			if err := valid.Validate(); err != nil {
-				t.Fatalf("validation changed original evidence: %v", err)
-			}
+			testcheck.ErrorIs(t, valid.Validate(), nil, "validation changed original evidence")
 		})
 	}
 	valid.Parent = ""
-	if err := valid.Validate(); err != nil {
-		t.Fatalf("root invocation refused: %v", err)
-	}
+	testcheck.ErrorIs(t, valid.Validate(), nil, "root invocation refused")
 }

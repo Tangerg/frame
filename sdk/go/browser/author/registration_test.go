@@ -22,7 +22,6 @@ func TestFailedAuthorRegistrationLeavesHostAvailableForCorrectedFile(t *testing.
 	_, err = RegisterContracts(path, h)
 	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "conflicting author declarations")
 	testcheck.NoError(t, WriteRegistrations(path, corrected))
-	if _, err := RegisterContracts(path, h); err != nil {
-		t.Fatalf("rejected file retained its first declaration: %v", err)
-	}
+	_, err = RegisterContracts(path, h)
+	testcheck.ErrorIs(t, err, nil, "rejected file retained its first declaration")
 }

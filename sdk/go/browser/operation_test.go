@@ -89,9 +89,8 @@ func TestArchiveRetryKeepsOneControlSlot(t *testing.T) {
 	for _, done := range []<-chan error{reading, retry, independent} {
 		testcheck.NoError(t, <-done)
 	}
-	if _, err := store.RealmReceipt(ctx, originalID); err != nil {
-		t.Fatalf("retry did not archive the original operation: %v", err)
-	}
+	_, err = store.RealmReceipt(ctx, originalID)
+	testcheck.ErrorIs(t, err, nil, "retry did not archive the original operation")
 }
 
 func TestGrantReplayWaitsForTheOriginalArchive(t *testing.T) {

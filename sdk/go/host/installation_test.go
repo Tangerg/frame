@@ -97,9 +97,7 @@ func TestInstallationRevalidatesAfterRetentionRead(t *testing.T) {
 					if !boundary.cancellation {
 						testcheck.NoError(t, host.Admission().Recover(t.Context(), func(context.Context) error { return nil }))
 					}
-					if err := apply(t.Context()); err != nil {
-						t.Errorf("new request could not apply its own transition: %v", err)
-					}
+					testcheck.ErrorIs(t, apply(t.Context()), nil, "new request could not apply its own transition")
 				})
 			}
 		}
@@ -139,9 +137,7 @@ func TestNativeReleaseKeepsOneOriginalDefinition(t *testing.T) {
 	store.setRecords(first, second)
 	testcheck.ErrorIs(t, h.Restore(t.Context(), []*framehost.Plugin{original, replacement}), frame.ErrContractMismatch, "restoration selected between two definitions of one release")
 	testcheck.ErrorIs(t, h.Restore(t.Context(), []*framehost.Plugin{replacement}), frame.ErrContractMismatch, "restoration replaced the original code under the same release")
-	if err := h.Restore(t.Context(), []*framehost.Plugin{original, &alias}); err != nil {
-		t.Fatalf("restoration refused copies of the original definition: %v", err)
-	}
+	testcheck.ErrorIs(t, h.Restore(t.Context(), []*framehost.Plugin{original, &alias}), nil, "restoration refused copies of the original definition")
 }
 
 func TestRetiringInstanceRetainsItsReleaseDefinition(t *testing.T) {
@@ -180,9 +176,8 @@ func TestRetiringInstanceRetainsItsReleaseDefinition(t *testing.T) {
 		synctest.Wait()
 		_, err = h.Install(t.Context(), framehost.InstallationConfig{ID: "replacement", Plugin: replacement})
 		testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "another definition claimed a release still in use")
-		if _, err := h.Install(t.Context(), framehost.InstallationConfig{ID: "reinstalled", Plugin: original}); err != nil {
-			t.Errorf("the original definition could not be reinstalled: %v", err)
-		}
+		_, err = h.Install(t.Context(), framehost.InstallationConfig{ID: "reinstalled", Plugin: original})
+		testcheck.ErrorIs(t, err, nil, "the original definition could not be reinstalled")
 	})
 }
 

@@ -45,17 +45,14 @@ func TestRefusedPreparationRetainsNoRuntimeOrRealmObligation(t *testing.T) {
 	root := framehost.ExportRef{InstallationID: "refused", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
 	_, err = e.host.ActivateIn(e.ctx, credentials.Realm.HostRealm(), root)
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversized preparation was not refused")
-	if err := e.host.Admission().RecoveryError(); err != nil {
-		t.Fatalf("refused preparation fenced healthy admission: %v", err)
-	}
+	testcheck.ErrorIs(t, e.host.Admission().RecoveryError(), nil, "refused preparation fenced healthy admission")
 	poll, err := e.bridge.Poll(e.ctx, credentials.Token, browser.PollRequest{})
 	if err != nil || len(poll.Plans) != 0 || len(poll.Fences) != 0 {
 		t.Fatalf("refused preparation transferred a Runtime obligation: %+v, %v", poll, err)
 	}
 	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, credentials.Token))
-	if _, err := e.bridge.OpenRealm(e.ctx, "next", "1123456789abcdef0123456789abcdef"); err != nil {
-		t.Fatalf("refused preparation retained Realm capacity: %v", err)
-	}
+	_, err = e.bridge.OpenRealm(e.ctx, "next", "1123456789abcdef0123456789abcdef")
+	testcheck.ErrorIs(t, err, nil, "refused preparation retained Realm capacity")
 	records, err := e.store.Attempts(e.ctx)
 	if err != nil || len(records) != 0 {
 		t.Fatalf("refused preparation gained durable protection: %+v, %v", records, err)
@@ -87,9 +84,7 @@ func TestRealmApplicationOutlivesItsOpeningRequest(t *testing.T) {
 	e.credentials = credentials
 	plan := e.start("application")
 	_, grant := e.acquire(plan, "application-use")
-	if err := e.bridge.ValidateUse(e.ctx, credentials.Token, grant); err != nil {
-		t.Fatalf("request cancellation closed the Realm application: %v", err)
-	}
+	testcheck.ErrorIs(t, e.bridge.ValidateUse(e.ctx, credentials.Token, grant), nil, "request cancellation closed the Realm application")
 }
 
 func TestApplicationUseRetainsItsRetiringProviderUntilExecutionProof(t *testing.T) {
@@ -536,9 +531,8 @@ func TestBrowserPublicationRejectsInvalidObjectRepresentations(t *testing.T) {
 			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "invalid browser representation was admitted")
 		})
 	}
-	if _, err := e.host.PreparePublication(e.ctx, plan.Execution.ID, framehost.ExportValue{
+	_, err := e.host.PreparePublication(e.ctx, plan.Execution.ID, framehost.ExportValue{
 		Name: reference.Export.Name, Contract: e.first.Ref(), Metadata: testMetadata{Label: "dynamic"}, Value: browser.Object{Reference: reference},
-	}); err != nil {
-		t.Fatalf("exact browser representation was refused: %v", err)
-	}
+	})
+	testcheck.ErrorIs(t, err, nil, "exact browser representation was refused")
 }

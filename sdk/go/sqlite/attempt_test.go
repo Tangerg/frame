@@ -53,9 +53,7 @@ func TestAttemptSettlementJoinsOriginalApproval(t *testing.T) {
 			}
 			proof := attempt.LocalExit("not-dispatched", "original creation was never dispatched")
 			for range 2 {
-				if err := store.SettleAttempt(t.Context(), attempt, proof); err != nil {
-					t.Fatalf("original approval could not settle: %v", err)
-				}
+				testcheck.ErrorIs(t, store.SettleAttempt(t.Context(), attempt, proof), nil, "original approval could not settle")
 			}
 			records, err := store.Attempts(t.Context())
 			testcheck.NoError(t, err)
@@ -79,9 +77,7 @@ func TestAbsentAttemptRequiresProofForTheOriginalRequest(t *testing.T) {
 	other := proof
 	other.AttemptID = "other"
 	testcheck.ErrorIs(t, store.SettleAttempt(t.Context(), attempt, other), ErrConflict, "unknown attempt accepted a different execution's exit")
-	if err := store.SettleAttempt(t.Context(), attempt, proof); err != nil {
-		t.Fatalf("original absence was not conclusive: %v", err)
-	}
+	testcheck.ErrorIs(t, store.SettleAttempt(t.Context(), attempt, proof), nil, "original absence was not conclusive")
 }
 
 func TestAttemptSettlementCannotReplaceOriginalRequest(t *testing.T) {
@@ -228,9 +224,7 @@ func TestRefusedUseApprovalDoesNotCreateSettlementOrRecovery(t *testing.T) {
 	if settlementReads.Load() != 0 {
 		t.Errorf("definite refusal required compensating settlement reads: %d", settlementReads.Load())
 	}
-	if err := admission.RecoveryError(); err != nil {
-		t.Errorf("definite refusal fenced healthy admission: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.RecoveryError(), nil, "definite refusal fenced healthy admission")
 	localOwner := frame.NewLifetime(context.Background())
 	defer localOwner.Close(context.Background())
 	local, err := host.AcquireUnit(t.Context(), "realm", installed.Unit("main"), framehost.UseConfig{Owner: localOwner, Scope: scope})

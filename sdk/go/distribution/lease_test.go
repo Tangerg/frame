@@ -71,13 +71,10 @@ func checkCopiedLeaseClaim(t *testing.T, store Store, original Lease) {
 		}
 	}
 	testcheck.ErrorIs(t, store.Remove(t.Context(), release.Digest), framehost.ErrInUse, "copied claim released an independent lease")
-	if _, err := independent.Read(t.Context(), "theme.css"); err != nil {
-		t.Fatalf("independent lease lost content: %v", err)
-	}
+	_, err = independent.Read(t.Context(), "theme.css")
+	testcheck.ErrorIs(t, err, nil, "independent lease lost content")
 	testcheck.NoError(t, independent.Close())
-	if err := store.Remove(t.Context(), release.Digest); err != nil {
-		t.Fatalf("final claim retained content: %v", err)
-	}
+	testcheck.ErrorIs(t, store.Remove(t.Context(), release.Digest), nil, "final claim retained content")
 	closeStore(t, store)
 }
 
@@ -184,9 +181,8 @@ func TestWithdrawalPreservesAnOccupiedRetirementName(t *testing.T) {
 	if err != nil || !os.SameFile(original, current) {
 		t.Fatalf("retirement destination was replaced: %v", err)
 	}
-	if _, err := store.Inspect(t.Context(), release.Digest); err != nil {
-		t.Fatalf("refused withdrawal changed the immutable release: %v", err)
-	}
+	_, err = store.Inspect(t.Context(), release.Digest)
+	testcheck.ErrorIs(t, err, nil, "refused withdrawal changed the immutable release")
 }
 
 func TestInvalidatedRetentionReadCannotWithdrawRelease(t *testing.T) {
@@ -226,14 +222,11 @@ func TestInvalidatedRetentionReadCannotWithdrawRelease(t *testing.T) {
 				t.Fatalf("invalidated collection lost the original release: %v", err)
 			}
 			defer lease.Close()
-			if _, err := lease.Read(t.Context(), "theme.css"); err != nil {
-				t.Fatalf("invalidated collection changed original content: %v", err)
-			}
+			_, err = lease.Read(t.Context(), "theme.css")
+			testcheck.ErrorIs(t, err, nil, "invalidated collection changed original content")
 			testcheck.NoError(t, lease.Close())
 			invalidate = func() {}
-			if err := store.Remove(t.Context(), release.Digest); err != nil {
-				t.Fatalf("new collection could not withdraw the original release: %v", err)
-			}
+			testcheck.ErrorIs(t, store.Remove(t.Context(), release.Digest), nil, "new collection could not withdraw the original release")
 		})
 	}
 }

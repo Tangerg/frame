@@ -387,16 +387,13 @@ func TestGeneratedConsumersPreserveIndependentSchemaScopes(t *testing.T) {
 	}
 	descriptor, err := featureDescriptor(methods...)
 	testcheck.NoError(t, err)
-	if _, err := frame.ParseCapability(descriptor); err != nil {
-		t.Fatalf("original descriptor: %v", err)
-	}
+	_, err = frame.ParseCapability(descriptor)
+	testcheck.ErrorIs(t, err, nil, "original descriptor")
 	directory := t.TempDir()
 	source := filepath.Join(directory, "source.json")
 	testcheck.NoError(t, os.WriteFile(source, descriptor, 0600))
 	goOutput := GoOutput{Path: filepath.Join(directory, "types.go"), Package: "consumer"}
-	if err := Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, TypeScriptDirectory: directory, Go: []GoOutput{goOutput}}); err != nil {
-		t.Fatalf("independently admitted schema documents: %v", err)
-	}
+	testcheck.ErrorIs(t, Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, TypeScriptDirectory: directory, Go: []GoOutput{goOutput}}), nil, "independently admitted schema documents")
 	var bundle struct {
 		Defs map[string]jsontext.Value `json:"$defs"`
 	}
@@ -512,9 +509,8 @@ func TestExpandedRootKeepsAddressedSubschemas(t *testing.T) {
 	}
 	data, err := featureDescriptor(method)
 	testcheck.NoError(t, err)
-	if _, err := frame.ParseCapability(data); err != nil {
-		t.Fatalf("original contract: %v", err)
-	}
+	_, err = frame.ParseCapability(data)
+	testcheck.ErrorIs(t, err, nil, "original contract")
 	feature, err := buildFeature(data, nil)
 	if err != nil {
 		t.Fatalf("root projection lost an addressed subschema: %v", err)

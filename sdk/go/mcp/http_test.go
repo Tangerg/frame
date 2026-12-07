@@ -190,12 +190,8 @@ func TestExpiredHTTPSessionRetiresItsHostInstance(t *testing.T) {
 	if err := call(); !errors.Is(err, frame.ErrOutcomeUnknown) || !errors.Is(err, sdk.ErrSessionMissing) {
 		t.Fatalf("call on expired session lost its original outcome: %v", err)
 	}
-	if err := host.WaitRetired(ctx, export.InstallationID); err != nil {
-		t.Fatalf("expired SDK session remained published: %v", err)
-	}
-	if err := call(); err != nil {
-		t.Fatalf("new use could not bind a fresh session: %v", err)
-	}
+	testcheck.ErrorIs(t, host.WaitRetired(ctx, export.InstallationID), nil, "expired SDK session remained published")
+	testcheck.ErrorIs(t, call(), nil, "new use could not bind a fresh session")
 }
 
 func TestApprovedTextResourceOverHTTPS(t *testing.T) {

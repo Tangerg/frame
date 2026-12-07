@@ -184,9 +184,7 @@ func TestEventDeliveryReservesOneIntervalPerDistinctUse(t *testing.T) {
 			return nil
 		})
 	}
-	if err := deliver(); err != nil {
-		t.Fatalf("one participant needed more than its remaining interval: %v", err)
-	}
+	testcheck.ErrorIs(t, deliver(), nil, "one participant needed more than its remaining interval")
 	if err := deliver(); err != nil || calls != 2 {
 		t.Fatalf("delivery retained capacity or repeated its callback: calls=%d error=%v", calls, err)
 	}
@@ -233,9 +231,7 @@ func TestEventRouteReservesOneResourcePerDistinctUse(t *testing.T) {
 	}
 	_, err = fixture.host.NewEventRoute(ctx, use, copied, fixture.source, fixture.receiver)
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "route released another caller's resource")
-	if err := fixture.host.ValidateEventRoute(ctx, route); err != nil {
-		t.Fatalf("refused route replaced its original predecessor: %v", err)
-	}
+	testcheck.ErrorIs(t, fixture.host.ValidateEventRoute(ctx, route), nil, "refused route replaced its original predecessor")
 }
 
 func TestEventDeliveryReadsOriginalPermission(t *testing.T) {
@@ -391,9 +387,7 @@ func TestEventRouteHandleCopiesRetainOnlyTheirOriginalAuthority(t *testing.T) {
 	if original.ID() == "" || original.Source() != f.source || original.Receiver() != f.receiver {
 		t.Fatal("copy lost its original identity")
 	}
-	if err := f.host.ValidateEventRoute(ctx, original); err != nil {
-		t.Fatalf("copy lost its original authority: %v", err)
-	}
+	testcheck.ErrorIs(t, f.host.ValidateEventRoute(ctx, original), nil, "copy lost its original authority")
 	var delivered string
 	if err := framehost.DeliverEvent(ctx, f.host, original, f.event, "payload", func(_ context.Context, value string) error {
 		delivered = value
@@ -408,9 +402,8 @@ func TestEventRouteHandleCopiesRetainOnlyTheirOriginalAuthority(t *testing.T) {
 	}
 	testcheck.ErrorIs(t, f.host.ValidateEventRoute(ctx, original), frame.ErrClosed, "copy outlived its original Use")
 	next := f.acquire(t)
-	if _, err := f.host.NewEventRoute(ctx, next, next, f.source, f.receiver); err != nil {
-		t.Fatalf("overwritten handle retained Host capacity: %v", err)
-	}
+	_, err = f.host.NewEventRoute(ctx, next, next, f.source, f.receiver)
+	testcheck.ErrorIs(t, err, nil, "overwritten handle retained Host capacity")
 	if result, err := next.Close(ctx); err != nil || !result.Released {
 		t.Fatalf("next Use did not release: %+v, %v", result, err)
 	}

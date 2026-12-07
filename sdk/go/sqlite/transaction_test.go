@@ -361,9 +361,7 @@ func TestFailedRollbackJoinsOriginalConnectionDisposal(t *testing.T) {
 	if value.settlement.State != framehost.NotCommitted || !value.settlement.Synchronized || !errors.Is(value.err, mutationFailure) || disposed.Load() != 1 {
 		t.Fatalf("original disposal did not settle rollback: %+v error=%v disposed=%d", value.settlement, value.err, disposed.Load())
 	}
-	if err := admission.Admit(t.Context(), func(context.Context) error { return nil }); err != nil {
-		t.Fatalf("confirmed disposal left an unresolved admission: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.Admit(t.Context(), func(context.Context) error { return nil }), nil, "confirmed disposal left an unresolved admission")
 	assertFaultDocumentCount(t, store, 0)
 	_, err = owner.Commit(t.Context(), id, request, func(context.Context, Executor) ([]byte, error) {
 		t.Fatal("the original rejected mutation replayed")
@@ -557,12 +555,10 @@ func TestUnresolvedCommitClosesItsOriginalDatabaseAfterHandleReplacement(t *test
 	if !errors.Is(err, cause) || !errors.Is(err, ErrIndeterminate) {
 		t.Fatalf("original commit lost its evidence: %v", err)
 	}
-	if err := replacement.RunInTx(t.Context(), func(ctx context.Context) error {
+	testcheck.ErrorIs(t, replacement.RunInTx(t.Context(), func(ctx context.Context) error {
 		_, err := replacement.Executor(ctx).ExecContext(ctx, `INSERT INTO facts VALUES ('replacement')`)
 		return err
-	}); err != nil {
-		t.Fatalf("original commit sealed an unrelated database: %v", err)
-	}
+	}), nil, "original commit sealed an unrelated database")
 	if !errors.Is(original.transactionFailure(), cause) {
 		t.Fatal("original database escaped its recovery boundary")
 	}

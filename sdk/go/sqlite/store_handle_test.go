@@ -51,15 +51,11 @@ func TestStoreHandlesKeepIssuedCapabilitiesWithTheirOriginalAuthority(t *testing
 				t.Cleanup(func() { testcheck.Check(t, other.Close()) })
 				store = other
 			}
-			if err := owner.Update(t.Context(), func(ctx context.Context, tx sqlite.Executor) error {
+			testcheck.ErrorIs(t, owner.Update(t.Context(), func(ctx context.Context, tx sqlite.Executor) error {
 				_, err := tx.ExecContext(ctx, `INSERT INTO facts VALUES ('original authority')`)
 				return err
-			}); err != nil {
-				t.Fatalf("replacing the caller's Store changed an issued Owner: %v", err)
-			}
-			if err := reservation.Record(t.Context(), []byte("original receipt")); err != nil {
-				t.Fatalf("replacing the caller's Store changed an issued reservation: %v", err)
-			}
+			}), nil, "replacing the caller's Store changed an issued Owner")
+			testcheck.ErrorIs(t, reservation.Record(t.Context(), []byte("original receipt")), nil, "replacing the caller's Store changed an issued reservation")
 			if copied.ID() != id || copied.Epoch() != epoch || copied.Admission() != admission {
 				t.Fatal("copy lost its original authority identity")
 			}
@@ -77,9 +73,7 @@ func TestStoreHandlesKeepIssuedCapabilitiesWithTheirOriginalAuthority(t *testing
 				t.Fatal("issued capability outlived its original authority")
 				return nil
 			}), frame.ErrClosed, "closed authority admitted an issued capability")
-			if err := store.Close(); err != nil {
-				t.Fatalf("zero handle retained another authority: %v", err)
-			}
+			testcheck.ErrorIs(t, store.Close(), nil, "zero handle retained another authority")
 		})
 	}
 }
@@ -239,9 +233,7 @@ func TestUseReleasePersistsOriginalCloseWithoutDiagnostics(t *testing.T) {
 	if err != nil || !record.Released() || record.Proof == nil || record.Proof.Host == nil || record.Proof.Host.CloseID != outcome.ID {
 		t.Fatalf("durable release lost its original Close: %+v %v", record, err)
 	}
-	if err := store.SettleUse(t.Context(), record.Approval, *record.Proof.Host); err != nil {
-		t.Fatalf("original release did not replay: %v", err)
-	}
+	testcheck.ErrorIs(t, store.SettleUse(t.Context(), record.Approval, *record.Proof.Host), nil, "original release did not replay")
 	testcheck.ErrorIs(t, store.SettleUse(t.Context(), record.Approval, frame.ReleaseProof{CloseID: outcome.ID + 1}), sqlite.ErrConflict, "another Close replaced original release")
 }
 
@@ -295,9 +287,7 @@ func TestSubmissionMutationPanicSettlesTheOriginalRejection(t *testing.T) {
 	}); err != nil || records != 0 {
 		t.Fatalf("interrupted original write-set did not roll back: count=%d error=%v", records, err)
 	}
-	if err := admission.RecoveryError(); err != nil {
-		t.Fatalf("confirmed rollback retained unknown commit debt: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.RecoveryError(), nil, "confirmed rollback retained unknown commit debt")
 	settled, err = owner.Commit(t.Context(), id, request, func(context.Context, sqlite.Executor) ([]byte, error) {
 		mutations++
 		return []byte("replacement evidence"), nil

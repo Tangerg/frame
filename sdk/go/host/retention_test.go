@@ -148,9 +148,7 @@ func TestStoppedRunningUnitDoesNotRetainHostOrPlugin(t *testing.T) {
 	id := running.ID()
 	awaitOwnerCollected(t, host)
 	awaitOwnerCollected(t, value)
-	if err := running.Stop(t.Context()); err != nil {
-		t.Fatalf("original retirement: %v", err)
-	}
+	testcheck.ErrorIs(t, running.Stop(t.Context()), nil, "original retirement")
 	if id == "" || running.ID() != id {
 		t.Fatal("stopped handle lost its original instance identity")
 	}
@@ -161,9 +159,7 @@ func TestHostRetiredStartClaimDoesNotRetainHostOrPlugin(t *testing.T) {
 	running, host, value := retiredRunningUnit(t, false)
 	awaitOwnerCollected(t, host)
 	awaitOwnerCollected(t, value)
-	if err := running.Stop(t.Context()); err != nil {
-		t.Fatalf("terminal claim lost its original retirement: %v", err)
-	}
+	testcheck.ErrorIs(t, running.Stop(t.Context()), nil, "terminal claim lost its original retirement")
 	if running.ID() == "" {
 		t.Fatal("retired claim lost its original instance identity")
 	}
@@ -224,9 +220,7 @@ func TestAccessCopiesEndWithOriginalBorrow(t *testing.T) {
 			t.Errorf("ended borrow still exposed its member: %+v, %v", member, err)
 		}
 	}
-	if err := host.ValidateUse(ctx, use); err != nil {
-		t.Fatalf("ending one borrow closed the surrounding Use: %v", err)
-	}
+	testcheck.ErrorIs(t, host.ValidateUse(ctx, use), nil, "ending one borrow closed the surrounding Use")
 	_, err = owner.Close(ctx)
 	testcheck.NoError(t, err)
 	_, err = host.Close(ctx)

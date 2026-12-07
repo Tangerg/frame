@@ -293,9 +293,7 @@ func TestInterruptedTaskCanBeSettledAfterItsOriginalRunExits(t *testing.T) {
 	closing, cancel := context.WithCancel(ctx)
 	cancel()
 	testcheck.ErrorIs(t, app.Close(closing), frame.ErrUnconfirmedRelease, "shutdown discarded pending settlement")
-	if err := app.Cancel(ctx, id); err != nil {
-		t.Fatalf("original run cannot settle after shutdown starts: %v", err)
-	}
+	testcheck.ErrorIs(t, app.Cancel(ctx, id), nil, "original run cannot settle after shutdown starts")
 	task, err = app.Task(ctx, id)
 	if err != nil || task.State != document.Cancelled || task.RunStatus != "" {
 		t.Fatalf("explicit cancellation: %+v, %v", task, err)
@@ -433,9 +431,7 @@ func TestRecoveredUnsettledTaskRequiresAnExplicitDecision(t *testing.T) {
 	if !errors.Is(err, document.ErrTaskOutcomeUnknown) || task.State != document.Unsettled || task.RunStatus != document.TaskOutcomeUnknown {
 		t.Fatalf("recovered task replayed or acquired a result: %+v, %v", task, err)
 	}
-	if err := restored.Cancel(ctx, id); err != nil {
-		t.Fatalf("recovered original task could not be explicitly settled: %v", err)
-	}
+	testcheck.ErrorIs(t, restored.Cancel(ctx, id), nil, "recovered original task could not be explicitly settled")
 }
 
 func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {

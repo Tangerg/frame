@@ -91,10 +91,6 @@ func TestDaemonCloseCanAdvanceItsRetainedOriginalShutdown(t *testing.T) {
 		t.Fatal("unconfirmed stop released the original owner")
 	default:
 	}
-	if err := original.Close(wait); err != nil {
-		t.Fatalf("a later close could not advance the original shutdown: %v", err)
-	}
-	if err := original.Close(wait); err != nil {
-		t.Fatalf("confirmed exit changed on repeat close: %v", err)
-	}
+	testcheck.ErrorIs(t, original.Close(wait), nil, "a later close could not advance the original shutdown")
+	testcheck.ErrorIs(t, original.Close(wait), nil, "confirmed exit changed on repeat close")
 }

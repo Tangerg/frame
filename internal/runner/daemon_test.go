@@ -66,9 +66,8 @@ func TestDaemonKeepsTheOriginalProcessAuthorityAndJoinsItsExit(t *testing.T) {
 		t.Fatalf("reconnect replaced original authority: %+v %v", actual, err)
 	}
 	testcheck.NoError(t, attached.Close(ctx))
-	if _, err := original.Client().Identity(ctx); err != nil {
-		t.Fatalf("non-owner stopped the runner: %v", err)
-	}
+	_, err = original.Client().Identity(ctx)
+	testcheck.ErrorIs(t, err, nil, "non-owner stopped the runner")
 	_, err = attached.Client().Identity(ctx)
 	testcheck.ErrorIs(t, err, frame.ErrClosed, "closed client reopened")
 	testcheck.NoError(t, original.Client().Fence(ctx, 1))

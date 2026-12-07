@@ -347,9 +347,7 @@ func TestAllocatableEmbeddedFieldsShareSchemaAndCodec(t *testing.T) {
 			raw := jsontext.Value(`{"value":"preserved"}`)
 			testcheck.NoError(t, schema.Validate(raw))
 			destination := reflect.New(test.target).Interface()
-			if err := value.DecodeValue(raw, destination, "input"); err != nil {
-				t.Fatalf("schema admitted a value the decoder refused: %v", err)
-			}
+			testcheck.ErrorIs(t, value.DecodeValue(raw, destination, "input"), nil, "schema admitted a value the decoder refused")
 			encoded, err := value.EncodeJSON(destination)
 			if err != nil || encoded.String() != string(raw) {
 				t.Fatalf("embedded value did not round trip: %s, %v", encoded.String(), err)
@@ -487,9 +485,7 @@ func TestNumbersKeepEveryLiteralItDecoded(t *testing.T) {
 		`"text":"x","flag":true,"absent":null}`
 
 	var decoded any
-	if err := json.Unmarshal([]byte(document), &decoded, value.Numbers()); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
+	testcheck.ErrorIs(t, json.Unmarshal([]byte(document), &decoded, value.Numbers()), nil, "unmarshal")
 	object, isObject := decoded.(map[string]any)
 	if !isObject {
 		t.Fatalf("decoded %T, want map[string]any", decoded)
@@ -538,9 +534,7 @@ func TestNumbersLeaveTypedDestinationsAlone(t *testing.T) {
 		Count int     `json:"count"`
 		Ratio float64 `json:"ratio"`
 	}
-	if err := json.Unmarshal([]byte(`{"count":7,"ratio":0.5}`), &typed, value.Numbers()); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
+	testcheck.ErrorIs(t, json.Unmarshal([]byte(`{"count":7,"ratio":0.5}`), &typed, value.Numbers()), nil, "unmarshal")
 	if typed.Count != 7 || typed.Ratio != 0.5 {
 		t.Errorf("typed destination = %+v", typed)
 	}

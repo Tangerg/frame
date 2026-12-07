@@ -30,9 +30,7 @@ func TestUseCopiesShareOriginalAdmissionAndRetirement(t *testing.T) {
 	use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
 	testcheck.NoError(t, err)
 	copied := use
-	if err := host.ValidateUse(ctx, copied); err != nil {
-		t.Fatalf("copy lost its original admission: %v", err)
-	}
+	testcheck.ErrorIs(t, host.ValidateUse(ctx, copied), nil, "copy lost its original admission")
 	use = framehost.Use{}
 	testcheck.ErrorIs(t, host.ValidateUse(ctx, use), frame.ErrInvalid, "zero handle retained admission")
 	_, err = use.Close(ctx)
@@ -85,9 +83,7 @@ func TestChildAdmissionCapturesOriginalParentBeforePreparation(t *testing.T) {
 	if parent.ID() != "" {
 		t.Fatal("preparation did not replace the caller's handle")
 	}
-	if err := host.ValidateUse(ctx, original); err != nil {
-		t.Fatalf("preparation replaced the original parent owner: %v", err)
-	}
+	testcheck.ErrorIs(t, host.ValidateUse(ctx, original), nil, "preparation replaced the original parent owner")
 	if outcome, err := original.Close(ctx); err != nil || !outcome.Released {
 		t.Fatalf("parent close: %+v, %v", outcome, err)
 	}

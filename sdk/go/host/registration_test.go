@@ -39,9 +39,7 @@ func TestFailedHostConstructionDoesNotRegisterPartialBusinessOwners(t *testing.T
 	if host, err := framehost.New(t.Context(), framehost.Config{Authority: admission, UseOwners: []framehost.UseOwner{owner, {ID: "consumer.incomplete"}}}); host.Valid() || !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("invalid construction was accepted: %v, %v", host, err)
 	}
-	if err := admission.RegisterUseOwner(owner); err != nil {
-		t.Fatalf("failed constructor left another registered authority: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.RegisterUseOwner(owner), nil, "failed constructor left another registered authority")
 }
 
 func TestActualExportsRejectNilValues(t *testing.T) {
@@ -90,9 +88,7 @@ func TestContractBatchRejectsConflictsWithoutPartialRegistration(t *testing.T) {
 			testcheck.ErrorIs(t, host.Register(unrelated, test.first, test.second), frame.ErrContractMismatch, "conflicting batch was admitted")
 			_, err := host.ValueContract(unrelated.Ref())
 			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "failed batch partially registered a declaration")
-			if err := host.Register(test.second, test.second); err != nil {
-				t.Fatalf("failed batch retained its first declaration: %v", err)
-			}
+			testcheck.ErrorIs(t, host.Register(test.second, test.second), nil, "failed batch retained its first declaration")
 			if test.first.Ref() != test.second.Ref() {
 				_, err := host.ValueContract(test.first.Ref())
 				testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "nominal key admitted an unregistered reference")
@@ -107,9 +103,7 @@ func TestContractKindsKeepIndependentNominalIdentities(t *testing.T) {
 	service, _ := framehost.NewContract[string]("example.same-name", "1")
 	point, _ := framehost.NewPoint[string, int]("example.same-name", "1")
 	event, _ := framehost.NewEvent[bool]("example.same-name", "1")
-	if err := host.Register(service, point, event, service, point, event); err != nil {
-		t.Fatalf("distinct contract kinds collided: %v", err)
-	}
+	testcheck.ErrorIs(t, host.Register(service, point, event, service, point, event), nil, "distinct contract kinds collided")
 }
 
 func TestDescriptorRegistrationPreservesGoTypeAdmission(t *testing.T) {

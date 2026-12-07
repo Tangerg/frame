@@ -84,9 +84,7 @@ func TestTypeAdmissionRefusesUndecodableDeclarations(t *testing.T) {
 			}
 		})
 	}
-	if err := ValidateType(reflect.TypeFor[RecursiveValue]()); err != nil {
-		t.Fatalf("structural recursion refused: %v", err)
-	}
+	testcheck.ErrorIs(t, ValidateType(reflect.TypeFor[RecursiveValue]()), nil, "structural recursion refused")
 }
 
 func TestDecodeValuePublishesOnlyCompleteValues(t *testing.T) {
@@ -294,17 +292,13 @@ func TestFieldProjectionMatchesStandardEncoding(t *testing.T) {
 			if len(object) != 1 || object[declaration.wireName] != "kept" {
 				t.Fatalf("standard field name differs: %s", encoded)
 			}
-			if err := ValidateType(typeOf); err != nil {
-				t.Fatalf("valid tag refused: %v", err)
-			}
+			testcheck.ErrorIs(t, ValidateType(typeOf), nil, "valid tag refused")
 			fields := Fields(typeOf)
 			if len(fields) != 1 || fields[0].Name != declaration.wireName || fields[0].Optional != declaration.optional {
 				t.Fatalf("projection = %#v, want name %q, optional %v", fields, declaration.wireName, declaration.optional)
 			}
 			decoded := reflect.New(typeOf)
-			if err := DecodeValue(jsontext.Value(encoded), decoded.Interface(), "payload"); err != nil {
-				t.Fatalf("standard frame refused: %v", err)
-			}
+			testcheck.ErrorIs(t, DecodeValue(jsontext.Value(encoded), decoded.Interface(), "payload"), nil, "standard frame refused")
 			if decoded.Elem().Field(0).String() != "kept" {
 				t.Fatal("decoded field lost its value")
 			}
@@ -316,9 +310,7 @@ func TestTypeAdmissionKeepsUnsupportedFieldOptionsClosed(t *testing.T) {
 	typeOf := reflect.StructOf([]reflect.StructField{{
 		Name: "Value", Type: reflect.TypeFor[string](), Tag: `json:"value,futureOption"`,
 	}})
-	if err := jsonv2.Unmarshal([]byte(`{}`), reflect.New(typeOf).Interface()); err != nil {
-		t.Fatalf("standard decoder no longer ignores this unknown option: %v", err)
-	}
+	testcheck.ErrorIs(t, jsonv2.Unmarshal([]byte(`{}`), reflect.New(typeOf).Interface()), nil, "standard decoder no longer ignores this unknown option")
 	if err := ValidateType(typeOf); err == nil {
 		t.Fatal("unsupported projection option was admitted")
 	}

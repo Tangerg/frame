@@ -106,9 +106,8 @@ func TestCloseJoinsAcceptedIOAndLeasesAfterItsOnlyWaiterCancels(t *testing.T) {
 	if installation.err != nil {
 		t.Fatal(installation.err)
 	}
-	if _, err := installation.lease.Read(t.Context(), "theme.css"); err != nil {
-		t.Fatalf("original admitted lease lost its content while closing: %v", err)
-	}
+	_, err = installation.lease.Read(t.Context(), "theme.css")
+	testcheck.ErrorIs(t, err, nil, "original admitted lease lost its content while closing")
 	select {
 	case <-store.closeDone:
 		t.Fatalf("close abandoned an original lease: %v", store.closeErr)
@@ -304,12 +303,9 @@ func TestStoreHandleReplacementRetainsIssuedLeasesAndDrivers(t *testing.T) {
 			testcheck.NoError(t, err)
 			plan, err := host.PlanUnit(t.Context(), "", framehost.UnitRef{InstallationID: record.ID, Release: record.Release, UnitID: "theme"}, nil)
 			testcheck.NoError(t, err)
-			if _, err := host.ActivatePlan(t.Context(), "", plan); err != nil {
-				t.Fatalf("handle replacement redirected the original resource driver: %v", err)
-			}
-			if err := store.Close(t.Context()); err != nil {
-				t.Fatalf("replacement retained another directory's claims: %v", err)
-			}
+			_, err = host.ActivatePlan(t.Context(), "", plan)
+			testcheck.ErrorIs(t, err, nil, "handle replacement redirected the original resource driver")
+			testcheck.ErrorIs(t, store.Close(t.Context()), nil, "replacement retained another directory's claims")
 		})
 	}
 }
@@ -318,9 +314,7 @@ func TestUnissuedStoreCannotStartAnOperation(t *testing.T) {
 	var store Store
 	_, err := store.Path(framevalue.Hash([]byte("release")))
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued handle admitted a directory operation")
-	if err := store.Close(t.Context()); err != nil {
-		t.Fatalf("empty handle retained a directory: %v", err)
-	}
+	testcheck.ErrorIs(t, store.Close(t.Context()), nil, "empty handle retained a directory")
 }
 
 func TestOpenDefaultsEachUnsetLimitIndependently(t *testing.T) {
@@ -477,7 +471,5 @@ func TestCachedTrustPanicLeavesContentUnclaimed(t *testing.T) {
 	if checks != 1 {
 		t.Fatalf("publisher checks: got %d, want 1", checks)
 	}
-	if err := store.Remove(t.Context(), release.Digest); err != nil {
-		t.Fatalf("trust panic leaked its private lease: %v", err)
-	}
+	testcheck.ErrorIs(t, store.Remove(t.Context(), release.Digest), nil, "trust panic leaked its private lease")
 }

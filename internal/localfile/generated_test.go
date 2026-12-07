@@ -128,9 +128,7 @@ func TestFileLockExcludesAnotherOwnerAndRefusesNonregularFiles(t *testing.T) {
 		t.Fatalf("a second owner locked the held file: %v", err)
 	}
 	testcheck.NoError(t, original.Close())
-	if err := localfile.AdmitFile(path); err != nil {
-		t.Fatalf("a released original file was refused: %v", err)
-	}
+	testcheck.ErrorIs(t, localfile.AdmitFile(path), nil, "a released original file was refused")
 	if _, err := localfile.LockFile(directory); err == nil || errors.Is(err, localfile.ErrLocked) {
 		t.Fatalf("a directory was accepted or reported as contention: %v", err)
 	}

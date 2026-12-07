@@ -130,9 +130,7 @@ func TestFailedKillRetainsOriginalCloseAndAuthority(t *testing.T) {
 				t.Fatal("failed signal fabricated original exit")
 			default:
 			}
-			if err := closeOriginal(); err != nil {
-				t.Fatalf("original close could not advance after a rejected signal: %v", err)
-			}
+			testcheck.ErrorIs(t, closeOriginal(), nil, "original close could not advance after a rejected signal")
 			if signals.Load() != 2 {
 				t.Fatalf("close did not advance its original OS handle: signals=%d", signals.Load())
 			}
@@ -290,9 +288,7 @@ func TestControlExchangePreservesCancellationAtIOBoundaries(t *testing.T) {
 						t.Fatalf("I/O cancellation lost uncertain dispatch or original I/O error: %v, %v", dispatch, err)
 					}
 					if peerRead != nil {
-						if err := <-peerRead; err != nil {
-							t.Fatalf("read cancellation happened before request delivery: %v", err)
-						}
+						testcheck.ErrorIs(t, <-peerRead, nil, "read cancellation happened before request delivery")
 					}
 				})
 			})

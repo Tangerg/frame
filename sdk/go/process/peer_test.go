@@ -689,9 +689,8 @@ func TestShapeProjectionCannotChangeParserAdmission(t *testing.T) {
 	projection.Shapes["request"].Required[0] = "changed"
 	projection.Wire.Methods.Hello = "changed"
 	projection.Wire.MaxFrameBytes = 1
-	if _, err := parseEnvelope(raw); err != nil {
-		t.Fatalf("projection changed live admission: %v", err)
-	}
+	_, err = parseEnvelope(raw)
+	testcheck.ErrorIs(t, err, nil, "projection changed live admission")
 	if !reflect.DeepEqual(CurrentWireProfile(), expected) {
 		t.Fatal("projection changed subsequent shape reads")
 	}

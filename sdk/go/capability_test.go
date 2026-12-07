@@ -162,9 +162,7 @@ func TestCapabilityOwnsTheMethodBehindItsIdentity(t *testing.T) {
 	testcheck.NoError(t, err)
 	invocation, err := frame.NewQueryInvocation(method.Name(), input)
 	testcheck.NoError(t, err)
-	if err := retained.ValidateInvocation(invocation); err != nil {
-		t.Fatalf("original invocation was rejected after replacing a projection: %v", err)
-	}
+	testcheck.ErrorIs(t, retained.ValidateInvocation(invocation), nil, "original invocation was rejected after replacing a projection")
 }
 
 func TestMethodOwnsStructuralAdmissionAndImmutableIdentity(t *testing.T) {

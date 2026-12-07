@@ -292,9 +292,8 @@ func TestSetupDeclarationOwnsExportReconstruction(t *testing.T) {
 			if test.declared {
 				plan, err := host.Plan(t.Context(), root)
 				testcheck.NoError(t, err)
-				if _, err := plan.Snapshot(); err != nil {
-					t.Fatalf("declared plan cannot reconstruct its slot: %v", err)
-				}
+				_, err = plan.Snapshot()
+				testcheck.ErrorIs(t, err, nil, "declared plan cannot reconstruct its slot")
 				use, err := host.Acquire(t.Context(), plan, config)
 				if err != nil {
 					t.Fatalf("exact acquisition lost the declared slot: %v", err)

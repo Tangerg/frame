@@ -32,9 +32,7 @@ func TestPortableDescriptorLimitsPrecedeCompilationAndCannotBeReconfigured(t *te
 		{"depth", strings.Repeat("[", limits.MaxJSONDepth-1) + `0` + strings.Repeat("]", limits.MaxJSONDepth-1)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if err := framevalue.CheckDescriptor([]byte(test.raw)); err != nil {
-				t.Fatalf("exact boundary: %v", err)
-			}
+			testcheck.ErrorIs(t, framevalue.CheckDescriptor([]byte(test.raw)), nil, "exact boundary")
 			var tooLarge string
 			switch test.name {
 			case "bytes":
@@ -52,10 +50,9 @@ func TestPortableDescriptorLimitsPrecedeCompilationAndCannotBeReconfigured(t *te
 		methods[index] = testMethod("limit/read/"+strconv.Itoa(index), frame.Query)
 	}
 	config := "limits"
-	if _, err := frame.NewCapability(config, methods[:limits.MaxMethods]...); err != nil {
-		t.Fatalf("exact method capacity: %v", err)
-	}
-	_, err := frame.NewCapability(config, methods...)
+	_, err := frame.NewCapability(config, methods[:limits.MaxMethods]...)
+	testcheck.ErrorIs(t, err, nil, "exact method capacity")
+	_, err = frame.NewCapability(config, methods...)
 	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "over method capacity")
 	method := testMethod("limit/read", frame.Query)
 	method.Description = strings.Repeat("x", limits.MaxDescriptorBytes)
@@ -85,9 +82,8 @@ func TestCapabilityBoundsRawSchemasAndTheCompleteMethodSet(t *testing.T) {
 	second := first
 	second.Name = "records/write"
 	for _, method := range []frame.MethodDescriptor{first, second} {
-		if _, err := frame.AdmitMethod(method); err != nil {
-			t.Fatalf("individually bounded method: %v", err)
-		}
+		_, err := frame.AdmitMethod(method)
+		testcheck.ErrorIs(t, err, nil, "individually bounded method")
 	}
 	_, err = frame.NewCapability("records", first, second)
 	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "combined descriptor")
@@ -123,10 +119,9 @@ func TestPortableSchemaReferencesHaveFiniteAdmissionWork(t *testing.T) {
 		}
 	}
 	limits := frame.CurrentPortableProfile().Limits
-	if _, err := framevalue.AdmitSchema(referenceChain(limits.MaxReferenceDepth-1, false)); err != nil {
-		t.Fatalf("exact reference depth: %v", err)
-	}
-	_, err := framevalue.AdmitSchema(referenceChain(limits.MaxReferenceDepth, false))
+	_, err := framevalue.AdmitSchema(referenceChain(limits.MaxReferenceDepth-1, false))
+	testcheck.ErrorIs(t, err, nil, "exact reference depth")
+	_, err = framevalue.AdmitSchema(referenceChain(limits.MaxReferenceDepth, false))
 	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "deep reference chain")
 	_, err = framevalue.AdmitSchema(referenceChain(14, true))
 	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "exponential reference graph")
@@ -163,9 +158,7 @@ func TestPortableRecursiveSchemaBoundsQueryOutputAndStreamBeforeValidation(t *te
 	}
 	branching, err := framevalue.AdmitSchema([]byte(`{"type":"object","allOf":[{"properties":{"next":{"$ref":"#"}}},{"properties":{"next":{"$ref":"#"}}}]}`))
 	testcheck.NoError(t, err)
-	if err := branching.Validate(nestedObject(4)); err != nil {
-		t.Fatalf("bounded structural recursion: %v", err)
-	}
+	testcheck.ErrorIs(t, branching.Validate(nestedObject(4)), nil, "bounded structural recursion")
 	testcheck.ErrorIs(t, branching.Validate(nestedObject(40)), framevalue.ErrLimit, "recursive evaluation work")
 }
 
@@ -216,9 +209,7 @@ func TestPortableValueBudgetsPreserveLargeConsumerPayloads(t *testing.T) {
 	}
 	raw, err := json.Marshal(output)
 	testcheck.NoError(t, err)
-	if err := schema.Validate(raw); err != nil {
-		t.Fatalf("64 x 3072 vector response: %v", err)
-	}
+	testcheck.ErrorIs(t, schema.Validate(raw), nil, "64 x 3072 vector response")
 	chat, err := framevalue.AdmitSchema([]byte(`{"type":"object","properties":{"messages":{"type":"array","items":{"type":"object","properties":{"role":{"enum":["user","assistant"]},"content":{"type":"string"}}}}},"required":["messages"]}`))
 	testcheck.NoError(t, err)
 	messages := make([]map[string]string, 128)
@@ -230,9 +221,7 @@ func TestPortableValueBudgetsPreserveLargeConsumerPayloads(t *testing.T) {
 	if len(raw) <= framevalue.PortableLimits().MaxDescriptorBytes {
 		t.Fatal("fixture must exercise payload bytes beyond the descriptor limit")
 	}
-	if err := chat.Validate(raw); err != nil {
-		t.Fatalf("large caller-budgeted chat request: %v", err)
-	}
+	testcheck.ErrorIs(t, chat.Validate(raw), nil, "large caller-budgeted chat request")
 }
 
 func TestPortablePatternsHaveNoAuthorControlledBacktracking(t *testing.T) {
@@ -296,9 +285,7 @@ func TestPortableEqualityWorkIncludesTextAndOnlyChargesRelevantSchemas(t *testin
 	if err := unique.Validate(numbers); !errors.Is(err, framevalue.ErrLimit) || !strings.Contains(err.Error(), "equality work") {
 		t.Fatalf("number literal comparison budget: %v", err)
 	}
-	if err := unique.Validate([]byte(`[1,2,3]`)); err != nil {
-		t.Fatalf("normal uniqueness predicate: %v", err)
-	}
+	testcheck.ErrorIs(t, unique.Validate([]byte(`[1,2,3]`)), nil, "normal uniqueness predicate")
 	if err := unique.Validate([]byte(`[1,1]`)); err == nil || errors.Is(err, framevalue.ErrLimit) {
 		t.Fatalf("duplicate verdict must remain the schema engine's: %v", err)
 	}

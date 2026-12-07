@@ -55,9 +55,7 @@ func TestUnconfirmedFenceRetriesTheSameEpoch(t *testing.T) {
 	_, err = client.ProveAbsent(ctx, missing)
 	testcheck.ErrorIs(t, err, ErrUnknown, "unconfirmed fence proved absence")
 	restore()
-	if err := client.Fence(ctx, nextEpoch); err != nil {
-		t.Fatalf("original fence did not resume after storage recovered: %v", err)
-	}
+	testcheck.ErrorIs(t, client.Fence(ctx, nextEpoch), nil, "original fence did not resume after storage recovered")
 	proof, err := client.ProveAbsent(ctx, missing)
 	if err != nil || proof.FenceEpoch != nextEpoch || proof.Validate(missing) != nil {
 		t.Fatalf("resumed fence did not prove absence: %+v %v", proof, err)
@@ -116,9 +114,7 @@ func TestWaitEvidenceSurvivesJournalFailureAndCompletesHandoff(t *testing.T) {
 		t.Fatalf("evidence recovery changed creation authority: %+v %v", identity, err)
 	}
 	receipt := ExitReceipt{AttemptRef: AttemptRef{AttemptID: settled.AttemptID, Epoch: settled.Epoch, RunnerID: settled.RunnerID}, ProofID: settled.ProofID, State: settled.State}
-	if err := client.AcknowledgeExit(ctx, receipt); err != nil {
-		t.Fatalf("creation fence prevented original exit handoff: %v", err)
-	}
+	testcheck.ErrorIs(t, client.AcknowledgeExit(ctx, receipt), nil, "creation fence prevented original exit handoff")
 	if replayed, err := client.Launch(ctx, request); err != nil || replayed.ProofID != original.ProofID {
 		t.Fatalf("replay did not retain original evidence: %+v %v", replayed, err)
 	}
@@ -154,9 +150,7 @@ func TestCloseRetainsAuthorityUntilOriginalWaitIsDurable(t *testing.T) {
 		t.Fatalf("shutdown lost original Wait: %+v", original)
 	}
 	restore()
-	if err := server.Close(); err != nil {
-		t.Fatalf("shutdown could not commit the original Wait: %v", err)
-	}
+	testcheck.ErrorIs(t, server.Close(), nil, "shutdown could not commit the original Wait")
 	replacement, err := Open(server.config)
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = replacement.Close() })
@@ -210,9 +204,7 @@ func TestReservationFailureRetainsOriginalNonCreationEvidence(t *testing.T) {
 		t.Fatalf("authority transfer lost original non-creation evidence: %+v %v", recovered, err)
 	}
 	receipt := ExitReceipt{AttemptRef: AttemptRef{AttemptID: settled.AttemptID, Epoch: settled.Epoch, RunnerID: settled.RunnerID}, ProofID: settled.ProofID, State: settled.State}
-	if err := replacement.AcknowledgeExit(ctx, receipt); err != nil {
-		t.Fatalf("original non-creation handoff: %v", err)
-	}
+	testcheck.ErrorIs(t, replacement.AcknowledgeExit(ctx, receipt), nil, "original non-creation handoff")
 }
 
 func TestOpenRejectsIncompleteJournalWithoutRewriting(t *testing.T) {

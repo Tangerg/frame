@@ -405,9 +405,8 @@ func TestFeatureGenerationPreservesGenericOwnerReferences(t *testing.T) {
 	testcheck.NoError(t, err)
 	data, err := featureDescriptor(method.Descriptor())
 	testcheck.NoError(t, err)
-	if _, err := buildFeature(data, nil); err != nil {
-		t.Fatalf("generic owner references cannot be generated: %v", err)
-	}
+	_, err = buildFeature(data, nil)
+	testcheck.ErrorIs(t, err, nil, "generic owner references cannot be generated")
 }
 
 func TestFeatureGenerationReusesTheAdmittedSchemas(t *testing.T) {

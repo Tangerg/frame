@@ -131,9 +131,7 @@ func TestAuthoredFileReaderRejectsAChangedSourceRevision(t *testing.T) {
 		t.Fatalf("FileReader consumed a different source revision: view=%v, %v", view, err)
 	}
 	assertDirectoryEmpty(t, output)
-	if err := workbench.Host().Uninstall(ctx, Installation); err != nil {
-		t.Fatalf("failed original acquisition retained an unused binding: %v", err)
-	}
+	testcheck.ErrorIs(t, workbench.Host().Uninstall(ctx, Installation), nil, "failed original acquisition retained an unused binding")
 }
 
 func authorContext(t *testing.T) context.Context {
@@ -170,9 +168,8 @@ func TestWorkbenchCloseKeepsItsOriginalHost(t *testing.T) {
 	closeFirst := first.Close
 	first = second
 	testcheck.NoError(t, closeFirst(ctx))
-	if _, err := first.Prepare(ctx); err != nil {
-		t.Fatalf("closing the first workbench closed the second: %v", err)
-	}
+	_, err := first.Prepare(ctx)
+	testcheck.ErrorIs(t, err, nil, "closing the first workbench closed the second")
 }
 
 func authorOwner(t *testing.T) frame.Lifetime {
@@ -219,9 +216,7 @@ func TestAuthoredConverterImportsFilesAndReturnsAnOwnedResource(t *testing.T) {
 	testcheck.NoError(t, view.Close(ctx))
 	testcheck.ErrorIs(t, view.WithReader(ctx, func(context.Context, io.Reader) error { return nil }), frame.ErrClosed, "resource escaped the closed Use")
 	assertDirectoryEmpty(t, output)
-	if err := workbench.Host().Uninstall(ctx, Installation); err != nil {
-		t.Fatalf("closed resource still blocked installation retirement: %v", err)
-	}
+	testcheck.ErrorIs(t, workbench.Host().Uninstall(ctx, Installation), nil, "closed resource still blocked installation retirement")
 	testcheck.NoError(t, workbench.Host().WaitRetired(ctx, Installation))
 	assertDirectoryEmpty(t, config.WorkDirectory)
 	t.Log("authored FileReader -> Converter import, two validators, one multi-Point capture, later resource read and original release passed")
@@ -267,9 +262,8 @@ func TestAuthoredPartialSetupFailureCleansAndCanBeRepaired(t *testing.T) {
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Replace(ctx, Installation, plugin, encoded))
 	testcheck.NoError(t, host.WaitRetired(ctx, Installation))
-	if _, err := host.Activate(ctx, root); err != nil {
-		t.Fatalf("corrected original configuration did not repair setup: %v", err)
-	}
+	_, err = host.Activate(ctx, root)
+	testcheck.ErrorIs(t, err, nil, "corrected original configuration did not repair setup")
 	t.Log("missing template error was located at the authored setup; original workspace was removed before configuration repair and successful reactivation")
 }
 
@@ -345,9 +339,7 @@ func TestAuthoredPollingJoinsItsOriginalCallback(t *testing.T) {
 		running, err := host.StartUnit(t.Context(), scope, installed.Unit("poll"))
 		testcheck.NoError(t, err)
 		callbackContext := <-entered
-		if err := frame.ContextError(callbackContext); err != nil {
-			t.Fatalf("polling retained the finished preparation context: %v", err)
-		}
+		testcheck.ErrorIs(t, frame.ContextError(callbackContext), nil, "polling retained the finished preparation context")
 		time.Sleep(3 * interval)
 		if calls.Load() != 1 {
 			t.Fatal("polling overlapped its unfinished callback")
@@ -380,9 +372,7 @@ func TestAuthoredPollingJoinsItsOriginalCallback(t *testing.T) {
 		release <- struct{}{}
 		testcheck.NoError(t, <-stopped)
 		testcheck.ErrorIs(t, <-reported, failure, "polling lost the original business failure")
-		if err := running.Stop(t.Context()); err != nil {
-			t.Fatalf("original handle did not join the same retirement: %v", err)
-		}
+		testcheck.ErrorIs(t, running.Stop(t.Context()), nil, "original handle did not join the same retirement")
 		time.Sleep(2 * interval)
 		if calls.Load() != 2 {
 			t.Fatal("released polling started another callback")
@@ -397,14 +387,10 @@ func TestUnlinkedViewReleasesItsOriginalFileAndProviders(t *testing.T) {
 	view, err := prepared.Acquire(ctx, authorOwner(t), reference)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, os.Remove(view.resource.file.Name()))
-	if err := view.Close(ctx); err != nil {
-		t.Fatalf("already absent path prevented release: %v", err)
-	}
+	testcheck.ErrorIs(t, view.Close(ctx), nil, "already absent path prevented release")
 	_, err = view.resource.file.Stat()
 	testcheck.ErrorIs(t, err, os.ErrClosed, "original file descriptor remained open")
-	if err := workbench.Host().Uninstall(ctx, Installation); err != nil {
-		t.Fatalf("released file retained its providers: %v", err)
-	}
+	testcheck.ErrorIs(t, workbench.Host().Uninstall(ctx, Installation), nil, "released file retained its providers")
 	testcheck.NoError(t, workbench.Host().WaitRetired(ctx, Installation))
 	assertDirectoryEmpty(t, output)
 }
@@ -463,12 +449,8 @@ func TestInterruptedAcquisitionClosesItsUndeliveredUse(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(context.Cause(ctx))
 	}
-	if err := workbench.Host().Uninstall(ctx, Installation); err != nil {
-		t.Fatalf("acquisition without a returned View retained its original providers: %v", err)
-	}
-	if err := workbench.Host().Uninstall(ctx, "interrupted"); err != nil {
-		t.Fatalf("acquisition retained its failed validator: %v", err)
-	}
+	testcheck.ErrorIs(t, workbench.Host().Uninstall(ctx, Installation), nil, "acquisition without a returned View retained its original providers")
+	testcheck.ErrorIs(t, workbench.Host().Uninstall(ctx, "interrupted"), nil, "acquisition retained its failed validator")
 	assertDirectoryEmpty(t, output)
 }
 

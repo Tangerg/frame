@@ -59,14 +59,10 @@ func TestWindowsStopJoinsOriginalExitBeforeAndAfterWait(t *testing.T) {
 	}); err != nil || waitErr != nil || signal != windows.WAIT_OBJECT_0 {
 		t.Fatalf("original process did not signal exit: %d, %v", signal, errors.Join(err, waitErr))
 	}
-	if err := requestChildTermination(command); err != nil {
-		t.Fatalf("the original signaled handle refused shutdown: %v", err)
-	}
+	testcheck.ErrorIs(t, requestChildTermination(command), nil, "the original signaled handle refused shutdown")
 	if command.ProcessState != nil {
 		t.Fatal("shutdown manufactured an os/exec wait result")
 	}
 	testcheck.NoError(t, command.Wait())
-	if err := requestChildTermination(command); err != nil {
-		t.Fatalf("shutdown refused the already-waited original child: %v", err)
-	}
+	testcheck.ErrorIs(t, requestChildTermination(command), nil, "shutdown refused the already-waited original child")
 }

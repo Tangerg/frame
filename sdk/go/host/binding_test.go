@@ -467,9 +467,7 @@ func TestAcquireKeepsItsOriginalPlanAcrossAdmissionWait(t *testing.T) {
 	if roots := result.use.Binding().Roots; len(roots) != 1 || roots[0] != fixture.sources[0] {
 		t.Fatalf("original binding changed: %v", roots)
 	}
-	if err := framehost.BorrowExport(ctx, result.use, fixture.sources[0], func(context.Context, string) error { return nil }); err != nil {
-		t.Errorf("original binding did not retain its selected implementation: %v", err)
-	}
+	testcheck.ErrorIs(t, framehost.BorrowExport(ctx, result.use, fixture.sources[0], func(context.Context, string) error { return nil }), nil, "original binding did not retain its selected implementation")
 	called := false
 	err := framehost.BorrowExport(ctx, result.use, fixture.sources[1], func(context.Context, string) error { called = true; return nil })
 	if called || !errors.Is(err, frame.ErrContractMismatch) {
@@ -482,9 +480,8 @@ func TestSnapshotCopiesRetainCandidateProvenance(t *testing.T) {
 	copied := fixture.snapshot
 	candidates, err := fixture.snapshot.Candidates(fixture.point.Ref())
 	testcheck.NoError(t, err)
-	if _, err := framehost.SelectRefs(copied, fixture.point.Ref(), "copied", candidates[0]); err != nil {
-		t.Fatalf("copy lost its original catalog read: %v", err)
-	}
+	_, err = framehost.SelectRefs(copied, fixture.point.Ref(), "copied", candidates[0])
+	testcheck.ErrorIs(t, err, nil, "copy lost its original catalog read")
 }
 
 func TestOnePlanKeepsItsSelectionAcrossIndependentUses(t *testing.T) {
@@ -518,9 +515,8 @@ func TestReplacingSnapshotCannotRewriteExistingSelection(t *testing.T) {
 	fixture.snapshot = fresh
 	_, err = framehost.Capture(fixture.snapshot, fixture.selections[0].Ref())
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "another catalog read rewrote selection provenance")
-	if _, err := framehost.Capture(original, fixture.selections[0].Ref()); err != nil {
-		t.Fatalf("replacing a handle invalidated the original selection: %v", err)
-	}
+	_, err = framehost.Capture(original, fixture.selections[0].Ref())
+	testcheck.ErrorIs(t, err, nil, "replacing a handle invalidated the original selection")
 }
 
 func TestUnissuedSelectionHandlesCannotAdmitWork(t *testing.T) {

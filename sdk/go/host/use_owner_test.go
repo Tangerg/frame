@@ -101,12 +101,8 @@ func TestUseOwnershipIsRecheckedAfterPreparation(t *testing.T) {
 	if !reverse.Valid() {
 		t.Fatal("preparation did not create its original reverse ownership")
 	}
-	if err := host.ValidateUse(ctx, reverse); err != nil {
-		t.Fatalf("refused handoff rewrote another accepted borrow: %v", err)
-	}
-	if err := host.Admission().RecoveryError(); err != nil {
-		t.Fatalf("refused cyclic ownership fenced unrelated work: %v", err)
-	}
+	testcheck.ErrorIs(t, host.ValidateUse(ctx, reverse), nil, "refused handoff rewrote another accepted borrow")
+	testcheck.ErrorIs(t, host.Admission().RecoveryError(), nil, "refused cyclic ownership fenced unrelated work")
 }
 
 type retirementReentryError struct {
@@ -200,9 +196,8 @@ func TestDynamicUseCyclesAreRejectedWithoutRetainingInstances(t *testing.T) {
 			}
 			_, scope := ownerAndScope(t, host)
 			for index := range size - 1 {
-				if _, err := host.AcquireUnit(ctx, "", roots[index+1], framehost.UseConfig{Owner: owners[index], Scope: scope}); err != nil {
-					t.Fatalf("acyclic ownership refused: %v", err)
-				}
+				_, err := host.AcquireUnit(ctx, "", roots[index+1], framehost.UseConfig{Owner: owners[index], Scope: scope})
+				testcheck.ErrorIs(t, err, nil, "acyclic ownership refused")
 			}
 			use, err := host.AcquireUnit(ctx, "", roots[0], framehost.UseConfig{Owner: owners[size-1], Scope: scope})
 			if use.Valid() {

@@ -320,9 +320,7 @@ func TestPluginDeclaredPointDoesNotCreateAnImplicitSetupDependency(t *testing.T)
 	owner, scope := ownerAndScope(t, host)
 	use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
 	testcheck.NoError(t, err)
-	if err := host.Uninstall(ctx, "declaration-publisher"); err != nil {
-		t.Fatalf("contract reference invented a setup dependency: %v", err)
-	}
+	testcheck.ErrorIs(t, host.Uninstall(ctx, "declaration-publisher"), nil, "contract reference invented a setup dependency")
 	testcheck.NoError(t, framehost.Borrow(ctx, use, selection, func(_ context.Context, validators []func() string) error {
 		if validators[0]() != "valid" {
 			t.Fatal("independent contribution changed")
@@ -476,9 +474,7 @@ func TestBorrowedHandlerCanRequestItsOwnDisableOrReplacementWithoutWaitingOnItse
 			}
 			_, err = use.Close(ctx)
 			testcheck.NoError(t, err)
-			if err := change(ctx); err != nil {
-				t.Fatalf("same change did not succeed after the original Use exited: %v", err)
-			}
+			testcheck.ErrorIs(t, change(ctx), nil, "same change did not succeed after the original Use exited")
 			testcheck.NoError(t, host.WaitRetired(ctx, "self"))
 			if closes.Load() != 1 {
 				t.Fatalf("original provider exit count=%d", closes.Load())
@@ -535,9 +531,7 @@ func TestScopedStartSharesOnlyTheOriginalGrantAndFinalStop(t *testing.T) {
 	third, err := host.StartUnit(ctx, a, root)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Disable(ctx, id))
-	if err := host.WaitInstanceRetired(ctx, third.ID()); err != nil {
-		t.Fatalf("unclosed start handle blocked disable: %v", err)
-	}
+	testcheck.ErrorIs(t, host.WaitInstanceRetired(ctx, third.ID()), nil, "unclosed start handle blocked disable")
 	testcheck.NoError(t, third.Stop(ctx))
 }
 
@@ -569,9 +563,7 @@ func TestRejectedUseNeverPreparesCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	cancel()
-	if err := host.ValidateUse(ctx, good); err != nil {
-		t.Fatalf("waiting closed the live use: %v", err)
-	}
+	testcheck.ErrorIs(t, host.ValidateUse(ctx, good), nil, "waiting closed the live use")
 	_, err = host.Acquire(ctx, plan, framehost.UseConfig{Owner: good.Lifetime(), Scope: grant})
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "root admission accepted a Use lifetime without its parent grant")
 	_, err = good.Close(ctx)

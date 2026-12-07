@@ -141,9 +141,8 @@ func TestRecoveryReadsExecutionEvidenceInsideAdmission(t *testing.T) {
 	testcheck.ErrorIs(t, reopened.Recover(ctx), framehost.ErrRecoveryRequired, "unconfirmed attempt permitted recovery")
 	testcheck.NoError(t, reopened.Store().ReleaseAttempt(ctx, attempt.LocalExit("not-started", "original launch never began")))
 	testcheck.NoError(t, reopened.Recover(ctx))
-	if _, _, err := reopened.Queue(ctx, "recovered", "hello.md"); err != nil {
-		t.Fatalf("confirmed recovery did not reopen task admission: %v", err)
-	}
+	_, _, err = reopened.Queue(ctx, "recovered", "hello.md")
+	testcheck.ErrorIs(t, err, nil, "confirmed recovery did not reopen task admission")
 }
 
 func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.T) {
@@ -156,9 +155,8 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 	if err != nil || settlement.State != framehost.Committed || settlement.ID != prepared.Submission() {
 		t.Fatalf("admission: %+v %v", settlement, err)
 	}
-	if _, err := app.CommitTask(ctx, prepared); err != nil {
-		t.Fatalf("lost submission ACK executed another insert: %v", err)
-	}
+	_, err = app.CommitTask(ctx, prepared)
+	testcheck.ErrorIs(t, err, nil, "lost submission ACK executed another insert")
 	installed, ok := app.Host().Installation("converter")
 	if !ok {
 		t.Fatal("converter installation missing")

@@ -79,9 +79,8 @@ func TestCanceledInstallationPreparationReleasesItsPrivateReceipt(t *testing.T) 
 	if admission.RecoveryError() != nil {
 		t.Fatalf("known rejection fenced the Host: %v", admission.RecoveryError())
 	}
-	if _, err := host.Install(t.Context(), installation); err != nil {
-		t.Fatalf("canceled installation occupied the private receipt budget: %v", err)
-	}
+	_, err = host.Install(t.Context(), installation)
+	testcheck.ErrorIs(t, err, nil, "canceled installation occupied the private receipt budget")
 	if projections != 1 {
 		t.Fatalf("later installation ran %d business projections, want one", projections)
 	}

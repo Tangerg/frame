@@ -66,12 +66,8 @@ func TestUnavailableUseOwnerFencesAdmissionUntilRecovered(t *testing.T) {
 	}
 	testcheck.ErrorIs(t, host.Admission().Recover(ctx, restore), unavailable, "failed restoration cleared the owner failure")
 	unavailable = nil
-	if err := host.Admission().Recover(ctx, restore); err != nil {
-		t.Fatalf("repaired owner could not recover: %v", err)
-	}
-	if err := host.Admission().RecoveryError(); err != nil {
-		t.Fatalf("completed owner restoration retained a stale barrier: %v", err)
-	}
+	testcheck.ErrorIs(t, host.Admission().Recover(ctx, restore), nil, "repaired owner could not recover")
+	testcheck.ErrorIs(t, host.Admission().RecoveryError(), nil, "completed owner restoration retained a stale barrier")
 	testcheck.NoError(t, host.Uninstall(ctx, "retained"))
 	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "after-recovery", Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
@@ -225,9 +221,7 @@ func TestRecoveryDiagnosticsRetainTheFirstCauseWithoutAccumulatingErrorGraphs(t 
 	}
 	testcheck.ErrorIs(t, admission.CheckUnused(t.Context(), "original"), framehost.ErrInUse, "diagnostic compaction erased an original business dependency")
 	testcheck.NoError(t, admission.Recover(t.Context(), func(context.Context) error { return nil }))
-	if err := admission.RecoveryError(); err != nil {
-		t.Fatalf("successful recovery retained old diagnostics: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.RecoveryError(), nil, "successful recovery retained old diagnostics")
 	next := errors.New("next original failure")
 	admission.RequireRecovery(next)
 	if err := admission.RecoveryError(); !errors.Is(err, next) || errors.Is(err, first) || strings.Contains(err.Error(), "additional recovery reports") {
@@ -298,9 +292,7 @@ func TestScopeCapacityRetainsFencedGenerations(t *testing.T) {
 	testcheck.NoError(t, err)
 	_, err = admission.OpenScope(t.Context(), "another")
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "scope capacity was not enforced")
-	if err := admission.ValidateScope(original); err != nil {
-		t.Fatalf("capacity refusal revoked the original scope: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.ValidateScope(original), nil, "capacity refusal revoked the original scope")
 	admission.FenceScope(original.ID())
 	_, err = admission.OpenScope(t.Context(), "another")
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "a fenced generation was evicted for a new scope")
@@ -360,14 +352,11 @@ func TestInstallationScopeCapacityIsCheckedBeforeTheDurableMutation(t *testing.T
 		}
 	}
 	testcheck.NoError(t, host.Disable(ctx, "original"))
-	if err := host.Enable(ctx, "original"); err != nil {
-		t.Fatalf("original installation could not reopen its own scope: %v", err)
-	}
+	testcheck.ErrorIs(t, host.Enable(ctx, "original"), nil, "original installation could not reopen its own scope")
 	testcheck.NoError(t, host.Uninstall(ctx, "original"))
 	testcheck.ErrorIs(t, host.Enable(ctx, "disabled"), frame.ErrCapacity, "uninstall erased a fenced generation")
-	if _, err := host.Install(ctx, framehost.InstallationConfig{ID: "original", Plugin: plugin, Enabled: true}); err != nil {
-		t.Fatalf("original identity could not reuse its retained scope record: %v", err)
-	}
+	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "original", Plugin: plugin, Enabled: true})
+	testcheck.ErrorIs(t, err, nil, "original identity could not reuse its retained scope record")
 }
 
 func TestRestorationChecksTheWholeScopeBudgetBeforeProjection(t *testing.T) {
@@ -395,12 +384,8 @@ func TestRestorationChecksTheWholeScopeBudgetBeforeProjection(t *testing.T) {
 		}
 	}
 	store.setRecords(records[1:]...)
-	if err := host.Restore(t.Context(), []*framehost.Plugin{plugin}); err != nil {
-		t.Fatalf("rejected batch consumed scope capacity: %v", err)
-	}
-	if err := host.Restore(t.Context(), []*framehost.Plugin{plugin}); err != nil {
-		t.Fatalf("same original restoration consumed another scope: %v", err)
-	}
+	testcheck.ErrorIs(t, host.Restore(t.Context(), []*framehost.Plugin{plugin}), nil, "rejected batch consumed scope capacity")
+	testcheck.ErrorIs(t, host.Restore(t.Context(), []*framehost.Plugin{plugin}), nil, "same original restoration consumed another scope")
 }
 
 func TestNegativeAdmissionBudgetsAreRejected(t *testing.T) {
@@ -462,12 +447,8 @@ func TestInterruptedAdmissionReadAndRecoveryRequireRecovery(t *testing.T) {
 				t.Errorf("new work escaped the interrupted owner: called=%t, error=%v", called, err)
 			}
 			repaired = true
-			if err := admission.Recover(ctx, read); err != nil {
-				t.Fatalf("original owner could not recover: %v", err)
-			}
-			if err := admission.Admit(ctx, func(context.Context) error { return nil }); err != nil {
-				t.Fatalf("completed recovery did not reopen admission: %v", err)
-			}
+			testcheck.ErrorIs(t, admission.Recover(ctx, read), nil, "original owner could not recover")
+			testcheck.ErrorIs(t, admission.Admit(ctx, func(context.Context) error { return nil }), nil, "completed recovery did not reopen admission")
 		})
 	}
 }
@@ -567,9 +548,7 @@ func TestLifetimeWorkCapacityDoesNotCancelAcceptedWork(t *testing.T) {
 		t.Fatalf("concurrent admission exceeded work budget: %d", len(accepted))
 	}
 	for _, work := range accepted {
-		if err := work.Context().Err(); err != nil {
-			t.Fatalf("capacity refusal canceled accepted work: %v", err)
-		}
+		testcheck.ErrorIs(t, work.Context().Err(), nil, "capacity refusal canceled accepted work")
 	}
 	accepted[0].Finish()
 	replacement, err := lifetime.Enter(ctx)

@@ -154,9 +154,8 @@ func TestCompactionPinsContinuousPrefixAndRejectsOldReplay(t *testing.T) {
 	}
 	_, err = owner.Settlement(ctx, first, []byte("first"))
 	testcheck.ErrorIs(t, err, ErrEvidenceExpired, "automatic compaction retained the eligible prefix")
-	if _, err := owner.Settlement(ctx, second, []byte("second")); err != nil {
-		t.Fatalf("automatic compaction discarded retained evidence: %v", err)
-	}
+	_, err = owner.Settlement(ctx, second, []byte("second"))
+	testcheck.ErrorIs(t, err, nil, "automatic compaction discarded retained evidence")
 	testcheck.NoError(t, owner.ReleaseEvidence(ctx, second, "recovery-b"))
 	testcheck.NoError(t, owner.Compact(ctx, second.Sequence))
 	_, err = owner.Commit(ctx, second, []byte("second"), func(context.Context, Executor) ([]byte, error) {
@@ -335,9 +334,7 @@ func TestExecutionProtectionOutlivesBusinessAndEpoch(t *testing.T) {
 	attempt := framehost.Attempt{ID: "attempt-1", Epoch: store.Epoch(), Source: source, Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil)}}, Realm: "runner-1", Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
 	_, err := store.RecordAttempt(context.Background(), attempt)
 	testcheck.NoError(t, err)
-	if err := admission.CheckUnused(context.Background(), "converter"); err != nil {
-		t.Fatalf("idle execution became a business reference: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.CheckUnused(context.Background(), "converter"), nil, "idle execution became a business reference")
 	dependencies, err := store.ExecutionDependencies(context.Background())
 	if err != nil || len(dependencies) != 1 {
 		t.Fatalf("execution protection: %v %v", dependencies, err)
@@ -504,9 +501,7 @@ func TestLocalExitPreservesMaximumLengthAttemptIdentity(t *testing.T) {
 	proof := attempt.LocalExit("not-started", `{"started":false}`)
 	_, err := store.RecordAttempt(t.Context(), attempt)
 	testcheck.NoError(t, err)
-	if err := store.ReleaseAttempt(context.Background(), proof); err != nil {
-		t.Fatalf("approved attempt could not settle its local exit: %v", err)
-	}
+	testcheck.ErrorIs(t, store.ReleaseAttempt(context.Background(), proof), nil, "approved attempt could not settle its local exit")
 	record, err := store.Attempt(t.Context(), attempt.ID)
 	if err != nil || record.State() != framehost.AttemptReleased || record.Proof == nil || record.Proof.ExitID != attempt.ID {
 		t.Fatalf("local exit replaced its original attempt identity: %+v %v", record, err)
@@ -526,9 +521,7 @@ func TestExitEvidenceIsBoundedByTheProofNotTheRequestBudget(t *testing.T) {
 	}
 	testcheck.ErrorIs(t, store.RecordExitProof(t.Context(), attempt.ID, "child", "proof", []byte(strings.Repeat("x", framehost.MaxExitEvidenceBytes+1))), frame.ErrInvalid, "subordinate evidence beyond its bound")
 	maximal := attempt.LocalExit("not-started", strings.Repeat("x", framehost.MaxExitEvidenceBytes))
-	if err := store.ReleaseAttempt(t.Context(), maximal); err != nil {
-		t.Fatalf("evidence within its bound could not settle: %v", err)
-	}
+	testcheck.ErrorIs(t, store.ReleaseAttempt(t.Context(), maximal), nil, "evidence within its bound could not settle")
 }
 
 type acquisitionBoundary string

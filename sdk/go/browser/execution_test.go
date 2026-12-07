@@ -176,8 +176,6 @@ func FuzzRealmCredentialIdentity(f *testing.F) {
 		if decoded != realm {
 			t.Fatal("credential changed the original Realm")
 		}
-		if err := realm.HostRealm().Validate(); err != nil {
-			t.Fatalf("valid Realm cannot enter Frame affinity: %v", err)
-		}
+		testcheck.ErrorIs(t, realm.HostRealm().Validate(), nil, "valid Realm cannot enter Frame affinity")
 	})
 }

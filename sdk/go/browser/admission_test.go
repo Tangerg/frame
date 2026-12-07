@@ -507,9 +507,8 @@ func TestFullRealmHistoryRefusesNewEffectsAndPreservesOriginalCleanup(t *testing
 	_, err = e.bridge.Acquire(e.ctx, e.credentials.Token, blocked)
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "new Use escaped history capacity")
 	replay := browser.SnapshotRequest{OperationID: blocked.SnapshotID, Points: []string{e.first.Ref().Name, e.second.Ref().Name}}
-	if _, err := e.bridge.Snapshot(e.ctx, e.credentials.Token, replay); err != nil {
-		t.Fatalf("refused admission consumed the original selection: %v", err)
-	}
+	_, err = e.bridge.Snapshot(e.ctx, e.credentials.Token, replay)
+	testcheck.ErrorIs(t, err, nil, "refused admission consumed the original selection")
 	replayed, err := e.bridge.Acquire(e.ctx, e.credentials.Token, acquisition)
 	if err != nil || !reflect.DeepEqual(replayed, grant) {
 		t.Fatalf("full history prevented original admission observation: %+v, %v", replayed, err)
@@ -525,9 +524,7 @@ func TestFullRealmHistoryRefusesNewEffectsAndPreservesOriginalCleanup(t *testing
 	if err != nil || resumed != e.credentials {
 		t.Fatalf("original Realm could not resume at capacity: %+v, %v", resumed, err)
 	}
-	if err := e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, blocked.SnapshotID); err != nil {
-		t.Fatalf("accepted snapshot could not close at capacity: %v", err)
-	}
+	testcheck.ErrorIs(t, e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, blocked.SnapshotID), nil, "accepted snapshot could not close at capacity")
 	withdrawal := browser.Withdrawal{Authority: plan.Authority, OperationID: published.Publication.OperationID}
 	if result, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, withdrawal); err != nil || result.Decision != browser.Accepted {
 		t.Fatalf("accepted publication could not withdraw at capacity: %+v, %v", result, err)
@@ -617,9 +614,8 @@ func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("refused route retained the original Host slot: %v", err)
 	}
-	if _, err := bridge.ValidateRoute(ctx, credentials.Token, route); err != nil {
-		t.Fatalf("valid route did not retain its original grant: %v", err)
-	}
+	_, err = bridge.ValidateRoute(ctx, credentials.Token, route)
+	testcheck.ErrorIs(t, err, nil, "valid route did not retain its original grant")
 	_, err = bridge.Route(ctx, credentials.Token, small, smallExport, smallExport)
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "second route exceeded the Host limit")
 	mixed := route

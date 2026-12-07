@@ -181,9 +181,8 @@ func TestRejectedInstallationReclaimsItsPrivateSubmissionCapacity(t *testing.T) 
 	_, err = h.Install(t.Context(), install)
 	testcheck.ErrorIs(t, err, reject, "first rejection")
 	reject = nil
-	if _, err := h.Install(t.Context(), install); err != nil {
-		t.Fatalf("settled rejection still occupies the private receipt budget: %v", err)
-	}
+	_, err = h.Install(t.Context(), install)
+	testcheck.ErrorIs(t, err, nil, "settled rejection still occupies the private receipt budget")
 }
 
 func TestInterruptedInstallationProjectionReleasesReceiptBeforeHostRecovery(t *testing.T) {
@@ -245,9 +244,8 @@ func TestInterruptedInstallationProjectionReleasesReceiptBeforeHostRecovery(t *t
 		testcheck.NoError(t, admission.Recover(t.Context(), func(context.Context) error { return nil }))
 	}
 	interrupts = false
-	if _, err := host.Install(t.Context(), installation); err != nil {
-		t.Fatalf("settled interruption still occupies the private receipt budget: %v", err)
-	}
+	_, err = host.Install(t.Context(), installation)
+	testcheck.ErrorIs(t, err, nil, "settled interruption still occupies the private receipt budget")
 }
 
 func TestApplicationCapabilitiesExpireWithTheirOwnerCallback(t *testing.T) {
@@ -410,9 +408,8 @@ func TestUnissuedAndCompactedIdentitiesDoNotFenceAdmission(t *testing.T) {
 	if admission.RecoveryError() != nil {
 		t.Fatalf("ordinary identity error fenced the owner: %v", admission.RecoveryError())
 	}
-	if _, err := owner.Prepare(t.Context(), []byte("next intent")); err != nil {
-		t.Fatalf("compacted interval prevented issuing new evidence: %v", err)
-	}
+	_, err = owner.Prepare(t.Context(), []byte("next intent"))
+	testcheck.ErrorIs(t, err, nil, "compacted interval prevented issuing new evidence")
 }
 
 func TestPendingValidatesSynchronizedRowsAfterTheFirstPendingIntent(t *testing.T) {

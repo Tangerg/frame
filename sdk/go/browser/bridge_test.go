@@ -311,9 +311,7 @@ func TestOriginalCloseCannotSettleTwoUsesOnOneExecution(t *testing.T) {
 	reused.CloseID = original.CloseID
 	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, reused)
 	testcheck.ErrorIs(t, err, sqlite.ErrConflict, "one close settled another use")
-	if err := e.bridge.ValidateUse(e.ctx, e.credentials.Token, second); err != nil {
-		t.Fatalf("the second use lost its protection: %v", err)
-	}
+	testcheck.ErrorIs(t, e.bridge.ValidateUse(e.ctx, e.credentials.Token, second), nil, "the second use lost its protection")
 	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, other)
 	testcheck.NoError(t, err)
 }
@@ -337,12 +335,9 @@ func TestExecutionProofSettlesUnknownGrantOnlyInOriginalExecution(t *testing.T) 
 			t.Fatal("another execution's Use was released")
 		}
 	}
-	if err := e.bridge.ValidateUse(e.ctx, e.credentials.Token, liveGrant); err != nil {
-		t.Fatalf("independent execution was fenced: %v", err)
-	}
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil {
-		t.Fatalf("lost proof ACK could not be repeated: %v", err)
-	}
+	testcheck.ErrorIs(t, e.bridge.ValidateUse(e.ctx, e.credentials.Token, liveGrant), nil, "independent execution was fenced")
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, proof)
+	testcheck.ErrorIs(t, err, nil, "lost proof ACK could not be repeated")
 }
 
 func TestExactBindingChildKeepsOriginalParentExecutionOwner(t *testing.T) {
@@ -360,9 +355,7 @@ func TestExactBindingChildKeepsOriginalParentExecutionOwner(t *testing.T) {
 	}
 	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, useProof(parentPlan, child))
 	testcheck.NoError(t, err)
-	if err := e.bridge.ValidateUse(e.ctx, e.credentials.Token, parent); err != nil {
-		t.Fatalf("child close revoked parent: %v", err)
-	}
+	testcheck.ErrorIs(t, e.bridge.ValidateUse(e.ctx, e.credentials.Token, parent), nil, "child close revoked parent")
 	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(parentPlan))
 	testcheck.NoError(t, err)
 	attempts, err := e.store.Attempts(e.ctx)
@@ -384,9 +377,8 @@ func TestParentUseProofClosesUnknownChildGrantWithoutClosingExecution(t *testing
 	testcheck.NoError(t, err)
 	child, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "unknown-child", binding, parent.ID)
 	testcheck.NoError(t, err)
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, useProof(parentPlan, parent)); err != nil {
-		t.Fatalf("parent actual exit could not settle unobserved child: %v", err)
-	}
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, useProof(parentPlan, parent))
+	testcheck.ErrorIs(t, err, nil, "parent actual exit could not settle unobserved child")
 	uses, err := e.store.Uses(e.ctx)
 	testcheck.NoError(t, err)
 	for _, use := range uses {
@@ -419,9 +411,7 @@ func TestPublicationWithdrawalPreservesAcceptedUse(t *testing.T) {
 	if err != nil || withdrawn.Decision != browser.Accepted {
 		t.Fatalf("withdraw: %+v %v", withdrawn, err)
 	}
-	if err := e.bridge.ValidateUse(e.ctx, e.credentials.Token, grant); err != nil {
-		t.Fatalf("withdrawal revoked an already admitted Use: %v", err)
-	}
+	testcheck.ErrorIs(t, e.bridge.ValidateUse(e.ctx, e.credentials.Token, grant), nil, "withdrawal revoked an already admitted Use")
 	snapshot, err := e.bridge.Snapshot(e.ctx, e.credentials.Token, snapshotRequest(e.first.Ref().Name))
 	testcheck.NoError(t, err)
 	if len(snapshot.Points[0].Candidates) != 1 {
@@ -636,9 +626,7 @@ func TestDocumentDestructionReleasesOnlyItsOriginalRealm(t *testing.T) {
 	_, err = e.bridge.ResumeRealm(e.ctx, credentials.Realm, credentials.ResumeToken)
 	testcheck.ErrorIs(t, err, framehost.ErrFenced, "destroyed document resumed")
 	assertRetained(map[string]browser.Realm{ordinary.Execution.ID: ordinary.Realm, ordinaryUse.ID: ordinary.Realm})
-	if err := e.bridge.ValidateUse(e.ctx, e.credentials.Token, ordinaryUse); err != nil {
-		t.Fatalf("same installation lost its independent live Use: %v", err)
-	}
+	testcheck.ErrorIs(t, e.bridge.ValidateUse(e.ctx, e.credentials.Token, ordinaryUse), nil, "same installation lost its independent live Use")
 	testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, local.Execution.ID))
 	record, err := e.store.Attempt(e.ctx, local.Execution.ID)
 	if err != nil || !record.ExitProven() || record.Proof.Kind != "browser-document-destroyed" {
@@ -732,9 +720,8 @@ func TestBridgeRejectsUnusablePointConfiguration(t *testing.T) {
 		})
 	}
 	for _, points := range [][]framehost.ContractRef{nil, {e.first.Ref(), e.second.Ref()}} {
-		if _, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Source: testModules{}, Points: points}); err != nil {
-			t.Fatalf("valid point configuration was refused: %v", err)
-		}
+		_, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Source: testModules{}, Points: points})
+		testcheck.ErrorIs(t, err, nil, "valid point configuration was refused")
 	}
 }
 

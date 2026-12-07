@@ -284,9 +284,7 @@ func TestReconcileAcceptsLateExitAfterOriginalLocalCleanup(t *testing.T) {
 	}
 	_, err = e.runner.CloseAttempt(e.ctx, ref)
 	testcheck.NoError(t, err)
-	if err := e.driver.Reconcile(e.ctx, ref.AttemptID); err != nil {
-		t.Fatalf("late original exit: %v", err)
-	}
+	testcheck.ErrorIs(t, e.driver.Reconcile(e.ctx, ref.AttemptID), nil, "late original exit")
 	tick := time.NewTicker(time.Millisecond)
 	defer tick.Stop()
 	for {

@@ -210,9 +210,7 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 		t.Fatalf("unsettled publication dropped the original binding: %+v", blocked)
 	}
 	testcheck.ErrorIs(t, app.Cancel(ctx, taskID), document.ErrTaskOutcomeUnknown, "cancellation erased a dispatched publication")
-	if err := app.Close(ctx); err != nil {
-		t.Fatalf("the original execution had already exited: %v", err)
-	}
+	testcheck.ErrorIs(t, app.Close(ctx), nil, "the original execution had already exited")
 	restored, err := document.Open(ctx, config)
 	testcheck.NoError(t, err)
 	defer restored.Close(context.Background())

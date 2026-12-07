@@ -432,9 +432,8 @@ func TestExplicitEmptyEnvironmentSurvivesTransport(t *testing.T) {
 		}
 		if tc.env == nil {
 			request.Env = []string{}
-			if _, err := client.Launch(ctx, request); err != nil {
-				t.Fatalf("equivalent empty environment: %v", err)
-			}
+			_, err := client.Launch(ctx, request)
+			testcheck.ErrorIs(t, err, nil, "equivalent empty environment")
 		}
 	}
 }

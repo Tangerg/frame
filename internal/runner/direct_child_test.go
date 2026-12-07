@@ -73,9 +73,7 @@ func checkDirectChildExit(t *testing.T, server *Server, ctx context.Context) {
 	testcheck.NoError(t, err)
 	pid, err := strconv.Atoi(string(data))
 	testcheck.NoError(t, err)
-	if err := syscall.Kill(pid, 0); err != nil {
-		t.Fatalf("descendant exited before direct-child proof: %v", err)
-	}
+	testcheck.ErrorIs(t, syscall.Kill(pid, 0), nil, "descendant exited before direct-child proof")
 }
 
 func TestStderrDescendantHelper(t *testing.T) {

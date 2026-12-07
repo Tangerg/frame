@@ -282,9 +282,7 @@ func TestReconcileNeverReplacesAnUnknownLaunchWithAnUndispatchedRetry(t *testing
 	}
 	_, err = e.runner.Server.Launch(t.Context(), original)
 	testcheck.NoError(t, err)
-	if err := e.driver.Reconcile(t.Context(), original.AttemptID); err != nil {
-		t.Fatalf("late original acceptance: %v", err)
-	}
+	testcheck.ErrorIs(t, e.driver.Reconcile(t.Context(), original.AttemptID), nil, "late original acceptance")
 	e.assertRunnerExit(t, runner.Exited)
 }
 
@@ -470,9 +468,7 @@ func TestRefusedAttemptRetiresWithoutDispatchOrRecovery(t *testing.T) {
 	if outcome, err := host.Close(t.Context()); !outcome.Released || err != nil {
 		t.Fatalf("refused preparation kept its original instance: %+v, %v", outcome, err)
 	}
-	if err := host.Admission().RecoveryError(); err != nil {
-		t.Fatalf("definite refusal fenced healthy admission: %v", err)
-	}
+	testcheck.ErrorIs(t, host.Admission().RecoveryError(), nil, "definite refusal fenced healthy admission")
 	records, err := store.Attempts(t.Context())
 	if err != nil || len(records) != 0 {
 		t.Fatalf("definite refusal gained durable protection: %+v, %v", records, err)
@@ -490,9 +486,8 @@ func TestProcessExitProofIsIndependentOfTheRequestBudget(t *testing.T) {
 		observation: runner.Observation{ProofID: strings.Repeat("<", frame.MaxNameBytes)},
 	}
 	host, store, unit := exitCapacityHost(t, 2048, authority)
-	if _, err := host.ActivateUnit(t.Context(), "application", unit); err != nil {
-		t.Fatalf("an attempt within the request budget was refused: %v", err)
-	}
+	_, err := host.ActivateUnit(t.Context(), "application", unit)
+	testcheck.ErrorIs(t, err, nil, "an attempt within the request budget was refused")
 	if outcome, err := host.Close(t.Context()); !outcome.Released || err != nil {
 		t.Fatalf("maximal runner identity prevented release: released=%t error=%v", outcome.Released, err)
 	}
@@ -522,9 +517,7 @@ func TestProcessExitReceiptFitsWithoutRunnerDiagnostics(t *testing.T) {
 		t.Fatalf("original exit was not durably acknowledged: %+v %v", attempts, err)
 	}
 	var receipt runner.ExitReceipt
-	if err := jsonv2.Unmarshal(attempts[0].Proof.Evidence, &receipt, jsonv2.RejectUnknownMembers(true)); err != nil {
-		t.Fatalf("exit evidence retained non-authoritative diagnostics: %v", err)
-	}
+	testcheck.ErrorIs(t, jsonv2.Unmarshal(attempts[0].Proof.Evidence, &receipt, jsonv2.RejectUnknownMembers(true)), nil, "exit evidence retained non-authoritative diagnostics")
 	authority.mu.Lock()
 	defer authority.mu.Unlock()
 	if len(authority.acknowledged) != 1 || receipt != authority.acknowledged[0] || receipt.ProofID != authority.observation.ProofID {

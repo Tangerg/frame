@@ -81,9 +81,8 @@ func TestTransportTransfersItsAttachedStreamOnce(t *testing.T) {
 	}()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	if _, err := original.Read(ctx); err != nil {
-		t.Fatalf("the original SDK reader lost its attachment: %v", err)
-	}
+	_, err = original.Read(ctx)
+	testcheck.ErrorIs(t, err, nil, "the original SDK reader lost its attachment")
 	testcheck.NoError(t, <-written)
 	testcheck.NoError(t, original.Close())
 	_, err = transport.Connect(t.Context())
@@ -274,20 +273,14 @@ func TestCancelQueuedWriteKeepsActiveSenderAndReader(t *testing.T) {
 		t.Fatal("queued cancellation waited for the active writer")
 	}
 	testcheck.NoError(t, to.SetDeadline(time.Now().Add(time.Second)))
-	if _, err := bufio.NewReader(to).ReadBytes('\n'); err != nil {
-		t.Fatalf("active frame lost: %v", err)
-	}
-	if err := <-first; err != nil {
-		t.Fatalf("active write: %v", err)
-	}
+	_, err = bufio.NewReader(to).ReadBytes('\n')
+	testcheck.ErrorIs(t, err, nil, "active frame lost")
+	testcheck.ErrorIs(t, <-first, nil, "active write")
 	read := make(chan error, 1)
 	go func() { _, err := conn.Read(t.Context()); read <- err }()
-	if _, err := io.WriteString(to, `{"jsonrpc":"2.0","id":1,"result":{}}`+"\n"); err != nil {
-		t.Fatalf("response stream closed: %v", err)
-	}
-	if err := <-read; err != nil {
-		t.Fatalf("other call lost its response: %v", err)
-	}
+	_, err = io.WriteString(to, `{"jsonrpc":"2.0","id":1,"result":{}}`+"\n")
+	testcheck.ErrorIs(t, err, nil, "response stream closed")
+	testcheck.ErrorIs(t, <-read, nil, "other call lost its response")
 }
 
 // A custom protocol keeps its own client and methods while the stream gets
@@ -306,9 +299,8 @@ func TestCustomProtocolClientConnectsThroughTransport(t *testing.T) {
 	session, err := client.Connect(ctx, mustTransport(t, clientPipe, 1<<10), nil)
 	testcheck.NoError(t, err)
 	defer session.Close()
-	if _, err := session.ListTools(ctx, nil); err != nil {
-		t.Fatalf("frame within budget: %v", err)
-	}
+	_, err = session.ListTools(ctx, nil)
+	testcheck.ErrorIs(t, err, nil, "frame within budget")
 	_, err = session.CallTool(ctx, &sdk.CallToolParams{Name: "echo", Arguments: map[string]any{}})
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "reply above the frame budget")
 }

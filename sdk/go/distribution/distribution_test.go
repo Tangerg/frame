@@ -58,9 +58,8 @@ func TestCachedArchiveStillRequiresItsApprovedPublisher(t *testing.T) {
 	testcheck.ErrorIs(t, err, ErrUntrusted, "cached release bypassed the current publisher decision")
 	_, err = original.Install(ctx, host, config)
 	testcheck.ErrorIs(t, err, ErrUntrusted, "a previously approved lease bypassed the current publisher decision")
-	if _, err := original.Read(ctx, "theme.css"); err != nil {
-		t.Fatalf("policy rotation revoked an existing content lease: %v", err)
-	}
+	_, err = original.Read(ctx, "theme.css")
+	testcheck.ErrorIs(t, err, nil, "policy rotation revoked an existing content lease")
 }
 
 func packageFixture(t *testing.T) (string, Manifest, []byte, Release) {
@@ -202,9 +201,7 @@ func TestRepeatedImportUsesOneCanonicalRelease(t *testing.T) {
 	}
 	_, err = store.Inspect(t.Context(), first.Digest)
 	testcheck.ErrorIs(t, err, ErrIntegrity, "rejected recovery exposed cached tree")
-	if err := store.Remove(t.Context(), first.Digest); err != nil {
-		t.Fatalf("refused cached projection retained a leaked lease: %v", err)
-	}
+	testcheck.ErrorIs(t, store.Remove(t.Context(), first.Digest), nil, "refused cached projection retained a leaked lease")
 }
 
 func TestManifestDependencyChangesCreateDistinctImmutableReleases(t *testing.T) {
@@ -293,9 +290,8 @@ func TestArchiveDigestLimitsAndTrust(t *testing.T) {
 		expanded += int64(entry.UncompressedSize64)
 	}
 	store.limits.MaxExpandedBytes = expanded
-	if _, err := VerifyArchive(t.Context(), file, nil, store.limits); err != nil {
-		t.Fatalf("exact expanded size: %v", err)
-	}
+	_, err = VerifyArchive(t.Context(), file, nil, store.limits)
+	testcheck.ErrorIs(t, err, nil, "exact expanded size")
 	store.limits.MaxExpandedBytes--
 	_, err = VerifyArchive(t.Context(), file, nil, store.limits)
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "expanded size verification")
@@ -504,9 +500,7 @@ func TestContractRoleIsPartOfNominalIdentity(t *testing.T) {
 			ExportDeclaration: framehost.ExportDeclaration{Name: "report", Contract: point}, Metadata: metadata,
 		}}}},
 	}
-	if err := manifest.Validate(); err != nil {
-		t.Fatalf("service and consuming point cannot share their nominal name: %v", err)
-	}
+	testcheck.ErrorIs(t, manifest.Validate(), nil, "service and consuming point cannot share their nominal name")
 	changed := service
 	changed.Digest = framevalue.Hash([]byte("changed service"))
 	manifest.AdditionalContracts = nil
@@ -514,9 +508,7 @@ func TestContractRoleIsPartOfNominalIdentity(t *testing.T) {
 	manifest.Units = append(manifest.Units, Unit{ID: "provider", Profile: framehost.NativeGo,
 		Exports: []Export{{ExportDeclaration: framehost.ExportDeclaration{Name: "read", Contract: service}}},
 	})
-	if err := manifest.Validate(); err != nil {
-		t.Fatalf("the same service may appear in several units: %v", err)
-	}
+	testcheck.ErrorIs(t, manifest.Validate(), nil, "the same service may appear in several units")
 	manifest.Units[1].Exports[0].Contract = changed
 	testcheck.ErrorIs(t, manifest.Validate(), frame.ErrInvalid, "one nominal service version admitted two descriptors")
 	manifest.Units[1].Exports[0].Contract = service

@@ -32,9 +32,8 @@ func TestMetadataSnapshotDetachesOverlappingSliceViews(t *testing.T) {
 			return []framehost.ExportValue{framehost.Offer("entry", point).Value(any(metadata), "value")}, nil
 		},
 	})
-	if _, err := host.Activate(ctx, source("metadata", plugin, "main", "entry", point.Ref())); err != nil {
-		t.Fatalf("finite overlapping metadata was rejected: %v", err)
-	}
+	_, err = host.Activate(ctx, source("metadata", plugin, "main", "entry", point.Ref()))
+	testcheck.ErrorIs(t, err, nil, "finite overlapping metadata was rejected")
 	snapshot, err := host.Snapshot(ctx, point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
@@ -411,13 +410,9 @@ func checkPortableMetadata[M any](t *testing.T, document string, mutate ...func(
 	testcheck.NoError(t, err)
 	schema, err := framevalue.AdmitSchema(rawSchema)
 	testcheck.NoError(t, err)
-	if err := schema.Validate([]byte(document)); err != nil {
-		t.Fatalf("canonical schema refused input: %v", err)
-	}
+	testcheck.ErrorIs(t, schema.Validate([]byte(document)), nil, "canonical schema refused input")
 	var decoded M
-	if err := framevalue.DecodeValue([]byte(document), &decoded, "metadata"); err != nil {
-		t.Fatalf("canonical value decoder refused input: %v", err)
-	}
+	testcheck.ErrorIs(t, framevalue.DecodeValue([]byte(document), &decoded, "metadata"), nil, "canonical value decoder refused input")
 	capability, err := frame.NewCapability("portable.metadata.service", frame.MethodDescriptor{Name: "read", Kind: frame.Query, Input: []byte(`{"type":"string"}`), Output: []byte(`{"type":"string"}`)})
 	testcheck.NoError(t, err)
 	service, err := framehost.NewPortableContract[string]("1", capability)
@@ -426,9 +421,8 @@ func checkPortableMetadata[M any](t *testing.T, document string, mutate ...func(
 	testcheck.NoError(t, err)
 	host := testHost(t, framehost.Config{})
 	testcheck.NoError(t, host.Register(service, point))
-	if _, err := host.PrepareMetadata(point.Ref(), []byte(document)); err != nil {
-		t.Fatalf("registered portable metadata rejected its own admitted representation: %v", err)
-	}
+	_, err = host.PrepareMetadata(point.Ref(), []byte(document))
+	testcheck.ErrorIs(t, err, nil, "registered portable metadata rejected its own admitted representation")
 
 	plugin := installNative(t, host, "metadata", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "member", Contract: point.Ref()}}},
@@ -498,9 +492,8 @@ func TestPortablePointUsesTheOriginalProfileBudgets(t *testing.T) {
 	point, err := framehost.NewPortablePoint[framevalue.JSON]("example.point-budget", "1", []byte(`true`), value)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Register(value, point))
-	if _, err := host.PrepareMetadata(point.Ref(), []byte(`{"priority":1}`)); err != nil {
-		t.Fatalf("bounded metadata was refused: %v", err)
-	}
+	_, err = host.PrepareMetadata(point.Ref(), []byte(`{"priority":1}`))
+	testcheck.ErrorIs(t, err, nil, "bounded metadata was refused")
 	limits := framevalue.PortableLimits()
 	tooDeep := []byte(strings.Repeat(`[`, limits.MaxJSONDepth) + `0` + strings.Repeat(`]`, limits.MaxJSONDepth))
 	_, err = host.PrepareMetadata(point.Ref(), tooDeep)

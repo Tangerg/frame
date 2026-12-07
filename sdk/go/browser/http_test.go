@@ -270,10 +270,6 @@ func TestServeDeliversAnAdmittedPollAfterItsOwnerStops(t *testing.T) {
 	}()
 	<-entered
 	stop()
-	if err := <-reply; err != nil {
-		t.Fatalf("admitted poll lost its reply: %v", err)
-	}
-	if err := <-served; err != nil {
-		t.Fatalf("Serve after its owner stopped: %v", err)
-	}
+	testcheck.ErrorIs(t, <-reply, nil, "admitted poll lost its reply")
+	testcheck.ErrorIs(t, <-served, nil, "Serve after its owner stopped")
 }

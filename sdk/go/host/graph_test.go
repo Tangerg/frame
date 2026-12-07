@@ -338,9 +338,8 @@ func TestFixedDeclarationBindingsDoNotReadOtherProviders(t *testing.T) {
 			plan, err := host.Plan(ctx, root)
 			testcheck.NoError(t, err)
 			optionalExport(t, host, optional, "unselected")
-			if _, err := host.ActivatePlan(ctx, "", plan); err != nil {
-				t.Fatalf("unread candidate invalidated a fixed declaration: %v", err)
-			}
+			_, err = host.ActivatePlan(ctx, "", plan)
+			testcheck.ErrorIs(t, err, nil, "unread candidate invalidated a fixed declaration")
 		})
 	}
 }
@@ -373,9 +372,8 @@ func TestFreshPlanCannotCommitAfterAnotherSetupOwnsItsUnit(t *testing.T) {
 	testcheck.NoError(t, err)
 	accepted, err := prepared.Snapshot()
 	testcheck.NoError(t, err)
-	if _, err := host.PlanWith(ctx, "", secondChoice, root); err != nil {
-		t.Fatalf("plan did not accept the original setup choice: %v", err)
-	}
+	_, err = host.PlanWith(ctx, "", secondChoice, root)
+	testcheck.ErrorIs(t, err, nil, "plan did not accept the original setup choice")
 	committed := false
 	err = host.Admission().Admit(ctx, func(admitted context.Context) error {
 		if _, err := host.ValidatePlanUnder(admitted, firstPlan); err != nil {
@@ -389,11 +387,9 @@ func TestFreshPlanCannotCommitAfterAnotherSetupOwnsItsUnit(t *testing.T) {
 	}
 	_, err = host.ActivatePlan(ctx, "", firstPlan)
 	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "activation and business admission disagreed")
-	if err := host.Admission().Admit(ctx, func(admitted context.Context) error {
+	testcheck.ErrorIs(t, host.Admission().Admit(ctx, func(admitted context.Context) error {
 		return host.ValidateBindingUnder(admitted, accepted)
-	}); err != nil {
-		t.Fatalf("accepted original binding was invalidated: %v", err)
-	}
+	}), nil, "accepted original binding was invalidated")
 }
 
 func TestRestoredUseReauthorizesTheOriginalRecordAfterPreparation(t *testing.T) {
@@ -517,9 +513,8 @@ func TestPlanRejectsChoicesOutsideItsDependencyGraph(t *testing.T) {
 	unreached := root
 	unreached.UnitID = "unreached"
 	choice := []framehost.BindingChoice{{Unit: unreached, Slot: "input"}}
-	if _, err := host.PlanUnit(ctx, "", unreached, choice); err != nil {
-		t.Fatalf("choice for a reachable slot was rejected: %v", err)
-	}
+	_, err := host.PlanUnit(ctx, "", unreached, choice)
+	testcheck.ErrorIs(t, err, nil, "choice for a reachable slot was rejected")
 	if plan, err := host.PlanUnit(ctx, "", root, choice); plan.Valid() || !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("plan silently accepted an unused choice: %v", err)
 	}
@@ -668,9 +663,8 @@ func TestPlanImportFailureKeepsOriginalCandidates(t *testing.T) {
 	returned[0] = framehost.ExportRef{}
 	detail = framehost.ImportFailure{}
 	testcheck.NoError(t, host.Disable(ctx, "first"))
-	if _, err := host.PlanUnit(ctx, "", root, nil); err != nil {
-		t.Fatalf("remaining provider did not resolve a fresh plan: %v", err)
-	}
+	_, err = host.PlanUnit(ctx, "", root, nil)
+	testcheck.ErrorIs(t, err, nil, "remaining provider did not resolve a fresh plan")
 	if !errors.As(failure, &detail) {
 		t.Fatal("replacing the read handle changed the original failure")
 	}

@@ -37,9 +37,7 @@ func TestResumedRealmPreservesItsExactBoundedIdentity(t *testing.T) {
 			if err != nil || projection.Realm != test.realm {
 				t.Fatalf("resumed credential lost its Realm: %+v, %v", projection.Realm, err)
 			}
-			if err := test.realm.HostRealm().Validate(); err != nil {
-				t.Fatalf("valid Realm components produced an invalid Frame identity: %v", err)
-			}
+			testcheck.ErrorIs(t, test.realm.HostRealm().Validate(), nil, "valid Realm components produced an invalid Frame identity")
 		})
 	}
 }
@@ -203,9 +201,7 @@ func TestSharedStoreReservesSnapshotForItsOriginalRealm(t *testing.T) {
 			t.Fatalf("one operation acquired %d snapshot owners: %+v", len(accepted), accepted)
 		}
 		winner := accepted[0]
-		if err := bridges[winner.bridge].CloseSnapshot(e.ctx, credentials[winner.bridge].Token, winner.snapshot.ID); err != nil {
-			t.Fatalf("original snapshot could not close: %v", err)
-		}
+		testcheck.ErrorIs(t, bridges[winner.bridge].CloseSnapshot(e.ctx, credentials[winner.bridge].Token, winner.snapshot.ID), nil, "original snapshot could not close")
 		for i, bridge := range bridges {
 			fresh := snapshotRequest(e.first.Ref().Name)
 			snapshot, err := bridge.Snapshot(e.ctx, credentials[i].Token, fresh)

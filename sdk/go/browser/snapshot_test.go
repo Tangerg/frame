@@ -47,9 +47,8 @@ func TestSnapshotCapacityCountsLeasesInsteadOfPoints(t *testing.T) {
 	_, err = e.bridge.Snapshot(e.ctx, credentials.Token, snapshotRequest(e.first.Ref().Name))
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "live lease did not occupy its original slot")
 	testcheck.NoError(t, e.bridge.CloseSnapshot(e.ctx, credentials.Token, request.OperationID))
-	if _, err := e.bridge.Snapshot(e.ctx, credentials.Token, snapshotRequest(e.first.Ref().Name, e.second.Ref().Name)); err != nil {
-		t.Fatalf("released lease did not return capacity: %v", err)
-	}
+	_, err = e.bridge.Snapshot(e.ctx, credentials.Token, snapshotRequest(e.first.Ref().Name, e.second.Ref().Name))
+	testcheck.ErrorIs(t, err, nil, "released lease did not return capacity")
 }
 
 type lostSnapshotResponse struct {
@@ -90,9 +89,8 @@ func TestLostSnapshotResponseReplaysOriginalLeaseWithoutTakingAnotherRealmSlot(t
 	if err != nil || !reflect.DeepEqual(replayed, original) {
 		t.Fatalf("original capture was replaced: %+v, %v", replayed, err)
 	}
-	if _, err := bridge.Snapshot(e.ctx, other.Token, snapshotRequest(e.first.Ref().Name)); err != nil {
-		t.Fatalf("one lost capture consumed another Realm's capacity: %v", err)
-	}
+	_, err = bridge.Snapshot(e.ctx, other.Token, snapshotRequest(e.first.Ref().Name))
+	testcheck.ErrorIs(t, err, nil, "one lost capture consumed another Realm's capacity")
 	_, err = bridge.Snapshot(e.ctx, first.Token, snapshotRequest(e.first.Ref().Name))
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "two live leases did not enforce the configured limit")
 	testcheck.NoError(t, bridge.CloseSnapshot(e.ctx, first.Token, input.OperationID))
@@ -149,9 +147,8 @@ func TestSnapshotConcurrentRetriesShareOneCapture(t *testing.T) {
 	}
 	close(start)
 	calls.Wait()
-	if _, err := bridge.Snapshot(e.ctx, credentials.Token, snapshotRequest(e.first.Ref().Name)); err != nil {
-		t.Fatalf("concurrent retries consumed another lease: %v", err)
-	}
+	_, err = bridge.Snapshot(e.ctx, credentials.Token, snapshotRequest(e.first.Ref().Name))
+	testcheck.ErrorIs(t, err, nil, "concurrent retries consumed another lease")
 }
 
 func TestSnapshotCloseBeforeCapturePreventsLateCreation(t *testing.T) {
@@ -164,9 +161,8 @@ func TestSnapshotCloseBeforeCapturePreventsLateCreation(t *testing.T) {
 		_, err := bridge.Snapshot(e.ctx, credentials.Token, input)
 		testcheck.ErrorIs(t, err, frame.ErrClosed, "delayed capture revived closed identity")
 	}
-	if _, err := bridge.Snapshot(e.ctx, credentials.Token, snapshotRequest(e.first.Ref().Name)); err != nil {
-		t.Fatalf("completed closes consumed live capacity: %v", err)
-	}
+	_, err = bridge.Snapshot(e.ctx, credentials.Token, snapshotRequest(e.first.Ref().Name))
+	testcheck.ErrorIs(t, err, nil, "completed closes consumed live capacity")
 }
 
 func TestBridgeSealingRealmReleasesUnconsumedSnapshots(t *testing.T) {
@@ -182,9 +178,8 @@ func TestBridgeSealingRealmReleasesUnconsumedSnapshots(t *testing.T) {
 	testcheck.NoError(t, bridge.SealRealm(e.ctx, original.Token))
 	next, err := bridge.OpenRealm(e.ctx, "next", "abcdef0123456789abcdef0123456789")
 	testcheck.NoError(t, err)
-	if _, err := bridge.Snapshot(e.ctx, next.Token, snapshotRequest(e.first.Ref().Name)); err != nil {
-		t.Fatalf("sealed Realm retained snapshot capacity: %v", err)
-	}
+	_, err = bridge.Snapshot(e.ctx, next.Token, snapshotRequest(e.first.Ref().Name))
+	testcheck.ErrorIs(t, err, nil, "sealed Realm retained snapshot capacity")
 }
 
 func TestBridgeConcurrentSnapshotCannotRetainASealedRealmLease(t *testing.T) {
@@ -214,9 +209,8 @@ func TestBridgeConcurrentSnapshotCannotRetainASealedRealmLease(t *testing.T) {
 	}
 	next, err := bridge.OpenRealm(e.ctx, "after-race", "abcdef0123456789abcdef0123456789")
 	testcheck.NoError(t, err)
-	if _, err := bridge.Snapshot(e.ctx, next.Token, snapshotRequest(e.first.Ref().Name)); err != nil {
-		t.Fatalf("snapshot inserted into a sealed Realm: %v", err)
-	}
+	_, err = bridge.Snapshot(e.ctx, next.Token, snapshotRequest(e.first.Ref().Name))
+	testcheck.ErrorIs(t, err, nil, "snapshot inserted into a sealed Realm")
 }
 
 func TestBridgeSnapshotCloseIsIdempotentAndRealmBound(t *testing.T) {
@@ -238,9 +232,7 @@ func TestBridgeSnapshotCloseIsIdempotentAndRealmBound(t *testing.T) {
 	testcheck.NoError(t, bridge.CloseSnapshot(e.ctx, first.Token, snapshot.ID))
 	testcheck.NoError(t, bridge.CloseSnapshot(e.ctx, first.Token, snapshot.ID))
 	testcheck.NoError(t, bridge.SealRealm(e.ctx, first.Token))
-	if err := bridge.CloseSnapshot(e.ctx, first.Token, snapshot.ID); err != nil {
-		t.Fatalf("cleanup-only Realm cannot close original snapshot: %v", err)
-	}
+	testcheck.ErrorIs(t, bridge.CloseSnapshot(e.ctx, first.Token, snapshot.ID), nil, "cleanup-only Realm cannot close original snapshot")
 }
 
 func TestBridgeSnapshotClosePreservesAcquiredUseAndReplay(t *testing.T) {
@@ -261,9 +253,7 @@ func TestBridgeSnapshotClosePreservesAcquiredUseAndReplay(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(replayed, grant) {
 		t.Fatalf("snapshot close replaced original acquisition: %+v %v", replayed, err)
 	}
-	if err := e.bridge.ValidateUse(e.ctx, e.credentials.Token, grant); err != nil {
-		t.Fatalf("snapshot close revoked accepted Use: %v", err)
-	}
+	testcheck.ErrorIs(t, e.bridge.ValidateUse(e.ctx, e.credentials.Token, grant), nil, "snapshot close revoked accepted Use")
 	proof := useProof(plan, grant)
 	for range 2 {
 		ack, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof)
@@ -355,9 +345,8 @@ func TestBridgeCleanupOnlyReconnectReleasesSnapshots(t *testing.T) {
 	}
 	next, err := bridge.OpenRealm(e.ctx, "next", "abcdef0123456789abcdef0123456789")
 	testcheck.NoError(t, err)
-	if _, err := bridge.Snapshot(e.ctx, next.Token, snapshotRequest(e.first.Ref().Name)); err != nil {
-		t.Fatalf("cleanup-only Realm retained selection capacity: %v", err)
-	}
+	_, err = bridge.Snapshot(e.ctx, next.Token, snapshotRequest(e.first.Ref().Name))
+	testcheck.ErrorIs(t, err, nil, "cleanup-only Realm retained selection capacity")
 }
 
 func TestControlHTTPCloseSnapshotReleasesOnlyTheOriginalLease(t *testing.T) {
@@ -384,9 +373,8 @@ func TestControlHTTPCloseSnapshotReleasesOnlyTheOriginalLease(t *testing.T) {
 		t.Fatalf("unpublished close shape accepted: %d", response.Code)
 	}
 	for range 2 {
-		if _, err := bridge.Snapshot(e.ctx, original.Token, snapshotRequest(e.first.Ref().Name)); err != nil {
-			t.Fatalf("HTTP close retained snapshot capacity: %v", err)
-		}
+		_, err := bridge.Snapshot(e.ctx, original.Token, snapshotRequest(e.first.Ref().Name))
+		testcheck.ErrorIs(t, err, nil, "HTTP close retained snapshot capacity")
 	}
 }
 

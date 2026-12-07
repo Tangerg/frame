@@ -81,9 +81,7 @@ func TestRealmReceiptReservesItsCompletionBeforeCapacityIsExhausted(t *testing.T
 	testcheck.ErrorIs(t, err, sql.ErrNoRows, "reservation became a completed receipt")
 	testcheck.ErrorIs(t, first.Record(t.Context(), bytes.Repeat([]byte("x"), 41)), frame.ErrCapacity, "receipt exceeded its admission envelope")
 	original := bytes.Repeat([]byte("x"), 40)
-	if err := first.Record(t.Context(), original); err != nil {
-		t.Fatalf("another reservation prevented accepted completion: %v", err)
-	}
+	testcheck.ErrorIs(t, first.Record(t.Context(), original), nil, "another reservation prevented accepted completion")
 	replayed, err := store.ReserveRealmReceipt(t.Context(), "first", value.Hash([]byte("first")), 40)
 	if err != nil {
 		t.Fatalf("replay requested new capacity: %v", err)
@@ -93,9 +91,8 @@ func TestRealmReceiptReservesItsCompletionBeforeCapacityIsExhausted(t *testing.T
 	_, err = store.ReserveRealmReceipt(t.Context(), "first", value.Hash([]byte("first")), 39)
 	testcheck.ErrorIs(t, err, ErrConflict, "replay changed the original reservation")
 	testcheck.NoError(t, other.Record(t.Context(), []byte("{}")))
-	if _, err := store.ReserveRealmReceipt(t.Context(), "extra", value.Hash([]byte("extra")), 7); err != nil {
-		t.Fatalf("completion did not return unused envelope bytes: %v", err)
-	}
+	_, err = store.ReserveRealmReceipt(t.Context(), "extra", value.Hash([]byte("extra")), 7)
+	testcheck.ErrorIs(t, err, nil, "completion did not return unused envelope bytes")
 	_, err = store.ReserveRealmReceipt(t.Context(), "fourth", value.Hash([]byte("fourth")), 1)
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "completed receipts lost their charge")
 	data, err := store.RealmReceipt(t.Context(), "first")
@@ -137,9 +134,8 @@ func TestRealmCredentialsShareTheHistoryBudgetAndSurviveEpochRotation(t *testing
 	if err != nil || restored != credential {
 		t.Fatalf("epoch rotation lost original cleanup authentication: %+v, %v", restored, err)
 	}
-	if _, err := store.ReserveRealmReceipt(t.Context(), "reply", value.Hash([]byte("reply")), 3); err != nil {
-		t.Fatalf("epoch rotation did not reclaim live-authority receipts: %v", err)
-	}
+	_, err = store.ReserveRealmReceipt(t.Context(), "reply", value.Hash([]byte("reply")), 3)
+	testcheck.ErrorIs(t, err, nil, "epoch rotation did not reclaim live-authority receipts")
 	if state, err := store.RegisterRealm(t.Context(), second); state != framehost.NotCommitted || !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("old credentials stopped counting after rotation: %s, %v", state, err)
 	}

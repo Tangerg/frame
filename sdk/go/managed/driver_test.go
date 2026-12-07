@@ -262,9 +262,7 @@ func TestManagedChildExitRetiresItsOriginalHostInstance(t *testing.T) {
 
 	wait, cancel := context.WithTimeout(e.ctx, 3*time.Second)
 	defer cancel()
-	if err := e.host.WaitRetired(wait, e.ref.InstallationID); err != nil {
-		t.Fatalf("child exited while its original Host instance stayed current: %v", err)
-	}
+	testcheck.ErrorIs(t, e.host.WaitRetired(wait, e.ref.InstallationID), nil, "child exited while its original Host instance stayed current")
 	record, err := e.store.Attempt(e.ctx, attempt.AttemptID)
 	if err != nil || record.State() != framehost.AttemptReleased || !record.ExitProven() || record.Proof.ExitID != exited.ProofID {
 		t.Fatalf("retirement lost the original exit: %+v %v", record, err)
@@ -336,9 +334,8 @@ func TestProcessCapturesSelectionBeforeCallingAnotherOwner(t *testing.T) {
 		e.source.program.Env[0] = "reused\x00environment"
 		delete(e.source.program.Metadata, "selection")
 	}
-	if _, err := e.host.Activate(e.ctx, e.ref); err != nil {
-		t.Errorf("source reuse changed the selected command: %v", err)
-	}
+	_, err = e.host.Activate(e.ctx, e.ref)
+	testcheck.ErrorIs(t, err, nil, "source reuse changed the selected command")
 	if protocol.metadata["selection"] != original {
 		t.Error("source reuse changed the selected metadata")
 	}
@@ -487,9 +484,8 @@ func TestSourceFailureRetainsItsReturnedContentLease(t *testing.T) {
 	if outcome, err := host.Close(t.Context()); outcome.Released || !errors.Is(err, releaseFailure) {
 		t.Fatalf("failed content cleanup lost its owner: %+v %v", outcome, err)
 	}
-	if _, err := file.Stat(); err != nil {
-		t.Fatalf("fixture content closed before release: %v", err)
-	}
+	_, err = file.Stat()
+	testcheck.ErrorIs(t, err, nil, "fixture content closed before release")
 	if outcome, err := host.Close(t.Context()); outcome.Released || !errors.Is(err, releaseFailure) || releases.Load() != 1 {
 		t.Fatalf("repeated wait replaced the original cleanup: %+v releases=%d error=%v", outcome, releases.Load(), err)
 	}

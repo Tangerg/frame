@@ -223,9 +223,7 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 		}
 		return nil
 	}))
-	if err := e.host.Replace(e.ctx, "provider-a", replacement, nil); err != nil {
-		t.Fatalf("confirmed original exits did not unblock replacement: %v", err)
-	}
+	testcheck.ErrorIs(t, e.host.Replace(e.ctx, "provider-a", replacement, nil), nil, "confirmed original exits did not unblock replacement")
 	if outcome, err := e.host.Close(e.ctx); err != nil || !outcome.Released {
 		t.Fatalf("close reconstructed Host: %+v %v", outcome, err)
 	}
@@ -343,7 +341,6 @@ func TestPublicationInterruptionRetainsOriginalFailure(t *testing.T) {
 	testcheck.ErrorIs(t, err, sqlite.ErrConflict, "interrupted operation admitted another request")
 	_, err = e.host.Publication(plan.Execution.ID, request.OperationID)
 	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "interrupted operation published")
-	if _, err := e.store.RealmReceipt(e.ctx, request.OperationID); err != nil {
-		t.Fatalf("receipt not archived: %v", err)
-	}
+	_, err = e.store.RealmReceipt(e.ctx, request.OperationID)
+	testcheck.ErrorIs(t, err, nil, "receipt not archived")
 }

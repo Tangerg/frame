@@ -293,16 +293,15 @@ func TestParentCancellationFencesAdmissionBeforeNotification(t *testing.T) {
 	testcheck.NoError(t, err)
 	testcheck.ErrorIs(t, host.Register(contract), frame.ErrClosed, "parent cancellation admitted a new contract")
 	var canceled, released atomic.Int64
-	if _, err := work.Own(frame.Resource{
+	_, err = work.Own(frame.Resource{
 		Name:   "original work resource",
 		Cancel: func(error) { canceled.Add(1) },
 		Close: func(context.Context) (frame.ReleaseState, error) {
 			released.Add(1)
 			return frame.ResourceReleased, nil
 		},
-	}); err != nil {
-		t.Errorf("original work lost its resource ownership: %v", err)
-	}
+	})
+	testcheck.ErrorIs(t, err, nil, "original work lost its resource ownership")
 	close(parent.deliver)
 	work.Finish()
 	if outcome, err := host.Close(testContext(t)); err != nil || !outcome.Released {

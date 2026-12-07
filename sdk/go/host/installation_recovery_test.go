@@ -479,9 +479,7 @@ func TestCommittedWithdrawalRetiresBeforeStorageConfirmation(t *testing.T) {
 						t.Errorf("committed withdrawal left retirement behind storage confirmation: cleanups=%d observations=%+v", cleanups.Load(), host.Observations())
 					}
 					close(confirm)
-					if err := <-changed; err != nil {
-						t.Fatalf("original committed transition did not confirm: %v", err)
-					}
+					testcheck.ErrorIs(t, <-changed, nil, "original committed transition did not confirm")
 					if pending {
 						if err := <-activated; err == nil {
 							t.Error("withdrawn preparation published readiness")
@@ -668,9 +666,7 @@ func TestInterruptedInstallationWriteRequiresRecovery(t *testing.T) {
 					return
 				}
 				if phase == "confirm" {
-					if err := host.WaitInstanceRetired(ctx, instanceID); err != nil {
-						t.Fatalf("confirmation interruption stranded accepted retirement: %v", err)
-					}
+					testcheck.ErrorIs(t, host.WaitInstanceRetired(ctx, instanceID), nil, "confirmation interruption stranded accepted retirement")
 					if cleanups.Load() != 1 {
 						t.Fatalf("accepted retirement lost its original cleanup: %d", cleanups.Load())
 					}

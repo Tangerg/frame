@@ -102,9 +102,8 @@ func TestRouteGrantsEventDeliveryWithinItsOriginalUse(t *testing.T) {
 	route.Use.Objects[0].ObjectID = "changed"
 	_, err = e.bridge.ValidateRoute(e.ctx, e.credentials.Token, route)
 	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "route admitted a different object")
-	if _, err := e.bridge.ValidateRoute(e.ctx, e.credentials.Token, original); err != nil {
-		t.Fatalf("caller mutation changed the issued route: %v", err)
-	}
+	_, err = e.bridge.ValidateRoute(e.ctx, e.credentials.Token, original)
+	testcheck.ErrorIs(t, err, nil, "caller mutation changed the issued route")
 	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, useProof(e.plans[0], grant))
 	testcheck.NoError(t, err)
 	_, err = e.bridge.ValidateRoute(e.ctx, e.credentials.Token, original)

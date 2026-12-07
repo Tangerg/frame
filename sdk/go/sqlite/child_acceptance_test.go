@@ -279,13 +279,9 @@ func TestDurableChildAcceptanceAndParentFinalizationShareOneAdmission(t *testing
 				}); err != nil || children != 0 {
 					t.Fatalf("rejected child survived: %d, %v", children, err)
 				}
-				if err := f.host.Uninstall(t.Context(), f.child.InstallationID); err != nil {
-					t.Fatalf("rejected child invented retention: %v", err)
-				}
+				testcheck.ErrorIs(t, f.host.Uninstall(t.Context(), f.child.InstallationID), nil, "rejected child invented retention")
 			}
-			if err := f.host.Uninstall(t.Context(), f.parent.InstallationID); err != nil {
-				t.Fatalf("final parent retained its own provider: %v", err)
-			}
+			testcheck.ErrorIs(t, f.host.Uninstall(t.Context(), f.parent.InstallationID), nil, "final parent retained its own provider")
 		})
 	}
 }

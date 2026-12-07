@@ -177,9 +177,7 @@ func TestToolCannotWeakenApprovedContract(t *testing.T) {
 	testcheck.ErrorIs(t, required[method.Name()].bind(&tool), frame.ErrContractMismatch, "downgraded structured output")
 	fullResult := make(toolRequirements)
 	testcheck.NoError(t, fullResult.admit("service", method, EnvelopeResult))
-	if err := fullResult[method.Name()].bind(&tool); err != nil {
-		t.Fatalf("host-selected result envelope: %v", err)
-	}
+	testcheck.ErrorIs(t, fullResult[method.Name()].bind(&tool), nil, "host-selected result envelope")
 }
 
 // resultWhen chooses the envelope for the members a test selects.
@@ -460,18 +458,15 @@ func checkExecution(t *testing.T, protocol process.Protocol, capability *frame.C
 		other.Protocol = nil
 		neutral, err := managed.New(other)
 		testcheck.NoError(t, err)
-		if err := neutral.Recover(ctx); err != nil {
-			t.Fatalf("neutral recovery touched another profile's live attempt: %v", err)
-		}
+		testcheck.ErrorIs(t, neutral.Recover(ctx), nil, "neutral recovery touched another profile's live attempt")
 		testcheck.NoError(t, framehost.BorrowExport[frame.Service](ctx, use, export, func(ctx context.Context, svc frame.Service) error {
 			check(ctx, svc, dir)
 			return nil
 		}))
 		_, err = use.Close(ctx)
 		testcheck.NoError(t, err)
-		if _, err := use.Close(ctx); err != nil {
-			t.Fatalf("repeat close: %v", err)
-		}
+		_, err = use.Close(ctx)
+		testcheck.ErrorIs(t, err, nil, "repeat close")
 	}
 	_, err = owner.Close(ctx)
 	testcheck.NoError(t, err)

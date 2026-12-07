@@ -321,9 +321,8 @@ func TestTypedSchemaDoesNotInterpretAnnotationTextAsShape(t *testing.T) {
 	type input struct {
 		Name string `json:"name" jsonschema:"description=literal\\,type=number\\,nullable"`
 	}
-	if _, err := value.SchemaFor[input](); err != nil {
-		t.Fatalf("annotation text changed field admission: %v", err)
-	}
+	_, err := value.SchemaFor[input]()
+	testcheck.ErrorIs(t, err, nil, "annotation text changed field admission")
 }
 
 func TestTypedSchemaRejectsRedundantOpaqueNullModifiers(t *testing.T) {

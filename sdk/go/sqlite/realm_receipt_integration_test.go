@@ -82,17 +82,15 @@ func TestOpenRealmReplaysItsResidentAfterCommitAcknowledgementLoss(t *testing.T)
 	if err != nil || credentials.Realm != (browser.Realm{ID: stored.ID, Epoch: stored.Epoch}) {
 		t.Fatalf("retry lost the original Realm: %+v, %v", credentials.Realm, err)
 	}
-	if _, err := e.bridge.Snapshot(t.Context(), credentials.Token, browser.SnapshotRequest{OperationID: "live-capture", Points: []string{e.point.Name}}); err != nil {
-		t.Fatalf("original Realm could not admit work after replay: %v", err)
-	}
+	_, err = e.bridge.Snapshot(t.Context(), credentials.Token, browser.SnapshotRequest{OperationID: "live-capture", Points: []string{e.point.Name}})
+	testcheck.ErrorIs(t, err, nil, "original Realm could not admit work after replay")
 	testcheck.NoError(t, e.bridge.SealRealm(t.Context(), credentials.Token))
 	credentials, err = e.bridge.OpenRealm(t.Context(), operationID, resumeToken)
 	testcheck.NoError(t, err)
 	_, err = e.bridge.Snapshot(t.Context(), credentials.Token, browser.SnapshotRequest{OperationID: "sealed-capture", Points: []string{e.point.Name}})
 	testcheck.ErrorIs(t, err, framehost.ErrFenced, "retry reopened the sealed Realm")
-	if _, err := e.bridge.OpenRealm(t.Context(), "other-opening", resumeToken); err != nil {
-		t.Fatalf("sealed Realm retained the original slot: %v", err)
-	}
+	_, err = e.bridge.OpenRealm(t.Context(), "other-opening", resumeToken)
+	testcheck.ErrorIs(t, err, nil, "sealed Realm retained the original slot")
 }
 
 func TestOpenRealmReleasesItsSlotAfterConfirmedRollback(t *testing.T) {
@@ -114,9 +112,8 @@ func TestOpenRealmReleasesItsSlotAfterConfirmedRollback(t *testing.T) {
 	if _, err := e.bridge.OpenRealm(t.Context(), "rolled-back-opening", resumeToken); !errors.Is(err, refusal) || errors.Is(err, sqlite.ErrIndeterminate) {
 		t.Fatalf("confirmed rollback was not reported: %v", err)
 	}
-	if _, err := e.bridge.OpenRealm(t.Context(), "other-opening", resumeToken); err != nil {
-		t.Fatalf("confirmed rollback retained the original slot: %v", err)
-	}
+	_, err := e.bridge.OpenRealm(t.Context(), "other-opening", resumeToken)
+	testcheck.ErrorIs(t, err, nil, "confirmed rollback retained the original slot")
 }
 
 func TestArchivedSnapshotCanBeObservedWithoutTheWriteSlot(t *testing.T) {
@@ -190,9 +187,7 @@ func TestSnapshotClosesItsOriginalIdentityAfterReservationCommitFailure(t *testi
 					testcheck.ErrorIs(t, e.bridge.CloseSnapshot(t.Context(), e.credentials.Token, request.OperationID), unavailable, "unknown reservation was abandoned")
 					blocked.Store(false)
 				}
-				if err := e.bridge.CloseSnapshot(t.Context(), e.credentials.Token, request.OperationID); err != nil {
-					t.Fatalf("original snapshot could not close: %v", err)
-				}
+				testcheck.ErrorIs(t, e.bridge.CloseSnapshot(t.Context(), e.credentials.Token, request.OperationID), nil, "original snapshot could not close")
 				receipt, err := e.store.RealmReceipt(t.Context(), request.OperationID)
 				if err != nil {
 					t.Fatalf("closure has no original receipt: %v", err)
@@ -212,9 +207,8 @@ func TestSnapshotClosesItsOriginalIdentityAfterReservationCommitFailure(t *testi
 					t.Fatalf("replay rewrote the original receipt: %q, %v", repeated, err)
 				}
 				fresh := browser.SnapshotRequest{OperationID: "fresh", Points: request.Points}
-				if _, err := e.bridge.Snapshot(t.Context(), e.credentials.Token, fresh); err != nil {
-					t.Fatalf("settled original operation retained live capacity: %v", err)
-				}
+				_, err = e.bridge.Snapshot(t.Context(), e.credentials.Token, fresh)
+				testcheck.ErrorIs(t, err, nil, "settled original operation retained live capacity")
 				testcheck.NoError(t, e.bridge.CloseSnapshot(t.Context(), e.credentials.Token, fresh.OperationID))
 			})
 		}
@@ -275,9 +269,7 @@ func TestConcurrentSnapshotCloseClaimsARolledBackReservation(t *testing.T) {
 	}
 	release.Do(func() { close(resume) })
 	testcheck.ErrorIs(t, <-captured, lost, "capture lost its rollback")
-	if err := <-closed; err != nil {
-		t.Fatalf("joined close could not claim its original identity: %v", err)
-	}
+	testcheck.ErrorIs(t, <-closed, nil, "joined close could not claim its original identity")
 	if snapshot, err := e.bridge.Snapshot(ctx, e.credentials.Token, request); !errors.Is(err, frame.ErrClosed) || snapshot.ID != "" {
 		t.Fatalf("acknowledged close allowed recapture: %+v, %v", snapshot, err)
 	}

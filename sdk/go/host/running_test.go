@@ -191,9 +191,7 @@ func TestEveryStartClaimJoinsAuthoritativeRetirement(t *testing.T) {
 				testcheck.NoError(t, original.ConfirmReleased(nil))
 				testcheck.NoError(t, host.WaitInstanceRetired(t.Context(), first.ID()))
 				for _, claim := range []framehost.RunningUnit{first, second} {
-					if err := claim.Stop(canceled); err != nil {
-						t.Errorf("completed retirement lost its original proof: %v", err)
-					}
+					testcheck.ErrorIs(t, claim.Stop(canceled), nil, "completed retirement lost its original proof")
 				}
 				if cleanups.Load() != 1 {
 					t.Fatalf("claim observations repeated original cleanup: %d", cleanups.Load())
@@ -412,9 +410,7 @@ func TestCanceledStartRetiresOnlyItsOriginalPreparation(t *testing.T) {
 		if cleanups.Load() != 1 {
 			t.Errorf("canceled start left its original preparation running: cleanups=%d, instances=%+v", cleanups.Load(), host.Observations())
 		}
-		if err := host.Admission().ValidateScope(grant); err != nil {
-			t.Fatalf("canceled request fenced another owner's permission: %v", err)
-		}
+		testcheck.ErrorIs(t, host.Admission().ValidateScope(grant), nil, "canceled request fenced another owner's permission")
 		next, err := host.StartUnit(t.Context(), grant, root)
 		testcheck.NoError(t, err)
 		if preparations.Load() != 2 {
@@ -572,9 +568,7 @@ func TestScopedStartDoesNotAdoptInstallationScopedInstance(t *testing.T) {
 		t.Fatalf("new scoped instance used another authority: got=%s, want=%s", actual.ID(), grant.ID())
 	}
 	host.Admission().FenceScope(grant.ID())
-	if err := host.WaitInstanceRetired(ctx, running.ID()); err != nil {
-		t.Fatalf("original grant did not retire its instance: %v", err)
-	}
+	testcheck.ErrorIs(t, host.WaitInstanceRetired(ctx, running.ID()), nil, "original grant did not retire its instance")
 	if err := running.Stop(ctx); err != nil || cleanups.Load() != 2 {
 		t.Fatalf("original scoped retirement changed: cleanups=%d, error=%v", cleanups.Load(), err)
 	}
@@ -680,7 +674,5 @@ func TestScopedStartRefusesInstallationScopedPreparationBeforeWaiting(t *testing
 		t.Fatalf("scoped start waited for another authority's plugin preparation: %+v, %v", running, err)
 	}
 	unblock()
-	if err := <-activated; err != nil {
-		t.Fatalf("refused start disturbed installation activation: %v", err)
-	}
+	testcheck.ErrorIs(t, <-activated, nil, "refused start disturbed installation activation")
 }

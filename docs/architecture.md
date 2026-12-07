@@ -21,7 +21,6 @@ that performs an operation supplies the evidence of its outcome.
 Go consumers import `github.com/Tangerg/frame/sdk/go` and its subpackages. The
 kernel owns invocation and lifetimes, the Host owns registration, installation
 and admission, and adapters translate execution realms to the same contracts.
-See the [source dependency graph](architecture-imports.md).
 
 A service describes behavior; a Point collects contributions to which
 applications apply their own policies. Native declarations capture local Go

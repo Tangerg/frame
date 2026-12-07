@@ -91,7 +91,6 @@ The Go module holds the kernel (`sdk/go`), Host (`sdk/go/host`), values
 `wasm`), storage (`distribution`, `sqlite`) and the [commands](cmd). The npm
 workspace publishes `@frame/sdk` from `sdk/typescript`; `sdk/python` packages
 `tangerg-frame`. [Installable example commands](examples/cmd) are `authorhost`,
-`buildcheck`, `document` and `remote-inspector`. The
-[import graph](docs/architecture-imports.md) lists every package edge.
+`buildcheck`, `document` and `remote-inspector`.
 
 [Architecture](docs/architecture.md) · [Host and SDK upgrades](docs/architecture.md#upgrades) · [Original design proposal (PDF)](docs/Frame-Framework-Proposal-ZH.pdf) · [Original proposal source](docs/Frame-Framework-Proposal-ZH.md) · [Development and verification](DEVELOPMENT.md) · [Code rules](AGENTS.md)

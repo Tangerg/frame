@@ -32,9 +32,9 @@ into Python and the CLI and reads the module path and language version from
 `go.mod`. Each example owns its projection at its command entry point, such as
 `go run ./examples/cmd/document -command generate -out <path>`.
 
-After changing internal imports, run `python3 scripts/check-imports.py --write`
-and review the [source import graph](docs/architecture-imports.md); `make check`
-verifies it.
+`make check-imports` refuses import cycles in the Go, JavaScript and Python
+source graphs; the [architecture test](scripts/architecture_test.go) enforces Go
+package direction.
 
 ## Integration paths
 

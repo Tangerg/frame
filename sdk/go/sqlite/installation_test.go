@@ -330,6 +330,39 @@ func TestRealmCredentialsShareTheHistoryBudgetAndSurviveEpochRotation(t *testing
 	}
 }
 
+func TestReopenRejectsAnInconsistentRealmHistoryCharge(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "history.db")
+	config := Config{Path: path, Admission: framehost.NewAdmission()}
+	store, err := Open(ctx, config)
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	reservation, err := store.ReserveRealmReceipt(ctx, "original", value.Hash([]byte("request")), 48)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, reservation.Record(ctx, []byte("recorded")))
+	epoch := store.Epoch()
+	_, err = store.db.ExecContext(ctx, `UPDATE frame_meta SET realm_history_bytes=realm_history_bytes-1 WHERE singleton=1`)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, store.Close())
+
+	config.Admission = framehost.NewAdmission()
+	reopened, err := Open(ctx, config)
+	if reopened.Valid() {
+		_ = reopened.Close()
+	}
+	testcheck.ErrorIs(t, err, errRealmHistoryIntegrity, "reopen trusted a false history charge")
+
+	database, err := sql.Open("sqlite", path)
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { _ = database.Close() })
+	var persistedEpoch uint64
+	testcheck.NoError(t, database.QueryRowContext(ctx, `SELECT epoch FROM frame_meta`).Scan(&persistedEpoch))
+	testcheck.Equal(t, persistedEpoch, epoch, "rejected store advanced its epoch")
+	var receipt []byte
+	testcheck.NoError(t, database.QueryRowContext(ctx, `SELECT receipt FROM frame_realm_receipts WHERE operation_id=?`, "original").Scan(&receipt))
+	testcheck.Equal(t, string(receipt), "recorded", "rejected store discarded the original receipt")
+}
+
 func TestRealmHistoryRejectsInvalidLimitsAndUnadmittedIdentities(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.db")
 	_, err := Open(t.Context(), Config{Path: path, Admission: framehost.NewAdmission(), MaxRealmHistoryBytes: -1})

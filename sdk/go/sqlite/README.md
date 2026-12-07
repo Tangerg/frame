@@ -128,6 +128,8 @@ so an admitted execution can always record its release.
 `Config.MaxRealmHistoryBytes` (default 256 MiB) bounds retained Realm credential
 fields, receipt identities and digests, completed receipts and the reserved reply
 envelope of unfinished operations. Each row's charge is derived from the row.
+SQLite maintains their total in the same transaction as each row change and
+verifies the total when reopening the store.
 
 `RegisterRealm` returns its `CommitState`; after an indeterminate commit,
 `RealmOperation` resolves the credential by its opening operation ID.

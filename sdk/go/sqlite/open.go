@@ -235,6 +235,9 @@ func (s *storeAuthority) resumeEpoch(ctx context.Context, tx Executor) error {
 	if err := s.validateRegisteredOwners(ctx, tx); err != nil {
 		return err
 	}
+	if err := verifyRealmHistory(ctx, tx); err != nil {
+		return err
+	}
 	protection, err := readProtectionSnapshot(ctx, tx)
 	if err != nil {
 		return err

@@ -3,6 +3,8 @@ package sqlite
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -18,6 +20,39 @@ const realmReceiptSchema = `CREATE TABLE frame_realm_receipts (
   ) VIRTUAL,
   CHECK(receipt IS NULL OR length(receipt)<=reserved_bytes)
 );`
+
+// Only these row transitions write the shared charge. The generated column
+// owns the per-row formula, including the reservation-to-receipt transition.
+func realmHistoryTriggers(table string) string {
+	return fmt.Sprintf(`
+CREATE TRIGGER %[1]s_history_insert AFTER INSERT ON %[1]s BEGIN
+  UPDATE frame_meta SET realm_history_bytes=realm_history_bytes+NEW.history_bytes WHERE singleton=1;
+END;
+CREATE TRIGGER %[1]s_history_update AFTER UPDATE ON %[1]s
+WHEN OLD.history_bytes<>NEW.history_bytes BEGIN
+  UPDATE frame_meta SET realm_history_bytes=realm_history_bytes-OLD.history_bytes+NEW.history_bytes WHERE singleton=1;
+END;
+CREATE TRIGGER %[1]s_history_delete AFTER DELETE ON %[1]s BEGIN
+  UPDATE frame_meta SET realm_history_bytes=realm_history_bytes-OLD.history_bytes WHERE singleton=1;
+END;
+`, table)
+}
+
+var errRealmHistoryIntegrity = errors.New("sqlite: realm history charge differs from its records")
+
+func verifyRealmHistory(ctx context.Context, tx Reader) error {
+	var matches bool
+	if err := tx.QueryRowContext(ctx, `SELECT realm_history_bytes =
+		coalesce((SELECT sum(history_bytes) FROM frame_realms),0) +
+		coalesce((SELECT sum(history_bytes) FROM frame_realm_receipts),0)
+		FROM frame_meta WHERE singleton=1`).Scan(&matches); err != nil {
+		return err
+	}
+	if !matches {
+		return errRealmHistoryIntegrity
+	}
+	return nil
+}
 
 // A reservation admits the largest possible reply before an operation can act.
 // The row owns both pending capacity and the eventual reply, so completion never
@@ -63,7 +98,7 @@ func (s *storeAuthority) ReserveRealmReceipt(ctx context.Context, id string, req
 
 func (s *storeAuthority) checkRealmHistoryCapacity(ctx context.Context, tx Reader) error {
 	var used int64
-	if err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT sum(history_bytes) FROM frame_realms),0)+coalesce((SELECT sum(history_bytes) FROM frame_realm_receipts),0)`).Scan(&used); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT realm_history_bytes FROM frame_meta WHERE singleton=1`).Scan(&used); err != nil {
 		return err
 	}
 	if used > s.maxRealmHistoryBytes {

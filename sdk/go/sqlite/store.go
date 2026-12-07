@@ -122,7 +122,8 @@ var schema = `
 CREATE TABLE frame_meta (
   singleton INTEGER PRIMARY KEY CHECK(singleton=1),
   store_id TEXT NOT NULL,
-  epoch INTEGER NOT NULL CHECK(epoch>0)
+  epoch INTEGER NOT NULL CHECK(epoch>0),
+  realm_history_bytes INTEGER NOT NULL DEFAULT 0 CHECK(typeof(realm_history_bytes)='integer' AND realm_history_bytes>=0)
 );
 CREATE TABLE frame_owners (
   id TEXT PRIMARY KEY,
@@ -185,7 +186,7 @@ CREATE TABLE frame_exit_proofs (
   PRIMARY KEY(attempt_id,proof_id),
   UNIQUE(attempt_id,scope)
 );
-` + realmReceiptSchema
+` + realmReceiptSchema + realmHistoryTriggers("frame_realms") + realmHistoryTriggers("frame_realm_receipts")
 
 // sqlStrings renders closed state values as an SQL list; the values are
 // package constants, never caller input.

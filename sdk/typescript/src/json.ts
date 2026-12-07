@@ -228,14 +228,20 @@ export function cloneJSON(value: unknown): JSONValue | undefined {
 }
 
 export function freezeJSON(value: unknown): FrozenJSONValue | undefined {
-  const copy = cloneJSON(value);
+  return value === undefined ? value : parseFrozenJSON(stringifyJSON(value));
+}
+
+// A parsed document is a fresh acyclic tree that only the caller holds, so it
+// is frozen in place; only its ExactNumber leaves arrive already frozen.
+export function parseFrozenJSON(text: string): FrozenJSONValue {
   const freeze = (value: unknown): void => {
     if (value === null || typeof value !== "object" || Object.isFrozen(value)) return;
     for (const child of Object.values(value)) freeze(child);
     Object.freeze(value);
   };
-  freeze(copy);
-  return copy;
+  const value = parseJSON(text);
+  freeze(value);
+  return value;
 }
 
 function readNumber(raw: string, value: number): JSONNumber {

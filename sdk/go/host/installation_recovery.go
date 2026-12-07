@@ -160,7 +160,7 @@ func (h *hostState) restoredInstallationsLocked(records []InstallationRecord, de
 		if err := h.validateUnitsLocked(plugin.Units()); err != nil {
 			return nil, err
 		}
-		restored[record.ID] = &installed{record: record.Clone(), plugin: plugin}
+		restored[record.ID] = newInstalled(record.Clone(), plugin)
 		if record.Enabled {
 			scopes = append(scopes, installationScope(record.ID))
 		}

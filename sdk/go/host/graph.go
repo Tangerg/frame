@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame/sdk/go"
-	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func (h *hostState) unitLocked(ref UnitRef) (Unit, *installed, error) {
@@ -246,7 +245,7 @@ func (r *bindingResolution) resolve(ref UnitRef) error {
 	r.visits[ref] = onProviderPath
 	r.path = append(r.path, ref.String())
 	defer func() { r.path = r.path[:len(r.path)-1] }()
-	bound := UnitBinding{Source: ref, Configuration: framevalue.Hash(installation.record.Configuration)}
+	bound := UnitBinding{Source: ref, Configuration: installation.configuration}
 	// A live instance of the same configuration keeps its original providers.
 	if existing := h.instances[instanceKey{source: ref, realm: realm}]; existing != nil && existing.binding.Configuration == bound.Configuration {
 		r.reads = append(r.reads, existing.preparation.reads...)
@@ -348,30 +347,33 @@ func (h *hostState) bindingOrderUnder(ctx context.Context, binding BindingSnapsh
 	if err := h.admission.CheckAdmitted(ctx); err != nil {
 		return nil, err
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.validateBindingLocked(binding)
-}
-
-func (h *hostState) validateBindingLocked(binding BindingSnapshot) ([]UnitBinding, error) {
 	ordered, err := binding.providerOrder()
 	if err != nil {
 		return nil, err
 	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return ordered, h.validateBindingLocked(binding)
+}
+
+// validateBindingLocked checks a well-formed binding against current
+// installation authority. A caller's binding is shaped by providerOrder first;
+// a binding the Host derived was shaped when it was built and never changes.
+func (h *hostState) validateBindingLocked(binding BindingSnapshot) error {
 	if h.lifetime.IsClosing() {
-		return nil, frame.ErrClosed
+		return frame.ErrClosed
 	}
 	for _, unit := range binding.Units {
 		if err := h.validateUnitBindingLocked(unit); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	for _, root := range binding.Roots {
 		if err := h.exportLocked(root); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return ordered, nil
+	return nil
 }
 
 func (h *hostState) validateUnitBindingLocked(unit UnitBinding) error {
@@ -379,7 +381,7 @@ func (h *hostState) validateUnitBindingLocked(unit UnitBinding) error {
 	if err != nil {
 		return err
 	}
-	if framevalue.Hash(installation.record.Configuration) != unit.Configuration {
+	if installation.configuration != unit.Configuration {
 		return ErrStaleBinding
 	}
 	if err := h.admission.ValidateScope(installation.scope); err != nil {

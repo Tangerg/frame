@@ -301,9 +301,18 @@ func (b UnitBinding) canonical() UnitBinding {
 	return b
 }
 
+// equal compares imports by slot; a well-formed binding names each slot once.
 func (b UnitBinding) equal(other UnitBinding) bool {
-	left, right := b.canonical(), other.canonical()
-	return left.Source == right.Source && left.Configuration == right.Configuration && slices.EqualFunc(left.Imports, right.Imports, ImportBinding.equal)
+	if b.Source != other.Source || b.Configuration != other.Configuration || len(b.Imports) != len(other.Imports) {
+		return false
+	}
+	for _, left := range b.Imports {
+		index := slices.IndexFunc(other.Imports, func(right ImportBinding) bool { return right.Slot == left.Slot })
+		if index < 0 || !left.equal(other.Imports[index]) {
+			return false
+		}
+	}
+	return true
 }
 
 // BindingSnapshot is immutable routing evidence when retained by its domain

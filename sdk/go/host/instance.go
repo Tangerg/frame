@@ -279,7 +279,7 @@ func (i *unitInstance) validateCurrentLocked() error {
 			return ErrStaleBinding
 		}
 	}
-	if _, err := h.validateBindingLocked(i.snapshot); err != nil {
+	if err := h.validateBindingLocked(i.snapshot); err != nil {
 		return err
 	}
 	if i.preparation.status == preparationPending {

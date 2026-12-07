@@ -72,18 +72,21 @@ func (c InstallationConfig) capture() (*installed, error) {
 	if err := plugin.Revision().Validate(); err != nil {
 		return nil, err
 	}
-	return &installed{
-		plugin: plugin,
-		record: InstallationRecord{ID: c.ID, Release: plugin.revision, Configuration: bytes.Clone(c.Configuration), Enabled: c.Enabled},
-	}, nil
+	return newInstalled(InstallationRecord{ID: c.ID, Release: plugin.revision, Configuration: bytes.Clone(c.Configuration), Enabled: c.Enabled}, plugin), nil
 }
 
 // The captured plugin has no external mutable handle. Its record is a durable
 // projection, and its scope fences everything started under this installation.
+// The configuration digest is the bound-unit identity of the immutable record.
 type installed struct {
-	record InstallationRecord
-	plugin Plugin
-	scope  ScopeGrant
+	record        InstallationRecord
+	configuration framevalue.Digest
+	plugin        Plugin
+	scope         ScopeGrant
+}
+
+func newInstalled(record InstallationRecord, plugin Plugin) *installed {
+	return &installed{record: record, configuration: framevalue.Hash(record.Configuration), plugin: plugin}
 }
 
 // withEnabled proposes the same release and configuration with another
@@ -91,7 +94,7 @@ type installed struct {
 func (i *installed) withEnabled(enabled bool) *installed {
 	record := i.record.Clone()
 	record.Enabled = enabled
-	return &installed{record: record, plugin: i.plugin}
+	return newInstalled(record, i.plugin)
 }
 
 // InstallationFailure carries the original commit conclusion even if local

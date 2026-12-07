@@ -1,7 +1,6 @@
 package value
 
 import (
-	"bytes"
 	jsonv1 "encoding/json"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
@@ -55,8 +54,9 @@ type shapeValidator struct {
 }
 
 func validateDocument(raw jsontext.Value, shapes typeShapes, target reflect.Type) error {
-	// A bytes.Buffer is parsed in place instead of being copied.
-	v := shapeValidator{decoder: jsontext.NewDecoder(bytes.NewBuffer(raw)), shapes: shapes}
+	document := openDocument(raw)
+	defer document.close()
+	v := shapeValidator{decoder: &document.Decoder, shapes: shapes}
 	if err := v.validate(target); err != nil {
 		return err
 	}

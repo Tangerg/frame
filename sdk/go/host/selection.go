@@ -103,8 +103,9 @@ func (h *hostState) snapshotLocked(realm RealmID, points []ContractRef) (Snapsho
 		if _, duplicate := result.points[point]; duplicate {
 			return Snapshot{}, fmt.Errorf("%w: duplicate snapshot contract", frame.ErrInvalid)
 		}
-		members := []snapshotMember{}
-		for _, value := range h.catalog.members(point) {
+		published := h.catalog.members(point)
+		members := make([]snapshotMember, 0, len(published))
+		for _, value := range published {
 			if point.Mode == NativeMode && value.instance.realm != realm {
 				continue
 			}

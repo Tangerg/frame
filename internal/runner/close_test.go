@@ -196,11 +196,7 @@ func TestCloseAttemptPreservesWaitCancellationAndCompletedExit(t *testing.T) {
 		})
 	}
 	testcheck.NoError(t, originalKill())
-	select {
-	case <-live.done:
-	case <-ctx.Done():
-		t.Fatal("original child Wait did not finish")
-	}
+	testcheck.Await(t, ctx, live.done, "original child Wait did not finish")
 	proofID := ""
 	for _, wait := range waits {
 		observation, err := server.CloseAttempt(wait.ctx, request.AttemptRef)

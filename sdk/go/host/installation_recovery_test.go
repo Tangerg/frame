@@ -645,13 +645,9 @@ func TestInterruptedInstallationWriteRequiresRecovery(t *testing.T) {
 					}
 					t.Error("interrupted storage returned normally")
 				}()
-				select {
-				case recovered := <-done:
-					if recovered != cause {
-						t.Fatalf("original interruption changed: %v", recovered)
-					}
-				case <-ctx.Done():
-					t.Fatal(ctx.Err())
+				recovered := testcheck.Await(t, ctx, done, "done")
+				if recovered != cause {
+					t.Fatalf("original interruption changed: %v", recovered)
 				}
 				if operation == "uninstall" && store.committed != nil || operation != "uninstall" && (store.committed == nil || store.committed.Enabled != (operation == "install")) {
 					t.Fatalf("original committed record was lost: %+v", store.committed)

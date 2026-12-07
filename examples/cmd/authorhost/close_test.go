@@ -89,11 +89,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 		}
 	}
 	cancelActivation()
-	select {
-	case <-activated:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	testcheck.Await(t, ctx, activated, "activated")
 	if activation.Code != http.StatusConflict {
 		t.Fatalf("cancelled activation waiter returned %d", activation.Code)
 	}
@@ -209,11 +205,7 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 			}
 
 			cancelRequest()
-			select {
-			case <-done:
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
+			testcheck.Await(t, ctx, done, "done")
 			testcheck.NoError(t, bridge.SealRealm(ctx, credentials.Token))
 			if plan.Execution.ID != "" {
 				testcheck.NoError(t, host.WaitInstanceRetired(ctx, plan.Execution.ID))

@@ -75,11 +75,7 @@ func TestShutdownRetainsOriginalAuthorityWithoutControlTransport(t *testing.T) {
 	}
 	restore()
 	signals <- os.Interrupt
-	select {
-	case <-done:
-	case <-ctx.Done():
-		t.Fatal(context.Cause(ctx))
-	}
+	testcheck.Await(t, ctx, done, "done")
 	testcheck.NoError(t, closeErr)
 	reopened, err := runner.Open(runner.Config{Directory: directory})
 	testcheck.NoError(t, err)
@@ -174,13 +170,9 @@ func TestExecutableRetainsOriginalWaitAuthorityUntilJournalRecovers(t *testing.T
 	testcheck.NoError(t, os.Remove(journal))
 	testcheck.NoError(t, os.Rename(saved, journal))
 	testcheck.NoError(t, command.Process.Signal(os.Interrupt))
-	select {
-	case <-exited:
-		if exitErr != nil {
-			t.Fatalf("confirmed shutdown failed: %v", exitErr)
-		}
-	case <-ctx.Done():
-		t.Fatal("restored journal did not complete original shutdown")
+	testcheck.Await(t, ctx, exited, "restored journal did not complete original shutdown")
+	if exitErr != nil {
+		t.Fatalf("confirmed shutdown failed: %v", exitErr)
 	}
 	reopened, err := runner.Open(runner.Config{Directory: directory})
 	testcheck.NoError(t, err)

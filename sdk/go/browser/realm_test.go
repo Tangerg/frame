@@ -184,17 +184,13 @@ func TestSharedStoreReservesSnapshotForItsOriginalRealm(t *testing.T) {
 		close(start)
 		var accepted []result
 		for range bridges {
-			select {
-			case outcome := <-completed:
-				if outcome.err == nil {
-					accepted = append(accepted, outcome)
-					continue
-				}
-				if errors.Is(outcome.err, sqlite.ErrIndeterminate) || !errors.Is(outcome.err, sqlite.ErrConflict) && !errors.Is(outcome.err, framehost.ErrFenced) {
-					t.Fatalf("another Realm was not refused before capture: %v", outcome.err)
-				}
-			case <-e.ctx.Done():
-				t.Fatal(e.ctx.Err())
+			outcome := testcheck.Await(t, e.ctx, completed, "completed")
+			if outcome.err == nil {
+				accepted = append(accepted, outcome)
+				continue
+			}
+			if errors.Is(outcome.err, sqlite.ErrIndeterminate) || !errors.Is(outcome.err, sqlite.ErrConflict) && !errors.Is(outcome.err, framehost.ErrFenced) {
+				t.Fatalf("another Realm was not refused before capture: %v", outcome.err)
 			}
 		}
 		if len(accepted) != 1 || accepted[0].snapshot.ID != request.OperationID {

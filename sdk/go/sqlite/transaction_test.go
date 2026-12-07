@@ -274,11 +274,7 @@ func TestInFlightCommitRetainsAdmissionThroughCallerCancellation(t *testing.T) {
 				}, nil)
 				completed <- result{settlement, err}
 			}()
-			select {
-			case <-reached:
-			case <-t.Context().Done():
-				t.Fatal("original COMMIT was not reached")
-			}
+			testcheck.Await(t, t.Context(), reached, "original COMMIT was not reached")
 			cancel()
 			reader, err := sql.Open("sqlite", path)
 			testcheck.NoError(t, err)
@@ -835,11 +831,7 @@ func TestReadSnapshotJoinsOriginalNextAndCloseBeforeRestoringWriter(t *testing.T
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	select {
-	case <-access.done:
-	case <-ctx.Done():
-		t.Fatal("read callback did not seal its query authority")
-	}
+	testcheck.Await(t, ctx, access.done, "read callback did not seal its query authority")
 	if writerRestored.Load() {
 		t.Fatal("write authority overtook an executing Next")
 	}
@@ -850,11 +842,7 @@ func TestReadSnapshotJoinsOriginalNextAndCloseBeforeRestoringWriter(t *testing.T
 	default:
 	}
 	unblockNext()
-	select {
-	case <-closeEntered:
-	case <-ctx.Done():
-		t.Fatal("owner did not join its original cursor close")
-	}
+	testcheck.Await(t, ctx, closeEntered, "owner did not join its original cursor close")
 	if writerRestored.Load() {
 		t.Fatal("write authority overtook the original cursor close")
 	}

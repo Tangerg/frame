@@ -157,11 +157,7 @@ func awaitMarker(t *testing.T, ctx context.Context, path string) {
 		} else if !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
 		}
-		select {
-		case <-tick.C:
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		}
+		testcheck.Await(t, ctx, tick.C, "tick.C")
 	}
 }
 

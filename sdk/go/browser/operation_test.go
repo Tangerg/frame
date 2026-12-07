@@ -56,11 +56,7 @@ func TestArchiveRetryKeepsOneControlSlot(t *testing.T) {
 	go func() {
 		reading <- store.Read(ctx, func(sqlite.Reader) error { close(locked); <-release; return nil })
 	}()
-	select {
-	case <-locked:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	testcheck.Await(t, ctx, locked, "locked")
 	lookup := func(ctx context.Context, id string) error {
 		bridge.mu.Lock()
 		defer bridge.mu.Unlock()

@@ -361,13 +361,9 @@ func TestInterruptedEventDeliveryReleasesItsOriginalIntervals(t *testing.T) {
 		})
 		t.Error("interrupted callback returned normally")
 	}()
-	select {
-	case recovered := <-completed:
-		if recovered != cause {
-			t.Fatalf("original callback interruption changed: %v", recovered)
-		}
-	case <-ctx.Done():
-		t.Fatal("original callback did not finish")
+	recovered := testcheck.Await(t, ctx, completed, "original callback did not finish")
+	if recovered != cause {
+		t.Fatalf("original callback interruption changed: %v", recovered)
 	}
 	for _, use := range []framehost.Use{sender, receiver} {
 		if outcome, err := use.Close(ctx); !outcome.Released || err != nil {

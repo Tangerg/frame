@@ -243,11 +243,7 @@ func TestLateReadyCannotEscapeScopeFence(t *testing.T) {
 	if err := <-activated; err == nil {
 		t.Fatal("late ready published after disable")
 	}
-	select {
-	case <-released:
-	case <-ctx.Done():
-		t.Fatal("late actual resource leaked")
-	}
+	testcheck.Await(t, ctx, released, "late actual resource leaked")
 	snapshot, _ := host.Snapshot(ctx, contract.Ref())
 	values, _ := snapshot.Candidates(contract.Ref())
 	if len(values) != 0 {
@@ -401,11 +397,7 @@ func TestHostCloseJoinsAdmittedInstallationChanges(t *testing.T) {
 				}
 				finished <- err
 			}()
-			select {
-			case <-store.entered:
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
+			testcheck.Await(t, ctx, store.entered, "store.entered")
 			canceled, cancel := context.WithCancel(ctx)
 			cancel()
 			outcome, waitErr := h.Close(canceled)
@@ -446,11 +438,7 @@ func TestActivationRegistrationEndsWhenPreparationReturns(t *testing.T) {
 	}})
 	finished := make(chan error, 1)
 	go func() { _, err := h.Activate(ctx, source("p", plugin, "u", "e", point.Ref())); finished <- err }()
-	select {
-	case <-metadata.entered:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	testcheck.Await(t, ctx, metadata.entered, "metadata.entered")
 	setup := <-prepared
 	err = setup.OnActivate(func(context.Context) error { t.Error("late activation ran"); return nil })
 	close(metadata.resume)

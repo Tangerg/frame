@@ -98,11 +98,7 @@ func TestHostCloseJoinsOriginalChildRetirement(t *testing.T) {
 	if outcome, err := host.Close(wait); outcome.Released || !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled observer replaced the original close: %+v, %v", outcome, err)
 	}
-	select {
-	case <-canceling:
-	case <-ctx.Done():
-		t.Fatal(context.Cause(ctx))
-	}
+	testcheck.Await(t, ctx, canceling, "canceling")
 	unblock()
 	if outcome, err := host.Close(ctx); !outcome.Released || err != nil {
 		t.Fatalf("original child retirement did not complete: %+v, %v", outcome, err)

@@ -253,21 +253,13 @@ func TestScopeObservationDoesNotReopenAFencedGenerationDuringRecovery(t *testing
 			return nil
 		})
 	}()
-	select {
-	case <-entered:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	testcheck.Await(t, ctx, entered, "entered")
 	fenced := make(chan struct{})
 	go func() {
 		admission.FenceScope(id)
 		close(fenced)
 	}()
-	select {
-	case <-fenced:
-	case <-ctx.Done():
-		t.Fatal("scope fence waited for the occupied admission gate")
-	}
+	testcheck.Await(t, ctx, fenced, "scope fence waited for the occupied admission gate")
 	observed, exists := admission.Scope(id)
 	if !exists || observed.Generation != original.Generation || !observed.Fenced {
 		t.Fatalf("recovery hid the original local fence: %+v", observed)

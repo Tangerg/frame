@@ -66,19 +66,11 @@ func TestCloseSealsNewTaskAdmissionBeforeWaitingForSettlement(t *testing.T) {
 			return nil
 		})
 	}()
-	select {
-	case <-admitted:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	testcheck.Await(t, ctx, admitted, "admitted")
 	shutdown := &shutdownWait{Context: ctx, waiting: make(chan struct{})}
 	closed := make(chan error, 1)
 	go func() { closed <- app.Close(shutdown) }()
-	select {
-	case <-shutdown.waiting:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	testcheck.Await(t, ctx, shutdown.waiting, "shutdown.waiting")
 	wait, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	_, err = app.Run(wait, queuedID)
@@ -122,21 +114,13 @@ func TestCloseObservesSettlementFailureAfterAnActiveRunExits(t *testing.T) {
 	}()
 	ran := make(chan error, 1)
 	go func() { _, err := app.Run(ctx, id); ran <- err }()
-	select {
-	case <-entered:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	testcheck.Await(t, ctx, entered, "entered")
 	closing, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	shutdown := &shutdownWait{Context: closing, waiting: make(chan struct{})}
 	closed := make(chan error, 1)
 	go func() { closed <- app.Close(shutdown) }()
-	select {
-	case <-shutdown.waiting:
-	case <-closing.Done():
-		t.Fatal(closing.Err())
-	}
+	testcheck.Await(t, closing, shutdown.waiting, "shutdown.waiting")
 	unblock()
 	if err := <-ran; err == nil || !strings.Contains(err.Error(), "late settlement unavailable") {
 		t.Fatalf("original run did not encounter the write failure: %v", err)
@@ -188,11 +172,7 @@ func TestCloseJoinsTaskSettlementBeforeClosingItsStore(t *testing.T) {
 		}
 		run <- err
 	}()
-	select {
-	case <-validating:
-	case <-ctx.Done():
-		t.Fatal(context.Cause(ctx))
-	}
+	testcheck.Await(t, ctx, validating, "validating")
 	held := make(chan struct{})
 	release := make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
@@ -205,11 +185,7 @@ func TestCloseJoinsTaskSettlementBeforeClosingItsStore(t *testing.T) {
 			return nil
 		})
 	}()
-	select {
-	case <-held:
-	case <-ctx.Done():
-		t.Fatal(context.Cause(ctx))
-	}
+	testcheck.Await(t, ctx, held, "held")
 	closing, cancel := context.WithTimeout(ctx, time.Second)
 	closeErr := app.Close(closing)
 	cancel()
@@ -275,11 +251,7 @@ func TestInterruptedTaskCanBeSettledAfterItsOriginalRunExits(t *testing.T) {
 		defer func() { recovered <- recover() }()
 		_, _ = app.Run(ctx, id)
 	}()
-	select {
-	case <-done:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	testcheck.Await(t, ctx, done, "done")
 	if got := <-recovered; got != panicCause {
 		t.Fatalf("interruption propagation = %v, want %v", got, panicCause)
 	}
@@ -318,11 +290,7 @@ func TestActiveTaskDoesNotAcceptCancellationAsExitEvidence(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() { _, err := app.Run(ctx, id); done <- err }()
-	select {
-	case <-entered:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	testcheck.Await(t, ctx, entered, "entered")
 	task, err := app.Task(ctx, id)
 	if err != nil || task.State != document.Unsettled || task.RunStatus != document.TaskRunActive {
 		t.Fatalf("active task projection: %+v, %v", task, err)
@@ -502,11 +470,7 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 	}
 	_, err = app.ContinueConverterUpdate(ctx, id)
 	testcheck.NoError(t, err)
-	select {
-	case <-cleanupStarted:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	testcheck.Await(t, ctx, cleanupStarted, "cleanupStarted")
 	draining := waitConverterUpdate(t, ctx, app, id, document.ConverterRetiring)
 	if draining.Commit != framehost.Committed || draining.Readiness != nil ||
 		!slices.Contains(draining.OriginalInstances, consumerID) || slices.Contains(draining.RetiredInstances, consumerID) ||

@@ -63,11 +63,7 @@ func checkDirectChildExit(t *testing.T, server *Server, ctx context.Context) {
 			}
 			break
 		}
-		select {
-		case <-deadline.Done():
-			t.Fatal("descendant stderr retained the direct child's exit proof")
-		case <-ticker.C:
-		}
+		testcheck.Await(t, deadline, ticker.C, "descendant stderr retained the direct child's exit proof")
 	}
 	data, err := os.ReadFile(filepath.Join(directory, "descendant"))
 	testcheck.NoError(t, err)

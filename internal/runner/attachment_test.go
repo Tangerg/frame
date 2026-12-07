@@ -209,11 +209,7 @@ func openAttachmentPipe(t *testing.T, server *Server, ctx context.Context, metho
 
 func waitAttachment(t *testing.T, ctx context.Context, done <-chan struct{}) {
 	t.Helper()
-	select {
-	case <-done:
-	case <-ctx.Done():
-		t.Fatal("attachment did not join its original workers")
-	}
+	testcheck.Await(t, ctx, done, "attachment did not join its original workers")
 }
 
 type observedInput struct {

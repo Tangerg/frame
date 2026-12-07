@@ -131,11 +131,7 @@ func TestReadyAcceptanceSurvivesRetirement(t *testing.T) {
 				if len(poll.Fences) != 0 {
 					break
 				}
-				select {
-				case <-e.ctx.Done():
-					t.Fatal(e.ctx.Err())
-				case <-time.After(time.Millisecond):
-				}
+				testcheck.Await(t, e.ctx, time.After(time.Millisecond), "time.After(time.Millisecond)")
 			}
 			for range 2 {
 				if result, err := e.bridge.Ready(e.ctx, e.credentials.Token, report); err != nil || result.Decision != browser.Accepted {

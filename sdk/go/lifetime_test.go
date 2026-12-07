@@ -585,11 +585,7 @@ func TestCloseCopiesObserveOriginalLateCleanup(t *testing.T) {
 	}
 	copied := operation
 	testcheck.NoError(t, consumer.ConfirmReleased(nil))
-	select {
-	case <-entered:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	testcheck.Await(t, ctx, entered, "entered")
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	_, err = copied.Wait(cancelled)

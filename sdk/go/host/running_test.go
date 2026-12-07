@@ -110,11 +110,7 @@ func TestRunningStopJoinsOriginalRetirementAfterCanceledWait(t *testing.T) {
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 	testcheck.ErrorIs(t, running.Stop(canceled), context.Canceled, "canceled stop wait")
-	select {
-	case <-entered:
-	case <-t.Context().Done():
-		t.Fatal(t.Context().Err())
-	}
+	testcheck.Await(t, t.Context(), entered, "entered")
 	testcheck.ErrorIs(t, running.Stop(canceled), context.Canceled, "cancellation replaced the original retirement")
 	finished := make(chan error, 2)
 	for range cap(finished) {
@@ -663,11 +659,7 @@ func TestScopedStartRefusesInstallationScopedPreparationBeforeWaiting(t *testing
 		_, err := host.ActivateUnit(ctx, "", root)
 		activated <- err
 	}()
-	select {
-	case <-entered:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	testcheck.Await(t, ctx, entered, "entered")
 	grant, err := host.Admission().OpenScope(ctx, "scoped-start")
 	testcheck.NoError(t, err)
 	if running, err := host.StartUnit(ctx, grant, root); running.Valid() || !errors.Is(err, framehost.ErrFenced) {

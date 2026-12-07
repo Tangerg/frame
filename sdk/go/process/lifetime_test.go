@@ -388,11 +388,7 @@ func TestStreamFinalResultJoinsPendingConsumer(t *testing.T) {
 	default:
 		t.Fatal("call returned before its accepted consumer joined")
 	}
-	select {
-	case <-emitted:
-	case <-ctx.Done():
-		t.Fatal("producer delivery did not join")
-	}
+	testcheck.Await(t, ctx, emitted, "producer delivery did not join")
 }
 
 func TestEscapedEmitterCannotPublishAfterFinalResult(t *testing.T) {

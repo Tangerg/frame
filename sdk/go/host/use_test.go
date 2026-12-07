@@ -307,13 +307,9 @@ func TestUseOwnerCancellationSettlesOnceAcrossAdmission(t *testing.T) {
 					t.Fatalf("cancelled owner retained its Use: %+v, %v", outcome, err)
 				}
 			}
-			select {
-			case release := <-protection.releases:
-				if release.approval.ID != protection.approval.ID || release.proof.CloseID == 0 || !duringAdmission && release.proof.CloseID != outcome.ID {
-					t.Fatalf("settled another approval or close: %+v", release)
-				}
-			case <-ctx.Done():
-				t.Fatal("original approved Use was never released")
+			release := testcheck.Await(t, ctx, protection.releases, "original approved Use was never released")
+			if release.approval.ID != protection.approval.ID || release.proof.CloseID == 0 || !duringAdmission && release.proof.CloseID != outcome.ID {
+				t.Fatalf("settled another approval or close: %+v", release)
 			}
 			if outcome, err := host.Close(ctx); err != nil || !outcome.Released {
 				t.Fatalf("retirement retained provider holds: %+v, %v", outcome, err)
@@ -882,13 +878,9 @@ func TestUseGrantRechecksRuntimeAfterApproval(t *testing.T) {
 				}
 				t.Fatalf("approval published a Use after its original runtime stopped: %v, %v", use, err)
 			}
-			select {
-			case released := <-protection.releases:
-				if released.approval.ID != protection.approval.ID || released.proof.CloseID == 0 {
-					t.Fatalf("refused handoff did not settle its original approval: %+v", released)
-				}
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
+			released := testcheck.Await(t, ctx, protection.releases, "protection.releases")
+			if released.approval.ID != protection.approval.ID || released.proof.CloseID == 0 {
+				t.Fatalf("refused handoff did not settle its original approval: %+v", released)
 			}
 		})
 	}

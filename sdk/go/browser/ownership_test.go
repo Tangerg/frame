@@ -173,11 +173,7 @@ func TestUnadmittedRetirementRetriesOriginalProof(t *testing.T) {
 			id = records[0].Attempt.ID
 			break
 		}
-		select {
-		case <-e.ctx.Done():
-			t.Fatal(e.ctx.Err())
-		case <-time.After(time.Millisecond):
-		}
+		testcheck.Await(t, e.ctx, time.After(time.Millisecond), "time.After(time.Millisecond)")
 	}
 	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
 	testcheck.NoError(t, err)
@@ -236,11 +232,7 @@ func TestPrepareReservesCapacityBeforeResolvingAModule(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() { done <- activate("first") }()
-	select {
-	case <-source.entered:
-	case <-e.ctx.Done():
-		t.Fatal(e.ctx.Err())
-	}
+	testcheck.Await(t, e.ctx, source.entered, "source.entered")
 	second := make(chan error, 1)
 	go func() { second <- activate("second") }()
 	select {
@@ -343,17 +335,9 @@ func TestReceiptLookupsShareAndRespectPendingCapacity(t *testing.T) {
 		return result, ctx.waiting
 	}
 	first, waiting := start("original")
-	select {
-	case <-waiting:
-	case <-e.ctx.Done():
-		t.Fatal(e.ctx.Err())
-	}
+	testcheck.Await(t, e.ctx, waiting, "waiting")
 	second, waiting := start("original")
-	select {
-	case <-waiting:
-	case <-e.ctx.Done():
-		t.Fatal(e.ctx.Err())
-	}
+	testcheck.Await(t, e.ctx, waiting, "waiting")
 	if _, err = e.bridge.Publication(e.ctx, cred.Token, "different"); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("other lookup: %v", err)
 	}

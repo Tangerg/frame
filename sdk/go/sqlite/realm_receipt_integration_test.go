@@ -254,19 +254,11 @@ func TestConcurrentSnapshotCloseClaimsARolledBackReservation(t *testing.T) {
 		_, err := e.bridge.Snapshot(ctx, e.credentials.Token, request)
 		captured <- err
 	}()
-	select {
-	case <-committing:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	testcheck.Await(t, ctx, committing, "committing")
 	closing := &snapshotWaitContext{Context: ctx, entered: make(chan struct{})}
 	closed := make(chan error, 1)
 	go func() { closed <- e.bridge.CloseSnapshot(closing, e.credentials.Token, request.OperationID) }()
-	select {
-	case <-closing.entered:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	testcheck.Await(t, ctx, closing.entered, "closing.entered")
 	release.Do(func() { close(resume) })
 	testcheck.ErrorIs(t, <-captured, lost, "capture lost its rollback")
 	testcheck.ErrorIs(t, <-closed, nil, "joined close could not claim its original identity")

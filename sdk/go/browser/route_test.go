@@ -65,11 +65,7 @@ func (e *bridgeEnvironment) pendingPlan(installation framehost.InstallationID) b
 				return plan
 			}
 		}
-		select {
-		case <-e.ctx.Done():
-			e.t.Fatal(e.ctx.Err())
-		case <-time.After(time.Millisecond):
-		}
+		testcheck.Await(e.t, e.ctx, time.After(time.Millisecond), "time.After(time.Millisecond)")
 	}
 }
 

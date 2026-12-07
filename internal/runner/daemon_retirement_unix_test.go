@@ -67,13 +67,9 @@ func TestDaemonCloseCanAdvanceItsRetainedOriginalShutdown(t *testing.T) {
 	defer cancel()
 	readLine := func(want string) {
 		t.Helper()
-		select {
-		case got := <-lines:
-			if got != want {
-				t.Fatalf("daemon state = %q, want %q", got, want)
-			}
-		case <-wait.Done():
-			t.Fatal(context.Cause(wait))
+		got := testcheck.Await(t, wait, lines, "lines")
+		if got != want {
+			t.Fatalf("daemon state = %q, want %q", got, want)
 		}
 	}
 	readLine("ready")

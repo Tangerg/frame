@@ -122,11 +122,7 @@ func TestControlLaunchPreservesExactEnvironmentWithoutSocketTransport(t *testing
 			live := server.processes[request.AttemptID]
 			server.mu.Unlock()
 			if live != nil {
-				select {
-				case <-live.done:
-				case <-ctx.Done():
-					t.Fatal(context.Cause(ctx))
-				}
+				testcheck.Await(t, ctx, live.done, "live.done")
 			}
 			observation, err := server.Inspect(ctx, request.AttemptRef)
 			if err != nil || observation.State != Exited || observation.ExitCode == nil || *observation.ExitCode != 0 {

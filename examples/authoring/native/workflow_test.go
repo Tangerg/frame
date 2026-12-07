@@ -74,11 +74,7 @@ func TestAuthoredResourceCancellationJoinsTheOriginalReader(t *testing.T) {
 			return context.Cause(borrowed)
 		})
 	}()
-	select {
-	case <-entered:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	testcheck.Await(t, ctx, entered, "entered")
 	cause := errors.New("author cancelled its preview")
 	exit := owner.BeginClose(cause)
 	select {
@@ -441,13 +437,9 @@ func TestInterruptedAcquisitionClosesItsUndeliveredUse(t *testing.T) {
 		_, _ = prepared.Acquire(ctx, owner, reference)
 		t.Error("acquisition swallowed the callback interruption")
 	}()
-	select {
-	case recovered := <-exited:
-		if recovered != cause {
-			t.Fatalf("acquisition changed the original interruption: %v", recovered)
-		}
-	case <-ctx.Done():
-		t.Fatal(context.Cause(ctx))
+	recovered := testcheck.Await(t, ctx, exited, "exited")
+	if recovered != cause {
+		t.Fatalf("acquisition changed the original interruption: %v", recovered)
 	}
 	testcheck.ErrorIs(t, workbench.Host().Uninstall(ctx, Installation), nil, "acquisition without a returned View retained its original providers")
 	testcheck.ErrorIs(t, workbench.Host().Uninstall(ctx, "interrupted"), nil, "acquisition retained its failed validator")

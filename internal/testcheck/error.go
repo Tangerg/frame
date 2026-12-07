@@ -2,6 +2,7 @@
 package testcheck
 
 import (
+	"context"
 	"errors"
 	"testing"
 )
@@ -26,5 +27,18 @@ func ErrorIs(t testing.TB, err, target error, context string) {
 	if !errors.Is(err, target) {
 		t.Helper()
 		t.Fatalf("%s: got %v, want %v", context, err, target)
+	}
+}
+
+// Await receives from ch, or fails with what the test was waiting for once ctx
+// ends.
+func Await[T any](t testing.TB, ctx context.Context, ch <-chan T, what string) T {
+	t.Helper()
+	select {
+	case value := <-ch:
+		return value
+	case <-ctx.Done():
+		t.Fatalf("%s: %v", what, context.Cause(ctx))
+		panic("unreachable")
 	}
 }

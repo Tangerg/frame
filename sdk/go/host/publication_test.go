@@ -239,11 +239,7 @@ func TestSetupRechecksOriginalExportAfterSlowPreparation(t *testing.T) {
 	root := source("consumer", consumer, "main", "output", service.Ref())
 	finished := make(chan error, 1)
 	go func() { _, err := host.Activate(ctx, root); finished <- err }()
-	select {
-	case <-entered:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	testcheck.Await(t, ctx, entered, "entered")
 	snapshot, err := host.Snapshot(ctx, point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)

@@ -92,11 +92,7 @@ func TestParallelAnalysisAndRevisionSafeWriteback(t *testing.T) {
 	done := make(chan outcome, 1)
 	go func() { result, err := e.Run(ctx); done <- outcome{result, err} }()
 	for range 2 {
-		select {
-		case <-started:
-		case <-ctx.Done():
-			t.Fatal("analyzers did not run concurrently")
-		}
+		testcheck.Await(t, ctx, started, "analyzers did not run concurrently")
 	}
 	e.Source().Replace("R2")
 	close(release)
@@ -309,11 +305,7 @@ func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing
 	}
 	finished := make(chan outcome, 1)
 	go func() { result, err := e.Run(ctx); finished <- outcome{result, err} }()
-	select {
-	case <-entered:
-	case <-ctx.Done():
-		t.Fatal("around did not reach its original admitted call")
-	}
+	testcheck.Await(t, ctx, entered, "around did not reach its original admitted call")
 	snapshot, err := e.Host().Snapshot(ctx, e.Contracts().Around.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, e.Contracts().Around)

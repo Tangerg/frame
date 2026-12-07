@@ -196,11 +196,7 @@ func TestOptionalPreparationPremiseSurvivesSlowSetupAndActivation(t *testing.T) 
 				_, err := host.Activate(ctx, root)
 				finished <- err
 			}()
-			select {
-			case <-entered:
-			case <-ctx.Done():
-				t.Fatal("preparation did not reach its controlled boundary")
-			}
+			testcheck.Await(t, ctx, entered, "preparation did not reach its controlled boundary")
 			// Another request that sees Preparing must retain the same premise.
 			pending, err := host.Plan(ctx, root)
 			testcheck.NoError(t, err)
@@ -215,11 +211,7 @@ func TestOptionalPreparationPremiseSurvivesSlowSetupAndActivation(t *testing.T) 
 			if phase == "activation" && activations.Load() != 1 {
 				t.Fatal("activation boundary was not exercised")
 			}
-			select {
-			case <-released:
-			case <-ctx.Done():
-				t.Fatal("rejected preparation did not close its original resource")
-			}
+			testcheck.Await(t, ctx, released, "rejected preparation did not close its original resource")
 			snapshot, err := host.Snapshot(ctx, output.Ref())
 			testcheck.NoError(t, err)
 			values, err := snapshot.Candidates(output.Ref())
@@ -428,11 +420,7 @@ func TestRestoredUseReauthorizesTheOriginalRecordAfterPreparation(t *testing.T) 
 				}
 				result <- err
 			}()
-			select {
-			case <-entered:
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
+			testcheck.Await(t, ctx, entered, "entered")
 			err = h.Admission().Admit(ctx, func(context.Context) error {
 				switch change {
 				case "revoked":
@@ -598,11 +586,7 @@ func TestHandoffKeepsCandidateReadsWhileAnotherRootPrepares(t *testing.T) {
 				}
 				finished <- err
 			}()
-			select {
-			case <-entered:
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
+			testcheck.Await(t, ctx, entered, "entered")
 			_, err = h.Activate(ctx, fast)
 			testcheck.NoError(t, err)
 			optionalExport(t, h, optional, "late")

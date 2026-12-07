@@ -431,13 +431,9 @@ func TestInterruptedAdmissionReadAndRecoveryRequireRecovery(t *testing.T) {
 				_ = apply()
 				t.Error("interrupted callback returned normally")
 			}()
-			select {
-			case recovered := <-finished:
-				if recovered != cause {
-					t.Fatalf("original interruption changed: %v", recovered)
-				}
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
+			recovered := testcheck.Await(t, ctx, finished, "finished")
+			if recovered != cause {
+				t.Fatalf("original interruption changed: %v", recovered)
 			}
 			if err := admission.RecoveryError(); !errors.Is(err, framehost.ErrRecoveryRequired) {
 				t.Errorf("interrupted %s left admission open: %v", boundary.name, err)

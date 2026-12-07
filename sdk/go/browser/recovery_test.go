@@ -317,11 +317,7 @@ func TestPublicationInterruptionRetainsOriginalFailure(t *testing.T) {
 		_, _ = e.bridge.Publish(e.ctx, e.credentials.Token, request)
 		returned = true
 	}()
-	select {
-	case <-done:
-	case <-e.ctx.Done():
-		t.Fatal(e.ctx.Err())
-	}
+	testcheck.Await(t, e.ctx, done, "done")
 	if returned || panicked != errPublicationCodec {
 		t.Fatalf("unexpected interruption: returned=%v panic=%v", returned, panicked)
 	}

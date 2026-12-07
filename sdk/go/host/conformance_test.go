@@ -258,11 +258,7 @@ func TestOneReleaseHasIndependentInstallationConfigurationAndLifetime(t *testing
 	_, err = left.use.Close(ctx)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Uninstall(ctx, "left"))
-	select {
-	case <-released["left"]:
-	case <-ctx.Done():
-		t.Fatal("left installation did not release its original resource")
-	}
+	testcheck.Await(t, ctx, released["left"], "left installation did not release its original resource")
 	select {
 	case <-released["right"]:
 		t.Fatal("left retirement released the right installation")
@@ -277,11 +273,7 @@ func TestOneReleaseHasIndependentInstallationConfigurationAndLifetime(t *testing
 	_, err = right.use.Close(ctx)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Uninstall(ctx, "right"))
-	select {
-	case <-released["right"]:
-	case <-ctx.Done():
-		t.Fatal("right installation did not release independently")
-	}
+	testcheck.Await(t, ctx, released["right"], "right installation did not release independently")
 }
 
 func TestPluginDeclaredPointDoesNotCreateAnImplicitSetupDependency(t *testing.T) {
@@ -592,11 +584,7 @@ func TestRevocationDuringPrepareRefusesActivation(t *testing.T) {
 		_, err := host.AcquireUnit(ctx, "", framehost.UnitRef{InstallationID: "slow", Release: p.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: grant})
 		done <- err
 	}()
-	select {
-	case <-preparing:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	testcheck.Await(t, ctx, preparing, "preparing")
 	host.Admission().FenceScope(grant.ID())
 	select {
 	case err := <-done:

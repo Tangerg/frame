@@ -147,11 +147,7 @@ func TestPeerExitRetiresAnAbandonedOutboundRequest(t *testing.T) {
 		t.Fatalf("the still-connected peer retained %d original slots, want 1", pending)
 	}
 	testcheck.NoError(t, remote.Close())
-	select {
-	case <-p.joined:
-	case <-ctx.Done():
-		t.Fatal("the disconnected peer did not join")
-	}
+	testcheck.Await(t, ctx, p.joined, "the disconnected peer did not join")
 	if len(p.pending) != 0 {
 		t.Fatalf("the disconnected peer retained %d original slots", len(p.pending))
 	}
@@ -416,20 +412,12 @@ func TestInterruptedReplyAfterDisconnectionReleasesOriginalSlot(t *testing.T) {
 	defer cancel()
 	result := make(chan error, 1)
 	go func() { result <- client.acknowledge(ctx, wire.Methods.Activate, struct{}{}) }()
-	select {
-	case <-entered:
-	case <-ctx.Done():
-		t.Fatal("request did not enter its handler")
-	}
+	testcheck.Await(t, ctx, entered, "request did not enter its handler")
 	server.end(context.Canceled)
 	release()
 	testcheck.ErrorIs(t, <-result, frame.ErrOutcomeUnknown, "disconnected invocation lost its unknown outcome")
 	client.end(context.Canceled)
-	select {
-	case <-server.joined:
-	case <-ctx.Done():
-		t.Fatal("interrupted worker prevented the original peer from joining")
-	}
+	testcheck.Await(t, ctx, server.joined, "interrupted worker prevented the original peer from joining")
 	<-client.joined
 	if len(server.running) != 0 {
 		t.Fatalf("closed peer retained %d request slots", len(server.running))

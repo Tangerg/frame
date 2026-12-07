@@ -248,11 +248,7 @@ func TestCloseDeadlineAndReconcileCannotReplaceRunningProtocolCleanup(t *testing
 		outcome, err := e.host.Close(wait)
 		closed <- closeResult{outcome, err}
 	}()
-	select {
-	case <-connection.started:
-	case <-e.ctx.Done():
-		t.Fatal(context.Cause(e.ctx))
-	}
+	testcheck.Await(t, e.ctx, connection.started, "connection.started")
 	_, err = e.runner.CloseAttempt(e.ctx, ref)
 	testcheck.NoError(t, err)
 	testcheck.ErrorIs(t, e.driver.Reconcile(e.ctx, ref.AttemptID), frame.ErrInvalid, "running cleanup accepted child-only proof")
@@ -318,11 +314,7 @@ func TestCloseDeadlineKeepsOwnershipOfLateProtocolPreparation(t *testing.T) {
 	e := newConfiguredEnvironment(t, false, cleanupProtocol{connection}, nil)
 	activated := make(chan error, 1)
 	go func() { _, err := e.host.Activate(e.ctx, e.ref); activated <- err }()
-	select {
-	case <-entered:
-	case <-e.ctx.Done():
-		t.Fatal(context.Cause(e.ctx))
-	}
+	testcheck.Await(t, e.ctx, entered, "entered")
 	wait, cancel := context.WithTimeout(e.ctx, 100*time.Millisecond)
 	defer cancel()
 	if outcome, err := e.host.Close(wait); outcome.Released || len(outcome.Pending) == 0 || !errors.Is(err, context.DeadlineExceeded) {

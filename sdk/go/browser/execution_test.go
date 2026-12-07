@@ -112,11 +112,13 @@ func TestUseProofFencesLiveDescendantsBeforeReadingProjection(t *testing.T) {
 		"parent":     {grant: UseGrant{ID: "parent", Realm: realm, Execution: execution}},
 		"child":      {grant: UseGrant{ID: "child", ParentUseID: "parent", Realm: realm, Execution: execution}},
 		"grandchild": {grant: UseGrant{ID: "grandchild", ParentUseID: "child", Realm: realm, Execution: execution}},
+		"sibling":    {grant: UseGrant{ID: "sibling", ParentUseID: "parent", Realm: realm, Execution: execution}},
 		"unrelated":  {grant: UseGrant{ID: "unrelated", Realm: realm, Execution: execution}},
 	}}
 	proof := framehost.ExitProof{ExitID: "close"}
-	testcheck.Error(t, bridge.releaseUseTree(ctx, "parent", framehost.Attempt{ID: execution.ID, Realm: string(realm.HostRealm())}, proof), "closed projection unexpectedly succeeded")
-	for _, id := range []string{"parent", "child", "grandchild"} {
+	attempt := framehost.Attempt{ID: execution.ID, Realm: string(realm.HostRealm())}
+	testcheck.Error(t, bridge.releaseUseTree(ctx, realm, "parent", attempt, proof), "closed projection unexpectedly succeeded")
+	for _, id := range []string{"parent", "child", "grandchild", "sibling"} {
 		if !bridge.uses[id].exitObserved {
 			t.Errorf("%s can admit descendants while the release projection is unavailable", id)
 		}
@@ -124,6 +126,10 @@ func TestUseProofFencesLiveDescendantsBeforeReadingProjection(t *testing.T) {
 	if bridge.uses["unrelated"].exitObserved {
 		t.Fatal("parent proof fenced an unrelated Use")
 	}
+	bridge.uses["foreign"] = &browserUse{
+		grant: UseGrant{ID: "foreign", ParentUseID: "grandchild", Realm: Realm{ID: "foreign", Epoch: "1"}, Execution: execution},
+	}
+	testcheck.ErrorIs(t, bridge.releaseUseTree(ctx, realm, "parent", attempt, proof), framehost.ErrStaleBinding, "parent proof covered a foreign delegation")
 }
 
 func TestControlIdentityFollowsThePublishedOperations(t *testing.T) {

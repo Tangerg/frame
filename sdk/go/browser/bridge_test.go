@@ -366,7 +366,7 @@ func TestExactBindingChildKeepsOriginalParentExecutionOwner(t *testing.T) {
 	}
 }
 
-func TestParentUseProofClosesUnknownChildGrantWithoutClosingExecution(t *testing.T) {
+func TestParentUseProofClosesUnknownDescendantGrantWithoutClosingExecution(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	parentPlan := e.start("parent")
 	providerPlan := e.start("provider")
@@ -374,17 +374,21 @@ func TestParentUseProofClosesUnknownChildGrantWithoutClosingExecution(t *testing
 	root := framehost.ExportRef{InstallationID: "provider", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
 	binding, err := e.host.PlanWith(e.ctx, e.credentials.Realm.HostRealm(), nil, root)
 	testcheck.NoError(t, err)
-	child, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "unknown-child", binding, parent.ID)
+	child, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "child", binding, parent.ID)
 	testcheck.NoError(t, err)
+	grandchild, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "unknown-grandchild", binding, child.ID)
+	testcheck.NoError(t, err)
+	_, unrelated := e.acquire(parentPlan, "unrelated-use")
 	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, useProof(parentPlan, parent))
-	testcheck.ErrorIs(t, err, nil, "parent actual exit could not settle unobserved child")
-	uses, err := e.store.Uses(e.ctx)
-	testcheck.NoError(t, err)
-	for _, use := range uses {
-		if (use.Approval.ID == child.ID || use.Approval.ID == parent.ID) && !use.Released() {
-			t.Fatalf("delegated child closure leaked: %+v", use)
+	testcheck.ErrorIs(t, err, nil, "parent actual exit could not settle the unobserved descendant")
+	for _, grant := range []browser.UseGrant{parent, child, grandchild} {
+		use, err := e.store.Use(e.ctx, grant.ID)
+		testcheck.NoError(t, err)
+		if !use.Released() {
+			t.Fatalf("delegated Use remained pending: %s", grant.ID)
 		}
 	}
+	testcheck.NoError(t, e.bridge.ValidateUse(e.ctx, e.credentials.Token, unrelated))
 	attempts, err := e.store.Attempts(e.ctx)
 	testcheck.NoError(t, err)
 	for _, attempt := range attempts {

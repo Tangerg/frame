@@ -55,7 +55,7 @@ func (b *Bridge) Prove(ctx context.Context, token string, proof CloseProof) (Pro
 	}
 	switch proof.ScopeKind {
 	case UseScope:
-		err = b.releaseUseTree(ctx, proof.UseID, attempt, proof.exitProof(encoded))
+		err = b.releaseUseTree(ctx, session.realm, proof.UseID, attempt, proof.exitProof(encoded))
 	case ExecutionScope:
 		err = b.releaseExecution(ctx, attempt, proof.exitProof(encoded))
 	}
@@ -167,18 +167,17 @@ func (b *Bridge) bindProofPublication(ctx context.Context, session *realmSession
 // A Use's actual exit covers the child range delegated through that original
 // owner. Join in-flight child admissions before taking the durable closure; an
 // unknown child response cannot make a parent proof wait on itself forever.
-func (b *Bridge) releaseUseTree(ctx context.Context, id string, attempt framehost.Attempt, proof framehost.ExitProof) error {
+func (b *Bridge) releaseUseTree(ctx context.Context, realm Realm, id string, attempt framehost.Attempt, proof framehost.ExitProof) error {
 	covered := map[string]bool{id: true}
 	joined := make(map[*controlOperation]bool)
 	for {
 		b.mu.Lock()
-		delegations := make([]useDelegation, 0, len(b.uses))
+		var delegations useDelegations
 		for _, live := range b.uses {
 			grant := live.grant
-			delegations = append(delegations, useDelegation{grant.ID, grant.ParentUseID, grant.Execution.ID, grant.Realm.HostRealm()})
+			delegations.add(grant.ParentUseID, grant.ID, grant.Execution.ID == attempt.ID && grant.Realm == realm)
 		}
-		err := coverDelegated(covered, delegations, attempt)
-		if err != nil {
+		if err := delegations.cover(covered); err != nil {
 			b.mu.Unlock()
 			return err
 		}
@@ -198,34 +197,65 @@ func (b *Bridge) releaseUseTree(ctx context.Context, id string, attempt framehos
 	if err != nil {
 		return err
 	}
-	delegations := make([]useDelegation, 0, len(records))
+	var delegations useDelegations
 	for _, record := range records {
 		approval := record.Approval
-		delegations = append(delegations, useDelegation{approval.ID, approval.ParentID, approval.ExecutionID, approval.Realm})
+		delegations.add(approval.ParentID, approval.ID, approval.ExecutionID == attempt.ID && approval.Realm == framehost.RealmID(attempt.Realm))
 	}
-	if err := coverDelegated(covered, delegations, attempt); err != nil {
+	if err := delegations.cover(covered); err != nil {
 		return err
 	}
 	return b.releaseCovered(ctx, covered, records, attempt, proof)
 }
 
 type useDelegation struct {
-	id, parentID, executionID string
-	realm                     framehost.RealmID
+	id            string
+	next          int
+	sameExecution bool
 }
 
-func coverDelegated(covered map[string]bool, delegations []useDelegation, attempt framehost.Attempt) error {
-	for changed := true; changed; {
-		changed = false
-		for _, delegation := range delegations {
-			if !covered[delegation.parentID] || covered[delegation.id] {
+// One-based positions link each parent's children in a single slice. Zero
+// ends the list, so wide and deep trees need no allocation per parent.
+type useDelegations struct {
+	children map[string]int
+	edges    []useDelegation
+}
+
+func (d *useDelegations) add(parentID, id string, sameExecution bool) {
+	if parentID == "" {
+		return
+	}
+	if d.children == nil {
+		d.children = make(map[string]int)
+	}
+	d.edges = append(d.edges, useDelegation{id: id, next: d.children[parentID], sameExecution: sameExecution})
+	d.children[parentID] = len(d.edges)
+}
+
+func (d *useDelegations) cover(covered map[string]bool) error {
+	if len(d.edges) == 0 {
+		return nil
+	}
+	// Some covered parents may already have left the live view between joins.
+	pending := make([]string, 0, len(covered))
+	for id := range covered {
+		pending = append(pending, id)
+	}
+	for len(pending) > 0 {
+		last := len(pending) - 1
+		parentID := pending[last]
+		pending = pending[:last]
+		for child := d.children[parentID]; child != 0; {
+			delegation := d.edges[child-1]
+			child = delegation.next
+			if covered[delegation.id] {
 				continue
 			}
-			if delegation.executionID != attempt.ID || delegation.realm != framehost.RealmID(attempt.Realm) {
+			if !delegation.sameExecution {
 				return framehost.ErrStaleBinding
 			}
 			covered[delegation.id] = true
-			changed = true
+			pending = append(pending, delegation.id)
 		}
 	}
 	return nil

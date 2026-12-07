@@ -44,7 +44,7 @@ func (h *hostState) Watch(ctx context.Context, points ...ContractRef) (Snapshot,
 		if h.lifetime.IsClosing() {
 			return frame.ErrClosed
 		}
-		if len(h.catalog.watches) >= h.limits.MaxWatches {
+		if h.catalog.activeWatches >= h.limits.MaxWatches {
 			return fmt.Errorf("%w: active watches", frame.ErrCapacity)
 		}
 		var err error
@@ -67,7 +67,7 @@ func (h *hostState) Watch(ctx context.Context, points ...ContractRef) (Snapshot,
 			return err
 		}
 		watch.resource = resource
-		h.catalog.watches[watch] = struct{}{}
+		h.catalog.subscribe(watch)
 		return nil
 	})
 	if err != nil {
@@ -83,6 +83,36 @@ func (h *hostState) Watch(ctx context.Context, points ...ContractRef) (Snapshot,
 		h.mu.Unlock()
 	}
 	return snapshot, Watch{subscription: watch}, nil
+}
+
+func (c *catalog) subscribe(watch *catalogWatch) {
+	c.activeWatches++
+	for _, contract := range watch.contracts {
+		subscribers := c.subscribers[contract]
+		if subscribers == nil {
+			subscribers = make(map[*catalogWatch]struct{})
+			c.subscribers[contract] = subscribers
+		}
+		subscribers[watch] = struct{}{}
+	}
+}
+
+func (c *catalog) unsubscribe(watch *catalogWatch) {
+	c.activeWatches--
+	for _, contract := range watch.contracts {
+		subscribers := c.subscribers[contract]
+		delete(subscribers, watch)
+		if len(subscribers) == 0 {
+			delete(c.subscribers, contract)
+		}
+	}
+}
+
+func (c *catalog) notify(contract ContractRef, revision uint64) {
+	change := Change{Contract: contract, Revision: revision}
+	for watch := range c.subscribers[contract] {
+		watch.deliverLocked(change)
+	}
 }
 
 // Valid reports whether the handle names a subscription; the zero Watch does not.
@@ -142,7 +172,7 @@ func (w *catalogWatch) closeLocked(err error) {
 	w.reason = err
 	w.host.Store(nil)
 	close(w.changes)
-	delete(host.catalog.watches, w)
+	host.catalog.unsubscribe(w)
 	if w.stop != nil {
 		w.stop()
 		w.stop = nil

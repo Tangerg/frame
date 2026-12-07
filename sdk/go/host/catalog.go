@@ -38,15 +38,18 @@ type catalog struct {
 	live            map[string]*publication
 	contracts       map[ContractRef]*contractMembers
 	byInstance      map[*unitInstance]map[string]*publication
-	watches         map[*catalogWatch]struct{}
+	subscribers     map[ContractRef]map[*catalogWatch]struct{}
+	activeWatches   int // One slot per Watch, even when it has no contracts.
 	maxPublications int
 }
 
 func newCatalog(maxPublications int) catalog {
 	return catalog{
-		live: make(map[string]*publication), contracts: make(map[ContractRef]*contractMembers),
-		byInstance: make(map[*unitInstance]map[string]*publication),
-		watches:    make(map[*catalogWatch]struct{}), maxPublications: maxPublications,
+		live:            make(map[string]*publication),
+		contracts:       make(map[ContractRef]*contractMembers),
+		byInstance:      make(map[*unitInstance]map[string]*publication),
+		subscribers:     make(map[ContractRef]map[*catalogWatch]struct{}),
+		maxPublications: maxPublications,
 	}
 }
 
@@ -116,14 +119,6 @@ func (c *catalog) withdraw(id string) bool {
 func (c *catalog) withdrawInstance(instance *unitInstance) {
 	for _, value := range c.byInstance[instance] {
 		c.withdraw(value.id)
-	}
-}
-
-func (c *catalog) notify(contract ContractRef, revision uint64) {
-	for watch := range c.watches {
-		if slices.Contains(watch.contracts, contract) {
-			watch.deliverLocked(Change{Contract: contract, Revision: revision})
-		}
 	}
 }
 

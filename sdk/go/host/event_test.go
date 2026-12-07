@@ -47,17 +47,28 @@ func TestNativeEventRouteIsOwnedByUsesAndCallbackCanReenter(t *testing.T) {
 
 func TestWatchOverflowRequiresResnapshot(t *testing.T) {
 	ctx := testContext(t)
-	host := testHost(t, framehost.Config{Limits: framehost.Limits{WatchBuffer: 1}})
+	host := testHost(t, framehost.Config{Limits: framehost.Limits{WatchBuffer: 1, MaxWatches: 2}})
 	point, _ := framehost.NewPoint[string, string]("example.watch", "1")
-	testcheck.NoError(t, host.Register(point))
+	other, _ := framehost.NewPoint[string, string]("example.other-watch", "1")
+	testcheck.NoError(t, host.Register(point, other))
 	var setup framehost.Setup
-	plugin := installNative(t, host, "watch", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "initial", Contract: point.Ref()}}}, Setup: func(_ context.Context, s framehost.Setup) ([]framehost.ExportValue, error) {
-		setup = s
-		return []framehost.ExportValue{framehost.Offer("initial", point).Value("initial", "initial")}, nil
-	}})
+	plugin := installNative(t, host, "watch", framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{
+			{Name: "initial", Contract: point.Ref()}, {Name: "other", Contract: other.Ref()},
+		}},
+		Setup: func(_ context.Context, s framehost.Setup) ([]framehost.ExportValue, error) {
+			setup = s
+			return []framehost.ExportValue{
+				framehost.Offer("initial", point).Value("initial", "initial"),
+				framehost.Offer("other", other).Value("other", "other"),
+			}, nil
+		},
+	})
 	_, err := host.Activate(ctx, source("watch", plugin, "main", "initial", point.Ref()))
 	testcheck.NoError(t, err)
-	initial, watch, err := host.Watch(ctx, point.Ref())
+	initial, watch, err := host.Watch(ctx, point.Ref(), other.Ref())
+	testcheck.NoError(t, err)
+	_, unrelated, err := host.Watch(ctx, other.Ref())
 	testcheck.NoError(t, err)
 	revision, err := initial.Revision(point.Ref())
 	if err != nil || watch.Err() != nil {
@@ -76,6 +87,14 @@ func TestWatchOverflowRequiresResnapshot(t *testing.T) {
 		t.Fatal("overflow did not close the stream")
 	}
 	testcheck.ErrorIs(t, watch.Err(), framehost.ErrResyncRequired, "revision gap silently dropped")
+	_, replacement, err := host.Watch(ctx, other.Ref())
+	testcheck.NoError(t, err)
+	result, err := host.Publish(ctx, "other-change", preparePublication(t, host, setup.InstanceID(), framehost.Offer("changed", other).Value("changed", "changed")))
+	testcheck.NoError(t, err)
+	for _, subscriber := range []framehost.Watch{unrelated, replacement} {
+		change := testcheck.Await(t, ctx, subscriber.Changes(), "other contract change")
+		testcheck.Equal(t, change, framehost.Change{Contract: other.Ref(), Revision: result.Revision}, "wrong watch delivery")
+	}
 }
 
 type eventDeliveryFixture[T any] struct {

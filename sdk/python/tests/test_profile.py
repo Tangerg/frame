@@ -83,6 +83,8 @@ class SharedProfileTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises((ValueError, UnicodeError)):
                 parse_json(invalid)
         self.assertEqual(parse_json('"\\ud83d\\ude00"'), "😀")
+        quoted = '\\"' + "[{" * 65
+        self.assertEqual(parse_json('["' + quoted + '",[0]]'), ['"' + "[{" * 65, [JSONNumber("0")]])
         with self.assertRaises(ValueError):
             Schema({"$ref": "#"})
         with self.assertRaises(ValueError):

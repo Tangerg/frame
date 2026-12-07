@@ -10,6 +10,11 @@ import re
 
 from ._profile import LIMITS
 
+_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE]([+-]?[0-9]+))?")
+# A string runs to its closing quote or, when malformed, to the end of the text.
+_STRING = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*(?:"|\\?\Z)', re.DOTALL)
+_NON_BRACKETS = re.compile(r"[^\[\]{}]+")
+
 
 @dataclass(frozen=True)
 class JSONNumber:
@@ -18,10 +23,10 @@ class JSONNumber:
     def __post_init__(self) -> None:
         if type(self.lexeme) is not str or len(self.lexeme) > LIMITS["maxNumberBytes"]:
             raise ValueError("number literal exceeds profile limit")
-        if re.fullmatch(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", self.lexeme) is None:
+        number = _NUMBER.fullmatch(self.lexeme)
+        if number is None:
             raise ValueError("invalid JSON number")
-        exponent = re.split("[eE]", self.lexeme)
-        if len(exponent) == 2 and abs(int(exponent[1])) > LIMITS["maxAbsExponent"]:
+        if number[1] is not None and abs(int(number[1])) > LIMITS["maxAbsExponent"]:
             raise ValueError("absolute number exponent exceeds profile limit")
 
     @cached_property
@@ -142,23 +147,16 @@ def parse_json(text: str | bytes, *, descriptor: bool = False) -> object:
     raw = text.encode("utf-8", "strict")
     if descriptor and len(raw) > LIMITS["maxDescriptorBytes"]:
         raise ValueError("descriptor bytes exceed profile limit")
-    # Refuse deep trees before the stdlib decoder allocates or recurses into them.
-    depth, quoted, escaped = 0, False, False
-    for char in text:
-        if quoted:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                quoted = False
-        elif char == '"':
-            quoted = True
-        elif char in "[{":
+    # Refuse deep trees before the stdlib decoder allocates or recurses into
+    # them. The regex engine drops strings and scalars, so Python visits only
+    # the brackets instead of every character.
+    depth = 0
+    for char in _NON_BRACKETS.sub("", _STRING.sub("", text)):
+        if char in "[{":
             depth += 1
             if depth > LIMITS["maxJSONDepth"]:
                 raise ValueError("JSON depth exceeds profile limit")
-        elif char in "]}":
+        else:
             depth -= 1
 
     def object_pairs(pairs):

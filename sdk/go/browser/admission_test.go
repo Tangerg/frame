@@ -151,9 +151,8 @@ func TestUncommittedNonAdmissionKeepsPendingOwner(t *testing.T) {
 	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
 	testcheck.NoError(t, err)
 	defer db.Close()
-	if _, err := db.Exec("CREATE TRIGGER refuse_admission_exit BEFORE UPDATE OF proof ON frame_attempts BEGIN SELECT RAISE(ABORT,'injected'); END"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = db.Exec("CREATE TRIGGER refuse_admission_exit BEFORE UPDATE OF proof ON frame_attempts BEGIN SELECT RAISE(ABORT,'injected'); END")
+	testcheck.NoError(t, err)
 	testcheck.Error(t, e.bridge.SealRealm(e.ctx, e.credentials.Token), "uncommitted non-admission was acknowledged")
 	if admission, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan); err == nil || admission.Decision != "" {
 		t.Fatalf("storage failure discarded the pending local owner: %+v %v", admission, err)

@@ -73,9 +73,8 @@ func TestQueueRejectsInvalidTaskIdentityBeforeSourceLookup(t *testing.T) {
 func TestHandlerKeepsTheApplicationThatIssuedIt(t *testing.T) {
 	first, _, ctx := application(t)
 	second, _, _ := application(t)
-	if _, _, err := first.Queue(ctx, "first-task", "hello.md"); err != nil {
-		t.Fatal(err)
-	}
+	_, _, err := first.Queue(ctx, "first-task", "hello.md")
+	testcheck.NoError(t, err)
 	token := strings.Repeat("a", 32)
 	handler, err := first.Handler(document.HTTPConfig{ApplicationToken: token})
 	testcheck.NoError(t, err)
@@ -333,9 +332,8 @@ func TestTaskFinishesWithNoReceiptCapacity(t *testing.T) {
 	if _, _, err = a.Queue(ctx, "first", "hello.md"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := a.Queue(ctx, "waiting", "hello.md"); err != nil {
-		t.Fatal(err)
-	}
+	_, _, err = a.Queue(ctx, "waiting", "hello.md")
+	testcheck.NoError(t, err)
 	result, err := a.Run(ctx, "first")
 	if err != nil || result.State != document.Completed {
 		t.Fatal(result, err)
@@ -362,9 +360,8 @@ func TestFailedQueueKeepsEarlierSubmissionEvidence(t *testing.T) {
 	db, err := sql.Open("sqlite", config.Database)
 	testcheck.NoError(t, err)
 	defer db.Close()
-	if _, err := db.ExecContext(ctx, `CREATE TRIGGER refuse_reservation BEFORE INSERT ON frame_submissions BEGIN SELECT RAISE(ABORT,'reservation unavailable'); END`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = db.ExecContext(ctx, `CREATE TRIGGER refuse_reservation BEFORE INSERT ON frame_submissions BEGIN SELECT RAISE(ABORT,'reservation unavailable'); END`)
+	testcheck.NoError(t, err)
 	if _, _, err := app.Queue(ctx, "next", "hello.md"); err == nil || !strings.Contains(err.Error(), "reservation unavailable") {
 		t.Fatalf("expected the new reservation to fail: %v", err)
 	}
@@ -387,9 +384,8 @@ func TestFailedQueueKeepsEarlierSubmissionEvidence(t *testing.T) {
 func TestExplicitHeadingCanMatchDocumentName(t *testing.T) {
 	a, cfg, ctx := application(t)
 	testcheck.NoError(t, os.WriteFile(filepath.Join(cfg.DocumentsDirectory, "hello.md"), []byte("# hello.md"), 0600))
-	if _, _, err := a.Queue(ctx, "title", "hello.md"); err != nil {
-		t.Fatal(err)
-	}
+	_, _, err := a.Queue(ctx, "title", "hello.md")
+	testcheck.NoError(t, err)
 	task, err := a.Run(ctx, "title")
 	if err != nil || task.Result == nil || len(task.Result.Diagnostics) != 0 {
 		t.Fatal(task, err)
@@ -427,9 +423,8 @@ func TestHTTPQueryPreservesOriginalTaskIdentity(t *testing.T) {
 	testcheck.NoError(t, err)
 	for _, id := range []string{".", "..", "slash?/%", "文档", "a+b&x=y#fragment"} {
 		t.Run(id, func(t *testing.T) {
-			if _, _, err := app.Queue(ctx, id, "hello.md"); err != nil {
-				t.Fatal(err)
-			}
+			_, _, err := app.Queue(ctx, id, "hello.md")
+			testcheck.NoError(t, err)
 			query := url.Values{"id": {id}}
 			request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/tasks?"+query.Encode(), nil)
 			request.Header.Set("Authorization", "Bearer "+token)
@@ -555,9 +550,8 @@ func TestPublicationRunsTheHostOrderedValidatorBindings(t *testing.T) {
 	}
 	publish := func(id string) {
 		t.Helper()
-		if _, _, err := app.Queue(ctx, id, "hello.md"); err != nil {
-			t.Fatal(err)
-		}
+		_, _, err := app.Queue(ctx, id, "hello.md")
+		testcheck.NoError(t, err)
 		task, err := app.Run(ctx, id)
 		if err != nil || task.State != document.Completed || task.Result == nil || task.Result.Publication == nil {
 			t.Fatalf("ordered task did not publish: %+v, %v", task, err)
@@ -718,9 +712,8 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 	beginUpdate(t, ctx, restored, "settled-publication", "2", document.ConverterReady)
 	testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "untitled.md"), []byte("Body without a title."), 0600))
 	const rejected = "rejected-publication"
-	if _, _, err := restored.Queue(ctx, rejected, "untitled.md"); err != nil {
-		t.Fatal(err)
-	}
+	_, _, err = restored.Queue(ctx, rejected, "untitled.md")
+	testcheck.NoError(t, err)
 	denied, err := restored.Run(ctx, rejected)
 	if !errors.Is(err, document.ErrPublicationRefused) || denied.State != document.Failed || publisher.calls != 1 {
 		t.Fatalf("validation failed to stop publication: %+v, %v", denied, err)

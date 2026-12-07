@@ -246,9 +246,8 @@ func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
 		}
 		testcheck.Check(t, fault.Close())
 	})
-	if _, err := fault.Exec(`CREATE TRIGGER refuse_release BEFORE UPDATE OF proof ON frame_attempts BEGIN SELECT RAISE(ABORT, 'injected release failure'); END`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = fault.Exec(`CREATE TRIGGER refuse_release BEFORE UPDATE OF proof ON frame_attempts BEGIN SELECT RAISE(ABORT, 'injected release failure'); END`)
+	testcheck.NoError(t, err)
 	proof := executionProof(plan)
 	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, proof)
 	testcheck.Error(t, err, "fault did not reach durable release")

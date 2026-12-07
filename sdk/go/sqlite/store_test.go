@@ -279,9 +279,7 @@ func TestCrashSettlementUsesOriginalIntent(t *testing.T) {
 			if phase == "after-commit" {
 				want = framehost.Committed
 			}
-			if settlement.State != want {
-				t.Fatalf("settlement %s, want %s", settlement.State, want)
-			}
+			testcheck.Equal(t, settlement.State, want, "settlement")
 			var count int
 			testcheck.NoError(t, store.Read(context.Background(), func(tx Reader) error {
 				return tx.QueryRowContext(context.Background(), `SELECT count(*) FROM documents`).Scan(&count)

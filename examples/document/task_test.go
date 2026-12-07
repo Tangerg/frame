@@ -39,16 +39,14 @@ func TestCloseSealsNewTaskAdmissionBeforeWaitingForSettlement(t *testing.T) {
 	const originalID = "pending-settlement"
 	const queuedID = "unstarted-task"
 	for _, id := range []string{originalID, queuedID} {
-		if _, _, err := app.Queue(ctx, id, "hello.md"); err != nil {
-			t.Fatal(err)
-		}
+		_, _, err := app.Queue(ctx, id, "hello.md")
+		testcheck.NoError(t, err)
 	}
 	database, err := sql.Open("sqlite", config.Database)
 	testcheck.NoError(t, err)
 	defer database.Close()
-	if _, err := database.ExecContext(ctx, `CREATE TRIGGER block_settlement BEFORE UPDATE OF state ON document_tasks WHEN NEW.state='completed' BEGIN SELECT RAISE(ABORT,'settlement unavailable'); END`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = database.ExecContext(ctx, `CREATE TRIGGER block_settlement BEFORE UPDATE OF state ON document_tasks WHEN NEW.state='completed' BEGIN SELECT RAISE(ABORT,'settlement unavailable'); END`)
+	testcheck.NoError(t, err)
 	if pending, err := app.Run(ctx, originalID); err == nil || pending.RunStatus != document.TaskSettlementPending {
 		t.Fatalf("the original result did not await settlement: %v, %v", pending.RunStatus, err)
 	}
@@ -96,15 +94,13 @@ func TestCloseObservesSettlementFailureAfterAnActiveRunExits(t *testing.T) {
 		return nil, nil
 	})
 	const id = "settlement-after-shutdown"
-	if _, _, err := app.Queue(ctx, id, "hello.md"); err != nil {
-		t.Fatal(err)
-	}
+	_, _, err := app.Queue(ctx, id, "hello.md")
+	testcheck.NoError(t, err)
 	database, err := sql.Open("sqlite", config.Database)
 	testcheck.NoError(t, err)
 	defer database.Close()
-	if _, err := database.ExecContext(ctx, `CREATE TRIGGER block_late_settlement BEFORE UPDATE OF state ON document_tasks WHEN NEW.state='completed' BEGIN SELECT RAISE(ABORT,'late settlement unavailable'); END`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = database.ExecContext(ctx, `CREATE TRIGGER block_late_settlement BEFORE UPDATE OF state ON document_tasks WHEN NEW.state='completed' BEGIN SELECT RAISE(ABORT,'late settlement unavailable'); END`)
+	testcheck.NoError(t, err)
 	dropTrigger := func() error {
 		_, err := database.ExecContext(ctx, `DROP TRIGGER IF EXISTS block_late_settlement`)
 		return err
@@ -161,9 +157,8 @@ func TestCloseJoinsTaskSettlementBeforeClosingItsStore(t *testing.T) {
 	_, err = app.Host().Install(ctx, framehost.InstallationConfig{ID: "settlement", Plugin: validator, Enabled: true})
 	testcheck.NoError(t, err)
 	const taskID = "settlement-before-close"
-	if _, _, err := app.Queue(ctx, taskID, "hello.md"); err != nil {
-		t.Fatal(err)
-	}
+	_, _, err = app.Queue(ctx, taskID, "hello.md")
+	testcheck.NoError(t, err)
 	run := make(chan error, 1)
 	go func() {
 		task, err := app.Run(ctx, taskID)
@@ -239,9 +234,8 @@ func TestInterruptedTaskCanBeSettledAfterItsOriginalRunExits(t *testing.T) {
 		panic(panicCause)
 	})
 	const id = "interrupted-task"
-	if _, _, err := app.Queue(ctx, id, "hello.md"); err != nil {
-		t.Fatal(err)
-	}
+	_, _, err := app.Queue(ctx, id, "hello.md")
+	testcheck.NoError(t, err)
 	done := make(chan struct{})
 	recovered := make(chan any, 1)
 	go func() {
@@ -283,9 +277,8 @@ func TestActiveTaskDoesNotAcceptCancellationAsExitEvidence(t *testing.T) {
 		return nil, nil
 	})
 	const id = "active-task"
-	if _, _, err := app.Queue(ctx, id, "hello.md"); err != nil {
-		t.Fatal(err)
-	}
+	_, _, err := app.Queue(ctx, id, "hello.md")
+	testcheck.NoError(t, err)
 	done := make(chan error, 1)
 	go func() { _, err := app.Run(ctx, id); done <- err }()
 	testcheck.Await(t, ctx, entered, "entered")
@@ -325,15 +318,13 @@ func TestTaskRetainsItsKnownConclusionUntilPersistenceRecovers(t *testing.T) {
 				return nil, scenario.cause
 			})
 			const id = "settlement-pending"
-			if _, _, err := app.Queue(ctx, id, "hello.md"); err != nil {
-				t.Fatal(err)
-			}
+			_, _, err := app.Queue(ctx, id, "hello.md")
+			testcheck.NoError(t, err)
 			database, err := sql.Open("sqlite", config.Database)
 			testcheck.NoError(t, err)
 			defer database.Close()
-			if _, err := database.ExecContext(ctx, `CREATE TRIGGER refuse_task_settlement BEFORE UPDATE OF state ON document_tasks WHEN NEW.state IN ('completed','failed') BEGIN SELECT RAISE(ABORT,'settlement unavailable'); END`); err != nil {
-				t.Fatal(err)
-			}
+			_, err = database.ExecContext(ctx, `CREATE TRIGGER refuse_task_settlement BEFORE UPDATE OF state ON document_tasks WHEN NEW.state IN ('completed','failed') BEGIN SELECT RAISE(ABORT,'settlement unavailable'); END`)
+			testcheck.NoError(t, err)
 			task, err := app.Run(ctx, id)
 			if err == nil || task.State != document.Unsettled || task.RunStatus != document.TaskSettlementPending {
 				t.Fatalf("known result lost after failed persistence: %+v, %v", task, err)
@@ -381,9 +372,8 @@ func TestTaskRetainsItsKnownConclusionUntilPersistenceRecovers(t *testing.T) {
 func TestRecoveredUnsettledTaskRequiresAnExplicitDecision(t *testing.T) {
 	app, config, ctx := application(t)
 	const id = "recovered-unsettled"
-	if _, _, err := app.Queue(ctx, id, "hello.md"); err != nil {
-		t.Fatal(err)
-	}
+	_, _, err := app.Queue(ctx, id, "hello.md")
+	testcheck.NoError(t, err)
 	database, err := sql.Open("sqlite", config.Database)
 	testcheck.NoError(t, err)
 	defer database.Close()
@@ -429,9 +419,8 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 	testcheck.NoError(t, err)
 	_, err = app.Host().ActivateUnit(ctx, "", consumer.Unit("consumer"))
 	testcheck.NoError(t, err)
-	if _, _, err := app.Queue(ctx, "retained", "hello.md"); err != nil {
-		t.Fatal(err)
-	}
+	_, _, err = app.Queue(ctx, "retained", "hello.md")
+	testcheck.NoError(t, err)
 	const id = "converter-update"
 	blocked := beginUpdate(t, ctx, app, id, "2", document.ConverterBlocked)
 	if len(blocked.BlockingTasks) != 1 || blocked.BlockingTasks[0].ID != "retained" ||
@@ -521,9 +510,8 @@ func TestConverterUpdateShowsReleasedUseWithFailedSettlement(t *testing.T) {
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	const settlementError = "settlement write unavailable"
-	if _, err := db.ExecContext(ctx, `CREATE TRIGGER fail_use_settlement BEFORE UPDATE ON frame_use_approvals BEGIN SELECT RAISE(ABORT,'`+settlementError+`'); END`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = db.ExecContext(ctx, `CREATE TRIGGER fail_use_settlement BEFORE UPDATE ON frame_use_approvals BEGIN SELECT RAISE(ABORT,'`+settlementError+`'); END`)
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _, _ = db.Exec(`DROP TRIGGER IF EXISTS fail_use_settlement`) })
 	exit, err := use.Close(ctx)
 	if err == nil || exit.Released || !strings.Contains(err.Error(), settlementError) {
@@ -562,13 +550,12 @@ func TestConverterUpdateShowsReleasedUseWithFailedSettlement(t *testing.T) {
 
 func TestConverterContinuationKeepsItsOriginalExpectedRecord(t *testing.T) {
 	app, _, ctx := application(t)
-	if _, _, err := app.Queue(ctx, "retained", "hello.md"); err != nil {
-		t.Fatal(err)
-	}
+	_, _, err := app.Queue(ctx, "retained", "hello.md")
+	testcheck.NoError(t, err)
 	blocked := beginUpdate(t, ctx, app, "stale-update", "2", document.ConverterBlocked)
 	testcheck.NoError(t, app.Cancel(ctx, "retained"))
 	testcheck.NoError(t, app.Host().Disable(ctx, "converter"))
-	_, err := app.ContinueConverterUpdate(ctx, blocked.ID)
+	_, err = app.ContinueConverterUpdate(ctx, blocked.ID)
 	testcheck.NoError(t, err)
 	failed := waitConverterUpdate(t, ctx, app, blocked.ID, document.ConverterFailed)
 	current, ok := app.Host().Installation("converter")

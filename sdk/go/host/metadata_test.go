@@ -454,9 +454,7 @@ func checkPortableMetadata[M any](t *testing.T, document string, mutate ...func(
 	refs, err := snapshot.Candidates(point.Ref())
 	testcheck.NoError(t, err)
 	wire := refs[0].MetadataJSON().String()
-	if wire != document {
-		t.Fatalf("candidate wire=%s, want %s", wire, document)
-	}
+	testcheck.Equal(t, wire, document, "candidate wire")
 	selection, err := framehost.Select(snapshot, point, "only-member", candidates...)
 	testcheck.NoError(t, err)
 	plan, err := framehost.Capture(snapshot, selection.Ref())

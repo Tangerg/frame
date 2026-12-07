@@ -33,9 +33,7 @@ func TestGeneratedFileReplacesTheDirectoryEntry(t *testing.T) {
 	}
 	info, err := os.Stat(path)
 	testcheck.NoError(t, err)
-	if info.Mode().Perm() != localfile.PublicFileMode {
-		t.Fatalf("generated file mode = %v, want %v", info.Mode().Perm(), localfile.PublicFileMode)
-	}
+	testcheck.Equal(t, info.Mode().Perm(), localfile.PublicFileMode, "generated file mode")
 	entries, err := os.ReadDir(directory)
 	testcheck.NoError(t, err)
 	if len(entries) != 2 {

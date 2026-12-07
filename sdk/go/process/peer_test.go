@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -212,6 +213,26 @@ func TestProtocolDiscriminatorsCannotBeForgedWithNull(t *testing.T) {
 	}
 	_, err = parseEnvelope([]byte(`{"id":"1","error":{"code":"unclassified","message":"forged"}}`))
 	testcheck.Error(t, err, "admitted an unclassified problem code")
+}
+
+func TestEnvelopeReadsEveryPublishedMember(t *testing.T) {
+	var published []string
+	for _, variant := range []string{"request", "cancel", "result", "failure"} {
+		shape := currentWire().Shapes[variant]
+		for _, name := range append(slices.Clone(shape.Required), shape.Optional...) {
+			if !slices.Contains(published, name) {
+				published = append(published, name)
+			}
+		}
+	}
+	var frame envelope
+	testcheck.NoError(t, json.Unmarshal([]byte(`{"id":"1","method":"m","params":{},"result":1,"error":{}}`), &frame, json.RejectUnknownMembers(true)))
+	read := frame.names()
+	slices.Sort(published)
+	slices.Sort(read)
+	if !slices.Equal(read, published) {
+		t.Fatalf("envelope reads %v, published members are %v", read, published)
+	}
 }
 
 func TestCloseCannotAcknowledgeAnActiveActivationHook(t *testing.T) {

@@ -2,14 +2,12 @@ package process
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strconv"
 	"sync"
 
@@ -217,29 +215,22 @@ type (
 )
 
 func parseEnvelope(raw []byte) (incoming, error) {
-	names, err := envelopeNames(raw)
-	if err != nil {
+	var frame envelope
+	if err := json.Unmarshal(raw, &frame, json.RejectUnknownMembers(true)); err != nil {
 		return nil, err
 	}
 	shapes := currentWire().Shapes
-	switch {
+	switch names := frame.names(); {
 	case shapes["request"].Admits(names):
-		var msg requestMessage
-		if err := json.Unmarshal(raw, &msg); err != nil {
-			return nil, err
-		}
+		msg := requestMessage{ID: frame.text(frame.ID), Method: frame.text(frame.Method), Params: frame.Params}
 		number, ok := requestNumber(msg.ID)
 		if !ok || msg.Method == "" || msg.Method == wire.Methods.Cancel || msg.Params.Kind() != '{' {
 			return nil, errInvalidEnvelope
 		}
 		return incomingRequest{requestMessage: msg, number: number}, nil
 	case shapes["cancel"].Admits(names):
-		var msg cancelMessage
-		if err := json.Unmarshal(raw, &msg); err != nil {
-			return nil, err
-		}
 		var target cancelParams
-		if msg.Method != wire.Methods.Cancel || decodeRequest(msg.Params, &target) != nil {
+		if frame.text(frame.Method) != wire.Methods.Cancel || decodeRequest(frame.Params, &target) != nil {
 			return nil, errInvalidEnvelope
 		}
 		if _, ok := requestNumber(target.ID); !ok {
@@ -247,63 +238,58 @@ func parseEnvelope(raw []byte) (incoming, error) {
 		}
 		return incomingCancel{target: target.ID}, nil
 	case shapes["result"].Admits(names):
-		var msg resultMessage
-		if err := json.Unmarshal(raw, &msg); err != nil {
-			return nil, err
-		}
-		number, ok := requestNumber(msg.ID)
+		number, ok := requestNumber(frame.text(frame.ID))
 		if !ok {
 			return nil, errInvalidEnvelope
 		}
-		return incomingReply{number: number, answer: msg}, nil
+		return incomingReply{number: number, answer: resultMessage{Result: frame.Result}}, nil
 	case shapes["failure"].Admits(names):
-		var msg failureMessage
-		if err := framevalue.DecodeValue(raw, &msg, "failure"); err != nil {
+		var problem Problem
+		if err := framevalue.DecodeValue(frame.Error, &problem, "failure error"); err != nil {
 			return nil, err
 		}
-		number, ok := requestNumber(msg.ID)
-		if !ok || !msg.Error.valid() {
+		number, ok := requestNumber(frame.text(frame.ID))
+		if !ok || !problem.valid() {
 			return nil, errInvalidEnvelope
 		}
-		return incomingReply{number: number, answer: msg}, nil
+		return incomingReply{number: number, answer: failureMessage{Error: problem}}, nil
 	default:
 		return nil, errInvalidEnvelope
 	}
 }
 
-// A member sent as null is present. Inspect names without copying payloads or
-// allocating a field per unknown input key. The selected codec consumes the full frame.
-func envelopeNames(raw []byte) ([]string, error) {
-	decoder := jsontext.NewDecoder(bytes.NewBuffer(raw))
-	start, err := decoder.ReadToken()
-	if err != nil || start.Kind() != '{' {
-		return nil, errInvalidEnvelope
-	}
-	var names []string
-	for decoder.PeekKind() == '"' {
-		key, err := decoder.ReadToken()
-		if err != nil {
-			return nil, err
-		}
-		name := key.String()
-		if !publishedMember(name) {
-			return nil, errInvalidEnvelope
-		}
-		names = append(names, name)
-		if err := decoder.SkipValue(); err != nil {
-			return nil, err
-		}
-	}
-	return names, nil
+// envelope reads every published member in one pass, so the frame is parsed
+// once and its variant is settled from the members it carries. A member sent
+// as null is present; unknown and repeated members are refused by the codec.
+type envelope struct {
+	ID     jsontext.Value `json:"id"`
+	Method jsontext.Value `json:"method"`
+	Params jsontext.Value `json:"params"`
+	Result jsontext.Value `json:"result"`
+	Error  jsontext.Value `json:"error"`
 }
 
-func publishedMember(name string) bool {
-	for _, shape := range currentWire().Shapes {
-		if slices.Contains(shape.Required, name) || slices.Contains(shape.Optional, name) {
-			return true
+func (e envelope) names() []string {
+	names := make([]string, 0, 3)
+	for _, member := range []struct {
+		name  string
+		value jsontext.Value
+	}{{"id", e.ID}, {"method", e.Method}, {"params", e.Params}, {"result", e.Result}, {"error", e.Error}} {
+		if member.value != nil {
+			names = append(names, member.name)
 		}
 	}
-	return false
+	return names
+}
+
+// text is a string member's value; any other kind reads as empty, which no
+// request number or method name admits.
+func (envelope) text(member jsontext.Value) string {
+	var value string
+	if member.Kind() != '"' || json.Unmarshal(member, &value) != nil {
+		return ""
+	}
+	return value
 }
 
 func requestNumber(id string) (uint64, bool) {

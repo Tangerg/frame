@@ -232,7 +232,7 @@ func (p *capturedPlan) validateLocked(h *hostState) error {
 		}
 	}
 	for id, source := range p.roots {
-		instance := h.allInstances[id]
+		instance := h.resident.byID[id]
 		if instance == nil || instance.binding.Source != source {
 			return ErrStaleBinding
 		}

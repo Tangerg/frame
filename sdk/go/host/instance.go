@@ -8,7 +8,6 @@ import (
 	"slices"
 
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/samber/lo"
 )
 
 type InstanceState string
@@ -41,6 +40,22 @@ type InstanceObservation struct {
 type instanceKey struct {
 	source UnitRef
 	realm  RealmID
+}
+
+// residentInstances includes withdrawn instances until their original exit.
+type residentInstances struct {
+	byID           map[string]*unitInstance
+	byInstallation bindingDependents[*unitInstance]
+}
+
+func (r residentInstances) add(instance *unitInstance) {
+	r.byID[instance.id] = instance
+	r.byInstallation.add(instance, instance.snapshot)
+}
+
+func (r residentInstances) remove(instance *unitInstance) {
+	delete(r.byID, instance.id)
+	r.byInstallation.remove(instance, instance.snapshot)
 }
 
 // The hold retains this exact instance and its provider edges until release.
@@ -335,7 +350,7 @@ func (i *unitInstance) beginRetireLocked() {
 		h.mu.Unlock()
 		_ = i.resource.ConfirmReleased(causes.Join(outcome.Err()))
 		h.mu.Lock()
-		delete(h.allInstances, i.id)
+		h.resident.remove(i)
 		i.publicationOperations = nil
 		i.plugin = Plugin{}
 		i.configuration = nil
@@ -371,7 +386,7 @@ func (h *hostState) registerInstanceLocked(instance *unitInstance, providers []f
 	}
 	instance.resource = resource
 	h.instances[instance.key()] = instance
-	h.allInstances[instance.id] = instance
+	h.resident.add(instance)
 	for _, hold := range instance.providerHolds {
 		instance.stops = append(instance.stops, hold.onInstanceCancel(func(cause error) {
 			instance.revoke(errors.Join(ErrStaleBinding, cause))
@@ -390,8 +405,8 @@ func (h *hostState) Retire(ctx context.Context, id InstallationID) error {
 	return h.admission.Maintenance(ctx, func(context.Context) error {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		for key, instance := range h.instances {
-			if key.source.InstallationID == id {
+		for instance := range h.resident.byInstallation[id] {
+			if instance.binding.Source.InstallationID == id {
 				instance.beginRetireLocked()
 			}
 		}
@@ -403,7 +418,7 @@ func (h *hostState) RetireInstance(ctx context.Context, id string) error {
 	return h.admission.Maintenance(ctx, func(context.Context) error {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		instance := h.allInstances[id]
+		instance := h.resident.byID[id]
 		if instance == nil {
 			return ErrUnavailable
 		}
@@ -416,7 +431,7 @@ func (h *hostState) RetireInstance(ctx context.Context, id string) error {
 // other Units or later generations of the same installation.
 func (h *hostState) WaitInstanceRetired(ctx context.Context, id string) error {
 	h.mu.Lock()
-	instance := h.allInstances[id]
+	instance := h.resident.byID[id]
 	h.mu.Unlock()
 	if instance == nil {
 		return nil
@@ -427,10 +442,15 @@ func (h *hostState) WaitInstanceRetired(ctx context.Context, id string) error {
 
 func (h *hostState) WaitRetired(ctx context.Context, id InstallationID) error {
 	h.mu.Lock()
-	instances := lo.FilterValues(h.allInstances, func(_ string, instance *unitInstance) bool { return instance.binding.Source.InstallationID == id })
+	var retiring []<-chan struct{}
+	for instance := range h.resident.byInstallation[id] {
+		if instance.binding.Source.InstallationID == id {
+			retiring = append(retiring, instance.retired)
+		}
+	}
 	h.mu.Unlock()
-	for _, instance := range instances {
-		if _, err := frame.AwaitCompletion(ctx, instance.retired); err != nil {
+	for _, retired := range retiring {
+		if _, err := frame.AwaitCompletion(ctx, retired); err != nil {
 			return err
 		}
 	}

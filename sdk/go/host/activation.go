@@ -317,7 +317,7 @@ func (p *bindingPreparation) planInstanceLocked(bound UnitBinding, reads []bindi
 // Diagnostic forwarding may outlive the actual release. Only the original
 // Lifetime's proof can conclude whether an earlier execution still overlaps.
 func (h *hostState) overlappingInstanceLocked(key instanceKey) bool {
-	for _, instance := range h.allInstances {
+	for _, instance := range h.resident.byID {
 		source := instance.binding.Source
 		if source.InstallationID == key.source.InstallationID && source.UnitID == key.source.UnitID && instance.realm == key.realm {
 			if outcome, _ := instance.lifetime.CloseOutcome(); !outcome.Released {

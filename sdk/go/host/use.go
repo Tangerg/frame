@@ -382,7 +382,7 @@ func (h *hostState) attachPlanMembers(use *useBorrow, plan *capturedPlan) error 
 	for _, member := range plan.members {
 		use.members[member.id] = h.catalog.live[member.id]
 	}
-	instances := lo.MapToSlice(plan.roots, func(id string, _ UnitRef) *unitInstance { return h.allInstances[id] })
+	instances := lo.MapToSlice(plan.roots, func(id string, _ UnitRef) *unitInstance { return h.resident.byID[id] })
 	if err := h.validateUseOwnerLocked(use.owner, slices.Values(instances)); err != nil {
 		return err
 	}
@@ -443,16 +443,20 @@ func (h *hostState) validateUseOwnerLocked(owner frame.Lifetime, instances iter.
 	return nil
 }
 
-// activeUses holds every admitted Use until its retirement. The owner index
-// lets the cycle walk find the Uses a lifetime owns; both views change in one
-// call, so neither can admit a Use the other does not hold.
+// activeUses retains each Use until retirement and projects its owner and
+// exact binding dependencies at the same transition.
 type activeUses struct {
-	byID    map[string]*useBorrow
-	byOwner map[frame.LifetimeID]map[*useBorrow]struct{}
+	byID           map[string]*useBorrow
+	byOwner        map[frame.LifetimeID]map[*useBorrow]struct{}
+	byInstallation bindingDependents[*useBorrow]
 }
 
 func newActiveUses() activeUses {
-	return activeUses{byID: make(map[string]*useBorrow), byOwner: make(map[frame.LifetimeID]map[*useBorrow]struct{})}
+	return activeUses{
+		byID:           make(map[string]*useBorrow),
+		byOwner:        make(map[frame.LifetimeID]map[*useBorrow]struct{}),
+		byInstallation: make(bindingDependents[*useBorrow]),
+	}
 }
 
 func (a activeUses) add(use *useBorrow) {
@@ -462,6 +466,7 @@ func (a activeUses) add(use *useBorrow) {
 		a.byOwner[owner] = make(map[*useBorrow]struct{})
 	}
 	a.byOwner[owner][use] = struct{}{}
+	a.byInstallation.add(use, use.binding)
 }
 
 // remove accepts a Use that admission refused before it was added.
@@ -475,6 +480,14 @@ func (a activeUses) remove(use *useBorrow) {
 	if len(a.byOwner[owner]) == 0 {
 		delete(a.byOwner, owner)
 	}
+	a.byInstallation.remove(use, use.binding)
+}
+
+func (a activeUses) conflict(id InstallationID) *InstallationUseConflict {
+	for use, unit := range a.byInstallation[id] {
+		return &InstallationUseConflict{useID: use.id, dependency: unit.Source.ReleaseRef, binding: use.binding}
+	}
+	return nil
 }
 
 // protectUse records a surviving execution's Use approval before it is

@@ -302,7 +302,7 @@ func (h *hostState) PreparePublication(ctx context.Context, instanceID string, v
 		return PublicationRequest{}, err
 	}
 	h.mu.Lock()
-	instance := h.allInstances[instanceID]
+	instance := h.resident.byID[instanceID]
 	err := ErrUnavailable
 	var work frame.Work
 	if instance != nil {
@@ -346,7 +346,7 @@ func (h *hostState) Publish(ctx context.Context, operationID string, request Pub
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		instance := request.instance
-		if h.allInstances[instance.id] != instance {
+		if h.resident.byID[instance.id] != instance {
 			return ErrUnavailable
 		}
 		if err := instance.validateServingLocked(); err != nil {
@@ -365,7 +365,7 @@ func (h *hostState) Publish(ctx context.Context, operationID string, request Pub
 func (h *hostState) Publication(instanceID, operationID string) (Publication, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	instance := h.allInstances[instanceID]
+	instance := h.resident.byID[instanceID]
 	if instance == nil {
 		return Publication{}, ErrUnavailable
 	}

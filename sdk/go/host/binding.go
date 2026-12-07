@@ -491,15 +491,6 @@ func (w *providerWalk) visit(ref UnitRef) error {
 	return nil
 }
 
-func (b BindingSnapshot) requiredRelease(id InstallationID) (ReleaseRef, bool) {
-	for _, unit := range b.Units {
-		if unit.Source.InstallationID == id {
-			return unit.Source.ReleaseRef, true
-		}
-	}
-	return ReleaseRef{}, false
-}
-
 func (b BindingSnapshot) Dependencies() []ReleaseRef {
 	return CompactReleases(lo.Map(b.Units, func(unit UnitBinding, _ int) ReleaseRef { return unit.Source.ReleaseRef }))
 }

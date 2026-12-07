@@ -203,7 +203,7 @@ func TestCapturedPlanRejectsLostAuthorityBeforePublicationWithdrawal(t *testing.
 			// The observer cancels before acquiring Host.mu for withdrawal. Stop it
 			// before revocation so both sides of that cancellation are deterministic.
 			host.mu.Lock()
-			instance := host.allInstances[running.ID()]
+			instance := host.resident.byID[running.ID()]
 			for _, stop := range instance.stops {
 				if !stop() {
 					host.mu.Unlock()

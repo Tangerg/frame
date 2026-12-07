@@ -418,8 +418,16 @@ func testInstallationRefusalAndRetirement(t *testing.T) {
 	if observation := observe(consumerID); !slices.Equal(observation.Uses, []string{use.ID()}) {
 		t.Fatalf("consumer lost its original Use: %+v", observation)
 	}
-	testcheck.NoError(t, host.Retire(ctx, provider.InstallationID))
+	other, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
+	testcheck.NoError(t, err)
 	_, err = use.Close(ctx)
+	testcheck.NoError(t, err)
+	refused = host.Uninstall(ctx, provider.InstallationID)
+	if remaining, ok := errors.AsType[*framehost.InstallationUseConflict](refused); !ok || remaining.UseID() != other.ID() || remaining.Dependency() != provider.ReleaseRef {
+		t.Fatalf("closing one Use lost its remaining transitive holder: %v", refused)
+	}
+	testcheck.NoError(t, host.Retire(ctx, provider.InstallationID))
+	_, err = other.Close(ctx)
 	testcheck.NoError(t, err)
 	synctest.Wait()
 	held := observe(providerID)

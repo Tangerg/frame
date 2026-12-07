@@ -90,10 +90,9 @@ type hostState struct {
 	contracts              contractRegistry
 	installations          installationSet
 	installationTransition *installationTransition
-	// instances indexes the current instance per unit and realm; allInstances
-	// retains every instance until its retirement has been confirmed.
+	// instances indexes the current instance per unit and realm.
 	instances      map[instanceKey]*unitInstance
-	allInstances   map[string]*unitInstance
+	resident       residentInstances
 	nextGeneration uint64
 	catalog        catalog
 	uses           activeUses
@@ -138,10 +137,13 @@ func New(ctx context.Context, config Config) (_ Host, err error) {
 		contracts:           make(contractRegistry),
 		installations:       newInstallationSet(0),
 		instances:           make(map[instanceKey]*unitInstance),
-		allInstances:        make(map[string]*unitInstance),
-		catalog:             newCatalog(limits.MaxPublications),
-		uses:                newActiveUses(),
-		routes:              make(map[string]*eventRoute),
+		resident: residentInstances{
+			byID:           make(map[string]*unitInstance),
+			byInstallation: make(bindingDependents[*unitInstance]),
+		},
+		catalog: newCatalog(limits.MaxPublications),
+		uses:    newActiveUses(),
+		routes:  make(map[string]*eventRoute),
 	}
 	for _, driver := range config.Drivers {
 		if err := h.RegisterDriver(driver); err != nil {
@@ -221,13 +223,13 @@ func (h *hostState) realmLocked(unit UnitDeclaration, realm RealmID) (RealmID, e
 func (h *hostState) Observations() []InstanceObservation {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	result := make([]InstanceObservation, 0, len(h.allInstances))
-	indices := make(map[*unitInstance]int, len(h.allInstances))
-	for _, instance := range h.allInstances {
+	result := make([]InstanceObservation, 0, len(h.resident.byID))
+	indices := make(map[*unitInstance]int, len(h.resident.byID))
+	for _, instance := range h.resident.byID {
 		indices[instance] = len(result)
 		result = append(result, instance.observationLocked())
 	}
-	for _, instance := range h.allInstances {
+	for _, instance := range h.resident.byID {
 		for _, hold := range instance.providerHolds {
 			provider := &result[indices[hold.instance]]
 			provider.ConsumerInstances = append(provider.ConsumerInstances, instance.id)

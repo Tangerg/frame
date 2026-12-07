@@ -338,7 +338,7 @@ func (h *hostState) planInstallationTransition(id InstallationID, prepare func(*
 	}
 	transition := &installationTransition{before: current, after: next}
 	if transition.destructive() {
-		if conflict := h.installationUseConflictLocked(id); conflict != nil {
+		if conflict := h.uses.conflict(id); conflict != nil {
 			return nil, conflict
 		}
 	}
@@ -350,15 +350,6 @@ func (h *hostState) planInstallationTransition(id InstallationID, prepare func(*
 	return transition, nil
 }
 
-func (h *hostState) installationUseConflictLocked(id InstallationID) *InstallationUseConflict {
-	for _, use := range h.uses.byID {
-		if dependency, held := use.binding.requiredRelease(id); held {
-			return &InstallationUseConflict{useID: use.id, dependency: dependency, binding: use.binding}
-		}
-	}
-	return nil
-}
-
 func (h *hostState) applyInstallationTransition(transition *installationTransition) []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -366,11 +357,9 @@ func (h *hostState) applyInstallationTransition(transition *installationTransiti
 	h.installations.replace(id, transition.after)
 	h.installationTransition = nil
 	var retiring []string
-	for _, instance := range h.allInstances {
-		if _, depends := instance.snapshot.requiredRelease(id); depends {
-			instance.beginRetireLocked()
-			retiring = append(retiring, instance.id)
-		}
+	for instance := range h.resident.byInstallation[id] {
+		instance.beginRetireLocked()
+		retiring = append(retiring, instance.id)
 	}
 	slices.Sort(retiring)
 	return retiring
@@ -461,7 +450,7 @@ func (h *hostState) checkReleaseLocked(plugin Plugin) error {
 			return fmt.Errorf("%w: release definition changed", frame.ErrContractMismatch)
 		}
 	}
-	for _, original := range h.allInstances {
+	for _, original := range h.resident.byID {
 		if original.plugin.revision != plugin.revision || original.plugin.matchesDefinition(plugin) {
 			continue
 		}

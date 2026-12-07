@@ -36,6 +36,9 @@ type closeOperation struct {
 	releasing bool
 	ready     []*resourceEntry
 	running   int
+	// Late registrations notify synchronously even if their Work is finished
+	// through another copy of its handle while the notification is running.
+	lateCancellations int
 }
 
 func (l *lifetimeRecord) BeginClose(cause error) Close {
@@ -65,31 +68,55 @@ func (l *lifetimeRecord) BeginClose(cause error) Close {
 	for _, item := range work {
 		item.cancel(cause)
 	}
-	go l.retire(operation, cancellations, cause)
+	go operation.retire(cancellations, cause)
 	return Close{operation}
 }
 
-func (l *lifetimeRecord) retire(operation *closeOperation, cancellations []func(error), cause error) {
-	l.deliverCancellations(cancellations, cause)
-	l.awaitWork()
-	l.releaseResources(operation)
+func (c *closeOperation) retire(cancellations []func(error), cause error) {
+	l := c.lifetime
+	var notify func(error)
+	defer func() {
+		if notify != nil {
+			// A callback can exit its goroutine. Resume at the next notice,
+			// after the abandoned notice has published its diagnostic.
+			go c.retire(cancellations, cause)
+		}
+	}()
+	for len(cancellations) != 0 {
+		notify, cancellations = cancellations[0], cancellations[1:]
+		l.notifyCancellation(cancellationResource, notify, cause)
+		notify = nil
+	}
+	c.awaitWork()
+	l.releaseResources(c)
 }
 
-func (l *lifetimeRecord) deliverCancellations(cancellations []func(error), cause error) {
-	for _, cancel := range cancellations {
-		if err := invokeCancel(cancel, cause); err != nil {
+func (l *lifetimeRecord) notifyCancellation(name string, cancel func(error), cause error) {
+	err := ErrCallbackExited
+	defer func() {
+		if err != nil {
 			detail := closeFailureDetail(err)
 			l.mu.Lock()
-			l.recordFailureLocked(cancellationResource, detail, err)
+			l.recordFailureLocked(name, detail, err)
 			l.mu.Unlock()
 		}
-	}
+	}()
+	err = invokeCancel(cancel, cause)
 }
 
-func (l *lifetimeRecord) awaitWork() {
+func (c *closeOperation) finishLateCancellation() {
+	l := c.lifetime
+	l.mu.Lock()
+	c.lateCancellations--
+	l.signalLocked()
+	l.mu.Unlock()
+}
+
+func (c *closeOperation) awaitWork() {
+	l := c.lifetime
 	for {
 		l.mu.Lock()
-		if len(l.work) == 0 {
+		if len(l.work) == 0 && c.lateCancellations == 0 {
 			l.mu.Unlock()
 			return
 		}
@@ -190,7 +217,12 @@ func (l *lifetimeRecord) closeResource(entry *resourceEntry) {
 	closeResource := entry.resource.Close
 	ctx := context.WithoutCancel(l.ctx)
 	l.mu.Unlock()
-	state, err := invokeResourceClose(ctx, closeResource)
+	state, err := ResourceUnconfirmed, ErrCallbackExited
+	defer func() { l.finishResource(entry, state, err) }()
+	state, err = invokeResourceClose(ctx, closeResource)
+}
+
+func (l *lifetimeRecord) finishResource(entry *resourceEntry, state ReleaseState, err error) {
 	detail := closeFailureDetail(err)
 	l.mu.Lock()
 	defer l.mu.Unlock()

@@ -124,18 +124,18 @@ func (w Work) Own(resource Resource, dependencies ...ResourceHandle) (ResourceHa
 		return ResourceHandle{}, ErrClosed
 	}
 	handle, err := l.ownLocked(resource, dependencies)
-	closing := l.closing != nil
+	closing := l.closing
+	if err != nil || closing == nil || resource.Cancel == nil {
+		l.mu.Unlock()
+		return handle, err
+	}
+	closing.lateCancellations++
+	name := handle.entry.resource.Name
 	cause := context.Cause(l.ctx)
 	l.mu.Unlock()
-	if err == nil && closing && resource.Cancel != nil {
-		if cancelErr := invokeCancel(resource.Cancel, cause); cancelErr != nil {
-			detail := closeFailureDetail(cancelErr)
-			l.mu.Lock()
-			l.recordFailureLocked(handle.entry.resource.Name, detail, cancelErr)
-			l.mu.Unlock()
-		}
-	}
-	return handle, err
+	defer closing.finishLateCancellation()
+	l.notifyCancellation(name, resource.Cancel, cause)
+	return handle, nil
 }
 
 func (w Work) Cleanup(name string, closeResource func() error, dependencies ...ResourceHandle) (ResourceHandle, error) {

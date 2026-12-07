@@ -75,17 +75,19 @@ func (p *unitPreparation) complete(failure error) {
 	close(p.done)
 }
 
-// Codecs and driver validation share the original preparation's panic boundary
-// before anything becomes visible.
+// The original preparation concludes before its result becomes visible, even
+// when a codec, driver or activation callback abandons the worker.
 func (i *unitInstance) prepare() {
+	err := frame.ErrCallbackExited
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			i.failPreparation(frame.CallbackPanicError("preparation", recovered))
+			err = frame.CallbackPanicError("preparation", recovered)
+		}
+		if err != nil {
+			i.failPreparation(err)
 		}
 	}()
-	if err := i.prepareUnit(); err != nil {
-		i.failPreparation(err)
-	}
+	err = i.prepareUnit()
 }
 
 func (i *unitInstance) prepareUnit() error {

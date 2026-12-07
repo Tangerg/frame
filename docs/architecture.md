@@ -98,8 +98,9 @@ cancelled wait releases only the observer.
 | Establish release | `Close.ReleaseProof` returns proof only after release. |
 | Retire a protected Use | `Use.Close` joins release and settlement; `Use.WaitRetired` joins full retirement. |
 
-A resource created during cancellation stays owned; a cleanup panic leaves
-release unconfirmed and the handle can supply late proof.
+Shutdown joins cancellation notices for resources acquired by finishing work
+before starting cleanup. A cleanup panic or a callback that exits without a
+result leaves release unconfirmed until the original handle provides proof.
 [Resource acquisition](../sdk/go/resource.go) · [Close and proof](../sdk/go/close.go) · [Local causes](../sdk/go/close_causes.go)
 
 ## Execution protocols

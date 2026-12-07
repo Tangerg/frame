@@ -10,6 +10,10 @@ import (
 // panic is never a cancellation, even when it aborted a cancellable context.
 var ErrCallbackPanic = errors.New("frame: callback panicked")
 
+// ErrCallbackExited identifies an owned callback that ended its goroutine
+// without returning a result.
+var ErrCallbackExited = errors.New("frame: callback exited without returning")
+
 func CallbackPanicError(callback string, value any) error {
 	if cause, ok := value.(error); ok {
 		return fmt.Errorf("%w: %s: %w", ErrCallbackPanic, callback, cause)

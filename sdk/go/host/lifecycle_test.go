@@ -533,3 +533,38 @@ func TestPreparationPanicRetainsOriginalErrorCause(t *testing.T) {
 		})
 	}
 }
+
+func TestAbandonedPreparationSettlesItsOriginalInstance(t *testing.T) {
+	for _, phase := range []string{"setup", "activation"} {
+		t.Run(phase, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				host := testHost(t, framehost.Config{})
+				cleanup := make(chan struct{}, 1)
+				plugin := installNative(t, host, "worker", framehost.Unit{
+					Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
+					Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+						if _, err := setup.Cleanup("original resource", func() error {
+							cleanup <- struct{}{}
+							return nil
+						}); err != nil {
+							return nil, err
+						}
+						if phase == "setup" {
+							runtime.Goexit()
+						}
+						return nil, setup.OnActivate(func(context.Context) error {
+							runtime.Goexit()
+							return nil
+						})
+					},
+				})
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				_, err := host.ActivateUnit(ctx, "", framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"})
+				testcheck.ErrorIs(t, err, frame.ErrCallbackExited, "callback exit did not conclude preparation")
+				testcheck.NoError(t, ctx.Err())
+				testcheck.Await(t, ctx, cleanup, "the original instance did not release its resource")
+			})
+		})
+	}
+}

@@ -60,9 +60,6 @@ func (t *Transport) Connect(ctx context.Context) (sdk.Connection, error) {
 	if err := frame.ContextError(ctx); err != nil {
 		return nil, err
 	}
-	if t == nil || t.attachment == nil {
-		return nil, frame.ErrInvalid
-	}
 	channel := t.attachment.take()
 	if channel == nil {
 		return nil, fmt.Errorf("%w: MCP stream was already attached", frame.ErrClosed)

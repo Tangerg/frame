@@ -8,34 +8,25 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sdk/go/remote"
 )
 
 func TestDriverRegistrationRequiresAnInstance(t *testing.T) {
 	host := testHost(t, framehost.Config{})
-	for _, driver := range []framehost.Driver{(*remote.Driver)(nil), nil} {
-		if err := host.RegisterDriver(driver); !errors.Is(err, frame.ErrInvalid) {
-			t.Errorf("registered absent driver: %v", err)
-		}
-		created, err := framehost.New(t.Context(), framehost.Config{Drivers: []framehost.Driver{driver}})
-		if created.Valid() {
-			_, _ = created.Close(t.Context())
-		}
-		if created.Valid() || !errors.Is(err, frame.ErrInvalid) {
-			t.Errorf("constructed host with absent driver: valid=%t, err=%v", created.Valid(), err)
-		}
+	testcheck.ErrorIs(t, host.RegisterDriver(nil), frame.ErrInvalid, "registered absent driver")
+	created, err := framehost.New(t.Context(), framehost.Config{Drivers: []framehost.Driver{nil}})
+	if created.Valid() {
+		_, _ = created.Close(t.Context())
 	}
-	if _, exists := host.Driver(remote.Profile); exists {
-		t.Fatal("absent driver occupied its execution profile")
+	if created.Valid() || !errors.Is(err, frame.ErrInvalid) {
+		t.Errorf("constructed host with absent driver: valid=%t, err=%v", created.Valid(), err)
 	}
 }
 
-func TestDeclarationRegistrationRejectsNilHandleAtomically(t *testing.T) {
+func TestDeclarationRegistrationRejectsUnissuedHandleAtomically(t *testing.T) {
 	host := testHost(t, framehost.Config{})
 	service, err := framehost.NewContract[string]("example.original", "1")
 	testcheck.NoError(t, err)
-	var missing *framehost.Contract[string]
-	testcheck.ErrorIs(t, host.Register(service, missing), frame.ErrInvalid, "registered absent declaration")
+	testcheck.ErrorIs(t, host.Register(service, framehost.Contract[string]{}), frame.ErrInvalid, "registered unissued declaration")
 	if _, err := host.ValueContract(service.Ref()); !errors.Is(err, frame.ErrContractMismatch) {
 		t.Fatalf("failed registration left the first contract in the registry: %v", err)
 	}

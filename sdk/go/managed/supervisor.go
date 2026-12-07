@@ -105,9 +105,6 @@ func NewDaemon(executable, directory string, startTimeout time.Duration) (*Super
 }
 
 func (s *Supervisor) Close(ctx context.Context) error {
-	if s == nil || s.control == nil {
-		return frame.ErrInvalid
-	}
 	if s.close == nil {
 		return nil
 	}
@@ -115,9 +112,6 @@ func (s *Supervisor) Close(ctx context.Context) error {
 }
 
 func (s *Supervisor) Identity(ctx context.Context) (string, error) {
-	if s == nil || s.control == nil {
-		return "", frame.ErrInvalid
-	}
 	identity, err := s.control.Identity(ctx)
 	return identity.ID, err
 }
@@ -129,9 +123,6 @@ type Observation struct {
 }
 
 func (s *Supervisor) Observe(ctx context.Context, attempt framehost.Attempt) (Observation, error) {
-	if s == nil || s.control == nil {
-		return Observation{}, frame.ErrInvalid
-	}
 	ref := runnerAttempt(attempt)
 	observed, err := s.control.Inspect(ctx, ref)
 	if err != nil {

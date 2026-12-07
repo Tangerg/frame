@@ -72,8 +72,6 @@ func TestHostRejectsUnissuedAuthorityBeforeDriverCallbacks(t *testing.T) {
 	}{
 		{"unissued admission", framehost.Admission{}},
 		{"unissued store", sqlite.Store{}},
-		{"nil store pointer", (*sqlite.Store)(nil)},
-		{"nil bound store", nilBoundStore{}},
 		{"durable without epoch", zeroEpochDurable{protectionAuthority(acceptedProtection{})}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -90,12 +88,6 @@ func TestHostRejectsUnissuedAuthorityBeforeDriverCallbacks(t *testing.T) {
 			}
 		})
 	}
-}
-
-type nilBoundStore struct{}
-
-func (nilBoundStore) BindHost() (framehost.Admission, framehost.Durable) {
-	return framehost.NewAdmission(), (*sqlite.Store)(nil)
 }
 
 type zeroEpochDurable struct{ durableDouble }

@@ -35,9 +35,6 @@ func (d *Document) Destroyed(ctx context.Context) error {
 	if err := frame.ContextError(ctx); err != nil {
 		return err
 	}
-	if d == nil || d.bridge == nil {
-		return frame.ErrInvalid
-	}
 	b := d.bridge
 	session, err := b.anySession(d.credentials.Token)
 	if err != nil {

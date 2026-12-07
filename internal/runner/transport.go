@@ -226,9 +226,6 @@ func validateSocketPath(socket string) error {
 }
 
 func (c *Client) dial(ctx context.Context) (net.Conn, error) {
-	if c == nil || c.socket == "" {
-		return nil, frame.ErrInvalid
-	}
 	directory, err := filepath.EvalSymlinks(filepath.Dir(c.socket))
 	if err != nil {
 		return nil, err

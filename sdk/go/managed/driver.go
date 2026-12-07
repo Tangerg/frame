@@ -88,7 +88,7 @@ type execution struct {
 }
 
 func New(config Config) (*Driver, error) {
-	if !config.Host.Valid() || config.Supervisor == nil || config.Supervisor.control == nil || config.Source == nil || config.CloseTimeout <= 0 {
+	if !config.Host.Valid() || config.Supervisor == nil || config.Source == nil || config.CloseTimeout <= 0 {
 		return nil, fmt.Errorf("%w: process driver requires a host, supervisor, source and a close timeout", frame.ErrInvalid)
 	}
 	store, ok := config.Host.Durable().(AttemptStore)
@@ -132,9 +132,6 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 	connection, err := d.config.Protocol.Prepare(setup, program.Metadata, d.config.MaxFrameBytes)
 	if err != nil {
 		return nil, err
-	}
-	if connection == nil {
-		return nil, fmt.Errorf("%w: missing protocol connection", frame.ErrInvalid)
 	}
 	realm, err := d.currentRunner(ctx, setup.Epoch())
 	if err != nil {

@@ -39,9 +39,6 @@ func (s *Server) Close() error { return s.CloseContext(context.Background()) }
 // CloseContext joins the original shutdown. An interrupted wait leaves the
 // shutdown in flight once its request has reached the owner.
 func (s *Server) CloseContext(ctx context.Context) error {
-	if s == nil {
-		return nil
-	}
 	s.closeOnce.Do(func() {
 		s.mu.Lock()
 		s.phase = authorityClosing

@@ -82,9 +82,6 @@ func NewServer(config ServerConfig) (*Server, error) {
 // returning joins its accepted handlers but does not stop the listener, another
 // session, or business work owned outside that Lifetime.
 func (s *Server) Serve(ctx context.Context, connection net.Conn, unit process.Unit) error {
-	if s == nil || s.tls == nil {
-		return errors.Join(frame.ErrInvalid, connection.Close())
-	}
 	secured := channel{tls.Server(connection, s.tls)}
 	handshake, stop := context.WithTimeout(ctx, s.handshakeTimeout)
 	err := secured.HandshakeContext(handshake)

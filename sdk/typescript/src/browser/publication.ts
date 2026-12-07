@@ -36,8 +36,7 @@ export class PublicationReceipt {
 
   // Only an unknown outcome may be refined; a confirmed decision and the
   // publication it names never change.
-  receive(received: PublicationResult): PublicationResult {
-    const result = captureProtocol("PublicationResult", received);
+  receive(result: PublicationResult): PublicationResult {
     this.#checkShape(result);
     this.#checkIdentity(result);
     if (result.decision !== "unknown" || this.#outcome.decision === "unknown") this.#outcome = result;
@@ -201,19 +200,9 @@ export class Publication<M, V> {
     if (!accepted) return this.#receipt.outcome;
     channel = this.#connectedChannel(active);
     const current = channel.channel;
-    const received = await current.observe((control, signal) =>
+    const result = await current.observe((control, signal) =>
       control.withdraw({ authority: current.authority, operationId: accepted.operationId }, signal),
     );
-    let result: DecisionResult;
-    try {
-      result = captureProtocol("DecisionResult", received);
-    } catch (cause) {
-      throw new FrameError(
-        "outcome_unknown",
-        "withdrawal acknowledgement is invalid; original publication is retained",
-        { cause },
-      );
-    }
     if (result.decision === "accepted") {
       this.#receipt.acknowledgeWithdrawal();
       await active.lifetime.close();

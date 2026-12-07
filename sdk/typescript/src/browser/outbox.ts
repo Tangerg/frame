@@ -143,7 +143,7 @@ export class ProofOutbox {
     const { channel } = delivery;
     let ack: ProofAcknowledgement;
     try {
-      ack = captureProtocol("ProofAcknowledgement", await channel.control.prove(entry.proof, delivery.stopping.signal));
+      ack = await channel.control.prove(entry.proof, delivery.stopping.signal);
     } catch (error) {
       if (!this.#ownsProof(reservation, entry)) return;
       throw error;

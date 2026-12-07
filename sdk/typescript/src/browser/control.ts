@@ -10,7 +10,11 @@ import { observePromise } from "../promise-observation.js";
  */
 export type ConnectionState = "connected" | "paused" | "cleanupOnly" | "closed";
 
-/** The application supplies an authenticated transport to its single Go Host. */
+/**
+ * The authenticated transport to the single Go Host owns reply admission: a
+ * resolved value is a decoded, frozen protocol message, and a malformed reply
+ * rejects as outcome_unknown for a mutation or unavailable for an observation.
+ */
 export type HostControl = {
   [K in keyof ControlInputs]: ControlInputs[K] extends Record<string, never>
     ? (signal?: AbortSignal) => Promise<ControlOutputs[K]>

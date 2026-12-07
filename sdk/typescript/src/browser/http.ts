@@ -1,7 +1,7 @@
 import { FrameError, type CloseOutcome, type Lifetime } from "../index.js";
 import { readResponseBytes } from "./response.js";
 import { potentiallyTrustworthy } from "./trust.js";
-import { parseJSON, stringifyJSON } from "../json.js";
+import { freezeJSON, parseJSON, stringifyJSON } from "../json.js";
 import {
   CONTROL_MUTATIONS,
   decodeControlOutput,
@@ -126,7 +126,7 @@ export class HTTPControl implements HostControl {
       throw new FrameError(mutating ? "outcome_unknown" : "unavailable", "control operation was not confirmed");
     }
     try {
-      return decodeControlOutput(method, value);
+      return decodeControlOutput(method, freezeJSON(value));
     } catch (cause) {
       throw new FrameError(
         mutating ? "outcome_unknown" : "unavailable",

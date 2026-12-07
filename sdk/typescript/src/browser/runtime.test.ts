@@ -182,43 +182,6 @@ it("captures runtime callbacks once with their original class receiver", async (
   }
 });
 
-it("cannot reopen admission when capturing a reconnection reply closes the Runtime", async () => {
-  const f = fixture({});
-  let closing: ReturnType<Runtime["close"]> | undefined;
-  vi.mocked(f.control.reconnect).mockResolvedValueOnce({
-    authority,
-    get realm() {
-      closing ??= f.runtime.close();
-      return realm;
-    },
-    mode: "revalidated",
-    executions: [],
-  });
-  await expect(f.runtime.reconnect(f.control)).rejects.toMatchObject({ code: "unavailable" });
-  await closing;
-  expect(f.runtime.connection).toBe("closed");
-});
-
-it("cannot schedule plans when capturing a poll reply closes the Runtime", async () => {
-  const f = fixture({ reader });
-  const original = readerPlan("original");
-  let closing: ReturnType<Runtime["close"]> | undefined;
-  vi.mocked(f.control.poll).mockResolvedValueOnce({
-    authority,
-    realm,
-    get plans() {
-      closing ??= f.runtime.close();
-      return [original];
-    },
-    fences: [],
-  });
-  const schedule = vi.fn();
-  await f.runtime.poll(schedule);
-  await closing;
-  expect(schedule).not.toHaveBeenCalled();
-  expect(f.runtime.connection).toBe("closed");
-});
-
 it("keeps concurrent executions of one installed unit bound to their own objects", async () => {
   const definition = defineUnit({
     id: "provider",
@@ -295,36 +258,24 @@ it("retries the original withdrawal after retiring its publication observation",
   await f.runtime.close();
 });
 
-it.each(["request failure", "malformed acknowledgement"] as const)(
-  "retains an observable publication after an uncertain %s",
-  async (phase) => {
-    const f = fixture({ contributor });
-    const execution = await f.runtime.prepare(contributorPlan("original"));
-    const thrown = new Error("acknowledgement lost");
-    if (phase === "request failure") {
-      vi.mocked(f.control.publish).mockRejectedValueOnce(thrown);
-    } else {
-      vi.mocked(f.control.publish).mockResolvedValueOnce({
-        get decision(): "unknown" {
-          throw thrown;
-        },
-      });
-    }
-    const publication = await f.runtime.publish(
-      execution.identity,
-      additions,
-      "dynamic",
-      { title: "dynamic" },
-      { value: "owned" },
-    );
-    expect(publication.outcome.decision).toBe("unknown");
-    const use = await f.runtime.accept(f.grant("original", [publication.object]));
-    expect(await use.with(publication.object, additions, (value) => value.value)).toBe("owned");
-    await use.close();
-    expect((await f.runtime.close())[0]?.status).toBe("released");
-    await expect(publication.withdraw()).rejects.toMatchObject({ code: "closed" });
-  },
-);
+it("retains an observable publication after an uncertain acknowledgement", async () => {
+  const f = fixture({ contributor });
+  const execution = await f.runtime.prepare(contributorPlan("original"));
+  vi.mocked(f.control.publish).mockRejectedValueOnce(new Error("acknowledgement lost"));
+  const publication = await f.runtime.publish(
+    execution.identity,
+    additions,
+    "dynamic",
+    { title: "dynamic" },
+    { value: "owned" },
+  );
+  expect(publication.outcome.decision).toBe("unknown");
+  const use = await f.runtime.accept(f.grant("original", [publication.object]));
+  expect(await use.with(publication.object, additions, (value) => value.value)).toBe("owned");
+  await use.close();
+  expect((await f.runtime.close())[0]?.status).toBe("released");
+  await expect(publication.withdraw()).rejects.toMatchObject({ code: "closed" });
+});
 
 it.each(["load", "remote"] as const)(
   "joins the unit's pending %s callback before releasing its resources",
@@ -467,27 +418,6 @@ describe("approved browser execution", () => {
     expect(await reentered).toBe(execution);
     expect(f.control.admitPlan).toHaveBeenCalledOnce();
     expect(setup).toHaveBeenCalledOnce();
-    await f.runtime.close();
-  });
-
-  it("captures one admission decision before advancing the original execution", async () => {
-    const { f, setup } = admissionFixture();
-    const original = plan("original", unit("original-unit", "owned", []));
-    let reads = 0;
-    vi.mocked(f.control.admitPlan).mockResolvedValueOnce({
-      authority,
-      realm,
-      execution: original.execution,
-      get decision() {
-        return ++reads === 1 ? "admitted" : "settled";
-      },
-    });
-    const execution = await f.runtime.prepare(original);
-    expect(execution.identity).toEqual(original.execution);
-    expect(f.runtime.pendingProofs).toEqual([]);
-    expect(reads).toBe(1);
-    expect(setup).toHaveBeenCalledOnce();
-    expect(f.control.ready).toHaveBeenCalledOnce();
     await f.runtime.close();
   });
 
@@ -1226,37 +1156,6 @@ describe("approved browser execution", () => {
       code: "invalid_plan",
     });
     expect(f.control.acquire).toHaveBeenCalledTimes(2);
-    await f.runtime.close();
-  });
-
-  it("captures one Ready decision before interpreting its acknowledgement", async () => {
-    const f = fixture({ reader });
-    let reads = 0;
-    vi.mocked(f.control.ready).mockResolvedValueOnce({
-      get decision() {
-        return ++reads === 1 ? "accepted" : "rejected";
-      },
-    });
-    const execution = await f.runtime.prepare(readerPlan("a"));
-    expect(execution.objects).toHaveLength(1);
-    expect(f.runtime.pendingProofs).toEqual([]);
-    expect(reads).toBe(1);
-    await f.runtime.close();
-  });
-
-  it("retains the prepared execution after a malformed Ready acknowledgement", async () => {
-    const setup = vi.fn(() => ({ files: { read: () => "original" } }));
-    const f = fixture({ owned: defineUnit({ id: "owned", imports: {}, exports: { files }, setup }) });
-    const original = plan("original", unit("original-unit", "owned", [{ name: "files", contract: files.ref }]));
-    vi.mocked(f.control.ready).mockResolvedValueOnce(null as never);
-    await expect(f.runtime.prepare(original)).rejects.toMatchObject({ code: "outcome_unknown" });
-    expect(f.runtime.pendingProofs).toEqual([]);
-    const execution = await f.runtime.prepare(original);
-    expect(execution.objects).toHaveLength(1);
-    expect(f.runtime.pendingProofs).toEqual([]);
-    expect(setup).toHaveBeenCalledOnce();
-    const reports = vi.mocked(f.control.ready).mock.calls.map(([report]) => report);
-    expect(reports[1]).toBe(reports[0]);
     await f.runtime.close();
   });
 
@@ -2056,21 +1955,15 @@ it("retains publication identity and retries the same withdrawal after refusal o
   }
   vi.mocked(f.control.publication).mockResolvedValue({ decision: "unknown" });
   expect(await publication.observe()).toBe(original);
-  let decisionReads = 0;
   vi.mocked(f.control.withdraw)
-    .mockResolvedValueOnce(null as never)
+    .mockRejectedValueOnce(new FrameError("outcome_unknown", "withdrawal acknowledgement lost"))
     .mockResolvedValueOnce({ decision: "rejected" })
     .mockResolvedValueOnce({ decision: "unknown" })
-    .mockResolvedValueOnce({
-      get decision() {
-        return ++decisionReads === 1 ? "accepted" : "rejected";
-      },
-    });
+    .mockResolvedValueOnce({ decision: "accepted" });
   await expect(publication.withdraw()).rejects.toMatchObject({ code: "outcome_unknown" });
   expect((await publication.withdraw()).decision).toBe("rejected");
   expect((await publication.withdraw()).decision).toBe("unknown");
   expect((await publication.withdraw()).decision).toBe("accepted");
-  expect(decisionReads).toBe(1);
   const calls = vi.mocked(f.control.withdraw).mock.calls;
   expect(calls).toHaveLength(4);
   for (const [request] of calls) expect(request).toEqual({ authority, operationId: publication.operationId });

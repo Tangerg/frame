@@ -57,6 +57,11 @@ describe("control response admission", () => {
     await f.lifetime.close();
   });
 
+  const foreignPublication = {
+    decision: "accepted",
+    publication: { id: "foreign", operationId: "ready", revision: "1", object: { objectId: "object" } },
+  };
+
   it.each([
     null,
     {},
@@ -64,10 +69,14 @@ describe("control response admission", () => {
     { decision: "accepted", publication: null },
     { decision: "accepted", problem: 1 },
     { decision: "accepted", extra: true },
-  ])("keeps a malformed ready result unknown: %j", async (body) => {
+    foreignPublication,
+  ])("keeps a malformed ready or withdrawal result unknown: %j", async (body) => {
     const f = transport(body);
     await expect(f.control.ready(ready)).rejects.toMatchObject({ code: "outcome_unknown" });
-    expect(f.fetch).toHaveBeenCalledOnce();
+    await expect(f.control.withdraw({ authority, operationId: "publish" })).rejects.toMatchObject({
+      code: "outcome_unknown",
+    });
+    expect(f.fetch).toHaveBeenCalledTimes(2);
     await f.lifetime.close();
   });
 
@@ -90,7 +99,9 @@ describe("control response admission", () => {
   it("accepts the declared replies without creating a second domain decision", async () => {
     for (const decision of ["accepted", "rejected", "unknown"] as const) {
       const f = transport({ decision });
-      await expect(f.control.ready(ready)).resolves.toEqual({ decision });
+      const result = await f.control.ready(ready);
+      expect(result).toEqual({ decision });
+      expect(Object.isFrozen(result)).toBe(true);
       await f.lifetime.close();
     }
     const acknowledged = transport(null);

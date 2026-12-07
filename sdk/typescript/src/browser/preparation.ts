@@ -1,16 +1,9 @@
 import { FrameError, type Cleanup, type Lifetime } from "../index.js";
-import type {
-  LocalPlan,
-  PlanAdmission,
-  PlanAdmissionDecision,
-  DecisionResult,
-  ReadyReport,
-} from "../protocol.generated.js";
+import type { LocalPlan, PlanAdmissionDecision, DecisionResult, ReadyReport } from "../protocol.generated.js";
 import { ControlOperation, isControlRefusal, type ControlChannel } from "./control.js";
 
 import { sameAuthority, sameExecution, sameRealm } from "./identity.js";
 import { observePromise } from "../promise-observation.js";
-import { captureProtocol } from "../protocol-capture.js";
 
 export class ReadySubmission {
   readonly #report: ReadyReport;
@@ -38,13 +31,6 @@ export class ReadySubmission {
       // An earlier Ready may have committed. A later refused call cannot release
       // prepared objects that exact Host Uses may already reference.
       throw new FrameError("outcome_unknown", "ready acknowledgement is unknown; prepared execution is retained", {
-        cause,
-      });
-    }
-    try {
-      result = captureProtocol("DecisionResult", result);
-    } catch (cause) {
-      throw new FrameError("outcome_unknown", "ready acknowledgement is invalid; prepared execution is retained", {
         cause,
       });
     }
@@ -88,13 +74,7 @@ export class PreparationAdmission {
   }
 
   async #resolve(channel: ControlChannel): Promise<PlanAdmissionDecision> {
-    const received = await channel.observe((control, signal) => control.admitPlan(this.#plan, signal));
-    let result: PlanAdmission;
-    try {
-      result = captureProtocol("PlanAdmission", received);
-    } catch (cause) {
-      throw new FrameError("outcome_unknown", "host admission acknowledgement is invalid", { cause });
-    }
+    const result = await channel.observe((control, signal) => control.admitPlan(this.#plan, signal));
     if (
       !sameAuthority(result.authority, channel.authority) ||
       !sameRealm(result.realm, this.#plan.realm) ||

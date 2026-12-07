@@ -253,11 +253,8 @@ export class Runtime {
     const revision = this.#connectionRevision;
     const channel = this.#channel;
     if (previous && !previous.hasRequest) {
-      const grant = captureProtocol(
-        "UseGrant",
-        await admission.lifetime.run((owner) =>
-          channel.acquire((control, signal) => control.acquire(request, signal), owner),
-        ),
+      const grant = await admission.lifetime.run((owner) =>
+        channel.acquire((control, signal) => control.acquire(request, signal), owner),
       );
       this.#verifyGrantScope(grant, entry);
       admission.rememberGrant(grant);
@@ -268,7 +265,7 @@ export class Runtime {
     return admission.resolve(channel, async () => {
       let grant = admission.grant;
       if (!grant) {
-        grant = captureProtocol("UseGrant", await admission.requestGrant(channel));
+        grant = await admission.requestGrant(channel);
         this.#verifyGrantScope(grant, entry);
         admission.rememberGrant(grant);
       }
@@ -494,21 +491,18 @@ export class Runtime {
 
   async #revalidateControl(control: HostControl, revision: number, signal: AbortSignal): Promise<void> {
     const closing = this.#connection === "closed";
-    const result = captureProtocol(
-      "ReconnectResult",
-      await observePromise(
-        control.reconnect(
-          {
-            authority: this.#authority,
-            realm: this.#realm,
-            executions: [...this.#executions.values()]
-              .filter((entry) => entry.lifetime.exit?.outcome.status !== "released")
-              .map((entry) => entry.plan.execution),
-          },
-          signal,
-        ),
+    const result = await observePromise(
+      control.reconnect(
+        {
+          authority: this.#authority,
+          realm: this.#realm,
+          executions: [...this.#executions.values()]
+            .filter((entry) => entry.lifetime.exit?.outcome.status !== "released")
+            .map((entry) => entry.plan.execution),
+        },
         signal,
       ),
+      signal,
     );
     if (revision !== this.#connectionRevision) throw new FrameError("unavailable", "reconnection was superseded");
     if (!sameRealm(result.realm, this.#realm))
@@ -548,9 +542,9 @@ export class Runtime {
       }
       if (revision !== this.#connectionRevision) return;
       const executionProjectionRevision = this.#executionProjectionRevision;
-      const pending = captureProtocol(
-        "Poll",
-        await this.#channel.observe((control, signal) => control.poll(wait ? { wait } : {}, signal), owner),
+      const pending = await this.#channel.observe(
+        (control, signal) => control.poll(wait ? { wait } : {}, signal),
+        owner,
       );
       // A replacement channel owns current admission. A late observation from
       // the retired channel cannot fence it or turn it back into a paused one.

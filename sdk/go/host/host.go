@@ -261,7 +261,7 @@ func (h *hostState) Close(ctx context.Context) (frame.CloseOutcome, error) {
 	causes := h.lifetime.ObserveCloseCauses()
 	h.mu.Lock()
 	for _, use := range h.uses.byID {
-		if observed, pending := use.retirement.requestRetry(); pending {
+		if observed, _ := use.retirement.requestRetry(); observed != nil {
 			retries = append(retries, releaseRetry{retirement: use.retirement, observed: observed})
 		}
 	}

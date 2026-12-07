@@ -64,9 +64,6 @@ func newUseRetirement(lifetime frame.Lifetime) *useRetirement {
 func (r *useRetirement) observeCauses() *frame.CloseCauses {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.causes == nil {
-		return new(frame.CloseCauses)
-	}
 	return r.causes
 }
 
@@ -102,14 +99,16 @@ func (r *useRetirement) complete() {
 	close(r.changed)
 }
 
-func (r *useRetirement) requestRetry() (*releaseFailure, bool) {
+func (r *useRetirement) requestRetry() (*releaseFailure, *frame.CloseCauses) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// A fast retry can complete and detach the causes before its caller waits.
+	failure, causes := r.failure, r.causes
 	if r.state == retirementFailed {
 		r.state = retirementRetrying
-		close(r.failure.retry)
+		close(failure.retry)
 	}
-	return r.failure, r.state == retirementRetrying
+	return failure, causes
 }
 
 func (r *useRetirement) await(ctx context.Context, observed *releaseFailure) error {
@@ -218,12 +217,14 @@ func (u Use) Close(ctx context.Context) (frame.CloseOutcome, error) {
 		return frame.CloseOutcome{}, frame.ErrInvalid
 	}
 	borrow := u.borrow
-	observed, _ := borrow.retirement.requestRetry()
-	return borrow.close(ctx, observed)
+	observed, causes := borrow.retirement.requestRetry()
+	return borrow.close(ctx, observed, causes)
 }
 
-func (u *useBorrow) close(ctx context.Context, observed *releaseFailure) (frame.CloseOutcome, error) {
-	causes := u.retirement.observeCauses()
+func (u *useBorrow) close(ctx context.Context, observed *releaseFailure, causes *frame.CloseCauses) (frame.CloseOutcome, error) {
+	if causes == nil {
+		causes = new(frame.CloseCauses)
+	}
 	outcome, err := u.lifetime.BeginClose(frame.ErrClosed).Wait(ctx)
 	if !outcome.Released {
 		return outcome, causes.Join(err)

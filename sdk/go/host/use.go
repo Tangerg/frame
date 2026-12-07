@@ -558,8 +558,8 @@ func (u *useBorrow) reserveOwner(owner frame.Lifetime, dependencies ...frame.Res
 		Name:   useResourcePrefix + u.id,
 		Cancel: func(cause error) { u.lifetime.BeginClose(cause) },
 		Close: func(ctx context.Context) (frame.ReleaseState, error) {
-			outcome, err := u.close(ctx, u.retirement.observeFailure())
-			return outcome.ResourceState(causes.Join(err))
+			outcome, err := u.close(ctx, u.retirement.observeFailure(), causes)
+			return outcome.ResourceState(err)
 		},
 	}, dependencies...)
 	if err != nil {

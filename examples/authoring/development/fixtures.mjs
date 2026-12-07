@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createInterface } from "node:readline";
 import { join, resolve } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -65,6 +66,6 @@ export async function until(predicate, diagnostics) {
     const result = predicate();
     if (result) return result;
     if (Date.now() >= deadline) throw new Error("development workflow did not finish: " + diagnostics());
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await setTimeout(10);
   }
 }

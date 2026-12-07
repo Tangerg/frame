@@ -1,5 +1,6 @@
 import { Agent, createServer, get } from "node:http";
 import { once } from "node:events";
+import { setTimeout } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import {
   contribution,
@@ -1670,9 +1671,9 @@ describe("approved browser execution", () => {
     const { retained, references } = await closedHandles();
     let remaining: string[] = [];
     for (let attempt = 0; attempt < 50; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await setTimeout(0);
       collect();
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await setTimeout(0);
       remaining = references.filter((entry) => entry.reference.deref() !== undefined).map((entry) => entry.name);
       if (!remaining.length) break;
     }

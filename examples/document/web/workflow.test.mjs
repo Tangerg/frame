@@ -3,6 +3,7 @@ import { documentHost, removeDocumentState } from "./host-fixture.mjs";
 import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { Window } from "happy-dom";
@@ -425,7 +426,7 @@ async function until(predicate, diagnostic) {
   const deadline = Date.now() + 15000;
   while (!predicate()) {
     if (Date.now() >= deadline) throw new Error("workflow did not complete: " + diagnostic());
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await setTimeout(10);
   }
 }
 function entryModule(document) {

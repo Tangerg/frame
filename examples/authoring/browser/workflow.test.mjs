@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 
@@ -354,6 +355,6 @@ async function until(predicate, diagnostic) {
   const deadline = Date.now() + 10000;
   while (!(await predicate())) {
     if (Date.now() >= deadline) throw new Error("author workflow did not finish: " + diagnostic());
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await setTimeout(10);
   }
 }

@@ -1,3 +1,4 @@
+import { setTimeout } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { Lifetime, type Cleanup } from "./lifetime";
 import { FrameError } from "./errors";
@@ -159,9 +160,9 @@ describe("acquired resource", () => {
       if (!collect) throw new Error("this required retention test needs Node --expose-gc");
       const { handle, payload, release } = await closedAcquired(initiator);
       for (let attempt = 0; attempt < 50; attempt++) {
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await setTimeout(0);
         collect();
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await setTimeout(0);
         if (!payload.deref() && !release.deref()) break;
       }
       expect(payload.deref()).toBeUndefined();

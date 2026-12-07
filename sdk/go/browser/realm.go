@@ -25,7 +25,7 @@ const (
 // this opening can activate it, even though the credential survives a restart.
 type realmOpening struct {
 	verifier  framevalue.Digest
-	candidate *Realm
+	candidate framehost.RealmID
 	attempt   *realmOpenAttempt
 }
 
@@ -38,7 +38,7 @@ type realmOpenAttempt struct {
 // realmSession is a resident Realm. Once sealed, it starts no new work
 // and only drains the executions it already admitted.
 type realmSession struct {
-	realm       Realm
+	realm       framehost.RealmID
 	application frame.Lifetime
 	changes     chan struct{}
 	executions  map[string]*browserExecution
@@ -50,17 +50,16 @@ type realmSession struct {
 // Credentials is a trusted in-process composition port. It projects the
 // original authenticated session and is deliberately absent from Handler.
 // The caller already owns application admission; no second Realm map is needed.
-func (b *Bridge) Credentials(realm Realm) (Credentials, error) {
+func (b *Bridge) Credentials(realm framehost.RealmID) (Credentials, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	session := b.sessions.get(realm.HostRealm())
-	if session == nil || session.realm != realm {
+	if b.sessions.get(realm) == nil {
 		return Credentials{}, framehost.ErrUnavailable
 	}
 	return b.credentials(realm, ""), nil
 }
 
-func (b *Bridge) credentials(realm Realm, resumeToken string) Credentials {
+func (b *Bridge) credentials(realm framehost.RealmID, resumeToken string) Credentials {
 	return Credentials{MaxMessageBytes: b.config.MaxMessageBytes, Authority: b.authority, Realm: realm, Token: b.signer.token(realm), ResumeToken: resumeToken}
 }
 
@@ -99,7 +98,7 @@ func (b *Bridge) OpenRealm(ctx context.Context, operationID, resumeToken string)
 	b.mu.Lock()
 	attempt.credentials, attempt.failure = credentials, err
 	opening.attempt = nil
-	if opening.candidate == nil {
+	if opening.candidate == "" {
 		delete(b.openings, operationID)
 	}
 	close(attempt.done)
@@ -111,12 +110,11 @@ func (b *Bridge) openRealm(ctx context.Context, operationID, resumeToken string,
 	previous, err := b.store.RealmOperation(ctx, operationID)
 	if err == nil {
 		if !sameDigest(opening.verifier, previous.ResumeVerifier) {
-			b.settleRealmCandidate(opening, nil)
+			b.settleRealmCandidate(opening, "")
 			return Credentials{}, framehost.ErrFenced
 		}
-		realm := Realm{ID: previous.ID, Epoch: previous.Epoch}
-		b.settleRealmCandidate(opening, &realm)
-		return b.credentials(realm, resumeToken), nil
+		b.settleRealmCandidate(opening, previous.ID)
+		return b.credentials(previous.ID, resumeToken), nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return Credentials{}, err
@@ -126,13 +124,13 @@ func (b *Bridge) openRealm(ctx context.Context, operationID, resumeToken string,
 		return Credentials{}, err
 	}
 	state, err := b.store.RegisterRealm(ctx, sqlite.RealmCredential{
-		ID: realm.ID, Epoch: realm.Epoch, OperationID: operationID, ResumeVerifier: opening.verifier,
+		ID: realm, OperationID: operationID, ResumeVerifier: opening.verifier,
 	})
 	switch state {
 	case framehost.Committed:
-		b.settleRealmCandidate(opening, &realm)
+		b.settleRealmCandidate(opening, realm)
 	case framehost.NotCommitted:
-		b.settleRealmCandidate(opening, nil)
+		b.settleRealmCandidate(opening, "")
 	}
 	if err != nil {
 		return Credentials{}, err
@@ -140,37 +138,37 @@ func (b *Bridge) openRealm(ctx context.Context, operationID, resumeToken string,
 	return b.credentials(realm, resumeToken), nil
 }
 
-func (b *Bridge) reserveRealmCandidate(opening *realmOpening) (Realm, error) {
+func (b *Bridge) reserveRealmCandidate(opening *realmOpening) (framehost.RealmID, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if opening.candidate == nil {
+	if opening.candidate == "" {
 		if err := b.sessions.reserve(); err != nil {
-			return Realm{}, err
+			return "", err
 		}
-		opening.candidate = &Realm{ID: rand.Text(), Epoch: rand.Text()}
+		opening.candidate = framehost.RealmID(rand.Text())
 	}
-	return *opening.candidate, nil
+	return opening.candidate, nil
 }
 
-func (b *Bridge) settleRealmCandidate(opening *realmOpening, registered *Realm) {
+func (b *Bridge) settleRealmCandidate(opening *realmOpening, registered framehost.RealmID) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if opening.candidate == nil {
+	if opening.candidate == "" {
 		return
 	}
-	realm := *opening.candidate
-	opening.candidate = nil
-	if registered == nil || *registered != realm {
+	realm := opening.candidate
+	opening.candidate = ""
+	if registered != realm {
 		b.sessions.cancel()
 		return
 	}
-	b.sessions.commit(realm.HostRealm(), &realmSession{
+	b.sessions.commit(realm, &realmSession{
 		realm: realm, application: frame.NewLifetime(context.Background()), executions: make(map[string]*browserExecution),
 	})
 }
 
-func (b *Bridge) ResumeRealm(ctx context.Context, realm Realm, resumeToken string) (Credentials, error) {
-	credential, err := b.store.RealmCredential(ctx, realm.ID, realm.Epoch)
+func (b *Bridge) ResumeRealm(ctx context.Context, realm framehost.RealmID, resumeToken string) (Credentials, error) {
+	credential, err := b.store.RealmCredential(ctx, realm)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Credentials{}, errors.Join(framehost.ErrFenced, err)
 	}
@@ -213,10 +211,10 @@ func (b *Bridge) anySession(token string) (*realmSession, error) {
 	return b.sessionForRealm(realm), nil
 }
 
-func (b *Bridge) sessionForRealm(realm Realm) *realmSession {
+func (b *Bridge) sessionForRealm(realm framehost.RealmID) *realmSession {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if session := b.sessions.get(realm.HostRealm()); session != nil {
+	if session := b.sessions.get(realm); session != nil {
 		return session
 	}
 	return &realmSession{realm: realm, sealed: true}
@@ -290,7 +288,7 @@ func (b *Bridge) reapRealmLocked(session *realmSession) {
 	if !session.sealed || session.projectionBytes != 0 {
 		return
 	}
-	id := session.realm.HostRealm()
+	id := session.realm
 	if b.sessions.get(id) == session {
 		b.sessions.remove(id)
 	}

@@ -8,7 +8,7 @@ import { readResponseBytes } from "./response";
 const ready: ReadyReport = {
   operationId: "ready",
   authority: { id: "host", epoch: "1" },
-  realm: { id: "realm", epoch: "1" },
+  realm: "realm",
   execution: { id: "execution", generation: "1" },
   objects: [],
 };

@@ -43,7 +43,7 @@ func insertAttempt(ctx context.Context, tx Executor, attempt framehost.Attempt, 
 	return err
 }
 
-const attemptRecords = `SELECT id,request,request_digest,proof,acknowledged FROM frame_attempts`
+const attemptRecords = `SELECT frame_attempts.id,request,request_digest,proof,acknowledged FROM frame_attempts`
 const attemptByID = attemptRecords + ` WHERE id=?`
 const orderedAttempts = attemptRecords + ` ORDER BY id`
 

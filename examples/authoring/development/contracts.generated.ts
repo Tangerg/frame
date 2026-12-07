@@ -8,17 +8,14 @@ export interface Authority {
 export interface Credentials {
   readonly maxMessageBytes: import("@frame/sdk/json").JSONNumber;
   readonly authority: Authority;
-  readonly realm: Realm;
+  readonly realm: RealmID;
   readonly token: string;
   readonly resumeToken: string;
 }
 
 export type JSON = unknown;
 
-export interface Realm {
-  readonly id: string;
-  readonly epoch: string;
-}
+export type RealmID = string;
 
 export interface bootstrap {
   readonly origin: string;

@@ -2,7 +2,7 @@ import { FrameError, type Cleanup, type Lifetime } from "../index.js";
 import type { LocalPlan, PlanAdmissionDecision, DecisionResult, ReadyReport } from "../protocol.generated.js";
 import { ControlOperation, isControlRefusal, type ControlChannel } from "./control.js";
 
-import { sameAuthority, sameExecution, sameRealm } from "./identity.js";
+import { sameAuthority, sameExecution } from "./identity.js";
 import { observePromise } from "../promise-observation.js";
 
 export class ReadySubmission {
@@ -77,7 +77,7 @@ export class PreparationAdmission {
     const result = await channel.observe((control, signal) => control.admitPlan(this.#plan, signal));
     if (
       !sameAuthority(result.authority, channel.authority) ||
-      !sameRealm(result.realm, this.#plan.realm) ||
+      result.realm !== this.#plan.realm ||
       !sameExecution(result.execution, this.#plan.execution)
     )
       throw new FrameError("outcome_unknown", "host has not settled the original preparation admission");

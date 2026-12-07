@@ -27,10 +27,10 @@ func TestExecutionRetirementJoinsItsOriginalApproval(t *testing.T) {
 				defer func() {
 					testcheck.Check(t, store.Close())
 				}()
-				realm := Realm{ID: "realm", Epoch: "1"}
+				realm := framehost.RealmID("realm")
 				source := framehost.UnitRef{InstallationID: "original", Release: value.Hash(nil), UnitID: "view"}
 				attempt := framehost.Attempt{
-					ID: "execution", Epoch: store.Epoch(), Realm: string(realm.HostRealm()), Profile: framehost.BrowserJS,
+					ID: "execution", Epoch: store.Epoch(), Realm: string(realm), Profile: framehost.BrowserJS,
 					Scope: "scope", ScopeGeneration: 1, Generation: 1, Source: source,
 					Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil)}},
 				}
@@ -42,7 +42,7 @@ func TestExecutionRetirementJoinsItsOriginalApproval(t *testing.T) {
 				bridge := &Bridge{store: store, executionSlots: 1, sessions: newBoundedTable[framehost.RealmID, *realmSession]("realms", 1)}
 				session := &realmSession{realm: realm, executions: make(map[string]*browserExecution), projectionBytes: 1}
 				testcheck.NoError(t, bridge.sessions.reserve())
-				bridge.sessions.commit(realm.HostRealm(), session)
+				bridge.sessions.commit(realm, session)
 				entry := &browserExecution{
 					session: session, attempt: attempt, projectionBytes: 1, approvalDone: make(chan struct{}),
 					plan: LocalPlan{Realm: realm, Execution: Execution{ID: attempt.ID, Generation: "1"}},
@@ -106,7 +106,7 @@ func TestUseProofFencesLiveDescendantsBeforeReadingProjection(t *testing.T) {
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: framehost.NewAdmission()})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, store.Close())
-	realm := Realm{ID: "realm", Epoch: "1"}
+	realm := framehost.RealmID("realm")
 	execution := Execution{ID: "execution", Generation: "1"}
 	bridge := &Bridge{store: store, uses: map[string]*browserUse{
 		"parent":     {grant: UseGrant{ID: "parent", Realm: realm, Execution: execution}},
@@ -116,7 +116,7 @@ func TestUseProofFencesLiveDescendantsBeforeReadingProjection(t *testing.T) {
 		"unrelated":  {grant: UseGrant{ID: "unrelated", Realm: realm, Execution: execution}},
 	}}
 	proof := framehost.ExitProof{ExitID: "close"}
-	attempt := framehost.Attempt{ID: execution.ID, Realm: string(realm.HostRealm())}
+	attempt := framehost.Attempt{ID: execution.ID, Realm: string(realm)}
 	testcheck.Error(t, bridge.releaseUseTree(ctx, realm, "parent", attempt, proof), "closed projection unexpectedly succeeded")
 	for _, id := range []string{"parent", "child", "grandchild", "sibling"} {
 		if !bridge.uses[id].exitObserved {
@@ -127,7 +127,7 @@ func TestUseProofFencesLiveDescendantsBeforeReadingProjection(t *testing.T) {
 		t.Fatal("parent proof fenced an unrelated Use")
 	}
 	bridge.uses["foreign"] = &browserUse{
-		grant: UseGrant{ID: "foreign", ParentUseID: "grandchild", Realm: Realm{ID: "foreign", Epoch: "1"}, Execution: execution},
+		grant: UseGrant{ID: "foreign", ParentUseID: "grandchild", Realm: framehost.RealmID("foreign"), Execution: execution},
 	}
 	testcheck.ErrorIs(t, bridge.releaseUseTree(ctx, realm, "parent", attempt, proof), framehost.ErrStaleBinding, "parent proof covered a foreign delegation")
 }
@@ -157,20 +157,13 @@ func TestControlIdentityFollowsThePublishedOperations(t *testing.T) {
 }
 
 func FuzzRealmCredentialIdentity(f *testing.F) {
-	for _, realm := range []Realm{
-		{ID: "realm", Epoch: "epoch"},
-		{ID: "realm:epoch", Epoch: "generation"},
-		{ID: "realm", Epoch: "epoch:generation"},
-		{ID: "realm.with.dots", Epoch: "epoch.with.dots"},
-		{ID: "窗口.原始", Epoch: "纪元:一"},
-		{},
-	} {
-		f.Add(realm.ID, realm.Epoch)
+	for _, id := range []string{"realm", "realm:epoch", "realm.with.dots", "窗口.原始", ""} {
+		f.Add(id)
 	}
 	key := realmSigner{1}
-	f.Fuzz(func(t *testing.T, id, epoch string) {
-		realm := Realm{ID: id, Epoch: epoch}
-		valid := frame.ValidName(id) && frame.ValidName(epoch)
+	f.Fuzz(func(t *testing.T, id string) {
+		realm := framehost.RealmID(id)
+		valid := realm.Validate() == nil
 		decoded, admitted := key.authenticate(key.token(realm))
 		if admitted != valid {
 			t.Fatalf("credential admission changed the name contract: valid=%t, admitted=%t", valid, admitted)
@@ -179,6 +172,5 @@ func FuzzRealmCredentialIdentity(f *testing.F) {
 			return
 		}
 		testcheck.Equal(t, decoded, realm, "credential changed the original Realm")
-		testcheck.ErrorIs(t, realm.HostRealm().Validate(), nil, "valid Realm cannot enter Frame affinity")
 	})
 }

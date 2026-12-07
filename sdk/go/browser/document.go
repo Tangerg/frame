@@ -15,7 +15,7 @@ import (
 // a clean network disconnect, and a missing heartbeat cannot mint this handle.
 type Document struct {
 	bridge *Bridge
-	realm  Realm
+	realm  framehost.RealmID
 }
 
 // OpenDocument allocates a fresh Realm for one execution environment whose
@@ -37,7 +37,7 @@ func (d *Document) Destroyed(ctx context.Context) error {
 	}
 	b := d.bridge
 	entries := b.fenceSession(b.sessionForRealm(d.realm))
-	if err := b.store.MarkRealmDestroyed(ctx, d.realm.ID, d.realm.Epoch); err != nil {
+	if err := b.store.MarkRealmDestroyed(ctx, d.realm); err != nil {
 		return err
 	}
 	var failures []error
@@ -46,7 +46,7 @@ func (d *Document) Destroyed(ctx context.Context) error {
 		admitted := entry.runtimeOwnsExit()
 		b.mu.Unlock()
 		if admitted {
-			failures = append(failures, b.releaseDestroyedAttempt(ctx, d.realm, entry.attempt))
+			failures = append(failures, b.releaseDestroyedAttempt(ctx, entry.attempt))
 		} else {
 			failures = append(failures, b.retireExecution(ctx, entry))
 		}
@@ -57,29 +57,21 @@ func (d *Document) Destroyed(ctx context.Context) error {
 const documentDestroyed = "browser-document-destroyed"
 
 func (b *Bridge) recoverDocuments(ctx context.Context) error {
-	observed, err := b.store.ObserveProtection(ctx)
+	attempts, err := b.store.DestroyedRealmAttempts(ctx)
 	if err != nil {
 		return err
 	}
-	destroyed := make(map[string]Realm)
-	for _, state := range observed.Realms {
-		if state.Destroyed {
-			realm := Realm{ID: state.ID, Epoch: state.Epoch}
-			destroyed[string(realm.HostRealm())] = realm
-		}
-	}
 	var failures []error
-	for _, record := range observed.Attempts {
-		realm, ok := destroyed[record.Attempt.Realm]
-		if ok && record.Attempt.Profile == b.Profile() && !record.ExitProven() {
-			failures = append(failures, b.releaseDestroyedAttempt(ctx, realm, record.Attempt))
+	for _, record := range attempts {
+		if record.Attempt.Profile == b.Profile() {
+			failures = append(failures, b.releaseDestroyedAttempt(ctx, record.Attempt))
 		}
 	}
 	return errors.Join(failures...)
 }
 
-func (b *Bridge) releaseDestroyedAttempt(ctx context.Context, realm Realm, attempt framehost.Attempt) error {
-	evidence, err := marshalControl(realm)
+func (b *Bridge) releaseDestroyedAttempt(ctx context.Context, attempt framehost.Attempt) error {
+	evidence, err := marshalControl(attempt.Realm)
 	if err != nil {
 		return err
 	}
@@ -101,7 +93,7 @@ func (b *Bridge) releaseDestroyedAttempt(ctx context.Context, realm Realm, attem
 // Retention identifies an independent execution or Use still protecting
 // released content. An empty UseID denotes the execution's own obligation.
 type Retention struct {
-	Realm       Realm
+	Realm       framehost.RealmID
 	ExecutionID string
 	UseID       string
 	Releases    []framehost.ReleaseRef
@@ -110,27 +102,18 @@ type Retention struct {
 // Retained projects only unsettled browser obligations from one durable read.
 // It discloses neither session credentials nor application command outcomes.
 func (b *Bridge) Retained(ctx context.Context) ([]Retention, error) {
-	observed, err := b.store.ObserveProtection(ctx)
+	observed, err := b.store.UnsettledRealmProtection(ctx)
 	if err != nil {
 		return nil, err
 	}
-	realms := make(map[framehost.RealmID]Realm, len(observed.Realms))
-	for _, state := range observed.Realms {
-		realm := Realm{ID: state.ID, Epoch: state.Epoch}
-		realms[realm.HostRealm()] = realm
-	}
 	var retained []Retention
-	for _, record := range observed.Attempts {
-		attempt := record.Attempt
-		if realm, ok := realms[framehost.RealmID(attempt.Realm)]; ok && attempt.Profile == b.Profile() && !record.ExitProven() {
-			retained = append(retained, Retention{Realm: realm, ExecutionID: attempt.ID, Releases: attempt.Binding().Dependencies()})
+	for _, attempt := range observed.Attempts {
+		if attempt.Profile == b.Profile() {
+			retained = append(retained, Retention{Realm: framehost.RealmID(attempt.Realm), ExecutionID: attempt.ID, Releases: attempt.Binding().Dependencies()})
 		}
 	}
-	for _, record := range observed.Uses {
-		use := record.Approval
-		if realm, ok := realms[use.Realm]; ok && !record.Released() {
-			retained = append(retained, Retention{Realm: realm, ExecutionID: use.ExecutionID, UseID: use.ID, Releases: use.Binding.Dependencies()})
-		}
+	for _, use := range observed.Uses {
+		retained = append(retained, Retention{Realm: use.Realm, ExecutionID: use.ExecutionID, UseID: use.ID, Releases: use.Binding.Dependencies()})
 	}
 	return retained, nil
 }

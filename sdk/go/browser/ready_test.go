@@ -117,7 +117,7 @@ func TestReadyPublishesAdditionalObjectWithItsOwnMetadata(t *testing.T) {
 	if point.Ref() != extra.Object.Export.Contract {
 		point = e.second
 	}
-	snapshot, err := e.host.SnapshotIn(e.ctx, plan.Realm.HostRealm(), point.Ref())
+	snapshot, err := e.host.SnapshotIn(e.ctx, plan.Realm, point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	testcheck.NoError(t, err)
@@ -167,7 +167,7 @@ func TestReadyAcceptanceSurvivesRetirement(t *testing.T) {
 			changed.Objects[0].MetadataJSON = `{"label":"replacement"}`
 			_, err = e.bridge.Ready(e.ctx, e.credentials.Token, changed)
 			testcheck.ErrorIs(t, err, sqlite.ErrConflict, "retirement permitted another Ready payload")
-			snapshot, err := e.host.SnapshotIn(e.ctx, plan.Realm.HostRealm(), e.first.Ref())
+			snapshot, err := e.host.SnapshotIn(e.ctx, plan.Realm, e.first.Ref())
 			testcheck.NoError(t, err)
 			candidates, err := framehost.Candidates(snapshot, e.first)
 			if err != nil || len(candidates) != 0 {
@@ -393,7 +393,7 @@ func TestBridgeFreshPlanPreservesPreparationPremises(t *testing.T) {
 	e.credentials, err = e.bridge.OpenRealm(e.ctx, "prepared-realm", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
 	root := framehost.ExportRef{InstallationID: "consumer", Release: consumer.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
-	plan, err := e.host.PlanWith(e.ctx, e.credentials.Realm.HostRealm(), nil, root)
+	plan, err := e.host.PlanWith(e.ctx, e.credentials.Realm, nil, root)
 	testcheck.NoError(t, err)
 	provider, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("late-provider")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "provider", Profile: framehost.BrowserJS, Exports: []framehost.ExportDeclaration{{Name: "optional", Contract: optional.Ref()}}}}}})
 	testcheck.NoError(t, err)
@@ -411,7 +411,7 @@ func TestBridgeAcquiresDeclarationPlanInItsOriginalRealm(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	execution := e.start("component")
 	root := framehost.ExportRef{InstallationID: "component", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
-	plan, err := e.host.PlanWith(e.ctx, e.credentials.Realm.HostRealm(), nil, root)
+	plan, err := e.host.PlanWith(e.ctx, e.credentials.Realm, nil, root)
 	testcheck.NoError(t, err)
 	grant, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "component-use", plan, "")
 	testcheck.NoError(t, err)
@@ -468,7 +468,7 @@ func TestBrowserActivationRefusesNativeRootBeforeSetup(t *testing.T) {
 	root := installed.Unit("native")
 	_, err = e.bridge.ActivateUnit(e.ctx, credentials.Token, root)
 	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "native activation")
-	plan, err := e.host.PlanWith(e.ctx, credentials.Realm.HostRealm(), nil, root.Export("preview", e.first.Ref()))
+	plan, err := e.host.PlanWith(e.ctx, credentials.Realm, nil, root.Export("preview", e.first.Ref()))
 	testcheck.NoError(t, err)
 	_, err = e.bridge.AcquirePlan(e.ctx, credentials.Token, "native-grant", plan, "")
 	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "native acquisition")

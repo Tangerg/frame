@@ -146,7 +146,7 @@ const matchesWireConverterUpdateView: (value: unknown) => value is ConverterUpda
 const matchesWireCredentials: (value: unknown) => value is Credentials = wireObject([
   ["maxMessageBytes", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
   ["authority", (member) => matchesWireAuthority(member)],
-  ["realm", (member) => matchesWireRealm(member)],
+  ["realm", (member) => matchesWireRealmID(member)],
   ["token", (member) => typeof member === "string"],
   ["resumeToken", (member) => typeof member === "string"],
 ]);
@@ -263,11 +263,6 @@ const matchesWireQueueRequest: (value: unknown) => value is QueueRequest = wireO
   ["path", (member) => typeof member === "string"],
 ]);
 
-const matchesWireRealm: (value: unknown) => value is Realm = wireObject([
-  ["id", (member) => typeof member === "string"],
-  ["epoch", (member) => typeof member === "string"],
-]);
-
 function matchesWireRealmID(value: unknown): value is RealmID {
   return typeof value === "string";
 }
@@ -287,7 +282,7 @@ const matchesWireReleaseRef: (value: unknown) => value is ReleaseRef = wireObjec
 ]);
 
 const matchesWireResumeRealmRequest: (value: unknown) => value is ResumeRealmRequest = wireObject([
-  ["realm", (member) => matchesWireRealm(member)],
+  ["realm", (member) => matchesWireRealmID(member)],
   ["resumeToken", (member) => typeof member === "string"],
 ]);
 
@@ -576,7 +571,6 @@ const wireValues = {
   ["Profile"]: matchesWireProfile,
   ["PublicationView"]: matchesWirePublicationView,
   ["QueueRequest"]: matchesWireQueueRequest,
-  ["Realm"]: matchesWireRealm,
   ["RealmID"]: matchesWireRealmID,
   ["RecordedProof"]: matchesWireRecordedProof,
   ["ReleaseProof"]: matchesWireReleaseProof,
@@ -716,7 +710,7 @@ export interface ConverterUpdateView {
 export interface Credentials {
   readonly maxMessageBytes: import("@frame/sdk/json").JSONNumber;
   readonly authority: Authority;
-  readonly realm: Realm;
+  readonly realm: RealmID;
   readonly token: string;
   readonly resumeToken: string;
 }
@@ -834,11 +828,6 @@ export interface QueueRequest {
   readonly path: string;
 }
 
-export interface Realm {
-  readonly id: string;
-  readonly epoch: string;
-}
-
 export type RealmID = string;
 
 export interface RecordedProof {
@@ -856,7 +845,7 @@ export interface ReleaseRef {
 }
 
 export interface ResumeRealmRequest {
-  readonly realm: Realm;
+  readonly realm: RealmID;
   readonly resumeToken: string;
 }
 

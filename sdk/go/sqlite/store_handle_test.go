@@ -355,7 +355,7 @@ func TestOpenRealmReplaysItsResidentAfterCommitAcknowledgementLoss(t *testing.T)
 	stored, err := e.store.RealmOperation(t.Context(), operationID)
 	testcheck.NoError(t, err)
 	credentials, err := e.bridge.OpenRealm(t.Context(), operationID, resumeToken)
-	if err != nil || credentials.Realm != (browser.Realm{ID: stored.ID, Epoch: stored.Epoch}) {
+	if err != nil || credentials.Realm != stored.ID {
 		t.Fatalf("retry lost the original Realm: %+v, %v", credentials.Realm, err)
 	}
 	_, err = e.bridge.Snapshot(t.Context(), credentials.Token, browser.SnapshotRequest{OperationID: "live-capture", Points: []string{e.point.Name}})

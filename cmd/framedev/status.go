@@ -49,7 +49,7 @@ func (d *development) status(ctx context.Context) event {
 		if realm == nil {
 			continue
 		}
-		id := realm.credentials.Realm.HostRealm()
+		id := realm.credentials.Realm
 		if !slices.Contains(subject.Realms, id) {
 			subject.Realms = append(subject.Realms, id)
 			diagnostics.Realms = append(diagnostics.Realms, realm.observation())
@@ -60,7 +60,7 @@ func (d *development) status(ctx context.Context) event {
 }
 
 func (p *realmProcess) observation() realmView {
-	observed := realmView{ID: p.credentials.Realm.HostRealm(), PID: p.pid}
+	observed := realmView{ID: p.credentials.Realm, PID: p.pid}
 	p.mu.Lock()
 	observed.Requests = lo.MapToSlice(p.pending, func(id uint32, request pendingRequest) realmRequest {
 		return realmRequest{ID: id, Method: request.method}

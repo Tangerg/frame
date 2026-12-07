@@ -21,7 +21,7 @@ function plan(value: PlannedUnit, epoch = "1"): LocalPlan {
     protocol: PROTOCOL,
     approvalToken: "approved",
     authority: { id: "host", epoch },
-    realm: { id: "window", epoch: "1" },
+    realm: "window",
     execution: { id: "execution", generation: "1" },
     scopeId: "scope",
     scopeGeneration: "1",

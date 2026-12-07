@@ -33,7 +33,7 @@ async function withApplication(t, intercept, inspect) {
     MutationObserver: window.MutationObserver,
   });
   const authority = { id: "host", epoch: "epoch" };
-  const realm = { id: "realm", epoch: "epoch" };
+  const realm = "realm";
   const credentials = { authority, realm, token: "test-token", resumeToken: "test-resume", maxMessageBytes: 1_048_576 };
   const requests = [];
   const element = (id) => window.document.getElementById(id);

@@ -15,7 +15,7 @@ import type { HostControl } from "./control.js";
 
 export const digest = "a".repeat(64);
 export const authority = { id: "host", epoch: "host-1" };
-export const realm = { id: "window", epoch: "window-1" };
+export const realm = "window";
 export const ref = (name: string, kind: ContractRef["kind"] = "service"): ContractRef => ({
   name,
   version: "1",

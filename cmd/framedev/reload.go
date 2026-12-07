@@ -177,7 +177,7 @@ func (d *development) reloadBrowser(op *reloadOperation) (reloadPhase, error) {
 	var originalRealm framehost.RealmID
 	var retirementDiagnostic error
 	if oldRealm != nil {
-		originalRealm = oldRealm.credentials.Realm.HostRealm()
+		originalRealm = oldRealm.credentials.Realm
 		op.mu.Lock()
 		op.view.OriginalRealm = originalRealm
 		op.mu.Unlock()

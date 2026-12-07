@@ -80,7 +80,7 @@ func (b *Bridge) ActivateUnit(ctx context.Context, token string, root framehost.
 	if err != nil {
 		return Execution{}, err
 	}
-	plan, err := b.config.Host.PlanUnit(ctx, session.realm.HostRealm(), root, nil)
+	plan, err := b.config.Host.PlanUnit(ctx, session.realm, root, nil)
 	if err != nil {
 		return Execution{}, err
 	}
@@ -111,7 +111,7 @@ func (b *Bridge) activatePlan(ctx context.Context, session *realmSession, root f
 	if driver != b {
 		return framehost.BindingPlan{}, framehost.ErrUnavailable
 	}
-	return b.config.Host.ActivatePlan(ctx, session.realm.HostRealm(), plan)
+	return b.config.Host.ActivatePlan(ctx, session.realm, plan)
 }
 
 func (b *Bridge) planExecution(session *realmSession, operation *controlOperation, executionID string) (*browserExecution, error) {

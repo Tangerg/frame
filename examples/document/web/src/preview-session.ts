@@ -78,7 +78,7 @@ export class PreviewSession {
 
   get description(): string {
     const credentials = this.#credentials;
-    return `Realm ${credentials.realm.id.slice(0, 12)} / Host epoch ${credentials.authority.epoch}`;
+    return `Realm ${credentials.realm.slice(0, 12)} / Host epoch ${credentials.authority.epoch}`;
   }
 
   async activate(signal: AbortSignal): Promise<void> {

@@ -286,7 +286,7 @@ func beginBrowserActivation(e *bridgeEnvironment, id string) <-chan error {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := e.host.ActivateUnit(e.ctx, e.credentials.Realm.HostRealm(), framehost.UnitRef{InstallationID: framehost.InstallationID(id), Release: e.plugin.Revision(), UnitID: "view"})
+		_, err := e.host.ActivateUnit(e.ctx, e.credentials.Realm, framehost.UnitRef{InstallationID: framehost.InstallationID(id), Release: e.plugin.Revision(), UnitID: "view"})
 		done <- err
 	}()
 	return done
@@ -565,7 +565,7 @@ func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
 		_, err = host.Install(ctx, framehost.InstallationConfig{ID: framehost.InstallationID(id), Plugin: plugin, Enabled: true})
 		testcheck.NoError(t, err)
 		root := framehost.ExportRef{InstallationID: framehost.InstallationID(id), Release: plugin.Revision(), UnitID: "emitter", Export: "ping", Contract: event.Ref()}
-		plan, err := host.PlanWith(ctx, credentials.Realm.HostRealm(), nil, root)
+		plan, err := host.PlanWith(ctx, credentials.Realm, nil, root)
 		testcheck.NoError(t, err)
 		type result struct {
 			grant browser.UseGrant

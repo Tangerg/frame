@@ -21,15 +21,15 @@ import type {
   LocalPlan,
   PreparedObject,
   Poll,
-  Realm,
+  RealmID,
   RemoteImport,
   RouteGrant,
   UseGrant,
 } from "../protocol.generated.js";
-import { PROTOCOL } from "../protocol.generated.js";
+import { decodeProtocolValue, PROTOCOL } from "../protocol.generated.js";
 import { ControlChannel, type ConnectionState, type HostControl } from "./control.js";
 import { observePromise } from "../promise-observation.js";
-import { exportKey, sameAuthority, sameExecution, sameRealm, sameScope } from "./identity.js";
+import { exportKey, sameAuthority, sameExecution, sameScope } from "./identity.js";
 import { Publication, type PublicationChannel, type PublicationHandle } from "./publication.js";
 import { ProofOutbox } from "./outbox.js";
 import { UseAdmission, type Use } from "./use.js";
@@ -45,7 +45,7 @@ const SUPERSEDED_REVALIDATION = Object.freeze(new FrameError("unavailable", "con
 
 export interface RuntimeOptions {
   readonly authority: Authority;
-  readonly realm: Realm;
+  readonly realm: RealmID;
   readonly control: HostControl;
   readonly proofCapacity: number;
   load(plan: LocalPlan, lifetime: Lifetime): Awaitable<Unit>;
@@ -77,7 +77,7 @@ function eventRouteView<T>(
 }
 
 export class Runtime {
-  readonly #realm: Realm;
+  readonly #realm: RealmID;
   #channel: ControlChannel;
   readonly #load: RuntimeOptions["load"];
   readonly #remote: RuntimeOptions["remote"];
@@ -95,7 +95,7 @@ export class Runtime {
     const { realm, authority, control, load, remote, proofCapacity } = options;
     if (typeof load !== "function" || typeof remote !== "function")
       throw new TypeError("runtime loaders must be functions");
-    this.#realm = captureProtocol("Realm", realm);
+    this.#realm = decodeProtocolValue("RealmID", realm);
     this.#channel = new ControlChannel(captureProtocol("Authority", authority), control);
     this.#load = load.bind(options);
     this.#remote = remote.bind(options);
@@ -111,7 +111,7 @@ export class Runtime {
   get control(): HostControl {
     return this.#channel.control;
   }
-  get realm(): Realm {
+  get realm(): RealmID {
     return this.#realm;
   }
   get connection(): ConnectionState {
@@ -146,7 +146,7 @@ export class Runtime {
     this.#assertConnected();
     if (plan.protocol !== PROTOCOL)
       throw new FrameError("contract_mismatch", "plan uses an unsupported browser control protocol");
-    if (!sameAuthority(plan.authority, this.#authority) || !sameRealm(plan.realm, this.#realm))
+    if (!sameAuthority(plan.authority, this.#authority) || plan.realm !== this.#realm)
       throw new FrameError("permission_denied", "execution belongs to another authority or realm");
     const entry = new ExecutionResources(plan, this.#executions, this.#outbox, (settled) =>
       this.#forgetExecution(settled),
@@ -348,7 +348,7 @@ export class Runtime {
   #verifyGrantScope(grant: UseGrant, entry: ExecutionResources): void {
     if (
       !sameAuthority(entry.plan.authority, grant.authority) ||
-      !sameRealm(grant.realm, this.#realm) ||
+      grant.realm !== this.#realm ||
       !sameScope(grant, entry.plan)
     )
       throw new FrameError("permission_denied", "use grant does not match this approved execution");
@@ -505,7 +505,7 @@ export class Runtime {
       signal,
     );
     if (revision !== this.#connectionRevision) throw new FrameError("unavailable", "reconnection was superseded");
-    if (!sameRealm(result.realm, this.#realm))
+    if (result.realm !== this.#realm)
       throw new FrameError("permission_denied", "reconnection belongs to another realm");
     const sameEpoch = sameAuthority(result.authority, this.#authority);
     this.#channel = new ControlChannel(result.authority, control);
@@ -566,7 +566,7 @@ export class Runtime {
   }
 
   #checkPollOwner(pending: Poll): void {
-    if (!sameRealm(pending.realm, this.#realm))
+    if (pending.realm !== this.#realm)
       throw new FrameError("permission_denied", "pending plans belong to another realm");
     if (!sameAuthority(pending.authority, this.#authority))
       throw new FrameError("unavailable", "pending plans require authority revalidation");

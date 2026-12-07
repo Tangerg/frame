@@ -16,7 +16,7 @@ import { ControlPump } from "./pump.js";
 import { Runtime } from "./runtime.js";
 
 const authority = { id: "host", epoch: "1" };
-const realm = { id: "realm", epoch: "1" };
+const realm = "realm";
 const execution = { id: "execution", generation: "1" };
 const digest = "a".repeat(64);
 const files = new Service<{ read(): string }>({ name: "files", version: "1", digest, kind: "service", mode: "native" });

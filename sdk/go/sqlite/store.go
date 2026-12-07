@@ -105,9 +105,12 @@ type Owner struct {
 	projectInstallation func(context.Context, Executor, framehost.InstallationChange) error
 }
 
-// useExecutionPath reads the stored approval's execution member. The
-// UseApproval field tag owns that member name; the generated column follows it.
-var useExecutionPath = "$." + wireMember[framehost.UseApproval]("ExecutionID")
+// Each generated column follows the wire member owned by its request type.
+var (
+	attemptRealmPath = "$." + wireMember[framehost.Attempt]("Realm")
+	useRealmPath     = "$." + wireMember[framehost.UseApproval]("Realm")
+	useExecutionPath = "$." + wireMember[framehost.UseApproval]("ExecutionID")
+)
 
 func wireMember[T any](goName string) string {
 	for _, field := range framevalue.Fields(reflect.TypeFor[T]()) {
@@ -162,10 +165,12 @@ CREATE TABLE frame_evidence_references (
 CREATE TABLE frame_attempts (
   id TEXT PRIMARY KEY,
   request BLOB NOT NULL,
+  realm TEXT GENERATED ALWAYS AS (json_extract(CAST(request AS TEXT),'` + attemptRealmPath + `')) VIRTUAL NOT NULL,
   request_digest TEXT NOT NULL,
   proof BLOB,
   acknowledged INTEGER NOT NULL DEFAULT 0 CHECK(acknowledged IN (0,1) AND (acknowledged=0 OR proof IS NOT NULL))
 );
+CREATE INDEX frame_open_attempts_by_realm ON frame_attempts(realm,id) WHERE proof IS NULL;
 CREATE TABLE frame_installations (
   id TEXT PRIMARY KEY,
   record BLOB NOT NULL
@@ -173,21 +178,21 @@ CREATE TABLE frame_installations (
 CREATE TABLE frame_use_approvals (
   id TEXT PRIMARY KEY,
   request BLOB NOT NULL,
+  realm TEXT GENERATED ALWAYS AS (json_extract(CAST(request AS TEXT),'` + useRealmPath + `')) VIRTUAL NOT NULL,
   execution_id TEXT GENERATED ALWAYS AS (json_extract(CAST(request AS TEXT),'` + useExecutionPath + `')) VIRTUAL NOT NULL,
   request_digest TEXT NOT NULL,
   proof BLOB
 );
 CREATE INDEX frame_uses_by_execution ON frame_use_approvals(execution_id,id);
+CREATE INDEX frame_open_uses_by_realm ON frame_use_approvals(realm,id) WHERE proof IS NULL;
 CREATE TABLE frame_realms (
-  id TEXT NOT NULL,
-  epoch TEXT NOT NULL,
+  id TEXT NOT NULL PRIMARY KEY,
   operation_id TEXT NOT NULL UNIQUE,
   resume_verifier TEXT NOT NULL,
   destroyed INTEGER NOT NULL DEFAULT 0 CHECK(destroyed IN (0,1)),
   history_bytes INTEGER GENERATED ALWAYS AS (
-    length(CAST(id AS BLOB))+length(CAST(epoch AS BLOB))+length(CAST(operation_id AS BLOB))+length(CAST(resume_verifier AS BLOB))
-  ) VIRTUAL,
-  PRIMARY KEY(id,epoch)
+    length(CAST(id AS BLOB))+length(CAST(operation_id AS BLOB))+length(CAST(resume_verifier AS BLOB))
+  ) VIRTUAL
 );
 CREATE TABLE frame_exit_proofs (
   attempt_id TEXT NOT NULL REFERENCES frame_attempts(id),

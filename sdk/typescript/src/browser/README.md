@@ -25,7 +25,8 @@ requests, queries, the control pump and Realm cleanup:
 
 A trusted application creates a Realm session through its Host integration. Keep
 the credential in the bootstrap control adapter, never in units. The control
-endpoint must be HTTPS or loopback HTTP.
+endpoint must be HTTPS or loopback HTTP. `realm` is an opaque `RealmID` string
+that stays the same when the Host advances `authority.epoch`.
 
 ```ts
 import { connectRealm } from "@frame/sdk/browser";

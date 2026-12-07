@@ -47,7 +47,7 @@ func TestBridgeChildRecoveryHelper(t *testing.T) {
 	for _, id := range []string{"provider-a", "provider-b"} {
 		plan := e.start(id)
 		root := framehost.ExportRef{InstallationID: framehost.InstallationID(id), Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
-		binding, err := e.host.PlanWith(e.ctx, e.credentials.Realm.HostRealm(), nil, root)
+		binding, err := e.host.PlanWith(e.ctx, e.credentials.Realm, nil, root)
 		testcheck.NoError(t, err)
 		child, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "child:"+id, binding, parent.ID)
 		testcheck.NoError(t, err)
@@ -342,17 +342,16 @@ func TestPublicationInterruptionRetainsOriginalFailure(t *testing.T) {
 func TestResumedRealmPreservesItsExactBoundedIdentity(t *testing.T) {
 	for _, test := range []struct {
 		name  string
-		realm browser.Realm
+		realm framehost.RealmID
 	}{
-		{"punctuation in id", browser.Realm{ID: "realm.with.dots", Epoch: "epoch"}},
-		{"punctuation in epoch", browser.Realm{ID: "realm", Epoch: "epoch.with.dots"}},
-		{"bounded components", browser.Realm{ID: strings.Repeat("a", frame.MaxNameBytes), Epoch: strings.Repeat("b", frame.MaxNameBytes)}},
-		{"unicode", browser.Realm{ID: "窗口.原始", Epoch: "纪元:一"}},
+		{"punctuation", "realm.with.dots:1"},
+		{"maximum length", framehost.RealmID(strings.Repeat("a", frame.MaxNameBytes))},
+		{"unicode", "窗口.原始"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 			const resumeToken = "0123456789abcdef0123456789abcdef"
-			_, err := e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: test.realm.ID, Epoch: test.realm.Epoch, OperationID: "original-realm", ResumeVerifier: value.Hash([]byte(resumeToken))})
+			_, err := e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: test.realm, OperationID: "original-realm", ResumeVerifier: value.Hash([]byte(resumeToken))})
 			testcheck.NoError(t, err)
 			credentials, err := e.bridge.ResumeRealm(e.ctx, test.realm, resumeToken)
 			testcheck.NoError(t, err)
@@ -360,17 +359,16 @@ func TestResumedRealmPreservesItsExactBoundedIdentity(t *testing.T) {
 			if err != nil || projection.Realm != test.realm {
 				t.Fatalf("resumed credential lost its Realm: %+v, %v", projection.Realm, err)
 			}
-			testcheck.ErrorIs(t, test.realm.HostRealm().Validate(), nil, "valid Realm components produced an invalid Frame identity")
 		})
 	}
 }
 
-func TestRealmComponentsCannotAliasAnotherRealmsExecutionProof(t *testing.T) {
+func TestRealmCannotSettleAnotherRealmsExecution(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
-	original := browser.Realm{ID: "realm:epoch", Epoch: "generation"}
-	foreign := browser.Realm{ID: "realm", Epoch: "epoch:generation"}
+	original := framehost.RealmID("realm:epoch")
+	foreign := framehost.RealmID("realm")
 	const resumeToken = "0123456789abcdef0123456789abcdef"
-	_, err := e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: foreign.ID, Epoch: foreign.Epoch, OperationID: "foreign-realm", ResumeVerifier: value.Hash([]byte(resumeToken))})
+	_, err := e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: foreign, OperationID: "foreign-realm", ResumeVerifier: value.Hash([]byte(resumeToken))})
 	testcheck.NoError(t, err)
 	credentials, err := e.bridge.ResumeRealm(e.ctx, foreign, resumeToken)
 	testcheck.NoError(t, err)
@@ -378,7 +376,7 @@ func TestRealmComponentsCannotAliasAnotherRealmsExecutionProof(t *testing.T) {
 	attempt := framehost.Attempt{
 		ID: "original-execution", Epoch: e.store.Epoch(), Source: source,
 		Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil)}},
-		Realm: string(original.HostRealm()), Profile: framehost.BrowserJS, Scope: "original-scope", ScopeGeneration: 1, Generation: 1,
+		Realm: string(original), Profile: framehost.BrowserJS, Scope: "original-scope", ScopeGeneration: 1, Generation: 1,
 	}
 	_, err = e.store.RecordAttempt(e.ctx, attempt)
 	testcheck.NoError(t, err)
@@ -393,7 +391,7 @@ func TestRealmComponentsCannotAliasAnotherRealmsExecutionProof(t *testing.T) {
 	if record, err := e.store.Attempt(e.ctx, attempt.ID); err != nil || record.State() != framehost.AttemptApproved {
 		t.Fatalf("foreign proof changed original protection: %+v, %v", record, err)
 	}
-	_, err = e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: original.ID, Epoch: original.Epoch, OperationID: "original-realm", ResumeVerifier: value.Hash([]byte(resumeToken))})
+	_, err = e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: original, OperationID: "original-realm", ResumeVerifier: value.Hash([]byte(resumeToken))})
 	testcheck.NoError(t, err)
 	owner, err := e.bridge.ResumeRealm(e.ctx, original, resumeToken)
 	testcheck.NoError(t, err)
@@ -408,7 +406,7 @@ func TestResumeRealmPreservesCredentialReadFailures(t *testing.T) {
 	t.Cleanup(func() { _ = e.store.Close() })
 	credentials, err := e.bridge.OpenRealm(e.ctx, "realm", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
-	for _, realm := range []browser.Realm{credentials.Realm, {ID: "missing", Epoch: "missing"}} {
+	for _, realm := range []framehost.RealmID{credentials.Realm, "missing"} {
 		_, err := e.bridge.ResumeRealm(e.ctx, realm, "wrong-token")
 		testcheck.ErrorIs(t, err, framehost.ErrFenced, "invalid credential classification")
 	}

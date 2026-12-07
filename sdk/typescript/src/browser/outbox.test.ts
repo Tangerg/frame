@@ -9,7 +9,7 @@ function proof(closeId: string): CloseProof {
   return {
     closeId,
     authority,
-    realm: { id: "window", epoch: "original" },
+    realm: "window",
     execution: { id: "execution", generation: "1" },
     scopeId: "scope",
     scopeGeneration: "1",

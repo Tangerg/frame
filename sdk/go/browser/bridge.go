@@ -40,11 +40,11 @@ type BridgeConfig struct {
 // Credentials authenticate one original Realm. They are returned only to the
 // trusted application's bootstrap channel, never to plugin modules or URLs.
 type Credentials struct {
-	MaxMessageBytes int64     `json:"maxMessageBytes"`
-	Authority       Authority `json:"authority"`
-	Realm           Realm     `json:"realm"`
-	Token           string    `json:"token"`
-	ResumeToken     string    `json:"resumeToken"`
+	MaxMessageBytes int64             `json:"maxMessageBytes"`
+	Authority       Authority         `json:"authority"`
+	Realm           framehost.RealmID `json:"realm"`
+	Token           string            `json:"token"`
+	ResumeToken     string            `json:"resumeToken"`
 }
 
 // Bridge is the browser-js driver and the Host side of every Realm's control

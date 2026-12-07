@@ -41,7 +41,7 @@ func TestArchiveRetryKeepsOneControlSlot(t *testing.T) {
 	}
 	const originalID = "original"
 	original, _, err := bridge.begin(ctx, originalID, controlRequestIdentity{
-		Kind: closeSnapshotOperation, Realm: Realm{ID: "realm", Epoch: "epoch"},
+		Kind: closeSnapshotOperation, Realm: framehost.RealmID("realm"),
 	}, func(*controlOperation) error { return nil })
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, bridge.reserveReceipt(ctx, original))
@@ -128,7 +128,7 @@ func originalTestPublication(t *testing.T) Publication {
 }
 
 func TestReceiptRejectsContradictoryBusinessResults(t *testing.T) {
-	realm := Realm{ID: "realm", Epoch: "epoch"}
+	realm := framehost.RealmID("realm")
 	grant := UseGrant{OperationID: "operation", ID: "use", Realm: realm}
 	publication := originalTestPublication(t)
 	missingOwner, different := publication, publication
@@ -164,7 +164,7 @@ func TestReceiptRejectsContradictoryBusinessResults(t *testing.T) {
 }
 
 func TestDeliveryUncertaintyCannotReplaceBusinessResult(t *testing.T) {
-	realm := Realm{ID: "realm", Epoch: "epoch"}
+	realm := framehost.RealmID("realm")
 	publication := originalTestPublication(t)
 	for _, test := range []struct {
 		name   string
@@ -233,7 +233,7 @@ func TestDeliveryUncertaintyCannotReplaceBusinessResult(t *testing.T) {
 func TestInterruptedOperationCannotBecomeSuccessful(t *testing.T) {
 	for _, kind := range []operationKind{acquireOperation, acquirePlanOperation, publishOperation} {
 		t.Run(string(kind), func(t *testing.T) {
-			operation := &controlOperation{controlRequestIdentity: controlRequestIdentity{Kind: kind, Realm: Realm{ID: "realm", Epoch: "epoch"}}}
+			operation := &controlOperation{controlRequestIdentity: controlRequestIdentity{Kind: kind, Realm: framehost.RealmID("realm")}}
 			testcheck.ErrorIs(t, operation.conclude(nil), sqlite.ErrIndeterminate, "unfinished operation appeared successful")
 			restored, err := operation.receipt().operation("operation", &realmSigner{})
 			testcheck.NoError(t, err)
@@ -355,7 +355,7 @@ func TestReceiptLookupCancellationBelongsToTheObserver(t *testing.T) {
 			defer store.Close()
 			bridge := &Bridge{store: store, config: BridgeConfig{MaxPending: 1}, operations: make(map[string]*operationSlot)}
 			const id = "original"
-			identity := controlRequestIdentity{Kind: closeSnapshotOperation, Realm: Realm{ID: "realm", Epoch: "epoch"}}
+			identity := controlRequestIdentity{Kind: closeSnapshotOperation, Realm: framehost.RealmID("realm")}
 			original, _, err := bridge.begin(ctx, id, identity, func(*controlOperation) error { return nil })
 			testcheck.NoError(t, err)
 			testcheck.NoError(t, bridge.reserveReceipt(ctx, original))

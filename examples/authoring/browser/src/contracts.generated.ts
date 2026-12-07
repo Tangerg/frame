@@ -62,7 +62,7 @@ const matchesWireConverterMetadata: (value: unknown) => value is ConverterMetada
 const matchesWireCredentials: (value: unknown) => value is Credentials = wireObject([
   ["maxMessageBytes", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
   ["authority", (member) => matchesWireAuthority(member)],
-  ["realm", (member) => matchesWireRealm(member)],
+  ["realm", (member) => matchesWireRealmID(member)],
   ["token", (member) => typeof member === "string"],
   ["resumeToken", (member) => typeof member === "string"],
 ]);
@@ -91,10 +91,9 @@ const matchesWireExecution: (value: unknown) => value is Execution = wireObject(
   ["generation", (member) => typeof member === "string"],
 ]);
 
-const matchesWireRealm: (value: unknown) => value is Realm = wireObject([
-  ["id", (member) => typeof member === "string"],
-  ["epoch", (member) => typeof member === "string"],
-]);
+function matchesWireRealmID(value: unknown): value is RealmID {
+  return typeof value === "string";
+}
 
 const matchesWireSourceConfiguration: (value: unknown) => value is SourceConfiguration = wireObject([
   ["assetBase", (member) => typeof member === "string"],
@@ -178,7 +177,7 @@ const wireValues = {
   ["Document"]: matchesWireDocument,
   ["DocumentRef"]: matchesWireDocumentRef,
   ["Execution"]: matchesWireExecution,
-  ["Realm"]: matchesWireRealm,
+  ["RealmID"]: matchesWireRealmID,
   ["SourceConfiguration"]: matchesWireSourceConfiguration,
   ["UnitID"]: matchesWireUnitID,
   ["ValidatorMetadata"]: matchesWireValidatorMetadata,
@@ -226,7 +225,7 @@ export interface ConverterMetadata {
 export interface Credentials {
   readonly maxMessageBytes: import("@frame/sdk/json").JSONNumber;
   readonly authority: Authority;
-  readonly realm: Realm;
+  readonly realm: RealmID;
   readonly token: string;
   readonly resumeToken: string;
 }
@@ -253,10 +252,7 @@ export interface Execution {
   readonly generation: string;
 }
 
-export interface Realm {
-  readonly id: string;
-  readonly epoch: string;
-}
+export type RealmID = string;
 
 export interface SourceConfiguration {
   readonly assetBase: string;

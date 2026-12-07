@@ -118,7 +118,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	if err != nil || len(dependencies) != 0 {
 		t.Fatalf("sealed plan retained dependencies: %+v %v", dependencies, err)
 	}
-	_, err = host.ActivateUnit(ctx, credentials.Realm.HostRealm(), view)
+	_, err = host.ActivateUnit(ctx, credentials.Realm, view)
 	testcheck.ErrorIs(t, err, framehost.ErrFenced, "sealed Realm admitted another activation")
 	reconnected, err := bridge.Reconnect(ctx, other.Token, browser.ReconnectRequest{Authority: other.Authority, Realm: other.Realm, Executions: []browser.Execution{}})
 	if err != nil || reconnected.Mode != browser.Revalidated {

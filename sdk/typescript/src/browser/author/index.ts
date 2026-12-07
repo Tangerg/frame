@@ -1,7 +1,7 @@
 import { FrameError, Lifetime, type Unit } from "../../index.js";
 import { parseJSON, projectNumber, type JSONNumber } from "../../json.js";
 import { connectRealm, readResponseBytes } from "../index.js";
-import type { Authority, Execution, Realm } from "../../protocol.generated.js";
+import type { Authority, Execution, RealmID } from "../../protocol.generated.js";
 import { QueryTask, type Query } from "./query-task.js";
 import { ConnectionFailures } from "./failures.js";
 
@@ -11,7 +11,7 @@ interface Bootstrap {
   readonly origin: string;
   readonly credentials: {
     readonly authority: Authority;
-    readonly realm: Realm;
+    readonly realm: RealmID;
     readonly token: string;
     readonly maxMessageBytes: JSONNumber;
   };

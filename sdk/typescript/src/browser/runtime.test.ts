@@ -634,7 +634,7 @@ describe("approved browser execution", () => {
     const first = previewPlan("a");
     const live = await preparePreview(f.runtime, "a");
     await expect(f.runtime.prepare({ ...first, scopeGeneration: "2" })).rejects.toThrow("relabeled");
-    await expect(f.runtime.prepare({ ...previewPlan("b"), realm: { ...realm, id: "another-window" } })).rejects.toThrow(
+    await expect(f.runtime.prepare({ ...previewPlan("b"), realm: "another-window" })).rejects.toThrow(
       "another authority or realm",
     );
     const grant = f.grant("a", [live.objects[0]!]);

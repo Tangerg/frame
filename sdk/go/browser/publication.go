@@ -146,7 +146,7 @@ func (b *Bridge) Withdraw(ctx context.Context, token string, request Withdrawal)
 
 // Cleanup observes an existing result even when every admission slot is in use.
 // Until the receipt commits, its original operation owns the same decision.
-func (b *Bridge) publicationForCleanup(ctx context.Context, realm Realm, id string) (PublicationResult, error) {
+func (b *Bridge) publicationForCleanup(ctx context.Context, realm framehost.RealmID, id string) (PublicationResult, error) {
 	b.mu.Lock()
 	if slot := b.operations[id]; slot != nil && slot.original != nil {
 		publication, err := slot.original.publicationIn(realm)
@@ -161,7 +161,7 @@ func (b *Bridge) publicationForCleanup(ctx context.Context, realm Realm, id stri
 	return operation.publicationIn(realm)
 }
 
-func (o *controlOperation) publicationIn(realm Realm) (PublicationResult, error) {
+func (o *controlOperation) publicationIn(realm framehost.RealmID) (PublicationResult, error) {
 	if o == nil || o.Kind != publishOperation {
 		return PublicationResult{Decision: Unknown}, nil
 	}

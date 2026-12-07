@@ -124,9 +124,9 @@ func (b *Bridge) recordedPlanAdmission(ctx context.Context, plan LocalPlan, resu
 	return result, nil
 }
 
-func matchesAttempt(attempt framehost.Attempt, authority Authority, realm Realm, execution Execution, scope ScopeRef) bool {
+func matchesAttempt(attempt framehost.Attempt, authority Authority, realm framehost.RealmID, execution Execution, scope ScopeRef) bool {
 	return attempt.Profile == framehost.BrowserJS && attempt.ID == execution.ID &&
-		attempt.Realm == string(realm.HostRealm()) && authority.Epoch == strconv.FormatUint(attempt.Epoch, 10) &&
+		attempt.Realm == string(realm) && authority.Epoch == strconv.FormatUint(attempt.Epoch, 10) &&
 		execution.Generation == strconv.FormatUint(attempt.Generation, 10) && scope == attemptScope(attempt)
 }
 

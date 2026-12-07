@@ -79,7 +79,7 @@ func (p *UseProof) proves(approval framehost.UseApproval) bool {
 	return p.Realm.Proves(approval.ExecutionID, string(approval.Realm))
 }
 
-const useRecords = `SELECT id,request,request_digest,proof FROM frame_use_approvals`
+const useRecords = `SELECT frame_use_approvals.id,request,request_digest,proof FROM frame_use_approvals`
 const useByID = useRecords + ` WHERE id=?`
 const orderedUses = useRecords + ` ORDER BY id`
 

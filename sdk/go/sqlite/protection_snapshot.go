@@ -12,14 +12,7 @@ type RecordedExitProof struct {
 	ProofID   string
 }
 
-// RealmState contains no session or resume credential.
-type RealmState struct {
-	ID, Epoch string
-	Destroyed bool
-}
-
 type ProtectionObservation struct {
-	Realms   []RealmState
 	Attempts []framehost.AttemptRecord
 	Uses     []UseRecord
 	Proofs   []RecordedExitProof
@@ -35,21 +28,6 @@ func (s *storeAuthority) ObserveProtection(ctx context.Context) (ProtectionObser
 		}, func(record UseRecord) {
 			result.Uses = append(result.Uses, record)
 		}); err != nil {
-			return err
-		}
-		realms, err := tx.QueryContext(ctx, `SELECT id,epoch,destroyed FROM frame_realms ORDER BY id,epoch`)
-		if err != nil {
-			return err
-		}
-		defer realms.Close()
-		for realms.Next() {
-			var realm RealmState
-			if err := realms.Scan(&realm.ID, &realm.Epoch, &realm.Destroyed); err != nil {
-				return err
-			}
-			result.Realms = append(result.Realms, realm)
-		}
-		if err := realms.Err(); err != nil {
 			return err
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT attempt_id,scope,proof_id FROM frame_exit_proofs ORDER BY attempt_id,scope`)
@@ -72,8 +50,7 @@ func (s *storeAuthority) ObserveProtection(ctx context.Context) (ProtectionObser
 	return result, nil
 }
 
-// A projection can discard settled rows only after their original evidence
-// has passed the same checks as a direct lookup.
+// Recovery and collection validate settled evidence as well as open approvals.
 func visitProtection(ctx context.Context, tx Reader, attempt func(framehost.AttemptRecord), use func(UseRecord)) error {
 	if err := visitRecords(ctx, tx, orderedAttempts, (*protectedRecord).attempt, attempt); err != nil {
 		return err

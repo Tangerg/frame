@@ -291,8 +291,8 @@ func TestRealmReceiptReservesItsCompletionBeforeCapacityIsExhausted(t *testing.T
 }
 
 func TestRealmCredentialsShareTheHistoryBudgetAndSurviveEpochRotation(t *testing.T) {
-	credential := RealmCredential{ID: "realm", Epoch: "1", OperationID: "open", ResumeVerifier: value.Hash([]byte("resume secret"))}
-	credentialBytes := int64(len(credential.ID) + len(credential.Epoch) + len(credential.OperationID) + len(credential.ResumeVerifier.String()))
+	credential := RealmCredential{ID: "realm", OperationID: "open", ResumeVerifier: value.Hash([]byte("resume secret"))}
+	credentialBytes := int64(len(credential.ID) + len(credential.OperationID) + len(credential.ResumeVerifier.String()))
 	config := Config{Path: filepath.Join(t.TempDir(), "history.db"), Admission: framehost.NewAdmission(), MaxRealmHistoryBytes: credentialBytes + int64(len(value.Hash([]byte("reply")).String())) + 8}
 	store, err := Open(t.Context(), config)
 	testcheck.NoError(t, err)
@@ -319,7 +319,7 @@ func TestRealmCredentialsShareTheHistoryBudgetAndSurviveEpochRotation(t *testing
 	testcheck.NoError(t, err)
 	_, err = store.RealmReceipt(t.Context(), "reply")
 	testcheck.ErrorIs(t, err, sql.ErrNoRows, "previous live authority retained a replay capability")
-	restored, err := store.RealmCredential(t.Context(), credential.ID, credential.Epoch)
+	restored, err := store.RealmCredential(t.Context(), credential.ID)
 	if err != nil || restored != credential {
 		t.Fatalf("epoch rotation lost original cleanup authentication: %+v, %v", restored, err)
 	}

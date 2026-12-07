@@ -6,7 +6,7 @@ import { DocumentServer } from "./src/document-server.ts";
 import { PreviewSession } from "./src/preview-session.ts";
 
 const authority = { id: "host", epoch: "1" };
-const realm = { id: "realm", epoch: "1" };
+const realm = "realm";
 const contract = { name: "preview", version: "1", digest: "a".repeat(64), kind: "point", mode: "native" };
 
 async function sessionFixture(t) {

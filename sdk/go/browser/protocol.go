@@ -15,11 +15,6 @@ type Authority struct {
 	Epoch string `json:"epoch"`
 }
 
-type Realm struct {
-	ID    string `json:"id"`
-	Epoch string `json:"epoch"`
-}
-
 type Execution struct {
 	ID         string `json:"id"`
 	Generation string `json:"generation"`
@@ -59,11 +54,11 @@ type PlannedUnit struct {
 }
 
 type LocalPlan struct {
-	Protocol      string    `json:"protocol"`
-	ApprovalToken string    `json:"approvalToken"`
-	Authority     Authority `json:"authority"`
-	Realm         Realm     `json:"realm"`
-	Execution     Execution `json:"execution"`
+	Protocol      string            `json:"protocol"`
+	ApprovalToken string            `json:"approvalToken"`
+	Authority     Authority         `json:"authority"`
+	Realm         framehost.RealmID `json:"realm"`
+	Execution     Execution         `json:"execution"`
 	ScopeRef
 	Unit PlannedUnit `json:"unit"`
 }
@@ -98,7 +93,7 @@ const (
 // original attempt can establish whether that owner owes an execution proof.
 type PlanAdmission struct {
 	Authority Authority             `json:"authority"`
-	Realm     Realm                 `json:"realm"`
+	Realm     framehost.RealmID     `json:"realm"`
 	Execution Execution             `json:"execution"`
 	Decision  PlanAdmissionDecision `json:"decision"`
 }
@@ -119,10 +114,10 @@ type PollRequest struct {
 // Poll is a complete pending projection, not an event log. A missed response
 // cannot lose a plan or fence; their original owners remove settled entries.
 type Poll struct {
-	Authority Authority   `json:"authority"`
-	Realm     Realm       `json:"realm"`
-	Plans     []LocalPlan `json:"plans"`
-	Fences    []ScopeRef  `json:"fences"`
+	Authority Authority         `json:"authority"`
+	Realm     framehost.RealmID `json:"realm"`
+	Plans     []LocalPlan       `json:"plans"`
+	Fences    []ScopeRef        `json:"fences"`
 }
 
 type ObjectRef struct {
@@ -131,11 +126,11 @@ type ObjectRef struct {
 }
 
 type ReadyReport struct {
-	OperationID string           `json:"operationId"`
-	Authority   Authority        `json:"authority"`
-	Realm       Realm            `json:"realm"`
-	Execution   Execution        `json:"execution"`
-	Objects     []PreparedObject `json:"objects"`
+	OperationID string            `json:"operationId"`
+	Authority   Authority         `json:"authority"`
+	Realm       framehost.RealmID `json:"realm"`
+	Execution   Execution         `json:"execution"`
+	Objects     []PreparedObject  `json:"objects"`
 }
 
 type PreparedObject struct {
@@ -144,13 +139,13 @@ type PreparedObject struct {
 }
 
 type UseGrant struct {
-	OperationID   string    `json:"operationId"`
-	ParentUseID   string    `json:"parentUseId,omitempty"`
-	ID            string    `json:"id"`
-	ApprovalToken string    `json:"approvalToken"`
-	Authority     Authority `json:"authority"`
-	Realm         Realm     `json:"realm"`
-	Execution     Execution `json:"execution"`
+	OperationID   string            `json:"operationId"`
+	ParentUseID   string            `json:"parentUseId,omitempty"`
+	ID            string            `json:"id"`
+	ApprovalToken string            `json:"approvalToken"`
+	Authority     Authority         `json:"authority"`
+	Realm         framehost.RealmID `json:"realm"`
+	Execution     Execution         `json:"execution"`
 	ScopeRef
 	Objects []ObjectRef `json:"objects"`
 }
@@ -202,12 +197,12 @@ type AcquireRequest struct {
 }
 
 type PublicationRequest struct {
-	OperationID  string    `json:"operationId"`
-	Authority    Authority `json:"authority"`
-	Realm        Realm     `json:"realm"`
-	Execution    Execution `json:"execution"`
-	Object       ObjectRef `json:"object"`
-	MetadataJSON string    `json:"metadataJson"`
+	OperationID  string            `json:"operationId"`
+	Authority    Authority         `json:"authority"`
+	Realm        framehost.RealmID `json:"realm"`
+	Execution    Execution         `json:"execution"`
+	Object       ObjectRef         `json:"object"`
+	MetadataJSON string            `json:"metadataJson"`
 }
 
 type Publication struct {
@@ -247,10 +242,10 @@ type RouteGrant struct {
 }
 
 type CloseProof struct {
-	CloseID   string    `json:"closeId"`
-	Authority Authority `json:"authority"`
-	Realm     Realm     `json:"realm"`
-	Execution Execution `json:"execution"`
+	CloseID   string            `json:"closeId"`
+	Authority Authority         `json:"authority"`
+	Realm     framehost.RealmID `json:"realm"`
+	Execution Execution         `json:"execution"`
 	ScopeRef
 	ScopeKind              CloseScopeKind     `json:"scopeKind"`
 	UseID                  string             `json:"useId,omitempty"`
@@ -266,9 +261,9 @@ type ProofAcknowledgement struct {
 }
 
 type ReconnectRequest struct {
-	Authority  Authority   `json:"authority"`
-	Realm      Realm       `json:"realm"`
-	Executions []Execution `json:"executions"`
+	Authority  Authority         `json:"authority"`
+	Realm      framehost.RealmID `json:"realm"`
+	Executions []Execution       `json:"executions"`
 }
 
 type ReconnectMode string
@@ -280,7 +275,7 @@ const (
 
 type ReconnectResult struct {
 	Authority  Authority              `json:"authority"`
-	Realm      Realm                  `json:"realm"`
+	Realm      framehost.RealmID      `json:"realm"`
 	Mode       ReconnectMode          `json:"mode"`
 	Executions []RevalidatedExecution `json:"executions"`
 }

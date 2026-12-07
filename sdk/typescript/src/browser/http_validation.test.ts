@@ -4,7 +4,7 @@ import type { ReadyReport, UseGrant } from "../protocol.generated.js";
 import { HTTPControl } from "./http.js";
 
 const authority = { id: "host", epoch: "1" };
-const realm = { id: "realm", epoch: "1" };
+const realm = "realm";
 const execution = { id: "execution", generation: "1" };
 const ready: ReadyReport = { operationId: "ready", authority, realm, execution, objects: [] };
 const grant: UseGrant = {

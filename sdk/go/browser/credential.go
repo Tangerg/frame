@@ -8,9 +8,11 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame/sdk/go"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 const (
+	credentialSeparator    = "."
 	realmCredentialPurpose = "realm:"
 	useApprovalPurpose     = "use:"
 )
@@ -21,9 +23,9 @@ type realmSigner [sha256.Size]byte
 
 func newRealmSigner() (key realmSigner) { rand.Read(key[:]); return key }
 
-func (key *realmSigner) token(r Realm) string {
-	identity := r.encodedIdentity()
-	return identity + realmIdentitySeparator + key.signature(realmCredentialPurpose+identity)
+func (key *realmSigner) token(realm framehost.RealmID) string {
+	claim := base64.RawURLEncoding.EncodeToString([]byte(realm))
+	return claim + credentialSeparator + key.signature(realmCredentialPurpose+claim)
 }
 
 func (key *realmSigner) approval(id string) string { return key.signature(useApprovalPurpose + id) }
@@ -34,20 +36,21 @@ func (key *realmSigner) signature(scope string) string {
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-func (key *realmSigner) authenticate(token string) (Realm, bool) {
-	componentBytes := base64.RawURLEncoding.EncodedLen(frame.MaxNameBytes)
+func (key *realmSigner) authenticate(token string) (framehost.RealmID, bool) {
+	claimBytes := base64.RawURLEncoding.EncodedLen(frame.MaxNameBytes)
 	signatureBytes := base64.RawURLEncoding.EncodedLen(sha256.Size)
-	maximum := componentBytes + len(realmIdentitySeparator) + componentBytes + len(realmIdentitySeparator) + signatureBytes
-	if len(token) > maximum {
-		return Realm{}, false
+	if len(token) > claimBytes+len(credentialSeparator)+signatureBytes {
+		return "", false
 	}
-	identity, _, signed := strings.CutLast(token, realmIdentitySeparator)
-	if !signed {
-		return Realm{}, false
+	claim, signature, signed := strings.Cut(token, credentialSeparator)
+	if !signed || len(claim) > claimBytes || len(signature) != signatureBytes ||
+		!hmac.Equal([]byte(signature), []byte(key.signature(realmCredentialPurpose+claim))) {
+		return "", false
 	}
-	realm, ok := parseRealmIdentity(identity)
-	if !ok {
-		return Realm{}, false
+	identity, err := base64.RawURLEncoding.Strict().DecodeString(claim)
+	if err != nil {
+		return "", false
 	}
-	return realm, hmac.Equal([]byte(token), []byte(key.token(realm)))
+	realm := framehost.RealmID(identity)
+	return realm, realm.Validate() == nil
 }

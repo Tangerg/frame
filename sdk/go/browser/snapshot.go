@@ -14,7 +14,7 @@ import (
 // The receipt prevents recapture after this lease has been consumed or closed.
 // Only the live lease retains candidate provenance; a receipt cannot recreate it.
 type snapshotLease struct {
-	realm   Realm
+	realm   framehost.RealmID
 	capture *snapshotCapture
 }
 
@@ -24,7 +24,7 @@ type snapshotCapture struct {
 	candidates map[string]framehost.CandidateRef
 }
 
-func newSnapshotLease(id string, authority Authority, realm Realm, original framehost.Snapshot, points []framehost.ContractRef) (*snapshotLease, error) {
+func newSnapshotLease(id string, authority Authority, realm framehost.RealmID, original framehost.Snapshot, points []framehost.ContractRef) (*snapshotLease, error) {
 	capture := &snapshotCapture{
 		original:   original,
 		projection: Snapshot{ID: id, Authority: authority, Points: []PointSnapshot{}},
@@ -50,7 +50,7 @@ func newSnapshotLease(id string, authority Authority, realm Realm, original fram
 	return &snapshotLease{realm: realm, capture: capture}, nil
 }
 
-func (s *snapshotLease) capturedFor(realm Realm) bool {
+func (s *snapshotLease) capturedFor(realm framehost.RealmID) bool {
 	return s != nil && s.capture != nil && s.realm == realm
 }
 
@@ -140,12 +140,12 @@ func (b *Bridge) Snapshot(ctx context.Context, token string, request SnapshotReq
 	return lease.capture.projection.clone(), nil
 }
 
-func (b *Bridge) captureLease(ctx context.Context, realm Realm, request SnapshotRequest) (*snapshotLease, error) {
+func (b *Bridge) captureLease(ctx context.Context, realm framehost.RealmID, request SnapshotRequest) (*snapshotLease, error) {
 	points, err := b.snapshotPoints(request.Points)
 	if err != nil {
 		return nil, err
 	}
-	original, err := b.config.Host.SnapshotIn(ctx, realm.HostRealm(), points...)
+	original, err := b.config.Host.SnapshotIn(ctx, realm, points...)
 	if err != nil {
 		return nil, err
 	}

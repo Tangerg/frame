@@ -125,7 +125,7 @@ func (e *bridgeEnvironment) beginInstalledActivation(id string) (browser.LocalPl
 	root := framehost.ExportRef{InstallationID: framehost.InstallationID(id), Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
 	done := make(chan error, 1)
 	go func() {
-		_, err := e.host.ActivateIn(e.ctx, e.credentials.Realm.HostRealm(), root)
+		_, err := e.host.ActivateIn(e.ctx, e.credentials.Realm, root)
 		done <- err
 	}()
 	var plan browser.LocalPlan
@@ -345,7 +345,7 @@ func TestExactBindingChildKeepsOriginalParentExecutionOwner(t *testing.T) {
 	providerPlan := e.start("provider")
 	_, parent := e.acquire(parentPlan, "parent-use")
 	root := framehost.ExportRef{InstallationID: "provider", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
-	binding, err := e.host.PlanWith(e.ctx, e.credentials.Realm.HostRealm(), nil, root)
+	binding, err := e.host.PlanWith(e.ctx, e.credentials.Realm, nil, root)
 	testcheck.NoError(t, err)
 	child, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "child", binding, parent.ID)
 	testcheck.NoError(t, err)
@@ -372,7 +372,7 @@ func TestParentUseProofClosesUnknownDescendantGrantWithoutClosingExecution(t *te
 	providerPlan := e.start("provider")
 	_, parent := e.acquire(parentPlan, "parent-use")
 	root := framehost.ExportRef{InstallationID: "provider", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
-	binding, err := e.host.PlanWith(e.ctx, e.credentials.Realm.HostRealm(), nil, root)
+	binding, err := e.host.PlanWith(e.ctx, e.credentials.Realm, nil, root)
 	testcheck.NoError(t, err)
 	child, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "child", binding, parent.ID)
 	testcheck.NoError(t, err)
@@ -519,7 +519,7 @@ func TestBridgeRecoveryHelper(t *testing.T) {
 	if os.Getenv("FRAME_BRIDGE_DESTROYED") == "1" {
 		// The host observed its dedicated child exit, then crashed before its
 		// in-memory resources could finish retiring.
-		testcheck.NoError(t, e.store.MarkRealmDestroyed(e.ctx, plan.Realm.ID, plan.Realm.Epoch))
+		testcheck.NoError(t, e.store.MarkRealmDestroyed(e.ctx, plan.Realm))
 	} else {
 		publish := browser.PublicationRequest{OperationID: "old-publication", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution,
 			Object:       browser.ObjectRef{ObjectID: "dynamic-object", Export: browser.LocalExport{InstanceID: plan.Execution.ID, Name: "dynamic", Contract: e.first.Ref()}},
@@ -603,7 +603,7 @@ func TestDocumentDestructionReleasesOnlyItsOriginalRealm(t *testing.T) {
 	testcheck.NoError(t, <-done)
 	_, localUse := owned.acquire(local, "local-use")
 	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, credentials.Token))
-	assertRetained := func(expected map[string]browser.Realm) {
+	assertRetained := func(expected map[string]framehost.RealmID) {
 		t.Helper()
 		obligations, err := e.bridge.Retained(e.ctx)
 		if err != nil || len(obligations) != len(expected) {
@@ -620,20 +620,20 @@ func TestDocumentDestructionReleasesOnlyItsOriginalRealm(t *testing.T) {
 			delete(expected, id)
 		}
 	}
-	assertRetained(map[string]browser.Realm{local.Execution.ID: local.Realm, localUse.ID: local.Realm, ordinary.Execution.ID: ordinary.Realm, ordinaryUse.ID: ordinary.Realm})
+	assertRetained(map[string]framehost.RealmID{local.Execution.ID: local.Realm, localUse.ID: local.Realm, ordinary.Execution.ID: ordinary.Realm, ordinaryUse.ID: ordinary.Realm})
 	for range 2 {
 		testcheck.NoError(t, document.Destroyed(e.ctx))
 	}
 	_, err = e.bridge.ResumeRealm(e.ctx, credentials.Realm, credentials.ResumeToken)
 	testcheck.ErrorIs(t, err, framehost.ErrFenced, "destroyed document resumed")
-	assertRetained(map[string]browser.Realm{ordinary.Execution.ID: ordinary.Realm, ordinaryUse.ID: ordinary.Realm})
+	assertRetained(map[string]framehost.RealmID{ordinary.Execution.ID: ordinary.Realm, ordinaryUse.ID: ordinary.Realm})
 	testcheck.ErrorIs(t, e.bridge.ValidateUse(e.ctx, e.credentials.Token, ordinaryUse), nil, "same installation lost its independent live Use")
 	testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, local.Execution.ID))
 	record, err := e.store.Attempt(e.ctx, local.Execution.ID)
 	if err != nil || !record.ExitProven() || record.Proof.Kind != "browser-document-destroyed" {
 		t.Fatalf("wrong original proof: %+v %v", record, err)
 	}
-	var witnessed browser.Realm
+	var witnessed framehost.RealmID
 	if err := json.Unmarshal(record.Proof.Evidence, &witnessed); err != nil || witnessed != local.Realm {
 		t.Fatalf("wrong document generation: %+v %v", witnessed, err)
 	}
@@ -649,7 +649,7 @@ func TestDocumentDestructionLeavesRecoveryForOtherRealms(t *testing.T) {
 	_, use := previous.acquire(plan, "previous-use")
 	defer func() { testcheck.Check(t, earlier.Destroyed(e.ctx)) }()
 	// The original caller recorded its witness and lost the rest of its work.
-	testcheck.NoError(t, e.store.MarkRealmDestroyed(e.ctx, plan.Realm.ID, plan.Realm.Epoch))
+	testcheck.NoError(t, e.store.MarkRealmDestroyed(e.ctx, plan.Realm))
 
 	_, current, err := e.bridge.OpenDocument(e.ctx)
 	testcheck.NoError(t, err)
@@ -717,7 +717,7 @@ func TestStoreHandleReplacementCannotRetargetTheHostAuthority(t *testing.T) {
 	credentials, err := bridge.OpenRealm(t.Context(), "open-original", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
 	defer bridge.SealRealm(t.Context(), credentials.Token)
-	if credential, err := copied.RealmOperation(t.Context(), "open-original"); err != nil || credential.ID != credentials.Realm.ID {
+	if credential, err := copied.RealmOperation(t.Context(), "open-original"); err != nil || credential.ID != credentials.Realm {
 		t.Fatalf("original driver lost its database: %+v, %v", credential, err)
 	}
 	_, err = replacement.RealmOperation(t.Context(), "open-original")

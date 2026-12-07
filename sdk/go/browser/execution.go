@@ -78,7 +78,7 @@ func (b *Bridge) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 	if err != nil {
 		return nil, err
 	}
-	attempt := framehost.NewAttempt(setup, string(session.realm.HostRealm()))
+	attempt := framehost.NewAttempt(setup, string(session.realm))
 	entry := &browserExecution{session: session, plan: plan, attempt: attempt, setup: setup, prepared: make(chan []framehost.ExportValue, 1), approvalDone: make(chan struct{}), projectionBytes: projectionBytes}
 	resource, err := setup.Own(frame.Resource{Name: executionResourcePrefix + attempt.ID, Cancel: func(error) { b.fence(entry) }, Close: func(wait context.Context) (frame.ReleaseState, error) {
 		return b.closeExecution(wait, entry)
@@ -139,7 +139,7 @@ func (b *Bridge) reservePreparation(setup framehost.Setup) (*realmSession, error
 	return session, nil
 }
 
-func (b *Bridge) localPlan(ctx context.Context, realm Realm, setup framehost.Setup) (LocalPlan, error) {
+func (b *Bridge) localPlan(ctx context.Context, realm framehost.RealmID, setup framehost.Setup) (LocalPlan, error) {
 	unit, err := b.plannedUnit(ctx, setup)
 	if err != nil {
 		return LocalPlan{}, err

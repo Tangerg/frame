@@ -70,7 +70,7 @@ const proofKindPrefix = "browser-"
 
 // claims reports whether the proof is a well-formed confirmed exit addressed to
 // this Realm and authority epoch. Only released evidence may settle protection.
-func (p CloseProof) claims(realm Realm, authority Authority) bool {
+func (p CloseProof) claims(realm framehost.RealmID, authority Authority) bool {
 	return p.Realm == realm && p.Authority.ID == authority.ID && frame.ValidName(p.CloseID) &&
 		p.Status == frame.ResourceReleased && !hasDuplicate(p.Instances)
 }
@@ -78,7 +78,7 @@ func (p CloseProof) claims(realm Realm, authority Authority) bool {
 func (p CloseProof) exitKind() string { return proofKindPrefix + string(p.ScopeKind) }
 
 func (p CloseProof) exitProof(encoded []byte) framehost.ExitProof {
-	return framehost.ExitProof{AttemptID: p.Execution.ID, Realm: string(p.Realm.HostRealm()), ExitID: p.CloseID, Kind: p.exitKind(), Evidence: encoded}
+	return framehost.ExitProof{AttemptID: p.Execution.ID, Realm: string(p.Realm), ExitID: p.CloseID, Kind: p.exitKind(), Evidence: encoded}
 }
 
 func (b *Bridge) provenAttempt(ctx context.Context, session *realmSession, proof CloseProof) (framehost.Attempt, error) {
@@ -139,7 +139,7 @@ func (b *Bridge) bindProofUse(ctx context.Context, session *realmSession, attemp
 		return err
 	}
 	approval := record.Approval
-	if approval.ExecutionID != attempt.ID || approval.Realm != session.realm.HostRealm() || approval.Epoch != attempt.Epoch || approval.Scope != attempt.Scope || approval.ScopeGeneration != attempt.ScopeGeneration || !lo.ElementsMatch(approval.Instances, proof.Instances) {
+	if approval.ExecutionID != attempt.ID || approval.Realm != session.realm || approval.Epoch != attempt.Epoch || approval.Scope != attempt.Scope || approval.ScopeGeneration != attempt.ScopeGeneration || !lo.ElementsMatch(approval.Instances, proof.Instances) {
 		return framehost.ErrStaleBinding
 	}
 	return nil
@@ -167,7 +167,7 @@ func (b *Bridge) bindProofPublication(ctx context.Context, session *realmSession
 // A Use's actual exit covers the child range delegated through that original
 // owner. Join in-flight child admissions before taking the durable closure; an
 // unknown child response cannot make a parent proof wait on itself forever.
-func (b *Bridge) releaseUseTree(ctx context.Context, realm Realm, id string, attempt framehost.Attempt, proof framehost.ExitProof) error {
+func (b *Bridge) releaseUseTree(ctx context.Context, realm framehost.RealmID, id string, attempt framehost.Attempt, proof framehost.ExitProof) error {
 	covered := map[string]bool{id: true}
 	joined := make(map[*controlOperation]bool)
 	for {

@@ -40,8 +40,8 @@ type OpenRealmRequest struct {
 }
 
 type ResumeRealmRequest struct {
-	Realm       browser.Realm `json:"realm"`
-	ResumeToken string        `json:"resumeToken"`
+	Realm       framehost.RealmID `json:"realm"`
+	ResumeToken string            `json:"resumeToken"`
 }
 
 type SealRealmRequest struct {

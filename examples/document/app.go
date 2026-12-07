@@ -350,7 +350,7 @@ func (a App) ActivatePreview(ctx context.Context, credentials browser.Credential
 		return framehost.ErrFenced
 	}
 	root := framehost.ExportRef{InstallationID: previewInstallationID, Release: a.preview.Digest, UnitID: previewUnitID, Export: previewExportName, Contract: a.contracts.Previews.Ref()}
-	_, err = a.host.ActivateIn(ctx, credentials.Realm.HostRealm(), root)
+	_, err = a.host.ActivateIn(ctx, credentials.Realm, root)
 	return err
 }
 

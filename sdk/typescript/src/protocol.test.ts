@@ -7,7 +7,7 @@ import {
 } from "./protocol.generated.js";
 
 const authority = { id: "host", epoch: "1" };
-const realm = { id: "realm", epoch: "1" };
+const realm = "realm";
 const execution = { id: "execution", generation: "1" };
 
 describe("generated protocol admission", () => {
@@ -16,6 +16,9 @@ describe("generated protocol admission", () => {
     const report = decodeProtocolValue("ReadyReport", value);
     expectTypeOf(report).toEqualTypeOf<ReadyReport>();
     expect(report).toBe(value);
+    expect(() => decodeProtocolValue("ReadyReport", { ...report, realm: { id: realm, epoch: "1" } })).toThrow(
+      TypeError,
+    );
     expect(() => decodeProtocolValue("ReadyReport", { ...report, objects: null })).toThrow(TypeError);
     expect(() => decodeProtocolValue("ReadyReport", { ...report, extra: true })).toThrow(TypeError);
   });

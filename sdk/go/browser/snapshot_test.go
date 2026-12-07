@@ -445,7 +445,7 @@ func TestSnapshotsReadTheOriginalEncodedPublication(t *testing.T) {
 	e.credentials, err = e.bridge.OpenRealm(e.ctx, "open", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
 	root := framehost.ExportRef{InstallationID: "metadata", Release: plugin.Revision(), UnitID: "metadata", Export: "metadata", Contract: point.Ref()}
-	_, err = e.host.ActivateIn(e.ctx, e.credentials.Realm.HostRealm(), root)
+	_, err = e.host.ActivateIn(e.ctx, e.credentials.Realm, root)
 	testcheck.NoError(t, err)
 	for _, id := range []string{"first", "second"} {
 		request := snapshotRequest(point.Ref().Name)

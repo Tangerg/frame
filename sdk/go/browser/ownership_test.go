@@ -46,7 +46,7 @@ func TestRefusedPreparationRetainsNoRuntimeOrRealmObligation(t *testing.T) {
 	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "refused", Plugin: e.plugin, Enabled: true})
 	testcheck.NoError(t, err)
 	root := framehost.ExportRef{InstallationID: "refused", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
-	_, err = e.host.ActivateIn(e.ctx, credentials.Realm.HostRealm(), root)
+	_, err = e.host.ActivateIn(e.ctx, credentials.Realm, root)
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversized preparation was not refused")
 	testcheck.ErrorIs(t, e.host.Admission().RecoveryError(), nil, "refused preparation fenced healthy admission")
 	poll, err := e.bridge.Poll(e.ctx, credentials.Token, browser.PollRequest{})
@@ -133,7 +133,7 @@ func TestPrepareRefusesForeignHostBeforeSource(t *testing.T) {
 	testcheck.NoError(t, h.RegisterDriver(b))
 	_, err = h.Install(e.ctx, framehost.InstallationConfig{ID: "foreign", Plugin: e.plugin, Enabled: true})
 	testcheck.NoError(t, err)
-	_, err = h.ActivateUnit(e.ctx, cred.Realm.HostRealm(), framehost.UnitRef{InstallationID: "foreign", Release: e.plugin.Revision(), UnitID: "view"})
+	_, err = h.ActivateUnit(e.ctx, cred.Realm, framehost.UnitRef{InstallationID: "foreign", Release: e.plugin.Revision(), UnitID: "view"})
 	if !errors.Is(err, framehost.ErrFenced) || source.called {
 		t.Fatalf("foreign setup reached source=%v: %v", source.called, err)
 	}
@@ -146,7 +146,7 @@ func TestAcquisitionRefusalDoesNotConsumePendingBudget(t *testing.T) {
 	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "component", Plugin: e.plugin, Enabled: true})
 	testcheck.NoError(t, err)
 	root := framehost.ExportRef{InstallationID: "component", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
-	plan, err := e.host.PlanWith(e.ctx, r.Realm.HostRealm(), nil, root)
+	plan, err := e.host.PlanWith(e.ctx, r.Realm, nil, root)
 	testcheck.NoError(t, err)
 	for _, op := range []string{"first", "second", "third", "first"} {
 		_, err = b.AcquirePlan(e.ctx, r.Token, op, plan, "missing")
@@ -165,7 +165,7 @@ func TestUnadmittedRetirementRetriesOriginalProof(t *testing.T) {
 	testcheck.NoError(t, err)
 	done := make(chan error, 1)
 	go func() {
-		_, err := e.host.ActivateUnit(e.ctx, cred.Realm.HostRealm(), framehost.UnitRef{InstallationID: "component", Release: e.plugin.Revision(), UnitID: "view"})
+		_, err := e.host.ActivateUnit(e.ctx, cred.Realm, framehost.UnitRef{InstallationID: "component", Release: e.plugin.Revision(), UnitID: "view"})
 		done <- err
 	}()
 	var id string
@@ -232,7 +232,7 @@ func TestPrepareReservesCapacityBeforeResolvingAModule(t *testing.T) {
 		testcheck.NoError(t, err)
 	}
 	activate := func(credential browser.Credentials, id framehost.InstallationID) error {
-		_, err := e.host.ActivateUnit(e.ctx, credential.Realm.HostRealm(), framehost.UnitRef{InstallationID: id, Release: e.plugin.Revision(), UnitID: "view"})
+		_, err := e.host.ActivateUnit(e.ctx, credential.Realm, framehost.UnitRef{InstallationID: id, Release: e.plugin.Revision(), UnitID: "view"})
 		return err
 	}
 	done := make(chan error, 1)
@@ -293,7 +293,7 @@ func TestUnicodeAcquisitionReceiptDoesNotConsumeCapacity(t *testing.T) {
 	e := openConfiguredBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true, func(c *browser.BridgeConfig) { c.MaxPending = 1 })
 	plan := e.start("test")
 	root := framehost.ExportRef{InstallationID: "test", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
-	binding, err := e.host.PlanWith(e.ctx, e.credentials.Realm.HostRealm(), nil, root)
+	binding, err := e.host.PlanWith(e.ctx, e.credentials.Realm, nil, root)
 	testcheck.NoError(t, err)
 	var original browser.UseGrant
 	for _, id := range []string{"操作一", "操作二", "操作一"} {
@@ -370,7 +370,7 @@ func TestBrowserOwnsCleanupBeforeRecordingCreation(t *testing.T) {
 	testcheck.NoError(t, err)
 	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "component", Plugin: e.plugin, Enabled: true})
 	testcheck.NoError(t, err)
-	_, err = e.host.ActivateUnit(e.ctx, cred.Realm.HostRealm(), framehost.UnitRef{InstallationID: "component", Release: e.plugin.Revision(), UnitID: "view"})
+	_, err = e.host.ActivateUnit(e.ctx, cred.Realm, framehost.UnitRef{InstallationID: "component", Release: e.plugin.Revision(), UnitID: "view"})
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "full lifetime")
 	records, err := e.store.Attempts(e.ctx)
 	if err != nil || len(records) != 0 {
@@ -468,7 +468,7 @@ func TestBrowserMetadataSurvivesGoTypeRegistrationAfterPublication(t *testing.T)
 		}
 	}
 	publish("before")
-	original, err := e.host.SnapshotIn(e.ctx, plan.Realm.HostRealm(), point.Ref())
+	original, err := e.host.SnapshotIn(e.ctx, plan.Realm, point.Ref())
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.host.Register(point))
 	assertMetadata := func(snapshot framehost.Snapshot, labels map[string]string) {
@@ -486,7 +486,7 @@ func TestBrowserMetadataSurvivesGoTypeRegistrationAfterPublication(t *testing.T)
 	}
 	assertMetadata(original, map[string]string{"shared": "browser", "before": "before"})
 	publish("after")
-	current, err := e.host.SnapshotIn(e.ctx, plan.Realm.HostRealm(), point.Ref())
+	current, err := e.host.SnapshotIn(e.ctx, plan.Realm, point.Ref())
 	testcheck.NoError(t, err)
 	assertMetadata(current, map[string]string{"shared": "browser", "before": "before", "after": "after"})
 	assertMetadata(original, map[string]string{"shared": "browser", "before": "before"})
@@ -540,7 +540,7 @@ func routedUse(t *testing.T, e *bridgeEnvironment) (browser.UseGrant, browser.Lo
 	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "emitter", Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
 	root := framehost.ExportRef{InstallationID: "emitter", Release: plugin.Revision(), UnitID: "emitter", Export: "ping", Contract: event.Ref()}
-	plan, err := e.host.PlanWith(e.ctx, credentials.Realm.HostRealm(), nil, root)
+	plan, err := e.host.PlanWith(e.ctx, credentials.Realm, nil, root)
 	testcheck.NoError(t, err)
 	type acquisition struct {
 		grant browser.UseGrant

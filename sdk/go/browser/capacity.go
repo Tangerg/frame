@@ -85,7 +85,7 @@ func (b *Bridge) checkPublicationCapacity(plan LocalPlan, request PublicationReq
 // admitted execution changes from a plan to a fence before the next poll.
 // Reservations also cover the complete reconnect request and its response.
 func (b *Bridge) reserveProjectionLocked(session *realmSession, plan LocalPlan) (int64, error) {
-	if session.sealed || b.sessions.get(session.realm.HostRealm()) != session {
+	if session.sealed || b.sessions.get(session.realm) != session {
 		return 0, framehost.ErrFenced
 	}
 	base := Poll{Authority: b.authority, Realm: session.realm, Plans: []LocalPlan{}, Fences: []ScopeRef{}}

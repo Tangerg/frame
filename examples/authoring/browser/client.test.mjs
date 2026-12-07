@@ -11,7 +11,7 @@ const activityPath = httpRequest("activity", undefined).path;
 
 const converter = { id: "converter-execution", generation: "1" };
 const authority = { id: "author-host", epoch: "1" };
-const realm = { id: "author-window", epoch: "1" };
+const realm = "author-window";
 const credentials = {
   authority,
   realm,

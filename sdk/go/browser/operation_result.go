@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
@@ -130,7 +131,7 @@ func (o *controlOperation) receipt() controlReceipt {
 }
 
 func (r controlReceipt) result(id string, key *realmSigner) (operationResult, error) {
-	if !frame.ValidName(id) || !frame.ValidName(r.Realm.ID) || !frame.ValidName(r.Realm.Epoch) {
+	if !frame.ValidName(id) || r.Realm.Validate() != nil {
 		return nil, sqlite.ErrConflict
 	}
 	switch r.Kind {

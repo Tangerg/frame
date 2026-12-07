@@ -7,7 +7,7 @@ import { ControlPump, type PumpOptions } from "./pump.js";
 import { Runtime } from "./runtime.js";
 
 const authority = { id: "host", epoch: "1" };
-const realm = { id: "window", epoch: "1" };
+const realm = "window";
 const digest = "a".repeat(64);
 
 function plan(id: string): LocalPlan {

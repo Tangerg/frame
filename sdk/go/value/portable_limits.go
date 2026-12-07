@@ -100,7 +100,21 @@ func checkJSON(raw []byte, budget jsonBudget) (jsonSize, error) {
 	counter := jsonCounter{maxNodes: budget.maxNodes, maxDepth: PortableLimits().MaxJSONDepth}
 	decoder := jsontext.NewDecoder(bytes.NewBuffer(raw))
 	for {
-		token, err := decoder.ReadToken()
+		var err error
+		// Scalars are measured from their raw bytes, so a long string is never
+		// copied only to learn its length.
+		switch kind := decoder.PeekKind(); kind {
+		case '"', '0':
+			var value jsontext.Value
+			if value, err = decoder.ReadValue(); err == nil {
+				err = counter.count(kind, value)
+			}
+		default:
+			var token jsontext.Token
+			if token, err = decoder.ReadToken(); err == nil {
+				err = counter.count(token.Kind(), nil)
+			}
+		}
 		if err == io.EOF {
 			if counter.size.nodes == 0 || len(counter.stack) != 0 {
 				return jsonSize{}, errors.New("portable: one complete JSON value is required")
@@ -110,10 +124,17 @@ func checkJSON(raw []byte, budget jsonBudget) (jsonSize, error) {
 		if err != nil {
 			return jsonSize{}, err
 		}
-		if err := counter.count(token); err != nil {
-			return jsonSize{}, err
-		}
 	}
+}
+
+// unquotedLength is the byte length of a JSON string's decoded text. Only a
+// literal with escapes is decoded to measure it.
+func unquotedLength(raw jsontext.Value) int {
+	if bytes.IndexByte(raw, '\\') < 0 {
+		return len(raw) - len(`""`)
+	}
+	text, _ := jsontext.AppendUnquote(nil, raw)
+	return len(text)
 }
 
 // jsonFrame is an open object or array. weight is the document weight at its
@@ -132,13 +153,14 @@ type jsonCounter struct {
 	maxDepth int
 }
 
-func (c *jsonCounter) count(token jsontext.Token) error {
-	kind := token.Kind()
+// count admits one token; value holds the raw bytes of a string or number.
+func (c *jsonCounter) count(kind jsontext.Kind, value jsontext.Value) error {
 	if kind == '}' || kind == ']' {
 		c.closeContainer(kind)
 		return nil
 	}
-	if c.memberName(token) {
+	if c.memberName() {
+		c.size.weight += uint64(max(1, unquotedLength(value)))
 		return nil
 	}
 	if err := c.enterValue(); err != nil {
@@ -148,10 +170,10 @@ func (c *jsonCounter) count(token jsontext.Token) error {
 	case '{', '[':
 		c.stack = append(c.stack, jsonFrame{kind: kind, key: kind == '{', weight: c.size.weight})
 	case '0':
-		c.size.weight += uint64(len(token.String()))
-		return checkNumber(token.String())
+		c.size.weight += uint64(len(value))
+		return checkNumber(string(value))
 	case '"':
-		c.size.weight += uint64(len(token.String()))
+		c.size.weight += uint64(unquotedLength(value))
 	}
 	return nil
 }
@@ -164,7 +186,8 @@ func (c *jsonCounter) closeContainer(kind jsontext.Kind) {
 	c.stack = c.stack[:len(c.stack)-1]
 }
 
-func (c *jsonCounter) memberName(token jsontext.Token) bool {
+// memberName reports whether the next string is an object member name.
+func (c *jsonCounter) memberName() bool {
 	if len(c.stack) == 0 {
 		return false
 	}
@@ -174,7 +197,6 @@ func (c *jsonCounter) memberName(token jsontext.Token) bool {
 	}
 	parent.key = false
 	c.size.keys++
-	c.size.weight += uint64(max(1, len(token.String())))
 	return true
 }
 

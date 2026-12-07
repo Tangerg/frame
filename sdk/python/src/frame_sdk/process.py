@@ -196,8 +196,8 @@ class _Instance:
                 or re.fullmatch(r"[1-9][0-9]*", maximum.lexeme) is None or maximum.fraction > sys.maxsize):
             raise _Refusal(WIRE["errors"]["contract"], "protocol mismatch")
         self.transition(_Phase.NEW, _Phase.DESCRIBED, cancelled)
-        self.peer.max_frame = min(int(maximum), self.peer.max_frame)
-        return {"protocol": WIRE_PROFILE["protocol"], "maxFrameBytes": self.peer.max_frame,
+        max_frame = self.peer.reduce_frame(int(maximum))
+        return {"protocol": WIRE_PROFILE["protocol"], "maxFrameBytes": max_frame,
                 "unit": self.unit.id,
                 "imports": {name: capability.identity for name, capability in self.unit.imports.items()},
                 "exports": {name: capability.identity for name, capability in self.unit.exports.items()}}

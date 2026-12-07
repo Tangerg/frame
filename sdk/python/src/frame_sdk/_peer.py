@@ -64,7 +64,8 @@ def _failure(identity: str, error: ProcessError) -> dict:
 class Peer:
     def __init__(self, reader, writer, dispatch):
         self.reader, self.writer, self.dispatch = reader, writer, dispatch
-        self.max_frame = WIRE["maxFrameBytes"]
+        self._max_frame = WIRE["maxFrameBytes"]
+        self._input_frame = bytearray()
         self._out = asyncio.Queue(2 * WIRE["maxInFlight"])
         self._pending: dict[str, asyncio.Future] = {}
         self._running: dict[str, tuple[asyncio.Event, asyncio.Task]] = {}
@@ -77,6 +78,18 @@ class Peer:
         # Buffered EOF can retire both tasks on the reader's first turn.
         self._reader = asyncio.Task(self._read(), eager_start=False)
         self._writer = asyncio.Task(self._write(), eager_start=False)
+
+    def reduce_frame(self, maximum: int) -> int:
+        self._max_frame = min(maximum, self._max_frame)
+        self._check_input_frame()
+        return self._max_frame
+
+    def _check_input_frame(self) -> None:
+        if len(self._input_frame) + 1 > self._max_frame:
+            # Hello can narrow the bound while the reader waits for more bytes.
+            failure = ValueError("incoming frame exceeds limit")
+            self.end(failure)
+            raise failure
 
     def end(self, cause: BaseException | None = None) -> None:
         if self.done.is_set():
@@ -104,7 +117,7 @@ class Peer:
 
     def send(self, message: dict) -> None:
         data = stringify_json(message).encode("utf-8") + b"\n"
-        if len(data) > self.max_frame:
+        if len(data) > self._max_frame:
             raise _Refusal(WIRE["errors"]["capacity"], "frame exceeds limit")
         if self.done.is_set():
             raise _Refusal(WIRE["errors"]["closed"], "channel is closed")
@@ -125,7 +138,7 @@ class Peer:
             self.end(error)
 
     async def _read(self) -> None:
-        partial = bytearray()
+        partial = self._input_frame
         try:
             while not self.done.is_set():
                 chunk = await self.reader.read(_READ_CHUNK_BYTES)
@@ -139,12 +152,13 @@ class Peer:
                         self._deliver(parse_json(bytes(partial)))
                         partial.clear()
                     partial.extend(fragment)
-                    if len(partial) + 1 > self.max_frame:
-                        raise ValueError("incoming frame exceeds limit")
+                    self._check_input_frame()
         except asyncio.CancelledError:
             pass
         except Exception as error:
             self.end(error)
+        finally:
+            partial.clear()
 
     def _deliver(self, message: object) -> None:
         if type(message) is not dict:

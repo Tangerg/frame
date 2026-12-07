@@ -180,6 +180,22 @@ class EagerSchedulingTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(peer.join(), 1)
         self.assertTrue(peer.done.is_set())
 
+    async def test_negotiation_retires_an_already_buffered_oversized_prefix(self):
+        reader = asyncio.StreamReader()
+        writer = Mock(spec=asyncio.StreamWriter)
+        serving = asyncio.create_task(serve(Unit("fragment", {}, {}, lambda _: Prepared({})), reader, writer))
+        limit = 512
+        request = {"id": "1", "method": WIRE["methods"]["hello"],
+                   "params": {"protocol": WIRE_PROFILE["protocol"], "maxFrameBytes": limit}}
+        reader.feed_data(stringify_json(request).encode() + b"\n" + b" " * limit)
+        try:
+            with self.assertRaisesRegex(ValueError, "incoming frame exceeds limit"):
+                await asyncio.wait_for(asyncio.shield(serving), 1)
+        finally:
+            if not serving.done():
+                serving.cancel()
+                await asyncio.gather(serving, return_exceptions=True)
+
 
 class ServingOwnershipTests(unittest.IsolatedAsyncioTestCase):
     async def test_repeated_serve_cancellation_joins_the_original_handler(self):

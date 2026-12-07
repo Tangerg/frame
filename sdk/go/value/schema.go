@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -43,7 +44,7 @@ func newSchemaDocument(raw []byte) (*schemaDocument, error) {
 	if err != nil {
 		return nil, err
 	}
-	document := &schemaDocument{graph: schemaGraph{limits: PortableLimits(), paths: make(map[string]int)}}
+	document := &schemaDocument{graph: schemaGraph{limits: PortableLimits(), paths: make(map[string]int), patterns: make(map[string]*regexp.Regexp)}}
 	if _, err := document.graph.visit(value, ""); err != nil {
 		return nil, err
 	}
@@ -54,7 +55,7 @@ func newSchemaDocument(raw []byte) (*schemaDocument, error) {
 	if err != nil {
 		return nil, err
 	}
-	document.compiler, err = newSchemaCompiler(value)
+	document.compiler, err = newSchemaCompiler(value, document.graph.patterns)
 	if err != nil {
 		return nil, err
 	}
@@ -67,9 +68,18 @@ func newSchemaDocument(raw []byte) (*schemaDocument, error) {
 
 const schemaResourceURL = "urn:frame:portable-schema"
 
-func newSchemaCompiler(document any) (*jsonschema.Compiler, error) {
+// The compiler enforces exactly the patterns admission compiled: the meta-schema
+// regex check and the pattern keywords reuse them instead of compiling again.
+// The profile admits no regex format, so instances never reach this engine.
+func newSchemaCompiler(document any, patterns map[string]*regexp.Regexp) (*jsonschema.Compiler, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.UseLoader(nil)
+	compiler.UseRegexpEngine(func(pattern string) (jsonschema.Regexp, error) {
+		if expression := patterns[pattern]; expression != nil {
+			return expression, nil
+		}
+		return nil, fmt.Errorf("portable: pattern %q was not admitted", pattern)
+	})
 	compiler.DefaultDraft(jsonschema.Draft2020)
 	compiler.AssertFormat()
 	for _, predicate := range formatPredicates() {
@@ -141,6 +151,7 @@ type schemaGraph struct {
 	nodes      []schemaNode
 	paths      map[string]int
 	references []schemaReference
+	patterns   map[string]*regexp.Regexp
 }
 
 func (g *schemaGraph) visit(value any, path string) (int, error) {
@@ -192,7 +203,7 @@ func (g *schemaGraph) visitKeyword(index int, key string, field any, path string
 		if !ok {
 			return errors.New("portable: schema pattern must be a string")
 		}
-		return checkPattern(pattern)
+		return g.admitPattern(pattern)
 	case KeywordFormat:
 		return checkFormat(field)
 	case KeywordEnum:
@@ -202,6 +213,18 @@ func (g *schemaGraph) visitKeyword(index int, key string, field any, path string
 	case KeywordUniqueItems:
 		g.nodes[index].unique, _ = field.(bool)
 	}
+	return nil
+}
+
+func (g *schemaGraph) admitPattern(pattern string) error {
+	if _, admitted := g.patterns[pattern]; admitted {
+		return nil
+	}
+	expression, err := compilePattern(pattern)
+	if err != nil {
+		return err
+	}
+	g.patterns[pattern] = expression
 	return nil
 }
 
@@ -280,7 +303,7 @@ func (g *schemaGraph) visitMap(index int, key string, field any, path string, ed
 	}
 	for name, child := range children {
 		if key == KeywordPatternProperties {
-			if err := checkPattern(name); err != nil {
+			if err := g.admitPattern(name); err != nil {
 				return err
 			}
 		}

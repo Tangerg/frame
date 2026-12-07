@@ -87,24 +87,23 @@ func ProfilePatternSyntax() PatternSyntax {
 
 // Fixed repetitions bound author-controlled backtracking. Admission excludes
 // engine-specific syntax before either runtime can attach its own meaning.
-func checkPattern(pattern string) error {
+func compilePattern(pattern string) (*regexp.Regexp, error) {
 	limits := PortableLimits()
 	if len(pattern) > limits.MaxPatternBytes {
-		return NewLimitError("pattern bytes", limits.MaxPatternBytes)
+		return nil, NewLimitError("pattern bytes", limits.MaxPatternBytes)
 	}
 	scanner := patternScanner{pattern: pattern, maxRepeat: limits.MaxPatternRepeat}
 	for scanner.index < len(pattern) {
 		if err := scanner.next(); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	_, err := regexp.Compile(pattern)
-	return err
+	return regexp.Compile(pattern)
 }
 
 const variableWidthSyntax = "*+?|()}"
 
-// patternSyntax is the dialect checkPattern admits; ProfilePatternSyntax
+// patternSyntax is the dialect compilePattern admits; ProfilePatternSyntax
 // derives it from the Go compiler once.
 var patternSyntax = sync.OnceValue(ProfilePatternSyntax)
 

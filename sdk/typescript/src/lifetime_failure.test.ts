@@ -8,59 +8,56 @@ const nonErrorFailures = [
   { name: "thrown string", thrown: () => "resource failed" },
 ];
 
-describe.each(nonErrorFailures)(
-  "bounded lifetime failures: $name",
-  ({ thrown }) => {
-    it("settles failed cleanup and retains the original late-release authority", async () => {
-      const owner = new Lifetime("cleanup");
-      let attempts = 0;
-      const resource = owner.cleanup(() => {
-        attempts++;
-        throw thrown();
-      }, "resource");
-      const exit = owner.beginClose();
-      expect(await exit.settled()).toMatchObject({
-        status: "unconfirmed",
-        pending: ["resource"],
-        failures: [{ phase: "cleanup", category: "thrown_value" }],
-      });
-      resource.confirmReleased("original resource terminated");
-      expect(await exit.wait()).toMatchObject({
-        status: "released",
-        pending: [],
-      });
-      expect(attempts).toBe(1);
+describe.each(nonErrorFailures)("bounded lifetime failures: $name", ({ thrown }) => {
+  it("settles failed cleanup and retains the original late-release authority", async () => {
+    const owner = new Lifetime("cleanup");
+    let attempts = 0;
+    const resource = owner.cleanup(() => {
+      attempts++;
+      throw thrown();
+    }, "resource");
+    const exit = owner.beginClose();
+    expect(await exit.settled()).toMatchObject({
+      status: "unconfirmed",
+      pending: ["resource"],
+      failures: [{ phase: "cleanup", category: "thrown_value" }],
     });
+    resource.confirmReleased("original resource terminated");
+    expect(await exit.wait()).toMatchObject({
+      status: "released",
+      pending: [],
+    });
+    expect(attempts).toBe(1);
+  });
 
-    it("joins a rejected task without creating a second rejection", async () => {
-      const owner = new Lifetime("task");
-      const error = thrown();
-      await expect(
-        owner.run(() => {
-          throw error;
-        }),
-      ).rejects.toBe(error);
-      expect(await owner.close()).toMatchObject({
-        status: "released",
-        failures: [{ phase: "task", category: "thrown_value" }],
-      });
+  it("joins a rejected task without creating a second rejection", async () => {
+    const owner = new Lifetime("task");
+    const error = thrown();
+    await expect(
+      owner.run(() => {
+        throw error;
+      }),
+    ).rejects.toBe(error);
+    expect(await owner.close()).toMatchObject({
+      status: "released",
+      failures: [{ phase: "task", category: "thrown_value" }],
     });
+  });
 
-    it("joins a child after its original resource confirms release", async () => {
-      const parent = new Lifetime("parent");
-      const child = parent.branch("child");
-      const resource = child.cleanup(() => {
-        throw thrown();
-      }, "resource");
-      expect((await parent.close()).status).toBe("unconfirmed");
-      resource.confirmReleased("original resource terminated");
-      expect(await parent.wait()).toMatchObject({
-        status: "released",
-        failures: [{ phase: "cleanup", category: "thrown_value" }],
-      });
+  it("joins a child after its original resource confirms release", async () => {
+    const parent = new Lifetime("parent");
+    const child = parent.branch("child");
+    const resource = child.cleanup(() => {
+      throw thrown();
+    }, "resource");
+    expect((await parent.close()).status).toBe("unconfirmed");
+    resource.confirmReleased("original resource terminated");
+    expect(await parent.wait()).toMatchObject({
+      status: "released",
+      failures: [{ phase: "cleanup", category: "thrown_value" }],
     });
-  },
-);
+  });
+});
 
 it("preserves recognized FrameError categories without retaining their payloads", async () => {
   const owner = new Lifetime("known diagnostic");
@@ -68,9 +65,7 @@ it("preserves recognized FrameError categories without retaining their payloads"
     status: "released",
     error: new FrameError("capacity", "private diagnostic"),
   }));
-  expect((await owner.close()).failures).toEqual([
-    { phase: "cleanup", category: "capacity" },
-  ]);
+  expect((await owner.close()).failures).toEqual([{ phase: "cleanup", category: "capacity" }]);
 });
 
 it("uses the exact lifetime limits captured before validation", async () => {
@@ -88,36 +83,33 @@ it("uses the exact lifetime limits captured before validation", async () => {
 });
 
 describe("exit observation", () => {
-  it.each(callbackFailures)(
-    "isolates $name without changing release evidence",
-    async ({ fail }) => {
-      const owner = new Lifetime("observed resource");
-      const failure = new Error("observer failed");
-      const observations: CloseOutcome[] = [];
-      const unhandled: unknown[] = [];
-      const rejected = (error: unknown) => unhandled.push(error);
-      process.on("unhandledRejection", rejected);
-      try {
-        const observe = (outcome: CloseOutcome) => {
-          observations.push(outcome);
-          return fail(failure);
-        };
-        owner.observeExit(observe);
-        const exit = owner.beginClose();
-        exit.subscribe(observe);
-        const outcome = await owner.close();
-        expect(() => owner.observeExit(observe)).not.toThrow();
-        await new Promise<void>((resolve) => setImmediate(resolve));
+  it.each(callbackFailures)("isolates $name without changing release evidence", async ({ fail }) => {
+    const owner = new Lifetime("observed resource");
+    const failure = new Error("observer failed");
+    const observations: CloseOutcome[] = [];
+    const unhandled: unknown[] = [];
+    const rejected = (error: unknown) => unhandled.push(error);
+    process.on("unhandledRejection", rejected);
+    try {
+      const observe = (outcome: CloseOutcome) => {
+        observations.push(outcome);
+        return fail(failure);
+      };
+      owner.observeExit(observe);
+      const exit = owner.beginClose();
+      exit.subscribe(observe);
+      const outcome = await owner.close();
+      expect(() => owner.observeExit(observe)).not.toThrow();
+      await new Promise<void>((resolve) => setImmediate(resolve));
 
-        expect(unhandled).toEqual([]);
-        expect(observations).toEqual([outcome, outcome, outcome]);
-        expect(exit.outcome).toBe(outcome);
-        expect(outcome).toMatchObject({ status: "released", failures: [] });
-      } finally {
-        process.off("unhandledRejection", rejected);
-      }
-    },
-  );
+      expect(unhandled).toEqual([]);
+      expect(observations).toEqual([outcome, outcome, outcome]);
+      expect(exit.outcome).toBe(outcome);
+      expect(outcome).toMatchObject({ status: "released", failures: [] });
+    } finally {
+      process.off("unhandledRejection", rejected);
+    }
+  });
 
   it("does not make pending observations a resource-release dependency", async () => {
     const owner = new Lifetime("independent observers");

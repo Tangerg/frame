@@ -7,17 +7,7 @@ export {
   type CapabilityDescriptor,
   type MethodDescriptor,
 } from "./contract.js";
-export type {
-  Client,
-  RequestOptions,
-  CallContext,
-  Handlers,
-} from "./contract.js";
+export type { Client, RequestOptions, CallContext, Handlers } from "./contract.js";
 export { ProcessError } from "./peer.js";
-export {
-  optional,
-  collection,
-  type Activation,
-  type ProcessUnit,
-} from "./unit.js";
+export { optional, collection, type Activation, type ProcessUnit } from "./unit.js";
 export { serve } from "./serve.js";

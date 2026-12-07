@@ -16,17 +16,16 @@ import type { HostControl } from "./control.js";
 export const digest = "a".repeat(64);
 export const authority = { id: "host", epoch: "host-1" };
 export const realm = { id: "window", epoch: "window-1" };
-export const ref = (
-  name: string,
-  kind: ContractRef["kind"] = "service",
-): ContractRef => ({ name, version: "1", digest, kind, mode: "native" });
+export const ref = (name: string, kind: ContractRef["kind"] = "service"): ContractRef => ({
+  name,
+  version: "1",
+  digest,
+  kind,
+  mode: "native",
+});
 export const files = new Service<{ read(): string }>(ref("documents.files"));
-export const preview = new Service<{ text(): string }>(
-  ref("documents.preview"),
-);
-export const additions = new Point<{ title: string }, { value: string }>(
-  ref("documents.additions", "point"),
-);
+export const preview = new Service<{ text(): string }>(ref("documents.preview"));
+export const additions = new Point<{ title: string }, { value: string }>(ref("documents.additions", "point"));
 
 export function unit(
   id: string,
@@ -57,10 +56,7 @@ export function plan(id: string, unit: PlannedUnit): LocalPlan {
   };
 }
 
-export function fixture(
-  definitions: Record<string, Unit>,
-  proofCapacity = 128,
-) {
+export function fixture(definitions: Record<string, Unit>, proofCapacity = 128) {
   const ready = new Map<string, ReadyReport>();
   const grants = new Map<string, UseGrant>();
   const publications = new Map<string, PublicationResult>();
@@ -68,8 +64,7 @@ export function fixture(
   let nextGrant = 0;
   const control: HostControl = {
     admitPlan: vi.fn<HostControl["admitPlan"]>(async (value) => {
-      if (value.approvalToken !== `plan:${value.execution.id}`)
-        throw new Error("invalid plan approval");
+      if (value.approvalToken !== `plan:${value.execution.id}`) throw new Error("invalid plan approval");
       return {
         authority,
         realm,
@@ -110,16 +105,13 @@ export function fixture(
       publications.set(request.operationId, result);
       return result;
     }),
-    publication: vi.fn<HostControl["publication"]>(
-      async (id) => publications.get(id) ?? { decision: "unknown" },
-    ),
+    publication: vi.fn<HostControl["publication"]>(async (id) => publications.get(id) ?? { decision: "unknown" }),
     withdraw: vi.fn<HostControl["withdraw"]>(async () => ({
       decision: "accepted",
     })),
     prove: vi.fn<HostControl["prove"]>(async (proof) => {
       const previous = proofs.get(proof.closeId);
-      if (previous && JSON.stringify(previous) !== JSON.stringify(proof))
-        throw new Error("proof changed");
+      if (previous && JSON.stringify(previous) !== JSON.stringify(proof)) throw new Error("proof changed");
       proofs.set(proof.closeId, proof);
       if (proof.useId) grants.delete(proof.useId);
       return {
@@ -157,9 +149,7 @@ export function fixture(
   });
   function grant(
     id: string,
-    objects: UseGrant["objects"] = ready
-      .get(id)!
-      .objects.map((prepared) => prepared.object),
+    objects: UseGrant["objects"] = ready.get(id)!.objects.map((prepared) => prepared.object),
     operationId = `operation:${nextGrant + 1}`,
     parentUseId?: string,
   ): UseGrant {

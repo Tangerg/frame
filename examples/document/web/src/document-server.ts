@@ -40,8 +40,7 @@ export class DocumentServer {
   ): Promise<HTTPOutputs[K]> {
     const contract = httpRequest(operation, input);
     return this.#transport.run(async (signal) => {
-      const failureCode =
-        contract.method === "GET" ? "unavailable" : "outcome_unknown";
+      const failureCode = contract.method === "GET" ? "unavailable" : "outcome_unknown";
       let response: Response;
       let value: unknown;
       try {
@@ -59,28 +58,19 @@ export class DocumentServer {
         value = parseJSON(text);
         wait?.throwIfAborted();
       } catch (cause) {
-        throw new FrameError(
-          failureCode,
-          `application response was not observed: ${operation}`,
-          { cause },
-        );
+        throw new FrameError(failureCode, `application response was not observed: ${operation}`, { cause });
       }
       if (!response.ok) {
         let failure;
         try {
           failure = decodeWireValue("APIFailure", value);
         } catch (cause) {
-          throw new FrameError(
-            failureCode,
-            "application error response is invalid",
-            { cause },
-          );
+          throw new FrameError(failureCode, "application error response is invalid", { cause });
         }
         throw new ApplicationFailure(failure);
       }
       try {
-        if (response.status !== contract.status)
-          throw new TypeError("application response status is invalid");
+        if (response.status !== contract.status) throw new TypeError("application response status is invalid");
         return contract.decode(value);
       } catch (cause) {
         throw new FrameError(failureCode, "application response is invalid", {
@@ -96,23 +86,17 @@ export class DocumentServer {
       const response = await this.#fetch(publication.path, { signal });
       if (response.status !== 200) {
         await response.body?.cancel();
-        throw new Error(
-          `Publication download failed (HTTP ${response.status}).`,
-        );
+        throw new Error(`Publication download failed (HTTP ${response.status}).`);
       }
       const bytes = await readResponseBytes(response, expectedBytes);
-      if (bytes.byteLength !== expectedBytes)
-        throw new Error("Publication download ended early.");
+      if (bytes.byteLength !== expectedBytes) throw new Error("Publication download ended early.");
       return new Blob([bytes]);
     });
   }
 
   #fetch(path: string, request: RequestInit): Promise<Response> {
     const url = new URL(path, this.#baseURL);
-    if (url.origin !== this.#baseURL.origin)
-      throw new TypeError(
-        "Application requests must use the workbench origin.",
-      );
+    if (url.origin !== this.#baseURL.origin) throw new TypeError("Application requests must use the workbench origin.");
     const headers = new Headers(request.headers);
     headers.set("Authorization", `Bearer ${this.#credential()}`);
     return fetch(url, {

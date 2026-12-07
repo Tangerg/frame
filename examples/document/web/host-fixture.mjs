@@ -13,10 +13,7 @@ export function documentHost(state, documents, web) {
     },
     async start(address = "127.0.0.1:0", publications) {
       const binary = process.env.FRAME_DOCUMENT_BINARY;
-      assert.ok(
-        binary,
-        "build the document command and set FRAME_DOCUMENT_BINARY",
-      );
+      assert.ok(binary, "build the document command and set FRAME_DOCUMENT_BINARY");
       child = spawn(
         binary,
         [
@@ -35,31 +32,21 @@ export function documentHost(state, documents, web) {
       );
       const listening = Promise.withResolvers();
       child.once("error", listening.reject);
-      exited = new Promise((resolve) =>
-        child.once("close", (code, signal) => resolve([code, signal])),
-      );
+      exited = new Promise((resolve) => child.once("close", (code, signal) => resolve([code, signal])));
       createInterface({ input: child.stderr }).on("line", (line) => {
         diagnostics += line + "\n";
         const match = /listening at (http:\/\/[^;]+);/.exec(line);
         if (match) listening.resolve(match[1]);
       });
       const deadline = setTimeout(
-        () =>
-          listening.reject(
-            new Error("document host did not listen: " + diagnostics),
-          ),
+        () => listening.reject(new Error("document host did not listen: " + diagnostics)),
         15_000,
       );
       try {
         return await Promise.race([
           listening.promise,
           exited.then(([code, signal]) => {
-            throw new Error(
-              "document host exited before listening (" +
-                (signal ?? code) +
-                "): " +
-                diagnostics,
-            );
+            throw new Error("document host exited before listening (" + (signal ?? code) + "): " + diagnostics);
           }),
         ]);
       } finally {
@@ -67,8 +54,7 @@ export function documentHost(state, documents, web) {
       }
     },
     stop(signal) {
-      if (child?.exitCode === null && child.signalCode === null)
-        child.kill(signal);
+      if (child?.exitCode === null && child.signalCode === null) child.kill(signal);
       return exited;
     },
   };

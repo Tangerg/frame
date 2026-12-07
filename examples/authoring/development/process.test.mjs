@@ -2,30 +2,20 @@ import assert from "node:assert/strict";
 import { cp, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import {
-  developmentBinary,
-  developmentWorkspace,
-  execute,
-  sdkArchive,
-  until,
-} from "./fixtures.mjs";
+import { developmentBinary, developmentWorkspace, execute, sdkArchive, until } from "./fixtures.mjs";
 
 test("a finished workflow reaps its waiting CLI and removes its state", async (t) => {
   let fixture, child;
   try {
     await t.test("leave the CLI waiting for input", async (owner) => {
       fixture = await developmentWorkspace(owner, "frame-dev-exit-", "SIGTERM");
-      child = await fixture.start(process.execPath, [
-        "-e",
-        "process.stdin.resume()",
-      ]);
+      child = await fixture.start(process.execPath, ["-e", "process.stdin.resume()"]);
     });
     assert.ok(child.host.exitCode !== null || child.host.signalCode !== null);
     await assert.rejects(readdir(fixture.work), { code: "ENOENT" });
     await assert.rejects(fixture.start(process.execPath, ["--version"]));
   } finally {
-    if (child && child.host.exitCode === null && child.host.signalCode === null)
-      child.host.kill("SIGKILL");
+    if (child && child.host.exitCode === null && child.host.signalCode === null) child.host.kill("SIGKILL");
   }
 });
 
@@ -42,11 +32,7 @@ if (python) {
 }
 
 async function reloadProcess(t, runtime, entry, interpreter) {
-  const { work, start } = await developmentWorkspace(
-    t,
-    "frame-dev-process-",
-    "SIGTERM",
-  );
+  const { work, start } = await developmentWorkspace(t, "frame-dev-process-", "SIGTERM");
   const author = join(work, "author");
   await cp(new URL("./process/", import.meta.url), author, { recursive: true });
   if (runtime === "node") {
@@ -88,10 +74,7 @@ async function reloadProcess(t, runtime, entry, interpreter) {
   const terminal = async (phase, after = 0) =>
     (
       await waitFor(
-        ({ operation, kind }) =>
-          kind === "operation" &&
-          operation?.complete &&
-          operation.phase === phase,
+        ({ operation, kind }) => kind === "operation" && operation?.complete && operation.phase === phase,
         after,
       )
     ).operation;
@@ -117,19 +100,10 @@ async function reloadProcess(t, runtime, entry, interpreter) {
   assert.equal(second.originalInstances.length, 1);
   const status = await command("status");
   assert.equal(status.operation.id, second.id);
-  const old = status.diagnostics.executions.find(
-    ({ id }) => id === second.originalInstances[0],
-  );
+  const old = status.diagnostics.executions.find(({ id }) => id === second.originalInstances[0]);
   assert.equal(old.state, "released");
   assert.ok(old.exit.id);
-  assert.ok(
-    events
-      .slice(after)
-      .some(
-        ({ operation }) =>
-          operation?.id === second.id && operation.phase === "retiring",
-      ),
-  );
+  assert.ok(events.slice(after).some(({ operation }) => operation?.id === second.id && operation.phase === "retiring"));
 
   after = events.length;
   host.stdin.write("reload\n");

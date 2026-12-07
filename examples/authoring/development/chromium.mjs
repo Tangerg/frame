@@ -12,10 +12,7 @@ export async function openChromium(executablePath, clientURL, bootstrap) {
     await page.evaluate(
       async ({ bootstrap, clientURL }) => {
         const { openDevelopment } = await import(clientURL);
-        globalThis.frameDevelopment = await openDevelopment(
-          bootstrap,
-          (error) => console.error(String(error)),
-        );
+        globalThis.frameDevelopment = await openDevelopment(bootstrap, (error) => console.error(String(error)));
       },
       { bootstrap, clientURL },
     );

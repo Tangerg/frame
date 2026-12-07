@@ -42,10 +42,7 @@ async function application(t, respond) {
 
 test("application refuses an invalid request before dispatch", async (t) => {
   const { client, requests } = await application(t, () => ({ body: null }));
-  await assert.rejects(
-    client.request("queue", { id: "missing-path" }),
-    TypeError,
-  );
+  await assert.rejects(client.request("queue", { id: "missing-path" }), TypeError);
   await assert.rejects(client.request("__proto__", {}), TypeError);
   assert.deepEqual(requests, []);
 });
@@ -56,10 +53,7 @@ test("application query input preserves the original task identity", async (t) =
     body: taskView(id),
   }));
   assert.equal((await client.request("task", { id })).id, id);
-  assert.equal(
-    new URL(requests[0].path, "http://example.test").searchParams.get("id"),
-    id,
-  );
+  assert.equal(new URL(requests[0].path, "http://example.test").searchParams.get("id"), id);
   assert.equal(requests[0].input, undefined);
 });
 
@@ -77,29 +71,21 @@ test("a published artifact carries its complete download reference", async (t) =
       const { client } = await application(t, () => ({ body: incomplete }));
       await assert.rejects(
         client.request("task", { id: task.id }),
-        (error) =>
-          error.code === "unavailable" && error.cause instanceof TypeError,
+        (error) => error.code === "unavailable" && error.cause instanceof TypeError,
       );
     });
   }
 });
 
 test("a malformed successful command response leaves its outcome unknown", async (t) => {
-  for (const body of [
-    null,
-    { id: "incomplete" },
-    { ...taskView("original-task"), state: "invented" },
-  ]) {
+  for (const body of [null, { id: "incomplete" }, { ...taskView("original-task"), state: "invented" }]) {
     await t.test(JSON.stringify(body), async (t) => {
       const { client } = await application(t, () => ({ body }));
-      await assert.rejects(
-        client.request("run", { id: "original-task" }),
-        (error) => {
-          assert.equal(error.code, "outcome_unknown");
-          assert.ok(error.cause instanceof TypeError);
-          return true;
-        },
-      );
+      await assert.rejects(client.request("run", { id: "original-task" }), (error) => {
+        assert.equal(error.code, "outcome_unknown");
+        assert.ok(error.cause instanceof TypeError);
+        return true;
+      });
     });
   }
 });
@@ -162,19 +148,15 @@ test("application transport failures preserve their original cause and outcome c
         }
         throw cause;
       };
-      await assert.rejects(
-        client.request(scenario.operation, scenario.input),
-        (error) => {
-          assert.ok(error instanceof FrameError);
-          assert.equal(error.code, scenario.code);
-          assert.equal(error.cause, cause);
-          assert.ok(error.message.includes(scenario.operation));
-          return true;
-        },
-      );
+      await assert.rejects(client.request(scenario.operation, scenario.input), (error) => {
+        assert.ok(error instanceof FrameError);
+        assert.equal(error.code, scenario.code);
+        assert.equal(error.cause, cause);
+        assert.ok(error.message.includes(scenario.operation));
+        return true;
+      });
       assert.equal(requests.length, scenario.dispatched ? 1 : 0);
-      if (scenario.dispatched)
-        assert.deepEqual(requests[0].input, scenario.input);
+      if (scenario.dispatched) assert.deepEqual(requests[0].input, scenario.input);
     });
   }
 });

@@ -6,13 +6,9 @@ import { SchemaMismatch } from "./schema.js";
 describe("portable sparse arrays", () => {
   it("charges every encoded null before cloning a sparse descriptor", () => {
     const sparse = Array(PORTABLE_LIMITS.maxDescriptorNodes);
-    expect(() =>
-      admitOutputSchema({ type: "string", default: sparse }),
-    ).toThrow(/profile limit/);
+    expect(() => admitOutputSchema({ type: "string", default: sparse })).toThrow(/profile limit/);
     const validate = admitOutputSchema(true);
-    expect(() => validate(Array(PORTABLE_LIMITS.maxValueNodes))).toThrow(
-      /profile limit/,
-    );
+    expect(() => validate(Array(PORTABLE_LIMITS.maxValueNodes))).toThrow(/profile limit/);
   });
 
   it("validates holes as their encoded null values", () => {

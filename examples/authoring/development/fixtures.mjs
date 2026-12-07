@@ -17,8 +17,7 @@ export async function developmentWorkspace(t, prefix, stopSignal) {
   let host, exited;
   t.after(async () => {
     try {
-      if (host && host.exitCode === null && host.signalCode === null)
-        host.kill(stopSignal);
+      if (host && host.exitCode === null && host.signalCode === null) host.kill(stopSignal);
       await exited;
     } finally {
       await rm(await directory, { recursive: true, force: true });
@@ -37,9 +36,7 @@ export async function developmentWorkspace(t, prefix, stopSignal) {
     host.stderr.setEncoding("utf8").on("data", (chunk) => {
       stderr += chunk;
     });
-    createInterface({ input: host.stdout }).on("line", (line) =>
-      events.push(JSON.parse(line)),
-    );
+    createInterface({ input: host.stdout }).on("line", (line) => events.push(JSON.parse(line)));
     await once(host, "spawn");
     return { host, exited, events, diagnostics: () => stderr };
   }
@@ -57,13 +54,10 @@ export async function developmentBinary(work) {
 }
 
 export async function sdkArchive(work) {
-  if (process.env.FRAME_DEV_SDK_ARCHIVE)
-    return resolve(process.env.FRAME_DEV_SDK_ARCHIVE);
-  const { stdout } = await execute(
-    "npm",
-    ["pack", "--json", "--ignore-scripts", "--pack-destination", work],
-    { cwd: join(root, "sdk/typescript") },
-  );
+  if (process.env.FRAME_DEV_SDK_ARCHIVE) return resolve(process.env.FRAME_DEV_SDK_ARCHIVE);
+  const { stdout } = await execute("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", work], {
+    cwd: join(root, "sdk/typescript"),
+  });
   const [packed] = JSON.parse(stdout);
   return join(work, packed.filename);
 }
@@ -73,8 +67,7 @@ export async function until(predicate, diagnostics) {
   for (;;) {
     const result = predicate();
     if (result) return result;
-    if (Date.now() >= deadline)
-      throw new Error("development workflow did not finish: " + diagnostics());
+    if (Date.now() >= deadline) throw new Error("development workflow did not finish: " + diagnostics());
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }

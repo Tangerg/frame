@@ -46,10 +46,6 @@ export interface realmRequest {
   readonly method: realmMethod;
 }
 
-export const realmMethods = {
-  prepare: "prepare",
-  query: "query",
-  close: "close",
-} as const;
+export const realmMethods = { prepare: "prepare", query: "query", close: "close" } as const;
 export const maximumRealmRequestBytes = 65536;
 export const maximumRealmReplyBytes = 16777216;

@@ -17,13 +17,7 @@ interface ProfileCase {
 }
 
 const cases = parseJSON(
-  readFileSync(
-    new URL(
-      "../../../../sdk/go/value/testdata/schema-profile.json",
-      import.meta.url,
-    ),
-    "utf8",
-  ),
+  readFileSync(new URL("../../../../sdk/go/value/testdata/schema-profile.json", import.meta.url), "utf8"),
 ) as unknown as ProfileCase[];
 
 describe("shared Go and Node schema profile", () => {
@@ -42,8 +36,7 @@ describe("shared Go and Node schema profile", () => {
       const validate = admitOutputSchema(sample.schema);
       expect(digestJSON(sample.schema)).toBe(sample.digest);
       for (const value of sample.accepts ?? []) validate(value);
-      for (const value of sample.rejects ?? [])
-        expect(() => validate(value)).toThrow(SchemaMismatch);
+      for (const value of sample.rejects ?? []) expect(() => validate(value)).toThrow(SchemaMismatch);
     });
   }
 
@@ -59,9 +52,7 @@ describe("shared Go and Node schema profile", () => {
     const instance = Object.freeze({});
     expect(() => validate(instance)).not.toThrow();
     expect(Object.keys(instance)).toEqual([]);
-    const declared = freezeJSON(
-      parseJSON('{"__proto__":"value","toString":"value"}'),
-    );
+    const declared = freezeJSON(parseJSON('{"__proto__":"value","toString":"value"}'));
     expect(() => validate(declared)).not.toThrow();
     expect(Object.getPrototypeOf(declared)).toBe(Object.prototype);
   });
@@ -78,12 +69,7 @@ describe("shared Go and Node schema profile", () => {
       },
       output: true,
     });
-    for (const name of [
-      "__proto__",
-      "constructor",
-      "toString",
-      "hasOwnProperty",
-    ]) {
+    for (const name of ["__proto__", "constructor", "toString", "hasOwnProperty"]) {
       expect(() => method.admitInput(parseJSON(`{"${name}":7}`))).toThrow();
     }
   });
@@ -98,13 +84,8 @@ describe("shared Go and Node schema profile", () => {
       output: excludesNull,
       stream: excludesNull,
     });
-    for (const validate of [
-      method.admitInput,
-      method.admitOutput,
-      method.admitChunk!,
-    ]) {
-      for (const value of [{}, 1, "ok"])
-        expect(() => validate(value)).not.toThrow();
+    for (const validate of [method.admitInput, method.admitOutput, method.admitChunk!]) {
+      for (const value of [{}, 1, "ok"]) expect(() => validate(value)).not.toThrow();
       expect(() => validate(null)).toThrow(SchemaMismatch);
     }
     expect(() =>
@@ -121,12 +102,14 @@ describe("shared Go and Node schema profile", () => {
   it("does not treat an engine failure as evidence that input excludes null", () => {
     const failure = new Error("schema engine failed");
     const validate = Validator.prototype.validate;
-    const engine = vi
-      .spyOn(Validator.prototype, "validate")
-      .mockImplementation(function (this: Validator, value, ...arguments_) {
-        if (value === null) throw failure;
-        return validate.call(this, value, ...arguments_);
-      });
+    const engine = vi.spyOn(Validator.prototype, "validate").mockImplementation(function (
+      this: Validator,
+      value,
+      ...arguments_
+    ) {
+      if (value === null) throw failure;
+      return validate.call(this, value, ...arguments_);
+    });
     try {
       expect(() =>
         admittedMethod({

@@ -1,8 +1,4 @@
-import type {
-  Authority,
-  ControlInputs,
-  ControlOutputs,
-} from "../protocol.generated.js";
+import type { Authority, ControlInputs, ControlOutputs } from "../protocol.generated.js";
 import { CONTROL_REFUSAL_CODES } from "../protocol.generated.js";
 import { FrameError } from "../errors.js";
 import { captureProtocol } from "../protocol-capture.js";
@@ -18,16 +14,11 @@ export type ConnectionState = "connected" | "paused" | "cleanupOnly" | "closed";
 export type HostControl = {
   [K in keyof ControlInputs]: ControlInputs[K] extends Record<string, never>
     ? (signal?: AbortSignal) => Promise<ControlOutputs[K]>
-    : (
-        input: ControlInputs[K],
-        signal?: AbortSignal,
-      ) => Promise<ControlOutputs[K]>;
+    : (input: ControlInputs[K], signal?: AbortSignal) => Promise<ControlOutputs[K]>;
 };
 
 // Request signals can outlive their channel; their reason must not retain its stack receivers.
-const RETIRED_OBSERVATION = Object.freeze(
-  new FrameError("outcome_unknown", "control channel observation was retired"),
-);
+const RETIRED_OBSERVATION = Object.freeze(new FrameError("outcome_unknown", "control channel observation was retired"));
 
 /** Retiring a channel ends its observations; its transport still owns dispatched requests. */
 export class ControlChannel {
@@ -41,13 +32,8 @@ export class ControlChannel {
     this.control = control;
   }
 
-  observe<T>(
-    work: (control: HostControl, signal: AbortSignal) => Promise<T>,
-    owner?: AbortSignal,
-  ): Promise<T> {
-    const signal = owner
-      ? AbortSignal.any([owner, this.#retired.signal])
-      : this.#retired.signal;
+  observe<T>(work: (control: HostControl, signal: AbortSignal) => Promise<T>, owner?: AbortSignal): Promise<T> {
+    const signal = owner ? AbortSignal.any([owner, this.#retired.signal]) : this.#retired.signal;
     if (signal.aborted) return Promise.reject(signal.reason);
     try {
       return observePromise(work(this.control, signal), signal);
@@ -58,10 +44,7 @@ export class ControlChannel {
 
   // Acquire waits for a browser plan on another connection. One outstanding
   // request leaves the control pump and unrelated RPCs room on HTTP/1.1.
-  acquire<T>(
-    work: (control: HostControl, signal: AbortSignal) => Promise<T>,
-    owner?: AbortSignal,
-  ): Promise<T> {
+  acquire<T>(work: (control: HostControl, signal: AbortSignal) => Promise<T>, owner?: AbortSignal): Promise<T> {
     return this.observe((control, signal) => {
       const previous = this.#admissions;
       const reservation = Promise.withResolvers<void>();
@@ -72,8 +55,7 @@ export class ControlChannel {
         return work(control, signal);
       };
       return dispatch().finally(() => {
-        if (this.#admissions === reservation.promise)
-          this.#admissions = undefined;
+        if (this.#admissions === reservation.promise) this.#admissions = undefined;
         reservation.resolve();
       });
     }, owner);
@@ -115,8 +97,5 @@ export class ControlOperation<T> {
 
 // A refusal excludes effects from this call, not from earlier uncertain dispatches.
 export function isControlRefusal(error: unknown): boolean {
-  return (
-    error instanceof FrameError &&
-    CONTROL_REFUSAL_CODES.some((code) => code === error.code)
-  );
+  return error instanceof FrameError && CONTROL_REFUSAL_CODES.some((code) => code === error.code);
 }

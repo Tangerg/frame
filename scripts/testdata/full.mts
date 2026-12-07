@@ -2,29 +2,17 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { parseJSON, stringifyJSON } from "@frame/sdk/json";
 import { mount } from "@frame/sdk/react";
-import {
-  Capability,
-  compareTokens,
-  digestJSON,
-  exactFields,
-  serve,
-} from "@frame/sdk/node";
+import { Capability, compareTokens, digestJSON, exactFields, serve } from "@frame/sdk/node";
 
 // An external author takes the protocol from its own descriptor, not from
 // files inside the installed package.
-const { protocol } = JSON.parse(
-  await readFile(new URL("./service.json", import.meta.url), "utf8"),
-);
+const { protocol } = JSON.parse(await readFile(new URL("./service.json", import.meta.url), "utf8"));
 const publishedShape = { b: 2, a: 1 };
 exactFields(publishedShape, ["a"], ["b"]);
 assert.throws(() => exactFields(publishedShape, ["a"]));
-assert.equal(
-  digestJSON(publishedShape),
-  "43258cff783fe7036d8a43033f830adfc60ec037382473548ac742b888292777",
-);
+assert.equal(digestJSON(publishedShape), "43258cff783fe7036d8a43033f830adfc60ec037382473548ac742b888292777");
 assert.ok(compareTokens("\u{10000}", "\uE000") > 0);
-if (![mount, serve].every((v) => typeof v === "function"))
-  throw new Error("broken optional entry");
+if (![mount, serve].every((v) => typeof v === "function")) throw new Error("broken optional entry");
 const enumSchema = '{"enum":[1,1.0,1e0]}';
 const enumContract = new Capability({
   protocol,
@@ -40,10 +28,8 @@ const enumContract = new Capability({
   ],
 });
 const enumMethod = enumContract.method("read");
-if (stringifyJSON(enumMethod.descriptor.input) !== enumSchema)
-  throw new Error("rewritten enum descriptor");
-if (stringifyJSON(enumMethod.admitInput(parseJSON("1.00"))) !== "1.00")
-  throw new Error("lost admitted numeric lexeme");
+if (stringifyJSON(enumMethod.descriptor.input) !== enumSchema) throw new Error("rewritten enum descriptor");
+if (stringifyJSON(enumMethod.admitInput(parseJSON("1.00"))) !== "1.00") throw new Error("lost admitted numeric lexeme");
 const boundaryContract = new Capability({
   protocol,
   reference: "package.word-boundary",

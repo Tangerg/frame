@@ -2,15 +2,7 @@ import { expect, it, vi } from "vitest";
 import { defineUnit, optional, Service, type Setup } from "../index.js";
 import type { Import } from "../protocol.generated.js";
 import { Runtime, type RuntimeOptions } from "./runtime.js";
-import {
-  authority,
-  digest,
-  fixture,
-  plan,
-  realm,
-  ref,
-  unit,
-} from "./runtime.test.fixture.js";
+import { authority, digest, fixture, plan, realm, ref, unit } from "./runtime.test.fixture.js";
 
 const files = new Service<unknown>({
   ...ref("test.remote-files"),
@@ -33,11 +25,7 @@ function remoteImport(): Import {
   };
 }
 
-function importFixture(config: {
-  declaration: "required" | "optional";
-  implementation: unknown;
-  binding: Import;
-}) {
+function importFixture(config: { declaration: "required" | "optional"; implementation: unknown; binding: Import }) {
   const slots = {
     files: config.declaration === "optional" ? optional(files) : files,
   };
@@ -62,10 +50,7 @@ function importFixture(config: {
     load: () => definition,
     remote,
   });
-  const approved = plan(
-    "consumer",
-    unit("consumer", "consumer", [], [config.binding]),
-  );
+  const approved = plan("consumer", unit("consumer", "consumer", [], [config.binding]));
   return { runtime, control, remote, setup, close, approved };
 }
 
@@ -92,23 +77,20 @@ for (const declaration of ["required", "optional"] as const) {
   );
 }
 
-it.each([0, false])(
-  "preserves the selected non-null remote implementation: %s",
-  async (implementation) => {
-    const f = importFixture({
-      declaration: "required",
-      implementation,
-      binding: remoteImport(),
-    });
-    try {
-      await f.runtime.prepare(f.approved);
-      expect(f.setup).toHaveBeenCalledOnce();
-      expect(f.setup.mock.calls[0]![0].imports.files).toBe(implementation);
-    } finally {
-      await f.runtime.close();
-    }
-  },
-);
+it.each([0, false])("preserves the selected non-null remote implementation: %s", async (implementation) => {
+  const f = importFixture({
+    declaration: "required",
+    implementation,
+    binding: remoteImport(),
+  });
+  try {
+    await f.runtime.prepare(f.approved);
+    expect(f.setup).toHaveBeenCalledOnce();
+    expect(f.setup.mock.calls[0]![0].imports.files).toBe(implementation);
+  } finally {
+    await f.runtime.close();
+  }
+});
 
 it("uses undefined only when the Host admitted an optional absence", async () => {
   const f = importFixture({
@@ -133,26 +115,23 @@ it.each([
     local: { instanceId: "provider", name: "files", contract: files.ref },
     remote: remoteImport().remote!,
   },
-])(
-  "refuses a missing or ambiguous import source before Host admission",
-  async (binding) => {
-    const f = importFixture({
-      declaration: "optional",
-      implementation: false,
-      binding,
+])("refuses a missing or ambiguous import source before Host admission", async (binding) => {
+  const f = importFixture({
+    declaration: "optional",
+    implementation: false,
+    binding,
+  });
+  try {
+    await expect(f.runtime.prepare(f.approved)).rejects.toMatchObject({
+      code: "invalid_plan",
     });
-    try {
-      await expect(f.runtime.prepare(f.approved)).rejects.toMatchObject({
-        code: "invalid_plan",
-      });
-      expect(f.control.admitPlan).not.toHaveBeenCalled();
-      expect(f.remote).not.toHaveBeenCalled();
-      expect(f.setup).not.toHaveBeenCalled();
-    } finally {
-      await f.runtime.close();
-    }
-  },
-);
+    expect(f.control.admitPlan).not.toHaveBeenCalled();
+    expect(f.remote).not.toHaveBeenCalled();
+    expect(f.setup).not.toHaveBeenCalled();
+  } finally {
+    await f.runtime.close();
+  }
+});
 
 it("refuses a selected remote native contract before Host admission", async () => {
   const remote = remoteImport().remote!;
@@ -185,40 +164,32 @@ it.each([
   { slot: "late", absent: files.ref },
   { slot: "late", absent: ref("wrong-contract") },
   { slot: "undeclared", absent: files.ref },
-])(
-  "validates every module slot before opening any remote provider",
-  async (late) => {
-    const setup = vi.fn(() => ({}));
-    const definition = defineUnit({
-      id: "consumer",
-      imports: { files, late: files },
-      exports: {},
-      setup,
-    });
-    const { control } = fixture({});
-    const remote = vi.fn(() => ({}));
-    const runtime = new Runtime({
-      authority,
-      realm,
-      control,
-      proofCapacity: 4,
-      load: () => definition,
-      remote,
-    });
-    try {
-      await expect(
-        runtime.prepare(
-          plan(
-            "instance",
-            unit("docs", "consumer", [], [remoteImport(), late]),
-          ),
-        ),
-      ).rejects.toMatchObject({ code: "contract_mismatch" });
-      expect(remote).not.toHaveBeenCalled();
-      expect(setup).not.toHaveBeenCalled();
-      expect(control.ready).not.toHaveBeenCalled();
-    } finally {
-      await runtime.close();
-    }
-  },
-);
+])("validates every module slot before opening any remote provider", async (late) => {
+  const setup = vi.fn(() => ({}));
+  const definition = defineUnit({
+    id: "consumer",
+    imports: { files, late: files },
+    exports: {},
+    setup,
+  });
+  const { control } = fixture({});
+  const remote = vi.fn(() => ({}));
+  const runtime = new Runtime({
+    authority,
+    realm,
+    control,
+    proofCapacity: 4,
+    load: () => definition,
+    remote,
+  });
+  try {
+    await expect(
+      runtime.prepare(plan("instance", unit("docs", "consumer", [], [remoteImport(), late]))),
+    ).rejects.toMatchObject({ code: "contract_mismatch" });
+    expect(remote).not.toHaveBeenCalled();
+    expect(setup).not.toHaveBeenCalled();
+    expect(control.ready).not.toHaveBeenCalled();
+  } finally {
+    await runtime.close();
+  }
+});

@@ -91,8 +91,7 @@ it("sends the input value admitted by the method boundary", async () => {
   expect({ actual, reads: argument.reads(), frame: frames.at(-1) }).toEqual({
     actual: { value: 1 },
     reads: 1,
-    frame:
-      '{"id":"1","method":"call","params":{"handle":"host-value","member":"read","input":{"value":1}}}\n',
+    frame: '{"id":"1","method":"call","params":{"handle":"host-value","member":"read","input":{"value":1}}}\n',
   });
 });
 
@@ -151,7 +150,6 @@ it("emits the chunk value admitted by the method boundary", async () => {
   }).toEqual({
     actual: { value: 1 },
     reads: 1,
-    frame:
-      '{"id":"1","method":"chunk","params":{"stream":"capture-stream-handle","value":{"value":1}}}\n',
+    frame: '{"id":"1","method":"chunk","params":{"stream":"capture-stream-handle","value":{"value":1}}}\n',
   });
 });

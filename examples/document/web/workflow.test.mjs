@@ -16,10 +16,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
   const state = await mkdtemp(join(tmpdir(), "frame-document-workflow-"));
   const documents = join(state, "documents");
   await mkdir(documents);
-  await writeFile(
-    join(documents, "hello.md"),
-    "# Frame document\nA retained conversion.\n",
-  );
+  await writeFile(join(documents, "hello.md"), "# Frame document\nA retained conversion.\n");
   const host = documentHost(state, documents, join(directory, "dist"));
   let window;
   let completed = false;
@@ -43,10 +40,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
           () => element("error").textContent + host.diagnostics,
         );
         assert.equal(element("error").textContent, "");
-        assert.equal(
-          element("connection-state").textContent,
-          "Original Realm released and acknowledged",
-        );
+        assert.equal(element("connection-state").textContent, "Original Realm released and acknowledged");
       }
     } finally {
       await window?.happyDOM.close();
@@ -65,9 +59,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
       disableIframePageLoading: true,
     },
   });
-  window.document.write(
-    await readFile(join(directory, "dist/index.html"), "utf8"),
-  );
+  window.document.write(await readFile(join(directory, "dist/index.html"), "utf8"));
   Object.assign(globalThis, {
     window,
     document: window.document,
@@ -97,15 +89,11 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
     if (url.pathname === "/api/realm/seal") realmSeals++;
     if (url.pathname === "/api/preview/activate") {
       activationRequests++;
-      if (activationRequests === 1)
-        throw new Error("activation transport failed before dispatch");
+      if (activationRequests === 1) throw new Error("activation transport failed before dispatch");
     }
     if (url.pathname === "/api/theme" && rejectTheme) {
       rejectTheme = false;
-      return Response.json(
-        { code: "internal", error: "theme failure" },
-        { status: 500 },
-      );
+      return Response.json({ code: "internal", error: "theme failure" }, { status: 500 });
     }
     if (url.pathname === "/api/theme" && suspendTheme) {
       themeSignal = init.signal;
@@ -115,8 +103,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
         else themeSignal.addEventListener("abort", cancel, { once: true });
       });
     }
-    const message =
-      url.pathname === "/frame/control" ? JSON.parse(init.body) : undefined;
+    const message = url.pathname === "/frame/control" ? JSON.parse(init.body) : undefined;
     if (message?.method === "snapshot" && !refusedSnapshot) {
       refusedSnapshot = message.input.operationId;
       const refusal = await originalFetch(url, {
@@ -129,34 +116,22 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
       assert.equal(refusal.status, 400);
       return refusal;
     }
-    if (
-      message?.method === "closeSnapshot" &&
-      message.input === refusedSnapshot
-    )
-      closedRefusedSnapshot = true;
+    if (message?.method === "closeSnapshot" && message.input === refusedSnapshot) closedRefusedSnapshot = true;
     const reply = await originalFetch(url, init);
     if (url.pathname === "/api/preview/activate" && activationRequests === 2) {
       assert.equal(reply.ok, true);
       throw new Error("activation acknowledgement lost after host commit");
     }
     if (message && reply.ok) {
-      if (message.method === "ready")
-        previewExecutions.add(message.input.execution.id);
+      if (message.method === "ready") previewExecutions.add(message.input.execution.id);
       if (message.method === "snapshot" && !lostSnapshot) {
         lostSnapshot = message.input.operationId;
         assert.equal((await reply.json()).id, lostSnapshot);
         throw new Error("snapshot acknowledgement lost after host commit");
       }
-      if (
-        message.method === "closeSnapshot" &&
-        message.input === lostSnapshot &&
-        snapshotCloses.length < 2
-      ) {
+      if (message.method === "closeSnapshot" && message.input === lostSnapshot && snapshotCloses.length < 2) {
         snapshotCloses.push(message.input);
-        if (snapshotCloses.length === 1)
-          throw new Error(
-            "snapshot close acknowledgement lost after host commit",
-          );
+        if (snapshotCloses.length === 1) throw new Error("snapshot close acknowledgement lost after host commit");
       }
       if (message.method === "acquire" && loseAcquire) {
         loseAcquire = false;
@@ -164,8 +139,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
         lostGrant = await reply.json();
         throw new Error("acquire acknowledgement lost after host commit");
       }
-      if (lostRequest && !recovered && message.method === "snapshot")
-        prematureSnapshot = true;
+      if (lostRequest && !recovered && message.method === "snapshot") prematureSnapshot = true;
       if (message.method === "acquire" && lostRequest && !replayed) {
         assert.deepEqual(message.input, lostRequest);
         assert.equal((await reply.clone().json()).id, lostGrant.id);
@@ -181,9 +155,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
   await import(entryModule(window.document));
   initialized = true;
   const element = (id) => window.document.getElementById(id);
-  element("token").value = (
-    await readFile(join(state, "application-token"), "utf8")
-  ).trim();
+  element("token").value = (await readFile(join(state, "application-token"), "utf8")).trim();
   element("connect").click();
   await until(
     () => !element("connect").disabled,
@@ -208,10 +180,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
     () => element("error").textContent + host.diagnostics,
   );
   assert.equal(element("error").textContent, "");
-  assert.equal(
-    element("connection-state").textContent,
-    "Original Realm: connected",
-  );
+  assert.equal(element("connection-state").textContent, "Original Realm: connected");
   assert.equal(activationRequests, 3);
   assert.equal(realmOpens, 1);
   assert.equal(previewExecutions.size, 1);
@@ -227,36 +196,24 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
     () => !element("run").disabled && !!lostSnapshot,
     () => element("error").textContent + host.diagnostics,
   );
-  assert.equal(
-    closedRefusedSnapshot,
-    false,
-    "refusal left no snapshot to close",
-  );
+  assert.equal(closedRefusedSnapshot, false, "refusal left no snapshot to close");
   assert.match(element("error").textContent, /control transport/);
   for (const observed of [1, 2]) {
     element("reconnect").click();
     await until(
-      () =>
-        !element("reconnect").disabled && snapshotCloses.length === observed,
+      () => !element("reconnect").disabled && snapshotCloses.length === observed,
       () => element("error").textContent + host.diagnostics,
     );
     assert.equal(snapshotCloses[observed - 1], lostSnapshot);
-    if (observed === 1)
-      assert.match(element("error").textContent, /control transport/);
+    if (observed === 1) assert.match(element("error").textContent, /control transport/);
     else assert.equal(element("error").textContent, "");
   }
   element("run").click();
   await until(
-    () =>
-      !element("run").disabled &&
-      element("error").textContent === "theme failure",
+    () => !element("run").disabled && element("error").textContent === "theme failure",
     () => element("error").textContent + host.diagnostics,
   );
-  assert.equal(
-    releasedPreviewUses,
-    1,
-    "failed mount must release its acquired Use",
-  );
+  assert.equal(releasedPreviewUses, 1, "failed mount must release its acquired Use");
   assert.equal(window.document.querySelector("iframe.document-preview"), null);
   loseAcquire = true;
   element("run").click();
@@ -271,16 +228,9 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
     () => !element("reconnect").disabled && recovered,
     () => element("error").textContent + host.diagnostics,
   );
-  assert.ok(
-    replayed,
-    "recovery must reuse the original acquire request and grant",
-  );
+  assert.ok(replayed, "recovery must reuse the original acquire request and grant");
   assert.equal(releasedPreviewUses, 2);
-  assert.equal(
-    prematureSnapshot,
-    false,
-    "uncertain grants must be settled before selecting again",
-  );
+  assert.equal(prematureSnapshot, false, "uncertain grants must be settled before selecting again");
   element("run").click();
   await until(
     () => window.document.querySelector("iframe.document-preview"),
@@ -293,9 +243,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
   const request = {
     headers: { Authorization: `Bearer ${element("token").value}` },
   };
-  const original = await (
-    await originalFetch(origin + "/api/tasks?id=workflow-original", request)
-  ).json();
+  const original = await (await originalFetch(origin + "/api/tasks?id=workflow-original", request)).json();
   await writeFile(join(documents, "hello.md"), "# Changed source\n");
   suspendTheme = true;
   element("run").click();
@@ -303,23 +251,15 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
     () => themeSignal !== undefined,
     () => element("error").textContent,
   );
-  const repeated = await (
-    await originalFetch(origin + "/api/tasks?id=workflow-original", request)
-  ).json();
-  assert.deepEqual(
-    repeated,
-    original,
-    "the original task must be observed without conversion replay",
-  );
+  const repeated = await (await originalFetch(origin + "/api/tasks?id=workflow-original", request)).json();
+  assert.deepEqual(repeated, original, "the original task must be observed without conversion replay");
   element("close").click();
   await until(
     () => realmSeals === 1 && themeSignal.aborted,
     () => "release is waiting behind the pending preview mount",
   );
   await until(
-    () =>
-      element("connection-state").textContent ===
-      "Original Realm released and acknowledged",
+    () => element("connection-state").textContent === "Original Realm released and acknowledged",
     () => element("error").textContent + host.diagnostics,
   );
   assert.equal(window.document.querySelector("iframe.document-preview"), null);
@@ -365,18 +305,14 @@ test("dynamic native publication exits through its original execution and resend
       },
     },
   });
-  const { connectRealm, select, Point } = await import(
-    pathToFileURL(join(state, "fixture/runtime.mjs")).href
-  );
+  const { connectRealm, select, Point } = await import(pathToFileURL(join(state, "fixture/runtime.mjs")).href);
   const host = documentHost(state, documents);
   let sessionDiagnostics = "";
   let completed = false;
 
   try {
     const origin = await host.start();
-    const token = (
-      await readFile(join(state, "application-token"), "utf8")
-    ).trim();
+    const token = (await readFile(join(state, "application-token"), "utf8")).trim();
     const api = async (path, input) => {
       const response = await fetch(origin + path, {
         method: input === undefined ? "GET" : "POST",
@@ -405,11 +341,7 @@ test("dynamic native publication exits through its original execution and resend
         const request = JSON.parse(init.body);
         if (request.method === "prove") proofs.push(request.input);
         const response = await fetch(input, init);
-        if (
-          request.method === "prove" &&
-          request.input.scopeKind === "execution" &&
-          loseAcknowledgement
-        ) {
+        if (request.method === "prove" && request.input.scopeKind === "execution" && loseAcknowledgement) {
           assert.equal(response.ok, true);
           assert.equal((await response.json()).recorded, true);
           loseAcknowledgement = false;
@@ -472,10 +404,7 @@ test("dynamic native publication exits through its original execution and resend
       snapshot,
       point,
       "documents.dynamic-preview/1",
-      (choices) =>
-        choices.filter(
-          (entry) => entry.candidate.source.export === "dynamic-preview",
-        ),
+      (choices) => choices.filter((entry) => entry.candidate.source.export === "dynamic-preview"),
       (metadata) => metadata,
     );
     assert.equal(choice.candidates.length, 1);
@@ -486,17 +415,11 @@ test("dynamic native publication exits through its original execution and resend
       selections: [choice],
     });
     await use.with(publication.object, point, (value) => {
-      assert.equal(
-        value,
-        native,
-        "the approved Use must retain the original native object",
-      );
+      assert.equal(value, native, "the approved Use must retain the original native object");
     });
     await assert.rejects(
       session.close(),
-      (error) =>
-        error instanceof AggregateError &&
-        error.errors.some((cause) => cause.code === "outcome_unknown"),
+      (error) => error instanceof AggregateError && error.errors.some((cause) => cause.code === "outcome_unknown"),
     );
     assert.equal(cleanups, 1);
     assert.deepEqual(
@@ -521,23 +444,19 @@ test("dynamic native publication exits through its original execution and resend
   } finally {
     const exit = await host.stop(completed ? "SIGINT" : "SIGKILL");
     await removeDocumentState(state);
-    if (completed)
-      assert.equal(exit[0], 0, host.diagnostics + sessionDiagnostics);
+    if (completed) assert.equal(exit[0], 0, host.diagnostics + sessionDiagnostics);
   }
 });
 
 async function until(predicate, diagnostic) {
   const deadline = Date.now() + 15000;
   while (!predicate()) {
-    if (Date.now() >= deadline)
-      throw new Error("workflow did not complete: " + diagnostic());
+    if (Date.now() >= deadline) throw new Error("workflow did not complete: " + diagnostic());
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
 function entryModule(document) {
-  const source = document
-    .querySelector('script[type="module"][src]')
-    ?.getAttribute("src");
+  const source = document.querySelector('script[type="module"][src]')?.getAttribute("src");
   assert.ok(source, "the built document declares its application entry");
   return pathToFileURL(join(directory, "dist", source)).href;
 }
@@ -546,10 +465,7 @@ test("a closed preview resumes its original cleanup channel after the Go Host is
   const state = await mkdtemp(join(tmpdir(), "frame-document-close-recovery-"));
   const documents = join(state, "documents");
   await mkdir(documents);
-  await writeFile(
-    join(documents, "hello.md"),
-    "# Original preview\nRetained across Host reconstruction.\n",
-  );
+  await writeFile(join(documents, "hello.md"), "# Original preview\nRetained across Host reconstruction.\n");
   const original = {
     window: globalThis.window,
     document: globalThis.document,
@@ -571,9 +487,7 @@ test("a closed preview resumes its original cleanup channel after the Go Host is
         disableIframePageLoading: true,
       },
     });
-    window.document.write(
-      await readFile(join(directory, "dist/index.html"), "utf8"),
-    );
+    window.document.write(await readFile(join(directory, "dist/index.html"), "utf8"));
     Object.assign(globalThis, {
       window,
       document: window.document,
@@ -597,9 +511,7 @@ test("a closed preview resumes its original cleanup channel after the Go Host is
         () => element("error").textContent + host.diagnostics,
       );
     }
-    element("token").value = (
-      await readFile(join(state, "application-token"), "utf8")
-    ).trim();
+    element("token").value = (await readFile(join(state, "application-token"), "utf8")).trim();
     await click("connect");
     assert.equal(element("error").textContent, "");
     element("task").value = "close-recovery-original";
@@ -614,43 +526,19 @@ test("a closed preview resumes its original cleanup channel after the Go Host is
     assert.match(element("error").textContent, /release did not complete/);
     assert.equal(element("reload").disabled, true);
     assert.equal(element("reconnect").disabled, true);
-    assert.equal(
-      window.document.querySelector("iframe.document-preview"),
-      null,
-    );
+    assert.equal(window.document.querySelector("iframe.document-preview"), null);
     await click("close");
     assert.equal(element("error").textContent, "");
-    assert.equal(
-      element("connection-state").textContent,
-      "Original Realm released and acknowledged",
-    );
+    assert.equal(element("connection-state").textContent, "Original Realm released and acknowledged");
     assert.equal(element("reload").disabled, false);
-    assert.equal(
-      requests.filter(({ path }) => path === "/api/realm/open").length,
-      1,
-    );
-    assert.equal(
-      requests.filter(({ path }) => path === "/api/preview/activate").length,
-      1,
-    );
-    assert.equal(
-      requests.filter(({ path }) => path === "/api/realm/resume").length,
-      1,
-    );
+    assert.equal(requests.filter(({ path }) => path === "/api/realm/open").length, 1);
+    assert.equal(requests.filter(({ path }) => path === "/api/preview/activate").length, 1);
+    assert.equal(requests.filter(({ path }) => path === "/api/realm/resume").length, 1);
     const proofs = requests
-      .filter(
-        ({ path, body }) =>
-          path === "/frame/control" && body?.method === "prove",
-      )
+      .filter(({ path, body }) => path === "/frame/control" && body?.method === "prove")
       .map(({ body }) => body.input);
     assert.ok(proofs.length >= 2);
-    assert.ok(
-      proofs.some((proof, index) =>
-        proofs
-          .slice(index + 1)
-          .some((later) => later.closeId === proof.closeId),
-      ),
-    );
+    assert.ok(proofs.some((proof, index) => proofs.slice(index + 1).some((later) => later.closeId === proof.closeId)));
     for (const proof of proofs)
       assert.deepEqual(
         proof,

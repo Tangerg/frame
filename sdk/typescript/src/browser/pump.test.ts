@@ -1,13 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { callbackFailures } from "../callback-observation.test.fixture.js";
 import { defineUnit, type Lifetime, type Unit } from "../index.js";
-import {
-  PROTOCOL,
-  type CloseProof,
-  type ScopeRef,
-  type LocalPlan,
-  type Poll,
-} from "../protocol.generated.js";
+import { PROTOCOL, type CloseProof, type ScopeRef, type LocalPlan, type Poll } from "../protocol.generated.js";
 import type { HostControl } from "./control.js";
 import { ControlPump, type PumpOptions } from "./pump.js";
 import { Runtime } from "./runtime.js";
@@ -51,9 +45,7 @@ function fixture(units: readonly Unit[], preparationCapacity = 2) {
       decision: "admitted",
     })),
     ready: vi.fn<HostControl["ready"]>(async (report) => {
-      pending.plans = pending.plans.filter(
-        (plan) => plan.execution.id !== report.execution.id,
-      );
+      pending.plans = pending.plans.filter((plan) => plan.execution.id !== report.execution.id);
       return { decision: "accepted" };
     }),
     poll: vi.fn<HostControl["poll"]>(async () => ({
@@ -63,9 +55,7 @@ function fixture(units: readonly Unit[], preparationCapacity = 2) {
     })),
     prove: vi.fn<HostControl["prove"]>(async (proof) => {
       if (proof.scopeKind === "execution")
-        pending.plans = pending.plans.filter(
-          (plan) => plan.execution.id !== proof.execution.id,
-        );
+        pending.plans = pending.plans.filter((plan) => plan.execution.id !== proof.execution.id);
       return {
         closeId: proof.closeId,
         recorded: true,
@@ -113,29 +103,26 @@ function fixture(units: readonly Unit[], preparationCapacity = 2) {
 }
 
 describe("control pump ownership", () => {
-  it.each(callbackFailures)(
-    "stops on an error observer's $name",
-    async ({ fail }) => {
-      const f = fixture([]);
-      const failure = new Error("diagnostic observer failed");
-      const polling = new Error("control poll failed");
-      vi.mocked(f.control.poll).mockRejectedValueOnce(polling);
-      const onError = vi.fn((error: unknown) => {
-        expect(error).toBe(polling);
-        return fail(failure);
-      });
-      const pump = new ControlPump(f.runtime, {
-        intervalMilliseconds: 1,
-        preparationCapacity: 1,
-        onError,
-      });
+  it.each(callbackFailures)("stops on an error observer's $name", async ({ fail }) => {
+    const f = fixture([]);
+    const failure = new Error("diagnostic observer failed");
+    const polling = new Error("control poll failed");
+    vi.mocked(f.control.poll).mockRejectedValueOnce(polling);
+    const onError = vi.fn((error: unknown) => {
+      expect(error).toBe(polling);
+      return fail(failure);
+    });
+    const pump = new ControlPump(f.runtime, {
+      intervalMilliseconds: 1,
+      preparationCapacity: 1,
+      onError,
+    });
 
-      await expect(pump.run()).rejects.toMatchObject({ errors: [failure] });
-      await expect(pump.close()).rejects.toMatchObject({ errors: [failure] });
-      expect(onError).toHaveBeenCalledOnce();
-      expect(f.runtime.connection).toBe("closed");
-    },
-  );
+    await expect(pump.run()).rejects.toMatchObject({ errors: [failure] });
+    await expect(pump.close()).rejects.toMatchObject({ errors: [failure] });
+    expect(onError).toHaveBeenCalledOnce();
+    expect(f.runtime.connection).toBe("closed");
+  });
 
   it("allows an error observer to return the original pump close", async () => {
     const f = fixture([]);
@@ -365,17 +352,13 @@ describe("control pump ownership", () => {
   });
 
   it("reports only the original setup failure while its proof awaits acknowledgement", async () => {
-    const failure = new Error(
-      "partial setup failed after reserving a resource",
-    );
+    const failure = new Error("partial setup failed after reserving a resource");
     const release = vi.fn();
     const setup = vi.fn(({ lifetime }: { lifetime: Lifetime }) => {
       lifetime.cleanup(release);
       throw failure;
     });
-    const f = fixture([
-      defineUnit({ id: "partial", imports: {}, exports: {}, setup }),
-    ]);
+    const f = fixture([defineUnit({ id: "partial", imports: {}, exports: {}, setup })]);
     const received = Promise.withResolvers<void>();
     const acknowledge = Promise.withResolvers<void>();
     const prove = vi.mocked(f.control.prove).getMockImplementation()!;
@@ -415,9 +398,7 @@ describe("control pump ownership", () => {
         }),
       );
     });
-    const f = fixture([
-      defineUnit({ id: "slow", imports: {}, exports: {}, setup }),
-    ]);
+    const f = fixture([defineUnit({ id: "slow", imports: {}, exports: {}, setup })]);
     await f.pump.synchronize();
     await entered.promise;
     await f.pump.synchronize();
@@ -494,16 +475,14 @@ describe("control pump ownership", () => {
     ]);
     const released = await f.runtime.prepare(plan("released"));
     await released.close();
-    vi.mocked(f.control.prove).mockImplementationOnce(
-      async (proof: CloseProof) => {
-        await acknowledgement.promise;
-        return {
-          closeId: proof.closeId,
-          recorded: true,
-          authority,
-        };
-      },
-    );
+    vi.mocked(f.control.prove).mockImplementationOnce(async (proof: CloseProof) => {
+      await acknowledgement.promise;
+      return {
+        closeId: proof.closeId,
+        recorded: true,
+        authority,
+      };
+    });
     await f.pump.synchronize();
     await entered.promise;
     f.pending.fences = [{ scopeId: "slow", scopeGeneration: "1" }];
@@ -550,14 +529,10 @@ describe("control pump ownership", () => {
 
   it("retries failed shutdown delivery with the same original proof", async () => {
     const setup = vi.fn(() => ({}));
-    const f = fixture([
-      defineUnit({ id: "original", imports: {}, exports: {}, setup }),
-    ]);
+    const f = fixture([defineUnit({ id: "original", imports: {}, exports: {}, setup })]);
     await f.pump.synchronize();
     await vi.waitFor(() => expect(f.control.ready).toHaveBeenCalledOnce());
-    vi.mocked(f.control.prove).mockRejectedValueOnce(
-      new Error("proof acknowledgement lost"),
-    );
+    vi.mocked(f.control.prove).mockRejectedValueOnce(new Error("proof acknowledgement lost"));
     await expect(f.pump.close()).rejects.toThrow("shutdown did not complete");
     const proof = vi.mocked(f.control.prove).mock.calls[0]![0];
     await f.pump.close();
@@ -566,46 +541,43 @@ describe("control pump ownership", () => {
     expect(f.runtime.pendingProofs).toEqual([]);
   });
 
-  it.each(["reply", "failure"])(
-    "ignores a retired channel's late poll %s after reconnect",
-    async (outcome) => {
-      const f = fixture([
-        defineUnit({
-          id: "current",
-          imports: {},
-          exports: {},
-          setup: () => ({}),
-        }),
-      ]);
-      const oldPoll = Promise.withResolvers<Poll>();
-      vi.mocked(f.control.poll).mockImplementationOnce(() => oldPoll.promise);
-      const polling = f.pump.synchronize();
-      const current: HostControl = {
-        ...f.control,
-        poll: vi.fn<HostControl["poll"]>(async () => ({
-          authority,
-          realm,
-          ...f.pending,
-        })),
-      };
-      await f.runtime.reconnect(current);
-      if (outcome === "reply")
-        oldPoll.resolve({
-          authority: { id: "retired", epoch: "0" },
-          realm,
-          plans: [],
-          fences: [{ scopeId: "current", scopeGeneration: "1" }],
-        });
-      else oldPoll.reject(new Error("retired transport failed"));
-      await polling;
-      expect(f.runtime.connection).toBe("connected");
-      await f.pump.synchronize();
-      await vi.waitFor(() => expect(current.ready).toHaveBeenCalledOnce());
-      expect(current.poll).toHaveBeenCalledOnce();
-      expect(f.control.poll).toHaveBeenCalledOnce();
-      expect(f.runtime.connection).toBe("connected");
-      expect(f.onError).not.toHaveBeenCalled();
-      await f.pump.close();
-    },
-  );
+  it.each(["reply", "failure"])("ignores a retired channel's late poll %s after reconnect", async (outcome) => {
+    const f = fixture([
+      defineUnit({
+        id: "current",
+        imports: {},
+        exports: {},
+        setup: () => ({}),
+      }),
+    ]);
+    const oldPoll = Promise.withResolvers<Poll>();
+    vi.mocked(f.control.poll).mockImplementationOnce(() => oldPoll.promise);
+    const polling = f.pump.synchronize();
+    const current: HostControl = {
+      ...f.control,
+      poll: vi.fn<HostControl["poll"]>(async () => ({
+        authority,
+        realm,
+        ...f.pending,
+      })),
+    };
+    await f.runtime.reconnect(current);
+    if (outcome === "reply")
+      oldPoll.resolve({
+        authority: { id: "retired", epoch: "0" },
+        realm,
+        plans: [],
+        fences: [{ scopeId: "current", scopeGeneration: "1" }],
+      });
+    else oldPoll.reject(new Error("retired transport failed"));
+    await polling;
+    expect(f.runtime.connection).toBe("connected");
+    await f.pump.synchronize();
+    await vi.waitFor(() => expect(current.ready).toHaveBeenCalledOnce());
+    expect(current.poll).toHaveBeenCalledOnce();
+    expect(f.control.poll).toHaveBeenCalledOnce();
+    expect(f.runtime.connection).toBe("connected");
+    expect(f.onError).not.toHaveBeenCalled();
+    await f.pump.close();
+  });
 });

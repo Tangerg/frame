@@ -27,11 +27,8 @@ export class ControlPump {
     if (!Number.isSafeInteger(intervalMilliseconds) || intervalMilliseconds < 1)
       throw new TypeError("poll interval must be a positive safe integer");
     if (!Number.isSafeInteger(preparationCapacity) || preparationCapacity < 1)
-      throw new TypeError(
-        "preparation capacity must be a positive safe integer",
-      );
-    if (typeof onError !== "function")
-      throw new TypeError("control pump error handler must be a function");
+      throw new TypeError("preparation capacity must be a positive safe integer");
+    if (typeof onError !== "function") throw new TypeError("control pump error handler must be a function");
     this.#runtime = runtime;
     this.#intervalMilliseconds = intervalMilliseconds;
     this.#preparationCapacity = preparationCapacity;
@@ -43,8 +40,7 @@ export class ControlPump {
   }
 
   #poll(wait: boolean): Promise<void> {
-    if (this.#stopping.signal.aborted)
-      return Promise.reject(new FrameError("closed", "control pump is closed"));
+    if (this.#stopping.signal.aborted) return Promise.reject(new FrameError("closed", "control pump is closed"));
     if (this.#polling) return this.#polling;
     const completion = Promise.withResolvers<void>();
     this.#polling = completion.promise.finally(() => {
@@ -110,12 +106,8 @@ export class ControlPump {
   }
 
   run(signal?: AbortSignal): Promise<void> {
-    if (this.#running)
-      return Promise.reject(
-        new FrameError("invalid_plan", "control pump is already running"),
-      );
-    if (this.#stopping.signal.aborted)
-      return Promise.reject(new FrameError("closed", "control pump is closed"));
+    if (this.#running) return Promise.reject(new FrameError("invalid_plan", "control pump is already running"));
+    if (this.#stopping.signal.aborted) return Promise.reject(new FrameError("closed", "control pump is closed"));
     const completion = Promise.withResolvers<void>();
     this.#running = completion.promise;
     this.#run(signal).then(completion.resolve, completion.reject);
@@ -136,16 +128,10 @@ export class ControlPump {
     this.#stopping.signal.addEventListener("abort", observeClose, {
       once: true,
     });
-    this.#runtime.observeProofs(
-      () => this.#flushProofs(),
-      this.#stopping.signal,
-    );
+    this.#runtime.observeProofs(() => this.#flushProofs(), this.#stopping.signal);
     if (signal?.aborted) stop();
     try {
-      while (
-        !this.#stopping.signal.aborted &&
-        this.#runtime.connection !== "closed"
-      ) {
+      while (!this.#stopping.signal.aborted && this.#runtime.connection !== "closed") {
         try {
           await this.#poll(true);
         } catch (error) {
@@ -181,23 +167,10 @@ export class ControlPump {
     ]);
     const failures: unknown[] = [];
     if (this.#failure) failures.push(this.#failure.error);
-    for (const result of [resources, ...work])
-      if (result.status === "rejected") failures.push(result.reason);
-    if (
-      resources.status === "fulfilled" &&
-      resources.value.some((outcome) => outcome.status !== "released")
-    )
-      failures.push(
-        new FrameError(
-          "close_unconfirmed",
-          "original runtime resources have not released",
-        ),
-      );
-    if (failures.length)
-      throw new AggregateError(
-        failures,
-        "control pump shutdown did not complete",
-      );
+    for (const result of [resources, ...work]) if (result.status === "rejected") failures.push(result.reason);
+    if (resources.status === "fulfilled" && resources.value.some((outcome) => outcome.status !== "released"))
+      failures.push(new FrameError("close_unconfirmed", "original runtime resources have not released"));
+    if (failures.length) throw new AggregateError(failures, "control pump shutdown did not complete");
   }
 }
 

@@ -1,13 +1,6 @@
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import {
-  access,
-  copyFile,
-  mkdtemp,
-  readFile,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { access, copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,15 +38,7 @@ async function check(programs, excluded = []) {
   }
   execFileSync(
     join(root, "node_modules/.bin/tsc"),
-    [
-      "--noEmit",
-      "--strict",
-      "--target",
-      "ES2022",
-      "--module",
-      "NodeNext",
-      ...programs,
-    ],
+    ["--noEmit", "--strict", "--target", "ES2022", "--module", "NodeNext", ...programs],
     { cwd: directory, stdio: "inherit" },
   );
 }
@@ -63,10 +48,7 @@ try {
   let filename;
   if (args.length === 0) {
     const [packed] = JSON.parse(
-      npm(
-        ["pack", "--json", "--ignore-scripts", "--pack-destination", directory],
-        join(root, "sdk/typescript"),
-      ),
+      npm(["pack", "--json", "--ignore-scripts", "--pack-destination", directory], join(root, "sdk/typescript")),
     );
     filename = packed.filename;
   } else {
@@ -99,11 +81,7 @@ try {
     "cpu",
     "libc",
   ]) {
-    assert.deepStrictEqual(
-      sdk[key],
-      expected[key],
-      "archive release manifest differs: " + key,
-    );
+    assert.deepStrictEqual(sdk[key], expected[key], "archive release manifest differs: " + key);
   }
   const files = new Set(
     execFileSync("tar", ["-tzf", archive], { encoding: "utf8" })
@@ -112,8 +90,7 @@ try {
       .map((path) => path.replace(/^package\//, "./")),
   );
   for (const entry of Object.values(sdk.exports))
-    for (const path of Object.values(entry))
-      if (!files.has(path)) throw new Error("missing public entry " + path);
+    for (const path of Object.values(entry)) if (!files.has(path)) throw new Error("missing public entry " + path);
 
   const manifest = {
     name: "frame-external-consumer",
@@ -124,48 +101,25 @@ try {
   };
   const project = await readJSON(join(root, "package.json"));
   manifest.devDependencies = Object.fromEntries(
-    ["react", "react-dom", "@types/react", "@types/react-dom"].map((name) => [
-      name,
-      project.devDependencies[name],
-    ]),
+    ["react", "react-dom", "@types/react", "@types/react-dom"].map((name) => [name, project.devDependencies[name]]),
   );
   await writeFile(join(directory, "package.json"), JSON.stringify(manifest));
   // Resolve the tarball as an independent consumer, including its own
   // transitive versions, before reusing that lock for both installations.
   const options = ["--ignore-scripts", "--no-audit", "--no-fund"];
-  npm([
-    "install",
-    "--package-lock-only",
-    ...options,
-    "--include=dev",
-    "--include=optional",
-    "--include=peer",
-  ]);
+  npm(["install", "--package-lock-only", ...options, "--include=dev", "--include=optional", "--include=peer"]);
   const install = ["ci", ...options];
   npm([...install, "--omit=dev", "--omit=optional", "--omit=peer"]);
-  const installed = await readJSON(
-    join(directory, "node_modules", sdk.name, "package.json"),
-  );
+  const installed = await readJSON(join(directory, "node_modules", sdk.name, "package.json"));
   if (installed.name !== sdk.name || installed.version !== sdk.version)
     throw new Error("installed SDK identity differs from the release manifest");
   if (!sdk.engines?.node || installed.engines?.node !== sdk.engines.node)
     throw new Error("published SDK is missing its Node support contract");
-  await check(
-    ["minimal.mts"],
-    [
-      ...Object.keys(sdk.optionalDependencies),
-      ...Object.keys(sdk.peerDependencies),
-    ],
-  );
+  await check(["minimal.mts"], [...Object.keys(sdk.optionalDependencies), ...Object.keys(sdk.peerDependencies)]);
   npm([...install, "--include=dev", "--include=optional", "--include=peer"]);
-  await copyFile(
-    join(root, "scripts/testdata/duplex.json"),
-    join(directory, "service.json"),
-  );
+  await copyFile(join(root, "scripts/testdata/duplex.json"), join(directory, "service.json"));
   await check(["minimal.mts", "full.mts"]);
-  console.log(
-    "Installed SDK tarball passed minimal browser and full Node/React consumer checks.",
-  );
+  console.log("Installed SDK tarball passed minimal browser and full Node/React consumer checks.");
 } finally {
   await rm(directory, { recursive: true, force: true });
 }

@@ -1,26 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import {
-  appendFile,
-  mkdir,
-  readFile,
-  rename,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { appendFile, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import {
-  developmentBinary,
-  developmentWorkspace,
-  execute,
-  sdkArchive,
-  until,
-} from "./fixtures.mjs";
+import { developmentBinary, developmentWorkspace, execute, sdkArchive, until } from "./fixtures.mjs";
 import { writeProject } from "./project.mjs";
 
 const authoring = fileURLToPath(new URL("../", import.meta.url));
@@ -49,11 +35,7 @@ test(
   `an independent packed SDK author completes the controlled development loop in ${chromium ? "Chromium" : "Node"}`,
   { timeout: 120000 },
   async (t) => {
-    const { work, start } = await developmentWorkspace(
-      t,
-      "frame-development-workflow-",
-      "SIGKILL",
-    );
+    const { work, start } = await developmentWorkspace(t, "frame-development-workflow-", "SIGKILL");
     let dependencyAvailable = false;
     let holdPreview = false;
     let holdBuild = false;
@@ -89,15 +71,9 @@ test(
     );
     const dependencyOrigin = `http://127.0.0.1:${dependency.address().port}`;
     const dependencyURL = `${dependencyOrigin}/availability`;
-    const [binary, author] = await Promise.all([
-      developmentBinary(work),
-      installAuthor(work, "browser"),
-    ]);
+    const [binary, author] = await Promise.all([developmentBinary(work), installAuthor(work, "browser")]);
     const realm = join(author, "realm.mjs");
-    await appendFile(
-      join(author, "build.mjs"),
-      `\nawait fetch(${JSON.stringify(dependencyOrigin + "/build")});\n`,
-    );
+    await appendFile(join(author, "build.mjs"), `\nawait fetch(${JSON.stringify(dependencyOrigin + "/build")});\n`);
     const sourcePath = join(author, "src", "plugins.ts");
     const original = await readFile(sourcePath, "utf8");
     const stagedSave = join(work, "editor-save");
@@ -120,10 +96,7 @@ test(
           events
             .slice(after)
             .find(
-              (event) =>
-                event.kind === "operation" &&
-                event.operation?.phase === phase &&
-                event.operation.complete,
+              (event) => event.kind === "operation" && event.operation?.phase === phase && event.operation.complete,
             ),
         diagnostics,
       );
@@ -131,10 +104,7 @@ test(
     const observe = () => {
       const after = events.length;
       command("status");
-      return until(
-        () => events.slice(after).find(({ kind }) => kind === "status"),
-        diagnostics,
-      );
+      return until(() => events.slice(after).find(({ kind }) => kind === "status"), diagnostics);
     };
     try {
       const first = await terminal("callable");
@@ -155,20 +125,11 @@ test(
       command("reload");
       const same = await terminal("unchanged", after);
       assert.equal(same.operation.release, first.operation.release);
-      assert.equal(
-        same.operation.observedInputs,
-        first.operation.observedInputs,
-      );
+      assert.equal(same.operation.observedInputs, first.operation.observedInputs);
       assert.equal(same.operation.clientDigest, first.operation.clientDigest);
       assert.equal(same.operation.originalInstances, undefined);
       assert.equal(
-        events
-          .slice(after)
-          .some((event) =>
-            ["draining", "retiring", "preparing"].includes(
-              event.operation?.phase,
-            ),
-          ),
+        events.slice(after).some((event) => ["draining", "retiring", "preparing"].includes(event.operation?.phase)),
         false,
       );
 
@@ -177,53 +138,32 @@ test(
       await save(lockfile, (await readFile(lockfile, "utf8")) + "\n");
       const lockEdit = await terminal("unchanged", after);
       assert.deepEqual(lockEdit.operation.toolchain, first.operation.toolchain);
-      assert.notEqual(
-        lockEdit.operation.observedInputs,
-        same.operation.observedInputs,
-      );
+      assert.notEqual(lockEdit.operation.observedInputs, same.operation.observedInputs);
       assert.equal(lockEdit.operation.release, same.operation.release);
-      assert.equal(
-        lockEdit.operation.clientDigest,
-        same.operation.clientDigest,
-      );
+      assert.equal(lockEdit.operation.clientDigest, same.operation.clientDigest);
 
       after = events.length;
       const clientPath = join(author, "src", "client.ts");
       const client = await readFile(clientPath, "utf8");
-      const adjusted = client.replace(
-        "sample document returned HTTP",
-        "sample document request returned HTTP",
-      );
+      const adjusted = client.replace("sample document returned HTTP", "sample document request returned HTTP");
       assert.notEqual(adjusted, client);
       await save(clientPath, adjusted);
       const clientReload = await terminal("callable", after);
       assert.equal(clientReload.operation.release, first.operation.release);
-      assert.notEqual(
-        clientReload.operation.clientDigest,
-        first.operation.clientDigest,
-      );
+      assert.notEqual(clientReload.operation.clientDigest, first.operation.clientDigest);
       assert.equal(clientReload.operation.originalInstances, undefined);
       assert.ok(clientReload.operation.originalRealm);
-      assert.equal(
-        clientReload.operation.result.document.title,
-        "Public author",
-      );
+      assert.equal(clientReload.operation.result.document.title, "Public author");
 
       after = events.length;
       await save(sourcePath, original + "\nconst invalid syntax = ;\n");
       await terminal("build_failed", after);
       command("query");
-      const preserved = await until(
-        () => events.slice(after).find((event) => event.kind === "query"),
-        diagnostics,
-      );
+      const preserved = await until(() => events.slice(after).find((event) => event.kind === "query"), diagnostics);
       assert.equal(preserved.result.document.title, "Public author");
 
       after = events.length;
-      const updated = original.replace(
-        "title,\n        html:",
-        'title: "Reloaded " + title,\n        html:',
-      );
+      const updated = original.replace("title,\n        html:", 'title: "Reloaded " + title,\n        html:');
       assert.notEqual(updated, original);
       holdBuild = true;
       await save(sourcePath, updated.replace('"Reloaded "', '"First saved "'));
@@ -231,10 +171,7 @@ test(
       const statusAfter = events.length;
       const statusRequested = Date.now();
       command("status");
-      const status = await until(
-        () => events.slice(statusAfter).find((event) => event.operation),
-        diagnostics,
-      );
+      const status = await until(() => events.slice(statusAfter).find((event) => event.operation), diagnostics);
       assert.equal(status.kind, "status");
       const observedAt = Date.parse(status.observedAt);
       assert.ok(observedAt >= statusRequested && observedAt <= Date.now());
@@ -245,59 +182,28 @@ test(
       originalBuild.end();
       const firstSave = await terminal("callable", after);
       assert.equal(firstSave.operation.id, status.operation.id);
-      assert.equal(
-        firstSave.operation.result.document.title,
-        "First saved Public author",
-      );
+      assert.equal(firstSave.operation.result.document.title, "First saved Public author");
       const second = await terminal("callable", events.indexOf(firstSave) + 1);
-      assert.equal(
-        second.operation.result.document.title,
-        "Reloaded Public author",
-      );
+      assert.equal(second.operation.result.document.title, "Reloaded Public author");
       assert.notEqual(second.operation.release, first.operation.release);
-      assert.notEqual(
-        second.operation.observedInputs,
-        firstSave.operation.observedInputs,
-      );
+      assert.notEqual(second.operation.observedInputs, firstSave.operation.observedInputs);
       assert.equal(second.operation.originalInstances.length, 3);
-      assert.notEqual(
-        second.operation.originalRealm,
-        clientReload.operation.originalRealm,
-      );
+      assert.notEqual(second.operation.originalRealm, clientReload.operation.originalRealm);
       const phases = events
         .slice(after)
         .filter((event) => event.operation?.id === second.operation.id)
         .map((event) => event.operation.phase);
-      assert.deepEqual(phases.slice(0, 6), [
-        "building",
-        "updating",
-        "draining",
-        "retiring",
-        "preparing",
-        "callable",
-      ]);
+      assert.deepEqual(phases.slice(0, 6), ["building", "updating", "draining", "retiring", "preparing", "callable"]);
       const settled = await observe();
-      const originalRealm = settled.diagnostics.realms.find(
-        ({ id }) => id === second.operation.originalRealm,
-      );
+      const originalRealm = settled.diagnostics.realms.find(({ id }) => id === second.operation.originalRealm);
       assert.equal(originalRealm.wait.exitCode, 0);
-      assert.ok(
-        Date.parse(originalRealm.wait.observedAt) <=
-          Date.parse(settled.observedAt),
-      );
-      const retired = settled.diagnostics.executions.filter(
-        ({ realm }) => realm === originalRealm.id,
-      );
-      assert.deepEqual(
-        retired.map(({ id }) => id).sort(),
-        [...second.operation.originalInstances].sort(),
-      );
+      assert.ok(Date.parse(originalRealm.wait.observedAt) <= Date.parse(settled.observedAt));
+      const retired = settled.diagnostics.executions.filter(({ realm }) => realm === originalRealm.id);
+      assert.deepEqual(retired.map(({ id }) => id).sort(), [...second.operation.originalInstances].sort());
       for (const execution of retired) {
         assert.equal(execution.state, "released");
         assert.ok(execution.exit.id);
-        assert.ok(
-          execution.recordedProofs.some(({ scope }) => scope === "execution"),
-        );
+        assert.ok(execution.recordedProofs.some(({ scope }) => scope === "execution"));
       }
       const repeated = await observe();
       assert.deepEqual(
@@ -305,9 +211,7 @@ test(
         originalRealm,
       );
       assert.deepEqual(
-        repeated.diagnostics.executions.filter(
-          ({ realm }) => realm === originalRealm.id,
-        ),
+        repeated.diagnostics.executions.filter(({ realm }) => realm === originalRealm.id),
         retired,
       );
 
@@ -320,20 +224,12 @@ test(
       await save(sourcePath, brokenPreparation);
       const failed = await terminal("preparation_failed", after);
       assert.equal(
-        events
-          .slice(after)
-          .some((event) => event.operation?.phase === "callable"),
+        events.slice(after).some((event) => event.operation?.phase === "callable"),
         false,
       );
       command("query");
       await until(
-        () =>
-          events
-            .slice(after)
-            .find(
-              (event) =>
-                event.kind === "error" && event.error.includes("not callable"),
-            ),
+        () => events.slice(after).find((event) => event.kind === "error" && event.error.includes("not callable")),
         () => diagnostics() + "\n" + JSON.stringify(events.slice(after)),
       );
 
@@ -342,14 +238,9 @@ test(
       command("reload");
       const sameCandidate = await terminal("callable", after);
       assert.equal(sameCandidate.operation.release, failed.operation.release);
+      assert.equal(sameCandidate.operation.result.document.title, "Reloaded Public author");
       assert.equal(
-        sameCandidate.operation.result.document.title,
-        "Reloaded Public author",
-      );
-      assert.equal(
-        events
-          .slice(after)
-          .some((event) => event.operation?.phase === "unchanged"),
+        events.slice(after).some((event) => event.operation?.phase === "unchanged"),
         false,
       );
 
@@ -364,39 +255,23 @@ test(
           ),
       );
       const recovered = await terminal("callable", after);
+      assert.equal(recovered.operation.result.document.title, "Recovered Public author");
       assert.equal(
-        recovered.operation.result.document.title,
-        "Recovered Public author",
-      );
-      assert.equal(
-        recovered.operation.originalInstances.some((id) =>
-          second.operation.originalInstances.includes(id),
-        ),
+        recovered.operation.originalInstances.some((id) => second.operation.originalInstances.includes(id)),
         false,
       );
       holdPreview = true;
       command("query");
-      const originalPreview = await until(
-        () => blockedPreviews[0],
-        diagnostics,
-      );
+      const originalPreview = await until(() => blockedPreviews[0], diagnostics);
       const previewExited = once(originalPreview, "close");
       after = events.length;
       command("query");
       await until(
-        () =>
-          events
-            .slice(after)
-            .some((event) =>
-              event.error?.includes("query already in progress"),
-            ),
+        () => events.slice(after).some((event) => event.error?.includes("query already in progress")),
         diagnostics,
       );
       after = events.length;
-      await save(
-        sourcePath,
-        updated.replace('"Reloaded " + title', '"Waiting " + title'),
-      );
+      await save(sourcePath, updated.replace('"Reloaded " + title', '"Waiting " + title'));
       const refused = await terminal("commit_failed", after);
       const blocked = await observe();
       assert.equal(blocked.operation.id, refused.operation.id);
@@ -408,19 +283,11 @@ test(
       assert.ok(originalUse.protection);
       assert.equal(originalUse.protection.hostRelease, undefined);
       assert.equal(originalUse.protection.realmExit, undefined);
-      const converter = instances.find(
-        ({ source }) => source.unitId === "converter",
-      );
-      const provider = instances.find(
-        ({ source }) => source.unitId === "files",
-      );
+      const converter = instances.find(({ source }) => source.unitId === "converter");
+      const provider = instances.find(({ source }) => source.unitId === "files");
       assert.ok(provider.consumerInstances.includes(converter.id));
       assert.ok(converter.uses.includes(useConflict.id));
-      assert.ok(
-        realms.some(({ requests }) =>
-          requests.some(({ method }) => method === "query"),
-        ),
-      );
+      assert.ok(realms.some(({ requests }) => requests.some(({ method }) => method === "query")));
       command("quit");
       const [code] = await exited;
       assert.equal(code, 0, diagnostics());
@@ -428,8 +295,7 @@ test(
       assert.equal(blockedPreviews.length, 1);
       assert.equal(events.at(-1).kind, "closed");
     } finally {
-      for (const response of [...blockedPreviews, ...blockedBuilds])
-        response.end();
+      for (const response of [...blockedPreviews, ...blockedBuilds]) response.end();
     }
   },
 );
@@ -438,21 +304,13 @@ test(
   `an independent image author queries and replaces its inspector in ${chromium ? "Chromium" : "Node"}`,
   { timeout: 90000 },
   async (t) => {
-    const { work, start } = await developmentWorkspace(
-      t,
-      "frame-image-workflow-",
-      "SIGKILL",
-    );
-    const [binary, author] = await Promise.all([
-      developmentBinary(work),
-      installAuthor(work, "image"),
-    ]);
+    const { work, start } = await developmentWorkspace(t, "frame-image-workflow-", "SIGKILL");
+    const [binary, author] = await Promise.all([developmentBinary(work), installAuthor(work, "image")]);
     const shared = join(work, "shared");
     await mkdir(shared);
     await symlink(shared, join(author, "shared"), "junction");
     const axes = join(shared, "axes.ts");
-    const axisSetting = (transpose) =>
-      `export const transpose: boolean = ${transpose};\n`;
+    const axisSetting = (transpose) => `export const transpose: boolean = ${transpose};\n`;
     await writeFile(axes, axisSetting(false));
     const manifestPath = join(author, "package.json");
     const manifest = await readJSON(manifestPath);
@@ -473,23 +331,15 @@ test(
       ["-realm", "realm.mjs", "-state", join(shared, "state")],
       author,
     );
-    const next = (after, match) =>
-      until(() => events.slice(after).find(match), diagnostics);
+    const next = (after, match) => until(() => events.slice(after).find(match), diagnostics);
     const callable = (after = 0) =>
-      next(
-        after,
-        ({ operation }) =>
-          operation?.complete && operation.phase === "callable",
-      );
+      next(after, ({ operation }) => operation?.complete && operation.phase === "callable");
     const first = await callable();
     assert.deepEqual(first.operation.result, { width: 3, height: 2 });
 
     let after = events.length;
     host.stdin.write("reload\n");
-    const same = await next(
-      after,
-      ({ operation }) => operation?.complete && operation.phase === "unchanged",
-    );
+    const same = await next(after, ({ operation }) => operation?.complete && operation.phase === "unchanged");
     assert.equal(same.operation.observedInputs, first.operation.observedInputs);
 
     after = events.length;
@@ -502,21 +352,14 @@ test(
     await writeFile(save, axisSetting(true));
     await rename(save, axes);
     const replacement = await callable(after);
-    assert.notEqual(
-      replacement.operation.observedInputs,
-      first.operation.observedInputs,
-    );
+    assert.notEqual(replacement.operation.observedInputs, first.operation.observedInputs);
     assert.notEqual(replacement.operation.release, first.operation.release);
     assert.equal(replacement.operation.originalInstances.length, 1);
     assert.deepEqual(replacement.operation.result, { width: 2, height: 3 });
 
     after = events.length;
     await rm(axes);
-    await next(
-      after,
-      ({ operation }) =>
-        operation?.complete && operation.phase === "build_failed",
-    );
+    await next(after, ({ operation }) => operation?.complete && operation.phase === "build_failed");
     after = events.length;
     host.stdin.write("query\n");
     const preserved = await next(after, ({ kind }) => kind === "query");
@@ -524,19 +367,13 @@ test(
     after = events.length;
     await writeFile(save, axisSetting(true));
     await rename(save, axes);
-    await next(
-      after,
-      ({ operation }) => operation?.complete && operation.phase === "unchanged",
-    );
+    await next(after, ({ operation }) => operation?.complete && operation.phase === "unchanged");
 
     after = events.length;
     const image = join(author, "src", "assets", "sample.png");
     await writeFile(save, "broken image");
     await rename(save, image);
-    await next(
-      after,
-      ({ operation }) => operation?.complete && operation.phase === "unchanged",
-    );
+    await next(after, ({ operation }) => operation?.complete && operation.phase === "unchanged");
     after = events.length;
     host.stdin.write("query\n");
     const invalid = await next(after, ({ kind }) => kind === "error");

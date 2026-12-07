@@ -1,28 +1,14 @@
-import {
-  type ContractValue,
-  Event,
-  type Optional,
-  Point,
-  Service,
-} from "./contracts.js";
+import { type ContractValue, Event, type Optional, Point, Service } from "./contracts.js";
 import { identity } from "./identity.js";
 import { type Awaitable, type Lifetime } from "./lifetime.js";
 
-export type Imports = Readonly<
-  Record<string, Service<unknown> | Optional<Service<unknown>>>
->;
-export type Exports = Readonly<
-  Record<string, Service<unknown> | Point<unknown, unknown> | Event<unknown>>
->;
+export type Imports = Readonly<Record<string, Service<unknown> | Optional<Service<unknown>>>>;
+export type Exports = Readonly<Record<string, Service<unknown> | Point<unknown, unknown> | Event<unknown>>>;
 export type Imported<R extends Imports> = {
-  readonly [K in keyof R]: R[K] extends Optional<infer T>
-    ? ContractValue<T> | undefined
-    : ContractValue<R[K]>;
+  readonly [K in keyof R]: R[K] extends Optional<infer T> ? ContractValue<T> | undefined : ContractValue<R[K]>;
 };
 export type Exported<P extends Exports> = {
-  readonly [K in keyof P]: P[K] extends Point<infer M, infer V>
-    ? Contribution<M, V>
-    : ContractValue<P[K]>;
+  readonly [K in keyof P]: P[K] extends Point<infer M, infer V> ? Contribution<M, V> : ContractValue<P[K]>;
 };
 
 export interface Contribution<M, V> {
@@ -40,25 +26,19 @@ export interface Setup<R extends Imports> {
   readonly lifetime: Lifetime;
 }
 
-export interface UnitDefinition<
-  R extends Imports = Imports,
-  P extends Exports = Exports,
-> {
+export interface UnitDefinition<R extends Imports = Imports, P extends Exports = Exports> {
   readonly id: string;
   readonly imports: R;
   readonly exports: P;
   setup(context: Setup<R>): Awaitable<Exported<P>>;
 }
 
-type CapturedSlot<T> =
-  T extends Optional<infer C>
-    ? Optional<C>
-    : { readonly contract: T; readonly optional: false };
+type CapturedSlot<T> = T extends Optional<infer C> ? Optional<C> : { readonly contract: T; readonly optional: false };
 
-export interface Unit<
-  R extends Imports = Imports,
-  P extends Exports = Exports,
-> extends Omit<UnitDefinition<R, P>, "imports"> {
+export interface Unit<R extends Imports = Imports, P extends Exports = Exports> extends Omit<
+  UnitDefinition<R, P>,
+  "imports"
+> {
   readonly imports: { readonly [K in keyof R]: CapturedSlot<R[K]> };
 }
 
@@ -70,11 +50,8 @@ export function defineUnit<const R extends Imports, const P extends Exports>(
   const exports = Object.freeze({ ...definition.exports });
   const setup = definition.setup;
   identity(id, "unit id");
-  if (typeof setup !== "function")
-    throw new TypeError("unit setup must be a function");
-  const imports: Record<string, CapturedSlot<Imports[string]>> = Object.create(
-    null,
-  );
+  if (typeof setup !== "function") throw new TypeError("unit setup must be a function");
+  const imports: Record<string, CapturedSlot<Imports[string]>> = Object.create(null);
   for (const [name, declared] of Object.entries(declaredImports)) {
     identity(name, "unit slot");
     if (declared instanceof Service) {
@@ -83,17 +60,12 @@ export function defineUnit<const R extends Imports, const P extends Exports>(
     }
     const contract = declared.contract;
     const optional = declared.optional;
-    if (!(contract instanceof Service) || optional !== true)
-      throw new TypeError("unit import must declare a service");
+    if (!(contract instanceof Service) || optional !== true) throw new TypeError("unit import must declare a service");
     imports[name] = Object.freeze({ contract, optional });
   }
   for (const [name, contract] of Object.entries(exports)) {
     identity(name, "unit slot");
-    if (
-      !(contract instanceof Service) &&
-      !(contract instanceof Point) &&
-      !(contract instanceof Event)
-    )
+    if (!(contract instanceof Service) && !(contract instanceof Point) && !(contract instanceof Event))
       throw new TypeError("unit export must declare a native contract");
   }
   return Object.freeze({

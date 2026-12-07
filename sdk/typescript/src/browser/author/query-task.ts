@@ -1,11 +1,6 @@
 import { FrameError } from "../../index.js";
 import { isControlRefusal, type RealmSession, type Use } from "../index.js";
-import type {
-  AcquireRequest,
-  Execution,
-  Snapshot,
-  SnapshotRequest,
-} from "../../protocol.generated.js";
+import type { AcquireRequest, Execution, Snapshot, SnapshotRequest } from "../../protocol.generated.js";
 
 export interface Query<T> {
   readonly points: readonly string[];
@@ -28,12 +23,7 @@ export class QueryTask<T> {
   #closeWork?: Promise<void>;
   #onSettled?: () => void;
 
-  constructor(
-    session: RealmSession,
-    execution: Execution,
-    query: Query<T>,
-    onSettled: () => void,
-  ) {
+  constructor(session: RealmSession, execution: Execution, query: Query<T>, onSettled: () => void) {
     this.#session = session;
     this.#execution = Object.freeze({ ...execution });
     this.#query = query;
@@ -49,12 +39,10 @@ export class QueryTask<T> {
   }
 
   run(): Promise<T> {
-    if (this.#closing)
-      return Promise.reject(new FrameError("closed", "query task is closing"));
+    if (this.#closing) return Promise.reject(new FrameError("closed", "query task is closing"));
     if (this.#result) return this.#result;
     return this.#acquire().then((use) => {
-      if (this.#closing)
-        throw new FrameError("closed", "query task is closing");
+      if (this.#closing) throw new FrameError("closed", "query task is closing");
       this.#result ??= this.#query.call(use);
       return this.#result;
     });
@@ -75,20 +63,17 @@ export class QueryTask<T> {
     this.#acquiring = Promise.resolve()
       .then(async () => {
         if (!this.#request) {
-          if (this.#closing)
-            throw new FrameError("closed", "query task is closing");
+          if (this.#closing) throw new FrameError("closed", "query task is closing");
           const previouslyDispatched = this.#captureDispatched;
           this.#captureDispatched = true;
           let snapshot: Snapshot;
           try {
             snapshot = await this.#session!.snapshot(this.#capture);
           } catch (error) {
-            if (!previouslyDispatched && isControlRefusal(error))
-              this.#forget();
+            if (!previouslyDispatched && isControlRefusal(error)) this.#forget();
             throw error;
           }
-          if (this.#closing)
-            throw new FrameError("closed", "query task is closing");
+          if (this.#closing) throw new FrameError("closed", "query task is closing");
           try {
             this.#request = Object.freeze({
               operationId: this.operationId,
@@ -101,10 +86,7 @@ export class QueryTask<T> {
             try {
               await this.#session!.closeSnapshot(this.#capture.operationId);
             } catch (closeFailure) {
-              throw new AggregateError(
-                [error, closeFailure],
-                "snapshot selection and cleanup failed",
-              );
+              throw new AggregateError([error, closeFailure], "snapshot selection and cleanup failed");
             }
             this.#forget();
             throw error;
@@ -126,18 +108,13 @@ export class QueryTask<T> {
   async #release(): Promise<void> {
     const session = this.#session;
     if (!session) return;
-    if (!this.#use && this.#captureDispatched)
-      await session.closeSnapshot(this.#capture.operationId);
+    if (!this.#use && this.#captureDispatched) await session.closeSnapshot(this.#capture.operationId);
     try {
       await this.#acquiring;
     } catch {
       // Closing resolves the same admission below; run already reports its error.
     }
-    if (
-      !this.#use &&
-      this.#request &&
-      session.hasPendingAcquisition(this.operationId)
-    ) {
+    if (!this.#use && this.#request && session.hasPendingAcquisition(this.operationId)) {
       try {
         await this.#acquire();
       } catch (error) {
@@ -147,11 +124,7 @@ export class QueryTask<T> {
     if (this.#use) {
       const outcome = await this.#use.close();
       if (outcome.status !== "released")
-        throw new FrameError(
-          "close_unconfirmed",
-          "query use has not released",
-          { cause: outcome },
-        );
+        throw new FrameError("close_unconfirmed", "query use has not released", { cause: outcome });
       await session.flushProofs();
     }
     this.#forget();

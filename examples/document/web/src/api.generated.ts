@@ -2,17 +2,9 @@
 
 import { captureJSONInput, stringifyJSON } from "@frame/sdk/json";
 
-import {
-  isJSONNumber,
-  isJSONInteger,
-  compareJSONNumbers,
-} from "@frame/sdk/json";
+import { isJSONNumber, isJSONInteger, compareJSONNumbers } from "@frame/sdk/json";
 
-function wireInteger(
-  value: unknown,
-  minimum: bigint,
-  maximum: bigint,
-): boolean {
+function wireInteger(value: unknown, minimum: bigint, maximum: bigint): boolean {
   return (
     isJSONNumber(value) &&
     isJSONInteger(value) &&
@@ -22,30 +14,20 @@ function wireInteger(
 }
 
 function wireObject<T>(
-  fields: readonly [
-    name: string,
-    matches: (member: unknown) => boolean,
-    optional?: "optional",
-  ][],
+  fields: readonly [name: string, matches: (member: unknown) => boolean, optional?: "optional"][],
 ): (value: unknown) => value is T {
   const names = new Set(fields.map(([name]) => name));
   return (value: unknown): value is T => {
-    if (value === null || typeof value !== "object" || Array.isArray(value))
-      return false;
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
     if (!Object.keys(value).every((name) => names.has(name))) return false;
     const record = value as Record<string, unknown>;
     return fields.every(([name, matches, optional]) =>
-      Object.hasOwn(record, name)
-        ? matches(record[name])
-        : optional === "optional",
+      Object.hasOwn(record, name) ? matches(record[name]) : optional === "optional",
     );
   };
 }
 
-function wireArray(
-  value: unknown,
-  matches: (item: unknown) => boolean,
-): value is readonly unknown[] {
+function wireArray(value: unknown, matches: (item: unknown) => boolean): value is readonly unknown[] {
   if (!Array.isArray(value)) return false;
   for (let index = 0; index < value.length; index++) {
     if (!Object.hasOwn(value, index) || !matches(value[index])) return false;
@@ -55,294 +37,176 @@ function wireArray(
 
 const wireDigest = new RegExp("^[0-9a-f]{64}$");
 
-const matchesWireAPIFailure: (value: unknown) => value is APIFailure =
-  wireObject([
-    ["code", (member) => matchesWireFailureCode(member)],
-    ["error", (member) => typeof member === "string"],
-    ["task", (member) => matchesWireTaskView(member), "optional"],
-  ]);
+const matchesWireAPIFailure: (value: unknown) => value is APIFailure = wireObject([
+  ["code", (member) => matchesWireFailureCode(member)],
+  ["error", (member) => typeof member === "string"],
+  ["task", (member) => matchesWireTaskView(member), "optional"],
+]);
 
 function matchesWireAttemptState(value: unknown): value is AttemptState {
-  return (
-    typeof value === "string" &&
-    AttemptStateValues.includes(value as AttemptState)
-  );
+  return typeof value === "string" && AttemptStateValues.includes(value as AttemptState);
 }
 
-const matchesWireAuthority: (value: unknown) => value is Authority = wireObject(
-  [
-    ["id", (member) => typeof member === "string"],
-    ["epoch", (member) => typeof member === "string"],
-  ],
-);
+const matchesWireAuthority: (value: unknown) => value is Authority = wireObject([
+  ["id", (member) => typeof member === "string"],
+  ["epoch", (member) => typeof member === "string"],
+]);
 
-const matchesWireBindingSnapshot: (value: unknown) => value is BindingSnapshot =
-  wireObject([
-    [
-      "roots",
-      (member) =>
-        wireArray(member, (item: unknown) => matchesWireExportRef(item)),
-    ],
-    [
-      "unitRoots",
-      (member) =>
-        wireArray(member, (item: unknown) => matchesWireUnitRef(item)),
-    ],
-    [
-      "units",
-      (member) =>
-        wireArray(member, (item: unknown) => matchesWireUnitBinding(item)),
-    ],
-    ["selection", (member) => matchesWireDigest(member), "optional"],
-  ]);
+const matchesWireBindingSnapshot: (value: unknown) => value is BindingSnapshot = wireObject([
+  ["roots", (member) => wireArray(member, (item: unknown) => matchesWireExportRef(item))],
+  ["unitRoots", (member) => wireArray(member, (item: unknown) => matchesWireUnitRef(item))],
+  ["units", (member) => wireArray(member, (item: unknown) => matchesWireUnitBinding(item))],
+  ["selection", (member) => matchesWireDigest(member), "optional"],
+]);
 
-const matchesWireCloseFailure: (value: unknown) => value is CloseFailure =
-  wireObject([
-    ["resource", (member) => typeof member === "string"],
-    ["detail", (member) => typeof member === "string"],
-  ]);
+const matchesWireCloseFailure: (value: unknown) => value is CloseFailure = wireObject([
+  ["resource", (member) => typeof member === "string"],
+  ["detail", (member) => typeof member === "string"],
+]);
 
-const matchesWireCloseOutcome: (value: unknown) => value is CloseOutcome =
-  wireObject([
-    ["id", (member) => wireInteger(member, 0n, 18446744073709551615n)],
-    ["released", (member) => typeof member === "boolean"],
-    [
-      "pending",
-      (member) =>
-        wireArray(member, (item: unknown) => typeof item === "string"),
-    ],
-    [
-      "activeWork",
-      (member) =>
-        wireInteger(member, -9223372036854775808n, 9223372036854775807n),
-    ],
-    [
-      "failures",
-      (member) =>
-        wireArray(member, (item: unknown) => matchesWireCloseFailure(item)),
-    ],
-    [
-      "omittedFailures",
-      (member) => wireInteger(member, 0n, 18446744073709551615n),
-    ],
-  ]);
+const matchesWireCloseOutcome: (value: unknown) => value is CloseOutcome = wireObject([
+  ["id", (member) => wireInteger(member, 0n, 18446744073709551615n)],
+  ["released", (member) => typeof member === "boolean"],
+  ["pending", (member) => wireArray(member, (item: unknown) => typeof item === "string")],
+  ["activeWork", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
+  ["failures", (member) => wireArray(member, (item: unknown) => matchesWireCloseFailure(item))],
+  ["omittedFailures", (member) => wireInteger(member, 0n, 18446744073709551615n)],
+]);
 
 function matchesWireCommitState(value: unknown): value is CommitState {
-  return (
-    typeof value === "string" &&
-    CommitStateValues.includes(value as CommitState)
-  );
+  return typeof value === "string" && CommitStateValues.includes(value as CommitState);
 }
 
 function matchesWireContractKind(value: unknown): value is ContractKind {
-  return (
-    typeof value === "string" &&
-    ContractKindValues.includes(value as ContractKind)
-  );
+  return typeof value === "string" && ContractKindValues.includes(value as ContractKind);
 }
 
 function matchesWireContractMode(value: unknown): value is ContractMode {
-  return (
-    typeof value === "string" &&
-    ContractModeValues.includes(value as ContractMode)
-  );
+  return typeof value === "string" && ContractModeValues.includes(value as ContractMode);
 }
 
-const matchesWireContractRef: (value: unknown) => value is ContractRef =
-  wireObject([
-    ["name", (member) => typeof member === "string"],
-    ["version", (member) => typeof member === "string"],
-    ["digest", (member) => matchesWireDigest(member)],
-    ["kind", (member) => matchesWireContractKind(member)],
-    ["mode", (member) => matchesWireContractMode(member)],
-  ]);
-
-const matchesWireContractsView: (value: unknown) => value is ContractsView =
-  wireObject([["previews", (member) => matchesWireContractRef(member)]]);
-
-const matchesWireConverted: (value: unknown) => value is Converted = wireObject(
-  [
-    ["source", (member) => matchesWireDocumentRef(member)],
-    ["html", (member) => typeof member === "string"],
-    ["title", (member) => typeof member === "string"],
-  ],
-);
-
-const matchesWireConverterReadiness: (
-  value: unknown,
-) => value is ConverterReadiness = wireObject([
-  ["source", (member) => matchesWireDocumentRef(member)],
-  ["title", (member) => typeof member === "string"],
-  [
-    "diagnostics",
-    (member) =>
-      wireArray(member, (item: unknown) => matchesWireDiagnostic(item)),
-  ],
+const matchesWireContractRef: (value: unknown) => value is ContractRef = wireObject([
+  ["name", (member) => typeof member === "string"],
+  ["version", (member) => typeof member === "string"],
+  ["digest", (member) => matchesWireDigest(member)],
+  ["kind", (member) => matchesWireContractKind(member)],
+  ["mode", (member) => matchesWireContractMode(member)],
 ]);
 
-function matchesWireConverterRevision(
-  value: unknown,
-): value is ConverterRevision {
-  return (
-    typeof value === "string" &&
-    ConverterRevisionValues.includes(value as ConverterRevision)
-  );
+const matchesWireContractsView: (value: unknown) => value is ContractsView = wireObject([
+  ["previews", (member) => matchesWireContractRef(member)],
+]);
+
+const matchesWireConverted: (value: unknown) => value is Converted = wireObject([
+  ["source", (member) => matchesWireDocumentRef(member)],
+  ["html", (member) => typeof member === "string"],
+  ["title", (member) => typeof member === "string"],
+]);
+
+const matchesWireConverterReadiness: (value: unknown) => value is ConverterReadiness = wireObject([
+  ["source", (member) => matchesWireDocumentRef(member)],
+  ["title", (member) => typeof member === "string"],
+  ["diagnostics", (member) => wireArray(member, (item: unknown) => matchesWireDiagnostic(item))],
+]);
+
+function matchesWireConverterRevision(value: unknown): value is ConverterRevision {
+  return typeof value === "string" && ConverterRevisionValues.includes(value as ConverterRevision);
 }
 
-const matchesWireConverterUpdateKey: (
-  value: unknown,
-) => value is ConverterUpdateKey = wireObject([
+const matchesWireConverterUpdateKey: (value: unknown) => value is ConverterUpdateKey = wireObject([
   ["id", (member) => typeof member === "string"],
 ]);
 
-function matchesWireConverterUpdatePhase(
-  value: unknown,
-): value is ConverterUpdatePhase {
-  return (
-    typeof value === "string" &&
-    ConverterUpdatePhaseValues.includes(value as ConverterUpdatePhase)
-  );
+function matchesWireConverterUpdatePhase(value: unknown): value is ConverterUpdatePhase {
+  return typeof value === "string" && ConverterUpdatePhaseValues.includes(value as ConverterUpdatePhase);
 }
 
-const matchesWireConverterUpdateRequest: (
-  value: unknown,
-) => value is ConverterUpdateRequest = wireObject([
+const matchesWireConverterUpdateRequest: (value: unknown) => value is ConverterUpdateRequest = wireObject([
   ["id", (member) => typeof member === "string"],
   ["revision", (member) => matchesWireConverterRevision(member)],
   ["path", (member) => typeof member === "string"],
 ]);
 
-const matchesWireConverterUpdateView: (
-  value: unknown,
-) => value is ConverterUpdateView = wireObject([
+const matchesWireConverterUpdateView: (value: unknown) => value is ConverterUpdateView = wireObject([
   ["id", (member) => typeof member === "string"],
   ["revision", (member) => matchesWireConverterRevision(member)],
   ["release", (member) => matchesWireDigest(member)],
   ["observedAt", (member) => typeof member === "string"],
   ["phase", (member) => matchesWireConverterUpdatePhase(member)],
   ["commit", (member) => matchesWireCommitState(member), "optional"],
-  [
-    "originalInstances",
-    (member) => wireArray(member, (item: unknown) => typeof item === "string"),
-    "optional",
-  ],
-  [
-    "retiredInstances",
-    (member) => wireArray(member, (item: unknown) => typeof item === "string"),
-    "optional",
-  ],
-  [
-    "blockingTasks",
-    (member) =>
-      wireArray(member, (item: unknown) => matchesWireTaskRetention(item)),
-    "optional",
-  ],
-  [
-    "taskSettlements",
-    (member) =>
-      wireArray(member, (item: unknown) => matchesWireTaskSettlement(item)),
-    "optional",
-  ],
+  ["originalInstances", (member) => wireArray(member, (item: unknown) => typeof item === "string"), "optional"],
+  ["retiredInstances", (member) => wireArray(member, (item: unknown) => typeof item === "string"), "optional"],
+  ["blockingTasks", (member) => wireArray(member, (item: unknown) => matchesWireTaskRetention(item)), "optional"],
+  ["taskSettlements", (member) => wireArray(member, (item: unknown) => matchesWireTaskSettlement(item)), "optional"],
   ["diagnostics", (member) => matchesWireView(member)],
   ["readiness", (member) => matchesWireConverterReadiness(member), "optional"],
   ["failure", (member) => typeof member === "string", "optional"],
 ]);
 
-const matchesWireCredentials: (value: unknown) => value is Credentials =
-  wireObject([
-    [
-      "maxMessageBytes",
-      (member) =>
-        wireInteger(member, -9223372036854775808n, 9223372036854775807n),
-    ],
-    ["authority", (member) => matchesWireAuthority(member)],
-    ["realm", (member) => matchesWireRealm(member)],
-    ["token", (member) => typeof member === "string"],
-    ["resumeToken", (member) => typeof member === "string"],
-  ]);
+const matchesWireCredentials: (value: unknown) => value is Credentials = wireObject([
+  ["maxMessageBytes", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
+  ["authority", (member) => matchesWireAuthority(member)],
+  ["realm", (member) => matchesWireRealm(member)],
+  ["token", (member) => typeof member === "string"],
+  ["resumeToken", (member) => typeof member === "string"],
+]);
 
-const matchesWireDiagnostic: (value: unknown) => value is Diagnostic =
-  wireObject([
-    ["rule", (member) => typeof member === "string"],
-    ["message", (member) => typeof member === "string"],
-  ]);
+const matchesWireDiagnostic: (value: unknown) => value is Diagnostic = wireObject([
+  ["rule", (member) => typeof member === "string"],
+  ["message", (member) => typeof member === "string"],
+]);
 
 function matchesWireDigest(value: unknown): value is Digest {
   return typeof value === "string" && wireDigest.test(value);
 }
 
-const matchesWireDocumentRef: (value: unknown) => value is DocumentRef =
-  wireObject([
-    ["path", (member) => typeof member === "string"],
-    ["revision", (member) => matchesWireDigest(member)],
-  ]);
+const matchesWireDocumentRef: (value: unknown) => value is DocumentRef = wireObject([
+  ["path", (member) => typeof member === "string"],
+  ["revision", (member) => matchesWireDigest(member)],
+]);
 
-const matchesWireExecution: (value: unknown) => value is Execution = wireObject(
-  [
-    ["id", (member) => typeof member === "string"],
-    ["generation", (member) => wireInteger(member, 0n, 18446744073709551615n)],
-    ["source", (member) => matchesWireUnitRef(member)],
-    ["realm", (member) => typeof member === "string"],
-    ["profile", (member) => matchesWireProfile(member)],
-    ["state", (member) => matchesWireAttemptState(member)],
-    [
-      "recordedProofs",
-      (member) =>
-        wireArray(member, (item: unknown) => matchesWireRecordedProof(item)),
-      "optional",
-    ],
-    ["exit", (member) => matchesWireExit(member), "optional"],
-  ],
-);
+const matchesWireExecution: (value: unknown) => value is Execution = wireObject([
+  ["id", (member) => typeof member === "string"],
+  ["generation", (member) => wireInteger(member, 0n, 18446744073709551615n)],
+  ["source", (member) => matchesWireUnitRef(member)],
+  ["realm", (member) => typeof member === "string"],
+  ["profile", (member) => matchesWireProfile(member)],
+  ["state", (member) => matchesWireAttemptState(member)],
+  ["recordedProofs", (member) => wireArray(member, (item: unknown) => matchesWireRecordedProof(item)), "optional"],
+  ["exit", (member) => matchesWireExit(member), "optional"],
+]);
 
 const matchesWireExit: (value: unknown) => value is Exit = wireObject([
   ["id", (member) => typeof member === "string"],
   ["kind", (member) => typeof member === "string"],
 ]);
 
-const matchesWireExportRef: (value: unknown) => value is ExportRef = wireObject(
-  [
-    ["installationId", (member) => matchesWireInstallationID(member)],
-    ["release", (member) => matchesWireDigest(member)],
-    ["unitId", (member) => matchesWireUnitID(member)],
-    ["export", (member) => typeof member === "string"],
-    ["contract", (member) => matchesWireContractRef(member)],
-  ],
-);
+const matchesWireExportRef: (value: unknown) => value is ExportRef = wireObject([
+  ["installationId", (member) => matchesWireInstallationID(member)],
+  ["release", (member) => matchesWireDigest(member)],
+  ["unitId", (member) => matchesWireUnitID(member)],
+  ["export", (member) => typeof member === "string"],
+  ["contract", (member) => matchesWireContractRef(member)],
+]);
 
 function matchesWireFailureCode(value: unknown): value is FailureCode {
-  return (
-    typeof value === "string" &&
-    FailureCodeValues.includes(value as FailureCode)
-  );
+  return typeof value === "string" && FailureCodeValues.includes(value as FailureCode);
 }
 
-const matchesWireImportBinding: (value: unknown) => value is ImportBinding =
-  wireObject([
-    ["slot", (member) => typeof member === "string"],
-    ["contract", (member) => matchesWireContractRef(member)],
-    ["optional", (member) => typeof member === "boolean"],
-    [
-      "providers",
-      (member) =>
-        wireArray(member, (item: unknown) => matchesWireExportRef(item)),
-    ],
-  ]);
+const matchesWireImportBinding: (value: unknown) => value is ImportBinding = wireObject([
+  ["slot", (member) => typeof member === "string"],
+  ["contract", (member) => matchesWireContractRef(member)],
+  ["optional", (member) => typeof member === "boolean"],
+  ["providers", (member) => wireArray(member, (item: unknown) => matchesWireExportRef(item))],
+]);
 
-const matchesWireImportFailure: (value: unknown) => value is ImportFailure =
-  wireObject([
-    ["consumer", (member) => matchesWireUnitRef(member)],
-    ["import", (member) => matchesWireImportRequirement(member)],
-    [
-      "providers",
-      (member) =>
-        wireArray(member, (item: unknown) => matchesWireExportRef(item)),
-    ],
-  ]);
+const matchesWireImportFailure: (value: unknown) => value is ImportFailure = wireObject([
+  ["consumer", (member) => matchesWireUnitRef(member)],
+  ["import", (member) => matchesWireImportRequirement(member)],
+  ["providers", (member) => wireArray(member, (item: unknown) => matchesWireExportRef(item))],
+]);
 
-const matchesWireImportRequirement: (
-  value: unknown,
-) => value is ImportRequirement = wireObject([
+const matchesWireImportRequirement: (value: unknown) => value is ImportRequirement = wireObject([
   ["slot", (member) => typeof member === "string"],
   ["contract", (member) => matchesWireContractRef(member)],
   ["optional", (member) => typeof member === "boolean"],
@@ -358,72 +222,46 @@ const matchesWireInstance: (value: unknown) => value is Instance = wireObject([
   ["source", (member) => matchesWireUnitRef(member)],
   ["realm", (member) => matchesWireRealmID(member), "optional"],
   ["state", (member) => matchesWireInstanceState(member)],
-  [
-    "consumerInstances",
-    (member) => wireArray(member, (item: unknown) => typeof item === "string"),
-    "optional",
-  ],
-  [
-    "uses",
-    (member) => wireArray(member, (item: unknown) => typeof item === "string"),
-    "optional",
-  ],
+  ["consumerInstances", (member) => wireArray(member, (item: unknown) => typeof item === "string"), "optional"],
+  ["uses", (member) => wireArray(member, (item: unknown) => typeof item === "string"), "optional"],
   ["close", (member) => matchesWireCloseOutcome(member), "optional"],
   ["failure", (member) => typeof member === "string", "optional"],
 ]);
 
 function matchesWireInstanceState(value: unknown): value is InstanceState {
-  return (
-    typeof value === "string" &&
-    InstanceStateValues.includes(value as InstanceState)
-  );
+  return typeof value === "string" && InstanceStateValues.includes(value as InstanceState);
 }
 
-const matchesWireObservationError: (
-  value: unknown,
-) => value is ObservationError = wireObject([
+const matchesWireObservationError: (value: unknown) => value is ObservationError = wireObject([
   ["source", (member) => matchesWireSource(member)],
   ["detail", (member) => typeof member === "string"],
 ]);
 
-const matchesWireOpenRealmRequest: (
-  value: unknown,
-) => value is OpenRealmRequest = wireObject([
+const matchesWireOpenRealmRequest: (value: unknown) => value is OpenRealmRequest = wireObject([
   ["operationId", (member) => typeof member === "string"],
   ["resumeToken", (member) => typeof member === "string"],
 ]);
 
-const matchesWirePreviewMetadata: (value: unknown) => value is PreviewMetadata =
-  wireObject([
-    ["format", (member) => typeof member === "string"],
-    [
-      "priority",
-      (member) =>
-        wireInteger(member, -9223372036854775808n, 9223372036854775807n),
-    ],
-  ]);
+const matchesWirePreviewMetadata: (value: unknown) => value is PreviewMetadata = wireObject([
+  ["format", (member) => typeof member === "string"],
+  ["priority", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
+]);
 
 function matchesWireProfile(value: unknown): value is Profile {
   return typeof value === "string";
 }
 
-const matchesWirePublicationView: (value: unknown) => value is PublicationView =
-  wireObject([
-    ["digest", (member) => matchesWireDigest(member)],
-    [
-      "bytes",
-      (member) =>
-        wireInteger(member, -9223372036854775808n, 9223372036854775807n),
-    ],
-    ["path", (member) => typeof member === "string"],
-    ["filename", (member) => typeof member === "string"],
-  ]);
+const matchesWirePublicationView: (value: unknown) => value is PublicationView = wireObject([
+  ["digest", (member) => matchesWireDigest(member)],
+  ["bytes", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
+  ["path", (member) => typeof member === "string"],
+  ["filename", (member) => typeof member === "string"],
+]);
 
-const matchesWireQueueRequest: (value: unknown) => value is QueueRequest =
-  wireObject([
-    ["id", (member) => typeof member === "string"],
-    ["path", (member) => typeof member === "string"],
-  ]);
+const matchesWireQueueRequest: (value: unknown) => value is QueueRequest = wireObject([
+  ["id", (member) => typeof member === "string"],
+  ["path", (member) => typeof member === "string"],
+]);
 
 const matchesWireRealm: (value: unknown) => value is Realm = wireObject([
   ["id", (member) => typeof member === "string"],
@@ -434,40 +272,31 @@ function matchesWireRealmID(value: unknown): value is RealmID {
   return typeof value === "string";
 }
 
-const matchesWireRecordedProof: (value: unknown) => value is RecordedProof =
-  wireObject([
-    ["scope", (member) => typeof member === "string"],
-    ["id", (member) => typeof member === "string"],
-  ]);
+const matchesWireRecordedProof: (value: unknown) => value is RecordedProof = wireObject([
+  ["scope", (member) => typeof member === "string"],
+  ["id", (member) => typeof member === "string"],
+]);
 
-const matchesWireReleaseProof: (value: unknown) => value is ReleaseProof =
-  wireObject([
-    ["closeId", (member) => wireInteger(member, 0n, 18446744073709551615n)],
-  ]);
+const matchesWireReleaseProof: (value: unknown) => value is ReleaseProof = wireObject([
+  ["closeId", (member) => wireInteger(member, 0n, 18446744073709551615n)],
+]);
 
-const matchesWireReleaseRef: (value: unknown) => value is ReleaseRef =
-  wireObject([
-    ["installationId", (member) => matchesWireInstallationID(member)],
-    ["release", (member) => matchesWireDigest(member)],
-  ]);
+const matchesWireReleaseRef: (value: unknown) => value is ReleaseRef = wireObject([
+  ["installationId", (member) => matchesWireInstallationID(member)],
+  ["release", (member) => matchesWireDigest(member)],
+]);
 
-const matchesWireResumeRealmRequest: (
-  value: unknown,
-) => value is ResumeRealmRequest = wireObject([
+const matchesWireResumeRealmRequest: (value: unknown) => value is ResumeRealmRequest = wireObject([
   ["realm", (member) => matchesWireRealm(member)],
   ["resumeToken", (member) => typeof member === "string"],
 ]);
 
-const matchesWireRetainedDependency: (
-  value: unknown,
-) => value is RetainedDependency = wireObject([
+const matchesWireRetainedDependency: (value: unknown) => value is RetainedDependency = wireObject([
   ["ownerId", (member) => typeof member === "string"],
   ["dependency", (member) => matchesWireReleaseRef(member)],
 ]);
 
-const matchesWireSealRealmRequest: (
-  value: unknown,
-) => value is SealRealmRequest = wireObject([
+const matchesWireSealRealmRequest: (value: unknown) => value is SealRealmRequest = wireObject([
   ["token", (member) => typeof member === "string"],
 ]);
 
@@ -475,52 +304,40 @@ function matchesWireSource(value: unknown): value is Source {
   return typeof value === "string" && SourceValues.includes(value as Source);
 }
 
-const matchesWireSubmissionView: (value: unknown) => value is SubmissionView =
-  wireObject([
-    ["store", (member) => typeof member === "string"],
-    ["owner", (member) => typeof member === "string"],
-    ["sequence", (member) => typeof member === "string"],
-  ]);
+const matchesWireSubmissionView: (value: unknown) => value is SubmissionView = wireObject([
+  ["store", (member) => typeof member === "string"],
+  ["owner", (member) => typeof member === "string"],
+  ["sequence", (member) => typeof member === "string"],
+]);
 
-const matchesWireTaskRequest: (value: unknown) => value is TaskRequest =
-  wireObject([["id", (member) => typeof member === "string"]]);
+const matchesWireTaskRequest: (value: unknown) => value is TaskRequest = wireObject([
+  ["id", (member) => typeof member === "string"],
+]);
 
-const matchesWireTaskResultView: (value: unknown) => value is TaskResultView =
-  wireObject([
-    ["converted", (member) => matchesWireConverted(member)],
-    [
-      "diagnostics",
-      (member) =>
-        wireArray(member, (item: unknown) => matchesWireDiagnostic(item)),
-    ],
-    ["publication", (member) => matchesWirePublicationView(member), "optional"],
-  ]);
+const matchesWireTaskResultView: (value: unknown) => value is TaskResultView = wireObject([
+  ["converted", (member) => matchesWireConverted(member)],
+  ["diagnostics", (member) => wireArray(member, (item: unknown) => matchesWireDiagnostic(item))],
+  ["publication", (member) => matchesWirePublicationView(member), "optional"],
+]);
 
-const matchesWireTaskRetention: (value: unknown) => value is TaskRetention =
-  wireObject([
-    ["id", (member) => typeof member === "string"],
-    ["state", (member) => matchesWireTaskState(member)],
-    ["dependency", (member) => matchesWireReleaseRef(member)],
-    ["runStatus", (member) => matchesWireTaskRunStatus(member), "optional"],
-  ]);
+const matchesWireTaskRetention: (value: unknown) => value is TaskRetention = wireObject([
+  ["id", (member) => typeof member === "string"],
+  ["state", (member) => matchesWireTaskState(member)],
+  ["dependency", (member) => matchesWireReleaseRef(member)],
+  ["runStatus", (member) => matchesWireTaskRunStatus(member), "optional"],
+]);
 
 function matchesWireTaskRunStatus(value: unknown): value is TaskRunStatus {
-  return (
-    typeof value === "string" &&
-    TaskRunStatusValues.includes(value as TaskRunStatus)
-  );
+  return typeof value === "string" && TaskRunStatusValues.includes(value as TaskRunStatus);
 }
 
-const matchesWireTaskSettlement: (value: unknown) => value is TaskSettlement =
-  wireObject([
-    ["id", (member) => typeof member === "string"],
-    ["state", (member) => matchesWireTaskState(member)],
-  ]);
+const matchesWireTaskSettlement: (value: unknown) => value is TaskSettlement = wireObject([
+  ["id", (member) => typeof member === "string"],
+  ["state", (member) => matchesWireTaskState(member)],
+]);
 
 function matchesWireTaskState(value: unknown): value is TaskState {
-  return (
-    typeof value === "string" && TaskStateValues.includes(value as TaskState)
-  );
+  return typeof value === "string" && TaskStateValues.includes(value as TaskState);
 }
 
 const matchesWireTaskView: (value: unknown) => value is TaskView = wireObject([
@@ -535,20 +352,15 @@ const matchesWireTaskView: (value: unknown) => value is TaskView = wireObject([
   ["failure", (member) => typeof member === "string", "optional"],
 ]);
 
-const matchesWireThemeView: (value: unknown) => value is ThemeView = wireObject(
-  [["css", (member) => typeof member === "string"]],
-);
+const matchesWireThemeView: (value: unknown) => value is ThemeView = wireObject([
+  ["css", (member) => typeof member === "string"],
+]);
 
-const matchesWireUnitBinding: (value: unknown) => value is UnitBinding =
-  wireObject([
-    ["source", (member) => matchesWireUnitRef(member)],
-    ["configuration", (member) => matchesWireDigest(member)],
-    [
-      "imports",
-      (member) =>
-        wireArray(member, (item: unknown) => matchesWireImportBinding(item)),
-    ],
-  ]);
+const matchesWireUnitBinding: (value: unknown) => value is UnitBinding = wireObject([
+  ["source", (member) => matchesWireUnitRef(member)],
+  ["configuration", (member) => matchesWireDigest(member)],
+  ["imports", (member) => wireArray(member, (item: unknown) => matchesWireImportBinding(item))],
+]);
 
 function matchesWireUnitID(value: unknown): value is UnitID {
   return typeof value === "string";
@@ -566,70 +378,36 @@ const matchesWireUse: (value: unknown) => value is Use = wireObject([
   ["protection", (member) => matchesWireUseProtection(member), "optional"],
 ]);
 
-const matchesWireUseActivity: (value: unknown) => value is UseActivity =
-  wireObject([
-    ["close", (member) => matchesWireCloseOutcome(member), "optional"],
-    ["settlementError", (member) => typeof member === "string", "optional"],
-  ]);
+const matchesWireUseActivity: (value: unknown) => value is UseActivity = wireObject([
+  ["close", (member) => matchesWireCloseOutcome(member), "optional"],
+  ["settlementError", (member) => typeof member === "string", "optional"],
+]);
 
-const matchesWireUseConflict: (value: unknown) => value is UseConflict =
-  wireObject([
-    ["id", (member) => typeof member === "string"],
-    ["dependency", (member) => matchesWireReleaseRef(member)],
-    ["binding", (member) => matchesWireBindingSnapshot(member)],
-  ]);
+const matchesWireUseConflict: (value: unknown) => value is UseConflict = wireObject([
+  ["id", (member) => typeof member === "string"],
+  ["dependency", (member) => matchesWireReleaseRef(member)],
+  ["binding", (member) => matchesWireBindingSnapshot(member)],
+]);
 
-const matchesWireUseProtection: (value: unknown) => value is UseProtection =
-  wireObject([
-    ["parentId", (member) => typeof member === "string", "optional"],
-    ["executionId", (member) => typeof member === "string", "optional"],
-    [
-      "instances",
-      (member) =>
-        wireArray(member, (item: unknown) => typeof item === "string"),
-    ],
-    ["hostRelease", (member) => matchesWireReleaseProof(member), "optional"],
-    ["realmExit", (member) => matchesWireExit(member), "optional"],
-  ]);
+const matchesWireUseProtection: (value: unknown) => value is UseProtection = wireObject([
+  ["parentId", (member) => typeof member === "string", "optional"],
+  ["executionId", (member) => typeof member === "string", "optional"],
+  ["instances", (member) => wireArray(member, (item: unknown) => typeof item === "string")],
+  ["hostRelease", (member) => matchesWireReleaseProof(member), "optional"],
+  ["realmExit", (member) => matchesWireExit(member), "optional"],
+]);
 
 const matchesWireView: (value: unknown) => value is View = wireObject([
   ["installation", (member) => matchesWireInstallationID(member)],
   ["expectedRelease", (member) => matchesWireDigest(member), "optional"],
   ["useConflict", (member) => matchesWireUseConflict(member), "optional"],
-  [
-    "retainedConflict",
-    (member) => matchesWireRetainedDependency(member),
-    "optional",
-  ],
+  ["retainedConflict", (member) => matchesWireRetainedDependency(member), "optional"],
   ["importFailure", (member) => matchesWireImportFailure(member), "optional"],
-  [
-    "instances",
-    (member) => wireArray(member, (item: unknown) => matchesWireInstance(item)),
-    "optional",
-  ],
-  [
-    "retained",
-    (member) =>
-      wireArray(member, (item: unknown) => matchesWireRetainedDependency(item)),
-    "optional",
-  ],
-  [
-    "executions",
-    (member) =>
-      wireArray(member, (item: unknown) => matchesWireExecution(item)),
-    "optional",
-  ],
-  [
-    "uses",
-    (member) => wireArray(member, (item: unknown) => matchesWireUse(item)),
-    "optional",
-  ],
-  [
-    "errors",
-    (member) =>
-      wireArray(member, (item: unknown) => matchesWireObservationError(item)),
-    "optional",
-  ],
+  ["instances", (member) => wireArray(member, (item: unknown) => matchesWireInstance(item)), "optional"],
+  ["retained", (member) => wireArray(member, (item: unknown) => matchesWireRetainedDependency(item)), "optional"],
+  ["executions", (member) => wireArray(member, (item: unknown) => matchesWireExecution(item)), "optional"],
+  ["uses", (member) => wireArray(member, (item: unknown) => matchesWireUse(item)), "optional"],
+  ["errors", (member) => wireArray(member, (item: unknown) => matchesWireObservationError(item)), "optional"],
 ]);
 
 const httpOperations = {
@@ -728,51 +506,32 @@ const httpOperations = {
     method: "POST",
     path: "/api/recover",
     status: 200,
-    accepts: (value: unknown): value is Record<string, never> =>
-      wireObject([])(value),
+    accepts: (value: unknown): value is Record<string, never> => wireObject([])(value),
     returns: undefined,
   },
 } as const;
 
-type HTTPMessage<Matcher> = Matcher extends (value: unknown) => value is infer T
-  ? T
-  : void;
+type HTTPMessage<Matcher> = Matcher extends (value: unknown) => value is infer T ? T : void;
 export type HTTPInputs = {
-  readonly [K in keyof typeof httpOperations]: HTTPMessage<
-    (typeof httpOperations)[K]["accepts"]
-  >;
+  readonly [K in keyof typeof httpOperations]: HTTPMessage<(typeof httpOperations)[K]["accepts"]>;
 };
 export type HTTPOutputs = {
-  readonly [K in keyof typeof httpOperations]: HTTPMessage<
-    (typeof httpOperations)[K]["returns"]
-  >;
+  readonly [K in keyof typeof httpOperations]: HTTPMessage<(typeof httpOperations)[K]["returns"]>;
 };
 
-function prepareHTTPInput(
-  matches: ((value: unknown) => boolean) | undefined,
-  input: unknown,
-): unknown {
+function prepareHTTPInput(matches: ((value: unknown) => boolean) | undefined, input: unknown): unknown {
   const captured = matches ? captureJSONInput(input) : input;
-  if (matches ? !matches(captured) : captured !== undefined)
-    throw new TypeError("invalid application request");
+  if (matches ? !matches(captured) : captured !== undefined) throw new TypeError("invalid application request");
   return captured;
 }
 
-function decodeHTTPResult(
-  matches: ((value: unknown) => boolean) | undefined,
-  value: unknown,
-): unknown {
-  if (matches ? !matches(value) : value !== null)
-    throw new TypeError("invalid application response");
+function decodeHTTPResult(matches: ((value: unknown) => boolean) | undefined, value: unknown): unknown {
+  if (matches ? !matches(value) : value !== null) throw new TypeError("invalid application response");
   return matches ? value : undefined;
 }
 
-export function httpRequest<K extends keyof HTTPInputs>(
-  operation: K,
-  input: NoInfer<HTTPInputs[K]>,
-) {
-  if (!Object.hasOwn(httpOperations, operation))
-    throw new TypeError("unknown application operation");
+export function httpRequest<K extends keyof HTTPInputs>(operation: K, input: NoInfer<HTTPInputs[K]>) {
+  if (!Object.hasOwn(httpOperations, operation)) throw new TypeError("unknown application operation");
   const contract = httpOperations[operation];
   const captured = prepareHTTPInput(contract.accepts, input);
   const method: string = contract.method;
@@ -785,12 +544,8 @@ export function httpRequest<K extends keyof HTTPInputs>(
     method: contract.method as (typeof httpOperations)[K]["method"],
     path,
     status: contract.status as (typeof httpOperations)[K]["status"],
-    body:
-      method === "POST" && captured !== undefined
-        ? stringifyJSON(captured)
-        : undefined,
-    decode: (value: unknown): HTTPOutputs[K] =>
-      decodeHTTPResult(contract.returns, value) as HTTPOutputs[K],
+    body: method === "POST" && captured !== undefined ? stringifyJSON(captured) : undefined,
+    decode: (value: unknown): HTTPOutputs[K] => decodeHTTPResult(contract.returns, value) as HTTPOutputs[K],
   };
 }
 
@@ -862,19 +617,11 @@ const wireValues = {
 } as const;
 
 export type WireValues = {
-  [K in keyof typeof wireValues]: (typeof wireValues)[K] extends (
-    value: unknown,
-  ) => value is infer T
-    ? T
-    : never;
+  [K in keyof typeof wireValues]: (typeof wireValues)[K] extends (value: unknown) => value is infer T ? T : never;
 };
 
-export function decodeWireValue<K extends keyof WireValues>(
-  name: K,
-  value: unknown,
-): WireValues[K] {
-  if (!Object.hasOwn(wireValues, name) || !wireValues[name](value))
-    throw new TypeError("invalid application value");
+export function decodeWireValue<K extends keyof WireValues>(name: K, value: unknown): WireValues[K] {
+  if (!Object.hasOwn(wireValues, name) || !wireValues[name](value)) throw new TypeError("invalid application value");
   return value as WireValues[K];
 }
 
@@ -913,11 +660,7 @@ export interface CloseOutcome {
   readonly omittedFailures: import("@frame/sdk/json").JSONNumber;
 }
 
-export const CommitStateValues = [
-  "committed",
-  "notCommitted",
-  "indeterminate",
-] as const;
+export const CommitStateValues = ["committed", "notCommitted", "indeterminate"] as const;
 export type CommitState = (typeof CommitStateValues)[number];
 
 export const ContractKindValues = ["service", "point", "event"] as const;
@@ -957,14 +700,7 @@ export interface ConverterUpdateKey {
   readonly id: string;
 }
 
-export const ConverterUpdatePhaseValues = [
-  "applying",
-  "blocked",
-  "retiring",
-  "checking",
-  "ready",
-  "failed",
-] as const;
+export const ConverterUpdatePhaseValues = ["applying", "blocked", "retiring", "checking", "ready", "failed"] as const;
 export type ConverterUpdatePhase = (typeof ConverterUpdatePhaseValues)[number];
 
 export interface ConverterUpdateRequest {
@@ -1078,14 +814,7 @@ export interface Instance {
   readonly failure?: string;
 }
 
-export const InstanceStateValues = [
-  "preparing",
-  "ready",
-  "draining",
-  "closing",
-  "closeFailed",
-  "closed",
-] as const;
+export const InstanceStateValues = ["preparing", "ready", "draining", "closing", "closeFailed", "closed"] as const;
 export type InstanceState = (typeof InstanceStateValues)[number];
 
 export interface ObservationError {
@@ -1178,11 +907,7 @@ export interface TaskRetention {
   readonly runStatus?: TaskRunStatus;
 }
 
-export const TaskRunStatusValues = [
-  "active",
-  "settlement_pending",
-  "outcome_unknown",
-] as const;
+export const TaskRunStatusValues = ["active", "settlement_pending", "outcome_unknown"] as const;
 export type TaskRunStatus = (typeof TaskRunStatusValues)[number];
 
 export interface TaskSettlement {
@@ -1190,14 +915,7 @@ export interface TaskSettlement {
   readonly state: TaskState;
 }
 
-export const TaskStateValues = [
-  "queued",
-  "unsettled",
-  "publishing",
-  "completed",
-  "failed",
-  "cancelled",
-] as const;
+export const TaskStateValues = ["queued", "unsettled", "publishing", "completed", "failed", "cancelled"] as const;
 export type TaskState = (typeof TaskStateValues)[number];
 
 export interface TaskView {

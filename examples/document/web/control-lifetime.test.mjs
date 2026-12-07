@@ -44,8 +44,7 @@ async function sessionFixture(t) {
     assert.equal(path, "/frame/control");
     const { method } = JSON.parse(init.body);
     controlRequests.push({ method, signal: init.signal });
-    if (method === "poll")
-      return Response.json({ authority, realm, plans: [], fences: [] });
+    if (method === "poll") return Response.json({ authority, realm, plans: [], fences: [] });
     assert.equal(method, "reconnect");
     if (refuseRevalidation) {
       refuseRevalidation = false;
@@ -60,15 +59,9 @@ async function sessionFixture(t) {
   };
   const actions = new Lifetime("preview application actions");
   const server = new DocumentServer("http://localhost", () => "application");
-  const session = new PreviewSession(
-    server,
-    parseJSON(JSON.stringify(credentials())),
-    contract,
-    actions,
-    (error) => {
-      throw error;
-    },
-  );
+  const session = new PreviewSession(server, parseJSON(JSON.stringify(credentials())), contract, actions, (error) => {
+    throw error;
+  });
   t.after(async () => {
     try {
       loseSealReply = false;

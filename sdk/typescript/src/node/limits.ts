@@ -1,9 +1,4 @@
-import {
-  jsonNumberLiteral,
-  isJSONNumber,
-  parseJSON,
-  stringifyJSON,
-} from "../json.js";
+import { jsonNumberLiteral, isJSONNumber, parseJSON, stringifyJSON } from "../json.js";
 import { assertJSONUnicode, writeNumber } from "../json-scalar.js";
 import profile from "./profile.generated.json" with { type: "json" };
 
@@ -11,22 +6,16 @@ import profile from "./profile.generated.json" with { type: "json" };
 export const PORTABLE_LIMITS = Object.freeze({ ...profile.limits });
 
 export function exceeded(name: string, maximum: number): never {
-  throw new RangeError(
-    `portable: profile limit exceeded: ${name} exceeds ${maximum}`,
-  );
+  throw new RangeError(`portable: profile limit exceeded: ${name} exceeds ${maximum}`);
 }
 
 function checkNumber(number: string): void {
-  if (number.length > PORTABLE_LIMITS.maxNumberBytes)
-    exceeded("number literal bytes", PORTABLE_LIMITS.maxNumberBytes);
+  if (number.length > PORTABLE_LIMITS.maxNumberBytes) exceeded("number literal bytes", PORTABLE_LIMITS.maxNumberBytes);
   const index = number.search(/[eE]/);
   if (index < 0) return;
   const exponent = number.slice(index + 1).replace(/^[+-]?0*/, "");
   const maximum = String(PORTABLE_LIMITS.maxAbsExponent);
-  if (
-    exponent.length > maximum.length ||
-    (exponent.length === maximum.length && exponent > maximum)
-  )
+  if (exponent.length > maximum.length || (exponent.length === maximum.length && exponent > maximum))
     exceeded("absolute number exponent", PORTABLE_LIMITS.maxAbsExponent);
 }
 
@@ -81,26 +70,19 @@ class JSONCapture {
 
   visit(value: unknown, depth: number): unknown {
     if (value instanceof Date) value = parseJSON(stringifyJSON(value));
-    if (++this.size.nodes > this.#maxNodes)
-      exceeded("JSON value nodes", this.#maxNodes);
-    if (depth > PORTABLE_LIMITS.maxJSONDepth)
-      exceeded("JSON depth", PORTABLE_LIMITS.maxJSONDepth);
+    if (++this.size.nodes > this.#maxNodes) exceeded("JSON value nodes", this.#maxNodes);
+    if (depth > PORTABLE_LIMITS.maxJSONDepth) exceeded("JSON depth", PORTABLE_LIMITS.maxJSONDepth);
     this.size.depth = Math.max(this.size.depth, depth);
     this.size.weight++;
     if (isJSONNumber(value)) {
-      this.#number(
-        typeof value === "number"
-          ? writeNumber(value)
-          : jsonNumberLiteral(value),
-      );
+      this.#number(typeof value === "number" ? writeNumber(value) : jsonNumberLiteral(value));
       return value;
     } else if (typeof value === "string") {
       this.size.weight += Buffer.byteLength(value);
       this.#bytes?.encoded(value);
       assertJSONUnicode(value, "string");
     } else if (value === null) this.#bytes?.add(NULL_BYTES);
-    else if (typeof value === "boolean")
-      this.#bytes?.add(value ? TRUE_BYTES : FALSE_BYTES);
+    else if (typeof value === "boolean") this.#bytes?.add(value ? TRUE_BYTES : FALSE_BYTES);
     else return this.#container(value, depth);
     return value;
   }
@@ -113,16 +95,14 @@ class JSONCapture {
   }
 
   #container(value: unknown, depth: number): unknown {
-    if (typeof value !== "object" || value === null)
-      throw new TypeError("portable: unsupported JSON value");
+    if (typeof value !== "object" || value === null) throw new TypeError("portable: unsupported JSON value");
     if (
       !Array.isArray(value) &&
       Object.getPrototypeOf(value) !== Object.prototype &&
       Object.getPrototypeOf(value) !== null
     )
       throw new TypeError("portable: JSON object must be a plain record");
-    if (this.#ancestors.has(value))
-      throw new TypeError("portable: cyclic JSON value");
+    if (this.#ancestors.has(value)) throw new TypeError("portable: cyclic JSON value");
     this.#ancestors.add(value);
     this.#bytes?.add(BRACKET_BYTES);
     const captured = Array.isArray(value)
@@ -134,8 +114,7 @@ class JSONCapture {
 
   #array(value: readonly unknown[], depth: number): unknown[] {
     const length = value.length;
-    if (length > this.#maxNodes - this.size.nodes)
-      exceeded("JSON value nodes", this.#maxNodes);
+    if (length > this.#maxNodes - this.size.nodes) exceeded("JSON value nodes", this.#maxNodes);
     const startWeight = this.size.weight;
     const captured: unknown[] = [];
     // Every index becomes a JSON value; holes and undefined encode as null.
@@ -151,10 +130,7 @@ class JSONCapture {
     return captured;
   }
 
-  #object(
-    value: Record<string, unknown>,
-    depth: number,
-  ): Record<string, unknown> {
+  #object(value: Record<string, unknown>, depth: number): Record<string, unknown> {
     const captured = Object.create(null) as Record<string, unknown>;
     let count = 0;
     for (const key of Object.keys(value)) {
@@ -173,10 +149,7 @@ class JSONCapture {
 }
 
 export function captureDescriptor(value: unknown): unknown {
-  return new JSONCapture(
-    PORTABLE_LIMITS.maxDescriptorNodes,
-    new DescriptorBytes(),
-  ).visit(value, 1);
+  return new JSONCapture(PORTABLE_LIMITS.maxDescriptorNodes, new DescriptorBytes()).visit(value, 1);
 }
 
 export function captureValue(source: unknown): {

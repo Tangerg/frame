@@ -1,18 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { Lifetime, type Cleanup } from "../index.js";
-import {
-  PROTOCOL,
-  type LocalPlan,
-  type PlannedUnit,
-} from "../protocol.generated.js";
+import { PROTOCOL, type LocalPlan, type PlannedUnit } from "../protocol.generated.js";
 import { RealmModules } from "./modules";
 
-const source = new TextEncoder().encode(
-  "export default {id:'preview',imports:{},exports:{},setup(){return {}}}",
-);
-const hash = (bytes: Uint8Array) =>
-  createHash("sha256").update(bytes).digest("hex");
+const source = new TextEncoder().encode("export default {id:'preview',imports:{},exports:{},setup(){return {}}}");
+const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const digest = hash(source);
 function unit(path = "module.js", release = digest): PlannedUnit {
   return {
@@ -94,9 +87,7 @@ describe("Realm module ownership", () => {
       module: { path: "shared.js", digest: hash(bytes) },
     };
     const original = new Lifetime("original");
-    expect((await modules.evaluate(plan(first), original)).default).toBe(
-      "original bytes",
-    );
+    expect((await modules.evaluate(plan(first), original)).default).toBe("original bytes");
     await original.close();
 
     bytes = new TextEncoder().encode("export default 'replacement bytes'");
@@ -106,33 +97,25 @@ describe("Realm module ownership", () => {
       module: { path: "shared.js", digest: hash(bytes) },
     };
     const replacement = new Lifetime("replacement");
-    expect((await modules.evaluate(plan(next), replacement)).default).toBe(
-      "replacement bytes",
-    );
+    expect((await modules.evaluate(plan(next), replacement)).default).toBe("replacement bytes");
     await replacement.close();
   });
 
   it("captures the lease bytes before asynchronous hashing can mutate their source", async () => {
-    const bytes = new TextEncoder().encode(
-      "export default 'captured before hash'",
-    );
+    const bytes = new TextEncoder().encode("export default 'captured before hash'");
     const entry = {
       ...unit(),
       module: { path: "mutable.js", digest: hash(bytes) },
     };
     const digest = crypto.subtle.digest.bind(crypto.subtle);
-    const hashBytes = vi
-      .spyOn(crypto.subtle, "digest")
-      .mockImplementation(async (algorithm, captured) => {
-        bytes.fill(0);
-        return digest(algorithm, captured);
-      });
+    const hashBytes = vi.spyOn(crypto.subtle, "digest").mockImplementation(async (algorithm, captured) => {
+      bytes.fill(0);
+      return digest(algorithm, captured);
+    });
     const owner = new Lifetime("captured bytes");
     const modules = new RealmModules(async () => ({ bytes, close() {} }));
     try {
-      expect((await modules.evaluate(plan(entry), owner)).default).toBe(
-        "captured before hash",
-      );
+      expect((await modules.evaluate(plan(entry), owner)).default).toBe("captured before hash");
     } finally {
       hashBytes.mockRestore();
       await owner.close();
@@ -151,14 +134,10 @@ describe("Realm module ownership", () => {
     };
     const a = new Lifetime("first alias"),
       b = new Lifetime("second alias");
-    expect(await modules.evaluate(plan(first), a)).toBe(
-      await modules.evaluate(plan(second), b),
-    );
+    expect(await modules.evaluate(plan(first), a)).toBe(await modules.evaluate(plan(second), b));
     await a.close();
     const retained = new Lifetime("retained alias");
-    expect(await modules.evaluate(plan(first), retained)).toBe(
-      await modules.evaluate(plan(second), b),
-    );
+    expect(await modules.evaluate(plan(first), retained)).toBe(await modules.evaluate(plan(second), b));
     await retained.close();
     await b.close();
     const later = new Lifetime("retired alias");
@@ -196,9 +175,7 @@ describe("Realm module ownership", () => {
     const first = new Lifetime("first");
     const second = new Lifetime("second");
     const entry = unit();
-    expect(await modules.load(plan(entry), first)).toBe(
-      await modules.load(plan(entry), second),
-    );
+    expect(await modules.load(plan(entry), first)).toBe(await modules.load(plan(entry), second));
     await first.close();
     expect(close).toHaveBeenCalledOnce();
     await second.close();
@@ -242,9 +219,7 @@ describe("Realm module ownership", () => {
     const entry = unit();
     await modules.load(plan(entry), owner);
     expect((await owner.close()).status).toBe("unconfirmed");
-    confirmation.confirmReleased(
-      "lease endpoint confirmed the original closure",
-    );
+    confirmation.confirmReleased("lease endpoint confirmed the original closure");
     expect((await owner.wait()).status).toBe("released");
     expect(close).toHaveBeenCalledOnce();
     const next = new Lifetime("next");
@@ -262,8 +237,7 @@ describe("Realm module ownership", () => {
     const bytes = new TextEncoder().encode(
       `globalThis["${key}"].start(); await globalThis["${key}"].resume; export default {id:'preview',imports:{},exports:{},setup(){return {}}}`,
     );
-    const url =
-      "data:text/javascript;base64," + Buffer.from(bytes).toString("base64");
+    const url = "data:text/javascript;base64," + Buffer.from(bytes).toString("base64");
     const close = vi.fn();
     const modules = new RealmModules(async () => ({ bytes, close }));
     const owner = new Lifetime("evaluating");
@@ -271,9 +245,7 @@ describe("Realm module ownership", () => {
       ...unit(),
       module: { path: "pending.js", digest: hash(bytes) },
     };
-    const loading = owner
-      .run(() => modules.load(plan(entry), owner))
-      .catch((error: unknown) => error);
+    const loading = owner.run(() => modules.load(plan(entry), owner)).catch((error: unknown) => error);
     try {
       await started.promise;
       expect((await owner.close()).status).toBe("released");
@@ -295,9 +267,7 @@ describe("Realm module ownership", () => {
     const modules = new RealmModules(() => pending.promise);
     const owner = new Lifetime("acquiring");
     const entry = unit();
-    const loading = owner
-      .run(() => modules.load(plan(entry), owner))
-      .catch((error: unknown) => error);
+    const loading = owner.run(() => modules.load(plan(entry), owner)).catch((error: unknown) => error);
     let closed = false;
     const retiring = owner.close().then((outcome) => {
       closed = true;
@@ -323,23 +293,14 @@ it("evaluates each exact installation and artifact even when their slash paths c
     },
     module: {
       ...entry.module,
-      digest: hash(
-        new TextEncoder().encode(
-          "export default " + JSON.stringify(entry.module.path),
-        ),
-      ),
+      digest: hash(new TextEncoder().encode("export default " + JSON.stringify(entry.module.path))),
     },
   }));
   const modules = new RealmModules(async (entry) => ({
-    bytes: new TextEncoder().encode(
-      "export default " + JSON.stringify(entry.module.path),
-    ),
+    bytes: new TextEncoder().encode("export default " + JSON.stringify(entry.module.path)),
     close() {},
   }));
   const owner = new Lifetime("cache");
-  for (const entry of entries)
-    expect((await modules.evaluate(plan(entry), owner)).default).toBe(
-      entry.module.path,
-    );
+  for (const entry of entries) expect((await modules.evaluate(plan(entry), owner)).default).toBe(entry.module.path);
   await owner.close();
 });

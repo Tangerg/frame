@@ -23,19 +23,12 @@ export class StreamCall {
     return this.#failure;
   }
 
-  deliver(
-    wait: AbortSignal,
-    consume: (signal: AbortSignal) => Awaitable<void>,
-  ): Promise<void> {
+  deliver(wait: AbortSignal, consume: (signal: AbortSignal) => Awaitable<void>): Promise<void> {
     let delivery: Promise<void>;
     if (this.#closed) {
-      delivery = Promise.reject(
-        new ProcessError(wire.errors.closed, "stream is closed"),
-      );
+      delivery = Promise.reject(new ProcessError(wire.errors.closed, "stream is closed"));
     } else if (this.#pending) {
-      delivery = Promise.reject(
-        this.#fail(new Error("concurrent chunk delivery")),
-      );
+      delivery = Promise.reject(this.#fail(new Error("concurrent chunk delivery")));
     } else {
       const active = AbortSignal.any([this.signal, wait]);
       delivery = Promise.resolve()
@@ -60,8 +53,7 @@ export class StreamCall {
   }
 
   async run<T>(invoke: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    let response:
-      { status: "returned"; value: T } | { status: "failed"; cause: unknown };
+    let response: { status: "returned"; value: T } | { status: "failed"; cause: unknown };
     try {
       response = { status: "returned", value: await invoke(this.signal) };
     } catch (cause) {

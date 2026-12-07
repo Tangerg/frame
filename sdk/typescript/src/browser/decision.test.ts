@@ -15,9 +15,7 @@ function publicationFixture() {
   });
   const approved = plan(
     "decisions",
-    unit("contributor", "contributor", [
-      { name: "additions", contract: additions.ref },
-    ]),
+    unit("contributor", "contributor", [{ name: "additions", contract: additions.ref }]),
   );
   return { ...fixture({ contributor }), approved, setup };
 }
@@ -26,46 +24,43 @@ it.each([
   { name: "rejected", decision: "rejected" },
   { name: "unknown", decision: "unknown" },
   { name: "accepted with refusal", decision: "accepted", problem: "refused" },
-] as const)(
-  "retains a publication when a $name acknowledgement also claims acceptance",
-  async (scenario) => {
-    const f = publicationFixture();
-    await f.runtime.prepare(f.approved);
-    let accepted: PublicationResult | undefined;
-    vi.mocked(f.control.publish).mockImplementation(async (request) => {
-      accepted = {
-        decision: "accepted",
-        publication: {
-          id: "publication",
-          operationId: request.operationId,
-          revision: "1",
-          object: request.object,
-        },
-      };
-      return {
-        ...accepted,
-        decision: scenario.decision,
-        ...("problem" in scenario ? { problem: scenario.problem } : {}),
-      };
-    });
-    const publication = await f.runtime.publish(
-      f.approved.execution,
-      additions,
-      "dynamic",
-      { title: "dynamic" },
-      { value: "retained" },
-    );
-    try {
-      expect(publication.outcome.decision).toBe("unknown");
-      expect(publication.outcome.publication).toBeUndefined();
-      vi.mocked(f.control.publication).mockResolvedValue(accepted!);
-      expect((await publication.observe()).decision).toBe("accepted");
-      expect((await publication.withdraw()).decision).toBe("accepted");
-    } finally {
-      await f.runtime.close();
-    }
-  },
-);
+] as const)("retains a publication when a $name acknowledgement also claims acceptance", async (scenario) => {
+  const f = publicationFixture();
+  await f.runtime.prepare(f.approved);
+  let accepted: PublicationResult | undefined;
+  vi.mocked(f.control.publish).mockImplementation(async (request) => {
+    accepted = {
+      decision: "accepted",
+      publication: {
+        id: "publication",
+        operationId: request.operationId,
+        revision: "1",
+        object: request.object,
+      },
+    };
+    return {
+      ...accepted,
+      decision: scenario.decision,
+      ...("problem" in scenario ? { problem: scenario.problem } : {}),
+    };
+  });
+  const publication = await f.runtime.publish(
+    f.approved.execution,
+    additions,
+    "dynamic",
+    { title: "dynamic" },
+    { value: "retained" },
+  );
+  try {
+    expect(publication.outcome.decision).toBe("unknown");
+    expect(publication.outcome.publication).toBeUndefined();
+    vi.mocked(f.control.publication).mockResolvedValue(accepted!);
+    expect((await publication.observe()).decision).toBe("accepted");
+    expect((await publication.withdraw()).decision).toBe("accepted");
+  } finally {
+    await f.runtime.close();
+  }
+});
 
 it("does not accept a publication identity as a Ready acknowledgement", async () => {
   const f = publicationFixture();

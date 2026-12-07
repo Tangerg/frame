@@ -1,19 +1,7 @@
 import { captureProtocol } from "../protocol-capture.js";
-import {
-  createContext,
-  createElement,
-  useContext,
-  type ComponentType,
-  type ReactNode,
-} from "react";
+import { createContext, createElement, useContext, type ComponentType, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import {
-  FrameError,
-  type Awaitable,
-  type CloseOutcome,
-  type Lifetime,
-  type Contract,
-} from "../index.js";
+import { FrameError, type Awaitable, type CloseOutcome, type Lifetime, type Contract } from "../index.js";
 import type { Use } from "../browser/index.js";
 import type { ObjectRef } from "../protocol.generated.js";
 
@@ -21,11 +9,7 @@ const Scope = createContext<Lifetime | undefined>(undefined);
 
 export function useLifetime(): Lifetime {
   const lifetime = useContext(Scope);
-  if (!lifetime)
-    throw new FrameError(
-      "invalid_plan",
-      "component is outside its Frame lifetime",
-    );
+  if (!lifetime) throw new FrameError("invalid_plan", "component is outside its Frame lifetime");
   return lifetime;
 }
 
@@ -40,16 +24,12 @@ export function bindComponent<P>(
   contract: Contract<ComponentType<P>>,
 ): ComponentBinding<P> {
   if (contract.ref.mode !== "native")
-    throw new FrameError(
-      "contract_mismatch",
-      "React components require a same-realm native contract",
-    );
+    throw new FrameError("contract_mismatch", "React components require a same-realm native contract");
   const capturedReference = captureProtocol("ObjectRef", reference);
   const borrow = use.with.bind(use);
   return Object.freeze({
     owner: use.lifetime,
-    with: <R>(work: (component: ComponentType<P>) => Awaitable<R>) =>
-      borrow(capturedReference, contract, work),
+    with: <R>(work: (component: ComponentType<P>) => Awaitable<R>) => borrow(capturedReference, contract, work),
   });
 }
 
@@ -91,11 +71,7 @@ export async function mount<P extends object>(
           owner.assertOpen();
           const node = createElement(Component, props);
           const content = wrap ? wrap.call(options, node) : node;
-          return root.with((root) =>
-            root.render(
-              createElement(Scope.Provider, { value: owner }, content),
-            ),
-          );
+          return root.with((root) => root.render(createElement(Scope.Provider, { value: owner }, content)));
         }),
       );
     await render(props);

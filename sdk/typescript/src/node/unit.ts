@@ -1,11 +1,6 @@
 import { type Awaitable, type Lifetime } from "../index.js";
 import { validName } from "../identity.js";
-import {
-  Capability,
-  type Client,
-  type Handlers,
-  type ServiceContract,
-} from "./contract.js";
+import { Capability, type Client, type Handlers, type ServiceContract } from "./contract.js";
 
 export const optional = <C extends ServiceContract>(contract: C) =>
   Object.freeze({ contract, cardinality: "optional" as const });
@@ -53,10 +48,7 @@ interface ImportSlot {
 
 // The author can use a bare required capability. The session only sees
 // frozen slots with an explicit cardinality.
-export type CapturedUnit<I extends Imports, E extends Exports> = Omit<
-  ProcessUnit<I, E>,
-  "imports"
-> & {
+export type CapturedUnit<I extends Imports, E extends Exports> = Omit<ProcessUnit<I, E>, "imports"> & {
   readonly imports: Readonly<Record<string, ImportSlot>>;
 };
 
@@ -67,8 +59,7 @@ export function captureUnit<const I extends Imports, const E extends Exports>(
   const sourceImports = { ...unit.imports };
   const exports = Object.freeze({ ...unit.exports });
   const setup = unit.setup;
-  if (!validName(id) || typeof setup !== "function")
-    throw new TypeError("invalid process unit");
+  if (!validName(id) || typeof setup !== "function") throw new TypeError("invalid process unit");
   const imports: Record<string, ImportSlot> = Object.create(null);
   for (const [name, token] of Object.entries(sourceImports)) {
     if (!validName(name)) throw new TypeError("invalid import declaration");
@@ -76,8 +67,7 @@ export function captureUnit<const I extends Imports, const E extends Exports>(
       imports[name] = Object.freeze({ contract: token, cardinality: "one" });
       continue;
     }
-    if (!("contract" in token))
-      throw new TypeError("invalid import declaration");
+    if (!("contract" in token)) throw new TypeError("invalid import declaration");
     const captured = Object.freeze({
       contract: token.contract,
       cardinality: token.cardinality,
@@ -90,11 +80,9 @@ export function captureUnit<const I extends Imports, const E extends Exports>(
     imports[name] = captured;
   }
   for (const [name, contract] of Object.entries(exports)) {
-    if (!validName(name) || !(contract instanceof Capability))
-      throw new TypeError("invalid export declaration");
+    if (!validName(name) || !(contract instanceof Capability)) throw new TypeError("invalid export declaration");
   }
-  const capturedSetup: ProcessUnit<I, E>["setup"] = (context) =>
-    Reflect.apply(setup, unit, [context]);
+  const capturedSetup: ProcessUnit<I, E>["setup"] = (context) => Reflect.apply(setup, unit, [context]);
   return Object.freeze({
     id,
     imports: Object.freeze(imports),

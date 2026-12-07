@@ -16,9 +16,7 @@ async function withApplication(t, intercept, inspect) {
     logLevel: "silent",
     build: { write: false },
   });
-  const entry = bundle.output.find(
-    (output) => output.type === "chunk" && output.isEntry,
-  );
+  const entry = bundle.output.find((output) => output.type === "chunk" && output.isEntry);
   assert.ok(entry);
   const window = new Window({
     url: "http://127.0.0.1:8088",
@@ -28,9 +26,7 @@ async function withApplication(t, intercept, inspect) {
       disableIframePageLoading: true,
     },
   });
-  window.document.write(
-    await readFile(new URL("index.html", import.meta.url), "utf8"),
-  );
+  window.document.write(await readFile(new URL("index.html", import.meta.url), "utf8"));
   const originals = {
     window: globalThis.window,
     document: globalThis.document,
@@ -59,8 +55,7 @@ async function withApplication(t, intercept, inspect) {
     element(id).click();
     const deadline = Date.now() + actionTimeoutMilliseconds;
     while (element(id).disabled) {
-      if (Date.now() > deadline)
-        throw new Error(`action did not settle: ${id}`);
+      if (Date.now() > deadline) throw new Error(`action did not settle: ${id}`);
       await setImmediate();
     }
   }
@@ -94,8 +89,7 @@ async function withApplication(t, intercept, inspect) {
         case "/api/run":
           return Response.json(taskView("original-task"));
         case "/frame/control":
-          if (body.method === "poll")
-            return Response.json({ authority, realm, plans: [], fences: [] });
+          if (body.method === "poll") return Response.json({ authority, realm, plans: [], fences: [] });
           if (body.method === "reconnect")
             return Response.json({
               authority,
@@ -112,10 +106,7 @@ async function withApplication(t, intercept, inspect) {
   let loaded = false;
   try {
     await import(
-      "data:text/javascript;base64," +
-        Buffer.from(entry.code).toString("base64") +
-        "#" +
-        encodeURIComponent(t.name)
+      "data:text/javascript;base64," + Buffer.from(entry.code).toString("base64") + "#" + encodeURIComponent(t.name)
     );
     loaded = true;
     await inspect({ click, element, requests, realm });
@@ -138,10 +129,7 @@ async function until(predicate, message) {
 }
 
 function refusedApplicationCredential() {
-  return Response.json(
-    { code: "unauthenticated", error: "application authentication required" },
-    { status: 401 },
-  );
+  return Response.json({ code: "unauthenticated", error: "application authentication required" }, { status: 401 });
 }
 
 test("connection recovery retries activation in the original Realm and exposes an unavailable preview", async (t) => {
@@ -150,36 +138,19 @@ test("connection recovery retries activation in the original Realm and exposes a
     (_request, next) => next(),
     async ({ click, element, requests, realm }) => {
       await click("connect");
-      assert.match(
-        element("error").textContent,
-        /application response was not observed/,
-      );
+      assert.match(element("error").textContent, /application response was not observed/);
       await click("connect");
-      assert.match(
-        element("error").textContent,
-        /application response was not observed/,
-      );
+      assert.match(element("error").textContent, /application response was not observed/);
       await click("reconnect");
-      assert.match(
-        element("error").textContent,
-        /application response was not observed/,
-      );
-      assert.equal(
-        requests.filter(({ path }) => path === "/api/realm/open").length,
-        1,
-      );
-      const activations = requests.filter(
-        ({ path }) => path === "/api/preview/activate",
-      );
+      assert.match(element("error").textContent, /application response was not observed/);
+      assert.equal(requests.filter(({ path }) => path === "/api/realm/open").length, 1);
+      const activations = requests.filter(({ path }) => path === "/api/preview/activate");
       assert.equal(activations.length, 3);
       for (const { body } of activations) assert.deepEqual(body.realm, realm);
       element("task").value = "original-task";
       await click("convert");
       assert.match(element("status").textContent, /original-task: completed/);
-      assert.match(
-        element("error").textContent,
-        /activation has not completed/,
-      );
+      assert.match(element("error").textContent, /activation has not completed/);
       assert.equal(element("preview").querySelector("iframe"), null);
       await click("close");
       assert.match(element("connection-state").textContent, /released/);
@@ -203,45 +174,23 @@ test("release cancels pending activation before joining it and waits for actual 
     },
     async ({ click, element, requests }) => {
       element("connect").click();
-      await until(
-        () => activationSignal !== undefined,
-        "activation was not dispatched",
-      );
+      await until(() => activationSignal !== undefined, "activation was not dispatched");
       element("close").click();
       try {
-        await until(
-          () => requests.some(({ path }) => path === "/api/realm/seal"),
-          "release waited behind activation",
-        );
+        await until(() => requests.some(({ path }) => path === "/api/realm/seal"), "release waited behind activation");
         assert.equal(activationSignal.aborted, true);
-        assert.equal(
-          element("close").disabled,
-          true,
-          "incomplete work cannot claim released",
-        );
+        assert.equal(element("close").disabled, true, "incomplete work cannot claim released");
         assert.equal(element("reload").disabled, true);
         element("reconnect").click();
-        assert.equal(
-          requests.filter(({ path }) => path === "/api/realm/resume").length,
-          0,
-        );
+        assert.equal(requests.filter(({ path }) => path === "/api/realm/resume").length, 0);
       } finally {
         activation.resolve();
       }
-      await until(
-        () => !element("close").disabled,
-        "release did not join the original activation",
-      );
+      await until(() => !element("close").disabled, "release did not join the original activation");
       assert.equal(element("error").textContent, "");
       assert.match(element("connection-state").textContent, /released/);
-      assert.equal(
-        requests.filter(({ path }) => path === "/api/realm/open").length,
-        1,
-      );
-      assert.equal(
-        requests.filter(({ path }) => path === "/api/preview/activate").length,
-        1,
-      );
+      assert.equal(requests.filter(({ path }) => path === "/api/realm/open").length, 1);
+      assert.equal(requests.filter(({ path }) => path === "/api/preview/activate").length, 1);
       assert.equal(element("connect").disabled, true);
       await click("close");
     },
@@ -258,50 +207,27 @@ test("release resolves an uncertain opening with its original identity before se
     },
     async ({ element, requests }) => {
       element("connect").click();
-      await until(
-        () => requests.some(({ path }) => path === "/api/realm/open"),
-        "opening was not dispatched",
-      );
+      await until(() => requests.some(({ path }) => path === "/api/realm/open"), "opening was not dispatched");
       element("close").click();
       try {
         await until(
-          () =>
-            requests.filter(({ path }) => path === "/api/realm/open").length ===
-            2,
+          () => requests.filter(({ path }) => path === "/api/realm/open").length === 2,
           "cleanup did not resolve the original opening",
         );
         const opens = requests.filter(({ path }) => path === "/api/realm/open");
         assert.deepEqual(opens[1].body, opens[0].body);
         assert.equal(element("close").disabled, true);
         assert.equal(element("reload").disabled, true);
-        assert.equal(
-          requests.filter(({ path }) => path === "/api/realm/seal").length,
-          0,
-        );
+        assert.equal(requests.filter(({ path }) => path === "/api/realm/seal").length, 0);
       } finally {
         opening.resolve();
       }
-      await until(
-        () => !element("close").disabled,
-        "original Realm did not settle",
-      );
+      await until(() => !element("close").disabled, "original Realm did not settle");
       assert.equal(element("error").textContent, "");
-      assert.equal(
-        requests.filter(({ path }) => path === "/api/realm/seal").length,
-        1,
-      );
-      assert.equal(
-        requests.filter(({ path }) => path === "/api/contracts").length,
-        0,
-      );
-      assert.equal(
-        requests.filter(({ path }) => path === "/frame/control").length,
-        0,
-      );
-      assert.equal(
-        requests.filter(({ path }) => path === "/api/preview/activate").length,
-        0,
-      );
+      assert.equal(requests.filter(({ path }) => path === "/api/realm/seal").length, 1);
+      assert.equal(requests.filter(({ path }) => path === "/api/contracts").length, 0);
+      assert.equal(requests.filter(({ path }) => path === "/frame/control").length, 0);
+      assert.equal(requests.filter(({ path }) => path === "/api/preview/activate").length, 0);
       assert.equal(element("connect").disabled, true);
       assert.equal(element("reload").disabled, false);
     },
@@ -324,22 +250,14 @@ test("a credential refusal during retry retains the uncertain opening", async (t
       await click("connect");
       assert.match(element("error").textContent, /response was not observed/);
       await click("connect");
-      assert.equal(
-        element("error").textContent,
-        "application authentication required",
-      );
+      assert.equal(element("error").textContent, "application authentication required");
       await click("close");
       assert.match(element("connection-state").textContent, /released/);
-      const openings = requests.filter(
-        ({ path }) => path === "/api/realm/open",
-      );
+      const openings = requests.filter(({ path }) => path === "/api/realm/open");
       assert.equal(openings.length, 3);
       assert.deepEqual(openings[1].body, openings[0].body);
       assert.deepEqual(openings[2].body, openings[0].body);
-      assert.equal(
-        requests.filter(({ path }) => path === "/api/realm/seal").length,
-        1,
-      );
+      assert.equal(requests.filter(({ path }) => path === "/api/realm/seal").length, 1);
     },
   );
 });
@@ -349,30 +267,17 @@ test("contract discovery retry retains an acknowledged opening without opening a
   await withApplication(
     t,
     (request, next) => {
-      if (request.path === "/api/contracts" && ++discoveries === 1)
-        throw new Error("contract discovery unavailable");
+      if (request.path === "/api/contracts" && ++discoveries === 1) throw new Error("contract discovery unavailable");
       return next();
     },
     async ({ click, element, requests }) => {
       await click("connect");
-      assert.match(
-        element("error").textContent,
-        /response was not observed: contracts/,
-      );
+      assert.match(element("error").textContent, /response was not observed: contracts/);
       await click("connect");
-      assert.match(
-        element("error").textContent,
-        /application response was not observed/,
-      );
-      assert.equal(
-        requests.filter(({ path }) => path === "/api/realm/open").length,
-        1,
-      );
+      assert.match(element("error").textContent, /application response was not observed/);
+      assert.equal(requests.filter(({ path }) => path === "/api/realm/open").length, 1);
       assert.equal(discoveries, 2);
-      assert.equal(
-        requests.filter(({ path }) => path === "/api/realm/resume").length,
-        0,
-      );
+      assert.equal(requests.filter(({ path }) => path === "/api/realm/resume").length, 0);
       await click("close");
       assert.match(element("connection-state").textContent, /released/);
     },
@@ -386,10 +291,7 @@ test("document actions retain their original task when the selection changes", a
   await withApplication(
     t,
     async ({ path, url, body }, next) => {
-      if (
-        !["/api/queue", "/api/run", "/api/cancel", "/api/tasks"].includes(path)
-      )
-        return next();
+      if (!["/api/queue", "/api/run", "/api/cancel", "/api/tasks"].includes(path)) return next();
       const id = body ? body.id : url.searchParams.get("id");
       calls.push({ path: path + url.search, id });
       if (path === "/api/queue") await queue.promise;
@@ -414,10 +316,7 @@ test("document actions retain their original task when the selection changes", a
 
         element("task").value = "cancel-original";
         const cancelling = click("cancel");
-        await until(
-          () => calls.length === 3,
-          "original cancellation was not submitted",
-        );
+        await until(() => calls.length === 3, "original cancellation was not submitted");
         element("task").value = "cancel-new-selection";
         cancel.resolve();
         await cancelling;

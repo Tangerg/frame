@@ -1,11 +1,4 @@
-import {
-  FrameError,
-  type Awaitable,
-  type Cleanup,
-  type Lifetime,
-  type Release,
-  type Unit,
-} from "../index.js";
+import { FrameError, type Awaitable, type Cleanup, type Lifetime, type Release, type Unit } from "../index.js";
 import type { LocalPlan, PlannedUnit } from "../protocol.generated.js";
 import { observePromise } from "../promise-observation.js";
 import { sameAuthority } from "./identity.js";
@@ -25,25 +18,17 @@ interface Evaluation {
 
 /** One instance belongs to the actual Realm, independently of individual plans. */
 export class RealmModules {
-  readonly #open: (
-    unit: PlannedUnit,
-    signal: AbortSignal,
-  ) => Promise<ModuleLease>;
+  readonly #open: (unit: PlannedUnit, signal: AbortSignal) => Promise<ModuleLease>;
   readonly #evaluated = new Map<string, Evaluation>();
   readonly #artifacts = new Map<string, Evaluation>();
   readonly #releases = new Map<string, string>();
   #authority?: LocalPlan["authority"];
 
-  constructor(
-    open: (unit: PlannedUnit, signal: AbortSignal) => Promise<ModuleLease>,
-  ) {
+  constructor(open: (unit: PlannedUnit, signal: AbortSignal) => Promise<ModuleLease>) {
     this.#open = open;
   }
 
-  async evaluate(
-    plan: LocalPlan,
-    owner: Lifetime,
-  ): Promise<Readonly<Record<string, unknown>>> {
+  async evaluate(plan: LocalPlan, owner: Lifetime): Promise<Readonly<Record<string, unknown>>> {
     owner.assertOpen();
     const { unit } = plan;
     const { installationId: installation, release } = unit.source;
@@ -52,8 +37,7 @@ export class RealmModules {
     const assertEvaluationDomain = () => {
       if (
         (this.#authority && !sameAuthority(this.#authority, authority)) ||
-        (this.#releases.has(installation) &&
-          this.#releases.get(installation) !== release)
+        (this.#releases.has(installation) && this.#releases.get(installation) !== release)
       )
         throw new FrameError(
           "reload_required",
@@ -65,10 +49,7 @@ export class RealmModules {
       assertEvaluationDomain();
       const current = this.#artifacts.get(key);
       if (current && (current.retired || current.digest !== digest))
-        throw new FrameError(
-          "reload_required",
-          "evaluated module cannot be replaced or revived in this realm",
-        );
+        throw new FrameError("reload_required", "evaluated module cannot be replaced or revived in this realm");
       return current;
     };
     currentEvaluation();
@@ -112,17 +93,13 @@ export class RealmModules {
     });
     owner.assertOpen();
     const actualDigest = await owner.run(async () =>
-      Array.from(
-        new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
-        (value) => value.toString(16).padStart(2, "0"),
+      Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (value) =>
+        value.toString(16).padStart(2, "0"),
       ).join(""),
     );
     owner.assertOpen();
     if (actualDigest !== digest)
-      throw new FrameError(
-        "contract_mismatch",
-        "module bytes do not match the approved artifact digest",
-      );
+      throw new FrameError("contract_mismatch", "module bytes do not match the approved artifact digest");
     // Hash and evaluation consume the same detached bytes. Native import must
     // never fetch a mutable URL after a different response was verified.
     let binary = "";
@@ -131,16 +108,11 @@ export class RealmModules {
     currentEvaluation();
     evaluation = this.#evaluated.get(url);
     if (evaluation?.retired)
-      throw new FrameError(
-        "reload_required",
-        "evaluated module cannot be revived through another artifact identity",
-      );
+      throw new FrameError("reload_required", "evaluated module cannot be revived through another artifact identity");
     if (!evaluation) {
       // The browser owns ESM evaluation. An attempted evaluation is never made
       // retryable by deleting a Promise or appending a cache-busting query.
-      const promise = import(/* @vite-ignore */ url) as Promise<
-        Record<string, unknown>
-      >;
+      const promise = import(/* @vite-ignore */ url) as Promise<Record<string, unknown>>;
       evaluation = {
         digest: digest,
         promise,
@@ -160,11 +132,7 @@ export class RealmModules {
       exports = await observePromise(evaluation.promise, owner.signal);
     } catch (cause) {
       owner.signal.throwIfAborted();
-      throw new FrameError(
-        "reload_required",
-        "module evaluation failed; the realm must be replaced",
-        { cause },
-      );
+      throw new FrameError("reload_required", "module evaluation failed; the realm must be replaced", { cause });
     }
     owner.assertOpen();
     return exports;
@@ -179,10 +147,7 @@ export class RealmModules {
       !("setup" in definition) ||
       typeof definition.setup !== "function"
     )
-      throw new FrameError(
-        "contract_mismatch",
-        "module default export must be a Frame unit declaration",
-      );
+      throw new FrameError("contract_mismatch", "module default export must be a Frame unit declaration");
     return definition as Unit;
   }
 }

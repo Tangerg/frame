@@ -49,13 +49,7 @@ export class HTTPControl implements HostControl {
   readonly #fetch: typeof fetch;
 
   constructor(options: HTTPControlOptions) {
-    const {
-      endpoint: endpointValue,
-      credential,
-      maximumMessageBytes,
-      lifetime,
-      fetch: fetchRequest,
-    } = options;
+    const { endpoint: endpointValue, credential, maximumMessageBytes, lifetime, fetch: fetchRequest } = options;
     const endpoint = new URL(endpointValue);
     if (
       !["https:", "http:"].includes(endpoint.protocol) ||
@@ -68,9 +62,7 @@ export class HTTPControl implements HostControl {
     )
       throw new TypeError("control endpoint and realm credential are required");
     if (!Number.isSafeInteger(maximumMessageBytes) || maximumMessageBytes < 1)
-      throw new TypeError(
-        "control message capacity must be a positive safe integer",
-      );
+      throw new TypeError("control message capacity must be a positive safe integer");
     if (fetchRequest !== undefined && typeof fetchRequest !== "function")
       throw new TypeError("control fetch must be a function");
     this.#endpoint = endpoint.href;
@@ -79,9 +71,7 @@ export class HTTPControl implements HostControl {
     this.#lifetime = lifetime.branch("authenticated control channel");
     const nativeFetch = globalThis.fetch;
     this.#fetch =
-      fetchRequest && fetchRequest !== nativeFetch
-        ? fetchRequest.bind(options)
-        : nativeFetch.bind(globalThis);
+      fetchRequest && fetchRequest !== nativeFetch ? fetchRequest.bind(options) : nativeFetch.bind(globalThis);
     this.#lifetime.cleanup(() => {
       this.#credential = "";
     }, "control-credential");
@@ -95,26 +85,11 @@ export class HTTPControl implements HostControl {
     signal?.throwIfAborted();
     const body = stringifyJSON({ method, input });
     if (new TextEncoder().encode(body).byteLength > this.#maximumMessageBytes)
-      return Promise.reject(
-        new FrameError(
-          "capacity",
-          "control request capacity exceeded before transmission",
-        ),
-      );
-    return this.#lifetime.run((owner) =>
-      this.#send(
-        method,
-        body,
-        signal ? AbortSignal.any([owner, signal]) : owner,
-      ),
-    );
+      return Promise.reject(new FrameError("capacity", "control request capacity exceeded before transmission"));
+    return this.#lifetime.run((owner) => this.#send(method, body, signal ? AbortSignal.any([owner, signal]) : owner));
   }
 
-  async #send<K extends keyof ControlInputs>(
-    method: K,
-    body: string,
-    signal: AbortSignal,
-  ): Promise<ControlOutputs[K]> {
+  async #send<K extends keyof ControlInputs>(method: K, body: string, signal: AbortSignal): Promise<ControlOutputs[K]> {
     signal.throwIfAborted();
     const mutating = mutations.has(method);
     let response: Response;
@@ -140,9 +115,7 @@ export class HTTPControl implements HostControl {
     let value: unknown;
     try {
       value = parseJSON(
-        new TextDecoder("utf-8", { fatal: true }).decode(
-          await readResponseBytes(response, this.#maximumMessageBytes),
-        ),
+        new TextDecoder("utf-8", { fatal: true }).decode(await readResponseBytes(response, this.#maximumMessageBytes)),
       );
     } catch (cause) {
       throw new FrameError(
@@ -152,12 +125,8 @@ export class HTTPControl implements HostControl {
       );
     }
     if (!response.ok) {
-      if (isControlProblem(value))
-        throw new FrameError(value.code, value.message);
-      throw new FrameError(
-        mutating ? "outcome_unknown" : "unavailable",
-        "control operation was not confirmed",
-      );
+      if (isControlProblem(value)) throw new FrameError(value.code, value.message);
+      throw new FrameError(mutating ? "outcome_unknown" : "unavailable", "control operation was not confirmed");
     }
     try {
       return decodeControlOutput(method, value);
@@ -195,31 +164,19 @@ export class HTTPControl implements HostControl {
   closeSnapshot(snapshotId: string, signal?: AbortSignal): Promise<void> {
     return this.#request("closeSnapshot", snapshotId, signal);
   }
-  publish(
-    request: PublicationRequest,
-    signal?: AbortSignal,
-  ): Promise<PublicationResult> {
+  publish(request: PublicationRequest, signal?: AbortSignal): Promise<PublicationResult> {
     return this.#request("publish", request, signal);
   }
-  publication(
-    operationId: string,
-    signal?: AbortSignal,
-  ): Promise<PublicationResult> {
+  publication(operationId: string, signal?: AbortSignal): Promise<PublicationResult> {
     return this.#request("publication", operationId, signal);
   }
   withdraw(request: Withdrawal, signal?: AbortSignal): Promise<DecisionResult> {
     return this.#request("withdraw", request, signal);
   }
-  prove(
-    proof: CloseProof,
-    signal?: AbortSignal,
-  ): Promise<ProofAcknowledgement> {
+  prove(proof: CloseProof, signal?: AbortSignal): Promise<ProofAcknowledgement> {
     return this.#request("prove", proof, signal);
   }
-  reconnect(
-    request: ReconnectRequest,
-    signal?: AbortSignal,
-  ): Promise<ReconnectResult> {
+  reconnect(request: ReconnectRequest, signal?: AbortSignal): Promise<ReconnectResult> {
     return this.#request("reconnect", request, signal);
   }
   poll(input: ControlInputs["poll"], signal?: AbortSignal): Promise<Poll> {

@@ -23,15 +23,8 @@ function checked(ref: ContractRef, kind: ContractRef["kind"]): ContractRef {
   };
   identity(captured.name, "contract name");
   identity(captured.version, "contract version");
-  if (
-    !validDigest(captured.digest) ||
-    captured.kind !== kind ||
-    !ContractModeValues.includes(captured.mode)
-  ) {
-    throw new FrameError(
-      "contract_mismatch",
-      "invalid published contract reference",
-    );
+  if (!validDigest(captured.digest) || captured.kind !== kind || !ContractModeValues.includes(captured.mode)) {
+    throw new FrameError("contract_mismatch", "invalid published contract reference");
   }
   return Object.freeze(captured);
 }
@@ -69,13 +62,7 @@ export class Event<T> {
 
 export type Contract<T> = Service<T> | Point<unknown, T> | Event<T>;
 export type ContractValue<T> =
-  T extends Service<infer V>
-    ? V
-    : T extends Point<unknown, infer V>
-      ? V
-      : T extends Event<infer V>
-        ? V
-        : never;
+  T extends Service<infer V> ? V : T extends Point<unknown, infer V> ? V : T extends Event<infer V> ? V : never;
 
 export interface Optional<T> {
   readonly contract: T;

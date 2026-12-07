@@ -41,9 +41,7 @@ describe("acquired resource", () => {
   it("refuses an invalid release policy before creating a resource", async () => {
     const owner = new Lifetime("invalid release");
     let creates = 0;
-    await expect(
-      owner.acquire("invalid", () => creates++, undefined as never),
-    ).rejects.toBeInstanceOf(TypeError);
+    await expect(owner.acquire("invalid", () => creates++, undefined as never)).rejects.toBeInstanceOf(TypeError);
     expect(creates).toBe(0);
     expect((await owner.close()).status).toBe("released");
   });
@@ -153,10 +151,7 @@ describe("acquired resource", () => {
     const closing = owner.close();
     resource.resolve(42);
     await expect(operation).rejects.toMatchObject({
-      errors: [
-        { code: "closed" },
-        { code: "close_failed", cause: { status: "released" } },
-      ],
+      errors: [{ code: "closed" }, { code: "close_failed", cause: { status: "released" } }],
     });
     expect((await closing).status).toBe("released");
   });
@@ -165,8 +160,7 @@ describe("acquired resource", () => {
     "releases a late-confirmed payload when %s initiates close",
     async (initiator) => {
       const collect = (globalThis as { gc?: () => void }).gc;
-      if (!collect)
-        throw new Error("this required retention test needs Node --expose-gc");
+      if (!collect) throw new Error("this required retention test needs Node --expose-gc");
       const { handle, payload, release } = await closedAcquired(initiator);
       for (let attempt = 0; attempt < 50; attempt++) {
         await new Promise((resolve) => setTimeout(resolve, 0));
@@ -233,10 +227,7 @@ describe("acquired resource", () => {
     );
     await expect(operation).rejects.toBeInstanceOf(AggregateError);
     await expect(operation).rejects.toMatchObject({
-      errors: [
-        primary,
-        { code: "close_failed", cause: { status: "released" } },
-      ],
+      errors: [primary, { code: "close_failed", cause: { status: "released" } }],
     });
     expect((await owner.close()).status).toBe("released");
   });
@@ -259,38 +250,33 @@ describe("acquired resource", () => {
     },
   );
 
-  it.each([false, true])(
-    "retains unconfirmed evidence with work rejection=%s",
-    async (failed) => {
-      const owner = new Lifetime("owner");
-      let confirm!: () => void;
-      const primary = new Error("work rejected");
-      const operation = owner.withResource(
-        "value",
-        (_signal, cleanup) => {
-          confirm = () => cleanup.confirmReleased("termination observed");
-          return 1;
-        },
-        () => ({ status: "unconfirmed" }),
-        () => {
-          if (failed) throw primary;
-          return 42;
-        },
-      );
-      try {
-        const close = {
-          code: "close_unconfirmed",
-          cause: { status: "unconfirmed", pending: ["value"] },
-        };
-        await expect(operation).rejects.toMatchObject(
-          failed ? { errors: [primary, close] } : close,
-        );
-      } finally {
-        confirm();
-        expect((await owner.wait()).status).toBe("released");
-      }
-    },
-  );
+  it.each([false, true])("retains unconfirmed evidence with work rejection=%s", async (failed) => {
+    const owner = new Lifetime("owner");
+    let confirm!: () => void;
+    const primary = new Error("work rejected");
+    const operation = owner.withResource(
+      "value",
+      (_signal, cleanup) => {
+        confirm = () => cleanup.confirmReleased("termination observed");
+        return 1;
+      },
+      () => ({ status: "unconfirmed" }),
+      () => {
+        if (failed) throw primary;
+        return 42;
+      },
+    );
+    try {
+      const close = {
+        code: "close_unconfirmed",
+        cause: { status: "unconfirmed", pending: ["value"] },
+      };
+      await expect(operation).rejects.toMatchObject(failed ? { errors: [primary, close] } : close);
+    } finally {
+      confirm();
+      expect((await owner.wait()).status).toBe("released");
+    }
+  });
 });
 
 async function closedAcquired(initiator: "parent" | "handle") {
@@ -311,9 +297,7 @@ async function closedAcquired(initiator: "parent" | "handle") {
       return { status: "unconfirmed" };
     },
   );
-  const initial = await (initiator === "parent"
-    ? owner.close()
-    : handle.close());
+  const initial = await (initiator === "parent" ? owner.close() : handle.close());
   expect(initial.status).toBe("unconfirmed");
   confirmation.confirmReleased("original adapter observed termination");
   expect((await owner.wait()).status).toBe("released");

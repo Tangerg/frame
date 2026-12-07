@@ -25,9 +25,7 @@ it("releases a cancelled observer while the original operation is still pending"
 it("observes only cancellation for a departed waiter without losing the operation's later failure", async () => {
   const operation = Promise.withResolvers<void>();
   const signal = AbortSignal.abort("already left");
-  await expect(observePromise(operation.promise, signal)).rejects.toBe(
-    "already left",
-  );
+  await expect(observePromise(operation.promise, signal)).rejects.toBe("already left");
   const failure = new Error("original delivery failed");
   operation.reject(failure);
   await expect(observePromise(operation.promise)).rejects.toBe(failure);

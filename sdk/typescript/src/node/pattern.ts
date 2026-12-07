@@ -37,9 +37,7 @@ class PatternTranslator {
     else if (char === "]") this.#closeClass();
     else if (this.#inClass) this.#classCharacter(char);
     else if (syntax.variableWidth.includes(char))
-      throw new Error(
-        "portable: patterns require fixed-width atoms and repetitions",
-      );
+      throw new Error("portable: patterns require fixed-width atoms and repetitions");
     else if (char === "{") this.#repetition();
     else this.#expression += char === "." ? syntax.dot : char;
   }
@@ -52,39 +50,24 @@ class PatternTranslator {
   #escape(): void {
     const position = this.#index;
     const name = this.#source[this.#index++];
-    if (name === undefined)
-      throw new Error("portable: incomplete pattern escape");
+    if (name === undefined) throw new Error("portable: incomplete pattern escape");
     const escape = syntax.escapes.find((candidate) => candidate.name === name);
     if (escape) this.#publishedEscape(escape, position);
     else if (name === "x") this.#hexEscape();
-    else if (
-      syntax.literalEscapes.includes(name) ||
-      (this.#inClass && name === "-")
-    )
-      this.#expression += "\\" + name;
+    else if (syntax.literalEscapes.includes(name) || (this.#inClass && name === "-")) this.#expression += "\\" + name;
     else throw new Error("portable: unsupported pattern escape");
     if (this.#inClass) this.#classAtoms++;
   }
 
-  #publishedEscape(
-    escape: (typeof syntax.escapes)[number],
-    position: number,
-  ): void {
+  #publishedEscape(escape: (typeof syntax.escapes)[number], position: number): void {
     if (this.#inClass && escape.atom === "set" && this.#rangeEndpoint(position))
-      throw new Error(
-        "portable: character class escapes cannot be range endpoints",
-      );
-    if (this.#inClass && escape.atom === "assertion")
-      throw new Error("portable: unsupported pattern escape");
-    this.#expression += this.#inClass
-      ? escape.expression.slice(1, -1)
-      : escape.expression;
+      throw new Error("portable: character class escapes cannot be range endpoints");
+    if (this.#inClass && escape.atom === "assertion") throw new Error("portable: unsupported pattern escape");
+    this.#expression += this.#inClass ? escape.expression.slice(1, -1) : escape.expression;
   }
 
   #rangeEndpoint(position: number): boolean {
-    return (
-      this.#source[position - 2] === "-" || this.#source[position + 1] === "-"
-    );
+    return this.#source[position - 2] === "-" || this.#source[position + 1] === "-";
   }
 
   #hexEscape(): void {
@@ -96,16 +79,14 @@ class PatternTranslator {
   }
 
   #openClass(): void {
-    if (this.#inClass)
-      throw new Error("portable: nested pattern classes are unsupported");
+    if (this.#inClass) throw new Error("portable: nested pattern classes are unsupported");
     this.#inClass = true;
     this.#classAtoms = 0;
     this.#expression += "[";
   }
 
   #closeClass(): void {
-    if (!this.#inClass || this.#classAtoms === 0)
-      throw new Error("portable: unmatched or empty pattern class");
+    if (!this.#inClass || this.#classAtoms === 0) throw new Error("portable: unmatched or empty pattern class");
     this.#inClass = false;
     this.#expression += "]";
   }
@@ -120,11 +101,7 @@ class PatternTranslator {
   #repetition(): void {
     const end = this.#source.indexOf("}", this.#index);
     const count = this.#source.slice(this.#index, end);
-    if (
-      end < 0 ||
-      !/^(?:0|[1-9][0-9]*)$/.test(count) ||
-      Number(count) > PORTABLE_LIMITS.maxPatternRepeat
-    )
+    if (end < 0 || !/^(?:0|[1-9][0-9]*)$/.test(count) || Number(count) > PORTABLE_LIMITS.maxPatternRepeat)
       throw new Error("portable: pattern requires a bounded fixed repetition");
     this.#expression += this.#source.slice(this.#index - 1, end + 1);
     this.#index = end + 1;

@@ -1,8 +1,4 @@
-import {
-  maximumRealmReplyBytes,
-  maximumRealmRequestBytes,
-  realmMethods,
-} from "./contracts.generated.ts";
+import { maximumRealmReplyBytes, maximumRealmRequestBytes, realmMethods } from "./contracts.generated.ts";
 
 // This is the application Realm, not a process-profile plugin or a second Host.
 // The author client owns its query, original proofs and Runtime shutdown.
@@ -13,12 +9,9 @@ async function openSession(bootstrap, executable) {
     return await openChromium(executable, clientURL, bootstrap);
   }
   const response = await fetch(clientURL);
-  if (!response.ok)
-    throw new Error(`development client returned HTTP ${response.status}`);
+  if (!response.ok) throw new Error(`development client returned HTTP ${response.status}`);
   const source = Buffer.from(await response.arrayBuffer()).toString("base64");
-  const { openDevelopment } = await import(
-    "data:text/javascript;base64," + source
-  );
+  const { openDevelopment } = await import("data:text/javascript;base64," + source);
   return await openDevelopment(bootstrap, report);
 }
 
@@ -28,8 +21,7 @@ function report(error) {
 
 function encodeReply(value) {
   const data = JSON.stringify(value) + "\n";
-  if (Buffer.byteLength(data) > maximumRealmReplyBytes)
-    throw new Error("development reply exceeds its byte budget");
+  if (Buffer.byteLength(data) > maximumRealmReplyBytes) throw new Error("development reply exceeds its byte budget");
   return data;
 }
 
@@ -46,8 +38,7 @@ async function dispatch(session, request) {
   const identity = { id: request.id, method: request.method };
   let data;
   try {
-    if (!Number.isInteger(request.id) || request.id < 1)
-      throw new Error("development request requires an identity");
+    if (!Number.isInteger(request.id) || request.id < 1) throw new Error("development request requires an identity");
     let result = identity;
     if (request.method === realmMethods.close) {
       await session.close();
@@ -73,15 +64,11 @@ async function* requests() {
     pending = Buffer.concat([pending, chunk]);
     let boundary;
     while ((boundary = pending.indexOf(10)) !== -1) {
-      if (boundary + 1 > maximumRealmRequestBytes)
-        throw new Error("development request exceeds its byte budget");
-      yield new TextDecoder("utf-8", { fatal: true }).decode(
-        pending.subarray(0, boundary),
-      );
+      if (boundary + 1 > maximumRealmRequestBytes) throw new Error("development request exceeds its byte budget");
+      yield new TextDecoder("utf-8", { fatal: true }).decode(pending.subarray(0, boundary));
       pending = pending.subarray(boundary + 1);
     }
-    if (pending.length >= maximumRealmRequestBytes)
-      throw new Error("development request exceeds its byte budget");
+    if (pending.length >= maximumRealmRequestBytes) throw new Error("development request exceeds its byte budget");
   }
   if (pending.length !== 0) throw new Error("incomplete development request");
 }

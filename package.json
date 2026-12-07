@@ -17,6 +17,9 @@
     "lint": "oxlint --deny-warnings sdk/typescript/src examples/authoring/development examples/authoring/image/src scripts && npm run lint --workspaces --if-present",
     "format:check": "prettier --check \"sdk/typescript/src/**/*.{ts,tsx}\" \"scripts/**/*.{mjs,mts}\" \"examples/authoring/development/*.{mjs,ts}\" \"examples/authoring/image/src/*.ts\" && npm run format:check --workspaces --if-present"
   },
+  "prettier": {
+    "printWidth": 120
+  },
   "devDependencies": {
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",

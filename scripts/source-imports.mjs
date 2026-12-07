@@ -4,12 +4,8 @@ import { parsers } from "prettier/plugins/typescript";
 
 const files = new Set(JSON.parse(readFileSync(0, "utf8")));
 const sdkRoot = "sdk/typescript";
-const sdk = JSON.parse(
-  readFileSync(path.join(sdkRoot, "package.json"), "utf8"),
-);
-const { rootDir, outDir } = JSON.parse(
-  readFileSync(path.join(sdkRoot, "tsconfig.build.json"), "utf8"),
-).compilerOptions;
+const sdk = JSON.parse(readFileSync(path.join(sdkRoot, "package.json"), "utf8"));
+const { rootDir, outDir } = JSON.parse(readFileSync(path.join(sdkRoot, "tsconfig.build.json"), "utf8")).compilerOptions;
 
 function resolve(source, specifier) {
   let base;
@@ -26,12 +22,8 @@ function resolve(source, specifier) {
 
   if (files.has(base)) return base;
   const stem = base.replace(/\.m?js$/, "");
-  const suffixes = base.endsWith(".mjs")
-    ? [".mts"]
-    : [".ts", ".tsx", ".js", ".mjs", "/index.ts"];
-  const sourceFile = suffixes
-    .map((suffix) => stem + suffix)
-    .find((file) => files.has(file));
+  const suffixes = base.endsWith(".mjs") ? [".mts"] : [".ts", ".tsx", ".js", ".mjs", "/index.ts"];
+  const sourceFile = suffixes.map((suffix) => stem + suffix).find((file) => files.has(file));
   if (!sourceFile && !specifier.startsWith("."))
     throw new Error(`${source}: missing source for SDK export ${specifier}`);
   return sourceFile ?? base;

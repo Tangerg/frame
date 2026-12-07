@@ -5,21 +5,10 @@ import * as browser from "@frame/sdk/browser";
 import { PROTOCOL } from "@frame/sdk/protocol";
 import { parseJSON } from "@frame/sdk/json";
 
-if (
-  ![defineUnit, Lifetime, browser.connectRealm, connectAuthor].every(
-    (v) => typeof v === "function",
-  ) ||
-  !PROTOCOL
-)
+if (![defineUnit, Lifetime, browser.connectRealm, connectAuthor].every((v) => typeof v === "function") || !PROTOCOL)
   throw new Error("broken public entry");
-for (const internal of [
-  "Runtime",
-  "HTTPControl",
-  "ControlPump",
-  "RealmModules",
-])
-  if (Object.hasOwn(browser, internal))
-    throw new Error("private browser implementation exported: " + internal);
+for (const internal of ["Runtime", "HTTPControl", "ControlPump", "RealmModules"])
+  if (Object.hasOwn(browser, internal)) throw new Error("private browser implementation exported: " + internal);
 const runtimePath = "@frame/sdk/dist/browser/runtime.js";
 await import(runtimePath).then(
   () => {
@@ -29,8 +18,7 @@ await import(runtimePath).then(
     if (error.code !== "ERR_PACKAGE_PATH_NOT_EXPORTED") throw error;
   },
 );
-if (parseJSON("9007199254740993") !== 9007199254740993n)
-  throw new Error("lost exact number");
+if (parseJSON("9007199254740993") !== 9007199254740993n) throw new Error("lost exact number");
 const owner = new Lifetime("external resource owner");
 let released = false;
 const resource = await owner.acquire(
@@ -40,10 +28,8 @@ const resource = await owner.acquire(
     released = value === 42;
   },
 );
-if ((await resource.with((value) => value)) !== 42)
-  throw new Error("broken resource borrowing");
-if ((await resource.close()).status !== "released" || !released)
-  throw new Error("broken resource release");
+if ((await resource.with((value) => value)) !== 42) throw new Error("broken resource borrowing");
+if ((await resource.close()).status !== "released" || !released) throw new Error("broken resource release");
 if (
   (await owner.withResource(
     "scoped resource",

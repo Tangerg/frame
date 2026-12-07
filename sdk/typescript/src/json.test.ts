@@ -21,10 +21,7 @@ import {
 
 describe("feature JSON values", () => {
   it("round-trips the same feature numeric corpus as the Go transport", () => {
-    const source = readFileSync(
-      new URL("../../../sdk/go/value/testdata/values.json", import.meta.url),
-      "utf8",
-    ).trim();
+    const source = readFileSync(new URL("../../../sdk/go/value/testdata/values.json", import.meta.url), "utf8").trim();
     expect(stringifyJSON(parseJSON(source))).toBe(source);
   });
   it.each([
@@ -44,9 +41,7 @@ describe("feature JSON values", () => {
   it("uses bigint for wide integer values and retains ordinary primitives", () => {
     expect(parseJSON("18446744073709551615")).toBe(18446744073709551615n);
     expect(parseJSON("-9223372036854775808")).toBe(-9223372036854775808n);
-    expect(
-      parseJSON('{"id":"9007199254740993","value":0.25,"n":1,"unset":null}'),
-    ).toEqual({
+    expect(parseJSON('{"id":"9007199254740993","value":0.25,"n":1,"unset":null}')).toEqual({
       id: "9007199254740993",
       value: 0.25,
       n: 1,
@@ -59,21 +54,16 @@ describe("feature JSON values", () => {
       }),
     ).toBe('{"revision":18446744073709551615,"fraction":1.0}');
   });
-  it.each([
-    '{"n":1,"n":2}',
-    '{"value":"\\ud800"}',
-    "undefined",
-    "[1,]",
-    "/* no */ 1",
-  ])("refuses ambiguous or malformed JSON %s", (text) => {
-    expect(() => parseJSON(text)).toThrow(SyntaxError);
-  });
+  it.each(['{"n":1,"n":2}', '{"value":"\\ud800"}', "undefined", "[1,]", "/* no */ 1"])(
+    "refuses ambiguous or malformed JSON %s",
+    (text) => {
+      expect(() => parseJSON(text)).toThrow(SyntaxError);
+    },
+  );
   it("preserves own __proto__ members without changing object prototypes", () => {
     const value = parseJSON('{"__proto__":{"n":18446744073709551615}}');
     expect(Object.getPrototypeOf(value)).toBe(Object.prototype);
-    expect(stringifyJSON(value)).toBe(
-      '{"__proto__":{"n":18446744073709551615}}',
-    );
+    expect(stringifyJSON(value)).toBe('{"__proto__":{"n":18446744073709551615}}');
   });
   it("encodes array indices independently of an overridden iterator", () => {
     const values = [1, 2];
@@ -95,28 +85,18 @@ describe("feature JSON values", () => {
     expect(() => stringifyJSON(uninitialized)).toThrow(TypeError);
   });
   it("refuses already rounded numbers and unsupported values before dispatch", () => {
-    for (const value of [
-      9007199254740992,
-      Infinity,
-      NaN,
-      { fn: () => undefined },
-      new Map(),
-    ])
+    for (const value of [9007199254740992, Infinity, NaN, { fn: () => undefined }, new Map()])
       expect(() => stringifyJSON(value)).toThrow(TypeError);
     expect(() => new ExactNumber("1 2")).toThrow(/EndOfFileExpected/);
     expect(() => new ExactNumber('"1"')).toThrow(TypeError);
     expect(() => new ExactNumber(" 1 ")).toThrow(TypeError);
-    expect(() => JSON.stringify(new ExactNumber("1.0"))).toThrow(
-      /stringifyJSON/,
-    );
+    expect(() => JSON.stringify(new ExactNumber("1.0"))).toThrow(/stringifyJSON/);
     const cyclic: { self?: unknown } = {};
     cyclic.self = cyclic;
     expect(() => stringifyJSON(cyclic)).toThrow(/cyclic/);
     const holes: unknown[] = Array(3);
     holes[2] = null;
-    expect(stringifyJSON({ optional: undefined, values: holes })).toBe(
-      '{"values":[null,null,null]}',
-    );
+    expect(stringifyJSON({ optional: undefined, values: holes })).toBe('{"values":[null,null,null]}');
   });
 });
 
@@ -171,16 +151,13 @@ describe("captured JSON values", () => {
     expect(freezeJSON(undefined)).toBeUndefined();
     const toJSON = () => "not an admitted conversion";
     expect(() => cloneJSON({ toJSON })).toThrow(/unsupported JSON value/);
-    expect(() => equalJSON({ toJSON }, "not an admitted conversion")).toThrow(
-      /unsupported JSON value/,
-    );
+    expect(() => equalJSON({ toJSON }, "not an admitted conversion")).toThrow(/unsupported JSON value/);
   });
 });
 
 describe("recorded JSON presentation", () => {
   it("indents exact values without quoting or rounding their numeric literals", () => {
-    const source =
-      '{"id":9007199254740993,"data":[0.1000000000000000000001,1e999999999,-0],"中文":"保留两处  空格"}';
+    const source = '{"id":9007199254740993,"data":[0.1000000000000000000001,1e999999999,-0],"中文":"保留两处  空格"}';
     const value = parseJSON(source);
     const text = prettyJSON(value);
     expect(text).toBe(
@@ -202,9 +179,7 @@ describe("recorded JSON presentation", () => {
 
   it("changes only source whitespace, retaining repeated members and string escapes", () => {
     const source = '{"n":1.0,"n":1e+99,"text":"a  b\\u4e2d\\n"}';
-    expect(formatJSONText(source)).toBe(
-      '{\n  "n": 1.0,\n  "n": 1e+99,\n  "text": "a  b\\u4e2d\\n"\n}',
-    );
+    expect(formatJSONText(source)).toBe('{\n  "n": 1.0,\n  "n": 1e+99,\n  "text": "a  b\\u4e2d\\n"\n}');
   });
 
   it("retains the serializer's refusal of unsafe and unsupported values", () => {
@@ -222,16 +197,13 @@ describe("exact numeric semantics", () => {
     ["-123e-2", "-1.24", 1],
     ["0e999999999999999999999999", "-0", 0],
     ["100e999999999999999999999999", "1e1000000000000000000000001", 0],
-  ] as const)(
-    "compares %s and %s without rounding",
-    (left, right, expected) => {
-      const a = new ExactNumber(left),
-        b = new ExactNumber(right);
-      expect(compareJSONNumbers(a, b)).toBe(expected);
-      expect(compareJSONNumbers(b, a)).toBe(expected === 0 ? 0 : -expected);
-      expect(equalJSON(a, b)).toBe(expected === 0);
-    },
-  );
+  ] as const)("compares %s and %s without rounding", (left, right, expected) => {
+    const a = new ExactNumber(left),
+      b = new ExactNumber(right);
+    expect(compareJSONNumbers(a, b)).toBe(expected);
+    expect(compareJSONNumbers(b, a)).toBe(expected === 0 ? 0 : -expected);
+    expect(equalJSON(a, b)).toBe(expected === 0);
+  });
 
   it.each([
     ["1e-9007199254740992", false],
@@ -248,9 +220,7 @@ describe("exact numeric semantics", () => {
 
 describe("number projection", () => {
   it("projects every exactly representable number in a document", () => {
-    const projected = projectNumbers(
-      parseJSON('{"a":[1.0,2e1,{"b":9007199254740991}],"c":"1","d":null}'),
-    );
+    const projected = projectNumbers(parseJSON('{"a":[1.0,2e1,{"b":9007199254740991}],"c":"1","d":null}'));
     expect(projected).toEqual({
       a: [1, 20, { b: 9007199254740991 }],
       c: "1",
@@ -258,12 +228,7 @@ describe("number projection", () => {
     });
     expectTypeOf(projected).toEqualTypeOf<ProjectedJSONValue>();
   });
-  it.each(["9007199254740993", "0.1000000000000000000001", "1e999"])(
-    "refuses %s instead of rounding it",
-    (number) => {
-      expect(() => projectNumbers(parseJSON(`{"a":[${number}]}`))).toThrow(
-        RangeError,
-      );
-    },
-  );
+  it.each(["9007199254740993", "0.1000000000000000000001", "1e999"])("refuses %s instead of rounding it", (number) => {
+    expect(() => projectNumbers(parseJSON(`{"a":[${number}]}`))).toThrow(RangeError);
+  });
 });

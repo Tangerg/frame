@@ -22,19 +22,10 @@ const markdownConverter = Object.freeze({
 const titleRule = Object.freeze({ name: "title", order: 10 });
 
 function source(value: unknown): SourceConfiguration {
-  if (
-    value === null ||
-    typeof value !== "object" ||
-    !("assetBase" in value) ||
-    typeof value.assetBase !== "string"
-  )
+  if (value === null || typeof value !== "object" || !("assetBase" in value) || typeof value.assetBase !== "string")
     throw new TypeError("assetBase is required");
   const url = new URL(value.assetBase);
-  if (
-    !["http:", "https:"].includes(url.protocol) ||
-    url.username ||
-    url.password
-  )
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
     throw new TypeError("assetBase must be an HTTP source URL");
   return { assetBase: url.href };
 }
@@ -49,16 +40,11 @@ export const fileReader = defineUnit({
       if (!/^[a-z][a-z0-9-]*\.md$/.test(reference.path))
         throw new TypeError("document path must name one Markdown file");
       signal.throwIfAborted();
-      const response = await fetch(
-        new URL(reference.path, configuration.assetBase),
-        { signal, redirect: "error" },
-      );
-      if (!response.ok)
-        throw new Error(`document source returned ${response.status}`);
+      const response = await fetch(new URL(reference.path, configuration.assetBase), { signal, redirect: "error" });
+      if (!response.ok) throw new Error(`document source returned ${response.status}`);
       const bytes = await readResponseBytes(response, maximumDocumentBytes);
       signal.throwIfAborted();
-      if ((await sha256(bytes)) !== reference.revision)
-        throw new Error("document source revision changed");
+      if ((await sha256(bytes)) !== reference.revision) throw new Error("document source revision changed");
       return {
         ref: reference,
         text: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
@@ -95,11 +81,7 @@ export const converter = defineUnit({
         source: document.ref,
         title,
         html: lines
-          .map((line) =>
-            line.startsWith("# ")
-              ? `<h1>${escape(line.slice(2))}</h1>`
-              : `<p>${escape(line)}</p>`,
-          )
+          .map((line) => (line.startsWith("# ") ? `<h1>${escape(line.slice(2))}</h1>` : `<p>${escape(line)}</p>`))
           .join("\n"),
       };
     };
@@ -116,9 +98,7 @@ export const validator = defineUnit({
   setup() {
     const validate: Validator = async (document, signal) => {
       signal.throwIfAborted();
-      return document.title
-        ? []
-        : [{ rule: titleRule.name, message: "A document title is required." }];
+      return document.title ? [] : [{ rule: titleRule.name, message: "A document title is required." }];
     };
     return { [titleRule.name]: contribution(titleRule, validate) };
   },
@@ -126,9 +106,7 @@ export const validator = defineUnit({
 
 export class PartialSetupFailure extends Error {
   constructor(readonly releasedURL: string) {
-    super(
-      "The author example intentionally fails after reserving a Blob URL resource.",
-    );
+    super("The author example intentionally fails after reserving a Blob URL resource.");
     this.name = "PartialSetupFailure";
   }
 }
@@ -147,9 +125,4 @@ export const partial = defineUnit({
   },
 });
 
-export const units: readonly Unit[] = Object.freeze([
-  fileReader,
-  converter,
-  validator,
-  partial,
-]);
+export const units: readonly Unit[] = Object.freeze([fileReader, converter, validator, partial]);

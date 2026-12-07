@@ -1,11 +1,4 @@
-import {
-  applyEdits,
-  format,
-  parseTree,
-  printParseErrorCode,
-  visit,
-  type Node,
-} from "jsonc-parser";
+import { applyEdits, format, parseTree, printParseErrorCode, visit, type Node } from "jsonc-parser";
 import { assertJSONUnicode, writeNumber } from "./json-scalar.js";
 
 function validateJSON(text: string): void {
@@ -28,13 +21,10 @@ function validateJSON(text: string): void {
         objects.pop();
       },
       onLiteralValue(value: unknown, offset) {
-        if (typeof value === "string")
-          assertJSONUnicode(value, "string", offset);
+        if (typeof value === "string") assertJSONUnicode(value, "string", offset);
       },
       onError(code, offset) {
-        throw new SyntaxError(
-          printParseErrorCode(code) + " at offset " + offset,
-        );
+        throw new SyntaxError(printParseErrorCode(code) + " at offset " + offset);
       },
     },
     {
@@ -54,11 +44,7 @@ export class ExactNumber {
   constructor(text: string) {
     validateJSON(text);
     const node = parseTree(text)!;
-    if (
-      node.type !== "number" ||
-      node.offset !== 0 ||
-      node.length !== text.length
-    )
+    if (node.type !== "number" || node.offset !== 0 || node.length !== text.length)
       throw new TypeError("exact number requires one JSON number literal");
     this.text = text;
     Object.freeze(this);
@@ -66,11 +52,7 @@ export class ExactNumber {
   }
 
   static is(value: unknown): value is ExactNumber {
-    return (
-      value !== null &&
-      typeof value === "object" &&
-      ExactNumber.#validated.has(value)
-    );
+    return value !== null && typeof value === "object" && ExactNumber.#validated.has(value);
   }
 
   toString(): string {
@@ -84,28 +66,13 @@ export class ExactNumber {
 
 export type JSONNumber = number | bigint | ExactNumber;
 
-export type JSONValue =
-  | null
-  | boolean
-  | string
-  | JSONNumber
-  | JSONValue[]
-  | { [key: string]: JSONValue };
+export type JSONValue = null | boolean | string | JSONNumber | JSONValue[] | { [key: string]: JSONValue };
 
 export type FrozenJSONValue =
-  | null
-  | boolean
-  | string
-  | JSONNumber
-  | readonly FrozenJSONValue[]
-  | { readonly [key: string]: FrozenJSONValue };
+  null | boolean | string | JSONNumber | readonly FrozenJSONValue[] | { readonly [key: string]: FrozenJSONValue };
 
 export function isJSONNumber(value: unknown): value is JSONNumber {
-  return (
-    (typeof value === "number" && Number.isFinite(value)) ||
-    typeof value === "bigint" ||
-    ExactNumber.is(value)
-  );
+  return (typeof value === "number" && Number.isFinite(value)) || typeof value === "bigint" || ExactNumber.is(value);
 }
 
 // Presentation methods may be overridden. Arithmetic uses the same literal as the wire.
@@ -130,14 +97,11 @@ class DecimalValue {
     const coefficient = mantissa.replace("-", "").replace(".", "");
     this.digits = coefficient.replace(/^0+/, "").replace(/0+$/, "");
     this.negative = this.digits.length > 0 && literal.startsWith("-");
-    const trailingZeros =
-      coefficient.length - coefficient.replace(/0+$/, "").length;
+    const trailingZeros = coefficient.length - coefficient.replace(/0+$/, "").length;
     this.exponent =
       this.digits.length === 0
         ? 0n
-        : (exponentAt < 0 ? 0n : BigInt(literal.slice(exponentAt + 1))) -
-          BigInt(fraction) +
-          BigInt(trailingZeros);
+        : (exponentAt < 0 ? 0n : BigInt(literal.slice(exponentAt + 1))) - BigInt(fraction) + BigInt(trailingZeros);
   }
 
   compare(other: DecimalValue): number {
@@ -164,10 +128,7 @@ class DecimalValue {
   }
 }
 
-export function compareJSONNumbers(
-  left: JSONNumber,
-  right: JSONNumber,
-): number {
+export function compareJSONNumbers(left: JSONNumber, right: JSONNumber): number {
   return new DecimalValue(left).compare(new DecimalValue(right));
 }
 
@@ -179,16 +140,9 @@ export function equalJSON(left: unknown, right: unknown): boolean {
   return equalCapturedJSON(cloneJSON(left), cloneJSON(right));
 }
 
-function equalCapturedJSON(
-  left: JSONValue | undefined,
-  right: JSONValue | undefined,
-): boolean {
+function equalCapturedJSON(left: JSONValue | undefined, right: JSONValue | undefined): boolean {
   if (isJSONNumber(left) || isJSONNumber(right))
-    return (
-      isJSONNumber(left) &&
-      isJSONNumber(right) &&
-      compareJSONNumbers(left, right) === 0
-    );
+    return isJSONNumber(left) && isJSONNumber(right) && compareJSONNumbers(left, right) === 0;
   if (Array.isArray(left) || Array.isArray(right))
     return (
       Array.isArray(left) &&
@@ -196,19 +150,12 @@ function equalCapturedJSON(
       left.length === right.length &&
       left.every((value, index) => equalCapturedJSON(value, right[index]))
     );
-  if (
-    left !== null &&
-    right !== null &&
-    typeof left === "object" &&
-    typeof right === "object"
-  ) {
+  if (left !== null && right !== null && typeof left === "object" && typeof right === "object") {
     const a = left as Record<string, JSONValue>,
       b = right as Record<string, JSONValue>;
     return (
       Object.keys(a).length === Object.keys(b).length &&
-      Object.keys(a).every(
-        (key) => Object.hasOwn(b, key) && equalCapturedJSON(a[key], b[key]),
-      )
+      Object.keys(a).every((key) => Object.hasOwn(b, key) && equalCapturedJSON(a[key], b[key]))
     );
   }
   return left === right;
@@ -217,16 +164,12 @@ function equalCapturedJSON(
 // A typed wire DTO promises JavaScript numbers. Exact query JSON retains the
 // received evidence; this projection refuses values the DTO cannot represent.
 export function projectNumber(value: unknown): number {
-  if (!isJSONNumber(value))
-    throw new TypeError("wire projection requires a JSON number");
+  if (!isJSONNumber(value)) throw new TypeError("wire projection requires a JSON number");
   if (
     typeof value === "number" &&
-    (!Number.isFinite(value) ||
-      (Number.isInteger(value) && !Number.isSafeInteger(value)))
+    (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))
   )
-    throw new RangeError(
-      "wire number is not exactly representable; consume exact query JSON",
-    );
+    throw new RangeError("wire number is not exactly representable; consume exact query JSON");
   if (typeof value !== "number") {
     const projected = Number(jsonNumberLiteral(value));
     if (
@@ -234,9 +177,7 @@ export function projectNumber(value: unknown): number {
       (Number.isInteger(projected) && !Number.isSafeInteger(projected)) ||
       compareJSONNumbers(value, projected) !== 0
     )
-      throw new RangeError(
-        "wire number is not exactly representable; consume exact query JSON",
-      );
+      throw new RangeError("wire number is not exactly representable; consume exact query JSON");
     return projected;
   }
   return value;
@@ -244,12 +185,7 @@ export function projectNumber(value: unknown): number {
 
 /** JSON whose numbers are ordinary JavaScript numbers. */
 export type ProjectedJSONValue =
-  | null
-  | boolean
-  | string
-  | number
-  | ProjectedJSONValue[]
-  | { [key: string]: ProjectedJSONValue };
+  null | boolean | string | number | ProjectedJSONValue[] | { [key: string]: ProjectedJSONValue };
 
 // Authoring schemas consume plain numbers. Each number is projected exactly or
 // refused, so walking a document can never round a value admitted exactly.
@@ -257,9 +193,7 @@ export function projectNumbers(value: FrozenJSONValue): ProjectedJSONValue {
   if (isJSONNumber(value)) return projectNumber(value);
   if (value === null || typeof value !== "object") return value;
   if (Array.isArray(value)) return value.map(projectNumbers);
-  return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [key, projectNumbers(item)]),
-  );
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, projectNumbers(item)]));
 }
 
 /** Captures the enumerable input a wire schema will check and send.
@@ -268,8 +202,7 @@ export function projectNumbers(value: FrozenJSONValue): ProjectedJSONValue {
 export function captureJSONInput(input: unknown): unknown {
   const ancestors = new Set<object>();
   function capture(value: unknown): unknown {
-    if (value === null || typeof value !== "object" || ExactNumber.is(value))
-      return value;
+    if (value === null || typeof value !== "object" || ExactNumber.is(value)) return value;
     if (value instanceof Date) return value.toJSON();
     if (ancestors.has(value)) throw new TypeError("cyclic JSON value");
     ancestors.add(value);
@@ -282,9 +215,7 @@ export function captureJSONInput(input: unknown): unknown {
       }
       copy = items;
     } else {
-      copy = Object.fromEntries(
-        Object.entries(value).map(([key, item]) => [key, capture(item)]),
-      );
+      copy = Object.fromEntries(Object.entries(value).map(([key, item]) => [key, capture(item)]));
       Object.setPrototypeOf(copy, Object.getPrototypeOf(value));
     }
     ancestors.delete(value);
@@ -301,8 +232,7 @@ export function cloneJSON(value: unknown): JSONValue | undefined {
 export function freezeJSON(value: unknown): FrozenJSONValue | undefined {
   const copy = cloneJSON(value);
   const freeze = (value: unknown): void => {
-    if (value === null || typeof value !== "object" || Object.isFrozen(value))
-      return;
+    if (value === null || typeof value !== "object" || Object.isFrozen(value)) return;
     for (const child of Object.values(value)) freeze(child);
     Object.freeze(value);
   };
@@ -368,8 +298,7 @@ class JSONWriter {
 
   encode(value: unknown): string {
     const text = this.#write(value);
-    if (text === undefined)
-      throw new TypeError("value is not JSON serializable");
+    if (text === undefined) throw new TypeError("value is not JSON serializable");
     validateJSON(text);
     return text;
   }
@@ -406,10 +335,7 @@ class JSONWriter {
     this.#ancestors.add(value);
     try {
       return Array.isArray(value)
-        ? `[${Array.from(
-            { length: value.length },
-            (_, index) => this.#write(value[index]) ?? "null",
-          ).join(",")}]`
+        ? `[${Array.from({ length: value.length }, (_, index) => this.#write(value[index]) ?? "null").join(",")}]`
         : this.#writeRecord(value as Record<string, unknown>);
     } finally {
       this.#ancestors.delete(value);
@@ -420,8 +346,7 @@ class JSONWriter {
     const fields: string[] = [];
     for (const [key, field] of this.#order(Object.entries(value))) {
       const encoded = this.#write(field);
-      if (encoded !== undefined)
-        fields.push(`${JSON.stringify(key)}:${encoded}`);
+      if (encoded !== undefined) fields.push(`${JSON.stringify(key)}:${encoded}`);
     }
     return `{${fields.join(",")}}`;
   }
@@ -433,8 +358,5 @@ export function prettyJSON(value: unknown): string {
 
 // Change whitespace alone so displayed evidence retains its numeric lexemes.
 export function formatJSONText(source: string): string {
-  return applyEdits(
-    source,
-    format(source, undefined, { tabSize: 2, insertSpaces: true, eol: "\n" }),
-  );
+  return applyEdits(source, format(source, undefined, { tabSize: 2, insertSpaces: true, eol: "\n" }));
 }

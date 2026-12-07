@@ -20,8 +20,7 @@ function connectedPeer() {
     peer.stop();
     await running;
   });
-  const reply = (id: string, result: unknown) =>
-    input.write(JSON.stringify({ id, result }) + "\n");
+  const reply = (id: string, result: unknown) => input.write(JSON.stringify({ id, result }) + "\n");
   return { peer, frames, reply, running };
 }
 
@@ -36,15 +35,14 @@ describe("process request admission", () => {
     });
     const peer = new Peer(input, output);
     const running = peer.run(async () => true).catch((error: unknown) => error);
-    await expect(
-      peer.request(wire.methods.call, {}, new AbortController().signal),
-    ).rejects.toMatchObject({ outcomeUnknown: true, cause: failure });
+    await expect(peer.request(wire.methods.call, {}, new AbortController().signal)).rejects.toMatchObject({
+      outcomeUnknown: true,
+      cause: failure,
+    });
     expect(peer.signal.aborted).toBe(true);
     expect(input.destroyed).toBe(true);
     expect(output.destroyed).toBe(true);
-    expect(() =>
-      peer.request(wire.methods.call, {}, new AbortController().signal),
-    ).toThrow(
+    expect(() => peer.request(wire.methods.call, {}, new AbortController().signal)).toThrow(
       expect.objectContaining({
         code: wire.errors.closed,
         outcomeUnknown: false,
@@ -56,11 +54,7 @@ describe("process request admission", () => {
   it("settles the original channel loss before notifying caller lifetimes", async () => {
     const { peer, running } = connectedPeer();
     const caller = new AbortController();
-    peer.signal.addEventListener(
-      "abort",
-      () => caller.abort(new Error("caller lifetime closed")),
-      { once: true },
-    );
+    peer.signal.addEventListener("abort", () => caller.abort(new Error("caller lifetime closed")), { once: true });
     const request = peer.request(wire.methods.call, {}, caller.signal);
     const failure = new Error("peer connection lost");
     peer.stop(failure);
@@ -77,9 +71,7 @@ describe("process request admission", () => {
     const input = new PassThrough();
     const peer = new Peer(input, new PassThrough());
     const running = peer.run(async () => true).catch((error: unknown) => error);
-    const request = peer
-      .request(wire.methods.call, {}, new AbortController().signal)
-      .catch((error: unknown) => error);
+    const request = peer.request(wire.methods.call, {}, new AbortController().signal).catch((error: unknown) => error);
     input.end('{"id":\n');
     const failure = await running;
     expect(failure).toBeInstanceOf(Error);
@@ -105,9 +97,7 @@ describe("process request admission", () => {
         { id: "1", label: "first" },
         { id: "2", label: "second" },
       ]
-        .map(({ id, label }) =>
-          JSON.stringify({ id, method: wire.methods.call, params: { label } }),
-        )
+        .map(({ id, label }) => JSON.stringify({ id, method: wire.methods.call, params: { label } }))
         .join("\n") + "\n",
     );
     await running;
@@ -126,12 +116,8 @@ describe("process request admission", () => {
     await cancelled;
     const accepted: Promise<unknown>[] = [];
     for (let index = 1; index < wire.maxInFlight; index++)
-      accepted.push(
-        peer.request(wire.methods.call, {}, new AbortController().signal),
-      );
-    expect(() =>
-      peer.request(wire.methods.call, {}, new AbortController().signal),
-    ).toThrow(
+      accepted.push(peer.request(wire.methods.call, {}, new AbortController().signal));
+    expect(() => peer.request(wire.methods.call, {}, new AbortController().signal)).toThrow(
       expect.objectContaining({
         code: wire.errors.capacity,
         outcomeUnknown: false,
@@ -139,11 +125,7 @@ describe("process request admission", () => {
     );
     for (const frame of frames) if (frame.id) reply(frame.id, true);
     await Promise.all(accepted);
-    const next = peer.request(
-      wire.methods.call,
-      {},
-      new AbortController().signal,
-    );
+    const next = peer.request(wire.methods.call, {}, new AbortController().signal);
     reply(String(wire.maxInFlight + 1), true);
     await expect(next).resolves.toBe(true);
   });

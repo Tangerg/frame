@@ -1,9 +1,5 @@
 import { FrameError } from "@frame/sdk";
-import {
-  ConverterRevisionValues,
-  type ConverterUpdateView,
-  type TaskView,
-} from "./api.generated.ts";
+import { ConverterRevisionValues, type ConverterUpdateView, type TaskView } from "./api.generated.ts";
 import { converterUpdateDetails } from "./converter-update.ts";
 import { DocumentServer } from "./document-server.ts";
 import { PreviewConnection } from "./preview-connection.ts";
@@ -19,21 +15,13 @@ class DocumentWorkbench {
   readonly #token = element<HTMLInputElement>("token");
   readonly #task = element<HTMLInputElement>("task");
   readonly #path = element<HTMLInputElement>("path");
-  readonly #converterRevision =
-    element<HTMLSelectElement>("converter-revision");
-  readonly #converterUpdateId = element<HTMLInputElement>(
-    "converter-update-id",
-  );
+  readonly #converterRevision = element<HTMLSelectElement>("converter-revision");
+  readonly #converterUpdateId = element<HTMLInputElement>("converter-update-id");
   readonly #converterStatus = element("converter-update-status");
   readonly #converterDetails = element("converter-update-details");
   readonly #download = element<HTMLButtonElement>("download-publication");
-  readonly #server = new DocumentServer(
-    window.location.href,
-    () => this.#token.value,
-  );
-  readonly #preview = new PreviewConnection(this.#server, (error) =>
-    this.#report(error),
-  );
+  readonly #server = new DocumentServer(window.location.href, () => this.#token.value);
+  readonly #preview = new PreviewConnection(this.#server, (error) => this.#report(error));
   #presentedTask?: TaskView;
 
   constructor() {
@@ -78,9 +66,7 @@ class DocumentWorkbench {
       element<HTMLButtonElement>("reload").disabled = false;
       this.#showConnection();
     });
-    this.#action("reload", async () =>
-      this.#preview.reload(() => window.location.reload()),
-    );
+    this.#action("reload", async () => this.#preview.reload(() => window.location.reload()));
     for (const revision of ConverterRevisionValues) {
       const option = document.createElement("option");
       option.value = revision;
@@ -88,9 +74,7 @@ class DocumentWorkbench {
       this.#converterRevision.add(option);
     }
     this.#converterAction("start-converter-update", async () => {
-      const revision = ConverterRevisionValues.find(
-        (value) => value === this.#converterRevision.value,
-      );
+      const revision = ConverterRevisionValues.find((value) => value === this.#converterRevision.value);
       if (!revision) throw new Error("Select a converter revision.");
       const id = crypto.randomUUID();
       try {
@@ -115,9 +99,7 @@ class DocumentWorkbench {
     this.#converterAction("observe-converter-update", () =>
       this.#server.request("converterUpdate", { id: this.#updateId() }),
     );
-    this.#converterUpdateId.addEventListener("input", () =>
-      this.#resetConverterView(),
-    );
+    this.#converterUpdateId.addEventListener("input", () => this.#resetConverterView());
     window.addEventListener("beforeunload", (event) => {
       if (this.#preview.needsRelease) event.preventDefault();
     });
@@ -126,16 +108,8 @@ class DocumentWorkbench {
   async #run(id: string): Promise<void> {
     const task = await this.#server.request("run", { id });
     this.#show(task);
-    if (
-      task.id === this.#task.value &&
-      task.result &&
-      !task.result.publication
-    ) {
-      await this.#preview.mount(
-        task.result.converted,
-        element("preview"),
-        () => task.id === this.#task.value,
-      );
+    if (task.id === this.#task.value && task.result && !task.result.publication) {
+      await this.#preview.mount(task.result.converted, element("preview"), () => task.id === this.#task.value);
     }
   }
 
@@ -147,10 +121,7 @@ class DocumentWorkbench {
     element("status").textContent =
       `${task.id}: ${task.state}${task.runStatus ? " / " + task.runStatus : ""}${task.failure ? ` — ${task.failure}` : ""}${published ? ` — Published ${published.bytes} bytes` : ""}`;
     element("binding").textContent = task.binding.units
-      .map(
-        (unit) =>
-          `${unit.source.installationId}/${unit.source.unitId}\n${unit.source.release.slice(0, 20)}`,
-      )
+      .map((unit) => `${unit.source.installationId}/${unit.source.unitId}\n${unit.source.release.slice(0, 20)}`)
       .join("\n\n");
     const list = element("diagnostics");
     list.replaceChildren();
@@ -198,16 +169,13 @@ class DocumentWorkbench {
 
   #converterAction(id: string, work: () => Promise<ConverterUpdateView>): void {
     this.#action(id, async () => {
-      const controls = element<HTMLFieldSetElement>(
-        "converter-update-controls",
-      );
+      const controls = element<HTMLFieldSetElement>("converter-update-controls");
       controls.disabled = true;
       try {
         const update = await work();
         const conclusion = update.commit ? ` · ${update.commit}` : "";
         const text = `Update ${update.id} · revision ${update.revision} · ${update.phase}${conclusion}`;
-        if (this.#converterStatus.textContent !== text)
-          this.#converterStatus.textContent = text;
+        if (this.#converterStatus.textContent !== text) this.#converterStatus.textContent = text;
         this.#converterDetails.replaceChildren(
           ...converterUpdateDetails(update).map((detail) => {
             const row = document.createElement("li");
@@ -223,14 +191,9 @@ class DocumentWorkbench {
 
   #report(error: unknown): void {
     const signal = this.#preview.signal;
-    if (
-      signal.aborted &&
-      (error === signal.reason ||
-        (error instanceof Error && error.cause === signal.reason))
-    )
+    if (signal.aborted && (error === signal.reason || (error instanceof Error && error.cause === signal.reason)))
       return;
-    element("error").textContent =
-      error instanceof Error ? error.message : String(error);
+    element("error").textContent = error instanceof Error ? error.message : String(error);
   }
 
   #action(id: string, work: () => Promise<void>): void {
@@ -241,8 +204,7 @@ class DocumentWorkbench {
       void work()
         .catch((error) => this.#report(error))
         .finally(() => {
-          button.disabled =
-            (id === "connect" || id === "reconnect") && this.#preview.closing;
+          button.disabled = (id === "connect" || id === "reconnect") && this.#preview.closing;
         });
     });
   }

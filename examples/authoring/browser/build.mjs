@@ -6,9 +6,7 @@ import { build } from "vite";
 const directory = fileURLToPath(new URL(".", import.meta.url));
 const [outputDirectory, ...extra] = process.argv.slice(2);
 if (extra.length !== 0) throw new Error("build accepts one output directory");
-const output = outputDirectory
-  ? resolve(outputDirectory)
-  : join(directory, "dist");
+const output = outputDirectory ? resolve(outputDirectory) : join(directory, "dist");
 await mkdir(output, { recursive: true });
 const moduleEntry = "plugin.mjs";
 for (const [entry, file] of [
@@ -32,9 +30,7 @@ for (const [entry, file] of [
   });
 }
 const { units } = await import(pathToFileURL(join(output, moduleEntry)).href);
-const { name, version } = JSON.parse(
-  await readFile(join(directory, "package.json"), "utf8"),
-);
+const { name, version } = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
 const manifest = {
   package: name,
   version,
@@ -43,20 +39,15 @@ const manifest = {
     id: unit.id,
     profile: "browser-js",
     module: { entry: moduleEntry },
-    imports: Object.entries(unit.imports).map(
-      ([slot, { contract, optional }]) => ({
-        slot,
-        contract: contract.ref,
-        optional,
-      }),
-    ),
+    imports: Object.entries(unit.imports).map(([slot, { contract, optional }]) => ({
+      slot,
+      contract: contract.ref,
+      optional,
+    })),
     exports: Object.entries(unit.exports).map(([name, contract]) => ({
       name,
       contract: contract.ref,
     })),
   })),
 };
-await writeFile(
-  join(output, "manifest.json"),
-  JSON.stringify(manifest, null, 2) + "\n",
-);
+await writeFile(join(output, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");

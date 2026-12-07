@@ -1,11 +1,7 @@
-export function observePromise<T>(
-  work: Promise<T>,
-  signal?: AbortSignal,
-): Promise<T> {
+export function observePromise<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return work;
   const completion = Promise.withResolvers<T>();
-  let observer:
-    { signal: AbortSignal; completion: PromiseWithResolvers<T> } | undefined = {
+  let observer: { signal: AbortSignal; completion: PromiseWithResolvers<T> } | undefined = {
     signal,
     completion,
   };

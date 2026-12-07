@@ -1,10 +1,7 @@
 import profile from "./profile.generated.json" with { type: "json" };
 
 export function checkFormat(name: unknown): void {
-  if (
-    typeof name !== "string" ||
-    !Object.values(profile.formats).includes(name)
-  )
+  if (typeof name !== "string" || !Object.values(profile.formats).includes(name))
     throw new Error("portable: unsupported schema format");
 }
 
@@ -23,11 +20,7 @@ function date(value: string): boolean {
   const instant = new Date(0);
   // Date.UTC treats years below 100 as 1900-based, unlike the schema compiler.
   instant.setUTCFullYear(year, month - 1, day);
-  return (
-    instant.getUTCFullYear() === year &&
-    instant.getUTCMonth() === month - 1 &&
-    instant.getUTCDate() === day
-  );
+  return instant.getUTCFullYear() === year && instant.getUTCMonth() === month - 1 && instant.getUTCDate() === day;
 }
 
 function clockPart(value: string): number {
@@ -41,8 +34,7 @@ interface Clock {
 }
 
 function clock(value: string): Clock | undefined {
-  if (value.length < 9 || value[2] !== ":" || value[5] !== ":")
-    return undefined;
+  if (value.length < 9 || value[2] !== ":" || value[5] !== ":") return undefined;
   const hour = clockPart(value.slice(0, 2));
   const minute = clockPart(value.slice(3, 5));
   const second = clockPart(value.slice(6, 8));
@@ -59,19 +51,10 @@ function clock(value: string): Clock | undefined {
 /** Reads a zone designator as minutes to add to reach UTC. */
 function zoneOffset(zone: string): number | undefined {
   if (zone === "Z" || zone === "z") return 0;
-  if (
-    zone.length !== 6 ||
-    (zone[0] !== "+" && zone[0] !== "-") ||
-    zone[3] !== ":"
-  )
-    return undefined;
+  if (zone.length !== 6 || (zone[0] !== "+" && zone[0] !== "-") || zone[3] !== ":") return undefined;
   const hour = clockPart(zone.slice(1, 3));
   const minute = clockPart(zone.slice(4, 6));
-  if (
-    !(hour >= 0 && hour < hoursPerDay) ||
-    !(minute >= 0 && minute < minutesPerHour)
-  )
-    return undefined;
+  if (!(hour >= 0 && hour < hoursPerDay) || !(minute >= 0 && minute < minutesPerHour)) return undefined;
   const offset = hour * minutesPerHour + minute;
   return zone[0] === "-" ? offset : -offset;
 }
@@ -84,17 +67,14 @@ function time(value: string): boolean {
   if (zone.startsWith(".")) return false;
   const offset = zoneOffset(zone);
   if (offset === undefined) return false;
-  const utcMinute =
-    (parts.hour * minutesPerHour + parts.minute + offset + minutesPerDay) %
-    minutesPerDay;
+  const utcMinute = (parts.hour * minutesPerHour + parts.minute + offset + minutesPerDay) % minutesPerDay;
   return parts.second < maximumSecond || utcMinute === minutesPerDay - 1;
 }
 
 function pointer(value: string): boolean {
   if (value !== "" && !value.startsWith("/")) return false;
   for (let index = 0; index < value.length; index++) {
-    if (value[index] === "~" && !["0", "1"].includes(value[++index]!))
-      return false;
+    if (value[index] === "~" && !["0", "1"].includes(value[++index]!)) return false;
   }
   return true;
 }
@@ -117,9 +97,7 @@ export function validateFormat(name: string, value: unknown): boolean {
         time(value.slice(11))
       );
     case formats.uuid:
-      return /^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/.test(
-        value,
-      );
+      return /^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/.test(value);
     case formats.jsonPointer:
       return pointer(value);
     case formats.relativeJSONPointer: {

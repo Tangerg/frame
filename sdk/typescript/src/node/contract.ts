@@ -38,10 +38,7 @@ export interface Shape {
   readonly optional: readonly string[];
 }
 
-export function admitShape(
-  value: unknown,
-  shape: Shape,
-): asserts value is Record<string, unknown> {
+export function admitShape(value: unknown, shape: Shape): asserts value is Record<string, unknown> {
   exactFields(value, shape.required, shape.optional);
 }
 
@@ -55,9 +52,7 @@ export function exactFields(
     typeof value !== "object" ||
     Array.isArray(value) ||
     required.some((key) => !Object.hasOwn(value, key)) ||
-    Object.keys(value).some(
-      (key) => !required.includes(key) && !optional.includes(key),
-    )
+    Object.keys(value).some((key) => !required.includes(key) && !optional.includes(key))
   )
     throw new Error("plugin: invalid protocol members");
 }
@@ -67,9 +62,7 @@ function identityDescriptor(descriptor: MethodDescriptor): MethodDescriptor {
   return { ...descriptor, description: "" };
 }
 
-function admitMethodDescriptor(
-  value: unknown,
-): asserts value is MethodDescriptor {
+function admitMethodDescriptor(value: unknown): asserts value is MethodDescriptor {
   admitShape(value, profile.descriptors.method);
   if (
     !validName(value.name) ||
@@ -104,8 +97,7 @@ class Method {
     }
     if (admitsNull) throw new Error("plugin: method input must exclude null");
     this.admitOutput = compileSchema(descriptor.output);
-    if (Object.hasOwn(descriptor, "stream"))
-      this.admitChunk = compileSchema(descriptor.stream);
+    if (Object.hasOwn(descriptor, "stream")) this.admitChunk = compileSchema(descriptor.stream);
     this.identity = digestJSON(identityDescriptor(descriptor));
     Object.freeze(this);
   }
@@ -115,9 +107,7 @@ class Method {
       if (
         typeof commandID !== "string" ||
         commandID.length === 0 ||
-        commandID.length >
-          maximumUTF16CodeUnitsPerCodePoint *
-            PORTABLE_LIMITS.maxCommandIDCharacters ||
+        commandID.length > maximumUTF16CodeUnitsPerCodePoint * PORTABLE_LIMITS.maxCommandIDCharacters ||
         /\p{Surrogate}/u.test(commandID) ||
         [...commandID].length > PORTABLE_LIMITS.maxCommandIDCharacters
       )
@@ -143,27 +133,19 @@ type LiteralValue<T> = T extends JSONNumber
       : { -readonly [K in keyof T]: LiteralValue<T[K]> }
     : T;
 
-type SchemaProperties<S> = S extends { properties: infer P }
-  ? P
-  : Record<never, never>;
+type SchemaProperties<S> = S extends { properties: infer P } ? P : Record<never, never>;
 type AdditionalValue<S> = S extends { patternProperties: unknown }
   ? unknown
   : S extends { additionalProperties: infer A }
     ? SchemaValue<A>
     : unknown;
-type PropertyValue<
-  S,
-  K extends PropertyKey,
-> = K extends keyof SchemaProperties<S>
+type PropertyValue<S, K extends PropertyKey> = K extends keyof SchemaProperties<S>
   ? SchemaValue<SchemaProperties<S>[K]>
   : AdditionalValue<S>;
 type ObjectMembers<S> = {
   [K in RequiredKeys<S>]: PropertyValue<S, K>;
 } & {
-  [K in Exclude<keyof SchemaProperties<S>, RequiredKeys<S>>]?: PropertyValue<
-    S,
-    K
-  >;
+  [K in Exclude<keyof SchemaProperties<S>, RequiredKeys<S>>]?: PropertyValue<S, K>;
 };
 type ObjectValue<S> = ObjectMembers<S> &
   (S extends { patternProperties: unknown }
@@ -172,10 +154,7 @@ type ObjectValue<S> = ObjectMembers<S> &
       ? [keyof SchemaProperties<S> | RequiredKeys<S>] extends [never]
         ? Record<string, never>
         : unknown
-      : Record<
-          string,
-          AdditionalValue<S> | PropertyValue<S, keyof SchemaProperties<S>>
-        >);
+      : Record<string, AdditionalValue<S> | PropertyValue<S, keyof SchemaProperties<S>>>);
 type SchemaKindValue<S, K> = K extends "string"
   ? string
   : K extends "boolean"
@@ -206,32 +185,20 @@ export interface ServiceContract {
   implement(handlers: unknown): Readonly<Record<string, unknown>>;
 }
 type Described<C extends ServiceContract> =
-  C extends Capability<infer D>
-    ? D["methods"][number]
-    : C["descriptor"]["methods"][number];
+  C extends Capability<infer D> ? D["methods"][number] : C["descriptor"]["methods"][number];
 export interface RequestOptions<C = unknown> {
   signal?: AbortSignal;
   onChunk?: (value: C) => Awaitable<void>;
   commandID?: string;
 }
-export interface CallContext<
-  C,
-  K extends MethodDescriptor["kind"] = MethodDescriptor["kind"],
-> {
+export interface CallContext<C, K extends MethodDescriptor["kind"] = MethodDescriptor["kind"]> {
   readonly signal: AbortSignal;
   readonly commandID: K extends "command" ? string : undefined;
   emit(value: C): Promise<void>;
 }
-type Chunk<M extends MethodDescriptor> = "stream" extends keyof M
-  ? SchemaValue<M["stream"]>
-  : never;
-type MethodOptions<M extends MethodDescriptor> = Pick<
-  RequestOptions,
-  "signal"
-> &
-  (M extends { stream: unknown }
-    ? { onChunk: (value: Chunk<M>) => Awaitable<void> }
-    : { onChunk?: never }) &
+type Chunk<M extends MethodDescriptor> = "stream" extends keyof M ? SchemaValue<M["stream"]> : never;
+type MethodOptions<M extends MethodDescriptor> = Pick<RequestOptions, "signal"> &
+  (M extends { stream: unknown } ? { onChunk: (value: Chunk<M>) => Awaitable<void> } : { onChunk?: never }) &
   (M["kind"] extends "command" ? { commandID: string } : { commandID?: never });
 type RequestArguments<M extends MethodDescriptor> = MethodDescriptor extends M
   ? [options?: RequestOptions<Chunk<M>>]
@@ -252,9 +219,7 @@ type MethodHandlers<Methods extends MethodDescriptor> = {
 };
 export type Handlers<C extends ServiceContract> = MethodHandlers<Described<C>>;
 
-export class Capability<
-  const D extends CapabilityDescriptor = CapabilityDescriptor,
-> {
+export class Capability<const D extends CapabilityDescriptor = CapabilityDescriptor> {
   declare private readonly [authoringDescriptor]: D;
   readonly descriptor: CapabilityDescriptor;
   readonly identity: string;
@@ -275,11 +240,8 @@ export class Capability<
     const methods = descriptor.methods
       .map((value) => new Method(value))
       .sort((a, b) => compareTokens(a.descriptor.name, b.descriptor.name));
-    this.#methods = new Map(
-      methods.map((method) => [method.descriptor.name, method]),
-    );
-    if (this.#methods.size !== methods.length)
-      throw new Error("plugin: duplicate capability method");
+    this.#methods = new Map(methods.map((method) => [method.descriptor.name, method]));
+    if (this.#methods.size !== methods.length) throw new Error("plugin: duplicate capability method");
     this.descriptor = Object.freeze({
       protocol: descriptor.protocol,
       reference: descriptor.reference,
@@ -291,23 +253,15 @@ export class Capability<
     });
     Object.freeze(this);
   }
-  implement(
-    handlers: MethodHandlers<D["methods"][number]>,
-  ): MethodHandlers<D["methods"][number]> {
-    if (
-      handlers === null ||
-      typeof handlers !== "object" ||
-      Array.isArray(handlers)
-    )
+  implement(handlers: MethodHandlers<D["methods"][number]>): MethodHandlers<D["methods"][number]> {
+    if (handlers === null || typeof handlers !== "object" || Array.isArray(handlers))
       throw new TypeError("plugin: method implementation must be an object");
     const captured = { ...handlers };
     exactFields(
       captured,
       this.descriptor.methods.map((method) => method.name),
     );
-    if (
-      Object.values(captured).some((handler) => typeof handler !== "function")
-    )
+    if (Object.values(captured).some((handler) => typeof handler !== "function"))
       throw new TypeError("required member is not callable");
     Object.freeze(captured);
     return captured;

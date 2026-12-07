@@ -8,18 +8,8 @@ import {
   type Use,
 } from "@frame/sdk/browser";
 import { compareJSONNumbers } from "@frame/sdk/json";
-import type {
-  AcquireRequest,
-  ContractRef,
-  Execution,
-  Snapshot,
-} from "@frame/sdk/protocol";
-import {
-  decodeWireValue,
-  type Converted,
-  type Credentials,
-  type PreviewMetadata,
-} from "./api.generated.ts";
+import type { AcquireRequest, ContractRef, Execution, Snapshot } from "@frame/sdk/protocol";
+import { decodeWireValue, type Converted, type Credentials, type PreviewMetadata } from "./api.generated.ts";
 import { DocumentServer } from "./document-server.ts";
 import { SerialActions } from "./serial-actions.ts";
 
@@ -29,16 +19,10 @@ const pollIntervalMilliseconds = 100;
 const preparationCapacity = 1;
 const selectionRule = "documents.html-preview-priority/1";
 const previewFormat = "html";
-const previewInactive =
-  "preview activation has not completed; reconnect its Realm";
+const previewInactive = "preview activation has not completed; reconnect its Realm";
 
 interface Preview {
-  mount(
-    element: HTMLElement,
-    document: Converted,
-    theme: string,
-    owner: Lifetime,
-  ): void;
+  mount(element: HTMLElement, document: Converted, theme: string, owner: Lifetime): void;
 }
 
 type PreviewState =
@@ -75,8 +59,7 @@ export class PreviewSession {
       transport: server.transport(credentials),
       modules: { maximumBytes: maximumPreviewModuleBytes },
       resume: () => this.#resumeTransport(),
-      seal: () =>
-        this.#server.request("sealRealm", { token: this.#credentials.token }),
+      seal: () => this.#server.request("sealRealm", { token: this.#credentials.token }),
       intervalMilliseconds: pollIntervalMilliseconds,
       preparationCapacity,
       onError: report,
@@ -91,8 +74,7 @@ export class PreviewSession {
         };
         this.#activation = activation;
         owner.observeExit((outcome) => {
-          if (outcome.status === "released" && this.#activation === activation)
-            this.#activation = undefined;
+          if (outcome.status === "released" && this.#activation === activation) this.#activation = undefined;
         });
         return modules.load(plan, owner);
       },
@@ -113,14 +95,12 @@ export class PreviewSession {
     await this.#server.request("activatePreview", this.#credentials, signal);
     signal.throwIfAborted();
     const activation = this.#activation;
-    if (!activation || activation.lifetime.closing)
-      throw new Error(previewInactive);
+    if (!activation || activation.lifetime.closing) throw new Error(previewInactive);
     activation.status = "active";
   }
 
   async reconnect(signal: AbortSignal): Promise<string> {
-    if (this.#session.connection === "closed")
-      throw new Error("reload this page before opening another Realm");
+    if (this.#session.connection === "closed") throw new Error("reload this page before opening another Realm");
     await this.#session.reconnect(await this.#resumeTransport(signal));
     signal.throwIfAborted();
     if (this.#session.connection === "connected") {
@@ -142,14 +122,8 @@ export class PreviewSession {
     return this.#server.transport(credentials);
   }
 
-  mount(
-    document: Converted,
-    target: HTMLElement,
-    current: () => boolean,
-  ): Promise<void> {
-    return this.#previews.run((signal) =>
-      this.#mount(document, target, current, signal),
-    );
+  mount(document: Converted, target: HTMLElement, current: () => boolean): Promise<void> {
+    return this.#previews.run((signal) => this.#mount(document, target, current, signal));
   }
 
   async close(): Promise<void> {
@@ -169,8 +143,7 @@ export class PreviewSession {
 
   #activatedExecution(): Execution {
     const activation = this.#activation;
-    if (activation?.status !== "active" || activation.lifetime.closing)
-      throw new Error(previewInactive);
+    if (activation?.status !== "active" || activation.lifetime.closing) throw new Error(previewInactive);
     return activation.execution;
   }
 
@@ -183,10 +156,7 @@ export class PreviewSession {
         points: [this.#point.ref.name],
       });
       if (snapshot.id !== operationId)
-        throw new FrameError(
-          "outcome_unknown",
-          "preview capture returned another snapshot identity",
-        );
+        throw new FrameError("outcome_unknown", "preview capture returned another snapshot identity");
       return snapshot;
     } catch (error) {
       // A fresh ID has no earlier dispatch that could still own a lease.
@@ -205,10 +175,7 @@ export class PreviewSession {
     try {
       await this.#closeSnapshot();
     } catch (cleanup) {
-      throw new AggregateError(
-        [failure, cleanup],
-        "preview selection and cleanup failed",
-      );
+      throw new AggregateError([failure, cleanup], "preview selection and cleanup failed");
     }
     throw failure;
   }
@@ -230,8 +197,7 @@ export class PreviewSession {
   async #closeUse(): Promise<void> {
     if (this.#preview?.status !== "mounted") return;
     const outcome = await this.#preview.use.close();
-    if (outcome.status !== "released")
-      throw new Error("preview release is unconfirmed");
+    if (outcome.status !== "released") throw new Error("preview release is unconfirmed");
     await this.#session.flushProofs();
     this.#preview = undefined;
   }
@@ -244,12 +210,7 @@ export class PreviewSession {
     return this.#closeSnapshot();
   }
 
-  async #mount(
-    document: Converted,
-    target: HTMLElement,
-    current: () => boolean,
-    signal: AbortSignal,
-  ): Promise<void> {
+  async #mount(document: Converted, target: HTMLElement, current: () => boolean, signal: AbortSignal): Promise<void> {
     if (!current()) return;
     this.#assertConnected();
     const execution = this.#activatedExecution();
@@ -266,9 +227,7 @@ export class PreviewSession {
         (choices) =>
           choices
             .filter((choice) => choice.metadata.format === previewFormat)
-            .sort((a, b) =>
-              compareJSONNumbers(b.metadata.priority, a.metadata.priority),
-            )
+            .sort((a, b) => compareJSONNumbers(b.metadata.priority, a.metadata.priority))
             .slice(0, 1),
         (value) => decodeWireValue("PreviewMetadata", value),
       );
@@ -283,19 +242,15 @@ export class PreviewSession {
     });
     try {
       signal.throwIfAborted();
-      const selected = snapshot.points[0]?.candidates.find(
-        (candidate) => candidate.token === choice.candidates[0],
-      );
+      const selected = snapshot.points[0]?.candidates.find((candidate) => candidate.token === choice.candidates[0]);
       if (!selected) throw new Error("no approved preview is available");
       const theme = await this.#server.request("theme", undefined, signal);
       signal.throwIfAborted();
       const object = use.objects.find(
         (object) =>
-          object.export.name === selected.source.export &&
-          object.export.contract.digest === this.#point.ref.digest,
+          object.export.name === selected.source.export && object.export.contract.digest === this.#point.ref.digest,
       );
-      if (!object)
-        throw new Error("the original Use does not own the selected preview");
+      if (!object) throw new Error("the original Use does not own the selected preview");
       await use.with(object, this.#point, (preview) => {
         if (current()) preview.mount(target, document, theme.css, use.lifetime);
       });
@@ -304,10 +259,7 @@ export class PreviewSession {
       try {
         await this.#closeUse();
       } catch (cleanup) {
-        throw new AggregateError(
-          [error, cleanup],
-          "preview preparation and cleanup failed",
-        );
+        throw new AggregateError([error, cleanup], "preview preparation and cleanup failed");
       }
       throw error;
     }

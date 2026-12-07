@@ -30,16 +30,9 @@ export function select<M, V>(
   choose: (choices: readonly Choice<M>[]) => readonly Choice<M>[],
   decode: (value: unknown) => M,
 ): Selection {
-  const captured = captureProtocol("Snapshot", snapshot).points.find((entry) =>
-    sameContract(entry.point, point.ref),
-  );
-  if (!captured)
-    throw new FrameError(
-      "contract_mismatch",
-      "point was not captured in this host snapshot",
-    );
-  if (!rule)
-    throw new TypeError("selection rule must have an explicit identity");
+  const captured = captureProtocol("Snapshot", snapshot).points.find((entry) => sameContract(entry.point, point.ref));
+  if (!captured) throw new FrameError("contract_mismatch", "point was not captured in this host snapshot");
+  if (!rule) throw new TypeError("selection rule must have an explicit identity");
   const choices = Object.freeze(
     captured.candidates.map((candidate) =>
       Object.freeze({
@@ -52,10 +45,7 @@ export function select<M, V>(
   const seen = new Set<Choice<M>>();
   for (const entry of choose(choices)) {
     if (!choices.includes(entry) || seen.has(entry))
-      throw new FrameError(
-        "stale_binding",
-        "selection contains a foreign or repeated candidate",
-      );
+      throw new FrameError("stale_binding", "selection contains a foreign or repeated candidate");
     seen.add(entry);
     candidates.push(entry.candidate.token);
   }

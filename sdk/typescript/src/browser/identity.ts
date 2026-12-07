@@ -1,12 +1,5 @@
 import { sameContract } from "../contracts.js";
-import type {
-  Authority,
-  Execution,
-  LocalExport,
-  ObjectRef,
-  Realm,
-  ScopeRef,
-} from "../protocol.generated.js";
+import type { Authority, Execution, LocalExport, ObjectRef, Realm, ScopeRef } from "../protocol.generated.js";
 
 export function sameAuthority(left: Authority, right: Authority): boolean {
   return left.id === right.id && left.epoch === right.epoch;
@@ -21,10 +14,7 @@ export function sameExecution(left: Execution, right: Execution): boolean {
 }
 
 export function sameScope(left: ScopeRef, right: ScopeRef): boolean {
-  return (
-    left.scopeId === right.scopeId &&
-    left.scopeGeneration === right.scopeGeneration
-  );
+  return left.scopeId === right.scopeId && left.scopeGeneration === right.scopeGeneration;
 }
 
 export function exportKey(ref: LocalExport): string {

@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type {
-  CloseProof,
-  ProofAcknowledgement,
-} from "../protocol.generated.js";
+import type { CloseProof, ProofAcknowledgement } from "../protocol.generated.js";
 import { ControlChannel, type HostControl } from "./control.js";
 import { ProofOutbox } from "./outbox.js";
 
@@ -30,33 +27,23 @@ function acknowledge(value: CloseProof): ProofAcknowledgement {
   };
 }
 
-function channel(
-  prove: HostControl["prove"] = async (value) => acknowledge(value),
-): ControlChannel {
+function channel(prove: HostControl["prove"] = async (value) => acknowledge(value)): ControlChannel {
   return new ControlChannel(authority, { prove } as HostControl);
 }
 
 describe("proof reservation ownership", () => {
   it.each([
     ["another original close", proof("replacement")],
-    [
-      "changed original evidence",
-      { ...proof("original"), scopeGeneration: "changed" },
-    ],
-  ] as const)(
-    "rejects %s for a scope that already owns evidence",
-    (_label, replacement) => {
-      const outbox = new ProofOutbox(1);
-      const original = proof("original");
-      outbox.reserve("scope");
-      outbox.record("scope", original);
-      expect(() => outbox.record("scope", replacement)).toThrow(
-        expect.objectContaining({ code: "invalid_plan" }),
-      );
-      expect(outbox.pending).toEqual([original]);
-      expect(outbox.empty).toBe(false);
-    },
-  );
+    ["changed original evidence", { ...proof("original"), scopeGeneration: "changed" }],
+  ] as const)("rejects %s for a scope that already owns evidence", (_label, replacement) => {
+    const outbox = new ProofOutbox(1);
+    const original = proof("original");
+    outbox.reserve("scope");
+    outbox.record("scope", original);
+    expect(() => outbox.record("scope", replacement)).toThrow(expect.objectContaining({ code: "invalid_plan" }));
+    expect(outbox.pending).toEqual([original]);
+    expect(outbox.empty).toBe(false);
+  });
 
   it("cannot report empty while a competing proof for the same scope remains pending", async () => {
     const outbox = new ProofOutbox(1);
@@ -76,11 +63,7 @@ describe("proof reservation ownership", () => {
       pending: readonly CloseProof[];
     }>();
     const sending = outbox.flush(
-      channel(async (value) =>
-        value.closeId === original.closeId
-          ? acknowledge(value)
-          : pending.promise,
-      ),
+      channel(async (value) => (value.closeId === original.closeId ? acknowledge(value) : pending.promise)),
       () => {
         observed.resolve({ empty: outbox.empty, pending: outbox.pending });
       },
@@ -108,9 +91,7 @@ describe("proof reservation ownership", () => {
     const accepted = vi.fn();
     await outbox.flush(channel(), accepted);
     expect(accepted).toHaveBeenCalledExactlyOnceWith(original);
-    expect(() => outbox.reserve("other-scope")).toThrow(
-      expect.objectContaining({ code: "invalid_plan" }),
-    );
+    expect(() => outbox.reserve("other-scope")).toThrow(expect.objectContaining({ code: "invalid_plan" }));
     outbox.reserve("original-scope");
     outbox.cancelReservation("original-scope");
     outbox.cancelReservation("other-scope");
@@ -122,12 +103,8 @@ describe("proof reservation ownership", () => {
     outbox.reserve("uncreated");
     outbox.reserve("recorded");
     outbox.record("recorded", proof("original"));
-    expect(() => outbox.reserve("extra")).toThrow(
-      expect.objectContaining({ code: "capacity" }),
-    );
-    expect(() => outbox.cancelReservation("recorded")).toThrow(
-      expect.objectContaining({ code: "invalid_plan" }),
-    );
+    expect(() => outbox.reserve("extra")).toThrow(expect.objectContaining({ code: "capacity" }));
+    expect(() => outbox.cancelReservation("recorded")).toThrow(expect.objectContaining({ code: "invalid_plan" }));
     outbox.cancelReservation("uncreated");
     outbox.reserve("extra");
     await outbox.flush(channel(), () => {});
@@ -146,22 +123,14 @@ describe("proof reservation ownership", () => {
     outbox.record("first-scope", first);
     const acknowledgement = Promise.withResolvers<ProofAcknowledgement>();
     const prove = vi.fn<HostControl["prove"]>(async (value) =>
-      value.closeId === first.closeId
-        ? acknowledgement.promise
-        : acknowledge(value),
+      value.closeId === first.closeId ? acknowledgement.promise : acknowledge(value),
     );
     const sending = outbox.flush(channel(prove), () => {});
-    expect(prove).toHaveBeenCalledExactlyOnceWith(
-      first,
-      expect.any(AbortSignal),
-    );
+    expect(prove).toHaveBeenCalledExactlyOnceWith(first, expect.any(AbortSignal));
     outbox.record("earlier-scope", earlier);
     acknowledgement.resolve(acknowledge(first));
     await sending;
-    expect(prove.mock.calls.map(([value]) => value.closeId)).toEqual([
-      first.closeId,
-      earlier.closeId,
-    ]);
+    expect(prove.mock.calls.map(([value]) => value.closeId)).toEqual([first.closeId, earlier.closeId]);
     expect(outbox.pending).toEqual([]);
     expect(outbox.empty).toBe(true);
   });
@@ -216,10 +185,7 @@ it("does not join an empty flush after the first proof becomes ready in the same
     });
   try {
     await first;
-    expect(prove).toHaveBeenCalledExactlyOnceWith(
-      original,
-      expect.any(AbortSignal),
-    );
+    expect(prove).toHaveBeenCalledExactlyOnceWith(original, expect.any(AbortSignal));
     expect(completed).toBe(false);
   } finally {
     acknowledgement.resolve(acknowledge(original));
@@ -246,19 +212,10 @@ it("delivers proofs in recording order even when reservations were made in rever
     return acknowledge(value);
   });
   const current = channel(prove);
-  await expect(outbox.flush(current, () => {})).rejects.toThrow(
-    "execution acknowledgement lost",
-  );
-  expect(prove.mock.calls.map(([value]) => value.closeId)).toEqual([
-    use.closeId,
-    execution.closeId,
-  ]);
+  await expect(outbox.flush(current, () => {})).rejects.toThrow("execution acknowledgement lost");
+  expect(prove.mock.calls.map(([value]) => value.closeId)).toEqual([use.closeId, execution.closeId]);
   expect(outbox.pending).toEqual([execution]);
   await outbox.flush(current, () => {});
-  expect(prove.mock.calls.map(([value]) => value.closeId)).toEqual([
-    use.closeId,
-    execution.closeId,
-    execution.closeId,
-  ]);
+  expect(prove.mock.calls.map(([value]) => value.closeId)).toEqual([use.closeId, execution.closeId, execution.closeId]);
   expect(outbox.empty).toBe(true);
 });

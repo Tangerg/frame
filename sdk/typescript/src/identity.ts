@@ -19,7 +19,6 @@ export function validDigest(value: unknown): value is string {
 }
 
 export function identity(value: string, label: string): string {
-  if (!validName(value))
-    throw new TypeError(`${label} must be a nonempty bounded UTF-8 token`);
+  if (!validName(value)) throw new TypeError(`${label} must be a nonempty bounded UTF-8 token`);
   return value;
 }

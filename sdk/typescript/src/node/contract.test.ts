@@ -181,11 +181,7 @@ it("keeps method and capability identity independent of description prose", () =
   const described = new Capability(descriptor("Read.", { type: "string" }));
   const reshaped = new Capability(descriptor("", { type: "number" }));
   expect(described.identity).toBe(original.identity);
-  expect(described.method("read").identity).toBe(
-    original.method("read").identity,
-  );
+  expect(described.method("read").identity).toBe(original.method("read").identity);
   expect(reshaped.identity).not.toBe(original.identity);
-  expect(reshaped.method("read").identity).not.toBe(
-    original.method("read").identity,
-  );
+  expect(reshaped.method("read").identity).not.toBe(original.method("read").identity);
 });

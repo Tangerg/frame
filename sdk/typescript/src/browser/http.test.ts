@@ -1,10 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { Lifetime } from "../index.js";
-import {
-  PROTOCOL,
-  type LocalPlan,
-  type ReadyReport,
-} from "../protocol.generated.js";
+import { PROTOCOL, type LocalPlan, type ReadyReport } from "../protocol.generated.js";
 import { HTTPControl, type HTTPControlOptions } from "./http";
 import { unit } from "./runtime.test.fixture.js";
 import { readResponseBytes } from "./response";
@@ -40,9 +36,7 @@ describe("authenticated control transport", () => {
   it.each(["before encoding", "during encoding"])(
     "refuses cancellation %s before invoking its transport",
     async (when) => {
-      const fetch = vi.fn<typeof globalThis.fetch>(async () =>
-        Response.json({ decision: "accepted" }),
-      );
+      const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ decision: "accepted" }));
       const f = control(fetch);
       const stopping = new AbortController();
       const reason = new Error("original control request cancelled");
@@ -55,9 +49,7 @@ describe("authenticated control transport", () => {
             return ready.operationId;
           },
         });
-      await expect(f.control.ready(report, stopping.signal)).rejects.toBe(
-        reason,
-      );
+      await expect(f.control.ready(report, stopping.signal)).rejects.toBe(reason);
       expect(fetch).not.toHaveBeenCalled();
       await f.lifetime.close();
     },
@@ -77,14 +69,10 @@ describe("authenticated control transport", () => {
       readonly #requests: Parameters<typeof globalThis.fetch>[] = [];
 
       get endpoint() {
-        return ++this.reads.endpoint === 1
-          ? "http://localhost/control"
-          : "http://invalid.example/control";
+        return ++this.reads.endpoint === 1 ? "http://localhost/control" : "http://invalid.example/control";
       }
       get credential() {
-        return ++this.reads.credential === 1
-          ? "captured-secret"
-          : "later-secret";
+        return ++this.reads.credential === 1 ? "captured-secret" : "later-secret";
       }
       get maximumMessageBytes() {
         return ++this.reads.capacity === 1 ? 4096 : 1;
@@ -139,36 +127,31 @@ describe("authenticated control transport", () => {
     }
   });
 
-  it.each([false, true])(
-    "invokes native fetch with its global receiver (explicit: %s)",
-    async (explicit) => {
-      const lifetime = new Lifetime("native browser transport");
-      const fetch = vi.fn(function (this: typeof globalThis) {
-        if (this !== globalThis) throw new TypeError("Illegal invocation");
-        return Promise.resolve(Response.json(emptyPoll));
+  it.each([false, true])("invokes native fetch with its global receiver (explicit: %s)", async (explicit) => {
+    const lifetime = new Lifetime("native browser transport");
+    const fetch = vi.fn(function (this: typeof globalThis) {
+      if (this !== globalThis) throw new TypeError("Illegal invocation");
+      return Promise.resolve(Response.json(emptyPoll));
+    });
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const transport = new HTTPControl({
+        endpoint: "http://localhost/control",
+        credential: "realm-secret",
+        maximumMessageBytes: 4096,
+        lifetime,
+        ...(explicit ? { fetch: globalThis.fetch } : {}),
       });
-      vi.stubGlobal("fetch", fetch);
-      try {
-        const transport = new HTTPControl({
-          endpoint: "http://localhost/control",
-          credential: "realm-secret",
-          maximumMessageBytes: 4096,
-          lifetime,
-          ...(explicit ? { fetch: globalThis.fetch } : {}),
-        });
-        await transport.poll({ wait: false });
-        expect(fetch).toHaveBeenCalledOnce();
-      } finally {
-        await lifetime.close();
-        vi.unstubAllGlobals();
-      }
-    },
-  );
+      await transport.poll({ wait: false });
+      expect(fetch).toHaveBeenCalledOnce();
+    } finally {
+      await lifetime.close();
+      vi.unstubAllGlobals();
+    }
+  });
 
   it("sends the explicit realm credential and envelope without cookies or redirects", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
-      Response.json(emptyPoll),
-    );
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json(emptyPoll));
     const f = control(fetch);
     await f.control.poll({ wait: false });
     const [url, request] = fetch.mock.calls[0]!;
@@ -193,9 +176,7 @@ describe("authenticated control transport", () => {
   });
 
   it("closes the original selection lease through the authenticated control port", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(
-      async () => new Response("null"),
-    );
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("null"));
     const f = control(fetch);
     await f.control.closeSnapshot("original-snapshot");
     const request = fetch.mock.calls[0]![1]!;
@@ -254,9 +235,7 @@ describe("authenticated control transport", () => {
   });
 
   it("bounds both messages and preserves unknown mutation settlement on malformed responses", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(
-      async () => new Response("x".repeat(128)),
-    );
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("x".repeat(128)));
     const f = control(fetch, 64);
     await expect(f.control.ready(ready)).rejects.toMatchObject({
       code: "capacity",
@@ -281,18 +260,12 @@ describe("authenticated control transport", () => {
     const fetch = vi.fn<typeof globalThis.fetch>(
       (_url, options) =>
         new Promise<Response>((_resolve, reject) => {
-          options!.signal!.addEventListener(
-            "abort",
-            () => reject(options!.signal!.reason),
-            { once: true },
-          );
+          options!.signal!.addEventListener("abort", () => reject(options!.signal!.reason), { once: true });
           started();
         }),
     );
     const f = control(fetch);
-    const request = expect(
-      f.control.poll({ wait: false }),
-    ).rejects.toMatchObject({
+    const request = expect(f.control.poll({ wait: false })).rejects.toMatchObject({
       code: "unavailable",
     });
     await entered;
@@ -311,9 +284,7 @@ it("bounds streamed bytes across chunks and cancels an oversized body", async ()
       controller.close();
     },
   });
-  expect(await readResponseBytes(new Response(body), 3)).toEqual(
-    Uint8Array.of(1, 2, 3),
-  );
+  expect(await readResponseBytes(new Response(body), 3)).toEqual(Uint8Array.of(1, 2, 3));
   const cancel = vi.fn();
   const overflow = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -321,9 +292,7 @@ it("bounds streamed bytes across chunks and cancels an oversized body", async ()
     },
     cancel,
   });
-  await expect(readResponseBytes(new Response(overflow), 1)).rejects.toThrow(
-    "byte limit",
-  );
+  await expect(readResponseBytes(new Response(overflow), 1)).rejects.toThrow("byte limit");
   expect(cancel).toHaveBeenCalledOnce();
   expect(overflow.locked).toBe(false);
 });
@@ -338,15 +307,10 @@ it("preserves response admission failure when cancelling its body also fails", a
       throw failure;
     },
   });
-  const result = await readResponseBytes(new Response(body), 1).catch(
-    (error: unknown) => error,
-  );
+  const result = await readResponseBytes(new Response(body), 1).catch((error: unknown) => error);
   expect(result).toBeInstanceOf(AggregateError);
   const errors = (result as AggregateError).errors;
-  expect(errors[0]).toHaveProperty(
-    "message",
-    "response exceeds its configured byte limit",
-  );
+  expect(errors[0]).toHaveProperty("message", "response exceeds its configured byte limit");
   expect(errors[1]).toBe(failure);
   expect(body.locked).toBe(false);
 });

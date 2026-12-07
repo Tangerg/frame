@@ -3,12 +3,7 @@ import { compareJSONNumbers } from "@frame/sdk/json";
 import { select, type Use } from "@frame/sdk/browser";
 import type { AcquireRequest, Snapshot } from "@frame/sdk/protocol";
 import type { Query } from "@frame/sdk/browser/author";
-import {
-  decodeWireValue,
-  type Converted,
-  type Diagnostic,
-  type DocumentRef,
-} from "./contracts.generated";
+import { decodeWireValue, type Converted, type Diagnostic, type DocumentRef } from "./contracts.generated";
 import { converters, validators, markdownFormat } from "./contracts";
 
 const markdownSelectionRule = "author.markdown/1";
@@ -20,9 +15,7 @@ export interface RenderedDocument {
   readonly url: string;
 }
 
-export function documentConversion(
-  received: DocumentRef,
-): Query<Acquired<RenderedDocument>> {
+export function documentConversion(received: DocumentRef): Query<Acquired<RenderedDocument>> {
   const reference = Object.freeze({ ...received });
   return {
     points: [converters.ref.name, validators.ref.name],
@@ -36,20 +29,14 @@ function documentSelections(snapshot: Snapshot): AcquireRequest["selections"] {
     snapshot,
     converters,
     markdownSelectionRule,
-    (choices) =>
-      choices
-        .filter((entry) => entry.metadata.format === markdownFormat)
-        .slice(0, 1),
+    (choices) => choices.filter((entry) => entry.metadata.format === markdownFormat).slice(0, 1),
     (value) => decodeWireValue("ConverterMetadata", value),
   );
   const validation = select(
     snapshot,
     validators,
     validationOrderRule,
-    (choices) =>
-      [...choices].sort((left, right) =>
-        compareJSONNumbers(left.metadata.order, right.metadata.order),
-      ),
+    (choices) => [...choices].sort((left, right) => compareJSONNumbers(left.metadata.order, right.metadata.order)),
     (value) => decodeWireValue("ValidatorMetadata", value),
   );
   if (conversion.candidates.length !== 1 || validation.candidates.length === 0)
@@ -57,34 +44,21 @@ function documentSelections(snapshot: Snapshot): AcquireRequest["selections"] {
   return Object.freeze([conversion, validation]);
 }
 
-function convert(
-  use: Use,
-  reference: DocumentRef,
-): Promise<Acquired<RenderedDocument>> {
+function convert(use: Use, reference: DocumentRef): Promise<Acquired<RenderedDocument>> {
   // Closing the approved Use joins every conversion and late resource acquisition.
   return use.lifetime.run(async () => {
-    const source = use.objects.find((object) =>
-      sameContract(object.export.contract, converters.ref),
-    );
+    const source = use.objects.find((object) => sameContract(object.export.contract, converters.ref));
     if (!source) throw new Error("the approved Use has no Converter");
-    const document = await use.with(source, converters, (convert, signal) =>
-      convert(reference, signal),
-    );
+    const document = await use.with(source, converters, (convert, signal) => convert(reference, signal));
     const diagnostics: Diagnostic[] = [];
     for (const object of use.objects) {
       if (sameContract(object.export.contract, validators.ref))
-        diagnostics.push(
-          ...(await use.with(object, validators, (validate, signal) =>
-            validate(document, signal),
-          )),
-        );
+        diagnostics.push(...(await use.with(object, validators, (validate, signal) => validate(document, signal))));
     }
     const acquired = await use.lifetime.acquire(
       "converted HTML Blob URL",
       () => {
-        const url = URL.createObjectURL(
-          new Blob([document.html], { type: "text/html" }),
-        );
+        const url = URL.createObjectURL(new Blob([document.html], { type: "text/html" }));
         return { document, diagnostics, url };
       },
       (value) => URL.revokeObjectURL(value.url),

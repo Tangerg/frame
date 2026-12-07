@@ -4,17 +4,9 @@ import { describe, expect, it } from "vitest";
 import { Lifetime, Service, type Awaitable } from "../index.js";
 import type { Use } from "../browser/index.js";
 import type { ObjectRef } from "../protocol.generated.js";
-import {
-  bindComponent,
-  mount,
-  useLifetime,
-  type ComponentBinding,
-  type MountOptions,
-} from "./index.ts";
+import { bindComponent, mount, useLifetime, type ComponentBinding, type MountOptions } from "./index.ts";
 
-(
-  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("React adapter", () => {
   it("captures the original object reference before its caller can change the binding", async () => {
@@ -70,9 +62,7 @@ describe("React adapter", () => {
     source.export.name = "replacement-export";
     source.export.contract.name = "replacement-contract";
     try {
-      await expect(binding.with((component) => component)).resolves.toBe(
-        Preview,
-      );
+      await expect(binding.with((component) => component)).resolves.toBe(Preview);
       expect(observed).toEqual([expected]);
       expect(observed[0] === reference).toBe(false);
       expect(observed[0]!.export).not.toBe(source.export);
@@ -109,10 +99,7 @@ describe("React adapter", () => {
       get wrap() {
         wraps++;
         if (wraps !== 1) throw new Error("mount must not reread its wrapper");
-        return function (
-          this: MountOptions<{ title: string }>,
-          children: ReactNode,
-        ) {
+        return function (this: MountOptions<{ title: string }>, children: ReactNode) {
           expect(this).toBe(options);
           return <section>{children}</section>;
         };
@@ -120,9 +107,7 @@ describe("React adapter", () => {
     };
     try {
       const view = await act(() => mount(binding, options));
-      expect(options.container.innerHTML).toBe(
-        "<section><span>original</span></section>",
-      );
+      expect(options.container.innerHTML).toBe("<section><span>original</span></section>");
       await act(() => view.render({ title: "updated" }));
       expect(options.container.textContent).toBe("updated");
       expect({ borrows, wraps }).toEqual({ borrows: 1, wraps: 1 });
@@ -153,9 +138,7 @@ describe("React adapter", () => {
         };
       },
     };
-    (
-      globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-    ).IS_REACT_ACT_ENVIRONMENT = false;
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
     try {
       await mount({ owner, with: async (work) => work(Broken) }, options);
       await observed.promise;
@@ -163,9 +146,7 @@ describe("React adapter", () => {
       expect(reported).toEqual([{ read: 1, error: cause }]);
     } finally {
       await owner.close();
-      (
-        globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-      ).IS_REACT_ACT_ENVIRONMENT = true;
+      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     }
   });
 
@@ -207,8 +188,7 @@ describe("React adapter", () => {
       id: "use",
       objects: [reference],
       lifetime,
-      with: (_reference, _contract, work) =>
-        lifetime.run((signal) => work(Preview as never, signal)),
+      with: (_reference, _contract, work) => lifetime.run((signal) => work(Preview as never, signal)),
       close: (signal) => lifetime.close(signal),
       wait: (signal) => lifetime.wait(signal),
     };
@@ -249,8 +229,7 @@ describe("React adapter", () => {
     const component = ({ title }: { title: string }) => <span>{title}</span>;
     const binding = {
       owner,
-      with: async <R,>(work: (value: typeof component) => R | PromiseLike<R>) =>
-        owner.run(() => work(component)),
+      with: async <R,>(work: (value: typeof component) => R | PromiseLike<R>) => owner.run(() => work(component)),
     };
     const left = document.createElement("div"),
       right = document.createElement("div");

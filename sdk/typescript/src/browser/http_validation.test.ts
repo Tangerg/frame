@@ -39,35 +39,31 @@ function transport(body: unknown) {
 }
 
 describe("control endpoint admission", () => {
-  it.each([
-    "http://control.example/control",
-    "http://10.0.0.1/control",
-    "file:///control",
-  ])("refuses %s, which would expose the realm credential", (endpoint) => {
-    expect(
-      () =>
-        new HTTPControl({
-          endpoint,
-          credential: "realm-secret",
-          maximumMessageBytes: 4096,
-          lifetime: new Lifetime("plaintext control"),
-          fetch: vi.fn<typeof globalThis.fetch>(),
-        }),
-    ).toThrow(TypeError);
-  });
+  it.each(["http://control.example/control", "http://10.0.0.1/control", "file:///control"])(
+    "refuses %s, which would expose the realm credential",
+    (endpoint) => {
+      expect(
+        () =>
+          new HTTPControl({
+            endpoint,
+            credential: "realm-secret",
+            maximumMessageBytes: 4096,
+            lifetime: new Lifetime("plaintext control"),
+            fetch: vi.fn<typeof globalThis.fetch>(),
+          }),
+      ).toThrow(TypeError);
+    },
+  );
 });
 
 describe("control response admission", () => {
-  it.each([{}, false, [], "accepted"])(
-    "refuses a malformed validation acknowledgement %j",
-    async (body) => {
-      const f = transport(body);
-      await expect(f.control.validateUse(grant)).rejects.toMatchObject({
-        code: "unavailable",
-      });
-      await f.lifetime.close();
-    },
-  );
+  it.each([{}, false, [], "accepted"])("refuses a malformed validation acknowledgement %j", async (body) => {
+    const f = transport(body);
+    await expect(f.control.validateUse(grant)).rejects.toMatchObject({
+      code: "unavailable",
+    });
+    await f.lifetime.close();
+  });
 
   it.each([
     null,
@@ -87,9 +83,7 @@ describe("control response admission", () => {
 
   it("does not confirm snapshot release from an arbitrary success body", async () => {
     const f = transport({});
-    await expect(
-      f.control.closeSnapshot("original-snapshot"),
-    ).rejects.toMatchObject({
+    await expect(f.control.closeSnapshot("original-snapshot")).rejects.toMatchObject({
       code: "outcome_unknown",
     });
     await f.lifetime.close();
@@ -114,12 +108,8 @@ describe("control response admission", () => {
       await f.lifetime.close();
     }
     const acknowledged = transport(null);
-    await expect(
-      acknowledged.control.validateUse(grant),
-    ).resolves.toBeUndefined();
-    await expect(
-      acknowledged.control.closeSnapshot("snapshot"),
-    ).resolves.toBeUndefined();
+    await expect(acknowledged.control.validateUse(grant)).resolves.toBeUndefined();
+    await expect(acknowledged.control.closeSnapshot("snapshot")).resolves.toBeUndefined();
     await acknowledged.lifetime.close();
     const polled = transport({ authority, realm, plans: [], fences: [] });
     await expect(polled.control.poll({ wait: false })).resolves.toEqual({

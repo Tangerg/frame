@@ -1,10 +1,5 @@
 import { Decimal } from "decimal.js";
-import {
-  Validator,
-  ValidatorResult,
-  type CustomProperty,
-  type Schema,
-} from "jsonschema";
+import { Validator, ValidatorResult, type CustomProperty, type Schema } from "jsonschema";
 import { compilePattern } from "./pattern.js";
 import { checkFormat, validateFormat } from "./format.js";
 import profile from "./profile.generated.json" with { type: "json" };
@@ -16,12 +11,7 @@ import {
   jsonNumberLiteral,
   type JSONNumber,
 } from "../json.js";
-import {
-  captureValue,
-  exceeded,
-  PORTABLE_LIMITS,
-  type JSONSize,
-} from "./limits.js";
+import { captureValue, exceeded, PORTABLE_LIMITS, type JSONSize } from "./limits.js";
 
 type RecordValue = Record<string, unknown>;
 
@@ -32,8 +22,7 @@ export class SchemaMismatch extends Error {
   }
 }
 
-const maximumNumberMagnitude =
-  PORTABLE_LIMITS.maxAbsExponent + PORTABLE_LIMITS.maxNumberBytes;
+const maximumNumberMagnitude = PORTABLE_LIMITS.maxAbsExponent + PORTABLE_LIMITS.maxNumberBytes;
 // The admitted profile bounds every coefficient and exponent before arithmetic.
 // A private constructor keeps unrelated Decimal configuration from changing a verdict.
 const ProfileDecimal = Decimal.clone({
@@ -45,9 +34,7 @@ const ProfileDecimal = Decimal.clone({
 });
 
 function multipleOf(value: JSONNumber, divisor: JSONNumber): boolean {
-  return new ProfileDecimal(jsonNumberLiteral(value))
-    .mod(jsonNumberLiteral(divisor))
-    .isZero();
+  return new ProfileDecimal(jsonNumberLiteral(value)).mod(jsonNumberLiteral(divisor)).isZero();
 }
 
 const schemaChildren = ["map", "schema", "array"] as const;
@@ -60,10 +47,7 @@ interface SchemaKeyword {
   annotation?: boolean;
 }
 
-function member<T extends string>(
-  vocabulary: readonly T[],
-  value: unknown,
-): value is T | undefined {
+function member<T extends string>(vocabulary: readonly T[], value: unknown): value is T | undefined {
   return value === undefined || vocabulary.some((known) => known === value);
 }
 
@@ -93,12 +77,7 @@ function pointerToken(key: string): string {
   return key.replaceAll("~", "~0").replaceAll("/", "~1");
 }
 function schemaObject(value: unknown): value is RecordValue {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    !Array.isArray(value) &&
-    !numeric(value)
-  );
+  return value !== null && typeof value === "object" && !Array.isArray(value) && !numeric(value);
 }
 function localReference(value: unknown): string {
   if (typeof value !== "string" || (value !== "#" && !value.startsWith("#/")))
@@ -113,8 +92,7 @@ interface Subschema {
 function* subschemas(key: string, field: unknown): Generator<Subschema> {
   const keyword = keywords[key];
   if (keyword?.children === "map") {
-    if (!schemaObject(field))
-      throw new Error("portable: schema map must be an object");
+    if (!schemaObject(field)) throw new Error("portable: schema map must be an object");
     for (const [name, value] of Object.entries(field))
       yield { value, suffix: "/" + pointerToken(name), edge: keyword.edge };
   } else if (keyword?.children === "schema") {
@@ -122,21 +100,15 @@ function* subschemas(key: string, field: unknown): Generator<Subschema> {
   } else if (keyword?.children === "array") {
     if (!Array.isArray(field) || field.length === 0)
       throw new Error("portable: schema composition requires a nonempty array");
-    for (const [index, value] of field.entries())
-      yield { value, suffix: "/" + index, edge: keyword.edge };
+    for (const [index, value] of field.entries()) yield { value, suffix: "/" + index, edge: keyword.edge };
   }
 }
 
-function admitNumericConstraints(
-  schema: RecordValue,
-  key: string,
-  field: unknown,
-): void {
+function admitNumericConstraints(schema: RecordValue, key: string, field: unknown): void {
   const shape = keywords[key]!.value;
   if (
     (shape === "number" || shape === "positive-number") &&
-    (!numeric(field) ||
-      (shape === "positive-number" && compareJSONNumbers(field, 0) <= 0))
+    (!numeric(field) || (shape === "positive-number" && compareJSONNumbers(field, 0) <= 0))
   )
     throw new Error("plugin: numeric schema constraint is invalid");
   if (shape === "size") {
@@ -155,55 +127,38 @@ function admitNumericConstraints(
 function admitChoiceConstraints(key: string, field: unknown): void {
   if (
     keywords[key]!.value === "required" &&
-    (!Array.isArray(field) ||
-      field.some((name) => typeof name !== "string") ||
-      new Set(field).size !== field.length)
+    (!Array.isArray(field) || field.some((name) => typeof name !== "string") || new Set(field).size !== field.length)
   )
     throw new Error("plugin: schema required members are invalid");
   if (keywords[key]!.value === "types") {
     const types = Array.isArray(field) ? field : [field];
     if (
       types.length === 0 ||
-      types.some(
-        (type) =>
-          typeof type !== "string" || !profile.schema.types.includes(type),
-      ) ||
+      types.some((type) => typeof type !== "string" || !profile.schema.types.includes(type)) ||
       new Set(types).size !== types.length
     )
       throw new Error("plugin: schema type is invalid");
   }
 }
 
-function admitAnnotations(
-  key: string,
-  field: unknown,
-  patterns: Map<string, RegExp>,
-): void {
+function admitAnnotations(key: string, field: unknown, patterns: Map<string, RegExp>): void {
   const shape = keywords[key]!.value;
-  if (shape === "string" && typeof field !== "string")
-    throw new Error("plugin: schema string constraint is invalid");
+  if (shape === "string" && typeof field !== "string") throw new Error("plugin: schema string constraint is invalid");
   if (shape === "boolean" && typeof field !== "boolean")
     throw new Error("plugin: schema boolean constraint is invalid");
-  if (shape === "array" && !Array.isArray(field))
-    throw new Error("plugin: schema annotation must be an array");
-  if (key === "$schema" && field !== profile.schema.dialect)
-    throw new Error("plugin: unsupported schema dialect");
+  if (shape === "array" && !Array.isArray(field)) throw new Error("plugin: schema annotation must be an array");
+  if (key === "$schema" && field !== profile.schema.dialect) throw new Error("plugin: unsupported schema dialect");
   if (key === "format") checkFormat(field);
   if (key === "pattern") {
     patterns.set(field as string, compilePattern(field as string));
   }
 }
 
-function admitSchemaKeywords(
-  value: RecordValue,
-  patterns: Map<string, RegExp>,
-): void {
+function admitSchemaKeywords(value: RecordValue, patterns: Map<string, RegExp>): void {
   for (const [key, field] of Object.entries(value)) {
-    if (!Object.hasOwn(keywords, key))
-      throw new Error(`plugin: unsupported schema keyword ${key}`);
+    if (!Object.hasOwn(keywords, key)) throw new Error(`plugin: unsupported schema keyword ${key}`);
     if (key === "patternProperties") {
-      for (const name of Object.keys(field as RecordValue))
-        patterns.set(name, compilePattern(name));
+      for (const name of Object.keys(field as RecordValue)) patterns.set(name, compilePattern(name));
     }
     admitNumericConstraints(value, key, field);
     admitChoiceConstraints(key, field);
@@ -221,22 +176,15 @@ export function compileSchema(source: unknown): (value: unknown) => unknown {
   validator.types.number = numeric;
   validator.types.integer = isJSONInteger;
   validator.types.object = (value) =>
-    value !== null &&
-    typeof value === "object" &&
-    !Array.isArray(value) &&
-    !numeric(value);
+    value !== null && typeof value === "object" && !Array.isArray(value) && !numeric(value);
   // The engine's legacy not handler coerces subschemas to property keys.
   // Same-instance validation preserves prototype-free schemas and local refs.
   validator.attributes.not = ((value, schema, options, ctx) => {
     if (value === undefined) return "";
-    return validator.validate(value, schema.not!, options, ctx).valid
-      ? "not constraint failed"
-      : "";
+    return validator.validate(value, schema.not!, options, ctx).valid ? "not constraint failed" : "";
   }) as CustomProperty;
   validator.attributes.format = ((value: unknown, schema: Schema) =>
-    validateFormat(schema.format!, value)
-      ? ""
-      : "format constraint failed") as CustomProperty;
+    validateFormat(schema.format!, value) ? "" : "format constraint failed") as CustomProperty;
   validator.attributes.pattern = ((value: unknown, schema: Schema) =>
     typeof value !== "string" || graph.matches(schema.pattern as string, value)
       ? ""
@@ -247,66 +195,46 @@ export function compileSchema(source: unknown): (value: unknown) => unknown {
     for (const [name, child] of Object.entries(value)) {
       let matched = Object.hasOwn(schema.properties ?? {}, name);
       const validate = (subschema: Schema) => {
-        const childResult = validator.validate(
-          child,
-          subschema,
-          options,
-          ctx.makeChild(subschema, name),
-        );
+        const childResult = validator.validate(child, subschema, options, ctx.makeChild(subschema, name));
         result.errors.push(...childResult.errors);
       };
-      for (const [pattern, subschema] of Object.entries(
-        schema.patternProperties ?? {},
-      )) {
+      for (const [pattern, subschema] of Object.entries(schema.patternProperties ?? {})) {
         if (graph.matches(pattern, name)) {
           matched = true;
           validate(subschema);
         }
       }
       if (!matched) {
-        if (schema.additionalProperties === false)
-          result.addError("additional property is not allowed");
-        else if (typeof schema.additionalProperties === "object")
-          validate(schema.additionalProperties);
+        if (schema.additionalProperties === false) result.addError("additional property is not allowed");
+        else if (typeof schema.additionalProperties === "object") validate(schema.additionalProperties);
       }
     }
     return result;
   }) as CustomProperty;
-  for (const [name, keyword] of Object.entries(keywords))
-    if (keyword.annotation) validator.attributes[name] = () => "";
+  for (const [name, keyword] of Object.entries(keywords)) if (keyword.annotation) validator.attributes[name] = () => "";
   for (const [keyword, compare] of Object.entries({
-    minimum: (left: JSONNumber, right: JSONNumber) =>
-      compareJSONNumbers(left, right) >= 0,
-    maximum: (left: JSONNumber, right: JSONNumber) =>
-      compareJSONNumbers(left, right) <= 0,
-    exclusiveMinimum: (left: JSONNumber, right: JSONNumber) =>
-      compareJSONNumbers(left, right) > 0,
-    exclusiveMaximum: (left: JSONNumber, right: JSONNumber) =>
-      compareJSONNumbers(left, right) < 0,
+    minimum: (left: JSONNumber, right: JSONNumber) => compareJSONNumbers(left, right) >= 0,
+    maximum: (left: JSONNumber, right: JSONNumber) => compareJSONNumbers(left, right) <= 0,
+    exclusiveMinimum: (left: JSONNumber, right: JSONNumber) => compareJSONNumbers(left, right) > 0,
+    exclusiveMaximum: (left: JSONNumber, right: JSONNumber) => compareJSONNumbers(left, right) < 0,
     multipleOf,
   })) {
     validator.attributes[keyword] = ((value: unknown, schema: Schema) => {
       if (!numeric(value)) return "";
       const bound = (schema as RecordValue)[keyword];
-      if (!numeric(bound))
-        throw new Error("plugin: invalid numeric schema constraint");
+      if (!numeric(bound)) throw new Error("plugin: invalid numeric schema constraint");
       return compare(value, bound) ? "" : "numeric constraint failed";
     }) as CustomProperty;
   }
   validator.attributes.enum = ((value: unknown, schema: Schema) =>
-    value === undefined ||
-    schema.enum!.some((candidate: unknown) => equal(value, candidate))
+    value === undefined || schema.enum!.some((candidate: unknown) => equal(value, candidate))
       ? ""
       : "enum constraint failed") as CustomProperty;
   validator.attributes.const = ((value: unknown, schema: Schema) =>
-    value === undefined || equal(value, schema.const)
-      ? ""
-      : "const constraint failed") as CustomProperty;
+    value === undefined || equal(value, schema.const) ? "" : "const constraint failed") as CustomProperty;
   validator.attributes.uniqueItems = ((value: unknown, schema: Schema) => {
     if (!schema.uniqueItems || !Array.isArray(value)) return "";
-    return value.some((item, index) =>
-      value.slice(0, index).some((previous) => equal(item, previous)),
-    )
+    return value.some((item, index) => value.slice(0, index).some((previous) => equal(item, previous)))
       ? "unique items constraint failed"
       : "";
   }) as CustomProperty;
@@ -361,15 +289,10 @@ class SchemaGraph {
       admitSchemaKeywords(schema, this.#patterns);
       if (node.reference === undefined) continue;
       delete schema.$ref;
-      schema.allOf = [
-        ...((schema.allOf as unknown[] | undefined) ?? []),
-        this.#reference(node.reference),
-      ];
+      schema.allOf = [...((schema.allOf as unknown[] | undefined) ?? []), this.#reference(node.reference)];
     }
     this.schema = Object.assign(Object.create(null), {
-      $defs: Object.fromEntries(
-        nodes.map((node, index) => [index, node.schema]),
-      ),
+      $defs: Object.fromEntries(nodes.map((node, index) => [index, node.schema])),
       allOf: [this.#reference(0)],
     });
   }
@@ -387,22 +310,14 @@ class SchemaGraph {
   admitSize(size: JSONSize): void {
     if (this.#budget.unique && size.equality > PORTABLE_LIMITS.maxEqualityWork)
       exceeded("schema equality work", PORTABLE_LIMITS.maxEqualityWork);
-    if (
-      this.#budget.work[size.depth]! >
-      PORTABLE_LIMITS.maxValidationWork / (size.nodes + size.keys)
-    )
+    if (this.#budget.work[size.depth]! > PORTABLE_LIMITS.maxValidationWork / (size.nodes + size.keys))
       exceeded("schema validation work", PORTABLE_LIMITS.maxValidationWork);
   }
 }
 
-function countEqualityWork(
-  node: SchemaNode,
-  key: string,
-  field: unknown,
-): void {
+function countEqualityWork(node: SchemaNode, key: string, field: unknown): void {
   if (key === "enum") {
-    if (!Array.isArray(field) || !field.length)
-      throw new Error("portable: enum requires a nonempty array");
+    if (!Array.isArray(field) || !field.length) throw new Error("portable: enum requires a nonempty array");
     const weight = captureValue(field).size.weight - 1;
     if ((field.length - 1) * weight > PORTABLE_LIMITS.maxEqualityWork)
       exceeded("schema equality work", PORTABLE_LIMITS.maxEqualityWork);
@@ -450,8 +365,7 @@ function schemaNodes(document: unknown): SchemaNode[] {
   visit(document, "");
   for (const ref of references) {
     const target = paths.get(ref.path);
-    if (target === undefined)
-      throw new Error("portable: unresolved schema reference");
+    if (target === undefined) throw new Error("portable: unresolved schema reference");
     nodes[ref.source]!.same.push(target);
     nodes[ref.source]!.reference = target;
   }
@@ -467,9 +381,7 @@ function schemaWork(nodes: SchemaNode[]): { work: number[]; unique: boolean } {
   const order: number[] = [];
   function expand(index: number): void {
     if (state[index] === 1)
-      throw new Error(
-        "portable: schema reference or composition cycle does not consume instance depth",
-      );
+      throw new Error("portable: schema reference or composition cycle does not consume instance depth");
     if (state[index] === 2) return;
     state[index] = 1;
     expansion[index] = depths[index] = 1;
@@ -478,10 +390,7 @@ function schemaWork(nodes: SchemaNode[]): { work: number[]; unique: boolean } {
       expansion[index] = expansion[index]! + expansion[child]!;
       depths[index] = Math.max(depths[index]!, 1 + depths[child]!);
       if (expansion[index]! > PORTABLE_LIMITS.maxReferenceWork)
-        exceeded(
-          "same-value schema expansion",
-          PORTABLE_LIMITS.maxReferenceWork,
-        );
+        exceeded("same-value schema expansion", PORTABLE_LIMITS.maxReferenceWork);
       if (depths[index]! > PORTABLE_LIMITS.maxReferenceDepth)
         exceeded("same-value schema depth", PORTABLE_LIMITS.maxReferenceDepth);
     }
@@ -496,16 +405,10 @@ function schemaWork(nodes: SchemaNode[]): { work: number[]; unique: boolean } {
     for (const index of order) {
       let cost = nodes[index]!.local;
       for (const child of nodes[index]!.same)
-        cost = Math.min(
-          PORTABLE_LIMITS.maxValidationWork + 1,
-          cost + current[child]!,
-        );
+        cost = Math.min(PORTABLE_LIMITS.maxValidationWork + 1, cost + current[child]!);
       if (depth > 0)
         for (const child of nodes[index]!.descend)
-          cost = Math.min(
-            PORTABLE_LIMITS.maxValidationWork + 1,
-            cost + previous[child]!,
-          );
+          cost = Math.min(PORTABLE_LIMITS.maxValidationWork + 1, cost + previous[child]!);
       current[index] = cost;
     }
     work.push(current[0]!);

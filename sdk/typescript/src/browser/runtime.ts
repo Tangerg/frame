@@ -27,24 +27,10 @@ import type {
   UseGrant,
 } from "../protocol.generated.js";
 import { PROTOCOL } from "../protocol.generated.js";
-import {
-  ControlChannel,
-  type ConnectionState,
-  type HostControl,
-} from "./control.js";
+import { ControlChannel, type ConnectionState, type HostControl } from "./control.js";
 import { observePromise } from "../promise-observation.js";
-import {
-  exportKey,
-  sameAuthority,
-  sameExecution,
-  sameRealm,
-  sameScope,
-} from "./identity.js";
-import {
-  Publication,
-  type PublicationChannel,
-  type PublicationHandle,
-} from "./publication.js";
+import { exportKey, sameAuthority, sameExecution, sameRealm, sameScope } from "./identity.js";
+import { Publication, type PublicationChannel, type PublicationHandle } from "./publication.js";
 import { ProofOutbox } from "./outbox.js";
 import { UseAdmission, type Use } from "./use.js";
 import {
@@ -55,9 +41,7 @@ import {
   type UnitResource,
 } from "./execution.js";
 
-const SUPERSEDED_REVALIDATION = Object.freeze(
-  new FrameError("unavailable", "control revalidation was superseded"),
-);
+const SUPERSEDED_REVALIDATION = Object.freeze(new FrameError("unavailable", "control revalidation was superseded"));
 
 export interface RuntimeOptions {
   readonly authority: Authority;
@@ -65,10 +49,7 @@ export interface RuntimeOptions {
   readonly control: HostControl;
   readonly proofCapacity: number;
   load(plan: LocalPlan, lifetime: Lifetime): Awaitable<Unit>;
-  remote(
-    binding: RemoteImport,
-    lifetime: Lifetime,
-  ): Awaitable<NonNullable<unknown>>;
+  remote(binding: RemoteImport, lifetime: Lifetime): Awaitable<NonNullable<unknown>>;
 }
 
 export interface EventRoute<T> {
@@ -89,8 +70,7 @@ function eventRouteView<T>(
   }, "event-handler");
   return Object.freeze({
     dispatch: async (payload: T) => {
-      if (!state.listener || !state.admit)
-        throw new FrameError("closed", "event listener is closed");
+      if (!state.listener || !state.admit) throw new FrameError("closed", "event listener is closed");
       state.admit();
       const captured = state.listener;
       await use.lifetime.run((signal) => captured(payload, signal));
@@ -154,19 +134,13 @@ export class Runtime {
 
   #assertConnected(): void {
     if (this.#connection !== "connected")
-      throw new FrameError(
-        "unavailable",
-        "runtime accepts no new framework work on this control channel",
-      );
+      throw new FrameError("unavailable", "runtime accepts no new framework work on this control channel");
   }
 
   #assertRevision(revision: number): void {
     this.#assertConnected();
     if (revision !== this.#connectionRevision)
-      throw new FrameError(
-        "unavailable",
-        "preparation belongs to a retired control channel",
-      );
+      throw new FrameError("unavailable", "preparation belongs to a retired control channel");
   }
 
   async prepare(received: LocalPlan): Promise<ExecutionHandle> {
@@ -174,45 +148,21 @@ export class Runtime {
     const existing = this.#executions.get(plan.execution.id);
     if (existing) {
       existing.verify(plan);
-      return this.#resumePreparation(
-        existing,
-        this.#channel,
-        this.#connectionRevision,
-      );
+      return this.#resumePreparation(existing, this.#channel, this.#connectionRevision);
     }
     this.#assertConnected();
     if (plan.protocol !== PROTOCOL)
-      throw new FrameError(
-        "contract_mismatch",
-        "plan uses an unsupported browser control protocol",
-      );
-    if (
-      !sameAuthority(plan.authority, this.#authority) ||
-      !sameRealm(plan.realm, this.#realm)
-    )
-      throw new FrameError(
-        "permission_denied",
-        "execution belongs to another authority or realm",
-      );
-    const entry = new ExecutionResources(
-      plan,
-      this.#executions,
-      this.#outbox,
-      (settled) => this.#forgetExecution(settled),
+      throw new FrameError("contract_mismatch", "plan uses an unsupported browser control protocol");
+    if (!sameAuthority(plan.authority, this.#authority) || !sameRealm(plan.realm, this.#realm))
+      throw new FrameError("permission_denied", "execution belongs to another authority or realm");
+    const entry = new ExecutionResources(plan, this.#executions, this.#outbox, (settled) =>
+      this.#forgetExecution(settled),
     );
     this.#executions.set(plan.execution.id, entry);
-    return this.#resumePreparation(
-      entry,
-      this.#channel,
-      this.#connectionRevision,
-    );
+    return this.#resumePreparation(entry, this.#channel, this.#connectionRevision);
   }
 
-  #resumePreparation(
-    entry: ExecutionResources,
-    channel: ControlChannel,
-    revision: number,
-  ): Promise<ExecutionHandle> {
+  #resumePreparation(entry: ExecutionResources, channel: ControlChannel, revision: number): Promise<ExecutionHandle> {
     return entry.prepare(channel, async () => {
       if (entry.lifetime.closing && !entry.admission.pending)
         throw new FrameError("stale_binding", "original execution is closing");
@@ -224,29 +174,18 @@ export class Runtime {
     });
   }
 
-  async #prepare(
-    entry: ExecutionResources,
-    channel: ControlChannel,
-    revision: number,
-  ): Promise<void> {
+  async #prepare(entry: ExecutionResources, channel: ControlChannel, revision: number): Promise<void> {
     const admit = () => entry.admission.resolve(channel);
-    const decision = await (entry.lifetime.closing
-      ? admit()
-      : entry.lifetime.run(admit));
+    const decision = await (entry.lifetime.closing ? admit() : entry.lifetime.run(admit));
     if (decision !== "admitted") {
       await entry.lifetime.close();
-      throw new FrameError(
-        "stale_binding",
-        "host admission does not authorize preparation",
-      );
+      throw new FrameError("stale_binding", "host admission does not authorize preparation");
     }
     try {
       this.#assertRevision(revision);
       entry.lifetime.assertOpen();
       const instance = entry.ownInstance();
-      const objects = await entry.lifetime.run(() =>
-        this.#prepareUnit(entry, instance, revision),
-      );
+      const objects = await entry.lifetime.run(() => this.#prepareUnit(entry, instance, revision));
       this.#assertRevision(revision);
       entry.finishPreparation(objects);
     } catch (error) {
@@ -278,40 +217,24 @@ export class Runtime {
     const exports = await owner.run(() => definition.setup(context));
     live();
     if (!exports || Object.keys(exports).length !== unit.exports.length)
-      throw new FrameError(
-        "contract_mismatch",
-        "actual export set differs from its declaration",
-      );
+      throw new FrameError("contract_mismatch", "actual export set differs from its declaration");
     return entry.stageExports(definition, exports);
   }
 
-  async #bindImports(
-    unit: AdmittedUnit,
-    owner: Lifetime,
-    live: () => void,
-  ): Promise<Record<string, unknown>> {
+  async #bindImports(unit: AdmittedUnit, owner: Lifetime, live: () => void): Promise<Record<string, unknown>> {
     const imports: Record<string, unknown> = Object.create(null);
     for (const binding of unit.imports) {
       if ("absent" in binding) {
         imports[binding.slot] = undefined;
       } else if ("local" in binding) {
         const object = this.#localObject(binding.local);
-        if (!object)
-          throw new FrameError(
-            "unavailable",
-            "approved local provider has not prepared its export",
-          );
+        if (!object) throw new FrameError("unavailable", "approved local provider has not prepared its export");
         imports[binding.slot] = object.value;
       } else {
-        const implementation = await owner.run(() =>
-          this.#remote(binding.remote, owner),
-        );
+        const implementation = await owner.run(() => this.#remote(binding.remote, owner));
         live();
         if (implementation === null || implementation === undefined)
-          throw new FrameError(
-            "contract_mismatch",
-            "remote import is missing its approved implementation",
-          );
+          throw new FrameError("contract_mismatch", "remote import is missing its approved implementation");
         imports[binding.slot] = implementation;
       }
     }
@@ -319,13 +242,8 @@ export class Runtime {
   }
 
   #localObject(local: LocalExport): ObjectResource | undefined {
-    const object = this.#executions
-      .get(local.instanceId)
-      ?.objectNamed(local.name);
-    return object &&
-      sameContract(object.reference.export.contract, local.contract)
-      ? object
-      : undefined;
+    const object = this.#executions.get(local.instanceId)?.objectNamed(local.name);
+    return object && sameContract(object.reference.export.contract, local.contract) ? object : undefined;
   }
 
   hasPendingAcquisition(operationId: string): boolean {
@@ -345,27 +263,19 @@ export class Runtime {
       const grant = captureProtocol(
         "UseGrant",
         await admission.lifetime.run((owner) =>
-          channel.acquire(
-            (control, signal) => control.acquire(request, signal),
-            owner,
-          ),
+          channel.acquire((control, signal) => control.acquire(request, signal), owner),
         ),
       );
       this.#verifyGrantScope(grant, entry);
       admission.rememberGrant(grant);
       admission.bindRequest(request);
-      return admission.resolve(channel, () =>
-        this.#materializeGrant(grant, entry, admission, channel, revision),
-      );
+      return admission.resolve(channel, () => this.#materializeGrant(grant, entry, admission, channel, revision));
     }
     admission.bindRequest(request);
     return admission.resolve(channel, async () => {
       let grant = admission.grant;
       if (!grant) {
-        grant = captureProtocol(
-          "UseGrant",
-          await admission.requestGrant(channel),
-        );
+        grant = captureProtocol("UseGrant", await admission.requestGrant(channel));
         this.#verifyGrantScope(grant, entry);
         admission.rememberGrant(grant);
       }
@@ -374,16 +284,10 @@ export class Runtime {
   }
 
   /** Request a product-selected grant through this Realm's admission queue. */
-  async acquireFrom(
-    select: (signal: AbortSignal) => Promise<UseGrant>,
-    owner?: AbortSignal,
-  ): Promise<Use> {
+  async acquireFrom(select: (signal: AbortSignal) => Promise<UseGrant>, owner?: AbortSignal): Promise<Use> {
     this.#assertConnected();
     const revision = this.#connectionRevision;
-    const grant = await this.#channel.acquire(
-      (_control, signal) => select(signal),
-      owner,
-    );
+    const grant = await this.#channel.acquire((_control, signal) => select(signal), owner);
     this.#assertRevision(revision);
     return this.accept(grant);
   }
@@ -417,11 +321,7 @@ export class Runtime {
     identity: Pick<AcquireRequest, "operationId" | "parentUseId" | "execution">,
     entry: ExecutionResources,
   ): UseAdmission {
-    if (!identity.operationId)
-      throw new FrameError(
-        "invalid_plan",
-        "use operation identity is required",
-      );
+    if (!identity.operationId) throw new FrameError("invalid_plan", "use operation identity is required");
     const original = this.#admissions.get(identity.operationId);
     if (original) {
       original.verifyIdentity(identity);
@@ -431,10 +331,7 @@ export class Runtime {
     if (identity.parentUseId) {
       const delegated = this.#uses.get(identity.parentUseId);
       if (!delegated || !sameExecution(delegated.execution, identity.execution))
-        throw new FrameError(
-          "stale_binding",
-          "delegated use requires its original local parent",
-        );
+        throw new FrameError("stale_binding", "delegated use requires its original local parent");
       parent = delegated.lifetime;
     }
     const reservation = `admission:${identity.operationId}`;
@@ -464,10 +361,7 @@ export class Runtime {
       !sameRealm(grant.realm, this.#realm) ||
       !sameScope(grant, entry.plan)
     )
-      throw new FrameError(
-        "permission_denied",
-        "use grant does not match this approved execution",
-      );
+      throw new FrameError("permission_denied", "use grant does not match this approved execution");
   }
 
   async #materializeGrant(
@@ -481,47 +375,29 @@ export class Runtime {
     // admit a new local materialization after its terminal record was discarded.
     const owner = admission.lifetime;
     try {
-      await channel.observe(
-        (control, signal) => control.validateUse(grant, signal),
-        owner.signal,
-      );
+      await channel.observe((control, signal) => control.validateUse(grant, signal), owner.signal);
     } catch (error) {
-      if (
-        error instanceof FrameError &&
-        (error.code === "closed" || error.code === "stale_binding")
-      )
+      if (error instanceof FrameError && (error.code === "closed" || error.code === "stale_binding"))
         owner.beginClose();
       throw error;
     }
     const existing = this.#uses.get(grant.id);
     if (existing && existing !== admission)
-      throw new FrameError(
-        "invalid_plan",
-        "a different admission already owns this use",
-      );
+      throw new FrameError("invalid_plan", "a different admission already owns this use");
     const closing = revision !== this.#connectionRevision || owner.closing;
     const objects = new Map<string, ObjectResource>();
-    const use = admission.materialize(grant, objects, () =>
-      this.#assertConnected(),
-    );
+    const use = admission.materialize(grant, objects, () => this.#assertConnected());
     this.#uses.set(grant.id, admission);
     this.#observeUseExit(entry, owner, admission.reservation, grant);
     owner.observeExit((outcome) => {
       if (outcome.status === "released") objects.clear();
     });
     try {
-      if (closing)
-        throw new FrameError(
-          "unavailable",
-          "use admission arrived after its owner stopped accepting work",
-        );
+      if (closing) throw new FrameError("unavailable", "use admission arrived after its owner stopped accepting work");
       for (const reference of grant.objects) {
         const value = this.#localObject(reference.export);
         if (!value || value.reference.objectId !== reference.objectId)
-          throw new FrameError(
-            "stale_binding",
-            "use grant does not name an exact prepared object",
-          );
+          throw new FrameError("stale_binding", "use grant does not name an exact prepared object");
         value.lifetime.assertOpen();
         owner.dependsOn(value.lifetime);
         objects.set(exportKey(reference.export), value);
@@ -543,16 +419,8 @@ export class Runtime {
     this.#assertConnected();
     const entry = this.#executions.get(execution.id);
     if (!entry || !sameExecution(entry.plan.execution, execution))
-      throw new FrameError(
-        "stale_binding",
-        "publication execution is unavailable",
-      );
-    return Publication.start(
-      entry,
-      { point, key, metadata, value },
-      this.#outbox,
-      () => this.#publicationChannel(),
-    );
+      throw new FrameError("stale_binding", "publication execution is unavailable");
+    return Publication.start(entry, { point, key, metadata, value }, this.#outbox, () => this.#publicationChannel());
   }
 
   #publicationChannel(): PublicationChannel {
@@ -571,15 +439,10 @@ export class Runtime {
     this.#assertConnected();
     const grant = captureProtocol("RouteGrant", received);
     const revision = this.#connectionRevision;
-    const contract = await this.#channel.observe((control, signal) =>
-      control.validateRoute(grant, signal),
-    );
+    const contract = await this.#channel.observe((control, signal) => control.validateRoute(grant, signal));
     this.#assertRevision(revision);
     if (event.ref.mode !== "native" || !sameContract(event.ref, contract))
-      throw new FrameError(
-        "contract_mismatch",
-        "local event route requires its approved native event contract",
-      );
+      throw new FrameError("contract_mismatch", "local event route requires its approved native event contract");
     const use = await this.accept(grant.use);
     return eventRouteView(use, {
       listener,
@@ -587,12 +450,7 @@ export class Runtime {
     });
   }
 
-  #observeUseExit(
-    entry: ExecutionResources,
-    lifetime: Lifetime,
-    reservation: string,
-    grant: UseGrant,
-  ): void {
+  #observeUseExit(entry: ExecutionResources, lifetime: Lifetime, reservation: string, grant: UseGrant): void {
     lifetime.observeExit((outcome) => {
       if (outcome.status !== "released") return;
       this.#outbox.record(
@@ -606,11 +464,7 @@ export class Runtime {
           scopeGeneration: entry.plan.scopeGeneration,
           scopeKind: "use",
           useId: grant.id,
-          instances: [
-            ...new Set(
-              grant.objects.map((reference) => reference.export.instanceId),
-            ),
-          ].sort(),
+          instances: [...new Set(grant.objects.map((reference) => reference.export.instanceId))].sort(),
           status: "released",
         }),
       );
@@ -647,18 +501,11 @@ export class Runtime {
     // Publish the original observation before the adapter can reenter polling.
     const stopping = new AbortController();
     this.#revalidation = { revision, work, stopping };
-    this.#revalidateControl(control, revision, stopping.signal).then(
-      completion.resolve,
-      completion.reject,
-    );
+    this.#revalidateControl(control, revision, stopping.signal).then(completion.resolve, completion.reject);
     return work;
   }
 
-  async #revalidateControl(
-    control: HostControl,
-    revision: number,
-    signal: AbortSignal,
-  ): Promise<void> {
+  async #revalidateControl(control: HostControl, revision: number, signal: AbortSignal): Promise<void> {
     const closing = this.#connection === "closed";
     const result = captureProtocol(
       "ReconnectResult",
@@ -668,9 +515,7 @@ export class Runtime {
             authority: this.#authority,
             realm: this.#realm,
             executions: [...this.#executions.values()]
-              .filter(
-                (entry) => entry.lifetime.exit?.outcome.status !== "released",
-              )
+              .filter((entry) => entry.lifetime.exit?.outcome.status !== "released")
               .map((entry) => entry.plan.execution),
           },
           signal,
@@ -678,13 +523,9 @@ export class Runtime {
         signal,
       ),
     );
-    if (revision !== this.#connectionRevision)
-      throw new FrameError("unavailable", "reconnection was superseded");
+    if (revision !== this.#connectionRevision) throw new FrameError("unavailable", "reconnection was superseded");
     if (!sameRealm(result.realm, this.#realm))
-      throw new FrameError(
-        "permission_denied",
-        "reconnection belongs to another realm",
-      );
+      throw new FrameError("permission_denied", "reconnection belongs to another realm");
     const sameEpoch = sameAuthority(result.authority, this.#authority);
     this.#channel = new ControlChannel(result.authority, control);
     if (closing) {
@@ -693,9 +534,7 @@ export class Runtime {
       for (const entry of this.#executions.values()) {
         if (
           !result.executions.some(
-            (approved) =>
-              sameExecution(approved.execution, entry.plan.execution) &&
-              sameScope(approved, entry.plan),
+            (approved) => sameExecution(approved.execution, entry.plan.execution) && sameScope(approved, entry.plan),
           )
         )
           entry.lifetime.beginClose();
@@ -703,17 +542,12 @@ export class Runtime {
       this.#connection = "connected";
     } else {
       this.#connection = "cleanupOnly";
-      for (const entry of this.#executions.values())
-        entry.lifetime.beginClose();
+      for (const entry of this.#executions.values()) entry.lifetime.beginClose();
     }
   }
 
   /** Scheduling stays in this observation's turn so an ACK cannot race its reservation. */
-  async poll(
-    schedule: (plans: readonly LocalPlan[]) => void,
-    wait = false,
-    owner?: AbortSignal,
-  ): Promise<void> {
+  async poll(schedule: (plans: readonly LocalPlan[]) => void, wait = false, owner?: AbortSignal): Promise<void> {
     if (this.#connection === "closed") return;
     let revision = this.#connectionRevision;
     let plans: LocalPlan[];
@@ -721,9 +555,7 @@ export class Runtime {
       if (this.#connection === "paused") {
         const pending = this.#revalidation;
         const revalidating =
-          pending?.revision === this.#connectionRevision
-            ? pending.work
-            : this.#revalidate(this.control);
+          pending?.revision === this.#connectionRevision ? pending.work : this.#revalidate(this.control);
         revision = this.#connectionRevision;
         await revalidating;
       }
@@ -731,10 +563,7 @@ export class Runtime {
       const executionProjectionRevision = this.#executionProjectionRevision;
       const pending = captureProtocol(
         "Poll",
-        await this.#channel.observe(
-          (control, signal) => control.poll(wait ? { wait } : {}, signal),
-          owner,
-        ),
+        await this.#channel.observe((control, signal) => control.poll(wait ? { wait } : {}, signal), owner),
       );
       // A replacement channel owns current admission. A late observation from
       // the retired channel cannot fence it or turn it back into a paused one.
@@ -757,32 +586,22 @@ export class Runtime {
 
   #checkPollOwner(pending: Poll): void {
     if (!sameRealm(pending.realm, this.#realm))
-      throw new FrameError(
-        "permission_denied",
-        "pending plans belong to another realm",
-      );
+      throw new FrameError("permission_denied", "pending plans belong to another realm");
     if (!sameAuthority(pending.authority, this.#authority))
-      throw new FrameError(
-        "unavailable",
-        "pending plans require authority revalidation",
-      );
+      throw new FrameError("unavailable", "pending plans require authority revalidation");
   }
 
   // Stale observations cannot create executions, but already reserved admissions remain owned.
   #schedulablePlans(pending: Poll, projectionRevision: number): LocalPlan[] {
     const plans =
-      this.#connection === "connected" &&
-      projectionRevision === this.#executionProjectionRevision
+      this.#connection === "connected" && projectionRevision === this.#executionProjectionRevision
         ? pending.plans.filter(
-            (plan) =>
-              this.#admissible(plan) &&
-              !pending.fences.some((fence) => sameScope(fence, plan)),
+            (plan) => this.#admissible(plan) && !pending.fences.some((fence) => sameScope(fence, plan)),
           )
         : [];
     const observed = new Set(plans.map((plan) => plan.execution.id));
     for (const entry of this.#executions.values())
-      if (entry.admission.pending && !observed.has(entry.plan.execution.id))
-        plans.push(entry.plan);
+      if (entry.admission.pending && !observed.has(entry.plan.execution.id)) plans.push(entry.plan);
     return plans;
   }
 
@@ -793,16 +612,14 @@ export class Runtime {
 
   fence(scopeId: string, scopeGeneration: string): void {
     const fenced = { scopeId, scopeGeneration };
-    for (const entry of this.#executions.values())
-      if (sameScope(entry.plan, fenced)) entry.lifetime.beginClose();
+    for (const entry of this.#executions.values()) if (sameScope(entry.plan, fenced)) entry.lifetime.beginClose();
   }
 
   flushProofs(): Promise<void> {
     return this.#outbox.flush(this.#channel, (proof) => {
       if (proof.scopeKind === "execution") {
         const entry = this.#executions.get(proof.execution.id);
-        if (entry && sameExecution(entry.plan.execution, proof.execution))
-          this.#forgetExecution(entry);
+        if (entry && sameExecution(entry.plan.execution, proof.execution)) this.#forgetExecution(entry);
       } else if (proof.scopeKind === "use" && proof.useId) {
         const admission = this.#uses.get(proof.useId);
         if (!admission) return;
@@ -831,19 +648,13 @@ export class Runtime {
     this.#revalidation?.stopping.abort(SUPERSEDED_REVALIDATION);
     this.#channel = new ControlChannel(this.#authority, this.control);
     const entries = [...this.#executions.values()];
-    const unresolved = new Set(
-      entries.filter((entry) => entry.admission.pending),
-    );
+    const unresolved = new Set(entries.filter((entry) => entry.admission.pending));
     const exits = entries.map((entry) => entry.lifetime.beginClose());
-    await Promise.allSettled(
-      entries.map((entry) => entry.admission.resolve(this.#channel)),
-    );
+    await Promise.allSettled(entries.map((entry) => entry.admission.resolve(this.#channel)));
     const outcomes = await Promise.all(
       exits.map((exit, index) => {
         const entry = entries[index]!;
-        return unresolved.has(entry) && !entry.admission.pending
-          ? exit.wait()
-          : exit.settled();
+        return unresolved.has(entry) && !entry.admission.pending ? exit.wait() : exit.settled();
       }),
     );
     await this.flushProofs();
@@ -852,14 +663,8 @@ export class Runtime {
 
   async reload(reload: () => void, signal?: AbortSignal): Promise<void> {
     const outcomes = await this.close(signal);
-    if (
-      outcomes.some((outcome) => outcome.status !== "released") ||
-      !this.#outbox.empty
-    )
-      throw new FrameError(
-        "close_unconfirmed",
-        "reload requires complete release and durable proof acknowledgement",
-      );
+    if (outcomes.some((outcome) => outcome.status !== "released") || !this.#outbox.empty)
+      throw new FrameError("close_unconfirmed", "reload requires complete release and durable proof acknowledgement");
     reload();
   }
 }

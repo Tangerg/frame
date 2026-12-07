@@ -1,25 +1,9 @@
-import {
-  FrameError,
-  sameContract,
-  type Awaitable,
-  type CloseOutcome,
-  type Contract,
-  type Lifetime,
-} from "../index.js";
+import { FrameError, sameContract, type Awaitable, type CloseOutcome, type Contract, type Lifetime } from "../index.js";
 import { canonicalJSON } from "../json.js";
-import type {
-  AcquireRequest,
-  Execution,
-  ObjectRef,
-  UseGrant,
-} from "../protocol.generated.js";
+import type { AcquireRequest, Execution, ObjectRef, UseGrant } from "../protocol.generated.js";
 import type { ObjectResource } from "./execution.js";
 import { exportKey, sameExecution, sameObject } from "./identity.js";
-import {
-  ControlOperation,
-  isControlRefusal,
-  type ControlChannel,
-} from "./control.js";
+import { ControlOperation, isControlRefusal, type ControlChannel } from "./control.js";
 
 export interface Use {
   readonly id: string;
@@ -61,10 +45,7 @@ function useView(
         !sameObject(reference, object.reference) ||
         !sameContract(contract.ref, object.reference.export.contract)
       )
-        throw new FrameError(
-          "permission_denied",
-          "value is outside this use grant",
-        );
+        throw new FrameError("permission_denied", "value is outside this use grant");
       return owner.run((signal) => work(object.value as T, signal));
     },
     close: (signal?: AbortSignal) => owner.close(signal),
@@ -111,48 +92,32 @@ export class UseAdmission {
     return this.#request !== undefined;
   }
 
-  verifyIdentity(
-    identity: Pick<AcquireRequest, "operationId" | "parentUseId" | "execution">,
-  ): void {
+  verifyIdentity(identity: Pick<AcquireRequest, "operationId" | "parentUseId" | "execution">): void {
     if (
       identity.operationId !== this.operationId ||
       identity.parentUseId !== this.parentUseId ||
       !sameExecution(identity.execution, this.execution)
     )
-      throw new FrameError(
-        "permission_denied",
-        "use operation cannot change its original owner",
-      );
+      throw new FrameError("permission_denied", "use operation cannot change its original owner");
   }
 
   bindRequest(request: AcquireRequest): void {
     this.verifyIdentity(request);
-    if (
-      this.#request &&
-      canonicalJSON(this.#request) !== canonicalJSON(request)
-    )
-      throw new FrameError(
-        "invalid_plan",
-        "admission operation cannot be relabeled",
-      );
+    if (this.#request && canonicalJSON(this.#request) !== canonicalJSON(request))
+      throw new FrameError("invalid_plan", "admission operation cannot be relabeled");
     this.#request = request;
   }
 
   async requestGrant(channel: ControlChannel): Promise<UseGrant> {
-    if (!this.#request)
-      throw new FrameError("invalid_plan", "acquisition request is required");
+    if (!this.#request) throw new FrameError("invalid_plan", "acquisition request is required");
     const previouslyDispatched = this.#requestDispatched;
     this.#requestDispatched = true;
     try {
       const request = this.#request;
-      return await channel.acquire(
-        (control, signal) => control.acquire(request, signal),
-        this.lifetime.signal,
-      );
+      return await channel.acquire((control, signal) => control.acquire(request, signal), this.lifetime.signal);
     } catch (error) {
       // A later refusal cannot disprove an earlier acceptance whose ACK was lost.
-      if (!previouslyDispatched && isControlRefusal(error))
-        this.lifetime.beginClose();
+      if (!previouslyDispatched && isControlRefusal(error)) this.lifetime.beginClose();
       throw error;
     }
   }
@@ -160,10 +125,7 @@ export class UseAdmission {
   verifyGrant(grant: UseGrant): void {
     this.verifyIdentity(grant);
     if (this.#grant && canonicalJSON(this.#grant) !== canonicalJSON(grant))
-      throw new FrameError(
-        "permission_denied",
-        "use identity cannot be relabeled",
-      );
+      throw new FrameError("permission_denied", "use identity cannot be relabeled");
   }
 
   rememberGrant(grant: UseGrant): void {
@@ -171,21 +133,14 @@ export class UseAdmission {
     this.#grant ??= grant;
   }
 
-  materialize(
-    grant: UseGrant,
-    objects: ReadonlyMap<string, ObjectResource>,
-    admit: () => void,
-  ): Use {
-    if (this.#use)
-      throw new FrameError("invalid_plan", "use is already materialized");
+  materialize(grant: UseGrant, objects: ReadonlyMap<string, ObjectResource>, admit: () => void): Use {
+    if (this.#use) throw new FrameError("invalid_plan", "use is already materialized");
     this.rememberGrant(grant);
     this.#use = useView(grant, this.lifetime, objects, admit);
     return this.#use;
   }
 
   resolve(channel: ControlChannel, work: () => Promise<Use>): Promise<Use> {
-    return this.#operation.run(channel, () =>
-      this.#use ? Promise.resolve(this.#use) : this.lifetime.run(work),
-    );
+    return this.#operation.run(channel, () => (this.#use ? Promise.resolve(this.#use) : this.lifetime.run(work)));
   }
 }

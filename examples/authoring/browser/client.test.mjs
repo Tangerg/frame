@@ -117,15 +117,11 @@ test("close seals application admission, cancels requests, and joins their actua
   assert.deepEqual(await activating, converter);
   await closing;
   assert.equal(client.session.connection, "closed");
-  for (const request of requests)
-    assert.equal(request.headers.Authorization, `Bearer ${credentials.token}`);
+  for (const request of requests) assert.equal(request.headers.Authorization, `Bearer ${credentials.token}`);
 });
 
 test("an incomplete activation reply cannot supply a query execution", async (t) => {
-  const replies = [
-    new Response(null, { status: 204 }),
-    json({ id: converter.id }),
-  ];
+  const replies = [new Response(null, { status: 204 }), json({ id: converter.id })];
   const { client } = fixture(t, (path) => {
     if (path === activatePath) return replies.shift();
   });
@@ -138,10 +134,7 @@ test("an incomplete activation reply cannot supply a query execution", async (t)
 test("the author credential stays on its bootstrap origin", async (t) => {
   const { client, requests } = fixture(t);
   const request = httpRequest("activity", undefined);
-  await assert.rejects(
-    client.request({ ...request, path: "https://other.example/activity" }),
-    /bootstrap origin/,
-  );
+  await assert.rejects(client.request({ ...request, path: "https://other.example/activity" }), /bootstrap origin/);
   assert.equal(
     requests.some(({ path }) => path === "/activity"),
     false,
@@ -194,13 +187,9 @@ test("cancelling a dispatched activation reports an unknown outcome and still se
     if (path !== activatePath) return;
     dispatched.resolve(options.signal);
     return new Promise((_resolve, reject) => {
-      options.signal.addEventListener(
-        "abort",
-        () => reject(options.signal.reason),
-        {
-          once: true,
-        },
-      );
+      options.signal.addEventListener("abort", () => reject(options.signal.reason), {
+        once: true,
+      });
     });
   });
   const activating = client.activate("converter");
@@ -221,8 +210,7 @@ for (const failure of ["lost acknowledgement", "invalid acknowledgement"]) {
     let attempts = 0;
     const { client, requests } = fixture(t, (path) => {
       if (path !== sealRealmPath || ++attempts !== 1) return;
-      if (failure === "lost acknowledgement")
-        throw new Error("seal response was lost");
+      if (failure === "lost acknowledgement") throw new Error("seal response was lost");
       return new Response("unexpected successful response", { status: 200 });
     });
     const closing = client.close();
@@ -236,10 +224,7 @@ for (const failure of ["lost acknowledgement", "invalid acknowledgement"]) {
     assert.equal(attempts, 2);
     assert.equal(client.session.connection, "closed");
     for (const request of requests.filter(({ path }) => path === sealRealmPath))
-      assert.equal(
-        request.headers.Authorization,
-        `Bearer ${credentials.token}`,
-      );
+      assert.equal(request.headers.Authorization, `Bearer ${credentials.token}`);
   });
 }
 

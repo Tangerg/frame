@@ -2,17 +2,9 @@
 
 import { captureJSONInput, stringifyJSON } from "@frame/sdk/json";
 
-import {
-  isJSONNumber,
-  isJSONInteger,
-  compareJSONNumbers,
-} from "@frame/sdk/json";
+import { isJSONNumber, isJSONInteger, compareJSONNumbers } from "@frame/sdk/json";
 
-function wireInteger(
-  value: unknown,
-  minimum: bigint,
-  maximum: bigint,
-): boolean {
+function wireInteger(value: unknown, minimum: bigint, maximum: bigint): boolean {
   return (
     isJSONNumber(value) &&
     isJSONInteger(value) &&
@@ -22,97 +14,61 @@ function wireInteger(
 }
 
 function wireObject<T>(
-  fields: readonly [
-    name: string,
-    matches: (member: unknown) => boolean,
-    optional?: "optional",
-  ][],
+  fields: readonly [name: string, matches: (member: unknown) => boolean, optional?: "optional"][],
 ): (value: unknown) => value is T {
   const names = new Set(fields.map(([name]) => name));
   return (value: unknown): value is T => {
-    if (value === null || typeof value !== "object" || Array.isArray(value))
-      return false;
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
     if (!Object.keys(value).every((name) => names.has(name))) return false;
     const record = value as Record<string, unknown>;
     return fields.every(([name, matches, optional]) =>
-      Object.hasOwn(record, name)
-        ? matches(record[name])
-        : optional === "optional",
+      Object.hasOwn(record, name) ? matches(record[name]) : optional === "optional",
     );
   };
 }
 
-const matchesWireActivationRequest: (
-  value: unknown,
-) => value is ActivationRequest = wireObject([
+const matchesWireActivationRequest: (value: unknown) => value is ActivationRequest = wireObject([
   ["unit", (member) => matchesWireUnitID(member)],
 ]);
 
-const matchesWireAuthority: (value: unknown) => value is Authority = wireObject(
-  [
-    ["id", (member) => typeof member === "string"],
-    ["epoch", (member) => typeof member === "string"],
-  ],
-);
+const matchesWireAuthority: (value: unknown) => value is Authority = wireObject([
+  ["id", (member) => typeof member === "string"],
+  ["epoch", (member) => typeof member === "string"],
+]);
 
-const matchesWireBootstrap: (value: unknown) => value is Bootstrap = wireObject(
-  [
-    ["origin", (member) => typeof member === "string"],
-    ["credentials", (member) => matchesWireCredentials(member)],
-  ],
-);
+const matchesWireBootstrap: (value: unknown) => value is Bootstrap = wireObject([
+  ["origin", (member) => typeof member === "string"],
+  ["credentials", (member) => matchesWireCredentials(member)],
+]);
 
-const matchesWireCredentials: (value: unknown) => value is Credentials =
-  wireObject([
-    [
-      "maxMessageBytes",
-      (member) =>
-        wireInteger(member, -9223372036854775808n, 9223372036854775807n),
-    ],
-    ["authority", (member) => matchesWireAuthority(member)],
-    ["realm", (member) => matchesWireRealm(member)],
-    ["token", (member) => typeof member === "string"],
-    ["resumeToken", (member) => typeof member === "string"],
-  ]);
+const matchesWireCredentials: (value: unknown) => value is Credentials = wireObject([
+  ["maxMessageBytes", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
+  ["authority", (member) => matchesWireAuthority(member)],
+  ["realm", (member) => matchesWireRealm(member)],
+  ["token", (member) => typeof member === "string"],
+  ["resumeToken", (member) => typeof member === "string"],
+]);
 
-const matchesWireDimensions: (value: unknown) => value is Dimensions =
-  wireObject([
-    [
-      "width",
-      (member) =>
-        typeof member === "number" &&
-        Number.isInteger(member) &&
-        member >= 0 &&
-        member <= 4294967295,
-    ],
-    [
-      "height",
-      (member) =>
-        typeof member === "number" &&
-        Number.isInteger(member) &&
-        member >= 0 &&
-        member <= 4294967295,
-    ],
-  ]);
+const matchesWireDimensions: (value: unknown) => value is Dimensions = wireObject([
+  ["width", (member) => typeof member === "number" && Number.isInteger(member) && member >= 0 && member <= 4294967295],
+  ["height", (member) => typeof member === "number" && Number.isInteger(member) && member >= 0 && member <= 4294967295],
+]);
 
-const matchesWireExecution: (value: unknown) => value is Execution = wireObject(
-  [
-    ["id", (member) => typeof member === "string"],
-    ["generation", (member) => typeof member === "string"],
-  ],
-);
+const matchesWireExecution: (value: unknown) => value is Execution = wireObject([
+  ["id", (member) => typeof member === "string"],
+  ["generation", (member) => typeof member === "string"],
+]);
 
-const matchesWireImageFormat: (value: unknown) => value is ImageFormat =
-  wireObject([["format", (member) => typeof member === "string"]]);
+const matchesWireImageFormat: (value: unknown) => value is ImageFormat = wireObject([
+  ["format", (member) => typeof member === "string"],
+]);
 
 const matchesWireRealm: (value: unknown) => value is Realm = wireObject([
   ["id", (member) => typeof member === "string"],
   ["epoch", (member) => typeof member === "string"],
 ]);
 
-const matchesWireSourceConfiguration: (
-  value: unknown,
-) => value is SourceConfiguration = wireObject([
+const matchesWireSourceConfiguration: (value: unknown) => value is SourceConfiguration = wireObject([
   ["assetBase", (member) => typeof member === "string"],
 ]);
 
@@ -132,51 +88,32 @@ const httpOperations = {
     method: "POST",
     path: "/realm/seal",
     status: 204,
-    accepts: (value: unknown): value is Record<string, never> =>
-      wireObject([])(value),
+    accepts: (value: unknown): value is Record<string, never> => wireObject([])(value),
     returns: undefined,
   },
 } as const;
 
-type HTTPMessage<Matcher> = Matcher extends (value: unknown) => value is infer T
-  ? T
-  : void;
+type HTTPMessage<Matcher> = Matcher extends (value: unknown) => value is infer T ? T : void;
 export type HTTPInputs = {
-  readonly [K in keyof typeof httpOperations]: HTTPMessage<
-    (typeof httpOperations)[K]["accepts"]
-  >;
+  readonly [K in keyof typeof httpOperations]: HTTPMessage<(typeof httpOperations)[K]["accepts"]>;
 };
 export type HTTPOutputs = {
-  readonly [K in keyof typeof httpOperations]: HTTPMessage<
-    (typeof httpOperations)[K]["returns"]
-  >;
+  readonly [K in keyof typeof httpOperations]: HTTPMessage<(typeof httpOperations)[K]["returns"]>;
 };
 
-function prepareHTTPInput(
-  matches: ((value: unknown) => boolean) | undefined,
-  input: unknown,
-): unknown {
+function prepareHTTPInput(matches: ((value: unknown) => boolean) | undefined, input: unknown): unknown {
   const captured = matches ? captureJSONInput(input) : input;
-  if (matches ? !matches(captured) : captured !== undefined)
-    throw new TypeError("invalid application request");
+  if (matches ? !matches(captured) : captured !== undefined) throw new TypeError("invalid application request");
   return captured;
 }
 
-function decodeHTTPResult(
-  matches: ((value: unknown) => boolean) | undefined,
-  value: unknown,
-): unknown {
-  if (matches ? !matches(value) : value !== null)
-    throw new TypeError("invalid application response");
+function decodeHTTPResult(matches: ((value: unknown) => boolean) | undefined, value: unknown): unknown {
+  if (matches ? !matches(value) : value !== null) throw new TypeError("invalid application response");
   return matches ? value : undefined;
 }
 
-export function httpRequest<K extends keyof HTTPInputs>(
-  operation: K,
-  input: NoInfer<HTTPInputs[K]>,
-) {
-  if (!Object.hasOwn(httpOperations, operation))
-    throw new TypeError("unknown application operation");
+export function httpRequest<K extends keyof HTTPInputs>(operation: K, input: NoInfer<HTTPInputs[K]>) {
+  if (!Object.hasOwn(httpOperations, operation)) throw new TypeError("unknown application operation");
   const contract = httpOperations[operation];
   const captured = prepareHTTPInput(contract.accepts, input);
   const method: string = contract.method;
@@ -189,12 +126,8 @@ export function httpRequest<K extends keyof HTTPInputs>(
     method: contract.method as (typeof httpOperations)[K]["method"],
     path,
     status: contract.status as (typeof httpOperations)[K]["status"],
-    body:
-      method === "POST" && captured !== undefined
-        ? stringifyJSON(captured)
-        : undefined,
-    decode: (value: unknown): HTTPOutputs[K] =>
-      decodeHTTPResult(contract.returns, value) as HTTPOutputs[K],
+    body: method === "POST" && captured !== undefined ? stringifyJSON(captured) : undefined,
+    decode: (value: unknown): HTTPOutputs[K] => decodeHTTPResult(contract.returns, value) as HTTPOutputs[K],
   };
 }
 
@@ -212,19 +145,11 @@ const wireValues = {
 } as const;
 
 export type WireValues = {
-  [K in keyof typeof wireValues]: (typeof wireValues)[K] extends (
-    value: unknown,
-  ) => value is infer T
-    ? T
-    : never;
+  [K in keyof typeof wireValues]: (typeof wireValues)[K] extends (value: unknown) => value is infer T ? T : never;
 };
 
-export function decodeWireValue<K extends keyof WireValues>(
-  name: K,
-  value: unknown,
-): WireValues[K] {
-  if (!Object.hasOwn(wireValues, name) || !wireValues[name](value))
-    throw new TypeError("invalid application value");
+export function decodeWireValue<K extends keyof WireValues>(name: K, value: unknown): WireValues[K] {
+  if (!Object.hasOwn(wireValues, name) || !wireValues[name](value)) throw new TypeError("invalid application value");
   return value as WireValues[K];
 }
 

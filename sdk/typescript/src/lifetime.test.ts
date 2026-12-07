@@ -74,9 +74,7 @@ describe("structured lifetime", () => {
     const first = await owner.close();
     expect(first.status).toBe("unconfirmed");
     expect(first.pending).toEqual(["provider", "consumer"]);
-    expect(first.failures).toEqual([
-      { phase: "cleanup", category: "exception" },
-    ]);
+    expect(first.failures).toEqual([{ phase: "cleanup", category: "exception" }]);
     expect(owner.beginClose()).toBe(exit);
     expect(order).toEqual(["consumer"]);
     failed.confirmReleased("original-resource:terminated");
@@ -96,10 +94,7 @@ describe("structured lifetime", () => {
     });
     const first = owner.branch("first");
     const second = owner.branch("second");
-    const resource = first.cleanup(
-      () => ({ status: "unconfirmed" }),
-      "first-resource",
-    );
+    const resource = first.cleanup(() => ({ status: "unconfirmed" }), "first-resource");
     second.cleanup(() => {
       order.push("second");
     });
@@ -147,9 +142,7 @@ describe("structured lifetime", () => {
     const report = await owner.close();
     expect(report.status).toBe("released");
     expect(report.pending).toEqual([]);
-    expect(report.failures).toEqual([
-      { phase: "cleanup", category: "exception" },
-    ]);
+    expect(report.failures).toEqual([{ phase: "cleanup", category: "exception" }]);
   });
 
   it("returns a borrowed operation's error without recording it as a close failure", async () => {
@@ -205,10 +198,7 @@ describe("structured lifetime", () => {
     parent.dependsOn(outside);
     expect(() => outside.dependsOn(child)).toThrow("dependency cycle");
     const outcomes = await Promise.all([parent.wait(), outside.wait()]);
-    expect(outcomes.map((outcome) => outcome.status)).toEqual([
-      "released",
-      "released",
-    ]);
+    expect(outcomes.map((outcome) => outcome.status)).toEqual(["released", "released"]);
   });
 
   it("rejects capacity before dispatch without evicting unresolved work", async () => {

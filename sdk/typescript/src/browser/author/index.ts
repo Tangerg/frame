@@ -29,14 +29,8 @@ interface ApplicationRequest<T> {
 interface AuthorProtocol {
   readonly controlPath: string;
   readonly maximumModuleBytes: number;
-  httpRequest(
-    operation: "activate",
-    input: { unit: string },
-  ): ApplicationRequest<Execution>;
-  httpRequest(
-    operation: "sealRealm",
-    input: Record<string, never>,
-  ): ApplicationRequest<void>;
+  httpRequest(operation: "activate", input: { unit: string }): ApplicationRequest<Execution>;
+  httpRequest(operation: "sealRealm", input: Record<string, never>): ApplicationRequest<void>;
 }
 
 const maximumQueries = 128;
@@ -52,14 +46,11 @@ export function connectAuthor(
   const origin = new URL(bootstrap.origin);
   function applicationURL(path: string): URL {
     const url = new URL(path, origin);
-    if (url.origin !== origin.origin)
-      throw new TypeError("author requests require the bootstrap origin");
+    if (url.origin !== origin.origin) throw new TypeError("author requests require the bootstrap origin");
     return url;
   }
   const credential = bootstrap.credentials.token;
-  const maximumMessageBytes = projectNumber(
-    bootstrap.credentials.maxMessageBytes,
-  );
+  const maximumMessageBytes = projectNumber(bootstrap.credentials.maxMessageBytes);
   const application = new Lifetime("author application requests");
   const transport = new Lifetime("author control transport");
   const queries = new Set<QueryTask<unknown>>();
@@ -84,23 +75,15 @@ export function connectAuthor(
     async load(plan, owner, modules) {
       const exported = await modules.evaluate(plan, owner);
       const definitions = exported.units as readonly Unit[] | undefined;
-      const definition = definitions?.find(
-        (entry) => entry.id === plan.unit.source.unitId,
-      );
-      if (!definition)
-        throw new Error("approved module does not export its Unit");
+      const definition = definitions?.find((entry) => entry.id === plan.unit.source.unitId);
+      if (!definition) throw new Error("approved module does not export its Unit");
       return definition;
     },
     remote() {
-      throw new Error(
-        "the author project declares only same-Realm native imports",
-      );
+      throw new Error("the author project declares only same-Realm native imports");
     },
   });
-  const send = async <T>(
-    owner: Lifetime,
-    request: ApplicationRequest<T>,
-  ): Promise<T> => {
+  const send = async <T>(owner: Lifetime, request: ApplicationRequest<T>): Promise<T> => {
     const { method, status, body: requestBody, decode } = request;
     const url = applicationURL(request.path);
     return owner.run(async (signal) => {
@@ -121,9 +104,7 @@ export function connectAuthor(
         body =
           response.body === null
             ? ""
-            : new TextDecoder("utf-8", { fatal: true }).decode(
-                await readResponseBytes(response, maximumMessageBytes),
-              );
+            : new TextDecoder("utf-8", { fatal: true }).decode(await readResponseBytes(response, maximumMessageBytes));
       } catch (cause) {
         throw new FrameError(
           method === "GET" ? "unavailable" : "outcome_unknown",
@@ -133,10 +114,7 @@ export function connectAuthor(
       }
       if (!response.ok) throw new Error(body);
       try {
-        if (
-          response.status !== status ||
-          (status === noContentStatus && body !== "")
-        )
+        if (response.status !== status || (status === noContentStatus && body !== ""))
           throw new TypeError("application response status is invalid");
         return decode(body === "" ? null : parseJSON(body));
       } catch (cause) {
@@ -168,17 +146,14 @@ export function connectAuthor(
       return failures.omitted;
     },
     async activate(unit: string): Promise<Execution> {
-      return Object.freeze(
-        await send(application, protocol.httpRequest("activate", { unit })),
-      );
+      return Object.freeze(await send(application, protocol.httpRequest("activate", { unit })));
     },
     request<T>(request: ApplicationRequest<T>): Promise<T> {
       return send(application, request);
     },
     query<T>(execution: Execution, query: Query<T>): QueryTask<T> {
       application.assertOpen();
-      if (queries.size >= maximumQueries)
-        throw new FrameError("capacity", "author query capacity reached");
+      if (queries.size >= maximumQueries) throw new FrameError("capacity", "author query capacity reached");
       const task = new QueryTask(session, execution, query, () => {
         queries.delete(task);
       });

@@ -43,9 +43,7 @@ test("closing cancels a pending reconnect and joins its original fetch", async (
   const signal = await dispatched.promise;
   const interrupted = signal.aborted
     ? Promise.resolve()
-    : new Promise<void>((resolve) =>
-        signal.addEventListener("abort", () => resolve(), { once: true }),
-      );
+    : new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
   const rejected = expect(replacement).rejects.toThrow();
   let closed = false;
   const closing = session.close().then(() => {

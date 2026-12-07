@@ -1,9 +1,5 @@
 import { FrameError, Lifetime, type Awaitable, type Unit } from "../index.js";
-import type {
-  LocalPlan,
-  PlannedUnit,
-  SnapshotRequest,
-} from "../protocol.generated.js";
+import type { LocalPlan, PlannedUnit, SnapshotRequest } from "../protocol.generated.js";
 import { observeCallback } from "../callback-observation.js";
 import { HTTPControl, type HTTPControlOptions } from "./http.js";
 import { RealmModules, type ModuleLease } from "./modules.js";
@@ -12,32 +8,20 @@ import { readResponseBytes } from "./response.js";
 import { Runtime, type RuntimeOptions } from "./runtime.js";
 
 export type RealmTransport = Omit<HTTPControlOptions, "lifetime">;
-type OpenModule = (
-  unit: PlannedUnit,
-  signal: AbortSignal,
-) => Promise<ModuleLease>;
+type OpenModule = (unit: PlannedUnit, signal: AbortSignal) => Promise<ModuleLease>;
 
 export interface RealmOptions
-  extends
-    Pick<RuntimeOptions, "authority" | "realm" | "proofCapacity" | "remote">,
-    PumpOptions {
+  extends Pick<RuntimeOptions, "authority" | "realm" | "proofCapacity" | "remote">, PumpOptions {
   readonly transport: RealmTransport;
   readonly modules: { readonly maximumBytes: number } | OpenModule;
   /** An acknowledged Host seal and local release must both precede transport retirement. */
   seal?(): Promise<void>;
   /** Refresh the original Realm credential when a previous shutdown still needs acknowledgement. */
   resume?(): Promise<RealmTransport>;
-  load?(
-    plan: LocalPlan,
-    owner: Lifetime,
-    modules: Pick<RealmModules, "load" | "evaluate">,
-  ): Awaitable<Unit>;
+  load?(plan: LocalPlan, owner: Lifetime, modules: Pick<RealmModules, "load" | "evaluate">): Awaitable<Unit>;
 }
 
-function moduleSource(
-  transport: RealmTransport,
-  source: RealmOptions["modules"],
-): OpenModule {
+function moduleSource(transport: RealmTransport, source: RealmOptions["modules"]): OpenModule {
   if (typeof source === "function") return source;
   const { maximumBytes } = source;
   if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 1)
@@ -45,18 +29,13 @@ function moduleSource(
   const origin = new URL(transport.endpoint).origin;
   return async (unit, signal) => {
     const url = new URL(unit.module.path, origin);
-    if (url.origin !== origin)
-      throw new FrameError(
-        "invalid_plan",
-        "module path leaves the approved origin",
-      );
+    if (url.origin !== origin) throw new FrameError("invalid_plan", "module path leaves the approved origin");
     const response = await fetch(url, {
       signal,
       redirect: "error",
       credentials: "omit",
     });
-    if (!response.ok)
-      throw new FrameError("unavailable", "approved module is unavailable");
+    if (!response.ok) throw new FrameError("unavailable", "approved module is unavailable");
     return {
       bytes: await readResponseBytes(response, maximumBytes),
       close() {},
@@ -70,17 +49,13 @@ export function connectRealm(options: RealmOptions) {
   const seal = options.seal?.bind(options);
   const resume = options.resume?.bind(options);
   const report = options.onError.bind(options);
-  const modules = new RealmModules(
-    moduleSource(options.transport, options.modules),
-  );
+  const modules = new RealmModules(moduleSource(options.transport, options.modules));
   const owner = new Lifetime("browser realm control channels");
   const control = new HTTPControl({ ...options.transport, lifetime: owner });
   const runtime = new Runtime({
     ...options,
     control,
-    load: load
-      ? (plan, lifetime) => load(plan, lifetime, modules)
-      : (plan, lifetime) => modules.load(plan, lifetime),
+    load: load ? (plan, lifetime) => load(plan, lifetime, modules) : (plan, lifetime) => modules.load(plan, lifetime),
   });
   const pump = new ControlPump(runtime, options);
   const controls = new Set([control]);
@@ -96,10 +71,7 @@ export function connectRealm(options: RealmOptions) {
   async function retire(channel: HTTPControl) {
     const outcome = await channel.close();
     if (outcome.status !== "released")
-      throw new FrameError(
-        "close_unconfirmed",
-        "control channel release is unconfirmed",
-      );
+      throw new FrameError("close_unconfirmed", "control channel release is unconfirmed");
     controls.delete(channel);
   }
 
@@ -112,15 +84,11 @@ export function connectRealm(options: RealmOptions) {
     }
     replacing.delete(channel);
     const retired = await Promise.allSettled(
-      [...controls]
-        .filter((c) => c !== runtime.control && !replacing.has(c))
-        .map(retire),
+      [...controls].filter((c) => c !== runtime.control && !replacing.has(c)).map(retire),
     );
-    for (const result of retired)
-      if (result.status === "rejected") failures.push(result.reason);
+    for (const result of retired) if (result.status === "rejected") failures.push(result.reason);
     if (failures.length === 1) throw failures[0];
-    if (failures.length)
-      throw new AggregateError(failures, "control channel replacement failed");
+    if (failures.length) throw new AggregateError(failures, "control channel replacement failed");
   }
 
   function reconnect(transport: RealmTransport): Promise<void> {
@@ -133,37 +101,21 @@ export function connectRealm(options: RealmOptions) {
   }
 
   async function shutdown() {
-    if (runtime.connection === "closed" && resume)
-      await reconnect(await resume());
+    if (runtime.connection === "closed" && resume) await reconnect(await resume());
     // Local exit and Host sealing have independent evidence. A rejected seal
     // cannot keep an already mounted unit alive or release its proof channel.
-    const settled = await Promise.allSettled([
-      Promise.resolve().then(seal),
-      pump.close(),
-    ]);
-    const failures = settled.flatMap((result) =>
-      result.status === "rejected" ? [result.reason] : [],
-    );
+    const settled = await Promise.allSettled([Promise.resolve().then(seal), pump.close()]);
+    const failures = settled.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
     if (failures.length === 1) throw failures[0];
-    if (failures.length)
-      throw new AggregateError(
-        failures,
-        "original Realm release did not complete",
-      );
+    if (failures.length) throw new AggregateError(failures, "original Realm release did not complete");
 
     await Promise.allSettled(replacing.values());
     await pumping;
     if (runtime.pendingProofs.length)
-      throw new FrameError(
-        "close_unconfirmed",
-        "original Realm still has unacknowledged proofs",
-      );
+      throw new FrameError("close_unconfirmed", "original Realm still has unacknowledged proofs");
     const outcome = await owner.close();
     if (outcome.status !== "released")
-      throw new FrameError(
-        "close_unconfirmed",
-        "Realm control transport has not released",
-      );
+      throw new FrameError("close_unconfirmed", "Realm control transport has not released");
     controls.clear();
     if (observerFailure) throw observerFailure.error;
   }

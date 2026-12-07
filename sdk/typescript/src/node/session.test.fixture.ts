@@ -8,12 +8,7 @@ import profile from "./wire-profile.generated.json" with { type: "json" };
 
 const { wire } = profile;
 
-export type HostDispatch = (
-  peer: Peer,
-  method: string,
-  params: unknown,
-  signal: AbortSignal,
-) => Promise<unknown>;
+export type HostDispatch = (peer: Peer, method: string, params: unknown, signal: AbortSignal) => Promise<unknown>;
 
 export async function prepareUnit<I extends Imports, E extends Exports>(
   unit: ProcessUnit<I, E>,
@@ -24,20 +19,14 @@ export async function prepareUnit<I extends Imports, E extends Exports>(
   const output = new PassThrough();
   const serving = serve(unit, { input, output });
   const host = new Peer(output, input);
-  const running = host.run((method, params, signal) =>
-    dispatch(host, method, params, signal),
-  );
+  const running = host.run((method, params, signal) => dispatch(host, method, params, signal));
   const settled = Promise.allSettled([serving, running]);
   onTestFinished(async () => {
     input.end();
     await settled;
   });
   const signal = new AbortController().signal;
-  await host.request(
-    wire.methods.hello,
-    { protocol: profile.protocol, maxFrameBytes: wire.maxFrameBytes },
-    signal,
-  );
+  await host.request(wire.methods.hello, { protocol: profile.protocol, maxFrameBytes: wire.maxFrameBytes }, signal);
   await host.request(wire.methods.prepare, { imports }, signal);
   return { host, signal, input, output, serving, settled };
 }

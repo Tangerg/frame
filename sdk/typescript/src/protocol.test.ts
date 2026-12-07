@@ -22,36 +22,27 @@ describe("generated protocol admission", () => {
     const report = decodeProtocolValue("ReadyReport", value);
     expectTypeOf(report).toEqualTypeOf<ReadyReport>();
     expect(report).toBe(value);
-    expect(() =>
-      decodeProtocolValue("ReadyReport", { ...report, objects: null }),
-    ).toThrow(TypeError);
-    expect(() =>
-      decodeProtocolValue("ReadyReport", { ...report, extra: true }),
-    ).toThrow(TypeError);
+    expect(() => decodeProtocolValue("ReadyReport", { ...report, objects: null })).toThrow(TypeError);
+    expect(() => decodeProtocolValue("ReadyReport", { ...report, extra: true })).toThrow(TypeError);
   });
 
-  it.each(["plans", "fences"] as const)(
-    "rejects an omitted element of a direct %s response",
-    (field) => {
-      const value = {
-        authority,
-        realm,
-        plans: [],
-        fences: [],
-        [field]: Array(1),
-      };
-      expect(() => decodeControlOutput("poll", value)).toThrow(TypeError);
-    },
-  );
+  it.each(["plans", "fences"] as const)("rejects an omitted element of a direct %s response", (field) => {
+    const value = {
+      authority,
+      realm,
+      plans: [],
+      fences: [],
+      [field]: Array(1),
+    };
+    expect(() => decodeControlOutput("poll", value)).toThrow(TypeError);
+  });
 
   it("does not accept inherited array elements as wire data", () => {
     const fences = Array(1);
     Object.setPrototypeOf(fences, {
       0: { scopeId: "scope", scopeGeneration: "1" },
     });
-    expect(() =>
-      decodeControlOutput("poll", { authority, realm, plans: [], fences }),
-    ).toThrow(TypeError);
+    expect(() => decodeControlOutput("poll", { authority, realm, plans: [], fences })).toThrow(TypeError);
   });
 
   it("rejects sparse request arrays before a typed capture is published", () => {
@@ -67,8 +58,6 @@ describe("generated protocol admission", () => {
   });
 
   it("does not expose prototype properties as protocol models", () => {
-    expect(() =>
-      decodeProtocolValue("toString" as keyof ProtocolValues, {}),
-    ).toThrow(TypeError);
+    expect(() => decodeProtocolValue("toString" as keyof ProtocolValues, {})).toThrow(TypeError);
   });
 });

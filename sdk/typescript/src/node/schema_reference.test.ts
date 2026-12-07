@@ -24,55 +24,35 @@ describe("admitted schema reference graph", () => {
     };
     const original = digestJSON(descriptor);
     const method = admittedMethod(descriptor);
-    for (const validate of [
-      method.admitInput,
-      method.admitOutput,
-      method.admitChunk!,
-    ]) {
+    for (const validate of [method.admitInput, method.admitOutput, method.admitChunk!]) {
       expect(() => validate("abc")).not.toThrow();
-      for (const value of ["ab", "xbc", 7, null])
-        expect(() => validate(value)).toThrow(SchemaMismatch);
+      for (const value of ["ab", "xbc", 7, null]) expect(() => validate(value)).toThrow(SchemaMismatch);
     }
     expect(digestJSON(descriptor)).toBe(original);
     expect(digestJSON(method.descriptor)).toBe(original);
-    expect(method.identity).toBe(
-      digestJSON({ ...descriptor, description: "" }),
-    );
+    expect(method.identity).toBe(digestJSON({ ...descriptor, description: "" }));
   });
 
-  it.each(["$defs", "definitions"])(
-    "keeps author %s names separate from generated node indexes",
-    (keyword) => {
-      for (const name of [
-        "0",
-        "id",
-        "$id",
-        "$defs",
-        "definitions",
-        "__proto__",
-      ]) {
-        const schema = {
-          [keyword]: { [name]: { const: "admitted" } },
-          $ref: "#/" + keyword + "/" + name,
-        };
-        const validate = admitOutputSchema(schema);
-        expect(() => validate("admitted")).not.toThrow();
-        expect(() => validate("different")).toThrow(SchemaMismatch);
-      }
-    },
-  );
+  it.each(["$defs", "definitions"])("keeps author %s names separate from generated node indexes", (keyword) => {
+    for (const name of ["0", "id", "$id", "$defs", "definitions", "__proto__"]) {
+      const schema = {
+        [keyword]: { [name]: { const: "admitted" } },
+        $ref: "#/" + keyword + "/" + name,
+      };
+      const validate = admitOutputSchema(schema);
+      expect(() => validate("admitted")).not.toThrow();
+      expect(() => validate("different")).toThrow(SchemaMismatch);
+    }
+  });
 
-  it.each(["id", "$id"])(
-    "refuses schema %s before engine projection",
-    (keyword) => {
-      expect(() =>
-        admitOutputSchema({
-          [keyword]: "https://frame.invalid/schema",
-          type: "string",
-        }),
-      ).toThrow(/unsupported schema keyword/);
-    },
-  );
+  it.each(["id", "$id"])("refuses schema %s before engine projection", (keyword) => {
+    expect(() =>
+      admitOutputSchema({
+        [keyword]: "https://frame.invalid/schema",
+        type: "string",
+      }),
+    ).toThrow(/unsupported schema keyword/);
+  });
 
   it("keeps references to boolean schemas exact", () => {
     for (const allowed of [true, false]) {
@@ -102,9 +82,7 @@ describe("admitted schema reference graph", () => {
     };
     const validate = admitOutputSchema(schema);
     expect(() => validate({ count: 1, next: { count: 2 } })).not.toThrow();
-    expect(() => validate({ count: 1, next: { count: "2" } })).toThrow(
-      SchemaMismatch,
-    );
+    expect(() => validate({ count: 1, next: { count: "2" } })).toThrow(SchemaMismatch);
     expect(() => validate({ count: 1, extra: true })).toThrow(SchemaMismatch);
   });
 });

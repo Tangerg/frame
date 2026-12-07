@@ -27,14 +27,8 @@ describe("portable JSON admission capture", () => {
 
     expect(stringifyJSON(capability.descriptor)).toBe(original);
     expect(stringifyJSON(descriptor)).toBe(original);
-    expect(method.identity).toBe(
-      digestJSON({ ...descriptor.methods[0], description: "" }),
-    );
-    for (const admit of [
-      method.admitInput,
-      method.admitOutput,
-      method.admitChunk!,
-    ]) {
+    expect(method.identity).toBe(digestJSON({ ...descriptor.methods[0], description: "" }));
+    for (const admit of [method.admitInput, method.admitOutput, method.admitChunk!]) {
       expect(stringifyJSON(admit(new ExactNumber("1.00")))).toBe("1.00");
       expect(() => admit(2)).toThrow(SchemaMismatch);
       expect(() => admit("1")).toThrow(SchemaMismatch);
@@ -59,14 +53,10 @@ describe("portable JSON admission capture", () => {
   it("rejects unencodable values at admission and preserves encoded omissions", () => {
     const admit = admitOutputSchema(true);
     expect(() => admit(undefined)).toThrow(TypeError);
-    expect(() => admit({ value: Number.MAX_SAFE_INTEGER + 1 })).toThrow(
-      TypeError,
-    );
+    expect(() => admit({ value: Number.MAX_SAFE_INTEGER + 1 })).toThrow(TypeError);
     expect(() => admit(["\ud800"])).toThrow(SyntaxError);
     expect(() => admit({ ["\udfff"]: 1 })).toThrow(SyntaxError);
-    expect(
-      stringifyJSON(admit({ ["\udfff"]: undefined, items: [undefined] })),
-    ).toBe('{"items":[null]}');
+    expect(stringifyJSON(admit({ ["\udfff"]: undefined, items: [undefined] }))).toBe('{"items":[null]}');
   });
 
   it("derives a method's descriptor, validator and identity from one capture", () => {

@@ -21,10 +21,7 @@ const readings = new Capability({
   ],
 });
 
-async function preparedUnit(
-  activate: (lifetime: Lifetime) => Promise<void>,
-  read: Handlers<typeof readings>["read"],
-) {
+async function preparedUnit(activate: (lifetime: Lifetime) => Promise<void>, read: Handlers<typeof readings>["read"]) {
   return prepareUnit({
     id: "activation-provider",
     imports: {},
@@ -54,12 +51,7 @@ it("admits exported calls only after the original activation completes", async (
   const signal = new AbortController().signal;
   const activation = host.request(wire.methods.activate, {}, signal);
   await entered.promise;
-  const call = () =>
-    host.request(
-      wire.methods.call,
-      { handle: "readings", member: "read", input: 7 },
-      signal,
-    );
+  const call = () => host.request(wire.methods.call, { handle: "readings", member: "read", input: 7 }, signal);
   try {
     await expect(call()).rejects.toMatchObject({
       code: wire.errors.closed,
@@ -124,9 +116,7 @@ it("preserves cleanup failures in the close reply and the original server result
   );
   const signal = new AbortController().signal;
   await host.request(wire.methods.activate, {}, signal);
-  const [reply] = await Promise.allSettled([
-    host.request(wire.methods.close, {}, signal),
-  ]);
+  const [reply] = await Promise.allSettled([host.request(wire.methods.close, {}, signal)]);
   input.end();
   const [close] = await Promise.allSettled([serving]);
 
@@ -161,23 +151,16 @@ it("reports the activation failure while the original cleanup is still running",
     (value) => value,
   );
   const signal = new AbortController().signal;
-  const activation = host
-    .request(wire.methods.activate, {}, signal)
-    .catch((error: unknown) => error);
+  const activation = host.request(wire.methods.activate, {}, signal).catch((error: unknown) => error);
   await cleaning.promise;
   try {
-    const reply = await Promise.race([
-      activation,
-      new Promise((resolve) => setImmediate(resolve)),
-    ]);
+    const reply = await Promise.race([activation, new Promise((resolve) => setImmediate(resolve))]);
     expect(reply).toMatchObject({ code: wire.errors.unknown });
   } finally {
     release.resolve();
     await activation;
   }
-  await expect(host.request(wire.methods.close, {}, signal)).resolves.toBe(
-    true,
-  );
+  await expect(host.request(wire.methods.close, {}, signal)).resolves.toBe(true);
 });
 
 it("returns a failed invocation to its caller without failing clean shutdown", async () => {
@@ -190,16 +173,10 @@ it("returns a failed invocation to its caller without failing clean shutdown", a
   const signal = new AbortController().signal;
   await host.request(wire.methods.activate, {}, signal);
   await expect(
-    host.request(
-      wire.methods.call,
-      { handle: "readings", member: "read", input: 7 },
-      signal,
-    ),
+    host.request(wire.methods.call, { handle: "readings", member: "read", input: 7 }, signal),
   ).rejects.toMatchObject({ code: wire.errors.unknown });
 
-  await expect(host.request(wire.methods.close, {}, signal)).resolves.toBe(
-    true,
-  );
+  await expect(host.request(wire.methods.close, {}, signal)).resolves.toBe(true);
   input.end();
   await expect(serving).resolves.toBeUndefined();
 });

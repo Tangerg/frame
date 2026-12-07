@@ -3,18 +3,9 @@ import { FrameError } from "../errors.js";
 import { canonicalJSON } from "../json.js";
 import type { Point } from "../contracts.js";
 import type { CloseOutcome, Lifetime } from "../lifetime.js";
-import type {
-  DecisionResult,
-  PublicationRequest,
-  ObjectRef,
-  PublicationResult,
-} from "../protocol.generated.js";
+import type { DecisionResult, PublicationRequest, ObjectRef, PublicationResult } from "../protocol.generated.js";
 import { sameObject } from "./identity.js";
-import {
-  isControlRefusal,
-  type ConnectionState,
-  type ControlChannel,
-} from "./control.js";
+import { isControlRefusal, type ConnectionState, type ControlChannel } from "./control.js";
 import type { ExecutionResources } from "./execution.js";
 import type { ProofOutbox } from "./outbox.js";
 
@@ -40,9 +31,7 @@ export class PublicationReceipt {
   }
 
   get acceptedPublication(): PublicationResult["publication"] {
-    return this.#outcome.decision === "accepted"
-      ? this.#outcome.publication
-      : undefined;
+    return this.#outcome.decision === "accepted" ? this.#outcome.publication : undefined;
   }
 
   // Only an unknown outcome may be refined; a confirmed decision and the
@@ -51,55 +40,26 @@ export class PublicationReceipt {
     const result = captureProtocol("PublicationResult", received);
     this.#checkShape(result);
     this.#checkIdentity(result);
-    if (result.decision !== "unknown" || this.#outcome.decision === "unknown")
-      this.#outcome = result;
+    if (result.decision !== "unknown" || this.#outcome.decision === "unknown") this.#outcome = result;
     return this.#outcome;
   }
 
   #checkShape(result: PublicationResult): void {
     const accepted = result.decision === "accepted";
-    if (
-      accepted !== (result.publication !== undefined) ||
-      (accepted && result.problem !== undefined)
-    )
-      throw new FrameError(
-        "invalid_plan",
-        "publication decision contradicts its result",
-      );
+    if (accepted !== (result.publication !== undefined) || (accepted && result.problem !== undefined))
+      throw new FrameError("invalid_plan", "publication decision contradicts its result");
   }
 
   #checkIdentity(result: PublicationResult): void {
     const publication = result.publication;
-    if (
-      publication &&
-      (!sameObject(publication.object, this.object) ||
-        publication.operationId !== this.operationId)
-    )
-      throw new FrameError(
-        "permission_denied",
-        "publication response changed the original object or operation",
-      );
+    if (publication && (!sameObject(publication.object, this.object) || publication.operationId !== this.operationId))
+      throw new FrameError("permission_denied", "publication response changed the original object or operation");
     const current = this.#outcome.decision;
-    if (
-      current !== "unknown" &&
-      result.decision !== "unknown" &&
-      result.decision !== current
-    )
-      throw new FrameError(
-        "invalid_plan",
-        "a confirmed publication decision cannot change",
-      );
+    if (current !== "unknown" && result.decision !== "unknown" && result.decision !== current)
+      throw new FrameError("invalid_plan", "a confirmed publication decision cannot change");
     const accepted = this.acceptedPublication;
-    if (
-      accepted &&
-      publication &&
-      (publication.id !== accepted.id ||
-        publication.revision !== accepted.revision)
-    )
-      throw new FrameError(
-        "permission_denied",
-        "publication response changed the original publication identity",
-      );
+    if (accepted && publication && (publication.id !== accepted.id || publication.revision !== accepted.revision))
+      throw new FrameError("permission_denied", "publication response changed the original publication identity");
   }
 
   uncertain(): void {
@@ -112,10 +72,7 @@ export class PublicationReceipt {
 
   acknowledgeWithdrawal(): void {
     if (this.#outcome.decision !== "accepted")
-      throw new FrameError(
-        "invalid_plan",
-        "publication must be accepted before withdrawal",
-      );
+      throw new FrameError("invalid_plan", "publication must be accepted before withdrawal");
     this.#withdrawalConfirmed = true;
   }
 
@@ -165,12 +122,7 @@ export class Publication<M, V> {
     let object: ObjectRef;
     try {
       lifetime = owner.branch(reservation);
-      object = execution.stageContribution(
-        content.point,
-        content.key,
-        content.value,
-        lifetime,
-      );
+      object = execution.stageContribution(content.point, content.key, content.value, lifetime);
     } catch (error) {
       lifetime?.beginClose();
       outbox.cancelReservation(reservation);
@@ -211,12 +163,7 @@ export class Publication<M, V> {
     let result: PublicationResult;
     try {
       result = await active.lifetime.run((owner) =>
-        active
-          .channel()
-          .channel.observe(
-            (control, signal) => control.publish(active.request, signal),
-            owner,
-          ),
+        active.channel().channel.observe((control, signal) => control.publish(active.request, signal), owner),
       );
     } catch (cause) {
       if (!active.lifetime.signal.aborted && isControlRefusal(cause)) {
@@ -232,8 +179,7 @@ export class Publication<M, V> {
       // A malformed acknowledgement leaves the original operation observable.
       this.#receipt.uncertain();
     }
-    if (this.#receipt.outcome.decision === "rejected")
-      await active.lifetime.close();
+    if (this.#receipt.outcome.decision === "rejected") await active.lifetime.close();
     return this.view;
   }
 
@@ -249,22 +195,17 @@ export class Publication<M, V> {
     const channel = active.channel();
     if (channel.mode === "cleanupOnly") return this.#receipt.outcome;
     return this.#receive(
-      await channel.channel.observe((control, signal) =>
-        control.publication(this.#receipt.operationId, signal),
-      ),
+      await channel.channel.observe((control, signal) => control.publication(this.#receipt.operationId, signal)),
     );
   }
 
   async withdraw(): Promise<DecisionResult> {
     const active = this.#active;
-    if (!active)
-      throw new FrameError("closed", "publication resource has exited");
+    if (!active) throw new FrameError("closed", "publication resource has exited");
     let channel = this.#connectedChannel(active);
     if (this.#receipt.outcome.decision !== "accepted")
       this.#receive(
-        await channel.channel.observe((control, signal) =>
-          control.publication(this.#receipt.operationId, signal),
-        ),
+        await channel.channel.observe((control, signal) => control.publication(this.#receipt.operationId, signal)),
       );
     const accepted = this.#receipt.acceptedPublication;
     if (!accepted) return this.#receipt.outcome;
@@ -299,10 +240,7 @@ export class Publication<M, V> {
   #connectedChannel(active: ActivePublication): PublicationChannel {
     const channel = active.channel();
     if (channel.mode !== "connected")
-      throw new FrameError(
-        "unavailable",
-        "runtime accepts no new framework work on this control channel",
-      );
+      throw new FrameError("unavailable", "runtime accepts no new framework work on this control channel");
     return channel;
   }
 

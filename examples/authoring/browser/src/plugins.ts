@@ -60,7 +60,7 @@ export const converter = defineUnit({
       const lines = document.text.trimEnd().split("\n");
       const title = lines[0]?.startsWith("# ") ? lines[0].slice(2) : "";
       const escape = (value: string) =>
-        value.replace(
+        value.replaceAll(
           /[&<>"']/g,
           (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!,
         );

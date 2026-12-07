@@ -11,10 +11,20 @@ linters:
     - gocognit
     - govet
     - ineffassign
+    - intrange
+    - modernize
     - staticcheck
     - unconvert
     - unused
   settings:
+    modernize:
+      disable:
+        # Same reason as QF1008 below: an embedded field's type names the part
+        # of a composite literal it initializes.
+        - embedlit
+        # The value codec is written against encoding/json/v2, where omitempty
+        # on a struct field is meaningful.
+        - omitzero
     gocognit:
       # The most nested handwritten function when the ceiling was set; lowering
       # it is welcome, raising it needs a reviewed reason. A test's branches are

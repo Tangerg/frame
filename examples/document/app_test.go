@@ -285,7 +285,7 @@ func TestQueuedTaskRestoresExactGraphAndRejectsChangedSource(t *testing.T) {
 }
 
 func TestBootstrapResumesEachCommittedPrefix(t *testing.T) {
-	for installed := 0; installed <= 4; installed++ {
+	for installed := range 5 {
 		t.Run(fmt.Sprint(installed), func(t *testing.T) {
 			first, config, ctx := application(t)
 			testcheck.NoError(t, first.Close(ctx))

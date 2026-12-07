@@ -41,11 +41,11 @@ func (key *realmSigner) authenticate(token string) (Realm, bool) {
 	if len(token) > maximum {
 		return Realm{}, false
 	}
-	signatureAt := strings.LastIndex(token, realmIdentitySeparator)
-	if signatureAt < 0 {
+	identity, _, signed := strings.CutLast(token, realmIdentitySeparator)
+	if !signed {
 		return Realm{}, false
 	}
-	realm, ok := parseRealmIdentity(token[:signatureAt])
+	realm, ok := parseRealmIdentity(identity)
 	if !ok {
 		return Realm{}, false
 	}

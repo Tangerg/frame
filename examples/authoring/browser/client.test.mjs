@@ -21,7 +21,7 @@ const credentials = {
 };
 
 function json(value) {
-  return new Response(JSON.stringify(value), { status: 200 });
+  return Response.json(value);
 }
 
 function fixture(t, application, control) {

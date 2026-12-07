@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"slices"
 
 	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/sdk/go"
@@ -73,11 +74,10 @@ func sealReleaseContents(ctx context.Context, root *os.Root, manifest Manifest, 
 	}
 	// A parent entry cannot stand in for durable child entries or final modes.
 	// Reverse preorder seals and syncs every directory after all its descendants.
-	for index := len(directories) - 1; index >= 0; index-- {
+	for _, directory := range slices.Backward(directories) {
 		if err := frame.ContextError(ctx); err != nil {
 			return err
 		}
-		directory := directories[index]
 		if err := sealEntry(root, directory.name, directory.identity, sealedDirectoryMode); err != nil {
 			return err
 		}

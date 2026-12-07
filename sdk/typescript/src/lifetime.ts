@@ -281,12 +281,7 @@ export class Lifetime {
     this.assertOpen();
     if (this.#tasks.size >= this.#limits.tasks) throw new FrameError("capacity", "lifetime task capacity reached");
     // Register before invoking user code: reentrant Close must see this work.
-    let resolve!: (value: T | PromiseLike<T>) => void;
-    let reject!: (error: unknown) => void;
-    const owned = new Promise<T>((yes, no) => {
-      resolve = yes;
-      reject = no;
-    });
+    const { promise: owned, resolve, reject } = Promise.withResolvers<T>();
     this.#tasks.add(owned);
     owned.then(
       () => {
@@ -441,7 +436,7 @@ export class Lifetime {
   // Earlier resources may be providers; retain them until dependent release is proven.
   async #releaseResources(): Promise<void> {
     while (this.#resources.length) {
-      const resource = this.#resources[this.#resources.length - 1]!;
+      const resource = this.#resources.at(-1)!;
       await resource.attempt((error) => this.#record("cleanup", error));
       if (!resource.released) return;
       resource.forget();

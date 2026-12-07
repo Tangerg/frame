@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -28,7 +29,7 @@ type HTTPOperation struct {
 
 func WriteTypeScriptHTTP(out io.Writer, operations []HTTPOperation, roots ...reflect.Type) error {
 	if len(operations) == 0 {
-		return fmt.Errorf("http projection: operations are required")
+		return errors.New("http projection: operations are required")
 	}
 	roots = slices.Clone(roots)
 	seen := make(map[string]bool, len(operations))

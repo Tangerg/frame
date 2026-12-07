@@ -1,17 +1,21 @@
 package sqlite_test
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/frame/sdk/go/browser"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -288,5 +292,254 @@ func TestSubmissionMutationPanicSettlesTheOriginalRejection(t *testing.T) {
 	}, nil)
 	if err != nil || settled.State != framehost.NotCommitted || mutations != 1 {
 		t.Fatalf("original intent authorized another mutation: calls=%d settlement=%+v error=%v", mutations, settled, err)
+	}
+}
+
+type receiptModules struct{}
+
+func (receiptModules) Module(context.Context, framehost.UnitBinding) (browser.Artifact, error) {
+	return browser.Artifact{}, framehost.ErrUnavailable
+}
+
+type receiptBridge struct {
+	store       sqlite.Store
+	bridge      *browser.Bridge
+	credentials browser.Credentials
+	point       framehost.ContractRef
+}
+
+func openReceiptBridge(t *testing.T) receiptBridge {
+	t.Helper()
+	admission := framehost.NewAdmission()
+	store, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "receipt.db"), Admission: admission})
+	testcheck.NoError(t, err)
+	host, err := framehost.New(context.Background(), framehost.Config{Authority: store})
+	testcheck.NoError(t, err)
+	t.Cleanup(func() {
+		if result, err := host.Close(context.Background()); err != nil || !result.Released {
+			t.Errorf("Host cleanup: %+v, %v", result, err)
+		}
+		testcheck.Check(t, store.Close())
+	})
+	point, err := framehost.NewPoint[struct{}, browser.Object]("test.receipt", "1")
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(point))
+	bridge, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Source: receiptModules{}, Points: []framehost.ContractRef{point.Ref()}, MaxPending: 1, MaxRealms: 2})
+	testcheck.NoError(t, err)
+	credentials, err := bridge.OpenRealm(t.Context(), "realm", "0123456789abcdef0123456789abcdef")
+	testcheck.NoError(t, err)
+	return receiptBridge{store, bridge, credentials, point.Ref()}
+}
+
+func TestOpenRealmReplaysItsResidentAfterCommitAcknowledgementLoss(t *testing.T) {
+	e := openReceiptBridge(t)
+	lost := errors.New("realm registration acknowledgement lost")
+	var registered, interrupted atomic.Bool
+	sqlite.InstallRealmReceiptFault(t, e.store, nil, func(statement string) error {
+		if strings.HasPrefix(statement, "INSERT INTO frame_realms") {
+			registered.Store(true)
+		}
+		if statement == "COMMIT" && registered.Load() && interrupted.CompareAndSwap(false, true) {
+			return lost
+		}
+		return nil
+	})
+	const operationID = "interrupted-opening"
+	const resumeToken = "fedcba9876543210fedcba9876543210"
+	if _, err := e.bridge.OpenRealm(t.Context(), operationID, resumeToken); !errors.Is(err, lost) || !errors.Is(err, sqlite.ErrIndeterminate) {
+		t.Fatalf("original registration failure was lost: %v", err)
+	}
+	_, err := e.bridge.OpenRealm(t.Context(), "other-opening", resumeToken)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "unconfirmed opening lost its reserved slot")
+	_, err = e.bridge.OpenRealm(t.Context(), operationID, strings.Repeat("x", len(resumeToken)))
+	testcheck.ErrorIs(t, err, framehost.ErrFenced, "another credential settled the original opening")
+	stored, err := e.store.RealmOperation(t.Context(), operationID)
+	testcheck.NoError(t, err)
+	credentials, err := e.bridge.OpenRealm(t.Context(), operationID, resumeToken)
+	if err != nil || credentials.Realm != (browser.Realm{ID: stored.ID, Epoch: stored.Epoch}) {
+		t.Fatalf("retry lost the original Realm: %+v, %v", credentials.Realm, err)
+	}
+	_, err = e.bridge.Snapshot(t.Context(), credentials.Token, browser.SnapshotRequest{OperationID: "live-capture", Points: []string{e.point.Name}})
+	testcheck.ErrorIs(t, err, nil, "original Realm could not admit work after replay")
+	testcheck.NoError(t, e.bridge.SealRealm(t.Context(), credentials.Token))
+	credentials, err = e.bridge.OpenRealm(t.Context(), operationID, resumeToken)
+	testcheck.NoError(t, err)
+	_, err = e.bridge.Snapshot(t.Context(), credentials.Token, browser.SnapshotRequest{OperationID: "sealed-capture", Points: []string{e.point.Name}})
+	testcheck.ErrorIs(t, err, framehost.ErrFenced, "retry reopened the sealed Realm")
+	_, err = e.bridge.OpenRealm(t.Context(), "other-opening", resumeToken)
+	testcheck.ErrorIs(t, err, nil, "sealed Realm retained the original slot")
+}
+
+func TestOpenRealmReleasesItsSlotAfterConfirmedRollback(t *testing.T) {
+	e := openReceiptBridge(t)
+	refusal := errors.New("realm registration could not commit")
+	var registered, interrupted atomic.Bool
+	sqlite.InstallRealmReceiptFault(t, e.store, func(statement string) error {
+		if statement == "COMMIT" && registered.Load() && interrupted.CompareAndSwap(false, true) {
+			return refusal
+		}
+		return nil
+	}, func(statement string) error {
+		if strings.HasPrefix(statement, "INSERT INTO frame_realms") {
+			registered.Store(true)
+		}
+		return nil
+	})
+	const resumeToken = "fedcba9876543210fedcba9876543210"
+	if _, err := e.bridge.OpenRealm(t.Context(), "rolled-back-opening", resumeToken); !errors.Is(err, refusal) || errors.Is(err, sqlite.ErrIndeterminate) {
+		t.Fatalf("confirmed rollback was not reported: %v", err)
+	}
+	_, err := e.bridge.OpenRealm(t.Context(), "other-opening", resumeToken)
+	testcheck.ErrorIs(t, err, nil, "confirmed rollback retained the original slot")
+}
+
+func TestArchivedSnapshotCanBeObservedWithoutTheWriteSlot(t *testing.T) {
+	e := openReceiptBridge(t)
+	request := browser.SnapshotRequest{OperationID: "original", Points: []string{e.point.Name}}
+	original, err := e.bridge.Snapshot(t.Context(), e.credentials.Token, request)
+	testcheck.NoError(t, err)
+	writeUnavailable := errors.New("writer slot unavailable")
+	sqlite.InstallRealmReceiptFault(t, e.store, func(statement string) error {
+		if statement == "BEGIN IMMEDIATE" {
+			return writeUnavailable
+		}
+		return nil
+	}, nil)
+	observed, err := e.bridge.Snapshot(t.Context(), e.credentials.Token, request)
+	if err != nil || observed.ID != original.ID || len(observed.Points) != 1 {
+		t.Fatalf("observer needed a writer to read the original capture: %+v %v", observed, err)
+	}
+	testcheck.ErrorIs(t, e.bridge.CloseSnapshot(t.Context(), e.credentials.Token, "new-close"), writeUnavailable, "new receipt did not require the writer")
+}
+
+func TestSnapshotClosesItsOriginalIdentityAfterReservationCommitFailure(t *testing.T) {
+	for _, test := range []struct {
+		name            string
+		committed       bool
+		blockSettlement bool
+	}{
+		{name: "rollback"},
+		{name: "committed", committed: true},
+		{name: "unknown settlement", committed: true, blockSettlement: true},
+	} {
+		for _, closeFirst := range []bool{false, true} {
+			name := test.name + "/capture"
+			if closeFirst {
+				name = test.name + "/close"
+			}
+			t.Run(name, func(t *testing.T) {
+				e := openReceiptBridge(t)
+				lost := errors.New("receipt commit acknowledgement lost")
+				unavailable := errors.New("receipt settlement unavailable")
+				var armed, interrupted, blocked atomic.Bool
+				before := func(statement string) error {
+					if blocked.Load() && statement == "BEGIN IMMEDIATE" {
+						return unavailable
+					}
+					if !test.committed && statement == "COMMIT" && armed.Load() && interrupted.CompareAndSwap(false, true) {
+						return lost
+					}
+					return nil
+				}
+				after := func(statement string) error {
+					if strings.HasPrefix(statement, "INSERT INTO frame_realm_receipts") {
+						armed.Store(true)
+					}
+					if test.committed && statement == "COMMIT" && armed.Load() && interrupted.CompareAndSwap(false, true) {
+						blocked.Store(test.blockSettlement)
+						return lost
+					}
+					return nil
+				}
+				sqlite.InstallRealmReceiptFault(t, e.store, before, after)
+				request := browser.SnapshotRequest{OperationID: "original", Points: []string{e.point.Name}}
+				var err error
+				if closeFirst {
+					err = e.bridge.CloseSnapshot(t.Context(), e.credentials.Token, request.OperationID)
+				} else {
+					_, err = e.bridge.Snapshot(t.Context(), e.credentials.Token, request)
+				}
+				testcheck.ErrorIs(t, err, lost, "original failure was lost")
+				if test.blockSettlement {
+					testcheck.ErrorIs(t, e.bridge.CloseSnapshot(t.Context(), e.credentials.Token, request.OperationID), unavailable, "unknown reservation was abandoned")
+					blocked.Store(false)
+				}
+				testcheck.ErrorIs(t, e.bridge.CloseSnapshot(t.Context(), e.credentials.Token, request.OperationID), nil, "original snapshot could not close")
+				receipt, err := e.store.RealmReceipt(t.Context(), request.OperationID)
+				if err != nil {
+					t.Fatalf("closure has no original receipt: %v", err)
+				}
+				expected := frame.ErrClosed
+				if test.committed && !closeFirst {
+					expected = sqlite.ErrIndeterminate
+				}
+				for range 2 {
+					captured, err := e.bridge.Snapshot(t.Context(), e.credentials.Token, request)
+					if !errors.Is(err, expected) || captured.ID != "" {
+						t.Fatalf("closed original operation recaptured: %+v, %v", captured, err)
+					}
+					testcheck.NoError(t, e.bridge.CloseSnapshot(t.Context(), e.credentials.Token, request.OperationID))
+				}
+				if repeated, err := e.store.RealmReceipt(t.Context(), request.OperationID); err != nil || !bytes.Equal(repeated, receipt) {
+					t.Fatalf("replay rewrote the original receipt: %q, %v", repeated, err)
+				}
+				fresh := browser.SnapshotRequest{OperationID: "fresh", Points: request.Points}
+				_, err = e.bridge.Snapshot(t.Context(), e.credentials.Token, fresh)
+				testcheck.ErrorIs(t, err, nil, "settled original operation retained live capacity")
+				testcheck.NoError(t, e.bridge.CloseSnapshot(t.Context(), e.credentials.Token, fresh.OperationID))
+			})
+		}
+	}
+}
+
+type snapshotWaitContext struct {
+	context.Context
+	entered chan struct{}
+	once    sync.Once
+}
+
+func (c *snapshotWaitContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.entered) })
+	return c.Context.Done()
+}
+
+func TestConcurrentSnapshotCloseClaimsARolledBackReservation(t *testing.T) {
+	e := openReceiptBridge(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	lost := errors.New("receipt commit was refused")
+	committing, resume := make(chan struct{}), make(chan struct{})
+	var release sync.Once
+	defer release.Do(func() { close(resume) })
+	var armed, interrupted atomic.Bool
+	sqlite.InstallRealmReceiptFault(t, e.store, func(statement string) error {
+		if statement == "COMMIT" && armed.Load() && interrupted.CompareAndSwap(false, true) {
+			close(committing)
+			<-resume
+			return lost
+		}
+		return nil
+	}, func(statement string) error {
+		if strings.HasPrefix(statement, "INSERT INTO frame_realm_receipts") {
+			armed.Store(true)
+		}
+		return nil
+	})
+	request := browser.SnapshotRequest{OperationID: "original", Points: []string{e.point.Name}}
+	captured := make(chan error, 1)
+	go func() {
+		_, err := e.bridge.Snapshot(ctx, e.credentials.Token, request)
+		captured <- err
+	}()
+	testcheck.Await(t, ctx, committing, "committing")
+	closing := &snapshotWaitContext{Context: ctx, entered: make(chan struct{})}
+	closed := make(chan error, 1)
+	go func() { closed <- e.bridge.CloseSnapshot(closing, e.credentials.Token, request.OperationID) }()
+	testcheck.Await(t, ctx, closing.entered, "closing.entered")
+	release.Do(func() { close(resume) })
+	testcheck.ErrorIs(t, <-captured, lost, "capture lost its rollback")
+	testcheck.ErrorIs(t, <-closed, nil, "joined close could not claim its original identity")
+	if snapshot, err := e.bridge.Snapshot(ctx, e.credentials.Token, request); !errors.Is(err, frame.ErrClosed) || snapshot.ID != "" {
+		t.Fatalf("acknowledged close allowed recapture: %+v, %v", snapshot, err)
 	}
 }

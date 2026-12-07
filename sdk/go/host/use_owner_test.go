@@ -4,10 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"weak"
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
@@ -391,5 +395,635 @@ func TestUseOwnerRegistrationCapturesIdentityAndReader(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("retained = %+v, want %+v", got, want)
+	}
+}
+
+func TestUseApprovalConclusionOwnsSettlement(t *testing.T) {
+	diagnostic := errors.New("original approval diagnostic")
+	for _, scenario := range []struct {
+		name       string
+		state      framehost.CommitState
+		err        error
+		published  bool
+		settles    int64
+		recovery   bool
+		acquireErr error
+	}{
+		{name: "refused", state: framehost.NotCommitted, err: frame.ErrCapacity, acquireErr: frame.ErrCapacity},
+		{name: "refused without diagnostic", state: framehost.NotCommitted, acquireErr: framehost.ErrUnavailable},
+		{name: "committed", state: framehost.Committed, published: true, settles: 1},
+		{name: "committed with diagnostic", state: framehost.Committed, err: diagnostic, acquireErr: diagnostic, settles: 1},
+		{name: "indeterminate", state: framehost.CommitIndeterminate, err: diagnostic, acquireErr: diagnostic, settles: 1, recovery: true},
+		{name: "indeterminate without diagnostic", state: framehost.CommitIndeterminate, acquireErr: framehost.ErrRecoveryRequired, settles: 1, recovery: true},
+		{name: "invalid conclusion", acquireErr: framehost.ErrRecoveryRequired, settles: 1, recovery: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			protection := &reservedUseProtection{
+				releases: make(chan recordedUseRelease, 1),
+				approve:  func() (framehost.CommitState, error) { return scenario.state, scenario.err },
+			}
+			host := testHost(t, framehost.Config{Authority: protectionAuthority(protection), Limits: framehost.Limits{MaxUses: 1}})
+			root, cleanups := installCleanupProbe(t, host, "provider", "original provider")
+			owner, scope := ownerAndScope(t, host)
+			use, err := host.AcquireUnit(testContext(t), "realm", root, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
+			if use.Valid() != scenario.published || !errors.Is(err, scenario.acquireErr) {
+				t.Fatalf("approval conclusion: published=%v, error=%v", use.Valid(), err)
+			}
+			if outcome, err := owner.Close(testContext(t)); !outcome.Released || err != nil {
+				t.Fatalf("original owner did not retire: %+v, %v", outcome, err)
+			}
+			if calls := protection.releaseCalls.Load(); calls != scenario.settles {
+				t.Fatalf("settlements=%d, want %d", calls, scenario.settles)
+			}
+			if scenario.settles != 0 {
+				release := <-protection.releases
+				if release.approval.ID != protection.approval.ID || release.proof.CloseID == 0 {
+					t.Errorf("settlement lost its original identity or proof: %+v", release)
+				}
+			}
+			if recovery := host.Admission().RecoveryError(); errors.Is(recovery, framehost.ErrRecoveryRequired) != scenario.recovery {
+				t.Fatalf("recovery=%v, want fenced=%v", recovery, scenario.recovery)
+			}
+			if protection.approvals.Load() != 1 || cleanups.Load() != 0 {
+				t.Fatalf("approval repeated or shared instance retired: approvals=%d, cleanups=%d", protection.approvals.Load(), cleanups.Load())
+			}
+			if !scenario.recovery {
+				localOwner, scope := ownerAndScope(t, host)
+				local, err := host.AcquireUnit(testContext(t), "", root, framehost.UseConfig{Owner: localOwner, Scope: scope})
+				if err != nil {
+					t.Fatalf("concluded approval blocked subsequent admission: %v", err)
+				}
+				if outcome, err := local.Close(testContext(t)); !outcome.Released || err != nil {
+					t.Fatalf("subsequent borrow did not retire: %+v, %v", outcome, err)
+				}
+			}
+			if outcome, err := host.Close(testContext(t)); !outcome.Released || err != nil {
+				t.Fatalf("original provider did not retire: %+v, %v", outcome, err)
+			}
+			if cleanups.Load() != 1 {
+				t.Errorf("original instance cleanup ran %d times", cleanups.Load())
+			}
+		})
+	}
+}
+
+func TestInterruptedUseApprovalKeepsOriginalSettlement(t *testing.T) {
+	for _, interruption := range []string{"error", "panic"} {
+		t.Run(interruption, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				approvalFailure := errors.New("original approval acknowledgement lost")
+				settlementFailure := errors.New("original approval settlement unavailable")
+				protection := &reservedUseProtection{
+					failures: 2,
+					failure:  settlementFailure,
+					releases: make(chan recordedUseRelease, 3),
+					approve: func() (framehost.CommitState, error) {
+						if interruption == "panic" {
+							panic(approvalFailure)
+						}
+						return framehost.CommitIndeterminate, approvalFailure
+					},
+				}
+				host, err := framehost.New(t.Context(), framehost.Config{Authority: protectionAuthority(protection)})
+				testcheck.NoError(t, err)
+				root, cleanups := installCleanupProbe(t, host, "provider", "original provider")
+				owner, scope := ownerAndScope(t, host)
+				completed := make(chan struct{})
+				go func() {
+					defer close(completed)
+					defer func() {
+						recovered := recover()
+						if interruption == "panic" && recovered != approvalFailure {
+							t.Errorf("approval panic changed: %v", recovered)
+						}
+					}()
+					use, err := host.AcquireUnit(t.Context(), "realm", root, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
+					if interruption != "error" || use.Valid() || !errors.Is(err, approvalFailure) {
+						t.Errorf("interrupted approval conclusion: use=%v, error=%v", use, err)
+					}
+				}()
+				<-completed
+				synctest.Wait()
+				if protection.releaseCalls.Load() != 1 || cleanups.Load() != 0 {
+					t.Fatalf("unknown approval released its original owner: settlements=%d, cleanups=%d", protection.releaseCalls.Load(), cleanups.Load())
+				}
+				testcheck.ErrorIs(t, host.Admission().RecoveryError(), framehost.ErrRecoveryRequired, "interrupted approval left admission open")
+				outcome, err := host.Close(testContext(t))
+				if outcome.Released || !errors.Is(err, settlementFailure) || cleanups.Load() != 0 || protection.releaseCalls.Load() != 2 {
+					t.Fatalf("failed original settlement freed its provider: %+v, %v", outcome, err)
+				}
+				outcome, err = host.Close(testContext(t))
+				if !outcome.Released || err != nil && !errors.Is(err, frame.ErrCloseFailed) || cleanups.Load() != 1 || protection.releaseCalls.Load() != 3 {
+					t.Fatalf("explicit retry did not settle original approval: %+v, %v", outcome, err)
+				}
+				var original frame.ReleaseProof
+				for range 3 {
+					release := <-protection.releases
+					if original.CloseID == 0 {
+						original = release.proof
+					}
+					if release.approval.ID != protection.approval.ID || release.proof != original || original.CloseID == 0 {
+						t.Errorf("settlement replaced original identity or proof: %+v", release)
+					}
+				}
+				testcheck.Equal(t, protection.approvals.Load(), 1, "settlement retried approval")
+				if outcome, err := owner.Close(testContext(t)); !outcome.Released || err != nil && !errors.Is(err, frame.ErrCloseFailed) {
+					t.Errorf("original owner remained pending: %+v, %v", outcome, err)
+				}
+			})
+		})
+	}
+}
+
+type interruptedUseRelease struct {
+	release func() error
+	calls   atomic.Int64
+}
+
+func (*interruptedUseRelease) ApproveUse(context.Context, framehost.UseApproval) (framehost.CommitState, error) {
+	return framehost.Committed, nil
+}
+
+func (p *interruptedUseRelease) SettleUse(context.Context, framehost.UseApproval, frame.ReleaseProof) error {
+	if p.calls.Add(1) == 1 {
+		return p.release()
+	}
+	return nil
+}
+
+func TestUseReleasePanicPreservesUnsettledProtection(t *testing.T) {
+	cause := errors.New("original release failure")
+	protection := &interruptedUseRelease{release: func() error { panic(cause) }}
+	host, owner, use := acquireProtectedUse(t, protection)
+	outcome, err := use.Close(testContext(t))
+	if outcome.Released || !errors.Is(err, cause) {
+		t.Fatalf("interrupted release lost its settlement conclusion or cause: %+v, %v", outcome, err)
+	}
+	testcheck.ErrorIs(t, host.Admission().RecoveryError(), framehost.ErrRecoveryRequired, "interrupted durable release left admission open")
+	testcheck.Equal(t, protection.calls.Load(), 1, "release retried without a caller")
+	if outcome, err = use.Close(testContext(t)); err != nil || !outcome.Released || protection.calls.Load() != 2 {
+		t.Fatalf("explicit close did not settle the original release: %+v, %v, calls=%d", outcome, err, protection.calls.Load())
+	}
+	_, err = owner.Close(testContext(t))
+	testcheck.NoError(t, err)
+	_, err = host.Close(testContext(t))
+	testcheck.NoError(t, err)
+}
+
+func acquireProtectedUse(t *testing.T, protection framehost.ExecutionProtection) (framehost.Host, frame.Lifetime, framehost.Use) {
+	t.Helper()
+	host, err := framehost.New(context.Background(), framehost.Config{Authority: protectionAuthority(protection)})
+	testcheck.NoError(t, err)
+	owner := frame.NewLifetime(context.Background())
+	grant, err := host.Admission().OpenScope(testContext(t), "consumer")
+	testcheck.NoError(t, err)
+	plugin := installNative(t, host, "provider", framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
+		Setup:       func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil },
+	})
+	use, err := host.AcquireUnit(testContext(t), "realm", framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: grant, ExecutionID: "original-execution"})
+	testcheck.NoError(t, err)
+	return host, owner, use
+}
+
+type gatedUseRelease struct {
+	entered chan struct{}
+	result  chan error
+	calls   atomic.Int64
+}
+
+func TestUseSettlementRetryPreservesOriginalFailureIdentities(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		protection := &gatedUseRelease{entered: make(chan struct{}), result: make(chan error)}
+		host, owner, use := acquireProtectedUse(t, protection)
+		original := errors.New("original resource failure")
+		settlement := errors.New("original settlement failure")
+		if _, err := use.Lifetime().Own(frame.Resource{Name: "original execution", Close: func(context.Context) (frame.ReleaseState, error) {
+			return frame.ResourceReleased, original
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		causes := owner.ObserveCloseCauses()
+		closing := owner.BeginClose(frame.ErrClosed)
+		<-protection.entered
+		protection.result <- settlement
+		first, err := closing.Wait(t.Context())
+		if first.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) || !errors.Is(causes.Err(), original) || !errors.Is(causes.Err(), settlement) {
+			t.Errorf("failed settlement lost original exit or failure facts: outcome=%+v error=%v causes=%v", first, err, causes.Err())
+		}
+		type closeResult struct {
+			outcome frame.CloseOutcome
+			err     error
+		}
+		closed := make(chan closeResult, 1)
+		go func() { outcome, err := use.Close(t.Context()); closed <- closeResult{outcome, err} }()
+		<-protection.entered
+		protection.result <- nil
+		result := <-closed
+		if !result.outcome.Released || !errors.Is(result.err, original) {
+			t.Errorf("retry replaced original resource failure: outcome=%+v error=%v", result.outcome, result.err)
+		}
+		last, err := closing.WaitReleased(t.Context())
+		if !last.Released || last.ID != first.ID || !errors.Is(err, frame.ErrCloseFailed) {
+			t.Errorf("retry replaced original parent close: outcome=%+v error=%v", last, err)
+		}
+		for _, cause := range []error{original, settlement} {
+			if !errors.Is(causes.Err(), cause) || strings.Count(causes.Err().Error(), cause.Error()) != 1 {
+				t.Errorf("parent lost or duplicated an original failure after retry: cause=%v report=%v", cause, causes.Err())
+			}
+		}
+		if outcome, err := host.Close(t.Context()); !outcome.Released || !errors.Is(err, frame.ErrCloseFailed) {
+			t.Errorf("Host lost its bounded close conclusion: outcome=%+v error=%v", outcome, err)
+		}
+	})
+}
+
+func retiredUseFailurePayload(t *testing.T) (framehost.Use, weak.Pointer[retainedPayload]) {
+	t.Helper()
+	protection := &interruptedUseRelease{release: func() error { return errors.New("settlement unavailable") }}
+	host, owner, use := acquireProtectedUse(t, protection)
+	payload := new(retainedPayload)
+	original := &cleanupCause{payload: payload}
+	if _, err := use.Lifetime().Own(frame.Resource{Name: "original failure payload", Close: func(context.Context) (frame.ReleaseState, error) {
+		return frame.ResourceReleased, original
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if outcome, err := use.Close(testContext(t)); outcome.Released || !errors.Is(err, original) {
+		t.Fatalf("failed settlement lost its original failure: outcome=%+v error=%v", outcome, err)
+	}
+	if outcome, err := use.Close(testContext(t)); !outcome.Released || !errors.Is(err, original) {
+		t.Fatalf("retry lost its original failure: outcome=%+v error=%v", outcome, err)
+	}
+	if outcome, err := owner.Close(testContext(t)); !outcome.Released || !errors.Is(err, frame.ErrCloseFailed) {
+		t.Fatalf("owner lost its bounded conclusion: outcome=%+v error=%v", outcome, err)
+	}
+	if outcome, err := host.Close(testContext(t)); !outcome.Released || !errors.Is(err, frame.ErrCloseFailed) {
+		t.Fatalf("Host lost its bounded conclusion: outcome=%+v error=%v", outcome, err)
+	}
+	return use, weak.Make(payload)
+}
+
+func TestRetiredUseDropsOriginalFailureObservation(t *testing.T) {
+	use, payload := retiredUseFailurePayload(t)
+	awaitCollected(t, payload)
+	if outcome, err := use.Close(testContext(t)); !outcome.Released || !errors.Is(err, frame.ErrCloseFailed) {
+		t.Fatalf("terminal Use lost its bounded conclusion: outcome=%+v error=%v", outcome, err)
+	}
+	runtime.KeepAlive(use)
+}
+
+func (*gatedUseRelease) ApproveUse(context.Context, framehost.UseApproval) (framehost.CommitState, error) {
+	return framehost.Committed, nil
+}
+
+func (p *gatedUseRelease) SettleUse(context.Context, framehost.UseApproval, frame.ReleaseProof) error {
+	p.calls.Add(1)
+	p.entered <- struct{}{}
+	return <-p.result
+}
+
+func TestOverlappingUseClosesCannotPreauthorizeAnotherFailureRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		protection := &gatedUseRelease{entered: make(chan struct{}), result: make(chan error)}
+		host, owner, use := acquireProtectedUse(t, protection)
+		first, second := errors.New("first release failure"), errors.New("second release failure")
+		use.Lifetime().BeginClose(frame.ErrClosed)
+		<-protection.entered
+		protection.result <- first
+		synctest.Wait()
+
+		type closeResult struct {
+			outcome frame.CloseOutcome
+			err     error
+		}
+		closed := make(chan closeResult, 2)
+		closeUse := func() {
+			outcome, err := use.Close(t.Context())
+			closed <- closeResult{outcome, err}
+		}
+		go closeUse()
+		<-protection.entered
+		go closeUse()
+		synctest.Wait()
+		protection.result <- second
+		synctest.Wait()
+		if calls := protection.calls.Load(); calls != 2 {
+			t.Errorf("overlapping closes authorized an unobserved failure's retry: calls=%d", calls)
+		}
+		for range 2 {
+			result := <-closed
+			if result.outcome.Released || !errors.Is(result.err, second) {
+				t.Errorf("overlapping close lost the original failed attempt: %+v, %v", result.outcome, result.err)
+			}
+		}
+
+		go closeUse()
+		<-protection.entered
+		protection.result <- nil
+		result := <-closed
+		if !result.outcome.Released || result.err != nil || protection.calls.Load() != 3 {
+			t.Errorf("later explicit close did not settle the original release: %+v, %v, calls=%d", result.outcome, result.err, protection.calls.Load())
+		}
+		if _, err := owner.Close(t.Context()); err != nil {
+			t.Error(err)
+		}
+		if _, err := host.Close(t.Context()); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+type realmValueDriver struct {
+	contract framehost.Contract[string]
+	bound    bool
+}
+
+func (realmValueDriver) Profile() framehost.Profile { return "test.realm-value" }
+func (d realmValueDriver) RealmBound() bool         { return d.bound }
+func (d realmValueDriver) Prepare(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+	return []framehost.ExportValue{framehost.Export("value", d.contract).Value(string(setup.Realm()))}, nil
+}
+
+type realmUseProtection struct{}
+
+func (realmUseProtection) ApproveUse(context.Context, framehost.UseApproval) (framehost.CommitState, error) {
+	return framehost.Committed, nil
+}
+func (realmUseProtection) SettleUse(context.Context, framehost.UseApproval, frame.ReleaseProof) error {
+	return nil
+}
+
+type countedRealmValueDriver struct {
+	realmValueDriver
+	preparations atomic.Int32
+}
+
+func (d *countedRealmValueDriver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+	d.preparations.Add(1)
+	return d.realmValueDriver.Prepare(ctx, setup)
+}
+
+func TestPendingConsumerRetainsItsOriginalProviderInstances(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		contract, err := framehost.NewContract[string]("preparation.original-realm", "1")
+		testcheck.NoError(t, err)
+		driver := &countedRealmValueDriver{realmValueDriver: realmValueDriver{contract: contract, bound: true}}
+		host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}})
+		testcheck.NoError(t, host.Register(contract))
+		provider := installNative(t, host, "provider", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}})
+		entered, release := make(chan struct{}), make(chan struct{})
+		consumer := installNative(t, host, "consumer", framehost.Unit{
+			Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "value", Contract: contract.Ref(), Fixed: []framehost.ExportRef{source("provider", provider, "main", "value", contract.Ref())}}}, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
+			Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+				close(entered)
+				<-release
+				value, err := framehost.Required("value", contract).Get(setup)
+				return []framehost.ExportValue{framehost.Export("value", contract).Value(value)}, err
+			},
+		})
+		root := source("consumer", consumer, "main", "value", contract.Ref())
+		first, second := make(chan error, 1), make(chan error, 1)
+		go func() { _, err := host.ActivateIn(t.Context(), "realm-a", root); first <- err }()
+		<-entered
+		go func() { _, err := host.ActivateIn(t.Context(), "realm-b", root); second <- err }()
+		synctest.Wait()
+		var refused error
+		select {
+		case refused = <-second:
+		default:
+			close(release)
+			<-first
+			<-second
+			t.Fatal("another provider graph waited for the original consumer's preparation")
+		}
+		close(release)
+		testcheck.ErrorIs(t, <-first, nil, "refused graph invalidated original preparation")
+		if !errors.Is(refused, framehost.ErrInUse) || driver.preparations.Load() != 1 {
+			t.Fatalf("pending consumer acquired competing provider instances: preparations=%d error=%v", driver.preparations.Load(), refused)
+		}
+		if _, err := host.ActivateIn(t.Context(), "realm-a", root); err != nil || driver.preparations.Load() != 1 {
+			t.Fatalf("original preparation was replaced: preparations=%d error=%v", driver.preparations.Load(), err)
+		}
+	})
+}
+
+func TestBindingPreparationRetainsExactProviderInstances(t *testing.T) {
+	for _, transitive := range []bool{false, true} {
+		name := "direct"
+		if transitive {
+			name = "transitive"
+		}
+		for _, entry := range []string{"activation", "declaration", "record"} {
+			t.Run(name+"/"+entry, func(t *testing.T) {
+				ctx := testContext(t)
+				contract, err := framehost.NewContract[string]("binding.original-realm", "1")
+				testcheck.NoError(t, err)
+				driver := &countedRealmValueDriver{realmValueDriver: realmValueDriver{contract: contract, bound: true}}
+				var accepted framehost.BindingSnapshot
+				host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}, ReadAcceptedBinding: func(context.Context, string, framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
+					return accepted.Clone(), nil
+				}})
+				testcheck.NoError(t, host.Register(contract))
+				provider := installNative(t, host, "provider", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}})
+				forward := func(id string, dependency framehost.ExportRef) *framehost.Plugin {
+					return installNative(t, host, id, framehost.Unit{
+						Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "value", Contract: contract.Ref(), Fixed: []framehost.ExportRef{dependency}}}, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
+						Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+							value, err := framehost.Required("value", contract).Get(setup)
+							return []framehost.ExportValue{framehost.Export("value", contract).Value(value)}, err
+						},
+					})
+				}
+				dependency := source("provider", provider, "main", "value", contract.Ref())
+				if transitive {
+					middle := forward("middle", dependency)
+					dependency = source("middle", middle, "main", "value", contract.Ref())
+				}
+				consumer := forward("consumer", dependency)
+				root := source("consumer", consumer, "main", "value", contract.Ref())
+				prepared, err := host.ActivateIn(ctx, "realm-a", root)
+				testcheck.NoError(t, err)
+				accepted, err = prepared.Snapshot()
+				testcheck.NoError(t, err)
+				owner, scope := ownerAndScope(t, host)
+				original, err := host.Acquire(ctx, prepared, framehost.UseConfig{Owner: owner, Scope: scope})
+				testcheck.NoError(t, err)
+				defer original.Close(context.Background())
+				originals := make(map[string]bool)
+				for _, observation := range host.Observations() {
+					originals[observation.ID] = true
+				}
+				config := framehost.UseConfig{Owner: owner, Scope: scope}
+				switch entry {
+				case "activation":
+					_, err = host.ActivateIn(ctx, "realm-b", root)
+				case "declaration":
+					var use framehost.Use
+					use, err = host.AcquireUnit(ctx, "realm-b", root.UnitRef, config)
+					if use.Valid() {
+						_, _ = use.Close(ctx)
+					}
+				case "record":
+					var use framehost.Use
+					use, err = host.AcquireRecord(ctx, "realm-b", "original-record", config)
+					if use.Valid() {
+						_, _ = use.Close(ctx)
+					}
+				}
+				if !errors.Is(err, framehost.ErrInUse) || driver.preparations.Load() != 1 {
+					t.Fatalf("another physical provider graph reused the original consumer: preparations=%d error=%v", driver.preparations.Load(), err)
+				}
+				for _, observation := range host.Observations() {
+					if !originals[observation.ID] {
+						testcheck.ErrorIs(t, host.WaitInstanceRetired(ctx, observation.ID), nil, "refused graph stranded an unstarted instance")
+					}
+				}
+				testcheck.ErrorIs(t, framehost.BorrowExport(ctx, original, root, func(_ context.Context, value string) error {
+					if value != "realm-a" {
+						t.Errorf("refused graph rewrote the original provider: %q", value)
+					}
+					return nil
+				}), nil, "refused graph invalidated an accepted borrow")
+				testcheck.ErrorIs(t, host.Admission().RecoveryError(), nil, "binding refusal fenced unrelated work")
+				testcheck.NoError(t, host.Retire(ctx, "consumer"))
+				if outcome, err := original.Close(ctx); !outcome.Released || err != nil {
+					t.Fatalf("original borrow did not retire: %+v, %v", outcome, err)
+				}
+				testcheck.NoError(t, host.WaitRetired(ctx, "consumer"))
+				if transitive {
+					testcheck.NoError(t, host.Retire(ctx, "middle"))
+					testcheck.NoError(t, host.WaitRetired(ctx, "middle"))
+				}
+				next, err := host.AcquireRecord(ctx, "realm-b", "original-record", config)
+				if err != nil {
+					t.Fatalf("original retirement did not admit a fresh realization: %v", err)
+				}
+				defer next.Close(context.Background())
+				if err := framehost.BorrowExport(ctx, next, root, func(_ context.Context, value string) error {
+					if value != "realm-b" {
+						t.Errorf("fresh preparation adopted an old realm: %q", value)
+					}
+					return nil
+				}); err != nil || driver.preparations.Load() != 2 {
+					t.Fatalf("fresh graph did not own its original provider: preparations=%d error=%v", driver.preparations.Load(), err)
+				}
+			})
+		}
+	}
+}
+
+func TestExactRootUsesItsDriverRealmWhenOtherRealmsAreReady(t *testing.T) {
+	for _, mode := range []framehost.ContractMode{framehost.NativeMode, framehost.PortableMode} {
+		for _, bound := range []bool{true, false} {
+			name := "shared execution"
+			if bound {
+				name = "realm-bound execution"
+			}
+			t.Run(string(mode)+"/"+name, func(t *testing.T) {
+				ctx := testContext(t)
+				descriptor := []byte(`{"protocol":"realm-value-test"}`)
+				contract, err := framehost.NewContract[string]("test.realm-value", "1")
+				if mode == framehost.PortableMode {
+					contract, err = framehost.BindContract[string](framehost.ContractRef{Name: "test.realm-value", Version: "1", Kind: framehost.ServiceKind, Mode: mode, Digest: value.Hash(descriptor)}, descriptor)
+				}
+				testcheck.NoError(t, err)
+				driver := realmValueDriver{contract: contract, bound: bound}
+				var accepted framehost.BindingSnapshot
+				host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}, ReadAcceptedBinding: func(context.Context, string, framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
+					return accepted.Clone(), nil
+				}})
+				testcheck.NoError(t, host.Register(contract))
+				plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("realm-value-test")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "value", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}}}})
+				testcheck.NoError(t, err)
+				_, err = host.Install(ctx, framehost.InstallationConfig{ID: "provider", Plugin: plugin, Enabled: true})
+				testcheck.NoError(t, err)
+				root := source("provider", plugin, "value", "value", contract.Ref())
+				owner, scope := ownerAndScope(t, host)
+				for _, realm := range []framehost.RealmID{"realm-a", "realm-b"} {
+					_, err := host.ActivateIn(ctx, realm, root)
+					testcheck.NoError(t, err)
+				}
+				for _, realm := range []framehost.RealmID{"realm-a", "realm-b"} {
+					plan, err := host.PlanWith(ctx, realm, nil, root)
+					testcheck.NoError(t, err)
+					accepted, err = plan.Snapshot()
+					testcheck.NoError(t, err)
+					for _, restore := range []bool{false, true} {
+						var use framehost.Use
+						config := framehost.UseConfig{Owner: owner, Scope: scope}
+						if restore {
+							use, err = host.AcquireRecord(ctx, realm, "accepted-record", config)
+						} else {
+							use, err = host.Acquire(ctx, plan, config)
+						}
+						if err != nil {
+							t.Fatalf("acquire %s: %v", realm, err)
+						}
+						testcheck.NoError(t, framehost.BorrowExport(ctx, use, root, func(_ context.Context, actual string) error {
+							var expected string
+							if bound {
+								expected = string(realm)
+							}
+							if actual != expected {
+								t.Errorf("borrowed another execution's root: got %q, want %q", actual, expected)
+							}
+							return nil
+						}))
+						if outcome, err := use.Close(ctx); err != nil || !outcome.Released {
+							t.Fatalf("close: %+v, %v", outcome, err)
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestAcquireChildInheritsTheOriginalExecution(t *testing.T) {
+	for _, bound := range []bool{false, true} {
+		name := "shared execution"
+		if bound {
+			name = "realm-bound execution"
+		}
+		t.Run(name, func(t *testing.T) {
+			contract, err := framehost.NewContract[string]("example.inherited-realm", "1")
+			testcheck.NoError(t, err)
+			driver := realmValueDriver{contract: contract, bound: bound}
+			host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}, Authority: protectionAuthority(realmUseProtection{})})
+			testcheck.NoError(t, host.Register(contract))
+			plugin := installNative(t, host, "provider", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}})
+			root := framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
+			owner, scope := ownerAndScope(t, host)
+			parent, err := host.AcquireUnit(t.Context(), "original-realm", root, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
+			testcheck.NoError(t, err)
+			plan, err := host.PlanUnit(t.Context(), parent.Realm(), root, nil)
+			testcheck.NoError(t, err)
+			child, err := host.AcquireChild(t.Context(), parent, plan)
+			testcheck.NoError(t, err)
+			grandchild, err := host.AcquireChild(t.Context(), child, plan)
+			testcheck.NoError(t, err)
+			if child.Realm() != parent.Realm() || grandchild.Realm() != parent.Realm() {
+				t.Fatal("a descendant changed its original realm")
+			}
+			if binding := grandchild.Binding(); len(binding.UnitRoots) != 1 || binding.UnitRoots[0] != root || len(host.Observations()) != 1 {
+				t.Fatalf("descendant prepared another unit or execution: %+v", binding)
+			}
+			other, err := host.PlanUnit(t.Context(), "other-realm", root, nil)
+			testcheck.NoError(t, err)
+			if use, err := host.AcquireChild(t.Context(), parent, other); use.Valid() || !errors.Is(err, frame.ErrContractMismatch) {
+				t.Fatalf("child acquired a plan for another realm: %v, %v", use, err)
+			}
+			_, err = child.Close(testContext(t))
+			testcheck.NoError(t, err)
+			_, err = parent.Close(t.Context())
+			testcheck.NoError(t, err)
+			if use, err := host.AcquireChild(t.Context(), parent, plan); use.Valid() || !errors.Is(err, frame.ErrClosed) {
+				t.Fatalf("closed parent admitted another descendant: %v, %v", use, err)
+			}
+			if use, err := host.AcquireUnit(t.Context(), "", root, framehost.UseConfig{}); use.Valid() || !errors.Is(err, frame.ErrInvalid) {
+				t.Fatalf("missing owner was not refused at the boundary: %v, %v", use, err)
+			}
+		})
 	}
 }

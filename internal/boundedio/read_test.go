@@ -63,8 +63,11 @@ func TestReadLinePreservesTheBufferedTail(t *testing.T) {
 	if err != nil || string(next) != "payload\n" || string(line) != first {
 		t.Fatalf("buffered tail or original line changed: %q, %q, %v", next, line, err)
 	}
-	if partial, err := boundedio.ReadLine(reader, 20); err != io.EOF || partial != nil {
+	if partial, err := boundedio.ReadLine(reader, 20); err != io.ErrUnexpectedEOF || partial != nil {
 		t.Fatalf("unterminated tail: %q, %v", partial, err)
+	}
+	if empty, err := boundedio.ReadLine(reader, 20); err != io.EOF || empty != nil {
+		t.Fatalf("clean end after the tail: %q, %v", empty, err)
 	}
 }
 

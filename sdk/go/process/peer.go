@@ -1,6 +1,7 @@
 package process
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
@@ -171,38 +173,23 @@ func (p *peer) writeLoop() {
 
 func (p *peer) readLoop() {
 	defer close(p.readDone)
-	const readSize = 4096
-	chunk := make([]byte, readSize)
-	var partial []byte
+	reader := bufio.NewReader(p.transport)
 	for {
-		n, err := p.transport.Read(chunk)
-		for available := chunk[:n]; len(available) > 0; {
-			part, rest, complete := bytes.Cut(available, []byte{'\n'})
-			p.mu.Lock()
-			limit := p.maxFrame
-			p.mu.Unlock()
-			if len(partial)+len(part)+1 > limit {
-				p.end(errors.New("process: incoming frame exceeds limit"))
-				return
+		// Hello may lower the limit; each frame is admitted under the current one.
+		p.mu.Lock()
+		limit := p.maxFrame
+		p.mu.Unlock()
+		line, err := boundedio.ReadLine(reader, limit)
+		if errors.Is(err, boundedio.ErrTooLarge) {
+			err = fmt.Errorf("process: incoming frame: %w", err)
+		}
+		if err == nil {
+			var msg incoming
+			if msg, err = parseEnvelope(line[:len(line)-1]); err == nil {
+				err = msg.deliverTo(p)
 			}
-			partial = append(partial, part...)
-			if complete {
-				msg, parseErr := parseEnvelope(partial)
-				if parseErr == nil {
-					parseErr = msg.deliverTo(p)
-				}
-				if parseErr != nil {
-					p.end(parseErr)
-					return
-				}
-				partial = partial[:0]
-			}
-			available = rest
 		}
 		if err != nil {
-			if len(partial) > 0 && errors.Is(err, io.EOF) {
-				err = io.ErrUnexpectedEOF
-			}
 			p.end(err)
 			return
 		}

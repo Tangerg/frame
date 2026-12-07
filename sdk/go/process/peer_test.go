@@ -185,6 +185,7 @@ func TestNegotiatedLimitAppliesBeforeTerminator(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("oversized unterminated frame held the session")
 	}
+	testcheck.ErrorIs(t, context.Cause(p.ctx), frame.ErrCapacity, "oversized frame ended the session")
 }
 
 func TestProtocolDiscriminatorsCannotBeForgedWithNull(t *testing.T) {

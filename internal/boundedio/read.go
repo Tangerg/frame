@@ -44,10 +44,14 @@ func Copy(writer io.Writer, reader io.Reader, limit int64) (int64, error) {
 
 // ReadLine returns one whole line, including its newline, within limit bytes.
 // Bytes after the newline belong to the next operation on the same reader.
+// Input that ends inside a line is io.ErrUnexpectedEOF, not a clean end.
 func ReadLine(reader *bufio.Reader, limit int) ([]byte, error) {
 	var line []byte
 	for {
 		if _, err := reader.Peek(1); err != nil {
+			if len(line) > 0 && errors.Is(err, io.EOF) {
+				err = io.ErrUnexpectedEOF
+			}
 			return nil, err
 		}
 		// Inspect what this read supplied before asking a peer for more data.

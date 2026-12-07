@@ -180,12 +180,7 @@ func (d UnitDeclaration) Clone() UnitDeclaration {
 }
 
 func (d UnitDeclaration) importSlot(slot string) (ImportDeclaration, bool) {
-	for _, declared := range d.Imports {
-		if declared.Slot == slot {
-			return declared, true
-		}
-	}
-	return ImportDeclaration{}, false
+	return lo.Find(d.Imports, func(declared ImportDeclaration) bool { return declared.Slot == slot })
 }
 
 // RequirePortable refuses a native contract in any slot or export. A unit that
@@ -210,12 +205,7 @@ func DeclaresPoint(exports []ExportDeclaration, contract ContractRef) bool {
 }
 
 func (d UnitDeclaration) export(name string) (ExportDeclaration, bool) {
-	for _, export := range d.Exports {
-		if export.Name == name {
-			return export, true
-		}
-	}
-	return ExportDeclaration{}, false
+	return lo.Find(d.Exports, func(export ExportDeclaration) bool { return export.Name == name })
 }
 
 func (d UnitDeclaration) equal(other UnitDeclaration) bool {

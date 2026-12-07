@@ -9,6 +9,7 @@ import (
 
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 // Driver materializes one approved unit. Its exports and resources remain
@@ -257,20 +258,11 @@ func (p *Plugin) Units() []UnitDeclaration {
 	if p.pluginDefinition == nil {
 		return nil
 	}
-	result := make([]UnitDeclaration, len(p.units))
-	for i, unit := range p.units {
-		result[i] = unit.Declaration.Clone()
-	}
-	return result
+	return lo.Map(p.units, func(unit Unit, _ int) UnitDeclaration { return unit.Declaration.Clone() })
 }
 
 func (p Plugin) unit(id UnitID) (Unit, bool) {
-	for _, unit := range p.units {
-		if unit.Declaration.ID == id {
-			return unit, true
-		}
-	}
-	return Unit{}, false
+	return lo.Find(p.units, func(unit Unit) bool { return unit.Declaration.ID == id })
 }
 
 func (p Plugin) matchesDefinition(other Plugin) bool {

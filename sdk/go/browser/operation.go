@@ -11,6 +11,7 @@ import (
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 // operationKind names a mutating control operation. Receipts retain it, so
@@ -236,9 +237,7 @@ func (b *Bridge) reserveReceipt(ctx context.Context, operation *controlOperation
 	if err != nil {
 		return err
 	}
-	for _, failure := range receiptFailures {
-		receipt.Failures = append(receipt.Failures, failure.code)
-	}
+	receipt.Failures = append(receipt.Failures, lo.Map(receiptFailures, func(failure failureCategory, _ int) string { return failure.code })...)
 	maximum, err := encodedSize(receipt)
 	if err != nil {
 		return err

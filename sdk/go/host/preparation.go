@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Tangerg/frame/sdk/go"
+	"github.com/samber/lo"
 )
 
 type preparationStatus uint8
@@ -49,11 +50,7 @@ func newUnitPreparation(lifetime frame.Lifetime, source UnitRef, reads []binding
 		return unitPreparation{}, err
 	}
 	preparation := unitPreparation{status: preparationPending, grant: grant, stopGrant: stopGrant, work: work, done: make(chan struct{})}
-	for _, read := range reads {
-		if read.unit == source {
-			preparation.reads = append(preparation.reads, read)
-		}
-	}
+	preparation.reads = lo.Filter(reads, func(read bindingRead, _ int) bool { return read.unit == source })
 	return preparation, nil
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 func (s *storeAuthority) Remove(ctx context.Context, digest value.Digest) error {
@@ -128,11 +129,10 @@ func (s *storeAuthority) Digests(ctx context.Context) (_ []value.Digest, err err
 			return nil, err
 		}
 		entries, readErr := directory.ReadDir(directoryReadBatch)
-		for _, entry := range entries {
-			if digest, err := value.ParseDigest(entry.Name()); err == nil {
-				result = append(result, digest)
-			}
-		}
+		result = append(result, lo.FilterMap(entries, func(entry os.DirEntry, _ int) (value.Digest, bool) {
+			digest, err := value.ParseDigest(entry.Name())
+			return digest, err == nil
+		})...)
 		if errors.Is(readErr, io.EOF) {
 			slices.SortFunc(result, value.Digest.Compare)
 			return result, nil

@@ -11,6 +11,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go/browser"
 	"github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 const (
@@ -59,11 +60,7 @@ var realmOperations = []realmOperation{
 }
 
 func RealmOperations() []browser.HTTPOperation {
-	operations := make([]browser.HTTPOperation, 0, len(realmOperations))
-	for _, operation := range realmOperations {
-		operations = append(operations, operation.HTTPOperation)
-	}
-	return operations
+	return lo.Map(realmOperations, func(operation realmOperation, _ int) browser.HTTPOperation { return operation.HTTPOperation })
 }
 
 // MountRealm captures the target once per request. Authentication and dispatch

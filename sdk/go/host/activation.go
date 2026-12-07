@@ -257,15 +257,16 @@ func (p *bindingPreparation) planInstanceLocked(bound UnitBinding, reads []bindi
 	if err := h.admission.ValidateScope(installation.scope); err != nil {
 		return nil, false, err
 	}
-	key := instanceKey{source: bound.Source, realm: realm}
-	if current := h.instances[key]; current != nil {
-		if err := current.validateReuseLocked(bound, p.instances, scope.grant); err != nil {
-			return nil, false, err
+	if original := h.resident.occupant(bound.Source, realm); original != nil {
+		if original.isCurrentLocked() {
+			if err := original.validateReuseLocked(bound, p.instances, scope.grant); err != nil {
+				return nil, false, err
+			}
+			return original, false, nil
 		}
-		return current, false, nil
-	}
-	if h.overlappingInstanceLocked(key) {
-		return nil, false, fmt.Errorf("%w: original unit has not proved resource release", ErrInUse)
+		if outcome, _ := original.lifetime.CloseOutcome(); !outcome.Released {
+			return nil, false, fmt.Errorf("%w: original unit has not proved resource release", ErrInUse)
+		}
 	}
 	snapshot, err := p.binding.setupOf(bound.Source, unit.Declaration)
 	if err != nil {
@@ -312,20 +313,6 @@ func (p *bindingPreparation) planInstanceLocked(bound UnitBinding, reads []bindi
 		return nil, false, err
 	}
 	return instance, true, nil
-}
-
-// Diagnostic forwarding may outlive the actual release. Only the original
-// Lifetime's proof can conclude whether an earlier execution still overlaps.
-func (h *hostState) overlappingInstanceLocked(key instanceKey) bool {
-	for _, instance := range h.resident.byID {
-		source := instance.binding.Source
-		if source.InstallationID == key.source.InstallationID && source.UnitID == key.source.UnitID && instance.realm == key.realm {
-			if outcome, _ := instance.lifetime.CloseOutcome(); !outcome.Released {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // exportsOf names every declared export of this exact unit release.

@@ -231,7 +231,7 @@ func (r *bindingResolution) resolve(ref UnitRef) error {
 	defer func() { r.path = r.path[:len(r.path)-1] }()
 	bound := UnitBinding{Source: ref, Configuration: installation.configuration}
 	// A live instance of the same configuration keeps its original providers.
-	if existing := h.instances[instanceKey{source: ref, realm: realm}]; existing != nil && existing.binding.Configuration == bound.Configuration {
+	if existing := h.resident.current(ref, realm); existing != nil && existing.binding.Configuration == bound.Configuration {
 		r.reads = append(r.reads, existing.preparation.reads...)
 		bound.Imports, err = r.retained(ref, existing.binding.Imports)
 	} else {

@@ -189,7 +189,7 @@ func (p *declaredPlan) validateLocked(h *hostState) error {
 		if err != nil {
 			return err
 		}
-		actual := h.instances[instanceKey{source: bound.Source, realm: realm}]
+		actual := h.resident.current(bound.Source, realm)
 		if actual != nil && !actual.binding.equal(bound) {
 			return fmt.Errorf("%w: unit acquired another setup binding", ErrStaleBinding)
 		}
@@ -262,7 +262,7 @@ func (h *hostState) validateProviderLocked(source ExportRef, realm RealmID) erro
 	if err != nil {
 		return err
 	}
-	instance := h.instances[instanceKey{source: source.UnitRef, realm: realm}]
+	instance := h.resident.current(source.UnitRef, realm)
 	if instance == nil {
 		return nil
 	}

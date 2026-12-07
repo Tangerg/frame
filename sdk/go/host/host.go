@@ -90,13 +90,11 @@ type hostState struct {
 	contracts              contractRegistry
 	installations          installationSet
 	installationTransition *installationTransition
-	// instances indexes the current instance per unit and realm.
-	instances      map[instanceKey]*unitInstance
-	resident       residentInstances
-	nextGeneration uint64
-	catalog        catalog
-	uses           activeUses
-	routes         map[string]*eventRoute
+	resident               residentInstances
+	nextGeneration         uint64
+	catalog                catalog
+	uses                   activeUses
+	routes                 map[string]*eventRoute
 }
 
 func New(ctx context.Context, config Config) (_ Host, err error) {
@@ -136,9 +134,9 @@ func New(ctx context.Context, config Config) (_ Host, err error) {
 		drivers:             make(map[Profile]registeredDriver),
 		contracts:           make(contractRegistry),
 		installations:       newInstallationSet(0),
-		instances:           make(map[instanceKey]*unitInstance),
 		resident: residentInstances{
 			byID:           make(map[string]*unitInstance),
+			bySlot:         make(map[instanceSlot]*unitInstance),
 			byInstallation: make(bindingDependents[*unitInstance]),
 		},
 		catalog: newCatalog(limits.MaxPublications),

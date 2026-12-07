@@ -49,7 +49,7 @@ func (h *hostState) StartUnit(ctx context.Context, grant ScopeGrant, root UnitRe
 	err = h.admission.Admit(work.Context(), func(admitted context.Context) error {
 		var err error
 		h.mu.Lock()
-		if current := h.instances[instanceKey{source: root}]; current != nil {
+		if current := h.resident.current(root, ""); current != nil {
 			err = current.validateStartLocked(grant)
 		}
 		h.mu.Unlock()

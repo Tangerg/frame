@@ -746,6 +746,13 @@ func TestConfirmedInstanceExitAllowsSuccessorBeforeDiagnosticForwarding(t *testi
 			if successorErr != nil || prepares.Load() != 2 || successorID == "" || successorID == originalID {
 				t.Fatalf("confirmed exit still blocked its successor: prepares=%d successor=%q error=%v", prepares.Load(), successorID, successorErr)
 			}
+			plan, err := host.ActivateUnit(ctx, "", root)
+			testcheck.NoError(t, err)
+			current, err := plan.RootInstance()
+			testcheck.NoError(t, err)
+			if current != successorID || prepares.Load() != 2 {
+				t.Fatalf("original diagnostic completion withdrew its successor: current=%q prepares=%d", current, prepares.Load())
+			}
 		})
 	}
 }

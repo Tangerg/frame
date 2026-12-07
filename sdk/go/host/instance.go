@@ -37,24 +37,48 @@ type InstanceObservation struct {
 	Close             *frame.CloseOutcome
 }
 
-type instanceKey struct {
-	source UnitRef
-	realm  RealmID
+type instanceSlot struct {
+	installation InstallationID
+	unit         UnitID
+	realm        RealmID
 }
 
-// residentInstances includes withdrawn instances until their original exit.
+func slotOf(source UnitRef, realm RealmID) instanceSlot {
+	return instanceSlot{installation: source.InstallationID, unit: source.UnitID, realm: realm}
+}
+
+// The slot belongs to the last admitted execution across release changes.
+// Its original exit can free the slot before diagnostic forwarding finishes.
 type residentInstances struct {
 	byID           map[string]*unitInstance
+	bySlot         map[instanceSlot]*unitInstance
 	byInstallation bindingDependents[*unitInstance]
+}
+
+func (r residentInstances) occupant(source UnitRef, realm RealmID) *unitInstance {
+	return r.bySlot[slotOf(source, realm)]
+}
+
+func (r residentInstances) current(source UnitRef, realm RealmID) *unitInstance {
+	instance := r.occupant(source, realm)
+	if instance == nil || !instance.isCurrentLocked() || instance.binding.Source != source {
+		return nil
+	}
+	return instance
 }
 
 func (r residentInstances) add(instance *unitInstance) {
 	r.byID[instance.id] = instance
+	r.bySlot[slotOf(instance.binding.Source, instance.realm)] = instance
 	r.byInstallation.add(instance, instance.snapshot)
 }
 
 func (r residentInstances) remove(instance *unitInstance) {
 	delete(r.byID, instance.id)
+	slot := slotOf(instance.binding.Source, instance.realm)
+	if r.bySlot[slot] == instance {
+		delete(r.bySlot, slot)
+	}
 	r.byInstallation.remove(instance, instance.snapshot)
 }
 
@@ -132,6 +156,7 @@ type unitInstance struct {
 
 	// Only this worker drains preparation and consumers. The barrier admits
 	// observers to the Lifetime's close without another close owner.
+	retiring    bool
 	closeReady  chan struct{}
 	retired     chan struct{}
 	closeCauses *frame.CloseCauses
@@ -141,12 +166,8 @@ const instanceResourcePrefix = "unit:"
 
 func instanceResourceName(id string) string { return instanceResourcePrefix + id }
 
-func (i *unitInstance) key() instanceKey {
-	return instanceKey{source: i.binding.Source, realm: i.realm}
-}
-
 func (i *unitInstance) isCurrentLocked() bool {
-	return i.host.instances[i.key()] == i
+	return !i.retiring
 }
 
 // grant is the authority under which the setup runs: the starting grant of a
@@ -320,14 +341,13 @@ func (i *unitInstance) beginRetire() {
 	i.beginRetireLocked()
 }
 
-// Removing current membership starts its one retirement worker. A caller cannot
-// leave it withdrawn without a continuation, or withdraw a successor.
+// Withdrawal starts the original worker and retains the slot until its exit.
 func (i *unitInstance) beginRetireLocked() {
-	if !i.isCurrentLocked() {
+	if i.retiring {
 		return
 	}
+	i.retiring = true
 	i.host.catalog.withdrawInstance(i)
-	delete(i.host.instances, i.key())
 	causes := i.closeCauses
 	go func() {
 		h := i.host
@@ -385,7 +405,6 @@ func (h *hostState) registerInstanceLocked(instance *unitInstance, providers []f
 		return err
 	}
 	instance.resource = resource
-	h.instances[instance.key()] = instance
 	h.resident.add(instance)
 	for _, hold := range instance.providerHolds {
 		instance.stops = append(instance.stops, hold.onInstanceCancel(func(cause error) {

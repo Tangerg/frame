@@ -209,9 +209,8 @@ func TestProtocolDiscriminatorsCannotBeForgedWithNull(t *testing.T) {
 	if err != nil || !ok || !isResult || string(result.Result) != "null" {
 		t.Fatalf("legitimate null lost: %#v %v", valid, err)
 	}
-	if _, err := parseEnvelope([]byte(`{"id":"1","error":{"code":"unclassified","message":"forged"}}`)); err == nil {
-		t.Error("admitted an unclassified problem code")
-	}
+	_, err = parseEnvelope([]byte(`{"id":"1","error":{"code":"unclassified","message":"forged"}}`))
+	testcheck.Error(t, err, "admitted an unclassified problem code")
 }
 
 func TestCloseCannotAcknowledgeAnActiveActivationHook(t *testing.T) {
@@ -228,18 +227,14 @@ func TestCloseCannotAcknowledgeAnActiveActivationHook(t *testing.T) {
 		activation <- err
 	}()
 	<-started
-	if _, err := s.handle(t.Context(), wire.Methods.Call, jsontext.Value("{}")); err == nil {
-		t.Fatal("call admitted during activation")
-	}
+	_, err := s.handle(t.Context(), wire.Methods.Call, jsontext.Value("{}"))
+	testcheck.Error(t, err, "call admitted during activation")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := s.handle(ctx, wire.Methods.Close, jsontext.Value("{}")); err == nil {
-		t.Fatal("close acknowledged a live activation")
-	}
+	_, err = s.handle(ctx, wire.Methods.Close, jsontext.Value("{}"))
+	testcheck.Error(t, err, "close acknowledged a live activation")
 	close(unblock)
-	if err := <-activation; err == nil {
-		t.Fatal("failed activation accepted")
-	}
+	testcheck.Error(t, <-activation, "failed activation accepted")
 }
 
 type admissionObservedContext struct {
@@ -566,9 +561,8 @@ func TestWireStreamTokenIsAdmittedBeforeDispatch(t *testing.T) {
 func TestWireCommandIdentityRejectsExplicitNullAndPreservesUnicode(t *testing.T) {
 	input, _ := framevalue.EncodeJSON("input")
 	for _, raw := range []jsontext.Value{jsontext.Value(`null`), jsontext.Value(`""`), jsontext.Value(`false`)} {
-		if _, err := (callParams{Member: "write", Input: input, CommandID: raw}).invocation(); err == nil {
-			t.Fatal("invalid explicit identity admitted")
-		}
+		_, err := (callParams{Member: "write", Input: input, CommandID: raw}).invocation()
+		testcheck.Error(t, err, "invalid explicit identity admitted")
 	}
 	identity := "original-𐀀"
 	raw, err := json.Marshal(identity)

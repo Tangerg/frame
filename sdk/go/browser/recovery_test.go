@@ -249,9 +249,8 @@ func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
 		t.Fatal(err)
 	}
 	proof := executionProof(plan)
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err == nil {
-		t.Fatal("fault did not reach durable release")
-	}
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, proof)
+	testcheck.Error(t, err, "fault did not reach durable release")
 	for range 2 {
 		pending, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 		if err != nil || len(pending.Plans) != 0 || len(pending.Fences) != 1 || pending.Fences[0].ScopeID != plan.ScopeID || pending.Fences[0].ScopeGeneration != plan.ScopeGeneration {

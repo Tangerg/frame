@@ -17,19 +17,16 @@ import (
 func TestJointSubmissionRequiresTheOriginalLiveAdmission(t *testing.T) {
 	store, owner, admission := testStore(t)
 	request := []byte("joint-write")
-	if _, err := owner.PrepareUnder(t.Context(), request); err == nil {
-		t.Fatal("unadmitted caller prepared a submission")
-	}
+	_, err := owner.PrepareUnder(t.Context(), request)
+	testcheck.Error(t, err, "unadmitted caller prepared a submission")
 	foreign := framehost.NewAdmission()
-	if err := foreign.Admit(t.Context(), func(ctx context.Context) error {
+	testcheck.Error(t, foreign.Admit(t.Context(), func(ctx context.Context) error {
 		_, err := owner.PrepareUnder(ctx, request)
 		return err
-	}); err == nil {
-		t.Fatal("foreign authority prepared a submission")
-	}
+	}), "foreign authority prepared a submission")
 	var escaped context.Context
 	var id SubmissionID
-	err := admission.Admit(t.Context(), func(ctx context.Context) error {
+	err = admission.Admit(t.Context(), func(ctx context.Context) error {
 		escaped = ctx
 		var err error
 		id, err = owner.PrepareUnder(ctx, request)
@@ -46,15 +43,13 @@ func TestJointSubmissionRequiresTheOriginalLiveAdmission(t *testing.T) {
 		return err
 	})
 	testcheck.NoError(t, err)
-	if _, err := owner.PrepareUnder(escaped, []byte("late")); err == nil {
-		t.Fatal("expired admission context created a submission")
-	}
-	if _, err := owner.CommitUnder(escaped, id, request, func(context.Context, Executor) ([]byte, error) {
+	_, err = owner.PrepareUnder(escaped, []byte("late"))
+	testcheck.Error(t, err, "expired admission context created a submission")
+	_, err = owner.CommitUnder(escaped, id, request, func(context.Context, Executor) ([]byte, error) {
 		t.Fatal("expired admission ran a mutation")
 		return nil, nil
-	}, nil); err == nil {
-		t.Fatal("expired context reentered the original transaction")
-	}
+	}, nil)
+	testcheck.Error(t, err, "expired context reentered the original transaction")
 	var count int
 	if err := store.Read(t.Context(), func(tx Reader) error {
 		return tx.QueryRowContext(t.Context(), `SELECT count(*) FROM documents WHERE id='joint'`).Scan(&count)
@@ -257,9 +252,7 @@ func TestApplicationCapabilitiesExpireWithTheirOwnerCallback(t *testing.T) {
 			t.Fatal("read projection exposes write authority")
 		}
 		var id string
-		if err := reader.QueryRowContext(t.Context(), `INSERT INTO documents VALUES('denied','p','r',1) RETURNING id`).Scan(&id); err == nil {
-			t.Fatal("query-only projection originated a business write")
-		}
+		testcheck.Error(t, reader.QueryRowContext(t.Context(), `INSERT INTO documents VALUES('denied','p','r',1) RETURNING id`).Scan(&id), "query-only projection originated a business write")
 		return nil
 	}))
 	_, err := issuedRead.QueryContext(t.Context(), `SELECT * FROM documents`)

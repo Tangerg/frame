@@ -246,9 +246,8 @@ func TestPreparedMetadataKeepsItsOriginalContractAndProjection(t *testing.T) {
 			}
 			if scenario.kind == newProjection {
 				testcheck.NoError(t, host.Register(first))
-				if _, err := host.PrepareMetadata(first.Ref(), []byte(`42`)); err == nil {
-					t.Fatal("new Go projection accepted an invalid value")
-				}
+				_, err := host.PrepareMetadata(first.Ref(), []byte(`42`))
+				testcheck.Error(t, err, "new Go projection accepted an invalid value")
 			}
 			point := first
 			if scenario.kind == differentContract {
@@ -382,9 +381,8 @@ func TestPortableMetadataUsesAdmittedValueShape(t *testing.T) {
 }
 
 func TestPointRejectsUnencodableMetadataProjection(t *testing.T) {
-	if _, err := framehost.NewPoint[float64, string]("test.native-lossy", "1"); err == nil {
-		t.Error("native constructor admitted a lossy metadata projection")
-	}
+	_, err := framehost.NewPoint[float64, string]("test.native-lossy", "1")
+	testcheck.Error(t, err, "native constructor admitted a lossy metadata projection")
 	capability, err := frame.NewCapability("test.metadata-projection", frame.MethodDescriptor{
 		Name: "read", Kind: frame.Query, Input: []byte(`{"type":"string"}`), Output: []byte(`{"type":"string"}`),
 	})
@@ -393,15 +391,12 @@ func TestPointRejectsUnencodableMetadataProjection(t *testing.T) {
 	testcheck.NoError(t, err)
 	point, err := framehost.NewPortablePoint[framevalue.JSON]("test.metadata-projection", "1", []byte(`true`), service)
 	testcheck.NoError(t, err)
-	if _, err := framehost.NewPortablePoint[float64]("test.lossy-projection", "1", []byte(`true`), service); err == nil {
-		t.Error("constructor admitted a lossy metadata projection")
-	}
-	if _, err := framehost.BindPoint[float64, string](point.Ref(), point.Descriptor()); err == nil {
-		t.Error("binding admitted a lossy metadata projection")
-	}
-	if _, err := framehost.BindPoint[chan string, string](point.Ref(), point.Descriptor()); err == nil {
-		t.Error("binding admitted a live metadata projection")
-	}
+	_, err = framehost.NewPortablePoint[float64]("test.lossy-projection", "1", []byte(`true`), service)
+	testcheck.Error(t, err, "constructor admitted a lossy metadata projection")
+	_, err = framehost.BindPoint[float64, string](point.Ref(), point.Descriptor())
+	testcheck.Error(t, err, "binding admitted a lossy metadata projection")
+	_, err = framehost.BindPoint[chan string, string](point.Ref(), point.Descriptor())
+	testcheck.Error(t, err, "binding admitted a live metadata projection")
 }
 
 func checkPortableMetadata[M any](t *testing.T, document string, mutate ...func(M)) {

@@ -231,9 +231,8 @@ func TestAroundContinuationCannotEscapeOrRunTwice(t *testing.T) {
 	if saved == nil {
 		t.Fatal("around was not selected")
 	}
-	if _, err := saved(ctx); err == nil {
-		t.Fatal("continuation escaped its original call")
-	}
+	_, err = saved(ctx)
+	testcheck.Error(t, err, "continuation escaped its original call")
 }
 
 func TestAnalyzerCompletion(t *testing.T) {

@@ -143,10 +143,9 @@ func TestActivationCannotAcknowledgeItsRetiredLifetime(t *testing.T) {
 		lifetime.BeginClose(frame.ErrClosed)
 		return nil
 	}}
-	if _, err := s.activateUnit(t.Context(), []byte(`{}`)); err == nil {
-		t.Fatal("activation acknowledged after its original lifetime closed admission")
-	}
-	_, err := lifetime.Close(t.Context())
+	_, err := s.activateUnit(t.Context(), []byte(`{}`))
+	testcheck.Error(t, err, "activation acknowledged after its original lifetime closed admission")
+	_, err = lifetime.Close(t.Context())
 	testcheck.NoError(t, err)
 }
 

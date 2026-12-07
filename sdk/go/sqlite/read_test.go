@@ -93,18 +93,14 @@ func TestRowKeepsSingleRowScanSemantics(t *testing.T) {
 		})
 		t.Run("conversion error", func(t *testing.T) {
 			var value int
-			if err := access.QueryRowContext(t.Context(), `SELECT 'text'`).Scan(&value); err == nil {
-				t.Fatal("invalid conversion was accepted")
-			}
+			testcheck.Error(t, access.QueryRowContext(t.Context(), `SELECT 'text'`).Scan(&value), "invalid conversion was accepted")
 			if err := access.QueryRowContext(t.Context(), `SELECT 7`).Scan(&value); err != nil || value != 7 {
 				t.Fatalf("conversion error retained the only connection: value=%d error=%v", value, err)
 			}
 		})
 		t.Run("borrowed bytes", func(t *testing.T) {
 			var borrowed sql.RawBytes
-			if err := access.QueryRowContext(t.Context(), `SELECT 'text'`).Scan(&borrowed); err == nil {
-				t.Fatal("single-row scan returned bytes invalidated by its own cursor closure")
-			}
+			testcheck.Error(t, access.QueryRowContext(t.Context(), `SELECT 'text'`).Scan(&borrowed), "single-row scan returned bytes invalidated by its own cursor closure")
 			var owned []byte
 			if err := access.QueryRowContext(t.Context(), `SELECT 'text'`).Scan(&owned); err != nil || string(owned) != "text" {
 				t.Fatalf("owned bytes: value=%q error=%v", owned, err)
@@ -404,9 +400,7 @@ func TestIndependentTransactionRefusesItsOwnActiveDatabase(t *testing.T) {
 	testcheck.NoError(t, err)
 	defer db.Close()
 	testcheck.NoError(t, db.RunInTx(t.Context(), func(ctx context.Context) error {
-		if err := db.RunIndependentTx(ctx, func(context.Context) error { t.Fatal("independent transaction entered its active owner"); return nil }); err == nil {
-			t.Fatal("recursive independent transaction was accepted")
-		}
+		testcheck.Error(t, db.RunIndependentTx(ctx, func(context.Context) error { t.Fatal("independent transaction entered its active owner"); return nil }), "recursive independent transaction was accepted")
 		return nil
 	}))
 }
@@ -420,9 +414,8 @@ func TestReadSnapshotJoinsItsOwnerButCannotPromoteToAWriteSet(t *testing.T) {
 			return err
 		}
 		return db.RunReadSnapshot(ctx, func(ctx context.Context) error {
-			if _, err := db.Executor(ctx).ExecContext(ctx, `DELETE FROM facts`); err == nil {
-				t.Fatal("nested read scope modified the enclosing writer")
-			}
+			_, err := db.Executor(ctx).ExecContext(ctx, `DELETE FROM facts`)
+			testcheck.Error(t, err, "nested read scope modified the enclosing writer")
 			var value string
 			if err := db.Executor(ctx).QueryRowContext(ctx, `SELECT value FROM facts`).Scan(&value); err != nil {
 				return err
@@ -435,12 +428,9 @@ func TestReadSnapshotJoinsItsOwnerButCannotPromoteToAWriteSet(t *testing.T) {
 	}))
 	testcheck.NoError(t, db.RunReadSnapshot(t.Context(), func(ctx context.Context) error {
 		return db.RunReadSnapshot(ctx, func(ctx context.Context) error {
-			if _, err := db.Executor(ctx).ExecContext(ctx, `INSERT INTO facts VALUES ('forbidden')`); err == nil {
-				t.Fatal("SQLite executed a write in a read-only snapshot")
-			}
-			if err := db.RunInTx(ctx, func(context.Context) error { t.Fatal("read snapshot entered a mutation"); return nil }); err == nil {
-				t.Fatal("read snapshot accepted a write-set")
-			}
+			_, err := db.Executor(ctx).ExecContext(ctx, `INSERT INTO facts VALUES ('forbidden')`)
+			testcheck.Error(t, err, "SQLite executed a write in a read-only snapshot")
+			testcheck.Error(t, db.RunInTx(ctx, func(context.Context) error { t.Fatal("read snapshot entered a mutation"); return nil }), "read snapshot accepted a write-set")
 			return nil
 		})
 	}))

@@ -26,9 +26,7 @@ func TestWindowsDatabaseAuthorityPinsItsLock(t *testing.T) {
 		t.Fatalf("original database lock admitted a competing authority: %v", err)
 	}
 	lock := path + authorityLockSuffix
-	if err := os.Rename(lock, lock+".replaced"); err == nil {
-		t.Fatal("windows replaced the original database lock")
-	}
+	testcheck.Error(t, os.Rename(lock, lock+".replaced"), "windows replaced the original database lock")
 	epoch := store.Epoch()
 	testcheck.NoError(t, store.Close())
 	next, err := open()

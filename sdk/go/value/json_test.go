@@ -65,12 +65,10 @@ func TestInvalidOrMissingInputCannotAcquireIdentity(t *testing.T) {
 	if input.Validate() == nil || !input.Digest().IsZero() {
 		t.Fatal("missing input validated")
 	}
-	if _, err := json.Marshal(input); err == nil {
-		t.Fatal("missing input encoded")
-	}
-	if _, err := EncodeJSON(jsontext.Value(`{"a":1,"a":2}`)); err == nil {
-		t.Fatal("duplicate raw members admitted")
-	}
+	_, err := json.Marshal(input)
+	testcheck.Error(t, err, "missing input encoded")
+	_, err = EncodeJSON(jsontext.Value(`{"a":1,"a":2}`))
+	testcheck.Error(t, err, "duplicate raw members admitted")
 }
 
 func TestDecodeAppliesTheCodecPolicyOfAdmittedValues(t *testing.T) {
@@ -92,9 +90,7 @@ func TestDecodeAppliesTheCodecPolicyOfAdmittedValues(t *testing.T) {
 			t.Errorf("%s decoded or changed its destination: %+v %v", document, decoded, err)
 		}
 	}
-	if err := (JSON{}).Decode(&decoded); err == nil {
-		t.Error("absent JSON decoded")
-	}
+	testcheck.Error(t, (JSON{}).Decode(&decoded), "absent JSON decoded")
 }
 
 func FuzzParseJSONIdentityIsStable(f *testing.F) {
@@ -182,9 +178,7 @@ func TestDigestTextEncodingRoundTripsWithoutRepair(t *testing.T) {
 	if err := decoded.UnmarshalText(text); err != nil || decoded != digest {
 		t.Fatalf("round trip = %q, %v", decoded, err)
 	}
-	if err := decoded.UnmarshalText([]byte(strings.ToUpper(digest.String()))); err == nil {
-		t.Fatal("noncanonical digest text decoded")
-	}
+	testcheck.Error(t, decoded.UnmarshalText([]byte(strings.ToUpper(digest.String()))), "noncanonical digest text decoded")
 }
 
 func TestDigestSQLEncodingRoundTripsThroughParsing(t *testing.T) {

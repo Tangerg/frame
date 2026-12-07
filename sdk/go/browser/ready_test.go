@@ -163,9 +163,7 @@ func TestSealedRealmCannotAcceptItsFirstReadyReport(t *testing.T) {
 	if result, err := e.bridge.Ready(e.ctx, e.credentials.Token, e.readyReport(plan)); err != nil || result.Decision != browser.Rejected {
 		t.Fatalf("sealed Realm admitted a new Ready report: %+v, %v", result, err)
 	}
-	if err := <-activated; err == nil {
-		t.Fatal("sealed preparation published its exports")
-	}
+	testcheck.Error(t, <-activated, "sealed preparation published its exports")
 	record, err := e.store.Attempt(e.ctx, plan.Execution.ID)
 	if err != nil || record.ExitProven() {
 		t.Fatalf("Ready refusal replaced the Runtime's exit obligation: %+v, %v", record, err)
@@ -404,9 +402,7 @@ func TestActivateUnitOnlyDispatchesIntoTheAuthenticatedRealm(t *testing.T) {
 		t.Fatalf("activation crossed Realms: %+v %v", poll, err)
 	}
 	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, other.Token))
-	if err := <-done; err == nil {
-		t.Fatal("sealed activation handed off an execution")
-	}
+	testcheck.Error(t, <-done, "sealed activation handed off an execution")
 	for _, token := range []string{"invalid", other.Token} {
 		if got, err := e.bridge.ActivateUnit(e.ctx, token, root); !errors.Is(err, framehost.ErrFenced) || got != (browser.Execution{}) {
 			t.Fatalf("invalid credential activated a unit: %+v %v", got, err)

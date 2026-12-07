@@ -251,12 +251,10 @@ func TestArchivePathsAliasesAndSymlinksAreRefusedBeforeTrust(t *testing.T) {
 			})
 			file := filepath.Join(t.TempDir(), "bad.zip")
 			_ = os.WriteFile(file, data, 0600)
-			if _, err := VerifyArchive(t.Context(), file, nil, DefaultLimits()); err == nil {
-				t.Fatal("unsafe or undeclared archive passed verification")
-			}
-			if _, err := store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil); err == nil {
-				t.Fatal("unsafe or undeclared archive was accepted")
-			}
+			_, err := VerifyArchive(t.Context(), file, nil, DefaultLimits())
+			testcheck.Error(t, err, "unsafe or undeclared archive passed verification")
+			_, err = store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil)
+			testcheck.Error(t, err, "unsafe or undeclared archive was accepted")
 		})
 	}
 	store := storeFixture(t, nil)
@@ -271,9 +269,8 @@ func TestArchivePathsAliasesAndSymlinksAreRefusedBeforeTrust(t *testing.T) {
 	_ = os.WriteFile(file, data, 0600)
 	_, err := VerifyArchive(t.Context(), file, nil, DefaultLimits())
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "symlink archive verification")
-	if _, err := store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil); err == nil {
-		t.Fatal("symlink archive accepted")
-	}
+	_, err = store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil)
+	testcheck.Error(t, err, "symlink archive accepted")
 }
 
 func TestArchiveDigestLimitsAndTrust(t *testing.T) {
@@ -366,9 +363,8 @@ func TestCachedByteDriftAndManifestAliasesAreRefused(t *testing.T) {
 }
 
 func TestManifestDuplicateKeysAreRefused(t *testing.T) {
-	if _, err := parseRelease([]byte(`{"package":"p","package":"p","version":"1","artifacts":[],"units":[]}`)); err == nil {
-		t.Fatal("duplicate member accepted")
-	}
+	_, err := parseRelease([]byte(`{"package":"p","package":"p","version":"1","artifacts":[],"units":[]}`))
+	testcheck.Error(t, err, "duplicate member accepted")
 	_, _, _, release := packageFixture(t)
 	body, err := json.Marshal(release.Manifest)
 	testcheck.NoError(t, err)

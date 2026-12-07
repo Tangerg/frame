@@ -278,9 +278,8 @@ func TestExplicitStateIsClaimedOnCreation(t *testing.T) {
 func TestProcessStateOutsideProjectIsNotCreated(t *testing.T) {
 	project, outside := t.TempDir(), t.TempDir()
 	path := filepath.Join(outside, "state")
-	if _, err := claimState(path, project, "unused-"); err == nil {
-		t.Error("claimed a process state directory outside the project")
-	}
-	_, err := os.Stat(path)
+	_, err := claimState(path, project, "unused-")
+	testcheck.Error(t, err, "claimed a process state directory outside the project")
+	_, err = os.Stat(path)
 	testcheck.ErrorIs(t, err, fs.ErrNotExist, "refused state directory was created")
 }

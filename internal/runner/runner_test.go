@@ -275,9 +275,7 @@ func TestSeparateRunnerSurvivesClientAndLosesNoAttemptOnRestart(t *testing.T) {
 	_, err = bufio.NewReader(stream).ReadString('\n')
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, command.Process.Kill())
-	if err := command.Wait(); err == nil {
-		t.Fatal("runner did not crash")
-	}
+	testcheck.Error(t, command.Wait(), "runner did not crash")
 	command.Process = nil
 	_ = stream.Close()
 	server, err := Open(Config{Directory: directory})

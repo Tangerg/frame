@@ -481,9 +481,7 @@ func TestCommittedWithdrawalRetiresBeforeStorageConfirmation(t *testing.T) {
 					close(confirm)
 					testcheck.ErrorIs(t, <-changed, nil, "original committed transition did not confirm")
 					if pending {
-						if err := <-activated; err == nil {
-							t.Error("withdrawn preparation published readiness")
-						}
+						testcheck.Error(t, <-activated, "withdrawn preparation published readiness")
 					}
 					if err := host.WaitRetired(t.Context(), "worker"); err != nil || cleanups.Load() != 1 {
 						t.Fatalf("original retirement was replaced or repeated: cleanups=%d error=%v", cleanups.Load(), err)

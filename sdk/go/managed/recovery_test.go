@@ -324,9 +324,7 @@ func TestCloseDeadlineKeepsOwnershipOfLateProtocolPreparation(t *testing.T) {
 		t.Fatal("cleanup overtook original preparation")
 	}
 	release()
-	if err := <-activated; err == nil {
-		t.Fatal("retiring preparation published an export")
-	}
+	testcheck.Error(t, <-activated, "retiring preparation published an export")
 	if outcome, err := e.host.Close(e.ctx); err != nil || !outcome.Released {
 		t.Fatalf("late original preparation did not join: %+v %v", outcome, err)
 	}

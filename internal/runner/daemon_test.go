@@ -87,7 +87,6 @@ func TestDaemonKeepsTheOriginalProcessAuthorityAndJoinsItsExit(t *testing.T) {
 	testcheck.NoError(t, original.Close(ctx))
 	client, err := NewClient(filepath.Join(directory, "control.sock"))
 	testcheck.NoError(t, err)
-	if _, err := client.Identity(ctx); err == nil {
-		t.Fatal("original runner still served after its Wait completed")
-	}
+	_, err = client.Identity(ctx)
+	testcheck.Error(t, err, "original runner still served after its Wait completed")
 }

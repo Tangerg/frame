@@ -296,9 +296,7 @@ func TestDisableDuringRealProcessSetupCannotPublishOrActivate(t *testing.T) {
 	testcheck.NoError(t, e.host.Disable(e.ctx, "echo"))
 	select {
 	case err := <-result:
-		if err == nil {
-			t.Fatal("withdrawn preparation published")
-		}
+		testcheck.Error(t, err, "withdrawn preparation published")
 	case <-e.ctx.Done():
 		t.Fatal(context.Cause(e.ctx))
 	}

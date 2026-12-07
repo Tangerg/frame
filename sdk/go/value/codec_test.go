@@ -51,12 +51,9 @@ func TestCustomCodecsRequireBothDirectionsAndAnOwnedModel(t *testing.T) {
 		{reflect.TypeFor[pointerModel](), value.SchemaFor[pointerModel]},
 	} {
 		t.Run(sample.typeOf.String(), func(t *testing.T) {
-			if err := value.ValidateType(sample.typeOf); err == nil {
-				t.Fatal("incomplete custom codec admitted")
-			}
-			if _, err := sample.schema(); err == nil {
-				t.Fatal("incomplete custom codec published a schema")
-			}
+			testcheck.Error(t, value.ValidateType(sample.typeOf), "incomplete custom codec admitted")
+			_, err := sample.schema()
+			testcheck.Error(t, err, "incomplete custom codec published a schema")
 		})
 	}
 }
@@ -314,16 +311,11 @@ type privateValueEmbedding struct{ privateEmbeddedValue }
 type publicPointerEmbedding struct{ *PublicEmbeddedValue }
 
 func TestUnallocatableEmbeddedPointerIsRejectedBeforePublishingItsSchema(t *testing.T) {
-	if err := value.ValidateType(reflect.TypeFor[privatePointerEmbedding]()); err == nil {
-		t.Fatal("unexported embedded pointer was admitted")
-	}
-	if _, err := value.SchemaFor[privatePointerEmbedding](); err == nil {
-		t.Fatal("published a schema that the fresh typed decoder cannot consume")
-	}
+	testcheck.Error(t, value.ValidateType(reflect.TypeFor[privatePointerEmbedding]()), "unexported embedded pointer was admitted")
+	_, err := value.SchemaFor[privatePointerEmbedding]()
+	testcheck.Error(t, err, "published a schema that the fresh typed decoder cannot consume")
 	original := privatePointerEmbedding{privateEmbeddedValue: &privateEmbeddedValue{Value: "original"}}
-	if err := value.DecodeValue(jsontext.Value(`{"value":"replacement"}`), &original, "input"); err == nil {
-		t.Fatal("preinitialized destination bypassed type admission")
-	}
+	testcheck.Error(t, value.DecodeValue(jsontext.Value(`{"value":"replacement"}`), &original, "input"), "preinitialized destination bypassed type admission")
 	if original.Value != "original" {
 		t.Fatal("refused input changed its destination")
 	}
@@ -382,12 +374,9 @@ func TestMapKeysCannotAcquireAnUnprojectedCodec(t *testing.T) {
 		{reflect.TypeFor[map[decoderOnly]string](), value.SchemaFor[map[decoderOnly]string]},
 	} {
 		t.Run(sample.typeOf.String(), func(t *testing.T) {
-			if err := value.ValidateType(sample.typeOf); err == nil {
-				t.Fatal("map keys acquired an unprojected codec")
-			}
-			if _, err := sample.schema(); err == nil {
-				t.Fatal("map schema omitted its key codec's constraints")
-			}
+			testcheck.Error(t, value.ValidateType(sample.typeOf), "map keys acquired an unprojected codec")
+			_, err := sample.schema()
+			testcheck.Error(t, err, "map schema omitted its key codec's constraints")
 		})
 	}
 }
@@ -458,9 +447,8 @@ func TestNumberRefusesNonNumbersWithoutReplacingTheOriginalValue(t *testing.T) {
 			t.Fatalf("failed decode replaced original value: %s", number.String())
 		}
 	}
-	if _, err := json.Marshal(value.Number{}); err == nil {
-		t.Fatal("absent number encoded as a value")
-	}
+	_, err = json.Marshal(value.Number{})
+	testcheck.Error(t, err, "absent number encoded as a value")
 }
 
 func BenchmarkDecodeNumericDocument(b *testing.B) {
@@ -594,9 +582,7 @@ func TestIntegerDecodingRefusesFractionsAndOverflowWithoutPublishing(t *testing.
 	} {
 		t.Run(fmt.Sprintf("%s/%T", sample.raw, sample.dst), func(t *testing.T) {
 			before := reflect.ValueOf(sample.dst).Elem().Interface()
-			if err := value.DecodeValue(jsontext.Value(sample.raw), sample.dst, "value"); err == nil {
-				t.Fatal("unrepresentable integer admitted")
-			}
+			testcheck.Error(t, value.DecodeValue(jsontext.Value(sample.raw), sample.dst, "value"), "unrepresentable integer admitted")
 			if !reflect.DeepEqual(reflect.ValueOf(sample.dst).Elem().Interface(), before) {
 				t.Fatal("refused integer changed its destination")
 			}

@@ -541,12 +541,10 @@ func TestRejectedUseNeverPreparesCode(t *testing.T) {
 
 	owner, grant := ownerAndScope(t, host)
 	for _, cfg := range []framehost.UseConfig{{Owner: owner}, {Scope: grant}} {
-		if _, err := host.Acquire(ctx, plan, cfg); err == nil {
-			t.Fatal("plan admitted")
-		}
-		if _, err := host.AcquireRecord(ctx, "", "unknown-task", cfg); err == nil {
-			t.Fatal("restore admitted")
-		}
+		_, err := host.Acquire(ctx, plan, cfg)
+		testcheck.Error(t, err, "plan admitted")
+		_, err = host.AcquireRecord(ctx, "", "unknown-task", cfg)
+		testcheck.Error(t, err, "restore admitted")
 	}
 	good, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: grant})
 	testcheck.NoError(t, err)
@@ -588,9 +586,7 @@ func TestRevocationDuringPrepareRefusesActivation(t *testing.T) {
 	host.Admission().FenceScope(grant.ID())
 	select {
 	case err := <-done:
-		if err == nil {
-			t.Fatal("revoked activation published")
-		}
+		testcheck.Error(t, err, "revoked activation published")
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}

@@ -154,9 +154,7 @@ func (v *nullableWireJSON) UnmarshalJSON(raw []byte) error {
 func TestGeneratedTypeScriptConsumerPreservesCodecAndNullContracts(t *testing.T) {
 	var nested nestedWireDTO
 	testcheck.NoError(t, value.DecodeValue([]byte(`{"rows":[["cell"]],"content":"text","title":"title"}`), &nested, "request"))
-	if err := value.DecodeValue([]byte(`{"rows":[],"content":"text","title":null}`), &nested, "request"); err == nil {
-		t.Fatal("required pointer accepted null")
-	}
+	testcheck.Error(t, value.DecodeValue([]byte(`{"rows":[],"content":"text","title":null}`), &nested, "request"), "required pointer accepted null")
 	var modeled modeledWireDTO
 	testcheck.NoError(t, value.DecodeValue([]byte(`{"code":"accepted","number":1.000000000000000000001e400,"payload":null}`), &modeled, "request"))
 	var opaque nullableWireJSON
@@ -671,9 +669,7 @@ func TestTypeScriptHTTPRejectsInvalidContractsBeforePublication(t *testing.T) {
 			const original = "previous artifact"
 			var out strings.Builder
 			out.WriteString(original)
-			if err := WriteTypeScriptHTTP(&out, test.operations, test.roots...); err == nil {
-				t.Fatal("invalid HTTP contract was accepted")
-			}
+			testcheck.Error(t, WriteTypeScriptHTTP(&out, test.operations, test.roots...), "invalid HTTP contract was accepted")
 			if out.String() != original {
 				t.Fatalf("rejected configuration changed the published artifact: %q", out.String())
 			}

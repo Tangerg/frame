@@ -30,9 +30,7 @@ func TestRejectedCommandsCannotCreateApplicationState(t *testing.T) {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			state := filepath.Join(t.TempDir(), "unopened")
 			args := append([]string{"-state", state, "-documents", t.TempDir()}, args...)
-			if err := run(t.Context(), args, io.Discard); err == nil {
-				t.Fatal("invalid command was admitted")
-			}
+			testcheck.Error(t, run(t.Context(), args, io.Discard), "invalid command was admitted")
 			_, err := os.Stat(state)
 			testcheck.ErrorIs(t, err, os.ErrNotExist, "rejected command opened application state")
 		})

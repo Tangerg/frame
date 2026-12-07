@@ -114,9 +114,7 @@ func TestUseProofFencesLiveDescendantsBeforeReadingProjection(t *testing.T) {
 		"unrelated":  {grant: UseGrant{ID: "unrelated", Realm: realm, Execution: execution}},
 	}}
 	proof := framehost.ExitProof{ExitID: "close"}
-	if err := bridge.releaseUseTree(ctx, "parent", framehost.Attempt{ID: execution.ID, Realm: string(realm.HostRealm())}, proof); err == nil {
-		t.Fatal("closed projection unexpectedly succeeded")
-	}
+	testcheck.Error(t, bridge.releaseUseTree(ctx, "parent", framehost.Attempt{ID: execution.ID, Realm: string(realm.HostRealm())}, proof), "closed projection unexpectedly succeeded")
 	for _, id := range []string{"parent", "child", "grandchild"} {
 		if !bridge.uses[id].exitObserved {
 			t.Errorf("%s can admit descendants while the release projection is unavailable", id)

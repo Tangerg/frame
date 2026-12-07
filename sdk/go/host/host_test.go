@@ -209,9 +209,8 @@ func TestPointReadSetMetadataAndWithdrawal(t *testing.T) {
 	nextSelection, _ := framehost.Select(next, point, "all@1", dynamicCandidates...)
 	nextPlan, err := framehost.Capture(next, nextSelection.Ref())
 	testcheck.NoError(t, err)
-	if _, err := nextPlan.Snapshot(); err == nil {
-		t.Fatal("dynamic contribution gained durable reconstruction")
-	}
+	_, err = nextPlan.Snapshot()
+	testcheck.Error(t, err, "dynamic contribution gained durable reconstruction")
 	_, err = use.Close(ctx)
 	testcheck.NoError(t, err)
 }
@@ -240,9 +239,7 @@ func TestLateReadyCannotEscapeScopeFence(t *testing.T) {
 	<-started
 	testcheck.NoError(t, host.Disable(ctx, "late"))
 	close(resume)
-	if err := <-activated; err == nil {
-		t.Fatal("late ready published after disable")
-	}
+	testcheck.Error(t, <-activated, "late ready published after disable")
 	testcheck.Await(t, ctx, released, "late actual resource leaked")
 	snapshot, _ := host.Snapshot(ctx, contract.Ref())
 	values, _ := snapshot.Candidates(contract.Ref())
@@ -321,9 +318,8 @@ func TestPortablePointHasIndependentMetadataAndValueIdentity(t *testing.T) {
 	if candidates[0].Metadata.Priority != 2 {
 		t.Fatal("portable metadata not decoded through original schema")
 	}
-	if _, err := host.PrepareMetadata(point.Ref(), []byte(`{"priority":"2"}`)); err == nil {
-		t.Fatal("metadata schema ignored")
-	}
+	_, err = host.PrepareMetadata(point.Ref(), []byte(`{"priority":"2"}`))
+	testcheck.Error(t, err, "metadata schema ignored")
 }
 
 func TestReleaseDeclarationsAreImmutableAcrossInstallationTransitions(t *testing.T) {

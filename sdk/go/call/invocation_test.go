@@ -41,9 +41,7 @@ func TestInvocationValidation(t *testing.T) {
 		t.Run(change.name, func(t *testing.T) {
 			candidate := valid
 			change.apply(&candidate)
-			if err := candidate.Validate(); err == nil {
-				t.Fatal("invalid calling evidence admitted")
-			}
+			testcheck.Error(t, candidate.Validate(), "invalid calling evidence admitted")
 			testcheck.ErrorIs(t, valid.Validate(), nil, "validation changed original evidence")
 		})
 	}

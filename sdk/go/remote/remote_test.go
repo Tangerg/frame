@@ -279,9 +279,8 @@ func TestAuthenticationAndScopeRefusalsNeverPrepareTheUnit(t *testing.T) {
 			if name == "scope" {
 				app.gate.FenceScope(app.scope.ID())
 			}
-			if _, err := app.prepare(waitContext(t)); err == nil {
-				t.Fatal("invalid authentication or admission executed a unit")
-			}
+			_, err := app.prepare(waitContext(t))
+			testcheck.Error(t, err, "invalid authentication or admission executed a unit")
 			testcheck.NoError(t, app.host.WaitRetired(waitContext(t), "worker"))
 			if preparations.Load() != 0 {
 				t.Fatal("refused peer reached author preparation")
@@ -402,9 +401,8 @@ func TestDisconnectKeepsOriginalCommandUnknownAcrossNewSession(t *testing.T) {
 		t.Fatal("new session reused the old channel or grant")
 	}
 	for _, stale := range []frame.Service{oldExport, oldImport} {
-		if _, err := c.query.Query(waitContext(t), stale, "stale"); err == nil {
-			t.Fatal("old reference rebound to a new session")
-		}
+		_, err := c.query.Query(waitContext(t), stale, "stale")
+		testcheck.Error(t, err, "old reference rebound to a new session")
 	}
 	testcheck.NoError(t, framehost.BorrowExport(waitContext(t), newUse, app.export, func(ctx context.Context, service frame.Service) error {
 		output, err := c.query.Query(ctx, service, "new session")
@@ -497,9 +495,7 @@ func TestAdmissionIsRecheckedAfterAuthenticatedSlowHello(t *testing.T) {
 	<-ready
 	app.gate.FenceScope(app.scope.ID())
 	proceedOnce()
-	if err := <-result; err == nil {
-		t.Fatal("revoked original scope survived hello")
-	}
+	testcheck.Error(t, <-result, "revoked original scope survived hello")
 	testcheck.NoError(t, app.host.WaitRetired(waitContext(t), "worker"))
 	if preparations.Load() != 0 {
 		t.Fatal("slow hello dispatched author preparation after fencing")

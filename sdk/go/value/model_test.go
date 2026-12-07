@@ -109,22 +109,15 @@ func TestNullableModelsOwnRootAndNestedNull(t *testing.T) {
 
 func rejectLossyType[T any](t *testing.T) {
 	t.Helper()
-	if err := value.ValidateType(reflect.TypeFor[T]()); err == nil {
-		t.Fatal("unrepresentable declaration admitted")
-	}
-	if _, err := value.SchemaFor[T](); err == nil {
-		t.Fatal("unrepresentable declaration published a schema")
-	}
-	if _, err := frame.NewMethod[struct{}, T](frame.MethodConfig{Name: "read", Kind: frame.Query}); err == nil {
-		t.Fatal("unrepresentable output published a method")
-	}
-	if _, err := frame.NewStreamingMethod[struct{}, T, bool](frame.MethodConfig{Name: "read", Kind: frame.Query}); err == nil {
-		t.Fatal("unrepresentable chunk published a stream")
-	}
+	testcheck.Error(t, value.ValidateType(reflect.TypeFor[T]()), "unrepresentable declaration admitted")
+	_, err := value.SchemaFor[T]()
+	testcheck.Error(t, err, "unrepresentable declaration published a schema")
+	_, err = frame.NewMethod[struct{}, T](frame.MethodConfig{Name: "read", Kind: frame.Query})
+	testcheck.Error(t, err, "unrepresentable output published a method")
+	_, err = frame.NewStreamingMethod[struct{}, T, bool](frame.MethodConfig{Name: "read", Kind: frame.Query})
+	testcheck.Error(t, err, "unrepresentable chunk published a stream")
 	var decoded T
-	if err := value.DecodeValue(jsontext.Value(`{}`), &decoded, "input"); err == nil {
-		t.Fatal("invalid declaration reached decoding")
-	}
+	testcheck.Error(t, value.DecodeValue(jsontext.Value(`{}`), &decoded, "input"), "invalid declaration reached decoding")
 }
 
 func TestOmitZeroCannotCollapseOpaqueNullIntoAbsence(t *testing.T) {
@@ -213,16 +206,12 @@ func rejectTypedNull[T any](t *testing.T) {
 	testcheck.NoError(t, err)
 	schema, err := value.AdmitSchema(descriptor)
 	testcheck.NoError(t, err)
-	if err := schema.Validate([]byte(`null`)); err == nil {
-		t.Fatal("schema admitted null")
-	}
+	testcheck.Error(t, schema.Validate([]byte(`null`)), "schema admitted null")
 	if value.AllowsNull(reflect.TypeFor[T]()) {
 		t.Fatal("encoding model admitted null")
 	}
 	var decoded T
-	if err := value.DecodeValue(jsontext.Value(`null`), &decoded, "input"); err == nil {
-		t.Fatal("typed decoding admitted null")
-	}
+	testcheck.Error(t, value.DecodeValue(jsontext.Value(`null`), &decoded, "input"), "typed decoding admitted null")
 }
 
 func TestNonNullableModelsKeepTheirNullBoundary(t *testing.T) {
@@ -245,16 +234,13 @@ func TestTypedSchemaRejectsUnrepresentableNullAtConstruction(t *testing.T) {
 	for _, derive := range []func() ([]byte, error){
 		value.SchemaFor[nullable], value.SchemaFor[nested],
 	} {
-		if _, err := derive(); err == nil {
-			t.Fatal("schema published values its typed codec cannot consume")
-		}
+		_, err := derive()
+		testcheck.Error(t, err, "schema published values its typed codec cannot consume")
 	}
-	if _, err := frame.NewMethod[struct{}, nullable](frame.MethodConfig{Name: "read", Kind: frame.Query}); err == nil {
-		t.Fatal("unsupported output type published")
-	}
-	if _, err := frame.NewStreamingMethod[struct{}, nullable, bool](frame.MethodConfig{Name: "read", Kind: frame.Query}); err == nil {
-		t.Fatal("unsupported stream type published")
-	}
+	_, err := frame.NewMethod[struct{}, nullable](frame.MethodConfig{Name: "read", Kind: frame.Query})
+	testcheck.Error(t, err, "unsupported output type published")
+	_, err = frame.NewStreamingMethod[struct{}, nullable, bool](frame.MethodConfig{Name: "read", Kind: frame.Query})
+	testcheck.Error(t, err, "unsupported stream type published")
 }
 
 func TestTypedSchemaKeepsOmissionOpaqueNullAndNarrowingConstraints(t *testing.T) {
@@ -281,9 +267,7 @@ func TestTypedSchemaKeepsOmissionOpaqueNullAndNarrowingConstraints(t *testing.T)
 	opaque := reflect.StructOf([]reflect.StructField{{
 		Name: "Payload", Type: reflect.TypeFor[any](), Tag: `json:"payload" jsonschema:"nullable"`,
 	}})
-	if err := value.ValidateType(opaque); err == nil {
-		t.Fatal("nullable tag created a second nullability declaration")
-	}
+	testcheck.Error(t, value.ValidateType(opaque), "nullable tag created a second nullability declaration")
 }
 
 func TestTypedSchemaPreservesOpaqueJSONNull(t *testing.T) {
@@ -311,9 +295,8 @@ func TestTypedSchemaRefusesImplicitNarrowerCodecs(t *testing.T) {
 		value.SchemaFor[float32],
 		value.SchemaFor[float64],
 	} {
-		if _, err := derive(); err == nil {
-			t.Fatal("implicit codec published a broader wire contract")
-		}
+		_, err := derive()
+		testcheck.Error(t, err, "implicit codec published a broader wire contract")
 	}
 }
 
@@ -329,9 +312,8 @@ func TestTypedSchemaRejectsRedundantOpaqueNullModifiers(t *testing.T) {
 	type input struct {
 		Payload value.JSON `json:"payload" jsonschema:"nullable"`
 	}
-	if _, err := value.SchemaFor[input](); err == nil {
-		t.Fatal("redundant nullable branch published a schema that rejects null")
-	}
+	_, err := value.SchemaFor[input]()
+	testcheck.Error(t, err, "redundant nullable branch published a schema that rejects null")
 }
 
 func TestShapeAdmitsEachMemberOnce(t *testing.T) {

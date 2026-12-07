@@ -386,9 +386,7 @@ func TestPublicationPreparationRetainsItsInstanceUntilCallbackReturns(t *testing
 		default:
 		}
 		close(resume)
-		if err := <-finished; err == nil {
-			t.Fatal("publication preparation accepted a retired instance")
-		}
+		testcheck.Error(t, <-finished, "publication preparation accepted a retired instance")
 		testcheck.NoError(t, host.WaitInstanceRetired(t.Context(), instance))
 		select {
 		case <-cleaned:

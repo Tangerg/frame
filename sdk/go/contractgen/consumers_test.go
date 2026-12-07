@@ -227,9 +227,7 @@ func TestExactNumberPublishesItsNumericShape(t *testing.T) {
 			t.Fatalf("numeric shape rejects %s: %v", sample, err)
 		}
 	}
-	if err := method.ValidateOutput([]byte(`"1"`)); err == nil {
-		t.Fatal("numeric shape accepted a string")
-	}
+	testcheck.Error(t, method.ValidateOutput([]byte(`"1"`)), "numeric shape accepted a string")
 }
 
 func TestGeneratedConsumersShareAdmittedStringEnums(t *testing.T) {

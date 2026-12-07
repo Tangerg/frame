@@ -261,9 +261,7 @@ func TestCrashSettlementUsesOriginalIntent(t *testing.T) {
 				_ = command.Wait()
 				t.Fatalf("child identity: %v %s", err, stderr.String())
 			}
-			if err := command.Wait(); err == nil {
-				t.Fatal("helper did not crash")
-			}
+			testcheck.Error(t, command.Wait(), "helper did not crash")
 			admission := framehost.NewAdmission()
 			store, err := Open(context.Background(), testConfig(path, admission))
 			testcheck.NoError(t, err)
@@ -516,9 +514,7 @@ func TestExitEvidenceIsBoundedByTheProofNotTheRequestBudget(t *testing.T) {
 	_, err := store.RecordAttempt(t.Context(), attempt)
 	testcheck.NoError(t, err)
 	oversized := attempt.LocalExit("not-started", strings.Repeat("x", framehost.MaxExitEvidenceBytes+1))
-	if err := store.ReleaseAttempt(t.Context(), oversized); err == nil {
-		t.Fatal("evidence beyond its bound was recorded")
-	}
+	testcheck.Error(t, store.ReleaseAttempt(t.Context(), oversized), "evidence beyond its bound was recorded")
 	testcheck.ErrorIs(t, store.RecordExitProof(t.Context(), attempt.ID, "child", "proof", []byte(strings.Repeat("x", framehost.MaxExitEvidenceBytes+1))), frame.ErrInvalid, "subordinate evidence beyond its bound")
 	maximal := attempt.LocalExit("not-started", strings.Repeat("x", framehost.MaxExitEvidenceBytes))
 	testcheck.ErrorIs(t, store.ReleaseAttempt(t.Context(), maximal), nil, "evidence within its bound could not settle")

@@ -283,9 +283,7 @@ func TestBridgeExactPlanCaptureUseAndProof(t *testing.T) {
 	if err != nil || !ack.Recorded {
 		t.Fatalf("proof: %+v %v", ack, err)
 	}
-	if err := e.bridge.ValidateUse(e.ctx, e.credentials.Token, grant); err == nil {
-		t.Fatal("released Use accepted")
-	}
+	testcheck.Error(t, e.bridge.ValidateUse(e.ctx, e.credentials.Token, grant), "released Use accepted")
 	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, proof)
 	testcheck.NoError(t, err)
 	changed := proof
@@ -456,9 +454,7 @@ func TestExecutionExitCoversAcceptedPublicationWithoutSeparateWithdrawal(t *test
 			t.Fatalf("original execution exit: %+v %v", acknowledgement, err)
 		}
 	}
-	if err := e.bridge.ValidateUse(e.ctx, e.credentials.Token, grant); err == nil {
-		t.Fatal("execution exit left its original delegated Use active")
-	}
+	testcheck.Error(t, e.bridge.ValidateUse(e.ctx, e.credentials.Token, grant), "execution exit left its original delegated Use active")
 	attempts, err := e.store.Attempts(e.ctx)
 	if err != nil || len(attempts) != 1 || !attempts[0].ExitProven() {
 		t.Fatalf("execution exit was acknowledged before its attempt released: %+v %v", attempts, err)

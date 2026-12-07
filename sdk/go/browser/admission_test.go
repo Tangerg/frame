@@ -63,9 +63,7 @@ func TestPollKeepsUnadmittedExitWithHost(t *testing.T) {
 	_, err = e.store.ExitProof(e.ctx, plan.Execution.ID, proof.CloseID)
 	testcheck.ErrorIs(t, err, sql.ErrNoRows, "refused proof changed durable evidence")
 	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
-	if err := <-done; err == nil {
-		t.Fatal("sealed preparation succeeded")
-	}
+	testcheck.Error(t, <-done, "sealed preparation succeeded")
 	testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, plan.Execution.ID))
 	admission, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan)
 	if err != nil || admission.Decision != browser.PlanNotAdmitted || admission.Realm != plan.Realm || admission.Execution != plan.Execution {
@@ -84,9 +82,7 @@ func TestAdmissionRetainsOriginalBrowserExitAcrossLostReply(t *testing.T) {
 	plan, done := pendingBrowserPlan(e, "pending")
 	e.admit(plan)
 	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
-	if err := <-done; err == nil {
-		t.Fatal("sealed preparation succeeded")
-	}
+	testcheck.Error(t, <-done, "sealed preparation succeeded")
 	record, err := e.store.Attempt(e.ctx, plan.Execution.ID)
 	if err != nil || record.ExitProven() {
 		t.Fatalf("Host replaced the admitted browser's proof: %+v %v", record, err)
@@ -122,9 +118,7 @@ func TestReconnectBeforeFirstAdmissionPreservesTheRealm(t *testing.T) {
 	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, useProof(live, grant))
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
-	if err := <-done; err == nil {
-		t.Fatal("sealed preparation succeeded")
-	}
+	testcheck.Error(t, <-done, "sealed preparation succeeded")
 	admission, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, pending)
 	if err != nil || admission.Decision != browser.PlanNotAdmitted {
 		t.Fatalf("reconnect took the Host's original non-admission proof: %+v %v", admission, err)
@@ -147,9 +141,7 @@ func TestAdmissionPreservesValidationFailureAndOriginalExitOwner(t *testing.T) {
 	e.plans = append(e.plans, plan)
 	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(plan))
 	testcheck.NoError(t, err)
-	if err := <-done; err == nil {
-		t.Fatal("failed preparation succeeded")
-	}
+	testcheck.Error(t, <-done, "failed preparation succeeded")
 }
 
 func TestUncommittedNonAdmissionKeepsPendingOwner(t *testing.T) {
@@ -162,9 +154,7 @@ func TestUncommittedNonAdmissionKeepsPendingOwner(t *testing.T) {
 	if _, err := db.Exec("CREATE TRIGGER refuse_admission_exit BEFORE UPDATE OF proof ON frame_attempts BEGIN SELECT RAISE(ABORT,'injected'); END"); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.bridge.SealRealm(e.ctx, e.credentials.Token); err == nil {
-		t.Fatal("uncommitted non-admission was acknowledged")
-	}
+	testcheck.Error(t, e.bridge.SealRealm(e.ctx, e.credentials.Token), "uncommitted non-admission was acknowledged")
 	if admission, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan); err == nil || admission.Decision != "" {
 		t.Fatalf("storage failure discarded the pending local owner: %+v %v", admission, err)
 	}
@@ -178,9 +168,7 @@ func TestUncommittedNonAdmissionKeepsPendingOwner(t *testing.T) {
 	if err != nil || admission.Decision != browser.PlanNotAdmitted {
 		t.Fatalf("original non-admission did not settle after recovery: %+v %v", admission, err)
 	}
-	if err := <-done; err == nil {
-		t.Fatal("sealed preparation succeeded")
-	}
+	testcheck.Error(t, <-done, "sealed preparation succeeded")
 	testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, plan.Execution.ID))
 }
 
@@ -213,9 +201,7 @@ func TestAdmissionAndRealmSealHaveOneExitOwner(t *testing.T) {
 				_, err := e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(plan))
 				testcheck.NoError(t, err)
 			}
-			if err := <-done; err == nil {
-				t.Fatal("sealed preparation succeeded")
-			}
+			testcheck.Error(t, <-done, "sealed preparation succeeded")
 			testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, plan.Execution.ID))
 		})
 	}

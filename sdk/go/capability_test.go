@@ -136,9 +136,8 @@ func TestCapabilityRefusesInvalidDeclarationsWithoutActivation(t *testing.T) {
 	data, err := jsonv2.Marshal(contract.Descriptor())
 	testcheck.NoError(t, err)
 	data = append(data[:len(data)-1], []byte(`,"extra":true}`)...)
-	if _, err := frame.ParseCapability(data); err == nil {
-		t.Fatal("unknown declaration member admitted")
-	}
+	_, err = frame.ParseCapability(data)
+	testcheck.Error(t, err, "unknown declaration member admitted")
 }
 
 func TestCapabilityOwnsTheMethodBehindItsIdentity(t *testing.T) {
@@ -185,9 +184,7 @@ func TestMethodOwnsStructuralAdmissionAndImmutableIdentity(t *testing.T) {
 			t.Fatalf("invalid input admitted: %s", raw)
 		}
 	}
-	if err := method.ValidateInput(framevalue.JSON{}); err == nil {
-		t.Fatal("unadmitted input accepted")
-	}
+	testcheck.Error(t, method.ValidateInput(framevalue.JSON{}), "unadmitted input accepted")
 	input, err := framevalue.ParseJSON([]byte(`{"revision":9007199254740993}`))
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, method.ValidateInput(input))
@@ -237,9 +234,8 @@ func TestMethodRefusesInvalidLocalMetadata(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			descriptor := testMethod("acme/read", frame.Query)
 			test.change(&descriptor)
-			if _, err := frame.AdmitMethod(descriptor); err == nil {
-				t.Fatal("invalid local metadata admitted")
-			}
+			_, err := frame.AdmitMethod(descriptor)
+			testcheck.Error(t, err, "invalid local metadata admitted")
 		})
 	}
 }
@@ -272,12 +268,8 @@ func TestInvocationRetainsOriginalCommandIdentityAcrossMethodValidation(t *testi
 	}
 	query, err := frame.NewQueryInvocation(method.Name(), input)
 	testcheck.NoError(t, err)
-	if err := method.ValidateInvocation(query); err == nil {
-		t.Fatal("query invocation admitted for a command")
-	}
-	if err := method.ValidateInvocation(frame.Invocation{}); err == nil {
-		t.Fatal("zero invocation admitted")
-	}
+	testcheck.Error(t, method.ValidateInvocation(query), "query invocation admitted for a command")
+	testcheck.Error(t, method.ValidateInvocation(frame.Invocation{}), "zero invocation admitted")
 }
 
 func TestInvocationConstructorsRejectInvalidEvidenceAndCountUnicodeCharacters(t *testing.T) {
@@ -285,9 +277,8 @@ func TestInvocationConstructorsRejectInvalidEvidenceAndCountUnicodeCharacters(t 
 	testcheck.NoError(t, err)
 	maximum := frame.MaxCommandIDCharacters
 	for _, id := range []string{"", strings.Repeat("x", maximum+1), strings.Repeat("界", maximum+1), string([]byte{0xff})} {
-		if _, err := frame.NewCommandInvocation(id, "write", input); err == nil {
-			t.Fatal("invalid command identity admitted")
-		}
+		_, err := frame.NewCommandInvocation(id, "write", input)
+		testcheck.Error(t, err, "invalid command identity admitted")
 	}
 	for _, id := range []string{strings.Repeat("x", maximum), strings.Repeat("界", maximum), strings.Repeat("𐀀", maximum)} {
 		invocation, err := frame.NewCommandInvocation(id, "write", input)
@@ -296,13 +287,11 @@ func TestInvocationConstructorsRejectInvalidEvidenceAndCountUnicodeCharacters(t 
 		}
 	}
 	for _, member := range []string{"", "contains space", string([]byte{0xff})} {
-		if _, err := frame.NewQueryInvocation(member, input); err == nil {
-			t.Fatal("invalid member admitted")
-		}
+		_, err := frame.NewQueryInvocation(member, input)
+		testcheck.Error(t, err, "invalid member admitted")
 	}
-	if _, err := frame.NewQueryInvocation("read", framevalue.JSON{}); err == nil {
-		t.Fatal("invalid input admitted")
-	}
+	_, err = frame.NewQueryInvocation("read", framevalue.JSON{})
+	testcheck.Error(t, err, "invalid input admitted")
 }
 
 type opaqueCause []string

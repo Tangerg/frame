@@ -290,9 +290,8 @@ func TestReturningRunnerReleasesOriginalExecutionAndContent(t *testing.T) {
 	e := newSettlementEnvironment(t)
 	e.runner.unreachable.Store(true)
 	defer e.runner.unreachable.Store(false)
-	if _, err := e.host.ActivateUnit(t.Context(), "application", e.unit); err == nil {
-		t.Fatal("fixture activation unexpectedly attached")
-	}
+	_, err := e.host.ActivateUnit(t.Context(), "application", e.unit)
+	testcheck.Error(t, err, "fixture activation unexpectedly attached")
 	first, err := e.host.Close(t.Context())
 	if first.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) || e.contentReleased.Load() != 0 {
 		t.Fatalf("disconnected original execution: %+v, %v", first, err)
@@ -317,9 +316,8 @@ func TestReconcileContinuesTheStoredExitHandoff(t *testing.T) {
 		}
 		return nil
 	}
-	if _, err := e.host.ActivateUnit(t.Context(), "application", e.unit); err == nil {
-		t.Fatal("fixture activation unexpectedly attached")
-	}
+	_, err := e.host.ActivateUnit(t.Context(), "application", e.unit)
+	testcheck.Error(t, err, "fixture activation unexpectedly attached")
 	if outcome, err := e.host.Close(t.Context()); outcome.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) {
 		t.Fatalf("lost acknowledgement released the original resource: %+v %v", outcome, err)
 	}
@@ -344,9 +342,8 @@ func TestCallerCancellationJoinsADispatchedCreation(t *testing.T) {
 		joined <- ctx.Done() == nil
 		return e.runner.Server.Launch(ctx, request)
 	}
-	if _, err := e.host.ActivateUnit(activation, "application", e.unit); err == nil {
-		t.Fatal("fixture activation unexpectedly attached")
-	}
+	_, err := e.host.ActivateUnit(activation, "application", e.unit)
+	testcheck.Error(t, err, "fixture activation unexpectedly attached")
 	if !<-joined {
 		t.Fatal("a dispatched creation remained cancelable by its caller")
 	}

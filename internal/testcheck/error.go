@@ -14,6 +14,14 @@ func NoError(t testing.TB, err error) {
 	}
 }
 
+// Error fails unless the operation was refused.
+func Error(t testing.TB, err error, context string) {
+	if err == nil {
+		t.Helper()
+		t.Fatalf("%s: got no error", context)
+	}
+}
+
 // Check reports err without stopping the test, so cleanups and goroutines other
 // than the test's own can use it.
 func Check(t testing.TB, err error) {

@@ -138,9 +138,7 @@ func TestFeatureGenerationCannotOverwriteDescriptorSource(t *testing.T) {
 			source := filepath.Join(directory, name)
 			data := []byte(`{"authored":"retained"}`)
 			testcheck.NoError(t, os.WriteFile(source, data, 0600))
-			if err := Generate(GenerateConfig{Source: source, ArtifactDirectory: directory}); err == nil {
-				t.Fatal("generator overwrote its descriptor input")
-			}
+			testcheck.Error(t, Generate(GenerateConfig{Source: source, ArtifactDirectory: directory}), "generator overwrote its descriptor input")
 			retained, err := os.ReadFile(source)
 			if err != nil || string(retained) != string(data) {
 				t.Fatalf("source changed: %s, %v", retained, err)
@@ -164,9 +162,7 @@ func TestFeatureGenerationRefusesSourceHardLinkBeforeWritingAnyProjection(t *tes
 	target := filepath.Join(directory, "aliased.go")
 	testcheck.NoError(t, os.Link(source, target))
 	outputs := filepath.Join(directory, "projections")
-	if err := Generate(GenerateConfig{Source: source, ArtifactDirectory: outputs, Go: []GoOutput{{Path: target, Package: "consumer"}}}); err == nil {
-		t.Fatal("overwrote source through hard link")
-	}
+	testcheck.Error(t, Generate(GenerateConfig{Source: source, ArtifactDirectory: outputs, Go: []GoOutput{{Path: target, Package: "consumer"}}}), "overwrote source through hard link")
 	retained, err := os.ReadFile(source)
 	if err != nil || string(retained) != string(data) {
 		t.Fatalf("source changed: %v", err)
@@ -191,9 +187,7 @@ func TestPublicationAdmitsEveryPhysicalDestinationBeforeReplacingFiles(t *testin
 		{{first, []byte("new")}, {directory, []byte("cannot replace directory")}},
 		{{first, []byte("new")}, {filepath.Join(first, "child.go"), []byte("invalid descendant")}},
 	} {
-		if err := publishArtifacts("-", nil, outputs); err == nil {
-			t.Fatal("admitted colliding or unwritable targets")
-		}
+		testcheck.Error(t, publishArtifacts("-", nil, outputs), "admitted colliding or unwritable targets")
 		content, err := os.ReadFile(first)
 		if err != nil || string(content) != string(initial) {
 			t.Fatalf("altered earlier projection: %s, %v", content, err)
@@ -214,9 +208,7 @@ func TestCommitFailureRestoresPreviouslyPublishedProjections(t *testing.T) {
 		testcheck.NoError(t, stages[i].prepare([]byte("next")))
 	}
 	testcheck.NoError(t, os.Remove(filepath.Join(stages[1].stage, "next")))
-	if err := commitArtifacts(stages); err == nil {
-		t.Fatal("missing projection committed")
-	}
+	testcheck.Error(t, commitArtifacts(stages), "missing projection committed")
 	restored, err := os.Stat(target)
 	if err != nil || !os.SameFile(original, restored) {
 		t.Fatalf("lost original file on failed publication: %v", err)
@@ -512,9 +504,8 @@ func TestFeatureGoProjectionPreservesTypedFramesAndIntegerBounds(t *testing.T) {
 		}
 	}
 	for _, output := range []GoOutput{{Package: "consumer; bad", Prefix: "Example"}, {Package: "consumer", Prefix: "lowercase"}} {
-		if _, err := artifacts.goProjection(output); err == nil {
-			t.Fatal("invalid Go output configuration accepted")
-		}
+		_, err := artifacts.goProjection(output)
+		testcheck.Error(t, err, "invalid Go output configuration accepted")
 	}
 }
 

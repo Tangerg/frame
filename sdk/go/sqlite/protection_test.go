@@ -110,9 +110,7 @@ func TestProtectionSettlementValidatesOriginalRequest(t *testing.T) {
 			}
 			_, err := store.db.ExecContext(t.Context(), corrupt, value.Hash([]byte("corrupted request")), id)
 			testcheck.NoError(t, err)
-			if err := settle(); err == nil {
-				t.Error("corrupted original request was allowed to release execution protection")
-			}
+			testcheck.Error(t, settle(), "corrupted original request was allowed to release execution protection")
 			if admission.RecoveryError() == nil {
 				t.Error("storage integrity failure did not require recovery")
 			}
@@ -151,9 +149,7 @@ func TestProtectionApprovalValidatesOriginalRecord(t *testing.T) {
 			}
 			_, err := store.db.ExecContext(t.Context(), corrupt, value.Hash([]byte("corrupted request")), id)
 			testcheck.NoError(t, err)
-			if err := approve(); err == nil {
-				t.Error("corrupted original record admitted execution protection")
-			}
+			testcheck.Error(t, approve(), "corrupted original record admitted execution protection")
 			if admission.RecoveryError() == nil {
 				t.Error("storage integrity failure did not require recovery")
 			}
@@ -226,9 +222,8 @@ func TestStoredAttemptRequiresCompleteScope(t *testing.T) {
 	testcheck.NoError(t, err)
 	_, err = store.db.ExecContext(t.Context(), `UPDATE frame_attempts SET request=?,request_digest=? WHERE id=?`, encoded, value.Hash(encoded), attempt.ID)
 	testcheck.NoError(t, err)
-	if _, err := store.Attempt(t.Context(), attempt.ID); err == nil {
-		t.Fatal("stored attempt accepted a scope without its generations")
-	}
+	_, err = store.Attempt(t.Context(), attempt.ID)
+	testcheck.Error(t, err, "stored attempt accepted a scope without its generations")
 }
 
 func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
@@ -269,9 +264,8 @@ func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
 				}
 				_, err := store.db.ExecContext(t.Context(), `UPDATE frame_use_approvals SET proof=CAST(? AS BLOB) WHERE id=?`, string(encoded), approval.ID)
 				testcheck.NoError(t, err)
-				if _, err := store.Use(t.Context(), approval.ID); err == nil {
-					t.Fatal("individual use lookup accepted invalid evidence")
-				}
+				_, err = store.Use(t.Context(), approval.ID)
+				testcheck.Error(t, err, "individual use lookup accepted invalid evidence")
 			} else {
 				if test.withProof {
 					encoded, err = json.Marshal(proof)
@@ -282,9 +276,8 @@ func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
 				testcheck.NoError(t, err)
 				_, err = store.db.ExecContext(t.Context(), `UPDATE frame_attempts SET acknowledged=?,proof=? WHERE id=?`, test.acknowledged, encoded, attempt.ID)
 				testcheck.NoError(t, err)
-				if _, err := store.Attempt(t.Context(), attempt.ID); err == nil {
-					t.Fatal("individual attempt lookup accepted invalid evidence")
-				}
+				_, err = store.Attempt(t.Context(), attempt.ID)
+				testcheck.Error(t, err, "individual attempt lookup accepted invalid evidence")
 				if pending, err := store.PendingAttempts(t.Context()); err == nil {
 					t.Fatalf("pending query accepted invalid evidence: %+v", pending)
 				}
@@ -296,9 +289,7 @@ func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
 			testcheck.NoError(t, store.Close())
 			reopened, err := Open(t.Context(), testConfig(path, framehost.NewAdmission()))
 			_ = reopened.Close()
-			if err == nil {
-				t.Fatal("reopen accepted invalid protection evidence")
-			}
+			testcheck.Error(t, err, "reopen accepted invalid protection evidence")
 			database, err := sql.Open("sqlite", path)
 			testcheck.NoError(t, err)
 			defer database.Close()

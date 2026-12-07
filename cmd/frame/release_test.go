@@ -64,15 +64,11 @@ func TestPackageAndVerifyPreserveTheExactArtifactAndRefusePartialOutput(t *testi
 		t.Fatal("rejected publication changed the original archive")
 	}
 	testcheck.NoError(t, os.WriteFile(archive, append(data, 'x'), 0600))
-	if err := runVerify([]string{archive, "--digest", report.ArchiveDigest.String()}, &output); err == nil {
-		t.Fatal("changed bytes retained the original archive identity")
-	}
+	testcheck.Error(t, runVerify([]string{archive, "--digest", report.ArchiveDigest.String()}, &output), "changed bytes retained the original archive identity")
 	manifest.Artifacts = append(manifest.Artifacts, distribution.Artifact{Path: "missing.css"})
 	writeManifest()
 	incomplete := filepath.Join(t.TempDir(), "incomplete.zip")
-	if err := runPackage([]string{"--source", source, "--out", incomplete}, &output); err == nil {
-		t.Fatal("missing declared artifact was accepted")
-	}
+	testcheck.Error(t, runPackage([]string{"--source", source, "--out", incomplete}, &output), "missing declared artifact was accepted")
 	_, err = os.Stat(incomplete)
 	testcheck.ErrorIs(t, err, os.ErrNotExist, "failed publication left an apparent archive")
 }

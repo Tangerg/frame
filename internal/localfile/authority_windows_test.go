@@ -17,10 +17,6 @@ func TestWindowsDirectoryLockPinsItsFile(t *testing.T) {
 	testcheck.NoError(t, err)
 	defer lock.Close()
 	path := filepath.Join(directory, directoryLockName)
-	if err := os.Remove(path); err == nil {
-		t.Fatal("a held directory lock was removed")
-	}
-	if err := os.Rename(path, path+".replaced"); err == nil {
-		t.Fatal("a held directory lock was replaced")
-	}
+	testcheck.Error(t, os.Remove(path), "a held directory lock was removed")
+	testcheck.Error(t, os.Rename(path, path+".replaced"), "a held directory lock was replaced")
 }

@@ -48,9 +48,7 @@ func TestUnconfirmedFenceRetriesTheSameEpoch(t *testing.T) {
 	testcheck.NoError(t, err)
 	missing := AttemptRef{AttemptID: "never-dispatched", Epoch: previousEpoch, RunnerID: identity.ID}
 	restore := interruptJournal(t, server)
-	if err := client.Fence(ctx, nextEpoch); err == nil {
-		t.Fatal("unconfirmed journal write advanced the creation fence")
-	}
+	testcheck.Error(t, client.Fence(ctx, nextEpoch), "unconfirmed journal write advanced the creation fence")
 	testcheck.ErrorIs(t, client.Fence(ctx, previousEpoch), ErrFenced, "unconfirmed fence reopened the previous epoch")
 	_, err = client.ProveAbsent(ctx, missing)
 	testcheck.ErrorIs(t, err, ErrUnknown, "unconfirmed fence proved absence")
@@ -236,9 +234,7 @@ func TestOpenRejectsIncompleteJournalWithoutRewriting(t *testing.T) {
 			if server != nil {
 				_ = server.Close()
 			}
-			if err == nil {
-				t.Fatal("malformed persisted journal was accepted")
-			}
+			testcheck.Error(t, err, "malformed persisted journal was accepted")
 			if current, err := os.ReadFile(path); err != nil || !bytes.Equal(current, original) {
 				t.Fatalf("refused journal was rewritten: %q %v", current, err)
 			}
@@ -281,9 +277,7 @@ func TestOpenValidatesAttemptEpochBeforeRestoringWait(t *testing.T) {
 				if server != nil {
 					_ = server.Close()
 				}
-				if err == nil {
-					t.Fatal("journal accepted an attempt beyond its creation epoch")
-				}
+				testcheck.Error(t, err, "journal accepted an attempt beyond its creation epoch")
 				if current, err := os.ReadFile(path); err != nil || !bytes.Equal(current, original) {
 					t.Fatalf("refused attempt was rewritten: %q %v", current, err)
 				}

@@ -143,9 +143,8 @@ func TestRealmCredentialsShareTheHistoryBudgetAndSurviveEpochRotation(t *testing
 
 func TestRealmHistoryRejectsInvalidLimitsAndUnadmittedIdentities(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.db")
-	if _, err := Open(t.Context(), Config{Path: path, Admission: framehost.NewAdmission(), MaxRealmHistoryBytes: -1}); err == nil {
-		t.Fatal("negative history budget was admitted")
-	}
+	_, err := Open(t.Context(), Config{Path: path, Admission: framehost.NewAdmission(), MaxRealmHistoryBytes: -1})
+	testcheck.Error(t, err, "negative history budget was admitted")
 	store, err := Open(t.Context(), Config{Path: path, Admission: framehost.NewAdmission(), MaxRealmHistoryBytes: 258})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })

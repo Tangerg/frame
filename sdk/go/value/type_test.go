@@ -126,9 +126,7 @@ func TestOpaqueValueOwnsNullSemantics(t *testing.T) {
 		t.Fatalf("opaque null = %s, %v", value.String(), err)
 	}
 	var typed string
-	if err := DecodeValue(jsontext.Value(`null`), &typed, "name"); err == nil {
-		t.Fatal("typed null admitted")
-	}
+	testcheck.Error(t, DecodeValue(jsontext.Value(`null`), &typed, "name"), "typed null admitted")
 }
 
 func TestTypeAdmissionRejectsPointerCyclesBeforeDecoding(t *testing.T) {
@@ -311,9 +309,7 @@ func TestTypeAdmissionKeepsUnsupportedFieldOptionsClosed(t *testing.T) {
 		Name: "Value", Type: reflect.TypeFor[string](), Tag: `json:"value,futureOption"`,
 	}})
 	testcheck.ErrorIs(t, jsonv2.Unmarshal([]byte(`{}`), reflect.New(typeOf).Interface()), nil, "standard decoder no longer ignores this unknown option")
-	if err := ValidateType(typeOf); err == nil {
-		t.Fatal("unsupported projection option was admitted")
-	}
+	testcheck.Error(t, ValidateType(typeOf), "unsupported projection option was admitted")
 }
 
 func TestDecodeValueHonorsCustomScalarDecoders(t *testing.T) {
@@ -335,19 +331,13 @@ func TestTypeAdmissionRefusesEmbeddedCustomEncoders(t *testing.T) {
 		reflect.TypeFor[struct{ jsonStreamEncoderOnly }](),
 	} {
 		t.Run(embedded.Field(0).Type.Name(), func(t *testing.T) {
-			if err := jsonv2.Unmarshal([]byte(`{"value":"kept"}`), reflect.New(embedded).Interface()); err == nil {
-				t.Fatal("standard decoder admitted an embedded custom encoder")
-			}
-			if err := ValidateType(embedded); err == nil {
-				t.Fatal("admitted an embedded custom encoder")
-			}
+			testcheck.Error(t, jsonv2.Unmarshal([]byte(`{"value":"kept"}`), reflect.New(embedded).Interface()), "standard decoder admitted an embedded custom encoder")
+			testcheck.Error(t, ValidateType(embedded), "admitted an embedded custom encoder")
 			named := reflect.StructOf([]reflect.StructField{{
 				Name: "Encoded", Type: embedded.Field(0).Type, Tag: `json:"encoded"`,
 			}})
 			value := reflect.New(named)
-			if err := DecodeValue(jsontext.Value(`{"encoded":{"value":"kept"}}`), value.Interface(), "payload"); err == nil {
-				t.Fatal("one-sided custom encoding acquired an implicit decoding contract")
-			}
+			testcheck.Error(t, DecodeValue(jsontext.Value(`{"encoded":{"value":"kept"}}`), value.Interface(), "payload"), "one-sided custom encoding acquired an implicit decoding contract")
 		})
 	}
 }
@@ -458,9 +448,7 @@ func FuzzStringEnumProjectionAgreesWithSchema(f *testing.F) {
 		schema, schemaErr := AdmitSchema(raw)
 		projections, err := ProjectStringEnums(raw)
 		if schemaErr != nil {
-			if err == nil {
-				t.Fatal("invalid schema produced an enum projection")
-			}
+			testcheck.Error(t, err, "invalid schema produced an enum projection")
 			return
 		}
 		if errors.Is(err, ErrLimit) {

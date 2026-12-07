@@ -25,9 +25,7 @@ func TestWindowsRunnerPinsAuthorityAndRejectsForeignAccess(t *testing.T) {
 		}
 		t.Fatalf("competing authority was not rejected by the original handle: %v", err)
 	}
-	if err := os.Rename(directory, filepath.Join(parent, "replacement")); err == nil {
-		t.Fatal("windows replaced a live authority path")
-	}
+	testcheck.Error(t, os.Rename(directory, filepath.Join(parent, "replacement")), "windows replaced a live authority path")
 	testcheck.NoError(t, original.Close())
 	descriptor, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;WD)")
 	testcheck.NoError(t, err)

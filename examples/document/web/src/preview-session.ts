@@ -118,6 +118,10 @@ export class PreviewSession {
     return this.#previews.run((signal) => this.#mount(document, target, current, signal));
   }
 
+  releasePreview(): Promise<void> {
+    return this.#previews.run(() => this.#releasePreview());
+  }
+
   async close(): Promise<void> {
     try {
       await this.#session.close();
@@ -197,14 +201,20 @@ export class PreviewSession {
     return this.#closeSnapshot();
   }
 
+  async #releasePreview(): Promise<void> {
+    await this.#recover();
+    await this.#closeUse();
+  }
+
   async #mount(document: Converted, target: HTMLElement, current: () => boolean, signal: AbortSignal): Promise<void> {
     if (!current()) return;
     this.#assertConnected();
     const execution = this.#activatedExecution();
-    await this.#recover();
-    await this.#closeUse();
+    await this.#releasePreview();
     signal.throwIfAborted();
+    if (!current()) return;
     const snapshot = await this.#capture();
+    if (!current()) return this.#closeSnapshot();
     let choice;
     try {
       choice = select(

@@ -37,6 +37,11 @@ async function withApplication(t, intercept, inspect) {
   const credentials = { authority, realm, token: "test-token", resumeToken: "test-resume", maxMessageBytes: 1_048_576 };
   const requests = [];
   const element = (id) => window.document.getElementById(id);
+  function selectTask(id) {
+    const input = element("task");
+    input.value = id;
+    input.dispatchEvent(new window.Event("input"));
+  }
   async function click(id) {
     element(id).click();
     const deadline = Date.now() + actionTimeoutMilliseconds;
@@ -90,7 +95,7 @@ async function withApplication(t, intercept, inspect) {
       "data:text/javascript;base64," + Buffer.from(entry.code).toString("base64") + "#" + encodeURIComponent(t.name)
     );
     loaded = true;
-    await inspect({ click, element, requests, realm });
+    await inspect({ click, element, requests, realm, selectTask });
   } finally {
     try {
       if (loaded) await click("close");
@@ -279,38 +284,64 @@ test("document actions retain their original task when the selection changes", a
       if (path === "/api/cancel") await cancel.promise;
       return Response.json(path === "/api/cancel" ? null : taskView(id));
     },
-    async ({ element, click }) => {
+    async ({ element, click, selectTask }) => {
       element("token").value = "action-test-credential";
       try {
-        element("task").value = "convert-original";
+        selectTask("convert-original");
         const converting = click("convert");
         await until(() => calls.length === 1, "original task was not queued");
-        element("task").value = "convert-new-selection";
-        element("status").textContent = "new selection";
+        selectTask("convert-new-selection");
         queue.resolve();
         await converting;
         assert.deepEqual(calls, [
           { path: "/api/queue", id: "convert-original" },
           { path: "/api/run", id: "convert-original" },
         ]);
-        assert.equal(element("status").textContent, "new selection");
+        assert.equal(element("status").textContent, "No result observed for convert-new-selection");
 
-        element("task").value = "cancel-original";
+        selectTask("cancel-original");
         const cancelling = click("cancel");
         await until(() => calls.length === 3, "original cancellation was not submitted");
-        element("task").value = "cancel-new-selection";
+        selectTask("cancel-new-selection");
         cancel.resolve();
         await cancelling;
         assert.deepEqual(calls.slice(2), [
           { path: "/api/cancel", id: "cancel-original" },
           { path: "/api/tasks?id=cancel-original", id: "cancel-original" },
         ]);
-        assert.equal(element("status").textContent, "new selection");
+        assert.equal(element("status").textContent, "No result observed for cancel-new-selection");
         assert.equal(element("error").textContent, "");
       } finally {
         queue.resolve();
         cancel.resolve();
       }
+    },
+  );
+});
+
+test("a reply from a previous visit to a task cannot populate the current result", async (t) => {
+  const original = Promise.withResolvers();
+  let observations = 0;
+  await withApplication(
+    t,
+    ({ path, url }, next) => {
+      if (path !== "/api/tasks") return next();
+      if (++observations === 1) return original.promise;
+      return Response.json(taskView(url.searchParams.get("id")));
+    },
+    async ({ click, element, selectTask }) => {
+      selectTask("same-task");
+      const observing = click("observe");
+      await until(() => observations === 1, "original observation was not requested");
+      selectTask("another-task");
+      selectTask("same-task");
+      original.resolve(Response.json(taskView("same-task")));
+      await observing;
+      assert.doesNotMatch(element("status").textContent, /completed/);
+      assert.equal(element("binding").textContent, "No binding captured");
+
+      await click("observe");
+      assert.equal(element("status").textContent, "same-task: completed");
     },
   );
 });

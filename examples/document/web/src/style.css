@@ -169,8 +169,11 @@ aside {
   border-left: 1px solid var(--line);
   background: var(--panel);
 }
-#preview {
+.preview-surface {
   min-height: 380px;
+}
+#preview:not([hidden]) + .placeholder {
+  display: none;
 }
 .document-preview {
   width: 100%;

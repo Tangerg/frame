@@ -56,6 +56,10 @@ export class PreviewConnection {
     return this.#state.session.mount(document, target, current);
   }
 
+  async releasePreview(): Promise<void> {
+    if (this.#state.status === "resident" && !this.closing) await this.#state.session.releasePreview();
+  }
+
   close(): Promise<void> {
     if (this.#state.status === "released") return Promise.resolve();
     if (!this.#closing) {

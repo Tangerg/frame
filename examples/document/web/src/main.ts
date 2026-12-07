@@ -11,6 +11,8 @@ function element<T extends HTMLElement>(id: string): T {
   return found as T;
 }
 
+type TaskSelection = { readonly id: string; view?: TaskView };
+
 class DocumentWorkbench {
   readonly #token = element<HTMLInputElement>("token");
   readonly #task = element<HTMLInputElement>("task");
@@ -20,9 +22,10 @@ class DocumentWorkbench {
   readonly #converterStatus = element("converter-update-status");
   readonly #converterDetails = element("converter-update-details");
   readonly #download = element<HTMLButtonElement>("download-publication");
+  readonly #previewTarget = element("preview");
   readonly #server = new DocumentServer(window.location.href, () => this.#token.value);
   readonly #preview = new PreviewConnection(this.#server, (error) => this.#report(error));
-  #presentedTask?: TaskView;
+  #selection: TaskSelection = { id: "" };
 
   constructor() {
     this.#action("connect", async () => {
@@ -32,29 +35,30 @@ class DocumentWorkbench {
       element("connection-state").textContent = await this.#preview.reconnect();
     });
     this.#action("queue", async () => {
-      this.#show(await this.#server.request("queue", { id: this.#taskId(), path: this.#path.value }));
+      const selection = this.#selectedTask();
+      this.#show(selection, await this.#server.request("queue", { id: selection.id, path: this.#path.value }));
     });
-    this.#action("run", () => this.#run(this.#taskId()));
+    this.#action("run", () => this.#run(this.#selectedTask()));
     this.#action("convert", async () => {
-      const command = { id: this.#taskId(), path: this.#path.value };
-      await this.#server.request("queue", command);
-      await this.#run(command.id);
+      const selection = this.#selectedTask();
+      await this.#server.request("queue", { id: selection.id, path: this.#path.value });
+      await this.#run(selection);
     });
     this.#action("observe", async () => {
-      this.#show(await this.#server.request("task", { id: this.#taskId() }));
+      const selection = this.#selectedTask();
+      this.#show(selection, await this.#server.request("task", { id: selection.id }));
     });
     this.#action(this.#download.id, () => this.#downloadPublication());
-    this.#task.addEventListener("input", () => {
-      this.#presentedTask = undefined;
-      this.#download.hidden = true;
-    });
+    this.#task.addEventListener("input", () => this.#select(this.#task.value));
     this.#action("cancel", async () => {
-      const id = this.#taskId();
+      const selection = this.#selectedTask();
+      const { id } = selection;
       await this.#server.request("cancel", { id });
-      this.#show(await this.#server.request("task", { id }));
+      this.#show(selection, await this.#server.request("task", { id }));
     });
     this.#action("close", async () => {
       const released = this.#preview.close();
+      this.#previewTarget.hidden = true;
       element<HTMLButtonElement>("connect").disabled = true;
       element<HTMLButtonElement>("reconnect").disabled = true;
       await released;
@@ -96,35 +100,60 @@ class DocumentWorkbench {
     });
   }
 
-  async #run(id: string): Promise<void> {
-    const task = await this.#server.request("run", { id });
-    this.#show(task);
-    if (task.id === this.#task.value && task.result && !task.result.publication) {
-      await this.#preview.mount(task.result.converted, element("preview"), () => task.id === this.#task.value);
+  async #run(selection: TaskSelection): Promise<void> {
+    const task = await this.#server.request("run", { id: selection.id });
+    if (this.#show(selection, task) && task.result && !task.result.publication) {
+      const current = () => this.#selection === selection;
+      await this.#preview.mount(task.result.converted, this.#previewTarget, current);
+      if (current() && !this.#preview.closing) this.#previewTarget.hidden = false;
     }
   }
 
-  #show(task: TaskView): void {
-    if (task.id !== this.#task.value) return;
-    this.#presentedTask = task;
-    const published = task.result?.publication;
+  #select(id: string): TaskSelection {
+    if (this.#selection.id === id) return this.#selection;
+    const previous = this.#selection;
+    const selection = { id };
+    this.#selection = selection;
+    this.#previewTarget.hidden = true;
+    this.#renderTask();
+    if (previous.view) void this.#preview.releasePreview().catch((error) => this.#report(error));
+    return selection;
+  }
+
+  #show(selection: TaskSelection, task: TaskView): boolean {
+    if (this.#selection !== selection || task.id !== selection.id) return false;
+    selection.view = task;
+    this.#renderTask();
+    return true;
+  }
+
+  #renderTask(): void {
+    const { id, view } = this.#selection;
+    const published = view?.result?.publication;
     this.#download.hidden = !published;
-    element("status").textContent =
-      `${task.id}: ${task.state}${task.runStatus ? " / " + task.runStatus : ""}${task.failure ? ` — ${task.failure}` : ""}${published ? ` — Published ${published.bytes} bytes` : ""}`;
-    element("binding").textContent = task.binding.units
-      .map((unit) => `${unit.source.installationId}/${unit.source.unitId}\n${unit.source.release.slice(0, 20)}`)
-      .join("\n\n");
-    const list = element("diagnostics");
-    list.replaceChildren();
-    for (const item of task.result?.diagnostics ?? []) {
+    let status = id ? `No result observed for ${id}` : "No task selected";
+    if (view) {
+      status = `${id}: ${view.state}`;
+      if (view.runStatus) status += ` / ${view.runStatus}`;
+      if (view.failure) status += ` — ${view.failure}`;
+      if (published) status += ` — Published ${published.bytes} bytes`;
+    }
+    element("status").textContent = status;
+    element("binding").textContent =
+      view?.binding.units
+        .map((unit) => `${unit.source.installationId}/${unit.source.unitId}\n${unit.source.release.slice(0, 20)}`)
+        .join("\n\n") ?? "No binding captured";
+    const diagnostics = document.createDocumentFragment();
+    for (const item of view?.result?.diagnostics ?? []) {
       const row = document.createElement("li");
       row.textContent = `${item.rule}: ${item.message}`;
-      list.append(row);
+      diagnostics.append(row);
     }
+    element("diagnostics").replaceChildren(diagnostics);
   }
 
   async #downloadPublication(): Promise<void> {
-    const publication = this.#presentedTask?.result?.publication;
+    const publication = this.#selection.view?.result?.publication;
     if (!publication) return;
     const blob = await this.#server.readPublication(publication);
     const href = URL.createObjectURL(blob);
@@ -142,9 +171,9 @@ class DocumentWorkbench {
     element("connection-state").textContent = this.#preview.description;
   }
 
-  #taskId(): string {
+  #selectedTask(): TaskSelection {
     if (!this.#task.value) this.#task.value = crypto.randomUUID();
-    return this.#task.value;
+    return this.#select(this.#task.value);
   }
 
   #updateId(): string {

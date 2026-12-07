@@ -155,7 +155,18 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     const original = await task("browser-original");
 
     const blocker = "browser-update-blocker";
+    const previewRelease = page.waitForResponse((response) => {
+      if (!response.url().endsWith("/frame/control")) return false;
+      const request = response.request().postDataJSON();
+      return request.method === "prove" && request.input.scopeKind === "use";
+    });
     await page.locator("#task").fill(blocker);
+    assert.equal(await page.locator("iframe.document-preview").isVisible(), false);
+    assert.equal(await page.locator("#status").textContent(), `No result observed for ${blocker}`);
+    assert.equal(await page.locator("#binding").textContent(), "No binding captured");
+    assert.equal((await (await previewRelease).json()).recorded, true);
+    await page.locator("iframe.document-preview").waitFor({ state: "detached" });
+    report.scenarios.taskSelectionReleasesOriginalPreview = "passed";
     await page.getByRole("button", { name: "Queue", exact: true }).click();
     await page.waitForFunction((id) => document.querySelector("#status").textContent === id + ": queued", blocker);
     const updatePanel = page.locator("details.converter-update");

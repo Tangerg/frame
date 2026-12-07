@@ -38,9 +38,9 @@ func (p *process) requestClose() error {
 func (s *Server) Close() error { return s.CloseContext(context.Background()) }
 
 type shutdownAttempt struct {
-	done     chan struct{}
-	err      error
-	complete bool
+	done  chan struct{}
+	err   error
+	retry chan *shutdownAttempt
 }
 
 // CloseContext starts or joins shutdown of the original resources. The context
@@ -51,7 +51,7 @@ func (s *Server) CloseContext(ctx context.Context) error {
 		if previous != nil {
 			select {
 			case <-previous.done:
-				if previous.complete {
+				if previous.retry == nil {
 					return previous.err
 				}
 			default:
@@ -60,10 +60,11 @@ func (s *Server) CloseContext(ctx context.Context) error {
 		}
 		next := &shutdownAttempt{done: make(chan struct{})}
 		if s.shutdown.CompareAndSwap(previous, next) {
-			go func() {
-				next.err, next.complete = s.advanceClose()
-				close(next.done)
-			}()
+			if previous == nil {
+				go s.closeOriginal(next)
+			} else {
+				previous.retry <- next
+			}
 			return next.wait(ctx)
 		}
 	}
@@ -74,6 +75,23 @@ func (a *shutdownAttempt) wait(ctx context.Context) error {
 		return err
 	}
 	return a.err
+}
+
+// The original shutdown keeps the OS handles alive between attempts while an
+// exit or its durable record is unconfirmed, even after every observer leaves.
+func (s *Server) closeOriginal(attempt *shutdownAttempt) {
+	for {
+		err, complete := s.advanceClose()
+		attempt.err = err
+		if !complete {
+			attempt.retry = make(chan *shutdownAttempt, 1)
+		}
+		close(attempt.done)
+		if complete {
+			return
+		}
+		attempt = <-attempt.retry
+	}
 }
 
 func (s *Server) advanceClose() (error, bool) {

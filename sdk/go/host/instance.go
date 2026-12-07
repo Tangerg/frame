@@ -73,15 +73,6 @@ func (holds heldInstances) closure() iter.Seq[*unitInstance] {
 	}
 }
 
-func (holds heldInstances) validate() error {
-	for instance := range holds.closure() {
-		if instance.lifetime.IsClosing() {
-			return frame.ErrClosed
-		}
-	}
-	return nil
-}
-
 func (i *unitInstance) hold() (instanceHold, error) {
 	work, err := i.lifetime.Hold()
 	if err != nil {
@@ -271,10 +262,10 @@ func (i *unitInstance) validateCurrentLocked() error {
 	if err := h.admission.ValidateScope(i.scope); err != nil {
 		return err
 	}
-	if err := i.providerHolds.validate(); err != nil {
-		return errors.Join(ErrStaleBinding, err)
-	}
 	for provider := range i.providerHolds.closure() {
+		if provider.lifetime.IsClosing() {
+			return errors.Join(ErrStaleBinding, frame.ErrClosed)
+		}
 		if !provider.isCurrentLocked() {
 			return ErrStaleBinding
 		}

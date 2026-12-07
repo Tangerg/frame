@@ -191,6 +191,7 @@ func (u *useBorrow) retire(diagnostic error) {
 	u.members = nil
 	u.selections = nil
 	u.instanceHolds = nil
+	u.reachable = nil
 	u.stops = nil
 	u.hostResource = frame.ResourceHandle{}
 	u.ownerResource = frame.ResourceHandle{}

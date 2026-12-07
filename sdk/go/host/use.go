@@ -54,6 +54,9 @@ type useBorrow struct {
 	members       map[string]*publication
 	selections    map[string][]string
 	instanceHolds heldInstances
+	// reachable is every instance instanceHolds retains, resolved once: a held
+	// graph cannot change, so each Enter checks it without walking it again.
+	reachable     []*unitInstance
 	stops         []func() bool
 	hostResource  frame.ResourceHandle
 	ownerResource frame.ResourceHandle
@@ -139,7 +142,12 @@ func (u *useBorrow) validate() error {
 	if err := u.host.admission.ValidateScope(u.scope); err != nil {
 		return err
 	}
-	return u.instanceHolds.validate()
+	for _, instance := range u.reachable {
+		if instance.lifetime.IsClosing() {
+			return frame.ErrClosed
+		}
+	}
+	return nil
 }
 
 // ValidateUse checks the original accepted permission. Withdrawal of a Point
@@ -385,6 +393,7 @@ func (h *hostState) attachPlanMembers(use *useBorrow, plan *capturedPlan) error 
 			return err
 		}
 	}
+	use.reachable = slices.Collect(use.instanceHolds.closure())
 	return use.validate()
 }
 

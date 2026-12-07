@@ -68,11 +68,12 @@ func (l *lifetimeRecord) AwaitUnheld(ctx context.Context) error {
 	}
 	for {
 		l.mu.Lock()
-		holds, changed := l.holds, l.changed
-		l.mu.Unlock()
-		if holds == 0 {
+		if l.holds == 0 {
+			l.mu.Unlock()
 			return nil
 		}
+		changed := l.changedLocked()
+		l.mu.Unlock()
 		select {
 		case <-changed:
 		case <-ctx.Done():

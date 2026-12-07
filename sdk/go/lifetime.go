@@ -73,7 +73,7 @@ func NewLifetimeWithLimits(parent context.Context, limits LifetimeLimits) (Lifet
 		}
 		cancel(cause)
 	}
-	l := &lifetimeRecord{ctx: ctx, cancelContext: cancelContext, parentDone: parentDone, changed: make(chan struct{}), work: make(map[*workInterval]struct{}), limits: limits}
+	l := &lifetimeRecord{ctx: ctx, cancelContext: cancelContext, parentDone: parentDone, work: make(map[*workInterval]struct{}), limits: limits}
 	stop := context.AfterFunc(parent, func() { l.BeginClose(context.Cause(parent)) })
 	l.mu.Lock()
 	if l.released {
@@ -134,7 +134,22 @@ func (l *lifetimeRecord) Cancel(cause error) {
 	cancel(cause)
 }
 
-func (l *lifetimeRecord) signalLocked() { close(l.changed); l.changed = make(chan struct{}) }
+// changedLocked returns the channel the next transition closes. Only a waiter
+// creates it, so the transitions of every Enter and Finish nobody awaits
+// allocate nothing.
+func (l *lifetimeRecord) changedLocked() <-chan struct{} {
+	if l.changed == nil {
+		l.changed = make(chan struct{})
+	}
+	return l.changed
+}
+
+func (l *lifetimeRecord) signalLocked() {
+	if l.changed != nil {
+		close(l.changed)
+		l.changed = nil
+	}
+}
 
 func isClosed(signal <-chan struct{}) bool {
 	select {

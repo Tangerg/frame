@@ -92,11 +92,12 @@ func (l *lifetimeRecord) deliverCancellations(cancellations []func(error), cause
 func (l *lifetimeRecord) awaitWork() {
 	for {
 		l.mu.Lock()
-		idle, changed := len(l.work) == 0, l.changed
-		l.mu.Unlock()
-		if idle {
+		if len(l.work) == 0 {
+			l.mu.Unlock()
 			return
 		}
+		changed := l.changedLocked()
+		l.mu.Unlock()
 		<-changed
 	}
 }
@@ -122,7 +123,7 @@ func (l *lifetimeRecord) releaseResources(operation *closeOperation) {
 			return
 		}
 		ready := operation.startReadyLocked()
-		changed := l.changed
+		changed := l.changedLocked()
 		l.mu.Unlock()
 		for _, entry := range ready {
 			go l.closeResource(entry)
@@ -283,7 +284,7 @@ func (c *closeOperation) wait(ctx context.Context, allowPending bool) (CloseOutc
 			}
 			return outcome, waitErr
 		}
-		changed := l.changed
+		changed := l.changedLocked()
 		l.mu.Unlock()
 		select {
 		case <-changed:

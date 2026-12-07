@@ -159,12 +159,10 @@ func (s *storeAuthority) Close(ctx context.Context) error {
 		s.releaseIfDrainedLocked()
 	}
 	s.mu.Unlock()
-	select {
-	case <-ctx.Done():
-		return frame.ContextError(ctx)
-	case <-s.closeDone:
-		return s.closeErr
+	if _, err := frame.AwaitCompletion(ctx, s.closeDone); err != nil {
+		return err
 	}
+	return s.closeErr
 }
 
 func (s *storeAuthority) releaseIfDrainedLocked() {

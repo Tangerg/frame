@@ -83,12 +83,10 @@ func (d *Daemon) ensureStarted(ctx context.Context) error {
 		}()
 	}
 	d.mu.Unlock()
-	select {
-	case <-ctx.Done():
-		return frame.ContextError(ctx)
-	case <-d.ready:
-		return d.err
+	if _, err := frame.AwaitCompletion(ctx, d.ready); err != nil {
+		return err
 	}
+	return d.err
 }
 
 func (d *Daemon) start(ctx context.Context) error {
@@ -158,16 +156,32 @@ func (d *Daemon) Close(ctx context.Context) error {
 			return d.closeErr
 		case d.closeRequests <- result:
 		case <-ctx.Done():
-			return frame.ContextError(ctx)
+			return d.awaitShutdown(ctx, nil)
 		}
 	}
+	return d.awaitShutdown(ctx, result)
+}
+
+func (d *Daemon) awaitShutdown(ctx context.Context, result <-chan error) error {
+	var observed error
 	select {
-	case <-ctx.Done():
-		return frame.ContextError(ctx)
-	case err := <-result:
-		return err
 	case <-d.closeDone:
 		return d.closeErr
+	case observed = <-result:
+	case <-ctx.Done():
+		select {
+		case observed = <-result:
+		default:
+			observed = frame.ContextError(ctx)
+		}
+	}
+	// An observed process exit settles the original shutdown even if this
+	// waiter also received a diagnostic from a stop request.
+	select {
+	case <-d.closeDone:
+		return d.closeErr
+	default:
+		return observed
 	}
 }
 

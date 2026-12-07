@@ -62,22 +62,27 @@ func (l *lifetimeRecord) enter(ctx context.Context, kind workKind) (Work, error)
 	return Work{interval: work}, nil
 }
 
+// AwaitUnheld waits until the Lifetime has no consumer holds.
 func (l *lifetimeRecord) AwaitUnheld(ctx context.Context) error {
 	if l == nil {
 		return ErrInvalid
 	}
 	for {
+		stopped := ContextError(ctx)
 		l.mu.Lock()
 		if l.holds == 0 {
 			l.mu.Unlock()
 			return nil
+		}
+		if stopped != nil {
+			l.mu.Unlock()
+			return stopped
 		}
 		changed := l.changedLocked()
 		l.mu.Unlock()
 		select {
 		case <-changed:
 		case <-ctx.Done():
-			return ContextError(ctx)
 		}
 	}
 }

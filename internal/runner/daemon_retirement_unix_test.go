@@ -86,5 +86,7 @@ func TestDaemonCloseCanAdvanceItsRetainedOriginalShutdown(t *testing.T) {
 	default:
 	}
 	testcheck.ErrorIs(t, original.Close(wait), nil, "a later close could not advance the original shutdown")
-	testcheck.ErrorIs(t, original.Close(wait), nil, "confirmed exit changed on repeat close")
+	for range 32 {
+		testcheck.ErrorIs(t, original.Close(abandoned), nil, "confirmed exit changed on repeat close")
+	}
 }

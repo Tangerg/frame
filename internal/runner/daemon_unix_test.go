@@ -35,6 +35,11 @@ func TestDaemonCloseDistinguishesItsStopFromAnOriginalCrash(t *testing.T) {
 			})
 			_, err = original.Client().Identity(t.Context())
 			testcheck.ErrorIs(t, err, context.DeadlineExceeded, "unready startup")
+			cancelled, cancel := context.WithCancel(t.Context())
+			cancel()
+			for range 32 {
+				testcheck.ErrorIs(t, original.ensureStarted(cancelled), context.DeadlineExceeded, "cancelled observer lost the startup outcome")
+			}
 			if original.command == nil {
 				t.Fatal("startup did not create the original process")
 			}
@@ -49,6 +54,9 @@ func TestDaemonCloseDistinguishesItsStopFromAnOriginalCrash(t *testing.T) {
 				}
 			} else if err != nil {
 				t.Fatalf("requested stop did not confirm the original exit: %v", err)
+			}
+			for range 32 {
+				testcheck.ErrorIs(t, original.Close(cancelled), err, "cancelled observer lost the shutdown outcome")
 			}
 		})
 	}

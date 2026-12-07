@@ -677,6 +677,35 @@ func TestFinishedIntervalsCannotReleaseSuccessorWork(t *testing.T) {
 	}
 }
 
+type holdWaitContext struct {
+	context.Context
+	beforeWait func()
+}
+
+func (ctx holdWaitContext) Done() <-chan struct{} {
+	ctx.beforeWait()
+	return ctx.Context.Done()
+}
+
+func TestReleasedLastHoldSurvivesObserverCancellation(t *testing.T) {
+	stillHeld := frame.NewLifetime(t.Context())
+	hold, err := stillHeld.Hold()
+	testcheck.NoError(t, err)
+	defer hold.Finish()
+	cancelled, abandon := context.WithCancel(t.Context())
+	abandon()
+	testcheck.ErrorIs(t, stillHeld.AwaitUnheld(cancelled), context.Canceled, "unfinished hold looked released")
+
+	for range 32 {
+		lifetime := frame.NewLifetime(t.Context())
+		hold, err := lifetime.Hold()
+		testcheck.NoError(t, err)
+		ctx, cancel := context.WithCancel(t.Context())
+		observed := holdWaitContext{ctx, sync.OnceFunc(func() { hold.Finish(); cancel() })}
+		testcheck.NoError(t, lifetime.AwaitUnheld(observed))
+	}
+}
+
 func TestFinishedWorkCannotBeReopenedThroughACopy(t *testing.T) {
 	lifetime := frame.NewLifetime(t.Context())
 	work, err := lifetime.Enter(t.Context())

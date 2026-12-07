@@ -255,6 +255,11 @@ func TestStoreCopiesShareTheOriginalDirectoryClose(t *testing.T) {
 	copied := store
 	t.Cleanup(func() { testcheck.Check(t, copied.Close(context.Background())) })
 	testcheck.NoError(t, copied.Close(t.Context()))
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	for range 32 {
+		testcheck.ErrorIs(t, store.Close(cancelled), nil, "cancelled observer lost the directory close outcome")
+	}
 	_, err = store.Path(framevalue.Hash([]byte("release")))
 	testcheck.ErrorIs(t, err, frame.ErrClosed, "copy left another directory authority open")
 	_, err = store.Digests(t.Context())

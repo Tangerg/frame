@@ -162,10 +162,8 @@ func (p *bindingPreparation) prepare(ctx context.Context) (*capturedPlan, error)
 	h := p.host
 	for _, bound := range p.binding.Units {
 		instance := p.instances[bound.Source]
-		select {
-		case <-instance.preparation.done:
-		case <-ctx.Done():
-			return nil, frame.ContextError(ctx)
+		if _, err := frame.AwaitCompletion(ctx, instance.preparation.done); err != nil {
+			return nil, err
 		}
 		h.mu.Lock()
 		err, current := instance.preparation.failure, instance.isCurrentLocked()

@@ -93,10 +93,8 @@ func (i *unitInstance) prepareUnit() error {
 	work := i.preparation.work
 	for _, hold := range i.providerHolds {
 		provider := hold.instance
-		select {
-		case <-provider.preparation.done:
-		case <-work.Context().Done():
-			return frame.ContextError(work.Context())
+		if _, err := frame.AwaitCompletion(work.Context(), provider.preparation.done); err != nil {
+			return err
 		}
 		h.mu.Lock()
 		err := provider.validateServingLocked()

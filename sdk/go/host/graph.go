@@ -10,7 +10,7 @@ import (
 )
 
 func (h *hostState) unitLocked(ref UnitRef) (Unit, *installed, error) {
-	installation := h.installations[ref.InstallationID]
+	installation := h.installations.records[ref.InstallationID]
 	if installation == nil || !installation.record.Enabled || installation.record.Release != ref.Release {
 		return Unit{}, nil, ErrUnavailable
 	}
@@ -58,26 +58,10 @@ func (h *hostState) exportLocked(ref ExportRef) error {
 func (h *hostState) DeclaredExports(contract ContractRef) []ExportRef {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.candidatesLocked(contract)
-}
-
-func (h *hostState) candidatesLocked(contract ContractRef) []ExportRef {
-	var result []ExportRef
-	for _, installation := range h.installations {
-		if !installation.record.Enabled {
-			continue
-		}
-		for _, unit := range installation.plugin.units {
-			source := installation.record.Unit(unit.Declaration.ID)
-			for _, export := range unit.Declaration.Exports {
-				if export.Contract == contract {
-					result = append(result, source.Export(export.Name, contract))
-				}
-			}
-		}
+	if h.contracts.lookup(contract) == nil {
+		return nil
 	}
-	slices.SortFunc(result, ExportRef.compare)
-	return result
+	return slices.Clone(h.installations.candidates(contract))
 }
 
 // BindingChoice is a consumer's explicit providers for one reachable slot left
@@ -104,7 +88,7 @@ type bindingRead struct {
 
 func (h *hostState) validateBindingReadsLocked(reads []bindingRead) error {
 	for _, read := range reads {
-		if !slices.Equal(read.candidates, h.candidatesLocked(read.contract)) {
+		if !slices.Equal(read.candidates, h.installations.candidates(read.contract)) {
 			return fmt.Errorf("%w: providers changed for %s import %s", ErrStaleBinding, read.unit, read.slot)
 		}
 	}
@@ -321,7 +305,7 @@ func (r *bindingResolution) providers(ref UnitRef, requirement ImportRequirement
 	case chosen:
 		providers = explicit
 	case automatic:
-		providers = r.host.candidatesLocked(requirement.Contract)
+		providers = r.host.installations.candidates(requirement.Contract)
 		r.reads = append(r.reads, bindingRead{unit: ref, slot: requirement.Slot, contract: requirement.Contract, candidates: providers})
 	}
 	if err := requirement.validateProviders(providers); err != nil {

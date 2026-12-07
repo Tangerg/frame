@@ -503,11 +503,28 @@ func TestDeclaredExportsListOnlyEnabledInstallations(t *testing.T) {
 	host := testHost(t, framehost.Config{})
 	contract, _ := framehost.NewContract[string]("example.declared", "1")
 	testcheck.NoError(t, host.Register(contract))
+	testcheck.Equal(t, len(host.DeclaredExports(contract.Ref())), 0, "new contract has a provider")
 	enabled := optionalExport(t, host, contract, "enabled")
 	disabled := optionalExport(t, host, contract, "disabled")
+	declared := host.DeclaredExports(contract.Ref())
+	if len(declared) != 2 || declared[0] != disabled || declared[1] != enabled {
+		t.Fatalf("enabled declarations are out of order: %+v", declared)
+	}
+	declared[0] = enabled
+	if fresh := host.DeclaredExports(contract.Ref()); len(fresh) != 2 || fresh[0] != disabled {
+		t.Fatalf("caller changed the installation projection: %+v", fresh)
+	}
 	testcheck.NoError(t, host.Disable(ctx, "disabled"))
-	if declared := host.DeclaredExports(contract.Ref()); len(declared) != 1 || declared[0] != enabled || declared[0] == disabled {
-		t.Fatalf("declared exports: %+v", declared)
+	if current := host.DeclaredExports(contract.Ref()); len(current) != 1 || current[0] != enabled {
+		t.Fatalf("disabled installation remained a candidate: %+v", current)
+	}
+	testcheck.NoError(t, host.Enable(ctx, "disabled"))
+	if current := host.DeclaredExports(contract.Ref()); len(current) != 2 || current[0] != disabled || current[1] != enabled {
+		t.Fatalf("re-enabled installation did not become a candidate: %+v", current)
+	}
+	testcheck.NoError(t, host.Uninstall(ctx, "enabled"))
+	if current := host.DeclaredExports(contract.Ref()); len(current) != 1 || current[0] != disabled {
+		t.Fatalf("installation changes did not reach candidate reads: %+v", current)
 	}
 }
 

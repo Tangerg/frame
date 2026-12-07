@@ -127,12 +127,12 @@ func (h *hostState) projectInstallationRestoration(ctx context.Context, records 
 			return err
 		}
 	}
-	for id := range h.installations {
+	for id := range h.installations.records {
 		if entry := restored[id]; entry == nil || !entry.record.Enabled {
 			h.admission.fenceScope(installationScope(id))
 		}
 	}
-	h.installations = restored
+	h.installations = installationSet{records: restored}
 	h.installationTransition = nil
 	return nil
 }

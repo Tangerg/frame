@@ -88,7 +88,7 @@ type hostState struct {
 	mu                     sync.Mutex
 	drivers                map[Profile]registeredDriver
 	contracts              contractRegistry
-	installations          map[InstallationID]*installed
+	installations          installationSet
 	installationTransition *installationTransition
 	// instances indexes the current instance per unit and realm; allInstances
 	// retains every instance until its retirement has been confirmed.
@@ -136,7 +136,7 @@ func New(ctx context.Context, config Config) (_ Host, err error) {
 		readAcceptedBinding: config.ReadAcceptedBinding,
 		drivers:             make(map[Profile]registeredDriver),
 		contracts:           make(contractRegistry),
-		installations:       make(map[InstallationID]*installed),
+		installations:       installationSet{records: make(map[InstallationID]*installed)},
 		instances:           make(map[instanceKey]*unitInstance),
 		allInstances:        make(map[string]*unitInstance),
 		catalog:             newCatalog(limits.MaxPublications),

@@ -97,6 +97,48 @@ func (i *installed) withEnabled(enabled bool) *installed {
 	return newInstalled(record, i.plugin)
 }
 
+// Installation records own declaration membership. A plan can retain a
+// candidate slice across transitions, so the projection never edits a slice.
+type installationSet struct {
+	records map[InstallationID]*installed
+	exports map[ContractRef][]ExportRef
+}
+
+func (s *installationSet) replace(id InstallationID, next *installed) {
+	if next == nil {
+		delete(s.records, id)
+	} else {
+		s.records[id] = next
+	}
+	s.exports = nil
+}
+
+func (s *installationSet) candidates(contract ContractRef) []ExportRef {
+	if candidates, read := s.exports[contract]; read {
+		return candidates
+	}
+	var candidates []ExportRef
+	for _, installation := range s.records {
+		if !installation.record.Enabled {
+			continue
+		}
+		for _, unit := range installation.plugin.units {
+			for _, export := range unit.Declaration.Exports {
+				if export.Contract == contract {
+					source := installation.record.Unit(unit.Declaration.ID)
+					candidates = append(candidates, source.Export(export.Name, contract))
+				}
+			}
+		}
+	}
+	slices.SortFunc(candidates, ExportRef.compare)
+	if s.exports == nil {
+		s.exports = make(map[ContractRef][]ExportRef)
+	}
+	s.exports[contract] = candidates
+	return candidates
+}
+
 // InstallationFailure carries the original commit conclusion even if local
 // reconciliation later fails.
 type InstallationFailure struct {
@@ -132,7 +174,7 @@ func InstallationConclusion(err error) CommitState {
 func (h *hostState) Installation(id InstallationID) (InstallationRecord, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	entry := h.installations[id]
+	entry := h.installations.records[id]
 	if entry == nil {
 		return InstallationRecord{}, false
 	}
@@ -318,7 +360,7 @@ func (h *hostState) planInstallationTransition(id InstallationID, prepare func(*
 	if h.lifetime.IsClosing() {
 		return nil, frame.ErrClosed
 	}
-	current := h.installations[id]
+	current := h.installations.records[id]
 	next, err := prepare(current)
 	if err != nil {
 		return nil, err
@@ -331,7 +373,7 @@ func (h *hostState) planInstallationTransition(id InstallationID, prepare func(*
 	if current != nil && next != nil && current.record.equal(next.record) {
 		return nil, nil
 	}
-	if current == nil && len(h.installations) >= h.limits.MaxInstallations {
+	if current == nil && len(h.installations.records) >= h.limits.MaxInstallations {
 		return nil, fmt.Errorf("%w: installations", frame.ErrCapacity)
 	}
 	transition := &installationTransition{before: current, after: next}
@@ -362,11 +404,7 @@ func (h *hostState) applyInstallationTransition(transition *installationTransiti
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	id := transition.id()
-	if next := transition.after; next == nil {
-		delete(h.installations, id)
-	} else {
-		h.installations[id] = next
-	}
+	h.installations.replace(id, transition.after)
 	h.installationTransition = nil
 	var retiring []string
 	for _, instance := range h.allInstances {
@@ -459,7 +497,7 @@ func (h *hostState) confirmInstallation(ctx context.Context, id InstallationID) 
 }
 
 func (h *hostState) checkReleaseLocked(plugin Plugin) error {
-	for _, original := range h.installations {
+	for _, original := range h.installations.records {
 		if original.plugin.revision == plugin.revision && !original.plugin.matchesDefinition(plugin) {
 			return fmt.Errorf("%w: release definition changed", frame.ErrContractMismatch)
 		}

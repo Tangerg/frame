@@ -49,9 +49,7 @@ func TestMetadataSnapshotDetachesOverlappingSliceViews(t *testing.T) {
 	reread, err := framehost.Candidates(snapshot, point)
 	testcheck.NoError(t, err)
 	second := reread[0].Metadata.([]any)
-	if second[1].([]any)[0].(map[string]any)["label"].([]any)[0] != "original" {
-		t.Fatal("candidate metadata exposed its original nested references")
-	}
+	testcheck.Equal(t, second[1].([]any)[0].(map[string]any)["label"].([]any)[0], "original", "candidate metadata exposed its original nested references")
 }
 
 func TestMetadataRefusesCyclesAndLiveValues(t *testing.T) {
@@ -240,9 +238,7 @@ func TestPreparedMetadataKeepsItsOriginalContractAndProjection(t *testing.T) {
 				testcheck.NoError(t, err)
 				captured := metadata.JSON().String()
 				input[0] = 'x'
-				if metadata.JSON().String() != captured {
-					t.Fatal("caller rewrote prepared metadata")
-				}
+				testcheck.Equal(t, metadata.JSON().String(), captured, "caller rewrote prepared metadata")
 			}
 			if scenario.kind == newProjection {
 				testcheck.NoError(t, host.Register(first))

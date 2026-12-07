@@ -157,17 +157,13 @@ func TestCanonicalBindingRetainsSharedProviderIdentity(t *testing.T) {
 	must(err)
 	id2, err := accepted.Identity()
 	must(err)
-	if id1 != id2 {
-		t.Fatal("canonical serialization changed binding identity")
-	}
+	testcheck.Equal(t, id1, id2, "canonical serialization changed binding identity")
 	owner, scope := ownerAndScope(t, host)
 	use, err := host.AcquireRecord(ctx, "", "saved", framehost.UseConfig{Owner: owner, Scope: scope})
 	must(err)
 	restored, err := use.Binding().Canonical()
 	must(err)
-	if restored != encoded {
-		t.Fatal("preparing the saved graph changed its routing evidence")
-	}
+	testcheck.Equal(t, restored, encoded, "preparing the saved graph changed its routing evidence")
 	snapshot, err := host.Snapshot(ctx, point.Ref())
 	must(err)
 	candidates, err := framehost.Candidates(snapshot, point)
@@ -192,9 +188,7 @@ func TestCanonicalBindingRetainsSharedProviderIdentity(t *testing.T) {
 	}
 	restored, err = use.Binding().Canonical()
 	must(err)
-	if restored != encoded {
-		t.Fatal("mutating a business record or public binding changed an acquired Use")
-	}
+	testcheck.Equal(t, restored, encoded, "mutating a business record or public binding changed an acquired Use")
 	again, err := framehost.Capture(snapshot, selected.Ref())
 	must(err)
 	for _, check := range []framehost.BindingPlan{captured, again} {
@@ -202,9 +196,7 @@ func TestCanonicalBindingRetainsSharedProviderIdentity(t *testing.T) {
 		must(err)
 		id, err := binding.Identity()
 		must(err)
-		if id != captureID {
-			t.Fatal("mutating a public binding changed a captured provider")
-		}
+		testcheck.Equal(t, id, captureID, "mutating a public binding changed a captured provider")
 	}
 	_, err = use.Close(ctx)
 	must(err)

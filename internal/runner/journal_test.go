@@ -189,9 +189,7 @@ func TestReservationFailureRetainsOriginalNonCreationEvidence(t *testing.T) {
 	if replayed, err := server.Launch(ctx, request); err != nil || replayed.ProofID != original.ProofID {
 		t.Fatalf("replay changed the refused start: %+v %v", replayed, err)
 	}
-	if len(executableSnapshots(t, server)) != 0 {
-		t.Fatal("failed reservation reached executable preparation")
-	}
+	testcheck.Equal(t, len(executableSnapshots(t, server)), 0, "failed reservation reached executable preparation")
 	_, err = os.Stat(filepath.Join(request.Directory, "created"))
 	testcheck.ErrorIs(t, err, os.ErrNotExist, "failed reservation created a child")
 	testcheck.NoError(t, server.Close())

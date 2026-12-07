@@ -102,14 +102,10 @@ func TestRebindingAnOwnerHandlePreservesTheRegisteredAuthority(t *testing.T) {
 	testcheck.NoError(t, admission.RegisterUseOwner(handle.UseOwner()))
 	testcheck.ErrorIs(t, admission.CheckUnused(t.Context(), dependency.InstallationID), framehost.ErrInUse, "fixture did not retain the original provider")
 	owner = other
-	if owner.ID() != "unretained" {
-		t.Fatal("caller could not rebind its local capability")
-	}
+	testcheck.Equal(t, owner.ID(), "unretained", "caller could not rebind its local capability")
 	original, err := store.Owner("retained")
 	testcheck.NoError(t, err)
-	if original.ID() != "retained" {
-		t.Errorf("rebound handle rewrote the Store's original owner: %q", original.ID())
-	}
+	testcheck.Equal(t, original.ID(), "retained", "rebound handle rewrote the Store's original owner")
 	testcheck.ErrorIs(t, admission.CheckUnused(t.Context(), dependency.InstallationID), framehost.ErrInUse, "rebound handle discarded the registered owner's retained dependency")
 	issued, err := original.Prepare(t.Context(), []byte("original owner request"))
 	if err != nil || issued.Owner != "retained" {
@@ -119,9 +115,7 @@ func TestRebindingAnOwnerHandlePreservesTheRegisteredAuthority(t *testing.T) {
 
 func TestZeroOwnerRefusesEveryOperation(t *testing.T) {
 	var owner sqlite.Owner
-	if owner.ID() != "" {
-		t.Fatal("zero owner invented a registered identity")
-	}
+	testcheck.Equal(t, owner.ID(), "", "zero owner invented a registered identity")
 	testcheck.ErrorIs(t, framehost.NewAdmission().RegisterUseOwner(owner.UseOwner()), frame.ErrInvalid, "zero owner entered the retained-use registry")
 	id := sqlite.SubmissionID{Store: "store", Owner: "owner", Sequence: 1}
 	request := []byte("original request")

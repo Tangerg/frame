@@ -110,9 +110,7 @@ func TestCanceledWaiterDoesNotCancelOwnerAndLateAcquisitionIsCanceled(t *testing
 	var canceled, closed atomic.Int64
 	_, err = work.Own(frame.Resource{Name: "late", Cancel: func(error) { canceled.Add(1) }, Close: func(context.Context) (frame.ReleaseState, error) { closed.Add(1); return frame.ResourceReleased, nil }})
 	testcheck.NoError(t, err)
-	if canceled.Load() != 1 {
-		t.Fatal("late resource missed cancellation")
-	}
+	testcheck.Equal(t, canceled.Load(), 1, "late resource missed cancellation")
 	for _, wait := range []func(context.Context) (frame.CloseOutcome, error){closing.Wait, closing.WaitReleased} {
 		outcome, err := wait(waitCtx)
 		if !errors.Is(err, context.Canceled) || !errors.Is(err, cause) || outcome.ActiveWork != 1 ||
@@ -366,9 +364,7 @@ func TestLifetimeCopiesShareTheOriginalResourceAndCloseOwner(t *testing.T) {
 	if outcome, err := first.WaitReleased(t.Context()); err != nil || !outcome.Released || closed != 1 {
 		t.Fatalf("copied resource escaped original owner: %#v %v, closed=%d", outcome, err, closed)
 	}
-	if copied.BeginClose(frame.ErrClosed).Outcome().ID != first.Outcome().ID {
-		t.Fatal("copy originated another close operation")
-	}
+	testcheck.Equal(t, copied.BeginClose(frame.ErrClosed).Outcome().ID, first.Outcome().ID, "copy originated another close operation")
 	copied = frame.Lifetime{}
 	_, err := copied.Enter(t.Context())
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued lifetime accepted work")
@@ -619,9 +615,7 @@ func TestReplacingCloseHandleCannotResetOriginalRetirement(t *testing.T) {
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued handle produced release evidence")
 	_, proofErr := owner.BeginClose(frame.ErrClosed).ReleaseProof()
 	testcheck.ErrorIs(t, proofErr, frame.ErrUnconfirmedRelease, "caller replacement rewrote the original retirement")
-	if original.Outcome().ID != owner.BeginClose(frame.ErrClosed).Outcome().ID {
-		t.Error("caller replacement changed the original close identity")
-	}
+	testcheck.Equal(t, original.Outcome().ID, owner.BeginClose(frame.ErrClosed).Outcome().ID, "caller replacement changed the original close identity")
 }
 
 func TestUnissuedCloseHandleCannotObserveOrProveRelease(t *testing.T) {

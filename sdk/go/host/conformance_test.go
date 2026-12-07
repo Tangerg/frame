@@ -73,9 +73,7 @@ func TestCandidateProvenanceCannotCrossCaptureBoundaries(t *testing.T) {
 	testcheck.NoError(t, err)
 	_, err = framehost.Select(fresh, point, "consumer.first/1", candidates[0])
 	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "old publication crossed into a fresh snapshot")
-	if calls.Load() != 0 {
-		t.Fatal("a rejected provenance dispatched a contribution")
-	}
+	testcheck.Equal(t, calls.Load(), 0, "a rejected provenance dispatched a contribution")
 }
 
 func TestSameContributionKeyKeepsOldAndNewUsesDistinct(t *testing.T) {
@@ -265,9 +263,7 @@ func TestOneReleaseHasIndependentInstallationConfigurationAndLifetime(t *testing
 	default:
 	}
 	testcheck.NoError(t, framehost.BorrowExport(ctx, right.use, right.root, func(_ context.Context, actual value) error {
-		if actual != right.value {
-			t.Fatal("the independent right binding changed")
-		}
+		testcheck.Equal(t, actual, right.value, "the independent right binding changed")
 		return nil
 	}))
 	_, err = right.use.Close(ctx)
@@ -314,9 +310,7 @@ func TestPluginDeclaredPointDoesNotCreateAnImplicitSetupDependency(t *testing.T)
 	testcheck.NoError(t, err)
 	testcheck.ErrorIs(t, host.Uninstall(ctx, "declaration-publisher"), nil, "contract reference invented a setup dependency")
 	testcheck.NoError(t, framehost.Borrow(ctx, use, selection, func(_ context.Context, validators []func() string) error {
-		if validators[0]() != "valid" {
-			t.Fatal("independent contribution changed")
-		}
+		testcheck.Equal(t, validators[0](), "valid", "independent contribution changed")
 		return nil
 	}))
 	if declarerSetups.Load() != 0 || contributorSetups.Load() != 1 || calls.Load() != 1 {
@@ -453,17 +447,13 @@ func TestBorrowedHandlerCanRequestItsOwnDisableOrReplacementWithoutWaitingOnItse
 			testcheck.NoError(t, err)
 			err = framehost.BorrowExport(ctx, use, root, func(callbackCtx context.Context, request func(context.Context) error) error {
 				err := request(callbackCtx)
-				if closes.Load() != 0 {
-					t.Fatal("self change closed the provider before its original borrow returned")
-				}
+				testcheck.Equal(t, closes.Load(), 0, "self change closed the provider before its original borrow returned")
 				return err
 			})
 			if action == "disable" && err != nil || action == "replace" && !errors.Is(err, framehost.ErrInUse) {
 				t.Fatalf("self change waited for its own Use instead of accepting disable or refusing replacement: %v", err)
 			}
-			if calls.Load() != 1 {
-				t.Fatal("self change replayed the original handler")
-			}
+			testcheck.Equal(t, calls.Load(), 1, "self change replayed the original handler")
 			_, err = use.Close(ctx)
 			testcheck.NoError(t, err)
 			testcheck.ErrorIs(t, change(ctx), nil, "same change did not succeed after the original Use exited")
@@ -512,9 +502,7 @@ func TestScopedStartSharesOnlyTheOriginalGrantAndFinalStop(t *testing.T) {
 		t.Fatal("duplicate start")
 	}
 	testcheck.NoError(t, first.Stop(ctx))
-	if stops.Load() != 0 {
-		t.Fatal("closing the first handle stopped its sibling")
-	}
+	testcheck.Equal(t, stops.Load(), 0, "closing the first handle stopped its sibling")
 	testcheck.NoError(t, second.Stop(ctx))
 	testcheck.NoError(t, second.Stop(ctx))
 	if stops.Load() != 1 {
@@ -558,9 +546,7 @@ func TestRejectedUseNeverPreparesCode(t *testing.T) {
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "root admission accepted a Use lifetime without its parent grant")
 	_, err = good.Close(ctx)
 	testcheck.NoError(t, err)
-	if prepares.Load() != 1 {
-		t.Fatalf("rejected preparation executed: %d", prepares.Load())
-	}
+	testcheck.Equal(t, prepares.Load(), 1, "rejected preparation executed")
 }
 
 func TestRevocationDuringPrepareRefusesActivation(t *testing.T) {

@@ -540,9 +540,7 @@ func TestLifetimeWorkCapacityDoesNotCancelAcceptedWork(t *testing.T) {
 			t.Fatalf("unexpected work refusal: %v", result.err)
 		}
 	}
-	if len(accepted) != 2 {
-		t.Fatalf("concurrent admission exceeded work budget: %d", len(accepted))
-	}
+	testcheck.Equal(t, len(accepted), 2, "concurrent admission exceeded work budget")
 	for _, work := range accepted {
 		testcheck.ErrorIs(t, work.Context().Err(), nil, "capacity refusal canceled accepted work")
 	}

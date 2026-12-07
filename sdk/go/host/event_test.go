@@ -25,9 +25,7 @@ func TestNativeEventRouteIsOwnedByUsesAndCallbackCanReenter(t *testing.T) {
 	}), frame.ErrContractMismatch, "mismatched local event type")
 	value := 7
 	testcheck.NoError(t, framehost.DeliverEvent(ctx, f.host, route, f.event, &value, func(callbackCtx context.Context, payload *int) error {
-		if payload != &value {
-			t.Fatal("native payload was serialized")
-		}
+		testcheck.Equal(t, payload, &value, "native payload was serialized")
 		_, err := f.host.Snapshot(callbackCtx, ref)
 		return err
 	}))
@@ -177,9 +175,7 @@ func TestEventDeliveryReservesOneIntervalPerDistinctUse(t *testing.T) {
 	var calls int
 	deliver := func() error {
 		return framehost.DeliverEvent(ctx, fixture.host, route, fixture.event, "original", func(_ context.Context, payload string) error {
-			if payload != "original" {
-				t.Fatal("delivery changed the original payload")
-			}
+			testcheck.Equal(t, payload, "original", "delivery changed the original payload")
 			calls++
 			return nil
 		})

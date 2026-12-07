@@ -78,9 +78,7 @@ func TestUnresolvedCommitRecoversItsOriginalIntentAfterRestart(t *testing.T) {
 		t.Fatal("reopening an unfinished original intent did not require recovery")
 	}
 	testcheck.NoError(t, owner.RecoverPrepared(t.Context()))
-	if len(cut.IDs) != 1 {
-		t.Fatal("child did not report its original issued intent")
-	}
+	testcheck.Equal(t, len(cut.IDs), 1, "child did not report its original issued intent")
 	settlement, err := owner.Settlement(t.Context(), cut.IDs[0], []byte("unresolved-commit"))
 	if err != nil || settlement.State != framehost.NotCommitted {
 		t.Fatalf("original connection committed after process exit: %+v error=%v", settlement, err)

@@ -503,9 +503,7 @@ func TestTypedCommandHandlerReceivesOriginalIdentity(t *testing.T) {
 	member, err := frame.NewTypedMethod[string, string](frame.MethodConfig{Name: "replace", Kind: frame.Command})
 	testcheck.NoError(t, err)
 	implementation, err := member.ImplementCommand(func(_ context.Context, id, input string) (string, error) {
-		if id != "business-owner" {
-			t.Fatal("command identity changed")
-		}
+		testcheck.Equal(t, id, "business-owner", "command identity changed")
 		return input, nil
 	})
 	testcheck.NoError(t, err)
@@ -643,9 +641,7 @@ func TestServeRetainsTheCapabilityItDescribed(t *testing.T) {
 	defer cancel()
 	var actual description
 	testcheck.NoError(t, client.request(ctx, wire.Methods.Hello, hello{currentWire().Protocol, int64(wire.MaxFrameBytes)}, &actual))
-	if actual.Exports["reader"] != admitted.Identity().Digest().String() {
-		t.Fatal("handshake changed the declared contract")
-	}
+	testcheck.Equal(t, actual.Exports["reader"], admitted.Identity().Digest().String(), "handshake changed the declared contract")
 	replacement, err := frame.NewMethod[int, bool](frame.MethodConfig{Name: "read", Kind: frame.Command})
 	testcheck.NoError(t, err)
 	replacementContract, err := frame.NewCapability("test.capture", replacement.Descriptor())

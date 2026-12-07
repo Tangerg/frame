@@ -341,9 +341,7 @@ func TestToolsDiscoveryStillHonorsCatalogBudget(t *testing.T) {
 					t.Fatalf("catalog admission: pages=%d error=%v; want pages=%d error=%v", pages.Load(), err, test.servedPages, test.want)
 				}
 				if test.want != nil {
-					if calls.Load() != 0 {
-						t.Fatal("refused catalog dispatched a tool")
-					}
+					testcheck.Equal(t, calls.Load(), 0, "refused catalog dispatched a tool")
 					return
 				}
 				result, err := service.Invoke(ctx, catalogInvocation(t, method))

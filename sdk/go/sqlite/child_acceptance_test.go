@@ -252,9 +252,7 @@ func TestDurableChildAcceptanceAndParentFinalizationShareOneAdmission(t *testing
 			} else {
 				go commitChild(childMutation)
 			}
-			if f.calls.Load() != 0 {
-				t.Fatal("a business effect ran before its durable acceptance")
-			}
+			testcheck.Equal(t, f.calls.Load(), 0, "a business effect ran before its durable acceptance")
 			resume()
 			parentResult, childResult := <-parentDone, <-childDone
 			if parentResult.err != nil || parentResult.settlement.State != framehost.Committed {
@@ -388,9 +386,7 @@ func TestDurableChildCrashRecoveryUsesOriginalAcceptanceAndOperation(t *testing.
 				}); err != nil || children != 0 {
 					t.Fatalf("unfinished child survived recovery: %d, %v", children, err)
 				}
-				if f.calls.Load() != 0 {
-					t.Fatal("unaccepted child was dispatched during recovery")
-				}
+				testcheck.Equal(t, f.calls.Load(), 0, "unaccepted child was dispatched during recovery")
 				return
 			}
 			operation, binding := f.childBinding(t)
@@ -405,9 +401,7 @@ func TestDurableChildCrashRecoveryUsesOriginalAcceptanceAndOperation(t *testing.
 			use, err := f.host.AcquireRecord(t.Context(), "", operation, framehost.UseConfig{Owner: caller, Scope: scope})
 			testcheck.NoError(t, err)
 			testcheck.NoError(t, framehost.BorrowExport(t.Context(), use, binding.Roots[0], func(_ context.Context, run func() string) error {
-				if run() != "child-provider" {
-					t.Fatal("recovery invoked another provider")
-				}
+				testcheck.Equal(t, run(), "child-provider", "recovery invoked another provider")
 				return nil
 			}))
 			if f.calls.Load() != 1 {

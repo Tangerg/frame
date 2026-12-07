@@ -88,9 +88,7 @@ func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
 			} else if records[0].ExitProven() || records[0].Proof != nil || len(dependencies) != 1 || dependencies[0] != attempt.Source.ReleaseRef {
 				t.Fatalf("unknown execution lost its exact protection: %+v %+v", records, dependencies)
 			}
-			if source.programCalls.Load() != 0 {
-				t.Fatal("recovery tried to recreate the approved attempt")
-			}
+			testcheck.Equal(t, source.programCalls.Load(), 0, "recovery tried to recreate the approved attempt")
 			_, err = original.Inspect(t.Context(), managed.RunnerAttemptForTest(attempt))
 			testcheck.ErrorIs(t, err, runner.ErrNotFound, "the original runner received a replacement creation")
 		})
@@ -223,9 +221,7 @@ func TestReconcileRefusesChildProofBeforeOriginalProtocolCleanup(t *testing.T) {
 	if outcome, err := e.host.Close(e.ctx); err != nil || !outcome.Released {
 		t.Fatalf("original cleanup: %+v %v", outcome, err)
 	}
-	if connection.closes.Load() != 1 {
-		t.Fatalf("protocol close calls: %d", connection.closes.Load())
-	}
+	testcheck.Equal(t, connection.closes.Load(), 1, "protocol close calls")
 }
 
 func TestCloseDeadlineAndReconcileCannotReplaceRunningProtocolCleanup(t *testing.T) {
@@ -260,9 +256,7 @@ func TestCloseDeadlineAndReconcileCannotReplaceRunningProtocolCleanup(t *testing
 	if outcome, err := e.host.Close(e.ctx); err != nil || !outcome.Released {
 		t.Fatalf("join original cleanup: %+v %v", outcome, err)
 	}
-	if connection.closes.Load() != 1 {
-		t.Fatal("deadline or reconciliation repeated cleanup")
-	}
+	testcheck.Equal(t, connection.closes.Load(), 1, "deadline or reconciliation repeated cleanup")
 }
 
 func TestReconcileAcceptsLateExitAfterOriginalLocalCleanup(t *testing.T) {
@@ -297,9 +291,7 @@ func TestReconcileAcceptsLateExitAfterOriginalLocalCleanup(t *testing.T) {
 			t.Fatalf("original release did not complete: %+v %v", outcome, context.Cause(e.ctx))
 		}
 	}
-	if connection.closes.Load() != 1 {
-		t.Fatal("late evidence repeated protocol cleanup")
-	}
+	testcheck.Equal(t, connection.closes.Load(), 1, "late evidence repeated protocol cleanup")
 }
 
 func TestCloseDeadlineKeepsOwnershipOfLateProtocolPreparation(t *testing.T) {
@@ -320,15 +312,11 @@ func TestCloseDeadlineKeepsOwnershipOfLateProtocolPreparation(t *testing.T) {
 	if outcome, err := e.host.Close(wait); outcome.Released || len(outcome.Pending) == 0 || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("unfinished preparation lost its owner: %+v %v", outcome, err)
 	}
-	if connection.closes.Load() != 0 {
-		t.Fatal("cleanup overtook original preparation")
-	}
+	testcheck.Equal(t, connection.closes.Load(), 0, "cleanup overtook original preparation")
 	release()
 	testcheck.Error(t, <-activated, "retiring preparation published an export")
 	if outcome, err := e.host.Close(e.ctx); err != nil || !outcome.Released {
 		t.Fatalf("late original preparation did not join: %+v %v", outcome, err)
 	}
-	if connection.closes.Load() != 1 {
-		t.Fatal("late preparation skipped or repeated original protocol cleanup")
-	}
+	testcheck.Equal(t, connection.closes.Load(), 1, "late preparation skipped or repeated original protocol cleanup")
 }

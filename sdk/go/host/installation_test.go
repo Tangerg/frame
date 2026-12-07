@@ -401,9 +401,7 @@ func testInstallationRefusalAndRetirement(t *testing.T) {
 	}
 	binding := conflict.Binding()
 	binding.Roots[0] = framehost.ExportRef{}
-	if conflict.Binding().Roots[0] != root {
-		t.Fatal("editing a diagnostic projection changed the captured binding")
-	}
+	testcheck.Equal(t, conflict.Binding().Roots[0], root, "editing a diagnostic projection changed the captured binding")
 	observe := func(id string) framehost.InstanceObservation {
 		t.Helper()
 		for _, observation := range host.Observations() {

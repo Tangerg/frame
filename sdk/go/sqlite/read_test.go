@@ -420,9 +420,7 @@ func TestReadSnapshotJoinsItsOwnerButCannotPromoteToAWriteSet(t *testing.T) {
 			if err := db.Executor(ctx).QueryRowContext(ctx, `SELECT value FROM facts`).Scan(&value); err != nil {
 				return err
 			}
-			if value != "owned" {
-				t.Fatalf("nested snapshot lost its uncommitted owner value: %q", value)
-			}
+			testcheck.Equal(t, value, "owned", "nested snapshot lost its uncommitted owner value")
 			return nil
 		})
 	}))

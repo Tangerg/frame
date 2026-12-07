@@ -32,9 +32,7 @@ func TestObjectRepresentationCannotChangeRequestIdentity(t *testing.T) {
 	}
 	raw := a.Bytes()
 	raw[0] = 'x'
-	if a.String() != `{"a":{"a":1,"b":2},"z":"same"}` {
-		t.Fatal("mutable projection changed admitted input")
-	}
+	testcheck.Equal(t, a.String(), `{"a":{"a":1,"b":2},"z":"same"}`, "mutable projection changed admitted input")
 }
 
 func TestNumericLexemesAndArrayOrderRemainExact(t *testing.T) {

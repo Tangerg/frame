@@ -183,9 +183,7 @@ func TestDynamicPublicationCannotReplaceDeclaredSetup(t *testing.T) {
 			recovered, err := restored.AcquireRecord(ctx, "", "original-record", framehost.UseConfig{Owner: newOwner, Scope: newScope})
 			testcheck.NoError(t, err)
 			testcheck.NoError(t, framehost.BorrowExport(ctx, recovered, root, func(_ context.Context, value string) error {
-				if value != "original-value" {
-					t.Fatalf("reconstructed setup used %q", value)
-				}
+				testcheck.Equal(t, value, "original-value", "reconstructed setup used")
 				return nil
 			}))
 			binding, err := framehost.ParseBinding(retained.Bytes())
@@ -307,9 +305,7 @@ func TestSetupDeclarationOwnsExportReconstruction(t *testing.T) {
 					selected = append(selected, candidate)
 				}
 			}
-			if len(selected) != 1 {
-				t.Fatalf("expected one original publication, got %d", len(selected))
-			}
+			testcheck.Equal(t, len(selected), 1, "expected one original publication, got")
 			selection, err := framehost.SelectRefs(snapshot, test.contract, "original", selected...)
 			testcheck.NoError(t, err)
 			captured, err := framehost.Capture(snapshot, selection)

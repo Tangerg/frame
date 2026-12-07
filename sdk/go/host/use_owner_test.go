@@ -54,9 +54,7 @@ func TestUseOwnershipCycleIsRefusedBeforePreparation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("refused preparation retained its original binding: %v", err)
 	}
-	if preparations.Load() != 1 {
-		t.Errorf("valid ownership did not prepare exactly once: %d", preparations.Load())
-	}
+	testcheck.Equal(t, preparations.Load(), 1, "valid ownership did not prepare exactly once")
 	if outcome, err := accepted.Close(ctx); !outcome.Released || err != nil {
 		t.Fatalf("valid borrow did not retire: %+v, %v", outcome, err)
 	}

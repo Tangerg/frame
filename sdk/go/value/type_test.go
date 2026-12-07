@@ -297,9 +297,7 @@ func TestFieldProjectionMatchesStandardEncoding(t *testing.T) {
 			}
 			decoded := reflect.New(typeOf)
 			testcheck.ErrorIs(t, DecodeValue(jsontext.Value(encoded), decoded.Interface(), "payload"), nil, "standard frame refused")
-			if decoded.Elem().Field(0).String() != "kept" {
-				t.Fatal("decoded field lost its value")
-			}
+			testcheck.Equal(t, decoded.Elem().Field(0).String(), "kept", "decoded field lost its value")
 		})
 	}
 }

@@ -222,9 +222,7 @@ func TestRestorationReadFailurePreservesRecoveryAndCancellation(t *testing.T) {
 			if current, _ := host.Installation("worker"); len(current.Configuration) != 0 {
 				t.Fatalf("failed restoration partially published: %+v", current)
 			}
-			if store.confirmed != 0 {
-				t.Error("failed restoration confirmed records it never projected")
-			}
+			testcheck.Equal(t, store.confirmed, 0, "failed restoration confirmed records it never projected")
 		})
 	}
 }
@@ -661,9 +659,7 @@ func TestInterruptedInstallationWriteRequiresRecovery(t *testing.T) {
 				}
 				if phase == "confirm" {
 					testcheck.ErrorIs(t, host.WaitInstanceRetired(ctx, instanceID), nil, "confirmation interruption stranded accepted retirement")
-					if cleanups.Load() != 1 {
-						t.Fatalf("accepted retirement lost its original cleanup: %d", cleanups.Load())
-					}
+					testcheck.Equal(t, cleanups.Load(), 1, "accepted retirement lost its original cleanup")
 					return
 				}
 				observations := host.Observations()

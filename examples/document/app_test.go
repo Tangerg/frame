@@ -262,9 +262,7 @@ func TestQueuedTaskRestoresExactGraphAndRejectsChangedSource(t *testing.T) {
 	}
 	before, _ := original.Definition.Binding.Identity()
 	after, _ := again.Definition.Binding.Identity()
-	if before != after {
-		t.Fatal("restoration selected a new graph")
-	}
+	testcheck.Equal(t, before, after, "restoration selected a new graph")
 	blocked := beginUpdate(t, ctx, restored, "restored-update", "2", document.ConverterBlocked)
 	if len(blocked.BlockingTasks) != 1 || blocked.BlockingTasks[0].ID != "retained" {
 		t.Fatalf("restored task did not retain exact dependency: %+v", blocked)

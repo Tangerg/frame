@@ -140,9 +140,7 @@ func TestExactSlotsAndFrozenOptionalAbsence(t *testing.T) {
 	use, err := host.Acquire(ctx, again, config)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, framehost.BorrowExport(ctx, use, root, func(_ context.Context, value string) error {
-		if value != "LR" {
-			t.Fatalf("slots mixed: %s", value)
-		}
+		testcheck.Equal(t, value, "LR", "slots mixed")
 		return nil
 	}))
 	_, err = use.Close(ctx)
@@ -176,9 +174,7 @@ func TestPointReadSetMetadataAndWithdrawal(t *testing.T) {
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	testcheck.NoError(t, err)
-	if candidates[0].Metadata["label"] != "first" {
-		t.Fatal("metadata aliased setup")
-	}
+	testcheck.Equal(t, candidates[0].Metadata["label"], "first", "metadata aliased setup")
 	candidates[0].Metadata["label"] = "consumer mutation"
 	if fresh, err := framehost.Candidates(snapshot, point); err != nil || fresh[0].Metadata["label"] != "first" {
 		t.Fatal("candidate exposes mutable metadata")
@@ -194,16 +190,12 @@ func TestPointReadSetMetadataAndWithdrawal(t *testing.T) {
 	_, err = host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
 	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "old read set accepted")
 	testcheck.NoError(t, framehost.Borrow(ctx, use, selection, func(_ context.Context, values []func() string) error {
-		if values[0]() != "one" {
-			t.Fatal("old use value changed")
-		}
+		testcheck.Equal(t, values[0](), "one", "old use value changed")
 		return nil
 	}))
 	dynamic, err := host.Publish(ctx, "publish-2", preparePublication(t, host, setup.InstanceID(), framehost.Offer("dynamic", point).Value(map[string]string{"label": "two"}, func() string { return "two" })))
 	testcheck.NoError(t, err)
-	if dynamic.Source.Export != "dynamic" {
-		t.Fatal("wrong dynamic identity")
-	}
+	testcheck.Equal(t, dynamic.Source.Export, "dynamic", "wrong dynamic identity")
 	next, _ := host.Snapshot(ctx, point.Ref())
 	dynamicCandidates, _ := framehost.Candidates(next, point)
 	nextSelection, _ := framehost.Select(next, point, "all@1", dynamicCandidates...)
@@ -243,9 +235,7 @@ func TestLateReadyCannotEscapeScopeFence(t *testing.T) {
 	testcheck.Await(t, ctx, released, "late actual resource leaked")
 	snapshot, _ := host.Snapshot(ctx, contract.Ref())
 	values, _ := snapshot.Candidates(contract.Ref())
-	if len(values) != 0 {
-		t.Fatal("fenced source remained public")
-	}
+	testcheck.Equal(t, len(values), 0, "fenced source remained public")
 }
 
 func TestParentCloseRacingChildAcquireLeavesNoReference(t *testing.T) {
@@ -315,9 +305,7 @@ func TestPortablePointHasIndependentMetadataAndValueIdentity(t *testing.T) {
 	snapshot, _ := host.Snapshot(ctx, point.Ref())
 	candidates, err := framehost.Candidates(snapshot, point)
 	testcheck.NoError(t, err)
-	if candidates[0].Metadata.Priority != 2 {
-		t.Fatal("portable metadata not decoded through original schema")
-	}
+	testcheck.Equal(t, candidates[0].Metadata.Priority, 2, "portable metadata not decoded through original schema")
 	_, err = host.PrepareMetadata(point.Ref(), []byte(`{"priority":"2"}`))
 	testcheck.Error(t, err, "metadata schema ignored")
 }
@@ -677,9 +665,7 @@ func TestInstallationReportsTheOriginalCommit(t *testing.T) {
 			if err == nil || framehost.InstallationConclusion(err) != state {
 				t.Fatalf("state %s: %v", state, err)
 			}
-			if (record.ID != "") != (state == framehost.Committed) {
-				t.Fatal("only committed records may be returned")
-			}
+			testcheck.Equal(t, (record.ID != ""), (state == framehost.Committed), "only committed records may be returned")
 		})
 	}
 }

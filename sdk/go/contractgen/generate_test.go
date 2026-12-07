@@ -367,9 +367,7 @@ func TestFeatureCapabilityJSONPreservesIntegerSchemaLexemes(t *testing.T) {
 	if !strings.Contains(original, "18446744073709551615") {
 		t.Fatal("uint64 schema bound lost its exact lexeme")
 	}
-	if original != string(artifacts.publication.Identity.Bytes()) {
-		t.Fatal("generated capability differs from its canonical owner encoding")
-	}
+	testcheck.Equal(t, original, string(artifacts.publication.Identity.Bytes()), "generated capability differs from its canonical owner encoding")
 	contract, err := frame.ParseCapability([]byte(original))
 	if err != nil || contract.Identity() != artifacts.publication.Identity {
 		t.Fatalf("generated capability source changed identity: %v", err)
@@ -487,9 +485,7 @@ func TestFeatureGoProjectionPreservesTypedFramesAndIntegerBounds(t *testing.T) {
 				t.Fatalf("Go projection changed the published contract: %v", err)
 			}
 			member, _ := published.Method(method.Name())
-			if member.Descriptor().Description != method.Descriptor().Description {
-				t.Fatal("Go projection discarded published method documentation")
-			}
+			testcheck.Equal(t, member.Descriptor().Description, method.Descriptor().Description, "Go projection discarded published method documentation")
 		}
 		if declared, ok := node.(*ast.TypeSpec); ok && declared.Assign.IsValid() {
 			t.Errorf("consumer boundary reexports an alias: %s", declared.Name.Name)

@@ -66,9 +66,7 @@ func checkCopiedLeaseClaim(t *testing.T, store Store, original Lease) {
 		testcheck.ErrorIs(t, err, frame.ErrClosed, "closed claim allowed a read")
 		_, err = lease.Directory()
 		testcheck.ErrorIs(t, err, frame.ErrClosed, "closed claim exposed its directory")
-		if lease.Snapshot().Digest != release.Digest {
-			t.Error("closing discarded the detached release identity")
-		}
+		testcheck.Equal(t, lease.Snapshot().Digest, release.Digest, "closing discarded the detached release identity")
 	}
 	testcheck.ErrorIs(t, store.Remove(t.Context(), release.Digest), framehost.ErrInUse, "copied claim released an independent lease")
 	_, err = independent.Read(t.Context(), "theme.css")

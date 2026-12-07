@@ -114,9 +114,7 @@ func TestCurrentSchemaAdmissionDoesNotAcquireAnotherOwnersWriteSet(t *testing.T)
 	defer reader.Close()
 	var value string
 	testcheck.NoError(t, databaseQuery(reader, t.Context(), `SELECT value FROM identity WHERE id=1`).Scan(&value))
-	if value != "original" {
-		t.Fatalf("schema admission read an uncommitted owner fact: %q", value)
-	}
+	testcheck.Equal(t, value, "original", "schema admission read an uncommitted owner fact")
 }
 
 func TestCurrentSchemaAdmissionNeverRecreatesAnOwnersMissingFact(t *testing.T) {
@@ -131,9 +129,7 @@ func TestCurrentSchemaAdmissionNeverRecreatesAnOwnersMissingFact(t *testing.T) {
 	defer reader.Close()
 	var count int
 	testcheck.NoError(t, databaseQuery(reader, t.Context(), `SELECT count(*) FROM identity`).Scan(&count))
-	if count != 0 {
-		t.Fatal("schema admission recreated an owner fact from initialization SQL")
-	}
+	testcheck.Equal(t, count, 0, "schema admission recreated an owner fact from initialization SQL")
 }
 
 func TestConcurrentSchemaInitializationAdmitsOneOwnerFact(t *testing.T) {

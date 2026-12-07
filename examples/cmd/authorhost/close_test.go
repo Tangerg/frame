@@ -58,9 +58,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 		request.Header.Set("Authorization", "Bearer "+token)
 		reply := httptest.NewRecorder()
 		handler.ServeHTTP(reply, request)
-		if reply.Code != http.StatusForbidden {
-			t.Fatalf("foreign application credential sealed Realm: status %d", reply.Code)
-		}
+		testcheck.Equal(t, reply.Code, http.StatusForbidden, "foreign application credential sealed Realm: status")
 	}
 	activationContext, cancelActivation := context.WithCancel(ctx)
 	defer cancelActivation()
@@ -90,9 +88,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	}
 	cancelActivation()
 	testcheck.Await(t, ctx, activated, "activated")
-	if activation.Code != http.StatusConflict {
-		t.Fatalf("cancelled activation waiter returned %d", activation.Code)
-	}
+	testcheck.Equal(t, activation.Code, http.StatusConflict, "cancelled activation waiter returned")
 	pending, err := bridge.Poll(ctx, credentials.Token, browser.PollRequest{})
 	if err != nil || len(pending.Plans) != 1 || pending.Plans[0].Execution != plan.Execution {
 		t.Fatalf("wait cancellation was mistaken for execution exit: %+v %v", pending, err)

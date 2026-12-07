@@ -208,9 +208,7 @@ func TestCloseJoinsTaskSettlementBeforeClosingItsStore(t *testing.T) {
 	defer database.Close()
 	var state document.TaskState
 	testcheck.NoError(t, database.QueryRowContext(ctx, `SELECT state FROM document_tasks WHERE id=?`, taskID).Scan(&state))
-	if state != document.Completed {
-		t.Fatalf("shutdown left an already completed task in %q", state)
-	}
+	testcheck.Equal(t, state, document.Completed, "shutdown left an already completed task in")
 }
 
 func installRunValidator(t *testing.T, app document.App, validate document.Validator) {

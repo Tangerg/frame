@@ -44,9 +44,7 @@ func TestStartDoesNotReserveUseResources(t *testing.T) {
 			}
 			second, err := host.StartUnit(ctx, grant, root)
 			testcheck.NoError(t, err)
-			if first.ID() != second.ID() {
-				t.Fatal("independent claims did not share the original instance")
-			}
+			testcheck.Equal(t, first.ID(), second.ID(), "independent claims did not share the original instance")
 			if err := first.Stop(ctx); err != nil || cleanups.Load() != 0 {
 				t.Fatalf("one claim retired another client's instance: cleanups=%d error=%v", cleanups.Load(), err)
 			}
@@ -80,9 +78,7 @@ func TestStartRefusesGrantFencedDuringPreparation(t *testing.T) {
 		t.Fatalf("preparation replaced the original fenced grant: running=%v error=%v", running, err)
 	}
 	testcheck.NoError(t, host.WaitRetired(ctx, "worker"))
-	if cleanups.Load() != 1 {
-		t.Fatalf("refused start did not retire its original preparation once: %d", cleanups.Load())
-	}
+	testcheck.Equal(t, cleanups.Load(), 1, "refused start did not retire its original preparation once")
 }
 
 func TestRunningStopJoinsOriginalRetirementAfterCanceledWait(t *testing.T) {
@@ -189,9 +185,7 @@ func TestEveryStartClaimJoinsAuthoritativeRetirement(t *testing.T) {
 				for _, claim := range []framehost.RunningUnit{first, second} {
 					testcheck.ErrorIs(t, claim.Stop(canceled), nil, "completed retirement lost its original proof")
 				}
-				if cleanups.Load() != 1 {
-					t.Fatalf("claim observations repeated original cleanup: %d", cleanups.Load())
-				}
+				testcheck.Equal(t, cleanups.Load(), 1, "claim observations repeated original cleanup")
 			})
 		})
 	}
@@ -364,9 +358,7 @@ func TestCanceledStartRetainsOriginalUnconfirmedExit(t *testing.T) {
 			t.Fatalf("canceled start handed off its claim: valid=%v, error=%v", running.Valid(), err)
 		}
 		synctest.Wait()
-		if cleanups.Load() != 1 {
-			t.Fatalf("original preparation did not request exit: %d", cleanups.Load())
-		}
+		testcheck.Equal(t, cleanups.Load(), 1, "original preparation did not request exit")
 		if running, err := host.StartUnit(t.Context(), grant, root); running.Valid() || !errors.Is(err, framehost.ErrInUse) {
 			t.Fatalf("cancellation replaced an unconfirmed execution: valid=%v, error=%v", running.Valid(), err)
 		}
@@ -442,13 +434,9 @@ func TestRunningUnitCopiesShareOneStartClaim(t *testing.T) {
 	if err != nil {
 		t.Fatalf("copied stop withdrew the shared instance: %v", err)
 	}
-	if third.ID() != second.ID() {
-		t.Fatal("copy stopping replaced the original instance")
-	}
+	testcheck.Equal(t, third.ID(), second.ID(), "copy stopping replaced the original instance")
 	testcheck.NoError(t, second.Stop(ctx))
-	if cleanups.Load() != 0 {
-		t.Fatal("an independent claim stopped the remaining client")
-	}
+	testcheck.Equal(t, cleanups.Load(), 0, "an independent claim stopped the remaining client")
 	testcheck.NoError(t, third.Stop(ctx))
 	stoppedCopy := copied
 	if err := stoppedCopy.Stop(ctx); err != nil || cleanups.Load() != 1 {
@@ -484,9 +472,7 @@ func TestOriginalStartClaimsCannotWithdrawSuccessor(t *testing.T) {
 	for _, claim := range []framehost.RunningUnit{current, successor} {
 		testcheck.NoError(t, claim.Stop(ctx))
 	}
-	if cleanups.Load() != 2 {
-		t.Fatalf("original and successor cleanup count = %d", cleanups.Load())
-	}
+	testcheck.Equal(t, cleanups.Load(), 2, "original and successor cleanup count")
 }
 
 func TestScopedRetirementKeepsOriginalCancellationCause(t *testing.T) {
@@ -628,9 +614,7 @@ func TestScopedStartKeepsInstallationScopedProviderAlive(t *testing.T) {
 			if err != nil {
 				t.Fatalf("revocation stopped another consumer: %v", err)
 			}
-			if additional.ID() != running[j].ID() {
-				t.Fatal("revocation replaced another consumer's instance")
-			}
+			testcheck.Equal(t, additional.ID(), running[j].ID(), "revocation replaced another consumer's instance")
 			testcheck.NoError(t, additional.Stop(ctx))
 		}
 		if _, err := host.Activate(ctx, providerRef); err != nil || providerPrepares.Load() != 1 || providerCleanups.Load() != 0 {

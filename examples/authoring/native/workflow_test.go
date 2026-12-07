@@ -337,15 +337,11 @@ func TestAuthoredPollingJoinsItsOriginalCallback(t *testing.T) {
 		callbackContext := <-entered
 		testcheck.ErrorIs(t, frame.ContextError(callbackContext), nil, "polling retained the finished preparation context")
 		time.Sleep(3 * interval)
-		if calls.Load() != 1 {
-			t.Fatal("polling overlapped its unfinished callback")
-		}
+		testcheck.Equal(t, calls.Load(), 1, "polling overlapped its unfinished callback")
 		release <- struct{}{}
 		synctest.Wait()
 		time.Sleep(interval - time.Nanosecond)
-		if calls.Load() != 1 {
-			t.Fatal("polling delay began before the previous callback finished")
-		}
+		testcheck.Equal(t, calls.Load(), 1, "polling delay began before the previous callback finished")
 		time.Sleep(time.Nanosecond)
 		callbackContext = <-entered
 
@@ -370,9 +366,7 @@ func TestAuthoredPollingJoinsItsOriginalCallback(t *testing.T) {
 		testcheck.ErrorIs(t, <-reported, failure, "polling lost the original business failure")
 		testcheck.ErrorIs(t, running.Stop(t.Context()), nil, "original handle did not join the same retirement")
 		time.Sleep(2 * interval)
-		if calls.Load() != 2 {
-			t.Fatal("released polling started another callback")
-		}
+		testcheck.Equal(t, calls.Load(), 2, "released polling started another callback")
 	})
 }
 

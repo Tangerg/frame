@@ -282,9 +282,7 @@ func TestAuthenticationAndScopeRefusalsNeverPrepareTheUnit(t *testing.T) {
 			_, err := app.prepare(waitContext(t))
 			testcheck.Error(t, err, "invalid authentication or admission executed a unit")
 			testcheck.NoError(t, app.host.WaitRetired(waitContext(t), "worker"))
-			if preparations.Load() != 0 {
-				t.Fatal("refused peer reached author preparation")
-			}
+			testcheck.Equal(t, preparations.Load(), 0, "refused peer reached author preparation")
 			if name == "scope" && network.count.Load() != 0 {
 				t.Fatal("fenced scope opened a connection")
 			}
@@ -311,9 +309,7 @@ func TestUnauthenticatedConnectionCannotWaitWithoutBound(t *testing.T) {
 	defer channel.Close()
 	session := <-network.sessions
 	testcheck.ErrorIs(t, <-session.done, context.DeadlineExceeded, "silent connection did not hit its authentication deadline")
-	if preparations.Load() != 0 {
-		t.Fatal("unauthenticated connection reached the unit")
-	}
+	testcheck.Equal(t, preparations.Load(), 0, "unauthenticated connection reached the unit")
 }
 
 func TestSilentServerCannotRetainHostPreparation(t *testing.T) {
@@ -497,9 +493,7 @@ func TestAdmissionIsRecheckedAfterAuthenticatedSlowHello(t *testing.T) {
 	proceedOnce()
 	testcheck.Error(t, <-result, "revoked original scope survived hello")
 	testcheck.NoError(t, app.host.WaitRetired(waitContext(t), "worker"))
-	if preparations.Load() != 0 {
-		t.Fatal("slow hello dispatched author preparation after fencing")
-	}
+	testcheck.Equal(t, preparations.Load(), 0, "slow hello dispatched author preparation after fencing")
 }
 
 func TestAuthoredTextInspectorUsesActualRemoteService(t *testing.T) {
@@ -520,9 +514,7 @@ func TestAuthoredTextInspectorUsesActualRemoteService(t *testing.T) {
 		session := <-network.sessions
 		testcheck.NoError(t, <-session.done)
 	}
-	if network.count.Load() != 2 {
-		t.Fatal("an explicitly reopened client did not create a new session")
-	}
+	testcheck.Equal(t, network.count.Load(), 2, "an explicitly reopened client did not create a new session")
 }
 
 func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
@@ -600,9 +592,7 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 		if err != nil || installed.Unit(unitID) != app.target.Unit {
 			t.Fatalf("archive changed its installation identity: %+v, %v", installed, err)
 		}
-		if app.network.count.Load() != 0 {
-			t.Fatal("archive installation opened a connection")
-		}
+		testcheck.Equal(t, app.network.count.Load(), 0, "archive installation opened a connection")
 	}
 	scope, err := gate.OpenScope(ctx, "approved-targets")
 	testcheck.NoError(t, err)

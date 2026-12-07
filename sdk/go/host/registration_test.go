@@ -233,14 +233,10 @@ func TestRegistryRetainsOriginalCapabilityAcrossRegistrationAndHandleReplacement
 					if !ok || read.Identity() != method.Identity() {
 						t.Fatal("read handle replaced the registered method")
 					}
-					if read.Descriptor().Description != "" {
-						t.Fatal("registered identity acquired publisher-only documentation")
-					}
+					testcheck.Equal(t, read.Descriptor().Description, "", "registered identity acquired publisher-only documentation")
 				}
 			}
-			if original.Descriptor().Methods[0].Description != method.Descriptor().Description {
-				t.Fatal("registration changed the publisher's documentation")
-			}
+			testcheck.Equal(t, original.Descriptor().Methods[0].Description, method.Descriptor().Description, "registration changed the publisher's documentation")
 		})
 	}
 }

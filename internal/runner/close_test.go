@@ -277,9 +277,7 @@ func TestControlExchangePreservesCancellationAtIOBoundaries(t *testing.T) {
 						t.Fatalf("control exchange lost cancellation category or cause: %v", err)
 					}
 					if stage == "before-write" {
-						if dispatch != controlNotDispatched {
-							t.Fatalf("pre-write cancellation reported dispatch %v", dispatch)
-						}
+						testcheck.Equal(t, dispatch, controlNotDispatched, "pre-write cancellation reported dispatch")
 					} else if dispatch != controlDispatchUnknown || !errors.Is(err, io.ErrClosedPipe) {
 						t.Fatalf("I/O cancellation lost uncertain dispatch or original I/O error: %v, %v", dispatch, err)
 					}

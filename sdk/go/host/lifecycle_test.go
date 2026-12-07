@@ -60,9 +60,7 @@ func TestConcurrentRetirementRequestsShareOriginalWorker(t *testing.T) {
 		}
 		requests.Wait()
 		synctest.Wait()
-		if cleanups.Load() != 1 {
-			t.Errorf("overlapping requests repeated or abandoned original cleanup: %d", cleanups.Load())
-		}
+		testcheck.Equal(t, cleanups.Load(), 1, "overlapping requests repeated or abandoned original cleanup")
 		testcheck.ErrorIs(t, host.WaitInstanceRetired(canceled, running.ID()), context.Canceled, "retirement requests invented exit proof")
 		testcheck.NoError(t, original.ConfirmReleased(nil))
 		if err := host.WaitInstanceRetired(t.Context(), running.ID()); err != nil || cleanups.Load() != 1 {
@@ -212,9 +210,7 @@ func TestRetirementRemainsAvailableDuringRecovery(t *testing.T) {
 				t.Fatalf("recovery blocked original retirement: %v", err)
 			}
 			testcheck.NoError(t, host.WaitInstanceRetired(testContext(t), original))
-			if cleanups.Load() != 1 {
-				t.Fatalf("original cleanup count = %d", cleanups.Load())
-			}
+			testcheck.Equal(t, cleanups.Load(), 1, "original cleanup count")
 			_, err = host.ActivateUnit(t.Context(), "", root)
 			testcheck.ErrorIs(t, err, framehost.ErrRecoveryRequired, "retirement reopened new admission")
 		})
@@ -353,9 +349,7 @@ func TestLocalClosePreservesCauseAndTerminalObservationIsBounded(t *testing.T) {
 func TestCloseCausesFollowLateProofWithoutAnotherOwner(t *testing.T) {
 	owner := frame.NewLifetime(context.Background())
 	causes := owner.ObserveCloseCauses()
-	if owner.ObserveCloseCauses() != causes {
-		t.Fatal("lifetime created a competing cause observation")
-	}
+	testcheck.Equal(t, owner.ObserveCloseCauses(), causes, "lifetime created a competing cause observation")
 	initial, proof := errors.New("initial cleanup failure"), errors.New("late proof diagnostic")
 	resource, err := owner.Own(frame.Resource{Name: "original", Close: func(context.Context) (frame.ReleaseState, error) { return frame.ResourceUnconfirmed, initial }})
 	testcheck.NoError(t, err)
@@ -539,9 +533,7 @@ func TestPreparationPanicRetainsOriginalErrorCause(t *testing.T) {
 				t.Fatalf("%s panic lost its original cause: %v", phase, err)
 			}
 			testcheck.NoError(t, host.WaitRetired(testContext(t), framehost.InstallationID(phase)))
-			if closed.Load() != 1 {
-				t.Fatalf("interrupted preparation retained its original resource: %d", closed.Load())
-			}
+			testcheck.Equal(t, closed.Load(), 1, "interrupted preparation retained its original resource")
 		})
 	}
 }

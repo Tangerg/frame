@@ -80,9 +80,7 @@ func TestChildAdmissionCapturesOriginalParentBeforePreparation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("preparation replaced the admitted parent: %v", err)
 	}
-	if parent.ID() != "" {
-		t.Fatal("preparation did not replace the caller's handle")
-	}
+	testcheck.Equal(t, parent.ID(), "", "preparation did not replace the caller's handle")
 	testcheck.ErrorIs(t, host.ValidateUse(ctx, original), nil, "preparation replaced the original parent owner")
 	if outcome, err := original.Close(ctx); err != nil || !outcome.Released {
 		t.Fatalf("parent close: %+v, %v", outcome, err)
@@ -723,9 +721,7 @@ func TestUseReservesLocalCapacityBeforeProtection(t *testing.T) {
 			if outcome, err := host.Close(testContext(t)); err != nil || !outcome.Released {
 				t.Fatalf("refused reservation retained its provider: %+v, %v", outcome, err)
 			}
-			if protection.releaseCalls.Load() != 0 {
-				t.Fatal("unapproved use attempted durable release")
-			}
+			testcheck.Equal(t, protection.releaseCalls.Load(), 0, "unapproved use attempted durable release")
 		})
 	}
 }

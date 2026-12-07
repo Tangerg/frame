@@ -20,9 +20,7 @@ func TestPortableDescriptorLimitsPrecedeCompilationAndCannotBeReconfigured(t *te
 	limits := frame.CurrentPortableProfile().Limits
 	duplicate := limits
 	duplicate.MaxDescriptorBytes = 1
-	if frame.CurrentPortableProfile().Limits != limits {
-		t.Fatal("profile projection changed the owner")
-	}
+	testcheck.Equal(t, frame.CurrentPortableProfile().Limits, limits, "profile projection changed the owner")
 	for _, test := range []struct {
 		name string
 		raw  string

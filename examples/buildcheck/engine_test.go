@@ -52,9 +52,7 @@ func TestConsumerComposesPassesDiagnosticsFormatterAndAround(t *testing.T) {
 	e, ctx := engine(t, "  TODO hello  ")
 	result, err := e.Run(ctx)
 	testcheck.NoError(t, err)
-	if result.Output != "compiled(TODO hello)" {
-		t.Fatalf("sequential passes: %q", result.Output)
-	}
+	testcheck.Equal(t, result.Output, "compiled(TODO hello)", "sequential passes")
 	if !slices.Equal(result.Trace, []string{"trace:enter", "pass:normalize", "pass:emit", "trace:leave"}) {
 		t.Fatalf("frozen around/pass order: %v", result.Trace)
 	}
@@ -102,9 +100,7 @@ func TestParallelAnalysisAndRevisionSafeWriteback(t *testing.T) {
 	}
 	_, err := e.Source().Apply(result.result.Patch)
 	testcheck.ErrorIs(t, err, buildcheck.ErrStaleRevision, "R1 overwrote R2")
-	if e.Source().Read().Text != "R2" {
-		t.Fatal("source owner lost the newer revision")
-	}
+	testcheck.Equal(t, e.Source().Read().Text, "R2", "source owner lost the newer revision")
 }
 
 func TestEngineKeepsItsOriginalSource(t *testing.T) {
@@ -127,17 +123,13 @@ func TestFormatterPatchCannotWriteAnotherSourceAtTheSameRevision(t *testing.T) {
 	testcheck.NoError(t, err)
 	_, err = other.Apply(result.Patch)
 	testcheck.ErrorIs(t, err, buildcheck.ErrStaleRevision, "another source accepted the patch at the same revision")
-	if other.Read() != original {
-		t.Fatal("a foreign patch changed the other source")
-	}
+	testcheck.Equal(t, other.Read(), original, "a foreign patch changed the other source")
 	alias := e.Source()
 	revised, err := alias.Apply(result.Patch)
 	if err != nil || revised.Text != "original source\n" {
 		t.Fatalf("the original source could not apply its patch: %+v, %v", revised, err)
 	}
-	if e.Source().Read() != revised {
-		t.Fatal("a copied source handle advanced independently")
-	}
+	testcheck.Equal(t, e.Source().Read(), revised, "a copied source handle advanced independently")
 }
 
 func TestAroundKeepsWritebackBoundToTheCheckedRevision(t *testing.T) {
@@ -160,9 +152,7 @@ func TestAroundKeepsWritebackBoundToTheCheckedRevision(t *testing.T) {
 	}
 	_, err = e.Source().Apply(result.Patch)
 	testcheck.ErrorIs(t, err, buildcheck.ErrStaleRevision, "old formatter output replaced a newer source")
-	if e.Source().Read().Text != edited {
-		t.Fatal("the source lost the newer edit")
-	}
+	testcheck.Equal(t, e.Source().Read().Text, edited, "the source lost the newer edit")
 }
 
 func TestAroundCannotTurnRequiredFailureIntoSuccess(t *testing.T) {

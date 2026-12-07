@@ -102,9 +102,7 @@ func TestGrantReplayWaitsForTheOriginalArchive(t *testing.T) {
 			completed <- grant
 		}()
 		synctest.Wait()
-		if len(completed) != 0 {
-			t.Fatal("replay returned before the archive attempt completed")
-		}
+		testcheck.Equal(t, len(completed), 0, "replay returned before the archive attempt completed")
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		_, err := operation.replayGrant(ctx)
@@ -293,9 +291,7 @@ func TestReceiptPreservesCategoriesHiddenByHTTPProjection(t *testing.T) {
 			t.Fatalf("receipt lost %v", cause)
 		}
 	}
-	if classifyProblem(captureControlFailure(errors.Join(frame.ErrInvalid, sqlite.ErrConflict))) != invalidProblem {
-		t.Fatal("invalid request and identity conflict lost their shared HTTP projection")
-	}
+	testcheck.Equal(t, classifyProblem(captureControlFailure(errors.Join(frame.ErrInvalid, sqlite.ErrConflict))), invalidProblem, "invalid request and identity conflict lost their shared HTTP projection")
 }
 
 func TestJoinedFailureKeepsCapturedCategories(t *testing.T) {
@@ -304,9 +300,7 @@ func TestJoinedFailureKeepsCapturedCategories(t *testing.T) {
 	if codes := captureReceiptFailures(joined); !slices.Contains(codes, staleBindingFailure) || !slices.Contains(codes, capacityFailure) {
 		t.Fatalf("secondary failure discarded the original categories: %v", codes)
 	}
-	if classifyProblem(errors.Join(captured, sqlite.ErrIndeterminate)) != uncertainProblem {
-		t.Fatal("uncertain settlement did not dominate the captured refusal")
-	}
+	testcheck.Equal(t, classifyProblem(errors.Join(captured, sqlite.ErrIndeterminate)), uncertainProblem, "uncertain settlement did not dominate the captured refusal")
 }
 
 func TestReceiptFailureAdmissionRejectsAliasesAndDuplicateCategories(t *testing.T) {
@@ -338,7 +332,5 @@ func (opaqueControlFailure) Error() string { panic("diagnostic must not be forma
 
 func TestControlFailureDoesNotCompareUncomparableErrors(t *testing.T) {
 	cause := opaqueControlFailure{"private diagnostic"}
-	if classifyProblem(cause) != uncertainProblem {
-		t.Fatal("unclassified opaque cause became a known refusal")
-	}
+	testcheck.Equal(t, classifyProblem(cause), uncertainProblem, "unclassified opaque cause became a known refusal")
 }

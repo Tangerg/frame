@@ -140,9 +140,7 @@ func TestBuildReturnsTheDetachedManifestItArchived(t *testing.T) {
 		t.Error("build and archive validation projected different manifests for the same release")
 	}
 	manifest.Units[0].Resources[0] = "edited.css"
-	if built.Manifest.Units[0].Resources[0] != "theme.css" {
-		t.Fatal("the author manifest can change the published release")
-	}
+	testcheck.Equal(t, built.Manifest.Units[0].Resources[0], "theme.css", "the author manifest can change the published release")
 }
 
 func TestRepeatedImportUsesOneCanonicalRelease(t *testing.T) {
@@ -657,16 +655,12 @@ func TestExternalProfileArchiveNeedsItsHostDriver(t *testing.T) {
 	testcheck.NoError(t, host.RegisterDriver(driver))
 	record, err := lease.Install(ctx, host, config)
 	testcheck.NoError(t, err)
-	if driver.prepared != 0 {
-		t.Fatal("inspection or installation executed code")
-	}
+	testcheck.Equal(t, driver.prepared, 0, "inspection or installation executed code")
 	plan, err := host.PlanUnit(ctx, "", framehost.UnitRef{InstallationID: record.ID, Release: record.Release, UnitID: "check"}, nil)
 	testcheck.NoError(t, err)
 	_, err = host.ActivatePlan(ctx, "", plan)
 	testcheck.NoError(t, err)
-	if driver.prepared != 1 {
-		t.Fatalf("execution count %d", driver.prepared)
-	}
+	testcheck.Equal(t, driver.prepared, 1, "execution count")
 }
 
 type resourceCapacityDriver struct{ ResourceDriver }

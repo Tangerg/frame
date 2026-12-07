@@ -80,9 +80,7 @@ func TestCapabilityOwnsAnImmutableCanonicalContract(t *testing.T) {
 	}
 	prose := write.Descriptor()
 	prose.Description = "Revised prose."
-	if testCapability(t, read.Descriptor(), prose).Identity() != contract.Identity() {
-		t.Fatal("method order or prose changed callable identity")
-	}
+	testcheck.Equal(t, testCapability(t, read.Descriptor(), prose).Identity(), contract.Identity(), "method order or prose changed callable identity")
 	encoded, err := jsonv2.Marshal(contract.Descriptor())
 	testcheck.NoError(t, err)
 	parsed, err := frame.ParseCapability(encoded)
@@ -174,9 +172,7 @@ func TestMethodOwnsStructuralAdmissionAndImmutableIdentity(t *testing.T) {
 	projection := method.Descriptor()
 	projection.Input[0] = 'x'
 	projection.Output[0] = 'x'
-	if method.Identity() != original {
-		t.Fatal("mutable projection changed identity")
-	}
+	testcheck.Equal(t, method.Identity(), original, "mutable projection changed identity")
 	for _, raw := range []string{`{}`, `{"revision":null}`, `{"revision":"one"}`, `{"revision":1,"extra":true}`} {
 		input, err := framevalue.ParseJSON([]byte(raw))
 		testcheck.NoError(t, err)
@@ -188,9 +184,7 @@ func TestMethodOwnsStructuralAdmissionAndImmutableIdentity(t *testing.T) {
 	input, err := framevalue.ParseJSON([]byte(`{"revision":9007199254740993}`))
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, method.ValidateInput(input))
-	if string(input.Bytes()) != `{"revision":9007199254740993}` {
-		t.Fatal("structural admission changed received number")
-	}
+	testcheck.Equal(t, string(input.Bytes()), `{"revision":9007199254740993}`, "structural admission changed received number")
 	testcheck.NoError(t, method.ValidateOutput([]byte(`"value"`)))
 	for _, raw := range []string{`null`, `7`, `{}`, `"unfinished`} {
 		if err := method.ValidateOutput([]byte(raw)); err == nil {

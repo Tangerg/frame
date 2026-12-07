@@ -66,9 +66,7 @@ func testMetadataPreparationFailure[M any](t *testing.T, metadata M, cause error
 	_, err := host.Activate(testContext(t), source("provider", plugin, "main", "member", point.Ref()))
 	testcheck.ErrorIs(t, err, cause, "metadata callback lost original preparation result")
 	testcheck.NoError(t, host.WaitRetired(testContext(t), "provider"))
-	if cleanups.Load() != 1 {
-		t.Fatalf("failed preparation did not release its original resource once: %d", cleanups.Load())
-	}
+	testcheck.Equal(t, cleanups.Load(), 1, "failed preparation did not release its original resource once")
 	snapshot, err := host.Snapshot(testContext(t), point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
@@ -140,9 +138,7 @@ func TestExportValidationSeesTheCompleteSetupResult(t *testing.T) {
 				t.Fatalf("invalid batch invoked %d validators", calls)
 			}
 			testcheck.NoError(t, host.WaitRetired(testContext(t), "provider"))
-			if driver.cleanups.Load() != 1 {
-				t.Fatalf("failed preparation cleanup count = %d", driver.cleanups.Load())
-			}
+			testcheck.Equal(t, driver.cleanups.Load(), 1, "failed preparation cleanup count")
 		})
 	}
 }

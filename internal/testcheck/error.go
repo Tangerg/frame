@@ -38,6 +38,14 @@ func ErrorIs(t testing.TB, err, target error, context string) {
 	}
 }
 
+// Equal fails unless got equals want.
+func Equal[T comparable](t testing.TB, got, want T, context string) {
+	if got != want {
+		t.Helper()
+		t.Fatalf("%s: got %v, want %v", context, got, want)
+	}
+}
+
 // Await receives from ch, or fails with what the test was waiting for once ctx
 // ends.
 func Await[T any](t testing.TB, ctx context.Context, ch <-chan T, what string) T {

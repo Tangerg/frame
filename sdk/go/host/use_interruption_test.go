@@ -143,9 +143,7 @@ func TestInterruptedUseApprovalKeepsOriginalSettlement(t *testing.T) {
 						t.Errorf("settlement replaced original identity or proof: %+v", release)
 					}
 				}
-				if protection.approvals.Load() != 1 {
-					t.Errorf("settlement retried approval: %d", protection.approvals.Load())
-				}
+				testcheck.Equal(t, protection.approvals.Load(), 1, "settlement retried approval")
 				if outcome, err := owner.Close(testContext(t)); !outcome.Released || err != nil && !errors.Is(err, frame.ErrCloseFailed) {
 					t.Errorf("original owner remained pending: %+v, %v", outcome, err)
 				}
@@ -179,9 +177,7 @@ func TestUseReleasePanicPreservesUnsettledProtection(t *testing.T) {
 		t.Fatalf("interrupted release lost its settlement conclusion or cause: %+v, %v", outcome, err)
 	}
 	testcheck.ErrorIs(t, host.Admission().RecoveryError(), framehost.ErrRecoveryRequired, "interrupted durable release left admission open")
-	if protection.calls.Load() != 1 {
-		t.Fatalf("release retried without a caller: %d", protection.calls.Load())
-	}
+	testcheck.Equal(t, protection.calls.Load(), 1, "release retried without a caller")
 	if outcome, err = use.Close(testContext(t)); err != nil || !outcome.Released || protection.calls.Load() != 2 {
 		t.Fatalf("explicit close did not settle the original release: %+v, %v, calls=%d", outcome, err, protection.calls.Load())
 	}

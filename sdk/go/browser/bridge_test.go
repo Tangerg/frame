@@ -241,9 +241,7 @@ func useProof(plan browser.LocalPlan, grant browser.UseGrant) browser.CloseProof
 func TestBridgeExactPlanCaptureUseAndProof(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	plan := e.start("first")
-	if plan.Unit.ConfigurationJSON != "{}" {
-		t.Fatal("opaque installation configuration was sent to the Realm")
-	}
+	testcheck.Equal(t, plan.Unit.ConfigurationJSON, "{}", "opaque installation configuration was sent to the Realm")
 	wire, err := json.Marshal(plan)
 	testcheck.NoError(t, err)
 	privateDigest := value.Hash([]byte(`{"privateCredential":"must-not-reach-js"}`))

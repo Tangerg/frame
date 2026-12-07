@@ -221,9 +221,7 @@ func TestRefusedUseApprovalDoesNotCreateSettlementOrRecovery(t *testing.T) {
 	if outcome, err := owner.Close(t.Context()); !outcome.Released || err != nil {
 		t.Fatalf("refused borrow did not retire: %+v, %v", outcome, err)
 	}
-	if settlementReads.Load() != 0 {
-		t.Errorf("definite refusal required compensating settlement reads: %d", settlementReads.Load())
-	}
+	testcheck.Equal(t, settlementReads.Load(), 0, "definite refusal required compensating settlement reads")
 	testcheck.ErrorIs(t, admission.RecoveryError(), nil, "definite refusal fenced healthy admission")
 	localOwner := frame.NewLifetime(context.Background())
 	defer localOwner.Close(context.Background())

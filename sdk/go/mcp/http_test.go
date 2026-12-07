@@ -51,9 +51,7 @@ func TestApprovedPromptOverStreamableHTTPS(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			host, export, scope := installHTTP(t, ctx, Prompts(), promptCapability(t), httpServer.URL+"/mcp", &httpClient, maximum)
-			if authorized.Load() != 0 {
-				t.Fatal("install dialed an endpoint before Use admission")
-			}
+			testcheck.Equal(t, authorized.Load(), 0, "install dialed an endpoint before Use admission")
 			plan, err := host.Plan(ctx, export)
 			testcheck.NoError(t, err)
 			err = host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
@@ -183,9 +181,7 @@ func TestExpiredHTTPSessionRetiresItsHostInstance(t *testing.T) {
 	}
 	testcheck.NoError(t, call())
 	sessions := slices.Collect(server.Sessions())
-	if len(sessions) != 1 {
-		t.Fatalf("expected one stateful session, got %d", len(sessions))
-	}
+	testcheck.Equal(t, len(sessions), 1, "expected one stateful session, got")
 	testcheck.NoError(t, sessions[0].Close())
 	if err := call(); !errors.Is(err, frame.ErrOutcomeUnknown) || !errors.Is(err, sdk.ErrSessionMissing) {
 		t.Fatalf("call on expired session lost its original outcome: %v", err)

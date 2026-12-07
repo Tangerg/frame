@@ -83,9 +83,7 @@ func TestReimportFinishesInterruptedSeal(t *testing.T) {
 	tree := filepath.Join(store.directory, release.Digest.String())
 	testcheck.NoError(t, os.Chmod(tree, 0700))
 	restored := installArchive(t, store, archive)
-	if restored.Digest != release.Digest {
-		t.Fatal("release changed on reimport")
-	}
+	testcheck.Equal(t, restored.Digest, release.Digest, "release changed on reimport")
 	_, err := store.Inspect(t.Context(), release.Digest)
 	testcheck.NoError(t, err)
 }
@@ -248,9 +246,7 @@ func TestDirectoryWalkRefusesReplacementBeforeDescending(t *testing.T) {
 	defer root.Close()
 	paths := pathInventory{}
 	err = paths.walk(t.Context(), root, DefaultLimits().MaxEntries, func(name string, _ fs.DirEntry) error {
-		if name != "nested" {
-			t.Fatalf("replacement entered the original inventory: %s", name)
-		}
+		testcheck.Equal(t, name, "nested", "replacement entered the original inventory")
 		if err := os.Rename(nested, filepath.Join(source, "original")); err != nil {
 			return err
 		}

@@ -233,9 +233,7 @@ func TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt(t *testing.
 	if held, err := e.store.ExecutionDependencies(e.ctx); err != nil || len(held) != 0 {
 		t.Fatalf("released execution retained dependencies: %+v %v", held, err)
 	}
-	if e.source.programCalls.Load() != 1 {
-		t.Fatal("acquiring the original binding created a second process")
-	}
+	testcheck.Equal(t, e.source.programCalls.Load(), 1, "acquiring the original binding created a second process")
 }
 
 func TestManagedCloseReportsCleanupAfterFailedPreparation(t *testing.T) {
@@ -334,9 +332,7 @@ func TestProcessCapturesSelectionBeforeCallingAnotherOwner(t *testing.T) {
 	}
 	_, err = e.host.Activate(e.ctx, e.ref)
 	testcheck.ErrorIs(t, err, nil, "source reuse changed the selected command")
-	if protocol.metadata["selection"] != original {
-		t.Error("source reuse changed the selected metadata")
-	}
+	testcheck.Equal(t, protocol.metadata["selection"], original, "source reuse changed the selected metadata")
 }
 
 func TestRealProcessDriverRejectsNativeObjectsBeforeCreationOrBusiness(t *testing.T) {
@@ -358,9 +354,7 @@ func TestRealProcessDriverRejectsNativeObjectsBeforeCreationOrBusiness(t *testin
 			root := framehost.ExportRef{InstallationID: "invalid-native", Release: plugin.Revision(), UnitID: "backend", Export: declaration.Exports[0].Name, Contract: declaration.Exports[0].Contract}
 			_, err = e.host.Activate(e.ctx, root)
 			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "process profile accepted a synchronous shared object")
-			if e.source.programCalls.Load() != 0 {
-				t.Fatal("incompatible profile reached executable selection")
-			}
+			testcheck.Equal(t, e.source.programCalls.Load(), 0, "incompatible profile reached executable selection")
 			_, err = os.Stat(filepath.Join(e.directory, "prepared"))
 			testcheck.ErrorIs(t, err, os.ErrNotExist, "incompatible profile reached the actual backend setup")
 			// The same real runner, store and driver must still admit Portable
@@ -459,9 +453,7 @@ func TestContentCapacityIsReservedBeforeSourceAcquisition(t *testing.T) {
 	defer cancel()
 	_, err := host.ActivateUnit(ctx, "application", unit)
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "saturated resource admission")
-	if acquisitions.Load() != 0 {
-		t.Fatal("source acquired content before its cleanup capacity was reserved")
-	}
+	testcheck.Equal(t, acquisitions.Load(), 0, "source acquired content before its cleanup capacity was reserved")
 }
 
 func TestSourceFailureRetainsItsReturnedContentLease(t *testing.T) {

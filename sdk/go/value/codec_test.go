@@ -316,9 +316,7 @@ func TestUnallocatableEmbeddedPointerIsRejectedBeforePublishingItsSchema(t *test
 	testcheck.Error(t, err, "published a schema that the fresh typed decoder cannot consume")
 	original := privatePointerEmbedding{privateEmbeddedValue: &privateEmbeddedValue{Value: "original"}}
 	testcheck.Error(t, value.DecodeValue(jsontext.Value(`{"value":"replacement"}`), &original, "input"), "preinitialized destination bypassed type admission")
-	if original.Value != "original" {
-		t.Fatal("refused input changed its destination")
-	}
+	testcheck.Equal(t, original.Value, "original", "refused input changed its destination")
 }
 
 func TestAllocatableEmbeddedFieldsShareSchemaAndCodec(t *testing.T) {
@@ -412,9 +410,7 @@ func TestNumberCodecPreservesExactLexemesAcrossBothJSONAPIs(t *testing.T) {
 		t.Run(literal, func(t *testing.T) {
 			number, err := value.ParseNumber([]byte(literal))
 			testcheck.NoError(t, err)
-			if number.String() != literal {
-				t.Fatalf("number changed %s", number.String())
-			}
+			testcheck.Equal(t, number.String(), literal, "number changed")
 			for _, codec := range []struct {
 				marshal   func(any) ([]byte, error)
 				unmarshal func([]byte, any) error
@@ -443,9 +439,7 @@ func TestNumberRefusesNonNumbersWithoutReplacingTheOriginalValue(t *testing.T) {
 		if err := number.UnmarshalJSON([]byte(wire)); err == nil {
 			t.Fatalf("accepted %q", wire)
 		}
-		if number.String() != "2.50" {
-			t.Fatalf("failed decode replaced original value: %s", number.String())
-		}
+		testcheck.Equal(t, number.String(), "2.50", "failed decode replaced original value")
 	}
 	_, err = json.Marshal(value.Number{})
 	testcheck.Error(t, err, "absent number encoded as a value")

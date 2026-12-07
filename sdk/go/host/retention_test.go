@@ -77,9 +77,7 @@ func closedUse(t *testing.T) (Use, weak.Pointer[hostState], weak.Pointer[retaine
 	use, err := host.Acquire(ctx, binding, UseConfig{Owner: owner, Scope: scope})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, BorrowExport(ctx, use, source, func(_ context.Context, actual *retainedHostPayload) error {
-		if actual != value {
-			t.Fatal("borrow did not preserve the original native object")
-		}
+		testcheck.Equal(t, actual, value, "borrow did not preserve the original native object")
 		return nil
 	}))
 	copied := use

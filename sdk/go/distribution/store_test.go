@@ -48,9 +48,7 @@ func TestDirectoryHasOneOwnerAcrossConcurrentOpenAndPathAliases(t *testing.T) {
 	group.Wait()
 	close(stores)
 	close(failures)
-	if len(stores) != 1 {
-		t.Fatalf("concurrent directory owners = %d", len(stores))
-	}
+	testcheck.Equal(t, len(stores), 1, "concurrent directory owners")
 	original := <-stores
 	for err := range failures {
 		if !errors.Is(err, framehost.ErrInUse) {

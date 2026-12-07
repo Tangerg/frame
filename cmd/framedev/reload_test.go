@@ -123,9 +123,7 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	if !ok || string(current.Configuration) != string(changed) {
 		t.Fatalf("stale update overwrote the independent configuration: %+v", current)
 	}
-	if providerCloses.Load() != 0 {
-		t.Fatal("candidate refusal retired another installation's provider")
-	}
+	testcheck.Equal(t, providerCloses.Load(), 0, "candidate refusal retired another installation's provider")
 	for _, observation := range host.Observations() {
 		if observation.ID == running.ID() && observation.State != framehost.Ready {
 			t.Fatalf("shared provider was withdrawn: %+v", observation)
@@ -154,9 +152,7 @@ func TestRealmServesCapturedModuleAndClientAfterBuildCleanup(t *testing.T) {
 	for _, path := range []string{module, client} {
 		testcheck.NoError(t, os.WriteFile(path, []byte("changed after capture"), 0600))
 	}
-	if captured.artifact.Plugin().Revision() != release {
-		t.Fatal("an installation copy changed the captured release")
-	}
+	testcheck.Equal(t, captured.artifact.Plugin().Revision(), release, "an installation copy changed the captured release")
 	d := &development{realm: &realmProcess{candidate: captured}}
 	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return d.currentCandidate().artifact })
 	binding := framehost.UnitBinding{Source: framehost.UnitRef{InstallationID: installationID, Release: release, UnitID: "converter"}}

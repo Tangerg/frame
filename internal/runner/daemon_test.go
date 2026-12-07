@@ -56,9 +56,7 @@ func TestDaemonKeepsTheOriginalProcessAuthorityAndJoinsItsExit(t *testing.T) {
 		if first == (Identity{}) {
 			first = identity
 		}
-		if identity != first {
-			t.Fatal("concurrent callers created distinct authorities")
-		}
+		testcheck.Equal(t, identity, first, "concurrent callers created distinct authorities")
 	}
 	attached, err := NewDaemon(config)
 	testcheck.NoError(t, err)

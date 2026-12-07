@@ -301,9 +301,7 @@ void [text, count, values, swapped, wrongChild];
 	slices.Reverse(roots)
 	var reordered strings.Builder
 	testcheck.NoError(t, WriteTypeScriptTypes(&reordered, roots...))
-	if reordered.String() != out.String() {
-		t.Fatal("root ordering changed the generated names")
-	}
+	testcheck.Equal(t, reordered.String(), out.String(), "root ordering changed the generated names")
 }
 
 type genericWireEnvelope_string struct {
@@ -670,9 +668,7 @@ func TestTypeScriptHTTPRejectsInvalidContractsBeforePublication(t *testing.T) {
 			var out strings.Builder
 			out.WriteString(original)
 			testcheck.Error(t, WriteTypeScriptHTTP(&out, test.operations, test.roots...), "invalid HTTP contract was accepted")
-			if out.String() != original {
-				t.Fatalf("rejected configuration changed the published artifact: %q", out.String())
-			}
+			testcheck.Equal(t, out.String(), original, "rejected configuration changed the published artifact")
 		})
 	}
 }

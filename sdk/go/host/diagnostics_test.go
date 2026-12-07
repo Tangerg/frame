@@ -208,9 +208,7 @@ func TestRetainedDependenciesIdentifyTheirOriginalOwners(t *testing.T) {
 	}
 	retained[0].Dependency.Release = value.Hash([]byte("changed projection"))
 	retained[0].OwnerID = "changed projection"
-	if documents.values[0] != dependency.Release {
-		t.Fatal("diagnostic projection mutated its business owner")
-	}
+	testcheck.Equal(t, documents.values[0], dependency.Release, "diagnostic projection mutated its business owner")
 	admission.RequireRecovery(errors.New("another owner needs recovery"))
 	documents.values = nil
 	fresh, err := admission.Retained(t.Context(), "original")

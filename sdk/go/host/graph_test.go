@@ -91,9 +91,7 @@ func TestDeclarationPlanRechecksOptionalAbsenceAtAdmission(t *testing.T) {
 			use, err := host.Acquire(ctx, fresh, framehost.UseConfig{Owner: owner, Scope: scope})
 			testcheck.NoError(t, err)
 			testcheck.NoError(t, framehost.BorrowExport(ctx, use, root, func(_ context.Context, value string) error {
-				if value != "late" {
-					t.Fatalf("fresh plan did not use the newly admitted provider: %q", value)
-				}
+				testcheck.Equal(t, value, "late", "fresh plan did not use the newly admitted provider")
 				return nil
 			}))
 		})
@@ -253,9 +251,7 @@ func TestCommittedAbsenceRestoresExactlyBeforeFirstActivation(t *testing.T) {
 		retained, err = binding.Canonical()
 		return err
 	}))
-	if len(original.Observations()) != 0 {
-		t.Fatal("committing a binding started execution")
-	}
+	testcheck.Equal(t, len(original.Observations()), 0, "committing a binding started execution")
 	_, err = original.Close(ctx)
 	testcheck.NoError(t, err)
 	restored := testHost(t, framehost.Config{ReadAcceptedBinding: func(_ context.Context, id string, grant framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
@@ -276,9 +272,7 @@ func TestCommittedAbsenceRestoresExactlyBeforeFirstActivation(t *testing.T) {
 	use, err := restored.AcquireRecord(ctx, "", "original", framehost.UseConfig{Owner: owner, Scope: scope})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, framehost.BorrowExport(ctx, use, root, func(_ context.Context, value string) error {
-		if value != "absent" {
-			t.Fatalf("recovery rediscovered optional providers: %q", value)
-		}
+		testcheck.Equal(t, value, "absent", "recovery rediscovered optional providers")
 		return nil
 	}))
 	_, err = use.Close(ctx)
@@ -290,9 +284,7 @@ func TestCommittedAbsenceRestoresExactlyBeforeFirstActivation(t *testing.T) {
 	rebuilt, err := restored.Acquire(ctx, fresh, framehost.UseConfig{Owner: owner, Scope: scope})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, framehost.BorrowExport(ctx, rebuilt, root, func(_ context.Context, value string) error {
-		if value != "late" {
-			t.Fatalf("explicit rebuild did not adopt the new optional binding: %q", value)
-		}
+		testcheck.Equal(t, value, "late", "explicit rebuild did not adopt the new optional binding")
 		return nil
 	}))
 }

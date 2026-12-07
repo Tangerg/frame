@@ -51,19 +51,16 @@ func TestCandidateProvenanceCannotCrossCaptureBoundaries(t *testing.T) {
 		{"another Host with the same source identities", foreignCandidates[0]},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := framehost.Select(snapshot, point, "consumer.first/1", test.candidate); !errors.Is(err, frame.ErrContractMismatch) {
-				t.Fatalf("foreign candidate accepted: %v", err)
-			}
+			_, err := framehost.Select(snapshot, point, "consumer.first/1", test.candidate)
+			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "foreign candidate accepted")
 		})
 	}
 	selection, err := framehost.Select(snapshot, point, "consumer.first/1", candidates[0])
 	testcheck.NoError(t, err)
-	if _, err := framehost.Capture(snapshot, framehost.SelectionRef{}); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("forged selection accepted: %v", err)
-	}
-	if _, err := framehost.Capture(foreignSnapshot, selection.Ref()); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("foreign selection accepted: %v", err)
-	}
+	_, err = framehost.Capture(snapshot, framehost.SelectionRef{})
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "forged selection accepted")
+	_, err = framehost.Capture(foreignSnapshot, selection.Ref())
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "foreign selection accepted")
 	plan, err := framehost.Capture(snapshot, selection.Ref())
 	testcheck.NoError(t, err)
 	owner, scope := ownerAndScope(t, foreignHost)
@@ -73,9 +70,8 @@ func TestCandidateProvenanceCannotCrossCaptureBoundaries(t *testing.T) {
 	testcheck.NoError(t, host.Withdraw(ctx, candidates[0].ID()))
 	fresh, err := host.Snapshot(ctx, point.Ref())
 	testcheck.NoError(t, err)
-	if _, err := framehost.Select(fresh, point, "consumer.first/1", candidates[0]); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Fatalf("old publication crossed into a fresh snapshot: %v", err)
-	}
+	_, err = framehost.Select(fresh, point, "consumer.first/1", candidates[0])
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "old publication crossed into a fresh snapshot")
 	if calls.Load() != 0 {
 		t.Fatal("a rejected provenance dispatched a contribution")
 	}

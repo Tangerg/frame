@@ -73,15 +73,12 @@ func TestRealmReceiptReservesItsCompletionBeforeCapacityIsExhausted(t *testing.T
 	testcheck.NoError(t, err)
 	other, err := store.ReserveRealmReceipt(t.Context(), "other", value.Hash([]byte("other")), 80)
 	testcheck.NoError(t, err)
-	if _, err := store.ReserveRealmReceipt(t.Context(), "first", value.Hash([]byte("another request")), 40); !errors.Is(err, ErrConflict) {
-		t.Fatalf("pending identity admitted another request: %v", err)
-	}
-	if _, err := store.ReserveRealmReceipt(t.Context(), "extra", value.Hash([]byte("extra")), 1); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("unreserved operation exceeded capacity: %v", err)
-	}
-	if _, err := store.RealmReceipt(t.Context(), "first"); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("reservation became a completed receipt: %v", err)
-	}
+	_, err = store.ReserveRealmReceipt(t.Context(), "first", value.Hash([]byte("another request")), 40)
+	testcheck.ErrorIs(t, err, ErrConflict, "pending identity admitted another request")
+	_, err = store.ReserveRealmReceipt(t.Context(), "extra", value.Hash([]byte("extra")), 1)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "unreserved operation exceeded capacity")
+	_, err = store.RealmReceipt(t.Context(), "first")
+	testcheck.ErrorIs(t, err, sql.ErrNoRows, "reservation became a completed receipt")
 	testcheck.ErrorIs(t, first.Record(t.Context(), bytes.Repeat([]byte("x"), 41)), frame.ErrCapacity, "receipt exceeded its admission envelope")
 	original := bytes.Repeat([]byte("x"), 40)
 	if err := first.Record(t.Context(), original); err != nil {
@@ -93,16 +90,14 @@ func TestRealmReceiptReservesItsCompletionBeforeCapacityIsExhausted(t *testing.T
 	}
 	testcheck.NoError(t, replayed.Record(t.Context(), original))
 	testcheck.ErrorIs(t, replayed.Record(t.Context(), []byte("changed")), ErrConflict, "replay changed the original result")
-	if _, err := store.ReserveRealmReceipt(t.Context(), "first", value.Hash([]byte("first")), 39); !errors.Is(err, ErrConflict) {
-		t.Fatalf("replay changed the original reservation: %v", err)
-	}
+	_, err = store.ReserveRealmReceipt(t.Context(), "first", value.Hash([]byte("first")), 39)
+	testcheck.ErrorIs(t, err, ErrConflict, "replay changed the original reservation")
 	testcheck.NoError(t, other.Record(t.Context(), []byte("{}")))
 	if _, err := store.ReserveRealmReceipt(t.Context(), "extra", value.Hash([]byte("extra")), 7); err != nil {
 		t.Fatalf("completion did not return unused envelope bytes: %v", err)
 	}
-	if _, err := store.ReserveRealmReceipt(t.Context(), "fourth", value.Hash([]byte("fourth")), 1); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("completed receipts lost their charge: %v", err)
-	}
+	_, err = store.ReserveRealmReceipt(t.Context(), "fourth", value.Hash([]byte("fourth")), 1)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "completed receipts lost their charge")
 	data, err := store.RealmReceipt(t.Context(), "first")
 	if err != nil || !bytes.Equal(data, original) {
 		t.Fatalf("full history prevented observation: %q, %v", data, err)
@@ -130,16 +125,14 @@ func TestRealmCredentialsShareTheHistoryBudgetAndSurviveEpochRotation(t *testing
 	if state, err := store.RegisterRealm(t.Context(), second); state != framehost.NotCommitted || !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("new credential escaped the shared budget: %s, %v", state, err)
 	}
-	if _, err := store.RealmOperation(t.Context(), second.OperationID); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("rejected credential was retained: %v", err)
-	}
+	_, err = store.RealmOperation(t.Context(), second.OperationID)
+	testcheck.ErrorIs(t, err, sql.ErrNoRows, "rejected credential was retained")
 	testcheck.NoError(t, store.Close())
 	config.Admission = framehost.NewAdmission()
 	store, err = Open(t.Context(), config)
 	testcheck.NoError(t, err)
-	if _, err := store.RealmReceipt(t.Context(), "reply"); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("previous live authority retained a replay capability: %v", err)
-	}
+	_, err = store.RealmReceipt(t.Context(), "reply")
+	testcheck.ErrorIs(t, err, sql.ErrNoRows, "previous live authority retained a replay capability")
 	restored, err := store.RealmCredential(t.Context(), credential.ID, credential.Epoch)
 	if err != nil || restored != credential {
 		t.Fatalf("epoch rotation lost original cleanup authentication: %+v, %v", restored, err)
@@ -165,8 +158,7 @@ func TestRealmHistoryRejectsInvalidLimitsAndUnadmittedIdentities(t *testing.T) {
 			t.Fatalf("invalid reservation %d: %v", size, err)
 		}
 	}
-	if _, err := store.ReserveRealmReceipt(t.Context(), "oversized", value.Hash([]byte("oversized")), 1<<63-1); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("reservation arithmetic overflowed: %v", err)
-	}
+	_, err = store.ReserveRealmReceipt(t.Context(), "oversized", value.Hash([]byte("oversized")), 1<<63-1)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "reservation arithmetic overflowed")
 	testcheck.ErrorIs(t, new(ReceiptReservation).Record(t.Context(), []byte("unadmitted")), frame.ErrInvalid, "unadmitted receipt was recorded")
 }

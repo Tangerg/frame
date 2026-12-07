@@ -1,7 +1,6 @@
 package author
 
 import (
-	"errors"
 	"path/filepath"
 	"testing"
 
@@ -20,9 +19,8 @@ func TestFailedAuthorRegistrationLeavesHostAvailableForCorrectedFile(t *testing.
 	testcheck.NoError(t, err)
 	defer h.Close(t.Context())
 	testcheck.NoError(t, WriteRegistrations(path, original, corrected))
-	if _, err := RegisterContracts(path, h); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Fatalf("conflicting author declarations: %v", err)
-	}
+	_, err = RegisterContracts(path, h)
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "conflicting author declarations")
 	testcheck.NoError(t, WriteRegistrations(path, corrected))
 	if _, err := RegisterContracts(path, h); err != nil {
 		t.Fatalf("rejected file retained its first declaration: %v", err)

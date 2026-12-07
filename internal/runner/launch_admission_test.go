@@ -47,9 +47,8 @@ func TestLaunchRejectsUnrepresentableProgramBeforeReservation(t *testing.T) {
 				if !errors.Is(err, frame.ErrInvalid) || observation.AttemptID != "" {
 					t.Fatalf("invalid program crossed launch admission: %+v, %v", observation, err)
 				}
-				if _, err := server.Inspect(t.Context(), request.AttemptRef); !errors.Is(err, ErrNotFound) {
-					t.Fatalf("invalid program reserved a durable attempt: %v", err)
-				}
+				_, err = server.Inspect(t.Context(), request.AttemptRef)
+				testcheck.ErrorIs(t, err, ErrNotFound, "invalid program reserved a durable attempt")
 			})
 		}
 	}

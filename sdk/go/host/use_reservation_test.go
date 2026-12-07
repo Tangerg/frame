@@ -81,9 +81,7 @@ func TestUnpublishedUseKeepsItsOriginalSettlement(t *testing.T) {
 				if calls := protection.releaseCalls.Load(); calls != 1 || cleanups.Load() != 0 {
 					t.Errorf("unpublished settlement was retried or released early: calls=%d, cleanups=%d", calls, cleanups.Load())
 				}
-				if err := host.Admission().RecoveryError(); !errors.Is(err, framehost.ErrRecoveryRequired) {
-					t.Errorf("failed release left admission open: %v", err)
-				}
+				testcheck.ErrorIs(t, host.Admission().RecoveryError(), framehost.ErrRecoveryRequired, "failed release left admission open")
 				testcheck.NoError(t, host.Admission().Recover(t.Context(), func(context.Context) error { return nil }))
 				outcome, err := host.Close(testContext(t))
 				synctest.Wait()

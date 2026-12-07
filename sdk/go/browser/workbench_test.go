@@ -60,9 +60,8 @@ func TestShutdownCompletesAPollAndClosesABrowserPreconnect(t *testing.T) {
 	defer cancel()
 	testcheck.NoError(t, server.Shutdown(ctx))
 	testcheck.NoError(t, <-reply)
-	if _, err := preconnect.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
-		t.Fatalf("preconnected socket after shutdown: %v", err)
-	}
+	_, err = preconnect.Read(make([]byte, 1))
+	testcheck.ErrorIs(t, err, io.EOF, "preconnected socket after shutdown")
 }
 
 func TestServeDeliversAnAdmittedPollAfterItsOwnerStops(t *testing.T) {

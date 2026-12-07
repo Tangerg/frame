@@ -189,7 +189,6 @@ func TestExecutableRetainsOriginalWaitAuthorityUntilJournalRecovers(t *testing.T
 	if err != nil || observed.State != runner.Exited || observed.ProofID == "" || observed.RunnerID != identity.ID {
 		t.Fatalf("original Wait proof did not survive shutdown: %+v %v", observed, err)
 	}
-	if _, err := os.Stat(saved); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("recovery left a second journal: %v", err)
-	}
+	_, err = os.Stat(saved)
+	testcheck.ErrorIs(t, err, os.ErrNotExist, "recovery left a second journal")
 }

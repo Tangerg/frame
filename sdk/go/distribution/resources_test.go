@@ -48,9 +48,8 @@ func TestResourceDriverReservesCleanupBeforeOpeningContent(t *testing.T) {
 	plan, err := host.PlanUnit(ctx, "", framehost.UnitRef{InstallationID: record.ID, Release: record.Release, UnitID: "theme"}, nil)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, store.Close(ctx))
-	if _, err := host.ActivatePlan(ctx, "", plan); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("content was opened before release capacity was reserved: %v", err)
-	}
+	_, err = host.ActivatePlan(ctx, "", plan)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "content was opened before release capacity was reserved")
 }
 
 func TestStaticPointPublishesItsArchivedExportMetadata(t *testing.T) {

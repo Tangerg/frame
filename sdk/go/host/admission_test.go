@@ -51,9 +51,8 @@ func TestUnavailableUseOwnerFencesAdmissionUntilRecovered(t *testing.T) {
 	if err := host.Admission().RecoveryError(); !errors.Is(err, unavailable) || !errors.Is(err, framehost.ErrRecoveryRequired) {
 		t.Fatalf("owner failure did not retain a recovery barrier: %v", err)
 	}
-	if _, err := host.Install(ctx, framehost.InstallationConfig{ID: "after-failure", Plugin: plugin, Enabled: true}); !errors.Is(err, framehost.ErrRecoveryRequired) {
-		t.Fatalf("new admission escaped the required owner: %v", err)
-	}
+	_, err := host.Install(ctx, framehost.InstallationConfig{ID: "after-failure", Plugin: plugin, Enabled: true})
+	testcheck.ErrorIs(t, err, framehost.ErrRecoveryRequired, "new admission escaped the required owner")
 	restore := func(ctx context.Context) error {
 		_, err := host.Admission().Retained(ctx, "retained")
 		return err
@@ -67,7 +66,7 @@ func TestUnavailableUseOwnerFencesAdmissionUntilRecovered(t *testing.T) {
 		t.Fatalf("completed owner restoration retained a stale barrier: %v", err)
 	}
 	testcheck.NoError(t, host.Uninstall(ctx, "retained"))
-	_, err := host.Install(ctx, framehost.InstallationConfig{ID: "after-recovery", Plugin: plugin, Enabled: true})
+	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "after-recovery", Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
 }
 
@@ -138,9 +137,7 @@ func TestDestructiveReadSealsItsBusinessOwnerSet(t *testing.T) {
 	late := ownerHolding("late", value.Hash(nil))
 	err := a.RegisterUseOwner(late)
 	close(resume)
-	if !errors.Is(err, frame.ErrClosed) {
-		t.Errorf("late business owner entered destructive decision: %v", err)
-	}
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "late business owner entered destructive decision")
 	testcheck.NoError(t, <-finished)
 }
 

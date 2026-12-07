@@ -27,9 +27,8 @@ func TestDeclarationRegistrationRejectsUnissuedHandleAtomically(t *testing.T) {
 	service, err := framehost.NewContract[string]("example.original", "1")
 	testcheck.NoError(t, err)
 	testcheck.ErrorIs(t, host.Register(service, framehost.Contract[string]{}), frame.ErrInvalid, "registered unissued declaration")
-	if _, err := host.ValueContract(service.Ref()); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Fatalf("failed registration left the first contract in the registry: %v", err)
-	}
+	_, err = host.ValueContract(service.Ref())
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "failed registration left the first contract in the registry")
 }
 
 func TestFailedHostConstructionDoesNotRegisterPartialBusinessOwners(t *testing.T) {
@@ -54,9 +53,8 @@ func TestActualExportsRejectNilValues(t *testing.T) {
 			return []framehost.ExportValue{framehost.Export("actual", contract).Value(nil)}, nil
 		},
 	})
-	if _, err := host.Activate(t.Context(), source("absent-value", plugin, "main", "actual", contract.Ref())); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Fatalf("nil was published as an actual service: %v", err)
-	}
+	_, err = host.Activate(t.Context(), source("absent-value", plugin, "main", "actual", contract.Ref()))
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "nil was published as an actual service")
 }
 
 func TestContractBatchRejectsConflictsWithoutPartialRegistration(t *testing.T) {
@@ -88,16 +86,14 @@ func TestContractBatchRejectsConflictsWithoutPartialRegistration(t *testing.T) {
 			host := testHost(t, framehost.Config{})
 			unrelated, _ := framehost.NewContract[string]("example.unrelated", "1")
 			testcheck.ErrorIs(t, host.Register(unrelated, test.first, test.second), frame.ErrContractMismatch, "conflicting batch was admitted")
-			if _, err := host.ValueContract(unrelated.Ref()); !errors.Is(err, frame.ErrContractMismatch) {
-				t.Fatalf("failed batch partially registered a declaration: %v", err)
-			}
+			_, err := host.ValueContract(unrelated.Ref())
+			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "failed batch partially registered a declaration")
 			if err := host.Register(test.second, test.second); err != nil {
 				t.Fatalf("failed batch retained its first declaration: %v", err)
 			}
 			if test.first.Ref() != test.second.Ref() {
-				if _, err := host.ValueContract(test.first.Ref()); !errors.Is(err, frame.ErrContractMismatch) {
-					t.Fatalf("nominal key admitted an unregistered reference: %v", err)
-				}
+				_, err := host.ValueContract(test.first.Ref())
+				testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "nominal key admitted an unregistered reference")
 			}
 			testcheck.ErrorIs(t, host.Register(test.first), frame.ErrContractMismatch, "sequential registration differs from batch admission")
 		})
@@ -141,9 +137,8 @@ func TestDescriptorRegistrationPreservesGoTypeAdmission(t *testing.T) {
 					return []framehost.ExportValue{{Name: "value", Contract: text.Ref(), Value: 42}}, nil
 				},
 			})
-			if _, err := host.Activate(t.Context(), source("invalid", plugin, "main", "value", text.Ref())); !errors.Is(err, frame.ErrContractMismatch) {
-				t.Fatalf("native value bypassed its local type: %v", err)
-			}
+			_, err = host.Activate(t.Context(), source("invalid", plugin, "main", "value", text.Ref()))
+			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "native value bypassed its local type")
 		})
 	}
 }
@@ -163,9 +158,8 @@ func TestGoExportsRequireTheirLocalTypeBinding(t *testing.T) {
 				}
 			}
 			plugin := installNative(t, host, "provider", unit)
-			if _, err := host.Activate(t.Context(), source("provider", plugin, "main", "value", contract.Ref())); !errors.Is(err, frame.ErrContractMismatch) {
-				t.Fatalf("descriptor admitted an unbound Go value: %v", err)
-			}
+			_, err := host.Activate(t.Context(), source("provider", plugin, "main", "value", contract.Ref()))
+			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "descriptor admitted an unbound Go value")
 		})
 	}
 }

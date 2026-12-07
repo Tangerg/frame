@@ -138,16 +138,14 @@ func TestScopeCapacityRetainsFencedGenerations(t *testing.T) {
 	}
 	original, err := admission.OpenScope(t.Context(), "original")
 	testcheck.NoError(t, err)
-	if _, err := admission.OpenScope(t.Context(), "another"); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("scope capacity was not enforced: %v", err)
-	}
+	_, err = admission.OpenScope(t.Context(), "another")
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "scope capacity was not enforced")
 	if err := admission.ValidateScope(original); err != nil {
 		t.Fatalf("capacity refusal revoked the original scope: %v", err)
 	}
 	admission.FenceScope(original.ID())
-	if _, err := admission.OpenScope(t.Context(), "another"); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("a fenced generation was evicted for a new scope: %v", err)
-	}
+	_, err = admission.OpenScope(t.Context(), "another")
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "a fenced generation was evicted for a new scope")
 	renewed, err := admission.OpenScope(t.Context(), original.ID())
 	if err != nil || renewed.Generation() != original.Generation()+1 {
 		t.Fatalf("original scope could not explicitly reopen at capacity: %v, %v", renewed, err)
@@ -184,9 +182,8 @@ func TestInstallationScopeCapacityIsCheckedBeforeTheDurableMutation(t *testing.T
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
 		Setup:       func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil },
 	})
-	if _, err := host.Install(ctx, framehost.InstallationConfig{ID: "another", Plugin: plugin, Enabled: true}); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("installation bypassed scope capacity: %v", err)
-	}
+	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "another", Plugin: plugin, Enabled: true})
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "installation bypassed scope capacity")
 	stored, err := store.Installations(ctx)
 	if err != nil || len(stored) != 1 || stored[0].ID != "original" {
 		t.Fatalf("scope refusal followed a partial durable commit: %+v, %v", stored, err)

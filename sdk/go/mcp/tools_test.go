@@ -118,22 +118,18 @@ func verifyCalls(t *testing.T, ctx context.Context, svc frame.Service, dir strin
 	if err != nil || !strings.Contains(reply.String(), `"text":"text"`) {
 		t.Fatalf("text result: %s %v", reply, err)
 	}
-	if _, err := call(ctx, "secret", "{}"); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Fatalf("undeclared tool: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "leaked")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("undeclared tool ran: %v", err)
-	}
-	if _, err := call(ctx, "read", `{"unexpected":true}`); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Fatalf("invalid input: %v", err)
-	}
+	_, err = call(ctx, "secret", "{}")
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "undeclared tool")
+	_, err = os.Stat(filepath.Join(dir, "leaked"))
+	testcheck.ErrorIs(t, err, os.ErrNotExist, "undeclared tool ran")
+	_, err = call(ctx, "read", `{"unexpected":true}`)
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "invalid input")
 	var reported *ToolError
 	if _, err := call(ctx, "read", `{"action":"fail"}`); !errors.As(err, &reported) || !strings.Contains(reported.Result.String(), "tool declined") {
 		t.Fatalf("explicit tool failure: %v", err)
 	}
-	if _, err := call(ctx, "read", `{"action":"invalid"}`); !errors.Is(err, frame.ErrOutcomeUnknown) {
-		t.Fatalf("invalid output: %v", err)
-	}
+	_, err = call(ctx, "read", `{"action":"invalid"}`)
+	testcheck.ErrorIs(t, err, frame.ErrOutcomeUnknown, "invalid output")
 	request, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := make(chan error, 1)

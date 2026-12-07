@@ -95,12 +95,10 @@ func TestCloseJoinsAcceptedIOAndLeasesAfterItsOnlyWaiterCancels(t *testing.T) {
 	if err := closing.Close(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled close wait = %v", err)
 	}
-	if _, err := store.Acquire(t.Context(), framevalue.Hash([]byte("unrelated"))); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("closing store admitted new claim: %v", err)
-	}
-	if _, err := Open(ownerConfig(directory)); !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("cancelled wait released directory lock: %v", err)
-	}
+	_, err = store.Acquire(t.Context(), framevalue.Hash([]byte("unrelated")))
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "closing store admitted new claim")
+	_, err = Open(ownerConfig(directory))
+	testcheck.ErrorIs(t, err, framehost.ErrInUse, "cancelled wait released directory lock")
 	once.Do(func() { close(resume) })
 	installation := <-installed
 	if installation.err != nil {
@@ -123,9 +121,8 @@ func TestCloseJoinsAcceptedIOAndLeasesAfterItsOnlyWaiterCancels(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("original close required another waiter after lease exit")
 	}
-	if _, err := store.Inspect(t.Context(), installation.lease.Snapshot().Digest); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("closed Store read content: %v", err)
-	}
+	_, err = store.Inspect(t.Context(), installation.lease.Snapshot().Digest)
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "closed Store read content")
 	next, err := Open(ownerConfig(directory))
 	testcheck.NoError(t, err)
 	closeStore(t, next)
@@ -190,15 +187,12 @@ func TestOriginalDirectoryReplacementAndParentSymlinkFenceEveryAccess(t *testing
 				testcheck.NoError(t, os.MkdirAll(directory, 0700))
 				testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "unrelated"), []byte("untouched"), 0600))
 			}
-			if _, err := lease.Read(t.Context(), "theme.css"); !errors.Is(err, ErrIntegrity) {
-				t.Fatalf("lease followed a replaced directory: %v", err)
-			}
-			if _, err := lease.Directory(); !errors.Is(err, ErrIntegrity) {
-				t.Fatalf("directory projection followed replacement: %v", err)
-			}
-			if _, err := store.Digests(t.Context()); !errors.Is(err, ErrIntegrity) {
-				t.Fatalf("listing followed replacement: %v", err)
-			}
+			_, err = lease.Read(t.Context(), "theme.css")
+			testcheck.ErrorIs(t, err, ErrIntegrity, "lease followed a replaced directory")
+			_, err = lease.Directory()
+			testcheck.ErrorIs(t, err, ErrIntegrity, "directory projection followed replacement")
+			_, err = store.Digests(t.Context())
+			testcheck.ErrorIs(t, err, ErrIntegrity, "listing followed replacement")
 			testcheck.ErrorIs(t, store.Remove(t.Context(), release.Digest), ErrIntegrity, "collector followed replacement")
 			if replacement == "directory" {
 				value, err := os.ReadFile(filepath.Join(directory, "unrelated"))
@@ -223,9 +217,8 @@ func TestRecoveryReclaimsPrivateOperationsOnlyAfterExclusiveOwnership(t *testing
 		testcheck.NoError(t, os.WriteFile(filepath.Join(child, "retained"), []byte("private incomplete operation"), 0400))
 		testcheck.NoError(t, os.Chmod(child, 0500))
 	}
-	if _, err := Open(ownerConfig(directory)); !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("second owner performed recovery: %v", err)
-	}
+	_, err = Open(ownerConfig(directory))
+	testcheck.ErrorIs(t, err, framehost.ErrInUse, "second owner performed recovery")
 	if _, err := os.Stat(filepath.Join(directory, ".stage-interrupted")); err != nil {
 		t.Fatal("unowned recovery removed live staging")
 	}
@@ -235,9 +228,8 @@ func TestRecoveryReclaimsPrivateOperationsOnlyAfterExclusiveOwnership(t *testing
 	resumed, err := Open(ownerConfig(directory))
 	testcheck.NoError(t, err)
 	for _, name := range []string{".stage-interrupted", ".retiring-interrupted"} {
-		if _, err := os.Lstat(filepath.Join(directory, name)); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("abandoned private operation survived recovery: %v", err)
-		}
+		_, err := os.Lstat(filepath.Join(directory, name))
+		testcheck.ErrorIs(t, err, os.ErrNotExist, "abandoned private operation survived recovery")
 	}
 	if _, err := os.Stat(filepath.Join(directory, public)); err != nil {
 		t.Fatal("recovery touched public release namespace")
@@ -246,9 +238,8 @@ func TestRecoveryReclaimsPrivateOperationsOnlyAfterExclusiveOwnership(t *testing
 	outside := t.TempDir()
 	testcheck.NoError(t, os.WriteFile(filepath.Join(outside, "marker"), []byte("outside"), 0600))
 	testcheck.NoError(t, os.Symlink(outside, filepath.Join(directory, ".stage-malicious")))
-	if _, err := Open(ownerConfig(directory)); !errors.Is(err, ErrIntegrity) {
-		t.Fatalf("recovery followed a staging symlink: %v", err)
-	}
+	_, err = Open(ownerConfig(directory))
+	testcheck.ErrorIs(t, err, ErrIntegrity, "recovery followed a staging symlink")
 	if value, err := os.ReadFile(filepath.Join(outside, "marker")); err != nil || string(value) != "outside" {
 		t.Fatal("recovery modified an outside directory")
 	}

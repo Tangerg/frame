@@ -378,12 +378,10 @@ func TestCancelledPublicationKeepsPartialBytesPrivate(t *testing.T) {
 	id := value.Hash([]byte("original-publication"))
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	if _, err := publisher.Publish(ctx, id, &cancelledArtifact{cancel: cancel}); !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled publication did not preserve its cause: %v", err)
-	}
-	if _, err := publisher.Receipt(t.Context(), id); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("partial bytes became a valid artifact: %v", err)
-	}
+	_, err = publisher.Publish(ctx, id, &cancelledArtifact{cancel: cancel})
+	testcheck.ErrorIs(t, err, context.Canceled, "cancelled publication did not preserve its cause")
+	_, err = publisher.Receipt(t.Context(), id)
+	testcheck.ErrorIs(t, err, os.ErrNotExist, "partial bytes became a valid artifact")
 	files, err := os.ReadDir(dir)
 	if err != nil || !slices.EqualFunc(files, before, func(a, b os.DirEntry) bool { return a.Name() == b.Name() }) {
 		t.Fatalf("publication retained partial files: %v, %v", files, err)

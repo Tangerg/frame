@@ -2,7 +2,6 @@ package host_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
@@ -31,9 +30,8 @@ func TestEventRouteHandleCopiesRetainOnlyTheirOriginalAuthority(t *testing.T) {
 	}); err != nil || delivered != "payload" {
 		t.Fatalf("copy could not deliver: %q, %v", delivered, err)
 	}
-	if _, err := f.host.NewEventRoute(ctx, use, use, f.source, f.receiver); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("copy created a second capacity owner: %v", err)
-	}
+	_, err := f.host.NewEventRoute(ctx, use, use, f.source, f.receiver)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "copy created a second capacity owner")
 	if result, err := use.Close(ctx); err != nil || !result.Released {
 		t.Fatalf("original Use did not release: %+v, %v", result, err)
 	}

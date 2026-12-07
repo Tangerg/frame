@@ -124,9 +124,8 @@ func TestCloseWaitJoinsCleanupUnlockedByLateProof(t *testing.T) {
 				if first.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) || providerCloses.Load() != 0 {
 					t.Fatalf("stationary proof did not settle as pending: %+v, %v", first, err)
 				}
-				if _, err := closing.Wait(t.Context()); !errors.Is(err, frame.ErrUnconfirmedRelease) {
-					t.Fatalf("observing pending proof changed its conclusion: %v", err)
-				}
+				_, err = closing.Wait(t.Context())
+				testcheck.ErrorIs(t, err, frame.ErrUnconfirmedRelease, "observing pending proof changed its conclusion")
 				testcheck.NoError(t, consumer.ConfirmReleased(nil))
 				type result struct {
 					outcome frame.CloseOutcome

@@ -74,9 +74,8 @@ func TestCloseSealsNewTaskAdmissionBeforeWaitingForSettlement(t *testing.T) {
 	}
 	wait, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	if _, err := app.Run(wait, queuedID); !errors.Is(err, frame.ErrClosed) {
-		t.Errorf("shutdown waiting for settlement still admitted a new run: %v", err)
-	}
+	_, err = app.Run(wait, queuedID)
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "shutdown waiting for settlement still admitted a new run")
 	finish()
 	testcheck.NoError(t, <-held)
 	testcheck.NoError(t, <-closed)

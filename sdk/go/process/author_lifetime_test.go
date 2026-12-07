@@ -73,9 +73,8 @@ func TestPreparationDoesNotRunAfterItsLifetimeRetires(t *testing.T) {
 		called = true
 		return Prepared{}, nil
 	}}}
-	if _, err := s.prepare(t.Context(), []byte(`{"imports":{}}`)); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("retired preparation admitted: %v", err)
-	}
+	_, err = s.prepare(t.Context(), []byte(`{"imports":{}}`))
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "retired preparation admitted")
 	if called {
 		t.Fatal("retired lifetime executed plugin preparation")
 	}

@@ -2,9 +2,9 @@ package frame_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -23,9 +23,8 @@ func TestLifetimeCopiesShareTheOriginalResourceAndCloseOwner(t *testing.T) {
 		t.Fatal("copy originated another close operation")
 	}
 	copied = frame.Lifetime{}
-	if _, err := copied.Enter(t.Context()); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("unissued lifetime accepted work: %v", err)
-	}
+	_, err := copied.Enter(t.Context())
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued lifetime accepted work")
 	if !original.Valid() || original.BeginClose(frame.ErrClosed).Outcome().ID != first.Outcome().ID {
 		t.Fatal("handle replacement changed the original owner")
 	}

@@ -59,9 +59,8 @@ func TestBridgeFreshPlanPreservesPreparationPremises(t *testing.T) {
 	testcheck.NoError(t, err)
 	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "late", Plugin: provider, Enabled: true})
 	testcheck.NoError(t, err)
-	if _, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "prepared-use", plan, ""); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("browser adapter converted a fresh plan into a restored binding: %v", err)
-	}
+	_, err = e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "prepared-use", plan, "")
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "browser adapter converted a fresh plan into a restored binding")
 	attempts, err := e.store.Attempts(e.ctx)
 	if err != nil || len(attempts) != 0 {
 		t.Fatalf("stale browser plan created an execution: %+v, %v", attempts, err)
@@ -129,14 +128,12 @@ func TestBrowserActivationRefusesNativeRootBeforeSetup(t *testing.T) {
 	credentials, err := e.bridge.OpenRealm(e.ctx, "window", "abcdef0123456789abcdef0123456789")
 	testcheck.NoError(t, err)
 	root := installed.Unit("native")
-	if _, err := e.bridge.ActivateUnit(e.ctx, credentials.Token, root); !errors.Is(err, framehost.ErrUnavailable) {
-		t.Fatalf("native activation: %v", err)
-	}
+	_, err = e.bridge.ActivateUnit(e.ctx, credentials.Token, root)
+	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "native activation")
 	plan, err := e.host.PlanWith(e.ctx, credentials.Realm.HostRealm(), nil, root.Export("preview", e.first.Ref()))
 	testcheck.NoError(t, err)
-	if _, err := e.bridge.AcquirePlan(e.ctx, credentials.Token, "native-grant", plan, ""); !errors.Is(err, framehost.ErrUnavailable) {
-		t.Fatalf("native acquisition: %v", err)
-	}
+	_, err = e.bridge.AcquirePlan(e.ctx, credentials.Token, "native-grant", plan, "")
+	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "native acquisition")
 	if called.Load() {
 		t.Fatal("a browser root dispatched native setup")
 	}

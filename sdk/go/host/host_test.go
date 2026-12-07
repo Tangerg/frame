@@ -131,9 +131,8 @@ func TestExactSlotsAndFrozenOptionalAbsence(t *testing.T) {
 	}
 	owner, scope := ownerAndScope(t, host)
 	config := framehost.UseConfig{Owner: owner, Scope: scope}
-	if _, err := host.Acquire(ctx, binding, config); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("the original absence admitted a newly eligible provider: %v", err)
-	}
+	_, err = host.Acquire(ctx, binding, config)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "the original absence admitted a newly eligible provider")
 	use, err := host.Acquire(ctx, again, config)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, framehost.BorrowExport(ctx, use, root, func(_ context.Context, value string) error {
@@ -190,9 +189,8 @@ func TestPointReadSetMetadataAndWithdrawal(t *testing.T) {
 	use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Withdraw(ctx, candidates[0].ID()))
-	if _, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope}); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("old read set accepted: %v", err)
-	}
+	_, err = host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "old read set accepted")
 	testcheck.NoError(t, framehost.Borrow(ctx, use, selection, func(_ context.Context, values []func() string) error {
 		if values[0]() != "one" {
 			t.Fatal("old use value changed")
@@ -345,9 +343,8 @@ func TestReleaseDeclarationsAreImmutableAcrossInstallationTransitions(t *testing
 	} {
 		testcheck.ErrorIs(t, actual, frame.ErrContractMismatch, "conflicting release")
 	}
-	if _, err := h.Install(t.Context(), framehost.InstallationConfig{ID: "second", Plugin: changed}); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Fatalf("same release declared by another installation: %v", err)
-	}
+	_, err = h.Install(t.Context(), framehost.InstallationConfig{ID: "second", Plugin: changed})
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "same release declared by another installation")
 	if err := h.Replace(t.Context(), before.ID, plugin, before.Configuration); err != nil {
 		t.Fatalf("equivalent replacement was refused: %v", err)
 	}
@@ -461,8 +458,6 @@ func TestActivationRegistrationEndsWhenPreparationReturns(t *testing.T) {
 	setup := <-prepared
 	err = setup.OnActivate(func(context.Context) error { t.Error("late activation ran"); return nil })
 	close(metadata.resume)
-	if !errors.Is(err, frame.ErrClosed) {
-		t.Errorf("late activation registration: %v", err)
-	}
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "late activation registration")
 	testcheck.NoError(t, <-finished)
 }

@@ -71,14 +71,12 @@ func TestLifetimeResourceCapacityWaitsForOriginalProof(t *testing.T) {
 		rejectedCloses.Add(1)
 		return frame.ResourceReleased, nil
 	}}
-	if _, err := lifetime.Own(rejected); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("resource capacity was not enforced: %v", err)
-	}
+	_, err = lifetime.Own(rejected)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "resource capacity was not enforced")
 	work, err := lifetime.Enter(ctx)
 	testcheck.NoError(t, err)
-	if _, err := work.Own(rejected); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("work ownership bypassed the resource budget: %v", err)
-	}
+	_, err = work.Own(rejected)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "work ownership bypassed the resource budget")
 	if originalCloses.Load() != 0 || rejectedCloses.Load() != 0 {
 		t.Fatal("capacity admission evicted or closed a resource")
 	}
@@ -91,9 +89,8 @@ func TestLifetimeResourceCapacityWaitsForOriginalProof(t *testing.T) {
 		t.Fatalf("original proof did not release capacity: %v", err)
 	}
 	closing := lifetime.BeginClose(frame.ErrClosed)
-	if _, err := work.Own(rejected); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("closing work dropped an unconfirmed resource to admit another: %v", err)
-	}
+	_, err = work.Own(rejected)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "closing work dropped an unconfirmed resource to admit another")
 	work.Finish()
 	first, err := closing.Wait(ctx)
 	if !errors.Is(err, frame.ErrUnconfirmedRelease) || first.Released || len(first.Pending) != 1 || first.Pending[0] != "pending" || originalCloses.Load() != 1 {
@@ -131,9 +128,8 @@ func TestHostUseCapacityIncludesUnconfirmedRetirement(t *testing.T) {
 	config := framehost.UseConfig{Owner: owner, Scope: scope}
 	use, err := host.Acquire(ctx, plan, config)
 	testcheck.NoError(t, err)
-	if _, err := host.Acquire(ctx, plan, config); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("new Use exceeded the Host budget: %v", err)
-	}
+	_, err = host.Acquire(ctx, plan, config)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "new Use exceeded the Host budget")
 	testcheck.NoError(t, framehost.Borrow(ctx, use, selection, func(_ context.Context, values []string) error {
 		if len(values) != 1 || values[0] != "original" {
 			t.Fatal("capacity refusal changed the original Use")
@@ -150,9 +146,8 @@ func TestHostUseCapacityIncludesUnconfirmedRetirement(t *testing.T) {
 	if !errors.Is(err, frame.ErrUnconfirmedRelease) || outcome.Released || closes.Load() != 1 {
 		t.Fatalf("uncertain Use retirement became final: %+v, %v", outcome, err)
 	}
-	if _, err := host.Acquire(ctx, plan, config); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("unknown Use released its capacity: %v", err)
-	}
+	_, err = host.Acquire(ctx, plan, config)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "unknown Use released its capacity")
 	testcheck.NoError(t, resource.ConfirmReleased(nil))
 	_, err = use.Lifetime().BeginClose(frame.ErrClosed).WaitReleased(ctx)
 	testcheck.NoError(t, err)
@@ -228,9 +223,8 @@ func TestHostResourceCapacityRefusalClosesItsOriginalUnpublishedUse(t *testing.T
 	owner := frame.NewLifetime(context.Background())
 	scope, err := host.Admission().OpenScope(ctx, "capacity-owner")
 	testcheck.NoError(t, err)
-	if _, err := host.Acquire(ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope}); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("Host resource budget did not reject the new Use: %v", err)
-	}
+	_, err = host.Acquire(ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope})
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "Host resource budget did not reject the new Use")
 	outcome, err := owner.BeginClose(frame.ErrClosed).WaitReleased(ctx)
 	if err != nil || !outcome.Released || len(outcome.Failures) != 0 {
 		t.Fatalf("admission refusal became a fabricated cleanup failure: %+v, %v", outcome, err)

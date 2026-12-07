@@ -2,7 +2,6 @@ package browser_test
 
 import (
 	"database/sql"
-	"errors"
 	"path/filepath"
 	"testing"
 
@@ -17,9 +16,8 @@ func TestBridgeRequiresSQLiteHostAuthority(t *testing.T) {
 	host, err := framehost.New(t.Context(), framehost.Config{})
 	testcheck.NoError(t, err)
 	defer host.Close(t.Context())
-	if _, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Source: testModules{}}); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("volatile host opened a browser bridge: %v", err)
-	}
+	_, err = browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Source: testModules{}})
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "volatile host opened a browser bridge")
 }
 
 func TestStoreHandleReplacementCannotRetargetTheHostAuthority(t *testing.T) {
@@ -43,7 +41,6 @@ func TestStoreHandleReplacementCannotRetargetTheHostAuthority(t *testing.T) {
 	if credential, err := copied.RealmOperation(t.Context(), "open-original"); err != nil || credential.ID != credentials.Realm.ID {
 		t.Fatalf("original driver lost its database: %+v, %v", credential, err)
 	}
-	if _, err := replacement.RealmOperation(t.Context(), "open-original"); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("original driver wrote to the replacement database: %v", err)
-	}
+	_, err = replacement.RealmOperation(t.Context(), "open-original")
+	testcheck.ErrorIs(t, err, sql.ErrNoRows, "original driver wrote to the replacement database")
 }

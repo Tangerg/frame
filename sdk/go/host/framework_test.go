@@ -43,9 +43,8 @@ func TestScopedStartSharesOnlyTheOriginalGrantAndFinalStop(t *testing.T) {
 	root := installed.Unit("watcher")
 	first, err := host.StartUnit(ctx, a, root)
 	testcheck.NoError(t, err)
-	if _, err := host.StartUnit(ctx, b, root); !errors.Is(err, framehost.ErrFenced) {
-		t.Fatalf("another scope reused the original runtime: %v", err)
-	}
+	_, err = host.StartUnit(ctx, b, root)
+	testcheck.ErrorIs(t, err, framehost.ErrFenced, "another scope reused the original runtime")
 	second, err := host.StartUnit(ctx, a, root)
 	testcheck.NoError(t, err)
 	if first.ID() != second.ID() || starts.Load() != 1 {
@@ -100,9 +99,8 @@ func TestRejectedUseNeverPreparesCode(t *testing.T) {
 	if err := host.ValidateUse(ctx, good); err != nil {
 		t.Fatalf("waiting closed the live use: %v", err)
 	}
-	if _, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: good.Lifetime(), Scope: grant}); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("root admission accepted a Use lifetime without its parent grant: %v", err)
-	}
+	_, err = host.Acquire(ctx, plan, framehost.UseConfig{Owner: good.Lifetime(), Scope: grant})
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "root admission accepted a Use lifetime without its parent grant")
 	_, err = good.Close(ctx)
 	testcheck.NoError(t, err)
 	if prepares.Load() != 1 {

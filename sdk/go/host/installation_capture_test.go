@@ -2,7 +2,6 @@ package host_test
 
 import (
 	"context"
-	"errors"
 	"reflect"
 	"testing"
 	"testing/synctest"
@@ -39,19 +38,13 @@ func TestNativeReleaseKeepsOneOriginalDefinition(t *testing.T) {
 	if err != nil {
 		t.Fatalf("another installation could not reuse the original definition: %v", err)
 	}
-	if _, err := h.Install(t.Context(), framehost.InstallationConfig{ID: "third", Plugin: replacement}); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Errorf("another implementation claimed the original release: %v", err)
-	}
-	if _, err := h.Update(t.Context(), first, framehost.InstallationConfig{ID: first.ID, Plugin: replacement, Enabled: true}); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Errorf("an update accepted a different definition as a no-op: %v", err)
-	}
+	_, err = h.Install(t.Context(), framehost.InstallationConfig{ID: "third", Plugin: replacement})
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "another implementation claimed the original release")
+	_, err = h.Update(t.Context(), first, framehost.InstallationConfig{ID: first.ID, Plugin: replacement, Enabled: true})
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "an update accepted a different definition as a no-op")
 	store.setRecords(first, second)
-	if err := h.Restore(t.Context(), []*framehost.Plugin{original, replacement}); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Errorf("restoration selected between two definitions of one release: %v", err)
-	}
-	if err := h.Restore(t.Context(), []*framehost.Plugin{replacement}); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Errorf("restoration replaced the original code under the same release: %v", err)
-	}
+	testcheck.ErrorIs(t, h.Restore(t.Context(), []*framehost.Plugin{original, replacement}), frame.ErrContractMismatch, "restoration selected between two definitions of one release")
+	testcheck.ErrorIs(t, h.Restore(t.Context(), []*framehost.Plugin{replacement}), frame.ErrContractMismatch, "restoration replaced the original code under the same release")
 	if err := h.Restore(t.Context(), []*framehost.Plugin{original, &alias}); err != nil {
 		t.Fatalf("restoration refused copies of the original definition: %v", err)
 	}
@@ -91,9 +84,8 @@ func TestRetiringInstanceRetainsItsReleaseDefinition(t *testing.T) {
 		}()
 		testcheck.NoError(t, h.Uninstall(t.Context(), record.ID))
 		synctest.Wait()
-		if _, err := h.Install(t.Context(), framehost.InstallationConfig{ID: "replacement", Plugin: replacement}); !errors.Is(err, frame.ErrContractMismatch) {
-			t.Errorf("another definition claimed a release still in use: %v", err)
-		}
+		_, err = h.Install(t.Context(), framehost.InstallationConfig{ID: "replacement", Plugin: replacement})
+		testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "another definition claimed a release still in use")
 		if _, err := h.Install(t.Context(), framehost.InstallationConfig{ID: "reinstalled", Plugin: original}); err != nil {
 			t.Errorf("the original definition could not be reinstalled: %v", err)
 		}
@@ -127,9 +119,8 @@ func TestDeclaredPlanCannotActivateReplacementNativeCode(t *testing.T) {
 	config.Plugin = define(&replacement)
 	_, err = h.Install(t.Context(), config)
 	testcheck.NoError(t, err)
-	if _, err := h.ActivatePlan(t.Context(), "", plan); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("retained plan admitted another definition: %v", err)
-	}
+	_, err = h.ActivatePlan(t.Context(), "", plan)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "retained plan admitted another definition")
 	if original != 0 || replacement != 0 {
 		t.Fatal("stale plan entered author code")
 	}
@@ -172,15 +163,12 @@ func TestDeclaredPlanCannotActivateReplacementDriver(t *testing.T) {
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, h.Uninstall(t.Context(), original.ID))
 	install(replacement.Profile())
-	if err := h.Admission().Admit(t.Context(), func(ctx context.Context) error {
+	testcheck.ErrorIs(t, h.Admission().Admit(t.Context(), func(ctx context.Context) error {
 		_, err := h.ValidatePlanUnder(ctx, plan)
 		return err
-	}); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Errorf("retained plan could authorize a business record: %v", err)
-	}
-	if _, err := h.ActivatePlan(t.Context(), "", plan); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("retained plan reached another driver: %v", err)
-	}
+	}), framehost.ErrStaleBinding, "retained plan could authorize a business record")
+	_, err = h.ActivatePlan(t.Context(), "", plan)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "retained plan reached another driver")
 	if first.preparations != 0 || replacement.preparations != 0 {
 		t.Fatal("stale plan entered driver preparation")
 	}

@@ -41,9 +41,8 @@ func TestSnapshotCapacityCountsLeasesInsteadOfPoints(t *testing.T) {
 	if err != nil || len(snapshot.Points) != 2 {
 		t.Fatalf("one lease could not capture two registered Points: %+v %v", snapshot, err)
 	}
-	if _, err := e.bridge.Snapshot(e.ctx, credentials.Token, snapshotRequest(e.first.Ref().Name)); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("live lease did not occupy its original slot: %v", err)
-	}
+	_, err = e.bridge.Snapshot(e.ctx, credentials.Token, snapshotRequest(e.first.Ref().Name))
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "live lease did not occupy its original slot")
 	testcheck.NoError(t, e.bridge.CloseSnapshot(e.ctx, credentials.Token, request.OperationID))
 	if _, err := e.bridge.Snapshot(e.ctx, credentials.Token, snapshotRequest(e.first.Ref().Name, e.second.Ref().Name)); err != nil {
 		t.Fatalf("released lease did not return capacity: %v", err)
@@ -91,13 +90,11 @@ func TestLostSnapshotResponseReplaysOriginalLeaseWithoutTakingAnotherRealmSlot(t
 	if _, err := bridge.Snapshot(e.ctx, other.Token, snapshotRequest(e.first.Ref().Name)); err != nil {
 		t.Fatalf("one lost capture consumed another Realm's capacity: %v", err)
 	}
-	if _, err := bridge.Snapshot(e.ctx, first.Token, snapshotRequest(e.first.Ref().Name)); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("two live leases did not enforce the configured limit: %v", err)
-	}
+	_, err = bridge.Snapshot(e.ctx, first.Token, snapshotRequest(e.first.Ref().Name))
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "two live leases did not enforce the configured limit")
 	testcheck.NoError(t, bridge.CloseSnapshot(e.ctx, first.Token, input.OperationID))
-	if _, err := bridge.Snapshot(e.ctx, first.Token, input); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("closed operation recaptured a lease: %v", err)
-	}
+	_, err = bridge.Snapshot(e.ctx, first.Token, input)
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "closed operation recaptured a lease")
 }
 
 func TestSnapshotOperationPreservesProvenanceAndRejectsChangedRequests(t *testing.T) {
@@ -117,18 +114,16 @@ func TestSnapshotOperationPreservesProvenanceAndRejectsChangedRequests(t *testin
 	}
 	changed := input
 	changed.Points = []string{e.second.Ref().Name}
-	if _, err := e.bridge.Snapshot(e.ctx, e.credentials.Token, changed); !errors.Is(err, sqlite.ErrConflict) {
-		t.Fatalf("changed capture reused original identity: %v", err)
-	}
+	_, err = e.bridge.Snapshot(e.ctx, e.credentials.Token, changed)
+	testcheck.ErrorIs(t, err, sqlite.ErrConflict, "changed capture reused original identity")
 	other, err := e.bridge.OpenRealm(e.ctx, "other", "abcdef0123456789abcdef0123456789")
 	testcheck.NoError(t, err)
 	for _, closeOriginal := range []bool{false, true} {
 		if closeOriginal {
 			testcheck.NoError(t, e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, input.OperationID))
 		}
-		if _, err := e.bridge.Snapshot(e.ctx, other.Token, input); !errors.Is(err, framehost.ErrFenced) {
-			t.Fatalf("another Realm observed original capture: %v", err)
-		}
+		_, err := e.bridge.Snapshot(e.ctx, other.Token, input)
+		testcheck.ErrorIs(t, err, framehost.ErrFenced, "another Realm observed original capture")
 		testcheck.ErrorIs(t, e.bridge.CloseSnapshot(e.ctx, other.Token, input.OperationID), framehost.ErrFenced, "another Realm closed original capture")
 	}
 }
@@ -163,9 +158,8 @@ func TestSnapshotCloseBeforeCapturePreventsLateCreation(t *testing.T) {
 	for range 8 {
 		input := snapshotRequest(e.first.Ref().Name)
 		testcheck.NoError(t, bridge.CloseSnapshot(e.ctx, credentials.Token, input.OperationID))
-		if _, err := bridge.Snapshot(e.ctx, credentials.Token, input); !errors.Is(err, frame.ErrClosed) {
-			t.Fatalf("delayed capture revived closed identity: %v", err)
-		}
+		_, err := bridge.Snapshot(e.ctx, credentials.Token, input)
+		testcheck.ErrorIs(t, err, frame.ErrClosed, "delayed capture revived closed identity")
 	}
 	if _, err := bridge.Snapshot(e.ctx, credentials.Token, snapshotRequest(e.first.Ref().Name)); err != nil {
 		t.Fatalf("completed closes consumed live capacity: %v", err)
@@ -253,12 +247,10 @@ func TestBridgeSnapshotClosePreservesAcquiredUseAndReplay(t *testing.T) {
 	testcheck.ErrorIs(t, e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, request.OperationID), sqlite.ErrConflict, "snapshot close accepted an acquisition identity")
 	reused := request
 	reused.OperationID = request.SnapshotID
-	if _, err := e.bridge.Acquire(e.ctx, e.credentials.Token, reused); !errors.Is(err, sqlite.ErrConflict) {
-		t.Fatalf("acquisition accepted a snapshot identity: %v", err)
-	}
-	if _, err := e.bridge.Snapshot(e.ctx, e.credentials.Token, browser.SnapshotRequest{OperationID: request.SnapshotID, Points: []string{e.first.Ref().Name, e.second.Ref().Name}}); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("consumed capture was recreated: %v", err)
-	}
+	_, err := e.bridge.Acquire(e.ctx, e.credentials.Token, reused)
+	testcheck.ErrorIs(t, err, sqlite.ErrConflict, "acquisition accepted a snapshot identity")
+	_, err = e.bridge.Snapshot(e.ctx, e.credentials.Token, browser.SnapshotRequest{OperationID: request.SnapshotID, Points: []string{e.first.Ref().Name, e.second.Ref().Name}})
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "consumed capture was recreated")
 	for range 2 {
 		testcheck.NoError(t, e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, request.SnapshotID))
 	}
@@ -287,9 +279,8 @@ func TestBridgeSnapshotCloseWinsBeforeAcquisition(t *testing.T) {
 	plan := e.start("snapshot-closed")
 	request := e.selectionRequest(plan, "closed-acquire")
 	testcheck.NoError(t, e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, request.SnapshotID))
-	if _, err := e.bridge.Acquire(e.ctx, e.credentials.Token, request); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("closed selection created a Use: %v", err)
-	}
+	_, err := e.bridge.Acquire(e.ctx, e.credentials.Token, request)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "closed selection created a Use")
 	uses, err := e.store.Uses(e.ctx)
 	if err != nil || len(uses) != 0 {
 		t.Fatalf("closed selection created durable approval: %+v %v", uses, err)
@@ -302,19 +293,16 @@ func TestBridgeFailedAcquisitionConsumesSnapshotAndReplaysOriginalRefusal(t *tes
 	request := e.selectionRequest(plan, "refused-acquire")
 	request.Selections[0].Candidates = []string{"not-captured"}
 	for range 2 {
-		if _, err := e.bridge.Acquire(e.ctx, e.credentials.Token, request); !errors.Is(err, framehost.ErrStaleBinding) {
-			t.Fatalf("original refusal was not preserved: %v", err)
-		}
+		_, err := e.bridge.Acquire(e.ctx, e.credentials.Token, request)
+		testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "original refusal was not preserved")
 	}
 	request.OperationID = "different-acquire"
 	request.Selections[0].Candidates = nil
-	if _, err := e.bridge.Acquire(e.ctx, e.credentials.Token, request); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("consumed snapshot admitted another operation: %v", err)
-	}
+	_, err := e.bridge.Acquire(e.ctx, e.credentials.Token, request)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "consumed snapshot admitted another operation")
 	testcheck.NoError(t, e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, request.SnapshotID))
-	if _, err := e.bridge.Snapshot(e.ctx, e.credentials.Token, browser.SnapshotRequest{OperationID: request.SnapshotID, Points: []string{e.first.Ref().Name, e.second.Ref().Name}}); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("refused acquisition recreated its consumed capture: %v", err)
-	}
+	_, err = e.bridge.Snapshot(e.ctx, e.credentials.Token, browser.SnapshotRequest{OperationID: request.SnapshotID, Points: []string{e.first.Ref().Name, e.second.Ref().Name}})
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "refused acquisition recreated its consumed capture")
 }
 
 func TestBridgeSnapshotCloseAndAcquireHaveOneAdmissionWinner(t *testing.T) {

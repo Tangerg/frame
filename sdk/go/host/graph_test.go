@@ -202,9 +202,8 @@ func TestOptionalPreparationPremiseSurvivesSlowSetupAndActivation(t *testing.T) 
 			pending, err := host.Plan(ctx, root)
 			testcheck.NoError(t, err)
 			optionalExport(t, host, optional, "late")
-			if _, err := host.ActivatePlan(ctx, "", pending); !errors.Is(err, framehost.ErrStaleBinding) {
-				t.Fatalf("preparing instance froze absence before approval: %v", err)
-			}
+			_, err = host.ActivatePlan(ctx, "", pending)
+			testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "preparing instance froze absence before approval")
 			close(resume)
 			testcheck.ErrorIs(t, <-finished, framehost.ErrStaleBinding, "late preparation became public")
 			if phase == "setup" && activations.Load() != 0 {
@@ -385,9 +384,8 @@ func TestFreshPlanCannotCommitAfterAnotherSetupOwnsItsUnit(t *testing.T) {
 	if !errors.Is(err, framehost.ErrStaleBinding) || committed {
 		t.Fatalf("fresh business commit bypassed the actual setup owner: %v, committed=%v", err, committed)
 	}
-	if _, err := host.ActivatePlan(ctx, "", firstPlan); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("activation and business admission disagreed: %v", err)
-	}
+	_, err = host.ActivatePlan(ctx, "", firstPlan)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "activation and business admission disagreed")
 	if err := host.Admission().Admit(ctx, func(admitted context.Context) error {
 		return host.ValidateBindingUnder(admitted, accepted)
 	}); err != nil {
@@ -482,12 +480,10 @@ func TestConsumerChoiceCannotOverrideFixedProviders(t *testing.T) {
 	choose := func(provider framehost.ExportRef) []framehost.BindingChoice {
 		return []framehost.BindingChoice{{Unit: root.UnitRef, Slot: "input", Providers: []framehost.ExportRef{provider}}}
 	}
-	if _, err := host.PlanWith(ctx, "", choose(other), root); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Fatalf("consumer choice replaced a fixed provider: %v", err)
-	}
-	if _, err := host.PlanWith(ctx, "", choose(fixed), root); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Fatalf("fixed slot accepted a second choice: %v", err)
-	}
+	_, err := host.PlanWith(ctx, "", choose(other), root)
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "consumer choice replaced a fixed provider")
+	_, err = host.PlanWith(ctx, "", choose(fixed), root)
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "fixed slot accepted a second choice")
 	plan, err := host.Plan(ctx, root)
 	if err != nil {
 		t.Fatalf("fixed provider was refused: %v", err)

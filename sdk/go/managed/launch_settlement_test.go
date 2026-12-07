@@ -78,9 +78,8 @@ func TestPreparationReservesExitBeforeDurableCreation(t *testing.T) {
 	unit := installTestUnit(t, t.Context(), e.host, "capacity-provider", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: capacityProfile},
 	})
-	if _, err := e.host.ActivateUnit(t.Context(), "", unit); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("preparation did not reach the original resource limit: %v", err)
-	}
+	_, err = e.host.ActivateUnit(t.Context(), "", unit)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "preparation did not reach the original resource limit")
 	if outcome, err := e.host.Close(t.Context()); !outcome.Released || err != nil {
 		t.Fatalf("refused preparation did not retire: %+v, %v", outcome, err)
 	}
@@ -213,9 +212,8 @@ func (e *settlementEnvironment) assertReleased(t *testing.T, kind string) {
 func TestInvalidProgramDoesNotRecordAnAttempt(t *testing.T) {
 	e := newSettlementEnvironment(t)
 	e.source.program.Args = []string{"\xff"}
-	if _, err := e.host.ActivateUnit(t.Context(), "application", e.unit); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("program admission: %v", err)
-	}
+	_, err := e.host.ActivateUnit(t.Context(), "application", e.unit)
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "program admission")
 	if outcome, err := e.host.Close(t.Context()); !outcome.Released {
 		t.Fatalf("invalid program cleanup: %+v %v", outcome, err)
 	}
@@ -250,9 +248,8 @@ func TestCapacityRefusalSettlesTheOriginalAttemptInTheCurrentEpoch(t *testing.T)
 	testcheck.NoError(t, err)
 	_, err = e.runner.CloseAttempt(t.Context(), occupied.AttemptRef)
 	testcheck.NoError(t, err)
-	if _, err := e.host.ActivateUnit(t.Context(), "application", e.unit); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("capacity refusal: %v", err)
-	}
+	_, err = e.host.ActivateUnit(t.Context(), "application", e.unit)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "capacity refusal")
 	e.assertRunnerExit(t, runner.NotCreated)
 }
 
@@ -268,9 +265,8 @@ func TestReconcileNeverReplacesAnUnknownLaunchWithAnUndispatchedRetry(t *testing
 		cancel()
 		return e.runner.Server.Launch(cancelled, request)
 	}
-	if _, err := e.host.ActivateUnit(t.Context(), "application", e.unit); !errors.Is(err, runner.ErrUnknown) {
-		t.Fatalf("unknown launch: %v", err)
-	}
+	_, err := e.host.ActivateUnit(t.Context(), "application", e.unit)
+	testcheck.ErrorIs(t, err, runner.ErrUnknown, "unknown launch")
 	if outcome, _ := e.host.Close(t.Context()); outcome.Released {
 		t.Fatal("unknown dispatch released its original dependency")
 	}

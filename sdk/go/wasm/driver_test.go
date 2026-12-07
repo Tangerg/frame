@@ -3,7 +3,6 @@ package wasm_test
 import (
 	"bytes"
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,9 +32,8 @@ func TestArchiveTransformUsesExactContractAndFreshGuest(t *testing.T) {
 	if err != nil || got != "hello frame" {
 		t.Fatalf("transform = %q, %v", got, err)
 	}
-	if _, err := fixture.query(use, strings.Repeat("a", guestInputLimit)); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("oversize input reached the guest: %v", err)
-	}
+	_, err = fixture.query(use, strings.Repeat("a", guestInputLimit))
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversize input reached the guest")
 	input, err := value.EncodeJSON([]string{strings.Repeat("a", guestInputLimit)})
 	testcheck.NoError(t, err)
 	invocation, err := frame.NewQueryInvocation(exportName, input)
@@ -55,9 +53,8 @@ func TestGuestLimitsSettleOnlyTheirOriginalCall(t *testing.T) {
 	fixture := newApplication(t, "budgets", 32, frame.Query)
 	use, err := fixture.acquire()
 	testcheck.NoError(t, err)
-	if _, err := fixture.query(use, "loop"); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("unbounded guest ran past the call budget: %v", err)
-	}
+	_, err = fixture.query(use, "loop")
+	testcheck.ErrorIs(t, err, context.DeadlineExceeded, "unbounded guest ran past the call budget")
 	for range 2 {
 		if got, err := fixture.query(use, "grow"); err != nil || got != "bounded" {
 			t.Fatalf("growth exceeded the configured memory cap or changed guest state: %q, %v", got, err)
@@ -68,31 +65,27 @@ func TestGuestLimitsSettleOnlyTheirOriginalCall(t *testing.T) {
 func TestGuestDeniesHostImportCommandAndOversizeOutput(t *testing.T) {
 	t.Run("host imports", func(t *testing.T) {
 		fixture := newApplication(t, "host-import", 32, frame.Query)
-		if _, err := fixture.acquire(); !errors.Is(err, frame.ErrContractMismatch) {
-			t.Fatalf("guest with a host import was prepared: %v", err)
-		}
+		_, err := fixture.acquire()
+		testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "guest with a host import was prepared")
 	})
 	t.Run("commands", func(t *testing.T) {
 		fixture := newApplication(t, "lowercase", 32, frame.Command)
-		if _, err := fixture.acquire(); !errors.Is(err, frame.ErrContractMismatch) {
-			t.Fatalf("pure guest admitted a command: %v", err)
-		}
+		_, err := fixture.acquire()
+		testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "pure guest admitted a command")
 	})
 	t.Run("output", func(t *testing.T) {
 		fixture := newApplication(t, "budgets", 5, frame.Query)
 		use, err := fixture.acquire()
 		testcheck.NoError(t, err)
-		if _, err := fixture.query(use, "grow"); !errors.Is(err, frame.ErrCapacity) {
-			t.Fatalf("oversize output left guest memory: %v", err)
-		}
+		_, err = fixture.query(use, "grow")
+		testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversize output left guest memory")
 	})
 }
 
 func TestTransformRejectsDataOutsideInitialMemory(t *testing.T) {
 	app := newApplication(t, "insufficient-initial-memory", 32, frame.Query)
-	if _, err := app.acquire(); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Fatalf("acquire transform with insufficient initial memory: %v", err)
-	}
+	_, err := app.acquire()
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "acquire transform with insufficient initial memory")
 }
 
 type application struct {

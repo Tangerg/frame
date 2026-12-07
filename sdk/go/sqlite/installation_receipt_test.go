@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -59,9 +58,8 @@ func TestCanceledInstallationPreparationReleasesItsPrivateReceipt(t *testing.T) 
 		return nil
 	}})
 	installation := framehost.InstallationConfig{ID: "example", Plugin: plugin}
-	if _, err := host.Install(ctx, installation); !errors.Is(err, context.Canceled) {
-		t.Fatalf("original cancellation was lost: %v", err)
-	}
+	_, err = host.Install(ctx, installation)
+	testcheck.ErrorIs(t, err, context.Canceled, "original cancellation was lost")
 	if projections != 0 {
 		t.Fatalf("canceled installation ran %d business projections", projections)
 	}

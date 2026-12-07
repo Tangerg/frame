@@ -2,7 +2,6 @@ package host_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
@@ -73,9 +72,8 @@ func TestMetadataRefusesCyclesAndLiveValues(t *testing.T) {
 					return []framehost.ExportValue{framehost.Offer("entry", point).Value(test.value, "value")}, nil
 				},
 			})
-			if _, err := host.Activate(testContext(t), source("metadata", plugin, "main", "entry", point.Ref())); !errors.Is(err, frame.ErrInvalid) {
-				t.Fatalf("invalid metadata was admitted: %v", err)
-			}
+			_, err = host.Activate(testContext(t), source("metadata", plugin, "main", "entry", point.Ref()))
+			testcheck.ErrorIs(t, err, frame.ErrInvalid, "invalid metadata was admitted")
 		})
 	}
 }

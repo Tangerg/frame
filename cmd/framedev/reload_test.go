@@ -176,9 +176,8 @@ func TestRealmServesCapturedModuleAndClientAfterBuildCleanup(t *testing.T) {
 		}
 	}
 	d.realm = nil
-	if _, err := modules.Module(t.Context(), binding); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("retired Realm still grants its module: %v", err)
-	}
+	_, err = modules.Module(t.Context(), binding)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "retired Realm still grants its module")
 	for _, path := range []string{artifact.Path, captured.clientPath()} {
 		response := httptest.NewRecorder()
 		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
@@ -286,9 +285,8 @@ func TestTerminalReloadEventAdmitsCommandsBeforeItsWriterReturns(t *testing.T) {
 		unblock()
 		<-firstReported
 	}()
-	if _, err := d.query(t.Context()); !errors.Is(err, queryFailure) {
-		t.Errorf("terminal event did not admit the query: %v", err)
-	}
+	_, err = d.query(t.Context())
+	testcheck.ErrorIs(t, err, queryFailure, "terminal event did not admit the query")
 	next, err := d.reload(observedReload{revision: nextRevision, run: run}, requestedReload)
 	if err != nil || next == first {
 		t.Fatalf("terminal event lost the next request: same operation=%v, error=%v", next == first, err)

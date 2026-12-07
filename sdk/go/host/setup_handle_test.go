@@ -79,9 +79,8 @@ func TestSetupRejectsDuplicatesAcrossItsWholeResult(t *testing.T) {
 			return []framehost.ExportValue{output.Value("first"), output.Value("second")}, nil
 		},
 	})
-	if _, err := host.Activate(ctx, source("duplicate-result", plugin, "main", "value", contract.Ref())); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("duplicate was not refused at whole-result admission: %v", err)
-	}
+	_, err = host.Activate(ctx, source("duplicate-result", plugin, "main", "value", contract.Ref()))
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "duplicate was not refused at whole-result admission")
 	testcheck.NoError(t, host.WaitRetired(ctx, "duplicate-result"))
 	snapshot, err := host.Snapshot(ctx, contract.Ref())
 	testcheck.NoError(t, err)

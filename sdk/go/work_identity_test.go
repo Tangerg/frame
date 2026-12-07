@@ -22,9 +22,8 @@ func TestWorkCopiesShareTheOriginalInterval(t *testing.T) {
 		t.Fatalf("finishing the copied handle did not release the original interval: %v", err)
 	}
 	next.Finish()
-	if _, err := work.Cleanup("late", func() error { return nil }); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("original handle accepted a resource after its interval finished: %v", err)
-	}
+	_, err = work.Cleanup("late", func() error { return nil })
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "original handle accepted a resource after its interval finished")
 }
 
 func TestFinishedIntervalsCannotReleaseSuccessorWork(t *testing.T) {
@@ -51,9 +50,8 @@ func TestFinishedIntervalsCannotReleaseSuccessorWork(t *testing.T) {
 				extra.Finish()
 				t.Fatalf("finished interval released its successor's capacity: %v", err)
 			}
-			if _, err := original.Cleanup("late resource", func() error { return nil }); !errors.Is(err, frame.ErrClosed) {
-				t.Fatalf("finished interval accepted a resource: %v", err)
-			}
+			_, err = original.Cleanup("late resource", func() error { return nil })
+			testcheck.ErrorIs(t, err, frame.ErrClosed, "finished interval accepted a resource")
 			successor.Finish()
 			original.Finish()
 			testcheck.NoError(t, lifetime.AwaitUnheld(ctx))
@@ -70,9 +68,8 @@ func TestFinishedWorkCannotBeReopenedThroughACopy(t *testing.T) {
 	testcheck.NoError(t, err)
 	duplicate := work
 	work.Finish()
-	if _, err := duplicate.Cleanup("late", func() error { return nil }); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("copied handle accepted a resource after its interval finished: %v", err)
-	}
+	_, err = duplicate.Cleanup("late", func() error { return nil })
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "copied handle accepted a resource after its interval finished")
 	_, err = lifetime.Close(context.Background())
 	testcheck.NoError(t, err)
 }

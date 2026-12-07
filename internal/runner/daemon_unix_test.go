@@ -33,9 +33,8 @@ func TestDaemonCloseDistinguishesItsStopFromAnOriginalCrash(t *testing.T) {
 				defer cancel()
 				_ = original.Close(ctx)
 			})
-			if _, err := original.Client().Identity(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("unready startup: %v", err)
-			}
+			_, err = original.Client().Identity(t.Context())
+			testcheck.ErrorIs(t, err, context.DeadlineExceeded, "unready startup")
 			if original.command == nil {
 				t.Fatal("startup did not create the original process")
 			}

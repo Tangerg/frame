@@ -1,7 +1,6 @@
 package distribution
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -59,12 +58,10 @@ func checkCopiedLeaseClaim(t *testing.T, store Store, original Lease) {
 	}
 	closers.Wait()
 	for _, lease := range []Lease{original, copied} {
-		if _, err := lease.Read(t.Context(), "theme.css"); !errors.Is(err, frame.ErrClosed) {
-			t.Errorf("closed claim allowed a read: %v", err)
-		}
-		if _, err := lease.Directory(); !errors.Is(err, frame.ErrClosed) {
-			t.Errorf("closed claim exposed its directory: %v", err)
-		}
+		_, err := lease.Read(t.Context(), "theme.css")
+		testcheck.ErrorIs(t, err, frame.ErrClosed, "closed claim allowed a read")
+		_, err = lease.Directory()
+		testcheck.ErrorIs(t, err, frame.ErrClosed, "closed claim exposed its directory")
 		if lease.Snapshot().Digest != release.Digest {
 			t.Error("closing discarded the detached release identity")
 		}

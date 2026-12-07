@@ -69,9 +69,7 @@ func TestEveryStartClaimJoinsAuthoritativeRetirement(t *testing.T) {
 				canceled, cancel := context.WithCancel(t.Context())
 				cancel()
 				for _, claim := range []framehost.RunningUnit{first, second} {
-					if err := claim.Stop(canceled); !errors.Is(err, context.Canceled) {
-						t.Errorf("claim did not join the original pending retirement: %v", err)
-					}
+					testcheck.ErrorIs(t, claim.Stop(canceled), context.Canceled, "claim did not join the original pending retirement")
 				}
 				testcheck.NoError(t, original.ConfirmReleased(nil))
 				testcheck.NoError(t, host.WaitInstanceRetired(t.Context(), first.ID()))

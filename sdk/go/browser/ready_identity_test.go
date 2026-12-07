@@ -1,7 +1,6 @@
 package browser_test
 
 import (
-	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -27,9 +26,8 @@ func TestReadyBelongsToTheOriginalRuntimeAdmission(t *testing.T) {
 	}
 	testcheck.NoError(t, <-activated)
 	report.OperationID = "replacement-ready"
-	if _, err := e.bridge.Ready(e.ctx, e.credentials.Token, report); !errors.Is(err, sqlite.ErrConflict) {
-		t.Fatalf("another Ready identity replaced the original result: %v", err)
-	}
+	_, err := e.bridge.Ready(e.ctx, e.credentials.Token, report)
+	testcheck.ErrorIs(t, err, sqlite.ErrConflict, "another Ready identity replaced the original result")
 	if poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{}); err != nil || len(poll.Plans) != 0 {
 		t.Fatalf("accepted Ready returned to pending preparation: %+v, %v", poll, err)
 	}
@@ -139,14 +137,12 @@ func TestReadyAcceptanceSurvivesRetirement(t *testing.T) {
 			}
 			changed := e.readyReport(plan)
 			changed.OperationID = "replacement-ready"
-			if _, err := e.bridge.Ready(e.ctx, e.credentials.Token, changed); !errors.Is(err, sqlite.ErrConflict) {
-				t.Fatalf("retirement permitted Ready relabelling: %v", err)
-			}
+			_, err := e.bridge.Ready(e.ctx, e.credentials.Token, changed)
+			testcheck.ErrorIs(t, err, sqlite.ErrConflict, "retirement permitted Ready relabelling")
 			changed = e.readyReport(plan)
 			changed.Objects[0].MetadataJSON = `{"label":"replacement"}`
-			if _, err := e.bridge.Ready(e.ctx, e.credentials.Token, changed); !errors.Is(err, sqlite.ErrConflict) {
-				t.Fatalf("retirement permitted another Ready payload: %v", err)
-			}
+			_, err = e.bridge.Ready(e.ctx, e.credentials.Token, changed)
+			testcheck.ErrorIs(t, err, sqlite.ErrConflict, "retirement permitted another Ready payload")
 			snapshot, err := e.host.SnapshotIn(e.ctx, plan.Realm.HostRealm(), e.first.Ref())
 			testcheck.NoError(t, err)
 			candidates, err := framehost.Candidates(snapshot, e.first)

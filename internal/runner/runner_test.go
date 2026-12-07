@@ -83,14 +83,12 @@ func TestAttemptStartsOnceAndAttachCarriesActualProcessIO(t *testing.T) {
 	if err != nil || line != "exact binding\n" {
 		t.Fatalf("process stream: %q %v", line, err)
 	}
-	if _, err := client.Attach(ctx, request.AttemptRef); !errors.Is(err, ErrAttached) {
-		t.Fatalf("second attachment: %v", err)
-	}
+	_, err = client.Attach(ctx, request.AttemptRef)
+	testcheck.ErrorIs(t, err, ErrAttached, "second attachment")
 	changed := request
 	changed.Configuration = framevalue.Hash([]byte("another configuration"))
-	if _, err := client.Launch(ctx, changed); !errors.Is(err, ErrConflict) {
-		t.Fatalf("changed attempt: %v", err)
-	}
+	_, err = client.Launch(ctx, changed)
+	testcheck.ErrorIs(t, err, ErrConflict, "changed attempt")
 	closed, err := client.CloseAttempt(ctx, request.AttemptRef)
 	if err != nil || closed.State != Exited || closed.ProofID == "" {
 		t.Fatalf("exit: %+v %v", closed, err)
@@ -117,9 +115,8 @@ func TestFenceSettlesOldCreationAndKeepsOriginalExitReachable(t *testing.T) {
 	testcheck.NoError(t, client.Fence(ctx, 2))
 	late := request
 	late.AttemptID = "late-old"
-	if _, err := client.Launch(ctx, late); !errors.Is(err, ErrFenced) {
-		t.Fatalf("late old creation: %v", err)
-	}
+	_, err = client.Launch(ctx, late)
+	testcheck.ErrorIs(t, err, ErrFenced, "late old creation")
 	_, err = client.CloseAttempt(ctx, request.AttemptRef)
 	testcheck.NoError(t, err)
 	current := request
@@ -144,9 +141,8 @@ func TestFailedExecutableIsTerminalAndNeverStartsOnRetry(t *testing.T) {
 	if err != nil || second.ProofID != first.ProofID {
 		t.Fatalf("retry changed failure: %+v %v", second, err)
 	}
-	if _, err := os.Stat(filepath.Join(request.Directory, "created")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("unexpected execution: %v", err)
-	}
+	_, err = os.Stat(filepath.Join(request.Directory, "created"))
+	testcheck.ErrorIs(t, err, os.ErrNotExist, "unexpected execution")
 }
 
 func executableSnapshots(t *testing.T, server *Server) []string {
@@ -292,18 +288,16 @@ func TestSeparateRunnerSurvivesClientAndLosesNoAttemptOnRestart(t *testing.T) {
 	if err != nil || old.State != Unknown || old.PID != 0 || old.ProofID != "" {
 		t.Fatalf("restart fabricated ownership: %+v %v", old, err)
 	}
-	if _, err := server.CloseAttempt(ctx, request.AttemptRef); !errors.Is(err, ErrUnknown) {
-		t.Fatalf("unknown process was killed by stale identity: %v", err)
-	}
+	_, err = server.CloseAttempt(ctx, request.AttemptRef)
+	testcheck.ErrorIs(t, err, ErrUnknown, "unknown process was killed by stale identity")
 	count, err := os.ReadFile(filepath.Join(request.Directory, "created"))
 	if err != nil || string(count) != request.Command+"\n" {
 		t.Fatalf("restart created another child: %q %v", count, err)
 	}
 	stale := request
 	stale.AttemptID = "missing-old-attempt"
-	if _, err := server.Launch(ctx, stale); !errors.Is(err, ErrFenced) {
-		t.Fatalf("missing old attempt restarted: %v", err)
-	}
+	_, err = server.Launch(ctx, stale)
+	testcheck.ErrorIs(t, err, ErrFenced, "missing old attempt restarted")
 }
 
 func TestRunnerProcessHelper(t *testing.T) {
@@ -370,9 +364,8 @@ func TestJournalContainsNoEnvironmentSecrets(t *testing.T) {
 	changed := request
 	changed.Env = slices.Clone(request.Env)
 	changed.Env[len(changed.Env)-1] = "FRAME_TEST_PRIVATE_TOKEN=changed"
-	if _, err := client.Launch(ctx, changed); !errors.Is(err, ErrConflict) {
-		t.Fatalf("live launch accepted changed credentials: %v", err)
-	}
+	_, err = client.Launch(ctx, changed)
+	testcheck.ErrorIs(t, err, ErrConflict, "live launch accepted changed credentials")
 	if replay, err := client.Launch(ctx, request); err != nil || replay.PID != original.PID {
 		t.Fatalf("exact replay lost its original child: %+v %v", replay, err)
 	}
@@ -496,9 +489,8 @@ func TestFailedStartRequiresDurableExitBeforePublishingProof(t *testing.T) {
 	if o, err := c.Launch(ctx, r); err != nil || o.State != NotCreated || o.ProofID == "" || o.ProofID != original.ProofID {
 		t.Fatalf("failed start replay changed the original evidence: %+v %v", o, err)
 	}
-	if _, err := os.Stat(filepath.Join(r.Directory, "created")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("failed start replay created a child: %v", err)
-	}
+	_, err = os.Stat(filepath.Join(r.Directory, "created"))
+	testcheck.ErrorIs(t, err, os.ErrNotExist, "failed start replay created a child")
 }
 
 func TestOnlyAcceptedExitReleasesCapacityAndPreventsReplay(t *testing.T) {
@@ -512,9 +504,8 @@ func TestOnlyAcceptedExitReleasesCapacityAndPreventsReplay(t *testing.T) {
 	testcheck.NoError(t, err)
 	next := first
 	next.AttemptID = "second"
-	if _, err := c.Launch(ctx, next); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("unclaimed exit lost protection: %v", err)
-	}
+	_, err = c.Launch(ctx, next)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "unclaimed exit lost protection")
 	receipt := ExitReceipt{AttemptRef: AttemptRef{AttemptID: o.AttemptID, Epoch: o.Epoch, RunnerID: o.RunnerID}, ProofID: o.ProofID, State: o.State}
 	wrong := receipt
 	wrong.ProofID += "other"
@@ -536,9 +527,8 @@ func TestOnlyAcceptedExitReleasesCapacityAndPreventsReplay(t *testing.T) {
 		t.Fatalf("original replay: %+v %v", replayed, err)
 	}
 	testcheck.NoError(t, c.Fence(ctx, 2))
-	if _, err := c.ProveAbsent(ctx, AttemptRef{AttemptID: o.AttemptID, Epoch: o.Epoch, RunnerID: o.RunnerID}); !errors.Is(err, ErrUnknown) {
-		t.Fatalf("false absence: %v", err)
-	}
+	_, err = c.ProveAbsent(ctx, AttemptRef{AttemptID: o.AttemptID, Epoch: o.Epoch, RunnerID: o.RunnerID})
+	testcheck.ErrorIs(t, err, ErrUnknown, "false absence")
 	_, err = c.CloseAttempt(ctx, next.AttemptRef)
 	testcheck.NoError(t, err)
 }
@@ -570,9 +560,8 @@ func TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch(t *testing.T) {
 		t.Fatalf("original receipt: %+v %v", replayed, err)
 	}
 	req.Epoch = 2
-	if _, err := replacement.Launch(ctx, req); !errors.Is(err, ErrConflict) {
-		t.Fatalf("repurposed attempt ID: %v", err)
-	}
+	_, err = replacement.Launch(ctx, req)
+	testcheck.ErrorIs(t, err, ErrConflict, "repurposed attempt ID")
 	req.AttemptID = "new-attempt"
 	req.RunnerID = replacement.id
 	if o, err := replacement.Launch(ctx, req); err != nil || o.State != Running {

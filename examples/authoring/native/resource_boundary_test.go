@@ -23,9 +23,8 @@ func TestUnlinkedViewReleasesItsOriginalFileAndProviders(t *testing.T) {
 	if err := view.Close(ctx); err != nil {
 		t.Fatalf("already absent path prevented release: %v", err)
 	}
-	if _, err := view.resource.file.Stat(); !errors.Is(err, os.ErrClosed) {
-		t.Fatalf("original file descriptor remained open: %v", err)
-	}
+	_, err = view.resource.file.Stat()
+	testcheck.ErrorIs(t, err, os.ErrClosed, "original file descriptor remained open")
 	if err := workbench.Host().Uninstall(ctx, Installation); err != nil {
 		t.Fatalf("released file retained its providers: %v", err)
 	}

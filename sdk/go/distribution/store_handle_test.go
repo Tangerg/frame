@@ -17,12 +17,10 @@ func TestStoreCopiesShareTheOriginalDirectoryClose(t *testing.T) {
 	copied := store
 	t.Cleanup(func() { testcheck.Check(t, copied.Close(context.Background())) })
 	testcheck.NoError(t, copied.Close(t.Context()))
-	if _, err := store.Path(value.Hash([]byte("release"))); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("copy left another directory authority open: %v", err)
-	}
-	if _, err := store.Digests(t.Context()); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("copy bypassed the original directory close: %v", err)
-	}
+	_, err = store.Path(value.Hash([]byte("release")))
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "copy left another directory authority open")
+	_, err = store.Digests(t.Context())
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "copy bypassed the original directory close")
 }
 
 func TestResourceDriverRejectsAnUnissuedStore(t *testing.T) {
@@ -76,9 +74,8 @@ func TestStoreHandleReplacementRetainsIssuedLeasesAndDrivers(t *testing.T) {
 
 func TestUnissuedStoreCannotStartAnOperation(t *testing.T) {
 	var store Store
-	if _, err := store.Path(value.Hash([]byte("release"))); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("unissued handle admitted a directory operation: %v", err)
-	}
+	_, err := store.Path(value.Hash([]byte("release")))
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued handle admitted a directory operation")
 	if err := store.Close(t.Context()); err != nil {
 		t.Fatalf("empty handle retained a directory: %v", err)
 	}

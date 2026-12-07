@@ -108,9 +108,8 @@ func TestMetadataCodecCanReenterItsOriginalAccess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("codec could not reenter the original access: %v", err)
 	}
-	if _, err := f.selection.One(copied); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("copied access survived its original borrow: %v", err)
-	}
+	_, err = f.selection.One(copied)
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "copied access survived its original borrow")
 }
 
 func TestBorrowJoinsAnAcceptedMetadataReadBeforeReleasingItsWork(t *testing.T) {
@@ -160,9 +159,8 @@ func TestBorrowJoinsAnAcceptedMetadataReadBeforeReleasingItsWork(t *testing.T) {
 	if readErr != nil && !errors.Is(readErr, frame.ErrClosed) {
 		t.Fatalf("accepted metadata read failed: %v", readErr)
 	}
-	if _, err := f.selection.One(copied); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("closed access accepted another metadata read: %v", err)
-	}
+	_, err := f.selection.One(copied)
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "closed access accepted another metadata read")
 }
 
 func TestMetadataReadUsesTheOriginalBorrowWorkBudget(t *testing.T) {

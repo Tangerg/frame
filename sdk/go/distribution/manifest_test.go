@@ -2,7 +2,6 @@ package distribution
 
 import (
 	json "encoding/json/v2"
-	"errors"
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
@@ -93,9 +92,8 @@ func TestManifestParsingValidatesItsArtifactAndContractInventory(t *testing.T) {
 			}
 			encoded, err := json.Marshal(manifest)
 			testcheck.NoError(t, err)
-			if _, err := parseRelease(encoded); !errors.Is(err, frame.ErrInvalid) {
-				t.Fatalf("invalid inventory was admitted: %v", err)
-			}
+			_, err = parseRelease(encoded)
+			testcheck.ErrorIs(t, err, frame.ErrInvalid, "invalid inventory was admitted")
 		})
 	}
 }

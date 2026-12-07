@@ -84,9 +84,8 @@ func TestTransportTransfersItsAttachedStreamOnce(t *testing.T) {
 	}
 	testcheck.NoError(t, <-written)
 	testcheck.NoError(t, original.Close())
-	if _, err := transport.Connect(t.Context()); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("closed session's stream was offered again: %v", err)
-	}
+	_, err = transport.Connect(t.Context())
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "closed session's stream was offered again")
 }
 
 func TestCanceledConnectLeavesItsUnclaimedAttachment(t *testing.T) {
@@ -187,9 +186,8 @@ func TestUnterminatedInboundFrameFailsAtBudgetWithoutWaitingForEOF(t *testing.T)
 	go func() { _, err := io.WriteString(to, strings.Repeat(" ", maximum)); written <- err }()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	if _, err := connection.Read(ctx); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("unterminated frame admission: %v", err)
-	}
+	_, err = connection.Read(ctx)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "unterminated frame admission")
 	testcheck.NoError(t, <-written)
 }
 
@@ -309,7 +307,6 @@ func TestCustomProtocolClientConnectsThroughTransport(t *testing.T) {
 	if _, err := session.ListTools(ctx, nil); err != nil {
 		t.Fatalf("frame within budget: %v", err)
 	}
-	if _, err := session.CallTool(ctx, &sdk.CallToolParams{Name: "echo", Arguments: map[string]any{}}); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("reply above the frame budget: %v", err)
-	}
+	_, err = session.CallTool(ctx, &sdk.CallToolParams{Name: "echo", Arguments: map[string]any{}})
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "reply above the frame budget")
 }

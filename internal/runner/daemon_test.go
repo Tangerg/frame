@@ -2,7 +2,6 @@ package runner
 
 import (
 	"context"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,9 +33,8 @@ func TestDaemonKeepsTheOriginalProcessAuthorityAndJoinsItsExit(t *testing.T) {
 		defer stop()
 		testcheck.Check(t, original.Close(wait))
 	})
-	if _, err := os.Stat(filepath.Join(directory, "control.sock")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("constructor created an authority: %v", err)
-	}
+	_, err = os.Stat(filepath.Join(directory, "control.sock"))
+	testcheck.ErrorIs(t, err, os.ErrNotExist, "constructor created an authority")
 	var calls sync.WaitGroup
 	identities := make(chan Identity, 12)
 	failures := make(chan error, 12)
@@ -71,9 +69,8 @@ func TestDaemonKeepsTheOriginalProcessAuthorityAndJoinsItsExit(t *testing.T) {
 	if _, err := original.Client().Identity(ctx); err != nil {
 		t.Fatalf("non-owner stopped the runner: %v", err)
 	}
-	if _, err := attached.Client().Identity(ctx); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("closed client reopened: %v", err)
-	}
+	_, err = attached.Client().Identity(ctx)
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "closed client reopened")
 	testcheck.NoError(t, original.Client().Fence(ctx, 1))
 	request := launchFixture(t, original.Client(), "daemon-original", 1, t.TempDir())
 	if actual, err := original.Client().Launch(ctx, request); err != nil || actual.State != Running {

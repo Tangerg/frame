@@ -2,7 +2,6 @@ package sqlite_test
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"testing"
 
@@ -45,9 +44,7 @@ func TestRebindingAnOwnerHandlePreservesTheRegisteredAuthority(t *testing.T) {
 	if original.ID() != "retained" {
 		t.Errorf("rebound handle rewrote the Store's original owner: %q", original.ID())
 	}
-	if err := admission.CheckUnused(t.Context(), dependency.InstallationID); !errors.Is(err, framehost.ErrInUse) {
-		t.Errorf("rebound handle discarded the registered owner's retained dependency: %v", err)
-	}
+	testcheck.ErrorIs(t, admission.CheckUnused(t.Context(), dependency.InstallationID), framehost.ErrInUse, "rebound handle discarded the registered owner's retained dependency")
 	issued, err := original.Prepare(t.Context(), []byte("original owner request"))
 	if err != nil || issued.Owner != "retained" {
 		t.Fatalf("original lookup issued another owner's intent: %+v %v", issued, err)

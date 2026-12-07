@@ -2,7 +2,6 @@ package host_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
@@ -34,9 +33,7 @@ func TestNativeEventRouteIsOwnedByUsesAndCallbackCanReenter(t *testing.T) {
 	testcheck.NoError(t, err)
 	defer work.Finish()
 	use.Lifetime().BeginClose(frame.ErrClosed)
-	if err := f.host.ValidateEventRoute(ctx, route); !errors.Is(err, frame.ErrClosed) {
-		t.Errorf("route validation outlived its original use admission: %v", err)
-	}
+	testcheck.ErrorIs(t, f.host.ValidateEventRoute(ctx, route), frame.ErrClosed, "route validation outlived its original use admission")
 	work.Finish()
 	_, err = use.Close(ctx)
 	testcheck.NoError(t, err)

@@ -106,9 +106,8 @@ func TestSchemaGrantCoversViewsTriggersAndCascades(t *testing.T) {
 		_, err := tx.ExecContext(ctx, `INSERT INTO DOCUMENT_VIEW(label) VALUES('original')`)
 		return err
 	}))
-	if _, err := escaped.ExecContext(t.Context(), `DELETE FROM frame_attempts`); !errors.Is(err, sql.ErrTxDone) {
-		t.Fatalf("schema capability outlived its grant: %v", err)
-	}
+	_, err = escaped.ExecContext(t.Context(), `DELETE FROM frame_attempts`)
+	testcheck.ErrorIs(t, err, sql.ErrTxDone, "schema capability outlived its grant")
 	for _, statement := range []string{
 		`DELETE FROM documents`,
 		`DELETE FROM protected_attempts`,

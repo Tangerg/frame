@@ -49,12 +49,10 @@ func TestPollKeepsUnadmittedExitWithHost(t *testing.T) {
 		}
 	}
 	proof := executionProof(plan)
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("unadmitted plan acquired a browser proof owner: %v", err)
-	}
-	if _, err := e.store.ExitProof(e.ctx, plan.Execution.ID, proof.CloseID); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("refused proof changed durable evidence: %v", err)
-	}
+	_, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "unadmitted plan acquired a browser proof owner")
+	_, err = e.store.ExitProof(e.ctx, plan.Execution.ID, proof.CloseID)
+	testcheck.ErrorIs(t, err, sql.ErrNoRows, "refused proof changed durable evidence")
 	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
 	if err := <-done; err == nil {
 		t.Fatal("sealed preparation succeeded")
@@ -68,9 +66,8 @@ func TestPollKeepsUnadmittedExitWithHost(t *testing.T) {
 	if err != nil || !record.ExitProven() || record.Proof.Kind != "not-admitted" {
 		t.Fatalf("poll transferred the Host's exit ownership: %+v %v", record, err)
 	}
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("settled non-admission accepted a competing proof: %v", err)
-	}
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, proof)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "settled non-admission accepted a competing proof")
 }
 
 func TestAdmissionRetainsOriginalBrowserExitAcrossLostReply(t *testing.T) {
@@ -110,9 +107,8 @@ func TestReconnectBeforeFirstAdmissionPreservesTheRealm(t *testing.T) {
 	if err != nil || result.Mode != browser.Revalidated || len(result.Executions) != 2 {
 		t.Fatalf("pending local owner sealed an otherwise current Realm: %+v %v", result, err)
 	}
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(pending)); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("reconnect advanced the plan's admission: %v", err)
-	}
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(pending))
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "reconnect advanced the plan's admission")
 	_, grant := e.acquire(live, "after-reconnect")
 	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, useProof(live, grant))
 	testcheck.NoError(t, err)
@@ -263,9 +259,8 @@ func TestReconstructedHostResolvesOriginalPendingAdmission(t *testing.T) {
 			} {
 				forged := fixture.Plan
 				change(&forged)
-				if _, err := e.bridge.AdmitPlan(e.ctx, credentials.Token, forged); !errors.Is(err, framehost.ErrStaleBinding) {
-					t.Fatalf("recovery accepted another original identity: %v", err)
-				}
+				_, err := e.bridge.AdmitPlan(e.ctx, credentials.Token, forged)
+				testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "recovery accepted another original identity")
 			}
 			if want == browser.PlanCleanupRequired {
 				_, err := e.bridge.Prove(e.ctx, credentials.Token, executionProof(fixture.Plan))

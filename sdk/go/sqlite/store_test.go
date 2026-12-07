@@ -69,9 +69,8 @@ func TestSubmissionAtomicBindingAndStableConclusion(t *testing.T) {
 	if err != nil || replayed.State != framehost.Committed || mutations != 1 {
 		t.Fatalf("repeated mutation: %+v %v count=%d", replayed, err, mutations)
 	}
-	if _, err := owner.Commit(ctx, id, []byte("changed"), func(context.Context, Executor) ([]byte, error) { t.Fatal("conflict executed"); return nil, nil }, nil); !errors.Is(err, ErrConflict) {
-		t.Fatalf("conflict: %v", err)
-	}
+	_, err = owner.Commit(ctx, id, []byte("changed"), func(context.Context, Executor) ([]byte, error) { t.Fatal("conflict executed"); return nil, nil }, nil)
+	testcheck.ErrorIs(t, err, ErrConflict, "conflict")
 	// The business owner can release its reference without erasing its earlier
 	// admission evidence. The conclusion remains framehost.Committed after completion.
 	finish, err := owner.Prepare(ctx, []byte("finish"))
@@ -150,20 +149,18 @@ func TestCompactionPinsContinuousPrefixAndRejectsOldReplay(t *testing.T) {
 	if reads != 0 || writes != 1 {
 		t.Fatalf("automatic compaction opened %d read and %d write transactions", reads, writes)
 	}
-	if _, err := owner.Settlement(ctx, first, []byte("first")); !errors.Is(err, ErrEvidenceExpired) {
-		t.Fatalf("automatic compaction retained the eligible prefix: %v", err)
-	}
+	_, err = owner.Settlement(ctx, first, []byte("first"))
+	testcheck.ErrorIs(t, err, ErrEvidenceExpired, "automatic compaction retained the eligible prefix")
 	if _, err := owner.Settlement(ctx, second, []byte("second")); err != nil {
 		t.Fatalf("automatic compaction discarded retained evidence: %v", err)
 	}
 	testcheck.NoError(t, owner.ReleaseEvidence(ctx, second, "recovery-b"))
 	testcheck.NoError(t, owner.Compact(ctx, second.Sequence))
-	if _, err := owner.Commit(ctx, second, []byte("second"), func(context.Context, Executor) ([]byte, error) {
+	_, err = owner.Commit(ctx, second, []byte("second"), func(context.Context, Executor) ([]byte, error) {
 		t.Fatal("expired operation executed")
 		return nil, nil
-	}, nil); !errors.Is(err, ErrEvidenceExpired) {
-		t.Fatalf("expired replay: %v", err)
-	}
+	}, nil)
+	testcheck.ErrorIs(t, err, ErrEvidenceExpired, "expired replay")
 	third, err := owner.Prepare(ctx, []byte("third"))
 	testcheck.NoError(t, err)
 	if third.Sequence <= second.Sequence {
@@ -181,9 +178,8 @@ func TestSynchronizedFailureKeepsRecoveryBarrier(t *testing.T) {
 	if !errors.Is(err, failed) || settlement.State != framehost.Committed {
 		t.Fatalf("known commit lost: %+v %v", settlement, err)
 	}
-	if _, err := owner.Prepare(ctx, []byte("new")); !errors.Is(err, framehost.ErrRecoveryRequired) {
-		t.Fatalf("barrier opened: %v", err)
-	}
+	_, err = owner.Prepare(ctx, []byte("new"))
+	testcheck.ErrorIs(t, err, framehost.ErrRecoveryRequired, "barrier opened")
 	testcheck.NoError(t, owner.Confirm(ctx, id))
 	if admission.RecoveryError() == nil {
 		t.Fatal("confirmation cleared unrelated recovery")
@@ -344,9 +340,8 @@ func TestExecutionProtectionOutlivesBusinessAndEpoch(t *testing.T) {
 		t.Fatalf("execution protection: %v %v", dependencies, err)
 	}
 	attempt.Units[0].Configuration = value.Hash([]byte("changed"))
-	if _, err := store.RecordAttempt(context.Background(), attempt); !errors.Is(err, ErrConflict) {
-		t.Fatalf("widened execution: %v", err)
-	}
+	_, err = store.RecordAttempt(context.Background(), attempt)
+	testcheck.ErrorIs(t, err, ErrConflict, "widened execution")
 	admission.RequireRecovery(errors.New("host restarted"))
 	proof := framehost.ExitProof{AttemptID: "attempt-1", Realm: "runner-1", ExitID: "wait-1", Kind: "direct-child-wait", Evidence: []byte("original runner wait completed")}
 	testcheck.NoError(t, store.ReleaseAttempt(context.Background(), proof))
@@ -415,9 +410,8 @@ func TestProtectionQueriesExcludeProvenHistory(t *testing.T) {
 	}
 	_, err = store.Use(ctx, approval.ID)
 	testcheck.NoError(t, err)
-	if _, err := store.Attempt(ctx, "unissued"); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("missing original: %v", err)
-	}
+	_, err = store.Attempt(ctx, "unissued")
+	testcheck.ErrorIs(t, err, sql.ErrNoRows, "missing original")
 	proof := framehost.ExitProof{AttemptID: active.ID, Realm: active.Realm, ExitID: "exit", Kind: "exit", Evidence: []byte("original")}
 	testcheck.NoError(t, store.AcceptExit(ctx, proof))
 	pending, err := store.PendingAttempts(ctx)

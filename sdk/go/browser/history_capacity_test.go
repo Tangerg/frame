@@ -1,7 +1,6 @@
 package browser_test
 
 import (
-	"errors"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -39,12 +38,10 @@ func TestFullRealmHistoryRefusesNewEffectsAndPreservesOriginalCleanup(t *testing
 	}))
 	_, err = e.store.ReserveRealmReceipt(e.ctx, fillerID, fillerDigest, defaultHistoryBytes-used-int64(len(fillerID)+len(fillerDigest.String())))
 	testcheck.NoError(t, err)
-	if _, err := e.bridge.Snapshot(e.ctx, e.credentials.Token, snapshotRequest(e.first.Ref().Name)); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("new capture escaped history capacity: %v", err)
-	}
-	if _, err := e.bridge.Acquire(e.ctx, e.credentials.Token, blocked); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("new Use escaped history capacity: %v", err)
-	}
+	_, err = e.bridge.Snapshot(e.ctx, e.credentials.Token, snapshotRequest(e.first.Ref().Name))
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "new capture escaped history capacity")
+	_, err = e.bridge.Acquire(e.ctx, e.credentials.Token, blocked)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "new Use escaped history capacity")
 	replay := browser.SnapshotRequest{OperationID: blocked.SnapshotID, Points: []string{e.first.Ref().Name, e.second.Ref().Name}}
 	if _, err := e.bridge.Snapshot(e.ctx, e.credentials.Token, replay); err != nil {
 		t.Fatalf("refused admission consumed the original selection: %v", err)
@@ -54,15 +51,12 @@ func TestFullRealmHistoryRefusesNewEffectsAndPreservesOriginalCleanup(t *testing
 		t.Fatalf("full history prevented original admission observation: %+v, %v", replayed, err)
 	}
 	publication.OperationID = "unadmitted-publication"
-	if _, err := e.bridge.Publish(e.ctx, e.credentials.Token, publication); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("new publication escaped history capacity: %v", err)
-	}
-	if _, err := e.host.Publication(plan.Execution.ID, publication.OperationID); !errors.Is(err, framehost.ErrUnavailable) {
-		t.Fatalf("capacity rejection followed a publication effect: %v", err)
-	}
-	if _, err := e.bridge.OpenRealm(e.ctx, "another-realm", "abcdef0123456789abcdef0123456789"); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("new Realm escaped history capacity: %v", err)
-	}
+	_, err = e.bridge.Publish(e.ctx, e.credentials.Token, publication)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "new publication escaped history capacity")
+	_, err = e.host.Publication(plan.Execution.ID, publication.OperationID)
+	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "capacity rejection followed a publication effect")
+	_, err = e.bridge.OpenRealm(e.ctx, "another-realm", "abcdef0123456789abcdef0123456789")
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "new Realm escaped history capacity")
 	resumed, err := e.bridge.OpenRealm(e.ctx, "open-test", "0123456789abcdef0123456789abcdef")
 	if err != nil || resumed != e.credentials {
 		t.Fatalf("original Realm could not resume at capacity: %+v, %v", resumed, err)

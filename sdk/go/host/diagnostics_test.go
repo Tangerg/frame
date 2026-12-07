@@ -276,9 +276,8 @@ func TestScopeObservationDoesNotReopenAFencedGenerationDuringRecovery(t *testing
 	close(release)
 	released = true
 	testcheck.NoError(t, <-maintenance)
-	if _, err := admission.OpenScope(ctx, id); !errors.Is(err, framehost.ErrRecoveryRequired) {
-		t.Fatalf("scope reopened before recovery completed: %v", err)
-	}
+	_, err = admission.OpenScope(ctx, id)
+	testcheck.ErrorIs(t, err, framehost.ErrRecoveryRequired, "scope reopened before recovery completed")
 	testcheck.NoError(t, admission.Recover(ctx, func(context.Context) error { return nil }))
 	recovered, _ := admission.Scope(id)
 	if recovered != observed || !errors.Is(admission.ValidateScope(grant), framehost.ErrFenced) {

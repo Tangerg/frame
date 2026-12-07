@@ -2,7 +2,6 @@ package host_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
@@ -12,9 +11,8 @@ import (
 )
 
 func TestUnissuedHostRefusesClose(t *testing.T) {
-	if _, err := (framehost.Host{}).Close(t.Context()); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("unissued Host admitted close: %v", err)
-	}
+	_, err := (framehost.Host{}).Close(t.Context())
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued Host admitted close")
 }
 
 func TestAdmissionCopiesFenceTheOriginalScopeAuthority(t *testing.T) {

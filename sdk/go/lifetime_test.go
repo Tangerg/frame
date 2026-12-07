@@ -121,9 +121,8 @@ func TestCanceledWaiterDoesNotCancelOwnerAndLateAcquisitionIsCanceled(t *testing
 	if err != nil || !final.Released || closed.Load() != 1 {
 		t.Fatalf("owner failed to finish: %+v %v", final, err)
 	}
-	if _, err := lifetime.Enter(ctx); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("work admitted after seal: %v", err)
-	}
+	_, err = lifetime.Enter(ctx)
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "work admitted after seal")
 }
 
 func TestCloseFailureHistoryIsBoundedAndErrorsDoNotNegateReleasedEvidence(t *testing.T) {

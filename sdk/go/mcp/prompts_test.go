@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -79,10 +78,8 @@ func verifyPrompt(t *testing.T, ctx context.Context, service frame.Service) {
 	if reply, err := call(promptMember, `{"name":"Frame"}`); err != nil || !strings.Contains(reply.String(), `"text":"Hello, Frame"`) {
 		t.Fatalf("approved prompt: %s, %v", reply, err)
 	}
-	if _, err := call("other", `{"name":"Frame"}`); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Fatalf("undeclared member: %v", err)
-	}
-	if _, err := call(promptMember, `{"name":null}`); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Fatalf("invalid prompt arguments: %v", err)
-	}
+	_, err := call("other", `{"name":"Frame"}`)
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "undeclared member")
+	_, err = call(promptMember, `{"name":null}`)
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "invalid prompt arguments")
 }

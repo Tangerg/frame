@@ -2,7 +2,6 @@ package host_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"testing/synctest"
 
@@ -45,9 +44,7 @@ func TestPublicationPreparationCancelsItsAdmissionWait(t *testing.T) {
 		synctest.Wait()
 		select {
 		case err := <-prepared:
-			if !errors.Is(err, context.Canceled) {
-				t.Errorf("publication preparation lost caller cancellation: %v", err)
-			}
+			testcheck.ErrorIs(t, err, context.Canceled, "publication preparation lost caller cancellation")
 		default:
 			t.Error("publication preparation waited on instance lifetime after caller cancellation")
 		}

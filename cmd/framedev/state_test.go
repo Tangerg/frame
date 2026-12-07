@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -17,9 +16,8 @@ func TestExplicitStateIsClaimedOnCreation(t *testing.T) {
 	if state.temporary {
 		t.Fatal("explicit state must be retained")
 	}
-	if _, err := claimState(path, "", "unused-"); !errors.Is(err, fs.ErrExist) {
-		t.Fatalf("a second session claimed the empty state: %v", err)
-	}
+	_, err = claimState(path, "", "unused-")
+	testcheck.ErrorIs(t, err, fs.ErrExist, "a second session claimed the empty state")
 }
 
 func TestProcessStateOutsideProjectIsNotCreated(t *testing.T) {
@@ -28,7 +26,6 @@ func TestProcessStateOutsideProjectIsNotCreated(t *testing.T) {
 	if _, err := claimState(path, project, "unused-"); err == nil {
 		t.Error("claimed a process state directory outside the project")
 	}
-	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("refused state directory was created: %v", err)
-	}
+	_, err := os.Stat(path)
+	testcheck.ErrorIs(t, err, fs.ErrNotExist, "refused state directory was created")
 }

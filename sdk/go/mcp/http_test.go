@@ -63,9 +63,8 @@ func TestApprovedPromptOverStreamableHTTPS(t *testing.T) {
 					if err != nil {
 						return err
 					}
-					if _, err := service.Invoke(ctx, queryInvocation(t, promptMember, data)); !errors.Is(err, frame.ErrOutcomeUnknown) {
-						t.Fatalf("oversize HTTP exchange: %v", err)
-					}
+					_, err = service.Invoke(ctx, queryInvocation(t, promptMember, data))
+					testcheck.ErrorIs(t, err, frame.ErrOutcomeUnknown, "oversize HTTP exchange")
 					return nil
 				})
 			})
@@ -282,9 +281,8 @@ func installHTTP(t *testing.T, ctx context.Context, protocol Protocol, capabilit
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { _, _ = host.Close(context.Background()) })
 	testcheck.NoError(t, host.Register(contract))
-	if _, err := lease.Install(ctx, host, distribution.Installation{ID: "other", Enabled: true}); !errors.Is(err, framehost.ErrUnavailable) {
-		t.Fatalf("unapproved archive target accepted: %v", err)
-	}
+	_, err = lease.Install(ctx, host, distribution.Installation{ID: "other", Enabled: true})
+	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "unapproved archive target accepted")
 	_, err = lease.Install(ctx, host, distribution.Installation{ID: installation, Enabled: true})
 	testcheck.NoError(t, err)
 	scope, err := admission.OpenScope(ctx, "author")

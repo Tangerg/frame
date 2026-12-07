@@ -2,7 +2,6 @@ package managed_test
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -30,15 +29,13 @@ func TestRealProcessDriverRejectsNativeObjectsBeforeCreationOrBusiness(t *testin
 			_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "invalid-native", Plugin: plugin, Enabled: true})
 			testcheck.NoError(t, err)
 			root := framehost.ExportRef{InstallationID: "invalid-native", Release: plugin.Revision(), UnitID: "backend", Export: declaration.Exports[0].Name, Contract: declaration.Exports[0].Contract}
-			if _, err := e.host.Activate(e.ctx, root); !errors.Is(err, frame.ErrContractMismatch) {
-				t.Fatalf("process profile accepted a synchronous shared object: %v", err)
-			}
+			_, err = e.host.Activate(e.ctx, root)
+			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "process profile accepted a synchronous shared object")
 			if e.source.programCalls.Load() != 0 {
 				t.Fatal("incompatible profile reached executable selection")
 			}
-			if _, err := os.Stat(filepath.Join(e.directory, "prepared")); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("incompatible profile reached the actual backend setup: %v", err)
-			}
+			_, err = os.Stat(filepath.Join(e.directory, "prepared"))
+			testcheck.ErrorIs(t, err, os.ErrNotExist, "incompatible profile reached the actual backend setup")
 			// The same real runner, store and driver must still admit Portable
 			// execution after rejecting the native contract.
 			prepared, err := e.host.Activate(e.ctx, e.ref)

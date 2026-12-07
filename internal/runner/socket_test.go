@@ -17,21 +17,18 @@ import (
 func TestInvalidSocketAddressNeverCreatesOrReconnectsAnAuthority(t *testing.T) {
 	directory := filepath.Join(t.TempDir(), strings.Repeat("x", socketPathLimit()))
 	socket := filepath.Join(directory, "control.sock")
-	if _, err := NewDaemon(DaemonConfig{Executable: "/unstarted-runner", Directory: directory, StartTimeout: time.Second}); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("long daemon address: %v", err)
-	}
+	_, err := NewDaemon(DaemonConfig{Executable: "/unstarted-runner", Directory: directory, StartTimeout: time.Second})
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "long daemon address")
 	server, err := Open(Config{Directory: t.TempDir()})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = server.Close() })
-	if _, err := server.Listen(socket); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("long listener address: %v", err)
-	}
+	_, err = server.Listen(socket)
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "long listener address")
 	if _, err := NewClient(socket); !errors.Is(err, frame.ErrInvalid) || errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unusable address was treated as absent authority: %v", err)
 	}
-	if _, err := os.Stat(directory); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("validation created state: %v", err)
-	}
+	_, err = os.Stat(directory)
+	testcheck.ErrorIs(t, err, os.ErrNotExist, "validation created state")
 }
 
 func TestSocketParentUsesTheOriginalPhysicalDirectory(t *testing.T) {
@@ -62,7 +59,6 @@ func TestRunnerRejectsAuthorityDirectoryWithForeignWriters(t *testing.T) {
 		_ = s.Close()
 		t.Fatal("accepted shared state directory")
 	}
-	if _, err := os.Stat(filepath.Join(dir, journalFilename)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("untrusted directory used: %v", err)
-	}
+	_, err := os.Stat(filepath.Join(dir, journalFilename))
+	testcheck.ErrorIs(t, err, os.ErrNotExist, "untrusted directory used")
 }

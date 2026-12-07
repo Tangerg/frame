@@ -94,9 +94,8 @@ func TestEventRouteResolvesOnlyForItsOriginalParticipants(t *testing.T) {
 		t.Fatalf("original route: %+v, %v", found, err)
 	}
 	for _, pair := range [][2]framehost.Use{{receiver, sender}, {sender, sender}, {receiver, receiver}, {{}, receiver}} {
-		if _, err := f.host.EventRoute(ctx, original.ID(), pair[0], pair[1]); !errors.Is(err, framehost.ErrStaleBinding) {
-			t.Fatalf("substituted participants acquired route: %v", err)
-		}
+		_, err := f.host.EventRoute(ctx, original.ID(), pair[0], pair[1])
+		testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "substituted participants acquired route")
 	}
 }
 
@@ -168,9 +167,8 @@ func TestEventRouteReservesOneResourcePerDistinctUse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("one participant needed more than its remaining resource: %v", err)
 	}
-	if _, err := fixture.host.NewEventRoute(ctx, use, copied, fixture.source, fixture.receiver); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("route released another caller's resource: %v", err)
-	}
+	_, err = fixture.host.NewEventRoute(ctx, use, copied, fixture.source, fixture.receiver)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "route released another caller's resource")
 	if err := fixture.host.ValidateEventRoute(ctx, route); err != nil {
 		t.Fatalf("refused route replaced its original predecessor: %v", err)
 	}

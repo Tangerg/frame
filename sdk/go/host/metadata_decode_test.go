@@ -48,9 +48,8 @@ func TestMetadataReadReportsOriginalCodecFailure(t *testing.T) {
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { metadataDecodeUnavailable.Store(false) })
 	metadataDecodeUnavailable.Store(true)
-	if _, err := framehost.Candidates(snapshot, point); !errors.Is(err, errMetadataDecode) {
-		t.Fatalf("metadata read lost its decoder error: %v", err)
-	}
+	_, err = framehost.Candidates(snapshot, point)
+	testcheck.ErrorIs(t, err, errMetadataDecode, "metadata read lost its decoder error")
 	metadataDecodeUnavailable.Store(false)
 	candidates, err := framehost.Candidates(snapshot, point)
 	testcheck.NoError(t, err)

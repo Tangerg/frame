@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"testing"
@@ -71,11 +70,9 @@ func TestTextResourceUsesExactApprovedTargetOnManagedStdio(t *testing.T) {
 		if err != nil || actual != expected {
 			t.Fatalf("approved mcp policy = %v, %v", actual, err)
 		}
-		if _, err := call("policy", `{"uri":"policy://workspace/other"}`); !errors.Is(err, frame.ErrContractMismatch) {
-			t.Fatalf("the caller selected a different URI: %v", err)
-		}
-		if _, err := call("drift", "{}"); !errors.Is(err, frame.ErrOutcomeUnknown) {
-			t.Fatalf("a different resource was presented as the requested one: %v", err)
-		}
+		_, err = call("policy", `{"uri":"policy://workspace/other"}`)
+		testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "the caller selected a different URI")
+		_, err = call("drift", "{}")
+		testcheck.ErrorIs(t, err, frame.ErrOutcomeUnknown, "a different resource was presented as the requested one")
 	})
 }

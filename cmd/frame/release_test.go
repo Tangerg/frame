@@ -72,9 +72,8 @@ func TestPackageAndVerifyPreserveTheExactArtifactAndRefusePartialOutput(t *testi
 	if err := runPackage([]string{"--source", source, "--out", incomplete}, &output); err == nil {
 		t.Fatal("missing declared artifact was accepted")
 	}
-	if _, err := os.Stat(incomplete); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("failed publication left an apparent archive: %v", err)
-	}
+	_, err = os.Stat(incomplete)
+	testcheck.ErrorIs(t, err, os.ErrNotExist, "failed publication left an apparent archive")
 }
 
 func TestPackageMatchesTheAuthorHostRelease(t *testing.T) {

@@ -2,7 +2,6 @@ package browser_test
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -81,9 +80,8 @@ func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
 	escaped := strings.Repeat("<", frame.MaxNameBytes)
 	large, largeExport := acquire("large", escaped, escaped, escaped)
 	small, smallExport := acquire("small", "acquire-small", "test.short-event", "1")
-	if _, err := bridge.Route(ctx, credentials.Token, large, largeExport, largeExport); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("large route expected bounded refusal: %v", err)
-	}
+	_, err = bridge.Route(ctx, credentials.Token, large, largeExport, largeExport)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "large route expected bounded refusal")
 	route, err := bridge.Route(ctx, credentials.Token, small, smallExport, smallExport)
 	if err != nil {
 		t.Fatalf("refused route retained the original Host slot: %v", err)
@@ -91,14 +89,12 @@ func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
 	if _, err := bridge.ValidateRoute(ctx, credentials.Token, route); err != nil {
 		t.Fatalf("valid route did not retain its original grant: %v", err)
 	}
-	if _, err := bridge.Route(ctx, credentials.Token, small, smallExport, smallExport); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("second route exceeded the Host limit: %v", err)
-	}
+	_, err = bridge.Route(ctx, credentials.Token, small, smallExport, smallExport)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "second route exceeded the Host limit")
 	mixed := route
 	mixed.Use = large
-	if _, err := bridge.ValidateRoute(ctx, credentials.Token, mixed); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("a different accepted Use validated the route: %v", err)
-	}
+	_, err = bridge.ValidateRoute(ctx, credentials.Token, mixed)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "a different accepted Use validated the route")
 	for index, grant := range []browser.UseGrant{large, small} {
 		_, err := bridge.Prove(ctx, credentials.Token, useProof(e.plans[index], grant))
 		testcheck.NoError(t, err)

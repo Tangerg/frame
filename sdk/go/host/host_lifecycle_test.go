@@ -59,9 +59,7 @@ func TestConcurrentRetirementRequestsShareOriginalWorker(t *testing.T) {
 		if cleanups.Load() != 1 {
 			t.Errorf("overlapping requests repeated or abandoned original cleanup: %d", cleanups.Load())
 		}
-		if err := host.WaitInstanceRetired(canceled, running.ID()); !errors.Is(err, context.Canceled) {
-			t.Errorf("retirement requests invented exit proof: %v", err)
-		}
+		testcheck.ErrorIs(t, host.WaitInstanceRetired(canceled, running.ID()), context.Canceled, "retirement requests invented exit proof")
 		testcheck.NoError(t, original.ConfirmReleased(nil))
 		if err := host.WaitInstanceRetired(t.Context(), running.ID()); err != nil || cleanups.Load() != 1 {
 			t.Fatalf("late proof did not complete one original retirement: cleanups=%d error=%v", cleanups.Load(), err)
@@ -138,18 +136,13 @@ func TestHostAdmissionEndsWithItsOriginalLifetime(t *testing.T) {
 			}
 			_, err = lifetime.BeginClose(frame.ErrClosed).WaitReleased(ctx)
 			testcheck.NoError(t, err)
-			if err := host.Register(point); !errors.Is(err, frame.ErrClosed) {
-				t.Errorf("closed lifetime admitted a declaration: %v", err)
-			}
-			if _, err := host.Plan(ctx); !errors.Is(err, frame.ErrClosed) {
-				t.Errorf("closed lifetime admitted a plan: %v", err)
-			}
-			if _, err := host.Activate(ctx); !errors.Is(err, frame.ErrClosed) {
-				t.Errorf("closed lifetime admitted activation: %v", err)
-			}
-			if _, err := host.Snapshot(ctx, point.Ref()); !errors.Is(err, frame.ErrClosed) {
-				t.Errorf("closed lifetime admitted a snapshot: %v", err)
-			}
+			testcheck.ErrorIs(t, host.Register(point), frame.ErrClosed, "closed lifetime admitted a declaration")
+			_, err = host.Plan(ctx)
+			testcheck.ErrorIs(t, err, frame.ErrClosed, "closed lifetime admitted a plan")
+			_, err = host.Activate(ctx)
+			testcheck.ErrorIs(t, err, frame.ErrClosed, "closed lifetime admitted activation")
+			_, err = host.Snapshot(ctx, point.Ref())
+			testcheck.ErrorIs(t, err, frame.ErrClosed, "closed lifetime admitted a snapshot")
 			if _, next, err := host.Watch(ctx, point.Ref()); !errors.Is(err, frame.ErrClosed) {
 				if next.Valid() {
 					next.Close()
@@ -161,9 +154,7 @@ func TestHostAdmissionEndsWithItsOriginalLifetime(t *testing.T) {
 				if ok {
 					t.Errorf("watch remained open after owner release: %+v", change)
 				}
-				if err := watch.Err(); !errors.Is(err, cause) {
-					t.Errorf("watch lost its owner close: %v", err)
-				}
+				testcheck.ErrorIs(t, watch.Err(), cause, "watch lost its owner close")
 			default:
 				t.Error("released lifetime retained an open watch")
 			}
@@ -224,9 +215,8 @@ func TestRetirementRemainsAvailableDuringRecovery(t *testing.T) {
 			if cleanups.Load() != 1 {
 				t.Fatalf("original cleanup count = %d", cleanups.Load())
 			}
-			if _, err := host.ActivateUnit(t.Context(), "", root); !errors.Is(err, framehost.ErrRecoveryRequired) {
-				t.Fatalf("retirement reopened new admission: %v", err)
-			}
+			_, err = host.ActivateUnit(t.Context(), "", root)
+			testcheck.ErrorIs(t, err, framehost.ErrRecoveryRequired, "retirement reopened new admission")
 		})
 	}
 }

@@ -72,12 +72,10 @@ func TestOpenRealmReplaysItsResidentAfterCommitAcknowledgementLoss(t *testing.T)
 	if _, err := e.bridge.OpenRealm(t.Context(), operationID, resumeToken); !errors.Is(err, lost) || !errors.Is(err, sqlite.ErrIndeterminate) {
 		t.Fatalf("original registration failure was lost: %v", err)
 	}
-	if _, err := e.bridge.OpenRealm(t.Context(), "other-opening", resumeToken); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("unconfirmed opening lost its reserved slot: %v", err)
-	}
-	if _, err := e.bridge.OpenRealm(t.Context(), operationID, strings.Repeat("x", len(resumeToken))); !errors.Is(err, framehost.ErrFenced) {
-		t.Fatalf("another credential settled the original opening: %v", err)
-	}
+	_, err := e.bridge.OpenRealm(t.Context(), "other-opening", resumeToken)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "unconfirmed opening lost its reserved slot")
+	_, err = e.bridge.OpenRealm(t.Context(), operationID, strings.Repeat("x", len(resumeToken)))
+	testcheck.ErrorIs(t, err, framehost.ErrFenced, "another credential settled the original opening")
 	stored, err := e.store.RealmOperation(t.Context(), operationID)
 	testcheck.NoError(t, err)
 	credentials, err := e.bridge.OpenRealm(t.Context(), operationID, resumeToken)
@@ -90,9 +88,8 @@ func TestOpenRealmReplaysItsResidentAfterCommitAcknowledgementLoss(t *testing.T)
 	testcheck.NoError(t, e.bridge.SealRealm(t.Context(), credentials.Token))
 	credentials, err = e.bridge.OpenRealm(t.Context(), operationID, resumeToken)
 	testcheck.NoError(t, err)
-	if _, err := e.bridge.Snapshot(t.Context(), credentials.Token, browser.SnapshotRequest{OperationID: "sealed-capture", Points: []string{e.point.Name}}); !errors.Is(err, framehost.ErrFenced) {
-		t.Fatalf("retry reopened the sealed Realm: %v", err)
-	}
+	_, err = e.bridge.Snapshot(t.Context(), credentials.Token, browser.SnapshotRequest{OperationID: "sealed-capture", Points: []string{e.point.Name}})
+	testcheck.ErrorIs(t, err, framehost.ErrFenced, "retry reopened the sealed Realm")
 	if _, err := e.bridge.OpenRealm(t.Context(), "other-opening", resumeToken); err != nil {
 		t.Fatalf("sealed Realm retained the original slot: %v", err)
 	}

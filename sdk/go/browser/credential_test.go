@@ -87,9 +87,8 @@ func TestResumeRealmPreservesCredentialReadFailures(t *testing.T) {
 	credentials, err := e.bridge.OpenRealm(e.ctx, "realm", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
 	for _, realm := range []browser.Realm{credentials.Realm, {ID: "missing", Epoch: "missing"}} {
-		if _, err := e.bridge.ResumeRealm(e.ctx, realm, "wrong-token"); !errors.Is(err, framehost.ErrFenced) {
-			t.Fatalf("invalid credential classification: %v", err)
-		}
+		_, err := e.bridge.ResumeRealm(e.ctx, realm, "wrong-token")
+		testcheck.ErrorIs(t, err, framehost.ErrFenced, "invalid credential classification")
 	}
 	canceled, cancel := context.WithCancel(e.ctx)
 	cancel()

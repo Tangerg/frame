@@ -80,12 +80,10 @@ func TestPublicationInterruptionRetainsOriginalFailure(t *testing.T) {
 	}
 	changed := request
 	changed.MetadataJSON = `"safe"`
-	if _, err := e.bridge.Publish(e.ctx, e.credentials.Token, changed); !errors.Is(err, sqlite.ErrConflict) {
-		t.Fatalf("interrupted operation admitted another request: %v", err)
-	}
-	if _, err := e.host.Publication(plan.Execution.ID, request.OperationID); !errors.Is(err, framehost.ErrUnavailable) {
-		t.Fatalf("interrupted operation published: %v", err)
-	}
+	_, err = e.bridge.Publish(e.ctx, e.credentials.Token, changed)
+	testcheck.ErrorIs(t, err, sqlite.ErrConflict, "interrupted operation admitted another request")
+	_, err = e.host.Publication(plan.Execution.ID, request.OperationID)
+	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "interrupted operation published")
 	if _, err := e.store.RealmReceipt(e.ctx, request.OperationID); err != nil {
 		t.Fatalf("receipt not archived: %v", err)
 	}

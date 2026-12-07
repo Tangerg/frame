@@ -170,9 +170,8 @@ func TestReplacingSnapshotCannotRewriteExistingSelection(t *testing.T) {
 	fresh, err := fixture.host.Snapshot(t.Context(), fixture.point.Ref())
 	testcheck.NoError(t, err)
 	fixture.snapshot = fresh
-	if _, err := framehost.Capture(fixture.snapshot, fixture.selections[0].Ref()); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("another catalog read rewrote selection provenance: %v", err)
-	}
+	_, err = framehost.Capture(fixture.snapshot, fixture.selections[0].Ref())
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "another catalog read rewrote selection provenance")
 	if _, err := framehost.Capture(original, fixture.selections[0].Ref()); err != nil {
 		t.Fatalf("replacing a handle invalidated the original selection: %v", err)
 	}
@@ -182,24 +181,18 @@ func TestUnissuedSelectionHandlesCannotAdmitWork(t *testing.T) {
 	fixture := newSelectionHandles(t)
 	ctx := testContext(t)
 	var snapshot framehost.Snapshot
-	if _, err := snapshot.Candidates(fixture.point.Ref()); !errors.Is(err, frame.ErrInvalid) {
-		t.Errorf("unissued snapshot returned candidates: %v", err)
-	}
-	if _, err := snapshot.Revision(fixture.point.Ref()); !errors.Is(err, frame.ErrInvalid) {
-		t.Errorf("unissued snapshot returned a catalog revision: %v", err)
-	}
-	if _, err := framehost.Capture(snapshot); !errors.Is(err, frame.ErrInvalid) {
-		t.Errorf("unissued snapshot produced a plan: %v", err)
-	}
+	_, err := snapshot.Candidates(fixture.point.Ref())
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued snapshot returned candidates")
+	_, err = snapshot.Revision(fixture.point.Ref())
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued snapshot returned a catalog revision")
+	_, err = framehost.Capture(snapshot)
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued snapshot produced a plan")
 	var plan framehost.BindingPlan
-	if _, err := plan.Snapshot(); !errors.Is(err, frame.ErrInvalid) {
-		t.Errorf("unissued plan produced a binding: %v", err)
-	}
+	_, err = plan.Snapshot()
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued plan produced a binding")
 	owner, scope := ownerAndScope(t, fixture.host)
-	if _, err := fixture.host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope}); !errors.Is(err, frame.ErrInvalid) {
-		t.Errorf("unissued plan admitted a use: %v", err)
-	}
-	if _, err := fixture.host.ActivatePlan(ctx, "", plan); !errors.Is(err, frame.ErrInvalid) {
-		t.Errorf("unissued plan admitted activation: %v", err)
-	}
+	_, err = fixture.host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued plan admitted a use")
+	_, err = fixture.host.ActivatePlan(ctx, "", plan)
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued plan admitted activation")
 }

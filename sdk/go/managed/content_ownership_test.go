@@ -76,9 +76,8 @@ func TestContentCapacityIsReservedBeforeSourceAcquisition(t *testing.T) {
 	}, true)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	if _, err := host.ActivateUnit(ctx, "application", unit); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("saturated resource admission: %v", err)
-	}
+	_, err := host.ActivateUnit(ctx, "application", unit)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "saturated resource admission")
 	if acquisitions.Load() != 0 {
 		t.Fatal("source acquired content before its cleanup capacity was reserved")
 	}
@@ -97,9 +96,8 @@ func TestSourceFailureRetainsItsReturnedContentLease(t *testing.T) {
 			return releaseFailure
 		}}, resolutionFailure
 	}, false)
-	if _, err := host.ActivateUnit(t.Context(), "application", unit); !errors.Is(err, resolutionFailure) {
-		t.Fatalf("source failure was lost: %v", err)
-	}
+	_, err = host.ActivateUnit(t.Context(), "application", unit)
+	testcheck.ErrorIs(t, err, resolutionFailure, "source failure was lost")
 	if outcome, err := host.Close(t.Context()); outcome.Released || !errors.Is(err, releaseFailure) {
 		t.Fatalf("failed content cleanup lost its owner: %+v %v", outcome, err)
 	}
@@ -117,9 +115,8 @@ func TestSourceFailureReleasesReturnedContentExactlyOnce(t *testing.T) {
 	host, unit := contentHost(t, func(context.Context, framehost.UnitBinding) (managed.Program, error) {
 		return managed.Program{ReleaseContent: func() error { releases.Add(1); return nil }}, failure
 	}, false)
-	if _, err := host.ActivateUnit(t.Context(), "application", unit); !errors.Is(err, failure) {
-		t.Fatalf("source failure: %v", err)
-	}
+	_, err := host.ActivateUnit(t.Context(), "application", unit)
+	testcheck.ErrorIs(t, err, failure, "source failure")
 	if outcome, err := host.Close(t.Context()); !outcome.Released || releases.Load() != 1 {
 		t.Fatalf("content release ownership: %+v releases=%d error=%v", outcome, releases.Load(), err)
 	}
@@ -130,9 +127,8 @@ func TestSourceFailureWithoutContentLeavesNoResource(t *testing.T) {
 	host, unit := contentHost(t, func(context.Context, framehost.UnitBinding) (managed.Program, error) {
 		return managed.Program{}, failure
 	}, false)
-	if _, err := host.ActivateUnit(t.Context(), "application", unit); !errors.Is(err, failure) {
-		t.Fatalf("source failure: %v", err)
-	}
+	_, err := host.ActivateUnit(t.Context(), "application", unit)
+	testcheck.ErrorIs(t, err, failure, "source failure")
 	if outcome, err := host.Close(t.Context()); !outcome.Released {
 		t.Fatalf("empty content reservation retained a resource: %+v %v", outcome, err)
 	}

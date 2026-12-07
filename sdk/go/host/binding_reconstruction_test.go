@@ -100,9 +100,8 @@ func TestCapturedBindingReconstructionUsesOriginalInstanceRealms(t *testing.T) {
 						testcheck.NoError(t, host.WaitRetired(ctx, framehost.InstallationID(id)))
 					}
 					if foreign {
-						if _, err := plan.Snapshot(); !errors.Is(err, frame.ErrInvalid) {
-							t.Fatalf("release proof erased original Realm provenance: %v", err)
-						}
+						_, err := plan.Snapshot()
+						testcheck.ErrorIs(t, err, frame.ErrInvalid, "release proof erased original Realm provenance")
 						return
 					}
 					restored, err := host.AcquireRecord(ctx, realm, "original-record", config)

@@ -55,16 +55,14 @@ func TestReferenceRequiresTheAdmittedFileReader(t *testing.T) {
 	_, err := app.Reference(ctx, "hello.md")
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, app.Host().Disable(ctx, "files"))
-	if _, err := app.Reference(ctx, "hello.md"); !errors.Is(err, framehost.ErrUnavailable) {
-		t.Fatalf("disabled file authority still supplied a reference: %v", err)
-	}
+	_, err = app.Reference(ctx, "hello.md")
+	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "disabled file authority still supplied a reference")
 }
 
 func TestQueueRejectsInvalidTaskIdentityBeforeSourceLookup(t *testing.T) {
 	app, _, ctx := application(t)
-	if _, _, err := app.Queue(ctx, "", "missing.md"); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("invalid task identity reached source lookup: %v", err)
-	}
+	_, _, err := app.Queue(ctx, "", "missing.md")
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "invalid task identity reached source lookup")
 }
 
 func TestHandlerKeepsTheApplicationThatIssuedIt(t *testing.T) {
@@ -77,9 +75,8 @@ func TestHandlerKeepsTheApplicationThatIssuedIt(t *testing.T) {
 	handler, err := first.Handler(document.HTTPConfig{ApplicationToken: token})
 	testcheck.NoError(t, err)
 	first = second
-	if _, err := first.Task(ctx, "first-task"); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("replacement should have its own database: %v", err)
-	}
+	_, err = first.Task(ctx, "first-task")
+	testcheck.ErrorIs(t, err, sql.ErrNoRows, "replacement should have its own database")
 	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/tasks?id=first-task", nil)
 	request.Header.Set("Authorization", "Bearer "+token)
 	response := httptest.NewRecorder()
@@ -112,9 +109,8 @@ func TestTaskLookupUsesTheAdmittedDefinitionID(t *testing.T) {
 	if err != nil || task.Submission != submission || task.Definition.ID != queued.Definition.ID {
 		t.Fatalf("original identity after reopening: %+v, %v", task, err)
 	}
-	if _, err := reopened.Task(ctx, "alias"); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("independent alias was persisted: %v", err)
-	}
+	_, err = reopened.Task(ctx, "alias")
+	testcheck.ErrorIs(t, err, sql.ErrNoRows, "independent alias was persisted")
 }
 
 func TestRecoveryReadsExecutionEvidenceInsideAdmission(t *testing.T) {
@@ -249,9 +245,8 @@ func TestPreparedCaptureIsRejectedAfterConcurrentDisable(t *testing.T) {
 	if !errors.Is(err, framehost.ErrStaleBinding) || settlement.State != framehost.NotCommitted {
 		t.Fatalf("stale capture committed: %+v %v", settlement, err)
 	}
-	if _, err := app.Task(ctx, "stale"); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("rejected admission wrote business state: %v", err)
-	}
+	_, err = app.Task(ctx, "stale")
+	testcheck.ErrorIs(t, err, sql.ErrNoRows, "rejected admission wrote business state")
 }
 
 func TestQueuedTaskRestoresExactGraphAndRejectsChangedSource(t *testing.T) {
@@ -386,9 +381,8 @@ func TestFailedQueueKeepsEarlierSubmissionEvidence(t *testing.T) {
 	owner, err := app.Store().Owner(original.Submission().Owner)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, owner.RetainEvidence(ctx, original.Submission(), "reader"))
-	if _, _, err := app.Queue(ctx, "next", "hello.md"); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("a new reservation displaced a pinned receipt: %v", err)
-	}
+	_, _, err = app.Queue(ctx, "next", "hello.md")
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "a new reservation displaced a pinned receipt")
 	testcheck.NoError(t, owner.ReleaseEvidence(ctx, original.Submission(), "reader"))
 	if _, next, err := app.Queue(ctx, "next", "hello.md"); err != nil || next.Sequence != original.Submission().Sequence+1 {
 		t.Fatalf("retry did not reserve the next sequence: %+v, %v", next, err)

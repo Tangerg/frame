@@ -46,9 +46,8 @@ func TestRefusedPreparationRetainsNoRuntimeOrRealmObligation(t *testing.T) {
 	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "refused", Plugin: e.plugin, Enabled: true})
 	testcheck.NoError(t, err)
 	root := framehost.ExportRef{InstallationID: "refused", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
-	if _, err := e.host.ActivateIn(e.ctx, credentials.Realm.HostRealm(), root); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("oversized preparation was not refused: %v", err)
-	}
+	_, err = e.host.ActivateIn(e.ctx, credentials.Realm.HostRealm(), root)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversized preparation was not refused")
 	if err := e.host.Admission().RecoveryError(); err != nil {
 		t.Fatalf("refused preparation fenced healthy admission: %v", err)
 	}

@@ -63,9 +63,8 @@ func TestPublicationRefusalRemainsObservableAfterAdmissionRecovers(t *testing.T)
 	if err != nil || retried.Decision != browser.Rejected {
 		t.Fatalf("original identity did not preserve its refusal: %+v %v", retried, err)
 	}
-	if _, err := e.host.Publication(plan.Execution.ID, request.OperationID); !errors.Is(err, framehost.ErrUnavailable) {
-		t.Fatalf("refused publication changed the catalog: %v", err)
-	}
+	_, err = e.host.Publication(plan.Execution.ID, request.OperationID)
+	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "refused publication changed the catalog")
 	request.OperationID = "new-intent"
 	if result, err := e.bridge.Publish(e.ctx, e.credentials.Token, request); err != nil || result.Decision != browser.Accepted {
 		t.Fatalf("new publication after recovery: %+v %v", result, err)
@@ -92,9 +91,8 @@ func TestWithdrawalRetriesTheOriginalPublicationAfterCancellation(t *testing.T) 
 	}
 	foreign, err := e.bridge.OpenRealm(e.ctx, "foreign", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
-	if _, err := e.bridge.Withdraw(e.ctx, foreign.Token, withdrawal); !errors.Is(err, framehost.ErrFenced) {
-		t.Fatalf("another realm withdrew the publication: %v", err)
-	}
+	_, err = e.bridge.Withdraw(e.ctx, foreign.Token, withdrawal)
+	testcheck.ErrorIs(t, err, framehost.ErrFenced, "another realm withdrew the publication")
 	cancelled, cancel := context.WithCancel(e.ctx)
 	cancel()
 	if result, err := e.bridge.Withdraw(cancelled, e.credentials.Token, withdrawal); err != nil || result.Decision != browser.Rejected {
@@ -108,9 +106,8 @@ func TestWithdrawalRetriesTheOriginalPublicationAfterCancellation(t *testing.T) 
 			t.Fatalf("original publication did not converge after cancellation: %+v %v", result, err)
 		}
 	}
-	if _, err := e.host.Publication(plan.Execution.ID, request.OperationID); !errors.Is(err, framehost.ErrUnavailable) {
-		t.Fatalf("acknowledged withdrawal left the publication visible: %v", err)
-	}
+	_, err = e.host.Publication(plan.Execution.ID, request.OperationID)
+	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "acknowledged withdrawal left the publication visible")
 	proof := executionProof(plan)
 	proof.ScopeKind, proof.PublicationOperationID, proof.CloseID = browser.PublicationScope, request.OperationID, "publication-close"
 	for range 2 {

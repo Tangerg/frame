@@ -2,7 +2,6 @@ package host_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
@@ -66,9 +65,8 @@ func TestPreparedMetadataKeepsItsOriginalContractAndProjection(t *testing.T) {
 					return []framehost.ExportValue{{Name: "member", Contract: point.Ref(), Metadata: metadata, Value: "callable"}}, nil
 				},
 			})
-			if _, err := host.Activate(t.Context(), source("metadata", plugin, "main", "member", point.Ref())); !errors.Is(err, frame.ErrContractMismatch) {
-				t.Fatalf("prepared metadata changed its admitted contract or projection: %v", err)
-			}
+			_, err = host.Activate(t.Context(), source("metadata", plugin, "main", "member", point.Ref()))
+			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "prepared metadata changed its admitted contract or projection")
 		})
 	}
 }

@@ -167,9 +167,8 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	if err != nil || result.Mode != browser.CleanupOnly || credentials.Authority.Epoch == fixture.Parent.Credentials.Authority.Epoch {
 		t.Fatalf("old Realm did not enter cleanup-only in the new epoch: %+v %v", result, err)
 	}
-	if _, err := e.bridge.Acquire(e.ctx, credentials.Token, browser.AcquireRequest{OperationID: "after-crash", ParentUseID: fixture.Parent.Grant.ID}); !errors.Is(err, framehost.ErrFenced) {
-		t.Fatalf("old parent admitted new work after reconstruction: %v", err)
-	}
+	_, err = e.bridge.Acquire(e.ctx, credentials.Token, browser.AcquireRequest{OperationID: "after-crash", ParentUseID: fixture.Parent.Grant.ID})
+	testcheck.ErrorIs(t, err, framehost.ErrFenced, "old parent admitted new work after reconstruction")
 	replacement, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("replacement-browser-plugin")), Units: []framehost.Unit{{Declaration: e.plugin.Units()[0]}}})
 	testcheck.NoError(t, err)
 	testcheck.ErrorIs(t, e.host.Replace(e.ctx, "provider-a", replacement, nil), framehost.ErrRecoveryRequired, "replacement crossed unresolved original child protection")
@@ -184,9 +183,8 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	second := fixture.Providers[1]
 	wrong := useProof(fixture.Parent.Plan, first.Grant)
 	wrong.UseID = second.Grant.ID
-	if _, err := e.bridge.Prove(e.ctx, credentials.Token, wrong); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("another child's object range released the original child: %v", err)
-	}
+	_, err = e.bridge.Prove(e.ctx, credentials.Token, wrong)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "another child's object range released the original child")
 	prove(useProof(fixture.Parent.Plan, first.Grant))
 	uses = readUses()
 	if !uses[first.Grant.ID].Released() || uses[second.Grant.ID].Released() || uses[fixture.Parent.Grant.ID].Released() || uses[fixture.Unrelated.Grant.ID].Released() {

@@ -66,9 +66,7 @@ func TestInvalidatedRetentionReadCannotWithdrawRelease(t *testing.T) {
 				t.Errorf("invalidated retention read withdrew a release: %v", err)
 			}
 			if !boundary.cancellation {
-				if err := store.admission.RecoveryError(); !errors.Is(err, cause) {
-					t.Errorf("original recovery barrier changed: %v", err)
-				}
+				testcheck.ErrorIs(t, store.admission.RecoveryError(), cause, "original recovery barrier changed")
 				testcheck.NoError(t, store.admission.Recover(t.Context(), func(context.Context) error { return nil }))
 			}
 			lease, err := store.Acquire(t.Context(), release.Digest)

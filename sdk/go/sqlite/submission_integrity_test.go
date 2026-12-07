@@ -123,15 +123,13 @@ func TestUnissuedAndCompactedIdentitiesDoNotFenceAdmission(t *testing.T) {
 	testcheck.NoError(t, err)
 	unissued := id
 	unissued.Sequence++
-	if _, err := owner.Settlement(t.Context(), unissued, request); !errors.Is(err, ErrUnknownSubmission) {
-		t.Fatalf("unissued identity: %v", err)
-	}
+	_, err = owner.Settlement(t.Context(), unissued, request)
+	testcheck.ErrorIs(t, err, ErrUnknownSubmission, "unissued identity")
 	testcheck.NoError(t, owner.RecoverPrepared(t.Context()))
 	testcheck.NoError(t, owner.Confirm(t.Context(), id))
 	testcheck.NoError(t, owner.CompactSettled(t.Context()))
-	if _, err := owner.Settlement(t.Context(), id, request); !errors.Is(err, ErrEvidenceExpired) {
-		t.Fatalf("compacted identity: %v", err)
-	}
+	_, err = owner.Settlement(t.Context(), id, request)
+	testcheck.ErrorIs(t, err, ErrEvidenceExpired, "compacted identity")
 	if admission.RecoveryError() != nil {
 		t.Fatalf("ordinary identity error fenced the owner: %v", admission.RecoveryError())
 	}

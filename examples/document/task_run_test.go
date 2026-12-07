@@ -111,9 +111,8 @@ func TestActiveTaskDoesNotAcceptCancellationAsExitEvidence(t *testing.T) {
 		t.Fatalf("active task projection: %+v, %v", task, err)
 	}
 	testcheck.ErrorIs(t, app.Cancel(ctx, id), framehost.ErrInUse, "cancel declared an active callback stopped")
-	if _, err := app.Run(ctx, id); !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("repeated an active execution: %v", err)
-	}
+	_, err = app.Run(ctx, id)
+	testcheck.ErrorIs(t, err, framehost.ErrInUse, "repeated an active execution")
 	unblock()
 	select {
 	case err := <-done:

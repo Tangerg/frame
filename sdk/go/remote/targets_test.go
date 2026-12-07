@@ -84,9 +84,8 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 		}
 	})
 	testcheck.NoError(t, host.Register(contracts.ref))
-	if _, err := lease.Install(ctx, host, distribution.Installation{ID: "absent", Enabled: true}); !errors.Is(err, framehost.ErrUnavailable) {
-		t.Fatalf("unconfigured exact target was installed: %v", err)
-	}
+	_, err = lease.Install(ctx, host, distribution.Installation{ID: "absent", Enabled: true})
+	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "unconfigured exact target was installed")
 	local := release.Manifest.Units[0]
 	local.Resources = []string{"local-entry"}
 	testcheck.ErrorIs(t, driver.ValidateArchiveUnit(first.target.Unit.ReleaseRef, local), frame.ErrInvalid, "remote archive accepted a local entry")
@@ -158,9 +157,8 @@ func TestOnlyTCPConnectionFailureIsClassifiedAsEndpointUnavailable(t *testing.T)
 	address := conn.Addr().String()
 	testcheck.NoError(t, conn.Close())
 	unavailable := newApplication(t, contracts, address, certs.clientTLS(), prepareTimeout, frame.Handler(echo))
-	if _, err := unavailable.prepare(waitContext(t)); !errors.Is(err, remote.ErrEndpointUnavailable) {
-		t.Fatalf("TCP refusal lost its availability category: %v", err)
-	}
+	_, err = unavailable.prepare(waitContext(t))
+	testcheck.ErrorIs(t, err, remote.ErrEndpointUnavailable, "TCP refusal lost its availability category")
 	server := certs.serverAdapter(t)
 	service := listen(t, func(ctx context.Context, conn net.Conn) error {
 		return server.Serve(ctx, conn, contracts.unit(func(context.Context, process.Setup) (process.Prepared, error) {

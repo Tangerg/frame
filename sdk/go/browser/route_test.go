@@ -2,7 +2,6 @@ package browser_test
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -92,26 +91,22 @@ func TestRouteGrantsEventDeliveryWithinItsOriginalUse(t *testing.T) {
 	}
 	undeclared := export
 	undeclared.Name = "undeclared"
-	if _, err := e.bridge.Route(e.ctx, e.credentials.Token, grant, export, undeclared); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("route outside its grant: %v", err)
-	}
+	_, err = e.bridge.Route(e.ctx, e.credentials.Token, grant, export, undeclared)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "route outside its grant")
 	forged := route
 	forged.ID = "unissued"
-	if _, err := e.bridge.ValidateRoute(e.ctx, e.credentials.Token, forged); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("unissued route: %v", err)
-	}
+	_, err = e.bridge.ValidateRoute(e.ctx, e.credentials.Token, forged)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "unissued route")
 	original := route
 	original.Use.Objects = slices.Clone(route.Use.Objects)
 	route.Use.Objects[0].ObjectID = "changed"
-	if _, err := e.bridge.ValidateRoute(e.ctx, e.credentials.Token, route); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("route admitted a different object: %v", err)
-	}
+	_, err = e.bridge.ValidateRoute(e.ctx, e.credentials.Token, route)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "route admitted a different object")
 	if _, err := e.bridge.ValidateRoute(e.ctx, e.credentials.Token, original); err != nil {
 		t.Fatalf("caller mutation changed the issued route: %v", err)
 	}
 	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, useProof(e.plans[0], grant))
 	testcheck.NoError(t, err)
-	if _, err := e.bridge.ValidateRoute(e.ctx, e.credentials.Token, original); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("route survived its original Use: %v", err)
-	}
+	_, err = e.bridge.ValidateRoute(e.ctx, e.credentials.Token, original)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "route survived its original Use")
 }

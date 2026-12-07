@@ -1,7 +1,6 @@
 package runner
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -15,9 +14,8 @@ func TestStateDirectoryOwnsTheAuthorityLock(t *testing.T) {
 	testcheck.NoError(t, err)
 	defer server.Close()
 	formerLock := filepath.Join(directory, "authority.lock")
-	if _, err := os.Stat(formerLock); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("authority still depends on an unlinkable lock file: %v", err)
-	}
+	_, err = os.Stat(formerLock)
+	testcheck.ErrorIs(t, err, os.ErrNotExist, "authority still depends on an unlinkable lock file")
 	testcheck.NoError(t, os.WriteFile(formerLock, nil, 0600))
 	testcheck.NoError(t, os.Remove(formerLock))
 	if replacement, err := Open(Config{Directory: directory}); err == nil {
@@ -56,9 +54,8 @@ func TestRenamedAuthorityRetainsOriginalJournalAndCleanup(t *testing.T) {
 	if observed, err := server.Inspect(t.Context(), request.AttemptRef); err != nil || observed.ProofID != exit.ProofID {
 		t.Fatalf("original receipt was not retained: %+v %v", observed, err)
 	}
-	if _, err := replacement.Inspect(t.Context(), request.AttemptRef); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("original cleanup wrote into replacement authority: %v", err)
-	}
+	_, err = replacement.Inspect(t.Context(), request.AttemptRef)
+	testcheck.ErrorIs(t, err, ErrNotFound, "original cleanup wrote into replacement authority")
 	journal, err := loadJournal(replacement.directory, replacement.config.MaxAttempts)
 	if err != nil || journal.Epoch != 10 || len(journal.Attempts) != 0 {
 		t.Fatalf("old authority overwrote replacement journal: %+v %v", journal, err)

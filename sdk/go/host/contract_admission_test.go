@@ -27,12 +27,10 @@ func TestKnownCapabilityIsAdmittedBeforeBindingOrRegistration(t *testing.T) {
 	}{{"changed reference", "test.other", capability.Identity().Bytes()}, {"invalid method", "test.admitted", malformed}} {
 		t.Run(sample.name, func(t *testing.T) {
 			ref := framehost.ContractRef{Name: sample.reference, Version: "1", Kind: framehost.ServiceKind, Mode: framehost.PortableMode, Digest: value.Hash(sample.descriptor)}
-			if _, err := framehost.BindContract[any](ref, sample.descriptor); !errors.Is(err, frame.ErrContractMismatch) {
-				t.Errorf("binding accepted an invalid capability: %v", err)
-			}
-			if _, err := framehost.ParseDeclaration(ref, sample.descriptor); !errors.Is(err, frame.ErrContractMismatch) {
-				t.Errorf("registration accepted an invalid capability: %v", err)
-			}
+			_, err := framehost.BindContract[any](ref, sample.descriptor)
+			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "binding accepted an invalid capability")
+			_, err = framehost.ParseDeclaration(ref, sample.descriptor)
+			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "registration accepted an invalid capability")
 		})
 	}
 }
@@ -97,9 +95,8 @@ func TestForeignDescriptorCannotAcquireFrameCapabilitySemantics(t *testing.T) {
 	testcheck.NoError(t, err)
 	host := testHost(t, framehost.Config{})
 	testcheck.NoError(t, host.Register(contract))
-	if _, err := host.Capability(contract.Ref()); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Fatalf("foreign descriptor acquired Frame semantics: %v", err)
-	}
+	_, err = host.Capability(contract.Ref())
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "foreign descriptor acquired Frame semantics")
 }
 
 func TestPublishedNativeIdentityComesFromItsDeclaration(t *testing.T) {

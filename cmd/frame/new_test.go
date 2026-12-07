@@ -32,9 +32,8 @@ func TestNewRejectsModuleInjectionBeforeCreatingDirectory(t *testing.T) {
 		if !errors.Is(err, frame.ErrInvalid) {
 			t.Fatalf("invalid module path was admitted: %q, %v", module, err)
 		}
-		if _, err := os.Stat(directory); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("invalid input created a project: %v", err)
-		}
+		_, err = os.Stat(directory)
+		testcheck.ErrorIs(t, err, os.ErrNotExist, "invalid input created a project")
 	}
 }
 
@@ -45,8 +44,7 @@ func TestNewRejectsNoncanonicalDependencyBeforeCreatingDirectory(t *testing.T) {
 		if !errors.Is(err, frame.ErrInvalid) {
 			t.Fatalf("invalid dependency version was admitted: %q, %v", version, err)
 		}
-		if _, err := os.Stat(directory); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("invalid version created a project: %v", err)
-		}
+		_, err = os.Stat(directory)
+		testcheck.ErrorIs(t, err, os.ErrNotExist, "invalid version created a project")
 	}
 }

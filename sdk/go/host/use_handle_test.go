@@ -2,7 +2,6 @@ package host_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
@@ -31,9 +30,8 @@ func TestUseCopiesShareOriginalAdmissionAndRetirement(t *testing.T) {
 	}
 	use = framehost.Use{}
 	testcheck.ErrorIs(t, host.ValidateUse(ctx, use), frame.ErrInvalid, "zero handle retained admission")
-	if _, err := use.Close(ctx); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("zero handle closed an owner: %v", err)
-	}
+	_, err = use.Close(ctx)
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "zero handle closed an owner")
 	child, err := host.AcquireChild(ctx, copied, plan)
 	if err != nil {
 		t.Fatalf("copy could not admit a child: %v", err)

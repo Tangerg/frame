@@ -33,9 +33,8 @@ func TestRejectedCommandsCannotCreateApplicationState(t *testing.T) {
 			if err := run(t.Context(), args, io.Discard); err == nil {
 				t.Fatal("invalid command was admitted")
 			}
-			if _, err := os.Stat(state); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("rejected command opened application state: %v", err)
-			}
+			_, err := os.Stat(state)
+			testcheck.ErrorIs(t, err, os.ErrNotExist, "rejected command opened application state")
 		})
 	}
 }
@@ -74,9 +73,8 @@ func TestCancelledInvocationCannotOpenTheApplication(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "unopened")
 	err := run(ctx, []string{"-command", "queue", "-state", state}, io.Discard)
 	testcheck.ErrorIs(t, err, context.Canceled, "cancellation was lost")
-	if _, err := os.Stat(state); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("cancelled command opened application state: %v", err)
-	}
+	_, err = os.Stat(state)
+	testcheck.ErrorIs(t, err, os.ErrNotExist, "cancelled command opened application state")
 }
 
 func TestCommandsObserveTheOriginalTaskAcrossReopening(t *testing.T) {

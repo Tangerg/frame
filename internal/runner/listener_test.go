@@ -46,9 +46,8 @@ func TestClosedServerAndListenerCannotReplaceSuccessorSocket(t *testing.T) {
 	old, err := first.Listen(path)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, first.Close())
-	if _, err := old.Accept(); !errors.Is(err, net.ErrClosed) {
-		t.Fatalf("closed authority left its listener open: %v", err)
-	}
+	_, err = old.Accept()
+	testcheck.ErrorIs(t, err, net.ErrClosed, "closed authority left its listener open")
 	next := openListenerServer(t, directory)
 	_, err = next.Listen(path)
 	testcheck.NoError(t, err)
@@ -119,11 +118,10 @@ func TestListenAndCloseSerializeDirectoryAuthority(t *testing.T) {
 	if closeErr != nil || (listenErr != nil && !errors.Is(listenErr, frame.ErrClosed)) {
 		t.Fatalf("concurrent authority transitions: listen=%v close=%v", listenErr, closeErr)
 	}
-	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("closed authority retained a published socket: %v", err)
-	}
+	_, err := os.Lstat(path)
+	testcheck.ErrorIs(t, err, os.ErrNotExist, "closed authority retained a published socket")
 	replacement := openListenerServer(t, directory)
-	_, err := replacement.Listen(path)
+	_, err = replacement.Listen(path)
 	testcheck.NoError(t, err)
 	original, err := os.Lstat(path)
 	testcheck.NoError(t, err)
@@ -142,9 +140,8 @@ func TestServerCloseJoinsItsAcceptedConnections(t *testing.T) {
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, server.Close())
 	testcheck.NoError(t, connection.SetReadDeadline(time.Now().Add(time.Second)))
-	if _, err := connection.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
-		t.Fatalf("shutdown did not close its accepted connection: %v", err)
-	}
+	_, err = connection.Read(make([]byte, 1))
+	testcheck.ErrorIs(t, err, io.EOF, "shutdown did not close its accepted connection")
 	server.mu.Lock()
 	served := server.listener.served
 	server.mu.Unlock()

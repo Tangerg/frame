@@ -111,12 +111,10 @@ func TestTypedCommandHandlerReceivesOriginalIdentity(t *testing.T) {
 	if output, err := member.Command(t.Context(), service, "business-owner", "input"); err != nil || output != "input" {
 		t.Fatal(output, err)
 	}
-	if _, err := member.Query(t.Context(), service, "input"); !errors.Is(err, frame.ErrContractMismatch) {
-		t.Fatalf("query invoked command: %v", err)
-	}
-	if _, err := member.Command(t.Context(), service, "", "input"); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("empty command identity: %v", err)
-	}
+	_, err = member.Query(t.Context(), service, "input")
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "query invoked command")
+	_, err = member.Command(t.Context(), service, "", "input")
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "empty command identity")
 }
 
 func TestWireStreamTokenIsAdmittedBeforeDispatch(t *testing.T) {

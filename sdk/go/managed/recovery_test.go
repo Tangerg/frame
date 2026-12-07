@@ -86,9 +86,8 @@ func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
 			if source.programCalls.Load() != 0 {
 				t.Fatal("recovery tried to recreate the approved attempt")
 			}
-			if _, err := original.Inspect(t.Context(), managed.RunnerAttemptForTest(attempt)); !errors.Is(err, runner.ErrNotFound) {
-				t.Fatalf("the original runner received a replacement creation: %v", err)
-			}
+			_, err = original.Inspect(t.Context(), managed.RunnerAttemptForTest(attempt))
+			testcheck.ErrorIs(t, err, runner.ErrNotFound, "the original runner received a replacement creation")
 		})
 	}
 }

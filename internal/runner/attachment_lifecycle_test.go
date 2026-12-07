@@ -201,9 +201,8 @@ func TestAttachmentControlRetiresBeforeStreamConnects(t *testing.T) {
 			defer stop()
 			waitAttachment(t, joined, done)
 			waitAttachment(t, joined, live.done)
-			if _, _, _, err := openAttachmentPipe(t, server, joined, methodAttachStream, request.AttemptRef); !errors.Is(err, frame.ErrProcessUnavailable) {
-				t.Fatalf("late stream revived a closed attachment: %v", err)
-			}
+			_, _, _, err = openAttachmentPipe(t, server, joined, methodAttachStream, request.AttemptRef)
+			testcheck.ErrorIs(t, err, frame.ErrProcessUnavailable, "late stream revived a closed attachment")
 			assertPipeReleased(t, pipe)
 		})
 	}
@@ -211,21 +210,18 @@ func TestAttachmentControlRetiresBeforeStreamConnects(t *testing.T) {
 
 func TestAttachmentRequiresOriginalControlAndOneStream(t *testing.T) {
 	server, request, _, pipe, ctx, _ := attachmentFixture(t, "wait-for-kill")
-	if _, _, _, err := openAttachmentPipe(t, server, ctx, methodAttachStream, request.AttemptRef); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("data connection acquired attachment ownership: %v", err)
-	}
+	_, _, _, err := openAttachmentPipe(t, server, ctx, methodAttachStream, request.AttemptRef)
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "data connection acquired attachment ownership")
 	control, _, controlDone, err := openAttachmentPipe(t, server, ctx, methodAttachControl, request.AttemptRef)
 	testcheck.NoError(t, err)
 	foreign := request.AttemptRef
 	foreign.Epoch++
-	if _, _, _, err := openAttachmentPipe(t, server, ctx, methodAttachStream, foreign); !errors.Is(err, ErrFenced) {
-		t.Fatalf("foreign stream joined original attachment: %v", err)
-	}
+	_, _, _, err = openAttachmentPipe(t, server, ctx, methodAttachStream, foreign)
+	testcheck.ErrorIs(t, err, ErrFenced, "foreign stream joined original attachment")
 	_, reader, streamDone, err := openAttachmentPipe(t, server, ctx, methodAttachStream, request.AttemptRef)
 	testcheck.NoError(t, err)
-	if _, _, _, err := openAttachmentPipe(t, server, ctx, methodAttachStream, request.AttemptRef); !errors.Is(err, ErrAttached) {
-		t.Fatalf("original attachment admitted a second stream: %v", err)
-	}
+	_, _, _, err = openAttachmentPipe(t, server, ctx, methodAttachStream, request.AttemptRef)
+	testcheck.ErrorIs(t, err, ErrAttached, "original attachment admitted a second stream")
 	if line, err := reader.ReadString('\n'); err != nil || line != "ready\n" {
 		t.Fatalf("refusals damaged original stream: %q %v", line, err)
 	}
@@ -247,9 +243,8 @@ func TestAttachmentDrainsFinalOutputAfterOriginalWait(t *testing.T) {
 	_, err = stream.Write([]byte("pipelined input"))
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, stream.SetWriteDeadline(time.Now().Add(100*time.Millisecond)))
-	if _, err := stream.Write([]byte("more input")); !errors.Is(err, os.ErrDeadlineExceeded) {
-		t.Fatalf("stopped stdin disconnected the unread output: %v", err)
-	}
+	_, err = stream.Write([]byte("more input"))
+	testcheck.ErrorIs(t, err, os.ErrDeadlineExceeded, "stopped stdin disconnected the unread output")
 	output, err := io.ReadAll(reader)
 	if err != nil || string(output) != "final\n" {
 		t.Fatalf("child exit with pipelined input discarded final stdout: %q %v", output, err)

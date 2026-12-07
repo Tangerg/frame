@@ -57,9 +57,8 @@ func TestUseReleasePersistsOriginalCloseWithoutDiagnostics(t *testing.T) {
 	scope, err := admission.OpenScope(t.Context(), "scope")
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.WithUse(t.Context(), scope, plan, func(local framehost.Use) error {
-		if _, err := store.Use(t.Context(), local.ID()); !errors.Is(err, sql.ErrNoRows) {
-			t.Fatalf("host-owned callback created an execution approval: %v", err)
-		}
+		_, err := store.Use(t.Context(), local.ID())
+		testcheck.ErrorIs(t, err, sql.ErrNoRows, "host-owned callback created an execution approval")
 		return nil
 	}))
 	use, err := host.Acquire(t.Context(), plan, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "execution"})

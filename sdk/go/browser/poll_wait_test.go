@@ -2,7 +2,6 @@ package browser_test
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -19,9 +18,8 @@ func TestWaitingPollIsCancellableAndDeliversTheOriginalPlanAndFence(t *testing.T
 	wait := browser.PollRequest{Wait: true}
 	idle, cancel := context.WithTimeout(e.ctx, 80*time.Millisecond)
 	defer cancel()
-	if _, err := e.bridge.Poll(idle, credentials.Token, wait); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("idle poll returned before cancellation: %v", err)
-	}
+	_, err = e.bridge.Poll(idle, credentials.Token, wait)
+	testcheck.ErrorIs(t, err, context.DeadlineExceeded, "idle poll returned before cancellation")
 	type observation struct {
 		poll browser.Poll
 		err  error

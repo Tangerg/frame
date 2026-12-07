@@ -55,9 +55,8 @@ func TestControlRequestLimitIncludesLineFeed(t *testing.T) {
 func TestControlReaderRefusesAnImpossibleLineBeforeTheNextRead(t *testing.T) {
 	nextRead := errors.New("unexpected read beyond the control limit")
 	input := io.MultiReader(strings.NewReader(strings.Repeat("x", maxControlBytes)), iotest.ErrReader(nextRead))
-	if _, err := readLine(bufio.NewReader(input)); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("full control line without space for its terminator: %v", err)
-	}
+	_, err := readLine(bufio.NewReader(input))
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "full control line without space for its terminator")
 }
 
 func TestRunnerCannotServeAnUnrestrictedNetworkListener(t *testing.T) {

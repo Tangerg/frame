@@ -61,9 +61,8 @@ func TestExternalProfileArchiveNeedsItsHostDriver(t *testing.T) {
 		}
 	}
 	wrong := value.Hash([]byte("another archive"))
-	if _, err := VerifyArchive(ctx, name, &wrong, DefaultLimits()); !errors.Is(err, ErrIntegrity) {
-		t.Fatalf("incorrect archive pin was admitted: %v", err)
-	}
+	_, err = VerifyArchive(ctx, name, &wrong, DefaultLimits())
+	testcheck.ErrorIs(t, err, ErrIntegrity, "incorrect archive pin was admitted")
 	gate := framehost.NewAdmission()
 	cache := t.TempDir()
 	t.Cleanup(func() { testcheck.Check(t, removeSealed(cache)) })

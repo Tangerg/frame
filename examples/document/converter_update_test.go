@@ -3,7 +3,6 @@ package document_test
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -60,16 +59,14 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 		}) {
 		t.Fatalf("status lost the original task or consumer: %+v", blocked)
 	}
-	if _, _, err := app.Queue(ctx, "during-drain", "hello.md"); !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("a new task extended the drain: %v", err)
-	}
+	_, _, err = app.Queue(ctx, "during-drain", "hello.md")
+	testcheck.ErrorIs(t, err, framehost.ErrInUse, "a new task extended the drain")
 	if repeated, err := app.BeginConverterUpdate(ctx, document.ConverterUpdateRequest{ID: id, Revision: "2", Path: "hello.md"}); err != nil ||
 		repeated.Phase != document.ConverterBlocked {
 		t.Fatalf("reobserving begin retried the original change: %+v %v", repeated, err)
 	}
-	if _, err := app.BeginConverterUpdate(ctx, document.ConverterUpdateRequest{ID: id, Revision: "1", Path: "hello.md"}); !errors.Is(err, sqlite.ErrConflict) {
-		t.Fatalf("same ID changed its original request: %v", err)
-	}
+	_, err = app.BeginConverterUpdate(ctx, document.ConverterUpdateRequest{ID: id, Revision: "1", Path: "hello.md"})
+	testcheck.ErrorIs(t, err, sqlite.ErrConflict, "same ID changed its original request")
 	task, err := app.Run(ctx, "retained")
 	if err != nil || task.State != document.Completed {
 		t.Fatalf("could not settle the original task: %+v %v", task, err)
@@ -103,9 +100,8 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 		}) {
 		t.Fatalf("the original live cleanup was reported as settled: %+v", draining)
 	}
-	if _, _, err := app.Queue(ctx, "premature", "hello.md"); !errors.Is(err, framehost.ErrInUse) {
-		t.Fatalf("a task selected the replacement before readiness: %v", err)
-	}
+	_, _, err = app.Queue(ctx, "premature", "hello.md")
+	testcheck.ErrorIs(t, err, framehost.ErrInUse, "a task selected the replacement before readiness")
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
 	failedRead, err := app.ConverterUpdate(canceled, id)

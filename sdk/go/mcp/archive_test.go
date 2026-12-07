@@ -63,9 +63,8 @@ func TestInstallToolArchive(t *testing.T) {
 			}()
 			config := distribution.Installation{ID: "tools", Enabled: true}
 			if i == 0 {
-				if _, err := lease.Install(ctx, host, config); !errors.Is(err, framehost.ErrUnavailable) {
-					t.Fatalf("unregistered driver: %v", err)
-				}
+				_, err := lease.Install(ctx, host, config)
+				testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "unregistered driver")
 				testcheck.NoError(t, host.RegisterDriver(driver))
 			}
 			if _, err := lease.Install(ctx, host, config); !errors.Is(err, tc.want) {

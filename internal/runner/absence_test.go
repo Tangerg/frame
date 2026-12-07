@@ -13,9 +13,8 @@ func TestAbsentProofRequiresTheOriginalDurableFence(t *testing.T) {
 	identity, err := client.Identity(ctx)
 	testcheck.NoError(t, err)
 	request := AttemptRef{AttemptID: "approved-not-dispatched", Epoch: 1, RunnerID: identity.ID}
-	if _, err := client.ProveAbsent(ctx, request); !errors.Is(err, ErrUnknown) {
-		t.Fatalf("absence in an open creation epoch became proof: %v", err)
-	}
+	_, err = client.ProveAbsent(ctx, request)
+	testcheck.ErrorIs(t, err, ErrUnknown, "absence in an open creation epoch became proof")
 	testcheck.NoError(t, client.Fence(ctx, 2))
 	proof, err := client.ProveAbsent(ctx, request)
 	if err != nil || proof.Validate(request) != nil || proof.FenceEpoch != 2 {
@@ -27,20 +26,17 @@ func TestAbsentProofRequiresTheOriginalDurableFence(t *testing.T) {
 	}
 	wrongOwner := request
 	wrongOwner.RunnerID = "another-authority"
-	if _, err := client.ProveAbsent(ctx, wrongOwner); !errors.Is(err, ErrUnknown) {
-		t.Fatalf("replacement authority was permitted to prove non-creation: %v", err)
-	}
+	_, err = client.ProveAbsent(ctx, wrongOwner)
+	testcheck.ErrorIs(t, err, ErrUnknown, "replacement authority was permitted to prove non-creation")
 	late := launchFixture(t, client, request.AttemptID, request.Epoch, t.TempDir())
-	if _, err := client.Launch(ctx, late); !errors.Is(err, ErrFenced) {
-		t.Fatalf("an old launch entered after its absence proof: %v", err)
-	}
+	_, err = client.Launch(ctx, late)
+	testcheck.ErrorIs(t, err, ErrFenced, "an old launch entered after its absence proof")
 	current := launchFixture(t, client, "actually-launched", 2, t.TempDir())
 	_, err = client.Launch(ctx, current)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, client.Fence(ctx, 3))
-	if _, err := client.ProveAbsent(ctx, AttemptRef{AttemptID: current.AttemptID, Epoch: current.Epoch, RunnerID: identity.ID}); !errors.Is(err, ErrUnknown) {
-		t.Fatalf("a recorded creation became non-creation evidence: %v", err)
-	}
+	_, err = client.ProveAbsent(ctx, AttemptRef{AttemptID: current.AttemptID, Epoch: current.Epoch, RunnerID: identity.ID})
+	testcheck.ErrorIs(t, err, ErrUnknown, "a recorded creation became non-creation evidence")
 	_, err = client.CloseAttempt(ctx, current.AttemptRef)
 	testcheck.NoError(t, err)
 }
@@ -52,13 +48,11 @@ func TestAnotherRunnerCannotLaunchOrControlOriginalAttempt(t *testing.T) {
 		testcheck.NoError(t, c.Fence(ctx, 1))
 	}
 	req := launchFixture(t, original, "original", 1, t.TempDir())
-	if _, err := other.Launch(ctx, req); !errors.Is(err, ErrFenced) {
-		t.Fatalf("foreign launch: %v", err)
-	}
-	if _, err := other.Inspect(ctx, req.AttemptRef); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("foreign creation: %v", err)
-	}
-	_, err := original.Launch(ctx, req)
+	_, err := other.Launch(ctx, req)
+	testcheck.ErrorIs(t, err, ErrFenced, "foreign launch")
+	_, err = other.Inspect(ctx, req.AttemptRef)
+	testcheck.ErrorIs(t, err, ErrNotFound, "foreign creation")
+	_, err = original.Launch(ctx, req)
 	testcheck.NoError(t, err)
 	replacement, err := other.Identity(ctx)
 	testcheck.NoError(t, err)

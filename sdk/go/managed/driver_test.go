@@ -241,9 +241,8 @@ func TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt(t *testing.
 func TestManagedCloseReportsCleanupAfterFailedPreparation(t *testing.T) {
 	e := newConfiguredEnvironment(t, false, nil, errors.New("outcome_unknown"))
 	e.source.program.Env = append(e.source.program.Env, failPreparationEnv+"=1")
-	if _, err := e.host.Activate(e.ctx, e.ref); !errors.Is(err, frame.ErrOutcomeUnknown) {
-		t.Fatalf("failed preparation: %v", err)
-	}
+	_, err := e.host.Activate(e.ctx, e.ref)
+	testcheck.ErrorIs(t, err, frame.ErrOutcomeUnknown, "failed preparation")
 	testcheck.NoError(t, e.host.WaitRetired(e.ctx, "echo"))
 	attempts, err := e.store.Attempts(e.ctx)
 	if err != nil || len(attempts) != 1 || !attempts[0].ExitProven() {
@@ -306,9 +305,8 @@ func TestDisableDuringRealProcessSetupCannotPublishOrActivate(t *testing.T) {
 		t.Fatal(context.Cause(e.ctx))
 	}
 	testcheck.NoError(t, e.host.WaitRetired(e.ctx, "echo"))
-	if _, err := os.Stat(filepath.Join(e.directory, "activated")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("withdrawn setup activated: %v", err)
-	}
+	_, err := os.Stat(filepath.Join(e.directory, "activated"))
+	testcheck.ErrorIs(t, err, os.ErrNotExist, "withdrawn setup activated")
 	attempts, err := e.store.Attempts(e.ctx)
 	if err != nil || len(attempts) != 1 || !attempts[0].ExitProven() {
 		t.Fatalf("late preparation lost protection: %+v %v", attempts, err)

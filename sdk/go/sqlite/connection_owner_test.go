@@ -34,9 +34,7 @@ func TestStandaloneCloseJoinsAdmittedTransaction(t *testing.T) {
 	for !database.isClosing() {
 		runtime.Gosched()
 	}
-	if err := database.RunReadSnapshot(t.Context(), func(context.Context) error { t.Error("new read entered closing database"); return nil }); !errors.Is(err, frame.ErrClosed) {
-		t.Errorf("closing admission: %v", err)
-	}
+	testcheck.ErrorIs(t, database.RunReadSnapshot(t.Context(), func(context.Context) error { t.Error("new read entered closing database"); return nil }), frame.ErrClosed, "closing admission")
 	select {
 	case err := <-closing:
 		close(release)
@@ -53,9 +51,8 @@ func TestStandaloneConnectionRequiresOriginalTransaction(t *testing.T) {
 	database, err := OpenSchema(t.Context(), ":memory:", []string{`CREATE TABLE facts (value TEXT)`})
 	testcheck.NoError(t, err)
 	defer database.Close()
-	if _, err := database.Executor(t.Context()).ExecContext(t.Context(), `INSERT INTO facts VALUES ('outside')`); !errors.Is(err, sql.ErrTxDone) {
-		t.Fatalf("unscoped executor admitted work: %v", err)
-	}
+	_, err = database.Executor(t.Context()).ExecContext(t.Context(), `INSERT INTO facts VALUES ('outside')`)
+	testcheck.ErrorIs(t, err, sql.ErrTxDone, "unscoped executor admitted work")
 }
 
 func TestDatabaseCopiesJoinTheOriginalTransaction(t *testing.T) {

@@ -49,17 +49,14 @@ func TestCachedArchiveStillRequiresItsApprovedPublisher(t *testing.T) {
 	testcheck.NoError(t, err)
 	defer cached.Close()
 	config := Installation{ID: "signed-theme", Enabled: true}
-	if _, err := cached.Install(ctx, host, config); !errors.Is(err, ErrUntrusted) {
-		t.Fatalf("a content claim invented publisher approval: %v", err)
-	}
+	_, err = cached.Install(ctx, host, config)
+	testcheck.ErrorIs(t, err, ErrUntrusted, "a content claim invented publisher approval")
 	publisher, _, err = ed25519.GenerateKey(rand.Reader)
 	testcheck.NoError(t, err)
-	if _, err := store.ImportArchive(ctx, archive, new(digest), nil); !errors.Is(err, ErrUntrusted) {
-		t.Fatalf("cached release bypassed the current publisher decision: %v", err)
-	}
-	if _, err := original.Install(ctx, host, config); !errors.Is(err, ErrUntrusted) {
-		t.Fatalf("a previously approved lease bypassed the current publisher decision: %v", err)
-	}
+	_, err = store.ImportArchive(ctx, archive, new(digest), nil)
+	testcheck.ErrorIs(t, err, ErrUntrusted, "cached release bypassed the current publisher decision")
+	_, err = original.Install(ctx, host, config)
+	testcheck.ErrorIs(t, err, ErrUntrusted, "a previously approved lease bypassed the current publisher decision")
 	if _, err := original.Read(ctx, "theme.css"); err != nil {
 		t.Fatalf("policy rotation revoked an existing content lease: %v", err)
 	}
@@ -202,9 +199,8 @@ func TestRepeatedImportUsesOneCanonicalRelease(t *testing.T) {
 	if _, err := store.ImportDirectory(t.Context(), source, nil); !errors.Is(err, ErrUntrusted) {
 		t.Fatal(err)
 	}
-	if _, err := store.Inspect(t.Context(), first.Digest); !errors.Is(err, ErrIntegrity) {
-		t.Fatalf("rejected recovery exposed cached tree: %v", err)
-	}
+	_, err = store.Inspect(t.Context(), first.Digest)
+	testcheck.ErrorIs(t, err, ErrIntegrity, "rejected recovery exposed cached tree")
 	if err := store.Remove(t.Context(), first.Digest); err != nil {
 		t.Fatalf("refused cached projection retained a leaked lease: %v", err)
 	}
@@ -275,9 +271,8 @@ func TestArchivePathsAliasesAndSymlinksAreRefusedBeforeTrust(t *testing.T) {
 	})
 	file := filepath.Join(t.TempDir(), "symlink.zip")
 	_ = os.WriteFile(file, data, 0600)
-	if _, err := VerifyArchive(t.Context(), file, nil, DefaultLimits()); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("symlink archive verification: %v", err)
-	}
+	_, err := VerifyArchive(t.Context(), file, nil, DefaultLimits())
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "symlink archive verification")
 	if _, err := store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil); err == nil {
 		t.Fatal("symlink archive accepted")
 	}
@@ -288,9 +283,8 @@ func TestArchiveDigestLimitsAndTrust(t *testing.T) {
 	store := storeFixture(t, nil)
 	file := filepath.Join(t.TempDir(), "plugin.zip")
 	_ = os.WriteFile(file, data, 0600)
-	if _, err := store.ImportArchive(context.Background(), file, new(framevalue.Hash([]byte("different"))), nil); !errors.Is(err, ErrIntegrity) {
-		t.Fatalf("digest: %v", err)
-	}
+	_, err := store.ImportArchive(context.Background(), file, new(framevalue.Hash([]byte("different"))), nil)
+	testcheck.ErrorIs(t, err, ErrIntegrity, "digest")
 	reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	testcheck.NoError(t, err)
 	var expanded int64
@@ -302,17 +296,14 @@ func TestArchiveDigestLimitsAndTrust(t *testing.T) {
 		t.Fatalf("exact expanded size: %v", err)
 	}
 	store.limits.MaxExpandedBytes--
-	if _, err := VerifyArchive(t.Context(), file, nil, store.limits); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("expanded size verification: %v", err)
-	}
-	if _, err := store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("size: %v", err)
-	}
+	_, err = VerifyArchive(t.Context(), file, nil, store.limits)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "expanded size verification")
+	_, err = store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "size")
 	store.limits = DefaultLimits()
 	store.trust = func(context.Context, Source, Release) error { return errors.New("publisher is not approved") }
-	if _, err := store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil); !errors.Is(err, ErrUntrusted) {
-		t.Fatalf("trust: %v", err)
-	}
+	_, err = store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil)
+	testcheck.ErrorIs(t, err, ErrUntrusted, "trust")
 	entries, err := os.ReadDir(store.directory)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("rejected staging remained: %v %v", entries, err)
@@ -341,9 +332,8 @@ func TestDirectorySnapshotCannotFollowLaterSourceChanges(t *testing.T) {
 	if err != nil || string(actual) != "body { color: blue; }\n" {
 		t.Fatalf("source replaced release: %q %v", actual, err)
 	}
-	if _, err := store.ImportDirectory(context.Background(), root, nil); !errors.Is(err, ErrIntegrity) {
-		t.Fatalf("drift source accepted: %v", err)
-	}
+	_, err = store.ImportDirectory(context.Background(), root, nil)
+	testcheck.ErrorIs(t, err, ErrIntegrity, "drift source accepted")
 }
 
 func TestReadAndDurableProtectionPreventCollection(t *testing.T) {
@@ -360,9 +350,8 @@ func TestReadAndDurableProtectionPreventCollection(t *testing.T) {
 	testcheck.ErrorIs(t, store.Remove(context.Background(), release.Digest), framehost.ErrInUse, "durable protection removed")
 	retained = false
 	testcheck.NoError(t, store.Remove(context.Background(), release.Digest))
-	if _, err := lease.Read(context.Background(), "theme.css"); !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("closed lease read: %v", err)
-	}
+	_, err = lease.Read(context.Background(), "theme.css")
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "closed lease read")
 }
 
 func TestCachedByteDriftAndManifestAliasesAreRefused(t *testing.T) {
@@ -372,9 +361,8 @@ func TestCachedByteDriftAndManifestAliasesAreRefused(t *testing.T) {
 	file := filepath.Join(store.directory, release.Digest.String(), "theme.css")
 	testcheck.NoError(t, os.Chmod(file, 0600))
 	testcheck.NoError(t, os.WriteFile(file, []byte("changed cache"), 0600))
-	if _, err := store.Acquire(context.Background(), release.Digest); !errors.Is(err, ErrIntegrity) {
-		t.Fatalf("cache drift: %v", err)
-	}
+	_, err := store.Acquire(context.Background(), release.Digest)
+	testcheck.ErrorIs(t, err, ErrIntegrity, "cache drift")
 	manifest.Artifacts = []Artifact{{Path: "A/one", Digest: framevalue.Hash(nil)}, {Path: "a/two", Digest: framevalue.Hash(nil)}}
 	manifest.Units[0].Resources = nil
 	testcheck.ErrorIs(t, manifest.Validate(), frame.ErrInvalid, "parent alias")
@@ -437,17 +425,14 @@ func TestPublicationSealsTheTreeAndRefusesAnIncompleteRoot(t *testing.T) {
 	testcheck.NoError(t, err)
 	defer lease.Close()
 	testcheck.NoError(t, os.Chmod(directory, 0700))
-	if _, err := lease.Read(t.Context(), "theme.css"); !errors.Is(err, ErrIntegrity) {
-		t.Fatalf("unsealed root remained readable: %v", err)
-	}
-	if _, err := store.Acquire(t.Context(), release.Digest); !errors.Is(err, ErrIntegrity) {
-		t.Fatalf("unsealed root accepted a new lease: %v", err)
-	}
+	_, err = lease.Read(t.Context(), "theme.css")
+	testcheck.ErrorIs(t, err, ErrIntegrity, "unsealed root remained readable")
+	_, err = store.Acquire(t.Context(), release.Digest)
+	testcheck.ErrorIs(t, err, ErrIntegrity, "unsealed root accepted a new lease")
 	testcheck.NoError(t, lease.Close())
 	testcheck.NoError(t, store.Remove(t.Context(), release.Digest))
-	if _, err := os.Stat(directory); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("incomplete publication was not removed: %v", err)
-	}
+	_, err = os.Stat(directory)
+	testcheck.ErrorIs(t, err, os.ErrNotExist, "incomplete publication was not removed")
 }
 
 func TestProductAdmissionReadsCapturedContentBeforePublication(t *testing.T) {

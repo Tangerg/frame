@@ -79,25 +79,22 @@ func TestSubmissionCapacityRetainsUnsettledPrefixAndReclaimsOnlyConfirmedEvidenc
 		t.Fatalf("unsettled capacity = %v", err)
 	}
 	testcheck.NoError(t, owner.CompactSettled(t.Context()))
-	if _, err := owner.Prepare(t.Context(), []byte("third")); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("compaction guessed an unsettled outcome: %v", err)
-	}
+	_, err = owner.Prepare(t.Context(), []byte("third"))
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "compaction guessed an unsettled outcome")
 	if _, err := owner.Commit(t.Context(), first, []byte("first"), func(context.Context, Executor) ([]byte, error) {
 		return []byte("original evidence"), nil
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := owner.Prepare(t.Context(), []byte("third")); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("the owner retained its receipts until explicit compaction: %v", err)
-	}
+	_, err = owner.Prepare(t.Context(), []byte("third"))
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "the owner retained its receipts until explicit compaction")
 	testcheck.NoError(t, owner.CompactSettled(t.Context()))
 	third, err := owner.Prepare(t.Context(), []byte("third"))
 	if err != nil || third.Sequence != second.Sequence+1 {
 		t.Fatalf("reclaimed capacity = %+v, %v", third, err)
 	}
-	if _, err := owner.Settlement(t.Context(), first, []byte("first")); !errors.Is(err, ErrEvidenceExpired) {
-		t.Fatalf("compacted sequence was reusable: %v", err)
-	}
+	_, err = owner.Settlement(t.Context(), first, []byte("first"))
+	testcheck.ErrorIs(t, err, ErrEvidenceExpired, "compacted sequence was reusable")
 	if _, err := owner.Commit(t.Context(), first, []byte("first"), func(context.Context, Executor) ([]byte, error) {
 		t.Fatal("expired original intent was executed again")
 		return nil, nil
@@ -157,9 +154,8 @@ func TestPostcommitPanicFencesAdmissionUntilTheOwnerRestores(t *testing.T) {
 	if err != nil || pending.State != framehost.Committed || pending.Synchronized || string(pending.Evidence) != "original" {
 		t.Fatalf("lost the real commit: %+v, %v", pending, err)
 	}
-	if _, err := owner.Prepare(t.Context(), []byte("next")); !errors.Is(err, framehost.ErrRecoveryRequired) {
-		t.Fatalf("new work crossed the unsynchronized commit: %v", err)
-	}
+	_, err = owner.Prepare(t.Context(), []byte("next"))
+	testcheck.ErrorIs(t, err, framehost.ErrRecoveryRequired, "new work crossed the unsynchronized commit")
 	testcheck.NoError(t, owner.Confirm(t.Context(), id))
 	testcheck.NoError(t, a.Recover(t.Context(), func(context.Context) error { return nil }))
 	_, err = owner.Prepare(t.Context(), []byte("next"))
@@ -181,9 +177,8 @@ func TestRejectedInstallationReclaimsItsPrivateSubmissionCapacity(t *testing.T) 
 	p, err := framehost.Define(framehost.Definition{Revision: value.Hash(nil)})
 	testcheck.NoError(t, err)
 	install := framehost.InstallationConfig{ID: "example", Plugin: p}
-	if _, err := h.Install(t.Context(), install); !errors.Is(err, reject) {
-		t.Fatalf("first rejection: %v", err)
-	}
+	_, err = h.Install(t.Context(), install)
+	testcheck.ErrorIs(t, err, reject, "first rejection")
 	reject = nil
 	if _, err := h.Install(t.Context(), install); err != nil {
 		t.Fatalf("settled rejection still occupies the private receipt budget: %v", err)
@@ -268,12 +263,11 @@ func TestApplicationCapabilitiesExpireWithTheirOwnerCallback(t *testing.T) {
 		}
 		return nil
 	}))
-	if _, err := issuedRead.QueryContext(t.Context(), `SELECT * FROM documents`); !errors.Is(err, sql.ErrTxDone) {
-		t.Fatalf("read capability survived its callback: %v", err)
-	}
+	_, err := issuedRead.QueryContext(t.Context(), `SELECT * FROM documents`)
+	testcheck.ErrorIs(t, err, sql.ErrTxDone, "read capability survived its callback")
 	var issuedWrite Executor
 	rolledBack := errors.New("rollback")
-	err := owner.Update(t.Context(), func(ctx context.Context, tx Executor) error {
+	err = owner.Update(t.Context(), func(ctx context.Context, tx Executor) error {
 		issuedWrite = tx
 		if _, err := tx.ExecContext(ctx, `INSERT INTO documents VALUES('original','p','r',1)`); err != nil {
 			return err
@@ -283,9 +277,8 @@ func TestApplicationCapabilitiesExpireWithTheirOwnerCallback(t *testing.T) {
 	if !errors.Is(err, rolledBack) {
 		t.Fatal(err)
 	}
-	if _, err := issuedWrite.ExecContext(t.Context(), `DELETE FROM documents`); !errors.Is(err, sql.ErrTxDone) {
-		t.Fatalf("write capability survived its callback: %v", err)
-	}
+	_, err = issuedWrite.ExecContext(t.Context(), `DELETE FROM documents`)
+	testcheck.ErrorIs(t, err, sql.ErrTxDone, "write capability survived its callback")
 	var count int
 	if err := store.Read(t.Context(), func(reader Reader) error {
 		return reader.QueryRowContext(t.Context(), `SELECT count(*) FROM documents`).Scan(&count)

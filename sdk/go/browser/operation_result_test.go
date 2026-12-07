@@ -29,9 +29,8 @@ func TestGrantReplayWaitsForTheOriginalArchive(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		if _, err := operation.replayGrant(ctx); !errors.Is(err, context.Canceled) {
-			t.Fatalf("cancelled observer: %v", err)
-		}
+		_, err := operation.replayGrant(ctx)
+		testcheck.ErrorIs(t, err, context.Canceled, "cancelled observer")
 		close(operation.done)
 		if grant := <-completed; grant.ID != "original" {
 			t.Fatalf("replay lost the original grant: %+v", grant)

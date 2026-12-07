@@ -48,9 +48,8 @@ func TestUnconfirmedFenceRetriesTheSameEpoch(t *testing.T) {
 		t.Fatal("unconfirmed journal write advanced the creation fence")
 	}
 	testcheck.ErrorIs(t, client.Fence(ctx, previousEpoch), ErrFenced, "unconfirmed fence reopened the previous epoch")
-	if _, err := client.ProveAbsent(ctx, missing); !errors.Is(err, ErrUnknown) {
-		t.Fatalf("unconfirmed fence proved absence: %v", err)
-	}
+	_, err = client.ProveAbsent(ctx, missing)
+	testcheck.ErrorIs(t, err, ErrUnknown, "unconfirmed fence proved absence")
 	restore()
 	if err := client.Fence(ctx, nextEpoch); err != nil {
 		t.Fatalf("original fence did not resume after storage recovered: %v", err)
@@ -197,9 +196,8 @@ func TestReservationFailureRetainsOriginalNonCreationEvidence(t *testing.T) {
 	if len(executableSnapshots(t, server)) != 0 {
 		t.Fatal("failed reservation reached executable preparation")
 	}
-	if _, err := os.Stat(filepath.Join(request.Directory, "created")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("failed reservation created a child: %v", err)
-	}
+	_, err = os.Stat(filepath.Join(request.Directory, "created"))
+	testcheck.ErrorIs(t, err, os.ErrNotExist, "failed reservation created a child")
 	testcheck.NoError(t, server.Close())
 	replacement, err := Open(server.config)
 	testcheck.NoError(t, err)

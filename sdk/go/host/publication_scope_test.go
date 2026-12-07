@@ -2,7 +2,6 @@ package host_test
 
 import (
 	"context"
-	"errors"
 	"runtime"
 	"sync"
 	"testing"
@@ -63,9 +62,8 @@ func TestPublicationRejectsFencedGrantBeforeMetadataPreparation(t *testing.T) {
 	if err == nil || prepared {
 		t.Fatalf("revoked publisher reached metadata preparation: prepared=%v error=%v", prepared, err)
 	}
-	if _, err := host.Publication(running.ID(), "revoked-publication"); !errors.Is(err, framehost.ErrUnavailable) {
-		t.Fatalf("revoked publisher retained a publication: %v", err)
-	}
+	_, err = host.Publication(running.ID(), "revoked-publication")
+	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "revoked publisher retained a publication")
 }
 
 func TestPublicationRechecksOriginalGrantAfterMetadataPreparation(t *testing.T) {
@@ -82,9 +80,8 @@ func TestPublicationRechecksOriginalGrantAfterMetadataPreparation(t *testing.T) 
 	if err == nil || !prepared || request.Valid() {
 		t.Fatalf("revoked preparation produced publication authority: prepared=%v request=%v error=%v", prepared, request, err)
 	}
-	if _, err := host.Publication(running.ID(), "revoked-during-preparation"); !errors.Is(err, framehost.ErrUnavailable) {
-		t.Fatalf("late publication entered the catalog: %v", err)
-	}
+	_, err = host.Publication(running.ID(), "revoked-during-preparation")
+	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "late publication entered the catalog")
 }
 
 func preparePublication(t *testing.T, host framehost.Host, instanceID string, value framehost.ExportValue) framehost.PublicationRequest {
@@ -116,14 +113,12 @@ func TestPublicationReplayRetainsItsOriginalIdentity(t *testing.T) {
 		framehost.Offer("dynamic", point).Value("metadata", "value"),
 	} {
 		other := preparePublication(t, host, running.ID(), replacement)
-		if _, err := host.Publish(t.Context(), "original", other); !errors.Is(err, framehost.ErrStaleBinding) {
-			t.Fatalf("publication identity accepted a different request: %v", err)
-		}
+		_, err := host.Publish(t.Context(), "original", other)
+		testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "publication identity accepted a different request")
 	}
 	testcheck.NoError(t, host.Withdraw(t.Context(), first.ID))
-	if _, err := host.Publish(t.Context(), "original", request); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("withdrawn original was republished by replay: %v", err)
-	}
+	_, err = host.Publish(t.Context(), "original", request)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "withdrawn original was republished by replay")
 	next, err := host.Publish(t.Context(), "new-membership", request)
 	if err != nil || next.ID == first.ID {
 		t.Fatalf("new operation reused a withdrawn membership: %+v, %v", next, err)
@@ -134,7 +129,6 @@ func TestPublicationRequestCannotCrossHosts(t *testing.T) {
 	host, _, running, point := scopedPublisher(t)
 	request := preparePublication(t, host, running.ID(), framehost.Offer("dynamic", point).Value("metadata", "value"))
 	other := testHost(t, framehost.Config{})
-	if _, err := other.Publish(t.Context(), "foreign", request); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("another host accepted publication authority: %v", err)
-	}
+	_, err := other.Publish(t.Context(), "foreign", request)
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "another host accepted publication authority")
 }

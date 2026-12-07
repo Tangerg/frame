@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"io"
 	"path/filepath"
 	"strings"
@@ -132,9 +131,8 @@ func TestRefusedAttemptRetiresWithoutDispatchOrRecovery(t *testing.T) {
 	const requestBytes = 256
 	authority := &exitCapacityRunner{identity: runner.Identity{ID: "original-runner"}}
 	host, store, unit := exitCapacityHost(t, requestBytes, authority)
-	if _, err := host.ActivateUnit(t.Context(), "application", unit); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("oversized attempt was not refused: %v", err)
-	}
+	_, err := host.ActivateUnit(t.Context(), "application", unit)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversized attempt was not refused")
 	if outcome, err := host.Close(t.Context()); !outcome.Released || err != nil {
 		t.Fatalf("refused preparation kept its original instance: %+v, %v", outcome, err)
 	}

@@ -73,16 +73,13 @@ func TestParentCancellationFencesAdmissionBeforeNotification(t *testing.T) {
 		}
 		t.Errorf("parent cancellation admitted new work: %v", err)
 	}
-	if _, err := lifetime.Own(frame.Resource{Name: "new resource", Close: func(context.Context) (frame.ReleaseState, error) {
+	_, err = lifetime.Own(frame.Resource{Name: "new resource", Close: func(context.Context) (frame.ReleaseState, error) {
 		return frame.ResourceReleased, nil
-	}}); !errors.Is(err, frame.ErrClosed) {
-		t.Errorf("parent cancellation admitted a new resource: %v", err)
-	}
+	}})
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "parent cancellation admitted a new resource")
 	contract, err := framehost.NewContract[string]("parent.cancellation", "1")
 	testcheck.NoError(t, err)
-	if err := host.Register(contract); !errors.Is(err, frame.ErrClosed) {
-		t.Errorf("parent cancellation admitted a new contract: %v", err)
-	}
+	testcheck.ErrorIs(t, host.Register(contract), frame.ErrClosed, "parent cancellation admitted a new contract")
 	var canceled, released atomic.Int64
 	if _, err := work.Own(frame.Resource{
 		Name:   "original work resource",

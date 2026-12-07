@@ -41,9 +41,8 @@ func trackStdout(t *testing.T, server *Server, id string) *countedPipe {
 
 func assertPipeReleased(t *testing.T, pipe *countedPipe) {
 	t.Helper()
-	if _, err := pipe.Stat(); !errors.Is(err, os.ErrClosed) {
-		t.Fatalf("original stdout remains open: %v", err)
-	}
+	_, err := pipe.Stat()
+	testcheck.ErrorIs(t, err, os.ErrClosed, "original stdout remains open")
 	if count := pipe.closes.Load(); count != 1 {
 		t.Fatalf("stdout had competing release owners: closes=%d", count)
 	}

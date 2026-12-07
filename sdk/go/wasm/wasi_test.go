@@ -26,9 +26,8 @@ func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 	}
 	t.Run("incompatible import", func(t *testing.T) {
 		app := installWASI(t, readGuest(t, "testdata/wrong-wasi-import.wasm"), limits)
-		if _, err := app.acquire(); !errors.Is(err, frame.ErrContractMismatch) {
-			t.Fatalf("prepare with an incompatible WASI import: %v", err)
-		}
+		_, err := app.acquire()
+		testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "prepare with an incompatible WASI import")
 	})
 	app := installWASI(t, module, limits)
 	use, err := app.acquire()
@@ -51,9 +50,8 @@ func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 			t.Fatalf("query %q returned %q, want %q: %v", probe.input, got, probe.want, err)
 		}
 	}
-	if _, err := app.query(use, strings.Repeat("a", int(limits.InputBytes))); !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("capacity admitted an oversize request: %v", err)
-	}
+	_, err = app.query(use, strings.Repeat("a", int(limits.InputBytes)))
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "capacity admitted an oversize request")
 	if _, err := app.query(use, "output"); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("capacity admitted oversize stdout: %v", err)
 	} else if exit, ok := errors.AsType[*sys.ExitError](err); !ok || exit.ExitCode() != 4 {
@@ -82,9 +80,8 @@ func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 		app := installWASI(t, module, timed)
 		use, err := app.acquire()
 		testcheck.NoError(t, err)
-		if _, err := app.query(use, "loop"); !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("computation did not hit its deadline: %v", err)
-		}
+		_, err = app.query(use, "loop")
+		testcheck.ErrorIs(t, err, context.DeadlineExceeded, "computation did not hit its deadline")
 		_, err = use.Close(app.ctx)
 		testcheck.NoError(t, err)
 	})
@@ -92,9 +89,8 @@ func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 		limited := limits
 		limited.TableElements = 1
 		app := installWASI(t, module, limited)
-		if _, err := app.acquire(); !errors.Is(err, frame.ErrCapacity) {
-			t.Fatalf("oversize function table reached the interpreter: %v", err)
-		}
+		_, err := app.acquire()
+		testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversize function table reached the interpreter")
 	})
 }
 

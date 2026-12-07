@@ -102,9 +102,8 @@ func TestParallelAnalysisAndRevisionSafeWriteback(t *testing.T) {
 	if result.err != nil {
 		t.Fatal(result.err)
 	}
-	if _, err := e.Source().Apply(result.result.Patch); !errors.Is(err, buildcheck.ErrStaleRevision) {
-		t.Fatalf("R1 overwrote R2: %v", err)
-	}
+	_, err := e.Source().Apply(result.result.Patch)
+	testcheck.ErrorIs(t, err, buildcheck.ErrStaleRevision, "R1 overwrote R2")
 	if e.Source().Read().Text != "R2" {
 		t.Fatal("source owner lost the newer revision")
 	}
@@ -128,9 +127,8 @@ func TestFormatterPatchCannotWriteAnotherSourceAtTheSameRevision(t *testing.T) {
 	original := other.Read()
 	result, err := e.Run(ctx)
 	testcheck.NoError(t, err)
-	if _, err := other.Apply(result.Patch); !errors.Is(err, buildcheck.ErrStaleRevision) {
-		t.Fatalf("another source accepted the patch at the same revision: %v", err)
-	}
+	_, err = other.Apply(result.Patch)
+	testcheck.ErrorIs(t, err, buildcheck.ErrStaleRevision, "another source accepted the patch at the same revision")
 	if other.Read() != original {
 		t.Fatal("a foreign patch changed the other source")
 	}
@@ -162,9 +160,8 @@ func TestAroundKeepsWritebackBoundToTheCheckedRevision(t *testing.T) {
 	if result.Source != original || result.Patch.ExpectedRevision() != original.Revision {
 		t.Errorf("check assigned its formatter output to a different revision: %+v", result)
 	}
-	if _, err := e.Source().Apply(result.Patch); !errors.Is(err, buildcheck.ErrStaleRevision) {
-		t.Fatalf("old formatter output replaced a newer source: %v", err)
-	}
+	_, err = e.Source().Apply(result.Patch)
+	testcheck.ErrorIs(t, err, buildcheck.ErrStaleRevision, "old formatter output replaced a newer source")
 	if e.Source().Read().Text != edited {
 		t.Fatal("the source lost the newer edit")
 	}
@@ -208,9 +205,8 @@ func TestOptionalFailureIsCollectedAndRequiredFailureJoinsCancellation(t *testin
 			return nil, ctx.Err()
 		})),
 	)
-	if _, err := e.Run(ctx); !errors.Is(err, requiredFailure) {
-		t.Fatalf("required policy: %v", err)
-	}
+	_, err = e.Run(ctx)
+	testcheck.ErrorIs(t, err, requiredFailure, "required policy")
 	select {
 	case <-joined:
 	default:

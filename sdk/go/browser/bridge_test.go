@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -252,14 +251,12 @@ func TestBridgeExactPlanCaptureUseAndProof(t *testing.T) {
 	}
 	otherVersion := plan
 	otherVersion.Protocol = "unrecognized-control"
-	if _, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, otherVersion); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("different control protocol admitted: %v", err)
-	}
+	_, err = e.bridge.AdmitPlan(e.ctx, e.credentials.Token, otherVersion)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "different control protocol admitted")
 	forged := plan
 	forged.ApprovalToken = "not-the-original"
-	if _, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, forged); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("forged plan accepted: %v", err)
-	}
+	_, err = e.bridge.AdmitPlan(e.ctx, e.credentials.Token, forged)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "forged plan accepted")
 	request, grant := e.acquire(plan, "first-use")
 	if len(grant.Objects) != 2 {
 		t.Fatalf("multi-Point capture lost objects: %+v", grant)
@@ -274,15 +271,13 @@ func TestBridgeExactPlanCaptureUseAndProof(t *testing.T) {
 	}
 	other, err := e.bridge.OpenRealm(e.ctx, "open-other", "abcdef0123456789abcdef0123456789")
 	testcheck.NoError(t, err)
-	if _, err := e.bridge.Acquire(e.ctx, other.Token, request); !errors.Is(err, sqlite.ErrConflict) {
-		t.Fatalf("other Realm observed original grant: %v", err)
-	}
+	_, err = e.bridge.Acquire(e.ctx, other.Token, request)
+	testcheck.ErrorIs(t, err, sqlite.ErrConflict, "other Realm observed original grant")
 	proof := useProof(plan, grant)
 	wrong := proof
 	wrong.ScopeGeneration = "999"
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, wrong); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("wrong generation released Use: %v", err)
-	}
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, wrong)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "wrong generation released Use")
 	ack, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof)
 	if err != nil || !ack.Recorded {
 		t.Fatalf("proof: %+v %v", ack, err)
@@ -294,9 +289,8 @@ func TestBridgeExactPlanCaptureUseAndProof(t *testing.T) {
 	testcheck.NoError(t, err)
 	changed := proof
 	changed.CloseID = "another-close"
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, changed); !errors.Is(err, sqlite.ErrConflict) {
-		t.Fatalf("second exit replaced original: %v", err)
-	}
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, changed)
+	testcheck.ErrorIs(t, err, sqlite.ErrConflict, "second exit replaced original")
 	uses, err = e.store.Uses(e.ctx)
 	if err != nil || !uses[0].Released() {
 		t.Fatalf("Use ACK preceded durable release: %+v %v", uses, err)
@@ -314,9 +308,8 @@ func TestOriginalCloseCannotSettleTwoUsesOnOneExecution(t *testing.T) {
 	other := useProof(plan, second)
 	reused := other
 	reused.CloseID = original.CloseID
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, reused); !errors.Is(err, sqlite.ErrConflict) {
-		t.Fatalf("one close settled another use: %v", err)
-	}
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, reused)
+	testcheck.ErrorIs(t, err, sqlite.ErrConflict, "one close settled another use")
 	if err := e.bridge.ValidateUse(e.ctx, e.credentials.Token, second); err != nil {
 		t.Fatalf("the second use lost its protection: %v", err)
 	}
@@ -464,9 +457,8 @@ func TestExecutionExitCoversAcceptedPublicationWithoutSeparateWithdrawal(t *test
 	leaf.ScopeKind = browser.PublicationScope
 	leaf.PublicationOperationID = publication.Publication.OperationID
 	leaf.CloseID = "publication-close"
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, leaf); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("an independent publication exit bypassed Host withdrawal: %v", err)
-	}
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, leaf)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "an independent publication exit bypassed Host withdrawal")
 	proof := executionProof(plan)
 	for range 2 {
 		if acknowledgement, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil || !acknowledgement.Recorded {
@@ -596,9 +588,8 @@ func TestHostReconstructionAcceptsOriginalProofWithoutRecreation(t *testing.T) {
 	if err != nil || len(dependencies) != 0 {
 		t.Fatalf("original delegated protection survived confirmed exit: %+v %v", dependencies, err)
 	}
-	if _, err := e.bridge.Acquire(e.ctx, credentials.Token, browser.AcquireRequest{OperationID: "new"}); !errors.Is(err, framehost.ErrFenced) {
-		t.Fatalf("old Realm admitted work: %v", err)
-	}
+	_, err = e.bridge.Acquire(e.ctx, credentials.Token, browser.AcquireRequest{OperationID: "new"})
+	testcheck.ErrorIs(t, err, framehost.ErrFenced, "old Realm admitted work")
 	ack, err := e.bridge.Prove(e.ctx, credentials.Token, proof)
 	if err != nil || !ack.Recorded || ack.Authority != credentials.Authority {
 		t.Fatalf("repeated original proof: %+v %v", ack, err)
@@ -641,9 +632,8 @@ func TestDocumentDestructionReleasesOnlyItsOriginalRealm(t *testing.T) {
 	for range 2 {
 		testcheck.NoError(t, document.Destroyed(e.ctx))
 	}
-	if _, err := e.bridge.ResumeRealm(e.ctx, credentials.Realm, credentials.ResumeToken); !errors.Is(err, framehost.ErrFenced) {
-		t.Fatalf("destroyed document resumed: %v", err)
-	}
+	_, err = e.bridge.ResumeRealm(e.ctx, credentials.Realm, credentials.ResumeToken)
+	testcheck.ErrorIs(t, err, framehost.ErrFenced, "destroyed document resumed")
 	assertRetained(map[string]browser.Realm{ordinary.Execution.ID: ordinary.Realm, ordinaryUse.ID: ordinary.Realm})
 	if err := e.bridge.ValidateUse(e.ctx, e.credentials.Token, ordinaryUse); err != nil {
 		t.Fatalf("same installation lost its independent live Use: %v", err)
@@ -671,9 +661,8 @@ func TestReconstructionSettlesWitnessedDestruction(t *testing.T) {
 	testcheck.NoError(t, json.Unmarshal(output, &original))
 
 	e := openBridge(t, path, true)
-	if _, err := e.bridge.OpenRealm(e.ctx, "open-test", original.Credentials.ResumeToken); !errors.Is(err, framehost.ErrFenced) {
-		t.Fatalf("replayed original opening of a destroyed Realm: %v", err)
-	}
+	_, err = e.bridge.OpenRealm(e.ctx, "open-test", original.Credentials.ResumeToken)
+	testcheck.ErrorIs(t, err, framehost.ErrFenced, "replayed original opening of a destroyed Realm")
 	outstanding, err := e.bridge.Retained(e.ctx)
 	if err != nil || len(outstanding) != 0 {
 		t.Fatalf("retained after reconstructing a destroyed document: %+v %v", outstanding, err)

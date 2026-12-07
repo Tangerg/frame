@@ -2,7 +2,6 @@ package distribution
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
@@ -24,7 +23,6 @@ func TestOpenDefaultsEachUnsetLimitIndependently(t *testing.T) {
 	}
 	config = ownerConfig(t.TempDir())
 	config.Limits = Limits{MaxArchiveBytes: -1}
-	if _, err := Open(config); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("negative limit admitted: %v", err)
-	}
+	_, err = Open(config)
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "negative limit admitted")
 }

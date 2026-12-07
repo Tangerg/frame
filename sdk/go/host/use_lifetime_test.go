@@ -121,9 +121,8 @@ func TestUseRetiresWhenItsOriginalLifetimeCloses(t *testing.T) {
 					if first.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) {
 						t.Fatalf("unconfirmed resource released its Use: %+v, %v", first, err)
 					}
-					if _, err := host.Acquire(ctx, plan, config); !errors.Is(err, frame.ErrCapacity) {
-						t.Fatalf("unconfirmed Use released capacity: %v", err)
-					}
+					_, err := host.Acquire(ctx, plan, config)
+					testcheck.ErrorIs(t, err, frame.ErrCapacity, "unconfirmed Use released capacity")
 					testcheck.NoError(t, resource.ConfirmReleased(nil))
 				} else if !first.Released || err != nil {
 					t.Fatalf("resource close: %+v, %v", first, err)

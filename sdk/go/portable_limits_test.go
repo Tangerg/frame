@@ -55,32 +55,27 @@ func TestPortableDescriptorLimitsPrecedeCompilationAndCannotBeReconfigured(t *te
 	if _, err := frame.NewCapability(config, methods[:limits.MaxMethods]...); err != nil {
 		t.Fatalf("exact method capacity: %v", err)
 	}
-	if _, err := frame.NewCapability(config, methods...); !errors.Is(err, framevalue.ErrLimit) {
-		t.Fatalf("over method capacity: %v", err)
-	}
+	_, err := frame.NewCapability(config, methods...)
+	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "over method capacity")
 	method := testMethod("limit/read", frame.Query)
 	method.Description = strings.Repeat("x", limits.MaxDescriptorBytes)
-	if _, err := frame.AdmitMethod(method); !errors.Is(err, framevalue.ErrLimit) {
-		t.Fatalf("typed constructor bypassed total descriptor budget: %v", err)
-	}
+	_, err = frame.AdmitMethod(method)
+	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "typed constructor bypassed total descriptor budget")
 }
 
 func TestCapabilityBoundsRawSchemasAndTheCompleteMethodSet(t *testing.T) {
 	maximum := framevalue.PortableLimits().MaxDescriptorBytes
 	first := testMethod("records/read", frame.Query)
 	first.Output = []byte("true" + strings.Repeat(" ", maximum))
-	if _, err := frame.AdmitMethod(first); !errors.Is(err, framevalue.ErrLimit) {
-		t.Fatalf("standalone raw schema: %v", err)
-	}
-	if _, err := frame.NewCapability("records", first); !errors.Is(err, framevalue.ErrLimit) {
-		t.Fatalf("nested raw schema: %v", err)
-	}
+	_, err := frame.AdmitMethod(first)
+	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "standalone raw schema")
+	_, err = frame.NewCapability("records", first)
+	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "nested raw schema")
 
 	invalid := first
 	invalid.Name = ""
-	if _, err := frame.NewCapability("records", invalid); !errors.Is(err, framevalue.ErrLimit) {
-		t.Fatalf("capability raw budget must precede method admission: %v", err)
-	}
+	_, err = frame.NewCapability("records", invalid)
+	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "capability raw budget must precede method admission")
 	if _, err := frame.AdmitMethod(invalid); err == nil || errors.Is(err, framevalue.ErrLimit) {
 		t.Fatalf("standalone method header must precede its raw budget: %v", err)
 	}
@@ -94,9 +89,8 @@ func TestCapabilityBoundsRawSchemasAndTheCompleteMethodSet(t *testing.T) {
 			t.Fatalf("individually bounded method: %v", err)
 		}
 	}
-	if _, err := frame.NewCapability("records", first, second); !errors.Is(err, framevalue.ErrLimit) {
-		t.Fatalf("combined descriptor: %v", err)
-	}
+	_, err = frame.NewCapability("records", first, second)
+	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "combined descriptor")
 }
 
 func referenceChain(depth int, duplicate bool) []byte {
@@ -132,21 +126,18 @@ func TestPortableSchemaReferencesHaveFiniteAdmissionWork(t *testing.T) {
 	if _, err := framevalue.AdmitSchema(referenceChain(limits.MaxReferenceDepth-1, false)); err != nil {
 		t.Fatalf("exact reference depth: %v", err)
 	}
-	if _, err := framevalue.AdmitSchema(referenceChain(limits.MaxReferenceDepth, false)); !errors.Is(err, framevalue.ErrLimit) {
-		t.Fatalf("deep reference chain: %v", err)
-	}
-	if _, err := framevalue.AdmitSchema(referenceChain(14, true)); !errors.Is(err, framevalue.ErrLimit) {
-		t.Fatalf("exponential reference graph: %v", err)
-	}
+	_, err := framevalue.AdmitSchema(referenceChain(limits.MaxReferenceDepth, false))
+	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "deep reference chain")
+	_, err = framevalue.AdmitSchema(referenceChain(14, true))
+	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "exponential reference graph")
 	refs := make([]any, limits.MaxReferences+1)
 	for index := range refs {
 		refs[index] = map[string]any{"$ref": "#/$defs/value"}
 	}
 	raw, err := json.Marshal(map[string]any{"$defs": map[string]any{"value": true}, "allOf": refs})
 	testcheck.NoError(t, err)
-	if _, err := framevalue.AdmitSchema(raw); !errors.Is(err, framevalue.ErrLimit) {
-		t.Fatalf("reference count: %v", err)
-	}
+	_, err = framevalue.AdmitSchema(raw)
+	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "reference count")
 }
 
 func nestedObject(depth int) []byte {
@@ -204,9 +195,8 @@ func TestPortableNumericLimitsKeepWideEvidenceWithoutExpandingHostileExponents(t
 				t.Fatalf("schema %s hostile number: %v", keyword, err)
 			}
 		}
-		if _, err := framevalue.AdmitSchema([]byte(`{"enum":[` + raw + `]}`)); !errors.Is(err, framevalue.ErrLimit) {
-			t.Fatalf("schema enum hostile number: %v", err)
-		}
+		_, err = framevalue.AdmitSchema([]byte(`{"enum":[` + raw + `]}`))
+		testcheck.ErrorIs(t, err, framevalue.ErrLimit, "schema enum hostile number")
 	}
 }
 

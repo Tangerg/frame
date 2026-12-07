@@ -59,14 +59,12 @@ func TestCapacityRefusalHasAnOriginalDurableReceiptWithoutAnActiveSlot(t *testin
 	if result, err := server.Launch(t.Context(), request); err != nil || result.State != NotCreated || result.ProofID != original.ProofID || result.NotDispatched(request) {
 		t.Fatalf("refusal identity was recreated: %+v %v", result, err)
 	}
-	if _, err := os.Stat(filepath.Join(request.Directory, "created")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("refused attempt created a child: %v", err)
-	}
+	_, err = os.Stat(filepath.Join(request.Directory, "created"))
+	testcheck.ErrorIs(t, err, os.ErrNotExist, "refused attempt created a child")
 	conflict := request
 	conflict.Args = append(conflict.Args, "different")
-	if _, err := server.Launch(t.Context(), conflict); !errors.Is(err, ErrConflict) {
-		t.Fatalf("refusal failed to bind original request: %v", err)
-	}
+	_, err = server.Launch(t.Context(), conflict)
+	testcheck.ErrorIs(t, err, ErrConflict, "refusal failed to bind original request")
 	testcheck.NoError(t, server.Close())
 	replacement, err := Open(server.config)
 	testcheck.NoError(t, err)

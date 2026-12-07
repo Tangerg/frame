@@ -89,10 +89,9 @@ func TestNestedReaderCannotOutliveItsGrantInsideTheOriginalWriter(t *testing.T) 
 		}); err != nil {
 			return err
 		}
-		if _, err := escaped.ExecContext(writer, `INSERT INTO facts VALUES('expired')`); !errors.Is(err, sql.ErrTxDone) {
-			t.Fatalf("read capability survived its own callback: %v", err)
-		}
-		_, err := database.Executor(writer).ExecContext(writer, `INSERT INTO facts VALUES('original writer')`)
+		_, err := escaped.ExecContext(writer, `INSERT INTO facts VALUES('expired')`)
+		testcheck.ErrorIs(t, err, sql.ErrTxDone, "read capability survived its own callback")
+		_, err = database.Executor(writer).ExecContext(writer, `INSERT INTO facts VALUES('original writer')`)
 		return err
 	})
 	testcheck.NoError(t, err)

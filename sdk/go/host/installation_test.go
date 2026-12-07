@@ -461,12 +461,16 @@ func TestRestorationCannotRollBackCommittedConfiguration(t *testing.T) {
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
 	host := testHost(t, framehost.Config{Authority: store})
+	output, err := framehost.NewContract[string]("restored.output", "1")
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(output))
 	prepared := make(chan []byte, 1)
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("restoration-original-authority")), Units: []framehost.Unit{{
-		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
+		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "result", Contract: output.Ref()}}},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-			prepared <- setup.Configuration()
-			return nil, nil
+			configuration := setup.Configuration()
+			prepared <- configuration
+			return []framehost.ExportValue{framehost.Export("result", output).Value(string(configuration))}, nil
 		},
 	}}})
 	testcheck.NoError(t, err)
@@ -481,6 +485,9 @@ func TestRestorationCannotRollBackCommittedConfiguration(t *testing.T) {
 	}
 	testcheck.ErrorIs(t, store.ConfirmRestoredInstallations(t.Context()), frame.ErrInvalid, "confirmation outside the original restoration")
 	testcheck.NoError(t, host.Restore(t.Context(), []*framehost.Plugin{plugin}))
+	if refs := host.DeclaredExports(output.Ref()); !slices.Equal(refs, []framehost.ExportRef{installed.Unit("main").Export("result", output.Ref())}) {
+		t.Fatalf("restored declarations lost their provider: %+v", refs)
+	}
 	_, err = host.ActivateUnit(t.Context(), "", installed.Unit("main"))
 	testcheck.NoError(t, err)
 	if actual := <-prepared; !bytes.Equal(actual, updated) {

@@ -526,6 +526,12 @@ func TestDeclaredExportsListOnlyEnabledInstallations(t *testing.T) {
 	if current := host.DeclaredExports(contract.Ref()); len(current) != 1 || current[0] != disabled {
 		t.Fatalf("installation changes did not reach candidate reads: %+v", current)
 	}
+	replacement, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("replacement"))})
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Replace(ctx, "disabled", replacement, nil))
+	if current := host.DeclaredExports(contract.Ref()); len(current) != 0 {
+		t.Fatalf("replacement without exports left the original declarations: %+v", current)
+	}
 }
 
 func TestPreparedPlanRechecksOpenSelectionAtUseHandoff(t *testing.T) {

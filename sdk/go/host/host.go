@@ -136,7 +136,7 @@ func New(ctx context.Context, config Config) (_ Host, err error) {
 		readAcceptedBinding: config.ReadAcceptedBinding,
 		drivers:             make(map[Profile]registeredDriver),
 		contracts:           make(contractRegistry),
-		installations:       installationSet{records: make(map[InstallationID]*installed)},
+		installations:       newInstallationSet(0),
 		instances:           make(map[instanceKey]*unitInstance),
 		allInstances:        make(map[string]*unitInstance),
 		catalog:             newCatalog(limits.MaxPublications),

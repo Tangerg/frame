@@ -92,51 +92,10 @@ func newInstalled(record InstallationRecord, plugin Plugin) *installed {
 // withEnabled proposes the same release and configuration with another
 // enabled state; the scope follows only after the transition commits.
 func (i *installed) withEnabled(enabled bool) *installed {
-	record := i.record.Clone()
-	record.Enabled = enabled
-	return newInstalled(record, i.plugin)
-}
-
-// Installation records own declaration membership. A plan can retain a
-// candidate slice across transitions, so the projection never edits a slice.
-type installationSet struct {
-	records map[InstallationID]*installed
-	exports map[ContractRef][]ExportRef
-}
-
-func (s *installationSet) replace(id InstallationID, next *installed) {
-	if next == nil {
-		delete(s.records, id)
-	} else {
-		s.records[id] = next
-	}
-	s.exports = nil
-}
-
-func (s *installationSet) candidates(contract ContractRef) []ExportRef {
-	if candidates, read := s.exports[contract]; read {
-		return candidates
-	}
-	var candidates []ExportRef
-	for _, installation := range s.records {
-		if !installation.record.Enabled {
-			continue
-		}
-		for _, unit := range installation.plugin.units {
-			for _, export := range unit.Declaration.Exports {
-				if export.Contract == contract {
-					source := installation.record.Unit(unit.Declaration.ID)
-					candidates = append(candidates, source.Export(export.Name, contract))
-				}
-			}
-		}
-	}
-	slices.SortFunc(candidates, ExportRef.compare)
-	if s.exports == nil {
-		s.exports = make(map[ContractRef][]ExportRef)
-	}
-	s.exports[contract] = candidates
-	return candidates
+	next := *i
+	next.record.Enabled = enabled
+	next.scope = ScopeGrant{}
+	return &next
 }
 
 // InstallationFailure carries the original commit conclusion even if local
@@ -365,7 +324,8 @@ func (h *hostState) planInstallationTransition(id InstallationID, prepare func(*
 	if err != nil {
 		return nil, err
 	}
-	if next != nil {
+	changesDefinition := next != nil && (current == nil || next.plugin != current.plugin)
+	if changesDefinition {
 		if err := h.checkReleaseLocked(next.plugin); err != nil {
 			return nil, err
 		}
@@ -382,11 +342,10 @@ func (h *hostState) planInstallationTransition(id InstallationID, prepare func(*
 			return nil, conflict
 		}
 	}
-	if next == nil {
-		return transition, nil
-	}
-	if err := h.validateUnitsLocked(next.plugin.Units()); err != nil {
-		return nil, err
+	if changesDefinition {
+		if err := h.validateUnitsLocked(next.plugin); err != nil {
+			return nil, err
+		}
 	}
 	return transition, nil
 }
@@ -513,8 +472,9 @@ func (h *hostState) checkReleaseLocked(plugin Plugin) error {
 	return nil
 }
 
-func (h *hostState) validateUnitsLocked(units []UnitDeclaration) error {
-	for _, unit := range units {
+func (h *hostState) validateUnitsLocked(plugin Plugin) error {
+	for _, declared := range plugin.units {
+		unit := declared.Declaration
 		if unit.Profile != NativeGo && h.drivers[unit.Profile].Driver == nil {
 			return fmt.Errorf("%w: execution profile %s", ErrUnavailable, unit.Profile)
 		}

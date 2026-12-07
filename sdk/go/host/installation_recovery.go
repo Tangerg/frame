@@ -112,10 +112,10 @@ func (h *hostState) projectInstallationRestoration(ctx context.Context, records 
 		return err
 	}
 	transition := h.installationTransition
-	if transition != nil && !transition.acceptsRestoration(restored[transition.id()]) {
+	if transition != nil && !transition.acceptsRestoration(restored.records[transition.id()]) {
 		return ErrStaleBinding
 	}
-	for _, entry := range restored {
+	for _, entry := range restored.records {
 		if !entry.record.Enabled {
 			continue
 		}
@@ -128,39 +128,39 @@ func (h *hostState) projectInstallationRestoration(ctx context.Context, records 
 		}
 	}
 	for id := range h.installations.records {
-		if entry := restored[id]; entry == nil || !entry.record.Enabled {
+		if entry := restored.records[id]; entry == nil || !entry.record.Enabled {
 			h.admission.fenceScope(installationScope(id))
 		}
 	}
-	h.installations = installationSet{records: restored}
+	h.installations = restored
 	h.installationTransition = nil
 	return nil
 }
 
-func (h *hostState) restoredInstallationsLocked(records []InstallationRecord, definitions map[framevalue.Digest]Plugin) (map[InstallationID]*installed, error) {
+func (h *hostState) restoredInstallationsLocked(records []InstallationRecord, definitions map[framevalue.Digest]Plugin) (installationSet, error) {
 	if len(records) > h.limits.MaxInstallations {
-		return nil, fmt.Errorf("%w: installations", frame.ErrCapacity)
+		return installationSet{}, fmt.Errorf("%w: installations", frame.ErrCapacity)
 	}
-	restored := make(map[InstallationID]*installed, len(records))
+	restored := newInstallationSet(len(records))
 	var scopes []scopeKey
 	for _, record := range records {
 		if err := record.ID.Validate(); err != nil {
-			return nil, err
+			return installationSet{}, err
 		}
 		plugin, found := definitions[record.Release]
 		if !found {
-			return nil, fmt.Errorf("%w: definition for retained release", ErrUnavailable)
+			return installationSet{}, fmt.Errorf("%w: definition for retained release", ErrUnavailable)
 		}
 		if err := h.checkReleaseLocked(plugin); err != nil {
-			return nil, err
+			return installationSet{}, err
 		}
-		if restored[record.ID] != nil {
-			return nil, frame.ErrInvalid
+		if restored.records[record.ID] != nil {
+			return installationSet{}, frame.ErrInvalid
 		}
-		if err := h.validateUnitsLocked(plugin.Units()); err != nil {
-			return nil, err
+		if err := h.validateUnitsLocked(plugin); err != nil {
+			return installationSet{}, err
 		}
-		restored[record.ID] = newInstalled(record.Clone(), plugin)
+		restored.replace(record.ID, newInstalled(record.Clone(), plugin))
 		if record.Enabled {
 			scopes = append(scopes, installationScope(record.ID))
 		}

@@ -1,3 +1,5 @@
+//go:build unix
+
 package main
 
 import (
@@ -24,27 +26,50 @@ func (d shutdownDiagnostic) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
+func shutdownChild(t *testing.T, runnerID string) runner.LaunchRequest {
+	t.Helper()
+	const command = "/bin/cat"
+	program, err := os.ReadFile(command)
+	testcheck.NoError(t, err)
+	// The runner owns the open stdin pipe, so only its shutdown advances this fixture to Wait.
+	return runner.LaunchRequest{
+		AttemptRef: runner.AttemptRef{AttemptID: "original-child", Epoch: 1, RunnerID: runnerID},
+		Command:    command, ExecutableDigest: value.Hash(program), Configuration: value.Hash([]byte("shutdown")),
+	}
+}
+
+func blockJournal(t *testing.T, directory string) func() {
+	t.Helper()
+	journal := filepath.Join(directory, "attempts.json")
+	saved := filepath.Join(directory, "saved-attempts.json")
+	testcheck.NoError(t, os.Rename(journal, saved))
+	testcheck.NoError(t, os.Mkdir(journal, 0700))
+	restore := sync.OnceFunc(func() {
+		if err := os.Remove(journal); err != nil {
+			t.Error(err)
+			return
+		}
+		testcheck.Check(t, os.Rename(saved, journal))
+	})
+	t.Cleanup(restore)
+	return restore
+}
+
 func TestShutdownRetainsOriginalAuthorityWithoutControlTransport(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	directory := t.TempDir()
 	server, err := runner.Open(runner.Config{Directory: directory})
 	testcheck.NoError(t, err)
+	t.Cleanup(func() { testcheck.Check(t, server.Close()) })
 	testcheck.NoError(t, server.Fence(ctx, 1))
 	identity, err := server.Identity(ctx)
 	testcheck.NoError(t, err)
-	program, err := os.ReadFile("/bin/sleep")
-	testcheck.NoError(t, err)
-	ref := runner.AttemptRef{AttemptID: "original-child", Epoch: 1, RunnerID: identity.ID}
-	_, err = server.Launch(ctx, runner.LaunchRequest{AttemptRef: ref, Command: "/bin/sleep", ExecutableDigest: value.Hash(program), Args: []string{"20"}, Configuration: value.Hash([]byte("shutdown"))})
-	testcheck.NoError(t, err)
-	journal, saved := filepath.Join(directory, "attempts.json"), filepath.Join(directory, "saved-attempts.json")
-	testcheck.NoError(t, os.Rename(journal, saved))
-	testcheck.NoError(t, os.Mkdir(journal, 0700))
-	restore := sync.OnceFunc(func() {
-		testcheck.Check(t, os.Remove(journal))
-		testcheck.Check(t, os.Rename(saved, journal))
-	})
+	request := shutdownChild(t, identity.ID)
+	if observed, err := server.Launch(ctx, request); err != nil || observed.State != runner.Running {
+		t.Fatalf("launch original child: %+v %v", observed, err)
+	}
+	restore := blockJournal(t, directory)
 	signals := make(chan os.Signal, 1)
 	diagnostic := shutdownDiagnostic{observed: make(chan string, 1)}
 	done := make(chan struct{})
@@ -80,7 +105,7 @@ func TestShutdownRetainsOriginalAuthorityWithoutControlTransport(t *testing.T) {
 	reopened, err := runner.Open(runner.Config{Directory: directory})
 	testcheck.NoError(t, err)
 	defer reopened.Close()
-	observed, err := reopened.Inspect(ctx, ref)
+	observed, err := reopened.Inspect(ctx, request.AttemptRef)
 	if err != nil || observed.State != runner.Exited || observed.ProofID == "" || observed.RunnerID != identity.ID {
 		t.Fatalf("original proof lost: %+v %v", observed, err)
 	}
@@ -136,17 +161,11 @@ func TestExecutableRetainsOriginalWaitAuthorityUntilJournalRecovers(t *testing.T
 		}
 	}
 	testcheck.NoError(t, client.Fence(ctx, 1))
-	program, err := os.ReadFile("/bin/sleep")
-	testcheck.NoError(t, err)
-	ref := runner.AttemptRef{AttemptID: "original-child", Epoch: 1, RunnerID: identity.ID}
-	request := runner.LaunchRequest{AttemptRef: ref, Command: "/bin/sleep", ExecutableDigest: value.Hash(program), Args: []string{"20"}, Configuration: value.Hash([]byte("shutdown"))}
+	request := shutdownChild(t, identity.ID)
 	if observed, err := client.Launch(ctx, request); err != nil || observed.State != runner.Running {
 		t.Fatalf("launch original child: %+v %v", observed, err)
 	}
-	journal := filepath.Join(directory, "attempts.json")
-	saved := filepath.Join(directory, "saved-attempts.json")
-	testcheck.NoError(t, os.Rename(journal, saved))
-	testcheck.NoError(t, os.Mkdir(journal, 0700))
+	restore := blockJournal(t, directory)
 	testcheck.NoError(t, command.Process.Signal(os.Interrupt))
 	select {
 	case line := <-diagnostics:
@@ -167,8 +186,7 @@ func TestExecutableRetainsOriginalWaitAuthorityUntilJournalRecovers(t *testing.T
 		_ = replacement.Close()
 		t.Fatal("unconfirmed shutdown released directory authority")
 	}
-	testcheck.NoError(t, os.Remove(journal))
-	testcheck.NoError(t, os.Rename(saved, journal))
+	restore()
 	testcheck.NoError(t, command.Process.Signal(os.Interrupt))
 	testcheck.Await(t, ctx, exited, "restored journal did not complete original shutdown")
 	if exitErr != nil {
@@ -177,10 +195,8 @@ func TestExecutableRetainsOriginalWaitAuthorityUntilJournalRecovers(t *testing.T
 	reopened, err := runner.Open(runner.Config{Directory: directory})
 	testcheck.NoError(t, err)
 	defer reopened.Close()
-	observed, err := reopened.Inspect(ctx, ref)
+	observed, err := reopened.Inspect(ctx, request.AttemptRef)
 	if err != nil || observed.State != runner.Exited || observed.ProofID == "" || observed.RunnerID != identity.ID {
 		t.Fatalf("original Wait proof did not survive shutdown: %+v %v", observed, err)
 	}
-	_, err = os.Stat(saved)
-	testcheck.ErrorIs(t, err, os.ErrNotExist, "recovery left a second journal")
 }

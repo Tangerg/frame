@@ -316,9 +316,11 @@ func (h *hostState) acquirePrepared(ctx context.Context, plan *capturedPlan, con
 			if err := h.checkAcceptedBinding(admitted, recordID, config.Scope, use.binding); err != nil {
 				return err
 			}
-		}
-		if err := h.admission.ValidateScope(config.Scope); err != nil {
-			return err
+			// Fencing never waits for admission. Recheck after the stored read so
+			// a scope fenced meanwhile writes no protection.
+			if err := h.admission.ValidateScope(config.Scope); err != nil {
+				return err
+			}
 		}
 		if err := h.attachPlanMembers(use, plan); err != nil {
 			return err

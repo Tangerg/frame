@@ -57,10 +57,11 @@ func (b *Bridge) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 		return nil, err
 	}
 	reserved := true
+	var projectionBytes int64
 	defer func() {
 		if reserved {
 			b.mu.Lock()
-			b.executions.cancel()
+			b.releaseExecutionSlotLocked(session, projectionBytes)
 			b.mu.Unlock()
 		}
 	}()
@@ -72,22 +73,13 @@ func (b *Bridge) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 		return nil, err
 	}
 	b.mu.Lock()
-	projectionBytes, err := b.reserveProjectionLocked(session, plan)
+	projectionBytes, err = b.reserveProjectionLocked(session, plan)
 	b.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
-	projectionHeld := true
-	defer func() {
-		if projectionHeld {
-			b.mu.Lock()
-			session.projectionBytes -= projectionBytes
-			b.reapRealmLocked(session.realm)
-			b.mu.Unlock()
-		}
-	}()
 	attempt := framehost.NewAttempt(setup, string(session.realm.HostRealm()))
-	entry := &browserExecution{plan: plan, attempt: attempt, setup: setup, prepared: make(chan []framehost.ExportValue, 1), approvalDone: make(chan struct{}), projectionBytes: projectionBytes}
+	entry := &browserExecution{session: session, plan: plan, attempt: attempt, setup: setup, prepared: make(chan []framehost.ExportValue, 1), approvalDone: make(chan struct{}), projectionBytes: projectionBytes}
 	resource, err := setup.Own(frame.Resource{Name: executionResourcePrefix + attempt.ID, Cancel: func(error) { b.fence(entry) }, Close: func(wait context.Context) (frame.ReleaseState, error) {
 		return b.closeExecution(wait, entry)
 	}})
@@ -96,9 +88,8 @@ func (b *Bridge) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 	}
 	b.mu.Lock()
 	entry.reserveExit(resource)
+	session.executions[attempt.ID] = entry
 	reserved = false
-	b.executions.commit(plan.Execution.ID, entry)
-	projectionHeld = false
 	b.mu.Unlock()
 	// The original entry owns non-delivery before storage can commit. This
 	// barrier also opens on panic, so retirement cannot lose its owner.
@@ -141,7 +132,11 @@ func (b *Bridge) reservePreparation(setup framehost.Setup) (*realmSession, error
 	if session == nil || session.sealed {
 		return nil, framehost.ErrFenced
 	}
-	return session, b.executions.reserve()
+	if b.executionSlots >= b.config.MaxPending {
+		return nil, fmt.Errorf("%w: pending executions", frame.ErrCapacity)
+	}
+	b.executionSlots++
+	return session, nil
 }
 
 func (b *Bridge) localPlan(ctx context.Context, realm Realm, setup framehost.Setup) (LocalPlan, error) {
@@ -262,7 +257,7 @@ func (b *Bridge) closeExecution(ctx context.Context, entry *browserExecution) (f
 	}
 	b.mu.Lock()
 	admitted, owned := entry.runtimeOwnsExit(), entry.resource
-	registered := b.executions.get(entry.attempt.ID) == entry
+	registered := entry.session.executions[entry.attempt.ID] == entry
 	b.mu.Unlock()
 	switch {
 	case !registered && !owned.Valid():
@@ -280,7 +275,6 @@ func (b *Bridge) closeExecution(ctx context.Context, entry *browserExecution) (f
 	}
 	b.mu.Lock()
 	b.removeExecutionLocked(entry)
-	b.reapRealmLocked(entry.plan.Realm)
 	b.mu.Unlock()
 	return frame.ResourceReleased, nil
 }
@@ -296,9 +290,7 @@ func (b *Bridge) fenceLocked(entry *browserExecution) {
 		return
 	}
 	entry.fence()
-	if session := b.sessions.get(entry.plan.Realm.HostRealm()); session != nil {
-		session.wakePollers()
-	}
+	entry.session.wakePollers()
 }
 
 const pollWaitLimit = 15 * time.Second
@@ -348,17 +340,16 @@ func (b *Bridge) Poll(ctx context.Context, token string, request PollRequest) (P
 func (b *Bridge) pendingLocked(session *realmSession) Poll {
 	result := Poll{Authority: b.authority, Realm: session.realm, Plans: []LocalPlan{}, Fences: []ScopeRef{}}
 	fences := make(map[ScopeRef]bool)
-	for _, entry := range b.executions.all() {
-		if entry.plan.Realm == session.realm && entry.isFenced() && entry.runtimeOwnsExit() {
+	for _, entry := range session.executions {
+		if entry.isFenced() && entry.runtimeOwnsExit() {
 			fences[entry.plan.ScopeRef] = true
 		}
 	}
-	for _, entry := range b.executions.all() {
-		if fences[entry.plan.ScopeRef] || session.sealed {
-			continue
-		}
-		if entry.plan.Realm == session.realm && !entry.isFenced() && entry.approved() && !entry.hasReady() {
-			result.Plans = append(result.Plans, copyWire(entry.plan))
+	if !session.sealed {
+		for _, entry := range session.executions {
+			if !fences[entry.plan.ScopeRef] && !entry.isFenced() && entry.approved() && !entry.hasReady() {
+				result.Plans = append(result.Plans, copyWire(entry.plan))
+			}
 		}
 	}
 	result.Fences = slices.AppendSeq(result.Fences, maps.Keys(fences))
@@ -375,8 +366,8 @@ func (b *Bridge) validateCurrentPlan(ctx context.Context, token string, plan Loc
 		return err
 	}
 	b.mu.Lock()
-	entry := b.executions.get(plan.Execution.ID)
-	valid := entry.serves(session.realm, plan.Execution) && sameWire(entry.plan, plan)
+	entry := session.executions[plan.Execution.ID]
+	valid := entry.serves(plan.Execution) && sameWire(entry.plan, plan)
 	b.mu.Unlock()
 	if !valid {
 		return framehost.ErrStaleBinding
@@ -402,12 +393,12 @@ func (b *Bridge) Ready(ctx context.Context, token string, report ReadyReport) (D
 		return DecisionResult{}, err
 	}
 	b.mu.Lock()
-	entry := b.executions.get(report.Execution.ID)
+	entry := session.executions[report.Execution.ID]
 	if result, replay, err := entry.replayReady(report.OperationID, digest); replay {
 		b.mu.Unlock()
 		return result, err
 	}
-	if session.sealed || !entry.runtimeOwnsExit() || !entry.serves(session.realm, report.Execution) {
+	if session.sealed || !entry.runtimeOwnsExit() || !entry.serves(report.Execution) {
 		b.mu.Unlock()
 		return problemExecutionUnavailable.decision(), nil
 	}

@@ -120,13 +120,18 @@ func (b *Bridge) reserveProjectionLocked(session *realmSession, plan LocalPlan) 
 }
 
 func (b *Bridge) removeExecutionLocked(entry *browserExecution) {
-	if b.executions.get(entry.plan.Execution.ID) != entry {
+	session := entry.session
+	if session.executions[entry.attempt.ID] != entry {
 		return
 	}
-	b.executions.remove(entry.plan.Execution.ID)
-	if session := b.sessions.get(entry.plan.Realm.HostRealm()); session != nil {
-		session.projectionBytes -= entry.projectionBytes
-	}
+	delete(session.executions, entry.attempt.ID)
+	b.releaseExecutionSlotLocked(session, entry.projectionBytes)
+}
+
+func (b *Bridge) releaseExecutionSlotLocked(session *realmSession, projectionBytes int64) {
+	b.executionSlots--
+	session.projectionBytes -= projectionBytes
+	b.reapRealmLocked(session)
 }
 
 // Exit diagnostics stay on the local Exit. Wire evidence needs only the exact

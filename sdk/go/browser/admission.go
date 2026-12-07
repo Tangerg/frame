@@ -46,7 +46,7 @@ func (b *Bridge) AdmitPlan(ctx context.Context, token string, plan LocalPlan) (P
 		return PlanAdmission{}, err
 	}
 	b.mu.Lock()
-	entry := b.executions.get(plan.Execution.ID)
+	entry := session.executions[plan.Execution.ID]
 	if entry == nil {
 		b.mu.Unlock()
 		return b.recordedPlanAdmission(ctx, plan, result)
@@ -93,7 +93,7 @@ func (b *Bridge) admitCurrent(ctx context.Context, session *realmSession, entry 
 		return b.recordedPlanAdmission(ctx, plan, result)
 	}
 	b.mu.Lock()
-	live := b.executions.get(plan.Execution.ID) == entry && !entry.isFenced() && !session.sealed
+	live := session.executions[plan.Execution.ID] == entry && !entry.isFenced() && !session.sealed
 	b.mu.Unlock()
 	if !live {
 		return b.recordedPlanAdmission(ctx, plan, result)

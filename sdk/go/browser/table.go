@@ -2,8 +2,6 @@ package browser
 
 import (
 	"fmt"
-	"iter"
-	"maps"
 
 	"github.com/Tangerg/frame/sdk/go"
 )
@@ -41,5 +39,3 @@ func (t *boundedTable[K, V]) commit(key K, value V) {
 func (t *boundedTable[K, V]) get(key K) V { return t.entries[key] }
 
 func (t *boundedTable[K, V]) remove(key K) { delete(t.entries, key) }
-
-func (t *boundedTable[K, V]) all() iter.Seq2[K, V] { return maps.All(t.entries) }

@@ -56,13 +56,13 @@ type Bridge struct {
 	signer    realmSigner
 
 	// mu guards every table below and the mutable state of their entries.
-	mu         sync.Mutex
-	openings   map[string]*realmOpening
-	sessions   boundedTable[framehost.RealmID, *realmSession]
-	executions boundedTable[string, *browserExecution]
-	operations map[string]*operationSlot
-	snapshots  map[string]*snapshotLease
-	uses       map[string]*browserUse
+	mu             sync.Mutex
+	openings       map[string]*realmOpening
+	sessions       boundedTable[framehost.RealmID, *realmSession]
+	executionSlots int
+	operations     map[string]*operationSlot
+	snapshots      map[string]*snapshotLease
+	uses           map[string]*browserUse
 }
 
 // An observed exit closes admission before the original Use joins settlement.
@@ -102,7 +102,6 @@ func NewBridge(ctx context.Context, config BridgeConfig) (*Bridge, error) {
 		signer:     newRealmSigner(),
 		openings:   make(map[string]*realmOpening),
 		sessions:   newBoundedTable[framehost.RealmID, *realmSession]("realms", config.MaxRealms),
-		executions: newBoundedTable[string, *browserExecution]("pending executions", config.MaxPending),
 		operations: make(map[string]*operationSlot),
 		snapshots:  make(map[string]*snapshotLease),
 		uses:       make(map[string]*browserUse),

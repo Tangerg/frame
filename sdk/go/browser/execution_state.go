@@ -10,6 +10,7 @@ import (
 // Bridge serializes these transitions under its mutex. Registration cannot
 // transfer an exit obligation; only admission creates a Runtime preparation.
 type browserExecution struct {
+	session         *realmSession
 	plan            LocalPlan
 	attempt         framehost.Attempt
 	setup           framehost.Setup
@@ -70,9 +71,8 @@ func (e *browserExecution) hasReady() bool { return e.runtimeOwnsExit() && e.run
 func (e *browserExecution) fence()         { e.fenced = true }
 func (e *browserExecution) isFenced() bool { return e.fenced }
 
-func (e *browserExecution) serves(realm Realm, execution Execution) bool {
-	return e != nil && !e.fenced && e.approved() &&
-		e.plan.Realm == realm && e.plan.Execution == execution
+func (e *browserExecution) serves(execution Execution) bool {
+	return e != nil && !e.fenced && e.approved() && e.plan.Execution == execution
 }
 
 func (e *browserExecution) replayReady(operationID string, digest value.Digest) (DecisionResult, bool, error) {

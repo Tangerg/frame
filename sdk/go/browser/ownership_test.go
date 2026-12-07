@@ -225,19 +225,21 @@ func TestPrepareReservesCapacityBeforeResolvingAModule(t *testing.T) {
 	e := openConfiguredBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true, func(c *browser.BridgeConfig) { c.Source = source; c.MaxPending = 1 })
 	cred, err := e.bridge.OpenRealm(e.ctx, "original", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
+	other, err := e.bridge.OpenRealm(e.ctx, "other", "fedcba9876543210fedcba9876543210")
+	testcheck.NoError(t, err)
 	for _, id := range []framehost.InstallationID{"first", "second"} {
 		_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: id, Plugin: e.plugin, Enabled: true})
 		testcheck.NoError(t, err)
 	}
-	activate := func(id framehost.InstallationID) error {
-		_, err := e.host.ActivateUnit(e.ctx, cred.Realm.HostRealm(), framehost.UnitRef{InstallationID: id, Release: e.plugin.Revision(), UnitID: "view"})
+	activate := func(credential browser.Credentials, id framehost.InstallationID) error {
+		_, err := e.host.ActivateUnit(e.ctx, credential.Realm.HostRealm(), framehost.UnitRef{InstallationID: id, Release: e.plugin.Revision(), UnitID: "view"})
 		return err
 	}
 	done := make(chan error, 1)
-	go func() { done <- activate("first") }()
+	go func() { done <- activate(cred, "first") }()
 	testcheck.Await(t, e.ctx, source.entered, "source.entered")
 	second := make(chan error, 1)
-	go func() { second <- activate("second") }()
+	go func() { second <- activate(other, "second") }()
 	select {
 	case <-source.entered:
 		close(source.resume)

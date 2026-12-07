@@ -30,8 +30,8 @@ func (b *Bridge) Publish(ctx context.Context, token string, request PublicationR
 	}
 	identity := controlRequestIdentity{Kind: publishOperation, Realm: session.realm, Digest: digest}
 	operation, replay, err := b.begin(ctx, request.OperationID, identity, func(operation *controlOperation) error {
-		entry := b.executions.get(request.Execution.ID)
-		if session.sealed || !entry.serves(session.realm, request.Execution) || !entry.hasReady() {
+		entry := session.executions[request.Execution.ID]
+		if session.sealed || !entry.serves(request.Execution) || !entry.hasReady() {
 			return framehost.ErrUnavailable
 		}
 		if !request.Object.membershipOf(entry.plan) {

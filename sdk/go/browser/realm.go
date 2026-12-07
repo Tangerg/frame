@@ -41,6 +41,7 @@ type realmSession struct {
 	realm       Realm
 	application frame.Lifetime
 	changes     chan struct{}
+	executions  map[string]*browserExecution
 
 	sealed          bool
 	projectionBytes int64
@@ -163,7 +164,9 @@ func (b *Bridge) settleRealmCandidate(opening *realmOpening, registered *Realm) 
 		b.sessions.cancel()
 		return
 	}
-	b.sessions.commit(realm.HostRealm(), &realmSession{realm: realm, application: frame.NewLifetime(context.Background())})
+	b.sessions.commit(realm.HostRealm(), &realmSession{
+		realm: realm, application: frame.NewLifetime(context.Background()), executions: make(map[string]*browserExecution),
+	})
 }
 
 func (b *Bridge) ResumeRealm(ctx context.Context, realm Realm, resumeToken string) (Credentials, error) {
@@ -230,13 +233,11 @@ func (b *Bridge) fenceSession(session *realmSession) []*browserExecution {
 	b.mu.Lock()
 	b.sealSessionLocked(session)
 	var entries []*browserExecution
-	for _, entry := range b.executions.all() {
-		if entry.plan.Realm == session.realm {
-			b.fenceLocked(entry)
-			entries = append(entries, entry)
-		}
+	for _, entry := range session.executions {
+		b.fenceLocked(entry)
+		entries = append(entries, entry)
 	}
-	b.reapRealmLocked(session.realm)
+	b.reapRealmLocked(session)
 	b.mu.Unlock()
 	if session.application.Valid() {
 		session.application.BeginClose(framehost.ErrFenced)
@@ -280,17 +281,14 @@ func (b *Bridge) sealSessionLocked(session *realmSession) {
 	}
 }
 
-// reapRealmLocked frees a sealed Realm's slot once it owns no execution.
-func (b *Bridge) reapRealmLocked(realm Realm) {
-	id := realm.HostRealm()
-	session := b.sessions.get(id)
-	if session == nil || !session.sealed || session.projectionBytes != 0 {
+// Projection capacity pins the Realm from the original reservation through
+// the execution's release, including work that has yet to register its plan.
+func (b *Bridge) reapRealmLocked(session *realmSession) {
+	if !session.sealed || session.projectionBytes != 0 {
 		return
 	}
-	for _, entry := range b.executions.all() {
-		if entry.plan.Realm == realm {
-			return
-		}
+	id := session.realm.HostRealm()
+	if b.sessions.get(id) == session {
+		b.sessions.remove(id)
 	}
-	b.sessions.remove(id)
 }

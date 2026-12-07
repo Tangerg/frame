@@ -83,7 +83,7 @@ func (p CloseProof) exitProof(encoded []byte) framehost.ExitProof {
 
 func (b *Bridge) provenAttempt(ctx context.Context, session *realmSession, proof CloseProof) (framehost.Attempt, error) {
 	b.mu.Lock()
-	entry := b.executions.get(proof.Execution.ID)
+	entry := session.executions[proof.Execution.ID]
 	unadmitted := entry != nil && !entry.runtimeOwnsExit()
 	b.mu.Unlock()
 	if unadmitted {
@@ -321,7 +321,7 @@ func (b *Bridge) settleUse(ctx context.Context, record sqlite.UseRecord, origina
 // its durable attempt.
 func (b *Bridge) releaseExecution(ctx context.Context, attempt framehost.Attempt, proof framehost.ExitProof) error {
 	b.mu.Lock()
-	entry := b.executions.get(attempt.ID)
+	entry := b.executionForAttemptLocked(attempt)
 	if entry != nil {
 		b.fenceLocked(entry)
 	}
@@ -372,8 +372,14 @@ func (b *Bridge) forgetExecutionLocked(attempt framehost.Attempt, entry *browser
 	}
 	if entry != nil {
 		b.removeExecutionLocked(entry)
-		b.reapRealmLocked(entry.plan.Realm)
 	}
+}
+
+func (b *Bridge) executionForAttemptLocked(attempt framehost.Attempt) *browserExecution {
+	if session := b.sessions.get(framehost.RealmID(attempt.Realm)); session != nil {
+		return session.executions[attempt.ID]
+	}
+	return nil
 }
 
 // An unavailable validation does not prove that the original authority ended.
@@ -409,8 +415,8 @@ func (b *Bridge) reportedExecutions(session *realmSession, request ReconnectRequ
 	}
 	entries := make([]*browserExecution, 0, len(request.Executions))
 	for _, execution := range request.Executions {
-		entry := b.executions.get(execution.ID)
-		if !entry.serves(session.realm, execution) {
+		entry := session.executions[execution.ID]
+		if !entry.serves(execution) {
 			return nil, false
 		}
 		entries = append(entries, entry)

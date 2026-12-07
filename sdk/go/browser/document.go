@@ -72,7 +72,7 @@ func (b *Bridge) recoverDocuments(ctx context.Context) error {
 			continue
 		}
 		b.mu.Lock()
-		live := b.executions.get(record.Attempt.ID) != nil
+		live := b.executionForAttemptLocked(record.Attempt) != nil
 		b.mu.Unlock()
 		if record.ExitProven() && !live {
 			continue

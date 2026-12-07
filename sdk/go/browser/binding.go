@@ -133,8 +133,8 @@ func (b *Bridge) planExecution(session *realmSession, operation *controlOperatio
 }
 
 func (b *Bridge) realmExecutionLocked(session *realmSession, executionID string) (*browserExecution, error) {
-	entry := b.executions.get(executionID)
-	if entry == nil || entry.plan.Realm != session.realm || entry.isFenced() || session.sealed {
+	entry := session.executions[executionID]
+	if entry == nil || entry.isFenced() || session.sealed {
 		return nil, framehost.ErrStaleBinding
 	}
 	return entry, nil

@@ -39,19 +39,20 @@ func TestExecutionRetirementJoinsItsOriginalApproval(t *testing.T) {
 						t.Fatalf("original approval: %s, %v", state, err)
 					}
 				}
-				bridge := &Bridge{
-					store:      store,
-					executions: newBoundedTable[string, *browserExecution]("executions", 1),
-					sessions:   newBoundedTable[framehost.RealmID, *realmSession]("realms", 1),
+				bridge := &Bridge{store: store, executionSlots: 1, sessions: newBoundedTable[framehost.RealmID, *realmSession]("realms", 1)}
+				session := &realmSession{realm: realm, executions: make(map[string]*browserExecution), projectionBytes: 1}
+				testcheck.NoError(t, bridge.sessions.reserve())
+				bridge.sessions.commit(realm.HostRealm(), session)
+				entry := &browserExecution{
+					session: session, attempt: attempt, projectionBytes: 1, approvalDone: make(chan struct{}),
+					plan: LocalPlan{Realm: realm, Execution: Execution{ID: attempt.ID, Generation: "1"}},
 				}
-				entry := &browserExecution{attempt: attempt, plan: LocalPlan{Realm: realm, Execution: Execution{ID: attempt.ID, Generation: "1"}}, approvalDone: make(chan struct{})}
 				lifetime := frame.NewLifetime(context.Background())
 				resource, err := lifetime.Own(frame.Resource{Name: "original execution", Close: func(ctx context.Context) (frame.ReleaseState, error) { return bridge.closeExecution(ctx, entry) }})
 				testcheck.NoError(t, err)
 				entry.reserveExit(resource)
-				testcheck.NoError(t, bridge.executions.reserve())
-				bridge.executions.commit(attempt.ID, entry)
-				entries, current := bridge.reportedExecutions(&realmSession{realm: realm}, ReconnectRequest{Authority: bridge.authority, Executions: []Execution{entry.plan.Execution}})
+				session.executions[attempt.ID] = entry
+				entries, current := bridge.reportedExecutions(session, ReconnectRequest{Authority: bridge.authority, Executions: []Execution{entry.plan.Execution}})
 				if current || len(entries) != 0 {
 					t.Fatal("pending approval authorized a reconnected execution")
 				}
@@ -69,13 +70,13 @@ func TestExecutionRetirementJoinsItsOriginalApproval(t *testing.T) {
 				default:
 				}
 				bridge.mu.Lock()
-				if bridge.executions.get(attempt.ID) != entry || !entry.isFenced() {
+				if session.executions[attempt.ID] != entry || !entry.isFenced() {
 					t.Error("pending approval lost its original cleanup owner")
 				}
 				bridge.mu.Unlock()
 				close(entry.approvalDone)
 				<-closed
-				if bridge.executions.get(attempt.ID) != nil {
+				if session.executions[attempt.ID] != nil || bridge.executionSlots != 0 || session.projectionBytes != 0 {
 					t.Error("concluded original execution retained its registration")
 				}
 				observer, cancel := context.WithCancel(t.Context())

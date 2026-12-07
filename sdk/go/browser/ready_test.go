@@ -18,6 +18,27 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
+func TestReadyReplayIsScopedToTheAuthenticatedRealm(t *testing.T) {
+	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
+	plan := e.start("publisher")
+	other, err := e.bridge.OpenRealm(e.ctx, "other", "fedcba9876543210fedcba9876543210")
+	testcheck.NoError(t, err)
+
+	attempted := e.readyReport(plan)
+	attempted.Realm = other.Realm
+	foreign, err := e.bridge.Ready(e.ctx, other.Token, attempted)
+	testcheck.NoError(t, err)
+	attempted.Execution.ID = "absent"
+	absent, err := e.bridge.Ready(e.ctx, other.Token, attempted)
+	testcheck.NoError(t, err)
+	testcheck.Equal(t, foreign, absent, "another realm observed a ready receipt")
+	testcheck.Equal(t, foreign.Decision, browser.Rejected, "a foreign execution accepted readiness")
+
+	original, err := e.bridge.Ready(e.ctx, e.credentials.Token, e.readyReport(plan))
+	testcheck.NoError(t, err)
+	testcheck.Equal(t, original.Decision, browser.Accepted, "the original realm lost its receipt")
+}
+
 func TestReadyBelongsToTheOriginalRuntimeAdmission(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	plan, activated := pendingBrowserPlan(e, "pending-runtime")

@@ -107,6 +107,29 @@ func BenchmarkBindingAcquireAndClose(b *testing.B) {
 	}
 }
 
+// Admission cost follows the acquired graph, not the Host's other Uses.
+func BenchmarkAcquireBesideHeldUses(b *testing.B) {
+	for _, held := range []int{0, 1024, 4000} {
+		b.Run(fmt.Sprintf("held-%d", held), func(b *testing.B) {
+			host, binding, scope := benchmarkGraph(b, 1)
+			owner := frame.NewLifetime(b.Context())
+			defer owner.Close(context.Background())
+			for range held {
+				_, err := host.Acquire(b.Context(), binding, framehost.UseConfig{Owner: owner, Scope: scope})
+				testcheck.NoError(b, err)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				use, err := host.Acquire(b.Context(), binding, framehost.UseConfig{Owner: owner, Scope: scope})
+				testcheck.NoError(b, err)
+				if outcome, err := use.Close(b.Context()); err != nil || !outcome.Released {
+					b.Fatalf("close acquired binding: %+v, %v", outcome, err)
+				}
+			}
+		})
+	}
+}
+
 func BenchmarkUseCancelAndJoin(b *testing.B) {
 	host, binding, scope := benchmarkGraph(b, 1)
 	owner := frame.NewLifetime(b.Context())

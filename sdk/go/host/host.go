@@ -96,7 +96,7 @@ type hostState struct {
 	allInstances   map[string]*unitInstance
 	nextGeneration uint64
 	catalog        catalog
-	uses           map[string]*useBorrow
+	uses           activeUses
 	routes         map[string]*eventRoute
 }
 
@@ -140,7 +140,7 @@ func New(ctx context.Context, config Config) (_ Host, err error) {
 		instances:           make(map[instanceKey]*unitInstance),
 		allInstances:        make(map[string]*unitInstance),
 		catalog:             newCatalog(limits.MaxPublications),
-		uses:                make(map[string]*useBorrow),
+		uses:                newActiveUses(),
 		routes:              make(map[string]*eventRoute),
 	}
 	for _, driver := range config.Drivers {
@@ -233,7 +233,7 @@ func (h *hostState) Observations() []InstanceObservation {
 			provider.ConsumerInstances = append(provider.ConsumerInstances, instance.id)
 		}
 	}
-	for _, use := range h.uses {
+	for _, use := range h.uses.byID {
 		for _, hold := range use.instanceHolds {
 			instance := &result[indices[hold.instance]]
 			instance.Uses = append(instance.Uses, use.id)
@@ -260,7 +260,7 @@ func (h *hostState) Close(ctx context.Context) (frame.CloseOutcome, error) {
 	var retries []releaseRetry
 	causes := h.lifetime.ObserveCloseCauses()
 	h.mu.Lock()
-	for _, use := range h.uses {
+	for _, use := range h.uses.byID {
 		if observed, pending := use.retirement.requestRetry(); pending {
 			retries = append(retries, releaseRetry{retirement: use.retirement, observed: observed})
 		}

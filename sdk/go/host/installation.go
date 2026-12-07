@@ -347,7 +347,7 @@ func (h *hostState) planInstallationTransition(id InstallationID, prepare func(*
 }
 
 func (h *hostState) installationUseConflictLocked(id InstallationID) *InstallationUseConflict {
-	for _, use := range h.uses {
+	for _, use := range h.uses.byID {
 		if dependency, held := use.binding.requiredRelease(id); held {
 			return &InstallationUseConflict{useID: use.id, dependency: dependency, binding: use.binding}
 		}

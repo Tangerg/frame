@@ -26,7 +26,7 @@ type UseObservation struct {
 func (h *hostState) ObserveUse(id string) (UseObservation, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	use := h.uses[id]
+	use := h.uses.byID[id]
 	if use == nil {
 		return UseObservation{}, false
 	}
@@ -187,9 +187,7 @@ func (u *useBorrow) retire(diagnostic error) {
 		hold.work.Finish()
 	}
 	ownerResource, hostResource := u.ownerResource, u.hostResource
-	if h.uses[u.id] == u {
-		delete(h.uses, u.id)
-	}
+	h.uses.remove(u)
 	u.members = nil
 	u.selections = nil
 	u.instanceHolds = nil

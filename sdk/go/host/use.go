@@ -160,7 +160,7 @@ func (h *hostState) validateUseLocked(use *useBorrow) error {
 	if use == nil || !h.useDomain.Owns(use.lifetime) {
 		return frame.ErrInvalid
 	}
-	if h.uses[use.id] != use {
+	if h.uses.byID[use.id] != use {
 		return frame.ErrClosed
 	}
 	return use.validate()
@@ -367,7 +367,7 @@ func (h *hostState) attachPlanMembers(use *useBorrow, plan *capturedPlan) error 
 	if err := h.validatePlanLocked(plan); err != nil {
 		return err
 	}
-	if len(h.uses) >= h.limits.MaxUses {
+	if len(h.uses.byID) >= h.limits.MaxUses {
 		return fmt.Errorf("%w: active uses", frame.ErrCapacity)
 	}
 	for _, member := range plan.members {
@@ -401,40 +401,73 @@ func (u *useBorrow) holdLocked(instance *unitInstance) error {
 	return nil
 }
 
-// Ownership and held-provider edges come from the original resources. A second
-// dependency ledger could disagree after a Use closes or changes admission.
+// validateUseOwnerLocked refuses an owner that the held instances already
+// depend on: the owner would wait for this Use, which waits for them. Edges
+// come from the original holds and the admitted Uses of each reached lifetime,
+// so the walk costs the held graph, not every instance and Use of the Host.
 func (h *hostState) validateUseOwnerLocked(owner frame.Lifetime, instances iter.Seq[*unitInstance]) error {
-	dependencies := make(map[frame.LifetimeID][]frame.LifetimeID)
-	for _, instance := range h.allInstances {
-		for _, hold := range instance.providerHolds {
-			dependencies[instance.lifetime.Identity()] = append(dependencies[instance.lifetime.Identity()], hold.instance.lifetime.Identity())
-		}
+	type holder struct {
+		lifetime frame.Lifetime
+		holds    heldInstances
 	}
-	for _, use := range h.uses {
-		originalOwner := use.ownerResource.OwnerID()
-		dependencies[originalOwner] = append(dependencies[originalOwner], use.lifetime.Identity())
-		for _, hold := range use.instanceHolds {
-			dependencies[use.lifetime.Identity()] = append(dependencies[use.lifetime.Identity()], hold.instance.lifetime.Identity())
-		}
-	}
-	var pending []frame.LifetimeID
+	var pending []holder
 	for instance := range instances {
-		pending = append(pending, instance.lifetime.Identity())
+		pending = append(pending, holder{instance.lifetime, instance.providerHolds})
 	}
 	visited := make(map[frame.LifetimeID]bool)
 	for len(pending) > 0 {
 		current := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
-		if current == owner.Identity() {
+		id := current.lifetime.Identity()
+		if id == owner.Identity() {
 			return fmt.Errorf("%w: use owner depends on its held instances", ErrDependencyCycle)
 		}
-		if visited[current] {
+		if visited[id] {
 			continue
 		}
-		visited[current] = true
-		pending = append(pending, dependencies[current]...)
+		visited[id] = true
+		for _, hold := range current.holds {
+			pending = append(pending, holder{hold.instance.lifetime, hold.instance.providerHolds})
+		}
+		for use := range h.uses.byOwner[id] {
+			pending = append(pending, holder{use.lifetime, use.instanceHolds})
+		}
 	}
 	return nil
+}
+
+// activeUses holds every admitted Use until its retirement. The owner index
+// lets the cycle walk find the Uses a lifetime owns; both views change in one
+// call, so neither can admit a Use the other does not hold.
+type activeUses struct {
+	byID    map[string]*useBorrow
+	byOwner map[frame.LifetimeID]map[*useBorrow]struct{}
+}
+
+func newActiveUses() activeUses {
+	return activeUses{byID: make(map[string]*useBorrow), byOwner: make(map[frame.LifetimeID]map[*useBorrow]struct{})}
+}
+
+func (a activeUses) add(use *useBorrow) {
+	a.byID[use.id] = use
+	owner := use.ownerResource.OwnerID()
+	if a.byOwner[owner] == nil {
+		a.byOwner[owner] = make(map[*useBorrow]struct{})
+	}
+	a.byOwner[owner][use] = struct{}{}
+}
+
+// remove accepts a Use that admission refused before it was added.
+func (a activeUses) remove(use *useBorrow) {
+	if a.byID[use.id] != use {
+		return
+	}
+	delete(a.byID, use.id)
+	owner := use.ownerResource.OwnerID()
+	delete(a.byOwner[owner], use)
+	if len(a.byOwner[owner]) == 0 {
+		delete(a.byOwner, owner)
+	}
 }
 
 // protectUse records a surviving execution's Use approval before it is
@@ -511,7 +544,7 @@ func (h *hostState) reserveUse(use *useBorrow) error {
 	use.ownerResource = ownerResource
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.uses[use.id] = use
+	h.uses.add(use)
 	use.stops = append(use.stops, context.AfterFunc(use.scope.context, func() { use.lifetime.BeginClose(ErrFenced) }))
 	return nil
 }

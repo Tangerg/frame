@@ -73,7 +73,7 @@ func (h *hostState) checkRestorationLocked() error {
 	if h.lifetime.IsClosing() {
 		return frame.ErrClosed
 	}
-	if len(h.allInstances) != 0 || len(h.uses) != 0 {
+	if len(h.allInstances) != 0 || len(h.uses.byID) != 0 {
 		return ErrInUse
 	}
 	return nil

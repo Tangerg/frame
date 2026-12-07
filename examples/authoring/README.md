@@ -14,51 +14,26 @@ Neither calls the document workbench's built-in plugin factories.
 | Cancellation                      | Cancel and join an admitted reader           | Abort and join an active HTTP source body             |
 | Partial setup failure             | Missing template after workspace acquisition | Staged Validator and Blob URL followed by setup error |
 
-The Go [native exercise](native/README.md) builds without a database or transport.
-The [TypeScript exercise](browser/README.md) uses the real Go Host, SQLite and
-authenticated control Bridge through `examples/cmd/authorhost`. Native function values
-stay in their original language and execution Realm; contract identity does not
-make a native function cross-language callable. The document workbench separately
-provides the actual browser-engine/iframe exercise.
-
-The [Buildcheck author](importpolicy/README.md) uses a different set of domain
-contracts. The independent module consumer builds it from the installed module
-source and tests shared scopes, separate installations and a controlled update.
-The [PNG author](image/README.md) runs the shared browser development loop
-outside the checkout using its own exact contract and read-only image query.
-
-From the repository root, install dependencies with `npm ci` and run:
+The Go [native exercise](native/README.md) needs no database or transport; the
+[TypeScript exercise](browser/README.md) uses the real Go Host, SQLite and Bridge
+through `examples/cmd/authorhost`. The [Buildcheck author](importpolicy/README.md)
+uses other contracts and is built from the installed module by the independent
+consumer; the [PNG author](image/README.md) runs the browser development loop
+outside the checkout.
 
 ```sh
+npm ci
 GOWORK=off go test -race ./examples/authoring/native
 ./scripts/check-browser-workflows.sh
 ```
 
-The workflow command builds both Go hosts in a temporary directory and runs the
-TypeScript author and Happy DOM document suites against loopback HTTP. To run
-the document preview and crash-recovery scenarios in a real browser as well,
-set `FRAME_CHROME_EXECUTABLE` to an absolute path to a Chromium executable.
+The workflow script builds both Go hosts and runs the TypeScript author and Happy
+DOM document suites over loopback HTTP; `FRAME_CHROME_EXECUTABLE` adds real
+browser preview and crash-recovery scenarios. For release acceptance, build
+independent projects from these sources with only the public module and packed
+npm artifacts, and record release, commands and durations outside the tree.
 
-For release acceptance, create independent Go and npm projects from these author
-sources and use only the exact public Go module and packed npm artifacts. Their
-own module files and npm lock must not use workspace replacements or checkout
-links. Regenerate contracts from the matching released fixture if needed. Record
-the concrete release, commands, materials consulted, errors and corrections,
-and measured command durations outside the source tree. Complete author learning
-time was not measured during implementation; do not turn a command duration into
-an independent author's completion time.
-
-## Native author checks in the Frame checkout
-
-`python3 scripts/go-consumer.py` installs the committed Frame module, creates a
-standalone project with its `frame new` command and runs that project's tests.
-The generated project contains an SDK-only word-count service and its Host
-acceptance test. The document exercise covers file imports, conversion and
-validation against the document application's contracts.
-
-The [polling example](native/polling_test.go) starts a unit through
-`Host.StartUnit` and closes its original `RunningUnit`. Its activation starts
-a fixed-delay loop with `setup.Lifetime().Go`. Each callback finishes before
-the timer resets. A canceled stop waiter leaves retirement pending and a
-second handle joins the original exit. Run the example with
-`GOWORK=off go test -race ./examples/authoring/native -run TestAuthoredPolling`.
+The [polling example](native/polling_test.go) starts a unit with
+`Host.StartUnit`, runs a fixed-delay loop through `setup.Lifetime().Go` and shows
+that a cancelled stop waiter leaves retirement pending while a second handle
+joins the exit.

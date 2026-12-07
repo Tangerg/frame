@@ -37,11 +37,8 @@ These guides describe the source in this checkout.
 | Wasm author | [Transforms and WASI commands](sdk/go/wasm/README.md) | Expose one portable query through a bounded, isolated WebAssembly guest. |
 | Distribution or operations | [Archive tools](cmd/frame/README.md) · [Archive format](sdk/go/distribution/README.md) · [Runner](internal/runner/README.md) · [SQLite](sdk/go/sqlite/README.md) | Content identity, installation authority, real process exit and business settlement have separate owners. |
 
-For a rejected declaration plan, [Host import diagnostics](sdk/go/host/README.md)
-retain the original consumer, slot and providers for Go, JSON and human output.
-Archive inspection remains separate: `frame inspect plugin.zip --format text`
-explains the verified content and the binding and execution decisions that still
-require an application Host. Omit `--format` for the machine-readable JSON report.
+`frame inspect plugin.zip --format text` explains verified archive content and the
+binding and execution decisions still left to a Host; omit `--format` for JSON.
 
 Create and run a standalone native word-count plugin against this checkout.
 
@@ -54,12 +51,9 @@ go mod tidy
 go test -race ./...
 ```
 
-The generated test installs the plugin in a Host and calls its typed service
-through the public Go SDK. The local replacement selects the source in this
-checkout. The released `frame new` pins its own SDK version, so a project
-created with the installed CLI can use the generated module directly.
-The [native document example](examples/authoring/native/README.md) covers
-conversion, resource cleanup and failed setup.
+The generated test installs the plugin in a Host and calls its typed service.
+The released `frame new` pins its own SDK version, so the replacement is only
+needed against a checkout.
 
 ## Install v0.9.0
 
@@ -77,39 +71,27 @@ go install github.com/Tangerg/frame/cmd/frame-runner@v0.9.0
 go install github.com/Tangerg/frame/cmd/framedev@v0.9.0
 ```
 
-Download the SDK archives and `SHA256SUMS` from the release. Verify the archives
-against those checksums before installing them in your project. [v0.9.0 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.9.0)
+Verify the SDK archives against the release's `SHA256SUMS` before installing.
+[v0.9.0 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.9.0)
 
 ```sh
 npm install ./frame-sdk-0.9.0.tgz
 python3 -m pip install ./tangerg_frame-0.9.0-py3-none-any.whl
 ```
 
-The tarball includes native, Node, browser and React entries. The wheel requires
-Python 3.12 or later and supports unary and streaming calls in both directions
-over local stdio on POSIX. [TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.9.0/sdk/typescript/README.md) · [Python SDK guide](https://github.com/Tangerg/frame/blob/v0.9.0/sdk/python/README.md)
+[TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.9.0/sdk/typescript/README.md) · [Python SDK guide](https://github.com/Tangerg/frame/blob/v0.9.0/sdk/python/README.md)
 
-When upgrading from v0.8.1, move Go imports under `github.com/Tangerg/frame/sdk/go`.
-Drain active sessions, settle outstanding work with the original Host, then
-upgrade the Host, Runner and SDKs together. Regenerate clients, rebuild affected
-plugins and start with a fresh development database. [Upgrade guide](docs/architecture.md#upgrading-a-host-and-its-sdks)
+From v0.8.1, move Go imports under `github.com/Tangerg/frame/sdk/go` and follow
+the [upgrade guide](docs/architecture.md#upgrades).
 
 ## Repository
 
-| Responsibility | Physical owner |
-| --- | --- |
-| Callable contract semantics and structured resource lifetimes | [Go SDK](sdk/go), imported as `github.com/Tangerg/frame/sdk/go` with package name `frame` |
-| Plugin installation, contracts, selection, exact binding and admission | `sdk/go/host/` |
-| JSON/schema admission, Go codec models and SHA-256 identities | `sdk/go/value/` |
-| Pure calling-owner identity, provenance, concrete targets and refusal values | `sdk/go/call/`; contains no execution, authorization or receipt ownership |
-| Published contract projections for Go and TypeScript | `sdk/go/contractgen/` |
-| Go process SDK | [Portable units and duplex sessions](sdk/go/process/WIRE.md), imported as `github.com/Tangerg/frame/sdk/go/process` |
-| Managed local execution | `sdk/go/managed/` for supervised process execution, `internal/runner/` for child ownership, `sdk/go/mcp/` for optional MCP interoperability |
-| Browser execution and its control messages | `sdk/go/browser/` for the Go bridge and DTOs, `sdk/typescript/src/browser/` for the browser runtime |
-| Artifact distribution and durable evidence | `sdk/go/distribution/` and `sdk/go/sqlite/` |
-| TypeScript consumption | `sdk/typescript/`, published as `@frame/sdk` with subpath imports |
-| Python consumption | `sdk/python/`, packaged as `tangerg-frame` with the `frame_sdk` import; semantic profiles are generated from their Go owners |
-| Authenticated remote sessions | `sdk/go/remote/` owns TLS credentials and authentication; `process.Connect` owns the transferred channel and wire conversation |
-| Executables | [Framework commands](cmd) provide project tooling, child supervision and the development loop. [Installable example commands](examples/cmd) are `authorhost`, `buildcheck`, `document` and `remote-inspector`. |
+The Go module holds the kernel (`sdk/go`), Host (`sdk/go/host`), values
+(`sdk/go/value`), adapters (`process`, `managed`, `remote`, `mcp`, `browser`,
+`wasm`), storage (`distribution`, `sqlite`) and the [commands](cmd). The npm
+workspace publishes `@frame/sdk` from `sdk/typescript`; `sdk/python` packages
+`tangerg-frame`. [Installable example commands](examples/cmd) are `authorhost`,
+`buildcheck`, `document` and `remote-inspector`. The
+[import graph](docs/architecture-imports.md) lists every package edge.
 
-[Architecture](docs/architecture.md) · [Host and SDK upgrades](docs/architecture.md#upgrading-a-host-and-its-sdks) · [Original design proposal (PDF)](docs/Frame-Framework-Proposal-ZH.pdf) · [Original proposal source](docs/Frame-Framework-Proposal-ZH.md) · [Development and verification](DEVELOPMENT.md) · [Code rules](AGENTS.md)
+[Architecture](docs/architecture.md) · [Host and SDK upgrades](docs/architecture.md#upgrades) · [Original design proposal (PDF)](docs/Frame-Framework-Proposal-ZH.pdf) · [Original proposal source](docs/Frame-Framework-Proposal-ZH.md) · [Development and verification](DEVELOPMENT.md) · [Code rules](AGENTS.md)

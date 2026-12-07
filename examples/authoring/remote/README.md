@@ -1,23 +1,16 @@
 # A remote text inspector
 
-This example exposes one existing Go service over a mutually authenticated TLS
-connection. The service counts UTF-8 bytes and lines and returns a SHA-256 digest.
-It obtains the report's attribution through one exact reverse import from the
-Host. Command outcomes and stale handles are exercised by the
-[adapter acceptance tests](../../../sdk/go/remote/README.md).
-
-`contracts.go` owns both portable contracts and the server-side Unit.
-`client.go` composes the Host, a native attribution provider, the exact remote
-release and fixed import, and one application scope. `cmd` binds certificates,
-files and TCP to those public APIs. Server preparation creates a fresh closure
-over each session's granted import. Closing one client neither stops the
-listener nor transfers its old grant to another session.
+This example exposes an existing Go service over mutual TLS. It counts UTF-8
+bytes and lines, returns a SHA-256 digest and obtains its attribution through one
+exact reverse import from the Host. `contracts.go` owns the portable contracts
+and server Unit; `client.go` composes the Host, a native attribution provider,
+the remote release with its fixed import and one scope; `cmd` binds certificates,
+files and TCP. Each server session gets a fresh closure over its own grant.
 
 ## Run two real endpoints
 
-Use certificates from your application PKI. For an isolated local demonstration,
-the following OpenSSL commands issue a short-lived CA, a server certificate for
-`worker.local`, and a client certificate. Keep the resulting private keys local.
+Use your application PKI, or for a local demonstration issue a short-lived CA, a
+`worker.local` server certificate and a client certificate:
 
 ```sh
 mkdir -p /tmp/frame-remote-example
@@ -55,21 +48,15 @@ go run ./examples/cmd/remote-inspector -mode client -address 127.0.0.1:9443 \
   -input /tmp/frame-remote-example/input.txt -label my-workspace
 ```
 
-The JSON report contains `label: "my-workspace"`, `bytes: 13`, `lines: 2`, and the
-digest of the exact file contents. The file reader admits at most 64 KiB; the
-underlying Frame wire separately bounds full JSON frames to 1 MiB. The server
-requires both a valid client chain and the exact certificate named by
-`-allowed-client`. Changing a self-reported name does not grant access.
+The report contains `label: "my-workspace"`, `bytes: 13`, `lines: 2` and the
+file digest. The reader admits at most 64 KiB; the wire bounds frames to 1 MiB.
+The server requires a valid chain and the exact `-allowed-client` certificate.
 
-The server handles one session at a time and gives an unauthenticated peer ten
-seconds to complete TLS (`-handshake-timeout`). Ctrl-C closes the listener and cancels
-the current session, then waits for that session's original handlers. It never
-reports that an external business operation or another process has exited.
-The client retries a failed TCP connection once after 100 ms, starting with
-a fresh Host plan and admission. Authentication and contract failures return
-immediately. Once a Use is admitted, its result belongs to that Use. The
-client never reissues an admitted query. Old outcomes and proxies remain
-attached to their original session.
+The server handles one session at a time, gives unauthenticated peers ten seconds
+(`-handshake-timeout`) and on Ctrl-C closes the listener, cancels the session and
+waits for its handlers. The client retries a failed TCP connection once after
+100 ms with a fresh plan; authentication and contract failures return at once,
+and an admitted query is never reissued.
 
 ## Verify
 
@@ -78,10 +65,6 @@ GOWORK=off go test -race ./sdk/go/remote ./examples/authoring/remote/...
 GOWORK=off go build -o /tmp/frame-remote-author ./examples/cmd/remote-inspector
 ```
 
-`TestAuthoredTextInspectorUsesActualRemoteService` runs these same author and
-Host implementations against a real TLS listener, closes the original session,
-then opens an independent client with different attribution. The wider adapter
-tests cover credential rejection, scope revocation, payload limits, disconnects,
-unknown command outcomes, and handlers that have not yet exited.
-`TestInspectionReconnectsOnlyBeforeAdmission` verifies the attempt limit,
-backoff, cancellation and failure boundaries.
+The tests run this author and Host against a real TLS listener, reconnect with a
+different attribution and check the retry limit, backoff and admission boundary;
+the [adapter tests](../../../sdk/go/remote/README.md) cover the rest.

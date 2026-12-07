@@ -1,50 +1,33 @@
 # Python document authoring
 
-This example consumes the installable `tangerg-frame` package. Its Python
-standard-library `html.parser.HTMLParser` extracts visible document text and
-headings; `unicodedata` normalizes text and counts Unicode words, and `hashlib`
-produces the text digest. Script and style contents are excluded. This is a
-text extraction example, not an HTML sanitizer or browser DOM implementation.
+This example consumes the installable `tangerg-frame` package. The standard
+library's `HTMLParser` extracts visible text and headings (excluding script and
+style), `unicodedata` normalizes and counts words and `hashlib` digests the text.
+It is a text extractor, not a sanitizer.
 
-The `analyze` query accepts HTML and returns text, character and word counts,
-headings and a SHA-256 digest. The `replace` command accepts a document name and
-HTML, extracts its text, and invokes exactly the `documents` import approved by
-the Go Host. The relay preserves `context.command_id` unchanged. The host store
-owns persistence, deduplication and reconciliation. Python performs no provider
-lookup and does not retry commands after cancellation or lost responses.
+- `analyze` returns text, character and word counts, headings and a SHA-256
+  digest.
+- `replace` extracts a document's text and calls exactly the `documents` import
+  the Go Host approved, preserving `context.command_id`. The store owns
+  persistence and reconciliation; Python never retries.
+- `headings` relays the store's streaming `scan`, emitting matching headings per
+  section and returning the store revision with the count; the consumer's
+  acknowledgement paces both legs.
 
-The two JSON descriptors are the domain-owned declarations shared by Python and
-the Go example consumer. Frame's generated runtime profiles own the portable
-schema and wire semantics. The plugin exports `document` and imports one store
-under `documents`; optional or extra providers are not accepted by this example.
-
-Build and verify from the Frame repository root:
+The two JSON descriptors are the domain declarations shared with the Go consumer.
+The plugin exports `document` and imports one store under `documents`.
 
 ```sh
 python3 scripts/check-python-sdk.py
 ```
 
-The check requires Python 3.12+, the Go version declared by `go.mod`, and network
-access to the Python package index for the fixed build tools and runtime
-dependencies. It builds a real wheel, installs it and its dependencies into a
-fresh virtual environment, then copies this example outside the checkout and
-starts that installed interpreter. All Python tests and the real Go Host test
-use that installation. The Host freezes an exact native Go store provider;
-Python runs as an actual child over stdin/stdout, including nested command calls,
-cancellation propagation and process-loss outcome uncertainty. The test's
-execution owner joins the original `exec.Cmd.Wait` before releasing the child.
-It does not replace the durable local runner's independent Unix-socket tests.
+The check needs Python 3.12+, the Go version in `go.mod` and package-index
+access. It installs a real wheel into a fresh environment, copies this example
+outside the checkout and runs the Python tests and a real Go Host test over
+stdio: nested commands, cancellation, held stream acknowledgements, invalid
+sections and process-loss uncertainty, with `exec.Cmd.Wait` owning exit.
 
-For application integration, configure the managed process driver's `Source`
-with the installed Python executable and absolute `plugin.py` argument, then
-publish the matching `python-document` unit and bind the `documents` slot to
-your registered store. Runtime credentials and application storage policy
-belong in that source/store configuration, not in portable descriptors. Protocol
-stdout is reserved for Frame; use stderr for application diagnostics.
-
-The `headings` query consumes HTML sections from the approved store's streaming
-`scan` query. It emits matching headings as each section arrives and returns
-the store's revision together with the count. The original consumer's
-acknowledgement controls both legs of this relay. The installed-wheel test
-holds that acknowledgement while issuing an independent query, rejects an
-invalid section and cancels a stream without closing the peer.
+To integrate, point the managed driver's `Source` at the installed interpreter
+and the absolute `plugin.py`, publish the `python-document` unit and bind
+`documents` to your store. Credentials belong in that configuration; stdout is
+reserved for Frame.

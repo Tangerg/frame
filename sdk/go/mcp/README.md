@@ -1,8 +1,8 @@
 # MCP profiles
 
 A host registers MCP capabilities from `github.com/Tangerg/frame/sdk/go/mcp`.
-Managed stdio uses the child launched by the Runner for the original binding.
-The HTTPS driver opens a session at an endpoint supplied by the application.
+Managed stdio uses the child the Runner launched for the original binding; the
+HTTPS driver opens a session at an endpoint the application supplies.
 
 | MCP operation | Managed stdio | Streamable HTTPS |
 | --- | --- | --- |
@@ -11,18 +11,9 @@ The HTTPS driver opens a session at an endpoint supplied by the application.
 | `Prompts()` | `mcp-prompts` | `mcp-http-prompts` |
 | Application-defined methods | `process.Protocol` over `mcp.Transport` | |
 
-## Read one approved prompt
-
-Declare a portable unary query whose `Target` names the exact prompt. The input
-schema describes the approved object of string arguments. The negotiated peer
-must advertise prompts. The adapter sends one `prompts/get` for the declared
-name and validates the returned description and messages against the method's
-output schema. The host owns the selection of prompts. Catalog discovery,
-list-change events and additional input rounds grant no new calls.
-
-For stdio, register a `managed.Driver` with `Protocol: mcp.Prompts()`.
-It keeps the original Runner exit and durable handoff semantics. For HTTPS,
-register an `mcp.NewHTTP` driver with the matching profile:
+For stdio, register a `managed.Driver` with the profile as its `Protocol`; it
+keeps the Runner's exit and durable handoff semantics. For HTTPS, register an
+`mcp.NewHTTP` driver and declare the unit with the protocol's `HTTPProfile()`:
 
 ```go
 driver, err := mcp.NewHTTP(mcp.HTTPConfig{
@@ -33,35 +24,29 @@ driver, err := mcp.NewHTTP(mcp.HTTPConfig{
 })
 ```
 
-`approvedUnit` identifies the exact installation, release and unit. Its archive
-entry contains only the portable declaration and approved exports. The
-application owns the HTTPS URL, TLS trust and authentication. The driver
-blocks redirects and bounds JSON bodies and SSE events. The MCP SDK negotiates
-the session and processes JSON and SSE responses to the original POST.
-Standalone SSE, reconnect and multi-round input are disabled in these profiles.
-Host retirement joins the original local session. When the SDK reports that the
-session has ended, the Host retires its binding. A new use can then establish
-a new session. The remote application owns any remote work and its settlement.
+`approvedUnit` names the exact installation, release and unit; its archive entry
+holds only the portable declaration and approved exports. The application owns
+the URL, TLS trust and authentication. The driver blocks redirects and bounds
+JSON bodies and SSE events; standalone SSE, reconnect and multi-round input are
+disabled. When the SDK reports the session ended, the Host retires the binding
+and a new Use opens a new session. Remote work and its settlement belong to the
+remote application.
 
-## Read one approved text resource
+## Prompts and text resources
 
-Select `mcp.TextResources()` in the managed process or HTTPS driver configuration.
-Declare a method with `frame.NewMethod[struct{}, string]`, `Kind: frame.Query`
-and an absolute resource URI in `Target`. The negotiated MCP session must declare
-resources. The method uses `resources/read` and accepts exactly one
-text item with that URI. The caller supplies an empty object. The descriptor
-owns the URI and the host keeps authority over the binding.
+A prompt is a portable unary query whose `Target` names the exact prompt and
+whose input schema describes its string arguments. The adapter sends one
+`prompts/get` and validates the description and messages against the output
+schema. A text resource is a `frame.NewMethod[struct{}, string]` query whose
+`Target` is an absolute resource URI; it sends `resources/read` and accepts
+exactly one text item with that URI. The negotiated peer must advertise prompts
+or resources respectively.
 
-This profile covers individually approved text resources. Resource catalogs,
-templates, subscriptions and multi-round input remain application policies.
-An invalid reply preserves an unknown dispatched outcome. The managed runner
-owns original child exit for stdio.
+The host owns the selection: catalogs, list-change events, templates,
+subscriptions and additional input rounds grant no new calls. An invalid reply
+keeps a dispatched outcome unknown.
 
-## Register a standard tools server
-
-Supply the Host, its `managed.Supervisor` and the source
-for the approved executable. Register one driver per profile. The neutral
-stdio profile uses a second managed driver with the default protocol.
+## Tools
 
 ```go
 driver, err := managed.New(managed.Config{
@@ -69,38 +54,23 @@ driver, err := managed.New(managed.Config{
     CloseTimeout: 5 * time.Second, MaxFrameBytes: 1 << 20,
     Protocol: mcp.Tools(mcp.ToolConfig{MaxCatalogPages: 16}),
 })
-if err != nil {
-    return err
-}
-if err := host.RegisterDriver(driver); err != nil {
-    return err
-}
 ```
 
-For a network peer, set `HTTPConfig.Protocol` to the same protocol and declare the
-unit's profile with `protocol.HTTPProfile()`. The same approved tool catalog,
-result projection, call identity and output rules apply to each transport.
+Publish a portable service whose member names are the allowed MCP tool names,
+without `Target`, and export it with the protocol's `Profile()`. Only declared members
+become callable; the profile takes no Frame imports.
 
-Publish a portable service contract whose member names match the allowed MCP tool names. Omit `Target` on these members. Preparation rejects an explicit target. Declare its Frame export with profile `protocol.Profile()` on the unit. For example, a unit named `backend` can export `documents`, a service with the single method `lookup`. Only `lookup` becomes callable through that service. Other exports can have their own sets of members. The standard profile takes no Frame imports.
+Before launch the adapter combines the requirements for each tool name: shared
+tools need one input and one output schema across members requiring structured
+results, an envelope-result view imposes no schema, and any query view requires
+the tool's `readOnlyHint`. Conflicts fail preparation naming the exports. During
+preparation the adapter reads the catalog up to the page limit; every declared
+tool must appear once with an input schema equal to the Frame one (key order and
+whitespace ignored). Trust in the executable or endpoint belongs to the host.
 
-Before launching the child, the adapter combines all requirements for each global
-tool name. Shared tools must have one input schema and one output schema across
-the members that require structured results. An envelope-result view can coexist with
-those members without imposing its envelope schema on the tool. Any query view
-requires the shared tool to advertise read-only operation. Conflicting local
-declarations fail preparation and identify the contributing exports.
-
-During preparation the adapter reads the catalog up to the configured page limit. Every declared tool must appear exactly once. Its input schema must match the Frame input schema, including the object root. Member input and output schemas use Frame's portable admission rules. Object key order and whitespace do not affect the comparison. A query requires the tool's `readOnlyHint`. Trust in the executable or endpoint belongs to the host. A server can misdescribe its own behavior.
-
-## Call a tool
-
-Borrow the declared export using the host's approved plan and use. Call the service with an object, including `{}` when the tool takes no arguments.
+Call a tool through the borrowed service with an object input (`{}` for none):
 
 ```go
-input, err := value.ParseJSON([]byte(`{"id":"invoice-37"}`))
-if err != nil {
-    return err
-}
 invocation, err := frame.NewQueryInvocation("lookup", input)
 if err != nil {
     return err
@@ -114,14 +84,15 @@ return framehost.BorrowExport[frame.Service](ctx, use, export, func(ctx context.
 })
 ```
 
-Commands use `frame.NewCommandInvocation` with the business caller's original
-identity. The adapter carries it unchanged in the standard MCP request metadata
-at `_meta["io.github.tangerg.frame/commandID"]`; queries omit that entry. This
-metadata identifies the invocation. It does not add receipt storage or idempotent
-execution to a third-party server. Those guarantees belong to the service's
-business contract.
+Commands carry the caller's original ID at
+`_meta["io.github.tangerg.frame/commandID"]`. It identifies the invocation; it
+adds no receipts or idempotency to a third-party server.
 
-By default the host expects `structuredContent`. The tool must advertise the declared output schema, and its actual return value must validate against it. For an unstructured result, configure the output projection when registering the driver. Declare the Frame output as the MCP result object, with a `content` array and any other fields the consumer needs. This lets applications handle text, images and resource links.
+By default the tool must advertise the declared output schema and return a
+matching `structuredContent`. `ToolConfig.Result` selects `mcp.EnvelopeResult`
+per export and method; the Frame output is then the MCP result object with its
+`content` array, retaining extension fields and exact numbers. The choice is
+frozen before connecting.
 
 ```go
 protocol := mcp.Tools(mcp.ToolConfig{
@@ -135,49 +106,38 @@ protocol := mcp.Tools(mcp.ToolConfig{
 })
 ```
 
-The host freezes this choice before connecting. An MCP `isError` response
-produces a `*mcp.ToolError` with the original response content. A missing or
-invalid successful reply, additional input request or canceled dispatched call
-carries `frame.ErrOutcomeUnknown`. The adapter admits discovery once within its
-configured budget. Its sending boundary refuses later `tools/list` requests,
-including the SDK's implicit header-mismatch refresh. The original
-`HeaderMismatch` remains inspectable alongside `frame.ErrOutcomeUnknown` and
-the adapter preserves the original command identity. For stdio, the Runner's
-original terminal evidence releases the durable process attempt.
+Outcomes:
 
-Envelope results and tool errors retain the original response envelope, including
-extension fields and exact numbers. The adapter validates the original required
-`content` array before returning a result; null or absent content cannot become
-an empty successful reply through SDK normalization. The SDK owns request IDs,
-dispatch and completion; the adapter reads the received object from
-`CallToolResult.Raw` in the Scope fork of the SDK.
+- `isError` returns a `*mcp.ToolError` with the original content; it proves
+  neither rollback nor non-execution.
+- A missing or invalid reply, an input request or a cancelled dispatched call
+  carries `frame.ErrOutcomeUnknown`. Null or absent `content` never becomes an
+  empty success.
+- Discovery is admitted once; later `tools/list`, including the SDK's implicit
+  header-mismatch refresh, is refused with the original `HeaderMismatch`
+  inspectable.
+- A context cancelled before SDK handoff keeps only its cause. Cancelling a
+  queued stdio request leaves other calls alone; cancelling while bytes are
+  written closes the shared stream, which can lose other replies. The process
+  still needs its exit proof.
 
-An already cancelled local context is rejected before SDK handoff and retains
-only its cancellation cause. Once the SDK owns the request, a cancelled wait
-cannot establish whether the peer received it. An explicit ToolError preserves
-the tool's reported failure; it does not prove rollback or non-execution.
+The adapter reads the received object from `CallToolResult.Raw` in the Scope
+fork of the SDK, which owns request IDs and dispatch.
 
-Canceling a request queued for stdio leaves the active sender and other readers alone. After a request is written, the SDK can notify the peer that the call was canceled. Cancellation while bytes are being written closes the shared stream because the peer may already have received part of a frame. Other in-flight calls on that stream can then lose their replies. The process still requires its original exit proof.
+## Frame admission
 
-The adapter admits each complete newline-delimited inbound frame within
-`MaxFrameBytes`, including its terminator, before the SDK interprets JSON-RPC.
-Missing terminators, oversized frames, blank lines and values split across lines
-fail the stream. Duplicate object names and malformed Unicode also fail before
-the SDK can decode a different value from the original frame. Each line must
-contain one complete JSON-RPC object, including during initialization. Top-level
-arrays and scalars are rejected before SDK decoding. This single-object profile
-prevents legacy batch decoding from retaining requests and unfinished replies
-outside the SDK's request owner; arrays inside parameters or results remain
-valid. The same budget applies
-to each outgoing frame. SDK decoder prefetch cannot move bytes between budgets.
+Each inbound newline-delimited frame must fit `MaxFrameBytes` with its
+terminator and contain one complete JSON-RPC object, including during
+initialization. Missing terminators, oversized or blank lines, split values,
+duplicate names, malformed Unicode and top-level arrays or scalars fail the
+stream before SDK decoding, so legacy batch decoding cannot hold requests outside
+the SDK's request owner. Outgoing frames share the budget.
 
-## Connect a custom protocol
+## Custom protocols
 
-A host that defines its own MCP methods, callbacks or receipts implements
-`process.Protocol` and keeps its own SDK client. In `Connection.Connect`, wrap
-the channel the driver attached with `mcp.NewTransport`, passing the frame
-budget the driver gave `Prepare`. The session then has the same inbound and
-outbound frame admission and write cancellation as the protocols above.
+A host with its own MCP methods, callbacks or receipts implements
+`process.Protocol`, keeps its own SDK client and wraps the attached channel with
+`mcp.NewTransport` and the frame budget from `Prepare`:
 
 ```go
 func (c *connection) Connect(ctx context.Context, channel io.ReadWriteCloser) ([]framehost.ExportValue, error) {
@@ -194,13 +154,9 @@ func (c *connection) Connect(ctx context.Context, channel io.ReadWriteCloser) ([
 }
 ```
 
-Each transport transfers its original stream to one SDK session. Copies share
-that transfer. Cancellation before transfer leaves the stream available.
-Closing the session closes its attached channel. The driver owns launch and
-exit proof, and the host protocol owns its business outcomes.
-
-The tools profiles support unary calls. Applications own
-resource browsing, elicitation, Frame streaming methods and reverse imports.
-List-change notifications leave the approved binding unchanged. See the
+A transport transfers its stream to one session; cancellation before transfer
+leaves the stream available, and closing the session closes the channel.
+Resource browsing, elicitation, streaming methods and reverse imports remain
+application policy. See the
 [MCP tools specification](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
-and the [executable integration test](tools_test.go).
+and the [integration test](tools_test.go).

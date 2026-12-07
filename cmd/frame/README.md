@@ -9,24 +9,18 @@ go mod tidy
 go test -race ./...
 ```
 
-The command writes an SDK-only native service, its Host acceptance test and a
-README into a new directory. The test registers a contract, installs the plugin
-and calls its word counter through a scoped Use. The dependency and Go versions
-come from the tool's generated metadata. Use `--version v0.x.y` to select a
-published or locally distributed candidate. The complete document workflow is
-a separate [author example](../../examples/authoring/native/README.md).
-
-When running the CLI from an unreleased checkout, run
-`go mod edit -replace github.com/Tangerg/frame=/absolute/path/to/frame` in
-the generated module before `go mod tidy` to select that checkout's SDK.
+The command writes an SDK-only native service, a Host acceptance test that calls
+its word counter through a scoped Use, and a README. Dependency and Go versions
+come from the tool's metadata; `--version v0.x.y` selects another candidate. From
+an unreleased checkout, run `go mod edit -replace
+github.com/Tangerg/frame=/absolute/path/to/frame` before `go mod tidy`.
 
 ## Package and project contracts
 
-`frame package` builds an immutable archive from an existing source manifest and
-its declared files. It does not compile a plugin. `frame contract` generates
-consumer projections from a published capability descriptor.
-`frame contract diff --before old.json --after new.json` reports exact descriptor
-changes and their proven effect on the old caller.
+`frame package` builds an immutable archive from a source manifest and its
+declared files without compiling anything. `frame contract` generates consumer
+projections from a published descriptor, and `frame contract diff` reports
+[compatibility](../../sdk/go/contractgen/README.md).
 
 ## Inspect and verify an archive
 
@@ -38,14 +32,10 @@ frame verify plugin.zip --policy publisher-policy.json
 frame verify plugin.zip --publisher-key publisher.pem --signature plugin.sig
 ```
 
-Both commands verify the archive layout, manifest declarations and artifact
-inventory, including paths, sizes, digests and executable flags. They return the
-archive digest and the release identity derived from its manifest. The default
-JSON report also includes that verified manifest; text summarizes the same result
-and lists its units.
-
-The report separates the evidence available from an archive from decisions that
-require an application Host:
+Both verify the layout, manifest and artifact inventory (paths, sizes, digests,
+executable flags) and return the archive digest and release identity. The JSON
+report includes the manifest; text summarizes it with its units. The report
+separates archive evidence from decisions that need a Host:
 
 | Field | Meaning |
 | --- | --- |
@@ -57,19 +47,12 @@ require an application Host:
 | `publisherTrust: signed_archive` | The archive signature matches the application's pinned Ed25519 public key. |
 | `execution: not_authorized` | The command granted no execution authority and ran no plugin code. |
 
-`hostBinding` reports the tool's coverage, not whether any particular Host can
-bind the release. An intact archive may require a missing provider or a custom
-execution profile. Contract references in a manifest do not prove native Go type
-compatibility, handler behavior, or runtime availability. Inspect and verify do
-not call native setup functions, custom archive validators, selection functions,
-language imports or plugin factories to fill those gaps.
+`not_assessed` fields describe the tool's coverage, not whether a Host can bind
+or run the release; no setup, validator, selection or plugin code is called. The
+digest policy accepts `allowedArchiveDigests`; signed releases need a separately
+trusted PKIX PEM key and the detached bytes from `distribution.SignArchiveDigest`.
 
-The digest policy accepts `allowedArchiveDigests`. For signed releases, supply
-a separately trusted PKIX public key in PEM format and the detached bytes from
-`distribution.SignArchiveDigest`. Applications select trust policy and apply
-Host admission before executing code.
-
-An invalid archive, mismatched digest or rejected policy returns an error without
-a success report. Errors retain the command's versioned JSON diagnostic on
-stderr, including when `--format text` was requested. Output failures remain
-operational errors; they do not relabel an intact archive as invalid.
+An invalid archive, mismatched digest or rejected policy fails without a success
+report and writes the versioned JSON diagnostic to stderr, even with `--format
+text`. Output failures stay operational errors and never mark an intact archive
+invalid.

@@ -201,9 +201,8 @@ func statusDevelopment(t *testing.T, owners ...sqlite.OwnerSchema) *development 
 	h, err := framehost.New(t.Context(), framehost.Config{Authority: store})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
-		if _, err := h.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
+		_, err := h.Close(context.Background())
+		testcheck.Check(t, err)
 	})
 	return &development{host: h, store: store}
 }

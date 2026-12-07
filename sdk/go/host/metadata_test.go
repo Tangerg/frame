@@ -592,9 +592,7 @@ func TestMetadataCodecCanReenterItsOriginalAccess(t *testing.T) {
 		return err
 	})
 	activeMetadataAccess.Store(nil)
-	if err != nil {
-		t.Fatalf("codec could not reenter the original access: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "codec could not reenter the original access")
 	_, err = f.selection.One(copied)
 	testcheck.ErrorIs(t, err, frame.ErrClosed, "copied access survived its original borrow")
 }
@@ -683,7 +681,5 @@ func TestMetadataReadUsesTheOriginalBorrowWorkBudget(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatalf("one available Work could not admit one borrow: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "one available Work could not admit one borrow")
 }

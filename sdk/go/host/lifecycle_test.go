@@ -172,9 +172,7 @@ func TestHostWatchResourceBudgetTracksActualSubscriptions(t *testing.T) {
 	}
 	watch.Close()
 	_, replacement, err := host.Watch(ctx)
-	if err != nil {
-		t.Fatalf("closed watch retained its resource capacity: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "closed watch retained its resource capacity")
 	replacement.Close()
 }
 
@@ -206,9 +204,7 @@ func TestRetirementRemainsAvailableDuringRecovery(t *testing.T) {
 			} else {
 				err = host.RetireInstance(t.Context(), original)
 			}
-			if err != nil {
-				t.Fatalf("recovery blocked original retirement: %v", err)
-			}
+			testcheck.ErrorIs(t, err, nil, "recovery blocked original retirement")
 			testcheck.NoError(t, host.WaitInstanceRetired(testContext(t), original))
 			testcheck.Equal(t, cleanups.Load(), 1, "original cleanup count")
 			_, err = host.ActivateUnit(t.Context(), "", root)

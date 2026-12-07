@@ -39,9 +39,7 @@ func TestStartDoesNotReserveUseResources(t *testing.T) {
 			}
 			root, cleanups := installCleanupProbe(t, host, "worker", "worker")
 			first, err := host.StartUnit(ctx, grant, root)
-			if err != nil {
-				t.Fatalf("start claim required an unrelated Use reservation: %v", err)
-			}
+			testcheck.ErrorIs(t, err, nil, "start claim required an unrelated Use reservation")
 			second, err := host.StartUnit(ctx, grant, root)
 			testcheck.NoError(t, err)
 			testcheck.Equal(t, first.ID(), second.ID(), "independent claims did not share the original instance")
@@ -431,9 +429,7 @@ func TestRunningUnitCopiesShareOneStartClaim(t *testing.T) {
 		t.Fatalf("copies consumed an independent start claim: first=%s, copy=%s, second=%s, cleanups=%d", first.ID(), copied.ID(), second.ID(), cleanups.Load())
 	}
 	third, err := host.StartUnit(ctx, grant, root)
-	if err != nil {
-		t.Fatalf("copied stop withdrew the shared instance: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "copied stop withdrew the shared instance")
 	testcheck.Equal(t, third.ID(), second.ID(), "copy stopping replaced the original instance")
 	testcheck.NoError(t, second.Stop(ctx))
 	testcheck.Equal(t, cleanups.Load(), 0, "an independent claim stopped the remaining client")
@@ -611,9 +607,7 @@ func TestScopedStartKeepsInstallationScopedProviderAlive(t *testing.T) {
 		testcheck.NoError(t, running[i].Stop(ctx))
 		for j := i + 1; j < len(running); j++ {
 			additional, err := host.StartUnit(ctx, grants[j], roots[j])
-			if err != nil {
-				t.Fatalf("revocation stopped another consumer: %v", err)
-			}
+			testcheck.ErrorIs(t, err, nil, "revocation stopped another consumer")
 			testcheck.Equal(t, additional.ID(), running[j].ID(), "revocation replaced another consumer's instance")
 			testcheck.NoError(t, additional.Stop(ctx))
 		}

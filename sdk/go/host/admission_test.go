@@ -516,9 +516,8 @@ func TestLifetimeWorkCapacityDoesNotCancelAcceptedWork(t *testing.T) {
 	lifetime, err := frame.NewLifetimeWithLimits(context.Background(), frame.LifetimeLimits{MaxWork: 2, MaxResources: 1})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
-		if _, err := lifetime.Close(testContext(t)); err != nil {
-			t.Error(err)
-		}
+		_, err := lifetime.Close(testContext(t))
+		testcheck.Check(t, err)
 	})
 	type result struct {
 		work frame.Work
@@ -546,9 +545,7 @@ func TestLifetimeWorkCapacityDoesNotCancelAcceptedWork(t *testing.T) {
 	}
 	accepted[0].Finish()
 	replacement, err := lifetime.Enter(ctx)
-	if err != nil {
-		t.Fatalf("original completion did not release work capacity: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "original completion did not release work capacity")
 	replacement.Finish()
 	accepted[1].Finish()
 }
@@ -581,9 +578,7 @@ func TestLifetimeResourceCapacityWaitsForOriginalProof(t *testing.T) {
 		originalCloses.Add(1)
 		return frame.ResourceUnconfirmed, nil
 	}})
-	if err != nil {
-		t.Fatalf("original proof did not release capacity: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "original proof did not release capacity")
 	closing := lifetime.BeginClose(frame.ErrClosed)
 	_, err = work.Own(rejected)
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "closing work dropped an unconfirmed resource to admit another")
@@ -650,9 +645,7 @@ func TestHostUseCapacityIncludesUnconfirmedRetirement(t *testing.T) {
 	_, err = use.Close(ctx)
 	testcheck.NoError(t, err)
 	next, err := host.Acquire(ctx, plan, config)
-	if err != nil {
-		t.Fatalf("settled original Use did not release capacity: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "settled original Use did not release capacity")
 	if next.ID() == use.ID() || closes.Load() != 1 {
 		t.Fatal("new admission reused or restarted the retired Use")
 	}
@@ -687,9 +680,7 @@ func TestWatchCapacityRefusesNewStreamsWithoutEvictingOriginal(t *testing.T) {
 	}
 	original.Close()
 	_, next, err := host.Watch(ctx, point.Ref())
-	if err != nil {
-		t.Fatalf("watch closure did not release capacity: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "watch closure did not release capacity")
 	next.Close()
 }
 

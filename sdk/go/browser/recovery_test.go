@@ -241,9 +241,8 @@ func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
 	fault, err := sql.Open("sqlite", path)
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
-		if _, err := fault.Exec(`DROP TRIGGER IF EXISTS refuse_release`); err != nil {
-			t.Error(err)
-		}
+		_, err := fault.Exec(`DROP TRIGGER IF EXISTS refuse_release`)
+		testcheck.Check(t, err)
 		testcheck.Check(t, fault.Close())
 	})
 	_, err = fault.Exec(`CREATE TRIGGER refuse_release BEFORE UPDATE OF proof ON frame_attempts BEGIN SELECT RAISE(ABORT, 'injected release failure'); END`)

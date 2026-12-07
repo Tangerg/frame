@@ -225,9 +225,7 @@ func TestBridgeSnapshotCloseIsIdempotentAndRealmBound(t *testing.T) {
 	for range 8 {
 		testcheck.NoError(t, bridge.CloseSnapshot(e.ctx, first.Token, snapshot.ID))
 		snapshot, err = bridge.Snapshot(e.ctx, first.Token, snapshotRequest(e.first.Ref().Name))
-		if err != nil {
-			t.Fatalf("abandoned empty selection retained capacity: %v", err)
-		}
+		testcheck.ErrorIs(t, err, nil, "abandoned empty selection retained capacity")
 	}
 	testcheck.NoError(t, bridge.CloseSnapshot(e.ctx, first.Token, snapshot.ID))
 	testcheck.NoError(t, bridge.CloseSnapshot(e.ctx, first.Token, snapshot.ID))

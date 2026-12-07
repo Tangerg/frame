@@ -437,9 +437,7 @@ func TestProtectionRollbackDoesNotFenceHealthyStore(t *testing.T) {
 				testcheck.ErrorIs(t, admission.RecoveryError(), nil, "confirmed rollback fenced a healthy Store")
 				request := []byte("original operation terminal receipt")
 				id, err := owner.Prepare(t.Context(), request)
-				if err != nil {
-					t.Fatalf("confirmed rollback blocked terminal receipt: %v", err)
-				}
+				testcheck.ErrorIs(t, err, nil, "confirmed rollback blocked terminal receipt")
 				result, err := owner.Commit(t.Context(), id, request, func(context.Context, Executor) ([]byte, error) { return []byte("finished"), nil }, nil)
 				if err != nil || result.State != framehost.Committed || !result.Synchronized {
 					t.Fatalf("terminal receipt could not settle: %+v %v", result, err)

@@ -103,9 +103,7 @@ func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
 		c, stop := context.WithTimeout(context.Background(), 10*time.Second)
 		defer stop()
 		_, err := h.Close(c)
-		if err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, err)
 	})
 	driver, err := managed.New(managed.Config{Supervisor: supervisor, Host: h, MaxFrameBytes: 1 << 20, CloseTimeout: 5 * time.Second, Source: &source{program: managed.Program{Command: node, ExecutableDigest: framevalue.Hash(data), Args: []string{entry}, Directory: filepath.Dir(entry)}}})
 	testcheck.NoError(t, err)

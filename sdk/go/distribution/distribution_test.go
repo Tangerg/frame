@@ -689,9 +689,8 @@ func TestResourceDriverReservesCleanupBeforeOpeningContent(t *testing.T) {
 	host, err := framehost.New(ctx, framehost.Config{Authority: store.admission, Drivers: []framehost.Driver{resourceCapacityDriver{driver}}})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
-		if _, err := host.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
+		_, err := host.Close(context.Background())
+		testcheck.Check(t, err)
 	})
 	record, err := lease.Install(ctx, host, Installation{ID: "theme", Enabled: true})
 	testcheck.NoError(t, err)
@@ -722,9 +721,8 @@ func TestStaticPointPublishesItsArchivedExportMetadata(t *testing.T) {
 	host, err := framehost.New(ctx, framehost.Config{Authority: store.admission, Drivers: []framehost.Driver{driver}})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
-		if _, err := host.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
+		_, err := host.Close(context.Background())
+		testcheck.Check(t, err)
 	})
 	testcheck.NoError(t, host.Register(point))
 	record, err := lease.Install(ctx, host, Installation{ID: "colors", Enabled: true})

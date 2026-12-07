@@ -497,9 +497,7 @@ func TestExportValidationSeesTheCompleteSetupResult(t *testing.T) {
 			unit := framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: framehost.Exports(first, second)}
 			plugin := installNative(t, host, "provider", framehost.Unit{Declaration: unit})
 			_, err := host.Activate(t.Context(), source("provider", plugin, "main", "first", contract.Ref()))
-			if !errors.Is(err, tc.want) {
-				t.Fatalf("activation: got %v, want %v", err, tc.want)
-			}
+			testcheck.ErrorIs(t, err, tc.want, "activation")
 			if tc.want == nil {
 				if calls != 2 {
 					t.Fatalf("validator calls = %d, want 2", calls)
@@ -571,9 +569,7 @@ func TestSetupPublishesItsReturnedExports(t *testing.T) {
 	firstSource := source("setup-result", plugin, "main", "first", contract.Ref())
 	returnedSource := source("setup-result", plugin, "main", "returned", contract.Ref())
 	binding, err := host.Activate(ctx, firstSource, returnedSource)
-	if err != nil {
-		t.Fatalf("one Setup could not collect its whole result: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "one Setup could not collect its whole result")
 	if activations.Load() != 1 {
 		t.Fatalf("original activation ran %d times", activations.Load())
 	}

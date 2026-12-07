@@ -108,9 +108,7 @@ func TestCurrentSchemaAdmissionDoesNotAcquireAnotherOwnersWriteSet(t *testing.T)
 	_, err = write.ExecContext(t.Context(), `UPDATE identity SET value='uncommitted' WHERE id=1`)
 	testcheck.NoError(t, err)
 	reader, err := sqlite.OpenSchema(t.Context(), path, seededSchema)
-	if err != nil {
-		t.Fatalf("current schema admission required a competing write-set: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "current schema admission required a competing write-set")
 	defer reader.Close()
 	var value string
 	testcheck.NoError(t, databaseQuery(reader, t.Context(), `SELECT value FROM identity WHERE id=1`).Scan(&value))

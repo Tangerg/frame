@@ -172,9 +172,8 @@ func authorOwner(t *testing.T) frame.Lifetime {
 	t.Helper()
 	owner := frame.NewLifetime(context.Background())
 	t.Cleanup(func() {
-		if _, err := owner.Close(authorContext(t)); err != nil {
-			t.Error(err)
-		}
+		_, err := owner.Close(authorContext(t))
+		testcheck.Check(t, err)
 	})
 	return owner
 }
@@ -226,9 +225,8 @@ func TestAuthoredPartialSetupFailureCleansAndCanBeRepaired(t *testing.T) {
 	host, err := framehost.New(ctx, framehost.Config{})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
-		if _, err := host.Close(authorContext(t)); err != nil {
-			t.Error(err)
-		}
+		_, err := host.Close(authorContext(t))
+		testcheck.Check(t, err)
 	})
 	testcheck.NoError(t, host.Register(contracts.Files, contracts.Converters, contracts.Validators))
 	plugin, err := Plugin(contracts)
@@ -322,9 +320,8 @@ func TestAuthoredPollingJoinsItsOriginalCallback(t *testing.T) {
 		host, err := framehost.New(t.Context(), framehost.Config{})
 		testcheck.NoError(t, err)
 		t.Cleanup(func() {
-			if _, err := host.Close(context.Background()); err != nil {
-				t.Error(err)
-			}
+			_, err := host.Close(context.Background())
+			testcheck.Check(t, err)
 		})
 		installed, err := host.Install(t.Context(), framehost.InstallationConfig{
 			ID: "poller", Plugin: plugin, Enabled: true,

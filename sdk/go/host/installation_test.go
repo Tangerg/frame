@@ -132,9 +132,7 @@ func TestNativeReleaseKeepsOneOriginalDefinition(t *testing.T) {
 	first, err := h.Install(t.Context(), framehost.InstallationConfig{ID: "first", Plugin: original, Enabled: true})
 	testcheck.NoError(t, err)
 	second, err := h.Install(t.Context(), framehost.InstallationConfig{ID: "second", Plugin: &alias, Enabled: true})
-	if err != nil {
-		t.Fatalf("another installation could not reuse the original definition: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "another installation could not reuse the original definition")
 	_, err = h.Install(t.Context(), framehost.InstallationConfig{ID: "third", Plugin: replacement})
 	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "another implementation claimed the original release")
 	_, err = h.Update(t.Context(), first, framehost.InstallationConfig{ID: first.ID, Plugin: replacement, Enabled: true})

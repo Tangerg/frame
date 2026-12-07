@@ -501,9 +501,7 @@ func TestNumbersKeepEveryLiteralItDecoded(t *testing.T) {
 	// The literal survives the round trip, which is what makes a decoded
 	// document safe to hash, compare, and persist.
 	encoded, err := json.Marshal(decoded, json.Deterministic(true))
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "marshal")
 	const want = `{"absent":null,"bound":1e400,"flag":true,"id":9007199254740993,` +
 		`"nested":{"list":[1,2.50,-0]},"text":"x"}`
 	if string(encoded) != want {

@@ -55,9 +55,7 @@ func TestUseOwnershipCycleIsRefusedBeforePreparation(t *testing.T) {
 	}
 	testcheck.NoError(t, host.WaitRetired(ctx, "consumer"))
 	accepted, err := host.AcquireUnit(ctx, "", root, framehost.UseConfig{Owner: owner, Scope: scope})
-	if err != nil {
-		t.Fatalf("refused preparation retained its original binding: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "refused preparation retained its original binding")
 	testcheck.Equal(t, preparations.Load(), 1, "valid ownership did not prepare exactly once")
 	if outcome, err := accepted.Close(ctx); !outcome.Released || err != nil {
 		t.Fatalf("valid borrow did not retire: %+v, %v", outcome, err)
@@ -276,9 +274,7 @@ func TestUseAdmissionRejectsOriginalOwnerCycles(t *testing.T) {
 	testcheck.NoError(t, err)
 	for _, actualOwner := range []frame.Lifetime{owner, setups["consumer"].Lifetime()} {
 		use, err := acquire("provider", framehost.UseConfig{Owner: actualOwner, Scope: scope})
-		if err != nil {
-			t.Fatalf("acyclic consumer ownership rejected: %v", err)
-		}
+		testcheck.ErrorIs(t, err, nil, "acyclic consumer ownership rejected")
 		_, err = use.Close(ctx)
 		testcheck.NoError(t, err)
 	}
@@ -313,9 +309,7 @@ func TestUseOwnerRejectsForeignDependencyAuthority(t *testing.T) {
 	firstUse, err := first.AcquireUnit(ctx, "", firstRoot, framehost.UseConfig{Owner: owner, Scope: firstScope})
 	testcheck.NoError(t, err)
 	secondUse, err := second.AcquireUnit(ctx, "", secondRoot, framehost.UseConfig{Owner: owner, Scope: secondScope})
-	if err != nil {
-		t.Fatalf("external owner could not compose independent Hosts: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "external owner could not compose independent Hosts")
 	for _, foreign := range []frame.Lifetime{setup.Lifetime(), firstUse.Lifetime()} {
 		use, err := second.AcquireUnit(ctx, "", secondRoot, framehost.UseConfig{Owner: foreign, Scope: secondScope})
 		if use.Valid() {
@@ -450,9 +444,7 @@ func TestUseApprovalConclusionOwnsSettlement(t *testing.T) {
 			if !scenario.recovery {
 				localOwner, scope := ownerAndScope(t, host)
 				local, err := host.AcquireUnit(testContext(t), "", root, framehost.UseConfig{Owner: localOwner, Scope: scope})
-				if err != nil {
-					t.Fatalf("concluded approval blocked subsequent admission: %v", err)
-				}
+				testcheck.ErrorIs(t, err, nil, "concluded approval blocked subsequent admission")
 				if outcome, err := local.Close(testContext(t)); !outcome.Released || err != nil {
 					t.Fatalf("subsequent borrow did not retire: %+v, %v", outcome, err)
 				}
@@ -725,12 +717,10 @@ func TestOverlappingUseClosesCannotPreauthorizeAnotherFailureRetry(t *testing.T)
 		if !result.outcome.Released || result.err != nil || protection.calls.Load() != 3 {
 			t.Errorf("later explicit close did not settle the original release: %+v, %v, calls=%d", result.outcome, result.err, protection.calls.Load())
 		}
-		if _, err := owner.Close(t.Context()); err != nil {
-			t.Error(err)
-		}
-		if _, err := host.Close(t.Context()); err != nil {
-			t.Error(err)
-		}
+		_, err := owner.Close(t.Context())
+		testcheck.Check(t, err)
+		_, err = host.Close(t.Context())
+		testcheck.Check(t, err)
 	})
 }
 
@@ -896,9 +886,7 @@ func TestBindingPreparationRetainsExactProviderInstances(t *testing.T) {
 					testcheck.NoError(t, host.WaitRetired(ctx, "middle"))
 				}
 				next, err := host.AcquireRecord(ctx, "realm-b", "original-record", config)
-				if err != nil {
-					t.Fatalf("original retirement did not admit a fresh realization: %v", err)
-				}
+				testcheck.ErrorIs(t, err, nil, "original retirement did not admit a fresh realization")
 				defer next.Close(context.Background())
 				if err := framehost.BorrowExport(ctx, next, root, func(_ context.Context, value string) error {
 					if value != "realm-b" {

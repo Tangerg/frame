@@ -73,9 +73,7 @@ func ownerAndScope(t *testing.T, host framehost.Host) (frame.Lifetime, framehost
 	owner := frame.NewLifetime(context.Background())
 	t.Cleanup(func() {
 		_, err := owner.Close(testContext(t))
-		if err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, err)
 	})
 	scope, err := host.Admission().OpenScope(testContext(t), "test-caller")
 	testcheck.NoError(t, err)
@@ -519,9 +517,7 @@ func TestCopiedWatchReleasesItsOriginalSubscription(t *testing.T) {
 	copied := original
 	copied.Close()
 	_, replacement, err := host.Watch(context.Background())
-	if err != nil {
-		t.Fatalf("copied handle closed the stream but retained its original subscription: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "copied handle closed the stream but retained its original subscription")
 	original.Close()
 	copied.Close()
 	if _, extra, err := host.Watch(context.Background()); !errors.Is(err, frame.ErrCapacity) || extra.Valid() {

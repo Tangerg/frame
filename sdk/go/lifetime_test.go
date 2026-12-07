@@ -570,9 +570,8 @@ func TestCloseCopiesObserveOriginalLateCleanup(t *testing.T) {
 	t.Cleanup(func() {
 		release.Do(func() { close(resume) })
 		_ = consumer.ConfirmReleased(nil)
-		if _, err := owner.Close(testContext(t)); err != nil {
-			t.Error(err)
-		}
+		_, err := owner.Close(testContext(t))
+		testcheck.Check(t, err)
 	})
 	operation := owner.BeginClose(frame.ErrClosed)
 	if _, err := operation.Wait(ctx); !errors.Is(err, frame.ErrUnconfirmedRelease) {
@@ -600,9 +599,8 @@ func TestReplacingCloseHandleCannotResetOriginalRetirement(t *testing.T) {
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		_ = resource.ConfirmReleased(nil)
-		if _, err := owner.Close(testContext(t)); err != nil {
-			t.Error(err)
-		}
+		_, err := owner.Close(testContext(t))
+		testcheck.Check(t, err)
 	})
 	operation := owner.BeginClose(frame.ErrClosed)
 	if _, err := operation.Wait(ctx); !errors.Is(err, frame.ErrUnconfirmedRelease) {
@@ -637,9 +635,7 @@ func TestWorkCopiesShareTheOriginalInterval(t *testing.T) {
 	duplicate := work
 	duplicate.Finish()
 	next, err := lifetime.Enter(t.Context())
-	if err != nil {
-		t.Fatalf("finishing the copied handle did not release the original interval: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "finishing the copied handle did not release the original interval")
 	next.Finish()
 	_, err = work.Cleanup("late", func() error { return nil })
 	testcheck.ErrorIs(t, err, frame.ErrClosed, "original handle accepted a resource after its interval finished")

@@ -145,9 +145,7 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 			} else {
 				use, err = host.Acquire(ctx, replacement, config)
 			}
-			if err != nil {
-				t.Fatalf("current setup was refused: %v", err)
-			}
+			testcheck.ErrorIs(t, err, nil, "current setup was refused")
 			if outcome, err := use.Close(ctx); err != nil || !outcome.Released {
 				t.Fatalf("current use close: %+v, %v", outcome, err)
 			}
@@ -215,9 +213,7 @@ func TestCapturedPlanRejectsLostAuthorityBeforePublicationWithdrawal(t *testing.
 			scenario.revoke(host, grant, instance)
 			err = host.validatePlanLocked(plan.plan)
 			host.mu.Unlock()
-			if !errors.Is(err, scenario.want) {
-				t.Fatalf("captured plan rejection = %v, want %v", err, scenario.want)
-			}
+			testcheck.ErrorIs(t, err, scenario.want, "captured plan rejection")
 		})
 	}
 }

@@ -42,9 +42,7 @@ func TestSocketParentUsesTheOriginalPhysicalDirectory(t *testing.T) {
 	alias := filepath.Join(directory, "alias")
 	testcheck.NoError(t, os.Symlink(owned, alias))
 	listener, err := server.Listen(filepath.Join(alias, "socket"))
-	if err != nil {
-		t.Fatalf("physical directory alias was refused: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "physical directory alias was refused")
 	testcheck.NoError(t, listener.Close())
 	if listener, err := server.Listen(filepath.Join(directory, "foreign.sock")); err == nil {
 		_ = listener.Close()

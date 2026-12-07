@@ -35,9 +35,8 @@ func TestConnectOwnsOneChannelPerSetup(t *testing.T) {
 	h, err := framehost.New(ctx, framehost.Config{})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
-		if _, err := h.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
+		_, err := h.Close(context.Background())
+		testcheck.Check(t, err)
 	})
 	served := make(chan error, 1)
 	var local, other *countedChannel

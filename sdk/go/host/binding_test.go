@@ -290,9 +290,7 @@ func TestCapturedBindingReconstructionUsesOriginalInstanceRealms(t *testing.T) {
 					owner, scope := ownerAndScope(t, host)
 					config := framehost.UseConfig{Owner: owner, Scope: scope}
 					use, err := host.Acquire(ctx, plan, config)
-					if err != nil {
-						t.Fatalf("live portable binding lost its original instance: %v", err)
-					}
+					testcheck.ErrorIs(t, err, nil, "live portable binding lost its original instance")
 					defer use.Close(context.Background())
 					expected := ""
 					if realmBound {
@@ -328,9 +326,7 @@ func TestCapturedBindingReconstructionUsesOriginalInstanceRealms(t *testing.T) {
 						return
 					}
 					restored, err := host.AcquireRecord(ctx, realm, "original-record", config)
-					if err != nil {
-						t.Fatalf("reconstructible binding could not restore: %v", err)
-					}
+					testcheck.ErrorIs(t, err, nil, "reconstructible binding could not restore")
 					defer restored.Close(context.Background())
 					if err := framehost.BorrowExport(ctx, restored, root, func(_ context.Context, actual string) error {
 						if actual != expected {

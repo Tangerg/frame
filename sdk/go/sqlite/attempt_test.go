@@ -233,9 +233,7 @@ func TestRefusedUseApprovalDoesNotCreateSettlementOrRecovery(t *testing.T) {
 	localOwner := frame.NewLifetime(context.Background())
 	defer localOwner.Close(context.Background())
 	local, err := host.AcquireUnit(t.Context(), "realm", installed.Unit("main"), framehost.UseConfig{Owner: localOwner, Scope: scope})
-	if err != nil {
-		t.Fatalf("definite refusal blocked subsequent local work: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "definite refusal blocked subsequent local work")
 	if outcome, err := local.Close(t.Context()); !outcome.Released || err != nil {
 		t.Fatalf("local close: %+v, %v", outcome, err)
 	}

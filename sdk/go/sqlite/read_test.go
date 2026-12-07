@@ -336,9 +336,7 @@ func TestTransactionSealsAndJoinsAcceptedReadScopesBeforeCommit(t *testing.T) {
 		if errors.Is(err, sql.ErrTxDone) {
 			break
 		}
-		if err != nil {
-			t.Fatalf("read admission did not seal: %v", err)
-		}
+		testcheck.ErrorIs(t, err, nil, "read admission did not seal")
 		testcheck.ErrorIs(t, ctx.Err(), nil, "transaction did not seal its read scopes")
 		runtime.Gosched()
 	}

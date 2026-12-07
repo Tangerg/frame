@@ -446,9 +446,7 @@ func checkExecution(t *testing.T, protocol process.Protocol, capability *frame.C
 	scope, err := host.Admission().OpenScope(ctx, "test")
 	testcheck.NoError(t, err)
 	use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
-	if !errors.Is(err, want) {
-		t.Fatalf("acquire = %v, want %v", err, want)
-	}
+	testcheck.ErrorIs(t, err, want, "acquire")
 	if err == nil {
 		other := cfg
 		other.Protocol = nil

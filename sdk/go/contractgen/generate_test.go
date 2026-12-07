@@ -424,9 +424,7 @@ func TestFeatureGenerationReusesTheAdmittedSchemas(t *testing.T) {
 	}{framevalue.SchemaDialect, root, generated.definitions})
 	testcheck.NoError(t, err)
 	projected, err := jsonschema.Parse(bundle)
-	if err != nil {
-		t.Fatalf("generated Schema references are broken: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "generated Schema references are broken")
 	for _, raw := range []string{`{"status":"open","revision":1}`, `{"status":"unknown","revision":1}`, `{"status":"open"}`, `{"status":"open","revision":null}`, `{"status":"open","revision":1,"extra":true}`} {
 		if (original.Validate([]byte(raw)) == nil) != (projected.Validate([]byte(raw)) == nil) {
 			t.Fatalf("generation changed admission for %s", raw)

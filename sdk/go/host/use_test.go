@@ -36,9 +36,7 @@ func TestUseCopiesShareOriginalAdmissionAndRetirement(t *testing.T) {
 	_, err = use.Close(ctx)
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "zero handle closed an owner")
 	child, err := host.AcquireChild(ctx, copied, plan)
-	if err != nil {
-		t.Fatalf("copy could not admit a child: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "copy could not admit a child")
 	if outcome, err := copied.Close(ctx); err != nil || !outcome.Released {
 		t.Fatalf("original retirement: %+v, %v", outcome, err)
 	}
@@ -77,9 +75,7 @@ func TestChildAdmissionCapturesOriginalParentBeforePreparation(t *testing.T) {
 	plan, err := host.PlanUnit(ctx, "", root, nil)
 	testcheck.NoError(t, err)
 	child, err := host.AcquireChild(ctx, parent, plan)
-	if err != nil {
-		t.Fatalf("preparation replaced the admitted parent: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "preparation replaced the admitted parent")
 	testcheck.Equal(t, parent.ID(), "", "preparation did not replace the caller's handle")
 	testcheck.ErrorIs(t, host.ValidateUse(ctx, original), nil, "preparation replaced the original parent owner")
 	if outcome, err := original.Close(ctx); err != nil || !outcome.Released {
@@ -208,9 +204,7 @@ func TestUseRetiresWhenItsOriginalLifetimeCloses(t *testing.T) {
 					t.Fatalf("original close did not retire its Use once: %+v, %v, cleanups=%d", retired, err, closes.Load())
 				}
 				next, err := host.Acquire(ctx, plan, config)
-				if err != nil {
-					t.Fatalf("retired Use retained Host capacity: %v", err)
-				}
+				testcheck.ErrorIs(t, err, nil, "retired Use retained Host capacity")
 				_, err = next.Close(ctx)
 				testcheck.NoError(t, err)
 			})
@@ -567,9 +561,7 @@ func TestHostOwnedUseConsumesOneResource(t *testing.T) {
 	grant, err := host.Admission().OpenScope(ctx, "caller")
 	testcheck.NoError(t, err)
 	use, err := host.AcquireUnit(ctx, "", root, framehost.UseConfig{Owner: lifetime, Scope: grant})
-	if err != nil {
-		t.Fatalf("one instance and its host-owned use exceeded two resources: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "one instance and its host-owned use exceeded two resources")
 	if outcome, err := use.Close(ctx); err != nil || !outcome.Released {
 		t.Fatalf("host-owned use did not release: %+v, %v", outcome, err)
 	}

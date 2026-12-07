@@ -161,9 +161,8 @@ func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor 
 	host, err := framehost.New(ctx, framehost.Config{Authority: gate, Drivers: []framehost.Driver{driver}})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
-		if _, err := host.Close(cleanup); err != nil {
-			t.Error(err)
-		}
+		_, err := host.Close(cleanup)
+		testcheck.Check(t, err)
 	})
 	testcheck.NoError(t, host.Register(contract))
 	root := t.TempDir()
@@ -190,9 +189,8 @@ func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor 
 	testcheck.NoError(t, err)
 	owner := frame.NewLifetime(context.Background())
 	t.Cleanup(func() {
-		if _, err := owner.Close(cleanup); err != nil {
-			t.Error(err)
-		}
+		_, err := owner.Close(cleanup)
+		testcheck.Check(t, err)
 	})
 	return application{ctx: ctx, host: host, scope: scope, owner: owner, export: record.Unit(unitID).Export(exportName, contract.Ref()), method: method}
 }

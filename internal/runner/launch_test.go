@@ -513,9 +513,7 @@ func TestFailedKillRetainsOriginalCloseAndAuthority(t *testing.T) {
 			}
 			testcheck.NoError(t, server.Close())
 			replacement, err := Open(server.config)
-			if err != nil {
-				t.Fatalf("confirmed original release retained authority: %v", err)
-			}
+			testcheck.ErrorIs(t, err, nil, "confirmed original release retained authority")
 			testcheck.NoError(t, replacement.Close())
 		})
 	}
@@ -885,9 +883,7 @@ func TestOpenRejectsIncompleteJournalWithoutRewriting(t *testing.T) {
 			}
 			testcheck.NoError(t, os.WriteFile(path, valid, 0600))
 			server, err = Open(config)
-			if err != nil {
-				t.Fatalf("failed admission retained authority or rejected complete epoch zero: %v", err)
-			}
+			testcheck.ErrorIs(t, err, nil, "failed admission retained authority or rejected complete epoch zero")
 			testcheck.NoError(t, server.Close())
 		})
 	}

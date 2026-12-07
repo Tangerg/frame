@@ -127,9 +127,8 @@ func TestAttachmentReleaseJoinsOriginalChildAndPipe(t *testing.T) {
 				var closing sync.WaitGroup
 				closing.Go(func() { _ = stream.Close() })
 				closing.Go(func() {
-					if _, err := server.CloseAttempt(ctx, request.AttemptRef); err != nil {
-						t.Error(err)
-					}
+					_, err := server.CloseAttempt(ctx, request.AttemptRef)
+					testcheck.Check(t, err)
 				})
 				closing.Go(func() {
 					testcheck.Check(t, server.Close())

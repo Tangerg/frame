@@ -173,9 +173,7 @@ func TestStoreSchemaIdentityComparesInstalledLayoutAndOwnerGrants(t *testing.T) 
 
 	a.Statements = []string{formattedLeft, `INSERT INTO left_facts VALUES('new seed')`}
 	reopened, err := Open(t.Context(), Config{Path: path, Admission: framehost.NewAdmission(), Owners: []OwnerSchema{b, a}})
-	if err != nil {
-		t.Fatalf("layout or bootstrap source changed the schema identity: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "layout or bootstrap source changed the schema identity")
 	testcheck.NoError(t, reopened.Read(t.Context(), func(tx Reader) error {
 		var fact string
 		if err := tx.QueryRowContext(t.Context(), `SELECT value FROM left_facts`).Scan(&fact); err != nil {
@@ -249,9 +247,7 @@ func TestRealmReceiptReservationRetainsItsOriginalCommitOutcome(t *testing.T) {
 				testcheck.NoError(t, err)
 				testcheck.ErrorIs(t, reservation.Record(t.Context(), result), ErrConflict, "old handle settled another reservation")
 			} else {
-				if err != nil {
-					t.Fatalf("committed reservation could not settle: %v", err)
-				}
+				testcheck.ErrorIs(t, err, nil, "committed reservation could not settle")
 				if data, err := store.RealmReceipt(t.Context(), "original"); err != nil || !bytes.Equal(data, result) {
 					t.Fatalf("original result was not retained: %q, %v", data, err)
 				}
@@ -278,9 +274,7 @@ func TestRealmReceiptReservesItsCompletionBeforeCapacityIsExhausted(t *testing.T
 	original := bytes.Repeat([]byte("x"), 40)
 	testcheck.ErrorIs(t, first.Record(t.Context(), original), nil, "another reservation prevented accepted completion")
 	replayed, err := store.ReserveRealmReceipt(t.Context(), "first", value.Hash([]byte("first")), 40)
-	if err != nil {
-		t.Fatalf("replay requested new capacity: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "replay requested new capacity")
 	testcheck.NoError(t, replayed.Record(t.Context(), original))
 	testcheck.ErrorIs(t, replayed.Record(t.Context(), []byte("changed")), ErrConflict, "replay changed the original result")
 	_, err = store.ReserveRealmReceipt(t.Context(), "first", value.Hash([]byte("first")), 39)

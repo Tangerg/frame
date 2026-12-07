@@ -269,9 +269,8 @@ func TestSubmissionMutationPanicSettlesTheOriginalRejection(t *testing.T) {
 		}()
 		_, _ = owner.Commit(t.Context(), id, request, func(ctx context.Context, tx sqlite.Executor) ([]byte, error) {
 			mutations++
-			if _, err := tx.ExecContext(ctx, `INSERT INTO task_records VALUES('original')`); err != nil {
-				t.Error(err)
-			}
+			_, err := tx.ExecContext(ctx, `INSERT INTO task_records VALUES('original')`)
+			testcheck.Check(t, err)
 			panic(cause)
 		}, nil)
 	}()
@@ -466,9 +465,7 @@ func TestSnapshotClosesItsOriginalIdentityAfterReservationCommitFailure(t *testi
 				}
 				testcheck.ErrorIs(t, e.bridge.CloseSnapshot(t.Context(), e.credentials.Token, request.OperationID), nil, "original snapshot could not close")
 				receipt, err := e.store.RealmReceipt(t.Context(), request.OperationID)
-				if err != nil {
-					t.Fatalf("closure has no original receipt: %v", err)
-				}
+				testcheck.ErrorIs(t, err, nil, "closure has no original receipt")
 				expected := frame.ErrClosed
 				if test.committed && !closeFirst {
 					expected = sqlite.ErrIndeterminate

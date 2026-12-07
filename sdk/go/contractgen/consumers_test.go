@@ -510,18 +510,14 @@ func TestExpandedRootKeepsAddressedSubschemas(t *testing.T) {
 	_, err = frame.ParseCapability(data)
 	testcheck.ErrorIs(t, err, nil, "original contract")
 	feature, err := buildFeature(data, nil)
-	if err != nil {
-		t.Fatalf("root projection lost an addressed subschema: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "root projection lost an addressed subschema")
 	projectedJSON, err := json.Marshal(struct {
 		Ref  string                    `json:"$ref"`
 		Defs map[string]jsontext.Value `json:"$defs"`
 	}{RefPrefix + "ReadOutput", feature.definitions})
 	testcheck.NoError(t, err)
 	projected, err := framevalue.AdmitSchema(projectedJSON)
-	if err != nil {
-		t.Fatalf("projected schema lost an addressed subschema: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "projected schema lost an addressed subschema")
 	original, err := framevalue.AdmitSchema(method.Output)
 	testcheck.NoError(t, err)
 	for _, wire := range []string{`{"copy":"kept","value":"kept"}`, `{"copy":42,"value":"kept"}`, `{"copy":"kept"}`, `null`, `42`, `[]`} {

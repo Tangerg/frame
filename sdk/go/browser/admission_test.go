@@ -546,9 +546,8 @@ func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
 		cleanup, stop := context.WithTimeout(context.Background(), 2*time.Second)
 		defer stop()
 		for _, plan := range e.plans {
-			if _, err := bridge.Prove(cleanup, credentials.Token, executionProof(plan)); err != nil {
-				t.Error(err)
-			}
+			_, err := bridge.Prove(cleanup, credentials.Token, executionProof(plan))
+			testcheck.Check(t, err)
 			testcheck.Check(t, host.WaitInstanceRetired(cleanup, plan.Execution.ID))
 		}
 		if result, err := host.Close(cleanup); !result.Released {
@@ -596,9 +595,7 @@ func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
 	_, err = bridge.Route(ctx, credentials.Token, large, largeExport, largeExport)
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "large route expected bounded refusal")
 	route, err := bridge.Route(ctx, credentials.Token, small, smallExport, smallExport)
-	if err != nil {
-		t.Fatalf("refused route retained the original Host slot: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "refused route retained the original Host slot")
 	_, err = bridge.ValidateRoute(ctx, credentials.Token, route)
 	testcheck.ErrorIs(t, err, nil, "valid route did not retain its original grant")
 	_, err = bridge.Route(ctx, credentials.Token, small, smallExport, smallExport)

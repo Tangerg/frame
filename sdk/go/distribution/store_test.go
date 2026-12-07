@@ -245,9 +245,7 @@ func TestRecoveryReclaimsPrivateOperationsOnlyAfterExclusiveOwnership(t *testing
 	}
 	testcheck.NoError(t, os.Remove(filepath.Join(directory, ".stage-malicious")))
 	final, err := Open(ownerConfig(directory))
-	if err != nil {
-		t.Fatalf("failed recovery retained the directory lock: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "failed recovery retained the directory lock")
 	closeStore(t, final)
 }
 
@@ -293,9 +291,8 @@ func TestStoreHandleReplacementRetainsIssuedLeasesAndDrivers(t *testing.T) {
 			host, err := framehost.New(t.Context(), framehost.Config{Authority: original.admission})
 			testcheck.NoError(t, err)
 			t.Cleanup(func() {
-				if _, err := host.Close(context.Background()); err != nil {
-					t.Error(err)
-				}
+				_, err := host.Close(context.Background())
+				testcheck.Check(t, err)
 			})
 			testcheck.NoError(t, host.RegisterDriver(driver))
 			record, err := lease.Install(t.Context(), host, Installation{ID: "original", Enabled: true})
@@ -320,9 +317,7 @@ func TestOpenDefaultsEachUnsetLimitIndependently(t *testing.T) {
 	config := ownerConfig(t.TempDir())
 	config.Limits = Limits{MaxEntries: 1}
 	store, err := Open(config)
-	if err != nil {
-		t.Fatalf("narrowing one limit refused the others' defaults: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "narrowing one limit refused the others' defaults")
 	t.Cleanup(func() { testcheck.Check(t, store.Close(context.Background())) })
 	want := DefaultLimits()
 	want.MaxEntries = 1
@@ -578,9 +573,7 @@ func TestCachedTreeRevalidatesPathsAndCapacity(t *testing.T) {
 			if lease.Valid() {
 				_ = lease.Close()
 			}
-			if !errors.Is(err, mutation.want) {
-				t.Fatalf("cached tree bypassed import policy: got %v, want %v", err, mutation.want)
-			}
+			testcheck.ErrorIs(t, err, mutation.want, "cached tree bypassed import policy")
 		})
 	}
 }
@@ -673,9 +666,7 @@ func TestInvalidatedRetentionReadCannotWithdrawRelease(t *testing.T) {
 				testcheck.NoError(t, store.admission.Recover(t.Context(), func(context.Context) error { return nil }))
 			}
 			lease, err := store.Acquire(t.Context(), release.Digest)
-			if err != nil {
-				t.Fatalf("invalidated collection lost the original release: %v", err)
-			}
+			testcheck.ErrorIs(t, err, nil, "invalidated collection lost the original release")
 			defer lease.Close()
 			_, err = lease.Read(t.Context(), "theme.css")
 			testcheck.ErrorIs(t, err, nil, "invalidated collection changed original content")

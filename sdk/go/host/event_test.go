@@ -190,9 +190,7 @@ func TestEventDeliveryReservesOneIntervalPerDistinctUse(t *testing.T) {
 		t.Fatalf("delivery retained capacity or repeated its callback: calls=%d error=%v", calls, err)
 	}
 	remaining, err := use.Enter(ctx)
-	if err != nil {
-		t.Fatalf("delivery leaked its original interval: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "delivery leaked its original interval")
 	defer remaining.Finish()
 	if extra, err := use.Enter(ctx); !errors.Is(err, frame.ErrCapacity) {
 		if extra.Valid() {
@@ -227,9 +225,7 @@ func TestEventRouteReservesOneResourcePerDistinctUse(t *testing.T) {
 	testcheck.NoError(t, held[len(held)-1].ConfirmReleased(nil))
 	copied := use
 	route, err := fixture.host.NewEventRoute(ctx, use, copied, fixture.source, fixture.receiver)
-	if err != nil {
-		t.Fatalf("one participant needed more than its remaining resource: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "one participant needed more than its remaining resource")
 	_, err = fixture.host.NewEventRoute(ctx, use, copied, fixture.source, fixture.receiver)
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "route released another caller's resource")
 	testcheck.ErrorIs(t, fixture.host.ValidateEventRoute(ctx, route), nil, "refused route replaced its original predecessor")
@@ -292,9 +288,7 @@ func TestEventDeliveryRefusalReleasesOnlyItsOwnIntervals(t *testing.T) {
 		t.Fatalf("refused receiver reached application code: calls=%d error=%v", calls, err)
 	}
 	remaining, err := sender.Enter(ctx)
-	if err != nil {
-		t.Fatalf("refused delivery retained its sender interval: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "refused delivery retained its sender interval")
 	remaining.Finish()
 	if extra, err := receiver.Enter(ctx); !errors.Is(err, frame.ErrCapacity) {
 		if extra.Valid() {
@@ -679,9 +673,7 @@ func TestSetupDeclarationOwnsExportReconstruction(t *testing.T) {
 				_, err = plan.Snapshot()
 				testcheck.ErrorIs(t, err, nil, "declared plan cannot reconstruct its slot")
 				use, err := host.Acquire(t.Context(), plan, config)
-				if err != nil {
-					t.Fatalf("exact acquisition lost the declared slot: %v", err)
-				}
+				testcheck.ErrorIs(t, err, nil, "exact acquisition lost the declared slot")
 				_, err = use.Close(t.Context())
 				testcheck.NoError(t, err)
 			}
@@ -705,9 +697,7 @@ func TestSetupDeclarationOwnsExportReconstruction(t *testing.T) {
 				t.Fatalf("captured reconstruction disagrees with declaration=%t: %v", test.declared, err)
 			}
 			use, err := host.Acquire(t.Context(), captured, config)
-			if err != nil {
-				t.Fatalf("captured acquisition: %v", err)
-			}
+			testcheck.ErrorIs(t, err, nil, "captured acquisition")
 			testcheck.NoError(t, framehost.BorrowExport(t.Context(), use, root, func(_ context.Context, value string) error {
 				if value != test.name+" value" {
 					t.Errorf("borrowed another publication: %q", value)

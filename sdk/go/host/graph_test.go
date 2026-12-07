@@ -464,9 +464,7 @@ func TestConsumerChoiceCannotOverrideFixedProviders(t *testing.T) {
 	_, err = host.PlanWith(ctx, "", choose(fixed), root)
 	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "fixed slot accepted a second choice")
 	plan, err := host.Plan(ctx, root)
-	if err != nil {
-		t.Fatalf("fixed provider was refused: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "fixed provider was refused")
 	binding, err := plan.Snapshot()
 	if err != nil || len(binding.Units) != 2 {
 		t.Fatalf("fixed binding: %+v, %v", binding, err)
@@ -706,9 +704,7 @@ func TestPlanImportFailureDistinguishesExplicitCardinalityFromCollections(t *tes
 			want = chosen
 		}
 		plan, err := host.PlanUnit(ctx, "", collection, choices)
-		if err != nil {
-			t.Fatalf("point collection was rejected as an ambiguous service: %v", err)
-		}
+		testcheck.ErrorIs(t, err, nil, "point collection was rejected as an ambiguous service")
 		binding, err := plan.Snapshot()
 		testcheck.NoError(t, err)
 		found := false

@@ -63,9 +63,8 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.RegisterDriver(unstartedBrowserDriver{}))
 	t.Cleanup(func() {
-		if _, err := host.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
+		_, err := host.Close(context.Background())
+		testcheck.Check(t, err)
 	})
 	expected, err := host.Install(t.Context(), framehost.InstallationConfig{ID: installationID, Plugin: captured.artifact.Plugin(), Enabled: true})
 	testcheck.NoError(t, err)

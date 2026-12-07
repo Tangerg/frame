@@ -96,9 +96,7 @@ func TestGrantReplayWaitsForTheOriginalArchive(t *testing.T) {
 		completed := make(chan UseGrant, 1)
 		go func() {
 			grant, err := operation.replayGrant(t.Context())
-			if err != nil {
-				t.Error(err)
-			}
+			testcheck.Check(t, err)
 			completed <- grant
 		}()
 		synctest.Wait()

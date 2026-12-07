@@ -163,12 +163,10 @@ func newApplication(t testing.TB, c contracts, address string, client remote.Cli
 	testcheck.NoError(t, err)
 	owner := frame.NewLifetime(context.Background())
 	t.Cleanup(func() {
-		if _, err := owner.Close(waitContext(t)); err != nil {
-			t.Error(err)
-		}
-		if _, err := h.Close(waitContext(t)); err != nil {
-			t.Error(err)
-		}
+		_, err := owner.Close(waitContext(t))
+		testcheck.Check(t, err)
+		_, err = h.Close(waitContext(t))
+		testcheck.Check(t, err)
 	})
 	testcheck.NoError(t, h.Register(c.ref))
 	hostPlugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("test host")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "native", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "host", Contract: c.ref.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
@@ -577,9 +575,8 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 	host, err := framehost.New(ctx, framehost.Config{Authority: gate, Drivers: []framehost.Driver{driver}})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
-		if _, err := host.Close(waitContext(t)); err != nil {
-			t.Error(err)
-		}
+		_, err := host.Close(waitContext(t))
+		testcheck.Check(t, err)
 	})
 	testcheck.NoError(t, host.Register(contracts.ref))
 	_, err = lease.Install(ctx, host, distribution.Installation{ID: "absent", Enabled: true})
@@ -598,9 +595,8 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 	testcheck.NoError(t, err)
 	owner := frame.NewLifetime(context.Background())
 	t.Cleanup(func() {
-		if _, err := owner.Close(waitContext(t)); err != nil {
-			t.Error(err)
-		}
+		_, err := owner.Close(waitContext(t))
+		testcheck.Check(t, err)
 	})
 	acquire := func(target remote.Target) (framehost.Use, error) {
 		plan, err := host.Plan(ctx, target.Unit.Export(output, contracts.ref.Ref()))

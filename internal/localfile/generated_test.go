@@ -108,9 +108,7 @@ func TestDirectoryLockExcludesAnotherOwnerUntilReleased(t *testing.T) {
 	}
 	testcheck.NoError(t, original.Close())
 	next, err := localfile.LockDirectory(open())
-	if err != nil {
-		t.Fatalf("a released directory lock was not available: %v", err)
-	}
+	testcheck.ErrorIs(t, err, nil, "a released directory lock was not available")
 	testcheck.NoError(t, next.Close())
 }
 

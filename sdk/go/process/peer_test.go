@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -389,7 +390,29 @@ func TestHandlerPanicReturnsUnknownAndReleasesCallCapacity(t *testing.T) {
 	}
 }
 
-func TestStreamConsumerPanicRejectsAnUnconfirmedFinalResult(t *testing.T) {
+func TestInterruptedStreamConsumerRejectsAnUnconfirmedFinalResult(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		emit  frame.Emit
+		cause error
+	}{
+		{
+			name: "panic", cause: frame.ErrCallbackPanic,
+			emit: func(context.Context, framevalue.JSON) error { panic("consumer interrupted") },
+		},
+		{
+			name: "exit", cause: frame.ErrCallbackExited,
+			emit: func(context.Context, framevalue.JSON) error { runtime.Goexit(); return nil },
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			testInterruptedStreamConsumer(t, test.emit, test.cause)
+		})
+	}
+}
+
+func testInterruptedStreamConsumer(t *testing.T, emit frame.Emit, cause error) {
+	t.Helper()
 	method, err := frame.NewStreamingMethod[string, string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
 	testcheck.NoError(t, err)
 	contract, err := frame.NewCapability("test.interrupted-stream", method.Descriptor())
@@ -414,12 +437,14 @@ func TestStreamConsumerPanicRejectsAnUnconfirmedFinalResult(t *testing.T) {
 	testcheck.NoError(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	result, err := service.Stream(ctx, queryInvocation(t, method.Name(), input), func(context.Context, framevalue.JSON) error {
-		panic("consumer interrupted")
-	})
-	if result.Validate() == nil || !errors.Is(err, frame.ErrOutcomeUnknown) || errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("consumer panic lost its rejection: result=%s error=%v", result.String(), err)
+	query := queryInvocation(t, method.Name(), input)
+	result, err := service.Stream(ctx, query, emit)
+	if result.Validate() == nil || !errors.Is(err, frame.ErrOutcomeUnknown) || !errors.Is(err, cause) || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("interrupted consumer lost its rejection: result=%s error=%v", result.String(), err)
 	}
+	result, err = service.Stream(ctx, query, func(context.Context, framevalue.JSON) error { return nil })
+	testcheck.NoError(t, err)
+	testcheck.Equal(t, result, input, "interrupted consumer left a pending delivery")
 }
 
 func TestConsumerPanicCauseCannotBecomeAWireCancellation(t *testing.T) {

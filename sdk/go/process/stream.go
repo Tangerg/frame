@@ -53,6 +53,7 @@ func (s *streamCall) deliver(wait context.Context, emit func(context.Context) er
 	}
 	s.pending = make(chan struct{})
 	s.mu.Unlock()
+	err = frame.ErrCallbackExited
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			err = frame.CallbackPanicError("stream consumer", recovered)

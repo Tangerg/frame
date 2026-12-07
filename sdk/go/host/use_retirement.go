@@ -149,30 +149,36 @@ func (u *useBorrow) retireAfterClose() {
 	// This join cannot be cancelled; cleanup diagnostics cannot invalidate its proof.
 	outcome, _ := operation.WaitReleased(context.Background())
 	proof, _ := operation.ReleaseProof()
-	u.settleRelease(proof)
-	u.retire(causes.Join(outcome.Err()))
-	u.retirement.complete()
+	u.retireWithProof(proof, causes.Join(outcome.Err()))
 }
 
-// settleRelease durably releases a protected Use. A failed attempt fences new
-// admission and only an explicit Use or Host close can request another attempt.
-func (u *useBorrow) settleRelease(proof frame.ReleaseProof) {
-	h := u.host
-	if u.approval == nil {
-		return
-	}
-	for {
-		err := frame.InvokeCallback("use settlement", func() error {
-			return h.durable.SettleUse(context.Background(), u.approval.clone(), proof)
+// A settlement that fails or exits keeps the original approval and proof.
+// Only an explicit Use or Host close can authorize the next attempt.
+func (u *useBorrow) retireWithProof(proof frame.ReleaseProof, diagnostic error) {
+	if approval := u.approval; approval != nil {
+		h := u.host
+		err := frame.ErrCallbackExited
+		defer func() {
+			if err == nil {
+				return
+			}
+			h.admission.RequireRecovery(err)
+			retry := u.retirement.fail(err)
+			go func() {
+				<-retry
+				u.retireWithProof(proof, diagnostic)
+			}()
+		}()
+		err = frame.InvokeCallback("use settlement", func() error {
+			return h.durable.SettleUse(context.Background(), approval.clone(), proof)
 		})
-		if err == nil {
-			u.approval = nil
+		if err != nil {
 			return
 		}
-		h.admission.RequireRecovery(err)
-		retry := u.retirement.fail(err)
-		<-retry
+		u.approval = nil
 	}
+	u.retire(diagnostic)
+	u.retirement.complete()
 }
 
 // Actual hold release and removal from Host commit together. Diagnostic

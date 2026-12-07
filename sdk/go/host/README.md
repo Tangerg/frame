@@ -93,7 +93,8 @@ settlement of the same approval.
 
 - `Use.Lifetime().CloseOutcome()` reads physical exit evidence.
 - `Use.Close` joins both facts and reports a pending retirement while settlement
-  is still running or failed. A retry is allowed only for the failure observed.
+  is still running or failed. An interrupted settlement retains the approval
+  and proof for an explicit retry of that attempt.
 - `Use.WaitRetired` joins full retirement; `Host.ObserveUse` reads close and
   settlement errors while the Host holds the Use.
 - Close errors compose with `CloseCauses.Join`, keeping shared failure identities.

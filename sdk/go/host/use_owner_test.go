@@ -528,38 +528,55 @@ func TestInterruptedUseApprovalKeepsOriginalSettlement(t *testing.T) {
 }
 
 type interruptedUseRelease struct {
-	release func() error
-	calls   atomic.Int64
+	release  func() error
+	attempts []recordedUseRelease
 }
 
 func (*interruptedUseRelease) ApproveUse(context.Context, framehost.UseApproval) (framehost.CommitState, error) {
 	return framehost.Committed, nil
 }
 
-func (p *interruptedUseRelease) SettleUse(context.Context, framehost.UseApproval, frame.ReleaseProof) error {
-	if p.calls.Add(1) == 1 {
+func (p *interruptedUseRelease) SettleUse(_ context.Context, approval framehost.UseApproval, proof frame.ReleaseProof) error {
+	p.attempts = append(p.attempts, recordedUseRelease{approval: approval, proof: proof})
+	if len(p.attempts) == 1 {
 		return p.release()
 	}
 	return nil
 }
 
-func TestUseReleasePanicPreservesUnsettledProtection(t *testing.T) {
+func TestInterruptedUseReleasePreservesUnsettledProtection(t *testing.T) {
 	cause := errors.New("original release failure")
-	protection := &interruptedUseRelease{release: func() error { panic(cause) }}
-	host, owner, use := acquireProtectedUse(t, protection)
-	outcome, err := use.Close(testContext(t))
-	if outcome.Released || !errors.Is(err, cause) {
-		t.Fatalf("interrupted release lost its settlement conclusion or cause: %+v, %v", outcome, err)
+	for _, test := range []struct {
+		name    string
+		release func() error
+		cause   error
+	}{
+		{name: "panic", release: func() error { panic(cause) }, cause: cause},
+		{name: "exit", release: func() error { runtime.Goexit(); return nil }, cause: frame.ErrCallbackExited},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				protection := &interruptedUseRelease{release: test.release}
+				host, owner, use := acquireProtectedUse(t, protection)
+				outcome, err := use.Close(testContext(t))
+				if outcome.Released || !errors.Is(err, test.cause) {
+					t.Fatalf("interrupted release lost its settlement conclusion or cause: %+v, %v", outcome, err)
+				}
+				testcheck.ErrorIs(t, host.Admission().RecoveryError(), framehost.ErrRecoveryRequired, "interrupted durable release left admission open")
+				testcheck.Equal(t, len(protection.attempts), 1, "release retried without a caller")
+				if outcome, err = use.Close(testContext(t)); err != nil || !outcome.Released || len(protection.attempts) != 2 {
+					t.Fatalf("explicit close did not settle the original release: %+v, %v, calls=%d", outcome, err, len(protection.attempts))
+				}
+				original, retried := protection.attempts[0], protection.attempts[1]
+				testcheck.Equal(t, retried.approval.ID, original.approval.ID, "retry replaced the original Use approval")
+				testcheck.Equal(t, retried.proof, original.proof, "retry replaced the original release proof")
+				_, err = owner.Close(testContext(t))
+				testcheck.NoError(t, err)
+				_, err = host.Close(testContext(t))
+				testcheck.NoError(t, err)
+			})
+		})
 	}
-	testcheck.ErrorIs(t, host.Admission().RecoveryError(), framehost.ErrRecoveryRequired, "interrupted durable release left admission open")
-	testcheck.Equal(t, protection.calls.Load(), 1, "release retried without a caller")
-	if outcome, err = use.Close(testContext(t)); err != nil || !outcome.Released || protection.calls.Load() != 2 {
-		t.Fatalf("explicit close did not settle the original release: %+v, %v, calls=%d", outcome, err, protection.calls.Load())
-	}
-	_, err = owner.Close(testContext(t))
-	testcheck.NoError(t, err)
-	_, err = host.Close(testContext(t))
-	testcheck.NoError(t, err)
 }
 
 func acquireProtectedUse(t *testing.T, protection framehost.ExecutionProtection) (framehost.Host, frame.Lifetime, framehost.Use) {

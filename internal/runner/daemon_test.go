@@ -44,7 +44,7 @@ func TestDaemonKeepsTheOriginalProcessAuthorityAndJoinsItsExit(t *testing.T) {
 	failures := make(chan error, 12)
 	for range 12 {
 		calls.Go(func() {
-			identity, err := original.Identity(ctx)
+			identity, err := original.Client().Identity(ctx)
 			identities <- identity
 			failures <- err
 		})
@@ -66,22 +66,22 @@ func TestDaemonKeepsTheOriginalProcessAuthorityAndJoinsItsExit(t *testing.T) {
 	}
 	attached, err := NewDaemon(config)
 	testcheck.NoError(t, err)
-	if actual, err := attached.Identity(ctx); err != nil || actual != first {
+	if actual, err := attached.Client().Identity(ctx); err != nil || actual != first {
 		t.Fatalf("reconnect replaced original authority: %+v %v", actual, err)
 	}
 	testcheck.NoError(t, attached.Close(ctx))
-	if _, err := original.Identity(ctx); err != nil {
+	if _, err := original.Client().Identity(ctx); err != nil {
 		t.Fatalf("non-owner stopped the runner: %v", err)
 	}
-	if _, err := attached.Identity(ctx); !errors.Is(err, frame.ErrClosed) {
+	if _, err := attached.Client().Identity(ctx); !errors.Is(err, frame.ErrClosed) {
 		t.Fatalf("closed client reopened: %v", err)
 	}
-	testcheck.NoError(t, original.Fence(ctx, 1))
-	request := launchFixture(t, original, "daemon-original", 1, t.TempDir())
-	if actual, err := original.Launch(ctx, request); err != nil || actual.State != Running {
+	testcheck.NoError(t, original.Client().Fence(ctx, 1))
+	request := launchFixture(t, original.Client(), "daemon-original", 1, t.TempDir())
+	if actual, err := original.Client().Launch(ctx, request); err != nil || actual.State != Running {
 		t.Fatalf("launch: %+v %v", actual, err)
 	}
-	if actual, err := original.CloseAttempt(ctx, request.AttemptRef); err != nil || actual.State != Exited || actual.ProofID == "" {
+	if actual, err := original.Client().CloseAttempt(ctx, request.AttemptRef); err != nil || actual.State != Exited || actual.ProofID == "" {
 		t.Fatalf("original child exit: %+v %v", actual, err)
 	}
 	withdrawn, stop := context.WithCancel(ctx)

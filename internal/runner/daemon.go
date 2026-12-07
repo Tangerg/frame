@@ -21,13 +21,10 @@ type DaemonConfig struct {
 	StartTimeout time.Duration
 }
 
-// A private embedded name exposes Client operations without exposing a replaceable client.
-type daemonClient = Client
-
 // Daemon joins one original startup. The process remains the authority after
 // this client or its Host exits; a later Host connects to its original journal.
 type Daemon struct {
-	*daemonClient
+	client        *Client
 	config        DaemonConfig
 	ready         chan struct{}
 	err           error
@@ -62,10 +59,13 @@ func NewDaemon(config DaemonConfig) (*Daemon, error) {
 	if err != nil {
 		return nil, err
 	}
-	daemon := &Daemon{daemonClient: client, config: config, closeRequests: make(chan chan error), closeDone: make(chan struct{})}
-	client.daemon = daemon
+	daemon := &Daemon{client: client, config: config, closeRequests: make(chan chan error), closeDone: make(chan struct{})}
+	client.ready = daemon.ensureStarted
 	return daemon, nil
 }
+
+// Client sends control requests that first join this daemon's startup.
+func (d *Daemon) Client() *Client { return d.client }
 
 func (d *Daemon) ensureStarted(ctx context.Context) error {
 	d.mu.Lock()
@@ -92,7 +92,8 @@ func (d *Daemon) ensureStarted(ctx context.Context) error {
 }
 
 func (d *Daemon) start(ctx context.Context) error {
-	direct := Client{socket: d.socket}
+	// Probing the endpoint must not wait for the startup that runs this probe.
+	direct := Client{socket: d.client.socket}
 	_, err := direct.Identity(ctx)
 	if err == nil {
 		return nil
@@ -102,7 +103,7 @@ func (d *Daemon) start(ctx context.Context) error {
 	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ECONNREFUSED) {
 		return err
 	}
-	command := exec.Command(d.config.Executable, "--"+DirectoryFlag, d.config.Directory, "--"+SocketFlag, d.socket)
+	command := exec.Command(d.config.Executable, "--"+DirectoryFlag, d.config.Directory, "--"+SocketFlag, d.client.socket)
 	if err := detachDaemon(command); err != nil {
 		return err
 	}

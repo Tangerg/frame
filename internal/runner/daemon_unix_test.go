@@ -33,7 +33,7 @@ func TestDaemonCloseDistinguishesItsStopFromAnOriginalCrash(t *testing.T) {
 				defer cancel()
 				_ = original.Close(ctx)
 			})
-			if _, err := original.Identity(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+			if _, err := original.Client().Identity(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("unready startup: %v", err)
 			}
 			if original.command == nil {

@@ -103,7 +103,7 @@ func checkExecution(t *testing.T, protocol process.Protocol, capability *frame.C
 		t.Fatalf("original attempt: %+v %v", records, err)
 	}
 	exit, err := supervisor.Observe(ctx, records[0].Attempt)
-	if err != nil || exit.State != "exited" || exit.Exit == nil || exit.Exit.ExitID != records[0].Proof.ExitID {
+	if err != nil || exit.State != managed.ProcessExited || exit.Exit == nil || exit.Exit.ExitID != records[0].Proof.ExitID {
 		t.Fatalf("actual process exit: %+v %v", exit, err)
 	}
 }

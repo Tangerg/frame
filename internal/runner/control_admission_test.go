@@ -26,7 +26,7 @@ func TestInvalidExitReceiptIsRejectedBeforeConnecting(t *testing.T) {
 			acknowledge func(context.Context, ExitReceipt) error
 		}{
 			{"client", client.AcknowledgeExit},
-			{"daemon", daemon.AcknowledgeExit},
+			{"daemon", daemon.Client().AcknowledgeExit},
 		} {
 			t.Run(boundary.name+"/"+string(state), func(t *testing.T) {
 				testcheck.ErrorIs(t, boundary.acknowledge(t.Context(), receipt), frame.ErrInvalid, "invalid receipt reached an external control effect")
@@ -38,7 +38,7 @@ func TestInvalidExitReceiptIsRejectedBeforeConnecting(t *testing.T) {
 func TestInvalidLaunchIsRejectedBeforeStartingDaemon(t *testing.T) {
 	_, daemon := unavailableControls(t)
 	request := LaunchRequest{AttemptRef: AttemptRef{AttemptID: "attempt", RunnerID: "runner"}}
-	result, err := daemon.Launch(t.Context(), request)
+	result, err := daemon.Client().Launch(t.Context(), request)
 	if !errors.Is(err, frame.ErrInvalid) || !result.NotDispatched(request) {
 		t.Fatalf("invalid launch reached daemon startup: %+v %v", result, err)
 	}
@@ -47,7 +47,7 @@ func TestInvalidLaunchIsRejectedBeforeStartingDaemon(t *testing.T) {
 func TestOversizedLaunchIsRejectedBeforeStartingDaemon(t *testing.T) {
 	client, daemon := unavailableControls(t)
 	request := controlLaunchFixture(t, strings.Repeat("x", maxControlBytes))
-	for _, launch := range []func(context.Context, LaunchRequest) (LaunchResult, error){client.Launch, daemon.Launch} {
+	for _, launch := range []func(context.Context, LaunchRequest) (LaunchResult, error){client.Launch, daemon.Client().Launch} {
 		result, err := launch(t.Context(), request)
 		if !errors.Is(err, frame.ErrCapacity) || !result.NotDispatched(request) {
 			t.Fatalf("oversized launch reached an external control effect: %v", err)
@@ -86,7 +86,7 @@ func TestInvalidAttemptControlsAreRejectedBeforeConnecting(t *testing.T) {
 	for _, endpoint := range []struct {
 		name     string
 		controls attemptControls
-	}{{"client", client}, {"daemon", daemon}} {
+	}{{"client", client}, {"daemon", daemon.Client()}} {
 		for _, operation := range []struct {
 			name string
 			call func(context.Context) error

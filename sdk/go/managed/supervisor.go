@@ -101,7 +101,7 @@ func NewDaemon(executable, directory string, startTimeout time.Duration) (*Super
 	if err != nil {
 		return nil, err
 	}
-	return &Supervisor{control: daemon, close: daemon.Close}, nil
+	return &Supervisor{control: daemon.Client(), close: daemon.Close}, nil
 }
 
 func (s *Supervisor) Close(ctx context.Context) error {
@@ -116,9 +116,20 @@ func (s *Supervisor) Identity(ctx context.Context) (string, error) {
 	return identity.ID, err
 }
 
+// ProcessState is the original runner's view of one attempt's direct child.
+type ProcessState string
+
+const (
+	ProcessStarting   = ProcessState(runner.Starting)
+	ProcessRunning    = ProcessState(runner.Running)
+	ProcessNotCreated = ProcessState(runner.NotCreated)
+	ProcessExited     = ProcessState(runner.Exited)
+	ProcessUnknown    = ProcessState(runner.Unknown)
+)
+
 // Observation reports the original runner's state. Only a verified terminal receipt supplies Exit.
 type Observation struct {
-	State string
+	State ProcessState
 	Exit  *framehost.ExitProof
 }
 
@@ -131,7 +142,7 @@ func (s *Supervisor) Observe(ctx context.Context, attempt framehost.Attempt) (Ob
 	if observed.AttemptRef != ref {
 		return Observation{}, runner.ErrUnknown
 	}
-	result := Observation{State: string(observed.State)}
+	result := Observation{State: ProcessState(observed.State)}
 	if observed.State == runner.Exited || observed.State == runner.NotCreated {
 		proof, err := runnerExitProof(attempt, observed)
 		if err != nil {

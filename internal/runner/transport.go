@@ -201,7 +201,9 @@ func (s *Server) attachableProcess(ref AttemptRef) (*process, error) {
 
 type Client struct {
 	socket string
-	daemon *Daemon
+	// ready runs after a request is admitted and before it is dispatched. A
+	// Daemon's client joins that daemon's one startup; a dialed endpoint has none.
+	ready func(context.Context) error
 }
 
 func NewClient(socket string) (*Client, error) {
@@ -310,8 +312,8 @@ func (c *Client) prepareRequest(ctx context.Context, request controlRequest) ([]
 	if err != nil {
 		return nil, err
 	}
-	if c != nil && c.daemon != nil {
-		if err := c.daemon.ensureStarted(ctx); err != nil {
+	if c.ready != nil {
+		if err := c.ready(ctx); err != nil {
 			return nil, err
 		}
 	}

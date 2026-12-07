@@ -86,12 +86,10 @@ func (b *Bridge) OpenRealm(ctx context.Context, operationID, resumeToken string)
 	}
 	if attempt := opening.attempt; attempt != nil {
 		b.mu.Unlock()
-		select {
-		case <-ctx.Done():
-			return Credentials{}, frame.ContextError(ctx)
-		case <-attempt.done:
-			return attempt.credentials, attempt.failure
+		if _, err := frame.AwaitCompletion(ctx, attempt.done); err != nil {
+			return Credentials{}, err
 		}
+		return attempt.credentials, attempt.failure
 	}
 	attempt := &realmOpenAttempt{done: make(chan struct{})}
 	opening.attempt = attempt

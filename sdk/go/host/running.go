@@ -157,7 +157,8 @@ func (r RunningUnit) Stop(ctx context.Context) error {
 	if retired == nil {
 		return nil
 	}
-	return awaitRetired(ctx, retired)
+	_, err := frame.AwaitCompletion(ctx, retired)
+	return err
 }
 
 func (c *startClaim) stop() <-chan struct{} {

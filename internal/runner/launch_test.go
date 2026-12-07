@@ -802,6 +802,17 @@ func TestCloseRetainsAuthorityUntilOriginalWaitIsDurable(t *testing.T) {
 	}
 }
 
+func TestCompletedServerCloseSurvivesObserverCancellation(t *testing.T) {
+	server, err := Open(Config{Directory: t.TempDir()})
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, server.Close())
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for range 32 {
+		testcheck.NoError(t, server.CloseContext(ctx))
+	}
+}
+
 func TestReservationFailureRetainsOriginalNonCreationEvidence(t *testing.T) {
 	server, err := Open(Config{Directory: t.TempDir()})
 	testcheck.NoError(t, err)

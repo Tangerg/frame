@@ -62,7 +62,7 @@ func (o *controlOperation) conclude(failure error) error {
 }
 
 func (o *controlOperation) replayGrant(ctx context.Context) (UseGrant, error) {
-	if err := o.wait(ctx); err != nil {
+	if _, err := frame.AwaitCompletion(ctx, o.done); err != nil {
 		return UseGrant{}, err
 	}
 	return o.grantResult()
@@ -80,7 +80,7 @@ func (o *controlOperation) grantResult() (UseGrant, error) {
 }
 
 func (o *controlOperation) replayPublication(ctx context.Context) (PublicationResult, error) {
-	if err := o.wait(ctx); err != nil {
+	if _, err := frame.AwaitCompletion(ctx, o.done); err != nil {
 		return PublicationResult{}, err
 	}
 	return o.publicationResult()

@@ -257,14 +257,8 @@ func (b *Bridge) releaseUnadmitted(ctx context.Context, entry *browserExecution)
 // execution stays unconfirmed until the Runtime proves its exit.
 func (b *Bridge) closeExecution(ctx context.Context, entry *browserExecution) (frame.ReleaseState, error) {
 	b.fence(entry)
-	select {
-	case <-entry.approvalDone:
-	case <-ctx.Done():
-		select {
-		case <-entry.approvalDone:
-		default:
-			return frame.ResourceUnconfirmed, frame.ContextError(ctx)
-		}
+	if _, err := frame.AwaitCompletion(ctx, entry.approvalDone); err != nil {
+		return frame.ResourceUnconfirmed, err
 	}
 	b.mu.Lock()
 	admitted, owned := entry.runtimeOwnsExit(), entry.resource

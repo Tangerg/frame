@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -50,19 +51,23 @@ func (s *Server) CloseContext(ctx context.Context) error {
 	result := make(chan error, 1)
 	select {
 	case <-ctx.Done():
-		return frame.ContextError(ctx)
+		return s.awaitClosed(ctx)
 	case <-s.closeDone:
 		return s.closeErr
 	case s.closeRequests <- result:
 	}
-	select {
-	case err := <-result:
-		return err
-	case <-ctx.Done():
-		return frame.ContextError(ctx)
-	case <-s.closeDone:
-		return s.closeErr
+	outcome, err := frame.AwaitCompletion(ctx, result)
+	if err != nil {
+		return s.awaitClosed(ctx)
 	}
+	return outcome
+}
+
+func (s *Server) awaitClosed(ctx context.Context) error {
+	if _, err := frame.AwaitCompletion(ctx, s.closeDone); err != nil {
+		return err
+	}
+	return s.closeErr
 }
 
 // This outstanding shutdown keeps the original child handles and directory lock

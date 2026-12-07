@@ -156,7 +156,7 @@ func (b *Bridge) captureLease(ctx context.Context, realm Realm, request Snapshot
 }
 
 func (b *Bridge) replaySnapshot(ctx context.Context, operation *controlOperation) (Snapshot, error) {
-	if err := operation.wait(ctx); err != nil {
+	if _, err := frame.AwaitCompletion(ctx, operation.done); err != nil {
 		return Snapshot{}, err
 	}
 	if err := operation.snapshotResult(); err != nil {
@@ -221,7 +221,7 @@ func (b *Bridge) CloseSnapshot(ctx context.Context, token, snapshotID string) er
 			}
 			return b.finish(ctx, operation, nil)
 		}
-		if err := operation.wait(ctx); err != nil {
+		if _, err := frame.AwaitCompletion(ctx, operation.done); err != nil {
 			return err
 		}
 		b.mu.Lock()

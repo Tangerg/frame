@@ -254,7 +254,7 @@ func (b *Bridge) unjoinedLocked(joined map[*controlOperation]bool, belongs func(
 
 func awaitOperations(ctx context.Context, operations []*controlOperation) error {
 	for _, operation := range operations {
-		if err := operation.wait(ctx); err != nil {
+		if _, err := frame.AwaitCompletion(ctx, operation.done); err != nil {
 			return err
 		}
 	}

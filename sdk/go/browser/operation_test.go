@@ -109,6 +109,12 @@ func TestGrantReplayWaitsForTheOriginalArchive(t *testing.T) {
 		if grant := <-completed; grant.ID != "original" {
 			t.Fatalf("replay lost the original grant: %+v", grant)
 		}
+		for range 32 {
+			grant, err := operation.replayGrant(ctx)
+			if err != nil || grant.ID != "original" {
+				t.Fatalf("observer cancellation hid the archived grant: %+v, %v", grant, err)
+			}
+		}
 	})
 }
 

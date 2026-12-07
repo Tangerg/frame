@@ -18,3 +18,20 @@ func ContextError(ctx context.Context) error {
 	}
 	return err
 }
+
+// AwaitCompletion joins a result published by its owner. A value or close
+// already observable when the wait ends takes precedence over cancellation.
+func AwaitCompletion[T any](ctx context.Context, completed <-chan T) (T, error) {
+	select {
+	case result := <-completed:
+		return result, nil
+	case <-ctx.Done():
+	}
+	select {
+	case result := <-completed:
+		return result, nil
+	default:
+		var empty T
+		return empty, ContextError(ctx)
+	}
+}

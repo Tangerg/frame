@@ -487,17 +487,10 @@ func (s *Server) CloseAttempt(ctx context.Context, ref AttemptRef) (Observation,
 	}
 	done := live.done
 	s.mu.Unlock()
-	select {
-	case <-ctx.Done():
-		select {
-		case <-done:
-			return s.Inspect(context.Background(), ref)
-		default:
-			return observation, frame.ContextError(ctx)
-		}
-	case <-done:
-		return s.Inspect(context.Background(), ref)
+	if _, err := frame.AwaitCompletion(ctx, done); err != nil {
+		return observation, err
 	}
+	return s.Inspect(context.Background(), ref)
 }
 
 func (s *Server) wait(id string, live *process, path string) {

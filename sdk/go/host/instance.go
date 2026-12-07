@@ -347,7 +347,7 @@ func (i *unitInstance) beginRetireLocked() {
 }
 
 func (i *unitInstance) awaitExit(ctx context.Context) (frame.CloseOutcome, error) {
-	if err := awaitRetired(ctx, i.closeReady); err != nil {
+	if _, err := frame.AwaitCompletion(ctx, i.closeReady); err != nil {
 		return frame.CloseOutcome{}, err
 	}
 	return i.lifetime.Close(ctx)
@@ -421,7 +421,8 @@ func (h *hostState) WaitInstanceRetired(ctx context.Context, id string) error {
 	if instance == nil {
 		return nil
 	}
-	return awaitRetired(ctx, instance.retired)
+	_, err := frame.AwaitCompletion(ctx, instance.retired)
+	return err
 }
 
 func (h *hostState) WaitRetired(ctx context.Context, id InstallationID) error {
@@ -429,24 +430,9 @@ func (h *hostState) WaitRetired(ctx context.Context, id InstallationID) error {
 	instances := lo.FilterValues(h.allInstances, func(_ string, instance *unitInstance) bool { return instance.binding.Source.InstallationID == id })
 	h.mu.Unlock()
 	for _, instance := range instances {
-		if err := awaitRetired(ctx, instance.retired); err != nil {
+		if _, err := frame.AwaitCompletion(ctx, instance.retired); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// A confirmed retirement cannot be revoked by cancellation of its observer.
-func awaitRetired(ctx context.Context, retired <-chan struct{}) error {
-	select {
-	case <-retired:
-		return nil
-	case <-ctx.Done():
-		select {
-		case <-retired:
-			return nil
-		default:
-			return frame.ContextError(ctx)
-		}
-	}
 }

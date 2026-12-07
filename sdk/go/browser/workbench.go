@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 // NewWorkbenchServer serves the page that hosts a Bridge. Shutdown ends the
@@ -42,10 +44,8 @@ func ServeWorkbench(ctx context.Context, listener net.Listener, handler http.Han
 	server := NewWorkbenchServer(handler)
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
-	select {
-	case err := <-served:
+	if err, waitErr := frame.AwaitCompletion(ctx, served); waitErr == nil {
 		return err
-	case <-ctx.Done():
 	}
 	shutdown, cancel := context.WithTimeout(context.Background(), workbenchShutdownTimeout)
 	defer cancel()

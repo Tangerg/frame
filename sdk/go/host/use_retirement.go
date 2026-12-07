@@ -237,7 +237,7 @@ func (u Use) WaitRetired(ctx context.Context) (frame.CloseOutcome, error) {
 		return frame.CloseOutcome{}, frame.ErrInvalid
 	}
 	borrow := u.borrow
-	if err := awaitRetired(ctx, borrow.retirement.done); err != nil {
+	if _, err := frame.AwaitCompletion(ctx, borrow.retirement.done); err != nil {
 		return frame.CloseOutcome{}, err
 	}
 	outcome, _ := borrow.lifetime.CloseOutcome()

@@ -256,10 +256,8 @@ func (a App) settleTaskRuns(ctx context.Context) error {
 }
 
 func (r *taskRun) settleAfterExit(ctx context.Context) error {
-	select {
-	case <-r.executionDone:
-	case <-ctx.Done():
-		return frame.ContextError(ctx)
+	if _, err := frame.AwaitCompletion(ctx, r.executionDone); err != nil {
+		return err
 	}
 	r.mu.Lock()
 	pending := r.conclusion != nil && !r.settlement.committed()
@@ -272,21 +270,17 @@ func (r *taskRun) settleAfterExit(ctx context.Context) error {
 }
 
 func (r *taskRun) settle(ctx context.Context) (taskRecord, error) {
-	if err := frame.ContextError(ctx); err != nil {
-		return taskRecord{}, err
-	}
 	r.mu.Lock()
 	if settlement := r.settlement; settlement != nil {
 		r.mu.Unlock()
-		if settlement.committed() {
-			return settlement.record, nil
+		if _, err := frame.AwaitCompletion(ctx, settlement.done); err != nil {
+			return taskRecord{}, err
 		}
-		select {
-		case <-settlement.done:
-			return settlement.record, settlement.err
-		case <-ctx.Done():
-			return taskRecord{}, frame.ContextError(ctx)
-		}
+		return settlement.record, settlement.err
+	}
+	if err := frame.ContextError(ctx); err != nil {
+		r.mu.Unlock()
+		return taskRecord{}, err
 	}
 	settlement := &taskSettlement{done: make(chan struct{})}
 	r.settlement = settlement

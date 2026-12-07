@@ -113,15 +113,6 @@ type controlReceipt struct {
 	Failures    []string           `json:"failures"`
 }
 
-func (o *controlOperation) wait(ctx context.Context) error {
-	select {
-	case <-ctx.Done():
-		return frame.ContextError(ctx)
-	case <-o.done:
-		return nil
-	}
-}
-
 func (r controlReceipt) operation(id string, key *realmSigner) (*controlOperation, error) {
 	result, err := r.result(id, key)
 	if err != nil {
@@ -161,13 +152,11 @@ func (b *Bridge) operationLocked(ctx context.Context, id string) (*controlOperat
 		}
 		if pending := slot.lookup; pending != nil {
 			b.mu.Unlock()
-			select {
-			case <-ctx.Done():
-				b.mu.Lock()
-				return nil, frame.ContextError(ctx)
-			case <-pending.done:
-			}
+			_, err := frame.AwaitCompletion(ctx, pending.done)
 			b.mu.Lock()
+			if err != nil {
+				return nil, err
+			}
 			if pending.operation != nil || pending.err != nil {
 				return pending.operation, pending.err
 			}

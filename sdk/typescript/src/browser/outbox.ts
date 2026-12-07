@@ -71,10 +71,7 @@ export class ProofOutbox {
     }
     const recorded: ProofReservation = Object.freeze({
       status: "recorded",
-      entry: Object.freeze({
-        proof,
-        acknowledged: Promise.withResolvers<void>(),
-      }),
+      entry: Object.freeze({ proof, acknowledged: Promise.withResolvers<void>() }),
     });
     // Delivery follows evidence creation, not the earlier capacity reservation.
     this.#reservations.delete(reservation);

@@ -10,26 +10,14 @@
           "description": "",
           "input": {
             "additionalProperties": false,
-            "properties": {
-              "path": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "path"
-            ],
+            "properties": { "path": { "type": "string" } },
+            "required": ["path"],
             "type": "object"
           },
           "output": {
             "additionalProperties": false,
-            "properties": {
-              "text": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "text"
-            ],
+            "properties": { "text": { "type": "string" } },
+            "required": ["text"],
             "type": "object"
           }
         }
@@ -47,30 +35,14 @@
           "description": "",
           "input": {
             "additionalProperties": false,
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "text": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "path",
-              "text"
-            ],
+            "properties": { "path": { "type": "string" }, "text": { "type": "string" } },
+            "required": ["path", "text"],
             "type": "object"
           },
           "output": {
             "additionalProperties": false,
-            "properties": {
-              "saved": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "saved"
-            ],
+            "properties": { "saved": { "type": "boolean" } },
+            "required": ["saved"],
             "type": "object"
           }
         }

@@ -29,11 +29,7 @@ type PreviewState =
   | { status: "snapshot"; id: string }
   | { status: "acquiring"; request: AcquireRequest }
   | { status: "mounted"; use: Use };
-type PreviewActivation = {
-  readonly execution: Execution;
-  readonly lifetime: Lifetime;
-  status: "preparing" | "active";
-};
+type PreviewActivation = { readonly execution: Execution; readonly lifetime: Lifetime; status: "preparing" | "active" };
 
 export class PreviewSession {
   readonly #server: DocumentServer;
@@ -67,11 +63,7 @@ export class PreviewSession {
       realm: credentials.realm,
       proofCapacity,
       load: (plan, owner, modules) => {
-        const activation: PreviewActivation = {
-          execution: plan.execution,
-          lifetime: owner,
-          status: "preparing",
-        };
+        const activation: PreviewActivation = { execution: plan.execution, lifetime: owner, status: "preparing" };
         this.#activation = activation;
         owner.observeExit((outcome) => {
           if (outcome.status === "released" && this.#activation === activation) this.#activation = undefined;
@@ -130,9 +122,7 @@ export class PreviewSession {
     try {
       await this.#session.close();
     } catch (cause) {
-      throw new Error("original preview session release did not complete", {
-        cause,
-      });
+      throw new Error("original preview session release did not complete", { cause });
     }
   }
 
@@ -151,10 +141,7 @@ export class PreviewSession {
     const operationId = crypto.randomUUID();
     this.#preview = { status: "snapshot", id: operationId };
     try {
-      const snapshot = await this.#session.snapshot({
-        operationId,
-        points: [this.#point.ref.name],
-      });
+      const snapshot = await this.#session.snapshot({ operationId, points: [this.#point.ref.name] });
       if (snapshot.id !== operationId)
         throw new FrameError("outcome_unknown", "preview capture returned another snapshot identity");
       return snapshot;

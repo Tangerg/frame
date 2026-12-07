@@ -125,9 +125,7 @@ export class ControlPump {
       void closing.catch(() => {});
     };
     signal?.addEventListener("abort", stop, { once: true });
-    this.#stopping.signal.addEventListener("abort", observeClose, {
-      once: true,
-    });
+    this.#stopping.signal.addEventListener("abort", observeClose, { once: true });
     this.#runtime.observeProofs(() => this.#flushProofs(), this.#stopping.signal);
     if (signal?.aborted) stop();
     try {

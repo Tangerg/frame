@@ -46,10 +46,7 @@ export async function developmentWorkspace(t, prefix, stopSignal) {
 export async function developmentBinary(work) {
   if (process.env.FRAME_DEV_BINARY) return process.env.FRAME_DEV_BINARY;
   const binary = join(work, "framedev");
-  await execute("go", ["build", "-o", binary, "./cmd/framedev"], {
-    cwd: root,
-    env: { ...process.env, GOWORK: "off" },
-  });
+  await execute("go", ["build", "-o", binary, "./cmd/framedev"], { cwd: root, env: { ...process.env, GOWORK: "off" } });
   return binary;
 }
 

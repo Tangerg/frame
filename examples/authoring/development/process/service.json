@@ -9,10 +9,7 @@
       "input": { "type": "string" },
       "output": {
         "type": "object",
-        "properties": {
-          "greeting": { "type": "string" },
-          "pid": { "type": "integer", "minimum": 1 }
-        },
+        "properties": { "greeting": { "type": "string" }, "pid": { "type": "integer", "minimum": 1 } },
         "required": ["greeting", "pid"],
         "additionalProperties": false
       }

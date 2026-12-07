@@ -153,10 +153,7 @@ test("public TS author tasks use the real Host and original resource owners", { 
         await response.clone().arrayBuffer();
         if (requests.length <= 2) throw new Error("lost acquisition reply");
       };
-      const task = client.createConversion(converter, {
-        ...reference,
-        path: "wait.md",
-      });
+      const task = client.createConversion(converter, { ...reference, path: "wait.md" });
       try {
         await assert.rejects(task.run(), lostAcquisitionReply);
         await assert.rejects(task.close(), lostAcquisitionReply);
@@ -198,10 +195,9 @@ test("public TS author tasks use the real Host and original resource owners", { 
     await t.test("a refused retry preserves an earlier uncertain Snapshot for close", async () => {
       const snapshot = client.session.snapshot.bind(client.session);
       const closeSnapshot = client.session.closeSnapshot.bind(client.session);
-      const refusal = await snapshot({
-        operationId: crypto.randomUUID(),
-        points: ["author.missing-point"],
-      }).catch((error) => error);
+      const refusal = await snapshot({ operationId: crypto.randomUUID(), points: ["author.missing-point"] }).catch(
+        (error) => error,
+      );
       assert.equal(refusal.code, "contract_mismatch");
       const captures = [];
       const closed = [];
@@ -243,9 +239,7 @@ test("public TS author tasks use the real Host and original resource owners", { 
       });
       assert.equal((await rendered.close()).status, "released");
       await assert.rejects(fetch(url));
-      await assert.rejects(async () => rendered.with(() => {}), {
-        code: "closed",
-      });
+      await assert.rejects(async () => rendered.with(() => {}), { code: "closed" });
       await until(
         () => client.session.pendingProofs.length === 0,
         () => diagnostics,
@@ -268,10 +262,7 @@ test("public TS author tasks use the real Host and original resource owners", { 
     });
 
     await t.test("closing the original Use aborts and joins the active FileReader", async () => {
-      const task = client.createConversion(converter, {
-        ...reference,
-        path: "wait.md",
-      });
+      const task = client.createConversion(converter, { ...reference, path: "wait.md" });
       const result = task.run();
       let settled = false;
       void result.then(

@@ -62,11 +62,7 @@ describe("shared Go and Node schema profile", () => {
       name: "read",
       kind: "query",
       description: "Read a bounded object.",
-      input: {
-        type: "object",
-        properties: { ok: { type: "string" } },
-        additionalProperties: false,
-      },
+      input: { type: "object", properties: { ok: { type: "string" } }, additionalProperties: false },
       output: true,
     });
     for (const name of ["__proto__", "constructor", "toString", "hasOwnProperty"]) {

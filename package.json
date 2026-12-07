@@ -18,7 +18,8 @@
     "format:check": "prettier --check \"sdk/typescript/src/**/*.{ts,tsx}\" \"scripts/**/*.{mjs,mts}\" \"examples/authoring/development/*.{mjs,ts}\" \"examples/authoring/image/src/*.ts\" && npm run format:check --workspaces --if-present"
   },
   "prettier": {
-    "printWidth": 120
+    "printWidth": 120,
+    "objectWrap": "collapse"
   },
   "devDependencies": {
     "@types/node": "26.6.11",

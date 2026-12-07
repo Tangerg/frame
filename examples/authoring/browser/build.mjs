@@ -21,11 +21,7 @@ for (const [entry, file] of [
       emptyOutDir: false,
       outDir: output,
       minify: false,
-      lib: {
-        entry: join(directory, "src", entry),
-        formats: ["es"],
-        fileName: () => file,
-      },
+      lib: { entry: join(directory, "src", entry), formats: ["es"], fileName: () => file },
     },
   });
 }
@@ -44,10 +40,7 @@ const manifest = {
       contract: contract.ref,
       optional,
     })),
-    exports: Object.entries(unit.exports).map(([name, contract]) => ({
-      name,
-      contract: contract.ref,
-    })),
+    exports: Object.entries(unit.exports).map(([name, contract]) => ({ name, contract: contract.ref })),
   })),
 };
 await writeFile(join(output, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");

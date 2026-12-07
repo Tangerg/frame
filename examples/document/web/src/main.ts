@@ -32,12 +32,7 @@ class DocumentWorkbench {
       element("connection-state").textContent = await this.#preview.reconnect();
     });
     this.#action("queue", async () => {
-      this.#show(
-        await this.#server.request("queue", {
-          id: this.#taskId(),
-          path: this.#path.value,
-        }),
-      );
+      this.#show(await this.#server.request("queue", { id: this.#taskId(), path: this.#path.value }));
     });
     this.#action("run", () => this.#run(this.#taskId()));
     this.#action("convert", async () => {
@@ -78,11 +73,7 @@ class DocumentWorkbench {
       if (!revision) throw new Error("Select a converter revision.");
       const id = crypto.randomUUID();
       try {
-        const update = await this.#server.request("beginConverterUpdate", {
-          id,
-          revision,
-          path: this.#path.value,
-        });
+        const update = await this.#server.request("beginConverterUpdate", { id, revision, path: this.#path.value });
         this.#converterUpdateId.value = update.id;
         return update;
       } catch (error) {

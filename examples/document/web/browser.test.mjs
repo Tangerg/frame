@@ -27,10 +27,7 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     observedPages.push(page);
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("requestfailed", (request) =>
-      failedRequests.push({
-        url: request.url(),
-        error: request.failure()?.errorText,
-      }),
+      failedRequests.push({ url: request.url(), error: request.failure()?.errorText }),
     );
     if (navigate) await page.goto(origin, { waitUntil: "domcontentloaded" });
     await page.locator("#token").fill((await readFile(join(state, "application-token"), "utf8")).trim());
@@ -167,9 +164,7 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     await page.keyboard.press("Space");
     assert.equal(await updatePanel.getAttribute("open"), "");
     await updatePanel.getByLabel("Target converter revision").selectOption("2");
-    const startUpdate = updatePanel.getByRole("button", {
-      name: "Start update",
-    });
+    const startUpdate = updatePanel.getByRole("button", { name: "Start update" });
     await startUpdate.focus();
     await page.keyboard.press("Enter");
     const status = updatePanel.getByRole("status");
@@ -178,9 +173,7 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     );
     const originalID = updatePanel.getByLabel("Original update ID");
     const updateId = await originalID.inputValue();
-    const refresh = updatePanel.getByRole("button", {
-      name: "Refresh update status",
-    });
+    const refresh = updatePanel.getByRole("button", { name: "Refresh update status" });
     const observe = (phase) =>
       t.waitFor(
         async () => {
@@ -226,10 +219,7 @@ test("real browser preview, original proofs, Host recovery and publication", { t
             if (node instanceof HTMLIFrameElement && node.classList.contains("document-preview"))
               globalThis.removedPreviewCount++;
       });
-      observer.observe(document.querySelector("#preview"), {
-        childList: true,
-        subtree: true,
-      });
+      observer.observe(document.querySelector("#preview"), { childList: true, subtree: true });
       globalThis.previewObserver = observer;
     });
     let dropped = false,
@@ -328,9 +318,7 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     await publication.locator("#queue").click();
     await publication.waitForFunction(() => document.querySelector("#status").textContent.includes(": queued"));
     await publication.locator("#run").click();
-    const downloadButton = publication.getByRole("button", {
-      name: "Download HTML",
-    });
+    const downloadButton = publication.getByRole("button", { name: "Download HTML" });
     const [downloaded] = await Promise.all([
       publication.waitForEvent("download", { timeout: 15000 }),
       downloadButton.click({ timeout: 15000 }),

@@ -11,15 +11,9 @@ async function application(t, respond) {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     const body = Buffer.concat(chunks).toString("utf8");
-    requests.push({
-      method: request.method,
-      path: request.url,
-      input: body === "" ? undefined : JSON.parse(body),
-    });
+    requests.push({ method: request.method, path: request.url, input: body === "" ? undefined : JSON.parse(body) });
     const reply = respond(requests.at(-1));
-    response.writeHead(reply.status ?? 200, {
-      "Content-Type": "application/json",
-    });
+    response.writeHead(reply.status ?? 200, { "Content-Type": "application/json" });
     response.end(JSON.stringify(reply.body));
   });
   await new Promise((resolve, reject) => {
@@ -34,10 +28,7 @@ async function application(t, respond) {
       }),
   );
   const origin = `http://127.0.0.1:${server.address().port}`;
-  return {
-    client: new DocumentServer(origin, () => "application-token"),
-    requests,
-  };
+  return { client: new DocumentServer(origin, () => "application-token"), requests };
 }
 
 test("application refuses an invalid request before dispatch", async (t) => {
@@ -49,9 +40,7 @@ test("application refuses an invalid request before dispatch", async (t) => {
 
 test("application query input preserves the original task identity", async (t) => {
   const id = "a/b?query#fragment";
-  const { client, requests } = await application(t, () => ({
-    body: taskView(id),
-  }));
+  const { client, requests } = await application(t, () => ({ body: taskView(id) }));
   assert.equal((await client.request("task", { id })).id, id);
   assert.equal(new URL(requests[0].path, "http://example.test").searchParams.get("id"), id);
   assert.equal(requests[0].input, undefined);
@@ -61,10 +50,7 @@ test("a published artifact carries its complete download reference", async (t) =
   const task = taskView("original-publication");
   const receipt = { digest: "a".repeat(64), bytes: 64 };
   for (const incomplete of [
-    {
-      ...task,
-      download: { path: "/api/publication", filename: "document.html" },
-    },
+    { ...task, download: { path: "/api/publication", filename: "document.html" } },
     { ...task, result: { ...task.result, publication: receipt } },
   ]) {
     await t.test("incomplete publication", async (t) => {

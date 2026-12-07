@@ -12,14 +12,8 @@ describe("portable sparse arrays", () => {
   });
 
   it("validates holes as their encoded null values", () => {
-    const onlyStrings = admitOutputSchema({
-      type: "array",
-      items: { type: "string" },
-    });
-    const onlyNulls = admitOutputSchema({
-      type: "array",
-      items: { type: "null" },
-    });
+    const onlyStrings = admitOutputSchema({ type: "array", items: { type: "string" } });
+    const onlyNulls = admitOutputSchema({ type: "array", items: { type: "null" } });
     const unique = admitOutputSchema({ type: "array", uniqueItems: true });
     expect(() => onlyStrings(Array(1))).toThrow(SchemaMismatch);
     expect(onlyNulls(Array(1))).toEqual([null]);

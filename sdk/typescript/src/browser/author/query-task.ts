@@ -27,10 +27,7 @@ export class QueryTask<T> {
     this.#session = session;
     this.#execution = Object.freeze({ ...execution });
     this.#query = query;
-    this.#capture = Object.freeze({
-      operationId: crypto.randomUUID(),
-      points: Object.freeze([...query.points]),
-    });
+    this.#capture = Object.freeze({ operationId: crypto.randomUUID(), points: Object.freeze([...query.points]) });
     this.#onSettled = onSettled;
   }
 

@@ -7,13 +7,7 @@ import { PreviewSession } from "./src/preview-session.ts";
 
 const authority = { id: "host", epoch: "1" };
 const realm = { id: "realm", epoch: "1" };
-const contract = {
-  name: "preview",
-  version: "1",
-  digest: "a".repeat(64),
-  kind: "point",
-  mode: "native",
-};
+const contract = { name: "preview", version: "1", digest: "a".repeat(64), kind: "point", mode: "native" };
 
 async function sessionFixture(t) {
   const originalFetch = globalThis.fetch;
@@ -50,12 +44,7 @@ async function sessionFixture(t) {
       refuseRevalidation = false;
       throw new Error("revalidation transport interrupted");
     }
-    return Response.json({
-      authority,
-      realm,
-      mode: "revalidated",
-      executions: [],
-    });
+    return Response.json({ authority, realm, mode: "revalidated", executions: [] });
   };
   const actions = new Lifetime("preview application actions");
   const server = new DocumentServer("http://localhost", () => "application");

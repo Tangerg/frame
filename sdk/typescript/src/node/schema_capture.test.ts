@@ -38,14 +38,8 @@ describe("portable JSON admission capture", () => {
   it("meters and validates the same array element", () => {
     let reads = 0;
     const input = ["initial"];
-    Object.defineProperty(input, "0", {
-      enumerable: true,
-      get: () => (++reads === 1 ? "accepted" : "changed"),
-    });
-    const validate = admitOutputSchema({
-      type: "array",
-      items: { const: "accepted" },
-    });
+    Object.defineProperty(input, "0", { enumerable: true, get: () => (++reads === 1 ? "accepted" : "changed") });
+    const validate = admitOutputSchema({ type: "array", items: { const: "accepted" } });
     expect(() => validate(input)).not.toThrow();
     expect(reads).toBe(1);
   });
@@ -89,13 +83,7 @@ describe("portable JSON admission capture", () => {
         return ++reads === 1 ? "accepted" : "changed";
       },
       methods: [
-        {
-          name: "inspect",
-          kind: "query",
-          description: "",
-          input: { type: "string" },
-          output: { type: "string" },
-        },
+        { name: "inspect", kind: "query", description: "", input: { type: "string" }, output: { type: "string" } },
       ],
     });
     expect(reads).toBe(1);

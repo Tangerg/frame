@@ -98,10 +98,7 @@ export class HTTPControl implements HostControl {
         method: "POST",
         redirect: "error",
         credentials: "omit",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${this.#credential}`,
-        },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.#credential}` },
         body,
         signal,
       });

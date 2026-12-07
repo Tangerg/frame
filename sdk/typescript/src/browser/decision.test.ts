@@ -4,15 +4,8 @@ import type { PublicationResult } from "../protocol.generated.js";
 import { additions, fixture, plan, unit } from "./runtime.test.fixture.js";
 
 function publicationFixture() {
-  const setup = vi.fn(() => ({
-    additions: contribution({ title: "base" }, { value: "base" }),
-  }));
-  const contributor = defineUnit({
-    id: "contributor",
-    imports: {},
-    exports: { additions },
-    setup,
-  });
+  const setup = vi.fn(() => ({ additions: contribution({ title: "base" }, { value: "base" }) }));
+  const contributor = defineUnit({ id: "contributor", imports: {}, exports: { additions }, setup });
   const approved = plan(
     "decisions",
     unit("contributor", "contributor", [{ name: "additions", contract: additions.ref }]),
@@ -31,12 +24,7 @@ it.each([
   vi.mocked(f.control.publish).mockImplementation(async (request) => {
     accepted = {
       decision: "accepted",
-      publication: {
-        id: "publication",
-        operationId: request.operationId,
-        revision: "1",
-        object: request.object,
-      },
+      publication: { id: "publication", operationId: request.operationId, revision: "1", object: request.object },
     };
     return {
       ...accepted,
@@ -67,19 +55,12 @@ it("does not accept a publication identity as a Ready acknowledgement", async ()
   vi.mocked(f.control.ready).mockImplementation(async (report) => {
     const result: PublicationResult = {
       decision: "accepted",
-      publication: {
-        id: "foreign",
-        operationId: report.operationId,
-        revision: "1",
-        object: report.objects[0]!.object,
-      },
+      publication: { id: "foreign", operationId: report.operationId, revision: "1", object: report.objects[0]!.object },
     };
     return result;
   });
   try {
-    await expect(f.runtime.prepare(f.approved)).rejects.toMatchObject({
-      code: "outcome_unknown",
-    });
+    await expect(f.runtime.prepare(f.approved)).rejects.toMatchObject({ code: "outcome_unknown" });
     vi.mocked(f.control.ready).mockResolvedValue({ decision: "accepted" });
     await f.runtime.prepare(f.approved);
     expect(f.setup).toHaveBeenCalledOnce();
@@ -104,9 +85,7 @@ it("does not release a publication from another publication's withdrawal acknowl
   };
   vi.mocked(f.control.withdraw).mockResolvedValue(result);
   try {
-    await expect(publication.withdraw()).rejects.toMatchObject({
-      code: "outcome_unknown",
-    });
+    await expect(publication.withdraw()).rejects.toMatchObject({ code: "outcome_unknown" });
     expect(f.runtime.pendingProofs).toHaveLength(0);
     vi.mocked(f.control.withdraw).mockResolvedValue({ decision: "accepted" });
     await publication.withdraw();

@@ -59,10 +59,7 @@ export interface EventRoute<T> {
 
 function eventRouteView<T>(
   use: Use,
-  state: {
-    listener?: (payload: T, signal: AbortSignal) => Awaitable<void>;
-    admit?: () => void;
-  },
+  state: { listener?: (payload: T, signal: AbortSignal) => Awaitable<void>; admit?: () => void },
 ): EventRoute<T> {
   use.lifetime.cleanup(() => {
     state.listener = undefined;
@@ -87,11 +84,7 @@ export class Runtime {
   readonly #outbox: ProofOutbox;
   #connection: ConnectionState = "connected";
   #connectionRevision = 0;
-  #revalidation?: {
-    revision: number;
-    work: Promise<void>;
-    stopping: AbortController;
-  };
+  #revalidation?: { revision: number; work: Promise<void>; stopping: AbortController };
   #executionProjectionRevision = 0;
   #executions = new Map<string, ExecutionResources>();
   #uses = new Map<string, UseAdmission>();
@@ -425,10 +418,7 @@ export class Runtime {
 
   #publicationChannel(): PublicationChannel {
     if (this.#connection !== "cleanupOnly") this.#assertConnected();
-    return {
-      channel: this.#channel,
-      mode: this.#connection === "cleanupOnly" ? "cleanupOnly" : "connected",
-    };
+    return { channel: this.#channel, mode: this.#connection === "cleanupOnly" ? "cleanupOnly" : "connected" };
   }
 
   async route<T>(
@@ -444,10 +434,7 @@ export class Runtime {
     if (event.ref.mode !== "native" || !sameContract(event.ref, contract))
       throw new FrameError("contract_mismatch", "local event route requires its approved native event contract");
     const use = await this.accept(grant.use);
-    return eventRouteView(use, {
-      listener,
-      admit: () => this.#assertConnected(),
-    });
+    return eventRouteView(use, { listener, admit: () => this.#assertConnected() });
   }
 
   #observeUseExit(entry: ExecutionResources, lifetime: Lifetime, reservation: string, grant: UseGrant): void {

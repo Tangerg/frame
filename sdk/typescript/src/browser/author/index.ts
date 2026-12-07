@@ -62,11 +62,7 @@ export function connectAuthor(
   const session = connectRealm({
     authority: bootstrap.credentials.authority,
     realm: bootstrap.credentials.realm,
-    transport: {
-      endpoint: applicationURL(protocol.controlPath).href,
-      credential,
-      maximumMessageBytes,
-    },
+    transport: { endpoint: applicationURL(protocol.controlPath).href, credential, maximumMessageBytes },
     modules: { maximumBytes: protocol.maximumModuleBytes },
     intervalMilliseconds: 5,
     preparationCapacity: 4,
@@ -95,10 +91,7 @@ export function connectAuthor(
           signal,
           redirect: "error",
           credentials: "omit",
-          headers: {
-            Authorization: `Bearer ${credential}`,
-            "Content-Type": "application/json",
-          },
+          headers: { Authorization: `Bearer ${credential}`, "Content-Type": "application/json" },
           body: requestBody,
         });
         body =

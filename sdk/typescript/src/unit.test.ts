@@ -37,9 +37,7 @@ it("captures setup once and keeps the class instance that owns its private state
   const lifetime = new Lifetime("captured setup");
   try {
     const setup = unit.setup;
-    expect(await setup({ imports: {}, configuration: 2, lifetime })).toEqual({
-      answer: 42,
-    });
+    expect(await setup({ imports: {}, configuration: 2, lifetime })).toEqual({ answer: 42 });
     expect(source.setupReads).toBe(1);
   } finally {
     await lifetime.close();
@@ -60,9 +58,7 @@ it("retains each declaration field and slot from its validated capture", () => {
   let setupReads = 0;
   const sourceImports = { input: service };
   const sourceExports = { output: service };
-  const setup = ({ imports }: Setup<typeof sourceImports>) => ({
-    output: imports.input,
-  });
+  const setup = ({ imports }: Setup<typeof sourceImports>) => ({ output: imports.input });
   const unit = defineUnit({
     get id() {
       return ++idReads === 1 ? "captured" : "";
@@ -119,19 +115,11 @@ it("captures optional import fields without copying their immutable contract", (
       return true;
     },
   };
-  const unit = defineUnit({
-    id: "consumer",
-    imports: { optional: declaration },
-    exports: {},
-    setup: () => ({}),
-  });
+  const unit = defineUnit({ id: "consumer", imports: { optional: declaration }, exports: {}, setup: () => ({}) });
   Object.defineProperty(declaration, "contract", { value: undefined });
   Object.defineProperty(declaration, "optional", { value: false });
   expect(unit.imports.optional).toEqual({ contract: service, optional: true });
   expect(unit.imports.optional.contract).toBe(service);
-  expect({ contractReads, optionalReads }).toEqual({
-    contractReads: 1,
-    optionalReads: 1,
-  });
+  expect({ contractReads, optionalReads }).toEqual({ contractReads: 1, optionalReads: 1 });
   expect(Object.isFrozen(unit.imports.optional)).toBe(true);
 });

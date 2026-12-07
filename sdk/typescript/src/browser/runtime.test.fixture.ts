@@ -65,12 +65,7 @@ export function fixture(definitions: Record<string, Unit>, proofCapacity = 128) 
   const control: HostControl = {
     admitPlan: vi.fn<HostControl["admitPlan"]>(async (value) => {
       if (value.approvalToken !== `plan:${value.execution.id}`) throw new Error("invalid plan approval");
-      return {
-        authority,
-        realm,
-        execution: value.execution,
-        decision: "admitted",
-      };
+      return { authority, realm, execution: value.execution, decision: "admitted" };
     }),
     ready: vi.fn<HostControl["ready"]>(async (report) => {
       ready.set(report.execution.id, report);
@@ -86,11 +81,7 @@ export function fixture(definitions: Record<string, Unit>, proofCapacity = 128) 
     validateRoute: vi.fn<HostControl["validateRoute"]>(async () => {
       throw new Error("fixture requires an explicit event route");
     }),
-    snapshot: vi.fn<HostControl["snapshot"]>(async () => ({
-      id: "snapshot",
-      authority,
-      points: [],
-    })),
+    snapshot: vi.fn<HostControl["snapshot"]>(async () => ({ id: "snapshot", authority, points: [] })),
     closeSnapshot: vi.fn<HostControl["closeSnapshot"]>(async () => {}),
     publish: vi.fn<HostControl["publish"]>(async (request) => {
       const result: PublicationResult = {
@@ -106,35 +97,20 @@ export function fixture(definitions: Record<string, Unit>, proofCapacity = 128) 
       return result;
     }),
     publication: vi.fn<HostControl["publication"]>(async (id) => publications.get(id) ?? { decision: "unknown" }),
-    withdraw: vi.fn<HostControl["withdraw"]>(async () => ({
-      decision: "accepted",
-    })),
+    withdraw: vi.fn<HostControl["withdraw"]>(async () => ({ decision: "accepted" })),
     prove: vi.fn<HostControl["prove"]>(async (proof) => {
       const previous = proofs.get(proof.closeId);
       if (previous && JSON.stringify(previous) !== JSON.stringify(proof)) throw new Error("proof changed");
       proofs.set(proof.closeId, proof);
       if (proof.useId) grants.delete(proof.useId);
-      return {
-        closeId: proof.closeId,
-        recorded: true,
-        authority,
-      };
+      return { closeId: proof.closeId, recorded: true, authority };
     }),
-    poll: vi.fn<HostControl["poll"]>(async () => ({
-      authority,
-      realm,
-      plans: [],
-      fences: [],
-    })),
+    poll: vi.fn<HostControl["poll"]>(async () => ({ authority, realm, plans: [], fences: [] })),
     reconnect: vi.fn<HostControl["reconnect"]>(async (request) => ({
       authority,
       realm,
       mode: "revalidated",
-      executions: request.executions.map((execution) => ({
-        execution,
-        scopeId: execution.id,
-        scopeGeneration: "1",
-      })),
+      executions: request.executions.map((execution) => ({ execution, scopeId: execution.id, scopeGeneration: "1" })),
     })),
   };
   const runtime = new Runtime({

@@ -15,9 +15,7 @@ export function openDevelopment(bootstrap: Bootstrap & SourceConfiguration, repo
   let converter: Execution | undefined;
   const query = async () => {
     if (!converter) throw new Error("prepare the converter before querying");
-    const response = await fetch(new URL(samplePath, bootstrap.assetBase), {
-      redirect: "error",
-    });
+    const response = await fetch(new URL(samplePath, bootstrap.assetBase), { redirect: "error" });
     if (!response.ok) throw new Error(`sample document returned HTTP ${response.status}`);
     const reference = {
       path: samplePath,
@@ -26,10 +24,7 @@ export function openDevelopment(bootstrap: Bootstrap & SourceConfiguration, repo
     const task = client.createConversion(converter, reference);
     try {
       const converted = await task.run();
-      return await converted.with(({ document, diagnostics }) => ({
-        document,
-        diagnostics,
-      }));
+      return await converted.with(({ document, diagnostics }) => ({ document, diagnostics }));
     } finally {
       await task.close();
     }

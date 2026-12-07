@@ -23,10 +23,7 @@ describe.each(nonErrorFailures)("bounded lifetime failures: $name", ({ thrown })
       failures: [{ phase: "cleanup", category: "thrown_value" }],
     });
     resource.confirmReleased("original resource terminated");
-    expect(await exit.wait()).toMatchObject({
-      status: "released",
-      pending: [],
-    });
+    expect(await exit.wait()).toMatchObject({ status: "released", pending: [] });
     expect(attempts).toBe(1);
   });
 
@@ -61,10 +58,7 @@ describe.each(nonErrorFailures)("bounded lifetime failures: $name", ({ thrown })
 
 it("preserves recognized FrameError categories without retaining their payloads", async () => {
   const owner = new Lifetime("known diagnostic");
-  owner.cleanup(() => ({
-    status: "released",
-    error: new FrameError("capacity", "private diagnostic"),
-  }));
+  owner.cleanup(() => ({ status: "released", error: new FrameError("capacity", "private diagnostic") }));
   expect((await owner.close()).failures).toEqual([{ phase: "cleanup", category: "capacity" }]);
 });
 

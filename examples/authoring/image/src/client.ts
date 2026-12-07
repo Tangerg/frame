@@ -32,10 +32,7 @@ export function openDevelopment(bootstrap: Bootstrap & SourceConfiguration, repo
         const inspector = use.objects[0];
         if (!inspector) throw new Error("the approved Use has no PNG inspector");
         return use.with(inspector, inspectors, async (inspect, signal) => {
-          const response = await fetch(new URL(sampleImage, bootstrap.assetBase), {
-            signal,
-            redirect: "error",
-          });
+          const response = await fetch(new URL(sampleImage, bootstrap.assetBase), { signal, redirect: "error" });
           if (!response.ok) throw new Error(`sample image returned HTTP ${response.status}`);
           return inspect(await readResponseBytes(response, maximumImageBytes), signal);
         });

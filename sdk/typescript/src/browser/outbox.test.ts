@@ -20,11 +20,7 @@ function proof(closeId: string): CloseProof {
 }
 
 function acknowledge(value: CloseProof): ProofAcknowledgement {
-  return {
-    authority,
-    closeId: value.closeId,
-    recorded: true,
-  };
+  return { authority, closeId: value.closeId, recorded: true };
 }
 
 function channel(prove: HostControl["prove"] = async (value) => acknowledge(value)): ControlChannel {
@@ -58,10 +54,7 @@ describe("proof reservation ownership", () => {
       refused = error;
     }
     const pending = Promise.withResolvers<ProofAcknowledgement>();
-    const observed = Promise.withResolvers<{
-      empty: boolean;
-      pending: readonly CloseProof[];
-    }>();
+    const observed = Promise.withResolvers<{ empty: boolean; pending: readonly CloseProof[] }>();
     const sending = outbox.flush(
       channel(async (value) => (value.closeId === original.closeId ? acknowledge(value) : pending.promise)),
       () => {

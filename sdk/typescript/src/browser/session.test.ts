@@ -32,12 +32,7 @@ test("closing cancels a pending reconnect and joins its original fetch", async (
     async fetch(_url, init) {
       dispatched.resolve(init!.signal!);
       await exited.promise;
-      return Response.json({
-        authority,
-        realm,
-        mode: "revalidated",
-        executions: [],
-      });
+      return Response.json({ authority, realm, mode: "revalidated", executions: [] });
     },
   });
   const signal = await dispatched.promise;

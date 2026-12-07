@@ -64,10 +64,7 @@ export class PublicationReceipt {
 
   uncertain(): void {
     if (this.#outcome.decision !== "unknown") return;
-    this.#outcome = Object.freeze({
-      decision: "unknown",
-      problem: "invalid publication acknowledgement",
-    });
+    this.#outcome = Object.freeze({ decision: "unknown", problem: "invalid publication acknowledgement" });
   }
 
   acknowledgeWithdrawal(): void {
@@ -137,14 +134,7 @@ export class Publication<M, V> {
       metadataJson,
     });
     this.#receipt = new PublicationReceipt(operationId, object);
-    this.#active = {
-      request,
-      lifetime,
-      execution,
-      outbox,
-      reservation,
-      channel,
-    };
+    this.#active = { request, lifetime, execution, outbox, reservation, channel };
     this.view = publicationView(this.#receipt, this);
     lifetime.observeExit((outcome) => this.#release(outcome));
   }
@@ -212,13 +202,7 @@ export class Publication<M, V> {
     channel = this.#connectedChannel(active);
     const current = channel.channel;
     const received = await current.observe((control, signal) =>
-      control.withdraw(
-        {
-          authority: current.authority,
-          operationId: accepted.operationId,
-        },
-        signal,
-      ),
+      control.withdraw({ authority: current.authority, operationId: accepted.operationId }, signal),
     );
     let result: DecisionResult;
     try {

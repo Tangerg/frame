@@ -6,13 +6,7 @@ import { HTTPControl } from "./http.js";
 const authority = { id: "host", epoch: "1" };
 const realm = { id: "realm", epoch: "1" };
 const execution = { id: "execution", generation: "1" };
-const ready: ReadyReport = {
-  operationId: "ready",
-  authority,
-  realm,
-  execution,
-  objects: [],
-};
+const ready: ReadyReport = { operationId: "ready", authority, realm, execution, objects: [] };
 const grant: UseGrant = {
   operationId: "acquire",
   id: "use",
@@ -59,9 +53,7 @@ describe("control endpoint admission", () => {
 describe("control response admission", () => {
   it.each([{}, false, [], "accepted"])("refuses a malformed validation acknowledgement %j", async (body) => {
     const f = transport(body);
-    await expect(f.control.validateUse(grant)).rejects.toMatchObject({
-      code: "unavailable",
-    });
+    await expect(f.control.validateUse(grant)).rejects.toMatchObject({ code: "unavailable" });
     await f.lifetime.close();
   });
 
@@ -74,18 +66,14 @@ describe("control response admission", () => {
     { decision: "accepted", extra: true },
   ])("keeps a malformed ready result unknown: %j", async (body) => {
     const f = transport(body);
-    await expect(f.control.ready(ready)).rejects.toMatchObject({
-      code: "outcome_unknown",
-    });
+    await expect(f.control.ready(ready)).rejects.toMatchObject({ code: "outcome_unknown" });
     expect(f.fetch).toHaveBeenCalledOnce();
     await f.lifetime.close();
   });
 
   it("does not confirm snapshot release from an arbitrary success body", async () => {
     const f = transport({});
-    await expect(f.control.closeSnapshot("original-snapshot")).rejects.toMatchObject({
-      code: "outcome_unknown",
-    });
+    await expect(f.control.closeSnapshot("original-snapshot")).rejects.toMatchObject({ code: "outcome_unknown" });
     await f.lifetime.close();
   });
 
@@ -95,9 +83,7 @@ describe("control response admission", () => {
     { authority: { ...authority, epoch: 1 }, realm, plans: [], fences: [] },
   ])("rejects malformed nested poll fields: %j", async (body) => {
     const f = transport(body);
-    await expect(f.control.poll({ wait: false })).rejects.toMatchObject({
-      code: "unavailable",
-    });
+    await expect(f.control.poll({ wait: false })).rejects.toMatchObject({ code: "unavailable" });
     await f.lifetime.close();
   });
 
@@ -112,12 +98,7 @@ describe("control response admission", () => {
     await expect(acknowledged.control.closeSnapshot("snapshot")).resolves.toBeUndefined();
     await acknowledged.lifetime.close();
     const polled = transport({ authority, realm, plans: [], fences: [] });
-    await expect(polled.control.poll({ wait: false })).resolves.toEqual({
-      authority,
-      realm,
-      plans: [],
-      fences: [],
-    });
+    await expect(polled.control.poll({ wait: false })).resolves.toEqual({ authority, realm, plans: [], fences: [] });
     await polled.lifetime.close();
   });
 });

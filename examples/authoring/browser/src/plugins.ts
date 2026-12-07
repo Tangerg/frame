@@ -15,10 +15,7 @@ import {
 } from "./contracts";
 import type { SourceConfiguration } from "./contracts.generated";
 
-const markdownConverter = Object.freeze({
-  format: markdownFormat,
-  priority: 10,
-});
+const markdownConverter = Object.freeze({ format: markdownFormat, priority: 10 });
 const titleRule = Object.freeze({ name: "title", order: 10 });
 
 function source(value: unknown): SourceConfiguration {
@@ -45,10 +42,7 @@ export const fileReader = defineUnit({
       const bytes = await readResponseBytes(response, maximumDocumentBytes);
       signal.throwIfAborted();
       if ((await sha256(bytes)) !== reference.revision) throw new Error("document source revision changed");
-      return {
-        ref: reference,
-        text: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
-      };
+      return { ref: reference, text: new TextDecoder("utf-8", { fatal: true }).decode(bytes) };
     };
     return { files: read };
   },
@@ -68,14 +62,7 @@ export const converter = defineUnit({
       const escape = (value: string) =>
         value.replace(
           /[&<>"']/g,
-          (character) =>
-            ({
-              "&": "&amp;",
-              "<": "&lt;",
-              ">": "&gt;",
-              '"': "&quot;",
-              "'": "&#39;",
-            })[character]!,
+          (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!,
         );
       return {
         source: document.ref,
@@ -85,9 +72,7 @@ export const converter = defineUnit({
           .join("\n"),
       };
     };
-    return {
-      [markdownConverter.format]: contribution(markdownConverter, convert),
-    };
+    return { [markdownConverter.format]: contribution(markdownConverter, convert) };
   },
 });
 

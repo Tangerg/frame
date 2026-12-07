@@ -16,15 +16,7 @@ const bounded = {
 const contract = new Capability({
   protocol: PROTOCOL,
   reference: "capture.capture",
-  methods: [
-    {
-      name: "read",
-      kind: "query",
-      description: "",
-      input: bounded,
-      output: bounded,
-    },
-  ],
+  methods: [{ name: "read", kind: "query", description: "", input: bounded, output: bounded }],
 });
 
 function changingValue() {
@@ -135,19 +127,10 @@ it("emits the chunk value admitted by the method boundary", async () => {
   const frames = recordFrames(output);
   await host.request(
     wire.methods.call,
-    {
-      handle: "value",
-      member: "read",
-      input: 1,
-      stream: "capture-stream-handle",
-    },
+    { handle: "value", member: "read", input: 1, stream: "capture-stream-handle" },
     signal,
   );
-  expect({
-    actual,
-    reads: chunk.reads(),
-    frame: frames.find((frame) => frame.includes('"method":"chunk"')),
-  }).toEqual({
+  expect({ actual, reads: chunk.reads(), frame: frames.find((frame) => frame.includes('"method":"chunk"')) }).toEqual({
     actual: { value: 1 },
     reads: 1,
     frame: '{"id":"1","method":"chunk","params":{"stream":"capture-stream-handle","value":{"value":1}}}\n',

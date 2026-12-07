@@ -8,13 +8,7 @@ it("validates and retains one captured publication acknowledgement", () => {
     export: {
       instanceId: "instance",
       name: "entry",
-      contract: {
-        name: "example.point",
-        version: "1",
-        digest: "a".repeat(64),
-        kind: "point",
-        mode: "native",
-      },
+      contract: { name: "example.point", version: "1", digest: "a".repeat(64), kind: "point", mode: "native" },
     },
   };
   const receipt = new PublicationReceipt("operation", object);
@@ -23,12 +17,7 @@ it("validates and retains one captured publication acknowledgement", () => {
     get decision() {
       return ++reads === 1 ? "accepted" : "rejected";
     },
-    publication: {
-      id: "publication",
-      operationId: "operation",
-      revision: "1",
-      object,
-    },
+    publication: { id: "publication", operationId: "operation", revision: "1", object },
   };
   expect(receipt.receive(response).decision).toBe("accepted");
   expect(reads).toBe(1);

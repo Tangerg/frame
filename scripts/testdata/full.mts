@@ -17,15 +17,7 @@ const enumSchema = '{"enum":[1,1.0,1e0]}';
 const enumContract = new Capability({
   protocol,
   reference: "package.repeated-enum",
-  methods: [
-    {
-      name: "read",
-      kind: "query",
-      description: "",
-      input: parseJSON(enumSchema),
-      output: true,
-    },
-  ],
+  methods: [{ name: "read", kind: "query", description: "", input: parseJSON(enumSchema), output: true }],
 });
 const enumMethod = enumContract.method("read");
 if (stringifyJSON(enumMethod.descriptor.input) !== enumSchema) throw new Error("rewritten enum descriptor");

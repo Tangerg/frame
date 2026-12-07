@@ -37,15 +37,7 @@ describe("Go-owned portable profile budgets", () => {
     const descriptor = {
       protocol: PROTOCOL,
       reference: "limits",
-      methods: [
-        {
-          name: "read",
-          kind: "query",
-          description: "",
-          input: { type: "string" },
-          output,
-        },
-      ],
+      methods: [{ name: "read", kind: "query", description: "", input: { type: "string" }, output }],
     } as const;
     // The descriptor and its empty default array contain twelve JSON nodes.
     output.default = Array(PORTABLE_LIMITS.maxDescriptorNodes - 12).fill(0);
@@ -54,11 +46,7 @@ describe("Go-owned portable profile budgets", () => {
     expect(() => new Capability(descriptor)).toThrow(/JSON value nodes/);
 
     const number = new ExactNumber("1.0000000000000001");
-    const withNumber = {
-      ...descriptor.methods[0],
-      description: "",
-      output: { const: number },
-    };
+    const withNumber = { ...descriptor.methods[0], description: "", output: { const: number } };
     const sized = { ...descriptor, methods: [withNumber] };
     const remaining = PORTABLE_LIMITS.maxDescriptorBytes - Buffer.byteLength(stringifyJSON(sized));
     withNumber.description = "x".repeat(remaining);
@@ -87,13 +75,7 @@ describe("Go-owned portable profile budgets", () => {
     for (const source of [
       { $ref: "#" },
       { anyOf: [true, { $ref: "#" }] },
-      {
-        $defs: {
-          a: { $ref: "#/$defs/b" },
-          b: { allOf: [{ $ref: "#/$defs/a" }] },
-        },
-        $ref: "#/$defs/a",
-      },
+      { $defs: { a: { $ref: "#/$defs/b" }, b: { allOf: [{ $ref: "#/$defs/a" }] } }, $ref: "#/$defs/a" },
       { $ref: "https://example.invalid/schema" },
       { $id: "https://example.invalid/local", type: "string" },
     ])
@@ -110,17 +92,8 @@ describe("Go-owned portable profile budgets", () => {
   });
 
   it("bounds structural recursion for query input, output, and stream identically", () => {
-    const schema = {
-      type: "object",
-      properties: { next: { $ref: "#" } },
-      additionalProperties: false,
-    };
-    const contract = admittedMethod({
-      ...method(),
-      input: schema,
-      output: schema,
-      stream: schema,
-    });
+    const schema = { type: "object", properties: { next: { $ref: "#" } }, additionalProperties: false };
+    const contract = admittedMethod({ ...method(), input: schema, output: schema, stream: schema });
     for (const validate of [contract.admitInput, contract.admitOutput, contract.admitChunk!]) {
       expect(() => validate(nestedObject(3))).not.toThrow();
       expect(() => validate(nestedObject(PORTABLE_LIMITS.maxJSONDepth))).not.toThrow();
@@ -184,41 +157,24 @@ describe("Go-owned portable profile budgets", () => {
       type: "object",
       properties: {
         space: { type: "string" },
-        vectors: {
-          type: "array",
-          items: { type: "array", items: { type: "number" } },
-        },
+        vectors: { type: "array", items: { type: "array", items: { type: "number" } } },
       },
       required: ["space", "vectors"],
     });
     expect(() =>
-      vectors({
-        space: "captured-model",
-        vectors: Array.from({ length: 64 }, () => Array<number>(3072).fill(0)),
-      }),
+      vectors({ space: "captured-model", vectors: Array.from({ length: 64 }, () => Array<number>(3072).fill(0)) }),
     ).not.toThrow();
     const chat = admitOutputSchema({
       type: "object",
       properties: {
         messages: {
           type: "array",
-          items: {
-            type: "object",
-            properties: {
-              role: { enum: ["user", "assistant"] },
-              content: { type: "string" },
-            },
-          },
+          items: { type: "object", properties: { role: { enum: ["user", "assistant"] }, content: { type: "string" } } },
         },
       },
       required: ["messages"],
     });
-    const input = {
-      messages: Array.from({ length: 128 }, () => ({
-        role: "user",
-        content: "x".repeat(16 * 1024),
-      })),
-    };
+    const input = { messages: Array.from({ length: 128 }, () => ({ role: "user", content: "x".repeat(16 * 1024) })) };
     expect(JSON.stringify(input).length).toBeGreaterThan(PORTABLE_LIMITS.maxDescriptorBytes);
     expect(() => chat(input)).not.toThrow();
   });

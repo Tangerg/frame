@@ -52,13 +52,7 @@ const SEPARATOR_BYTES = 1;
 // Meter while capturing so getters cannot replace an admitted value before
 // cloning, compilation or validation. Payload bytes belong to the transport.
 class JSONCapture {
-  readonly size: JSONSize = {
-    nodes: 0,
-    depth: 0,
-    keys: 0,
-    equality: 0,
-    weight: 0,
-  };
+  readonly size: JSONSize = { nodes: 0, depth: 0, keys: 0, equality: 0, weight: 0 };
   readonly #ancestors = new Set<object>();
   readonly #maxNodes: number;
   readonly #bytes: DescriptorBytes | undefined;
@@ -152,10 +146,7 @@ export function captureDescriptor(value: unknown): unknown {
   return new JSONCapture(PORTABLE_LIMITS.maxDescriptorNodes, new DescriptorBytes()).visit(value, 1);
 }
 
-export function captureValue(source: unknown): {
-  value: unknown;
-  size: JSONSize;
-} {
+export function captureValue(source: unknown): { value: unknown; size: JSONSize } {
   const capture = new JSONCapture(PORTABLE_LIMITS.maxValueNodes);
   return { value: capture.visit(source, 1), size: capture.size };
 }

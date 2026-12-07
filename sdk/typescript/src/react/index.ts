@@ -75,10 +75,7 @@ export async function mount<P extends object>(
         }),
       );
     await render(props);
-    return Object.freeze({
-      render,
-      close: (signal?: AbortSignal) => owner.close(signal),
-    });
+    return Object.freeze({ render, close: (signal?: AbortSignal) => owner.close(signal) });
   } catch (error) {
     await owner.close();
     throw error;

@@ -47,11 +47,7 @@ for (const file of files) {
     }
     for (const child of Object.values(node)) visit(child);
   }
-  visit(
-    await parsers.typescript.parse(readFileSync(file, "utf8"), {
-      filepath: file,
-    }),
-  );
+  visit(await parsers.typescript.parse(readFileSync(file, "utf8"), { filepath: file }));
   graph[file] = [...targets];
 }
 process.stdout.write(JSON.stringify(graph));

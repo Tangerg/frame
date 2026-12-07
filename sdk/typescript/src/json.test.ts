@@ -47,12 +47,9 @@ describe("feature JSON values", () => {
       n: 1,
       unset: null,
     });
-    expect(
-      stringifyJSON({
-        revision: 18446744073709551615n,
-        fraction: new ExactNumber("1.0"),
-      }),
-    ).toBe('{"revision":18446744073709551615,"fraction":1.0}');
+    expect(stringifyJSON({ revision: 18446744073709551615n, fraction: new ExactNumber("1.0") })).toBe(
+      '{"revision":18446744073709551615,"fraction":1.0}',
+    );
   });
   it.each(['{"n":1,"n":2}', '{"value":"\\ud800"}', "undefined", "[1,]", "/* no */ 1"])(
     "refuses ambiguous or malformed JSON %s",
@@ -130,9 +127,7 @@ describe("captured JSON values", () => {
     };
     const captured = freezeJSON(source);
     expect(reads).toBe(1);
-    expect(captured).toEqual({
-      value: { small: 1, date: date.toISOString(), list: [null, null, 2] },
-    });
+    expect(captured).toEqual({ value: { small: 1, date: date.toISOString(), list: [null, null, 2] } });
     expect(Object.isFrozen(captured)).toBe(true);
     expect(Object.isFrozen(source)).toBe(false);
     expect(Object.isFrozen(date)).toBe(false);
@@ -221,11 +216,7 @@ describe("exact numeric semantics", () => {
 describe("number projection", () => {
   it("projects every exactly representable number in a document", () => {
     const projected = projectNumbers(parseJSON('{"a":[1.0,2e1,{"b":9007199254740991}],"c":"1","d":null}'));
-    expect(projected).toEqual({
-      a: [1, 20, { b: 9007199254740991 }],
-      c: "1",
-      d: null,
-    });
+    expect(projected).toEqual({ a: [1, 20, { b: 9007199254740991 }], c: "1", d: null });
     expectTypeOf(projected).toEqualTypeOf<ProjectedJSONValue>();
   });
   it.each(["9007199254740993", "0.1000000000000000000001", "1e999"])("refuses %s instead of rounding it", (number) => {

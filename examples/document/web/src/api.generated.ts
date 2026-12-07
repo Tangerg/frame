@@ -432,13 +432,7 @@ const httpOperations = {
     accepts: matchesWireTaskRequest,
     returns: matchesWireTaskView,
   },
-  ["cancel"]: {
-    method: "POST",
-    path: "/api/cancel",
-    status: 200,
-    accepts: matchesWireTaskRequest,
-    returns: undefined,
-  },
+  ["cancel"]: { method: "POST", path: "/api/cancel", status: 200, accepts: matchesWireTaskRequest, returns: undefined },
   ["beginConverterUpdate"]: {
     method: "POST",
     path: "/api/converter/updates",
@@ -460,13 +454,7 @@ const httpOperations = {
     accepts: matchesWireConverterUpdateKey,
     returns: matchesWireConverterUpdateView,
   },
-  ["theme"]: {
-    method: "GET",
-    path: "/api/theme",
-    status: 200,
-    accepts: undefined,
-    returns: matchesWireThemeView,
-  },
+  ["theme"]: { method: "GET", path: "/api/theme", status: 200, accepts: undefined, returns: matchesWireThemeView },
   ["contracts"]: {
     method: "GET",
     path: "/api/contracts",

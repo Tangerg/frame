@@ -27,11 +27,7 @@ function validateJSON(text: string): void {
         throw new SyntaxError(printParseErrorCode(code) + " at offset " + offset);
       },
     },
-    {
-      disallowComments: true,
-      allowTrailingComma: false,
-      allowEmptyContent: false,
-    },
+    { disallowComments: true, allowTrailingComma: false, allowEmptyContent: false },
   );
 }
 

@@ -30,16 +30,9 @@ function moduleSource(transport: RealmTransport, source: RealmOptions["modules"]
   return async (unit, signal) => {
     const url = new URL(unit.module.path, origin);
     if (url.origin !== origin) throw new FrameError("invalid_plan", "module path leaves the approved origin");
-    const response = await fetch(url, {
-      signal,
-      redirect: "error",
-      credentials: "omit",
-    });
+    const response = await fetch(url, { signal, redirect: "error", credentials: "omit" });
     if (!response.ok) throw new FrameError("unavailable", "approved module is unavailable");
-    return {
-      bytes: await readResponseBytes(response, maximumBytes),
-      close() {},
-    };
+    return { bytes: await readResponseBytes(response, maximumBytes), close() {} };
   };
 }
 

@@ -79,13 +79,7 @@ export class Instance<I extends Imports, E extends Exports> {
     const invoke = async (active: AbortSignal, stream?: string) => {
       const result = await this.peer.request(
         wire.methods.call,
-        {
-          handle,
-          member: method.descriptor.name,
-          input: captured,
-          stream,
-          commandID,
-        },
+        { handle, member: method.descriptor.name, input: captured, stream, commandID },
         active,
       );
       try {

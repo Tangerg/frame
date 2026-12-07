@@ -119,11 +119,7 @@ class Method {
   }
 }
 
-type RequiredKeys<S> = S extends {
-  required: readonly (infer K extends string)[];
-}
-  ? K
-  : never;
+type RequiredKeys<S> = S extends { required: readonly (infer K extends string)[] } ? K : never;
 
 type LiteralValue<T> = T extends JSONNumber
   ? JSONNumber
@@ -142,9 +138,7 @@ type AdditionalValue<S> = S extends { patternProperties: unknown }
 type PropertyValue<S, K extends PropertyKey> = K extends keyof SchemaProperties<S>
   ? SchemaValue<SchemaProperties<S>[K]>
   : AdditionalValue<S>;
-type ObjectMembers<S> = {
-  [K in RequiredKeys<S>]: PropertyValue<S, K>;
-} & {
+type ObjectMembers<S> = { [K in RequiredKeys<S>]: PropertyValue<S, K> } & {
   [K in Exclude<keyof SchemaProperties<S>, RequiredKeys<S>>]?: PropertyValue<S, K>;
 };
 type ObjectValue<S> = ObjectMembers<S> &

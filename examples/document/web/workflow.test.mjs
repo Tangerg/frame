@@ -53,11 +53,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
   const origin = await host.start();
   window = new Window({
     url: origin,
-    settings: {
-      disableCSSFileLoading: true,
-      disableJavaScriptFileLoading: true,
-      disableIframePageLoading: true,
-    },
+    settings: { disableCSSFileLoading: true, disableJavaScriptFileLoading: true, disableIframePageLoading: true },
   });
   window.document.write(await readFile(join(directory, "dist/index.html"), "utf8"));
   Object.assign(globalThis, {
@@ -108,10 +104,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
       refusedSnapshot = message.input.operationId;
       const refusal = await originalFetch(url, {
         ...init,
-        body: JSON.stringify({
-          ...message,
-          input: { ...message.input, points: [] },
-        }),
+        body: JSON.stringify({ ...message, input: { ...message.input, points: [] } }),
       });
       assert.equal(refusal.status, 400);
       return refusal;
@@ -240,9 +233,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
   assert.match(frame.srcdoc, /<h1>Frame document<\/h1>/);
   assert.equal(frame.getAttribute("sandbox"), "");
   assert.match(element("status").textContent, /workflow-original: completed/);
-  const request = {
-    headers: { Authorization: `Bearer ${element("token").value}` },
-  };
+  const request = { headers: { Authorization: `Bearer ${element("token").value}` } };
   const original = await (await originalFetch(origin + "/api/tasks?id=workflow-original", request)).json();
   await writeFile(join(documents, "hello.md"), "# Changed source\n");
   suspendTheme = true;
@@ -296,14 +287,7 @@ test("dynamic native publication exits through its original execution and resend
         },
       },
     ],
-    build: {
-      outDir: join(state, "fixture"),
-      lib: {
-        entry: fixture,
-        formats: ["es"],
-        fileName: () => "runtime.mjs",
-      },
-    },
+    build: { outDir: join(state, "fixture"), lib: { entry: fixture, formats: ["es"], fileName: () => "runtime.mjs" } },
   });
   const { connectRealm, select, Point } = await import(pathToFileURL(join(state, "fixture/runtime.mjs")).href);
   const host = documentHost(state, documents);
@@ -316,10 +300,7 @@ test("dynamic native publication exits through its original execution and resend
     const api = async (path, input) => {
       const response = await fetch(origin + path, {
         method: input === undefined ? "GET" : "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         ...(input === undefined ? {} : { body: JSON.stringify(input) }),
       });
       const value = await response.json();
@@ -351,15 +332,10 @@ test("dynamic native publication exits through its original execution and resend
       },
     };
     const openModule = async (unit, signal) => {
-      const response = await fetch(new URL(unit.module.path, origin), {
-        signal,
-      });
+      const response = await fetch(new URL(unit.module.path, origin), { signal });
       assert.equal(response.ok, true);
       const bytes = new Uint8Array(await response.arrayBuffer());
-      return {
-        bytes,
-        close() {},
-      };
+      return { bytes, close() {} };
     };
     let cleanups = 0;
     let execution;
@@ -396,10 +372,7 @@ test("dynamic native publication exits through its original execution and resend
       native,
     );
     assert.equal(publication.outcome.decision, "accepted");
-    const snapshot = await session.snapshot({
-      operationId: crypto.randomUUID(),
-      points: [point.ref.name],
-    });
+    const snapshot = await session.snapshot({ operationId: crypto.randomUUID(), points: [point.ref.name] });
     const choice = select(
       snapshot,
       point,
@@ -481,11 +454,7 @@ test("a closed preview resumes its original cleanup channel after the Go Host is
     const origin = await host.start();
     window = new Window({
       url: origin,
-      settings: {
-        disableCSSFileLoading: true,
-        disableJavaScriptFileLoading: true,
-        disableIframePageLoading: true,
-      },
+      settings: { disableCSSFileLoading: true, disableJavaScriptFileLoading: true, disableIframePageLoading: true },
     });
     window.document.write(await readFile(join(directory, "dist/index.html"), "utf8"));
     Object.assign(globalThis, {
@@ -495,10 +464,7 @@ test("a closed preview resumes its original cleanup channel after the Go Host is
       MutationObserver: window.MutationObserver,
       fetch: (input, init) => {
         const url = new URL(input, origin);
-        requests.push({
-          path: url.pathname,
-          body: init?.body ? JSON.parse(init.body) : undefined,
-        });
+        requests.push({ path: url.pathname, body: init?.body ? JSON.parse(init.body) : undefined });
         return original.fetch(url, init);
       },
     });

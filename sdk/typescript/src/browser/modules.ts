@@ -113,12 +113,7 @@ export class RealmModules {
       // The browser owns ESM evaluation. An attempted evaluation is never made
       // retryable by deleting a Promise or appending a cache-busting query.
       const promise = import(/* @vite-ignore */ url) as Promise<Record<string, unknown>>;
-      evaluation = {
-        digest: digest,
-        promise,
-        leases: 0,
-        retired: false,
-      };
+      evaluation = { digest: digest, promise, leases: 0, retired: false };
       this.#evaluated.set(url, evaluation);
     }
     this.#authority ??= authority;

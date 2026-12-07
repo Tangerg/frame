@@ -20,11 +20,7 @@ describe("React adapter", () => {
     });
     const source = {
       objectId: "original-object",
-      export: {
-        instanceId: "original-instance",
-        name: "preview",
-        contract: { ...contract.ref },
-      },
+      export: { instanceId: "original-instance", name: "preview", contract: { ...contract.ref } },
     };
     const expected = structuredClone(source);
     const reads = { object: 0, export: 0 };
@@ -177,11 +173,7 @@ describe("React adapter", () => {
     });
     const reference: ObjectRef = {
       objectId: "object",
-      export: {
-        instanceId: "instance",
-        name: "preview",
-        contract: contract.ref,
-      },
+      export: { instanceId: "instance", name: "preview", contract: contract.ref },
     };
     const lifetime = new Lifetime("component-use");
     const use: Use = {

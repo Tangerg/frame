@@ -12,13 +12,7 @@ const execution = { id: "execution", generation: "1" };
 
 describe("generated protocol admission", () => {
   it("admits captured input values through the Go-owned wire model", () => {
-    const value: unknown = {
-      operationId: "ready",
-      authority,
-      realm,
-      execution,
-      objects: [],
-    };
+    const value: unknown = { operationId: "ready", authority, realm, execution, objects: [] };
     const report = decodeProtocolValue("ReadyReport", value);
     expectTypeOf(report).toEqualTypeOf<ReadyReport>();
     expect(report).toBe(value);
@@ -27,33 +21,19 @@ describe("generated protocol admission", () => {
   });
 
   it.each(["plans", "fences"] as const)("rejects an omitted element of a direct %s response", (field) => {
-    const value = {
-      authority,
-      realm,
-      plans: [],
-      fences: [],
-      [field]: Array(1),
-    };
+    const value = { authority, realm, plans: [], fences: [], [field]: Array(1) };
     expect(() => decodeControlOutput("poll", value)).toThrow(TypeError);
   });
 
   it("does not accept inherited array elements as wire data", () => {
     const fences = Array(1);
-    Object.setPrototypeOf(fences, {
-      0: { scopeId: "scope", scopeGeneration: "1" },
-    });
+    Object.setPrototypeOf(fences, { 0: { scopeId: "scope", scopeGeneration: "1" } });
     expect(() => decodeControlOutput("poll", { authority, realm, plans: [], fences })).toThrow(TypeError);
   });
 
   it("rejects sparse request arrays before a typed capture is published", () => {
     expect(() =>
-      decodeProtocolValue("ReadyReport", {
-        operationId: "ready",
-        authority,
-        realm,
-        execution,
-        objects: Array(1),
-      }),
+      decodeProtocolValue("ReadyReport", { operationId: "ready", authority, realm, execution, objects: Array(1) }),
     ).toThrow(TypeError);
   });
 

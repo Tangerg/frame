@@ -35,10 +35,7 @@ export class ConnectionFailures {
     const record: ConnectionFailure =
       error instanceof Error
         ? { name: failureText(error.name), message: failureText(error.message) }
-        : {
-            name: "ThrownValue",
-            message: "the operation threw a value without readable diagnostics",
-          };
+        : { name: "ThrownValue", message: "the operation threw a value without readable diagnostics" };
     if (this.#records.length === maximumFailures) {
       this.#records.shift();
       this.#omitted++;

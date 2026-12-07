@@ -170,9 +170,7 @@ function admitSchemaKeywords(value: RecordValue, patterns: Map<string, RegExp>):
 // private projection so normalizing references cannot change its published identity.
 export function compileSchema(source: unknown): (value: unknown) => unknown {
   const graph = new SchemaGraph(captureValue(source).value);
-  const validator = new Validator() as Validator & {
-    types: Record<string, (value: unknown) => boolean>;
-  };
+  const validator = new Validator() as Validator & { types: Record<string, (value: unknown) => boolean> };
   validator.types.number = numeric;
   validator.types.integer = isJSONInteger;
   validator.types.object = (value) =>
@@ -245,19 +243,13 @@ export function compileSchema(source: unknown): (value: unknown) => unknown {
     const captured = captureValue(value);
     graph.admitSize(captured.size);
     if (
-      !validator.validate(captured.value, schema, {
-        base: schemaBase,
-        required: true,
-        allowUnknownAttributes: false,
-      }).valid
+      !validator.validate(captured.value, schema, { base: schemaBase, required: true, allowUnknownAttributes: false })
+        .valid
     )
       throw new SchemaMismatch();
     return captured.value;
   };
-  validator.validate(undefined, schema, {
-    base: schemaBase,
-    allowUnknownAttributes: false,
-  });
+  validator.validate(undefined, schema, { base: schemaBase, allowUnknownAttributes: false });
   return validate;
 }
 
@@ -298,9 +290,7 @@ class SchemaGraph {
   }
 
   #reference(index: number): Schema {
-    return Object.assign(Object.create(null), {
-      $ref: schemaBase + "#/$defs/" + index,
-    });
+    return Object.assign(Object.create(null), { $ref: schemaBase + "#/$defs/" + index });
   }
 
   matches(pattern: string, value: string): boolean {
@@ -334,22 +324,13 @@ function schemaNodes(document: unknown): SchemaNode[] {
     if (typeof value !== "boolean" && !schemaObject(value))
       throw new Error("portable: schema must be an object or boolean");
     const index = nodes.length;
-    const node: SchemaNode = {
-      schema: value,
-      same: [],
-      descend: [],
-      local: 1,
-      unique: false,
-    };
+    const node: SchemaNode = { schema: value, same: [], descend: [], local: 1, unique: false };
     nodes.push(node);
     paths.set(path, index);
     if (typeof value === "boolean") return index;
     for (const [key, field] of Object.entries(value)) {
       if (key === "$ref") {
-        references.push({
-          source: index,
-          path: decodeURIComponent(localReference(field).slice(1)),
-        });
+        references.push({ source: index, path: decodeURIComponent(localReference(field).slice(1)) });
         if (references.length > PORTABLE_LIMITS.maxReferences)
           exceeded("schema references", PORTABLE_LIMITS.maxReferences);
       }

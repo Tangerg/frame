@@ -124,13 +124,7 @@ const httpOperations = {
     accepts: (value: unknown): value is Record<string, never> => wireObject([])(value),
     returns: undefined,
   },
-  ["activity"]: {
-    method: "GET",
-    path: "/activity",
-    status: 200,
-    accepts: undefined,
-    returns: matchesWireActivityView,
-  },
+  ["activity"]: { method: "GET", path: "/activity", status: 200, accepts: undefined, returns: matchesWireActivityView },
 } as const;
 
 type HTTPMessage<Matcher> = Matcher extends (value: unknown) => value is infer T ? T : void;

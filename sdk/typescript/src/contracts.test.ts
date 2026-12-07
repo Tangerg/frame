@@ -26,21 +26,9 @@ it.each([
   expect(() => new Service({ ...reference, version: name })).toThrow();
   const service = new Service<number>(reference);
   expect(() => defineUnit({ id: name, imports: {}, exports: {}, setup: () => ({}) })).toThrow();
+  expect(() => defineUnit({ id: "unit", imports: { [name]: service }, exports: {}, setup: () => ({}) })).toThrow();
   expect(() =>
-    defineUnit({
-      id: "unit",
-      imports: { [name]: service },
-      exports: {},
-      setup: () => ({}),
-    }),
-  ).toThrow();
-  expect(() =>
-    defineUnit({
-      id: "unit",
-      imports: {},
-      exports: { [name]: service },
-      setup: () => ({ [name]: 1 }),
-    }),
+    defineUnit({ id: "unit", imports: {}, exports: { [name]: service }, setup: () => ({ [name]: 1 }) }),
   ).toThrow();
 });
 
@@ -73,11 +61,7 @@ it.each(["service", "point", "event"] as const)("retains the exact %s identity c
     },
   };
   const contract = kind === "service" ? new Service(source) : kind === "point" ? new Point(source) : new Event(source);
-  expect(contract.ref).toEqual({
-    ...reference,
-    name: "example.captured",
-    kind,
-  });
+  expect(contract.ref).toEqual({ ...reference, name: "example.captured", kind });
   expect({ nameReads, kindReads }).toEqual({ nameReads: 1, kindReads: 1 });
   expect(Object.isFrozen(contract.ref)).toBe(true);
 });

@@ -38,20 +38,11 @@ function fixture(t, application, control) {
         case "poll":
           return json({ authority, realm, plans: [], fences: [] });
         case "admitPlan":
-          return json({
-            authority,
-            realm,
-            execution: input.execution,
-            decision: "admitted",
-          });
+          return json({ authority, realm, execution: input.execution, decision: "admitted" });
         case "ready":
           return json({ decision: "accepted" });
         case "prove":
-          return json({
-            closeId: input.closeId,
-            recorded: true,
-            authority,
-          });
+          return json({ closeId: input.closeId, recorded: true, authority });
         default:
           throw new Error(`unexpected control request: ${method}`);
       }
@@ -104,9 +95,7 @@ test("close seals application admission, cancels requests, and joins their actua
   assert.equal(closed, false);
   await assert.rejects(client.activate("converter"), { code: "closed" });
   await assert.rejects(client.activity(), { code: "closed" });
-  assert.throws(() => client.createConversion(converter, {}), {
-    code: "closed",
-  });
+  assert.throws(() => client.createConversion(converter, {}), { code: "closed" });
   assert.equal(requests.filter(({ path }) => path === activatePath).length, 1);
   assert.equal(
     requests.some(({ path }) => path === activityPath),
@@ -126,9 +115,7 @@ test("an incomplete activation reply cannot supply a query execution", async (t)
     if (path === activatePath) return replies.shift();
   });
   for (let attempt = 0; attempt < 2; attempt++)
-    await assert.rejects(client.activate("converter"), {
-      code: "outcome_unknown",
-    });
+    await assert.rejects(client.activate("converter"), { code: "outcome_unknown" });
 });
 
 test("the author credential stays on its bootstrap origin", async (t) => {
@@ -187,9 +174,7 @@ test("cancelling a dispatched activation reports an unknown outcome and still se
     if (path !== activatePath) return;
     dispatched.resolve(options.signal);
     return new Promise((_resolve, reject) => {
-      options.signal.addEventListener("abort", () => reject(options.signal.reason), {
-        once: true,
-      });
+      options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true });
     });
   });
   const activating = client.activate("converter");
@@ -248,14 +233,7 @@ test("close keeps proof transport alive until the original execution is acknowle
   );
   let proof;
   release.push(() => {
-    if (proof)
-      acknowledgement.resolve(
-        json({
-          closeId: proof.closeId,
-          recorded: true,
-          authority,
-        }),
-      );
+    if (proof) acknowledgement.resolve(json({ closeId: proof.closeId, recorded: true, authority }));
   });
   await client.session.prepare({
     protocol: PROTOCOL,
@@ -266,11 +244,7 @@ test("close keeps proof transport alive until the original execution is acknowle
     scopeId: "empty-scope",
     scopeGeneration: "1",
     unit: {
-      source: {
-        installationId: "author",
-        release: digest,
-        unitId: "empty",
-      },
+      source: { installationId: "author", release: digest, unitId: "empty" },
       configurationJson: "{}",
       module: { path: "/plugin.mjs", digest },
       imports: [],
@@ -290,13 +264,7 @@ test("close keeps proof transport alive until the original execution is acknowle
   await setImmediate();
   assert.equal(closed, false);
   assert.equal(client.session.pendingProofs.length, 1);
-  acknowledgement.resolve(
-    json({
-      closeId: proof.closeId,
-      recorded: true,
-      authority,
-    }),
-  );
+  acknowledgement.resolve(json({ closeId: proof.closeId, recorded: true, authority }));
   await closing;
   assert.equal(client.session.pendingProofs.length, 0);
   assert.equal(observed.signal.aborted, true);

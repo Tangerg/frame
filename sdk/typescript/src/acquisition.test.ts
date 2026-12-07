@@ -47,11 +47,7 @@ describe("acquired resource", () => {
   });
 
   it("keeps failed creation rollback with the creator and releases its capacity", async () => {
-    const owner = new Lifetime("failed resource", {
-      tasks: 1,
-      resources: 1,
-      children: 1,
-    });
+    const owner = new Lifetime("failed resource", { tasks: 1, resources: 1, children: 1 });
     const cause = new Error("creation failed");
     let closes = 0;
     await expect(
@@ -267,10 +263,7 @@ describe("acquired resource", () => {
       },
     );
     try {
-      const close = {
-        code: "close_unconfirmed",
-        cause: { status: "unconfirmed", pending: ["value"] },
-      };
+      const close = { code: "close_unconfirmed", cause: { status: "unconfirmed", pending: ["value"] } };
       await expect(operation).rejects.toMatchObject(failed ? { errors: [primary, close] } : close);
     } finally {
       confirm();

@@ -9,7 +9,5 @@
     "moduleResolution": "NodeNext",
     "allowImportingTsExtensions": false
   },
-  "exclude": [
-    "src/**/*.test.*"
-  ]
+  "exclude": ["src/**/*.test.*"]
 }

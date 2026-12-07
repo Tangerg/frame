@@ -56,11 +56,7 @@ try {
     await copyFile(resolve(args[1]), join(directory, filename));
   }
   const archive = join(directory, filename);
-  const sdk = JSON.parse(
-    execFileSync("tar", ["-xOzf", archive, "package/package.json"], {
-      encoding: "utf8",
-    }),
-  );
+  const sdk = JSON.parse(execFileSync("tar", ["-xOzf", archive, "package/package.json"], { encoding: "utf8" }));
   for (const key of [
     "name",
     "version",

@@ -7,20 +7,13 @@ export const optional = <C extends ServiceContract>(contract: C) =>
 export const collection = <C extends ServiceContract>(contract: C) =>
   Object.freeze({ contract, cardinality: "many" as const });
 export type Import =
-  | ServiceContract
-  | {
-      readonly contract: ServiceContract;
-      readonly cardinality: "optional" | "many";
-    };
+  ServiceContract | { readonly contract: ServiceContract; readonly cardinality: "optional" | "many" };
 export type Imports = Readonly<Record<string, Import>>;
 export type Exports = Readonly<Record<string, ServiceContract>>;
 export type Imported<I extends Imports> = {
   readonly [K in keyof I]: I[K] extends ServiceContract
     ? Client<I[K]>
-    : I[K] extends {
-          contract: infer C extends ServiceContract;
-          cardinality: "optional";
-        }
+    : I[K] extends { contract: infer C extends ServiceContract; cardinality: "optional" }
       ? Client<C> | undefined
       : I[K] extends { contract: infer C extends ServiceContract }
         ? readonly Client<C>[]
@@ -68,10 +61,7 @@ export function captureUnit<const I extends Imports, const E extends Exports>(
       continue;
     }
     if (!("contract" in token)) throw new TypeError("invalid import declaration");
-    const captured = Object.freeze({
-      contract: token.contract,
-      cardinality: token.cardinality,
-    });
+    const captured = Object.freeze({ contract: token.contract, cardinality: token.cardinality });
     if (
       !(captured.contract instanceof Capability) ||
       (captured.cardinality !== "many" && captured.cardinality !== "optional")
@@ -83,10 +73,5 @@ export function captureUnit<const I extends Imports, const E extends Exports>(
     if (!validName(name) || !(contract instanceof Capability)) throw new TypeError("invalid export declaration");
   }
   const capturedSetup: ProcessUnit<I, E>["setup"] = (context) => Reflect.apply(setup, unit, [context]);
-  return Object.freeze({
-    id,
-    imports: Object.freeze(imports),
-    exports,
-    setup: capturedSetup,
-  });
+  return Object.freeze({ id, imports: Object.freeze(imports), exports, setup: capturedSetup });
 }

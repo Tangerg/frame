@@ -43,10 +43,7 @@ describe("process request admission", () => {
     expect(input.destroyed).toBe(true);
     expect(output.destroyed).toBe(true);
     expect(() => peer.request(wire.methods.call, {}, new AbortController().signal)).toThrow(
-      expect.objectContaining({
-        code: wire.errors.closed,
-        outcomeUnknown: false,
-      }),
+      expect.objectContaining({ code: wire.errors.closed, outcomeUnknown: false }),
     );
     expect(await running).toBe(failure);
   });
@@ -58,11 +55,7 @@ describe("process request admission", () => {
     const request = peer.request(wire.methods.call, {}, caller.signal);
     const failure = new Error("peer connection lost");
     peer.stop(failure);
-    await expect(request).rejects.toMatchObject({
-      code: wire.errors.unknown,
-      outcomeUnknown: true,
-      cause: failure,
-    });
+    await expect(request).rejects.toMatchObject({ code: wire.errors.unknown, outcomeUnknown: true, cause: failure });
     expect(caller.signal.aborted).toBe(true);
     expect(await running).toBe(failure);
   });
@@ -75,10 +68,7 @@ describe("process request admission", () => {
     input.end('{"id":\n');
     const failure = await running;
     expect(failure).toBeInstanceOf(Error);
-    expect(await request).toMatchObject({
-      code: wire.errors.unknown,
-      cause: failure,
-    });
+    expect(await request).toMatchObject({ code: wire.errors.unknown, cause: failure });
   });
 
   it("stops admitting frames buffered behind a request that closes the channel", async () => {
@@ -108,20 +98,14 @@ describe("process request admission", () => {
     const { peer, frames, reply } = connectedPeer();
     const owner = new AbortController();
     const first = peer.request(wire.methods.call, {}, owner.signal);
-    const cancelled = expect(first).rejects.toMatchObject({
-      code: wire.errors.cancelled,
-      outcomeUnknown: true,
-    });
+    const cancelled = expect(first).rejects.toMatchObject({ code: wire.errors.cancelled, outcomeUnknown: true });
     owner.abort(new Error("caller stopped waiting"));
     await cancelled;
     const accepted: Promise<unknown>[] = [];
     for (let index = 1; index < wire.maxInFlight; index++)
       accepted.push(peer.request(wire.methods.call, {}, new AbortController().signal));
     expect(() => peer.request(wire.methods.call, {}, new AbortController().signal)).toThrow(
-      expect.objectContaining({
-        code: wire.errors.capacity,
-        outcomeUnknown: false,
-      }),
+      expect.objectContaining({ code: wire.errors.capacity, outcomeUnknown: false }),
     );
     for (const frame of frames) if (frame.id) reply(frame.id, true);
     await Promise.all(accepted);

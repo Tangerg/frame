@@ -37,9 +37,7 @@ async function reloadProcess(t, runtime, entry, interpreter) {
   await cp(new URL("./process/", import.meta.url), author, { recursive: true });
   if (runtime === "node") {
     const archive = await sdkArchive(work);
-    await execute("npm", ["install", "--no-audit", "--no-fund", archive], {
-      cwd: author,
-    });
+    await execute("npm", ["install", "--no-audit", "--no-fund", archive], { cwd: author });
   }
   const binary = await developmentBinary(work);
   const source = join(author, entry);

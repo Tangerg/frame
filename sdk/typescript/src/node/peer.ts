@@ -40,18 +40,12 @@ export class ProcessError extends Error {
 
   static fromReply(code: string, message: string): ProcessError {
     if (!Object.values(wire.errors).includes(code)) throw new TypeError("invalid process error code");
-    return new ProcessError(code, message, {
-      outcome: code === wire.errors.cancelled ? "unknown" : undefined,
-    });
+    return new ProcessError(code, message, { outcome: code === wire.errors.cancelled ? "unknown" : undefined });
   }
 }
 
 type Dispatch = (method: string, params: unknown, signal: AbortSignal) => Promise<unknown>;
-type Pending = {
-  resolve(value: unknown): void;
-  reject(reason: unknown): void;
-  dispose(): void;
-};
+type Pending = { resolve(value: unknown): void; reject(reason: unknown): void; dispose(): void };
 
 const maxCallWrites = wire.maxInFlight;
 const maxReplyWrites = wire.maxInFlight;
@@ -206,13 +200,9 @@ export class Peer {
     if (num <= this.#received || typeof value.method !== "string") throw new TypeError("invalid request order");
     this.#received = num;
     if (this.#incoming.size >= wire.maxInFlight) {
-      void this.#send({
-        id: value.id,
-        error: {
-          code: wire.errors.capacity,
-          message: "call capacity exceeded",
-        },
-      }).catch((error) => this.stop(error));
+      void this.#send({ id: value.id, error: { code: wire.errors.capacity, message: "call capacity exceeded" } }).catch(
+        (error) => this.stop(error),
+      );
       return;
     }
     const id = value.id as string;

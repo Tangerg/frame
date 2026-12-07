@@ -25,13 +25,9 @@ export interface CloseOutcome {
 
 export function closeFailure(outcome: CloseOutcome): FrameError | undefined {
   if (outcome.status === "unconfirmed")
-    return new FrameError("close_unconfirmed", "resource release is unconfirmed", {
-      cause: outcome,
-    });
+    return new FrameError("close_unconfirmed", "resource release is unconfirmed", { cause: outcome });
   if (outcome.failures.length > 0 || outcome.omittedFailures > 0)
-    return new FrameError("close_failed", "lifetime close reported failures", {
-      cause: outcome,
-    });
+    return new FrameError("close_failed", "lifetime close reported failures", { cause: outcome });
 }
 
 export interface LifetimeLimits {
@@ -40,11 +36,7 @@ export interface LifetimeLimits {
   readonly children: number;
 }
 
-const DEFAULT_LIMITS: LifetimeLimits = Object.freeze({
-  tasks: 1024,
-  resources: 1024,
-  children: 256,
-});
+const DEFAULT_LIMITS: LifetimeLimits = Object.freeze({ tasks: 1024, resources: 1024, children: 256 });
 const FAILURE_LIMIT = 32;
 const maximumLifetimeTextCodeUnits = 1024;
 // An AbortSignal keeps its reason after release. A fresh Error at Close would
@@ -245,11 +237,7 @@ export class Lifetime {
 
   constructor(label: string, limits: LifetimeLimits = DEFAULT_LIMITS) {
     this.label = boundedLifetimeText(label, "lifetime label");
-    const captured = {
-      tasks: limits.tasks,
-      resources: limits.resources,
-      children: limits.children,
-    };
+    const captured = { tasks: limits.tasks, resources: limits.resources, children: limits.children };
     for (const value of Object.values(captured)) {
       if (!Number.isSafeInteger(value) || value < 1)
         throw new TypeError("lifetime limits must be positive safe integers");
@@ -324,9 +312,7 @@ export class Lifetime {
     if (typeof cleanup !== "function") throw new TypeError("cleanup must be a function");
     const resource = new OwnedResource(boundedLifetimeText(label, "resource label"), cleanup, () => this.#resume());
     this.#resources.push(resource);
-    return Object.freeze({
-      confirmReleased: (evidence: string) => resource.confirm(evidence),
-    });
+    return Object.freeze({ confirmReleased: (evidence: string) => resource.confirm(evidence) });
   }
 
   // The creator transfers ownership only on success; it owns rollback on failure.

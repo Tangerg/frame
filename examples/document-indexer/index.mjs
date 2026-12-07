@@ -3,10 +3,7 @@ import contracts from "./contracts.json" with { type: "json" };
 
 await serve({
   id: "document-indexer",
-  imports: {
-    files: new Capability(contracts.files.descriptor),
-    index: new Capability(contracts.index.descriptor),
-  },
+  imports: { files: new Capability(contracts.files.descriptor), index: new Capability(contracts.index.descriptor) },
   exports: {},
   setup({ imports, onActivate }) {
     onActivate((work) => {

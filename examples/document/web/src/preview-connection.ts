@@ -85,10 +85,7 @@ export class PreviewConnection {
     } else {
       const firstOpen = state.status === "idle";
       const request = firstOpen
-        ? {
-            operationId: crypto.randomUUID(),
-            resumeToken: crypto.randomUUID() + crypto.randomUUID(),
-          }
+        ? { operationId: crypto.randomUUID(), resumeToken: crypto.randomUUID() + crypto.randomUUID() }
         : state.request;
       this.#state = { status: "opening", request };
       try {
@@ -128,9 +125,7 @@ export class PreviewConnection {
     switch (state.status) {
       case "opening": {
         const credentials = await this.#server.request("openRealm", state.request);
-        await this.#server.request("sealRealm", {
-          token: credentials.token,
-        });
+        await this.#server.request("sealRealm", { token: credentials.token });
         return;
       }
       case "opened": {
@@ -138,9 +133,7 @@ export class PreviewConnection {
           realm: state.credentials.realm,
           resumeToken: state.credentials.resumeToken,
         });
-        await this.#server.request("sealRealm", {
-          token: credentials.token,
-        });
+        await this.#server.request("sealRealm", { token: credentials.token });
         return;
       }
       case "idle":

@@ -134,11 +134,7 @@ describe("structured lifetime", () => {
 
   it("separates released resources with errors from unconfirmed release", async () => {
     const owner = new Lifetime("owner");
-    owner.cleanup(() => ({
-      status: "released",
-      evidence: "closed",
-      error: new Error("post-close reporting failed"),
-    }));
+    owner.cleanup(() => ({ status: "released", evidence: "closed", error: new Error("post-close reporting failed") }));
     const report = await owner.close();
     expect(report.status).toBe("released");
     expect(report.pending).toEqual([]);
@@ -158,11 +154,7 @@ describe("structured lifetime", () => {
         throw error;
       }),
     ).rejects.toBe(error);
-    expect(await acquired.close()).toMatchObject({
-      status: "released",
-      failures: [],
-      omittedFailures: 0,
-    });
+    expect(await acquired.close()).toMatchObject({ status: "released", failures: [], omittedFailures: 0 });
     await owner.wait();
   });
 
@@ -202,11 +194,7 @@ describe("structured lifetime", () => {
   });
 
   it("rejects capacity before dispatch without evicting unresolved work", async () => {
-    const owner = new Lifetime("owner", {
-      tasks: 1,
-      resources: 1,
-      children: 1,
-    });
+    const owner = new Lifetime("owner", { tasks: 1, resources: 1, children: 1 });
     const gate = deferred<void>();
     owner.run(() => gate.promise);
     expect(() =>

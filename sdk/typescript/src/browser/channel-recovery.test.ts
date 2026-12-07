@@ -19,20 +19,8 @@ const authority = { id: "host", epoch: "1" };
 const realm = { id: "realm", epoch: "1" };
 const execution = { id: "execution", generation: "1" };
 const digest = "a".repeat(64);
-const files = new Service<{ read(): string }>({
-  name: "files",
-  version: "1",
-  digest,
-  kind: "service",
-  mode: "native",
-});
-const updates = new Event<string>({
-  name: "updates",
-  version: "1",
-  digest,
-  kind: "event",
-  mode: "native",
-});
+const files = new Service<{ read(): string }>({ name: "files", version: "1", digest, kind: "service", mode: "native" });
+const updates = new Event<string>({ name: "updates", version: "1", digest, kind: "event", mode: "native" });
 const plan: LocalPlan = {
   protocol: PROTOCOL,
   authority,
@@ -42,11 +30,7 @@ const plan: LocalPlan = {
   scopeId: "scope",
   scopeGeneration: "1",
   unit: {
-    source: {
-      installationId: "installation",
-      release: digest,
-      unitId: "unit",
-    },
+    source: { installationId: "installation", release: digest, unitId: "unit" },
     configurationJson: "{}",
     module: { path: "unit", digest },
     imports: [],
@@ -138,19 +122,12 @@ async function fixture(suspended: SuspendedMethod) {
         break;
       case "prove": {
         const proof = input as CloseProof;
-        result = {
-          authority,
-          closeId: proof.closeId,
-          recorded: true,
-        };
+        result = { authority, closeId: proof.closeId, recorded: true };
         break;
       }
       default:
         response.statusCode = 500;
-        result = {
-          code: "unavailable",
-          message: "unexpected control operation",
-        };
+        result = { code: "unavailable", message: "unexpected control operation" };
     }
     response.setHeader("Content-Type", "application/json");
     response.end(JSON.stringify(result));
@@ -167,15 +144,8 @@ async function fixture(suspended: SuspendedMethod) {
         maximumMessageBytes: 65536,
         lifetime,
         fetch(input, init) {
-          const envelope = JSON.parse(init!.body as string) as {
-            method: keyof ControlInputs;
-            input: unknown;
-          };
-          dispatches.push({
-            ...envelope,
-            path: new URL(String(input)).pathname,
-            signal: init!.signal!,
-          });
+          const envelope = JSON.parse(init!.body as string) as { method: keyof ControlInputs; input: unknown };
+          dispatches.push({ ...envelope, path: new URL(String(input)).pathname, signal: init!.signal! });
           return fetch(input, init);
         },
       }),
@@ -185,12 +155,7 @@ async function fixture(suspended: SuspendedMethod) {
     lifetime.cleanup(released);
     return { files: { read: () => "original object" }, updates: "updates" };
   });
-  const definition = defineUnit({
-    id: "unit",
-    imports: {},
-    exports: { files, updates },
-    setup,
-  });
+  const definition = defineUnit({ id: "unit", imports: {}, exports: { files, updates }, setup });
   const runtime = new Runtime({
     authority,
     realm,
@@ -201,11 +166,7 @@ async function fixture(suspended: SuspendedMethod) {
       throw new Error("unexpected remote binding");
     },
   });
-  const pump = new ControlPump(runtime, {
-    intervalMilliseconds: 1,
-    preparationCapacity: 1,
-    onError: () => {},
-  });
+  const pump = new ControlPump(runtime, { intervalMilliseconds: 1, preparationCapacity: 1, onError: () => {} });
   onTestFinished(async () => {
     await Promise.all(transports.map((lifetime) => lifetime.close()));
     server.closeAllConnections();
@@ -235,18 +196,7 @@ async function fixture(suspended: SuspendedMethod) {
     return { original, resume: start };
   }
 
-  return {
-    controls,
-    runtime,
-    pump,
-    begin,
-    disconnected,
-    dispatches,
-    setup,
-    released,
-    reports,
-    proofs,
-  };
+  return { controls, runtime, pump, begin, disconnected, dispatches, setup, released, reports, proofs };
 }
 
 describe("authenticated channel attempt lifecycle", () => {
@@ -275,9 +225,7 @@ describe("authenticated channel attempt lifecycle", () => {
     else
       expect(first).toMatchObject({
         status: "rejected",
-        error: {
-          code: method === "reconnect" ? "unavailable" : "outcome_unknown",
-        },
+        error: { code: method === "reconnect" ? "unavailable" : "outcome_unknown" },
       });
     if (method !== "reconnect") await resume();
     expect(f.runtime.control).toBe(f.controls[1]);
@@ -338,11 +286,7 @@ describe("authenticated channel attempt lifecycle", () => {
 });
 
 it("retains a retired request until its adapter actually exits, even after Runtime closure", async () => {
-  const parent = new Lifetime("channel owner", {
-    tasks: 2,
-    resources: 1,
-    children: 1,
-  });
+  const parent = new Lifetime("channel owner", { tasks: 2, resources: 1, children: 1 });
   const reply = Promise.withResolvers<Response>();
   const started = Promise.withResolvers<void>();
   let attempt: AbortSignal | undefined;

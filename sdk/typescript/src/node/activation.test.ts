@@ -10,15 +10,7 @@ const { wire } = profile;
 const readings = new Capability({
   protocol: PROTOCOL,
   reference: "activation.readings",
-  methods: [
-    {
-      name: "read",
-      kind: "query",
-      description: "",
-      input: { type: "integer" },
-      output: { type: "integer" },
-    },
-  ],
+  methods: [{ name: "read", kind: "query", description: "", input: { type: "integer" }, output: { type: "integer" } }],
 });
 
 async function preparedUnit(activate: (lifetime: Lifetime) => Promise<void>, read: Handlers<typeof readings>["read"]) {
@@ -53,10 +45,7 @@ it("admits exported calls only after the original activation completes", async (
   await entered.promise;
   const call = () => host.request(wire.methods.call, { handle: "readings", member: "read", input: 7 }, signal);
   try {
-    await expect(call()).rejects.toMatchObject({
-      code: wire.errors.closed,
-      outcomeUnknown: false,
-    });
+    await expect(call()).rejects.toMatchObject({ code: wire.errors.closed, outcomeUnknown: false });
     expect(calls).toBe(0);
   } finally {
     finish.resolve();
@@ -81,17 +70,12 @@ it.each(["protocol close", "original lifetime"])(
     );
     const signal = new AbortController().signal;
     const activation = host.request(wire.methods.activate, {}, signal);
-    const rejected = expect(activation).rejects.toMatchObject({
-      code: wire.errors.unknown,
-      outcomeUnknown: true,
-    });
+    const rejected = expect(activation).rejects.toMatchObject({ code: wire.errors.unknown, outcomeUnknown: true });
     const lifetime = await entered.promise;
     let closing: Promise<unknown> | undefined;
     if (close === "protocol close") {
       const sealed = new Promise<void>((resolve) => {
-        lifetime.signal.addEventListener("abort", () => resolve(), {
-          once: true,
-        });
+        lifetime.signal.addEventListener("abort", () => resolve(), { once: true });
       });
       closing = host.request(wire.methods.close, {}, signal);
       await sealed;
@@ -107,10 +91,7 @@ it.each(["protocol close", "original lifetime"])(
 it("preserves cleanup failures in the close reply and the original server result", async () => {
   const { host, serving, input } = await preparedUnit(
     async (lifetime) => {
-      lifetime.cleanup(() => ({
-        status: "released",
-        error: new Error("cleanup failed after releasing"),
-      }));
+      lifetime.cleanup(() => ({ status: "released", error: new Error("cleanup failed after releasing") }));
     },
     (value) => value,
   );
@@ -120,18 +101,12 @@ it("preserves cleanup failures in the close reply and the original server result
   input.end();
   const [close] = await Promise.allSettled([serving]);
 
-  expect(reply).toMatchObject({
-    status: "rejected",
-    reason: { code: wire.errors.unknown, outcomeUnknown: true },
-  });
+  expect(reply).toMatchObject({ status: "rejected", reason: { code: wire.errors.unknown, outcomeUnknown: true } });
   expect(close).toMatchObject({
     status: "rejected",
     reason: {
       code: "close_failed",
-      cause: {
-        status: "released",
-        failures: [{ phase: "cleanup", category: "exception" }],
-      },
+      cause: { status: "released", failures: [{ phase: "cleanup", category: "exception" }] },
     },
   });
 });

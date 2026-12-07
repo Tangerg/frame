@@ -10,11 +10,7 @@ const shapes = new Capability({
       name: "open",
       kind: "query",
       description: "",
-      input: {
-        type: "object",
-        properties: { title: { type: "string" } },
-        required: ["title"],
-      },
+      input: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
       output: { type: "boolean" },
     },
     {
@@ -36,20 +32,8 @@ const shapes = new Capability({
       },
       output: { type: "boolean" },
     },
-    {
-      name: "constant",
-      kind: "query",
-      description: "",
-      input: { const: 1 },
-      output: { type: "boolean" },
-    },
-    {
-      name: "enumerated",
-      kind: "query",
-      description: "",
-      input: { enum: [1, "empty"] },
-      output: { type: "boolean" },
-    },
+    { name: "constant", kind: "query", description: "", input: { const: 1 }, output: { type: "boolean" } },
+    { name: "enumerated", kind: "query", description: "", input: { enum: [1, "empty"] }, output: { type: "boolean" } },
     {
       name: "nested",
       kind: "query",
@@ -65,13 +49,7 @@ const shapes = new Capability({
       output: { type: "boolean" },
       stream: { type: "number" },
     },
-    {
-      name: "command",
-      kind: "command",
-      description: "",
-      input: { type: "boolean" },
-      output: { type: "boolean" },
-    },
+    { name: "command", kind: "command", description: "", input: { type: "boolean" }, output: { type: "boolean" } },
     {
       name: "streamCommand",
       kind: "command",
@@ -167,15 +145,7 @@ it("keeps method and capability identity independent of description prose", () =
   const descriptor = (description: string, input: unknown) => ({
     protocol: PROTOCOL,
     reference: "projection.prose",
-    methods: [
-      {
-        name: "read",
-        kind: "query" as const,
-        description,
-        input,
-        output: true,
-      },
-    ],
+    methods: [{ name: "read", kind: "query" as const, description, input, output: true }],
   });
   const original = new Capability(descriptor("", { type: "string" }));
   const described = new Capability(descriptor("Read.", { type: "string" }));

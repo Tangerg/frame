@@ -224,16 +224,11 @@ export class ExecutionResources {
           value,
           owner,
         );
-        return {
-          object,
-          metadataJson: canonicalJSON(metadata),
-        };
+        return { object, metadataJson: canonicalJSON(metadata) };
       }
       if (declared.contract.kind === "service" && exported == null)
         throw new FrameError("contract_mismatch", "service implementation is missing");
-      return {
-        object: this.#retain(declared.name, declared.contract, exported, owner),
-      };
+      return { object: this.#retain(declared.name, declared.contract, exported, owner) };
     });
   }
 

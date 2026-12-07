@@ -35,10 +35,7 @@ export function select<M, V>(
   if (!rule) throw new TypeError("selection rule must have an explicit identity");
   const choices = Object.freeze(
     captured.candidates.map((candidate) =>
-      Object.freeze({
-        candidate,
-        metadata: freezeGraph(decode(parseJSON(candidate.metadataJson))),
-      }),
+      Object.freeze({ candidate, metadata: freezeGraph(decode(parseJSON(candidate.metadataJson))) }),
     ),
   );
   const candidates: string[] = [];
@@ -49,9 +46,5 @@ export function select<M, V>(
     seen.add(entry);
     candidates.push(entry.candidate.token);
   }
-  return Object.freeze({
-    point: point.ref,
-    candidates: Object.freeze(candidates),
-    rule,
-  });
+  return Object.freeze({ point: point.ref, candidates: Object.freeze(candidates), rule });
 }

@@ -66,15 +66,8 @@ it("uses the same captured metadata for a candidate and its selection policy", (
 
 it("captures every candidate before metadata decoding can change the input", () => {
   const { point, candidate, snapshot } = fixture();
-  const next = {
-    ...candidate,
-    token: "second-token",
-    metadataJson: '{"priority":2}',
-  };
-  const input: Snapshot = {
-    ...snapshot,
-    points: [{ ...snapshot.points[0]!, candidates: [candidate, next] }],
-  };
+  const next = { ...candidate, token: "second-token", metadataJson: '{"priority":2}' };
+  const input: Snapshot = { ...snapshot, points: [{ ...snapshot.points[0]!, candidates: [candidate, next] }] };
   const selection = select(
     input,
     point,
@@ -109,13 +102,7 @@ it("returns the exact choices admitted from a policy's single result traversal",
           reads++;
           return reads === 1
             ? choices[0]
-            : {
-                ...choices[0],
-                candidate: {
-                  ...choices[0]!.candidate,
-                  token: "unadmitted-token",
-                },
-              };
+            : { ...choices[0], candidate: { ...choices[0]!.candidate, token: "unadmitted-token" } };
         },
       });
       return selected;

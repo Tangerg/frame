@@ -12,12 +12,7 @@ const ready: ReadyReport = {
   execution: { id: "execution", generation: "1" },
   objects: [],
 };
-const emptyPoll = {
-  authority: ready.authority,
-  realm: ready.realm,
-  plans: [],
-  fences: [],
-};
+const emptyPoll = { authority: ready.authority, realm: ready.realm, plans: [], fences: [] };
 function control(fetch: typeof globalThis.fetch, maximumMessageBytes = 4096) {
   const lifetime = new Lifetime("control");
   return {
@@ -59,13 +54,7 @@ describe("authenticated control transport", () => {
     const original = new Lifetime("original transport owner");
     const replacement = new Lifetime("later getter owner");
     class Options implements HTTPControlOptions {
-      readonly reads = {
-        endpoint: 0,
-        credential: 0,
-        capacity: 0,
-        lifetime: 0,
-        fetch: 0,
-      };
+      readonly reads = { endpoint: 0, credential: 0, capacity: 0, lifetime: 0, fetch: 0 };
       readonly #requests: Parameters<typeof globalThis.fetch>[] = [];
 
       get endpoint() {
@@ -102,24 +91,14 @@ describe("authenticated control transport", () => {
       expect(options.requests[0]).toEqual([
         "http://localhost/control",
         expect.objectContaining({
-          headers: expect.objectContaining({
-            Authorization: "Bearer captured-secret",
-          }),
+          headers: expect.objectContaining({ Authorization: "Bearer captured-secret" }),
           signal: expect.any(AbortSignal),
         }),
       ]);
-      expect(options.reads).toEqual({
-        endpoint: 1,
-        credential: 1,
-        capacity: 1,
-        lifetime: 1,
-        fetch: 1,
-      });
+      expect(options.reads).toEqual({ endpoint: 1, credential: 1, capacity: 1, lifetime: 1, fetch: 1 });
       expect(laterFetch).not.toHaveBeenCalled();
       await original.close();
-      await expect(transport.poll({ wait: false })).rejects.toMatchObject({
-        code: "closed",
-      });
+      await expect(transport.poll({ wait: false })).rejects.toMatchObject({ code: "closed" });
       expect(replacement.signal.aborted).toBe(false);
     } finally {
       await original.close();
@@ -162,17 +141,12 @@ describe("authenticated control transport", () => {
       credentials: "omit",
       headers: { Authorization: "Bearer realm-secret" },
     });
-    expect(JSON.parse(request!.body as string)).toEqual({
-      method: "poll",
-      input: { wait: false },
-    });
+    expect(JSON.parse(request!.body as string)).toEqual({ method: "poll", input: { wait: false } });
     expect(request!.signal).toBeInstanceOf(AbortSignal);
     expect(request!.signal!.aborted).toBe(false);
     await f.lifetime.close();
     expect(request!.signal!.aborted).toBe(true);
-    await expect(f.control.poll({ wait: false })).rejects.toMatchObject({
-      code: "closed",
-    });
+    await expect(f.control.poll({ wait: false })).rejects.toMatchObject({ code: "closed" });
   });
 
   it("closes the original selection lease through the authenticated control port", async () => {
@@ -180,32 +154,19 @@ describe("authenticated control transport", () => {
     const f = control(fetch);
     await f.control.closeSnapshot("original-snapshot");
     const request = fetch.mock.calls[0]![1]!;
-    expect(JSON.parse(request.body as string)).toEqual({
-      method: "closeSnapshot",
-      input: "original-snapshot",
-    });
-    expect(request.headers).toMatchObject({
-      Authorization: "Bearer realm-secret",
-    });
+    expect(JSON.parse(request.body as string)).toEqual({ method: "closeSnapshot", input: "original-snapshot" });
+    expect(request.headers).toMatchObject({ Authorization: "Bearer realm-secret" });
     await f.lifetime.close();
   });
 
   it("sends the caller's snapshot identity and preserves an unknown capture outcome", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("{"));
     const f = control(fetch);
-    const capture = {
-      operationId: "original-snapshot",
-      points: ["document.previews"],
-    };
+    const capture = { operationId: "original-snapshot", points: ["document.previews"] };
     for (let attempt = 0; attempt < 2; attempt++)
-      await expect(f.control.snapshot(capture)).rejects.toMatchObject({
-        code: "outcome_unknown",
-      });
+      await expect(f.control.snapshot(capture)).rejects.toMatchObject({ code: "outcome_unknown" });
     for (const [, request] of fetch.mock.calls)
-      expect(JSON.parse(request!.body as string)).toEqual({
-        method: "snapshot",
-        input: capture,
-      });
+      expect(JSON.parse(request!.body as string)).toEqual({ method: "snapshot", input: capture });
     await f.lifetime.close();
   });
 
@@ -224,30 +185,19 @@ describe("authenticated control transport", () => {
       scopeGeneration: "1",
       unit: unit("source", "reader", []),
     };
-    await expect(f.control.admitPlan(plan)).rejects.toMatchObject({
-      code: "outcome_unknown",
-    });
-    expect(JSON.parse(fetch.mock.calls[0]![1]!.body as string)).toEqual({
-      method: "admitPlan",
-      input: plan,
-    });
+    await expect(f.control.admitPlan(plan)).rejects.toMatchObject({ code: "outcome_unknown" });
+    expect(JSON.parse(fetch.mock.calls[0]![1]!.body as string)).toEqual({ method: "admitPlan", input: plan });
     await f.lifetime.close();
   });
 
   it("bounds both messages and preserves unknown mutation settlement on malformed responses", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("x".repeat(128)));
     const f = control(fetch, 64);
-    await expect(f.control.ready(ready)).rejects.toMatchObject({
-      code: "capacity",
-    });
+    await expect(f.control.ready(ready)).rejects.toMatchObject({ code: "capacity" });
     expect(fetch).not.toHaveBeenCalled();
-    await expect(f.control.poll({ wait: false })).rejects.toMatchObject({
-      code: "unavailable",
-    });
+    await expect(f.control.poll({ wait: false })).rejects.toMatchObject({ code: "unavailable" });
     const changed = control(vi.fn(async () => new Response("{")));
-    await expect(changed.control.ready(ready)).rejects.toMatchObject({
-      code: "outcome_unknown",
-    });
+    await expect(changed.control.ready(ready)).rejects.toMatchObject({ code: "outcome_unknown" });
     await f.lifetime.close();
     await changed.lifetime.close();
   });
@@ -265,9 +215,7 @@ describe("authenticated control transport", () => {
         }),
     );
     const f = control(fetch);
-    const request = expect(f.control.poll({ wait: false })).rejects.toMatchObject({
-      code: "unavailable",
-    });
+    const request = expect(f.control.poll({ wait: false })).rejects.toMatchObject({ code: "unavailable" });
     await entered;
     expect((await f.lifetime.close()).status).toBe("released");
     await request;

@@ -3,14 +3,7 @@
   "overrides": [
     {
       "files": ["execution.ts", "publication.ts", "use.ts"],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          "./runtime.js",
-          "./index.js",
-          "@frame/sdk/browser"
-        ]
-      }
+      "rules": { "no-restricted-imports": ["error", "./runtime.js", "./index.js", "@frame/sdk/browser"] }
     }
   ]
 }

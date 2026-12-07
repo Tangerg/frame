@@ -47,9 +47,7 @@ export class DocumentServer {
         response = await this.#fetch(contract.path, {
           method: contract.method,
           signal: wait ? AbortSignal.any([signal, wait]) : signal,
-          headers: {
-            "Content-Type": "application/json",
-          },
+          headers: { "Content-Type": "application/json" },
           body: contract.body,
         });
         const text = new TextDecoder("utf-8", { fatal: true }).decode(
@@ -73,9 +71,7 @@ export class DocumentServer {
         if (response.status !== contract.status) throw new TypeError("application response status is invalid");
         return contract.decode(value);
       } catch (cause) {
-        throw new FrameError(failureCode, "application response is invalid", {
-          cause,
-        });
+        throw new FrameError(failureCode, "application response is invalid", { cause });
       }
     });
   }
@@ -99,12 +95,7 @@ export class DocumentServer {
     if (url.origin !== this.#baseURL.origin) throw new TypeError("Application requests must use the workbench origin.");
     const headers = new Headers(request.headers);
     headers.set("Authorization", `Bearer ${this.#credential()}`);
-    return fetch(url, {
-      ...request,
-      headers,
-      redirect: "error",
-      credentials: "omit",
-    });
+    return fetch(url, { ...request, headers, redirect: "error", credentials: "omit" });
   }
 
   transport(session: Credentials): RealmTransport {

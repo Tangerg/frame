@@ -6,10 +6,7 @@ import { SchemaMismatch } from "./schema.js";
 describe("admitted schema reference graph", () => {
   it("preserves reference siblings and composition in every method value", () => {
     const schema = {
-      $defs: {
-        "a~1b": { type: "string" },
-        "a/b": { $ref: "#" },
-      },
+      $defs: { "a~1b": { type: "string" }, "a/b": { $ref: "#" } },
       $ref: "#/$defs/a~01b",
       minLength: 3,
       allOf: [{ pattern: "^a" }],
@@ -35,10 +32,7 @@ describe("admitted schema reference graph", () => {
 
   it.each(["$defs", "definitions"])("keeps author %s names separate from generated node indexes", (keyword) => {
     for (const name of ["0", "id", "$id", "$defs", "definitions", "__proto__"]) {
-      const schema = {
-        [keyword]: { [name]: { const: "admitted" } },
-        $ref: "#/" + keyword + "/" + name,
-      };
+      const schema = { [keyword]: { [name]: { const: "admitted" } }, $ref: "#/" + keyword + "/" + name };
       const validate = admitOutputSchema(schema);
       expect(() => validate("admitted")).not.toThrow();
       expect(() => validate("different")).toThrow(SchemaMismatch);
@@ -46,20 +40,14 @@ describe("admitted schema reference graph", () => {
   });
 
   it.each(["id", "$id"])("refuses schema %s before engine projection", (keyword) => {
-    expect(() =>
-      admitOutputSchema({
-        [keyword]: "https://frame.invalid/schema",
-        type: "string",
-      }),
-    ).toThrow(/unsupported schema keyword/);
+    expect(() => admitOutputSchema({ [keyword]: "https://frame.invalid/schema", type: "string" })).toThrow(
+      /unsupported schema keyword/,
+    );
   });
 
   it("keeps references to boolean schemas exact", () => {
     for (const allowed of [true, false]) {
-      const validate = admitOutputSchema({
-        $defs: { allowed },
-        $ref: "#/$defs/allowed",
-      });
+      const validate = admitOutputSchema({ $defs: { allowed }, $ref: "#/$defs/allowed" });
       if (allowed) expect(() => validate({})).not.toThrow();
       else expect(() => validate({})).toThrow(SchemaMismatch);
     }
@@ -70,10 +58,7 @@ describe("admitted schema reference graph", () => {
       definitions: {
         "node~1/": {
           type: "object",
-          properties: {
-            count: { type: "integer" },
-            next: { $ref: "#/definitions/node~01~1" },
-          },
+          properties: { count: { type: "integer" }, next: { $ref: "#/definitions/node~01~1" } },
           required: ["count"],
           additionalProperties: false,
         },

@@ -3,22 +3,12 @@ export function taskView(id, state = "completed") {
   return {
     id,
     source,
-    binding: {
-      roots: [],
-      unitRoots: [],
-      units: [],
-      selection: "b".repeat(64),
-    },
+    binding: { roots: [], unitRoots: [], units: [], selection: "b".repeat(64) },
     state,
     runEpoch: "1",
     submission: { store: "test-store", owner: "test-owner", sequence: "1" },
     ...(state === "completed"
-      ? {
-          result: {
-            converted: { source, html: "<p>kept</p>", title: "Kept" },
-            diagnostics: [],
-          },
-        }
+      ? { result: { converted: { source, html: "<p>kept</p>", title: "Kept" }, diagnostics: [] } }
       : {}),
   };
 }

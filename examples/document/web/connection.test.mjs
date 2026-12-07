@@ -11,20 +11,12 @@ const root = fileURLToPath(new URL(".", import.meta.url));
 const actionTimeoutMilliseconds = 5_000;
 
 async function withApplication(t, intercept, inspect) {
-  const bundle = await build({
-    root,
-    logLevel: "silent",
-    build: { write: false },
-  });
+  const bundle = await build({ root, logLevel: "silent", build: { write: false } });
   const entry = bundle.output.find((output) => output.type === "chunk" && output.isEntry);
   assert.ok(entry);
   const window = new Window({
     url: "http://127.0.0.1:8088",
-    settings: {
-      disableCSSFileLoading: true,
-      disableJavaScriptFileLoading: true,
-      disableIframePageLoading: true,
-    },
+    settings: { disableCSSFileLoading: true, disableJavaScriptFileLoading: true, disableIframePageLoading: true },
   });
   window.document.write(await readFile(new URL("index.html", import.meta.url), "utf8"));
   const originals = {
@@ -42,13 +34,7 @@ async function withApplication(t, intercept, inspect) {
   });
   const authority = { id: "host", epoch: "epoch" };
   const realm = { id: "realm", epoch: "epoch" };
-  const credentials = {
-    authority,
-    realm,
-    token: "test-token",
-    resumeToken: "test-resume",
-    maxMessageBytes: 1_048_576,
-  };
+  const credentials = { authority, realm, token: "test-token", resumeToken: "test-resume", maxMessageBytes: 1_048_576 };
   const requests = [];
   const element = (id) => window.document.getElementById(id);
   async function click(id) {
@@ -91,12 +77,7 @@ async function withApplication(t, intercept, inspect) {
         case "/frame/control":
           if (body.method === "poll") return Response.json({ authority, realm, plans: [], fences: [] });
           if (body.method === "reconnect")
-            return Response.json({
-              authority,
-              realm,
-              mode: "revalidated",
-              executions: [],
-            });
+            return Response.json({ authority, realm, mode: "revalidated", executions: [] });
           throw new Error(`unexpected control method: ${body.method}`);
         default:
           throw new Error(`unexpected request: ${path}`);

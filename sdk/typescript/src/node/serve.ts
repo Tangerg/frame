@@ -12,9 +12,7 @@ export async function serve<I extends Imports, E extends Exports>(
   const captured = captureUnit(unit);
   const peer = new Peer(options.input ?? process.stdin, options.output ?? process.stdout);
   const instance = new Instance(captured, peer);
-  peer.signal.addEventListener("abort", () => instance.lifetime.beginClose(), {
-    once: true,
-  });
+  peer.signal.addEventListener("abort", () => instance.lifetime.beginClose(), { once: true });
   const [transport] = await Promise.allSettled([
     peer.run((name, params, signal) => instance.dispatch(name, params, signal)),
   ]);

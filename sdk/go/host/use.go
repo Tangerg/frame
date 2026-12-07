@@ -380,7 +380,7 @@ func (h *hostState) attachPlanMembers(use *useBorrow, plan *capturedPlan) error 
 		return fmt.Errorf("%w: active uses", frame.ErrCapacity)
 	}
 	for _, member := range plan.members {
-		use.members[member.id] = h.catalog.member(publicationKey{member.source.Contract, member.id})
+		use.members[member.id] = h.catalog.live[member.id]
 	}
 	instances := lo.MapToSlice(plan.roots, func(id string, _ UnitRef) *unitInstance { return h.allInstances[id] })
 	if err := h.validateUseOwnerLocked(use.owner, slices.Values(instances)); err != nil {

@@ -108,9 +108,10 @@ provider closure.
 Catalog membership alone decides visibility. Each Point publication captures its
 metadata as immutable JSON; typed reads decode their own Go values and wire
 consumers use `CandidateRef.MetadataJSON()`. Withdrawing a publication drops the
-catalog reference, but an accepted Use keeps its value until release. Replay
-cannot resurrect withdrawn membership. Watches keep their owner's cancellation
-cause after the stream closes.
+catalog reference and frees its publication slot. An accepted Use keeps the
+value until release. Each instance remembers its publication operation IDs
+until retirement, so replay cannot resurrect withdrawn membership. Watches
+keep their owner's cancellation cause after the stream closes.
 
 An Event route connects two exact objects in admitted Uses. Each delivery holds
 its Use and Work and checks them before and after application code.

@@ -166,7 +166,7 @@ func (i *unitInstance) providerExportLocked(source ExportRef) (*publication, err
 	for _, hold := range i.providerHolds {
 		provider := hold.instance
 		if provider.binding.Source == source.UnitRef {
-			return provider.exports.bound(source)
+			return i.host.catalog.bound(provider, source)
 		}
 	}
 	return nil, frame.ErrContractMismatch
@@ -229,7 +229,7 @@ func (i *unitInstance) publishSetupLocked(publications []*publication) error {
 			return ErrStaleBinding
 		}
 	}
-	if err := i.exports.bindSetup(publications); err != nil {
+	if err := i.host.catalog.publishSetup(publications); err != nil {
 		return err
 	}
 	i.preparation.complete(nil)

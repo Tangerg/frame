@@ -110,7 +110,8 @@ type unitInstance struct {
 	startGrant  ScopeGrant
 	startClaims map[*startClaim]struct{}
 
-	exports *unitExports
+	// Receipts retain the original ID after withdrawal, without retaining payloads.
+	publicationOperations map[string]string
 
 	preparation unitPreparation
 
@@ -310,7 +311,7 @@ func (i *unitInstance) beginRetireLocked() {
 	if !i.isCurrentLocked() {
 		return
 	}
-	i.exports.withdraw()
+	i.host.catalog.withdrawInstance(i)
 	delete(i.host.instances, i.key())
 	causes := i.closeCauses
 	go func() {
@@ -335,7 +336,7 @@ func (i *unitInstance) beginRetireLocked() {
 		_ = i.resource.ConfirmReleased(causes.Join(outcome.Err()))
 		h.mu.Lock()
 		delete(h.allInstances, i.id)
-		i.exports = nil
+		i.publicationOperations = nil
 		i.plugin = Plugin{}
 		i.configuration = nil
 		i.closeCauses = nil

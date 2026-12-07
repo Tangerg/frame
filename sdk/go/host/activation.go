@@ -223,7 +223,7 @@ func (p *bindingPreparation) captureLocked() (*capturedPlan, error) {
 	plan := &capturedPlan{planHeader: planHeader{owner: p.host.domain, realm: p.realm, binding: p.binding}, declaration: p.declaration}
 	for _, source := range p.binding.Roots {
 		instance := p.instances[source.UnitRef]
-		export, err := instance.exports.bound(source)
+		export, err := p.host.catalog.bound(instance, source)
 		if err != nil {
 			return nil, err
 		}
@@ -303,7 +303,6 @@ func (p *bindingPreparation) planInstanceLocked(bound UnitBinding, reads []bindi
 		retired:       make(chan struct{}),
 		closeCauses:   lifetime.ObserveCloseCauses(),
 	}
-	instance.exports = newUnitExports(&h.catalog, instance, h.limits.MaxPublicationOperations)
 	providers, err := instance.holdProvidersLocked(p.instances)
 	if err == nil {
 		err = h.registerInstanceLocked(instance, providers)

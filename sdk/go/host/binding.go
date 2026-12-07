@@ -204,10 +204,6 @@ func DeclaresPoint(exports []ExportDeclaration, contract ContractRef) bool {
 	return contract.Kind == PointKind && slices.ContainsFunc(exports, func(export ExportDeclaration) bool { return export.Contract == contract })
 }
 
-func (d UnitDeclaration) export(name string) (ExportDeclaration, bool) {
-	return lo.Find(d.Exports, func(export ExportDeclaration) bool { return export.Name == name })
-}
-
 func (d UnitDeclaration) equal(other UnitDeclaration) bool {
 	return d.ID == other.ID && d.Profile == other.Profile && slices.EqualFunc(d.Imports, other.Imports, ImportDeclaration.equal) &&
 		slices.Equal(d.Exports, other.Exports)

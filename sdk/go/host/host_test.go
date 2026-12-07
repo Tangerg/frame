@@ -157,7 +157,7 @@ func TestOptionalImportRefusesMissingSetup(t *testing.T) {
 
 func TestPointReadSetMetadataAndWithdrawal(t *testing.T) {
 	ctx := testContext(t)
-	host := testHost(t, framehost.Config{})
+	host := testHost(t, framehost.Config{Limits: framehost.Limits{MaxPublications: 1}})
 	point, _ := framehost.NewPoint[map[string]string, func() string]("example.formatters", "1")
 	testcheck.NoError(t, host.Register(point))
 	metadata := map[string]string{"label": "first"}
@@ -185,6 +185,9 @@ func TestPointReadSetMetadataAndWithdrawal(t *testing.T) {
 	owner, scope := ownerAndScope(t, host)
 	use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
 	testcheck.NoError(t, err)
+	request := preparePublication(t, host, setup.InstanceID(), framehost.Offer("dynamic", point).Value(map[string]string{"label": "two"}, func() string { return "two" }))
+	_, err = host.Publish(ctx, "publish-2", request)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "the live setup export occupies the only catalog slot")
 	testcheck.NoError(t, host.Withdraw(ctx, candidates[0].ID()))
 	_, err = host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
 	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "old read set accepted")
@@ -192,7 +195,7 @@ func TestPointReadSetMetadataAndWithdrawal(t *testing.T) {
 		testcheck.Equal(t, values[0](), "one", "old use value changed")
 		return nil
 	}))
-	dynamic, err := host.Publish(ctx, "publish-2", preparePublication(t, host, setup.InstanceID(), framehost.Offer("dynamic", point).Value(map[string]string{"label": "two"}, func() string { return "two" })))
+	dynamic, err := host.Publish(ctx, "publish-2", request)
 	testcheck.NoError(t, err)
 	testcheck.Equal(t, dynamic.Source.Export, "dynamic", "wrong dynamic identity")
 	next, _ := host.Snapshot(ctx, point.Ref())

@@ -226,7 +226,7 @@ func (p *capturedPlan) validateLocked(h *hostState) error {
 		}
 	}
 	for _, member := range p.members {
-		actual := h.catalog.member(publicationKey{member.source.Contract, member.id})
+		actual := h.catalog.live[member.id]
 		if actual == nil || actual.source != member.source || actual.instance.id != member.instanceID {
 			return ErrStaleBinding
 		}
@@ -272,6 +272,6 @@ func (h *hostState) validateProviderLocked(source ExportRef, realm RealmID) erro
 	case preparationFailed:
 		return ErrUnavailable
 	}
-	_, err = instance.exports.bound(source)
+	_, err = h.catalog.bound(instance, source)
 	return err
 }

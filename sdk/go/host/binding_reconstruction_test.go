@@ -48,9 +48,8 @@ func TestCapturedBindingReconstructionUsesOriginalInstanceRealms(t *testing.T) {
 						})
 						root = source(id, consumer, "main", "value", contract.Ref())
 					}
-					if _, err := host.ActivateIn(ctx, "original-realm", root); err != nil {
-						t.Fatal(err)
-					}
+					_, err = host.ActivateIn(ctx, "original-realm", root)
+					testcheck.NoError(t, err)
 					snapshot, err := host.SnapshotIn(ctx, realm, contract.Ref())
 					testcheck.NoError(t, err)
 					candidates, err := snapshot.Candidates(contract.Ref())

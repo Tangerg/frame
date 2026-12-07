@@ -292,9 +292,8 @@ func TestBridgeExactPlanCaptureUseAndProof(t *testing.T) {
 	if err := e.bridge.ValidateUse(e.ctx, e.credentials.Token, grant); err == nil {
 		t.Fatal("released Use accepted")
 	}
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, proof)
+	testcheck.NoError(t, err)
 	changed := proof
 	changed.CloseID = "another-close"
 	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, changed); !errors.Is(err, sqlite.ErrConflict) {
@@ -312,9 +311,8 @@ func TestOriginalCloseCannotSettleTwoUsesOnOneExecution(t *testing.T) {
 	_, first := e.acquire(plan, "first-use")
 	_, second := e.acquire(plan, "second-use")
 	original := useProof(plan, first)
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, original); err != nil {
-		t.Fatal(err)
-	}
+	_, err := e.bridge.Prove(e.ctx, e.credentials.Token, original)
+	testcheck.NoError(t, err)
 	other := useProof(plan, second)
 	reused := other
 	reused.CloseID = original.CloseID
@@ -324,9 +322,8 @@ func TestOriginalCloseCannotSettleTwoUsesOnOneExecution(t *testing.T) {
 	if err := e.bridge.ValidateUse(e.ctx, e.credentials.Token, second); err != nil {
 		t.Fatalf("the second use lost its protection: %v", err)
 	}
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, other); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, other)
+	testcheck.NoError(t, err)
 }
 
 func TestExecutionProofSettlesUnknownGrantOnlyInOriginalExecution(t *testing.T) {
@@ -336,9 +333,8 @@ func TestExecutionProofSettlesUnknownGrantOnlyInOriginalExecution(t *testing.T) 
 	_, lostGrant := e.acquire(first, "lost-ack")
 	_, liveGrant := e.acquire(second, "live-ack")
 	proof := executionProof(first)
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil {
-		t.Fatal(err)
-	}
+	_, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof)
+	testcheck.NoError(t, err)
 	uses, err := e.store.Uses(e.ctx)
 	testcheck.NoError(t, err)
 	for _, use := range uses {
@@ -370,15 +366,13 @@ func TestExactBindingChildKeepsOriginalParentExecutionOwner(t *testing.T) {
 	if child.OperationID != "child" || child.ParentUseID != parent.ID || child.Execution != parentPlan.Execution || child.ScopeID != parentPlan.ScopeID || len(child.Objects) != 1 || child.Objects[0].Export.InstanceID != providerPlan.Execution.ID {
 		t.Fatalf("child ownership was replaced by provider ownership: %+v", child)
 	}
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, useProof(parentPlan, child)); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, useProof(parentPlan, child))
+	testcheck.NoError(t, err)
 	if err := e.bridge.ValidateUse(e.ctx, e.credentials.Token, parent); err != nil {
 		t.Fatalf("child close revoked parent: %v", err)
 	}
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(parentPlan)); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(parentPlan))
+	testcheck.NoError(t, err)
 	attempts, err := e.store.Attempts(e.ctx)
 	testcheck.NoError(t, err)
 	for _, record := range attempts {
@@ -442,16 +436,14 @@ func TestPublicationWithdrawalPreservesAcceptedUse(t *testing.T) {
 		t.Fatalf("withdrawn candidate remained visible: %+v", snapshot)
 	}
 	testcheck.NoError(t, e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, snapshot.ID))
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, useProof(plan, grant)); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, useProof(plan, grant))
+	testcheck.NoError(t, err)
 	proof := executionProof(plan)
 	proof.ScopeKind = browser.PublicationScope
 	proof.PublicationOperationID = result.Publication.OperationID
 	proof.CloseID = "publication-close"
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, proof)
+	testcheck.NoError(t, err)
 	attempts, err := e.store.Attempts(e.ctx)
 	if err != nil || attempts[0].ExitProven() {
 		t.Fatalf("subordinate proof released execution: %+v %v", attempts, err)
@@ -596,9 +588,8 @@ func TestHostReconstructionAcceptsOriginalProofWithoutRecreation(t *testing.T) {
 		t.Fatalf("publication exit released its enclosing attempt: %+v, %v", original, err)
 	}
 	proof := executionProof(fixture.Plan)
-	if _, err := e.bridge.Prove(e.ctx, credentials.Token, proof); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.bridge.Prove(e.ctx, credentials.Token, proof)
+	testcheck.NoError(t, err)
 	result, err := e.bridge.Reconnect(e.ctx, credentials.Token, browser.ReconnectRequest{Authority: fixture.Credentials.Authority, Realm: fixture.Credentials.Realm, Executions: []browser.Execution{}})
 	if err != nil || result.Mode != browser.CleanupOnly {
 		t.Fatalf("recovery: %+v %v", result, err)

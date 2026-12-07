@@ -38,9 +38,8 @@ func TestMultiPointCaptureValidatesItsWholeReadSet(t *testing.T) {
 					}, nil
 				},
 			})
-			if _, err := host.Activate(ctx, source("points", plugin, "main", "first", first.Ref())); err != nil {
-				t.Fatal(err)
-			}
+			_, err := host.Activate(ctx, source("points", plugin, "main", "first", first.Ref()))
+			testcheck.NoError(t, err)
 			seedSnapshot, err := host.Snapshot(ctx, empty.Ref())
 			testcheck.NoError(t, err)
 			seed, err := framehost.Candidates(seedSnapshot, empty)

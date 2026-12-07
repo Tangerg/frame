@@ -289,9 +289,8 @@ func installHTTP(t *testing.T, ctx context.Context, protocol Protocol, capabilit
 	if _, err := lease.Install(ctx, host, distribution.Installation{ID: "other", Enabled: true}); !errors.Is(err, framehost.ErrUnavailable) {
 		t.Fatalf("unapproved archive target accepted: %v", err)
 	}
-	if _, err := lease.Install(ctx, host, distribution.Installation{ID: installation, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = lease.Install(ctx, host, distribution.Installation{ID: installation, Enabled: true})
+	testcheck.NoError(t, err)
 	scope, err := admission.OpenScope(ctx, "author")
 	testcheck.NoError(t, err)
 	return host, ref.Export(export, contract.Ref()), scope

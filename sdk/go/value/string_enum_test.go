@@ -70,9 +70,8 @@ func TestStringEnumProjectionKeepsTheOriginalSchemaScope(t *testing.T) {
 
 func TestStringEnumProjectionKeepsTheOriginalDocumentBudget(t *testing.T) {
 	raw := []byte(`{"type":"string","enum":["approved"],"description":"` + strings.Repeat("x", PortableLimits().MaxDescriptorBytes-128) + `"}`)
-	if _, err := AdmitSchema(raw); err != nil {
-		t.Fatal(err)
-	}
+	_, err := AdmitSchema(raw)
+	testcheck.NoError(t, err)
 	projections, err := ProjectStringEnums(raw)
 	if err != nil || len(projections) != 1 || !slices.Equal(projections[0].Values, []string{"approved"}) {
 		t.Fatalf("admitted document was refused during projection: %#v, %v", projections, err)

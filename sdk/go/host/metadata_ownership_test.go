@@ -40,9 +40,8 @@ func TestMetadataEncodingCannotMutatePublication(t *testing.T) {
 			return []framehost.ExportValue{framehost.Offer("member", point).Value(mutatingMetadata{Items: []string{"before"}}, "value")}, nil
 		},
 	})
-	if _, err := host.Activate(ctx, source("metadata", plugin, "main", "member", point.Ref())); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Activate(ctx, source("metadata", plugin, "main", "member", point.Ref()))
+	testcheck.NoError(t, err)
 	snapshot, err := host.Snapshot(ctx, point.Ref())
 	testcheck.NoError(t, err)
 	beforeRevision, err := snapshot.Revision(point.Ref())

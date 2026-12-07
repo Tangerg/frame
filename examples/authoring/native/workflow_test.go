@@ -105,12 +105,10 @@ func TestAuthoredMultiPointCaptureRefusesAChangedValidatorSet(t *testing.T) {
 		},
 	}}})
 	testcheck.NoError(t, err)
-	if _, err := workbench.Host().Install(ctx, framehost.InstallationConfig{ID: "additional-validator", Plugin: addition, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := workbench.Host().Activate(ctx, framehost.ExportRef{InstallationID: "additional-validator", Release: addition.Revision(), UnitID: "validation", Export: "extra", Contract: point.Ref()}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = workbench.Host().Install(ctx, framehost.InstallationConfig{ID: "additional-validator", Plugin: addition, Enabled: true})
+	testcheck.NoError(t, err)
+	_, err = workbench.Host().Activate(ctx, framehost.ExportRef{InstallationID: "additional-validator", Release: addition.Revision(), UnitID: "validation", Export: "extra", Contract: point.Ref()})
+	testcheck.NoError(t, err)
 	if view, err := prepared.Acquire(ctx, authorOwner(t), reference); !errors.Is(err, framehost.ErrStaleBinding) || view != nil {
 		t.Fatalf("stale multi-Point decision reached conversion: view=%v, %v", view, err)
 	}

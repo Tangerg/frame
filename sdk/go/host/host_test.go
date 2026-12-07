@@ -40,9 +40,8 @@ func installNative(t *testing.T, host framehost.Host, id string, units ...frameh
 	t.Helper()
 	plugin, err := framehost.Define(framehost.Definition{Revision: framevalue.Hash([]byte(id)), Units: units})
 	testcheck.NoError(t, err)
-	if _, err := host.Install(testContext(t), framehost.InstallationConfig{ID: framehost.InstallationID(id), Plugin: plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Install(testContext(t), framehost.InstallationConfig{ID: framehost.InstallationID(id), Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
 	return plugin
 }
 
@@ -143,9 +142,8 @@ func TestExactSlotsAndFrozenOptionalAbsence(t *testing.T) {
 		}
 		return nil
 	}))
-	if _, err := use.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = use.Close(ctx)
+	testcheck.NoError(t, err)
 	if err := host.Replace(ctx, "consumer", consumer, nil); err != nil {
 		t.Fatalf("returned Use.Close still retained installation: %v", err)
 	}
@@ -170,9 +168,8 @@ func TestPointReadSetMetadataAndWithdrawal(t *testing.T) {
 		setup = s
 		return []framehost.ExportValue{framehost.Offer("one", point).Value(metadata, func() string { return "one" })}, nil
 	}})
-	if _, err := host.Activate(ctx, source("format", plugin, "main", "one", point.Ref())); err != nil {
-		t.Fatal(err)
-	}
+	_, err := host.Activate(ctx, source("format", plugin, "main", "one", point.Ref()))
+	testcheck.NoError(t, err)
 	metadata["label"] = "mutated"
 	snapshot, err := host.Snapshot(ctx, point.Ref())
 	testcheck.NoError(t, err)
@@ -215,9 +212,8 @@ func TestPointReadSetMetadataAndWithdrawal(t *testing.T) {
 	if _, err := nextPlan.Snapshot(); err == nil {
 		t.Fatal("dynamic contribution gained durable reconstruction")
 	}
-	if _, err := use.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = use.Close(ctx)
+	testcheck.NoError(t, err)
 }
 
 func TestLateReadyCannotEscapeScopeFence(t *testing.T) {
@@ -267,9 +263,8 @@ func TestParentCloseRacingChildAcquireLeavesNoReference(t *testing.T) {
 	plugin := installNative(t, host, "child", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: point.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 		return []framehost.ExportValue{framehost.Offer("value", point).Value("metadata", "value")}, nil
 	}})
-	if _, err := host.Activate(ctx, source("child", plugin, "main", "value", point.Ref())); err != nil {
-		t.Fatal(err)
-	}
+	_, err := host.Activate(ctx, source("child", plugin, "main", "value", point.Ref()))
+	testcheck.NoError(t, err)
 	snapshot, _ := host.Snapshot(ctx, point.Ref())
 	candidates, _ := framehost.Candidates(snapshot, point)
 	selection, _ := framehost.Select(snapshot, point, "first@1", candidates[0])
@@ -293,9 +288,8 @@ func TestParentCloseRacingChildAcquireLeavesNoReference(t *testing.T) {
 				t.Fatalf("child close: %+v %v", outcome, err)
 			}
 		}
-		if _, err := parent.Close(ctx); err != nil {
-			t.Fatal(err)
-		}
+		_, err = parent.Close(ctx)
+		testcheck.NoError(t, err)
 	}
 	if err := host.Replace(ctx, "child", plugin, nil); err != nil {
 		t.Fatalf("closed child leaked binding: %v", err)
@@ -325,9 +319,8 @@ func TestPortablePointHasIndependentMetadataAndValueIdentity(t *testing.T) {
 		}
 		return []framehost.ExportValue{{Name: "format", Contract: point.Ref(), Metadata: metadata, Value: func() string { return "ok" }}}, nil
 	}})
-	if _, err := host.Activate(ctx, source("portable", plugin, "main", "format", point.Ref())); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Activate(ctx, source("portable", plugin, "main", "format", point.Ref()))
+	testcheck.NoError(t, err)
 	snapshot, _ := host.Snapshot(ctx, point.Ref())
 	candidates, err := framehost.Candidates(snapshot, point)
 	testcheck.NoError(t, err)

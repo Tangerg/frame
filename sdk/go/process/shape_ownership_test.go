@@ -3,13 +3,14 @@ package process
 import (
 	"reflect"
 	"testing"
+
+	"github.com/Tangerg/frame/internal/testcheck"
 )
 
 func TestShapeProjectionCannotChangeParserAdmission(t *testing.T) {
 	raw := []byte(`{"id":"1","method":"hello","params":{}}`)
-	if _, err := parseEnvelope(raw); err != nil {
-		t.Fatal(err)
-	}
+	_, err := parseEnvelope(raw)
+	testcheck.NoError(t, err)
 	expected := CurrentWireProfile()
 	projection := CurrentWireProfile()
 	projection.Shapes["request"].Required[0] = "changed"

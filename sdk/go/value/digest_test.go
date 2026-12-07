@@ -27,9 +27,8 @@ func TestParseDigestAdmitsOnlyCanonicalSHA256(t *testing.T) {
 func TestDigesterMatchesTheSHA256OfItsCompleteInput(t *testing.T) {
 	digester := NewDigester()
 	for _, chunk := range []string{"release ", "", "manifest"} {
-		if _, err := digester.Write([]byte(chunk)); err != nil {
-			t.Fatal(err)
-		}
+		_, err := digester.Write([]byte(chunk))
+		testcheck.NoError(t, err)
 	}
 	want, err := ParseDigest("e9f7359e3fad0ccdab66e940bc938312b0393330c5467fb52c6c3859c6f01879")
 	testcheck.NoError(t, err)

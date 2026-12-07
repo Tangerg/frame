@@ -95,9 +95,8 @@ func testInstallationRefusalAndRetirement(t *testing.T) {
 		t.Fatalf("consumer lost its original Use: %+v", observation)
 	}
 	testcheck.NoError(t, host.Retire(ctx, provider.InstallationID))
-	if _, err := use.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = use.Close(ctx)
+	testcheck.NoError(t, err)
 	synctest.Wait()
 	held := observe(providerID)
 	if held.State != framehost.Draining || held.Close != nil || !slices.Equal(held.ConsumerInstances, []string{consumerID}) {

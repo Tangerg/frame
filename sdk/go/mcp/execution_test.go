@@ -60,9 +60,8 @@ func checkExecution(t *testing.T, protocol process.Protocol, capability *frame.C
 	unit := framehost.UnitDeclaration{ID: "main", Profile: protocol.Profile(), Exports: []framehost.ExportDeclaration{{Name: "service", Contract: ref}}}
 	release, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("process integration fixture")), Units: []framehost.Unit{{Declaration: unit}}})
 	testcheck.NoError(t, err)
-	if _, err := host.Install(ctx, framehost.InstallationConfig{ID: "installed", Plugin: release, Configuration: []byte("{}"), Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "installed", Plugin: release, Configuration: []byte("{}"), Enabled: true})
+	testcheck.NoError(t, err)
 	export := framehost.ExportRef{InstallationID: "installed", Release: release.Revision(), UnitID: "main", Export: "service", Contract: ref}
 	plan, err := host.Plan(ctx, export)
 	testcheck.NoError(t, err)
@@ -85,16 +84,14 @@ func checkExecution(t *testing.T, protocol process.Protocol, capability *frame.C
 			check(ctx, svc, dir)
 			return nil
 		}))
-		if _, err := use.Close(ctx); err != nil {
-			t.Fatal(err)
-		}
+		_, err = use.Close(ctx)
+		testcheck.NoError(t, err)
 		if _, err := use.Close(ctx); err != nil {
 			t.Fatalf("repeat close: %v", err)
 		}
 	}
-	if _, err := owner.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = owner.Close(ctx)
+	testcheck.NoError(t, err)
 	if outcome, err := host.Close(ctx); err != nil || !outcome.Released {
 		t.Fatalf("retire host: %+v %v", outcome, err)
 	}

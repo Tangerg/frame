@@ -17,9 +17,8 @@ func TestLocalExitPreservesMaximumLengthAttemptIdentity(t *testing.T) {
 	units := []framehost.UnitBinding{{Source: ref, Configuration: value.Hash(nil)}}
 	attempt := framehost.Attempt{ID: strings.Repeat("<", frame.MaxNameBytes), Epoch: store.Epoch(), Source: ref, Units: units, Realm: "runner", Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
 	proof := attempt.LocalExit("not-started", `{"started":false}`)
-	if _, err := store.RecordAttempt(t.Context(), attempt); err != nil {
-		t.Fatal(err)
-	}
+	_, err := store.RecordAttempt(t.Context(), attempt)
+	testcheck.NoError(t, err)
 	if err := store.ReleaseAttempt(context.Background(), proof); err != nil {
 		t.Fatalf("approved attempt could not settle its local exit: %v", err)
 	}
@@ -34,9 +33,8 @@ func TestExitEvidenceIsBoundedByTheProofNotTheRequestBudget(t *testing.T) {
 	ref := framehost.UnitRef{InstallationID: "provider", Release: value.Hash(nil), UnitID: "main"}
 	units := []framehost.UnitBinding{{Source: ref, Configuration: value.Hash(nil)}}
 	attempt := framehost.Attempt{ID: "bounded", Epoch: store.Epoch(), Source: ref, Units: units, Realm: "runner", Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
-	if _, err := store.RecordAttempt(t.Context(), attempt); err != nil {
-		t.Fatal(err)
-	}
+	_, err := store.RecordAttempt(t.Context(), attempt)
+	testcheck.NoError(t, err)
 	oversized := attempt.LocalExit("not-started", strings.Repeat("x", framehost.MaxExitEvidenceBytes+1))
 	if err := store.ReleaseAttempt(t.Context(), oversized); err == nil {
 		t.Fatal("evidence beyond its bound was recorded")

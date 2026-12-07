@@ -338,9 +338,8 @@ func TestExecutionProtectionOutlivesBusinessAndEpoch(t *testing.T) {
 	store, _, admission := testStore(t)
 	source := framehost.UnitRef{InstallationID: "converter", Release: value.Hash([]byte("release")), UnitID: "backend"}
 	attempt := framehost.Attempt{ID: "attempt-1", Epoch: store.Epoch(), Source: source, Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil)}}, Realm: "runner-1", Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
-	if _, err := store.RecordAttempt(context.Background(), attempt); err != nil {
-		t.Fatal(err)
-	}
+	_, err := store.RecordAttempt(context.Background(), attempt)
+	testcheck.NoError(t, err)
 	if err := admission.CheckUnused(context.Background(), "converter"); err != nil {
 		t.Fatalf("idle execution became a business reference: %v", err)
 	}
@@ -372,9 +371,8 @@ func TestInitialStoreRefusesAnyForeignSchemaObject(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "store.sqlite")
 		db, err := sql.Open("sqlite", path)
 		testcheck.NoError(t, err)
-		if _, err := db.Exec(ddl); err != nil {
-			t.Fatal(err)
-		}
+		_, err = db.Exec(ddl)
+		testcheck.NoError(t, err)
 		for range 2 {
 			store, err := Open(t.Context(), testConfig(path, framehost.NewAdmission()))
 			if err == nil {
@@ -396,16 +394,14 @@ func TestProtectionQueriesExcludeProvenHistory(t *testing.T) {
 	ref := framehost.UnitRef{InstallationID: "one", Release: value.Hash([]byte("release")), UnitID: "u"}
 	binding := framehost.BindingSnapshot{Roots: []framehost.ExportRef{}, UnitRoots: []framehost.UnitRef{ref}, Units: []framehost.UnitBinding{{Source: ref, Configuration: value.Hash(nil)}}}
 	active := framehost.Attempt{ID: "active", Epoch: store.Epoch(), Source: ref, Units: binding.Units, Realm: "runner", Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
-	if _, err := store.RecordAttempt(ctx, active); err != nil {
-		t.Fatal(err)
-	}
+	_, err := store.RecordAttempt(ctx, active)
+	testcheck.NoError(t, err)
 	approval := framehost.UseApproval{ID: "use", ExecutionID: active.ID, Realm: "realm", Scope: "scope", ScopeGeneration: 1, Epoch: store.Epoch(), Binding: binding}
 	testcheck.NoError(t, a.Admit(ctx, func(ctx context.Context) error { _, err := store.ApproveUse(ctx, approval); return err }))
 	historical := active
 	historical.ID = "closed-execution"
-	if _, err := store.RecordAttempt(ctx, historical); err != nil {
-		t.Fatal(err)
-	}
+	_, err = store.RecordAttempt(ctx, historical)
+	testcheck.NoError(t, err)
 	historicalApproval := approval
 	historicalApproval.ID = "closed-use"
 	historicalApproval.ExecutionID = historical.ID
@@ -416,15 +412,13 @@ func TestProtectionQueriesExcludeProvenHistory(t *testing.T) {
 	if err != nil || len(deps) != 1 || deps[0] != ref.ReleaseRef {
 		t.Fatalf("active protection=%+v %v", deps, err)
 	}
-	if _, err := store.Attempt(ctx, active.ID); err != nil {
-		t.Fatal(err)
-	}
+	_, err = store.Attempt(ctx, active.ID)
+	testcheck.NoError(t, err)
 	if uses, err := store.ExecutionUses(ctx, active.ID); err != nil || len(uses) != 1 || uses[0].Approval.ID != approval.ID {
 		t.Fatalf("execution-specific query read unrelated history: %+v %v", uses, err)
 	}
-	if _, err := store.Use(ctx, approval.ID); err != nil {
-		t.Fatal(err)
-	}
+	_, err = store.Use(ctx, approval.ID)
+	testcheck.NoError(t, err)
 	if _, err := store.Attempt(ctx, "unissued"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("missing original: %v", err)
 	}

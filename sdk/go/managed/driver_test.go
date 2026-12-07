@@ -196,9 +196,8 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol process.Protocol
 	testcheck.NoError(t, host.Register(contract))
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("echo release")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "backend", Profile: framehost.LocalProcess, Exports: []framehost.ExportDeclaration{{Name: "echo", Contract: ref}}}}}})
 	testcheck.NoError(t, err)
-	if _, err := host.Install(ctx, framehost.InstallationConfig{ID: "echo", Plugin: plugin, Configuration: []byte(`{}`), Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "echo", Plugin: plugin, Configuration: []byte(`{}`), Enabled: true})
+	testcheck.NoError(t, err)
 	return &environment{ctx: ctx, store: store, runner: client, driver: driver, host: host, source: source, ref: framehost.ExportRef{InstallationID: "echo", Release: plugin.Revision(), UnitID: "backend", Export: "echo", Contract: ref}, directory: directory}
 }
 
@@ -225,12 +224,10 @@ func TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt(t *testing.
 		return err
 	})
 	testcheck.NoError(t, err)
-	if _, err := use.Close(e.ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := owner.Close(e.ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = use.Close(e.ctx)
+	testcheck.NoError(t, err)
+	_, err = owner.Close(e.ctx)
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.host.Disable(e.ctx, "echo"))
 	testcheck.NoError(t, e.host.WaitRetired(e.ctx, "echo"))
 	attempts, err := e.store.Attempts(e.ctx)
@@ -264,9 +261,8 @@ func TestManagedCloseReportsCleanupAfterFailedPreparation(t *testing.T) {
 
 func TestManagedChildExitRetiresItsOriginalHostInstance(t *testing.T) {
 	e := newEnvironment(t, false)
-	if _, err := e.host.Activate(e.ctx, e.ref); err != nil {
-		t.Fatal(err)
-	}
+	_, err := e.host.Activate(e.ctx, e.ref)
+	testcheck.NoError(t, err)
 	attempt := originalAttempt(t, e)
 	exited, err := e.runner.CloseAttempt(e.ctx, attempt)
 	if err != nil || exited.State != runner.Exited {

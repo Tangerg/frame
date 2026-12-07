@@ -135,9 +135,8 @@ func TestUseReservesLocalCapacityBeforeProtection(t *testing.T) {
 			owner, err := frame.NewLifetimeWithLimits(t.Context(), frame.LifetimeLimits{MaxResources: 1})
 			testcheck.NoError(t, err)
 			if !hostFull {
-				if _, err := owner.Cleanup("occupied", func() error { return nil }); err != nil {
-					t.Fatal(err)
-				}
+				_, err := owner.Cleanup("occupied", func() error { return nil })
+				testcheck.NoError(t, err)
 			}
 			plugin := installNative(t, host, "provider", framehost.Unit{
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},

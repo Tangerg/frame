@@ -37,9 +37,8 @@ func TestFullRealmHistoryRefusesNewEffectsAndPreservesOriginalCleanup(t *testing
 	testcheck.NoError(t, e.store.Read(e.ctx, func(reader sqlite.Reader) error {
 		return reader.QueryRowContext(e.ctx, `SELECT coalesce((SELECT sum(history_bytes) FROM frame_realms),0)+coalesce((SELECT sum(history_bytes) FROM frame_realm_receipts),0)`).Scan(&used)
 	}))
-	if _, err := e.store.ReserveRealmReceipt(e.ctx, fillerID, fillerDigest, defaultHistoryBytes-used-int64(len(fillerID)+len(fillerDigest.String()))); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.store.ReserveRealmReceipt(e.ctx, fillerID, fillerDigest, defaultHistoryBytes-used-int64(len(fillerID)+len(fillerDigest.String())))
+	testcheck.NoError(t, err)
 	if _, err := e.bridge.Snapshot(e.ctx, e.credentials.Token, snapshotRequest(e.first.Ref().Name)); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("new capture escaped history capacity: %v", err)
 	}

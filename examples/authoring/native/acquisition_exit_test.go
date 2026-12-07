@@ -27,13 +27,11 @@ func TestInterruptedAcquisitionClosesItsUndeliveredUse(t *testing.T) {
 		}},
 	})
 	testcheck.NoError(t, err)
-	if _, err := workbench.Host().Install(ctx, framehost.InstallationConfig{ID: "interrupted", Plugin: plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = workbench.Host().Install(ctx, framehost.InstallationConfig{ID: "interrupted", Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
 	root := framehost.ExportRef{InstallationID: "interrupted", Release: plugin.Revision(), UnitID: "validation", Export: "interrupt", Contract: point.Ref()}
-	if _, err := workbench.Host().Activate(ctx, root); err != nil {
-		t.Fatal(err)
-	}
+	_, err = workbench.Host().Activate(ctx, root)
+	testcheck.NoError(t, err)
 	prepared, err := workbench.Prepare(ctx)
 	testcheck.NoError(t, err)
 	owner := authorOwner(t)

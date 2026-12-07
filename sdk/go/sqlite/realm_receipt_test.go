@@ -50,9 +50,8 @@ func TestRealmReceiptReservationRetainsItsOriginalCommitOutcome(t *testing.T) {
 			result := []byte("original result")
 			if err := reservation.Record(t.Context(), result); !afterCommit {
 				testcheck.ErrorIs(t, err, sql.ErrNoRows, "rolled-back reservation acquired a result")
-				if _, err := store.ReserveRealmReceipt(t.Context(), "original", value.Hash([]byte("another request")), 256); err != nil {
-					t.Fatal(err)
-				}
+				_, err := store.ReserveRealmReceipt(t.Context(), "original", value.Hash([]byte("another request")), 256)
+				testcheck.NoError(t, err)
 				testcheck.ErrorIs(t, reservation.Record(t.Context(), result), ErrConflict, "old handle settled another reservation")
 			} else {
 				if err != nil {

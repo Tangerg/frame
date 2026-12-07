@@ -26,9 +26,8 @@ func routedUse(t *testing.T, e *bridgeEnvironment) (browser.UseGrant, browser.Lo
 	credentials, err := e.bridge.OpenRealm(e.ctx, "open-route", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
 	e.credentials = credentials
-	if _, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: "emitter", Plugin: plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "emitter", Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
 	root := framehost.ExportRef{InstallationID: "emitter", Release: plugin.Revision(), UnitID: "emitter", Export: "ping", Contract: event.Ref()}
 	plan, err := e.host.PlanWith(e.ctx, credentials.Realm.HostRealm(), nil, root)
 	testcheck.NoError(t, err)
@@ -110,9 +109,8 @@ func TestRouteGrantsEventDeliveryWithinItsOriginalUse(t *testing.T) {
 	if _, err := e.bridge.ValidateRoute(e.ctx, e.credentials.Token, original); err != nil {
 		t.Fatalf("caller mutation changed the issued route: %v", err)
 	}
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, useProof(e.plans[0], grant)); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, useProof(e.plans[0], grant))
+	testcheck.NoError(t, err)
 	if _, err := e.bridge.ValidateRoute(e.ctx, e.credentials.Token, original); !errors.Is(err, framehost.ErrStaleBinding) {
 		t.Fatalf("route survived its original Use: %v", err)
 	}

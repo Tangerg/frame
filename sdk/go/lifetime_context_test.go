@@ -51,9 +51,8 @@ func TestLifetimeCloseKeepsOriginalCancellation(t *testing.T) {
 					},
 				}
 			}
-			if _, err := owner.Own(resource(resourceNames[0])); err != nil {
-				t.Fatal(err)
-			}
+			_, err = owner.Own(resource(resourceNames[0]))
+			testcheck.NoError(t, err)
 			cause := errors.New("original cancellation")
 			if parentCancels {
 				cancelParent(cause)
@@ -67,9 +66,8 @@ func TestLifetimeCloseKeepsOriginalCancellation(t *testing.T) {
 			if !errors.Is(context.Cause(work.Context()), cause) {
 				t.Errorf("work received another cancellation cause: %v", context.Cause(work.Context()))
 			}
-			if _, err := work.Own(resource(resourceNames[1])); err != nil {
-				t.Fatal(err)
-			}
+			_, err = work.Own(resource(resourceNames[1]))
+			testcheck.NoError(t, err)
 			work.Finish()
 			if outcome, err := exit.WaitReleased(t.Context()); !outcome.Released || err != nil || cleanups.Load() != int32(len(resourceNames)) {
 				t.Fatalf("original close lost actual cleanup: %+v, cleanups=%d error=%v", outcome, cleanups.Load(), err)
@@ -123,9 +121,8 @@ func TestLifetimeDeadlineKeepsParentCategoryAndCause(t *testing.T) {
 func TestCompletedReleaseWinsOverWaitCancellation(t *testing.T) {
 	owner := frame.NewLifetime(context.Background())
 	exit := owner.BeginClose(frame.ErrClosed)
-	if _, err := exit.WaitReleased(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	_, err := exit.WaitReleased(t.Context())
+	testcheck.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	for _, wait := range []func(context.Context) (frame.CloseOutcome, error){exit.Wait, exit.WaitReleased} {

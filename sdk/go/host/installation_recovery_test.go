@@ -45,9 +45,8 @@ func TestRestorationCannotRollBackCommittedConfiguration(t *testing.T) {
 	}
 	testcheck.ErrorIs(t, store.ConfirmRestoredInstallations(t.Context()), frame.ErrInvalid, "confirmation outside the original restoration")
 	testcheck.NoError(t, host.Restore(t.Context(), []*framehost.Plugin{plugin}))
-	if _, err := host.ActivateUnit(t.Context(), "", installed.Unit("main")); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.ActivateUnit(t.Context(), "", installed.Unit("main"))
+	testcheck.NoError(t, err)
 	if actual := <-prepared; !bytes.Equal(actual, updated) {
 		t.Errorf("restoration executed a superseded configuration: prepared=%q committed=%q", actual, updated)
 	}
@@ -295,9 +294,8 @@ func TestRestorationRequiresOriginalExecutionExitProof(t *testing.T) {
 			},
 		})
 		root := framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
-		if _, err := host.ActivateUnit(t.Context(), "", root); err != nil {
-			t.Fatal(err)
-		}
+		_, err := host.ActivateUnit(t.Context(), "", root)
+		testcheck.NoError(t, err)
 		testcheck.NoError(t, host.Retire(t.Context(), "worker"))
 		synctest.Wait()
 		var reads int

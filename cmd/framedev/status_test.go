@@ -140,9 +140,8 @@ func TestStatusKeepsWorkAndDurableExitHandoffDistinct(t *testing.T) {
 			return nil, nil
 		},
 	})
-	if _, err := d.host.ActivateUnit(ctx, "", expected.Unit("worker")); err != nil {
-		t.Fatal(err)
-	}
+	_, err := d.host.ActivateUnit(ctx, "", expected.Unit("worker"))
+	testcheck.NoError(t, err)
 	work, err := setup.Lifetime().Hold()
 	testcheck.NoError(t, err)
 	defer work.Finish()

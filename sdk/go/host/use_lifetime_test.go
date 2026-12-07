@@ -136,9 +136,8 @@ func TestUseRetiresWhenItsOriginalLifetimeCloses(t *testing.T) {
 				if err != nil {
 					t.Fatalf("retired Use retained Host capacity: %v", err)
 				}
-				if _, err := next.Close(ctx); err != nil {
-					t.Fatal(err)
-				}
+				_, err = next.Close(ctx)
+				testcheck.NoError(t, err)
 			})
 		}
 	}
@@ -279,9 +278,8 @@ func TestUseFollowsInstallationScopeForPreactivatedInstance(t *testing.T) {
 					},
 				})
 				root := source("provider", plugin, "main", "value", point.Ref())
-				if _, err := host.Activate(ctx, root); err != nil {
-					t.Fatal(err)
-				}
+				_, err = host.Activate(ctx, root)
+				testcheck.NoError(t, err)
 				plan, err := host.Plan(ctx, root)
 				if scenario.captured {
 					snapshot, snapshotErr := host.Snapshot(ctx, point.Ref())
@@ -342,9 +340,8 @@ func TestInstallationScopeFenceKeepsOriginalFailedSettlement(t *testing.T) {
 			},
 		})
 		root := framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
-		if _, err := host.ActivateUnit(ctx, "", root); err != nil {
-			t.Fatal(err)
-		}
+		_, err := host.ActivateUnit(ctx, "", root)
+		testcheck.NoError(t, err)
 		plan, err := host.PlanUnit(ctx, "realm", root, nil)
 		testcheck.NoError(t, err)
 		owner := frame.NewLifetime(t.Context())

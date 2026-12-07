@@ -25,9 +25,8 @@ func TestExecutableInventoryOwnsPublishedPermissions(t *testing.T) {
 				testcheck.NoError(t, os.WriteFile(filepath.Join(source, "theme.css"), []byte("#!/bin/sh\nexit 0\n"), privateFileMode))
 				manifest.Artifacts[0].Executable = executable
 				var built bytes.Buffer
-				if _, err := Build(t.Context(), source, manifest, &built); err != nil {
-					t.Fatal(err)
-				}
+				_, err := Build(t.Context(), source, manifest, &built)
+				testcheck.NoError(t, err)
 				reader, err := zip.NewReader(bytes.NewReader(built.Bytes()), int64(built.Len()))
 				testcheck.NoError(t, err)
 				var changed bytes.Buffer

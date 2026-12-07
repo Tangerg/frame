@@ -34,9 +34,8 @@ func mustTransport(t *testing.T, channel io.ReadWriteCloser, maximum int) *Trans
 func connectToolClient(t *testing.T, ctx context.Context, channel io.ReadWriteCloser) *sessionBinding {
 	t.Helper()
 	c := &sessionBinding{maximum: 1 << 20, admit: func(context.Context, *sdk.Client, *sdk.ClientSession) error { return nil }}
-	if _, err := c.Connect(ctx, channel); err != nil {
-		t.Fatal(err)
-	}
+	_, err := c.Connect(ctx, channel)
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = c.Close(context.Background()) })
 	return c
 }

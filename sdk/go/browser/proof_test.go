@@ -1,12 +1,12 @@
 package browser_test
 
 import (
-	"github.com/Tangerg/frame/internal/testcheck"
-	"github.com/Tangerg/frame/sdk/go/browser"
-
 	"database/sql"
 	"path/filepath"
 	"testing"
+
+	"github.com/Tangerg/frame/internal/testcheck"
+	"github.com/Tangerg/frame/sdk/go/browser"
 )
 
 func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
@@ -40,9 +40,8 @@ func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
 			t.Fatalf("unsettled exit disappeared from complete projection: %+v %v", pending, err)
 		}
 	}
-	if _, err := fault.Exec(`DROP TRIGGER refuse_release`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = fault.Exec(`DROP TRIGGER refuse_release`)
+	testcheck.NoError(t, err)
 	ack, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof)
 	if err != nil || !ack.Recorded {
 		t.Fatalf("original proof did not settle: %+v %v", ack, err)

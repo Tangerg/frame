@@ -42,9 +42,8 @@ func TestMetadataReadReportsOriginalCodecFailure(t *testing.T) {
 			return []framehost.ExportValue{framehost.Offer("member", point).Value(fallibleMetadata{encoded}, "callable")}, nil
 		},
 	})
-	if _, err := host.Activate(ctx, source("metadata", plugin, "main", "member", point.Ref())); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Activate(ctx, source("metadata", plugin, "main", "member", point.Ref()))
+	testcheck.NoError(t, err)
 	snapshot, err := host.Snapshot(ctx, point.Ref())
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { metadataDecodeUnavailable.Store(false) })

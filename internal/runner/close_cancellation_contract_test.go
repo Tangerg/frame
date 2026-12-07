@@ -31,9 +31,8 @@ func TestCloseAttemptPreservesWaitCancellationAndCompletedExit(t *testing.T) {
 			request.Env[i] = "FRAME_RUNNER_HELPER=wait-for-kill"
 		}
 	}
-	if _, err := server.Launch(ctx, request); err != nil {
-		t.Fatal(err)
-	}
+	_, err = server.Launch(ctx, request)
+	testcheck.NoError(t, err)
 	server.mu.Lock()
 	live := server.processes[request.AttemptID]
 	originalKill := live.kill

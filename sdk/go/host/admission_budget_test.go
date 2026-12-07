@@ -198,9 +198,8 @@ func TestInstallationScopeCapacityIsCheckedBeforeTheDurableMutation(t *testing.T
 	if _, found := host.Installation("another"); found {
 		t.Fatal("refused installation was locally published")
 	}
-	if _, err := host.Install(ctx, framehost.InstallationConfig{ID: "disabled", Plugin: plugin}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "disabled", Plugin: plugin})
+	testcheck.NoError(t, err)
 	testcheck.ErrorIs(t, host.Enable(ctx, "disabled"), frame.ErrCapacity, "enable bypassed scope capacity")
 	stored, err = store.Installations(ctx)
 	testcheck.NoError(t, err)

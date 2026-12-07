@@ -41,9 +41,8 @@ func TestNativeAndBrowserShareContractWithRealmLocalValues(t *testing.T) {
 				},
 			}}})
 			testcheck.NoError(t, err)
-			if _, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: "native", Plugin: native, Enabled: true}); err != nil {
-				t.Fatal(err)
-			}
+			_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "native", Plugin: native, Enabled: true})
+			testcheck.NoError(t, err)
 			nativeSource := framehost.ExportRef{InstallationID: "native", Release: native.Revision(), UnitID: "view", Export: "shared", Contract: point.Ref()}
 			plan, err := e.host.Plan(e.ctx, nativeSource)
 			testcheck.NoError(t, err)
@@ -57,9 +56,8 @@ func TestNativeAndBrowserShareContractWithRealmLocalValues(t *testing.T) {
 				}
 				return nil
 			}))
-			if _, err := use.Close(e.ctx); err != nil {
-				t.Fatal(err)
-			}
+			_, err = use.Close(e.ctx)
+			testcheck.NoError(t, err)
 			e.plugin, err = framehost.Define(framehost.Definition{Revision: value.Hash([]byte("browser-shared-contract")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{
 				ID: "view", Profile: framehost.BrowserJS,
 				Exports: []framehost.ExportDeclaration{{Name: "preview", Contract: e.first.Ref()}, {Name: "theme", Contract: e.second.Ref()}, {Name: "shared", Contract: point.Ref()}},

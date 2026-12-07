@@ -48,9 +48,8 @@ func TestBridgeFreshPlanPreservesPreparationPremises(t *testing.T) {
 		Imports: []framehost.ImportDeclaration{{Slot: "optional", Contract: optional.Ref(), Optional: true}},
 	}}}})
 	testcheck.NoError(t, err)
-	if _, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: "consumer", Plugin: consumer, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "consumer", Plugin: consumer, Enabled: true})
+	testcheck.NoError(t, err)
 	e.credentials, err = e.bridge.OpenRealm(e.ctx, "prepared-realm", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
 	root := framehost.ExportRef{InstallationID: "consumer", Release: consumer.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
@@ -58,9 +57,8 @@ func TestBridgeFreshPlanPreservesPreparationPremises(t *testing.T) {
 	testcheck.NoError(t, err)
 	provider, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("late-provider")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "provider", Profile: framehost.BrowserJS, Exports: []framehost.ExportDeclaration{{Name: "optional", Contract: optional.Ref()}}}}}})
 	testcheck.NoError(t, err)
-	if _, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: "late", Plugin: provider, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "late", Plugin: provider, Enabled: true})
+	testcheck.NoError(t, err)
 	if _, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "prepared-use", plan, ""); !errors.Is(err, framehost.ErrStaleBinding) {
 		t.Fatalf("browser adapter converted a fresh plan into a restored binding: %v", err)
 	}
@@ -82,9 +80,8 @@ func TestBridgeAcquiresDeclarationPlanInItsOriginalRealm(t *testing.T) {
 	if err != nil || repeated.ID != grant.ID || grant.Execution != execution.Execution || len(grant.Objects) != 1 {
 		t.Fatalf("original plan lost its execution or repeated its grant: %+v, %+v, %v", grant, repeated, err)
 	}
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, useProof(execution, grant)); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, useProof(execution, grant))
+	testcheck.NoError(t, err)
 }
 
 func TestActivateUnitOnlyDispatchesIntoTheAuthenticatedRealm(t *testing.T) {

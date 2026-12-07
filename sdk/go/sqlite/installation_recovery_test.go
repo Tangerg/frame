@@ -31,9 +31,8 @@ func TestRecoveredInstallationEnableAdvancesOriginalAuthority(t *testing.T) {
 	}}})
 	testcheck.NoError(t, err)
 	const installation framehost.InstallationID = "original-enable"
-	if _, err := host.Install(t.Context(), framehost.InstallationConfig{ID: installation, Plugin: plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Install(t.Context(), framehost.InstallationConfig{ID: installation, Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Disable(t.Context(), installation))
 	var commits atomic.Int64
 	var lostAck, failedReconciliation atomic.Bool

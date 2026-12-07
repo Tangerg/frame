@@ -223,15 +223,13 @@ func TestExactRootUsesItsDriverRealmWhenOtherRealmsAreReady(t *testing.T) {
 				testcheck.NoError(t, host.Register(contract))
 				plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("realm-value-test")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "value", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}}}})
 				testcheck.NoError(t, err)
-				if _, err := host.Install(ctx, framehost.InstallationConfig{ID: "provider", Plugin: plugin, Enabled: true}); err != nil {
-					t.Fatal(err)
-				}
+				_, err = host.Install(ctx, framehost.InstallationConfig{ID: "provider", Plugin: plugin, Enabled: true})
+				testcheck.NoError(t, err)
 				root := source("provider", plugin, "value", "value", contract.Ref())
 				owner, scope := ownerAndScope(t, host)
 				for _, realm := range []framehost.RealmID{"realm-a", "realm-b"} {
-					if _, err := host.ActivateIn(ctx, realm, root); err != nil {
-						t.Fatal(err)
-					}
+					_, err := host.ActivateIn(ctx, realm, root)
+					testcheck.NoError(t, err)
 				}
 				for _, realm := range []framehost.RealmID{"realm-a", "realm-b"} {
 					plan, err := host.PlanWith(ctx, realm, nil, root)
@@ -303,12 +301,10 @@ func TestAcquireChildInheritsTheOriginalExecution(t *testing.T) {
 			if use, err := host.AcquireChild(t.Context(), parent, other); use.Valid() || !errors.Is(err, frame.ErrContractMismatch) {
 				t.Fatalf("child acquired a plan for another realm: %v, %v", use, err)
 			}
-			if _, err := child.Close(testContext(t)); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := parent.Close(t.Context()); err != nil {
-				t.Fatal(err)
-			}
+			_, err = child.Close(testContext(t))
+			testcheck.NoError(t, err)
+			_, err = parent.Close(t.Context())
+			testcheck.NoError(t, err)
 			if use, err := host.AcquireChild(t.Context(), parent, plan); use.Valid() || !errors.Is(err, frame.ErrClosed) {
 				t.Fatalf("closed parent admitted another descendant: %v, %v", use, err)
 			}

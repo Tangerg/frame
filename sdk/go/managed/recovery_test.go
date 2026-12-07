@@ -97,9 +97,8 @@ func recordAttempt(t *testing.T, store sqlite.Store, identity runner.Identity) f
 	t.Helper()
 	source := framehost.UnitRef{InstallationID: "original", Release: value.Hash([]byte("release")), UnitID: "backend"}
 	attempt := framehost.Attempt{ID: "approved-before-crash", Epoch: store.Epoch(), Source: source, Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash([]byte(`{}`))}}, Realm: identity.ID, Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
-	if _, err := store.RecordAttempt(t.Context(), attempt); err != nil {
-		t.Fatal(err)
-	}
+	_, err := store.RecordAttempt(t.Context(), attempt)
+	testcheck.NoError(t, err)
 	return attempt
 }
 

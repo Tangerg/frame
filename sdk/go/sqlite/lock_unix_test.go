@@ -27,12 +27,10 @@ func TestDatabaseAuthoritiesInOneDirectoryRemainIndependent(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if _, err := first.Installations(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := second.Installations(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	_, err = first.Installations(t.Context())
+	testcheck.NoError(t, err)
+	_, err = second.Installations(t.Context())
+	testcheck.NoError(t, err)
 }
 
 func TestDatabaseAuthorityRejectsHardLinkAliases(t *testing.T) {

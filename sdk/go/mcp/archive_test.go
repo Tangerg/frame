@@ -51,9 +51,8 @@ func TestInstallToolArchive(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var archive bytes.Buffer
 			manifest := distribution.Manifest{Package: "tools", Version: "1", Artifacts: []distribution.Artifact{{Path: "backend", Executable: true}}, Units: []distribution.Unit{{ID: "tools", Profile: driver.Profile(), Variants: tc.variants}}}
-			if _, err := distribution.Build(ctx, root, manifest, &archive); err != nil {
-				t.Fatal(err)
-			}
+			_, err := distribution.Build(ctx, root, manifest, &archive)
+			testcheck.NoError(t, err)
 			path := filepath.Join(t.TempDir(), "plugin.zip")
 			testcheck.NoError(t, os.WriteFile(path, archive.Bytes(), 0600))
 			digest := value.Hash(archive.Bytes())

@@ -262,9 +262,8 @@ func TestCommittedAbsenceRestoresExactlyBeforeFirstActivation(t *testing.T) {
 	if len(original.Observations()) != 0 {
 		t.Fatal("committing a binding started execution")
 	}
-	if _, err := original.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = original.Close(ctx)
+	testcheck.NoError(t, err)
 	restored := testHost(t, framehost.Config{ReadAcceptedBinding: func(_ context.Context, id string, grant framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
 		if id != "original" {
 			return framehost.BindingSnapshot{}, framehost.ErrUnavailable
@@ -272,9 +271,8 @@ func TestCommittedAbsenceRestoresExactlyBeforeFirstActivation(t *testing.T) {
 		return framehost.ParseBinding(retained.Bytes())
 	}})
 	testcheck.NoError(t, restored.Register(output, optional))
-	if _, err := restored.Install(ctx, framehost.InstallationConfig{ID: "consumer", Plugin: consumer, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = restored.Install(ctx, framehost.InstallationConfig{ID: "consumer", Plugin: consumer, Enabled: true})
+	testcheck.NoError(t, err)
 	optionalExport(t, restored, optional, "late")
 
 	owner, scope := ownerAndScope(t, restored)
@@ -289,9 +287,8 @@ func TestCommittedAbsenceRestoresExactlyBeforeFirstActivation(t *testing.T) {
 		}
 		return nil
 	}))
-	if _, err := use.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = use.Close(ctx)
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, restored.Retire(ctx, "consumer"))
 	testcheck.NoError(t, restored.WaitRetired(ctx, "consumer"))
 	fresh, err := restored.Plan(ctx, root)
@@ -612,9 +609,8 @@ func TestHandoffKeepsCandidateReadsWhileAnotherRootPrepares(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
-			if _, err := h.Activate(ctx, fast); err != nil {
-				t.Fatal(err)
-			}
+			_, err = h.Activate(ctx, fast)
+			testcheck.NoError(t, err)
 			optionalExport(t, h, optional, "late")
 			close(resume)
 			testcheck.ErrorIs(t, <-finished, framehost.ErrStaleBinding, "handoff lost the original read after the first root prepared")

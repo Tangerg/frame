@@ -13,9 +13,8 @@ func TestAttachmentAfterOriginalExitIsUnavailable(t *testing.T) {
 	server, client, ctx := serveFixture(t)
 	testcheck.NoError(t, client.Fence(ctx, 1))
 	request := launchFixture(t, client, "original-exit", 1, t.TempDir())
-	if _, err := client.Launch(ctx, request); err != nil {
-		t.Fatal(err)
-	}
+	_, err := client.Launch(ctx, request)
+	testcheck.NoError(t, err)
 	exit, err := client.CloseAttempt(ctx, request.AttemptRef)
 	if err != nil || exit.State != Exited || exit.ProofID == "" {
 		t.Fatalf("original child exit: %+v %v", exit, err)

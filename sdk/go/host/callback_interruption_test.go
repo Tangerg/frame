@@ -24,9 +24,8 @@ func TestCancellationPanicDoesNotAbandonOriginalRetirement(t *testing.T) {
 			return frame.ResourceReleased, nil
 		}},
 	} {
-		if _, err := lifetime.Own(resource); err != nil {
-			t.Fatal(err)
-		}
+		_, err := lifetime.Own(resource)
+		testcheck.NoError(t, err)
 	}
 	outcome, err := lifetime.Close(testContext(t))
 	if !outcome.Released || !errors.Is(err, frame.ErrCloseFailed) || canceled.Load() != 1 || closed.Load() != 2 {

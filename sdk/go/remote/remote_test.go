@@ -171,9 +171,8 @@ func newApplication(t testing.TB, c contracts, address string, client remote.Cli
 		return []framehost.ExportValue{framehost.Export("host", c.ref).Value(service)}, nil
 	}}}})
 	testcheck.NoError(t, err)
-	if _, err := h.Install(waitContext(t), framehost.InstallationConfig{ID: "host", Plugin: hostPlugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.Install(waitContext(t), framehost.InstallationConfig{ID: "host", Plugin: hostPlugin, Enabled: true})
+	testcheck.NoError(t, err)
 	provider := framehost.UnitRef{ReleaseRef: framehost.ReleaseRef{InstallationID: "host", Release: hostPlugin.Revision()}, UnitID: "native"}.Export("host", c.ref.Ref())
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("test remote")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{
 		ID: "worker", Profile: remote.Profile, Imports: []framehost.ImportDeclaration{{Slot: "host", Contract: c.ref.Ref(), Fixed: []framehost.ExportRef{provider}}}, Exports: []framehost.ExportDeclaration{{Name: "remote", Contract: c.ref.Ref()}},
@@ -183,9 +182,8 @@ func newApplication(t testing.TB, c contracts, address string, client remote.Cli
 	driver, err := remote.New(remote.Config{Targets: []remote.Target{{Unit: target, Address: address, TLS: client}}, MaxFrameBytes: 1 << 20, PrepareTimeout: timeout})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, h.RegisterDriver(driver))
-	if _, err := h.Install(waitContext(t), framehost.InstallationConfig{ID: "worker", Plugin: plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.Install(waitContext(t), framehost.InstallationConfig{ID: "worker", Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
 	scope, err := gate.OpenScope(waitContext(t), "approved-client")
 	testcheck.NoError(t, err)
 	return application{h, gate, scope, owner, target, target.Export("remote", c.ref.Ref())}
@@ -383,9 +381,8 @@ func TestDisconnectKeepsOriginalCommandUnknownAcrossNewSession(t *testing.T) {
 	_ = first.channel.Close()
 	lost := <-result
 	testcheck.ErrorIs(t, lost, frame.ErrOutcomeUnknown, "dispatched command did not remain unknown")
-	if _, err := use.Close(waitContext(t)); err != nil {
-		t.Fatal(err)
-	}
+	_, err := use.Close(waitContext(t))
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, app.host.WaitRetired(waitContext(t), "worker"))
 	select {
 	case err := <-first.done:
@@ -452,9 +449,8 @@ func TestDisconnectJoinsOriginalReverseHandlerBeforeLocalRelease(t *testing.T) {
 	cancel()
 	testcheck.ErrorIs(t, app.host.WaitRetired(cancelled, "worker"), context.Canceled, "old reverse handler was released while still running")
 	finishOnce()
-	if _, err := use.Close(waitContext(t)); err != nil {
-		t.Fatal(err)
-	}
+	_, err := use.Close(waitContext(t))
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, app.host.WaitRetired(waitContext(t), "worker"))
 }
 

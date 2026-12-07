@@ -36,9 +36,8 @@ func TestShutdownRetainsOriginalAuthorityWithoutControlTransport(t *testing.T) {
 	program, err := os.ReadFile("/bin/sleep")
 	testcheck.NoError(t, err)
 	ref := runner.AttemptRef{AttemptID: "original-child", Epoch: 1, RunnerID: identity.ID}
-	if _, err := server.Launch(ctx, runner.LaunchRequest{AttemptRef: ref, Command: "/bin/sleep", ExecutableDigest: value.Hash(program), Args: []string{"20"}, Configuration: value.Hash([]byte("shutdown"))}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = server.Launch(ctx, runner.LaunchRequest{AttemptRef: ref, Command: "/bin/sleep", ExecutableDigest: value.Hash(program), Args: []string{"20"}, Configuration: value.Hash([]byte("shutdown"))})
+	testcheck.NoError(t, err)
 	journal, saved := filepath.Join(directory, "attempts.json"), filepath.Join(directory, "saved-attempts.json")
 	testcheck.NoError(t, os.Rename(journal, saved))
 	testcheck.NoError(t, os.Mkdir(journal, 0700))

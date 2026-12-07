@@ -20,9 +20,8 @@ func (*cleanupCause) Error() string { return "original cleanup failure" }
 func TestLocalClosePreservesCauseAndTerminalObservationIsBounded(t *testing.T) {
 	owner := frame.NewLifetime(context.Background())
 	original := &cleanupCause{}
-	if _, err := owner.Own(frame.Resource{Name: "resource", Close: func(context.Context) (frame.ReleaseState, error) { return frame.ResourceReleased, original }}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := owner.Own(frame.Resource{Name: "resource", Close: func(context.Context) (frame.ReleaseState, error) { return frame.ResourceReleased, original }})
+	testcheck.NoError(t, err)
 	outcome, err := owner.Close(testContext(t))
 	var typed *cleanupCause
 	if !outcome.Released || !errors.Is(err, original) || !errors.As(err, &typed) || typed != original || !errors.Is(err, frame.ErrCloseFailed) {
@@ -63,9 +62,8 @@ func releasedCausePayload(t *testing.T) (frame.Close, weak.Pointer[retainedPaylo
 	causes := owner.ObserveCloseCauses()
 	payload := new(retainedPayload)
 	original := &cleanupCause{payload: payload}
-	if _, err := owner.Own(frame.Resource{Name: "payload", Close: func(context.Context) (frame.ReleaseState, error) { return frame.ResourceReleased, original }}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := owner.Own(frame.Resource{Name: "payload", Close: func(context.Context) (frame.ReleaseState, error) { return frame.ResourceReleased, original }})
+	testcheck.NoError(t, err)
 	closing := owner.BeginClose(frame.ErrClosed)
 	if outcome, err := closing.WaitReleased(testContext(t)); !outcome.Released || !errors.Is(err, frame.ErrCloseFailed) || !errors.Is(causes.Err(), original) {
 		t.Fatalf("close: %+v, %v", outcome, err)
@@ -91,9 +89,8 @@ func TestHostClosePreservesNestedResourceCause(t *testing.T) {
 		_, err := setup.Own(frame.Resource{Name: "plugin resource", Close: func(context.Context) (frame.ReleaseState, error) { return frame.ResourceReleased, original }})
 		return nil, err
 	}})
-	if _, err := host.ActivateUnit(ctx, "", framehost.UnitRef{InstallationID: "failure", Release: plugin.Revision(), UnitID: "main"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.ActivateUnit(ctx, "", framehost.UnitRef{InstallationID: "failure", Release: plugin.Revision(), UnitID: "main"})
+	testcheck.NoError(t, err)
 	outcome, err := host.Close(ctx)
 	if !outcome.Released || !errors.Is(err, original) || !errors.Is(err, frame.ErrCloseFailed) {
 		t.Fatalf("host dropped nested resource cause: %+v, %v", outcome, err)
@@ -129,9 +126,8 @@ func TestNestedUseClosePreservesEachOriginalCauseOnce(t *testing.T) {
 		testcheck.NoError(t, err)
 	}
 	original := &cleanupCause{}
-	if _, err := deepest.Lifetime().Own(frame.Resource{Name: "deep resource", Close: func(context.Context) (frame.ReleaseState, error) { return frame.ResourceReleased, original }}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = deepest.Lifetime().Own(frame.Resource{Name: "deep resource", Close: func(context.Context) (frame.ReleaseState, error) { return frame.ResourceReleased, original }})
+	testcheck.NoError(t, err)
 	outcome, err := root.Close(ctx)
 	if !outcome.Released || !errors.Is(err, original) || strings.Count(err.Error(), original.Error()) != 1 {
 		t.Fatalf("nested close duplicated or lost original cause: %+v, %v", outcome, err)

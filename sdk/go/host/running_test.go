@@ -32,9 +32,8 @@ func TestStartDoesNotReserveUseResources(t *testing.T) {
 					Setup:       func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil },
 				})
 				root := framehost.UnitRef{InstallationID: "borrowed", Release: plugin.Revision(), UnitID: "main"}
-				if _, err := host.AcquireUnit(ctx, "", root, framehost.UseConfig{Owner: owner, Scope: grant}); err != nil {
-					t.Fatal(err)
-				}
+				_, err := host.AcquireUnit(ctx, "", root, framehost.UseConfig{Owner: owner, Scope: grant})
+				testcheck.NoError(t, err)
 			}
 			root, cleanups := installCleanupProbe(t, host, "worker", "worker")
 			first, err := host.StartUnit(ctx, grant, root)

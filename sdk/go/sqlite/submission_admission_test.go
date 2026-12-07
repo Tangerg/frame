@@ -162,9 +162,8 @@ func TestPostcommitPanicFencesAdmissionUntilTheOwnerRestores(t *testing.T) {
 	}
 	testcheck.NoError(t, owner.Confirm(t.Context(), id))
 	testcheck.NoError(t, a.Recover(t.Context(), func(context.Context) error { return nil }))
-	if _, err := owner.Prepare(t.Context(), []byte("next")); err != nil {
-		t.Fatal(err)
-	}
+	_, err = owner.Prepare(t.Context(), []byte("next"))
+	testcheck.NoError(t, err)
 }
 
 func TestRejectedInstallationReclaimsItsPrivateSubmissionCapacity(t *testing.T) {

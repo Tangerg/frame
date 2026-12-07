@@ -22,9 +22,8 @@ func TestPublicationPreparationCancelsItsAdmissionWait(t *testing.T) {
 				return []framehost.ExportValue{framehost.Offer("member", point).Value("original", "value")}, nil
 			},
 		})
-		if _, err := host.Activate(t.Context(), source("provider", plugin, "main", "member", point.Ref())); err != nil {
-			t.Fatal(err)
-		}
+		_, err := host.Activate(t.Context(), source("provider", plugin, "main", "member", point.Ref()))
+		testcheck.NoError(t, err)
 		entered, resume, left := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 		go func() {
 			left <- host.Admission().Admit(t.Context(), func(context.Context) error {

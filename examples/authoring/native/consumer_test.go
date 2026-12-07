@@ -133,9 +133,8 @@ func TestAuthoredPartialSetupFailureCleansAndCanBeRepaired(t *testing.T) {
 	broken.Template.Path = "missing-template.html"
 	encoded, err := json.Marshal(broken)
 	testcheck.NoError(t, err)
-	if _, err := host.Install(ctx, framehost.InstallationConfig{ID: Installation, Plugin: plugin, Configuration: encoded, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Install(ctx, framehost.InstallationConfig{ID: Installation, Plugin: plugin, Configuration: encoded, Enabled: true})
+	testcheck.NoError(t, err)
 	root := framehost.ExportRef{InstallationID: Installation, Release: plugin.Revision(), UnitID: "converter", Export: "uppercase", Contract: contracts.Converters.Ref()}
 	if _, err := host.Activate(ctx, root); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("missing template did not fail partial setup: %v", err)

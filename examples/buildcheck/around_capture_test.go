@@ -46,13 +46,11 @@ func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing
 		},
 	}}})
 	testcheck.NoError(t, err)
-	if _, err := e.Host().Install(ctx, framehost.InstallationConfig{ID: "mutable-around", Plugin: plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.Host().Install(ctx, framehost.InstallationConfig{ID: "mutable-around", Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
 	root := framehost.ExportRef{InstallationID: "mutable-around", Release: plugin.Revision(), UnitID: "main", Export: "tail", Contract: e.Contracts().Around.Ref()}
-	if _, err := e.Host().Activate(ctx, root); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.Host().Activate(ctx, root)
+	testcheck.NoError(t, err)
 	type outcome struct {
 		result buildcheck.Result
 		err    error
@@ -80,9 +78,8 @@ func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing
 	testcheck.NoError(t, e.Host().Withdraw(ctx, originalID))
 	request, err := e.Host().PreparePublication(ctx, instanceID, framehost.Offer("tail", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "tail", Order: 20}, marked("new remainder")))
 	testcheck.NoError(t, err)
-	if _, err := e.Host().Publish(ctx, "replace-tail", request); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.Host().Publish(ctx, "replace-tail", request)
+	testcheck.NoError(t, err)
 	release()
 	firstResult := <-finished
 	if firstResult.err != nil || !slices.Contains(firstResult.result.Trace, "original remainder") || slices.Contains(firstResult.result.Trace, "new remainder") {

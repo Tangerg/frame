@@ -52,15 +52,13 @@ func TestSnapshotsReadTheOriginalEncodedPublication(t *testing.T) {
 		Revision: value.Hash([]byte("snapshot-metadata")), Units: []framehost.Unit{{Declaration: unit}},
 	})
 	testcheck.NoError(t, err)
-	if _, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: "metadata", Plugin: plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "metadata", Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
 	e.credentials, err = e.bridge.OpenRealm(e.ctx, "open", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
 	root := framehost.ExportRef{InstallationID: "metadata", Release: plugin.Revision(), UnitID: "metadata", Export: "metadata", Contract: point.Ref()}
-	if _, err := e.host.ActivateIn(e.ctx, e.credentials.Realm.HostRealm(), root); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.host.ActivateIn(e.ctx, e.credentials.Realm.HostRealm(), root)
+	testcheck.NoError(t, err)
 	for _, id := range []string{"first", "second"} {
 		request := snapshotRequest(point.Ref().Name)
 		request.OperationID = id

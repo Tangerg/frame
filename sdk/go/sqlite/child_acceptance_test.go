@@ -125,9 +125,8 @@ func openChildAcceptance(t *testing.T, path string, initialize bool) *childAccep
 			},
 		}}})
 		testcheck.NoError(t, err)
-		if _, err := f.host.Install(t.Context(), framehost.InstallationConfig{ID: id, Plugin: plugin, Enabled: true}); err != nil {
-			t.Fatal(err)
-		}
+		_, err = f.host.Install(t.Context(), framehost.InstallationConfig{ID: id, Plugin: plugin, Enabled: true})
+		testcheck.NoError(t, err)
 		root := framehost.ExportRef{InstallationID: id, Release: plugin.Revision(), UnitID: "main", Export: "run", Contract: f.contract.Ref()}
 		if id == "parent-provider" {
 			f.parent = root
@@ -325,9 +324,8 @@ func TestCommittedChildSurvivesParentUseClosureWithoutAutomaticDispatch(t *testi
 		t.Fatalf("closed parent dispatched a late child: %v, %v", childUse, err)
 	}
 	finishRequest := []byte("finish-after-execution")
-	if _, err := f.owner.Commit(t.Context(), f.prepare(t, finishRequest), finishRequest, finishChildParent, nil); err != nil {
-		t.Fatal(err)
-	}
+	_, err = f.owner.Commit(t.Context(), f.prepare(t, finishRequest), finishRequest, finishChildParent, nil)
+	testcheck.NoError(t, err)
 	testcheck.ErrorIs(t, f.host.Uninstall(t.Context(), f.child.InstallationID), framehost.ErrInUse, "parent Use closure erased durable child acceptance")
 	operation, binding := f.childBinding(t)
 	if operation != string(request) || len(binding.Roots) != 1 || binding.Roots[0] != f.child || f.calls.Load() != 0 {

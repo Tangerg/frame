@@ -129,9 +129,8 @@ func TestDeclaredPlanCannotActivateReplacementNativeCode(t *testing.T) {
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, h.Uninstall(t.Context(), config.ID))
 	config.Plugin = define(&replacement)
-	if _, err := h.Install(t.Context(), config); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.Install(t.Context(), config)
+	testcheck.NoError(t, err)
 	if _, err := h.ActivatePlan(t.Context(), "", plan); !errors.Is(err, framehost.ErrStaleBinding) {
 		t.Fatalf("retained plan admitted another definition: %v", err)
 	}

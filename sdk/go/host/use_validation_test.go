@@ -214,9 +214,8 @@ func TestCapturedBindingCannotExtendADrainingProvider(t *testing.T) {
 				},
 			})
 			root := source("consumer", consumer, "main", "read", output.Ref())
-			if _, err := host.Activate(ctx, root); err != nil {
-				t.Fatal(err)
-			}
+			_, err = host.Activate(ctx, root)
+			testcheck.NoError(t, err)
 			snapshot, err := host.Snapshot(ctx, output.Ref())
 			testcheck.NoError(t, err)
 			candidates, err := snapshot.Candidates(output.Ref())

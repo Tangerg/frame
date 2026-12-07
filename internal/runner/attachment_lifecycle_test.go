@@ -30,9 +30,8 @@ func attachmentFixture(t *testing.T, helper string) (*Server, LaunchRequest, *pr
 	testcheck.NoError(t, server.Fence(ctx, 1))
 	request := launchFixture(t, server, "attachment", 1, t.TempDir())
 	request.Env = []string{"FRAME_RUNNER_HELPER=" + helper}
-	if _, err := server.Launch(ctx, request); err != nil {
-		t.Fatal(err)
-	}
+	_, err = server.Launch(ctx, request)
+	testcheck.NoError(t, err)
 	pipe := trackStdout(t, server, request.AttemptID)
 	server.mu.Lock()
 	live := server.processes[request.AttemptID]
@@ -197,9 +196,8 @@ func TestAttachmentControlRetiresBeforeStreamConnects(t *testing.T) {
 			case "server-cancel":
 				cancel()
 			case "child-exit":
-				if _, err := server.CloseAttempt(ctx, request.AttemptRef); err != nil {
-					t.Fatal(err)
-				}
+				_, err := server.CloseAttempt(ctx, request.AttemptRef)
+				testcheck.NoError(t, err)
 			}
 			joined, stop := context.WithTimeout(t.Context(), 5*time.Second)
 			defer stop()
@@ -245,13 +243,11 @@ func TestAttachmentDrainsFinalOutputAfterOriginalWait(t *testing.T) {
 	testcheck.NoError(t, err)
 	stream, reader, streamDone, err := openAttachmentPipe(t, server, ctx, methodAttachStream, request.AttemptRef)
 	testcheck.NoError(t, err)
-	if _, err := stream.Write([]byte("x")); err != nil {
-		t.Fatal(err)
-	}
+	_, err = stream.Write([]byte("x"))
+	testcheck.NoError(t, err)
 	waitAttachment(t, ctx, live.done)
-	if _, err := stream.Write([]byte("pipelined input")); err != nil {
-		t.Fatal(err)
-	}
+	_, err = stream.Write([]byte("pipelined input"))
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, stream.SetWriteDeadline(time.Now().Add(100*time.Millisecond)))
 	if _, err := stream.Write([]byte("more input")); !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("stopped stdin disconnected the unread output: %v", err)

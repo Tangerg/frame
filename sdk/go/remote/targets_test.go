@@ -142,9 +142,8 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 	testcheck.ErrorIs(t, driver.SetTargets([]remote.Target{first.target, first.target}), frame.ErrInvalid, "duplicate targets advanced configuration")
 	query(first.target, east, "east")
 	query(second.target, west, "west")
-	if _, err := west.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = west.Close(ctx)
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Retire(ctx, second.target.Unit.InstallationID))
 	testcheck.NoError(t, host.WaitRetired(ctx, second.target.Unit.InstallationID))
 	fresh, err := acquire(second.target)

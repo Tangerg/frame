@@ -33,9 +33,8 @@ func installDocumentValidator(t *testing.T, app document.App, metadata document.
 		},
 	}}})
 	testcheck.NoError(t, err)
-	if _, err := app.Host().Install(t.Context(), framehost.InstallationConfig{ID: framehost.InstallationID(metadata.Name), Plugin: plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = app.Host().Install(t.Context(), framehost.InstallationConfig{ID: framehost.InstallationID(metadata.Name), Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
 }
 
 func TestInterruptedTaskCanBeSettledAfterItsOriginalRunExits(t *testing.T) {
@@ -167,9 +166,8 @@ func TestTaskRetainsItsKnownConclusionUntilPersistenceRecovers(t *testing.T) {
 			closing, cancel := context.WithCancel(ctx)
 			cancel()
 			testcheck.ErrorIs(t, app.Close(closing), frame.ErrUnconfirmedRelease, "shutdown discarded the known result")
-			if _, err := database.ExecContext(ctx, `DROP TRIGGER refuse_task_settlement`); err != nil {
-				t.Fatal(err)
-			}
+			_, err = database.ExecContext(ctx, `DROP TRIGGER refuse_task_settlement`)
+			testcheck.NoError(t, err)
 			testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte("# Changed after original execution"), 0600))
 			switch scenario.settle {
 			case "run":
@@ -207,9 +205,8 @@ func TestRecoveredUnsettledTaskRequiresAnExplicitDecision(t *testing.T) {
 	database, err := sql.Open("sqlite", config.Database)
 	testcheck.NoError(t, err)
 	defer database.Close()
-	if _, err := database.ExecContext(ctx, `UPDATE document_tasks SET state=?,run_epoch=? WHERE id=?`, document.Unsettled, app.Store().Epoch(), id); err != nil {
-		t.Fatal(err)
-	}
+	_, err = database.ExecContext(ctx, `UPDATE document_tasks SET state=?,run_epoch=? WHERE id=?`, document.Unsettled, app.Store().Epoch(), id)
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, app.Close(ctx))
 	restored, err := document.Open(ctx, config)
 	testcheck.NoError(t, err)

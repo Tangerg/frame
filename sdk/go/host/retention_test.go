@@ -65,9 +65,8 @@ func closedUse(t *testing.T) (Use, weak.Pointer[hostState], weak.Pointer[retaine
 		},
 	}}})
 	testcheck.NoError(t, err)
-	if _, err := host.Install(ctx, InstallationConfig{ID: "retention", Plugin: plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Install(ctx, InstallationConfig{ID: "retention", Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
 	source := ExportRef{InstallationID: "retention", Release: plugin.Revision(), UnitID: "value", Export: "value", Contract: service.Ref()}
 	binding, err := host.Activate(ctx, source)
 	testcheck.NoError(t, err)
@@ -86,9 +85,8 @@ func closedUse(t *testing.T) (Use, weak.Pointer[hostState], weak.Pointer[retaine
 	if outcome, err := use.Close(ctx); err != nil || !outcome.Released {
 		t.Fatalf("use close: %+v, %v", outcome, err)
 	}
-	if _, err := owner.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = owner.Close(ctx)
+	testcheck.NoError(t, err)
 	if outcome, err := host.Close(ctx); err != nil || !outcome.Released {
 		t.Fatalf("host close: %+v, %v", outcome, err)
 	}

@@ -50,14 +50,12 @@ func TestUseReleasePersistsOriginalCloseWithoutDiagnostics(t *testing.T) {
 		},
 	}}})
 	testcheck.NoError(t, err)
-	if _, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "provider", Plugin: plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Install(t.Context(), framehost.InstallationConfig{ID: "provider", Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
 	const realm framehost.RealmID = "application"
 	root := framehost.ExportRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main", Export: "value", Contract: contract.Ref()}
-	if _, err := host.ActivateIn(t.Context(), realm, root); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.ActivateIn(t.Context(), realm, root)
+	testcheck.NoError(t, err)
 	plan, err := host.PlanWith(t.Context(), realm, nil, root)
 	testcheck.NoError(t, err)
 	scope, err := admission.OpenScope(t.Context(), "scope")

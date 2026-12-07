@@ -27,9 +27,8 @@ func TestRealProcessDriverRejectsNativeObjectsBeforeCreationOrBusiness(t *testin
 			}
 			plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(direction)), Units: []framehost.Unit{{Declaration: declaration}}})
 			testcheck.NoError(t, err)
-			if _, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: "invalid-native", Plugin: plugin, Enabled: true}); err != nil {
-				t.Fatal(err)
-			}
+			_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "invalid-native", Plugin: plugin, Enabled: true})
+			testcheck.NoError(t, err)
 			root := framehost.ExportRef{InstallationID: "invalid-native", Release: plugin.Revision(), UnitID: "backend", Export: declaration.Exports[0].Name, Contract: declaration.Exports[0].Contract}
 			if _, err := e.host.Activate(e.ctx, root); !errors.Is(err, frame.ErrContractMismatch) {
 				t.Fatalf("process profile accepted a synchronous shared object: %v", err)

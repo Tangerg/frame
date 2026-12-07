@@ -43,9 +43,8 @@ func TestRefusedPreparationRetainsNoRuntimeOrRealmObligation(t *testing.T) {
 	credentials, err := e.bridge.OpenRealm(e.ctx, "original", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
 	e.credentials = credentials
-	if _, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: "refused", Plugin: e.plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "refused", Plugin: e.plugin, Enabled: true})
+	testcheck.NoError(t, err)
 	root := framehost.ExportRef{InstallationID: "refused", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
 	if _, err := e.host.ActivateIn(e.ctx, credentials.Realm.HostRealm(), root); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("oversized preparation was not refused: %v", err)
@@ -296,9 +295,8 @@ func TestRetiredExecutionCannotProveAnotherPublication(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 	old := e.start("retired")
 	live := e.start("live")
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(old)); err != nil {
-		t.Fatal(err)
-	}
+	_, err := e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(old))
+	testcheck.NoError(t, err)
 	request := browser.PublicationRequest{OperationID: "publish", Authority: live.Authority, Realm: live.Realm, Execution: live.Execution, Object: browser.ObjectRef{ObjectID: "new-object", Export: browser.LocalExport{InstanceID: live.Execution.ID, Name: "dynamic", Contract: e.first.Ref()}}, MetadataJSON: `{"label":"dynamic"}`}
 	published, err := e.bridge.Publish(e.ctx, e.credentials.Token, request)
 	if err != nil || published.Decision != browser.Accepted {

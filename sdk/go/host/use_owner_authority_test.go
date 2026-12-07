@@ -63,9 +63,8 @@ func TestHostRejectsForeignDependencyLifetime(t *testing.T) {
 			return nil, nil
 		},
 	})
-	if _, err := host.ActivateUnit(ctx, "", framehost.UnitRef{InstallationID: "owner", Release: plugin.Revision(), UnitID: "main"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := host.ActivateUnit(ctx, "", framehost.UnitRef{InstallationID: "owner", Release: plugin.Revision(), UnitID: "main"})
+	testcheck.NoError(t, err)
 	foreign, err := framehost.New(ctx, framehost.Config{Lifetime: lifetime})
 	if foreign.Valid() {
 		_, _ = foreign.Close(ctx)

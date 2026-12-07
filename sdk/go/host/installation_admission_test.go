@@ -51,9 +51,8 @@ func TestInstallationRevalidatesAfterRetentionRead(t *testing.T) {
 					host := testHost(t, config)
 					original, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("original"))})
 					testcheck.NoError(t, err)
-					if _, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "original", Plugin: original}); err != nil {
-						t.Fatal(err)
-					}
+					_, err = host.Install(t.Context(), framehost.InstallationConfig{ID: "original", Plugin: original})
+					testcheck.NoError(t, err)
 					replacement, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("replacement"))})
 					testcheck.NoError(t, err)
 					apply := func(ctx context.Context) error { return host.Uninstall(ctx, "original") }

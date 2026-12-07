@@ -20,7 +20,6 @@ func TestFIFOIsRejectedBeforeReading(t *testing.T) {
 	if err == nil || o.State != NotCreated {
 		t.Fatalf("fifo: %+v %v", o, err)
 	}
-	if _, err := s.Identity(ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = s.Identity(ctx)
+	testcheck.NoError(t, err)
 }

@@ -73,7 +73,6 @@ func TestFinishedWorkCannotBeReopenedThroughACopy(t *testing.T) {
 	if _, err := duplicate.Cleanup("late", func() error { return nil }); !errors.Is(err, frame.ErrClosed) {
 		t.Fatalf("copied handle accepted a resource after its interval finished: %v", err)
 	}
-	if _, err := lifetime.Close(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	_, err = lifetime.Close(context.Background())
+	testcheck.NoError(t, err)
 }

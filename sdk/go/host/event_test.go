@@ -38,9 +38,8 @@ func TestNativeEventRouteIsOwnedByUsesAndCallbackCanReenter(t *testing.T) {
 		t.Errorf("route validation outlived its original use admission: %v", err)
 	}
 	work.Finish()
-	if _, err := use.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = use.Close(ctx)
+	testcheck.NoError(t, err)
 	testcheck.ErrorIs(t, f.host.ValidateEventRoute(ctx, route), frame.ErrClosed, "route survived its original use")
 }
 
@@ -54,9 +53,8 @@ func TestWatchOverflowRequiresResnapshot(t *testing.T) {
 		setup = s
 		return []framehost.ExportValue{framehost.Offer("initial", point).Value("initial", "initial")}, nil
 	}})
-	if _, err := host.Activate(ctx, source("watch", plugin, "main", "initial", point.Ref())); err != nil {
-		t.Fatal(err)
-	}
+	_, err := host.Activate(ctx, source("watch", plugin, "main", "initial", point.Ref()))
+	testcheck.NoError(t, err)
 	initial, watch, err := host.Watch(ctx, point.Ref())
 	testcheck.NoError(t, err)
 	revision, err := initial.Revision(point.Ref())
@@ -64,9 +62,8 @@ func TestWatchOverflowRequiresResnapshot(t *testing.T) {
 		t.Fatalf("opening watch: revision=%d, err=%v, watch=%v", revision, err, watch.Err())
 	}
 	for _, name := range []string{"one", "two"} {
-		if _, err := host.Publish(ctx, name, preparePublication(t, host, setup.InstanceID(), framehost.Offer(name, point).Value(name, name))); err != nil {
-			t.Fatal(err)
-		}
+		_, err := host.Publish(ctx, name, preparePublication(t, host, setup.InstanceID(), framehost.Offer(name, point).Value(name, name)))
+		testcheck.NoError(t, err)
 	}
 	testcheck.ErrorIs(t, watch.Err(), framehost.ErrResyncRequired, "overflow reason unavailable before draining")
 	watch.Close()

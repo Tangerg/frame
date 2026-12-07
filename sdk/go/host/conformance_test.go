@@ -28,9 +28,8 @@ func TestCandidateProvenanceCannotCrossCaptureBoundaries(t *testing.T) {
 				return []framehost.ExportValue{framehost.Offer("primary", point).Value("primary", value), framehost.Offer("other", other).Value("other", value)}, nil
 			},
 		})
-		if _, err := host.Activate(ctx, source("provider", plugin, "main", "primary", point.Ref())); err != nil {
-			t.Fatal(err)
-		}
+		_, err := host.Activate(ctx, source("provider", plugin, "main", "primary", point.Ref()))
+		testcheck.NoError(t, err)
 		snapshot, err := host.Snapshot(ctx, point.Ref(), other.Ref())
 		testcheck.NoError(t, err)
 		return host, snapshot
@@ -95,9 +94,8 @@ func TestSameContributionKeyKeepsOldAndNewUsesDistinct(t *testing.T) {
 			return []framehost.ExportValue{framehost.Offer("value", point).Value("old", func() string { return "old implementation" })}, nil
 		},
 	})
-	if _, err := host.Activate(ctx, source("provider", plugin, "main", "value", point.Ref())); err != nil {
-		t.Fatal(err)
-	}
+	_, err := host.Activate(ctx, source("provider", plugin, "main", "value", point.Ref()))
+	testcheck.NoError(t, err)
 	capture := func() (framehost.Candidate[string, func() string], framehost.Selection[string, func() string], framehost.BindingPlan) {
 		snapshot, err := host.Snapshot(ctx, point.Ref())
 		testcheck.NoError(t, err)
@@ -138,9 +136,8 @@ func TestSameContributionKeyKeepsOldAndNewUsesDistinct(t *testing.T) {
 	}
 	read(oldUse, oldSelection, "old implementation")
 	read(newUse, newSelection, "new implementation")
-	if _, err := oldUse.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = oldUse.Close(ctx)
+	testcheck.NoError(t, err)
 	read(newUse, newSelection, "new implementation")
 	testcheck.NoError(t, host.Withdraw(ctx, newCandidate.ID()))
 	read(newUse, newSelection, "new implementation")
@@ -234,9 +231,8 @@ func TestOneReleaseHasIndependentInstallationConfigurationAndLifetime(t *testing
 	acceptedByID := map[framehost.InstallationID]accepted{}
 	for _, id := range []framehost.InstallationID{"left", "right"} {
 		configuration := []byte(`{"label":"` + string(id) + `"}`)
-		if _, err := host.Install(ctx, framehost.InstallationConfig{ID: id, Plugin: plugin, Configuration: configuration, Enabled: true}); err != nil {
-			t.Fatal(err)
-		}
+		_, err := host.Install(ctx, framehost.InstallationConfig{ID: id, Plugin: plugin, Configuration: configuration, Enabled: true})
+		testcheck.NoError(t, err)
 		root := source(string(id), plugin, "main", "value", contract.Ref())
 		binding, err := host.Activate(ctx, root)
 		testcheck.NoError(t, err)
@@ -262,9 +258,8 @@ func TestOneReleaseHasIndependentInstallationConfigurationAndLifetime(t *testing
 	if use, err := host.Acquire(ctx, left.binding, framehost.UseConfig{Owner: owner, Scope: left.scope}); !errors.Is(err, framehost.ErrFenced) || use.Valid() {
 		t.Fatalf("fenced scope admitted another Use: %v, %v", use, err)
 	}
-	if _, err := left.use.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = left.use.Close(ctx)
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Uninstall(ctx, "left"))
 	select {
 	case <-released["left"]:
@@ -282,9 +277,8 @@ func TestOneReleaseHasIndependentInstallationConfigurationAndLifetime(t *testing
 		}
 		return nil
 	}))
-	if _, err := right.use.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = right.use.Close(ctx)
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Uninstall(ctx, "right"))
 	select {
 	case <-released["right"]:
@@ -314,9 +308,8 @@ func TestPluginDeclaredPointDoesNotCreateAnImplicitSetupDependency(t *testing.T)
 			return []framehost.ExportValue{framehost.Offer("validate", point).Value("plain-text", func() string { calls.Add(1); return "valid" })}, nil
 		},
 	})
-	if _, err := host.Activate(ctx, source("independent-contributor", contributor, "main", "validate", point.Ref())); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Activate(ctx, source("independent-contributor", contributor, "main", "validate", point.Ref()))
+	testcheck.NoError(t, err)
 	snapshot, err := host.Snapshot(ctx, point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
@@ -358,9 +351,8 @@ func TestConvenientAndExplicitUsesKeepTheSameAdmissionAndOutcome(t *testing.T) {
 			return []framehost.ExportValue{framehost.Offer("run", point).Value("operation", func() error { calls.Add(1); return outcome })}, nil
 		},
 	})
-	if _, err := host.Activate(ctx, source("operation", plugin, "main", "run", point.Ref())); err != nil {
-		t.Fatal(err)
-	}
+	_, err := host.Activate(ctx, source("operation", plugin, "main", "run", point.Ref()))
+	testcheck.NoError(t, err)
 	snapshot, err := host.Snapshot(ctx, point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
@@ -485,9 +477,8 @@ func TestBorrowedHandlerCanRequestItsOwnDisableOrReplacementWithoutWaitingOnItse
 			if calls.Load() != 1 {
 				t.Fatal("self change replayed the original handler")
 			}
-			if _, err := use.Close(ctx); err != nil {
-				t.Fatal(err)
-			}
+			_, err = use.Close(ctx)
+			testcheck.NoError(t, err)
 			if err := change(ctx); err != nil {
 				t.Fatalf("same change did not succeed after the original Use exited: %v", err)
 			}

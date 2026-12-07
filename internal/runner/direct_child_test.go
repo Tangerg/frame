@@ -52,9 +52,8 @@ func checkDirectChildExit(t *testing.T, server *Server, ctx context.Context) {
 			}
 		}
 	})
-	if _, err := server.Launch(ctx, request); err != nil {
-		t.Fatal(err)
-	}
+	_, err := server.Launch(ctx, request)
+	testcheck.NoError(t, err)
 	deadline, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	ticker := time.NewTicker(10 * time.Millisecond)

@@ -71,15 +71,13 @@ func TestWaitEvidenceSurvivesJournalFailureAndCompletesHandoff(t *testing.T) {
 	server, client, ctx := serveFixture(t)
 	testcheck.NoError(t, client.Fence(ctx, 1))
 	request := launchFixture(t, client, "recover-original-wait", 1, t.TempDir())
-	if _, err := client.Launch(ctx, request); err != nil {
-		t.Fatal(err)
-	}
+	_, err := client.Launch(ctx, request)
+	testcheck.NoError(t, err)
 	stream, err := client.Attach(ctx, request.AttemptRef)
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = stream.Close() })
-	if _, err := io.WriteString(stream, "ready\n"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = io.WriteString(stream, "ready\n")
+	testcheck.NoError(t, err)
 	if ready, err := bufio.NewReader(stream).ReadString('\n'); err != nil || ready != "ready\n" {
 		t.Fatalf("original child readiness: %q %v", ready, err)
 	}
@@ -140,9 +138,8 @@ func TestCloseRetainsAuthorityUntilOriginalWaitIsDurable(t *testing.T) {
 	server, client, ctx := serveFixture(t)
 	testcheck.NoError(t, client.Fence(ctx, 1))
 	request := launchFixture(t, client, "close-with-pending-evidence", 1, t.TempDir())
-	if _, err := client.Launch(ctx, request); err != nil {
-		t.Fatal(err)
-	}
+	_, err := client.Launch(ctx, request)
+	testcheck.NoError(t, err)
 	restore := interruptJournal(t, server)
 	testcheck.ErrorIs(t, server.Close(), ErrUnknown, "uncommitted Wait completed shutdown")
 	if replacement, err := Open(server.config); err == nil {

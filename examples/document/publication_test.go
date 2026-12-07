@@ -196,9 +196,8 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 		t.Fatalf("lost reply became a business conclusion: %+v, %v", pending, err)
 	}
 	artifactPath := filepath.Join(directory, command.String()+".html")
-	if _, err := os.Stat(artifactPath); err != nil {
-		t.Fatal(err)
-	}
+	_, err = os.Stat(artifactPath)
+	testcheck.NoError(t, err)
 	if view := taskView(app); view.Result != nil {
 		t.Fatal("an unsettled publication exposed a download")
 	}

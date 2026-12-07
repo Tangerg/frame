@@ -136,9 +136,8 @@ func TestHostAdmissionEndsWithItsOriginalLifetime(t *testing.T) {
 					t.Fatal(ctx.Err())
 				}
 			}
-			if _, err := lifetime.BeginClose(frame.ErrClosed).WaitReleased(ctx); err != nil {
-				t.Fatal(err)
-			}
+			_, err = lifetime.BeginClose(frame.ErrClosed).WaitReleased(ctx)
+			testcheck.NoError(t, err)
 			if err := host.Register(point); !errors.Is(err, frame.ErrClosed) {
 				t.Errorf("closed lifetime admitted a declaration: %v", err)
 			}
@@ -193,9 +192,8 @@ func TestHostWatchResourceBudgetTracksActualSubscriptions(t *testing.T) {
 func TestNewHostRefusesRetiredLifetime(t *testing.T) {
 	ctx := testContext(t)
 	lifetime := frame.NewLifetime(context.Background())
-	if _, err := lifetime.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err := lifetime.Close(ctx)
+	testcheck.NoError(t, err)
 	if host, err := framehost.New(ctx, framehost.Config{Lifetime: lifetime}); host.Valid() || !errors.Is(err, frame.ErrClosed) {
 		t.Fatalf("retired lifetime created a host: %v, %v", host, err)
 	}
@@ -210,12 +208,10 @@ func TestRetirementRemainsAvailableDuringRecovery(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			host := testHost(t, framehost.Config{})
 			root, cleanups := installCleanupProbe(t, host, "retiring", "original resource")
-			if _, err := host.ActivateUnit(t.Context(), "", root); err != nil {
-				t.Fatal(err)
-			}
+			_, err := host.ActivateUnit(t.Context(), "", root)
+			testcheck.NoError(t, err)
 			original := host.Observations()[0].ID
 			host.Admission().RequireRecovery(errors.New("storage requires reconciliation"))
-			var err error
 			if installation {
 				err = host.Retire(t.Context(), root.InstallationID)
 			} else {

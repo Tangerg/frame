@@ -46,9 +46,8 @@ func TestBusinessOwnerCannotEraseExecutionProtection(t *testing.T) {
 	testcheck.NoError(t, err)
 	source := framehost.UnitRef{InstallationID: "provider", Release: value.Hash(nil), UnitID: "main"}
 	units := []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil)}}
-	if _, err := store.RecordAttempt(t.Context(), framehost.Attempt{ID: "running", Epoch: store.Epoch(), Source: source, Units: units, Realm: "realm", Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = store.RecordAttempt(t.Context(), framehost.Attempt{ID: "running", Epoch: store.Epoch(), Source: source, Units: units, Realm: "realm", Profile: framehost.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1})
+	testcheck.NoError(t, err)
 	err = owner.Update(t.Context(), func(ctx context.Context, tx sqlite.Executor) error {
 		_, err := tx.ExecContext(ctx, `DELETE FROM frame_attempts`)
 		return err
@@ -73,9 +72,8 @@ func TestBusinessOwnerCannotReopenSettledSubmission(t *testing.T) {
 		_, err := tx.ExecContext(ctx, `INSERT INTO documents VALUES ('original')`)
 		return []byte("evidence"), err
 	}
-	if _, err := owner.Commit(t.Context(), id, request, mutate, nil); err != nil {
-		t.Fatal(err)
-	}
+	_, err = owner.Commit(t.Context(), id, request, mutate, nil)
+	testcheck.NoError(t, err)
 	err = owner.Update(t.Context(), func(ctx context.Context, tx sqlite.Executor) error {
 		_, err := tx.ExecContext(ctx, `UPDATE frame_submissions SET state='prepared', evidence=NULL`)
 		return err

@@ -33,9 +33,8 @@ func newSelectionHandles(t *testing.T) selectionHandles {
 			return []framehost.ExportValue{framehost.Offer("first", point).Value("first", "first"), framehost.Offer("second", point).Value("second", "second")}, nil
 		},
 	})
-	if _, err := host.ActivateUnit(ctx, "", framehost.UnitRef{InstallationID: "providers", Release: plugin.Revision(), UnitID: "main"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.ActivateUnit(ctx, "", framehost.UnitRef{InstallationID: "providers", Release: plugin.Revision(), UnitID: "main"})
+	testcheck.NoError(t, err)
 	snapshot, err := host.Snapshot(ctx, point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)

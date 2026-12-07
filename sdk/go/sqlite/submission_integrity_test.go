@@ -42,9 +42,8 @@ func TestCorruptSubmissionFencesEverySettlementBoundary(t *testing.T) {
 				id, err := owner.Prepare(t.Context(), request)
 				testcheck.NoError(t, err)
 				for _, query := range []string{`PRAGMA ignore_check_constraints=ON`, corruption, `PRAGMA ignore_check_constraints=OFF`} {
-					if _, err := store.db.ExecContext(t.Context(), query); err != nil {
-						t.Fatal(err)
-					}
+					_, err := store.db.ExecContext(t.Context(), query)
+					testcheck.NoError(t, err)
 				}
 				switch operation {
 				case "commit":
@@ -87,13 +86,11 @@ func TestMissingIssuedEvidenceFencesTheWholeRetainedInterval(t *testing.T) {
 				owner, err := store.Owner("documents")
 				testcheck.NoError(t, err)
 				for range 3 {
-					if _, err := owner.Prepare(t.Context(), []byte("original intent")); err != nil {
-						t.Fatal(err)
-					}
+					_, err := owner.Prepare(t.Context(), []byte("original intent"))
+					testcheck.NoError(t, err)
 				}
-				if _, err := store.db.ExecContext(t.Context(), `DELETE FROM frame_submissions WHERE owner_id=? AND sequence=?`, owner.id, sequence); err != nil {
-					t.Fatal(err)
-				}
+				_, err = store.db.ExecContext(t.Context(), `DELETE FROM frame_submissions WHERE owner_id=? AND sequence=?`, owner.id, sequence)
+				testcheck.NoError(t, err)
 				switch operation {
 				case "prepare":
 					_, err = owner.Prepare(t.Context(), []byte("later intent"))
@@ -164,9 +161,8 @@ func TestPendingValidatesSynchronizedRowsAfterTheFirstPendingIntent(t *testing.T
 	if err != nil || string(original.Evidence) != "original evidence" {
 		t.Fatalf("synchronized receipt lost its evidence: %+v, %v", original, err)
 	}
-	if _, err := store.db.ExecContext(ctx, `UPDATE frame_submissions SET request=? WHERE owner_id=? AND sequence=?`, []byte("changed"), second.Owner, second.Sequence); err != nil {
-		t.Fatal(err)
-	}
+	_, err = store.db.ExecContext(ctx, `UPDATE frame_submissions SET request=? WHERE owner_id=? AND sequence=?`, []byte("changed"), second.Owner, second.Sequence)
+	testcheck.NoError(t, err)
 	pending, err = owner.Pending(ctx)
 	if !errors.Is(err, ErrIndeterminate) || pending != nil || admission.RecoveryError() == nil {
 		t.Fatalf("corrupt synchronized row returned a partial ledger: %+v, %v", pending, err)

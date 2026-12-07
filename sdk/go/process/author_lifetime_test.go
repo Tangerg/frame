@@ -66,9 +66,8 @@ func TestServeRetirementJoinsPreparationBeforeResourceCleanup(t *testing.T) {
 
 func TestPreparationDoesNotRunAfterItsLifetimeRetires(t *testing.T) {
 	lifetime := frame.NewLifetime(t.Context())
-	if _, err := lifetime.Close(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	_, err := lifetime.Close(t.Context())
+	testcheck.NoError(t, err)
 	called := false
 	s := &server{state: described, life: lifetime, unit: Unit{Prepare: func(context.Context, Setup) (Prepared, error) {
 		called = true
@@ -143,9 +142,8 @@ func TestActivationCannotAcknowledgeItsRetiredLifetime(t *testing.T) {
 	if _, err := s.activateUnit(t.Context(), []byte(`{}`)); err == nil {
 		t.Fatal("activation acknowledged after its original lifetime closed admission")
 	}
-	if _, err := lifetime.Close(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	_, err := lifetime.Close(t.Context())
+	testcheck.NoError(t, err)
 }
 
 func TestLifecycleCannotAcknowledgeCancelledWork(t *testing.T) {

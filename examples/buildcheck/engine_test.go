@@ -38,16 +38,14 @@ func install(t *testing.T, ctx context.Context, e buildcheck.Engine, id string, 
 	}
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(id)), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: declarations}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return exports, nil }}}})
 	testcheck.NoError(t, err)
-	if _, err := e.Host().Install(ctx, framehost.InstallationConfig{ID: framehost.InstallationID(id), Plugin: plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.Host().Install(ctx, framehost.InstallationConfig{ID: framehost.InstallationID(id), Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
 	roots := make([]framehost.ExportRef, 0, len(exports))
 	for _, export := range exports {
 		roots = append(roots, framehost.ExportRef{InstallationID: framehost.InstallationID(id), Release: plugin.Revision(), UnitID: "main", Export: export.Name, Contract: export.Contract})
 	}
-	if _, err := e.Host().Activate(ctx, roots...); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.Host().Activate(ctx, roots...)
+	testcheck.NoError(t, err)
 }
 
 func TestConsumerComposesPassesDiagnosticsFormatterAndAround(t *testing.T) {
@@ -66,9 +64,8 @@ func TestConsumerComposesPassesDiagnosticsFormatterAndAround(t *testing.T) {
 	if result.Patch.Text() != "TODO hello\n" || result.Patch.ExpectedRevision() != 1 {
 		t.Fatalf("exclusive formatter: %+v", result.Patch)
 	}
-	if _, err := e.Source().Apply(result.Patch); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.Source().Apply(result.Patch)
+	testcheck.NoError(t, err)
 }
 
 func TestParallelAnalysisAndRevisionSafeWriteback(t *testing.T) {
@@ -237,9 +234,8 @@ func TestAroundContinuationCannotEscapeOrRunTwice(t *testing.T) {
 		}
 		return result, nil
 	})))
-	if _, err := e.Run(ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err := e.Run(ctx)
+	testcheck.NoError(t, err)
 	if saved == nil {
 		t.Fatal("around was not selected")
 	}

@@ -336,9 +336,8 @@ func TestBridgeSnapshotCloseAndAcquireHaveOneAdmissionWinner(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(replayed, grant) {
 			t.Fatal("close raced the accepted operation's receipt")
 		}
-		if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, useProof(plan, grant)); err != nil {
-			t.Fatal(err)
-		}
+		_, err = e.bridge.Prove(e.ctx, e.credentials.Token, useProof(plan, grant))
+		testcheck.NoError(t, err)
 	}
 	uses, err := e.store.Uses(e.ctx)
 	testcheck.NoError(t, err)
@@ -354,9 +353,8 @@ func TestBridgeCleanupOnlyReconnectReleasesSnapshots(t *testing.T) {
 	original, err := bridge.OpenRealm(e.ctx, "original", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
 	for range 2 {
-		if _, err := bridge.Snapshot(e.ctx, original.Token, snapshotRequest(e.first.Ref().Name)); err != nil {
-			t.Fatal(err)
-		}
+		_, err := bridge.Snapshot(e.ctx, original.Token, snapshotRequest(e.first.Ref().Name))
+		testcheck.NoError(t, err)
 	}
 	authority := original.Authority
 	authority.Epoch = "different"

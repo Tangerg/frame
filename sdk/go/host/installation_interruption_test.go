@@ -197,9 +197,8 @@ func TestCommittedWithdrawalRetainsOriginalExitProof(t *testing.T) {
 			},
 		})
 		root := framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
-		if _, err := host.ActivateUnit(t.Context(), "", root); err != nil {
-			t.Fatal(err)
-		}
+		_, err := host.ActivateUnit(t.Context(), "", root)
+		testcheck.NoError(t, err)
 		confirming, confirm := make(chan struct{}), make(chan struct{})
 		storage.confirm = func() { close(confirming); <-confirm }
 		changed := make(chan error, 1)
@@ -258,9 +257,8 @@ func TestInterruptedInstallationWriteRequiresRecovery(t *testing.T) {
 				if operation != "install" {
 					testcheck.NoError(t, apply())
 					root := framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
-					if _, err := host.ActivateUnit(ctx, "", root); err != nil {
-						t.Fatal(err)
-					}
+					_, err := host.ActivateUnit(ctx, "", root)
+					testcheck.NoError(t, err)
 					instanceID = <-prepared
 					if operation == "disable" {
 						apply = func() error { return host.Disable(ctx, "worker") }

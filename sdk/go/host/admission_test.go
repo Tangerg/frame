@@ -67,9 +67,8 @@ func TestUnavailableUseOwnerFencesAdmissionUntilRecovered(t *testing.T) {
 		t.Fatalf("completed owner restoration retained a stale barrier: %v", err)
 	}
 	testcheck.NoError(t, host.Uninstall(ctx, "retained"))
-	if _, err := host.Install(ctx, framehost.InstallationConfig{ID: "after-recovery", Plugin: plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := host.Install(ctx, framehost.InstallationConfig{ID: "after-recovery", Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
 }
 
 func TestInvalidUseOwnerReleaseRequiresRecovery(t *testing.T) {
@@ -161,9 +160,7 @@ func TestAdmissionProofRequiresAnActiveUncancelledContext(t *testing.T) {
 	cause := errors.New("original admitted request cancelled")
 	testcheck.NoError(t, admission.Admit(t.Context(), func(admitted context.Context) error {
 		retained = admitted
-		if err := admission.CheckAdmitted(admitted); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, admission.CheckAdmitted(admitted))
 		cancelled, cancel := context.WithCancelCause(admitted)
 		cancel(cause)
 		if err := admission.CheckAdmitted(cancelled); !errors.Is(err, context.Canceled) || !errors.Is(err, cause) {

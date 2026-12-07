@@ -62,9 +62,8 @@ func TestStaticPointPublishesItsArchivedExportMetadata(t *testing.T) {
 	source, manifest, _, _ := packageFixture(t)
 	manifest.Units[0].Exports = []Export{{ExportDeclaration: framehost.ExportDeclaration{Name: "theme", Contract: point.Ref()}, Metadata: metadata}}
 	var archive bytes.Buffer
-	if _, err := Build(ctx, source, manifest, &archive); err != nil {
-		t.Fatal(err)
-	}
+	_, err = Build(ctx, source, manifest, &archive)
+	testcheck.NoError(t, err)
 	store := storeFixture(t, nil)
 	lease := importArchive(t, store, archive.Bytes())
 	defer lease.Close()
@@ -81,9 +80,8 @@ func TestStaticPointPublishesItsArchivedExportMetadata(t *testing.T) {
 	record, err := lease.Install(ctx, host, Installation{ID: "colors", Enabled: true})
 	testcheck.NoError(t, err)
 	root := framehost.UnitRef{ReleaseRef: framehost.ReleaseRef{InstallationID: record.ID, Release: record.Release}, UnitID: "theme"}.Export("theme", point.Ref())
-	if _, err := host.Activate(ctx, root); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Activate(ctx, root)
+	testcheck.NoError(t, err)
 	snapshot, err := host.Snapshot(ctx, point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)

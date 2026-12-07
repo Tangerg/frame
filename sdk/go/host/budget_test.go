@@ -117,9 +117,8 @@ func TestHostUseCapacityIncludesUnconfirmedRetirement(t *testing.T) {
 			return []framehost.ExportValue{framehost.Offer("value", point).Value("metadata", "original")}, nil
 		},
 	})
-	if _, err := host.Activate(ctx, source("provider", plugin, "main", "value", point.Ref())); err != nil {
-		t.Fatal(err)
-	}
+	_, err := host.Activate(ctx, source("provider", plugin, "main", "value", point.Ref()))
+	testcheck.NoError(t, err)
 	snapshot, err := host.Snapshot(ctx, point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
@@ -155,12 +154,10 @@ func TestHostUseCapacityIncludesUnconfirmedRetirement(t *testing.T) {
 		t.Fatalf("unknown Use released its capacity: %v", err)
 	}
 	testcheck.NoError(t, resource.ConfirmReleased(nil))
-	if _, err := use.Lifetime().BeginClose(frame.ErrClosed).WaitReleased(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := use.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = use.Lifetime().BeginClose(frame.ErrClosed).WaitReleased(ctx)
+	testcheck.NoError(t, err)
+	_, err = use.Close(ctx)
+	testcheck.NoError(t, err)
 	next, err := host.Acquire(ctx, plan, config)
 	if err != nil {
 		t.Fatalf("settled original Use did not release capacity: %v", err)
@@ -187,9 +184,8 @@ func TestWatchCapacityRefusesNewStreamsWithoutEvictingOriginal(t *testing.T) {
 			return []framehost.ExportValue{framehost.Offer("value", point).Value("metadata", "value")}, nil
 		},
 	})
-	if _, err := host.Activate(ctx, source("watched", plugin, "main", "value", point.Ref())); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Activate(ctx, source("watched", plugin, "main", "value", point.Ref()))
+	testcheck.NoError(t, err)
 	select {
 	case change, open := <-original.Changes():
 		if !open || change.Contract != point.Ref() || change.Revision == 0 {

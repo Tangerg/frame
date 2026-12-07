@@ -35,9 +35,8 @@ func TestShutdownRequestsEveryChildBeforeJoiningExit(t *testing.T) {
 				request.Env[i] = "FRAME_RUNNER_HELPER=wait-for-kill"
 			}
 		}
-		if _, err := client.Launch(ctx, request); err != nil {
-			t.Fatal(err)
-		}
+		_, err := client.Launch(ctx, request)
+		testcheck.NoError(t, err)
 		server.mu.Lock()
 		live := server.processes[id]
 		terminate = append(terminate, live.kill)
@@ -93,9 +92,8 @@ func TestFailedKillRetainsOriginalCloseAndAuthority(t *testing.T) {
 					request.Env[i] = "FRAME_RUNNER_HELPER=wait-for-kill"
 				}
 			}
-			if _, err := client.Launch(ctx, request); err != nil {
-				t.Fatal(err)
-			}
+			_, err := client.Launch(ctx, request)
+			testcheck.NoError(t, err)
 			stream, err := client.Attach(ctx, request.AttemptRef)
 			testcheck.NoError(t, err)
 			defer stream.Close()

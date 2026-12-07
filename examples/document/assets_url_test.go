@@ -47,9 +47,8 @@ func TestModuleArtifactURLsPreserveLiteralFileNames(t *testing.T) {
 		manifest.Units = append(manifest.Units, distribution.Unit{ID: framehost.UnitID(name), Profile: framehost.BrowserJS, Module: &distribution.Module{Entry: name}})
 	}
 	var archive bytes.Buffer
-	if _, err := distribution.Build(t.Context(), source, manifest, &archive); err != nil {
-		t.Fatal(err)
-	}
+	_, err = distribution.Build(t.Context(), source, manifest, &archive)
+	testcheck.NoError(t, err)
 	archivePath := filepath.Join(directory, "plugin.zip")
 	testcheck.NoError(t, os.WriteFile(archivePath, archive.Bytes(), 0600))
 	lease, err := store.ImportArchive(t.Context(), archivePath, new(value.Hash(archive.Bytes())), nil)

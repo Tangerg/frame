@@ -49,12 +49,10 @@ func TestHostCopiesAdvanceOneInstanceGenerationOwner(t *testing.T) {
 	testcheck.NoError(t, err)
 	installed, err := original.Install(t.Context(), framehost.InstallationConfig{ID: "owner", Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
-	if _, err := original.ActivateUnit(t.Context(), "", installed.Unit("first")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := copied.ActivateUnit(t.Context(), "", installed.Unit("second")); err != nil {
-		t.Fatal(err)
-	}
+	_, err = original.ActivateUnit(t.Context(), "", installed.Unit("first"))
+	testcheck.NoError(t, err)
+	_, err = copied.ActivateUnit(t.Context(), "", installed.Unit("second"))
+	testcheck.NoError(t, err)
 	observations := original.Observations()
 	if len(observations) != 2 || observations[0].Generation == observations[1].Generation {
 		t.Fatalf("copy originated another generation owner: %#v", observations)

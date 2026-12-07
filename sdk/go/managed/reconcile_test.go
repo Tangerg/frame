@@ -69,13 +69,11 @@ func originalAttempt(t *testing.T, e *environment) runner.AttemptRef {
 func TestReconcileRefusesChildProofBeforeOriginalProtocolCleanup(t *testing.T) {
 	connection := &cleanupConnection{}
 	e := newConfiguredEnvironment(t, false, cleanupProtocol{connection}, nil)
-	if _, err := e.host.Activate(e.ctx, e.ref); err != nil {
-		t.Fatal(err)
-	}
+	_, err := e.host.Activate(e.ctx, e.ref)
+	testcheck.NoError(t, err)
 	ref := originalAttempt(t, e)
-	if _, err := e.runner.CloseAttempt(e.ctx, ref); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.runner.CloseAttempt(e.ctx, ref)
+	testcheck.NoError(t, err)
 	testcheck.ErrorIs(t, e.driver.Reconcile(e.ctx, ref.AttemptID), frame.ErrInvalid, "early reconciliation")
 	attempts, err := e.store.Attempts(e.ctx)
 	if err != nil || attempts[0].ExitProven() || attempts[0].Proof != nil {
@@ -95,9 +93,8 @@ func TestCloseDeadlineAndReconcileCannotReplaceRunningProtocolCleanup(t *testing
 	defer release()
 	connection := &cleanupConnection{started: make(chan struct{}), finishClose: func(context.Context) error { <-finish; return nil }}
 	e := newConfiguredEnvironment(t, false, cleanupProtocol{connection}, nil)
-	if _, err := e.host.Activate(e.ctx, e.ref); err != nil {
-		t.Fatal(err)
-	}
+	_, err := e.host.Activate(e.ctx, e.ref)
+	testcheck.NoError(t, err)
 	ref := originalAttempt(t, e)
 	wait, cancel := context.WithTimeout(e.ctx, 100*time.Millisecond)
 	defer cancel()
@@ -115,9 +112,8 @@ func TestCloseDeadlineAndReconcileCannotReplaceRunningProtocolCleanup(t *testing
 	case <-e.ctx.Done():
 		t.Fatal(context.Cause(e.ctx))
 	}
-	if _, err := e.runner.CloseAttempt(e.ctx, ref); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.runner.CloseAttempt(e.ctx, ref)
+	testcheck.NoError(t, err)
 	testcheck.ErrorIs(t, e.driver.Reconcile(e.ctx, ref.AttemptID), frame.ErrInvalid, "running cleanup accepted child-only proof")
 	result := <-closed
 	if result.outcome.Released || len(result.outcome.Pending) == 0 || !errors.Is(result.err, context.DeadlineExceeded) {
@@ -136,9 +132,8 @@ func TestReconcileAcceptsLateExitAfterOriginalLocalCleanup(t *testing.T) {
 	closeDiagnostic := errors.New("original protocol close deadline")
 	connection := &cleanupConnection{finishClose: func(ctx context.Context) error { <-ctx.Done(); return closeDiagnostic }}
 	e := newConfiguredEnvironment(t, false, cleanupProtocol{connection}, closeDiagnostic)
-	if _, err := e.host.Activate(e.ctx, e.ref); err != nil {
-		t.Fatal(err)
-	}
+	_, err := e.host.Activate(e.ctx, e.ref)
+	testcheck.NoError(t, err)
 	ref := originalAttempt(t, e)
 	wait, cancel := context.WithTimeout(e.ctx, 4*time.Second)
 	defer cancel()
@@ -146,9 +141,8 @@ func TestReconcileAcceptsLateExitAfterOriginalLocalCleanup(t *testing.T) {
 	if closed.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) {
 		t.Fatalf("missing child evidence was released: %+v %v", closed, err)
 	}
-	if _, err := e.runner.CloseAttempt(e.ctx, ref); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.runner.CloseAttempt(e.ctx, ref)
+	testcheck.NoError(t, err)
 	if err := e.driver.Reconcile(e.ctx, ref.AttemptID); err != nil {
 		t.Fatalf("late original exit: %v", err)
 	}

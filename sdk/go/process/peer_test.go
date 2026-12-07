@@ -129,9 +129,8 @@ func TestPeerExitRetiresAnAbandonedOutboundRequest(t *testing.T) {
 	testcheck.NoError(t, remote.SetReadDeadline(deadline))
 	result := make(chan error, 1)
 	go func() { result <- p.acknowledge(call, wire.Methods.Activate, struct{}{}) }()
-	if _, err := bufio.NewReader(remote).ReadString('\n'); err != nil {
-		t.Fatal(err)
-	}
+	_, err := bufio.NewReader(remote).ReadString('\n')
+	testcheck.NoError(t, err)
 	abandon()
 	if err := <-result; !errors.Is(err, context.Canceled) || !errors.Is(err, frame.ErrOutcomeUnknown) {
 		t.Fatalf("abandoned request lost its uncertain outcome: %v", err)
@@ -178,9 +177,8 @@ func TestNegotiatedLimitAppliesBeforeTerminator(t *testing.T) {
 	defer b.Close()
 	defer p.end(context.Canceled)
 	testcheck.NoError(t, p.reduceFrame(32))
-	if _, err := b.Write(make([]byte, 32)); err != nil {
-		t.Fatal(err)
-	}
+	_, err := b.Write(make([]byte, 32))
+	testcheck.NoError(t, err)
 	select {
 	case <-p.done:
 	case <-time.After(2 * time.Second):

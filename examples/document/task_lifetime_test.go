@@ -45,9 +45,8 @@ func TestCloseSealsNewTaskAdmissionBeforeWaitingForSettlement(t *testing.T) {
 	if pending, err := app.Run(ctx, originalID); err == nil || pending.RunStatus != document.TaskSettlementPending {
 		t.Fatalf("the original result did not await settlement: %v, %v", pending.RunStatus, err)
 	}
-	if _, err := database.ExecContext(ctx, `DROP TRIGGER block_settlement`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = database.ExecContext(ctx, `DROP TRIGGER block_settlement`)
+	testcheck.NoError(t, err)
 	admitted := make(chan struct{})
 	release := make(chan struct{})
 	finish := sync.OnceFunc(func() { close(release) })
@@ -171,9 +170,8 @@ func TestCloseJoinsTaskSettlementBeforeClosingItsStore(t *testing.T) {
 		}},
 	})
 	testcheck.NoError(t, err)
-	if _, err := app.Host().Install(ctx, framehost.InstallationConfig{ID: "settlement", Plugin: validator, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = app.Host().Install(ctx, framehost.InstallationConfig{ID: "settlement", Plugin: validator, Enabled: true})
+	testcheck.NoError(t, err)
 	const taskID = "settlement-before-close"
 	if _, _, err := app.Queue(ctx, taskID, "hello.md"); err != nil {
 		t.Fatal(err)

@@ -50,9 +50,8 @@ func TestDynamicPublicationCannotReplaceDeclaredSetup(t *testing.T) {
 				},
 			})
 			providerSource := source("provider", provider, "main", "input", point.Ref())
-			if _, err := host.Activate(ctx, providerSource); err != nil {
-				t.Fatal(err)
-			}
+			_, err := host.Activate(ctx, providerSource)
+			testcheck.NoError(t, err)
 			var setups atomic.Int64
 			plugins := []*framehost.Plugin{provider}
 			root := providerSource
@@ -96,9 +95,8 @@ func TestDynamicPublicationCannotReplaceDeclaredSetup(t *testing.T) {
 				t.Fatalf("original candidate: %v, %v", candidates, err)
 			}
 			testcheck.NoError(t, host.Withdraw(ctx, candidates[0].ID()))
-			if _, err := host.Publish(ctx, "replacement", preparePublication(t, host, providerID, framehost.Offer("input", point).Value("dynamic", "dynamic-value"))); err != nil {
-				t.Fatal(err)
-			}
+			_, err = host.Publish(ctx, "replacement", preparePublication(t, host, providerID, framehost.Offer("input", point).Value("dynamic", "dynamic-value")))
+			testcheck.NoError(t, err)
 			err = host.Admission().Admit(ctx, func(admitted context.Context) error {
 				_, err := host.ValidatePlanUnder(admitted, plan)
 				return err
@@ -113,12 +111,10 @@ func TestDynamicPublicationCannotReplaceDeclaredSetup(t *testing.T) {
 				record, _ := host.Installation(id)
 				records = append(records, record)
 			}
-			if _, err := owner.Close(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := host.Close(ctx); err != nil {
-				t.Fatal(err)
-			}
+			_, err = owner.Close(ctx)
+			testcheck.NoError(t, err)
+			_, err = host.Close(ctx)
+			testcheck.NoError(t, err)
 			admission := framehost.NewAdmission()
 			restored := testHost(t, framehost.Config{
 				Authority: durableDouble{InstallationStore: newRestorationStore(records...), ExecutionProtection: acceptedProtection{}, admission: admission},
@@ -207,9 +203,8 @@ func TestSetupRechecksOriginalExportAfterSlowPreparation(t *testing.T) {
 		t.Fatalf("original candidate: %v, %v", candidates, err)
 	}
 	testcheck.NoError(t, host.Withdraw(ctx, candidates[0].ID()))
-	if _, err := host.Publish(ctx, "replacement", preparePublication(t, host, providerID, framehost.Offer("input", point).Value("dynamic", "dynamic-value"))); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Publish(ctx, "replacement", preparePublication(t, host, providerID, framehost.Offer("input", point).Value("dynamic", "dynamic-value")))
+	testcheck.NoError(t, err)
 	unblock()
 	testcheck.ErrorIs(t, <-finished, framehost.ErrUnavailable, "slow setup outlived its original export admission")
 }

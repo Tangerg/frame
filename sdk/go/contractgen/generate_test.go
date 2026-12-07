@@ -94,9 +94,8 @@ func TestFeatureConsumerGenerationAcceptsAnUndocumentedMethod(t *testing.T) {
 	if err != nil || string(retained) != string(data) {
 		t.Fatalf("publisher descriptor changed: %v", err)
 	}
-	if _, err := parser.ParseFile(token.NewFileSet(), projection, nil, parser.AllErrors); err != nil {
-		t.Fatal(err)
-	}
+	_, err = parser.ParseFile(token.NewFileSet(), projection, nil, parser.AllErrors)
+	testcheck.NoError(t, err)
 	entries, err := os.ReadDir(directory)
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("consumer generated publisher artifacts: %v, %v", entries, err)
@@ -111,9 +110,8 @@ func TestFeatureCanonicalDescriptorCanGenerateConsumers(t *testing.T) {
 	capability, err := frame.ParseCapability(data)
 	testcheck.NoError(t, err)
 	canonical := capability.Identity().Bytes()
-	if _, err := frame.ParseCapability(canonical); err != nil {
-		t.Fatal(err)
-	}
+	_, err = frame.ParseCapability(canonical)
+	testcheck.NoError(t, err)
 	directory := t.TempDir()
 	source := filepath.Join(directory, "capability.json")
 	testcheck.NoError(t, os.WriteFile(source, canonical, 0600))

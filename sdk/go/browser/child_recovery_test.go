@@ -106,9 +106,8 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 			t.Error(err)
 		}
 	})
-	if _, err := e.store.RecoverInstallations(e.ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err := e.store.RecoverInstallations(e.ctx)
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.host.Restore(e.ctx, []*framehost.Plugin{e.plugin}))
 	if len(e.host.Observations()) != 0 {
 		t.Fatal("restoration created new executions for surviving browser objects")

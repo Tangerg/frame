@@ -73,9 +73,8 @@ func TestLeaseReadsRevalidateArtifactExecutability(t *testing.T) {
 			source, manifest, _, _ := packageFixture(t)
 			manifest.Artifacts[0].Executable = test.executable
 			var archive bytes.Buffer
-			if _, err := Build(t.Context(), source, manifest, &archive); err != nil {
-				t.Fatal(err)
-			}
+			_, err := Build(t.Context(), source, manifest, &archive)
+			testcheck.NoError(t, err)
 			store := storeFixture(t, nil)
 			release := installArchive(t, store, archive.Bytes())
 			lease, err := store.Acquire(t.Context(), release.Digest)

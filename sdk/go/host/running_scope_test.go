@@ -62,9 +62,8 @@ func TestScopedStartDoesNotAdoptInstallationScopedInstance(t *testing.T) {
 		},
 	})
 	root := framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
-	if _, err := host.ActivateUnit(ctx, "", root); err != nil {
-		t.Fatal(err)
-	}
+	_, err := host.ActivateUnit(ctx, "", root)
+	testcheck.NoError(t, err)
 	original := <-prepared
 	grant, err := host.Admission().OpenScope(ctx, "scoped-worker")
 	testcheck.NoError(t, err)
@@ -114,9 +113,8 @@ func TestScopedStartKeepsInstallationScopedProviderAlive(t *testing.T) {
 		},
 	})
 	providerRef := source("provider", provider, "main", "text", service.Ref())
-	if _, err := host.Activate(ctx, providerRef); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Activate(ctx, providerRef)
+	testcheck.NoError(t, err)
 	var running []framehost.RunningUnit
 	var grants []framehost.ScopeGrant
 	var roots []framehost.UnitRef

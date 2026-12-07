@@ -50,9 +50,8 @@ func TestPublishedWireMetadataHasNoFrozenGoTarget(t *testing.T) {
 		testcheck.NoError(t, host.Register(publishedDeclaration(t, declaration)))
 	}
 	plugin := installNative(t, host, "provider", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "member", Contract: point.Ref()}}}})
-	if _, err := host.Activate(t.Context(), source("provider", plugin, "main", "member", point.Ref())); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Activate(t.Context(), source("provider", plugin, "main", "member", point.Ref()))
+	testcheck.NoError(t, err)
 	snapshot, err := host.Snapshot(t.Context(), point.Ref())
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Register(service, point))

@@ -54,9 +54,8 @@ func application(t *testing.T) (document.App, document.Config, context.Context) 
 
 func TestReferenceRequiresTheAdmittedFileReader(t *testing.T) {
 	app, _, ctx := application(t)
-	if _, err := app.Reference(ctx, "hello.md"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := app.Reference(ctx, "hello.md")
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, app.Host().Disable(ctx, "files"))
 	if _, err := app.Reference(ctx, "hello.md"); !errors.Is(err, framehost.ErrUnavailable) {
 		t.Fatalf("disabled file authority still supplied a reference: %v", err)
@@ -132,9 +131,8 @@ func TestRecoveryReadsExecutionEvidenceInsideAdmission(t *testing.T) {
 		Units:   []framehost.UnitBinding{{Source: unit, Configuration: value.Hash(nil)}},
 		Profile: framehost.LocalProcess, Realm: "workbench", Scope: "workbench", ScopeGeneration: 1, Generation: 1,
 	}
-	if _, err := app.Store().RecordAttempt(ctx, attempt); err != nil {
-		t.Fatal(err)
-	}
+	_, err := app.Store().RecordAttempt(ctx, attempt)
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, app.Close(ctx))
 	reopened, err := document.Open(ctx, config)
 	testcheck.NoError(t, err)
@@ -203,9 +201,8 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 	if task.Result.Converted.Title != "Original" || !strings.Contains(task.Result.Converted.HTML, "Hello &lt;world&gt;") {
 		t.Fatalf("typed native file import/converter chain: %+v", task.Result)
 	}
-	if _, err := app.ContinueConverterUpdate(ctx, updateID); err != nil {
-		t.Fatal(err)
-	}
+	_, err = app.ContinueConverterUpdate(ctx, updateID)
+	testcheck.NoError(t, err)
 	ready := waitConverterUpdate(t, ctx, app, updateID, document.ConverterReady)
 	if len(ready.OriginalInstances) != 1 || !slices.Equal(ready.RetiredInstances, ready.OriginalInstances) ||
 		ready.Readiness == nil || ready.Readiness.Title != "Original" || ready.Diagnostics.RetainedConflict == nil ||
@@ -289,9 +286,8 @@ func TestQueuedTaskRestoresExactGraphAndRejectsChangedSource(t *testing.T) {
 	if !errors.Is(err, document.ErrSourceChanged) || failed.State != document.Failed {
 		t.Fatalf("changed source was consumed: %+v %v", failed, err)
 	}
-	if _, err := restored.ContinueConverterUpdate(ctx, blocked.ID); err != nil {
-		t.Fatal(err)
-	}
+	_, err = restored.ContinueConverterUpdate(ctx, blocked.ID)
+	testcheck.NoError(t, err)
 	update := waitConverterUpdate(t, ctx, restored, blocked.ID, document.ConverterFailed)
 	if update.Commit != framehost.Committed || update.Readiness != nil || !strings.Contains(update.Failure, document.ErrSourceChanged.Error()) {
 		t.Fatalf("the readiness failure lost the actual commit: %+v", update)
@@ -377,9 +373,8 @@ func TestFailedQueueKeepsEarlierSubmissionEvidence(t *testing.T) {
 	testcheck.NoError(t, err)
 	original, err := app.PrepareTask(ctx, "original", source)
 	testcheck.NoError(t, err)
-	if _, err := app.CommitTask(ctx, original); err != nil {
-		t.Fatal(err)
-	}
+	_, err = app.CommitTask(ctx, original)
+	testcheck.NoError(t, err)
 	db, err := sql.Open("sqlite", config.Database)
 	testcheck.NoError(t, err)
 	defer db.Close()
@@ -392,9 +387,8 @@ func TestFailedQueueKeepsEarlierSubmissionEvidence(t *testing.T) {
 	if receipt, err := app.ObserveSubmission(ctx, original); err != nil || receipt.State != framehost.Committed || string(receipt.Evidence) != "original" {
 		t.Fatalf("failed reservation consumed earlier task evidence: %+v, %v", receipt, err)
 	}
-	if _, err := db.ExecContext(ctx, `DROP TRIGGER refuse_reservation`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = db.ExecContext(ctx, `DROP TRIGGER refuse_reservation`)
+	testcheck.NoError(t, err)
 	owner, err := app.Store().Owner(original.Submission().Owner)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, owner.RetainEvidence(ctx, original.Submission(), "reader"))

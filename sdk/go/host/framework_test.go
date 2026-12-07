@@ -103,9 +103,8 @@ func TestRejectedUseNeverPreparesCode(t *testing.T) {
 	if _, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: good.Lifetime(), Scope: grant}); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("root admission accepted a Use lifetime without its parent grant: %v", err)
 	}
-	if _, err := good.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = good.Close(ctx)
+	testcheck.NoError(t, err)
 	if prepares.Load() != 1 {
 		t.Fatalf("rejected preparation executed: %d", prepares.Load())
 	}
@@ -169,7 +168,6 @@ func TestOptionalAbsenceRequiresTheDeclaredContract(t *testing.T) {
 		},
 	}
 	p := installNative(t, host, "optional", u)
-	if _, err := host.ActivateUnit(ctx, "", framehost.UnitRef{InstallationID: "optional", Release: p.Revision(), UnitID: "main"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := host.ActivateUnit(ctx, "", framehost.UnitRef{InstallationID: "optional", Release: p.Revision(), UnitID: "main"})
+	testcheck.NoError(t, err)
 }

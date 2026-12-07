@@ -86,9 +86,8 @@ func TestFailedAttachmentReleasesOriginalStdout(t *testing.T) {
 			defer cancel()
 			testcheck.NoError(t, server.Fence(ctx, 1))
 			request := launchFixture(t, server, "failed-attachment", 1, t.TempDir())
-			if _, err := server.Launch(ctx, request); err != nil {
-				t.Fatal(err)
-			}
+			_, err = server.Launch(ctx, request)
+			testcheck.NoError(t, err)
 			pipe := trackStdout(t, server, request.AttemptID)
 			encoded, err := encodeRequest(attachControlRequest{request.AttemptRef})
 			testcheck.NoError(t, err)
@@ -112,16 +111,14 @@ func TestAttachmentReleaseJoinsOriginalChildAndPipe(t *testing.T) {
 			server, client, ctx := serveFixture(t)
 			testcheck.NoError(t, client.Fence(ctx, 1))
 			request := launchFixture(t, client, "attached-pipe", 1, t.TempDir())
-			if _, err := client.Launch(ctx, request); err != nil {
-				t.Fatal(err)
-			}
+			_, err := client.Launch(ctx, request)
+			testcheck.NoError(t, err)
 			pipe := trackStdout(t, server, request.AttemptID)
 			stream, err := client.Attach(ctx, request.AttemptRef)
 			testcheck.NoError(t, err)
 			t.Cleanup(func() { _ = stream.Close() })
-			if _, err := io.WriteString(stream, "ready\n"); err != nil {
-				t.Fatal(err)
-			}
+			_, err = io.WriteString(stream, "ready\n")
+			testcheck.NoError(t, err)
 			if line, err := bufio.NewReader(stream).ReadString('\n'); err != nil || line != "ready\n" {
 				t.Fatalf("attached child readiness: %q %v", line, err)
 			}
@@ -140,9 +137,8 @@ func TestAttachmentReleaseJoinsOriginalChildAndPipe(t *testing.T) {
 				})
 				closing.Wait()
 			} else {
-				if _, err := client.CloseAttempt(ctx, request.AttemptRef); err != nil {
-					t.Fatal(err)
-				}
+				_, err := client.CloseAttempt(ctx, request.AttemptRef)
+				testcheck.NoError(t, err)
 				if output, err := io.ReadAll(stream); err != nil || len(output) != 0 {
 					t.Fatalf("original output stream did not reach EOF: %q %v", output, err)
 				}

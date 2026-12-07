@@ -47,9 +47,8 @@ func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
 					encoded, err = json.Marshal(UseProof{Realm: &proof})
 					testcheck.NoError(t, err)
 				}
-				if _, err := store.db.ExecContext(t.Context(), `UPDATE frame_use_approvals SET proof=CAST(? AS BLOB) WHERE id=?`, string(encoded), approval.ID); err != nil {
-					t.Fatal(err)
-				}
+				_, err := store.db.ExecContext(t.Context(), `UPDATE frame_use_approvals SET proof=CAST(? AS BLOB) WHERE id=?`, string(encoded), approval.ID)
+				testcheck.NoError(t, err)
 				if _, err := store.Use(t.Context(), approval.ID); err == nil {
 					t.Fatal("individual use lookup accepted invalid evidence")
 				}
@@ -59,12 +58,10 @@ func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
 					testcheck.NoError(t, err)
 				}
 				// Simulate on-disk corruption that bypassed the schema constraint.
-				if _, err := store.db.ExecContext(t.Context(), `PRAGMA ignore_check_constraints=ON`); err != nil {
-					t.Fatal(err)
-				}
-				if _, err := store.db.ExecContext(t.Context(), `UPDATE frame_attempts SET acknowledged=?,proof=? WHERE id=?`, test.acknowledged, encoded, attempt.ID); err != nil {
-					t.Fatal(err)
-				}
+				_, err := store.db.ExecContext(t.Context(), `PRAGMA ignore_check_constraints=ON`)
+				testcheck.NoError(t, err)
+				_, err = store.db.ExecContext(t.Context(), `UPDATE frame_attempts SET acknowledged=?,proof=? WHERE id=?`, test.acknowledged, encoded, attempt.ID)
+				testcheck.NoError(t, err)
 				if _, err := store.Attempt(t.Context(), attempt.ID); err == nil {
 					t.Fatal("individual attempt lookup accepted invalid evidence")
 				}

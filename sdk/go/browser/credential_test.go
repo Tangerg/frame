@@ -28,9 +28,8 @@ func TestResumedRealmPreservesItsExactBoundedIdentity(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 			const resumeToken = "0123456789abcdef0123456789abcdef"
-			if _, err := e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: test.realm.ID, Epoch: test.realm.Epoch, OperationID: "original-realm", ResumeVerifier: value.Hash([]byte(resumeToken))}); err != nil {
-				t.Fatal(err)
-			}
+			_, err := e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: test.realm.ID, Epoch: test.realm.Epoch, OperationID: "original-realm", ResumeVerifier: value.Hash([]byte(resumeToken))})
+			testcheck.NoError(t, err)
 			credentials, err := e.bridge.ResumeRealm(e.ctx, test.realm, resumeToken)
 			testcheck.NoError(t, err)
 			projection, err := e.bridge.Poll(e.ctx, credentials.Token, browser.PollRequest{})
@@ -49,9 +48,8 @@ func TestRealmComponentsCannotAliasAnotherRealmsExecutionProof(t *testing.T) {
 	original := browser.Realm{ID: "realm:epoch", Epoch: "generation"}
 	foreign := browser.Realm{ID: "realm", Epoch: "epoch:generation"}
 	const resumeToken = "0123456789abcdef0123456789abcdef"
-	if _, err := e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: foreign.ID, Epoch: foreign.Epoch, OperationID: "foreign-realm", ResumeVerifier: value.Hash([]byte(resumeToken))}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: foreign.ID, Epoch: foreign.Epoch, OperationID: "foreign-realm", ResumeVerifier: value.Hash([]byte(resumeToken))})
+	testcheck.NoError(t, err)
 	credentials, err := e.bridge.ResumeRealm(e.ctx, foreign, resumeToken)
 	testcheck.NoError(t, err)
 	source := framehost.UnitRef{InstallationID: "provider", Release: value.Hash([]byte("provider")), UnitID: "view"}
@@ -60,9 +58,8 @@ func TestRealmComponentsCannotAliasAnotherRealmsExecutionProof(t *testing.T) {
 		Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil)}},
 		Realm: string(original.HostRealm()), Profile: framehost.BrowserJS, Scope: "original-scope", ScopeGeneration: 1, Generation: 1,
 	}
-	if _, err := e.store.RecordAttempt(e.ctx, attempt); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.store.RecordAttempt(e.ctx, attempt)
+	testcheck.NoError(t, err)
 	proof := browser.CloseProof{
 		CloseID: "foreign-close", Authority: credentials.Authority, Realm: foreign,
 		Execution: browser.Execution{ID: attempt.ID, Generation: "1"}, ScopeID: string(attempt.Scope), ScopeGeneration: "1",
@@ -74,9 +71,8 @@ func TestRealmComponentsCannotAliasAnotherRealmsExecutionProof(t *testing.T) {
 	if record, err := e.store.Attempt(e.ctx, attempt.ID); err != nil || record.State() != framehost.AttemptApproved {
 		t.Fatalf("foreign proof changed original protection: %+v, %v", record, err)
 	}
-	if _, err := e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: original.ID, Epoch: original.Epoch, OperationID: "original-realm", ResumeVerifier: value.Hash([]byte(resumeToken))}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: original.ID, Epoch: original.Epoch, OperationID: "original-realm", ResumeVerifier: value.Hash([]byte(resumeToken))})
+	testcheck.NoError(t, err)
 	owner, err := e.bridge.ResumeRealm(e.ctx, original, resumeToken)
 	testcheck.NoError(t, err)
 	proof.Realm, proof.CloseID = original, "original-close"

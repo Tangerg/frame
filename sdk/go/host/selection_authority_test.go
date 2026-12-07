@@ -44,9 +44,8 @@ func TestCapturedPlanRejectsLostAuthorityBeforePublicationWithdrawal(t *testing.
 				},
 			}}})
 			testcheck.NoError(t, err)
-			if _, err := host.Install(ctx, InstallationConfig{ID: "publisher", Plugin: plugin, Enabled: true}); err != nil {
-				t.Fatal(err)
-			}
+			_, err = host.Install(ctx, InstallationConfig{ID: "publisher", Plugin: plugin, Enabled: true})
+			testcheck.NoError(t, err)
 			grant, err := host.Admission().OpenScope(ctx, "publisher.start")
 			testcheck.NoError(t, err)
 			running, err := host.StartUnit(ctx, grant, UnitRef{InstallationID: "publisher", Release: plugin.Revision(), UnitID: "main"})

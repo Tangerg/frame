@@ -28,9 +28,8 @@ func TestUseOwnershipCycleIsRefusedBeforePreparation(t *testing.T) {
 		},
 	})
 	providerSource := source("provider", provider, "main", "service", service.Ref())
-	if _, err := host.Activate(ctx, providerSource); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Activate(ctx, providerSource)
+	testcheck.NoError(t, err)
 	var preparations atomic.Int32
 	consumer := installNative(t, host, "consumer", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "service", Contract: service.Ref(), Fixed: []framehost.ExportRef{providerSource}}}},
@@ -73,9 +72,8 @@ func TestUseOwnershipIsRecheckedAfterPreparation(t *testing.T) {
 		},
 	})
 	ownerRoot := framehost.UnitRef{InstallationID: "owner", Release: ownerPlugin.Revision(), UnitID: "main"}
-	if _, err := host.ActivateUnit(ctx, "", ownerRoot); err != nil {
-		t.Fatal(err)
-	}
+	_, err := host.ActivateUnit(ctx, "", ownerRoot)
+	testcheck.NoError(t, err)
 	_, scope := ownerAndScope(t, host)
 	var reverse framehost.Use
 	t.Cleanup(func() {
@@ -154,9 +152,8 @@ func TestReleasedUseDropsOriginalEdgesBeforeForwardingDiagnostics(t *testing.T) 
 	leftRoot := framehost.UnitRef{InstallationID: "owners", Release: plugin.Revision(), UnitID: "left"}
 	rightRoot := framehost.UnitRef{InstallationID: "owners", Release: plugin.Revision(), UnitID: "right"}
 	for _, root := range []framehost.UnitRef{leftRoot, rightRoot} {
-		if _, err := host.ActivateUnit(ctx, "", root); err != nil {
-			t.Fatal(err)
-		}
+		_, err := host.ActivateUnit(ctx, "", root)
+		testcheck.NoError(t, err)
 	}
 	scope, err := host.Admission().OpenScope(ctx, "borrow")
 	testcheck.NoError(t, err)
@@ -196,9 +193,8 @@ func TestDynamicUseCyclesAreRejectedWithoutRetainingInstances(t *testing.T) {
 					},
 				})
 				roots[index] = framehost.UnitRef{InstallationID: id, Release: plugin.Revision(), UnitID: "main"}
-				if _, err := host.ActivateUnit(ctx, "", roots[index]); err != nil {
-					t.Fatal(err)
-				}
+				_, err := host.ActivateUnit(ctx, "", roots[index])
+				testcheck.NoError(t, err)
 			}
 			_, scope := ownerAndScope(t, host)
 			for index := range size - 1 {
@@ -255,9 +251,8 @@ func TestUseAdmissionRejectsOriginalOwnerCycles(t *testing.T) {
 		"independent": {InstallationID: "independent", Release: independent.Revision(), UnitID: "independent"},
 	}
 	for _, id := range []framehost.UnitID{"consumer", "independent"} {
-		if _, err := host.ActivateUnit(ctx, "", refs[id]); err != nil {
-			t.Fatal(err)
-		}
+		_, err := host.ActivateUnit(ctx, "", refs[id])
+		testcheck.NoError(t, err)
 	}
 	owner, scope := ownerAndScope(t, host)
 	acquire := func(id framehost.UnitID, config framehost.UseConfig) (framehost.Use, error) {
@@ -278,17 +273,15 @@ func TestUseAdmissionRejectsOriginalOwnerCycles(t *testing.T) {
 	if use, err := host.AcquireChild(ctx, parent, plan); !errors.Is(err, framehost.ErrDependencyCycle) || use.Valid() {
 		t.Fatalf("nested owner cycle accepted: use=%v error=%v", use, err)
 	}
-	if _, err := parent.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = parent.Close(ctx)
+	testcheck.NoError(t, err)
 	for _, actualOwner := range []frame.Lifetime{owner, setups["consumer"].Lifetime()} {
 		use, err := acquire("provider", framehost.UseConfig{Owner: actualOwner, Scope: scope})
 		if err != nil {
 			t.Fatalf("acyclic consumer ownership rejected: %v", err)
 		}
-		if _, err := use.Close(ctx); err != nil {
-			t.Fatal(err)
-		}
+		_, err = use.Close(ctx)
+		testcheck.NoError(t, err)
 	}
 	for _, id := range []framehost.UnitID{"consumer", "provider", "independent"} {
 		testcheck.NoError(t, host.RetireInstance(ctx, setups[id].InstanceID()))

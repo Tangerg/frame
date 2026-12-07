@@ -56,9 +56,8 @@ func prepareCatalog(t *testing.T, ctx context.Context, exports []catalogExport, 
 		}},
 	})
 	testcheck.NoError(t, err)
-	if _, err := host.Install(ctx, framehost.InstallationConfig{ID: "catalog", Plugin: plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "catalog", Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
 	root := framehost.ExportRef{InstallationID: "catalog", Release: plugin.Revision(), UnitID: "main", Export: declarations[0].Name, Contract: declarations[0].Contract}
 	_, err = host.Activate(ctx, root)
 	if errors.Is(err, prepared) {

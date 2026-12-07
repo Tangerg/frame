@@ -55,9 +55,8 @@ func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
 		testcheck.NoError(t, host.Register(event))
 		plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(id)), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "emitter", Profile: framehost.BrowserJS, Exports: []framehost.ExportDeclaration{{Name: "ping", Contract: event.Ref()}}}}}})
 		testcheck.NoError(t, err)
-		if _, err := host.Install(ctx, framehost.InstallationConfig{ID: framehost.InstallationID(id), Plugin: plugin, Enabled: true}); err != nil {
-			t.Fatal(err)
-		}
+		_, err = host.Install(ctx, framehost.InstallationConfig{ID: framehost.InstallationID(id), Plugin: plugin, Enabled: true})
+		testcheck.NoError(t, err)
 		root := framehost.ExportRef{InstallationID: framehost.InstallationID(id), Release: plugin.Revision(), UnitID: "emitter", Export: "ping", Contract: event.Ref()}
 		plan, err := host.PlanWith(ctx, credentials.Realm.HostRealm(), nil, root)
 		testcheck.NoError(t, err)
@@ -105,8 +104,7 @@ func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
 		t.Fatalf("a different accepted Use validated the route: %v", err)
 	}
 	for index, grant := range []browser.UseGrant{large, small} {
-		if _, err := bridge.Prove(ctx, credentials.Token, useProof(e.plans[index], grant)); err != nil {
-			t.Fatal(err)
-		}
+		_, err := bridge.Prove(ctx, credentials.Token, useProof(e.plans[index], grant))
+		testcheck.NoError(t, err)
 	}
 }

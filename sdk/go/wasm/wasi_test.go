@@ -72,9 +72,8 @@ func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 	if got, err := app.query(use, "Fresh"); err != nil || got != "fresh" {
 		t.Fatalf("fresh guest after failures: %q, %v", got, err)
 	}
-	if _, err := use.Close(app.ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = use.Close(app.ctx)
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, app.host.Retire(app.ctx, app.export.InstallationID))
 	testcheck.NoError(t, app.host.WaitRetired(app.ctx, app.export.InstallationID))
 	t.Run("call deadline", func(t *testing.T) {
@@ -86,9 +85,8 @@ func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 		if _, err := app.query(use, "loop"); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("computation did not hit its deadline: %v", err)
 		}
-		if _, err := use.Close(app.ctx); err != nil {
-			t.Fatal(err)
-		}
+		_, err = use.Close(app.ctx)
+		testcheck.NoError(t, err)
 	})
 	t.Run("table budget", func(t *testing.T) {
 		limited := limits

@@ -163,9 +163,8 @@ func TestCompletePendingProjectionReservesEncodedBytesAndReturnsCapacityOnReleas
 	if response := controlReply(t, e.bridge, e.credentials.Token, "reconnect", reconnect); response.Code != http.StatusOK || response.Body.Len() > messageBytes {
 		t.Fatalf("complete recovery cannot be transported: %d %s", response.Code, response.Body.String())
 	}
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(last.Plans[0])); err != nil {
-		t.Fatal(err)
-	}
+	_, err := e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(last.Plans[0]))
+	testcheck.NoError(t, err)
 	done := beginBrowserActivation(e, "replacement")
 	for {
 		poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})

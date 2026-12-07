@@ -42,9 +42,8 @@ func TestPublicationPreparationRetainsItsInstanceUntilCallbackReturns(t *testing
 				return []framehost.ExportValue{framehost.Offer("member", point).Value(blockedPublicationMetadata{JSON: encoded}, "value")}, nil
 			},
 		})
-		if _, err := host.Activate(t.Context(), source("publisher", plugin, "main", "member", point.Ref())); err != nil {
-			t.Fatal(err)
-		}
+		_, err = host.Activate(t.Context(), source("publisher", plugin, "main", "member", point.Ref()))
+		testcheck.NoError(t, err)
 		entered, resume := make(chan struct{}), make(chan struct{})
 		finished := make(chan error, 1)
 		go func() {

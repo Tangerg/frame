@@ -79,9 +79,8 @@ func TestAttemptStartsOnceAndAttachCarriesActualProcessIO(t *testing.T) {
 	}
 	stream, err := client.Attach(ctx, request.AttemptRef)
 	testcheck.NoError(t, err)
-	if _, err := stream.Write([]byte("exact binding\n")); err != nil {
-		t.Fatal(err)
-	}
+	_, err = stream.Write([]byte("exact binding\n"))
+	testcheck.NoError(t, err)
 	line, err := bufio.NewReader(stream).ReadString('\n')
 	if err != nil || line != "exact binding\n" {
 		t.Fatalf("process stream: %q %v", line, err)
@@ -107,36 +106,31 @@ func TestAttemptStartsOnceAndAttachCarriesActualProcessIO(t *testing.T) {
 	if err != nil || string(count) != request.Command+"\n" {
 		t.Fatalf("creation count: %q %v", count, err)
 	}
-	if _, err := os.Stat(filepath.Join(server.config.Directory, "attempts.json")); err != nil {
-		t.Fatal(err)
-	}
+	_, err = os.Stat(filepath.Join(server.config.Directory, "attempts.json"))
+	testcheck.NoError(t, err)
 }
 
 func TestFenceSettlesOldCreationAndKeepsOriginalExitReachable(t *testing.T) {
 	_, client, ctx := serveFixture(t)
 	testcheck.NoError(t, client.Fence(ctx, 1))
 	request := launchFixture(t, client, "old", 1, t.TempDir())
-	if _, err := client.Launch(ctx, request); err != nil {
-		t.Fatal(err)
-	}
+	_, err := client.Launch(ctx, request)
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, client.Fence(ctx, 2))
 	late := request
 	late.AttemptID = "late-old"
 	if _, err := client.Launch(ctx, late); !errors.Is(err, ErrFenced) {
 		t.Fatalf("late old creation: %v", err)
 	}
-	if _, err := client.CloseAttempt(ctx, request.AttemptRef); err != nil {
-		t.Fatal(err)
-	}
+	_, err = client.CloseAttempt(ctx, request.AttemptRef)
+	testcheck.NoError(t, err)
 	current := request
 	current.AttemptID = "current"
 	current.Epoch = 2
-	if _, err := client.Launch(ctx, current); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.CloseAttempt(ctx, current.AttemptRef); err != nil {
-		t.Fatal(err)
-	}
+	_, err = client.Launch(ctx, current)
+	testcheck.NoError(t, err)
+	_, err = client.CloseAttempt(ctx, current.AttemptRef)
+	testcheck.NoError(t, err)
 }
 
 func TestFailedExecutableIsTerminalAndNeverStartsOnRetry(t *testing.T) {
@@ -199,9 +193,8 @@ func TestChildWaitOwnsExecutableReleaseAndReportsCleanupFailure(t *testing.T) {
 			server, client, ctx := serveFixture(t)
 			testcheck.NoError(t, client.Fence(ctx, 1))
 			request := launchFixture(t, client, "live-snapshot", 1, t.TempDir())
-			if _, err := client.Launch(ctx, request); err != nil {
-				t.Fatal(err)
-			}
+			_, err := client.Launch(ctx, request)
+			testcheck.NoError(t, err)
 			paths := executableSnapshots(t, server)
 			if len(paths) != 1 {
 				t.Fatalf("running child does not retain its snapshot: %v", paths)
@@ -283,12 +276,10 @@ func TestSeparateRunnerSurvivesClientAndLosesNoAttemptOnRestart(t *testing.T) {
 	}
 	stream, err := reconnected.Attach(ctx, request.AttemptRef)
 	testcheck.NoError(t, err)
-	if _, err := stream.Write([]byte("created\n")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := bufio.NewReader(stream).ReadString('\n'); err != nil {
-		t.Fatal(err)
-	}
+	_, err = stream.Write([]byte("created\n"))
+	testcheck.NoError(t, err)
+	_, err = bufio.NewReader(stream).ReadString('\n')
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, command.Process.Kill())
 	if err := command.Wait(); err == nil {
 		t.Fatal("runner did not crash")
@@ -387,9 +378,8 @@ func TestJournalContainsNoEnvironmentSecrets(t *testing.T) {
 	if replay, err := client.Launch(ctx, request); err != nil || replay.PID != original.PID {
 		t.Fatalf("exact replay lost its original child: %+v %v", replay, err)
 	}
-	if _, err := client.CloseAttempt(ctx, request.AttemptRef); err != nil {
-		t.Fatal(err)
-	}
+	_, err = client.CloseAttempt(ctx, request.AttemptRef)
+	testcheck.NoError(t, err)
 	data, err := os.ReadFile(filepath.Join(server.config.Directory, "attempts.json"))
 	testcheck.NoError(t, err)
 	if strings.Contains(string(data), "must-not-be-persisted") || strings.Contains(string(data), "FRAME_TEST_PRIVATE_TOKEN") {
@@ -403,17 +393,14 @@ func TestAttachmentDisconnectClosesOriginalProcess(t *testing.T) {
 	_, client, ctx := serveFixture(t)
 	testcheck.NoError(t, client.Fence(ctx, 1))
 	request := launchFixture(t, client, "disconnect", 1, t.TempDir())
-	if _, err := client.Launch(ctx, request); err != nil {
-		t.Fatal(err)
-	}
+	_, err := client.Launch(ctx, request)
+	testcheck.NoError(t, err)
 	stream, err := client.Attach(ctx, request.AttemptRef)
 	testcheck.NoError(t, err)
-	if _, err := io.WriteString(stream, "ready\n"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := bufio.NewReader(stream).ReadString('\n'); err != nil {
-		t.Fatal(err)
-	}
+	_, err = io.WriteString(stream, "ready\n")
+	testcheck.NoError(t, err)
+	_, err = bufio.NewReader(stream).ReadString('\n')
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, stream.Close())
 	observation, err := client.CloseAttempt(ctx, request.AttemptRef)
 	if err != nil || observation.State != Exited || observation.ProofID == "" {
@@ -435,9 +422,8 @@ func TestExplicitEmptyEnvironmentSurvivesTransport(t *testing.T) {
 		request := launchFixture(t, client, tc.name, 1, t.TempDir())
 		request.Env = tc.env
 		request.Args = append(request.Args, "--", "report-environment")
-		if _, err := client.Launch(ctx, request); err != nil {
-			t.Fatal(err)
-		}
+		_, err := client.Launch(ctx, request)
+		testcheck.NoError(t, err)
 		for {
 			o, err := client.Inspect(ctx, request.AttemptRef)
 			testcheck.NoError(t, err)
@@ -466,9 +452,8 @@ func TestReturnedExitIsDetachedFromJournal(t *testing.T) {
 	s, c, ctx := serveFixture(t)
 	testcheck.NoError(t, c.Fence(ctx, 1))
 	r := launchFixture(t, c, "exit-alias", 1, t.TempDir())
-	if _, err := c.Launch(ctx, r); err != nil {
-		t.Fatal(err)
-	}
+	_, err := c.Launch(ctx, r)
+	testcheck.NoError(t, err)
 	o, err := s.CloseAttempt(ctx, r.AttemptRef)
 	if err != nil || o.ExitCode == nil {
 		t.Fatal(err)
@@ -523,9 +508,8 @@ func TestOnlyAcceptedExitReleasesCapacityAndPreventsReplay(t *testing.T) {
 	s.config.MaxAttempts = 1
 	testcheck.NoError(t, c.Fence(ctx, 1))
 	first := launchFixture(t, c, "first", 1, t.TempDir())
-	if _, err := c.Launch(ctx, first); err != nil {
-		t.Fatal(err)
-	}
+	_, err := c.Launch(ctx, first)
+	testcheck.NoError(t, err)
 	o, err := c.CloseAttempt(ctx, first.AttemptRef)
 	testcheck.NoError(t, err)
 	next := first
@@ -547,9 +531,8 @@ func TestOnlyAcceptedExitReleasesCapacityAndPreventsReplay(t *testing.T) {
 		t.Fatalf("capacity refusal was replayed as creation: %+v %v", refused, err)
 	}
 	next.AttemptID = "third"
-	if _, err := c.Launch(ctx, next); err != nil {
-		t.Fatal(err)
-	}
+	_, err = c.Launch(ctx, next)
+	testcheck.NoError(t, err)
 	replayed, err := c.Launch(ctx, first)
 	if err != nil || replayed.ProofID != o.ProofID {
 		t.Fatalf("original replay: %+v %v", replayed, err)
@@ -558,9 +541,8 @@ func TestOnlyAcceptedExitReleasesCapacityAndPreventsReplay(t *testing.T) {
 	if _, err := c.ProveAbsent(ctx, AttemptRef{AttemptID: o.AttemptID, Epoch: o.Epoch, RunnerID: o.RunnerID}); !errors.Is(err, ErrUnknown) {
 		t.Fatalf("false absence: %v", err)
 	}
-	if _, err := c.CloseAttempt(ctx, next.AttemptRef); err != nil {
-		t.Fatal(err)
-	}
+	_, err = c.CloseAttempt(ctx, next.AttemptRef)
+	testcheck.NoError(t, err)
 }
 
 func TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch(t *testing.T) {
@@ -579,9 +561,8 @@ func TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch(t *testing.T) {
 	}
 	first := open(1)
 	req := launchFixture(t, first, "retained-attempt", 1, t.TempDir())
-	if _, err := first.Launch(ctx, req); err != nil {
-		t.Fatal(err)
-	}
+	_, err := first.Launch(ctx, req)
+	testcheck.NoError(t, err)
 	exit, err := first.CloseAttempt(ctx, req.AttemptRef)
 	testcheck.NoError(t, err)
 	receipt := ExitReceipt{AttemptRef: AttemptRef{AttemptID: exit.AttemptID, Epoch: exit.Epoch, RunnerID: exit.RunnerID}, ProofID: exit.ProofID, State: exit.State}

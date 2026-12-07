@@ -93,9 +93,8 @@ func TestAdmissionRetainsOriginalBrowserExitAcrossLostReply(t *testing.T) {
 	if err != nil || len(poll.Plans) != 0 || len(poll.Fences) != 1 {
 		t.Fatalf("admitted preparation did not retain its fence: %+v %v", poll, err)
 	}
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(plan)); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(plan))
+	testcheck.NoError(t, err)
 	admission, err = e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan)
 	if err != nil || admission.Decision != browser.PlanSettled {
 		t.Fatalf("settled execution was relabeled never admitted: %+v %v", admission, err)
@@ -115,9 +114,8 @@ func TestReconnectBeforeFirstAdmissionPreservesTheRealm(t *testing.T) {
 		t.Fatalf("reconnect advanced the plan's admission: %v", err)
 	}
 	_, grant := e.acquire(live, "after-reconnect")
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, useProof(live, grant)); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, useProof(live, grant))
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
 	if err := <-done; err == nil {
 		t.Fatal("sealed preparation succeeded")
@@ -142,9 +140,8 @@ func TestAdmissionPreservesValidationFailureAndOriginalExitOwner(t *testing.T) {
 		t.Fatalf("failed validation lost the already reserved browser owner: %+v %v", admission, err)
 	}
 	e.plans = append(e.plans, plan)
-	if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(plan)); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(plan))
+	testcheck.NoError(t, err)
 	if err := <-done; err == nil {
 		t.Fatal("failed preparation succeeded")
 	}
@@ -170,9 +167,8 @@ func TestUncommittedNonAdmissionKeepsPendingOwner(t *testing.T) {
 	if err != nil || record.ExitProven() {
 		t.Fatalf("failed settlement changed original protection: %+v %v", record, err)
 	}
-	if _, err := db.Exec("DROP TRIGGER refuse_admission_exit"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = db.Exec("DROP TRIGGER refuse_admission_exit")
+	testcheck.NoError(t, err)
 	admission, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan)
 	if err != nil || admission.Decision != browser.PlanNotAdmitted {
 		t.Fatalf("original non-admission did not settle after recovery: %+v %v", admission, err)
@@ -209,9 +205,8 @@ func TestAdmissionAndRealmSealHaveOneExitOwner(t *testing.T) {
 					t.Fatalf("unsettled attempt lost its browser owner: %+v %+v", admission, record)
 				}
 				e.plans = append(e.plans, plan)
-				if _, err := e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(plan)); err != nil {
-					t.Fatal(err)
-				}
+				_, err := e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(plan))
+				testcheck.NoError(t, err)
 			}
 			if err := <-done; err == nil {
 				t.Fatal("sealed preparation succeeded")
@@ -273,9 +268,8 @@ func TestReconstructedHostResolvesOriginalPendingAdmission(t *testing.T) {
 				}
 			}
 			if want == browser.PlanCleanupRequired {
-				if _, err := e.bridge.Prove(e.ctx, credentials.Token, executionProof(fixture.Plan)); err != nil {
-					t.Fatal(err)
-				}
+				_, err := e.bridge.Prove(e.ctx, credentials.Token, executionProof(fixture.Plan))
+				testcheck.NoError(t, err)
 				admission, err = e.bridge.AdmitPlan(e.ctx, credentials.Token, fixture.Plan)
 				if err != nil || admission.Decision != browser.PlanSettled {
 					t.Fatalf("original proof did not settle pending admission: %+v %v", admission, err)

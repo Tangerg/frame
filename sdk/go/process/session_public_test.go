@@ -65,9 +65,8 @@ func TestConnectOwnsOneChannelPerSetup(t *testing.T) {
 		},
 	}}})
 	testcheck.NoError(t, err)
-	if _, err := h.Install(ctx, framehost.InstallationConfig{ID: "example", Plugin: plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.Install(ctx, framehost.InstallationConfig{ID: "example", Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
 	root := framehost.UnitRef{ReleaseRef: framehost.ReleaseRef{InstallationID: "example", Release: plugin.Revision()}, UnitID: "empty"}
 	gate := h.Admission()
 	scope, err := gate.OpenScope(ctx, "session-test")

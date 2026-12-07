@@ -19,9 +19,8 @@ func TestWALAdmissionKeepsCallerCancellationBeforeSchemaInitialization(t *testin
 	testcheck.NoError(t, err)
 	defer blocker.Close()
 	for _, statement := range seededSchema {
-		if _, err := blocker.ExecContext(t.Context(), statement); err != nil {
-			t.Fatal(err)
-		}
+		_, err := blocker.ExecContext(t.Context(), statement)
+		testcheck.NoError(t, err)
 	}
 	read, err := blocker.BeginTx(t.Context(), &sql.TxOptions{ReadOnly: true})
 	testcheck.NoError(t, err)
@@ -102,9 +101,8 @@ func TestCurrentSchemaAdmissionDoesNotAcquireAnotherOwnersWriteSet(t *testing.T)
 	write, err := blocker.BeginTx(t.Context(), nil)
 	testcheck.NoError(t, err)
 	defer write.Rollback()
-	if _, err := write.ExecContext(t.Context(), `UPDATE identity SET value='uncommitted' WHERE id=1`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = write.ExecContext(t.Context(), `UPDATE identity SET value='uncommitted' WHERE id=1`)
+	testcheck.NoError(t, err)
 	reader, err := sqlite.OpenSchema(t.Context(), path, seededSchema)
 	if err != nil {
 		t.Fatalf("current schema admission required a competing write-set: %v", err)
@@ -121,9 +119,8 @@ func TestCurrentSchemaAdmissionNeverRecreatesAnOwnersMissingFact(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "current.db")
 	owner, err := sqlite.OpenSchema(t.Context(), path, seededSchema)
 	testcheck.NoError(t, err)
-	if _, err := execDatabase(owner, t.Context(), `DELETE FROM identity`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = execDatabase(owner, t.Context(), `DELETE FROM identity`)
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, owner.Close())
 	reader, err := sqlite.OpenSchema(t.Context(), path, seededSchema)
 	testcheck.NoError(t, err)

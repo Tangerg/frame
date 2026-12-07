@@ -122,9 +122,8 @@ func TestWithdrawalRetriesTheOriginalPublicationAfterCancellation(t *testing.T) 
 	if next, err := e.bridge.Publish(e.ctx, e.credentials.Token, request); err != nil || next.Decision != browser.Accepted {
 		t.Fatalf("new publication: %+v, %v", next, err)
 	}
-	if _, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, withdrawal); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.bridge.Withdraw(e.ctx, e.credentials.Token, withdrawal)
+	testcheck.NoError(t, err)
 	if _, err := e.host.Publication(plan.Execution.ID, request.OperationID); err != nil {
 		t.Fatalf("old withdrawal removed the replacement: %v", err)
 	}

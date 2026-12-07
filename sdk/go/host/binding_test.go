@@ -93,7 +93,6 @@ func TestFixedImportSurvivesDeclarationRoundTripOnlyOnItsSlot(t *testing.T) {
 	if bytes.Contains(retained.Bytes(), []byte(`"fixed"`)) {
 		t.Fatalf("retained setup leaked declaration wiring: %s", retained.String())
 	}
-	if _, err := framehost.ParseBinding(retained.Bytes()); err != nil {
-		t.Fatal(err)
-	}
+	_, err = framehost.ParseBinding(retained.Bytes())
+	testcheck.NoError(t, err)
 }

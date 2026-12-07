@@ -17,9 +17,8 @@ func TestBoundedArchiveDirectory(t *testing.T) {
 	var data bytes.Buffer
 	writer := zip.NewWriter(&data)
 	for _, name := range []string{"one", "two", "three"} {
-		if _, err := writer.Create(name); err != nil {
-			t.Fatal(err)
-		}
+		_, err := writer.Create(name)
+		testcheck.NoError(t, err)
 	}
 	testcheck.NoError(t, writer.Close())
 	limits := DefaultLimits()
@@ -79,7 +78,6 @@ func TestReimportFinishesInterruptedSeal(t *testing.T) {
 	if restored.Digest != release.Digest {
 		t.Fatal("release changed on reimport")
 	}
-	if _, err := store.Inspect(t.Context(), release.Digest); err != nil {
-		t.Fatal(err)
-	}
+	_, err := store.Inspect(t.Context(), release.Digest)
+	testcheck.NoError(t, err)
 }

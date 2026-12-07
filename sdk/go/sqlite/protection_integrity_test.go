@@ -103,9 +103,8 @@ func TestProtectionSettlementValidatesOriginalRequest(t *testing.T) {
 					return store.ReleaseRealmUse(t.Context(), id, proof)
 				}
 			}
-			if _, err := store.db.ExecContext(t.Context(), corrupt, value.Hash([]byte("corrupted request")), id); err != nil {
-				t.Fatal(err)
-			}
+			_, err := store.db.ExecContext(t.Context(), corrupt, value.Hash([]byte("corrupted request")), id)
+			testcheck.NoError(t, err)
 			if err := settle(); err == nil {
 				t.Error("corrupted original request was allowed to release execution protection")
 			}
@@ -145,9 +144,8 @@ func TestProtectionApprovalValidatesOriginalRecord(t *testing.T) {
 					return admission.Admit(t.Context(), func(ctx context.Context) error { _, err := store.ApproveUse(ctx, approval); return err })
 				}
 			}
-			if _, err := store.db.ExecContext(t.Context(), corrupt, value.Hash([]byte("corrupted request")), id); err != nil {
-				t.Fatal(err)
-			}
+			_, err := store.db.ExecContext(t.Context(), corrupt, value.Hash([]byte("corrupted request")), id)
+			testcheck.NoError(t, err)
 			if err := approve(); err == nil {
 				t.Error("corrupted original record admitted execution protection")
 			}
@@ -174,9 +172,8 @@ func TestStoredAttemptProofMustProveItsOriginalExit(t *testing.T) {
 			}
 			encoded, err := json.Marshal(proof)
 			testcheck.NoError(t, err)
-			if _, err := store.db.ExecContext(t.Context(), `UPDATE frame_attempts SET proof=? WHERE id=?`, encoded, attempt.ID); err != nil {
-				t.Fatal(err)
-			}
+			_, err = store.db.ExecContext(t.Context(), `UPDATE frame_attempts SET proof=? WHERE id=?`, encoded, attempt.ID)
+			testcheck.NoError(t, err)
 			if record, err := store.Attempt(t.Context(), attempt.ID); err == nil {
 				t.Errorf("malformed exit proof restored: %+v", record)
 			}
@@ -201,9 +198,8 @@ func TestStoredRealmUseProofMustMatchItsOriginalExecution(t *testing.T) {
 			}
 			encoded, err := json.Marshal(UseProof{Realm: &proof})
 			testcheck.NoError(t, err)
-			if _, err := store.db.ExecContext(t.Context(), `UPDATE frame_use_approvals SET proof=? WHERE id=?`, encoded, approval.ID); err != nil {
-				t.Fatal(err)
-			}
+			_, err = store.db.ExecContext(t.Context(), `UPDATE frame_use_approvals SET proof=? WHERE id=?`, encoded, approval.ID)
+			testcheck.NoError(t, err)
 			if record, err := store.Use(t.Context(), approval.ID); err == nil {
 				t.Errorf("foreign or missing execution proof restored: %+v", record)
 			}
@@ -223,9 +219,8 @@ func TestStoredAttemptRequiresCompleteScope(t *testing.T) {
 	attempt.ScopeGeneration = 0
 	encoded, err := json.Marshal(attempt)
 	testcheck.NoError(t, err)
-	if _, err := store.db.ExecContext(t.Context(), `UPDATE frame_attempts SET request=?,request_digest=? WHERE id=?`, encoded, value.Hash(encoded), attempt.ID); err != nil {
-		t.Fatal(err)
-	}
+	_, err = store.db.ExecContext(t.Context(), `UPDATE frame_attempts SET request=?,request_digest=? WHERE id=?`, encoded, value.Hash(encoded), attempt.ID)
+	testcheck.NoError(t, err)
 	if _, err := store.Attempt(t.Context(), attempt.ID); err == nil {
 		t.Fatal("stored attempt accepted a scope without its generations")
 	}

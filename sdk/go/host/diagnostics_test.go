@@ -72,9 +72,8 @@ func TestConfirmedInstanceExitAllowsSuccessorBeforeDiagnosticForwarding(t *testi
 			root := framehost.UnitRef{InstallationID: "successor", Release: plugin.Revision(), UnitID: "main"}
 			var successorErr error
 			diagnostic.forward = func() { _, successorErr = host.ActivateUnit(ctx, "", root) }
-			if _, err := host.ActivateUnit(ctx, "", root); err != nil {
-				t.Fatal(err)
-			}
+			_, err = host.ActivateUnit(ctx, "", root)
+			testcheck.NoError(t, err)
 			testcheck.NoError(t, host.RetireInstance(ctx, originalID))
 			exit := diagnostic.lifetime.BeginClose(frame.ErrClosed)
 			outcome, err := exit.Wait(ctx)
@@ -141,9 +140,8 @@ func TestInstanceObservationProjectsOriginalCloseEvidence(t *testing.T) {
 			return []framehost.ExportValue{framehost.Export("output", service).Value("value")}, nil
 		},
 	})
-	if _, err := host.Activate(ctx, source("diagnostics", plugin, "main", "output", service.Ref())); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Activate(ctx, source("diagnostics", plugin, "main", "output", service.Ref()))
+	testcheck.NoError(t, err)
 	ready := host.Observations()
 	if len(ready) != 1 || ready[0].State != framehost.Ready || ready[0].Close != nil {
 		t.Fatalf("ready observation invented an exit: %+v", ready)
@@ -316,9 +314,8 @@ func TestInstallationRestorationPreservesScopeRevocation(t *testing.T) {
 			})
 			plan, err := host.PlanUnit(ctx, "", framehost.UnitRef{InstallationID: "original", Release: plugin.Revision(), UnitID: "main"}, nil)
 			testcheck.NoError(t, err)
-			if _, err := host.ActivatePlan(ctx, "", plan); err != nil {
-				t.Fatal(err)
-			}
+			_, err = host.ActivatePlan(ctx, "", plan)
+			testcheck.NoError(t, err)
 			testcheck.NoError(t, host.Retire(ctx, "original"))
 			testcheck.NoError(t, host.WaitRetired(ctx, "original"))
 			record, found := host.Installation("original")
@@ -337,9 +334,8 @@ func TestInstallationRestorationPreservesScopeRevocation(t *testing.T) {
 			store.setRecords(records...)
 			testcheck.NoError(t, host.Restore(ctx, []*framehost.Plugin{plugin}))
 			testcheck.ErrorIs(t, host.Admission().ValidateScope(grant), framehost.ErrFenced, "restoration changed original revocation")
-			if _, err := host.Close(ctx); err != nil {
-				t.Fatal(err)
-			}
+			_, err = host.Close(ctx)
+			testcheck.NoError(t, err)
 			testcheck.ErrorIs(t, host.Restore(ctx, []*framehost.Plugin{plugin}), frame.ErrClosed, "closed host accepted restoration")
 		})
 	}

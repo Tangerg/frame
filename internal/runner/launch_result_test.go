@@ -27,12 +27,10 @@ func capacityFixture(t *testing.T) (*Server, LaunchRequest, AttemptRef) {
 	})
 	testcheck.NoError(t, server.Fence(t.Context(), 1))
 	first := launchFixture(t, server, "occupied", 1, t.TempDir())
-	if _, err := server.Launch(t.Context(), first); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := server.CloseAttempt(t.Context(), first.AttemptRef); err != nil {
-		t.Fatal(err)
-	}
+	_, err = server.Launch(t.Context(), first)
+	testcheck.NoError(t, err)
+	_, err = server.CloseAttempt(t.Context(), first.AttemptRef)
+	testcheck.NoError(t, err)
 	request := launchFixture(t, server, "refused", 1, t.TempDir())
 	return server, request, first.AttemptRef
 }

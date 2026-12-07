@@ -27,9 +27,8 @@ func TestSetupDeclarationOwnsExportReconstruction(t *testing.T) {
 			}, nil
 		},
 	})
-	if _, err := host.ActivateUnit(t.Context(), "", framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.ActivateUnit(t.Context(), "", framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"})
+	testcheck.NoError(t, err)
 	owner, scope := ownerAndScope(t, host)
 	config := framehost.UseConfig{Owner: owner, Scope: scope}
 	for _, test := range []struct {
@@ -53,9 +52,8 @@ func TestSetupDeclarationOwnsExportReconstruction(t *testing.T) {
 				if err != nil {
 					t.Fatalf("exact acquisition lost the declared slot: %v", err)
 				}
-				if _, err := use.Close(t.Context()); err != nil {
-					t.Fatal(err)
-				}
+				_, err = use.Close(t.Context())
+				testcheck.NoError(t, err)
 			}
 			snapshot, err := host.Snapshot(t.Context(), test.contract)
 			testcheck.NoError(t, err)
@@ -88,9 +86,8 @@ func TestSetupDeclarationOwnsExportReconstruction(t *testing.T) {
 				}
 				return nil
 			}))
-			if _, err := use.Close(t.Context()); err != nil {
-				t.Fatal(err)
-			}
+			_, err = use.Close(t.Context())
+			testcheck.NoError(t, err)
 		})
 	}
 }

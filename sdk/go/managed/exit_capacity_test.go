@@ -127,9 +127,8 @@ func exitCapacityHost(t *testing.T, requestBytes int, authority *exitCapacityRun
 	testcheck.NoError(t, host.RegisterDriver(driver))
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash(nil), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.LocalProcess}}}})
 	testcheck.NoError(t, err)
-	if _, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "provider", Plugin: plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Install(t.Context(), framehost.InstallationConfig{ID: "provider", Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
 	return host, store, framehost.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
 }
 
@@ -185,9 +184,8 @@ func TestProcessExitReceiptFitsWithoutRunnerDiagnostics(t *testing.T) {
 		},
 	}
 	host, store, unit := exitCapacityHost(t, requestBytes, authority)
-	if _, err := host.ActivateUnit(t.Context(), "application", unit); err != nil {
-		t.Fatal(err)
-	}
+	_, err := host.ActivateUnit(t.Context(), "application", unit)
+	testcheck.NoError(t, err)
 	if outcome, err := host.Close(t.Context()); !outcome.Released || err != nil {
 		t.Fatalf("runner diagnostics prevented original release: released=%t error=%v", outcome.Released, err)
 	}

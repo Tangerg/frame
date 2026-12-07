@@ -36,9 +36,8 @@ func TestWithdrawnPayloadsLiveOnlyThroughTheirAcceptedUse(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if _, err := host.Publish(ctx, "publish", preparePublication(t, host, running.ID(), offer("dynamic"))); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Publish(ctx, "publish", preparePublication(t, host, running.ID(), offer("dynamic")))
+	testcheck.NoError(t, err)
 	snapshot, err := host.Snapshot(ctx, point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)

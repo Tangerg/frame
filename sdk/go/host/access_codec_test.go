@@ -63,9 +63,8 @@ func newMetadataAccess(t *testing.T) metadataAccessFixture {
 			return []framehost.ExportValue{framehost.Offer("member", point).Value(accessCodecMetadata("metadata"), "value")}, nil
 		},
 	})
-	if _, err := host.Activate(ctx, source("metadata", plugin, "main", "member", point.Ref())); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Activate(ctx, source("metadata", plugin, "main", "member", point.Ref()))
+	testcheck.NoError(t, err)
 	snapshot, err := host.Snapshot(ctx, point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)

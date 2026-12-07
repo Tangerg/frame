@@ -39,9 +39,8 @@ func TestWaitingPollIsCancellableAndDeliversTheOriginalPlanAndFence(t *testing.T
 	}
 	plan := observed.poll.Plans[0]
 	e.admit(plan)
-	if _, err := e.bridge.Ready(e.ctx, credentials.Token, e.readyReport(plan)); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.bridge.Ready(e.ctx, credentials.Token, e.readyReport(plan))
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, <-activated)
 	e.plans = append(e.plans, plan)
 	fences := next()

@@ -254,12 +254,10 @@ func TestCapacityRefusalSettlesTheOriginalAttemptInTheCurrentEpoch(t *testing.T)
 	testcheck.NoError(t, err)
 	program := e.source.program
 	occupied := runner.LaunchRequest{AttemptRef: runner.AttemptRef{AttemptID: "occupied", Epoch: identity.Epoch, RunnerID: identity.ID}, Command: program.Command, ExecutableDigest: program.ExecutableDigest, Args: program.Args, Directory: program.Directory, Env: program.Env, Configuration: value.Hash(nil)}
-	if _, err := e.runner.Server.Launch(t.Context(), occupied); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.runner.CloseAttempt(t.Context(), occupied.AttemptRef); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.runner.Server.Launch(t.Context(), occupied)
+	testcheck.NoError(t, err)
+	_, err = e.runner.CloseAttempt(t.Context(), occupied.AttemptRef)
+	testcheck.NoError(t, err)
 	if _, err := e.host.ActivateUnit(t.Context(), "application", e.unit); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatalf("capacity refusal: %v", err)
 	}
@@ -290,9 +288,8 @@ func TestReconcileNeverReplacesAnUnknownLaunchWithAnUndispatchedRetry(t *testing
 	if err != nil || dependenciesErr != nil || len(records) != 1 || records[0].ExitProven() || len(dependencies) != 1 || e.contentReleased.Load() != 0 || e.runner.calls.Load() != 1 {
 		t.Fatalf("unknown attempt changed: %+v dependencies=%+v launches=%d released=%d errors=%v/%v", records, dependencies, e.runner.calls.Load(), e.contentReleased.Load(), err, dependenciesErr)
 	}
-	if _, err := e.runner.Server.Launch(t.Context(), original); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.runner.Server.Launch(t.Context(), original)
+	testcheck.NoError(t, err)
 	if err := e.driver.Reconcile(t.Context(), original.AttemptID); err != nil {
 		t.Fatalf("late original acceptance: %v", err)
 	}

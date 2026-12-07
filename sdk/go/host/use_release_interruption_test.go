@@ -46,12 +46,10 @@ func TestUseReleasePanicPreservesUnsettledProtection(t *testing.T) {
 	if outcome, err = use.Close(testContext(t)); err != nil || !outcome.Released || protection.calls.Load() != 2 {
 		t.Fatalf("explicit close did not settle the original release: %+v, %v, calls=%d", outcome, err, protection.calls.Load())
 	}
-	if _, err := owner.Close(testContext(t)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := host.Close(testContext(t)); err != nil {
-		t.Fatal(err)
-	}
+	_, err = owner.Close(testContext(t))
+	testcheck.NoError(t, err)
+	_, err = host.Close(testContext(t))
+	testcheck.NoError(t, err)
 }
 
 func acquireProtectedUse(t *testing.T, protection framehost.ExecutionProtection) (framehost.Host, frame.Lifetime, framehost.Use) {

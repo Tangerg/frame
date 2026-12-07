@@ -156,9 +156,8 @@ func TestMalformedProtectionDigestStillFencesStore(t *testing.T) {
 					return admission.Admit(t.Context(), func(ctx context.Context) error { _, err := store.ApproveUse(ctx, approval); return err })
 				}
 			}
-			if _, err := store.db.ExecContext(t.Context(), query, "invalid-digest", id); err != nil {
-				t.Fatal(err)
-			}
+			_, err := store.db.ExecContext(t.Context(), query, "invalid-digest", id)
+			testcheck.NoError(t, err)
 			testcheck.ErrorIs(t, apply(), errProtectionIntegrity, "malformed stored digest lost its integrity evidence")
 			testcheck.ErrorIs(t, admission.Admit(t.Context(), func(context.Context) error { t.Error("corrupt Store admitted a write"); return nil }), framehost.ErrRecoveryRequired, "malformed protection did not fence admission")
 		})

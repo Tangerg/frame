@@ -81,9 +81,8 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 			}}})
 			testcheck.NoError(t, err)
 			for _, config := range []InstallationConfig{{ID: "dependency", Plugin: dependency, Configuration: []byte("before"), Enabled: true}, {ID: "root", Plugin: rootPlugin, Configuration: []byte("before"), Enabled: true}} {
-				if _, err := host.Install(ctx, config); err != nil {
-					t.Fatal(err)
-				}
+				_, err := host.Install(ctx, config)
+				testcheck.NoError(t, err)
 			}
 			root := ExportRef{InstallationID: "root", Release: rootPlugin.Revision(), UnitID: "consumer", Export: "value", Contract: output.Ref()}
 			activateRoot := func() (BindingPlan, error) {

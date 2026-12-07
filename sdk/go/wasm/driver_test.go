@@ -45,9 +45,8 @@ func TestArchiveTransformUsesExactContractAndFreshGuest(t *testing.T) {
 		return err
 	})
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversize input entered schema validation")
-	if _, err := use.Close(fixture.ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = use.Close(fixture.ctx)
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, fixture.host.Retire(fixture.ctx, fixture.export.InstallationID))
 	testcheck.NoError(t, fixture.host.WaitRetired(fixture.ctx, fixture.export.InstallationID))
 }

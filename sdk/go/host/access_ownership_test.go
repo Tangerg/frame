@@ -24,12 +24,10 @@ func TestAccessCopiesEndWithOriginalBorrow(t *testing.T) {
 		},
 	}}})
 	testcheck.NoError(t, err)
-	if _, err := host.Install(ctx, InstallationConfig{ID: "provider", Plugin: plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := host.ActivateUnit(ctx, "", UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.Install(ctx, InstallationConfig{ID: "provider", Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
+	_, err = host.ActivateUnit(ctx, "", UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"})
+	testcheck.NoError(t, err)
 	snapshot, err := host.Snapshot(ctx, point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := Candidates(snapshot, point)
@@ -69,10 +67,8 @@ func TestAccessCopiesEndWithOriginalBorrow(t *testing.T) {
 	if err := host.ValidateUse(ctx, use); err != nil {
 		t.Fatalf("ending one borrow closed the surrounding Use: %v", err)
 	}
-	if _, err := owner.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := host.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = owner.Close(ctx)
+	testcheck.NoError(t, err)
+	_, err = host.Close(ctx)
+	testcheck.NoError(t, err)
 }

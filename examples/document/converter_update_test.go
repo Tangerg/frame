@@ -47,9 +47,8 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 	testcheck.NoError(t, err)
 	consumer, err := app.Host().Install(ctx, framehost.InstallationConfig{ID: "dependent", Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
-	if _, err := app.Host().ActivateUnit(ctx, "", consumer.Unit("consumer")); err != nil {
-		t.Fatal(err)
-	}
+	_, err = app.Host().ActivateUnit(ctx, "", consumer.Unit("consumer"))
+	testcheck.NoError(t, err)
 	if _, _, err := app.Queue(ctx, "retained", "hello.md"); err != nil {
 		t.Fatal(err)
 	}
@@ -89,9 +88,8 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 	if err != nil || !proof.Released {
 		t.Fatalf("original durable Use did not settle: %+v %v", proof, err)
 	}
-	if _, err := app.ContinueConverterUpdate(ctx, id); err != nil {
-		t.Fatal(err)
-	}
+	_, err = app.ContinueConverterUpdate(ctx, id)
+	testcheck.NoError(t, err)
 	select {
 	case <-cleanupStarted:
 	case <-ctx.Done():
@@ -176,9 +174,8 @@ func TestConverterUpdateShowsReleasedUseWithFailedSettlement(t *testing.T) {
 		partial.Diagnostics.Uses[0].Protection != nil || !reflect.DeepEqual(partial.Diagnostics.Uses[0].Host, original.Host) {
 		t.Fatalf("an unavailable durable read hid the original Host facts: %+v %v", partial.Diagnostics, err)
 	}
-	if _, err := db.ExecContext(ctx, `DROP TRIGGER fail_use_settlement`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = db.ExecContext(ctx, `DROP TRIGGER fail_use_settlement`)
+	testcheck.NoError(t, err)
 	if settled, err := use.Close(ctx); err != nil || !settled.Released || settled.ID != exit.ID {
 		t.Fatalf("could not settle the original close: %+v %v", settled, err)
 	}
@@ -198,9 +195,8 @@ func TestConverterContinuationKeepsItsOriginalExpectedRecord(t *testing.T) {
 	blocked := beginUpdate(t, ctx, app, "stale-update", "2", document.ConverterBlocked)
 	testcheck.NoError(t, app.Cancel(ctx, "retained"))
 	testcheck.NoError(t, app.Host().Disable(ctx, "converter"))
-	if _, err := app.ContinueConverterUpdate(ctx, blocked.ID); err != nil {
-		t.Fatal(err)
-	}
+	_, err := app.ContinueConverterUpdate(ctx, blocked.ID)
+	testcheck.NoError(t, err)
 	failed := waitConverterUpdate(t, ctx, app, blocked.ID, document.ConverterFailed)
 	current, ok := app.Host().Installation("converter")
 	if !ok || current.Enabled || failed.Commit != framehost.NotCommitted || len(failed.OriginalInstances) != 0 || failed.Readiness != nil {
@@ -210,9 +206,8 @@ func TestConverterContinuationKeepsItsOriginalExpectedRecord(t *testing.T) {
 
 func beginUpdate(t *testing.T, ctx context.Context, app document.App, id string, revision document.ConverterRevision, phase document.ConverterUpdatePhase) document.ConverterUpdateView {
 	t.Helper()
-	if _, err := app.BeginConverterUpdate(ctx, document.ConverterUpdateRequest{ID: id, Revision: revision, Path: "hello.md"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := app.BeginConverterUpdate(ctx, document.ConverterUpdateRequest{ID: id, Revision: revision, Path: "hello.md"})
+	testcheck.NoError(t, err)
 	return waitConverterUpdate(t, ctx, app, id, phase)
 }
 

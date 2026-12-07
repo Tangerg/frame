@@ -35,9 +35,8 @@ func TestNestedReleaseRetainsItsFinalSealWhenTheStoreReopens(t *testing.T) {
 	}
 	manifest.Units = []Unit{unit}
 	var archive bytes.Buffer
-	if _, err := Build(t.Context(), source, manifest, &archive); err != nil {
-		t.Fatal(err)
-	}
+	_, err := Build(t.Context(), source, manifest, &archive)
+	testcheck.NoError(t, err)
 	store := storeFixture(t, nil)
 	release := installArchive(t, store, archive.Bytes())
 	releasePath := filepath.Join(store.directory, release.Digest.String())

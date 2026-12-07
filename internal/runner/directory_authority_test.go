@@ -34,9 +34,8 @@ func TestRenamedAuthorityRetainsOriginalJournalAndCleanup(t *testing.T) {
 	defer server.Close()
 	testcheck.NoError(t, server.Fence(t.Context(), 1))
 	request := launchFixture(t, server, "original-child", 1, t.TempDir())
-	if _, err := server.Launch(t.Context(), request); err != nil {
-		t.Fatal(err)
-	}
+	_, err = server.Launch(t.Context(), request)
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, os.Rename(directory, retired))
 	if conflicting, err := Open(Config{Directory: retired}); err == nil {
 		_ = conflicting.Close()

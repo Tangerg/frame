@@ -16,15 +16,22 @@ var ErrTooLarge = fmt.Errorf("%w: input exceeds its read limit", frame.ErrCapaci
 
 // ReadAll returns the complete input if it fits in limit bytes.
 func ReadAll(reader io.Reader, limit int64) ([]byte, error) {
-	var data bytes.Buffer
-	if _, err := Copy(&data, reader, limit); err != nil {
+	if limit < 0 {
+		return nil, ErrTooLarge
+	}
+	data, err := io.ReadAll(io.LimitReader(reader, limit))
+	if err != nil {
 		return nil, err
 	}
-	return data.Bytes(), nil
+	if int64(len(data)) == limit {
+		if err := requireEnd(reader); err != nil {
+			return nil, err
+		}
+	}
+	return data, nil
 }
 
-// Copy transfers a complete input of at most limit bytes. A probe distinguishes
-// exact length from truncation without writing any bytes beyond the limit.
+// Copy transfers a complete input of at most limit bytes.
 func Copy(writer io.Writer, reader io.Reader, limit int64) (int64, error) {
 	if limit < 0 {
 		return 0, ErrTooLarge
@@ -33,13 +40,19 @@ func Copy(writer io.Writer, reader io.Reader, limit int64) (int64, error) {
 	if err != nil || written < limit {
 		return written, err
 	}
+	return written, requireEnd(reader)
+}
+
+// requireEnd probes one byte past a full budget, which tells exact length from
+// truncation without writing any byte beyond the limit.
+func requireEnd(reader io.Reader) error {
 	var extra [1]byte
 	if n, err := io.ReadFull(reader, extra[:]); n != 0 {
-		return written, ErrTooLarge
+		return ErrTooLarge
 	} else if !errors.Is(err, io.EOF) {
-		return written, err
+		return err
 	}
-	return written, nil
+	return nil
 }
 
 // ReadLine returns one whole line, including its newline, within limit bytes.

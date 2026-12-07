@@ -1,7 +1,6 @@
 package document
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -24,27 +23,37 @@ var errTooLarge = fmt.Errorf("%w: input exceeds its read limit", frame.ErrCapaci
 
 // readBounded returns the complete input if it fits in limit bytes.
 func readBounded(reader io.Reader, limit int64) ([]byte, error) {
-	var data bytes.Buffer
-	if _, err := copyBounded(&data, reader, limit); err != nil {
+	data, err := io.ReadAll(io.LimitReader(reader, limit))
+	if err != nil {
 		return nil, err
 	}
-	return data.Bytes(), nil
+	if int64(len(data)) == limit {
+		if err := requireEnd(reader); err != nil {
+			return nil, err
+		}
+	}
+	return data, nil
 }
 
-// copyBounded transfers a complete input of at most limit bytes. A one-byte
-// probe distinguishes exact length from truncation without writing past limit.
+// copyBounded transfers a complete input of at most limit bytes.
 func copyBounded(writer io.Writer, reader io.Reader, limit int64) (int64, error) {
 	written, err := io.Copy(writer, io.LimitReader(reader, limit))
 	if err != nil || written < limit {
 		return written, err
 	}
+	return written, requireEnd(reader)
+}
+
+// requireEnd probes one byte past a full budget, which tells exact length from
+// truncation without writing any byte beyond the limit.
+func requireEnd(reader io.Reader) error {
 	var extra [1]byte
 	if n, err := io.ReadFull(reader, extra[:]); n != 0 {
-		return written, errTooLarge
+		return errTooLarge
 	} else if !errors.Is(err, io.EOF) {
-		return written, err
+		return err
 	}
-	return written, nil
+	return nil
 }
 
 // openRegularIn refuses directories, devices and FIFOs that replaced a checked

@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"fmt"
 	"log"
@@ -19,6 +18,7 @@ import (
 )
 
 //go:generate go run . ..
+//go:generate node ../node_modules/prettier/bin/prettier.cjs --write ../sdk/typescript/src/node/profile.generated.json ../sdk/typescript/src/node/wire-profile.generated.json ../sdk/python/src/frame_sdk/contract-profile.generated.json ../sdk/python/src/frame_sdk/wire-profile.generated.json ../sdk/python/src/frame_sdk/identity.generated.json
 
 func main() {
 	if len(os.Args) != 2 {
@@ -35,11 +35,11 @@ func generate(root string) error {
 		return err
 	}
 	profile := frame.CurrentPortableProfile()
-	encodedProfile, err := json.Marshal(profile, json.Deterministic(true), jsontext.WithIndent("  "))
+	encodedProfile, err := json.Marshal(profile, json.Deterministic(true))
 	if err != nil {
 		return err
 	}
-	encodedWire, err := json.Marshal(process.CurrentWireProfile(), json.Deterministic(true), jsontext.WithIndent("  "))
+	encodedWire, err := json.Marshal(process.CurrentWireProfile(), json.Deterministic(true))
 	if err != nil {
 		return err
 	}
@@ -61,7 +61,7 @@ func generate(root string) error {
 	identity, err := json.Marshal(struct {
 		MaxNameBytes  int    `json:"maxNameBytes"`
 		DigestPattern string `json:"digestPattern"`
-	}{frame.MaxNameBytes, value.DigestPattern()}, json.Deterministic(true), jsontext.WithIndent("  "))
+	}{frame.MaxNameBytes, value.DigestPattern()}, json.Deterministic(true))
 	if err != nil {
 		return err
 	}

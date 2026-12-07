@@ -47,7 +47,7 @@ func OpenSchema(ctx context.Context, path string, statements []string) (_ Databa
 			return Database{}, errors.Join(fmt.Errorf("sqlite: admit wal: %w", err), frame.ContextError(ctx))
 		}
 	}
-	if err := database.InstallSchema(ctx, statements); err != nil {
+	if err := database.installSchema(ctx, statements); err != nil {
 		return Database{}, err
 	}
 	return database, nil
@@ -107,10 +107,7 @@ func waitForSQLite(ctx context.Context, limit time.Duration, attempt func() erro
 	}
 }
 
-func (d Database) InstallSchema(ctx context.Context, stmts []string) error {
-	if d.databaseOwner == nil {
-		return frame.ErrInvalid
-	}
+func (d Database) installSchema(ctx context.Context, stmts []string) error {
 	expected, err := schemaShape(ctx, stmts)
 	if err != nil {
 		return fmt.Errorf("sqlite: declared schema: %w", err)

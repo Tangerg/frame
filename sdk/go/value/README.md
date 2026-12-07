@@ -7,8 +7,8 @@ a language projection cannot widen the published predicate.
 
 `ParseJSON` captures one JSON document. `EncodeJSON` captures a Go value through
 its admitted codec. `SchemaFor` derives a schema from that same model;
-`AdmitSchema` checks and compiles an explicit schema. `ProjectStringEnums` and
-`ReadableDefinitions` expose projections for consumers such as `contractgen`.
+`AdmitSchema` checks and compiles an explicit schema. `ProjectStringEnums`
+exposes enum projections for consumers such as `contractgen`.
 `PortableLimits`, `ProfileSchema`, `ProfilePatternSyntax` and
 `ProfileStringFormats` supply the data-language profile that Frame projects to
 the Node SDK. The shared admission corpus lives in `testdata`.

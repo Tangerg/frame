@@ -801,9 +801,6 @@ func rejectTypedNull[T any](t *testing.T) {
 	schema, err := value.AdmitSchema(descriptor)
 	testcheck.NoError(t, err)
 	testcheck.Error(t, schema.Validate([]byte(`null`)), "schema admitted null")
-	if value.AllowsNull(reflect.TypeFor[T]()) {
-		t.Fatal("encoding model admitted null")
-	}
 	var decoded T
 	testcheck.Error(t, value.DecodeValue(jsontext.Value(`null`), &decoded, "input"), "typed decoding admitted null")
 }

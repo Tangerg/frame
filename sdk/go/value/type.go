@@ -88,13 +88,6 @@ func opaqueType(target reflect.Type) bool {
 	return target == reflect.TypeFor[jsontext.Value]() || target == reflect.TypeFor[jsonv1.RawMessage]() || target.Kind() == reflect.Interface
 }
 
-// Nullability belongs to the encoding model, including a custom codec's model.
-// Field omission is admitted separately because a nil value may lose presence.
-func AllowsNull(target reflect.Type) bool {
-	encoding, err := encodingOf(target)
-	return err == nil && encoding.model.Kind() == reflect.Interface
-}
-
 type codecKind uint8
 
 const (

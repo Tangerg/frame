@@ -54,8 +54,8 @@ class PatternTranslator {
     const name = this.#source[this.#index++];
     if (name === undefined)
       throw new Error("portable: incomplete pattern escape");
-    const atom = syntax.escapes.find((candidate) => candidate.name === name);
-    if (atom) this.#atomEscape(atom, position);
+    const escape = syntax.escapes.find((candidate) => candidate.name === name);
+    if (escape) this.#publishedEscape(escape, position);
     else if (name === "x") this.#hexEscape();
     else if (
       syntax.literalEscapes.includes(name) ||
@@ -66,16 +66,19 @@ class PatternTranslator {
     if (this.#inClass) this.#classAtoms++;
   }
 
-  #atomEscape(atom: (typeof syntax.escapes)[number], position: number): void {
-    if (this.#inClass && atom.set && this.#rangeEndpoint(position))
+  #publishedEscape(
+    escape: (typeof syntax.escapes)[number],
+    position: number,
+  ): void {
+    if (this.#inClass && escape.atom === "set" && this.#rangeEndpoint(position))
       throw new Error(
         "portable: character class escapes cannot be range endpoints",
       );
-    if (this.#inClass && !atom.class)
+    if (this.#inClass && escape.atom === "assertion")
       throw new Error("portable: unsupported pattern escape");
     this.#expression += this.#inClass
-      ? atom.expression.slice(1, -1)
-      : atom.expression;
+      ? escape.expression.slice(1, -1)
+      : escape.expression;
   }
 
   #rangeEndpoint(position: number): boolean {

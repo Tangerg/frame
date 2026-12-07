@@ -25,80 +25,67 @@
       {
         "name": "d",
         "expression": "[\\u{30}-\\u{39}]",
-        "class": true,
-        "set": true
+        "atom": "set"
       },
       {
         "name": "D",
         "expression": "[\\u{0}-\\u{2f}\\u{3a}-\\u{10ffff}]",
-        "class": true,
-        "set": true
+        "atom": "set"
       },
       {
         "name": "s",
         "expression": "[\\u{9}-\\u{a}\\u{c}-\\u{d}\\u{20}]",
-        "class": true,
-        "set": true
+        "atom": "set"
       },
       {
         "name": "S",
         "expression": "[\\u{0}-\\u{8}\\u{b}\\u{e}-\\u{1f}\\u{21}-\\u{10ffff}]",
-        "class": true,
-        "set": true
+        "atom": "set"
       },
       {
         "name": "w",
         "expression": "[\\u{30}-\\u{39}\\u{41}-\\u{5a}\\u{5f}\\u{61}-\\u{7a}]",
-        "class": true,
-        "set": true
+        "atom": "set"
       },
       {
         "name": "W",
         "expression": "[\\u{0}-\\u{2f}\\u{3a}-\\u{40}\\u{5b}-\\u{5e}\\u{60}\\u{7b}-\\u{10ffff}]",
-        "class": true,
-        "set": true
+        "atom": "set"
       },
       {
         "name": "b",
         "expression": "\\b",
-        "class": false,
-        "set": false
+        "atom": "assertion"
       },
       {
         "name": "B",
         "expression": "\\B(?=[\\s\\S]|$)",
-        "class": false,
-        "set": false
+        "atom": "assertion"
       },
       {
         "name": "f",
         "expression": "[\\u{c}]",
-        "class": true,
-        "set": false
+        "atom": "rune"
       },
       {
         "name": "n",
         "expression": "[\\u{a}]",
-        "class": true,
-        "set": false
+        "atom": "rune"
       },
       {
         "name": "r",
         "expression": "[\\u{d}]",
-        "class": true,
-        "set": false
+        "atom": "rune"
       },
       {
         "name": "t",
         "expression": "[\\u{9}]",
-        "class": true,
-        "set": false
+        "atom": "rune"
       },
       {
         "name": "v",
         "expression": "[\\u{b}]",
-        "class": true,
-        "set": false
+        "atom": "rune"
       }
     ],
     "variableWidth": "*+?|()}",

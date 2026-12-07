@@ -17,13 +17,22 @@ const (
 	hexEscapeWidth        = 2
 )
 
-// PatternEscape is the meaning of one escape. Class admits it inside a
-// character class; Set marks a set of characters, which cannot end a range.
+// PatternAtom is what one published escape matches. An assertion consumes no
+// input and is not admitted inside a character class; a set matches several
+// characters and cannot end a range.
+type PatternAtom string
+
+const (
+	PatternAssertion PatternAtom = "assertion"
+	PatternRune      PatternAtom = "rune"
+	PatternSet       PatternAtom = "set"
+)
+
+// PatternEscape is the meaning of one escape.
 type PatternEscape struct {
-	Name       string `json:"name"`
-	Expression string `json:"expression"`
-	Class      bool   `json:"class"`
-	Set        bool   `json:"set"`
+	Name       string      `json:"name"`
+	Expression string      `json:"expression"`
+	Atom       PatternAtom `json:"atom"`
 }
 
 // PatternSyntax is the portable pattern dialect. VariableWidth lists the
@@ -45,19 +54,19 @@ func ProfilePatternSyntax() PatternSyntax {
 		if err != nil {
 			panic(err)
 		}
-		escape := PatternEscape{Name: string(name), Class: true}
+		escape := PatternEscape{Name: string(name)}
 		switch node.Op {
 		case syntax.OpWordBoundary, syntax.OpNoWordBoundary:
-			escape.Expression, escape.Class = `\`+string(name), false
+			escape.Expression, escape.Atom = `\`+string(name), PatternAssertion
 			if node.Op == syntax.OpNoWordBoundary {
 				// JavaScript's Unicode \B can match inside a surrogate pair.
 				// A positive rune-or-end assertion confines it to Go's rune boundaries.
 				escape.Expression += `(?=[\s\S]|$)`
 			}
 		case syntax.OpLiteral:
-			escape.Expression = fmt.Sprintf(`[\u{%x}]`, node.Rune[0])
+			escape.Expression, escape.Atom = fmt.Sprintf(`[\u{%x}]`, node.Rune[0]), PatternRune
 		case syntax.OpCharClass:
-			escape.Set = true
+			escape.Atom = PatternSet
 			var expression strings.Builder
 			expression.WriteByte('[')
 			for i := 0; i < len(node.Rune); i += 2 {
@@ -154,16 +163,15 @@ func (s *patternScanner) escape() error {
 	if name == 'x' {
 		return s.hexEscape()
 	}
-	atom, published := patternSyntax().lookup(name)
+	escape, published := patternSyntax().lookup(name)
 	switch {
-	case published && s.inClass && atom.Set && s.rangeEndpoint(position):
+	case published && s.inClass && escape.Atom == PatternSet && s.rangeEndpoint(position):
 		return errors.New("portable: character class escapes cannot be range endpoints")
-	case published && s.inClass && !atom.Class,
+	case published && s.inClass && escape.Atom == PatternAssertion,
 		!published && !strings.ContainsRune(patternLiteralEscapes, rune(name)) && (!s.inClass || name != '-'):
 		return errors.New("portable: unsupported pattern escape")
 	}
-	// Only a published non-class escape is an assertion, which consumes no input.
-	s.repeatable = !published || atom.Class
+	s.repeatable = escape.Atom != PatternAssertion
 	return nil
 }
 

@@ -21,9 +21,9 @@ def compile_pattern(source: str) -> re.Pattern:
                 raise ValueError("incomplete pattern escape")
             name = source[index]
             index += 1
-            atom = escapes.get(name)
-            if atom:
-                if in_class and (not atom["class"] or atom["set"] and (
+            escape = escapes.get(name)
+            if escape:
+                if in_class and (escape["atom"] == "assertion" or escape["atom"] == "set" and (
                     position > 1 and source[position - 2] == "-" or
                     position + 1 < len(source) and source[position + 1] == "-"
                 )):
@@ -33,9 +33,9 @@ def compile_pattern(source: str) -> re.Pattern:
                     translated = r"(?!\b)"
                 else:
                     translated = re.sub(r"\\u\{([0-9a-f]+)\}",
-                                        lambda m: "\\U" + format(int(m[1], 16), "08x"), atom["expression"])
+                                        lambda m: "\\U" + format(int(m[1], 16), "08x"), escape["expression"])
                 expression.append(translated[1:-1] if in_class else translated)
-                repeatable = atom["class"]
+                repeatable = escape["atom"] != "assertion"
             elif name == "x":
                 width = syntax["hexWidth"]
                 digits = source[index:index + width]

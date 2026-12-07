@@ -99,11 +99,7 @@ func TestHostDerivesAdmissionAndEpochFromItsDurableAuthority(t *testing.T) {
 	admission := framehost.NewAdmission()
 	store, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "host.db"), Admission: admission})
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
 	host := testHost(t, framehost.Config{Authority: store})
 	if host.Admission() != admission || host.Epoch() != store.Epoch() || host.Durable() != framehost.Durable(store) {
 		t.Fatalf("host kept another authority: epoch=%d, store epoch=%d", host.Epoch(), store.Epoch())

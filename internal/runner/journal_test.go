@@ -30,9 +30,7 @@ func interruptJournal(t *testing.T, server *Server) func() {
 			t.Error(err)
 			return
 		}
-		if err := os.Rename(original, path); err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, os.Rename(original, path))
 	})
 	t.Cleanup(restore)
 	return restore

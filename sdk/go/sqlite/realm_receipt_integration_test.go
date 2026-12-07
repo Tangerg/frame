@@ -42,9 +42,7 @@ func openReceiptBridge(t *testing.T) receiptBridge {
 		if result, err := host.Close(context.Background()); err != nil || !result.Released {
 			t.Errorf("Host cleanup: %+v, %v", result, err)
 		}
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, store.Close())
 	})
 	point, err := framehost.NewPoint[struct{}, browser.Object]("test.receipt", "1")
 	testcheck.NoError(t, err)

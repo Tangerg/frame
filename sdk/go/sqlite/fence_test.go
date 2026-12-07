@@ -68,11 +68,7 @@ func TestRecoveredRealmUseRetainsItsFirstReleaseProof(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "store.db")
 	store, err := Open(ctx, testConfig(path, framehost.NewAdmission()))
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
 	attempt := protectedAttempt(t, store)
 	approval := protectedUse(t, store, attempt)
 	proof := attempt.LocalExit("original-exit", "execution exited")

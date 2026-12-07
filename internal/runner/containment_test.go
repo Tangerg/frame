@@ -27,9 +27,7 @@ func testContainedDescendantExit(t *testing.T, config Config, proof string) {
 	server, err := Open(config)
 	testcheck.NoError(t, err)
 	defer func() {
-		if err := server.Close(); err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, server.Close())
 	}()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()

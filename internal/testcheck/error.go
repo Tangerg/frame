@@ -13,6 +13,15 @@ func NoError(t testing.TB, err error) {
 	}
 }
 
+// Check reports err without stopping the test, so cleanups and goroutines other
+// than the test's own can use it.
+func Check(t testing.TB, err error) {
+	if err != nil {
+		t.Helper()
+		t.Error(err)
+	}
+}
+
 func ErrorIs(t testing.TB, err, target error, context string) {
 	if !errors.Is(err, target) {
 		t.Helper()

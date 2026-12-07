@@ -32,9 +32,7 @@ func TestDaemonKeepsTheOriginalProcessAuthorityAndJoinsItsExit(t *testing.T) {
 	t.Cleanup(func() {
 		wait, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
-		if err := original.Close(wait); err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, original.Close(wait))
 	})
 	if _, err := os.Stat(filepath.Join(directory, "control.sock")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("constructor created an authority: %v", err)

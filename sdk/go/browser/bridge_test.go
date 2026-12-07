@@ -96,9 +96,7 @@ func openBridgeEnvironment(t *testing.T, storeConfig sqlite.Config, cleanup bool
 			if !outcome.Released {
 				t.Errorf("Host did not release: %+v %v", outcome, err)
 			}
-			if err := store.Close(); err != nil {
-				t.Error(err)
-			}
+			testcheck.Check(t, store.Close())
 		})
 	}
 	return e

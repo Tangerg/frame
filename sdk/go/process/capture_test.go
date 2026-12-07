@@ -32,9 +32,7 @@ func TestServeRetainsTheCapabilityItDescribed(t *testing.T) {
 	t.Cleanup(func() {
 		client.end(io.EOF)
 		<-client.joined
-		if err := <-served; err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, <-served)
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()

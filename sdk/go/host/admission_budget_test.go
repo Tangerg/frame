@@ -178,11 +178,7 @@ func TestInstallationScopeCapacityIsCheckedBeforeTheDurableMutation(t *testing.T
 	testcheck.NoError(t, err)
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "host.db"), Admission: admission})
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
 	host := testHost(t, framehost.Config{Authority: store})
 	plugin := installNative(t, host, "original", framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},

@@ -59,9 +59,7 @@ func TestInstallToolArchive(t *testing.T) {
 			lease, err := store.ImportArchive(ctx, path, new(digest), nil)
 			testcheck.NoError(t, err)
 			defer func() {
-				if err := errors.Join(lease.Close(), store.Remove(ctx, lease.Snapshot().Digest)); err != nil {
-					t.Error(err)
-				}
+				testcheck.Check(t, errors.Join(lease.Close(), store.Remove(ctx, lease.Snapshot().Digest)))
 			}()
 			config := distribution.Installation{ID: "tools", Enabled: true}
 			if i == 0 {

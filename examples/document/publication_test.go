@@ -294,17 +294,13 @@ func TestQueuedPublicationFollowsTheOriginalDirectory(t *testing.T) {
 		store, err := document.OpenPublicationStore(path)
 		testcheck.NoError(t, err)
 		defer func() {
-			if err := store.Close(); err != nil {
-				t.Error(err)
-			}
+			testcheck.Check(t, store.Close())
 		}()
 		config.Publisher = store
 		app, err := document.Open(ctx, config)
 		testcheck.NoError(t, err)
 		defer func() {
-			if err := app.Close(ctx); err != nil {
-				t.Error(err)
-			}
+			testcheck.Check(t, app.Close(ctx))
 		}()
 		work(app, store)
 	}
@@ -351,9 +347,7 @@ func TestPublicationStoreFirstOpenEstablishesOneIdentity(t *testing.T) {
 				return
 			}
 			identities[i] = store.Identity()
-			if err := store.Close(); err != nil {
-				t.Error(err)
-			}
+			testcheck.Check(t, store.Close())
 		})
 	}
 	close(start)

@@ -22,11 +22,7 @@ func TestUseReleasePersistsOriginalCloseWithoutDiagnostics(t *testing.T) {
 	admission := framehost.NewAdmission()
 	store, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: admission, MaxRequestBytes: requestBytes})
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
 	host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
 	testcheck.NoError(t, err)
 	owner := frame.NewLifetime(context.Background())

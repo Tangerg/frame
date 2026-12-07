@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -15,11 +16,7 @@ func TestOpenDefaultsEachUnsetLimitIndependently(t *testing.T) {
 	if err != nil {
 		t.Fatalf("narrowing one limit refused the others' defaults: %v", err)
 	}
-	t.Cleanup(func() {
-		if err := store.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, store.Close(context.Background())) })
 	want := DefaultLimits()
 	want.MaxEntries = 1
 	if store.limits != want {

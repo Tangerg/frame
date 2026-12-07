@@ -23,9 +23,7 @@ func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
 		if _, err := fault.Exec(`DROP TRIGGER IF EXISTS refuse_release`); err != nil {
 			t.Error(err)
 		}
-		if err := fault.Close(); err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, fault.Close())
 	})
 	if _, err := fault.Exec(`CREATE TRIGGER refuse_release BEFORE UPDATE OF proof ON frame_attempts BEGIN SELECT RAISE(ABORT, 'injected release failure'); END`); err != nil {
 		t.Fatal(err)

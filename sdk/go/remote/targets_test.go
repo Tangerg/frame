@@ -70,12 +70,8 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		ctx := waitContext(t)
-		if err := authority.Remove(ctx, release.Digest); err != nil {
-			t.Error(err)
-		}
-		if err := authority.Close(ctx); err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, authority.Remove(ctx, release.Digest))
+		testcheck.Check(t, authority.Close(ctx))
 	})
 	lease, err := authority.ImportArchive(ctx, archivePath, new(value.Hash(archive.Bytes())), nil)
 	testcheck.NoError(t, err)

@@ -112,9 +112,7 @@ func TestCloseObservesSettlementFailureAfterAnActiveRunExits(t *testing.T) {
 		return err
 	}
 	defer func() {
-		if err := dropTrigger(); err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, dropTrigger())
 	}()
 	ran := make(chan error, 1)
 	go func() { _, err := app.Run(ctx, id); ran <- err }()

@@ -55,12 +55,8 @@ func TestMethodOwnsStructuralAdmissionAndImmutableIdentity(t *testing.T) {
 				if method.Identity() != original {
 					t.Error("concurrent projection changed identity")
 				}
-				if err := method.ValidateInput(input); err != nil {
-					t.Error(err)
-				}
-				if err := method.ValidateOutput([]byte(`"value"`)); err != nil {
-					t.Error(err)
-				}
+				testcheck.Check(t, method.ValidateInput(input))
+				testcheck.Check(t, method.ValidateOutput([]byte(`"value"`)))
 			}
 		})
 	}

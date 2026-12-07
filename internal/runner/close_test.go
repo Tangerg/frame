@@ -22,9 +22,7 @@ func TestShutdownRequestsEveryChildBeforeJoiningExit(t *testing.T) {
 	var terminate []func() error
 	exitChildren := sync.OnceFunc(func() {
 		for _, stop := range terminate {
-			if err := stop(); err != nil {
-				t.Error(err)
-			}
+			testcheck.Check(t, stop())
 		}
 	})
 	defer exitChildren()

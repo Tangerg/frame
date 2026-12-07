@@ -15,18 +15,10 @@ func TestDatabaseAuthoritiesInOneDirectoryRemainIndependent(t *testing.T) {
 	directory := t.TempDir()
 	first, err := Open(t.Context(), testConfig(filepath.Join(directory, "first.db"), framehost.NewAdmission()))
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := first.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, first.Close()) })
 	second, err := Open(t.Context(), testConfig(filepath.Join(directory, "second.db"), framehost.NewAdmission()))
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := second.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, second.Close()) })
 	_, err = first.Installations(t.Context())
 	testcheck.NoError(t, err)
 	_, err = second.Installations(t.Context())

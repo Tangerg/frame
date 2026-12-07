@@ -140,20 +140,12 @@ func newSettlementEnvironment(t *testing.T) *settlementEnvironment {
 	e := &settlementEnvironment{owner: frame.NewLifetime(t.Context())}
 	server, err := runner.Open(runner.Config{Directory: filepath.Join(t.TempDir(), "runner"), MaxAttempts: 1})
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := server.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, server.Close()) })
 	e.runner = &settlementRunner{Server: server}
 	admission := framehost.NewAdmission()
 	e.store, err = sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: admission})
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := e.store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, e.store.Close()) })
 	executable, err := os.Executable()
 	testcheck.NoError(t, err)
 	data, err := os.ReadFile(executable)

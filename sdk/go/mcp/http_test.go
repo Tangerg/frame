@@ -257,13 +257,9 @@ func installHTTP(t *testing.T, ctx context.Context, protocol Protocol, capabilit
 	var imported value.Digest
 	t.Cleanup(func() {
 		if imported.Validate() == nil {
-			if err := store.Remove(context.Background(), imported); err != nil {
-				t.Error(err)
-			}
+			testcheck.Check(t, store.Remove(context.Background(), imported))
 		}
-		if err := store.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, store.Close(context.Background()))
 	})
 	var archive bytes.Buffer
 	_, err = distribution.Build(ctx, t.TempDir(), distribution.Manifest{Package: "mcp", Version: "1",

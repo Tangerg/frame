@@ -131,9 +131,7 @@ func TestAttachmentReleaseJoinsOriginalChildAndPipe(t *testing.T) {
 					}
 				})
 				closing.Go(func() {
-					if err := server.Close(); err != nil {
-						t.Error(err)
-					}
+					testcheck.Check(t, server.Close())
 				})
 				closing.Wait()
 			} else {

@@ -31,11 +31,7 @@ func TestWithdrawnPayloadsLiveOnlyThroughTheirAcceptedUse(t *testing.T) {
 	owner, scope := ownerAndScope(t, host)
 	running, err := host.StartUnit(ctx, scope, framehost.UnitRef{InstallationID: "publisher", Release: plugin.Revision(), UnitID: "main"})
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := running.Stop(testContext(t)); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, running.Stop(testContext(t))) })
 	_, err = host.Publish(ctx, "publish", preparePublication(t, host, running.ID(), offer("dynamic")))
 	testcheck.NoError(t, err)
 	snapshot, err := host.Snapshot(ctx, point.Ref())

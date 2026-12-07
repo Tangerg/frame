@@ -15,11 +15,7 @@ func TestStoreCopiesShareTheOriginalDirectoryClose(t *testing.T) {
 	store, err := Open(ownerConfig(t.TempDir()))
 	testcheck.NoError(t, err)
 	copied := store
-	t.Cleanup(func() {
-		if err := copied.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, copied.Close(context.Background())) })
 	testcheck.NoError(t, copied.Close(t.Context()))
 	if _, err := store.Path(value.Hash([]byte("release"))); !errors.Is(err, frame.ErrClosed) {
 		t.Fatalf("copy left another directory authority open: %v", err)

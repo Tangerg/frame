@@ -43,11 +43,7 @@ func authorWorkbench(t *testing.T) (Workbench, Configuration, string, document.D
 	config, output, reference := authorFiles(t)
 	workbench, err := Open(ctx, config, output)
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := workbench.Close(authorContext(t)); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, workbench.Close(authorContext(t))) })
 	return workbench, config, output, reference, ctx
 }
 

@@ -20,11 +20,7 @@ func capacityFixture(t *testing.T) (*Server, LaunchRequest, AttemptRef) {
 	t.Cleanup(func() { _ = os.RemoveAll(directory) })
 	server, err := Open(Config{Directory: directory, MaxAttempts: 1})
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := server.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, server.Close()) })
 	testcheck.NoError(t, server.Fence(t.Context(), 1))
 	first := launchFixture(t, server, "occupied", 1, t.TempDir())
 	_, err = server.Launch(t.Context(), first)
@@ -74,11 +70,7 @@ func TestCapacityRefusalHasAnOriginalDurableReceiptWithoutAnActiveSlot(t *testin
 	testcheck.NoError(t, server.Close())
 	replacement, err := Open(server.config)
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := replacement.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, replacement.Close()) })
 	if result, err := replacement.Launch(t.Context(), request); err != nil || result.State != NotCreated || result.ProofID != original.ProofID {
 		t.Fatalf("restart changed refusal: %+v %v", result, err)
 	}

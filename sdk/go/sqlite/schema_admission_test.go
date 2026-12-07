@@ -154,9 +154,7 @@ func TestConcurrentSchemaInitializationAdmitsOneOwnerFact(t *testing.T) {
 	}
 	close(start)
 	for range 2 {
-		if err := <-results; err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, <-results)
 	}
 }
 

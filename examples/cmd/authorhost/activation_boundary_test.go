@@ -37,20 +37,12 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 				Admission: admission,
 			})
 			testcheck.NoError(t, err)
-			t.Cleanup(func() {
-				if err := store.Close(); err != nil {
-					t.Error(err)
-				}
-			})
+			t.Cleanup(func() { testcheck.Check(t, store.Close()) })
 			host, err := framehost.New(ctx, framehost.Config{
 				Authority: store,
 			})
 			testcheck.NoError(t, err)
-			t.Cleanup(func() {
-				if err := closeHost(host); err != nil {
-					t.Error(err)
-				}
-			})
+			t.Cleanup(func() { testcheck.Check(t, closeHost(host)) })
 			author := authorFixture(t)
 			modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return author })
 			bridge, err := browser.NewBridge(t.Context(), browser.BridgeConfig{
@@ -65,11 +57,7 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 			testcheck.NoError(t, err)
 			credentials, err := bridge.OpenRealm(ctx, "audit-client", "0123456789abcdef0123456789abcdef")
 			testcheck.NoError(t, err)
-			t.Cleanup(func() {
-				if err := bridge.SealRealm(context.Background(), credentials.Token); err != nil {
-					t.Error(err)
-				}
-			})
+			t.Cleanup(func() { testcheck.Check(t, bridge.SealRealm(context.Background(), credentials.Token)) })
 			handler := routes(bridge, modules, installed.Unit("view").ReleaseRef, credentials)
 			requestContext, cancelRequest := context.WithCancel(ctx)
 			defer cancelRequest()

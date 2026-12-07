@@ -101,11 +101,7 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	path := filepath.Join(t.TempDir(), "store.db")
 	fixture := crashBridgeWithChildren(t, path)
 	e := openBridge(t, path, false)
-	t.Cleanup(func() {
-		if err := e.store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, e.store.Close()) })
 	_, err := e.store.RecoverInstallations(e.ctx)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.host.Restore(e.ctx, []*framehost.Plugin{e.plugin}))

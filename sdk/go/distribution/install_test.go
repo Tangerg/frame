@@ -66,11 +66,7 @@ func TestExternalProfileArchiveNeedsItsHostDriver(t *testing.T) {
 	}
 	gate := framehost.NewAdmission()
 	cache := t.TempDir()
-	t.Cleanup(func() {
-		if err := removeSealed(cache); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, removeSealed(cache)) })
 	store, err := Open(Config{Directory: cache, Admission: gate, Trust: func(context.Context, Source, Release) error { return nil }, Retained: func(context.Context, value.Digest) (bool, error) { return false, nil }})
 	testcheck.NoError(t, err)
 	defer store.Close(ctx)

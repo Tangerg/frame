@@ -86,12 +86,8 @@ func TestRetiringInstanceRetainsItsReleaseDefinition(t *testing.T) {
 		running, err := h.StartUnit(t.Context(), grant, record.Unit(declaration.ID))
 		testcheck.NoError(t, err)
 		defer func() {
-			if err := resource.ConfirmReleased(nil); err != nil {
-				t.Error(err)
-			}
-			if err := h.WaitInstanceRetired(t.Context(), running.ID()); err != nil {
-				t.Error(err)
-			}
+			testcheck.Check(t, resource.ConfirmReleased(nil))
+			testcheck.Check(t, h.WaitInstanceRetired(t.Context(), running.ID()))
 		}()
 		testcheck.NoError(t, h.Uninstall(t.Context(), record.ID))
 		synctest.Wait()

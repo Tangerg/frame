@@ -47,9 +47,7 @@ func scopedPublisher(t *testing.T) (framehost.Host, framehost.ScopeGrant, frameh
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		unblock()
-		if err := running.Stop(testContext(t)); err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, running.Stop(testContext(t)))
 	})
 	return host, grant, running, point
 }

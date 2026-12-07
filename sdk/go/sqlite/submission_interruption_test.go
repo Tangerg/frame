@@ -25,11 +25,7 @@ func submissionInterruptionStore(t *testing.T) (sqlite.Store, sqlite.Owner, fram
 		}},
 	})
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
 	owner, err := store.Owner("tasks")
 	testcheck.NoError(t, err)
 	return store, owner, admission

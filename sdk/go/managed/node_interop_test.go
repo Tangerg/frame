@@ -83,18 +83,10 @@ func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
 	t.Helper()
 	supervisor, err := managed.OpenLocal(nil)
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := supervisor.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, supervisor.Close(context.Background())) })
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: framehost.NewAdmission()})
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
 	node, err := exec.LookPath("node")
 	testcheck.NoError(t, err)
 	node, err = filepath.EvalSymlinks(node)

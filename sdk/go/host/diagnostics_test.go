@@ -40,9 +40,7 @@ func TestConfirmedInstanceExitAllowsSuccessorBeforeDiagnosticForwarding(t *testi
 			var resource frame.ResourceHandle
 			t.Cleanup(func() {
 				if resource.Valid() {
-					if err := resource.ConfirmReleased(nil); err != nil {
-						t.Error(err)
-					}
+					testcheck.Check(t, resource.ConfirmReleased(nil))
 				}
 				if outcome, err := host.Close(ctx); !outcome.Released || err != nil && !errors.Is(err, frame.ErrCloseFailed) {
 					t.Errorf("host close: %+v, %v", outcome, err)
@@ -103,9 +101,7 @@ func TestInstanceObservationProjectsOriginalCloseEvidence(t *testing.T) {
 	var handle frame.ResourceHandle
 	t.Cleanup(func() {
 		if handle.Valid() {
-			if err := handle.ConfirmReleased(nil); err != nil {
-				t.Error(err)
-			}
+			testcheck.Check(t, handle.ConfirmReleased(nil))
 		}
 		outcome, err := host.Close(testContext(t))
 		if !outcome.Released {

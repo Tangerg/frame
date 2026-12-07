@@ -86,12 +86,8 @@ func storeFixture(t testing.TB, retained func(context.Context, framevalue.Digest
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := store.Close(ctx); err != nil {
-			t.Error(err)
-		}
-		if err := removeSealed(store.directory); err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, store.Close(ctx))
+		testcheck.Check(t, removeSealed(store.directory))
 	})
 	return store
 }

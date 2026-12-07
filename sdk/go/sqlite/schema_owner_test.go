@@ -24,11 +24,7 @@ func schemaOwnerStore(t *testing.T, owners ...sqlite.OwnerSchema) (sqlite.Store,
 	admission := framehost.NewAdmission()
 	store, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "owners.db"), Admission: admission, Owners: owners})
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
 	return store, admission
 }
 

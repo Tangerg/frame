@@ -24,11 +24,7 @@ func TestSharedStoreReservesSnapshotForItsOriginalRealm(t *testing.T) {
 	for i, bridge := range bridges {
 		credentials[i], err = bridge.OpenRealm(e.ctx, fmt.Sprintf("open-realm-%d", i), "0123456789abcdef0123456789abcdef")
 		testcheck.NoError(t, err)
-		t.Cleanup(func() {
-			if err := bridge.SealRealm(e.ctx, credentials[i].Token); err != nil {
-				t.Error(err)
-			}
-		})
+		t.Cleanup(func() { testcheck.Check(t, bridge.SealRealm(e.ctx, credentials[i].Token)) })
 	}
 	type result struct {
 		bridge   int

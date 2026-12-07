@@ -54,9 +54,7 @@ func checkCopiedLeaseClaim(t *testing.T, store Store, original Lease) {
 	var closers sync.WaitGroup
 	for _, lease := range []Lease{original, copied} {
 		closers.Go(func() {
-			if err := lease.Close(); err != nil {
-				t.Error(err)
-			}
+			testcheck.Check(t, lease.Close())
 		})
 	}
 	closers.Wait()

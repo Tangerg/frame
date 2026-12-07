@@ -27,11 +27,7 @@ func openListenerServer(t *testing.T, directory string) *Server {
 	t.Helper()
 	server, err := Open(Config{Directory: directory})
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := server.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, server.Close()) })
 	return server
 }
 

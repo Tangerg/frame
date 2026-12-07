@@ -37,16 +37,12 @@ func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
 			if _, err := bridge.Prove(cleanup, credentials.Token, executionProof(plan)); err != nil {
 				t.Error(err)
 			}
-			if err := host.WaitInstanceRetired(cleanup, plan.Execution.ID); err != nil {
-				t.Error(err)
-			}
+			testcheck.Check(t, host.WaitInstanceRetired(cleanup, plan.Execution.ID))
 		}
 		if result, err := host.Close(cleanup); !result.Released {
 			t.Errorf("Host cleanup: %+v, %v", result, err)
 		}
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, store.Close())
 	})
 	acquire := func(id, operation, name, version string) (browser.UseGrant, browser.LocalExport) {
 		t.Helper()

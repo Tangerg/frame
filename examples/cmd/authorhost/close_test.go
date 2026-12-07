@@ -35,18 +35,10 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	admission := framehost.NewAdmission()
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "author.db"), Admission: admission})
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
 	host, err := framehost.New(ctx, framehost.Config{Authority: store})
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := closeHost(host); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, closeHost(host)) })
 	author := authorFixture(t)
 	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return author })
 	bridge, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Source: modules})
@@ -56,11 +48,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	testcheck.NoError(t, err)
 	credentials, err := bridge.OpenRealm(ctx, "author-client", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := bridge.SealRealm(context.Background(), credentials.Token); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, bridge.SealRealm(context.Background(), credentials.Token)) })
 	other, err := bridge.OpenRealm(ctx, "other-client", "fedcba9876543210fedcba9876543210")
 	testcheck.NoError(t, err)
 	view := installed.Unit("view")

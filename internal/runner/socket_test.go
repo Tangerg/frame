@@ -41,11 +41,7 @@ func TestSocketParentUsesTheOriginalPhysicalDirectory(t *testing.T) {
 	owned := filepath.Join(directory, "owned")
 	server, err := Open(Config{Directory: owned})
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := server.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, server.Close()) })
 	alias := filepath.Join(directory, "alias")
 	testcheck.NoError(t, os.Symlink(owned, alias))
 	listener, err := server.Listen(filepath.Join(alias, "socket"))

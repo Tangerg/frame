@@ -44,11 +44,7 @@ func cursorFaultDatabase(t *testing.T, fault transactionFault) Database {
 	database := Database{databaseOwner: &databaseOwner{db: sql.OpenDB(&faultConnector{driver: &modernc.Driver{}, dsn: storeDataSource(path), fault: fault})}}
 	database.db.SetMaxOpenConns(1)
 	database.db.SetMaxIdleConns(1)
-	t.Cleanup(func() {
-		if err := database.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, database.Close()) })
 	return database
 }
 

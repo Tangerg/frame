@@ -29,11 +29,7 @@ func TestLaunchCancellationDuringSnapshotSettlesOriginalAttempt(t *testing.T) {
 	config := Config{Directory: filepath.Join(directory, "runner"), MaxExecutableBytes: int64(len(image))}
 	server, err := Open(config)
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := server.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, server.Close()) })
 	testcheck.NoError(t, server.Fence(ctx, 1))
 	identity, err := server.Identity(ctx)
 	testcheck.NoError(t, err)

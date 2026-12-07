@@ -65,9 +65,7 @@ func unavailableControls(t *testing.T) (*Client, *Daemon) {
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := daemon.Close(ctx); err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, daemon.Close(ctx))
 	})
 	return client, daemon
 }

@@ -155,13 +155,9 @@ func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor 
 	var imported value.Digest
 	t.Cleanup(func() {
 		if imported.Validate() == nil {
-			if err := store.Remove(cleanup, imported); err != nil {
-				t.Error(err)
-			}
+			testcheck.Check(t, store.Remove(cleanup, imported))
 		}
-		if err := store.Close(cleanup); err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, store.Close(cleanup))
 	})
 	driver, err := driverFor(store)
 	testcheck.NoError(t, err)

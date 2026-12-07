@@ -149,11 +149,7 @@ func TestAttemptRefusalCreatesNoProtection(t *testing.T) {
 	config.MaxRequestBytes = 1
 	store, err := Open(t.Context(), config)
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
 	attempt := testAttempt(store)
 	state, err := store.RecordAttempt(t.Context(), attempt)
 	if state != framehost.NotCommitted || !errors.Is(err, frame.ErrCapacity) {

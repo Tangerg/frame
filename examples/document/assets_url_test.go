@@ -34,11 +34,7 @@ func TestModuleArtifactURLsPreserveLiteralFileNames(t *testing.T) {
 		Retained: func(context.Context, value.Digest) (bool, error) { return false, nil },
 	})
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := store.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, store.Close(context.Background())) })
 	source := t.TempDir()
 	manifest := distribution.Manifest{Package: "test.module-url", Version: "1"}
 	for _, name := range []string{"preview#hash.js", "preview%20literal.js", "preview%escape.js"} {

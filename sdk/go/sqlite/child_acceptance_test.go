@@ -76,11 +76,7 @@ func openChildAcceptance(t *testing.T, path string, initialize bool) *childAccep
 	if err != nil {
 		t.Fatal(errors.Join(err, f.store.Close()))
 	}
-	t.Cleanup(func() {
-		if err := f.store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, f.store.Close()) })
 	f.owner, err = f.store.Owner("jobs")
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, f.admission.RegisterUseOwner(f.owner.UseOwner()))

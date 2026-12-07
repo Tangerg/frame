@@ -24,9 +24,7 @@ func TestExecutionRetirementJoinsItsOriginalApproval(t *testing.T) {
 				store, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: framehost.NewAdmission()})
 				testcheck.NoError(t, err)
 				defer func() {
-					if err := store.Close(); err != nil {
-						t.Error(err)
-					}
+					testcheck.Check(t, store.Close())
 				}()
 				realm := Realm{ID: "realm", Epoch: "1"}
 				source := framehost.UnitRef{InstallationID: "original", Release: value.Hash(nil), UnitID: "view"}

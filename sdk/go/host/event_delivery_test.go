@@ -148,9 +148,7 @@ func TestEventRouteReservesOneResourcePerDistinctUse(t *testing.T) {
 	var held []frame.ResourceHandle
 	t.Cleanup(func() {
 		for _, resource := range held {
-			if err := resource.ConfirmReleased(nil); err != nil {
-				t.Error(err)
-			}
+			testcheck.Check(t, resource.ConfirmReleased(nil))
 		}
 	})
 	for {

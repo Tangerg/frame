@@ -193,11 +193,7 @@ func statusDevelopment(t *testing.T, owners ...sqlite.OwnerSchema) *development 
 		Path: filepath.Join(t.TempDir(), "status.db"), Owners: owners, Admission: framehost.NewAdmission(),
 	})
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
 	h, err := framehost.New(t.Context(), framehost.Config{Authority: store})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {

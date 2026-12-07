@@ -42,12 +42,8 @@ func TestShutdownRetainsOriginalAuthorityWithoutControlTransport(t *testing.T) {
 	testcheck.NoError(t, os.Rename(journal, saved))
 	testcheck.NoError(t, os.Mkdir(journal, 0700))
 	restore := sync.OnceFunc(func() {
-		if err := os.Remove(journal); err != nil {
-			t.Error(err)
-		}
-		if err := os.Rename(saved, journal); err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, os.Remove(journal))
+		testcheck.Check(t, os.Rename(saved, journal))
 	})
 	signals := make(chan os.Signal, 1)
 	diagnostic := shutdownDiagnostic{observed: make(chan string, 1)}

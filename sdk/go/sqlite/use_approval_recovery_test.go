@@ -22,11 +22,7 @@ func TestRefusedUseApprovalDoesNotCreateSettlementOrRecovery(t *testing.T) {
 	config.MaxRequestBytes = 512
 	store, err := Open(t.Context(), config)
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
 	host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {

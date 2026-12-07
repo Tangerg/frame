@@ -23,9 +23,7 @@ func attachmentFixture(t *testing.T, helper string) (*Server, LaunchRequest, *pr
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(func() {
 		cancel()
-		if err := server.Close(); err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, server.Close())
 	})
 	testcheck.NoError(t, server.Fence(ctx, 1))
 	request := launchFixture(t, server, "attachment", 1, t.TempDir())

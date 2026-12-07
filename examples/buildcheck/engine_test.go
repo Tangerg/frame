@@ -23,9 +23,7 @@ func engine(t *testing.T, text string) (buildcheck.Engine, context.Context) {
 	t.Cleanup(func() {
 		closeCtx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
-		if err := e.Close(closeCtx); err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, e.Close(closeCtx))
 	})
 	return e, ctx
 }

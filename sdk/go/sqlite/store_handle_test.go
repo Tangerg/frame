@@ -30,11 +30,7 @@ func TestStoreHandlesKeepIssuedCapabilitiesWithTheirOriginalAuthority(t *testing
 			store, err := sqlite.Open(t.Context(), config)
 			testcheck.NoError(t, err)
 			copied := store
-			t.Cleanup(func() {
-				if err := copied.Close(); err != nil {
-					t.Error(err)
-				}
-			})
+			t.Cleanup(func() { testcheck.Check(t, copied.Close()) })
 			owner, err := store.Owner("business")
 			testcheck.NoError(t, err)
 			reservation, err := store.ReserveRealmReceipt(t.Context(), "original-operation", value.Hash([]byte("request")), 128)
@@ -47,11 +43,7 @@ func TestStoreHandlesKeepIssuedCapabilitiesWithTheirOriginalAuthority(t *testing
 				config.Admission = framehost.NewAdmission()
 				other, err := sqlite.Open(t.Context(), config)
 				testcheck.NoError(t, err)
-				t.Cleanup(func() {
-					if err := other.Close(); err != nil {
-						t.Error(err)
-					}
-				})
+				t.Cleanup(func() { testcheck.Check(t, other.Close()) })
 				store = other
 			}
 			if err := owner.Update(t.Context(), func(ctx context.Context, tx sqlite.Executor) error {

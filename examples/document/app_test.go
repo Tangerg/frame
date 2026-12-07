@@ -45,9 +45,7 @@ func application(t *testing.T) (document.App, document.Config, context.Context) 
 	t.Cleanup(func() {
 		closeCtx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
-		if err := app.Close(closeCtx); err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, app.Close(closeCtx))
 	})
 	return app, config, ctx
 }
@@ -263,11 +261,7 @@ func TestQueuedTaskRestoresExactGraphAndRejectsChangedSource(t *testing.T) {
 	testcheck.NoError(t, app.Close(ctx))
 	restored, err := document.Open(ctx, config)
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := restored.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, restored.Close(context.Background())) })
 	again, repeated, err := restored.Queue(ctx, "retained", "hello.md")
 	if err != nil || receipt != repeated {
 		t.Fatalf("idempotent domain request: %+v %v", repeated, err)

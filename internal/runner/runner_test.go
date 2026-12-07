@@ -60,9 +60,7 @@ func serveFixture(t *testing.T) (*Server, *Client, context.Context) {
 		if err := <-done; !errors.Is(err, context.Canceled) {
 			t.Errorf("runner stopped serving before its fixture: %v", err)
 		}
-		if err := server.Close(); err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, server.Close())
 	})
 	client, err := NewClient(filepath.Join(state, "socket"))
 	testcheck.NoError(t, err)
@@ -551,11 +549,7 @@ func TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch(t *testing.T) {
 	open := func(epoch uint64) *Server {
 		s, err := Open(cfg)
 		testcheck.NoError(t, err)
-		t.Cleanup(func() {
-			if err := s.Close(); err != nil {
-				t.Error(err)
-			}
-		})
+		t.Cleanup(func() { testcheck.Check(t, s.Close()) })
 		testcheck.NoError(t, s.Fence(ctx, epoch))
 		return s
 	}

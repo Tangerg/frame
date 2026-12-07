@@ -19,11 +19,7 @@ func readScopeDatabase(t *testing.T) (sqlite.Database, string) {
 	path := filepath.Join(t.TempDir(), "read-scopes.db")
 	database, err := sqlite.OpenSchema(t.Context(), path, []string{`CREATE TABLE facts (value TEXT NOT NULL)`})
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := database.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, database.Close()) })
 	return database, path
 }
 

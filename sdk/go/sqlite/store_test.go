@@ -42,11 +42,7 @@ func testStore(t *testing.T) (Store, Owner, framehost.Admission) {
 	admission := framehost.NewAdmission()
 	store, err := Open(context.Background(), testConfig(filepath.Join(t.TempDir(), "store.db"), admission))
 	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
 	owner, err := store.Owner("documents")
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, admission.RegisterUseOwner(owner.UseOwner()))

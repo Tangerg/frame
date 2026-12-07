@@ -34,9 +34,7 @@ func checkExecution(t *testing.T, protocol process.Protocol, capability *frame.C
 	supervisor, err := managed.OpenLocal(nil)
 	testcheck.NoError(t, err)
 	defer func() {
-		if err := supervisor.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
+		testcheck.Check(t, supervisor.Close(context.Background()))
 	}()
 	admission := framehost.NewAdmission()
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(dir, "state.db"), Admission: admission})

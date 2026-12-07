@@ -412,9 +412,7 @@ func TestHostCloseJoinsAdmittedInstallationChanges(t *testing.T) {
 			cancel()
 			outcome, waitErr := h.Close(canceled)
 			close(store.resume)
-			if err = <-finished; err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, <-finished)
 			if outcome.Released || !errors.Is(waitErr, context.Canceled) {
 				t.Fatalf("in-flight commit was reported released: %+v %v", outcome, waitErr)
 			}

@@ -39,9 +39,7 @@ func TestControlRequestLimitIncludesLineFeed(t *testing.T) {
 	testcheck.NoError(t, err)
 	req.Args[0] += strings.Repeat("x", maxControlBytes-len(encoded))
 	var wire bytes.Buffer
-	if err = writeRequest(&wire, req); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, writeRequest(&wire, req))
 	got, err := readLine(bufio.NewReader(&wire))
 	if err != nil || len(got) != maxControlBytes {
 		t.Fatalf("accepted wire size %d: %v", len(got), err)

@@ -79,9 +79,7 @@ func TestExternalProfileArchiveNeedsItsHostDriver(t *testing.T) {
 	if _, err = lease.Install(ctx, host, config); !errors.Is(err, framehost.ErrUnavailable) {
 		t.Fatalf("unknown execution profile: %v", err)
 	}
-	if err = host.RegisterDriver(driver); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, host.RegisterDriver(driver))
 	record, err := lease.Install(ctx, host, config)
 	testcheck.NoError(t, err)
 	if driver.prepared != 0 {
@@ -89,9 +87,8 @@ func TestExternalProfileArchiveNeedsItsHostDriver(t *testing.T) {
 	}
 	plan, err := host.PlanUnit(ctx, "", framehost.UnitRef{InstallationID: record.ID, Release: record.Release, UnitID: "check"}, nil)
 	testcheck.NoError(t, err)
-	if _, err = host.ActivatePlan(ctx, "", plan); err != nil {
-		t.Fatal(err)
-	}
+	_, err = host.ActivatePlan(ctx, "", plan)
+	testcheck.NoError(t, err)
 	if driver.prepared != 1 {
 		t.Fatalf("execution count %d", driver.prepared)
 	}

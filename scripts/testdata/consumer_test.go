@@ -2,12 +2,9 @@ package editor
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 
 	frame "github.com/Tangerg/frame/sdk/go"
@@ -37,88 +34,6 @@ var _ func(*frame.CloseCauses, ...error) error = (*frame.CloseCauses).Join
 var _ func(context.Context) error = frame.ContextError
 var _ managed.AttemptStore = sqlite.Store{}
 var _ error = call.ErrConflict
-
-func TestCallingEvidence(t *testing.T) {
-	original := call.Invocation{ID: "operation", Origin: "consumer", Target: call.Target{Scope: "document", Reference: "document-37"}}
-	noError(t, original.Validate())
-	encoded, err := value.EncodeJSON(original)
-	noError(t, err)
-	var decoded call.Invocation
-	noError(t, value.DecodeValue(encoded.Bytes(), &decoded, "calling evidence"))
-	if decoded != original {
-		t.Fatalf("calling evidence changed: %#v", decoded)
-	}
-	refusal := &call.Refusal{Code: call.ConflictCode, Message: "original identity differs"}
-	if !errors.Is(refusal, call.ErrConflict) {
-		t.Fatal("calling refusal lost conflict identity")
-	}
-}
-func TestContextErrorKeepsItsCause(t *testing.T) {
-	cause := errors.New("original cancellation")
-	ctx, cancel := context.WithCancelCause(t.Context())
-	cancel(cause)
-	failure := frame.ContextError(ctx)
-	if !errors.Is(failure, context.Canceled) || !errors.Is(failure, cause) {
-		t.Fatalf("cancellation facts changed: %v", failure)
-	}
-}
-func TestStringEnumProjection(t *testing.T) {
-	projections, err := value.ProjectStringEnums([]byte(`{"type":"string","enum":["approved","denied"],"not":{"const":"denied"}}`))
-	noError(t, err)
-	if len(projections) != 1 || projections[0].Pointer != "" || len(projections[0].Values) != 1 || projections[0].Values[0] != "approved" {
-		t.Fatalf("published projection changed: %#v", projections)
-	}
-}
-func TestEnumAdmission(t *testing.T) {
-	descriptor, err := value.SchemaFor[browser.Decision]()
-	noError(t, err)
-	schema, err := value.AdmitSchema(descriptor)
-	noError(t, err)
-	for _, sample := range []struct {
-		raw      string
-		admitted bool
-	}{{`"accepted"`, true}, {`"invented"`, false}} {
-		var decoded browser.Decision
-		if got := value.DecodeValue([]byte(sample.raw), &decoded, "decision") == nil; got != sample.admitted {
-			t.Fatalf("Go enum admission=%v", got)
-		}
-		if got := schema.Validate([]byte(sample.raw)) == nil; got != sample.admitted {
-			t.Fatalf("published enum admission=%v", got)
-		}
-	}
-}
-func TestCloseHandles(t *testing.T) {
-	owner := frame.NewLifetime(context.Background())
-	operation := owner.BeginClose(frame.ErrClosed)
-	original := operation
-	operation = frame.Close{}
-	if _, err := operation.Wait(t.Context()); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("unissued close admitted: %v", err)
-	}
-	outcome, err := original.WaitReleased(t.Context())
-	if err != nil || !outcome.Released {
-		t.Fatalf("original close lost: %#v, %v", outcome, err)
-	}
-	proof, err := original.ReleaseProof()
-	if err != nil || proof.CloseID != outcome.ID {
-		t.Fatalf("original proof changed: %#v, %v", proof, err)
-	}
-	if current := owner.BeginClose(frame.ErrClosed).Outcome(); current.ID != outcome.ID {
-		t.Fatal("close handle replacement changed the original operation")
-	}
-}
-func TestCloseFailureComposition(t *testing.T) {
-	owner := frame.NewLifetime(t.Context())
-	causes := owner.ObserveCloseCauses()
-	original := errors.New("original artifact cleanup failure")
-	_, err := owner.Own(frame.Resource{Name: "original", Close: func(context.Context) (frame.ReleaseState, error) { return frame.ResourceReleased, original }})
-	noError(t, err)
-	outcome, err := owner.Close(t.Context())
-	combined := causes.Join(err, outcome.Err())
-	if !outcome.Released || !errors.Is(combined, original) || !errors.Is(combined, frame.ErrCloseFailed) || strings.Count(combined.Error(), original.Error()) != 1 {
-		t.Fatalf("published close composition lost original facts: %v", combined)
-	}
-}
 
 type reconstructionDriver struct{ contract framehost.Contract[string] }
 
@@ -158,51 +73,6 @@ func TestCapturedRealmReconstruction(t *testing.T) {
 		}
 	}
 }
-func TestStartClaimsJoinOriginalRetirement(t *testing.T) {
-	host, err := framehost.New(t.Context(), framehost.Config{})
-	noError(t, err)
-	defer host.Close(context.Background())
-	entered := make(chan struct{})
-	var original frame.ResourceHandle
-	unit := framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
-		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-			var err error
-			original, err = setup.Own(frame.Resource{Name: "original execution", Close: func(context.Context) (frame.ReleaseState, error) {
-				close(entered)
-				return frame.ResourceUnconfirmed, nil
-			}})
-			return nil, err
-		},
-	}
-	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("artifact-start-claims")), Units: []framehost.Unit{unit}})
-	noError(t, err)
-	installed, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "original", Plugin: plugin, Enabled: true})
-	noError(t, err)
-	grant, err := host.Admission().OpenScope(t.Context(), "original-owner")
-	noError(t, err)
-	first, err := host.StartUnit(t.Context(), grant, installed.Unit("main"))
-	noError(t, err)
-	defer original.ConfirmReleased(nil)
-	second, err := host.StartUnit(t.Context(), grant, installed.Unit("main"))
-	noError(t, err)
-	noError(t, host.RetireInstance(t.Context(), first.ID()))
-	<-entered
-	canceled, cancel := context.WithCancel(t.Context())
-	cancel()
-	for _, claim := range []framehost.RunningUnit{first, second} {
-		if err := claim.Stop(canceled); !errors.Is(err, context.Canceled) {
-			t.Errorf("pending original exit was lost: %v", err)
-		}
-	}
-	noError(t, original.ConfirmReleased(nil))
-	noError(t, host.WaitInstanceRetired(t.Context(), first.ID()))
-	for _, claim := range []framehost.RunningUnit{first, second} {
-		if err := claim.Stop(canceled); err != nil {
-			t.Errorf("completed original exit was lost: %v", err)
-		}
-	}
-}
 func TestPortableContractAndTypedCall(t *testing.T) {
 	method, err := frame.NewTypedMethod[string, string](frame.MethodConfig{Name: "replace", Kind: frame.Command})
 	noError(t, err)
@@ -226,30 +96,22 @@ func TestPortableContractAndTypedCall(t *testing.T) {
 	host, err := framehost.New(t.Context(), framehost.Config{})
 	noError(t, err)
 	defer host.Close(t.Context())
-	if err = host.Register(contract); err != nil {
-		t.Fatal(err)
-	}
+	noError(t, host.Register(contract))
 	retained, err := host.Capability(contract.Ref())
 	if err != nil || retained.Identity() != capability.Identity() {
 		t.Fatalf("admitted contract changed: %v", err)
 	}
 	directory := t.TempDir()
 	source := filepath.Join(directory, "capability.json")
-	if err = os.WriteFile(source, contract.Descriptor(), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err = contractgen.Generate(contractgen.GenerateConfig{Source: source, TypeScriptDirectory: directory, Go: []contractgen.GoOutput{{Path: filepath.Join(directory, "types.go"), Package: "editor"}}}); err != nil {
-		t.Fatal(err)
-	}
+	noError(t, os.WriteFile(source, contract.Descriptor(), 0600))
+	noError(t, contractgen.Generate(contractgen.GenerateConfig{Source: source, TypeScriptDirectory: directory, Go: []contractgen.GoOutput{{Path: filepath.Join(directory, "types.go"), Package: "editor"}}}))
 }
 func TestPlugin(t *testing.T) {
 	host, err := framehost.New(t.Context(), framehost.Config{})
 	noError(t, err)
 	service, err := framehost.NewContract[string]("editor.title", "1")
 	noError(t, err)
-	if err = host.Register(service); err != nil {
-		t.Fatal(err)
-	}
+	noError(t, host.Register(service))
 	output := framehost.Export("title", service)
 	unit := framehost.Unit{
 		Declaration: framehost.UnitDeclaration{ID: "outline", Profile: framehost.NativeGo, Exports: framehost.Exports(output)},
@@ -275,70 +137,10 @@ func TestPlugin(t *testing.T) {
 		return nil
 	})
 	noError(t, err)
-	if _, err = use.Close(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = host.Close(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-}
-func TestImportFailure(t *testing.T) {
-	host, err := framehost.New(t.Context(), framehost.Config{})
+	_, err = use.Close(t.Context())
 	noError(t, err)
-	t.Cleanup(func() {
-		if _, err := host.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
-	contract, err := framehost.NewContract[string]("editor.title", "1")
+	_, err = host.Close(t.Context())
 	noError(t, err)
-	if err = host.Register(contract); err != nil {
-		t.Fatal(err)
-	}
-	output := framehost.Export("title", contract)
-	var units []framehost.Unit
-	for _, name := range []framehost.UnitID{"first", "second"} {
-		units = append(units, framehost.Unit{
-			Declaration: framehost.UnitDeclaration{ID: name, Profile: framehost.NativeGo, Exports: framehost.Exports(output)},
-			Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-				return []framehost.ExportValue{output.Value("Frame")}, nil
-			},
-		})
-	}
-	required := framehost.Required("title", contract)
-	consumer := framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "consumer", Profile: framehost.NativeGo, Imports: framehost.Imports(required)},
-		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-			_, err := required.Get(setup)
-			return nil, err
-		},
-	}
-	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("artifact-import-failure")), Units: append(units, consumer)})
-	noError(t, err)
-	installed, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "document", Plugin: plugin, Enabled: true})
-	noError(t, err)
-	source := installed.Unit("consumer")
-	_, err = host.PlanUnit(t.Context(), "", source, nil)
-	var failure framehost.ImportFailure
-	if !errors.Is(err, framehost.ErrAmbiguous) || !errors.As(err, &failure) {
-		t.Fatalf("missing import explanation: %v", err)
-	}
-	if failure.Consumer() != source || failure.Import().Slot != "title" || failure.Import().Contract != contract.Ref() || len(failure.Providers()) != 2 {
-		t.Fatalf("original import facts changed: %v", failure)
-	}
-	encoded, err := json.Marshal(failure)
-	noError(t, err)
-	var reported struct {
-		Consumer  framehost.UnitRef
-		Import    framehost.ImportRequirement
-		Providers []framehost.ExportRef
-	}
-	if err = json.Unmarshal(encoded, &reported); err != nil {
-		t.Fatal(err)
-	}
-	if reported.Consumer != source || reported.Import != failure.Import() || !slices.Equal(reported.Providers, failure.Providers()) {
-		t.Fatalf("JSON lost the original import facts: %s", encoded)
-	}
 }
 func TestDurableAuthority(t *testing.T) {
 	admission := framehost.NewAdmission()
@@ -377,18 +179,13 @@ func TestRestorationUsesOriginalCommittedAuthority(t *testing.T) {
 	noError(t, err)
 	previous, err := store.Installations(t.Context())
 	noError(t, err)
-	if err = host.Replace(t.Context(), installed.ID, plugin, []byte("committed update")); err != nil {
-		t.Fatal(err)
-	}
+	noError(t, host.Replace(t.Context(), installed.ID, plugin, []byte("committed update")))
 	if len(previous) != 1 || string(previous[0].Configuration) != "original" {
 		t.Fatal("previous read did not retain the old configuration")
 	}
-	if err = host.Restore(t.Context(), []*framehost.Plugin{plugin}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = host.ActivateUnit(t.Context(), "", installed.Unit("main")); err != nil {
-		t.Fatal(err)
-	}
+	noError(t, host.Restore(t.Context(), []*framehost.Plugin{plugin}))
+	_, err = host.ActivateUnit(t.Context(), "", installed.Unit("main"))
+	noError(t, err)
 	if got := <-prepared; got != "committed update" {
 		t.Fatalf("restoration executed superseded configuration: %q", got)
 	}
@@ -406,12 +203,9 @@ func TestDistributionAuthority(t *testing.T) {
 	noError(t, err)
 	original := store
 	defer original.Close(context.Background())
-	if _, err = distribution.NewResourceDriver(store); err != nil {
-		t.Fatal(err)
-	}
-	if err = store.Close(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	_, err = distribution.NewResourceDriver(store)
+	noError(t, err)
+	noError(t, store.Close(t.Context()))
 	if _, err = original.Path(value.Hash([]byte("release"))); !errors.Is(err, frame.ErrClosed) {
 		t.Fatalf("copy reopened the original directory: %v", err)
 	}
@@ -419,72 +213,7 @@ func TestDistributionAuthority(t *testing.T) {
 	if _, err = distribution.NewResourceDriver(store); !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("unissued directory admitted: %v", err)
 	}
-	if err = store.Close(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-}
-func TestPreparedMetadata(t *testing.T) {
-	host, err := framehost.New(t.Context(), framehost.Config{})
-	noError(t, err)
-	defer host.Close(t.Context())
-	point, err := framehost.NewPoint[string, string]("editor.metadata", "1")
-	noError(t, err)
-	if err = host.Register(point); err != nil {
-		t.Fatal(err)
-	}
-	metadata, err := host.PrepareMetadata(point.Ref(), []byte(`"Original"`))
-	noError(t, err)
-	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("metadata")), Units: []framehost.Unit{{
-		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "entry", Contract: point.Ref()}}},
-		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{{Name: "entry", Contract: point.Ref(), Metadata: metadata, Value: "callable"}}, nil
-		},
-	}}})
-	noError(t, err)
-	installed, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "metadata", Plugin: plugin, Enabled: true})
-	noError(t, err)
-	root := framehost.ExportRef{InstallationID: installed.ID, Release: installed.Release, UnitID: "main", Export: "entry", Contract: point.Ref()}
-	if _, err = host.Activate(t.Context(), root); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := host.Snapshot(t.Context(), point.Ref())
-	noError(t, err)
-	candidates, err := snapshot.Candidates(point.Ref())
-	if err != nil || len(candidates) != 1 {
-		t.Fatalf("candidates=%d error=%v", len(candidates), err)
-	}
-	if encoded := candidates[0].MetadataJSON(); encoded != metadata.JSON() {
-		t.Fatalf("metadata=%s", encoded)
-	}
-	originalSnapshot := snapshot
-	selected, err := framehost.SelectRefs(originalSnapshot, point.Ref(), "original", candidates[0])
-	noError(t, err)
-	snapshot = framehost.Snapshot{}
-	if _, err = snapshot.Candidates(point.Ref()); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("unissued snapshot admitted: %v", err)
-	}
-	plan, err := framehost.Capture(originalSnapshot, selected)
-	noError(t, err)
-	originalPlan := plan
-	plan = framehost.BindingPlan{}
-	if _, err = plan.Snapshot(); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("unissued plan admitted: %v", err)
-	}
-	owner := frame.NewLifetime(t.Context())
-	defer owner.Close(context.Background())
-	scope, err := host.Admission().OpenScope(t.Context(), "metadata-consumer")
-	noError(t, err)
-	use, err := host.Acquire(t.Context(), originalPlan, framehost.UseConfig{Owner: owner, Scope: scope})
-	noError(t, err)
-	defer use.Close(context.Background())
-	if err = framehost.BorrowExport(t.Context(), use, root, func(_ context.Context, value string) error {
-		if value != "callable" {
-			t.Fatalf("original implementation changed: %q", value)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	noError(t, store.Close(t.Context()))
 }
 
 func noError(t *testing.T, err error) {

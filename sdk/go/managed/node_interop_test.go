@@ -115,9 +115,7 @@ func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
 	contract, err := framehost.NewPortableContract[frame.Service]("1", c)
 	testcheck.NoError(t, err)
 	ref := contract.Ref()
-	if err = h.Register(contract); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, h.Register(contract))
 	original := &upstream{started: make(chan struct{}), stopped: make(chan struct{})}
 	source := installTestUnit(t, ctx, h, "source", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "provider", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "upstream", Contract: ref}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 		return []framehost.ExportValue{framehost.Export("upstream", contract).Value(frame.Service(original))}, nil
@@ -194,12 +192,8 @@ func TestNodeRelaysStreamingAndCancelsOriginalGoCall(t *testing.T) {
 		})
 	})
 	testcheck.NoError(t, err)
-	if err = env.host.Disable(ctx, env.export.InstallationID); err != nil {
-		t.Fatal(err)
-	}
-	if err = env.host.WaitRetired(ctx, env.export.InstallationID); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, env.host.Disable(ctx, env.export.InstallationID))
+	testcheck.NoError(t, env.host.WaitRetired(ctx, env.export.InstallationID))
 	attempts, err := env.store.Attempts(ctx)
 	if err != nil || len(attempts) != 1 || attempts[0].State() != framehost.AttemptReleased {
 		t.Fatalf("unsettled original execution: %v %v", attempts, err)

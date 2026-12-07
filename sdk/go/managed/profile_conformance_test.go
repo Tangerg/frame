@@ -57,9 +57,7 @@ func TestUnsupportedPortableDescriptorDoesNotCreateAnAttempt(t *testing.T) {
 	ref := framehost.ContractRef{Name: "domain.data", Version: "1", Kind: framehost.ServiceKind, Mode: framehost.PortableMode, Digest: value.Hash(descriptor)}
 	contract, err := framehost.BindContract[string](ref, descriptor)
 	testcheck.NoError(t, err)
-	if err = e.host.Register(contract); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.host.Register(contract))
 	definition, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("data")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "backend", Profile: framehost.LocalProcess, Exports: []framehost.ExportDeclaration{{Name: "data", Contract: ref}}}}}})
 	testcheck.NoError(t, err)
 	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "data", Plugin: definition, Enabled: true})

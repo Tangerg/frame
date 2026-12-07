@@ -24,12 +24,8 @@ func TestReturnedGrantCannotChangeAdmission(t *testing.T) {
 	testcheck.ErrorIs(t, e.bridge.ValidateUse(e.ctx, e.credentials.Token, grant), framehost.ErrStaleBinding, "changed grant")
 	replay, err := e.bridge.Acquire(e.ctx, e.credentials.Token, req)
 	testcheck.NoError(t, err)
-	if err = e.bridge.ValidateUse(e.ctx, e.credentials.Token, replay); err != nil {
-		t.Fatal(err)
-	}
-	if err = e.host.RetireInstance(e.ctx, p.Execution.ID); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.bridge.ValidateUse(e.ctx, e.credentials.Token, replay))
+	testcheck.NoError(t, e.host.RetireInstance(e.ctx, p.Execution.ID))
 	if result, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, p); err != nil || result.Decision != browser.PlanCleanupRequired {
 		t.Fatalf("retiring instance lost its original cleanup obligation: %+v %v", result, err)
 	}
@@ -71,18 +67,14 @@ func TestSealedEmptyRealmReturnsLiveCapacity(t *testing.T) {
 	testcheck.NoError(t, err)
 	first, err := b.OpenRealm(e.ctx, "first", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
-	if err = b.SealRealm(e.ctx, first.Token); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = b.OpenRealm(e.ctx, "second", "1123456789abcdef0123456789abcdef"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, b.SealRealm(e.ctx, first.Token))
+	_, err = b.OpenRealm(e.ctx, "second", "1123456789abcdef0123456789abcdef")
+	testcheck.NoError(t, err)
 	if _, err = b.Snapshot(e.ctx, first.Token, snapshotRequest(e.first.Ref().Name)); !errors.Is(err, framehost.ErrFenced) {
 		t.Fatal(err)
 	}
-	if _, err = b.Poll(e.ctx, first.Token, browser.PollRequest{}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = b.Poll(e.ctx, first.Token, browser.PollRequest{})
+	testcheck.NoError(t, err)
 }
 
 func TestRealmApplicationOutlivesItsOpeningRequest(t *testing.T) {
@@ -138,15 +130,10 @@ func TestPrepareRefusesForeignHostBeforeSource(t *testing.T) {
 	h, err := framehost.New(e.ctx, framehost.Config{Authority: db})
 	testcheck.NoError(t, err)
 	defer h.Close(e.ctx)
-	if err = h.Register(e.first, e.second); err != nil {
-		t.Fatal(err)
-	}
-	if err = h.RegisterDriver(b); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = h.Install(e.ctx, framehost.InstallationConfig{ID: "foreign", Plugin: e.plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, h.Register(e.first, e.second))
+	testcheck.NoError(t, h.RegisterDriver(b))
+	_, err = h.Install(e.ctx, framehost.InstallationConfig{ID: "foreign", Plugin: e.plugin, Enabled: true})
+	testcheck.NoError(t, err)
 	_, err = h.ActivateUnit(e.ctx, cred.Realm.HostRealm(), framehost.UnitRef{InstallationID: "foreign", Release: e.plugin.Revision(), UnitID: "view"})
 	if !errors.Is(err, framehost.ErrFenced) || source.called {
 		t.Fatalf("foreign setup reached source=%v: %v", source.called, err)
@@ -157,9 +144,8 @@ func TestAcquisitionRefusalDoesNotConsumePendingBudget(t *testing.T) {
 	e, b := snapshotBridge(t)
 	r, err := b.OpenRealm(e.ctx, "one", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
-	if _, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "component", Plugin: e.plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "component", Plugin: e.plugin, Enabled: true})
+	testcheck.NoError(t, err)
 	root := framehost.ExportRef{InstallationID: "component", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
 	plan, err := e.host.PlanWith(e.ctx, r.Realm.HostRealm(), nil, root)
 	testcheck.NoError(t, err)
@@ -176,9 +162,8 @@ func TestUnadmittedRetirementRetriesOriginalProof(t *testing.T) {
 	e := openBridge(t, path, true)
 	cred, err := e.bridge.OpenRealm(e.ctx, "op", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
-	if _, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "component", Plugin: e.plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "component", Plugin: e.plugin, Enabled: true})
+	testcheck.NoError(t, err)
 	done := make(chan error, 1)
 	go func() {
 		_, err := e.host.ActivateUnit(e.ctx, cred.Realm.HostRealm(), framehost.UnitRef{InstallationID: "component", Release: e.plugin.Revision(), UnitID: "view"})
@@ -201,12 +186,9 @@ func TestUnadmittedRetirementRetriesOriginalProof(t *testing.T) {
 	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
 	testcheck.NoError(t, err)
 	defer db.Close()
-	if _, err = db.Exec("CREATE TRIGGER refuse_exit BEFORE UPDATE OF proof ON frame_attempts BEGIN SELECT RAISE(ABORT,'injected'); END"); err != nil {
-		t.Fatal(err)
-	}
-	if err = e.host.RetireInstance(e.ctx, id); err != nil {
-		t.Fatal(err)
-	}
+	_, err = db.Exec("CREATE TRIGGER refuse_exit BEFORE UPDATE OF proof ON frame_attempts BEGIN SELECT RAISE(ABORT,'injected'); END")
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, e.host.RetireInstance(e.ctx, id))
 	if err = <-done; err == nil {
 		t.Fatal("cancelled setup succeeded")
 	}
@@ -217,19 +199,14 @@ func TestUnadmittedRetirementRetriesOriginalProof(t *testing.T) {
 	if err = e.bridge.SealRealm(e.ctx, cred.Token); err == nil {
 		t.Fatal("failed durable release acknowledged")
 	}
-	if _, err = db.Exec("DROP TRIGGER refuse_exit"); err != nil {
-		t.Fatal(err)
-	}
-	if err = e.bridge.SealRealm(e.ctx, cred.Token); err != nil {
-		t.Fatal(err)
-	}
+	_, err = db.Exec("DROP TRIGGER refuse_exit")
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, cred.Token))
 	record, err := e.store.Attempt(e.ctx, id)
 	if err != nil || !record.ExitProven() || record.Proof.Kind != "not-admitted" {
 		t.Fatalf("release: %+v, %v", record, err)
 	}
-	if err = e.host.WaitInstanceRetired(e.ctx, id); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, id))
 }
 
 type blockingModules struct{ entered, resume chan struct{} }
@@ -254,9 +231,8 @@ func TestPrepareReservesCapacityBeforeResolvingAModule(t *testing.T) {
 	cred, err := e.bridge.OpenRealm(e.ctx, "original", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
 	for _, id := range []framehost.InstallationID{"first", "second"} {
-		if _, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: id, Plugin: e.plugin, Enabled: true}); err != nil {
-			t.Fatal(err)
-		}
+		_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: id, Plugin: e.plugin, Enabled: true})
+		testcheck.NoError(t, err)
 	}
 	activate := func(id framehost.InstallationID) error {
 		_, err := e.host.ActivateUnit(e.ctx, cred.Realm.HostRealm(), framehost.UnitRef{InstallationID: id, Release: e.plugin.Revision(), UnitID: "view"})
@@ -316,9 +292,8 @@ func TestRetiredExecutionCannotProveAnotherPublication(t *testing.T) {
 	proof.ScopeKind = browser.PublicationScope
 	proof.PublicationOperationID = published.Publication.OperationID
 	proof.CloseID = "real-close"
-	if _, err = e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, proof)
+	testcheck.NoError(t, err)
 }
 
 func TestUnicodeAcquisitionReceiptDoesNotConsumeCapacity(t *testing.T) {
@@ -337,9 +312,8 @@ func TestUnicodeAcquisitionReceiptDoesNotConsumeCapacity(t *testing.T) {
 		if id == "操作一" && grant.ID != original.ID {
 			t.Fatal("Unicode replay minted another grant")
 		}
-		if _, err = e.bridge.Prove(e.ctx, e.credentials.Token, useProof(plan, grant)); err != nil {
-			t.Fatal(err)
-		}
+		_, err = e.bridge.Prove(e.ctx, e.credentials.Token, useProof(plan, grant))
+		testcheck.NoError(t, err)
 	}
 }
 
@@ -409,9 +383,8 @@ func TestBrowserOwnsCleanupBeforeRecordingCreation(t *testing.T) {
 	})
 	cred, err := e.bridge.OpenRealm(e.ctx, "full", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
-	if _, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "component", Plugin: e.plugin, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "component", Plugin: e.plugin, Enabled: true})
+	testcheck.NoError(t, err)
 	_, err = e.host.ActivateUnit(e.ctx, cred.Realm.HostRealm(), framehost.UnitRef{InstallationID: "component", Release: e.plugin.Revision(), UnitID: "view"})
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "full lifetime")
 	records, err := e.store.Attempts(e.ctx)

@@ -291,17 +291,13 @@ func TestBootstrapResumesEachCommittedPrefix(t *testing.T) {
 			testcheck.NoError(t, first.Close(ctx))
 			db, err := sql.Open("sqlite", config.Database)
 			testcheck.NoError(t, err)
-			if _, err = db.Exec(`DELETE FROM document_bootstrap`); err != nil {
-				t.Fatal(err)
-			}
+			_, err = db.Exec(`DELETE FROM document_bootstrap`)
+			testcheck.NoError(t, err)
 			for _, missing := range []string{"files", "converter", "validators", "preview"}[installed:] {
-				if _, err = db.Exec(`DELETE FROM frame_installations WHERE id=?`, missing); err != nil {
-					t.Fatal(err)
-				}
+				_, err = db.Exec(`DELETE FROM frame_installations WHERE id=?`, missing)
+				testcheck.NoError(t, err)
 			}
-			if err = db.Close(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, db.Close())
 			restored, err := document.Open(ctx, config)
 			testcheck.NoError(t, err)
 			defer restored.Close(ctx)
@@ -346,9 +342,7 @@ func TestTaskFinishesWithNoReceiptCapacity(t *testing.T) {
 	if _, _, err = a.Queue(ctx, "second", "hello.md"); err != nil {
 		t.Fatal(err)
 	}
-	if err = a.Cancel(ctx, "second"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, a.Cancel(ctx, "second"))
 }
 
 func TestFailedQueueKeepsEarlierSubmissionEvidence(t *testing.T) {

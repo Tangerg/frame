@@ -101,18 +101,12 @@ func TestArchiveInspectionSeparatesIntegrityTrustAndExecution(t *testing.T) {
 	data, err := json.Marshal(manifest)
 	testcheck.NoError(t, err)
 	input := filepath.Join(source, distribution.ManifestName)
-	if err = os.WriteFile(input, data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(input, data, 0600))
 	archive := filepath.Join(t.TempDir(), "theme.zip")
 	var output bytes.Buffer
-	if err = runPackage([]string{"--manifest", input, "--out", archive}, &output); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, runPackage([]string{"--manifest", input, "--out", archive}, &output))
 	output.Reset()
-	if err = runInspect([]string{archive}, &output); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, runInspect([]string{archive}, &output))
 	var result inspection
 	if err = json.Unmarshal(output.Bytes(), &result); err != nil || result.PublisherTrust != "not_assessed" || result.Execution != "not_authorized" {
 		t.Fatal(result, err)
@@ -120,19 +114,13 @@ func TestArchiveInspectionSeparatesIntegrityTrustAndExecution(t *testing.T) {
 	policy := filepath.Join(source, "trust.json")
 	data, err = json.Marshal(publisherPolicy{Archives: []value.Digest{result.ArchiveDigest}})
 	testcheck.NoError(t, err)
-	if err = os.WriteFile(policy, data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(policy, data, 0600))
 	output.Reset()
-	if err = runVerify([]string{archive, "--policy", policy}, &output); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, runVerify([]string{archive, "--policy", policy}, &output))
 	if err = json.Unmarshal(output.Bytes(), &result); err != nil || result.PublisherTrust != "pinned_archive" {
 		t.Fatal(result, err)
 	}
-	if err = os.WriteFile(policy, []byte(`{"allowedArchiveDigests":[]}`), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(policy, []byte(`{"allowedArchiveDigests":[]}`), 0600))
 	if err = runVerify([]string{archive, "--policy", policy}, &output); !errors.Is(err, distribution.ErrUntrusted) {
 		t.Fatal(err)
 	}

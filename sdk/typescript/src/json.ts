@@ -86,16 +86,16 @@ class DecimalValue {
   readonly digits: string;
   readonly exponent: bigint;
 
-  constructor(value: JSONNumber) {
-    const literal = jsonNumberLiteral(value);
+  constructor(literal: string) {
     const exponentAt = literal.search(/[eE]/);
     const mantissa = exponentAt < 0 ? literal : literal.slice(0, exponentAt);
     const pointAt = mantissa.indexOf(".");
     const fraction = pointAt < 0 ? 0 : mantissa.length - pointAt - 1;
     const coefficient = mantissa.replace("-", "").replace(".", "");
-    this.digits = coefficient.replace(/^0+/, "").replace(/0+$/, "");
+    const significant = coefficient.replace(/0+$/, "");
+    this.digits = significant.replace(/^0+/, "");
     this.negative = this.digits.length > 0 && literal.startsWith("-");
-    const trailingZeros = coefficient.length - coefficient.replace(/0+$/, "").length;
+    const trailingZeros = coefficient.length - significant.length;
     this.exponent =
       this.digits.length === 0
         ? 0n
@@ -127,36 +127,26 @@ class DecimalValue {
 }
 
 export function compareJSONNumbers(left: JSONNumber, right: JSONNumber): number {
-  return new DecimalValue(left).compare(new DecimalValue(right));
+  return new DecimalValue(jsonNumberLiteral(left)).compare(new DecimalValue(jsonNumberLiteral(right)));
 }
 
 export function isJSONInteger(value: unknown): boolean {
-  return isJSONNumber(value) && new DecimalValue(value).isInteger();
+  return isJSONNumber(value) && new DecimalValue(jsonNumberLiteral(value)).isInteger();
 }
 
 export function equalJSON(left: unknown, right: unknown): boolean {
-  return equalCapturedJSON(cloneJSON(left), cloneJSON(right));
+  return jsonEqualityKey(left) === jsonEqualityKey(right);
 }
 
-function equalCapturedJSON(left: JSONValue | undefined, right: JSONValue | undefined): boolean {
-  if (isJSONNumber(left) || isJSONNumber(right))
-    return isJSONNumber(left) && isJSONNumber(right) && compareJSONNumbers(left, right) === 0;
-  if (Array.isArray(left) || Array.isArray(right))
-    return (
-      Array.isArray(left) &&
-      Array.isArray(right) &&
-      left.length === right.length &&
-      left.every((value, index) => equalCapturedJSON(value, right[index]))
-    );
-  if (left !== null && right !== null && typeof left === "object" && typeof right === "object") {
-    const a = left as Record<string, JSONValue>,
-      b = right as Record<string, JSONValue>;
-    return (
-      Object.keys(a).length === Object.keys(b).length &&
-      Object.keys(a).every((key) => Object.hasOwn(b, key) && equalCapturedJSON(a[key], b[key]))
-    );
-  }
-  return left === right;
+/** Returns an opaque key for JSON equality. Wire and descriptor encodings preserve numeric spelling. */
+export function jsonEqualityKey(value: unknown): string | undefined {
+  return value === undefined ? undefined : new JSONWriter(sortedOrder, normalizedDecimal).encode(value);
+}
+
+function normalizedDecimal(literal: string): string {
+  const { negative, digits, exponent } = new DecimalValue(literal);
+  if (digits.length === 0) return "0";
+  return (negative ? "-" : "") + digits + "e" + exponent;
 }
 
 // A typed wire DTO promises JavaScript numbers. Exact query JSON retains the
@@ -315,7 +305,7 @@ export function stringifyJSON(value: unknown): string {
   return new JSONWriter(insertionOrder).encode(value);
 }
 
-/** Encodes value exactly with sorted keys: equal documents encode equally. */
+/** Encodes value with sorted keys while preserving numeric spelling. */
 export function canonicalJSON(value: unknown): string {
   return new JSONWriter(sortedOrder).encode(value);
 }
@@ -328,11 +318,13 @@ const sortedOrder: EntryOrder = (entries) =>
 
 class JSONWriter {
   readonly #order: EntryOrder;
+  readonly #normalizeNumber: ((literal: string) => string) | undefined;
   readonly #ancestors = new Set<object>();
   #text = "";
 
-  constructor(order: EntryOrder) {
+  constructor(order: EntryOrder, normalizeNumber?: (literal: string) => string) {
     this.#order = order;
+    this.#normalizeNumber = normalizeNumber;
   }
 
   encode(value: unknown): string {
@@ -354,11 +346,13 @@ class JSONWriter {
         this.#text += JSON.stringify(value);
         return;
       case "boolean":
-      case "bigint":
         this.#text += String(value);
         return;
+      case "bigint":
+        this.#writeNumber(String(value));
+        return;
       case "number":
-        this.#text += writeNumber(value);
+        this.#writeNumber(writeNumber(value));
         return;
       case "object":
         this.#writeObject(value);
@@ -368,13 +362,19 @@ class JSONWriter {
     }
   }
 
+  #writeNumber(literal: string): void {
+    this.#text += this.#normalizeNumber?.(literal) ?? literal;
+  }
+
   #writeObject(value: object): void {
     if (ExactNumber.is(value)) {
-      this.#text += value.text;
+      this.#writeNumber(value.text);
       return;
     }
     if (value instanceof Date) {
-      this.#text += JSON.stringify(value.toJSON());
+      const text = JSON.stringify(value.toJSON());
+      if (this.#normalizeNumber === undefined) this.#text += text;
+      else this.#write(parseJSON(text));
       return;
     }
     const array = Array.isArray(value);

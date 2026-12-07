@@ -192,16 +192,19 @@ def digest_json(value: object) -> str:
 
 
 def equal_json(left: object, right: object) -> bool:
-    if type(left) in (int, JSONNumber) and type(right) in (int, JSONNumber):
-        return _fraction(left) == _fraction(right)
-    if type(left) is not type(right):
-        return False
-    if type(left) is list:
-        return len(left) == len(right) and all(equal_json(a, b) for a, b in zip(left, right))
-    if type(left) is dict:
-        return left.keys() == right.keys() and all(equal_json(left[key], right[key]) for key in left)
-    return left == right
+    return _equality_key(left) == _equality_key(right)
 
 
-def _fraction(value: int | JSONNumber) -> Fraction:
-    return value.fraction if type(value) is JSONNumber else Fraction(value)
+def _equality_key(value: object) -> tuple[type, object]:
+    # The type tag keeps booleans distinct from numbers. Fractions and
+    # integers already share exact equality and hashing in Python.
+    kind = type(value)
+    if kind is int:
+        return JSONNumber, value
+    if kind is JSONNumber:
+        return JSONNumber, value.fraction
+    if kind is dict:
+        return dict, frozenset((name, _equality_key(child)) for name, child in value.items())
+    if kind is list:
+        return list, tuple(map(_equality_key, value))
+    return kind, value

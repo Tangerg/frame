@@ -5,7 +5,8 @@ import { checkFormat, validateFormat } from "./format.js";
 import profile from "./profile.generated.json" with { type: "json" };
 import {
   isJSONNumber as numeric,
-  equalJSON as equal,
+  equalJSON,
+  jsonEqualityKey,
   isJSONInteger,
   compareJSONNumbers,
   jsonNumberLiteral,
@@ -224,17 +225,24 @@ export function compileSchema(source: unknown): (value: unknown) => unknown {
       return compare(value, bound) ? "" : "numeric constraint failed";
     }) as CustomProperty;
   }
-  validator.attributes.enum = ((value: unknown, schema: Schema) =>
-    value === undefined || schema.enum!.some((candidate: unknown) => equal(value, candidate))
+  validator.attributes.enum = ((value: unknown, schema: Schema) => {
+    if (value === undefined) return "";
+    const key = jsonEqualityKey(value);
+    return schema.enum!.some((candidate: unknown) => jsonEqualityKey(candidate) === key)
       ? ""
-      : "enum constraint failed") as CustomProperty;
+      : "enum constraint failed";
+  }) as CustomProperty;
   validator.attributes.const = ((value: unknown, schema: Schema) =>
-    value === undefined || equal(value, schema.const) ? "" : "const constraint failed") as CustomProperty;
+    value === undefined || equalJSON(value, schema.const) ? "" : "const constraint failed") as CustomProperty;
   validator.attributes.uniqueItems = ((value: unknown, schema: Schema) => {
     if (!schema.uniqueItems || !Array.isArray(value)) return "";
-    return value.some((item, index) => value.slice(0, index).some((previous) => equal(item, previous)))
-      ? "unique items constraint failed"
-      : "";
+    const seen = new Set<string | undefined>();
+    for (const item of value) {
+      const key = jsonEqualityKey(item);
+      if (seen.has(key)) return "unique items constraint failed";
+      seen.add(key);
+    }
+    return "";
   }) as CustomProperty;
 
   const schema = graph.schema;

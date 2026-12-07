@@ -99,7 +99,8 @@ work failure plus close failure is an `AggregateError` of both.
 Captures return the closed `JSONValue` or `FrozenJSONValue` domain: arrays read
 indexed values (holes become null), a Date becomes its JSON string, omitted
 members disappear, a small bigint may become a number, and record `toJSON` methods
-are not invoked. `equalJSON` compares numbers mathematically. `formatJSONText`
+are not invoked. `equalJSON` and schema assertions compare numbers mathematically,
+ignore object member order and preserve array order. `formatJSONText`
 changes only whitespace and is not validation. Protocol identities, epochs and
 revisions are opaque strings.
 

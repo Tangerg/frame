@@ -614,6 +614,17 @@
   },
   {
     "admitted": true,
+    "digest": "1d75ef8f8f5bad864f57e6849252d7fd82712de88e76a00691d0596e81f78217",
+    "name": "uniqueItems compares exact numbers and unordered record members",
+    "schema": { "type": "array", "uniqueItems": true },
+    "accepts": [[1, true, "1", [1, 2], [2, 1], { "__proto__": 1 }, { "__proto__": "1" }], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]],
+    "rejects": [
+      [{ "__proto__": { "n": 0.00, "a": [125e-2, false] }, "text": "x" }, { "text": "x", "__proto__": { "a": [1.2500, false], "n": -0 } }],
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 1.00]
+    ]
+  },
+  {
+    "admitted": true,
     "digest": "d295382662132a83e4267cb9ba7e0b394dd229a064a637bb3beff9a9cfd25af6",
     "name": "nonword boundary at exact end after astral text",
     "schema": { "type": "string", "pattern": "\\B$" },

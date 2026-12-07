@@ -49,6 +49,7 @@ Keywords, edges, budgets, formats and pattern atoms come from the generated Go
 profile. `jsonschema` evaluates leaf assertions while a bounded traversal walks
 the admitted graph, independent of Python's call-stack limit, with exact
 arithmetic, local references, patterns and formats adapted to Frame semantics.
+Equality assertions ignore object member order and preserve array order.
 No external resource is fetched and same-instance reference cycles are refused.
 The shared schema corpus runs here too.
 

@@ -9,7 +9,7 @@ from jsonschema import Draft202012Validator, ValidationError, validators
 
 from ._profile import CONTRACT, LIMITS
 from ._predicates import compile_pattern, valid_format
-from .json import JSONNumber, capture_json, capture_value, digest_json, equal_json, measure
+from .json import JSONNumber, _equality_key, capture_json, capture_value, digest_json, equal_json, measure
 
 
 _APPLICATORS = {"$ref", "allOf", "anyOf", "oneOf", "not", "if", "then", "else",
@@ -183,13 +183,21 @@ def _constant(_validator, expected, instance, _schema):
 
 
 def _enum(_validator, options, instance, _schema):
-    if not any(equal_json(instance, option) for option in options):
+    key = _equality_key(instance)
+    if not any(key == _equality_key(option) for option in options):
         yield from _mismatch()
 
 
 def _unique(_validator, required, instance, _schema):
-    if required and type(instance) is list and any(equal_json(a, b) for i, a in enumerate(instance) for b in instance[:i]):
-        yield from _mismatch()
+    if not required or type(instance) is not list:
+        return
+    seen = set()
+    for item in instance:
+        key = _equality_key(item)
+        if key in seen:
+            yield from _mismatch()
+            return
+        seen.add(key)
 
 
 def _string_format(_validator, name, instance, _schema):

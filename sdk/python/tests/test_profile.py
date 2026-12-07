@@ -3,11 +3,14 @@ import os
 from pathlib import Path
 import unittest
 
-from frame_sdk import Capability, JSONNumber, Lifetime, Method, Schema, SchemaMismatch, capture_json, digest_json, equal_json, parse_json, stringify_json
+from frame_sdk import Capability, JSONNumber, Lifetime, Method, MethodKind, Schema, SchemaMismatch, capture_json, digest_json, equal_json, parse_json, stringify_json
 from frame_sdk._profile import CONTRACT, WIRE, WIRE_PROFILE, exact_fields, wire_shape
 
 
 class SharedProfileTests(unittest.TestCase):
+    def test_method_kinds_are_exactly_the_published_kinds(self):
+        self.assertEqual([kind.value for kind in MethodKind], CONTRACT["descriptors"]["methodKinds"])
+
     def test_shared_schema_corpus_and_exact_identity(self):
         cases = parse_json((Path(os.environ["FRAME_PYTHON_CORPUS"]) / "schema-profile.json").read_bytes())
         for case in cases:

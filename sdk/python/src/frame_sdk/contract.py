@@ -64,8 +64,6 @@ class Method:
         if "target" in descriptor and not valid_name(descriptor["target"]):
             raise ValueError("invalid method target")
         kind = MethodKind(descriptor["kind"])
-        if kind not in CONTRACT["descriptors"]["methodKinds"]:
-            raise ValueError("unsupported method kind")
         input_schema, output_schema = Schema(descriptor["input"]), Schema(descriptor["output"])
         try:
             input_schema.admit(None)

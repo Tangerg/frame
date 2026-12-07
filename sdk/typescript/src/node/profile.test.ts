@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { Validator } from "jsonschema";
 import { freezeJSON, parseJSON } from "../json.js";
-import { digestJSON } from "./contract.js";
+import { digestJSON, type MethodDescriptor } from "./contract.js";
 import { SchemaMismatch } from "./schema.js";
+import profile from "./profile.generated.json" with { type: "json" };
 
 interface ProfileCase {
   name: string;
@@ -26,6 +27,11 @@ const cases = parseJSON(
 ) as unknown as ProfileCase[];
 
 describe("shared Go and Node schema profile", () => {
+  it("models exactly the method kinds Go publishes", () => {
+    const modeled: MethodDescriptor["kind"][] = ["query", "command"];
+    expect(profile.descriptors.methodKinds).toEqual(modeled);
+  });
+
   for (const sample of cases) {
     it(sample.name, () => {
       expect(digestJSON(sample.schema)).toBe(sample.digest);

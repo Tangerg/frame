@@ -108,7 +108,7 @@ class Method {
         typeof commandID !== "string" ||
         commandID.length === 0 ||
         commandID.length > maximumUTF16CodeUnitsPerCodePoint * PORTABLE_LIMITS.maxCommandIDCharacters ||
-        /\p{Surrogate}/u.test(commandID) ||
+        !commandID.isWellFormed() ||
         [...commandID].length > PORTABLE_LIMITS.maxCommandIDCharacters
       )
         throw new TypeError("plugin: bounded command identity required");

@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -48,7 +47,6 @@ func Open(ctx context.Context, config Config) (_ Store, err error) {
 		maxRealmHistoryBytes: config.MaxRealmHistoryBytes,
 	}
 	store := Store{storeAuthority: authority}
-	store.control = Owner{store: authority, id: installationOwnerID}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, store.Close())
@@ -106,7 +104,7 @@ func (s *storeAuthority) resolveLimits() error {
 
 func (s *storeAuthority) registerOwners(owners []OwnerSchema) error {
 	for _, owner := range owners {
-		if !frame.ValidName(owner.ID) || strings.HasPrefix(owner.ID, reservedOwnerPrefix) || owner.References == nil {
+		if !frame.ValidName(owner.ID) || owner.References == nil {
 			return errors.New("sqlite: owner requires an identity and a reference reader")
 		}
 		if _, duplicate := s.owners[owner.ID]; duplicate {
@@ -212,9 +210,6 @@ func (s *storeAuthority) createSchema(ctx context.Context, tx Executor, owners [
 	if _, err := tx.ExecContext(ctx, `INSERT INTO frame_meta(singleton,store_id,epoch) VALUES(1,?,1)`, s.id); err != nil {
 		return err
 	}
-	if err := s.control.insertSchemaGrant(ctx, tx); err != nil {
-		return err
-	}
 	for _, owner := range owners {
 		for _, statement := range owner.Statements {
 			if _, err := tx.ExecContext(ctx, statement); err != nil {
@@ -229,7 +224,8 @@ func (s *storeAuthority) createSchema(ctx context.Context, tx Executor, owners [
 }
 
 func (s *storeAuthority) resumeEpoch(ctx context.Context, tx Executor) error {
-	if err := tx.QueryRowContext(ctx, `SELECT store_id,epoch FROM frame_meta WHERE singleton=1`).Scan(&s.id, &s.epoch); err != nil {
+	var hasInstallations bool
+	if err := tx.QueryRowContext(ctx, `SELECT store_id,epoch,EXISTS(SELECT 1 FROM frame_installations) FROM frame_meta WHERE singleton=1`).Scan(&s.id, &s.epoch, &hasInstallations); err != nil {
 		return fmt.Errorf("sqlite: incompatible schema: %w", err)
 	}
 	if err := s.validateRegisteredOwners(ctx, tx); err != nil {
@@ -242,7 +238,7 @@ func (s *storeAuthority) resumeEpoch(ctx context.Context, tx Executor) error {
 	if err != nil {
 		return err
 	}
-	for _, owner := range append(slices.Collect(maps.Values(s.owners)), s.control) {
+	for _, owner := range s.owners {
 		ledger, err := owner.scanLedger(ctx, tx, nil)
 		if err != nil {
 			return err
@@ -261,6 +257,9 @@ func (s *storeAuthority) resumeEpoch(ctx context.Context, tx Executor) error {
 	if recoveryRequired {
 		s.admission.RequireRecovery(ErrIndeterminate)
 	}
+	if hasInstallations {
+		s.admission.RequireRecovery(errors.New("sqlite: restore the committed installation catalog"))
+	}
 	return nil
 }
 
@@ -278,9 +277,6 @@ func (s *storeAuthority) validateRegisteredOwners(ctx context.Context, tx Reader
 			return err
 		}
 		owner, declared := s.owners[id]
-		if id == s.control.id {
-			owner, declared = s.control, true
-		}
 		if !declared {
 			return errors.New("sqlite: incompatible persisted owner set")
 		}
@@ -296,7 +292,7 @@ func (s *storeAuthority) validateRegisteredOwners(ctx context.Context, tx Reader
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	if count != len(s.owners)+1 {
+	if count != len(s.owners) {
 		return errors.New("sqlite: incomplete persisted owner set")
 	}
 	return nil

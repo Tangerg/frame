@@ -158,10 +158,9 @@ func TestPostcommitPanicFencesAdmissionUntilTheOwnerRestores(t *testing.T) {
 	testcheck.NoError(t, err)
 }
 
-func TestRejectedInstallationReclaimsItsPrivateSubmissionCapacity(t *testing.T) {
+func TestRejectedInstallationLeavesTheNextInstallationAdmissible(t *testing.T) {
 	a := framehost.NewAdmission()
 	cfg := testConfig(filepath.Join(t.TempDir(), "state"), a)
-	cfg.MaxSubmissionsPerOwner = 1
 	reject := errors.New("index unavailable")
 	cfg.Owners[0].ProjectInstallation = func(context.Context, Executor, framehost.InstallationChange) error { return reject }
 	store, err := Open(t.Context(), cfg)
@@ -177,13 +176,12 @@ func TestRejectedInstallationReclaimsItsPrivateSubmissionCapacity(t *testing.T) 
 	testcheck.ErrorIs(t, err, reject, "first rejection")
 	reject = nil
 	_, err = h.Install(t.Context(), install)
-	testcheck.ErrorIs(t, err, nil, "settled rejection still occupies the private receipt budget")
+	testcheck.NoError(t, err)
 }
 
-func TestInterruptedInstallationProjectionReleasesReceiptBeforeHostRecovery(t *testing.T) {
+func TestInterruptedInstallationProjectionPreservesRollbackThroughHostRecovery(t *testing.T) {
 	admission := framehost.NewAdmission()
-	config := testConfig(filepath.Join(t.TempDir(), "private-receipts.db"), admission)
-	config.MaxSubmissionsPerOwner = 1
+	config := testConfig(filepath.Join(t.TempDir(), "installations.db"), admission)
 	cause := errors.New("installation projection panicked")
 	interrupts := true
 	config.Owners[0].ProjectInstallation = func(context.Context, Executor, framehost.InstallationChange) error {
@@ -220,27 +218,17 @@ func TestInterruptedInstallationProjectionReleasesReceiptBeforeHostRecovery(t *t
 		if err != nil || len(records) != 0 {
 			t.Fatalf("rolled-back projection retained installation facts: records=%v error=%v", records, err)
 		}
-		var receipts int
-		if err := store.Read(t.Context(), func(reader Reader) error {
-			return reader.QueryRowContext(t.Context(), `SELECT count(*) FROM frame_submissions WHERE owner_id=?`, store.control.id).Scan(&receipts)
-		}); err != nil || receipts != 0 {
-			t.Fatalf("settled interruption retained its private receipt before recovery: count=%d error=%v", receipts, err)
-		}
 		if !errors.Is(admission.RecoveryError(), framehost.ErrRecoveryRequired) {
 			t.Fatalf("interrupted Host boundary remained open: %v", admission.RecoveryError())
 		}
 		// The Host did not observe SQLite's rollback acknowledgement. Restore the
 		// original store's facts before allowing another installation attempt.
-		records, err = store.RecoverInstallations(t.Context())
-		if err != nil || len(records) != 0 {
-			t.Fatalf("recovery changed the original rollback: records=%v error=%v", records, err)
-		}
 		testcheck.NoError(t, host.Restore(t.Context(), nil))
 		testcheck.NoError(t, admission.Recover(t.Context(), func(context.Context) error { return nil }))
 	}
 	interrupts = false
 	_, err = host.Install(t.Context(), installation)
-	testcheck.ErrorIs(t, err, nil, "settled interruption still occupies the private receipt budget")
+	testcheck.NoError(t, err)
 }
 
 func TestApplicationCapabilitiesExpireWithTheirOwnerCallback(t *testing.T) {

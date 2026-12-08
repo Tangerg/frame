@@ -31,7 +31,7 @@ installations, updates and recovery. Driver-only definitions are reconstructed
 from the immutable release and its declarations.
 
 Every installation mutation follows one lifecycle: preflight, durable commit,
-scope projection, retirement and confirmation. Create requires absence; update,
+scope projection and retirement. Create requires absence; update,
 enable, replace and remove require an existing installation. A committed outcome
 survives a failed local reconciliation. Reinstalling or re-enabling requires a
 fresh plan even when release and configuration are unchanged.
@@ -51,8 +51,8 @@ installation unused.
 
 `Restore(ctx, plugins)` projects committed installations from the durable
 authority in one maintenance admission after every original instance and Use has
-retired with exit proof. It does not clear the recovery barrier. A volatile Host
-has nothing to restore.
+retired with exit proof. On reopen, restore the catalog and the other owners
+before clearing the recovery barrier through `Admission.Recover`.
 
 ## Activation and Uses
 

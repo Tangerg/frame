@@ -166,7 +166,7 @@ func (a App) retainsRelease(ctx context.Context, release value.Digest) (bool, er
 }
 
 func (a App) restore(ctx context.Context, directory string, trustPreview func(value.Digest)) error {
-	records, err := a.store.RecoverInstallations(ctx)
+	records, err := a.store.Installations(ctx)
 	if err != nil {
 		return err
 	}
@@ -180,15 +180,10 @@ func (a App) restore(ctx context.Context, directory string, trustPreview func(va
 	if err := a.restorePreview(ctx, records); err != nil {
 		return err
 	}
-	if !initialized && a.preview.Digest.IsZero() {
-		if a.preview, err = buildPreview(ctx, a.content, a.contracts, trustPreview); err != nil {
-			return err
-		}
-	}
 	definitions := a.native.definitions()
-	var preview *framehost.Plugin
 	if !a.preview.Digest.IsZero() {
-		if preview, err = previewDefinition(a.preview); err != nil {
+		preview, err := previewDefinition(a.preview)
+		if err != nil {
 			return err
 		}
 		definitions = append(definitions, preview)
@@ -205,7 +200,7 @@ func (a App) restore(ctx context.Context, directory string, trustPreview func(va
 	if initialized {
 		return nil
 	}
-	return a.bootstrap(ctx, directory, preview)
+	return a.bootstrap(ctx, directory, trustPreview)
 }
 
 func (a App) initialized(ctx context.Context) (bool, error) {
@@ -229,7 +224,7 @@ func (a App) restorePreview(ctx context.Context, records []framehost.Installatio
 
 // bootstrap installs the initial plugins once; the bootstrap row records that
 // a restart must restore rather than install them again.
-func (a App) bootstrap(ctx context.Context, directory string, preview *framehost.Plugin) error {
+func (a App) bootstrap(ctx context.Context, directory string, trustPreview func(value.Digest)) error {
 	directory, err := filepath.Abs(directory)
 	if err != nil {
 		return err
@@ -242,12 +237,24 @@ func (a App) bootstrap(ctx context.Context, directory string, preview *framehost
 		{ID: fileInstallationID, Plugin: a.native.files, Configuration: configuration, Enabled: true},
 		{ID: converterInstallationID, Plugin: a.native.initialConverter, Enabled: true},
 		{ID: validatorInstallationID, Plugin: a.native.validators, Enabled: true},
-		{ID: previewInstallationID, Plugin: preview, Enabled: true},
 	} {
 		if _, installed := a.host.Installation(installation.ID); installed {
 			continue
 		}
 		if _, err := a.host.Install(ctx, installation); err != nil {
+			return err
+		}
+	}
+	if _, installed := a.host.Installation(previewInstallationID); !installed {
+		a.preview, err = buildPreview(ctx, a.content, a.contracts, trustPreview)
+		if err != nil {
+			return err
+		}
+		preview, err := previewDefinition(a.preview)
+		if err != nil {
+			return err
+		}
+		if _, err := a.host.Install(ctx, framehost.InstallationConfig{ID: previewInstallationID, Plugin: preview, Enabled: true}); err != nil {
 			return err
 		}
 	}

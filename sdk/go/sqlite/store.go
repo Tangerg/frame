@@ -29,15 +29,11 @@ const (
 	defaultMaxRequestBytes      = 1 << 20
 	defaultMaxSubmissions       = 4096
 	defaultMaxRealmHistoryBytes = 256 << 20
-	// Frame's own submission owners live in this namespace; application
-	// owners cannot claim it.
-	reservedOwnerPrefix = "frame."
 	// Write-ahead logging lets readers proceed beside the single writer.
-	walJournalMode      = "wal"
-	installationOwnerID = reservedOwnerPrefix + "installations"
-	synchronousFull     = 2
-	pragmaEnabled       = 1
-	pragmaDisabled      = 0
+	walJournalMode  = "wal"
+	synchronousFull = 2
+	pragmaEnabled   = 1
+	pragmaDisabled  = 0
 )
 
 type Reader interface {
@@ -88,7 +84,6 @@ type storeAuthority struct {
 	id                   string
 	epoch                uint64
 	owners               map[string]Owner
-	control              Owner
 	maxRequestBytes      int
 	maxSubmissions       int
 	maxRealmHistoryBytes int64

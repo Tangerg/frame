@@ -37,21 +37,17 @@ func (r InstallationRecord) equal(other InstallationRecord) bool {
 
 // InstallationChange is one admitted transition; a nil side is absence.
 type InstallationChange struct {
-	Before *InstallationRecord `json:"before"`
-	After  *InstallationRecord `json:"after"`
+	Before *InstallationRecord
+	After  *InstallationRecord
 }
 
 // InstallationStore only encodes a transition already admitted by Host. A
 // domain-specific use owner retains its own business rows and binding snapshots.
 type InstallationStore interface {
 	CommitInstallation(context.Context, InstallationChange) (CommitState, error)
-	ConfirmInstallation(context.Context, InstallationID) error
 	// Installations reads the current committed records inside Host maintenance.
 	// It must not reenter the shared admission gate.
 	Installations(context.Context) ([]InstallationRecord, error)
-	// ConfirmRestoredInstallations joins the maintenance admission that read
-	// and projected those records. Reentering it would deadlock restoration.
-	ConfirmRestoredInstallations(context.Context) error
 }
 
 type InstallationConfig struct {
@@ -178,7 +174,7 @@ func (h *hostState) projectInstallationScope(transition *installationTransition,
 // Update checks the expected record under the same admission as retention and
 // commit. The returned IDs name the original instances affected by that
 // transition, including consumers on other installations. A no-op or a refusal
-// has no affected instances. A commit confirmation failure can accompany IDs.
+// has no affected instances. A committed update may return IDs with an error.
 func (h *hostState) Update(ctx context.Context, expected InstallationRecord, config InstallationConfig) (retiring []string, err error) {
 	next, err := config.capture()
 	if err != nil {
@@ -308,7 +304,7 @@ func (h *hostState) mutateInstallation(ctx context.Context, id InstallationID, p
 			return err
 		}
 		retiring = h.applyInstallationTransition(transition)
-		return errors.Join(commitErr, h.confirmInstallation(admitted, id))
+		return commitErr
 	})
 	return state, retiring, err
 }
@@ -423,25 +419,6 @@ func (h *hostState) commitInstallation(ctx context.Context, transition *installa
 		h.admission.RequireRecovery(errors.Join(ErrRecoveryRequired, err))
 		return CommitIndeterminate, errors.Join(ErrRecoveryRequired, err)
 	}
-}
-
-func (h *hostState) confirmInstallation(ctx context.Context, id InstallationID) error {
-	if h.durable == nil {
-		return nil
-	}
-	returned := false
-	defer func() {
-		if !returned {
-			h.admission.RequireRecovery(fmt.Errorf("%w: installation confirmation interrupted", ErrRecoveryRequired))
-		}
-	}()
-	err := h.durable.ConfirmInstallation(ctx, id)
-	returned = true
-	if err != nil {
-		h.admission.RequireRecovery(err)
-		return errors.Join(ErrRecoveryRequired, err)
-	}
-	return nil
 }
 
 func (h *hostState) checkReleaseLocked(plugin Plugin) error {

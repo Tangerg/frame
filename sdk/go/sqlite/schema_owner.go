@@ -141,7 +141,6 @@ func (s *storeAuthority) admitSchema(ctx context.Context, owners []OwnerSchema) 
 	if err != nil {
 		return shape, err
 	}
-	s.control.schema = schemaWriteSet{relations: maps.Clone(existing.relations)}
 	for _, declaration := range owners {
 		admission := &schemaAdmission{existing: existing, writes: schemaWriteSet{relations: make(map[string]struct{})}, indexes: make(map[string]struct{})}
 		if err := admitSchemaStatements(ctx, connection, admission, declaration.Statements); err != nil {

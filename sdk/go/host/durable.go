@@ -19,6 +19,8 @@ type Authority interface {
 }
 
 // Durable persists installation and execution protection in its creation epoch.
+// An authority reopened with retained installations fences admission until the
+// composition root has restored the catalog alongside its other owners.
 type Durable interface {
 	Epoch() uint64
 	InstallationStore

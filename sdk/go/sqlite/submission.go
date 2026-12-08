@@ -133,27 +133,6 @@ func (o Owner) CommitUnder(ctx context.Context, id SubmissionID, request []byte,
 	if err := o.store.admission.CheckAdmitted(ctx); err != nil {
 		return Settlement{}, err
 	}
-	return o.commit(ctx, id, request, mutation, synchronize, confirmOnCommit)
-}
-
-// confirmation names who marks a committed submission synchronized: the
-// commit itself after synchronize, or a caller that projects it separately.
-type confirmation uint8
-
-const (
-	confirmOnCommit confirmation = iota
-	confirmByCaller
-)
-
-type submissionMutation struct {
-	owner      Owner
-	id         SubmissionID
-	request    []byte
-	settlement Settlement
-	entered    bool
-}
-
-func (o Owner) commit(ctx context.Context, id SubmissionID, request []byte, mutation func(context.Context, Executor) ([]byte, error), synchronize func(Settlement) error, confirm confirmation) (Settlement, error) {
 	if err := o.validateSubmission(id); err != nil {
 		return Settlement{}, err
 	}
@@ -169,7 +148,15 @@ func (o Owner) commit(ctx context.Context, id SubmissionID, request []byte, muta
 			return attempt.settlement, err
 		}
 	}
-	return o.synchronize(attempt.settlement, synchronize, confirm)
+	return o.synchronize(attempt.settlement, synchronize)
+}
+
+type submissionMutation struct {
+	owner      Owner
+	id         SubmissionID
+	request    []byte
+	settlement Settlement
+	entered    bool
 }
 
 // execute runs the mutation once. A panic inside it still settles
@@ -259,13 +246,13 @@ func (m *submissionMutation) resolveFailure(failure error) error {
 	if original.State == framehost.Committed {
 		return nil
 	}
-	m.settlement, err = m.owner.synchronize(original, nil, confirmOnCommit)
+	m.settlement, err = m.owner.synchronize(original, nil)
 	return errors.Join(failure, err)
 }
 
 // synchronize projects a settled submission and confirms it. An interrupted
 // or failed projection leaves the store fenced until recovery reconciles it.
-func (o Owner) synchronize(settlement Settlement, apply func(Settlement) error, confirm confirmation) (Settlement, error) {
+func (o Owner) synchronize(settlement Settlement, apply func(Settlement) error) (_ Settlement, err error) {
 	if settlement.Synchronized {
 		return settlement, nil
 	}
@@ -273,31 +260,21 @@ func (o Owner) synchronize(settlement Settlement, apply func(Settlement) error, 
 	defer func() {
 		if !returned {
 			o.store.admission.RequireRecovery(ErrUnsettled)
+		} else if err != nil {
+			o.store.admission.RequireRecovery(err)
 		}
 	}()
-	settlement, err := o.applySynchronization(settlement, apply, confirm)
-	returned = true
-	if err != nil {
-		o.store.admission.RequireRecovery(err)
-	}
-	return settlement, err
-}
-
-func (o Owner) applySynchronization(settlement Settlement, apply func(Settlement) error, confirm confirmation) (Settlement, error) {
 	if apply != nil {
 		projection := settlement
 		projection.Evidence = bytes.Clone(settlement.Evidence)
-		if err := apply(projection); err != nil {
-			return settlement, err
-		}
+		err = apply(projection)
 	}
-	if confirm == confirmOnCommit {
-		if err := o.confirm(context.Background(), settlement.ID); err != nil {
-			return settlement, err
-		}
-		settlement.Synchronized = true
+	if err == nil {
+		err = o.confirm(context.Background(), settlement.ID)
 	}
-	return settlement, nil
+	settlement.Synchronized = err == nil
+	returned = true
+	return settlement, err
 }
 
 func (o Owner) readSettlement(ctx context.Context, tx Reader, id SubmissionID, request []byte) (Settlement, error) {

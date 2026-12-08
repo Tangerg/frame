@@ -17,34 +17,53 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-func TestInstallationConfirmationAdvancesOnlyItsOriginalReceipt(t *testing.T) {
-	store, _, admission := testStore(t)
+func TestReopenedCatalogRequiresRestorationBeforeInstalling(t *testing.T) {
 	ctx := t.Context()
-	err := admission.Admit(ctx, func(admitted context.Context) error {
-		for _, id := range []framehost.InstallationID{"first", "second"} {
-			record := framehost.InstallationRecord{ID: id, Release: value.Hash([]byte(id))}
-			state, err := store.CommitInstallation(admitted, framehost.InstallationChange{After: &record})
-			if state != framehost.Committed || err != nil {
-				t.Fatalf("stage installation %s: %s, %v", id, state, err)
-			}
-		}
-		return store.ConfirmInstallation(admitted, "second")
-	})
+	config := Config{Path: filepath.Join(t.TempDir(), "installations.db"), Admission: framehost.NewAdmission()}
+	store, err := Open(ctx, config)
 	testcheck.NoError(t, err)
-	pending, err := store.control.Pending(ctx)
-	if err != nil || len(pending) != 1 || pending[0].State != framehost.Committed || string(pending[0].Evidence) != "first" {
-		t.Fatalf("confirmation affected unrelated evidence: %+v, %v", pending, err)
+	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
+	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash(nil)})
+	testcheck.NoError(t, err)
+	original, err := framehost.New(ctx, framehost.Config{Authority: store})
+	testcheck.NoError(t, err)
+	first, err := original.Install(ctx, framehost.InstallationConfig{ID: "first", Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
+	_, err = original.Close(ctx)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, store.Close())
+	config.Admission = framehost.NewAdmission()
+	reopened, err := Open(ctx, config)
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { testcheck.Check(t, reopened.Close()) })
+	host, err := framehost.New(ctx, framehost.Config{Authority: reopened})
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { _, _ = host.Close(context.Background()) })
+	second := framehost.InstallationConfig{ID: "second", Plugin: plugin}
+	_, err = host.Install(ctx, second)
+	testcheck.ErrorIs(t, err, framehost.ErrRecoveryRequired, "reopened Host advanced an empty catalog")
+	testcheck.ErrorIs(t, host.Restore(ctx, nil), framehost.ErrUnavailable, "restoration accepted a missing definition")
+	_, err = host.Install(ctx, second)
+	testcheck.ErrorIs(t, err, framehost.ErrRecoveryRequired, "refused restoration reopened admission")
+	testcheck.NoError(t, host.Restore(ctx, []*framehost.Plugin{plugin}))
+	restored, ok := host.Installation(first.ID)
+	if !ok || !restored.Enabled || restored.Release != first.Release {
+		t.Fatalf("original installation missing after restoration: %+v", restored)
 	}
+	testcheck.NoError(t, config.Admission.Recover(ctx, func(context.Context) error { return nil }))
+	_, err = host.Install(ctx, second)
+	testcheck.NoError(t, err)
 }
 
-func TestCanceledInstallationPreparationReleasesItsPrivateReceipt(t *testing.T) {
+func TestCanceledInstallationRollsBackItsBusinessProjection(t *testing.T) {
 	admission := framehost.NewAdmission()
-	config := testConfig(filepath.Join(t.TempDir(), "private-receipts.db"), admission)
-	config.MaxSubmissionsPerOwner = 1
-	projections := 0
-	config.Owners[0].ProjectInstallation = func(context.Context, Executor, framehost.InstallationChange) error {
-		projections++
-		return nil
+	config := testConfig(filepath.Join(t.TempDir(), "installations.db"), admission)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	config.Owners[0].ProjectInstallation = func(ctx context.Context, tx Executor, change framehost.InstallationChange) error {
+		_, err := insertFaultDocument(ctx, tx, change.After.ID.String())
+		cancel()
+		return err
 	}
 	store, err := Open(t.Context(), config)
 	testcheck.NoError(t, err)
@@ -54,39 +73,43 @@ func TestCanceledInstallationPreparationReleasesItsPrivateReceipt(t *testing.T) 
 	defer host.Close(context.Background())
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash(nil)})
 	testcheck.NoError(t, err)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	var canceled atomic.Bool
-	installTransactionFault(t, store, transactionFault{afterExec: func(statement string) error {
-		if statement == "COMMIT" && canceled.CompareAndSwap(false, true) {
-			cancel()
-		}
-		return nil
-	}})
 	installation := framehost.InstallationConfig{ID: "example", Plugin: plugin}
 	_, err = host.Install(ctx, installation)
 	testcheck.ErrorIs(t, err, context.Canceled, "original cancellation was lost")
-	if projections != 0 {
-		t.Fatalf("canceled installation ran %d business projections", projections)
-	}
+	assertFaultDocumentCount(t, store, 0)
 	records, err := store.Installations(t.Context())
 	if err != nil || len(records) != 0 {
 		t.Fatalf("canceled installation retained facts: records=%v error=%v", records, err)
-	}
-	var receipts int
-	if err := store.Read(t.Context(), func(reader Reader) error {
-		return reader.QueryRowContext(t.Context(), `SELECT count(*) FROM frame_submissions WHERE owner_id=?`, store.control.id).Scan(&receipts)
-	}); err != nil || receipts != 0 {
-		t.Fatalf("canceled installation retained its private receipt: count=%d error=%v", receipts, err)
 	}
 	if admission.RecoveryError() != nil {
 		t.Fatalf("known rejection fenced the Host: %v", admission.RecoveryError())
 	}
 	_, err = host.Install(t.Context(), installation)
-	testcheck.ErrorIs(t, err, nil, "canceled installation occupied the private receipt budget")
-	if projections != 1 {
-		t.Fatalf("later installation ran %d business projections, want one", projections)
-	}
+	testcheck.NoError(t, err)
+	assertFaultDocumentCount(t, store, 1)
+}
+
+func TestInstallationCompletesProjectionAfterCommitCancelsTheCaller(t *testing.T) {
+	store, _, admission := testStore(t)
+	host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
+	testcheck.NoError(t, err)
+	defer host.Close(context.Background())
+	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash(nil)})
+	testcheck.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	installTransactionFault(t, store, transactionFault{afterExec: func(statement string) error {
+		if statement == "COMMIT" {
+			cancel()
+		}
+		return nil
+	}})
+	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "committed", Plugin: plugin})
+	testcheck.NoError(t, err)
+	testcheck.ErrorIs(t, ctx.Err(), context.Canceled, "SQLite commit did not cancel the caller")
+	testcheck.NoError(t, admission.RecoveryError())
+	_, err = host.Install(t.Context(), framehost.InstallationConfig{ID: "another", Plugin: plugin})
+	testcheck.NoError(t, err)
 }
 
 func TestRecoveredInstallationEnableAdvancesOriginalAuthority(t *testing.T) {
@@ -111,43 +134,30 @@ func TestRecoveredInstallationEnableAdvancesOriginalAuthority(t *testing.T) {
 	_, err = host.Install(t.Context(), framehost.InstallationConfig{ID: installation, Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Disable(t.Context(), installation))
-	var commits atomic.Int64
-	var lostAck, failedReconciliation atomic.Bool
+	var lostAck atomic.Bool
 	ackLost := errors.New("test: enable COMMIT acknowledgement was lost")
-	readUnavailable := errors.New("test: original settlement temporarily unavailable")
 	installTransactionFault(t, store, transactionFault{
 		afterExec: func(statement string) error {
-			if statement == "COMMIT" && commits.Add(1) == 2 {
-				lostAck.Store(true)
+			if statement == "COMMIT" && lostAck.CompareAndSwap(false, true) {
 				return ackLost
-			}
-			return nil
-		},
-		beforeExec: func(statement string) error {
-			if statement == "BEGIN IMMEDIATE" && lostAck.Load() && failedReconciliation.CompareAndSwap(false, true) {
-				return readUnavailable
 			}
 			return nil
 		},
 	})
 	enableErr := host.Enable(t.Context(), installation)
-	if framehost.InstallationConclusion(enableErr) != framehost.CommitIndeterminate {
+	if framehost.InstallationConclusion(enableErr) != framehost.CommitIndeterminate || !errors.Is(enableErr, ackLost) {
 		t.Fatalf("expected committed enable with unavailable acknowledgement: %v", enableErr)
 	}
-	records, err := store.RecoverInstallations(t.Context())
+	records, err := store.Installations(t.Context())
 	testcheck.NoError(t, err)
 	if len(records) != 1 || !records[0].Enabled {
 		t.Fatalf("enable did not actually commit: %+v", records)
 	}
 	testcheck.NoError(t, host.Restore(t.Context(), []*framehost.Plugin{plugin}))
 	testcheck.NoError(t, admission.Recover(t.Context(), func(context.Context) error { return nil }))
-	retryErr := host.Enable(t.Context(), installation)
-	_, activateErr := host.ActivateUnit(t.Context(), "", records[0].Unit("main"))
-	restored, _ := host.Installation(installation)
-	t.Logf("enable=%v; durable enabled=%t; restored enabled=%t; recovery=%v; retry enable=%v; activate=%v; setup calls=%d", enableErr, records[0].Enabled, restored.Enabled, admission.RecoveryError(), retryErr, activateErr, setups.Load())
-	if activateErr != nil {
-		t.Error("successful SQLite/Host recovery left the original committed enable permanently fenced")
-	}
+	_, err = host.ActivateUnit(t.Context(), "", records[0].Unit("main"))
+	testcheck.NoError(t, err)
+	testcheck.Equal(t, setups.Load(), 1, "original committed enable did not admit setup")
 }
 
 func TestStoreSchemaIdentityComparesInstalledLayoutAndOwnerGrants(t *testing.T) {

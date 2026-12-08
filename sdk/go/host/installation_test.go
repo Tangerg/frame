@@ -491,7 +491,6 @@ func TestRestorationCannotRollBackCommittedConfiguration(t *testing.T) {
 	if len(previous) != 1 || !bytes.Equal(previous[0].Configuration, []byte("original")) {
 		t.Fatalf("previous read did not retain the superseded configuration: %+v", previous)
 	}
-	testcheck.ErrorIs(t, store.ConfirmRestoredInstallations(t.Context()), frame.ErrInvalid, "confirmation outside the original restoration")
 	testcheck.NoError(t, host.Restore(t.Context(), []*framehost.Plugin{plugin}))
 	if refs := host.DeclaredExports(output.Ref()); !slices.Equal(refs, []framehost.ExportRef{installed.Unit("main").Export("result", output.Ref())}) {
 		t.Fatalf("restored declarations lost their provider: %+v", refs)
@@ -509,7 +508,7 @@ func TestRestorationCannotRollBackCommittedConfiguration(t *testing.T) {
 	}
 }
 
-func TestRestorationReadAndConfirmationShareInstallationAdmission(t *testing.T) {
+func TestRestorationAndMutationShareInstallationAdmission(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := newRestorationStore()
 		host := testHost(t, framehost.Config{Authority: installationAuthority(store)})
@@ -525,14 +524,6 @@ func TestRestorationReadAndConfirmationShareInstallationAdmission(t *testing.T) 
 			<-resume
 			return nil
 		}
-		confirming, finish := make(chan struct{}), make(chan struct{})
-		finishConfirmation := sync.OnceFunc(func() { close(finish) })
-		defer finishConfirmation()
-		store.confirm = func(context.Context) error {
-			close(confirming)
-			<-finish
-			return nil
-		}
 		restored := make(chan error, 1)
 		go func() { restored <- host.Restore(t.Context(), []*framehost.Plugin{plugin}) }()
 		<-reading
@@ -546,14 +537,6 @@ func TestRestorationReadAndConfirmationShareInstallationAdmission(t *testing.T) 
 		default:
 		}
 		resumeRead()
-		<-confirming
-		synctest.Wait()
-		select {
-		case err := <-changed:
-			t.Fatalf("installation mutation bypassed restoration confirmation: %v", err)
-		default:
-		}
-		finishConfirmation()
 		testcheck.NoError(t, <-restored)
 		testcheck.NoError(t, <-changed)
 		store.read = nil
@@ -605,39 +588,6 @@ func TestHostCloseJoinsOriginalRestorationRead(t *testing.T) {
 	})
 }
 
-func TestHostCloseJoinsOriginalRestorationConfirmation(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		store := newRestorationStore()
-		host := testHost(t, framehost.Config{Authority: installationAuthority(store)})
-		plugin := installNative(t, host, "worker")
-		record, _ := host.Installation("worker")
-		record.Configuration = []byte("projected before confirmation")
-		store.setRecords(record)
-		confirming, resume := make(chan struct{}), make(chan struct{})
-		finishConfirmation := sync.OnceFunc(func() { close(resume) })
-		defer finishConfirmation()
-		store.confirm = func(context.Context) error {
-			close(confirming)
-			<-resume
-			return nil
-		}
-		restored := make(chan error, 1)
-		go func() { restored <- host.Restore(t.Context(), []*framehost.Plugin{plugin}) }()
-		<-confirming
-		canceled, cancel := context.WithCancel(t.Context())
-		cancel()
-		outcome, err := host.Close(canceled)
-		if outcome.Released || outcome.ActiveWork != 1 || !errors.Is(err, context.Canceled) {
-			t.Fatalf("blocked confirmation was reported released: %+v %v", outcome, err)
-		}
-		finishConfirmation()
-		testcheck.NoError(t, <-restored)
-		if outcome, err := host.Close(t.Context()); !outcome.Released || err != nil {
-			t.Fatalf("completed confirmation remained active: %+v %v", outcome, err)
-		}
-	})
-}
-
 func TestRestorationReadFailurePreservesRecoveryAndCancellation(t *testing.T) {
 	failure := errors.New("test: committed installations unavailable")
 	for _, test := range []struct {
@@ -676,18 +626,17 @@ func TestRestorationReadFailurePreservesRecoveryAndCancellation(t *testing.T) {
 			if current, _ := host.Installation("worker"); len(current.Configuration) != 0 {
 				t.Fatalf("failed restoration partially published: %+v", current)
 			}
-			testcheck.Equal(t, store.confirmed, 0, "failed restoration confirmed records it never projected")
 		})
 	}
 }
 
-func TestRestorationConfirmsItsProjectionToTheAuthority(t *testing.T) {
+func TestRestorationReadsUnderOriginalMaintenanceAdmission(t *testing.T) {
 	store := newRestorationStore()
 	host := testHost(t, framehost.Config{Authority: installationAuthority(store)})
 	plugin := installNative(t, host, "worker")
-	var confirmation context.Context
-	store.confirm = func(ctx context.Context) error {
-		confirmation = ctx
+	var reading context.Context
+	store.read = func(ctx context.Context) error {
+		reading = ctx
 		if err := host.Admission().CheckMaintenance(ctx); err != nil {
 			return err
 		}
@@ -697,10 +646,7 @@ func TestRestorationConfirmsItsProjectionToTheAuthority(t *testing.T) {
 		return nil
 	}
 	testcheck.NoError(t, host.Restore(t.Context(), []*framehost.Plugin{plugin}))
-	testcheck.ErrorIs(t, host.Admission().CheckMaintenance(confirmation), frame.ErrInvalid, "confirmation kept its maintenance admission")
-	if store.confirmed != 1 {
-		t.Fatalf("restoration confirmed its projection %d times", store.confirmed)
-	}
+	testcheck.ErrorIs(t, host.Admission().CheckMaintenance(context.WithoutCancel(reading)), frame.ErrInvalid, "read kept its maintenance admission")
 }
 
 func TestInterruptedRestorationReadFencesOriginalAdmission(t *testing.T) {
@@ -766,11 +712,9 @@ func TestVolatileHostHasNoInstallationRestorationAuthority(t *testing.T) {
 }
 
 type restorationStore struct {
-	mu        sync.Mutex
-	records   map[framehost.InstallationID]framehost.InstallationRecord
-	read      func(context.Context) error
-	confirm   func(context.Context) error
-	confirmed int
+	mu      sync.Mutex
+	records map[framehost.InstallationID]framehost.InstallationRecord
+	read    func(context.Context) error
 }
 
 func newRestorationStore(records ...framehost.InstallationRecord) *restorationStore {
@@ -802,22 +746,6 @@ func (s *restorationStore) CommitInstallation(ctx context.Context, change frameh
 	return framehost.Committed, nil
 }
 
-func (*restorationStore) ConfirmInstallation(context.Context, framehost.InstallationID) error {
-	return nil
-}
-
-func (s *restorationStore) ConfirmRestoredInstallations(ctx context.Context) error {
-	if s.confirm != nil {
-		if err := s.confirm(ctx); err != nil {
-			return err
-		}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.confirmed++
-	return nil
-}
-
 func (s *restorationStore) Installations(ctx context.Context) ([]framehost.InstallationRecord, error) {
 	if s.read != nil {
 		if err := s.read(ctx); err != nil {
@@ -836,7 +764,6 @@ func (s *restorationStore) Installations(ctx context.Context) ([]framehost.Insta
 type interruptedInstallationStore struct {
 	committed *framehost.InstallationRecord
 	commit    func()
-	confirm   func()
 }
 
 func (s *interruptedInstallationStore) CommitInstallation(_ context.Context, change framehost.InstallationChange) (framehost.CommitState, error) {
@@ -851,15 +778,6 @@ func (s *interruptedInstallationStore) CommitInstallation(_ context.Context, cha
 	return framehost.Committed, nil
 }
 
-func (*interruptedInstallationStore) ConfirmRestoredInstallations(context.Context) error { return nil }
-
-func (s *interruptedInstallationStore) ConfirmInstallation(context.Context, framehost.InstallationID) error {
-	if s.confirm != nil {
-		s.confirm()
-	}
-	return nil
-}
-
 func (s *interruptedInstallationStore) Installations(context.Context) ([]framehost.InstallationRecord, error) {
 	if s.committed == nil {
 		return nil, nil
@@ -867,7 +785,7 @@ func (s *interruptedInstallationStore) Installations(context.Context) ([]frameho
 	return []framehost.InstallationRecord{s.committed.Clone()}, nil
 }
 
-func TestCommittedWithdrawalRetiresBeforeStorageConfirmation(t *testing.T) {
+func TestInstallationWithdrawalRetiresAfterDurableCommit(t *testing.T) {
 	for _, pending := range []bool{false, true} {
 		phase := "ready"
 		if pending {
@@ -921,17 +839,17 @@ func TestCommittedWithdrawalRetiresBeforeStorageConfirmation(t *testing.T) {
 					if !pending {
 						testcheck.NoError(t, <-activated)
 					}
-					confirming, confirm := make(chan struct{}), make(chan struct{})
-					storage.confirm = func() { close(confirming); <-confirm }
+					committing, finish := make(chan struct{}), make(chan struct{})
+					storage.commit = func() { close(committing); <-finish }
 					changed := make(chan error, 1)
 					go func() { changed <- operation.change(t.Context(), host, plugin) }()
-					<-confirming
+					<-committing
 					synctest.Wait()
-					if cleanups.Load() != 1 || len(host.Observations()) != 0 {
-						t.Errorf("committed withdrawal left retirement behind storage confirmation: cleanups=%d observations=%+v", cleanups.Load(), host.Observations())
+					if cleanups.Load() != 0 || len(host.Observations()) != 1 {
+						t.Errorf("withdrawal retired before the commit was known: cleanups=%d observations=%+v", cleanups.Load(), host.Observations())
 					}
-					close(confirm)
-					testcheck.ErrorIs(t, <-changed, nil, "original committed transition did not confirm")
+					close(finish)
+					testcheck.NoError(t, <-changed)
 					if pending {
 						testcheck.Error(t, <-activated, "withdrawn preparation published readiness")
 					}
@@ -944,7 +862,7 @@ func TestCommittedWithdrawalRetiresBeforeStorageConfirmation(t *testing.T) {
 	}
 }
 
-func TestCommittedWithdrawalDrainsUsesDuringStorageConfirmation(t *testing.T) {
+func TestCommittedWithdrawalDrainsUses(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		storage := &interruptedInstallationStore{}
 		host := testHost(t, framehost.Config{Authority: installationAuthority(storage)})
@@ -952,18 +870,9 @@ func TestCommittedWithdrawalDrainsUsesDuringStorageConfirmation(t *testing.T) {
 		owner, scope := ownerAndScope(t, host)
 		use, err := host.AcquireUnit(t.Context(), "", root, framehost.UseConfig{Owner: owner, Scope: scope})
 		testcheck.NoError(t, err)
-		confirming, confirm := make(chan struct{}), make(chan struct{})
-		storage.confirm = func() { close(confirming); <-confirm }
-		changed := make(chan error, 1)
-		go func() { changed <- host.Disable(t.Context(), "worker") }()
-		<-confirming
-		synctest.Wait()
+		testcheck.NoError(t, host.Disable(t.Context(), "worker"))
 		work, err := use.Enter(t.Context())
-		if err != nil {
-			close(confirm)
-			<-changed
-			t.Fatalf("withdrawal revoked a draining Use: %v", err)
-		}
+		testcheck.NoError(t, err)
 		type closeResult struct {
 			outcome frame.CloseOutcome
 			err     error
@@ -978,12 +887,10 @@ func TestCommittedWithdrawalDrainsUsesDuringStorageConfirmation(t *testing.T) {
 		result := <-closed
 		synctest.Wait()
 		if !result.outcome.Released || result.err != nil || cleanups.Load() != 1 {
-			t.Errorf("drained Use did not finish its original retirement during confirmation: cleanups=%d outcome=%+v error=%v", cleanups.Load(), result.outcome, result.err)
+			t.Errorf("drained Use did not finish its original retirement: cleanups=%d outcome=%+v error=%v", cleanups.Load(), result.outcome, result.err)
 		}
-		close(confirm)
-		testcheck.NoError(t, <-changed)
 		if err := host.WaitRetired(t.Context(), "worker"); err != nil || cleanups.Load() != 1 {
-			t.Fatalf("confirmation repeated the original retirement: cleanups=%d error=%v", cleanups.Load(), err)
+			t.Fatalf("original retirement did not settle once: cleanups=%d error=%v", cleanups.Load(), err)
 		}
 	})
 }
@@ -1015,21 +922,14 @@ func TestCommittedWithdrawalRetainsOriginalExitProof(t *testing.T) {
 		root := framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
 		_, err := host.ActivateUnit(t.Context(), "", root)
 		testcheck.NoError(t, err)
-		confirming, confirm := make(chan struct{}), make(chan struct{})
-		storage.confirm = func() { close(confirming); <-confirm }
-		changed := make(chan error, 1)
-		go func() { changed <- host.Disable(t.Context(), "worker") }()
-		<-confirming
+		testcheck.NoError(t, host.Disable(t.Context(), "worker"))
 		synctest.Wait()
 		if outcome, closing := originalLifetime.CloseOutcome(); !closing || outcome.Released || cleanups.Load() != 1 {
 			t.Errorf("withdrawal did not retain the original unconfirmed exit: closing=%t cleanups=%d outcome=%+v", closing, cleanups.Load(), outcome)
 		}
-		close(confirm)
-		testcheck.NoError(t, <-changed)
-		storage.confirm = nil
 		testcheck.NoError(t, host.Enable(t.Context(), "worker"))
 		if _, err := host.ActivateUnit(t.Context(), "", root); !errors.Is(err, framehost.ErrInUse) || preparations.Load() != 1 {
-			t.Errorf("confirmation substituted for original exit proof: preparations=%d error=%v", preparations.Load(), err)
+			t.Errorf("installation commit substituted for original exit proof: preparations=%d error=%v", preparations.Load(), err)
 		}
 		testcheck.NoError(t, original.ConfirmReleased(nil))
 		testcheck.NoError(t, host.WaitRetired(t.Context(), "worker"))
@@ -1046,82 +946,71 @@ func TestCommittedWithdrawalRetainsOriginalExitProof(t *testing.T) {
 func TestInterruptedInstallationWriteRequiresRecovery(t *testing.T) {
 	cause := errors.New("installation storage interrupted")
 	for _, operation := range []string{"install", "disable", "uninstall"} {
-		for _, phase := range []string{"commit", "confirm"} {
-			t.Run(operation+"/"+phase, func(t *testing.T) {
-				ctx := testContext(t)
-				store := &interruptedInstallationStore{}
-				host := testHost(t, framehost.Config{Authority: installationAuthority(store)})
-				prepared := make(chan string, 1)
-				var cleanups atomic.Int32
-				plugin, err := framehost.Define(framehost.Definition{
-					Revision: value.Hash([]byte("interrupted-installation")),
-					Units: []framehost.Unit{{
-						Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
-						Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-							prepared <- setup.InstanceID()
-							_, err := setup.Cleanup("original resource", func() error { cleanups.Add(1); return nil })
-							return nil, err
-						},
-					}},
-				})
-				testcheck.NoError(t, err)
-				apply := func() error {
-					_, err := host.Install(ctx, framehost.InstallationConfig{ID: "worker", Plugin: plugin, Enabled: true})
-					return err
-				}
-				var instanceID string
-				if operation != "install" {
-					testcheck.NoError(t, apply())
-					root := framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
-					_, err := host.ActivateUnit(ctx, "", root)
-					testcheck.NoError(t, err)
-					instanceID = <-prepared
-					if operation == "disable" {
-						apply = func() error { return host.Disable(ctx, "worker") }
-					} else {
-						apply = func() error { return host.Uninstall(ctx, "worker") }
-					}
-				}
-				if phase == "commit" {
-					store.commit = func() { panic(cause) }
-				} else {
-					store.confirm = func() { panic(cause) }
-				}
-				done := make(chan any, 1)
-				go func() {
-					defer func() { done <- recover() }()
-					if err := apply(); err != nil {
-						t.Errorf("interruption became a normal error: %v", err)
-					}
-					t.Error("interrupted storage returned normally")
-				}()
-				recovered := testcheck.Await(t, ctx, done, "done")
-				if recovered != cause {
-					t.Fatalf("original interruption changed: %v", recovered)
-				}
-				if operation == "uninstall" && store.committed != nil || operation != "uninstall" && (store.committed == nil || store.committed.Enabled != (operation == "install")) {
-					t.Fatalf("original committed record was lost: %+v", store.committed)
-				}
-				testcheck.ErrorIs(t, host.Admission().RecoveryError(), framehost.ErrRecoveryRequired, "interrupted installation left admission open")
-				admitted := false
-				err = host.Admission().Admit(ctx, func(context.Context) error { admitted = true; return nil })
-				if admitted || !errors.Is(err, framehost.ErrRecoveryRequired) {
-					t.Fatalf("new work passed the recovery barrier: admitted=%t, error=%v", admitted, err)
-				}
-				if operation == "install" {
-					return
-				}
-				if phase == "confirm" {
-					testcheck.ErrorIs(t, host.WaitInstanceRetired(ctx, instanceID), nil, "confirmation interruption stranded accepted retirement")
-					testcheck.Equal(t, cleanups.Load(), 1, "accepted retirement lost its original cleanup")
-					return
-				}
-				observations := host.Observations()
-				if len(observations) != 1 || observations[0].ID != instanceID || observations[0].State != framehost.Ready || cleanups.Load() != 0 {
-					t.Fatalf("unknown commit retired an unconfirmed transition: cleanups=%d, observations=%+v", cleanups.Load(), observations)
-				}
+		t.Run(operation, func(t *testing.T) {
+			ctx := testContext(t)
+			store := &interruptedInstallationStore{}
+			host := testHost(t, framehost.Config{Authority: installationAuthority(store)})
+			prepared := make(chan string, 1)
+			var cleanups atomic.Int32
+			plugin, err := framehost.Define(framehost.Definition{
+				Revision: value.Hash([]byte("interrupted-installation")),
+				Units: []framehost.Unit{{
+					Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
+					Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+						prepared <- setup.InstanceID()
+						_, err := setup.Cleanup("original resource", func() error { cleanups.Add(1); return nil })
+						return nil, err
+					},
+				}},
 			})
-		}
+			testcheck.NoError(t, err)
+			apply := func() error {
+				_, err := host.Install(ctx, framehost.InstallationConfig{ID: "worker", Plugin: plugin, Enabled: true})
+				return err
+			}
+			var instanceID string
+			if operation != "install" {
+				testcheck.NoError(t, apply())
+				root := framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
+				_, err := host.ActivateUnit(ctx, "", root)
+				testcheck.NoError(t, err)
+				instanceID = <-prepared
+				if operation == "disable" {
+					apply = func() error { return host.Disable(ctx, "worker") }
+				} else {
+					apply = func() error { return host.Uninstall(ctx, "worker") }
+				}
+			}
+			store.commit = func() { panic(cause) }
+			done := make(chan any, 1)
+			go func() {
+				defer func() { done <- recover() }()
+				if err := apply(); err != nil {
+					t.Errorf("interruption became a normal error: %v", err)
+				}
+				t.Error("interrupted storage returned normally")
+			}()
+			recovered := testcheck.Await(t, ctx, done, "done")
+			if recovered != cause {
+				t.Fatalf("original interruption changed: %v", recovered)
+			}
+			if operation == "uninstall" && store.committed != nil || operation != "uninstall" && (store.committed == nil || store.committed.Enabled != (operation == "install")) {
+				t.Fatalf("original committed record was lost: %+v", store.committed)
+			}
+			testcheck.ErrorIs(t, host.Admission().RecoveryError(), framehost.ErrRecoveryRequired, "interrupted installation left admission open")
+			admitted := false
+			err = host.Admission().Admit(ctx, func(context.Context) error { admitted = true; return nil })
+			if admitted || !errors.Is(err, framehost.ErrRecoveryRequired) {
+				t.Fatalf("new work passed the recovery barrier: admitted=%t, error=%v", admitted, err)
+			}
+			if operation == "install" {
+				return
+			}
+			observations := host.Observations()
+			if len(observations) != 1 || observations[0].ID != instanceID || observations[0].State != framehost.Ready || cleanups.Load() != 0 {
+				t.Fatalf("unknown commit retired an unconfirmed transition: cleanups=%d, observations=%+v", cleanups.Load(), observations)
+			}
+		})
 	}
 }
 

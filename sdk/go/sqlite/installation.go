@@ -9,10 +9,11 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
-func (s *storeAuthority) CommitInstallation(ctx context.Context, change framehost.InstallationChange) (state framehost.CommitState, err error) {
+func (s *storeAuthority) CommitInstallation(ctx context.Context, change framehost.InstallationChange) (framehost.CommitState, error) {
 	if err := s.admission.CheckAdmitted(ctx); err != nil {
 		return framehost.NotCommitted, err
 	}
@@ -20,51 +21,13 @@ func (s *storeAuthority) CommitInstallation(ctx context.Context, change framehos
 	if err != nil {
 		return framehost.NotCommitted, err
 	}
-	request, err := json.Marshal(change)
-	if err != nil {
-		return framehost.NotCommitted, err
+	state, err := s.transact(ctx, writeTransaction, func(tx Executor) error {
+		return s.applyInstallation(ctx, tx, id, change)
+	}, s.admission.RequireRecovery)
+	if state == framehost.CommitIndeterminate {
+		err = errors.Join(ErrIndeterminate, err)
 	}
-	submission, err := s.control.prepare(ctx, request)
-	if err != nil {
-		if errors.Is(err, ErrIndeterminate) {
-			return framehost.CommitIndeterminate, err
-		}
-		return framehost.NotCommitted, err
-	}
-	commit := installationCommit{owner: s.control, id: submission, request: request}
-	defer func() {
-		recovered := recover()
-		var cleanupErr error
-		if state != framehost.Committed {
-			state, cleanupErr = commit.conclude(context.WithoutCancel(ctx))
-		}
-		err = concludeCallback(recovered, err, cleanupErr)
-	}()
-	settlement, err := s.control.commit(ctx, submission, request, func(ctx context.Context, tx Executor) ([]byte, error) {
-		return []byte(id), s.applyInstallation(ctx, tx, id, change)
-	}, nil, confirmByCaller)
-	return settlement.State, err
-}
-
-// The installation call owns its private intent even before mutation enters.
-// Every unsuccessful return and panic must conclude that same intent.
-type installationCommit struct {
-	owner   Owner
-	id      SubmissionID
-	request []byte
-}
-
-func (c installationCommit) conclude(ctx context.Context) (framehost.CommitState, error) {
-	settlement, err := c.owner.settlePrepared(ctx, c.id, c.request)
-	if err != nil || settlement.State != framehost.NotCommitted {
-		err = errors.Join(ErrIndeterminate, ErrUnsettled, err)
-		c.owner.store.admission.RequireRecovery(err)
-		return framehost.CommitIndeterminate, err
-	}
-	if _, err := c.owner.synchronize(settlement, nil, confirmOnCommit); err != nil {
-		return framehost.NotCommitted, err
-	}
-	return framehost.NotCommitted, c.owner.compact(ctx, nil)
+	return state, err
 }
 
 func changedInstallation(change framehost.InstallationChange) (framehost.InstallationID, error) {
@@ -93,6 +56,9 @@ func (s *storeAuthority) applyInstallation(ctx context.Context, tx Executor, id 
 		encoded, err := json.Marshal(change.After)
 		if err != nil {
 			return err
+		}
+		if len(encoded) > s.maxRequestBytes {
+			return frame.ErrCapacity
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO frame_installations(id,record) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET record=excluded.record`, id, encoded); err != nil {
 			return err
@@ -146,35 +112,6 @@ func cloneChange(change framehost.InstallationChange) framehost.InstallationChan
 	return projection
 }
 
-func (s *storeAuthority) ConfirmInstallation(ctx context.Context, id framehost.InstallationID) error {
-	if err := s.admission.CheckAdmitted(ctx); err != nil {
-		return err
-	}
-	if err := s.transaction(ctx, func(tx Executor) error {
-		pending, err := s.control.pendingSubmissions(ctx, tx)
-		if err != nil {
-			return err
-		}
-		var original Settlement
-		for _, settlement := range pending {
-			if settlement.State != framehost.Committed || string(settlement.Evidence) != string(id) {
-				continue
-			}
-			if original.ID.Sequence != 0 {
-				return ErrUnsettled
-			}
-			original = settlement
-		}
-		if original.ID.Sequence == 0 {
-			return ErrUnsettled
-		}
-		return s.control.confirmIn(ctx, tx, original)
-	}); err != nil {
-		return err
-	}
-	return s.control.compact(ctx, nil)
-}
-
 func (s *storeAuthority) Installations(ctx context.Context) (records []framehost.InstallationRecord, err error) {
 	err = s.Read(ctx, func(tx Reader) error {
 		rows, err := tx.QueryContext(ctx, `SELECT id,record FROM frame_installations ORDER BY id`)
@@ -200,39 +137,4 @@ func (s *storeAuthority) Installations(ctx context.Context) (records []framehost
 		return rows.Err()
 	})
 	return records, err
-}
-
-// RecoverInstallations settles old control intents after exclusive ownership is
-// acquired. Returned records help load release definitions; Host restoration
-// rereads this authority under maintenance and confirms its projection. Restore
-// every other owner before clearing RecoveryRequired.
-func (s *storeAuthority) RecoverInstallations(ctx context.Context) ([]framehost.InstallationRecord, error) {
-	if err := s.control.RecoverPrepared(ctx); err != nil {
-		return nil, err
-	}
-	return s.Installations(ctx)
-}
-
-// Confirmation covers only the records projected within the original admission.
-func (s *storeAuthority) ConfirmRestoredInstallations(ctx context.Context) error {
-	if err := s.admission.CheckMaintenance(ctx); err != nil {
-		return err
-	}
-	if err := s.transaction(ctx, func(tx Executor) error {
-		pending, err := s.control.pendingSubmissions(ctx, tx)
-		if err != nil {
-			return err
-		}
-		for _, settlement := range pending {
-			if settlement.State != framehost.CommitIndeterminate {
-				if err := s.control.confirmIn(ctx, tx, settlement); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	return s.control.compact(ctx, nil)
 }

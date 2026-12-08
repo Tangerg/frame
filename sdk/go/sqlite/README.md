@@ -73,7 +73,7 @@ synchronization; `Confirm` records synchronization. The composition root calls
 `Admission.Recover` after restoring every owner and execution scope; recovery
 never replays mutations. `RecoverPrepared` settles remaining Prepared intents
 once this Store holds exclusive authority. `Host.Restore(ctx, plugins)` reads and
-confirms committed installations in one maintenance step.
+projects the committed installation catalog under maintenance.
 
 Submission state is closed: prepared, committed or rejected awaiting
 synchronization, and committed or rejected synchronized. Every transition
@@ -95,8 +95,11 @@ transaction; older queries return `ErrEvidenceExpired`, which never authorizes
 reusing an identity. `OwnerSchema.ReclaimSettledOnCapacity` reclaims that prefix
 when a full ledger reserves the next submission.
 
-Installation receipts are owned by the installation call, which concludes its
-intent on every exit. A rejected intent frees capacity only after it settles.
+Installation changes commit the catalog and business projections in one
+transaction. The Host projects the result before releasing admission. At reopen
+with retained installations, restore the catalog before clearing the recovery
+barrier. If a commit is indeterminate, restore the catalog read from SQLite
+under maintenance before admitting another change.
 
 ## Execution protection
 
@@ -121,9 +124,9 @@ Drivers construct the Host vocabulary `host.Attempt`, `host.ExitProof`,
   Releases run under `Admission.Maintenance`. Corruption found while advancing
   protection raises the recovery barrier.
 
-`Config.MaxRequestBytes` (default 1 MiB) bounds submissions and protection
-records. Exit proofs are outside that budget and bounded by `MaxExitEvidenceBytes`,
-so an admitted execution can always record its release.
+`Config.MaxRequestBytes` (default 1 MiB) bounds submissions, individual
+installation records and protection records. Exit proofs use their own
+`MaxExitEvidenceBytes` limit so an admitted execution can record its release.
 
 ## Browser history capacity
 
@@ -146,8 +149,9 @@ reopen with a larger budget when retained responsibility fills it.
 
 ## Reopen, replace and back up
 
-Reopen with the same owner schemas. Before replacing a deployment, stop new
-admissions, join runner and browser executions and settle their proofs and
+Reopen with the same owner schemas. Databases created with the private Frame
+installation owner require a fresh data directory. Before replacing a deployment,
+stop new admissions, join runner and browser executions and settle their proofs and
 receipts; a fresh directory is a new authority. Back up only after closing the
 authority, keeping the database, WAL and application state together. A restored
 backup holds evidence, but surviving executions are still confirmed by their

@@ -106,8 +106,6 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	fixture := crashBridgeWithChildren(t, path)
 	e := openBridge(t, path, false)
 	t.Cleanup(func() { testcheck.Check(t, e.store.Close()) })
-	_, err := e.store.RecoverInstallations(e.ctx)
-	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.host.Restore(e.ctx, []*framehost.Plugin{e.plugin}))
 	testcheck.Equal(t, len(e.host.Observations()), 0, "restoration created new executions for surviving browser objects")
 	attempts, err := e.store.Attempts(e.ctx)

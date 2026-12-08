@@ -2,7 +2,6 @@ package host
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/Tangerg/frame/sdk/go"
@@ -10,10 +9,8 @@ import (
 )
 
 // Restore reads and projects the original durable authority under one maintenance
-// admission that also confirms the projection. Caller-held records
-// cannot authorize restoration. Retained business dependencies and execution
-// protection must also be restored before the caller clears recovery; this
-// operation neither starts resources nor clears that fence.
+// admission. Caller-held records cannot authorize restoration. The caller
+// restores the other owners and execution protection before clearing recovery.
 func (h *hostState) Restore(ctx context.Context, plugins []*Plugin) error {
 	if h.durable == nil {
 		return fmt.Errorf("%w: installation restoration requires durable authority", frame.ErrInvalid)
@@ -53,20 +50,7 @@ func (h *hostState) restoreUnderMaintenance(ctx context.Context, definitions map
 	if err != nil {
 		return err
 	}
-	if err := h.projectInstallationRestoration(work.Context(), records, definitions); err != nil {
-		return err
-	}
-	failure := fmt.Errorf("%w: installation restoration confirmation interrupted", ErrRecoveryRequired)
-	defer func() {
-		if failure != nil {
-			h.admission.RequireRecovery(failure)
-		}
-	}()
-	failure = h.durable.ConfirmRestoredInstallations(ctx)
-	if failure != nil {
-		return errors.Join(ErrRecoveryRequired, failure)
-	}
-	return nil
+	return h.projectInstallationRestoration(work.Context(), records, definitions)
 }
 
 func (h *hostState) checkRestorationLocked() error {

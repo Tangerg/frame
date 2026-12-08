@@ -345,11 +345,6 @@ func (s *pausedInstallationStore) CommitInstallation(context.Context, framehost.
 	}
 	return framehost.Committed, nil
 }
-func (*pausedInstallationStore) ConfirmRestoredInstallations(context.Context) error { return nil }
-
-func (*pausedInstallationStore) ConfirmInstallation(context.Context, framehost.InstallationID) error {
-	return nil
-}
 func (*pausedInstallationStore) Installations(context.Context) ([]framehost.InstallationRecord, error) {
 	return nil, nil
 }
@@ -573,11 +568,6 @@ type acceptedInstallations struct{}
 func (acceptedInstallations) CommitInstallation(context.Context, framehost.InstallationChange) (framehost.CommitState, error) {
 	return framehost.Committed, nil
 }
-func (acceptedInstallations) ConfirmRestoredInstallations(context.Context) error { return nil }
-
-func (acceptedInstallations) ConfirmInstallation(context.Context, framehost.InstallationID) error {
-	return nil
-}
 func (acceptedInstallations) Installations(context.Context) ([]framehost.InstallationRecord, error) {
 	return nil, nil
 }
@@ -638,17 +628,12 @@ func TestHostDerivesAdmissionAndEpochFromItsDurableAuthority(t *testing.T) {
 }
 
 type resultStore struct {
-	state   framehost.CommitState
-	confirm error
+	state framehost.CommitState
+	err   error
 }
 
 func (s resultStore) CommitInstallation(context.Context, framehost.InstallationChange) (framehost.CommitState, error) {
-	return s.state, nil
-}
-func (resultStore) ConfirmRestoredInstallations(context.Context) error { return nil }
-
-func (s resultStore) ConfirmInstallation(context.Context, framehost.InstallationID) error {
-	return s.confirm
+	return s.state, s.err
 }
 func (s resultStore) Installations(context.Context) ([]framehost.InstallationRecord, error) {
 	return nil, nil
@@ -657,12 +642,12 @@ func (s resultStore) Installations(context.Context) ([]framehost.InstallationRec
 func TestInstallationReportsTheOriginalCommit(t *testing.T) {
 	plugin, err := framehost.Define(framehost.Definition{Revision: framevalue.Hash([]byte("test")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "sample", Profile: framehost.NativeGo}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil }}}})
 	testcheck.NoError(t, err)
+	observation := errors.New("storage returned a commit diagnostic")
 	for _, state := range []framehost.CommitState{framehost.NotCommitted, framehost.CommitIndeterminate, framehost.Committed} {
 		t.Run(string(state), func(t *testing.T) {
-			host, err := framehost.New(t.Context(), framehost.Config{Authority: installationAuthority(resultStore{state, errors.New("confirmation unavailable")})})
-			testcheck.NoError(t, err)
+			host := testHost(t, framehost.Config{Authority: installationAuthority(resultStore{state, observation})})
 			record, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "sample", Plugin: plugin})
-			if err == nil || framehost.InstallationConclusion(err) != state {
+			if !errors.Is(err, observation) || framehost.InstallationConclusion(err) != state {
 				t.Fatalf("state %s: %v", state, err)
 			}
 			testcheck.Equal(t, (record.ID != ""), (state == framehost.Committed), "only committed records may be returned")

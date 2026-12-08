@@ -228,15 +228,15 @@ func TestCommitResponseLossSettlesOriginalDurableConclusion(t *testing.T) {
 	settlement, err := owner.Commit(t.Context(), id, request, func(ctx context.Context, tx Executor) ([]byte, error) {
 		mutations++
 		return insertFaultDocument(ctx, tx, "committed")
-	}, nil)
-	if err != nil || settlement.State != framehost.Committed || !settlement.Synchronized || !lost.Load() || disposed.Load() != 1 {
+	})
+	if err != nil || settlement.State != framehost.Committed || !lost.Load() || disposed.Load() != 1 {
 		t.Fatalf("original commit reconciliation: %+v error=%v lost=%t disposed=%d", settlement, err, lost.Load(), disposed.Load())
 	}
 	testcheck.ErrorIs(t, admission.Admit(t.Context(), func(ctx context.Context) error { return admission.CheckUnused(ctx, "converter") }), framehost.ErrInUse, "reopened admission missed the original committed dependency")
 	_, err = owner.Commit(t.Context(), id, request, func(context.Context, Executor) ([]byte, error) {
 		mutations++
 		return nil, nil
-	}, nil)
+	})
 	if err != nil || mutations != 1 {
 		t.Fatalf("original commit replayed: mutations=%d error=%v", mutations, err)
 	}
@@ -277,7 +277,7 @@ func TestInFlightCommitRetainsAdmissionThroughCallerCancellation(t *testing.T) {
 			go func() {
 				settlement, err := owner.Commit(ctx, id, request, func(ctx context.Context, tx Executor) ([]byte, error) {
 					return insertFaultDocument(ctx, tx, phase)
-				}, nil)
+				})
 				completed <- result{settlement, err}
 			}()
 			testcheck.Await(t, t.Context(), reached, "original COMMIT was not reached")
@@ -310,7 +310,7 @@ func TestInFlightCommitRetainsAdmissionThroughCallerCancellation(t *testing.T) {
 			}
 			unblock()
 			value := <-completed
-			if value.err != nil || value.settlement.State != framehost.Committed || !value.settlement.Synchronized {
+			if value.err != nil || value.settlement.State != framehost.Committed {
 				t.Fatalf("known commit lost to cancellation: %+v error=%v", value.settlement, value.err)
 			}
 			testcheck.ErrorIs(t, admission.Admit(t.Context(), func(ctx context.Context) error { return admission.CheckUnused(ctx, "converter") }), framehost.ErrInUse, "post-commit change missed the new dependency")
@@ -350,7 +350,7 @@ func TestFailedRollbackJoinsOriginalConnectionDisposal(t *testing.T) {
 		settlement, err := owner.Commit(t.Context(), id, request, func(ctx context.Context, tx Executor) ([]byte, error) {
 			_, err := insertFaultDocument(ctx, tx, "must-rollback")
 			return nil, errors.Join(err, mutationFailure)
-		}, nil)
+		})
 		completed <- result{settlement, err}
 	}()
 	<-reached
@@ -360,7 +360,7 @@ func TestFailedRollbackJoinsOriginalConnectionDisposal(t *testing.T) {
 	testcheck.ErrorIs(t, err, context.DeadlineExceeded, "rollback wait did not retain admission")
 	unblock()
 	value := <-completed
-	if value.settlement.State != framehost.NotCommitted || !value.settlement.Synchronized || !errors.Is(value.err, mutationFailure) || disposed.Load() != 1 {
+	if value.settlement.State != framehost.NotCommitted || !errors.Is(value.err, mutationFailure) || disposed.Load() != 1 {
 		t.Fatalf("original disposal did not settle rollback: %+v error=%v disposed=%d", value.settlement, value.err, disposed.Load())
 	}
 	testcheck.ErrorIs(t, admission.Admit(t.Context(), func(context.Context) error { return nil }), nil, "confirmed disposal left an unresolved admission")
@@ -368,7 +368,7 @@ func TestFailedRollbackJoinsOriginalConnectionDisposal(t *testing.T) {
 	_, err = owner.Commit(t.Context(), id, request, func(context.Context, Executor) ([]byte, error) {
 		t.Fatal("the original rejected mutation replayed")
 		return nil, nil
-	}, nil)
+	})
 	testcheck.NoError(t, err)
 }
 
@@ -386,8 +386,8 @@ func TestPrepareResponseLossPreservesOneIssuedIntent(t *testing.T) {
 	if err != nil || !lost.Load() || id.Sequence != 1 {
 		t.Fatalf("original allocated intent: %+v error=%v injected=%t", id, err, lost.Load())
 	}
-	pending, err := owner.Pending(t.Context())
-	if err != nil || len(pending) != 1 || pending[0].ID != id || pending[0].State != framehost.CommitIndeterminate {
+	pending, err := owner.Settlement(t.Context(), id, request)
+	if err != nil || pending.ID != id || pending.State != framehost.CommitIndeterminate {
 		t.Fatalf("issued intent lost or duplicated: %+v error=%v", pending, err)
 	}
 	assertFaultDocumentCount(t, store, 0)
@@ -422,7 +422,7 @@ func TestStoreCloseJoinsAnInFlightOriginalCommit(t *testing.T) {
 	go func() {
 		settlement, err := owner.Commit(t.Context(), id, request, func(ctx context.Context, tx Executor) ([]byte, error) {
 			return insertFaultDocument(ctx, tx, "closing")
-		}, nil)
+		})
 		committed <- commitResult{settlement, err}
 	}()
 	<-reached
@@ -928,7 +928,6 @@ func TestUnresolvedCommitRecoversItsOriginalIntentAfterRestart(t *testing.T) {
 		t.Fatalf("original connection committed after process exit: %+v error=%v", settlement, err)
 	}
 	assertFaultDocumentCount(t, store, 0)
-	testcheck.NoError(t, owner.Confirm(t.Context(), cut.IDs[0]))
 	if admission.RecoveryError() == nil {
 		t.Fatal("one settlement cleared the host recovery barrier")
 	}
@@ -936,7 +935,7 @@ func TestUnresolvedCommitRecoversItsOriginalIntentAfterRestart(t *testing.T) {
 	_, err = owner.Commit(t.Context(), cut.IDs[0], []byte("unresolved-commit"), func(context.Context, Executor) ([]byte, error) {
 		t.Fatal("the unresolved original transaction replayed after recovery")
 		return nil, nil
-	}, nil)
+	})
 	testcheck.NoError(t, err)
 }
 
@@ -948,26 +947,31 @@ func TestPrepareAcknowledgementCrashRecoversAllocatedOriginalIntent(t *testing.T
 	testcheck.NoError(t, err)
 	defer store.Close()
 	owner, _ := store.Owner("documents")
-	pending, err := owner.Pending(t.Context())
-	if err != nil || len(pending) != 1 || pending[0].ID.Sequence != 1 || pending[0].State != framehost.CommitIndeterminate {
-		t.Fatalf("allocation response loss left a missing or duplicate intent: %+v error=%v", pending, err)
+	var count int
+	id := SubmissionID{Store: store.id, Owner: owner.id}
+	testcheck.NoError(t, store.Read(t.Context(), func(tx Reader) error {
+		return tx.QueryRowContext(t.Context(), `SELECT COUNT(*),MIN(sequence) FROM frame_submissions WHERE owner_id=?`, owner.id).Scan(&count, &id.Sequence)
+	}))
+	if count != 1 || id.Sequence != 1 {
+		t.Fatalf("allocation response loss left %d intents at sequence %d", count, id.Sequence)
 	}
+	pending, err := owner.Settlement(t.Context(), id, []byte("prepare-committed"))
+	testcheck.NoError(t, err)
+	testcheck.Equal(t, pending.State, framehost.CommitIndeterminate, "allocation became a business outcome")
 	if admission.RecoveryError() == nil {
 		t.Fatal("undelivered Prepared intent did not fence normal admission")
 	}
 	assertFaultDocumentCount(t, store, 0)
 	testcheck.NoError(t, owner.RecoverPrepared(t.Context()))
-	id := pending[0].ID
 	settlement, err := owner.Settlement(t.Context(), id, []byte("prepare-committed"))
 	if err != nil || settlement.State != framehost.NotCommitted {
 		t.Fatalf("undispatched allocation was not settled from its original evidence: %+v error=%v", settlement, err)
 	}
-	testcheck.NoError(t, owner.Confirm(t.Context(), id))
 	testcheck.NoError(t, admission.Recover(t.Context(), func(context.Context) error { return nil }))
 	_, err = owner.Commit(t.Context(), id, []byte("prepare-committed"), func(context.Context, Executor) ([]byte, error) {
 		t.Fatal("an allocation with a settled original outcome dispatched on replay")
 		return nil, nil
-	}, nil)
+	})
 	testcheck.NoError(t, err)
 	next, err := owner.Prepare(t.Context(), []byte("after-recovery"))
 	if err != nil || next.Sequence != id.Sequence+1 {
@@ -1005,13 +1009,13 @@ func TestCompactionCrashKeepsWatermarkAndEvidenceAtomic(t *testing.T) {
 					if !errors.Is(err, ErrEvidenceExpired) {
 						t.Fatalf("committed watermark retained/recreated expired evidence: %+v error=%v", settlement, err)
 					}
-				} else if err != nil || settlement.State != framehost.Committed || !settlement.Synchronized {
+				} else if err != nil || settlement.State != framehost.Committed {
 					t.Fatalf("uncommitted compaction lost original evidence: %+v error=%v", settlement, err)
 				}
 				_, err = owner.Commit(t.Context(), id, request, func(context.Context, Executor) ([]byte, error) {
 					t.Fatal("compacted or original terminal operation replayed")
 					return nil, nil
-				}, nil)
+				})
 				if phase == "compact-committed" {
 					testcheck.ErrorIs(t, err, ErrEvidenceExpired, "expired replay was not refused")
 				} else if err != nil {
@@ -1067,7 +1071,7 @@ func TestSQLiteTransactionCutChild(t *testing.T) {
 		})
 		settlement, err := owner.Commit(t.Context(), id, []byte(phase), func(ctx context.Context, tx Executor) ([]byte, error) {
 			return insertFaultDocument(ctx, tx, "still-uncommitted")
-		}, nil)
+		})
 		if !errors.Is(err, ErrIndeterminate) {
 			t.Fatalf("original transaction was not left unresolved: %+v error=%v", settlement, err)
 		}
@@ -1084,7 +1088,7 @@ func TestSQLiteTransactionCutChild(t *testing.T) {
 		testcheck.NoError(t, err)
 		if _, err := owner.Commit(t.Context(), id, []byte(request), func(ctx context.Context, tx Executor) ([]byte, error) {
 			return insertFaultDocument(ctx, tx, request)
-		}, nil); err != nil {
+		}); err != nil {
 			t.Fatal(err)
 		}
 		cut.IDs = append(cut.IDs, id)

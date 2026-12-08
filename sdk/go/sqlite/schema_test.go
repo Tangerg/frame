@@ -262,14 +262,14 @@ func TestBusinessOwnerCannotReopenSettledSubmission(t *testing.T) {
 		_, err := tx.ExecContext(ctx, `INSERT INTO documents VALUES ('original')`)
 		return []byte("evidence"), err
 	}
-	_, err = owner.Commit(t.Context(), id, request, mutate, nil)
+	_, err = owner.Commit(t.Context(), id, request, mutate)
 	testcheck.NoError(t, err)
 	err = owner.Update(t.Context(), func(ctx context.Context, tx sqlite.Executor) error {
 		_, err := tx.ExecContext(ctx, `UPDATE frame_submissions SET state='prepared', evidence=NULL`)
 		return err
 	})
 	requireSchemaDenied(t, err)
-	settlement, err := owner.Commit(t.Context(), id, request, mutate, nil)
+	settlement, err := owner.Commit(t.Context(), id, request, mutate)
 	if err != nil || settlement.State != framehost.Committed || runs != 1 {
 		t.Fatalf("original conclusion changed: settlement=%+v runs=%d error=%v", settlement, runs, err)
 	}

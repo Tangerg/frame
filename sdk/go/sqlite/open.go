@@ -239,11 +239,11 @@ func (s *storeAuthority) resumeEpoch(ctx context.Context, tx Executor) error {
 		return err
 	}
 	for _, owner := range s.owners {
-		ledger, err := owner.scanLedger(ctx, tx, nil)
+		ledger, err := owner.scanLedger(ctx, tx)
 		if err != nil {
 			return err
 		}
-		if ledger.synchronizedThrough != ledger.issued {
+		if ledger.settledThrough != ledger.issued {
 			recoveryRequired = true
 		}
 	}

@@ -246,7 +246,7 @@ func (a App) commitTask(ctx context.Context, prepared *PreparedTask) (sqlite.Set
 		var evidence []byte
 		err := tx.QueryRowContext(ctx, `INSERT INTO document_tasks(admission_sequence,definition,state) VALUES(?,?,?) RETURNING id`, prepared.submission.Sequence, capture.request, Queued).Scan(&evidence)
 		return evidence, err
-	}, nil)
+	})
 }
 
 func (a App) ObserveSubmission(ctx context.Context, prepared *PreparedTask) (sqlite.Settlement, error) {

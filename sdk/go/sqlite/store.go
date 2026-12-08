@@ -21,7 +21,7 @@ var (
 	ErrConflict          = errors.New("sqlite: submission identity conflict")
 	ErrEvidenceExpired   = errors.New("sqlite: settlement evidence expired")
 	ErrIndeterminate     = errors.New("sqlite: submission settlement is indeterminate")
-	ErrUnsettled         = errors.New("sqlite: submission is not settled and synchronized")
+	ErrUnsettled         = errors.New("sqlite: submission evidence remains unsettled or held")
 	ErrUnknownSubmission = errors.New("sqlite: submission was not issued by this owner")
 )
 
@@ -53,7 +53,7 @@ type OwnerSchema struct {
 	ID         string
 	Statements []string
 	References func(context.Context, Reader, framehost.InstallationID) ([]framevalue.Digest, error)
-	// ReclaimSettledOnCapacity allows a new reservation to retire synchronized,
+	// ReclaimSettledOnCapacity allows a new reservation to retire settled,
 	// unpinned receipts in the same transaction when this owner's ledger is full.
 	ReclaimSettledOnCapacity bool
 	// ProjectInstallation writes this owner's projection in the original
@@ -138,9 +138,9 @@ CREATE TABLE frame_submissions (
   sequence INTEGER NOT NULL CHECK(sequence>0),
   digest TEXT NOT NULL,
   request BLOB NOT NULL,
-  state TEXT NOT NULL CHECK(state IN (` + sqlStrings(submissionPrepared, submissionCommitted, submissionNotCommitted, submissionCommittedSynchronized, submissionNotCommittedSynchronized) + `)),
+  state TEXT NOT NULL CHECK(state IN (` + sqlStrings(submissionPrepared, submissionCommitted, submissionNotCommitted) + `)),
   evidence BLOB,
-  CHECK(state IN (` + sqlStrings(submissionCommitted, submissionCommittedSynchronized) + `) OR evidence IS NULL),
+  CHECK(state='` + string(submissionCommitted) + `' OR evidence IS NULL),
   PRIMARY KEY(owner_id,sequence)
 ) STRICT;
 CREATE TRIGGER frame_submission_insert AFTER INSERT ON frame_submissions BEGIN

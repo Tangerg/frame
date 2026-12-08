@@ -11,11 +11,9 @@ import (
 type submissionState string
 
 const (
-	submissionPrepared                 submissionState = "prepared"
-	submissionCommitted                submissionState = "committed"
-	submissionNotCommitted             submissionState = "not_committed"
-	submissionCommittedSynchronized    submissionState = "committed_synchronized"
-	submissionNotCommittedSynchronized submissionState = "not_committed_synchronized"
+	submissionPrepared     submissionState = "prepared"
+	submissionCommitted    submissionState = "committed"
+	submissionNotCommitted submissionState = "not_committed"
 )
 
 // Prepared is durable intent, not a terminal business conclusion. Unknown
@@ -24,15 +22,11 @@ func (s submissionState) settlement() (framehost.CommitState, error) {
 	switch s {
 	case submissionPrepared:
 		return framehost.CommitIndeterminate, nil
-	case submissionCommitted, submissionCommittedSynchronized:
+	case submissionCommitted:
 		return framehost.Committed, nil
-	case submissionNotCommitted, submissionNotCommittedSynchronized:
+	case submissionNotCommitted:
 		return framehost.NotCommitted, nil
 	default:
 		return framehost.CommitIndeterminate, errors.Join(ErrIndeterminate, errors.New("sqlite: invalid stored submission state"))
 	}
-}
-
-func (s submissionState) synchronized() bool {
-	return s == submissionCommittedSynchronized || s == submissionNotCommittedSynchronized
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
@@ -36,8 +37,8 @@ func TestJointSubmissionRequiresTheOriginalLiveAdmission(t *testing.T) {
 		settlement, err := owner.CommitUnder(ctx, id, request, func(ctx context.Context, tx Executor) ([]byte, error) {
 			_, err := tx.ExecContext(ctx, `INSERT INTO documents VALUES('joint','converter',?,1)`, value.Hash([]byte("release")))
 			return []byte("joint"), err
-		}, nil)
-		if err == nil && (settlement.State != framehost.Committed || !settlement.Synchronized) {
+		})
+		if err == nil && settlement.State != framehost.Committed {
 			t.Fatalf("joint settlement = %+v", settlement)
 		}
 		return err
@@ -48,7 +49,7 @@ func TestJointSubmissionRequiresTheOriginalLiveAdmission(t *testing.T) {
 	_, err = owner.CommitUnder(escaped, id, request, func(context.Context, Executor) ([]byte, error) {
 		t.Fatal("expired admission ran a mutation")
 		return nil, nil
-	}, nil)
+	})
 	testcheck.Error(t, err, "expired context reentered the original transaction")
 	var count int
 	if err := store.Read(t.Context(), func(tx Reader) error {
@@ -58,7 +59,7 @@ func TestJointSubmissionRequiresTheOriginalLiveAdmission(t *testing.T) {
 	}
 }
 
-func TestSubmissionCapacityRetainsUnsettledPrefixAndReclaimsOnlyConfirmedEvidence(t *testing.T) {
+func TestSubmissionCapacityRetainsUnsettledPrefix(t *testing.T) {
 	admission := framehost.NewAdmission()
 	config := testConfig(filepath.Join(t.TempDir(), "bounded.db"), admission)
 	config.MaxSubmissionsPerOwner = 2
@@ -79,7 +80,7 @@ func TestSubmissionCapacityRetainsUnsettledPrefixAndReclaimsOnlyConfirmedEvidenc
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "compaction guessed an unsettled outcome")
 	if _, err := owner.Commit(t.Context(), first, []byte("first"), func(context.Context, Executor) ([]byte, error) {
 		return []byte("original evidence"), nil
-	}, nil); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	_, err = owner.Prepare(t.Context(), []byte("third"))
@@ -94,12 +95,12 @@ func TestSubmissionCapacityRetainsUnsettledPrefixAndReclaimsOnlyConfirmedEvidenc
 	if _, err := owner.Commit(t.Context(), first, []byte("first"), func(context.Context, Executor) ([]byte, error) {
 		t.Fatal("expired original intent was executed again")
 		return nil, nil
-	}, nil); !errors.Is(err, ErrEvidenceExpired) {
+	}); !errors.Is(err, ErrEvidenceExpired) {
 		t.Fatalf("expired commit = %v", err)
 	}
 }
 
-func TestOnlyTheMatchedRequestCanSettleOrSynchronize(t *testing.T) {
+func TestOnlyTheMatchedRequestCanObserveOrSettle(t *testing.T) {
 	_, owner, admission := testStore(t)
 	request := []byte("original")
 	id, err := owner.Prepare(t.Context(), request)
@@ -110,8 +111,7 @@ func TestOnlyTheMatchedRequestCanSettleOrSynchronize(t *testing.T) {
 			ctx, cancel := context.WithCancel(admitted)
 			cancel()
 			settlement, err := owner.CommitUnder(ctx, id, []byte("different"),
-				func(context.Context, Executor) ([]byte, error) { t.Fatal("wrong mutation ran"); return nil, nil },
-				func(Settlement) error { t.Fatal("wrong request synchronized an original result"); return nil })
+				func(context.Context, Executor) ([]byte, error) { t.Fatal("wrong mutation ran"); return nil, nil })
 			if settlement.Evidence != nil || !settlement.Digest.IsZero() || settlement.State != "" {
 				t.Fatalf("wrong request observed original data: %+v", settlement)
 			}
@@ -121,7 +121,7 @@ func TestOnlyTheMatchedRequestCanSettleOrSynchronize(t *testing.T) {
 	}
 	checkedReplay()
 	applied := false
-	state, err := owner.Commit(t.Context(), id, request, func(context.Context, Executor) ([]byte, error) { applied = true; return []byte("evidence"), nil }, nil)
+	state, err := owner.Commit(t.Context(), id, request, func(context.Context, Executor) ([]byte, error) { applied = true; return []byte("evidence"), nil })
 	if err != nil || !applied || state.State != framehost.Committed {
 		t.Fatalf("original submission did not execute: %+v %v", state, err)
 	}
@@ -132,28 +132,36 @@ func TestOnlyTheMatchedRequestCanSettleOrSynchronize(t *testing.T) {
 	}
 }
 
-func TestPostcommitPanicFencesAdmissionUntilTheOwnerRestores(t *testing.T) {
-	_, owner, a := testStore(t)
+func TestInterruptedCommitObservesTheOriginalBusinessResult(t *testing.T) {
+	store, owner, admission := testStore(t)
 	req := []byte("original")
 	id, err := owner.Prepare(t.Context(), req)
 	testcheck.NoError(t, err)
-	failure := errors.New("projection panicked")
+	failure := errors.New("test: commit acknowledgement interrupted")
+	var interrupted atomic.Bool
+	installTransactionFault(t, store, transactionFault{afterExec: func(statement string) error {
+		if statement == "COMMIT" && interrupted.CompareAndSwap(false, true) {
+			panic(failure)
+		}
+		return nil
+	}})
 	func() {
 		defer func() {
-			if got := recover(); got != failure {
-				t.Fatalf("original callback panic changed: %v", got)
+			got := recover()
+			if cause, ok := got.(error); !ok || !errors.Is(cause, failure) {
+				t.Fatalf("lost the original commit interruption: %v", got)
 			}
 		}()
-		_, _ = owner.Commit(t.Context(), id, req, func(context.Context, Executor) ([]byte, error) { return []byte("original"), nil }, func(Settlement) error { panic(failure) })
+		_, _ = owner.Commit(t.Context(), id, req, func(ctx context.Context, tx Executor) ([]byte, error) {
+			return insertFaultDocument(ctx, tx, "original")
+		})
 	}()
-	pending, err := owner.Settlement(t.Context(), id, req)
-	if err != nil || pending.State != framehost.Committed || pending.Synchronized || string(pending.Evidence) != "original" {
-		t.Fatalf("lost the real commit: %+v, %v", pending, err)
+	committed, err := owner.Settlement(t.Context(), id, req)
+	if err != nil || committed.State != framehost.Committed || string(committed.Evidence) != "document:original" {
+		t.Fatalf("lost the real commit: %+v, %v", committed, err)
 	}
-	_, err = owner.Prepare(t.Context(), []byte("next"))
-	testcheck.ErrorIs(t, err, framehost.ErrRecoveryRequired, "new work crossed the unsynchronized commit")
-	testcheck.NoError(t, owner.Confirm(t.Context(), id))
-	testcheck.NoError(t, a.Recover(t.Context(), func(context.Context) error { return nil }))
+	assertFaultDocumentCount(t, store, 1)
+	testcheck.NoError(t, admission.RecoveryError())
 	_, err = owner.Prepare(t.Context(), []byte("next"))
 	testcheck.NoError(t, err)
 }
@@ -272,7 +280,7 @@ func TestSubmissionSchemaRejectsImpossibleStates(t *testing.T) {
 	id, err := owner.Prepare(t.Context(), []byte("original intent"))
 	testcheck.NoError(t, err)
 	for _, query := range []string{
-		`UPDATE frame_submissions SET synchronized=1 WHERE sequence=?`,
+		`UPDATE frame_submissions SET state='committed_synchronized' WHERE sequence=?`,
 		`UPDATE frame_submissions SET evidence=x'01' WHERE sequence=?`,
 		`UPDATE frame_submissions SET state='invalid' WHERE sequence=?`,
 	} {
@@ -329,7 +337,7 @@ func TestCorruptSubmissionFencesEverySettlementBoundary(t *testing.T) {
 		`UPDATE frame_submissions SET digest='invalid'`,
 		`DELETE FROM frame_submissions`,
 	} {
-		for _, operation := range []string{"commit", "settlement", "pending", "recover", "confirm", "retain", "compact", "compact-settled"} {
+		for _, operation := range []string{"commit", "settlement", "recover", "retain", "compact", "compact-settled"} {
 			t.Run(operation+"/"+corruption, func(t *testing.T) {
 				store, owner, admission := testStore(t)
 				request := []byte("original intent")
@@ -344,15 +352,11 @@ func TestCorruptSubmissionFencesEverySettlementBoundary(t *testing.T) {
 					_, err = owner.Commit(t.Context(), id, request, func(context.Context, Executor) ([]byte, error) {
 						t.Fatal("corrupt intent ran business mutation")
 						return nil, nil
-					}, func(Settlement) error { t.Fatal("corrupt intent synchronized"); return nil })
+					})
 				case "settlement":
 					_, err = owner.Settlement(t.Context(), id, request)
-				case "pending":
-					_, err = owner.Pending(t.Context())
 				case "recover":
 					err = owner.RecoverPrepared(t.Context())
-				case "confirm":
-					err = owner.Confirm(t.Context(), id)
 				case "retain":
 					err = owner.RetainEvidence(t.Context(), id, "business-recovery")
 				case "compact":
@@ -370,7 +374,7 @@ func TestCorruptSubmissionFencesEverySettlementBoundary(t *testing.T) {
 
 func TestMissingIssuedEvidenceFencesTheWholeRetainedInterval(t *testing.T) {
 	for _, sequence := range []uint64{1, 2, 3} {
-		for _, operation := range []string{"prepare", "pending", "recover", "compact-settled", "reopen", "reopen-stale-count"} {
+		for _, operation := range []string{"prepare", "recover", "compact-settled", "reopen", "reopen-stale-count"} {
 			t.Run(operation+"/"+strconv.FormatUint(sequence, 10), func(t *testing.T) {
 				admission := framehost.NewAdmission()
 				config := testConfig(filepath.Join(t.TempDir(), "evidence.db"), admission)
@@ -388,8 +392,6 @@ func TestMissingIssuedEvidenceFencesTheWholeRetainedInterval(t *testing.T) {
 				switch operation {
 				case "prepare":
 					_, err = owner.Prepare(t.Context(), []byte("later intent"))
-				case "pending":
-					_, err = owner.Pending(t.Context())
 				case "recover":
 					err = owner.RecoverPrepared(t.Context())
 				case "compact-settled":
@@ -424,7 +426,6 @@ func TestUnissuedAndCompactedIdentitiesDoNotFenceAdmission(t *testing.T) {
 	_, err = owner.Settlement(t.Context(), unissued, request)
 	testcheck.ErrorIs(t, err, ErrUnknownSubmission, "unissued identity")
 	testcheck.NoError(t, owner.RecoverPrepared(t.Context()))
-	testcheck.NoError(t, owner.Confirm(t.Context(), id))
 	testcheck.NoError(t, owner.CompactSettled(t.Context()))
 	_, err = owner.Settlement(t.Context(), id, request)
 	testcheck.ErrorIs(t, err, ErrEvidenceExpired, "compacted identity")
@@ -435,7 +436,7 @@ func TestUnissuedAndCompactedIdentitiesDoNotFenceAdmission(t *testing.T) {
 	testcheck.ErrorIs(t, err, nil, "compacted interval prevented issuing new evidence")
 }
 
-func TestPendingValidatesSynchronizedRowsAfterTheFirstPendingIntent(t *testing.T) {
+func TestRecoveryValidatesSettledRowsAfterTheFirstPreparedIntent(t *testing.T) {
 	store, owner, admission := testStore(t)
 	ctx := t.Context()
 	request := []byte("original request")
@@ -445,21 +446,20 @@ func TestPendingValidatesSynchronizedRowsAfterTheFirstPendingIntent(t *testing.T
 	testcheck.NoError(t, err)
 	if _, err := owner.Commit(ctx, second, request, func(context.Context, Executor) ([]byte, error) {
 		return []byte("original evidence"), nil
-	}, nil); err != nil {
+	}); err != nil {
 		t.Fatal(err)
-	}
-	pending, err := owner.Pending(ctx)
-	if err != nil || len(pending) != 1 || pending[0].ID != first {
-		t.Fatalf("unexpected pending submissions: %+v, %v", pending, err)
 	}
 	original, err := owner.Settlement(ctx, second, request)
 	if err != nil || string(original.Evidence) != "original evidence" {
-		t.Fatalf("synchronized receipt lost its evidence: %+v, %v", original, err)
+		t.Fatalf("settled receipt lost its evidence: %+v, %v", original, err)
 	}
 	_, err = store.db.ExecContext(ctx, `UPDATE frame_submissions SET request=? WHERE owner_id=? AND sequence=?`, []byte("changed"), second.Owner, second.Sequence)
 	testcheck.NoError(t, err)
-	pending, err = owner.Pending(ctx)
-	if !errors.Is(err, ErrIndeterminate) || pending != nil || admission.RecoveryError() == nil {
-		t.Fatalf("corrupt synchronized row returned a partial ledger: %+v, %v", pending, err)
+	if err := owner.RecoverPrepared(ctx); !errors.Is(err, ErrIndeterminate) || admission.RecoveryError() == nil {
+		t.Fatalf("corrupt settled row admitted recovery: %v", err)
+	}
+	pending, err := owner.Settlement(ctx, first, request)
+	if err != nil || pending.State != framehost.CommitIndeterminate {
+		t.Fatalf("failed recovery changed the prepared intent: %+v, %v", pending, err)
 	}
 }

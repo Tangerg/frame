@@ -28,7 +28,7 @@ func (r submissionRecord) settlement(id SubmissionID) (Settlement, error) {
 		return Settlement{}, err
 	}
 	id.Sequence = r.sequence
-	return Settlement{ID: id, State: state, Digest: r.digest, Evidence: r.evidence, Synchronized: r.state.synchronized()}, nil
+	return Settlement{ID: id, State: state, Digest: r.digest, Evidence: r.evidence}, nil
 }
 
 func (o Owner) scanSubmission(row submissionScanner) (Settlement, []byte, error) {
@@ -127,32 +127,23 @@ func (o Owner) retainedSubmissions(ctx context.Context, tx Reader) (uint64, erro
 
 type submissionLedger struct {
 	submissionRange
-	synchronizedThrough uint64
-}
-
-func (o Owner) pendingSubmissions(ctx context.Context, tx Reader) ([]Settlement, error) {
-	var pending []Settlement
-	if _, err := o.scanLedger(ctx, tx, &pending); err != nil {
-		return nil, err
-	}
-	return pending, nil
+	settledThrough uint64
 }
 
 // All rows prove the retained sequence and the original request digests.
-// Only pending settlements have evidence to deliver during recovery.
-func (o Owner) scanLedger(ctx context.Context, tx Reader, pending *[]Settlement) (submissionLedger, error) {
+func (o Owner) scanLedger(ctx context.Context, tx Reader) (submissionLedger, error) {
 	retained, err := o.readSubmissionRange(ctx, tx)
 	if err != nil {
 		return submissionLedger{}, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT sequence,digest,request,state,
 		CASE WHEN state=? THEN NULL ELSE evidence END
-		FROM frame_submissions WHERE owner_id=? ORDER BY sequence`, submissionCommittedSynchronized, o.id)
+		FROM frame_submissions WHERE owner_id=? ORDER BY sequence`, submissionCommitted, o.id)
 	if err != nil {
 		return submissionLedger{}, err
 	}
 	defer rows.Close()
-	ledger := submissionLedger{submissionRange: retained, synchronizedThrough: retained.issued}
+	ledger := submissionLedger{submissionRange: retained, settledThrough: retained.issued}
 	var count, first, last uint64
 	for rows.Next() {
 		record, _, err := o.scanSubmission(rows)
@@ -164,11 +155,8 @@ func (o Owner) scanLedger(ctx context.Context, tx Reader, pending *[]Settlement)
 			first = last
 		}
 		count++
-		if !record.Synchronized {
-			ledger.synchronizedThrough = min(ledger.synchronizedThrough, last-1)
-			if pending != nil {
-				*pending = append(*pending, record)
-			}
+		if record.State == framehost.CommitIndeterminate {
+			ledger.settledThrough = min(ledger.settledThrough, last-1)
 		}
 	}
 	if err := rows.Err(); err != nil {

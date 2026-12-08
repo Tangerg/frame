@@ -19,11 +19,10 @@ type SubmissionID struct {
 }
 
 type Settlement struct {
-	ID           SubmissionID          `json:"id"`
-	State        framehost.CommitState `json:"state"`
-	Digest       value.Digest          `json:"digest"`
-	Evidence     []byte                `json:"evidence,omitempty"`
-	Synchronized bool                  `json:"synchronized"`
+	ID       SubmissionID          `json:"id"`
+	State    framehost.CommitState `json:"state"`
+	Digest   value.Digest          `json:"digest"`
+	Evidence []byte                `json:"evidence,omitempty"`
 }
 
 // Prepare issues an identity only after its sequence and original request are
@@ -48,10 +47,6 @@ func (o Owner) PrepareUnder(ctx context.Context, request []byte) (SubmissionID, 
 	if err := o.store.admission.CheckAdmitted(ctx); err != nil {
 		return SubmissionID{}, err
 	}
-	return o.prepare(ctx, request)
-}
-
-func (o Owner) prepare(ctx context.Context, request []byte) (SubmissionID, error) {
 	if err := o.validateRequest(request); err != nil {
 		return SubmissionID{}, err
 	}
@@ -111,14 +106,12 @@ func (o Owner) resolvePreparation(sequence uint64, request []byte, failure error
 
 // Commit never retries the mutation, including when the original response was
 // lost. Evidence locates the accepted change; it is not a plugin result receipt.
-// synchronize runs under the same admission after storage settles, before new
-// work may observe a committed installation or business binding.
-func (o Owner) Commit(ctx context.Context, id SubmissionID, request []byte, mutation func(context.Context, Executor) ([]byte, error), synchronize func(Settlement) error) (settlement Settlement, err error) {
+func (o Owner) Commit(ctx context.Context, id SubmissionID, request []byte, mutation func(context.Context, Executor) ([]byte, error)) (settlement Settlement, err error) {
 	if err := o.validate(); err != nil {
 		return settlement, err
 	}
 	err = o.store.admission.Admit(ctx, func(admitted context.Context) error {
-		settlement, err = o.CommitUnder(admitted, id, request, mutation, synchronize)
+		settlement, err = o.CommitUnder(admitted, id, request, mutation)
 		return err
 	})
 	return settlement, err
@@ -126,7 +119,7 @@ func (o Owner) Commit(ctx context.Context, id SubmissionID, request []byte, muta
 
 // CommitUnder shares the original admission with business validation and
 // storage. It never admits a caller carrying an expired or foreign context.
-func (o Owner) CommitUnder(ctx context.Context, id SubmissionID, request []byte, mutation func(context.Context, Executor) ([]byte, error), synchronize func(Settlement) error) (Settlement, error) {
+func (o Owner) CommitUnder(ctx context.Context, id SubmissionID, request []byte, mutation func(context.Context, Executor) ([]byte, error)) (Settlement, error) {
 	if err := o.validate(); err != nil {
 		return Settlement{}, err
 	}
@@ -143,12 +136,11 @@ func (o Owner) CommitUnder(ctx context.Context, id SubmissionID, request []byte,
 		return Settlement{}, err
 	}
 	attempt := submissionMutation{owner: o, id: id, request: bytes.Clone(request)}
-	if err := attempt.execute(ctx, mutation); err != nil {
-		if err = attempt.resolveFailure(err); err != nil {
-			return attempt.settlement, err
-		}
+	err := attempt.execute(ctx, mutation)
+	if err != nil {
+		err = attempt.resolveFailure(err)
 	}
-	return o.synchronize(attempt.settlement, synchronize)
+	return attempt.settlement, err
 }
 
 type submissionMutation struct {
@@ -164,8 +156,10 @@ type submissionMutation struct {
 func (m *submissionMutation) execute(ctx context.Context, mutate func(context.Context, Executor) ([]byte, error)) error {
 	returned := false
 	defer func() {
-		if !returned {
-			m.resolveInterruption()
+		if !returned && m.entered {
+			if _, err := m.owner.settlePrepared(context.Background(), m.id, m.request); err != nil {
+				m.owner.store.admission.RequireRecovery(err)
+			}
 		}
 	}()
 	err := m.owner.store.transaction(ctx, func(tx Executor) error {
@@ -201,26 +195,6 @@ func (m *submissionMutation) execute(ctx context.Context, mutate func(context.Co
 	return err
 }
 
-func (m *submissionMutation) resolveInterruption() {
-	if !m.entered {
-		return
-	}
-	original, err := m.owner.settlePrepared(context.Background(), m.id, m.request)
-	m.settlement = original
-	if err != nil {
-		m.settlement = Settlement{ID: m.id, State: framehost.CommitIndeterminate}
-	}
-	if err == nil && original.State == framehost.NotCommitted {
-		err = m.owner.confirm(context.Background(), m.id)
-		if err == nil {
-			m.settlement.Synchronized = true
-		}
-	}
-	if err != nil || original.State == framehost.Committed {
-		m.owner.store.admission.RequireRecovery(errors.Join(ErrUnsettled, err))
-	}
-}
-
 // Only a mutation whose original bytes matched can need reconciliation after
 // a lost commit response. An identity read that failed grants no such authority.
 func (m *submissionMutation) resolveFailure(failure error) error {
@@ -246,35 +220,7 @@ func (m *submissionMutation) resolveFailure(failure error) error {
 	if original.State == framehost.Committed {
 		return nil
 	}
-	m.settlement, err = m.owner.synchronize(original, nil)
-	return errors.Join(failure, err)
-}
-
-// synchronize projects a settled submission and confirms it. An interrupted
-// or failed projection leaves the store fenced until recovery reconciles it.
-func (o Owner) synchronize(settlement Settlement, apply func(Settlement) error) (_ Settlement, err error) {
-	if settlement.Synchronized {
-		return settlement, nil
-	}
-	returned := false
-	defer func() {
-		if !returned {
-			o.store.admission.RequireRecovery(ErrUnsettled)
-		} else if err != nil {
-			o.store.admission.RequireRecovery(err)
-		}
-	}()
-	if apply != nil {
-		projection := settlement
-		projection.Evidence = bytes.Clone(settlement.Evidence)
-		err = apply(projection)
-	}
-	if err == nil {
-		err = o.confirm(context.Background(), settlement.ID)
-	}
-	settlement.Synchronized = err == nil
-	returned = true
-	return settlement, err
+	return failure
 }
 
 func (o Owner) readSettlement(ctx context.Context, tx Reader, id SubmissionID, request []byte) (Settlement, error) {
@@ -305,68 +251,21 @@ func (o Owner) Settlement(ctx context.Context, id SubmissionID, request []byte) 
 }
 
 // RecoverPrepared is called after this Store acquired the exclusive authority.
-// No transaction from the prior authority can still commit. It does not remove
-// the Host barrier: business projections and execution scopes recover separately.
+// No transaction from the prior authority can still commit. The composition
+// root clears the Host barrier after recovering all owners and execution scopes.
 func (o Owner) RecoverPrepared(ctx context.Context) error {
 	if err := o.validate(); err != nil {
 		return err
 	}
 	return o.store.admission.Maintenance(ctx, func(ctx context.Context) error {
 		return o.store.transaction(ctx, func(tx Executor) error {
-			if _, err := o.scanLedger(ctx, tx, nil); err != nil {
+			if _, err := o.scanLedger(ctx, tx); err != nil {
 				return err
 			}
 			_, err := tx.ExecContext(ctx, `UPDATE frame_submissions SET state=? WHERE owner_id=? AND state=?`, submissionNotCommitted, o.id, submissionPrepared)
 			return err
 		})
 	})
-}
-
-func (o Owner) Pending(ctx context.Context) (settlements []Settlement, err error) {
-	if err := o.validate(); err != nil {
-		return nil, err
-	}
-	err = o.store.Read(ctx, func(tx Reader) error {
-		var err error
-		settlements, err = o.pendingSubmissions(ctx, tx)
-		return err
-	})
-	return settlements, err
-}
-
-func (o Owner) Confirm(ctx context.Context, id SubmissionID) error {
-	if err := o.validateSubmission(id); err != nil {
-		return err
-	}
-	return o.store.admission.Maintenance(ctx, func(ctx context.Context) error { return o.confirm(ctx, id) })
-}
-
-func (o Owner) confirm(ctx context.Context, id SubmissionID) error {
-	return o.store.transaction(ctx, func(tx Executor) error {
-		settlement, _, err := o.readSubmission(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		return o.confirmIn(ctx, tx, settlement)
-	})
-}
-
-// confirmIn advances the settlement already validated in this transaction.
-func (o Owner) confirmIn(ctx context.Context, tx Executor, settlement Settlement) error {
-	if settlement.Synchronized {
-		return nil
-	}
-	var next submissionState
-	switch settlement.State {
-	case framehost.Committed:
-		next = submissionCommittedSynchronized
-	case framehost.NotCommitted:
-		next = submissionNotCommittedSynchronized
-	default:
-		return ErrUnsettled
-	}
-	_, err := tx.ExecContext(ctx, `UPDATE frame_submissions SET state=? WHERE owner_id=? AND sequence=?`, next, o.id, settlement.ID.Sequence)
-	return err
 }
 
 func (o Owner) RetainEvidence(ctx context.Context, id SubmissionID, holder string) error {

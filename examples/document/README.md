@@ -22,7 +22,7 @@ refused even when nothing is running. Use a fresh database for this schema.
   write and a repeated `Run` retries only persistence. `Cancel` keeps a known
   result. An uncertain result is never replayed.
 - Shutdown seals admission, cancels and joins runs, then settles their known
-  results. A full receipt ledger reclaims synchronized, unretained evidence.
+  results. A full receipt ledger reclaims settled, unretained evidence.
 
 A neutral ZIP release adds a browser preview Unit and a static-resource theme
 Unit. Preview modules are verified against their content digests and receive

@@ -134,17 +134,14 @@ func TestZeroOwnerRefusesEveryOperation(t *testing.T) {
 		{"held", func() error { _, err := owner.Held(t.Context(), "provider"); return err }},
 		{"prepare", func() error { _, err := owner.Prepare(t.Context(), request); return err }},
 		{"prepare under", func() error { _, err := owner.PrepareUnder(t.Context(), request); return err }},
-		{"commit", func() error { _, err := owner.Commit(t.Context(), id, request, mutation, nil); return err }},
-		{"commit under", func() error { _, err := owner.CommitUnder(t.Context(), id, request, mutation, nil); return err }},
+		{"commit", func() error { _, err := owner.Commit(t.Context(), id, request, mutation); return err }},
+		{"commit under", func() error { _, err := owner.CommitUnder(t.Context(), id, request, mutation); return err }},
 		{"settlement", func() error { _, err := owner.Settlement(t.Context(), id, request); return err }},
 		{"recover prepared", func() error { return owner.RecoverPrepared(t.Context()) }},
-		{"pending", func() error { _, err := owner.Pending(t.Context()); return err }},
-		{"confirm", func() error { return owner.Confirm(t.Context(), id) }},
 		{"retain evidence", func() error { return owner.RetainEvidence(t.Context(), id, "holder") }},
 		{"release evidence", func() error { return owner.ReleaseEvidence(t.Context(), id, "holder") }},
 		{"compact", func() error { return owner.Compact(t.Context(), 1) }},
 		{"compact settled", func() error { return owner.CompactSettled(t.Context()) }},
-		{"compact settled under", func() error { return owner.CompactSettledUnder(t.Context()) }},
 		{"update", func() error {
 			return owner.Update(t.Context(), func(context.Context, sqlite.Executor) error {
 				t.Error("zero owner ran an update")
@@ -272,10 +269,10 @@ func TestSubmissionMutationPanicSettlesTheOriginalRejection(t *testing.T) {
 			_, err := tx.ExecContext(ctx, `INSERT INTO task_records VALUES('original')`)
 			testcheck.Check(t, err)
 			panic(cause)
-		}, nil)
+		})
 	}()
 	settled, err := owner.Settlement(t.Context(), id, request)
-	if err != nil || settled.State != framehost.NotCommitted || !settled.Synchronized {
+	if err != nil || settled.State != framehost.NotCommitted {
 		t.Errorf("abandoned mutation did not settle its original rejection: %+v %v", settled, err)
 	}
 	var records int
@@ -288,7 +285,7 @@ func TestSubmissionMutationPanicSettlesTheOriginalRejection(t *testing.T) {
 	settled, err = owner.Commit(t.Context(), id, request, func(context.Context, sqlite.Executor) ([]byte, error) {
 		mutations++
 		return []byte("replacement evidence"), nil
-	}, nil)
+	})
 	if err != nil || settled.State != framehost.NotCommitted || mutations != 1 {
 		t.Fatalf("original intent authorized another mutation: calls=%d settlement=%+v error=%v", mutations, settled, err)
 	}

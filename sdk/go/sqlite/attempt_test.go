@@ -442,11 +442,6 @@ func openChildAcceptance(t *testing.T, path string, initialize bool) *childAccep
 	testcheck.NoError(t, f.admission.RegisterUseOwner(f.owner.UseOwner()))
 	if !initialize {
 		testcheck.NoError(t, f.owner.RecoverPrepared(t.Context()))
-		pending, err := f.owner.Pending(t.Context())
-		testcheck.NoError(t, err)
-		for _, conclusion := range pending {
-			testcheck.NoError(t, f.owner.Confirm(t.Context(), conclusion.ID))
-		}
 		testcheck.NoError(t, f.admission.Recover(t.Context(), func(context.Context) error {
 			_, err := f.owner.Held(t.Context(), "child-provider")
 			return err
@@ -505,7 +500,7 @@ func openChildAcceptance(t *testing.T, path string, initialize bool) *childAccep
 			}
 			_, err = tx.ExecContext(ctx, `INSERT INTO parent_jobs VALUES('parent',1,?)`, encoded.Bytes())
 			return []byte("parent"), err
-		}, nil)
+		})
 		if err != nil || settlement.State != framehost.Committed {
 			t.Fatalf("initialize parent: %+v, %v", settlement, err)
 		}
@@ -594,11 +589,11 @@ func TestDurableChildAcceptanceAndParentFinalizationShareOneAdmission(t *testing
 			}
 			childDone, parentDone := make(chan result, 1), make(chan result, 1)
 			commitChild := func(mutation func(context.Context, Executor) ([]byte, error)) {
-				settlement, err := f.owner.Commit(t.Context(), childID, childRequest, mutation, nil)
+				settlement, err := f.owner.Commit(t.Context(), childID, childRequest, mutation)
 				childDone <- result{settlement, err}
 			}
 			commitParent := func(mutation func(context.Context, Executor) ([]byte, error)) {
-				settlement, err := f.owner.Commit(t.Context(), parentID, parentRequest, mutation, nil)
+				settlement, err := f.owner.Commit(t.Context(), parentID, parentRequest, mutation)
 				parentDone <- result{settlement, err}
 			}
 			if first == "child" {
@@ -663,7 +658,7 @@ func TestCommittedChildSurvivesParentUseClosureWithoutAutomaticDispatch(t *testi
 		}
 		return nil
 	}})
-	settlement, err := f.owner.Commit(t.Context(), id, request, f.accept(plan, string(request)), nil)
+	settlement, err := f.owner.Commit(t.Context(), id, request, f.accept(plan, string(request)))
 	if err != nil || settlement.State != framehost.Committed || !lost.Load() {
 		t.Fatalf("original accepted child was not settled: %+v, %v", settlement, err)
 	}
@@ -674,7 +669,7 @@ func TestCommittedChildSurvivesParentUseClosureWithoutAutomaticDispatch(t *testi
 		t.Fatalf("closed parent dispatched a late child: %v, %v", childUse, err)
 	}
 	finishRequest := []byte("finish-after-execution")
-	_, err = f.owner.Commit(t.Context(), f.prepare(t, finishRequest), finishRequest, finishChildParent, nil)
+	_, err = f.owner.Commit(t.Context(), f.prepare(t, finishRequest), finishRequest, finishChildParent)
 	testcheck.NoError(t, err)
 	testcheck.ErrorIs(t, f.host.Uninstall(t.Context(), f.child.InstallationID), framehost.ErrInUse, "parent Use closure erased durable child acceptance")
 	operation, binding := f.childBinding(t)
@@ -684,7 +679,7 @@ func TestCommittedChildSurvivesParentUseClosureWithoutAutomaticDispatch(t *testi
 	repeated, err := f.owner.Commit(t.Context(), id, request, func(context.Context, Executor) ([]byte, error) {
 		t.Fatal("observing accepted child replayed its mutation")
 		return nil, nil
-	}, nil)
+	})
 	if err != nil || repeated.State != framehost.Committed || string(repeated.Evidence) != string(request) {
 		t.Fatalf("child acceptance was rewritten after parent exit: %+v, %v", repeated, err)
 	}
@@ -734,7 +729,7 @@ func TestDurableChildCrashRecoveryUsesOriginalAcceptanceAndOperation(t *testing.
 			settlement, err := f.owner.Commit(t.Context(), cut.ID, request, func(context.Context, Executor) ([]byte, error) {
 				t.Fatal("recovery replayed the original child submission")
 				return nil, nil
-			}, nil)
+			})
 			testcheck.NoError(t, err)
 			if phase != "committed-before-response" {
 				if settlement.State != framehost.NotCommitted {
@@ -804,7 +799,7 @@ func TestDurableChildCommitCutProcess(t *testing.T) {
 			return nil
 		},
 	})
-	settlement, err := f.owner.Commit(t.Context(), id, request, f.accept(plan, string(request)), nil)
+	settlement, err := f.owner.Commit(t.Context(), id, request, f.accept(plan, string(request)))
 	if phase == "commit-unconfirmed" && errors.Is(err, ErrIndeterminate) && settlement.State == framehost.CommitIndeterminate && errors.Is(f.admission.RecoveryError(), framehost.ErrRecoveryRequired) {
 		cut.Unknown = true
 		pause()

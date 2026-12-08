@@ -63,16 +63,16 @@ func TestSubmissionAtomicBindingAndStableConclusion(t *testing.T) {
 		mutations++
 		_, err := tx.ExecContext(ctx, `INSERT INTO documents VALUES('a','converter',?,1)`, value.Hash([]byte("release")))
 		return []byte("document:a"), err
-	}, nil)
-	if err != nil || settlement.State != framehost.Committed || !settlement.Synchronized {
+	})
+	if err != nil || settlement.State != framehost.Committed {
 		t.Fatalf("commit: %+v %v", settlement, err)
 	}
 	testcheck.ErrorIs(t, admission.Admit(ctx, func(context.Context) error { return admission.CheckUnused(ctx, "converter") }), framehost.ErrInUse, "binding was not visible")
-	replayed, err := owner.Commit(ctx, id, request, func(context.Context, Executor) ([]byte, error) { mutations++; return nil, nil }, nil)
+	replayed, err := owner.Commit(ctx, id, request, func(context.Context, Executor) ([]byte, error) { mutations++; return nil, nil })
 	if err != nil || replayed.State != framehost.Committed || mutations != 1 {
 		t.Fatalf("repeated mutation: %+v %v count=%d", replayed, err, mutations)
 	}
-	_, err = owner.Commit(ctx, id, []byte("changed"), func(context.Context, Executor) ([]byte, error) { t.Fatal("conflict executed"); return nil, nil }, nil)
+	_, err = owner.Commit(ctx, id, []byte("changed"), func(context.Context, Executor) ([]byte, error) { t.Fatal("conflict executed"); return nil, nil })
 	testcheck.ErrorIs(t, err, ErrConflict, "conflict")
 	// The business owner can release its reference without erasing its earlier
 	// admission evidence. The conclusion remains framehost.Committed after completion.
@@ -81,7 +81,7 @@ func TestSubmissionAtomicBindingAndStableConclusion(t *testing.T) {
 	_, err = owner.Commit(ctx, finish, []byte("finish"), func(ctx context.Context, tx Executor) ([]byte, error) {
 		_, err := tx.ExecContext(ctx, `UPDATE documents SET active=0 WHERE id='a'`)
 		return nil, err
-	}, nil)
+	})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, admission.CheckUnused(ctx, "converter"))
 	settlement, err = owner.Settlement(ctx, id, request)
@@ -104,7 +104,7 @@ func TestCanceledMutationSettlesBeforeAdmissionReopens(t *testing.T) {
 		_, err := tx.ExecContext(ctx, `INSERT INTO documents VALUES('cancelled','converter',?,1)`, value.Hash(nil))
 		cancel()
 		return nil, err
-	}, nil)
+	})
 	if !errors.Is(err, context.Canceled) || settlement.State != framehost.NotCommitted {
 		t.Fatalf("canceled settlement: %+v %v", settlement, err)
 	}
@@ -118,7 +118,7 @@ func TestCanceledMutationSettlesBeforeAdmissionReopens(t *testing.T) {
 	_, err = owner.Commit(context.Background(), id, request, func(context.Context, Executor) ([]byte, error) {
 		t.Fatal("terminal framehost.NotCommitted was replayed")
 		return nil, nil
-	}, nil)
+	})
 	testcheck.NoError(t, err)
 }
 
@@ -129,10 +129,10 @@ func TestCompactionPinsContinuousPrefixAndRejectsOldReplay(t *testing.T) {
 	testcheck.NoError(t, err)
 	second, err := owner.Prepare(ctx, []byte("second"))
 	testcheck.NoError(t, err)
-	_, err = owner.Commit(ctx, second, []byte("second"), func(context.Context, Executor) ([]byte, error) { return []byte("second-record"), nil }, nil)
+	_, err = owner.Commit(ctx, second, []byte("second"), func(context.Context, Executor) ([]byte, error) { return []byte("second-record"), nil })
 	testcheck.NoError(t, err)
 	testcheck.ErrorIs(t, owner.Compact(ctx, second.Sequence), ErrUnsettled, "compacted across prepared intent")
-	_, err = owner.Commit(ctx, first, []byte("first"), func(context.Context, Executor) ([]byte, error) { return []byte("first-record"), nil }, nil)
+	_, err = owner.Commit(ctx, first, []byte("first"), func(context.Context, Executor) ([]byte, error) { return []byte("first-record"), nil })
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, owner.RetainEvidence(ctx, first, "recovery-a"))
 	testcheck.ErrorIs(t, owner.Compact(ctx, second.Sequence), ErrUnsettled, "compacted retained evidence")
@@ -161,7 +161,7 @@ func TestCompactionPinsContinuousPrefixAndRejectsOldReplay(t *testing.T) {
 	_, err = owner.Commit(ctx, second, []byte("second"), func(context.Context, Executor) ([]byte, error) {
 		t.Fatal("expired operation executed")
 		return nil, nil
-	}, nil)
+	})
 	testcheck.ErrorIs(t, err, ErrEvidenceExpired, "expired replay")
 	third, err := owner.Prepare(ctx, []byte("third"))
 	testcheck.NoError(t, err)
@@ -170,23 +170,29 @@ func TestCompactionPinsContinuousPrefixAndRejectsOldReplay(t *testing.T) {
 	}
 }
 
-func TestSynchronizedFailureKeepsRecoveryBarrier(t *testing.T) {
-	_, owner, admission := testStore(t)
-	ctx := context.Background()
-	id, err := owner.Prepare(ctx, []byte("sync"))
+func TestBusinessCommitDoesNotDependOnAnotherWrite(t *testing.T) {
+	store, owner, admission := testStore(t)
+	request := []byte("business request")
+	id, err := owner.Prepare(t.Context(), request)
 	testcheck.NoError(t, err)
-	failed := errors.New("local authority unavailable")
-	settlement, err := owner.Commit(ctx, id, []byte("sync"), func(context.Context, Executor) ([]byte, error) { return []byte("accepted"), nil }, func(Settlement) error { return failed })
-	if !errors.Is(err, failed) || settlement.State != framehost.Committed {
-		t.Fatalf("known commit lost: %+v %v", settlement, err)
+	failed := errors.New("test: later commit acknowledgement lost")
+	var writes atomic.Int32
+	var observing atomic.Bool
+	installTransactionFault(t, store, transactionFault{afterExec: func(statement string) error {
+		if observing.Load() && statement == "COMMIT" && writes.Add(1) == 2 {
+			return failed
+		}
+		return nil
+	}})
+	observing.Store(true)
+	settlement, err := owner.Commit(t.Context(), id, request, func(ctx context.Context, tx Executor) ([]byte, error) {
+		return insertFaultDocument(ctx, tx, "original")
+	})
+	observing.Store(false)
+	assertFaultDocumentCount(t, store, 1)
+	if err != nil || settlement.State != framehost.Committed || admission.RecoveryError() != nil || writes.Load() != 1 {
+		t.Fatalf("business row committed with writes=%d, state=%s, err=%v, recovery=%v", writes.Load(), settlement.State, err, admission.RecoveryError())
 	}
-	_, err = owner.Prepare(ctx, []byte("new"))
-	testcheck.ErrorIs(t, err, framehost.ErrRecoveryRequired, "barrier opened")
-	testcheck.NoError(t, owner.Confirm(ctx, id))
-	if admission.RecoveryError() == nil {
-		t.Fatal("confirmation cleared unrelated recovery")
-	}
-	testcheck.NoError(t, admission.Recover(ctx, func(context.Context) error { return nil }))
 }
 
 func TestSingleAuthorityAndOwnerSchema(t *testing.T) {
@@ -236,7 +242,7 @@ func TestCurrentReferencesDoNotUseOldWALSnapshot(t *testing.T) {
 	_, err = owner.Commit(ctx, id, []byte("wal"), func(ctx context.Context, tx Executor) ([]byte, error) {
 		_, err := tx.ExecContext(ctx, `INSERT INTO documents VALUES('wal','converter',?,1)`, value.Hash(nil))
 		return nil, err
-	}, nil)
+	})
 	testcheck.NoError(t, err)
 	if err := old.QueryRow(`SELECT count(*) FROM documents`).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("fixture did not retain old WAL view: %d %v", count, err)
@@ -317,7 +323,7 @@ func TestSQLiteCrashChild(t *testing.T) {
 			os.Exit(23)
 		}
 		return []byte("document:crash"), nil
-	}, nil)
+	})
 	if err != nil {
 		panic(err)
 	}

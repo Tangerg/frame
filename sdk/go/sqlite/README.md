@@ -50,9 +50,8 @@ from current owner declarations.
    `Host.ValidateBindingUnder` or `Host.ValidatePlanUnder` and write the business
    record in the same transaction. Do not enter another admission or transaction
    from the callback; plugin effects run after Commit returns.
-3. The mutation returns bounded evidence locating its change. An optional
-   synchronization callback runs after a confirmed commit and before admission
-   reopens; its failure keeps the commit and raises the recovery barrier.
+3. The mutation returns bounded evidence locating its change. The evidence,
+   terminal conclusion and business record commit in the same transaction.
 
 `Committed` and `NotCommitted` are terminal. Repeating an identity returns its
 original conclusion and a changed request conflicts. Cancellation is checked
@@ -68,15 +67,13 @@ joins its cursors before restoring connection authority. Nested readers share
 read leases and the writer regains authority only after the last one returns.
 Nested `Database.RunInTx` joins the outer transaction. The pool is never exposed.
 
-`Settlement` reads a conclusion; `Pending` lists records that need restoration or
-synchronization; `Confirm` records synchronization. The composition root calls
-`Admission.Recover` after restoring every owner and execution scope; recovery
-never replays mutations. `RecoverPrepared` settles remaining Prepared intents
-once this Store holds exclusive authority. `Host.Restore(ctx, plugins)` reads and
-projects the committed installation catalog under maintenance.
+`Settlement` reads the original conclusion. `RecoverPrepared` rejects remaining
+Prepared intents once this Store holds exclusive authority. The composition root
+calls `Admission.Recover` after restoring every owner and execution scope.
+`Host.Restore(ctx, plugins)` projects the committed installation catalog under
+maintenance.
 
-Submission state is closed: prepared, committed or rejected awaiting
-synchronization, and committed or rejected synchronized. Every transition
+An original submission is prepared, committed or rejected. Every transition
 validates the stored request digest. During preparation SQLite's retained row
 count and indexed integer endpoints must agree with the issuance and compaction
 watermarks. Reopening verifies the count and original evidence from the rows.
@@ -90,7 +87,7 @@ reconcile the business operation and open a new one.
 
 `RetainEvidence` pins evidence for a recovery holder and `ReleaseEvidence`
 removes the pin. `Compact` and `CompactSettled` delete the prefix of
-synchronized, unreferenced submissions and advance the watermark in one
+settled, unreferenced submissions and advance the watermark in one
 transaction; older queries return `ErrEvidenceExpired`, which never authorizes
 reusing an identity. `OwnerSchema.ReclaimSettledOnCapacity` reclaims that prefix
 when a full ledger reserves the next submission.

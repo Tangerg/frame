@@ -502,8 +502,8 @@ func TestProtectionRollbackDoesNotFenceHealthyStore(t *testing.T) {
 				request := []byte("original operation terminal receipt")
 				id, err := owner.Prepare(t.Context(), request)
 				testcheck.ErrorIs(t, err, nil, "confirmed rollback blocked terminal receipt")
-				result, err := owner.Commit(t.Context(), id, request, func(context.Context, Executor) ([]byte, error) { return []byte("finished"), nil }, nil)
-				if err != nil || result.State != framehost.Committed || !result.Synchronized {
+				result, err := owner.Commit(t.Context(), id, request, func(context.Context, Executor) ([]byte, error) { return []byte("finished"), nil })
+				if err != nil || result.State != framehost.Committed {
 					t.Fatalf("terminal receipt could not settle: %+v %v", result, err)
 				}
 			})

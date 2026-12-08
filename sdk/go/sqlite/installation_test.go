@@ -55,6 +55,66 @@ func TestReopenedCatalogRequiresRestorationBeforeInstalling(t *testing.T) {
 	testcheck.NoError(t, err)
 }
 
+func TestInstallationConfigurationUsesTheRawByteLimit(t *testing.T) {
+	ctx := t.Context()
+	const limit = 128
+	store, err := Open(ctx, Config{Path: filepath.Join(t.TempDir(), "installations.db"), Admission: framehost.NewAdmission(), MaxRequestBytes: limit})
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
+	host, err := framehost.New(ctx, framehost.Config{Authority: store})
+	testcheck.NoError(t, err)
+	defer host.Close(context.Background())
+	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash(nil)})
+	testcheck.NoError(t, err)
+	const id framehost.InstallationID = "worker"
+	_, err = host.Install(ctx, framehost.InstallationConfig{ID: id, Plugin: plugin})
+	testcheck.NoError(t, err)
+	configuration := bytes.Repeat([]byte{0x00, 0xff}, limit/2)
+	testcheck.NoError(t, host.Replace(ctx, id, plugin, configuration))
+	err = host.Replace(ctx, id, plugin, append(configuration, 0))
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversized replacement crossed the byte limit")
+	records, err := store.Installations(ctx)
+	if err != nil || len(records) != 1 || !bytes.Equal(records[0].Configuration, configuration) {
+		t.Fatalf("raw configuration was changed: records=%+v, error=%v", records, err)
+	}
+	testcheck.NoError(t, host.Replace(ctx, id, plugin, []byte{}))
+	testcheck.NoError(t, host.Uninstall(ctx, id))
+}
+
+func TestInstallationWriteRejectsEachChangedOriginalField(t *testing.T) {
+	ctx := t.Context()
+	admission := framehost.NewAdmission()
+	config := testConfig(filepath.Join(t.TempDir(), "installations.db"), admission)
+	config.Owners[0].ProjectInstallation = func(ctx context.Context, tx Executor, change framehost.InstallationChange) error {
+		_, err := insertFaultDocument(ctx, tx, change.After.ID.String())
+		return err
+	}
+	store, err := Open(ctx, config)
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
+	original := framehost.InstallationRecord{ID: "worker", Release: value.Hash([]byte("first")), Configuration: []byte{0, 0xff}, Enabled: true}
+	commit := func(change framehost.InstallationChange, want framehost.CommitState) error {
+		t.Helper()
+		return admission.Admit(ctx, func(admitted context.Context) error {
+			state, err := store.CommitInstallation(admitted, change)
+			testcheck.Equal(t, state, want, "installation commit state")
+			return err
+		})
+	}
+	testcheck.NoError(t, commit(framehost.InstallationChange{After: &original}, framehost.Committed))
+	for _, alter := range []func(*framehost.InstallationRecord){
+		func(record *framehost.InstallationRecord) { record.Release = value.Hash(nil) },
+		func(record *framehost.InstallationRecord) { record.Configuration = nil },
+		func(record *framehost.InstallationRecord) { record.Enabled = false },
+	} {
+		stale := original.Clone()
+		alter(&stale)
+		err := commit(framehost.InstallationChange{Before: &stale, After: &original}, framehost.NotCommitted)
+		testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "stale original reached the business projection")
+	}
+	assertFaultDocumentCount(t, store, 1)
+}
+
 func TestCanceledInstallationRollsBackItsBusinessProjection(t *testing.T) {
 	admission := framehost.NewAdmission()
 	config := testConfig(filepath.Join(t.TempDir(), "installations.db"), admission)

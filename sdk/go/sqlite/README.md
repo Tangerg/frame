@@ -96,10 +96,11 @@ reusing an identity. `OwnerSchema.ReclaimSettledOnCapacity` reclaims that prefix
 when a full ledger reserves the next submission.
 
 Installation changes commit the catalog and business projections in one
-transaction. The Host projects the result before releasing admission. At reopen
-with retained installations, restore the catalog before clearing the recovery
-barrier. If a commit is indeterminate, restore the catalog read from SQLite
-under maintenance before admitting another change.
+transaction. SQLite matches the original row when updating or removing it and
+reports a stale binding on a mismatch. The Host projects the result before
+releasing admission. At reopen with retained installations, restore the catalog
+before clearing the recovery barrier. If a commit is indeterminate, restore the
+catalog under maintenance before admitting another change.
 
 ## Execution protection
 
@@ -124,8 +125,8 @@ Drivers construct the Host vocabulary `host.Attempt`, `host.ExitProof`,
   Releases run under `Admission.Maintenance`. Corruption found while advancing
   protection raises the recovery barrier.
 
-`Config.MaxRequestBytes` (default 1 MiB) bounds submissions, individual
-installation records and protection records. Exit proofs use their own
+`Config.MaxRequestBytes` (default 1 MiB) bounds submissions, raw installation
+configuration bytes and protection records. Exit proofs use their own
 `MaxExitEvidenceBytes` limit so an admitted execution can record its release.
 
 ## Browser history capacity
@@ -149,10 +150,10 @@ reopen with a larger budget when retained responsibility fills it.
 
 ## Reopen, replace and back up
 
-Reopen with the same owner schemas. Databases created with the private Frame
-installation owner require a fresh data directory. Before replacing a deployment,
-stop new admissions, join runner and browser executions and settle their proofs and
-receipts; a fresh directory is a new authority. Back up only after closing the
+Reopen with the same owner schemas and installation catalog layout. A legacy
+installation catalog requires a fresh data directory. Before replacing a
+deployment, stop new admissions, join runner and browser executions and settle
+their proofs and receipts. A fresh directory is a new authority. Back up after closing the
 authority, keeping the database, WAL and application state together. A restored
 backup holds evidence, but surviving executions are still confirmed by their
 original runner or Realm.

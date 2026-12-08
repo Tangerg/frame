@@ -173,8 +173,10 @@ CREATE INDEX frame_attempts_by_realm ON frame_attempts(realm,id);
 CREATE INDEX frame_pending_attempts ON frame_attempts(id) WHERE acknowledged=0;
 CREATE TABLE frame_installations (
   id TEXT PRIMARY KEY,
-  record BLOB NOT NULL
-);
+  release TEXT NOT NULL,
+  configuration BLOB NOT NULL,
+  enabled INTEGER NOT NULL CHECK(enabled IN (0,1))
+) STRICT;
 CREATE TABLE frame_use_approvals (
   id TEXT PRIMARY KEY,
   request BLOB NOT NULL,

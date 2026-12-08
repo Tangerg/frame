@@ -321,6 +321,34 @@ func TestCompletedBootstrapHonorsLaterUninstall(t *testing.T) {
 	}
 }
 
+func TestPreviewArtifactFollowsTheInstalledRelease(t *testing.T) {
+	app, _, ctx := application(t)
+	host := app.Host()
+	preview, found := host.Installation("preview")
+	if !found {
+		t.Fatal("the preview was not installed")
+	}
+	handler, err := app.Handler(document.HTTPConfig{ApplicationToken: strings.Repeat("a", 32)})
+	testcheck.NoError(t, err)
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	path := server.URL + "/frame/artifacts/" + preview.Release.String() + "/preview.js"
+	status := func(want int) {
+		t.Helper()
+		response, err := server.Client().Get(path)
+		testcheck.NoError(t, err)
+		defer response.Body.Close()
+		testcheck.Equal(t, response.StatusCode, want, "preview module HTTP status")
+	}
+	status(http.StatusOK)
+	testcheck.NoError(t, host.Disable(ctx, preview.ID))
+	status(http.StatusNotFound)
+	testcheck.NoError(t, host.Enable(ctx, preview.ID))
+	status(http.StatusOK)
+	testcheck.NoError(t, host.Uninstall(ctx, preview.ID))
+	status(http.StatusNotFound)
+}
+
 func TestTaskFinishesWithNoReceiptCapacity(t *testing.T) {
 	a, cfg, ctx := application(t)
 	testcheck.NoError(t, a.Close(ctx))

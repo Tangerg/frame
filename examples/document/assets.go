@@ -34,15 +34,15 @@ const (
 	defaultPreviewPriority                  = 10
 )
 
-func buildPreview(ctx context.Context, store distribution.Store, contracts Contracts, authorize func(value.Digest)) (distribution.Release, error) {
+func buildPreview(ctx context.Context, store distribution.Store, contracts Contracts, authorize func(value.Digest)) (distribution.Lease, error) {
 	directory, err := os.MkdirTemp("", "frame-document-package-")
 	if err != nil {
-		return distribution.Release{}, err
+		return distribution.Lease{}, err
 	}
 	defer os.RemoveAll(directory)
 	module, err := assets.ReadFile("assets/" + previewModulePath)
 	if err != nil {
-		return distribution.Release{}, err
+		return distribution.Lease{}, err
 	}
 	declaration, err := json.Marshal(struct {
 		UnitID   framehost.UnitID      `json:"unitId"`
@@ -51,18 +51,18 @@ func buildPreview(ctx context.Context, store distribution.Store, contracts Contr
 		Metadata PreviewMetadata       `json:"metadata"`
 	}{previewUnitID, previewExportName, contracts.Previews.Ref(), PreviewMetadata{Format: "html", Priority: defaultPreviewPriority}})
 	if err != nil {
-		return distribution.Release{}, err
+		return distribution.Lease{}, err
 	}
 	module = slices.Concat([]byte("const published = Object.freeze("), declaration, []byte(");\n"), module)
 	if err := os.WriteFile(filepath.Join(directory, previewModulePath), module, privateFileMode); err != nil {
-		return distribution.Release{}, err
+		return distribution.Lease{}, err
 	}
 	theme, err := assets.ReadFile("assets/" + themeResourcePath)
 	if err != nil {
-		return distribution.Release{}, err
+		return distribution.Lease{}, err
 	}
 	if err := os.WriteFile(filepath.Join(directory, themeResourcePath), theme, privateFileMode); err != nil {
-		return distribution.Release{}, err
+		return distribution.Lease{}, err
 	}
 	manifest := distribution.Manifest{
 		Package:   previewPackageName,
@@ -75,18 +75,15 @@ func buildPreview(ctx context.Context, store distribution.Store, contracts Contr
 	}
 	var archive bytes.Buffer
 	if _, err := distribution.Build(ctx, directory, manifest, &archive); err != nil {
-		return distribution.Release{}, err
+		return distribution.Lease{}, err
 	}
 	path := filepath.Join(directory, "preview.zip")
 	if err := os.WriteFile(path, archive.Bytes(), privateFileMode); err != nil {
-		return distribution.Release{}, err
+		return distribution.Lease{}, err
 	}
-	authorize(value.Hash(archive.Bytes()))
-	lease, err := store.ImportArchive(ctx, path, new(value.Hash(archive.Bytes())), nil)
-	if err != nil {
-		return distribution.Release{}, err
-	}
-	return lease.Snapshot(), lease.Close()
+	digest := value.Hash(archive.Bytes())
+	authorize(digest)
+	return store.ImportArchive(ctx, path, &digest, nil)
 }
 
 func previewDefinition(release distribution.Release) (*framehost.Plugin, error) {
@@ -121,10 +118,11 @@ func (s moduleSource) Module(ctx context.Context, binding framehost.UnitBinding)
 
 func (a App) artifact(ctx context.Context, path string) ([]byte, string, error) {
 	release, name, found := strings.Cut(path, "/")
-	if !found || release != a.preview.Digest.String() {
+	preview, err := a.previewInstallation()
+	if !found || err != nil || release != preview.Release.String() {
 		return nil, "", framehost.ErrUnavailable
 	}
-	lease, err := a.content.Acquire(ctx, a.preview.Digest)
+	lease, err := a.content.Acquire(ctx, preview.Release)
 	if err != nil {
 		return nil, "", err
 	}

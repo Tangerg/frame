@@ -44,7 +44,6 @@ type applicationState struct {
 	owner      sqlite.Owner
 	lifetime   frame.Lifetime
 	scope      framehost.ScopeGrant
-	preview    distribution.Release
 	publisher  Publisher
 	recoveryMu sync.Mutex
 	mu         sync.Mutex
@@ -177,12 +176,13 @@ func (a App) restore(ctx context.Context, directory string, trustPreview func(va
 	if err != nil {
 		return err
 	}
-	if err := a.restorePreview(ctx, records); err != nil {
-		return err
-	}
 	definitions := a.native.definitions()
-	if !a.preview.Digest.IsZero() {
-		preview, err := previewDefinition(a.preview)
+	if index := slices.IndexFunc(records, func(record framehost.InstallationRecord) bool { return record.ID == previewInstallationID }); index >= 0 {
+		release, err := a.content.Inspect(ctx, records[index].Release)
+		if err != nil {
+			return err
+		}
+		preview, err := previewDefinition(release)
 		if err != nil {
 			return err
 		}
@@ -211,21 +211,10 @@ func (a App) initialized(ctx context.Context) (bool, error) {
 	return initialized, err
 }
 
-// restorePreview reopens the preview release an installation still records.
-func (a App) restorePreview(ctx context.Context, records []framehost.InstallationRecord) error {
-	index := slices.IndexFunc(records, func(record framehost.InstallationRecord) bool { return record.ID == previewInstallationID })
-	if index < 0 {
-		return nil
-	}
-	var err error
-	a.preview, err = a.content.Inspect(ctx, records[index].Release)
-	return err
-}
-
 // bootstrap installs the initial plugins once; the bootstrap row records that
 // a restart must restore rather than install them again.
-func (a App) bootstrap(ctx context.Context, directory string, trustPreview func(value.Digest)) error {
-	directory, err := filepath.Abs(directory)
+func (a App) bootstrap(ctx context.Context, directory string, trustPreview func(value.Digest)) (err error) {
+	directory, err = filepath.Abs(directory)
 	if err != nil {
 		return err
 	}
@@ -246,15 +235,12 @@ func (a App) bootstrap(ctx context.Context, directory string, trustPreview func(
 		}
 	}
 	if _, installed := a.host.Installation(previewInstallationID); !installed {
-		a.preview, err = buildPreview(ctx, a.content, a.contracts, trustPreview)
-		if err != nil {
-			return err
+		lease, importErr := buildPreview(ctx, a.content, a.contracts, trustPreview)
+		if importErr != nil {
+			return importErr
 		}
-		preview, err := previewDefinition(a.preview)
-		if err != nil {
-			return err
-		}
-		if _, err := a.host.Install(ctx, framehost.InstallationConfig{ID: previewInstallationID, Plugin: preview, Enabled: true}); err != nil {
+		defer func() { err = errors.Join(err, lease.Close()) }()
+		if _, err := lease.Install(ctx, a.host, distribution.Installation{ID: previewInstallationID, Enabled: true}); err != nil {
 			return err
 		}
 	}
@@ -322,11 +308,20 @@ func (a App) plan(ctx context.Context) (framehost.BindingPlan, error) {
 	return framehost.Capture(snapshot, converter.Ref(), validation.Ref())
 }
 
-func (a App) Theme(ctx context.Context) (string, error) {
-	if a.preview.Digest.IsZero() {
-		return "", framehost.ErrUnavailable
+func (a App) previewInstallation() (framehost.InstallationRecord, error) {
+	preview, installed := a.host.Installation(previewInstallationID)
+	if !installed || !preview.Enabled {
+		return framehost.InstallationRecord{}, framehost.ErrUnavailable
 	}
-	root := framehost.ExportRef{InstallationID: previewInstallationID, Release: a.preview.Digest, UnitID: themeUnitID, Export: themeExportName, Contract: a.contracts.Theme.Ref()}
+	return preview, nil
+}
+
+func (a App) Theme(ctx context.Context) (string, error) {
+	preview, err := a.previewInstallation()
+	if err != nil {
+		return "", err
+	}
+	root := preview.Unit(themeUnitID).Export(themeExportName, a.contracts.Theme.Ref())
 	plan, err := a.host.Plan(ctx, root)
 	if err != nil {
 		return "", err
@@ -346,8 +341,9 @@ func (a App) Theme(ctx context.Context) (string, error) {
 }
 
 func (a App) ActivatePreview(ctx context.Context, credentials browser.Credentials) error {
-	if a.preview.Digest.IsZero() {
-		return framehost.ErrUnavailable
+	preview, err := a.previewInstallation()
+	if err != nil {
+		return err
 	}
 	poll, err := a.bridge.Poll(ctx, credentials.Token, browser.PollRequest{})
 	if err != nil {
@@ -356,7 +352,7 @@ func (a App) ActivatePreview(ctx context.Context, credentials browser.Credential
 	if poll.Realm != credentials.Realm {
 		return framehost.ErrFenced
 	}
-	root := framehost.ExportRef{InstallationID: previewInstallationID, Release: a.preview.Digest, UnitID: previewUnitID, Export: previewExportName, Contract: a.contracts.Previews.Ref()}
+	root := preview.Unit(previewUnitID).Export(previewExportName, a.contracts.Previews.Ref())
 	_, err = a.host.ActivateIn(ctx, credentials.Realm, root)
 	return err
 }

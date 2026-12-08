@@ -28,8 +28,9 @@ func TestModuleArtifactURLsPreserveLiteralFileNames(t *testing.T) {
 			return err
 		})
 	})
+	admission := framehost.NewAdmission()
 	store, err := distribution.Open(distribution.Config{
-		Directory: filepath.Join(directory, "content"), Admission: framehost.NewAdmission(),
+		Directory: filepath.Join(directory, "content"), Admission: admission,
 		Trust:    func(context.Context, distribution.Source, distribution.Release) error { return nil },
 		Retained: func(context.Context, value.Digest) (bool, error) { return false, nil },
 	})
@@ -51,7 +52,14 @@ func TestModuleArtifactURLsPreserveLiteralFileNames(t *testing.T) {
 	testcheck.NoError(t, err)
 	release := lease.Snapshot()
 	testcheck.NoError(t, lease.Close())
-	app := App{&applicationState{content: store, preview: release}}
+	host, err := framehost.New(t.Context(), framehost.Config{Authority: admission})
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { _, err := host.Close(context.Background()); testcheck.Check(t, err) })
+	plugin, err := framehost.Define(framehost.Definition{Revision: release.Digest})
+	testcheck.NoError(t, err)
+	_, err = host.Install(t.Context(), framehost.InstallationConfig{ID: previewInstallationID, Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
+	app := App{&applicationState{content: store, host: host}}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _, err := app.artifact(r.Context(), strings.TrimPrefix(r.URL.Path, "/frame/artifacts/"))
 		if err != nil {

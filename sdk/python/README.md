@@ -5,10 +5,10 @@ Frame's managed local-process conversation: unary and streaming queries and
 commands in both directions over stdio on POSIX, with Python 3.12 or later.
 
 Verify the wheel against `SHA256SUMS` and install it into the plugin's
-environment. [v0.10.0 downloads](https://github.com/Tangerg/frame/releases/tag/v0.10.0)
+environment. [v0.11.0 downloads](https://github.com/Tangerg/frame/releases/tag/v0.11.0)
 
 ```sh
-python3 -m pip install ./tangerg_frame-0.10.0-py3-none-any.whl
+python3 -m pip install ./tangerg_frame-0.11.0-py3-none-any.whl
 ```
 
 Configure the Host with that environment's interpreter and the entry point.

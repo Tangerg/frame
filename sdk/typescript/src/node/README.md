@@ -66,6 +66,9 @@ failure.
 | Handler error, invalid reply, interrupted write or lost response | `outcome_unknown` | `true` |
 
 A handler cannot forge a pre-dispatch refusal by throwing a framework code.
+A handler that did not perform a call throws `Refusal` from `@frame/sdk` with
+its own `code` and `message`; the caller receives the same `Refusal` instead of
+a `ProcessError`. A refusal thrown after a failed stream delivery stays unknown.
 Cancellation does not prove rollback or permit replay, and a valid returned
 result is kept even if the handler saw cancellation. The peer encodes the
 admitted capture and assigns a transport identity only after the frame fits; a
@@ -93,3 +96,12 @@ caller's original `commandID` in `RequestOptions`, forwarded unchanged to
 Unicode within `frame.MaxCommandIDCharacters` code points. The SDK never
 substitutes a transport sequence or deduplicates effects. TypeScript signatures
 require the identity for commands and `onChunk` exactly for streaming methods.
+
+## Calling-owner evidence
+
+`RequestOptions.invocation` sends the caller's `Invocation` (`id`, `origin`,
+optional `parent` and `target`) with a call, and `CallContext.invocation` holds
+the evidence a handler received. Pass the received value on to the calls a
+handler makes for the same work. Malformed evidence is refused before dispatch.
+Evidence grants no authority; the receiving business owner decides what it
+permits.

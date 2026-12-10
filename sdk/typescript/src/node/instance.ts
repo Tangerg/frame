@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { Refusal } from "../errors.js";
 import { closeFailure, Lifetime, type Awaitable } from "../lifetime.js";
 import type { ContractKind, ContractMode } from "../protocol.generated.js";
 import { validDigest, validName } from "../identity.js";
 import {
+  admitCallerInvocation,
   admitShape,
   exactFields,
   type CallContext,
@@ -75,11 +77,12 @@ export class Instance<I extends Imports, E extends Exports> {
     this.#expect("activating", "active");
     const { commandID, signal: wait, onChunk } = options;
     const captured = method.admitInvocation(input, commandID);
+    const invocation = options.invocation === undefined ? undefined : admitCallerInvocation(options.invocation);
     const signal = wait === undefined ? this.lifetime.signal : AbortSignal.any([this.lifetime.signal, wait]);
     const invoke = async (active: AbortSignal, stream?: string) => {
       const result = await this.peer.request(
         wire.methods.call,
-        { handle, member: method.descriptor.name, input: captured, stream, commandID },
+        { handle, member: method.descriptor.name, input: captured, stream, commandID, invocation },
         active,
       );
       try {
@@ -297,14 +300,25 @@ export class Instance<I extends Imports, E extends Exports> {
         input,
         stream: params.stream,
         commandID: params.commandID as string | undefined,
+        evidence: params.invocation,
       };
     } catch (cause) {
       throw new ProcessError(wire.errors.contract, "service contract mismatch", { cause });
     }
   }
 
+  #evidence(value: unknown) {
+    if (value === undefined) return undefined;
+    try {
+      return admitCallerInvocation(value);
+    } catch (cause) {
+      throw new ProcessError(wire.errors.invalid, "invalid calling-owner evidence", { cause });
+    }
+  }
+
   async #call(params: unknown, signal: AbortSignal): Promise<unknown> {
-    const { operation, handler, receiver, input, stream, commandID } = this.#boundCall(params);
+    const { operation, handler, receiver, input, stream, commandID, evidence } = this.#boundCall(params);
+    const invocation = this.#evidence(evidence);
     return this.lifetime.withWork(async (lifetimeSignal) => {
       const active = AbortSignal.any([lifetimeSignal, signal]);
       const call = operation.admitChunk ? new StreamCall(active) : undefined;
@@ -314,6 +328,7 @@ export class Instance<I extends Imports, E extends Exports> {
           const context: CallContext<unknown> = {
             signal: running,
             commandID,
+            invocation,
             emit: (chunk) => {
               if (!call || !operation.admitChunk)
                 return Promise.reject(new TypeError("method does not support chunk delivery"));
@@ -327,6 +342,7 @@ export class Instance<I extends Imports, E extends Exports> {
           const result = await Reflect.apply(handler, receiver, [input, context]);
           return operation.admitOutput(result);
         } catch (cause) {
+          if (cause instanceof Refusal) throw cause;
           throw ProcessError.afterDispatch(cause);
         }
       };

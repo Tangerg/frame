@@ -5,6 +5,7 @@ import { canonicalJSON, freezeJSON } from "../json.js";
 import { validName } from "../identity.js";
 import { compileSchema, SchemaMismatch } from "./schema.js";
 import profile from "./profile.generated.json" with { type: "json" };
+import wireProfile from "./wire-profile.generated.json" with { type: "json" };
 import { captureDescriptor, exceeded, PORTABLE_LIMITS } from "./limits.js";
 
 export const PROTOCOL = profile.protocol;
@@ -180,18 +181,51 @@ export interface ServiceContract {
 }
 type Described<C extends ServiceContract> =
   C extends Capability<infer D> ? D["methods"][number] : C["descriptor"]["methods"][number];
+/** Calling-owner evidence. It grants no authority; the receiving business owner decides what it permits. */
+export interface Invocation {
+  readonly id: string;
+  readonly origin: string;
+  readonly parent?: string;
+  readonly target: { readonly scope: string; readonly reference: string };
+}
+export function admitCallerInvocation(value: unknown): Invocation {
+  admitShape(value, wireProfile.shapes.invocation);
+  const target: unknown = value.target;
+  admitShape(target, wireProfile.shapes.target);
+  if (
+    !validName(value.id) ||
+    !validName(value.origin) ||
+    (value.parent !== undefined && (!validName(value.parent) || value.parent === value.id)) ||
+    !validName(target.scope) ||
+    typeof target.reference !== "string" ||
+    target.reference.length === 0 ||
+    !target.reference.isWellFormed() ||
+    /\p{Cc}/u.test(target.reference)
+  )
+    throw new TypeError("invalid calling-owner evidence");
+  return Object.freeze({
+    id: value.id,
+    origin: value.origin,
+    ...(value.parent === undefined ? {} : { parent: value.parent }),
+    target: Object.freeze({ scope: target.scope, reference: target.reference }),
+  });
+}
 export interface RequestOptions<C = unknown> {
   signal?: AbortSignal;
   onChunk?: (value: C) => Awaitable<void>;
   commandID?: string;
+  /** Relays the evidence of the call this request serves. */
+  invocation?: Invocation;
 }
 export interface CallContext<C, K extends MethodDescriptor["kind"] = MethodDescriptor["kind"]> {
   readonly signal: AbortSignal;
   readonly commandID: K extends "command" ? string : undefined;
+  /** The caller's evidence, when it sent any. */
+  readonly invocation: Invocation | undefined;
   emit(value: C): Promise<void>;
 }
 type Chunk<M extends MethodDescriptor> = "stream" extends keyof M ? SchemaValue<M["stream"]> : never;
-type MethodOptions<M extends MethodDescriptor> = Pick<RequestOptions, "signal"> &
+type MethodOptions<M extends MethodDescriptor> = Pick<RequestOptions, "signal" | "invocation"> &
   (M extends { stream: unknown } ? { onChunk: (value: Chunk<M>) => Awaitable<void> } : { onChunk?: never }) &
   (M["kind"] extends "command" ? { commandID: string } : { commandID?: never });
 type RequestArguments<M extends MethodDescriptor> = MethodDescriptor extends M

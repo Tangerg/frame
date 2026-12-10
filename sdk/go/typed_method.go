@@ -58,6 +58,9 @@ func (m TypedMethod[Input, Output]) implement(kind MethodKind, handler func(cont
 			return framevalue.JSON{}, err
 		}
 		output, err := handler(ctx, invocation.CommandID(), input)
+		if refusal, refused := RefusalOf(err); refused {
+			return framevalue.JSON{}, refusal
+		}
 		if err != nil {
 			return framevalue.JSON{}, errors.Join(ErrOutcomeUnknown, err)
 		}

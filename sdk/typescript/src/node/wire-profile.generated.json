@@ -1,8 +1,8 @@
 {
-  "protocol": "d57f8c53283657edb0b8ddf7b36b2d599ea385cb440fca0548a3c500f283cf3e",
-  "messageSchema": "acecd688f0f2b278b2692169bfa2314fc6b9463aaf3288457a2a1f9fd5913518",
+  "protocol": "9bb0f01c632b5922c2c46ea2b7be05caa241a1c8b4576ca26e328b9751845f3d",
+  "messageSchema": "037a782f8d1dc2228470094ddf911ab93d41192930bcfdfcb93a8f72ae77ebe0",
   "shapes": {
-    "call": { "required": ["handle", "member", "input"], "optional": ["commandID", "stream"] },
+    "call": { "required": ["handle", "member", "input"], "optional": ["commandID", "stream", "invocation"] },
     "cancel": { "required": ["method", "params"], "optional": [] },
     "cancelled": { "required": ["id"], "optional": [] },
     "chunk": { "required": ["stream", "value"], "optional": [] },
@@ -11,11 +11,15 @@
     "failure": { "required": ["id", "error"], "optional": [] },
     "grant": { "required": ["handle", "source"], "optional": ["valueContract"] },
     "hello": { "required": ["protocol", "maxFrameBytes"], "optional": [] },
+    "invocation": { "required": ["id", "origin", "target"], "optional": ["parent"] },
     "preparation": { "required": ["imports"], "optional": [] },
     "problem": { "required": ["code", "message"], "optional": [] },
+    "refusal": { "required": ["code", "message"], "optional": [] },
+    "refused": { "required": ["id", "refusal"], "optional": [] },
     "request": { "required": ["id", "method", "params"], "optional": [] },
     "result": { "required": ["id", "result"], "optional": [] },
-    "source": { "required": ["installationId", "release", "unitId", "export", "contract"], "optional": [] }
+    "source": { "required": ["installationId", "release", "unitId", "export", "contract"], "optional": [] },
+    "target": { "required": ["scope", "reference"], "optional": [] }
   },
   "wire": {
     "maxFrameBytes": 67108864,

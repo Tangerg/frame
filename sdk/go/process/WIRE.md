@@ -12,16 +12,16 @@ IDs; commands, attempts and business operations keep their own identities.
 Duplicate keys and malformed frames terminate the channel.
 
 Requests are `{id,method,params}`; an answer has the original ID and exactly one
-of `result` or `error:{code,message}`. Cancellation is the notification
-`{method:"cancel",params:{id}}`. A stopped wait never proves a mutation did not
-execute.
+of `result`, `error:{code,message}` or, for a call, `refusal:{code,message}`.
+Cancellation is the notification `{method:"cancel",params:{id}}`. A stopped wait
+never proves a mutation did not execute.
 
 | Direction | Method | Request | Success |
 | --- | --- | --- | --- |
 | Host → child | hello | protocol, maxFrameBytes | protocol, unit, maxFrameBytes, imports and exports (name → contract digest) |
 | Host → child | prepare | imports: slot → ordered array of {handle,source} | true |
 | Host → child | activate | empty object | true |
-| Either | call | handle, member, input; commands require commandID; streaming calls include a stream token | final value |
+| Either | call | handle, member, input; commands require commandID; streaming calls include a stream token; optional invocation evidence | final value |
 | Either | chunk | stream, value | true once consumed |
 | Host → child | close | empty object | true after a clean Lifetime close |
 
@@ -52,13 +52,19 @@ bound.
 | Local cancellation before the request enters the output queue | local cancellation cause | Not dispatched. |
 | Framework refusal before the handler | `invalid_request`, `capacity`, `contract_mismatch` or `closed` | The handler was not entered. |
 | Cancellation after dispatch, including a handler's cancelled reply | `cancelled` | Effect unknown. |
-| Handler failure, panic, invalid result or lost response after dispatch | `outcome_unknown` | Effect unknown. |
+| Business refusal returned alone by the handler | `refusal` | The business owner did not perform the request. |
+| Any other handler failure, panic, invalid result or lost response after dispatch | `outcome_unknown` | Effect unknown. |
 | Validated success | result | The service returned it; settlement stays with the business owner. |
 
 In Go a received `cancelled` matches both `context.Canceled` and
 `frame.ErrOutcomeUnknown`, while local cancellation before dispatch matches only
 its cause. A handler cannot forge a framework refusal by returning a framework
 code, and neither cancellation nor an unknown outcome authorizes replay.
+
+A refusal is the business owner's own definite answer, `frame.Refusal` in Go and
+`Refusal` in TypeScript. It crosses the wire unchanged and the caller receives the
+same value. A refusal joined with cancellation, an unknown outcome or a failed
+stream delivery stays unknown.
 
 Each accepted request reserves an unknown reply before invoking its handler, so a
 panic or goroutine exit still produces one reply with the original ID; a queue
@@ -73,6 +79,13 @@ The declared method decides query or command. Queries omit `commandID` (an empty
 string or null is refused); commands carry the caller's nonempty valid Unicode
 identity within `maxCommandIDCharacters`, unchanged across relays. Unary calls
 omit `stream`; streaming calls carry a token within Frame's name rules.
+
+A call may carry `invocation`, the caller's `call.Invocation` evidence. The
+receiver refuses malformed evidence with `invalid_request` before the handler and
+otherwise hands it over unchanged: Go attaches it to the handler's context, where
+`call.InvocationFrom` reads it and every call made under that context relays it.
+Evidence grants no authority; the receiving business owner decides what it
+permits.
 
 Each stream endpoint keeps its first delivery failure for the whole call:
 consumer rejection, invalid chunks, panic, goroutine exit, overlapping deliveries

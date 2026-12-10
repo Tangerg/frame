@@ -1,6 +1,7 @@
 import { PassThrough, Writable } from "node:stream";
 import { createInterface } from "node:readline";
 import { describe, it, expect } from "vitest";
+import { Refusal } from "../errors.js";
 import { Capability, serve, ProcessError, type Client, type RequestOptions, type ProcessUnit } from "./index.js";
 import { PROTOCOL, exactFields } from "./contract.js";
 import { captureUnit } from "./unit.js";
@@ -487,6 +488,145 @@ describe("query and command invocation identity", () => {
     }
     expect(received).toEqual([undefined, ...identities.flatMap((identity) => [identity, identity])]);
     expect(chunks).toEqual([1, 1]);
+  });
+});
+
+describe("calling-owner evidence", () => {
+  const operations = new Capability({
+    protocol: PROTOCOL,
+    reference: "operations",
+    methods: [
+      { name: "read", kind: "query", description: "", input: { type: "integer" }, output: { type: "integer" } },
+    ],
+  });
+  const owner = { id: "operation", origin: "user", parent: "turn", target: { scope: "session", reference: "会话/1" } };
+
+  it("relays the evidence a caller passes", async () => {
+    let client!: Client<typeof operations>;
+    const relayed: unknown[] = [];
+    await connectUnit(
+      {
+        id: "caller",
+        imports: { operations },
+        exports: {},
+        setup({ imports }) {
+          client = imports.operations;
+          return {};
+        },
+      },
+      serviceBinding("operations", operations),
+      async (_peer, _method, params) => {
+        exactFields(params, ["handle", "member", "input"], ["stream", "commandID", "invocation"]);
+        relayed.push(params.invocation);
+        return params.input;
+      },
+    );
+    expect(await client.read(1, { invocation: owner })).toBe(1);
+    expect(await client.read(1)).toBe(1);
+    await expect(client.read(1, { invocation: { ...owner, parent: owner.id } })).rejects.toThrow(
+      "invalid calling-owner evidence",
+    );
+    expect(relayed).toEqual([owner, undefined]);
+  });
+
+  it("hands received evidence to the handler and refuses malformed evidence before it", async () => {
+    const received: unknown[] = [];
+    const { host } = await connectUnit(
+      {
+        id: "receiver",
+        imports: {},
+        exports: { operations },
+        setup: () => ({
+          operations: operations.implement({
+            read(input, context) {
+              received.push(context.invocation);
+              return input;
+            },
+          }),
+        }),
+      },
+      {},
+      async () => true,
+    );
+    const invoke = (invocation: unknown) =>
+      host.request(
+        wire.methods.call,
+        { handle: "operations", member: "read", input: 1, invocation },
+        new AbortController().signal,
+      );
+    expect(await invoke(owner)).toBe(1);
+    expect(await invoke(undefined)).toBe(1);
+    for (const forged of [
+      { ...owner, parent: owner.id },
+      { ...owner, target: { scope: "session", reference: "" } },
+    ]) {
+      await expect(invoke(forged)).rejects.toMatchObject({ code: wire.errors.invalid, outcomeUnknown: false });
+    }
+    expect(received).toEqual([owner, undefined]);
+  });
+});
+
+describe("business refusals", () => {
+  const seats = new Capability({
+    protocol: PROTOCOL,
+    reference: "seats",
+    methods: [
+      { name: "reserve", kind: "command", description: "", input: { type: "integer" }, output: { type: "integer" } },
+    ],
+  });
+
+  it("reaches the caller as a definite refusal while other handler failures stay unknown", async () => {
+    let failure: unknown;
+    const { host } = await connectUnit(
+      {
+        id: "seats",
+        imports: {},
+        exports: { seats },
+        setup: () => ({
+          seats: seats.implement({
+            reserve() {
+              throw failure;
+            },
+          }),
+        }),
+      },
+      {},
+      async () => true,
+    );
+    const reserve = () =>
+      host.request(
+        wire.methods.call,
+        { handle: "seats", member: "reserve", input: 1, commandID: "reservation" },
+        new AbortController().signal,
+      );
+    failure = new Refusal("quota_exhausted", "no seats remain");
+    const refused = reserve();
+    await expect(refused).rejects.toBeInstanceOf(Refusal);
+    await expect(refused).rejects.toMatchObject({ code: "quota_exhausted", message: "no seats remain" });
+    failure = new Error("store unavailable");
+    await expect(reserve()).rejects.toMatchObject({ code: wire.errors.unknown, outcomeUnknown: true });
+  });
+
+  it("is relayed to a caller unchanged", async () => {
+    let client!: Client<typeof seats>;
+    await connectUnit(
+      {
+        id: "caller",
+        imports: { seats },
+        exports: {},
+        setup({ imports }) {
+          client = imports.seats;
+          return {};
+        },
+      },
+      serviceBinding("seats", seats),
+      async () => {
+        throw new Refusal("quota_exhausted", "no seats remain");
+      },
+    );
+    const refused = client.reserve(1, { commandID: "reservation" });
+    await expect(refused).rejects.toBeInstanceOf(Refusal);
+    await expect(refused).rejects.toMatchObject({ code: "quota_exhausted", message: "no seats remain" });
   });
 });
 

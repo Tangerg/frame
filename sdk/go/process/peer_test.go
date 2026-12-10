@@ -19,6 +19,7 @@ import (
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
+	framecall "github.com/Tangerg/frame/sdk/go/call"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -578,6 +579,81 @@ func TestCommandIdentitySurvivesNeutralRelayAndRejectionsDoNotEnterHandler(t *te
 			default:
 			}
 		})
+	}
+}
+
+// A receiver acts for whoever the caller's evidence names, so the wire must
+// deliver that evidence unchanged and refuse malformed evidence before dispatch.
+func TestCallingOwnerEvidenceCrossesTheWireUnchanged(t *testing.T) {
+	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "invoke", Kind: frame.Query})
+	testcheck.NoError(t, err)
+	type observation struct {
+		invocation framecall.Invocation
+		found      bool
+	}
+	seen := make(chan observation, 1)
+	service := connectedService(t, method.Descriptor(), frame.Handler(func(ctx context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
+		owner, found := framecall.InvocationFrom(ctx)
+		seen <- observation{owner, found}
+		return invocation.Input(), nil
+	}))
+	input, err := framevalue.EncodeJSON("original")
+	testcheck.NoError(t, err)
+	owner := framecall.Invocation{ID: "operation", Origin: "user", Parent: "turn", Target: framecall.Target{Scope: "session", Reference: "会话/1"}}
+	ctx, err := framecall.WithInvocation(t.Context(), owner)
+	testcheck.NoError(t, err)
+	if _, err := service.Invoke(ctx, queryInvocation(t, method.Name(), input)); err != nil {
+		t.Fatal(err)
+	}
+	if observed := <-seen; !observed.found || observed.invocation != owner {
+		t.Fatalf("receiver observed %+v, want %+v", observed, owner)
+	}
+	if _, err := service.Invoke(t.Context(), queryInvocation(t, method.Name(), input)); err != nil {
+		t.Fatal(err)
+	}
+	if observed := <-seen; observed.found {
+		t.Fatalf("a call without evidence reached the receiver with %+v", observed.invocation)
+	}
+	forged := owner
+	forged.Parent = forged.ID
+	var result framevalue.JSON
+	err = service.peer.request(t.Context(), wire.Methods.Call, callParams{Handle: service.handle, Member: method.Name(), Input: input, Invocation: &forged}, &result)
+	if err == nil || errors.Is(err, frame.ErrOutcomeUnknown) {
+		t.Fatalf("malformed evidence was not refused before dispatch: %v", err)
+	}
+	select {
+	case <-seen:
+		t.Fatal("malformed evidence reached business code")
+	default:
+	}
+}
+
+func TestBusinessRefusalCrossesTheWireAsADefiniteOutcome(t *testing.T) {
+	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "reserve", Kind: frame.Command})
+	testcheck.NoError(t, err)
+	refusal := &frame.Refusal{Code: "quota_exhausted", Message: "no seats remain"}
+	var answer error
+	service := connectedService(t, method.Descriptor(), frame.Handler(func(context.Context, frame.Invocation) (framevalue.JSON, error) {
+		return framevalue.JSON{}, answer
+	}))
+	input, err := framevalue.EncodeJSON("seat")
+	testcheck.NoError(t, err)
+	invoke := func() error {
+		_, err := service.Invoke(t.Context(), commandInvocation(t, "reservation", method.Name(), input))
+		return err
+	}
+	answer = refusal
+	received, refused := frame.RefusalOf(invoke())
+	if !refused || *received != *refusal {
+		t.Fatalf("caller received %+v, want definite refusal %+v", received, refusal)
+	}
+	answer = errors.Join(frame.ErrOutcomeUnknown, refusal)
+	if err := invoke(); !errors.Is(err, frame.ErrOutcomeUnknown) {
+		t.Fatalf("a refusal joined with an unknown outcome became definite: %v", err)
+	}
+	answer = errors.New("store unavailable")
+	if err := invoke(); !errors.Is(err, frame.ErrOutcomeUnknown) {
+		t.Fatalf("a handler failure became definite: %v", err)
 	}
 }
 

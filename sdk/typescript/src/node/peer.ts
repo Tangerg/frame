@@ -1,4 +1,5 @@
 import type { Readable, Writable } from "node:stream";
+import { Refusal } from "../errors.js";
 import { parseJSON, stringifyJSON } from "../json.js";
 import { admitShape } from "./contract.js";
 import profile from "./wire-profile.generated.json" with { type: "json" };
@@ -175,12 +176,13 @@ export class Peer {
 
   #receiveResponse(value: Record<string, unknown>): void {
     const failed = "error" in value;
-    admitShape(value, failed ? shapes.failure : shapes.result);
+    const refused = "refusal" in value;
+    admitShape(value, failed ? shapes.failure : refused ? shapes.refused : shapes.result);
     sequence(value.id);
     const id = value.id as string;
     const call = this.#pending.get(id);
     if (!call) throw new TypeError("unknown response");
-    const failure = failed ? replyFailure(value.error) : undefined;
+    const failure = failed ? replyFailure(value.error) : refused ? replyRefusal(value.refusal) : undefined;
     this.#pending.delete(id);
     call.dispose();
     if (failure) call.reject(failure);
@@ -222,8 +224,12 @@ export class Peer {
       const result = await dispatch(method, params, signal);
       reply = { id, result };
     } catch (error) {
-      const reason = error instanceof ProcessError ? error : ProcessError.afterDispatch(error);
-      reply = { id, error: { code: reason.code, message: reason.message } };
+      if (error instanceof Refusal && method === wire.methods.call) {
+        reply = { id, refusal: { code: error.code, message: error.message } };
+      } else {
+        const reason = error instanceof ProcessError ? error : ProcessError.afterDispatch(error);
+        reply = { id, error: { code: reason.code, message: reason.message } };
+      }
     } finally {
       // Once the peer observes the reply it can immediately reuse the slot.
       // Queued writes have a separate bound from active request handlers.
@@ -273,4 +279,10 @@ function replyFailure(error: unknown): ProcessError {
   admitShape(error, shapes.problem);
   if (typeof error.code !== "string" || typeof error.message !== "string") throw new TypeError("invalid failure");
   return ProcessError.fromReply(error.code, error.message);
+}
+
+function replyRefusal(refusal: unknown): Refusal {
+  admitShape(refusal, shapes.refusal);
+  if (typeof refusal.code !== "string" || typeof refusal.message !== "string") throw new TypeError("invalid refusal");
+  return new Refusal(refusal.code, refusal.message);
 }

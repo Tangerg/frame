@@ -9,15 +9,17 @@ import (
 	"sync"
 
 	"github.com/Tangerg/frame/sdk/go"
+	framecall "github.com/Tangerg/frame/sdk/go/call"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 type callParams struct {
-	Handle    string         `json:"handle"`
-	Member    string         `json:"member"`
-	Input     value.JSON     `json:"input"`
-	CommandID jsontext.Value `json:"commandID,omitzero"`
-	Stream    *string        `json:"stream,omitzero"`
+	Handle     string                `json:"handle"`
+	Member     string                `json:"member"`
+	Input      value.JSON            `json:"input"`
+	CommandID  jsontext.Value        `json:"commandID,omitzero"`
+	Stream     *string               `json:"stream,omitzero"`
+	Invocation *framecall.Invocation `json:"invocation,omitzero"`
 }
 
 func (p callParams) invocation() (frame.Invocation, error) {
@@ -117,6 +119,9 @@ func (r *remote) invoke(ctx context.Context, invocation frame.Invocation, emit f
 		return value.JSON{}, errors.Join(frame.ErrContractMismatch, err)
 	}
 	params := callParams{Handle: r.handle, Member: invocation.Member(), Input: invocation.Input()}
+	if owner, found := framecall.InvocationFrom(ctx); found {
+		params.Invocation = &owner
+	}
 	if invocation.Kind() == frame.Command {
 		params.CommandID, err = json.Marshal(invocation.CommandID())
 		if err != nil {
@@ -159,6 +164,11 @@ func dispatchCall(ctx context.Context, conn *peer, services map[string]boundServ
 	if err != nil || !ok || method.ValidateInvocation(invocation) != nil || method.Streaming() != (params.Stream != nil) {
 		return nil, mismatch()
 	}
+	if params.Invocation != nil {
+		if ctx, err = framecall.WithInvocation(ctx, *params.Invocation); err != nil {
+			return nil, &Problem{wire.Errors.Invalid, "invalid calling-owner evidence"}
+		}
+	}
 	var result value.JSON
 	if params.Stream != nil {
 		implementation, ok := selected.service.(frame.StreamingService)
@@ -169,9 +179,12 @@ func dispatchCall(ctx context.Context, conn *peer, services map[string]boundServ
 	} else {
 		result, err = selected.service.Invoke(ctx, invocation)
 	}
+	if refusal, refused := frame.RefusalOf(err); refused {
+		return nil, refusal
+	}
 	if err != nil {
-		// Handler errors cannot prove that an admitted effect did not occur.
-		// Only the business owner can reconcile an absent result.
+		// Other handler errors cannot prove that an admitted effect did not
+		// occur. Only the business owner can reconcile an absent result.
 		return nil, errors.Join(frame.ErrOutcomeUnknown, err)
 	}
 	output := result.Bytes()

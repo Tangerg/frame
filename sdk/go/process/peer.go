@@ -45,6 +45,8 @@ func (m resultMessage) read(result any) error {
 
 func (m failureMessage) read(any) error { return new(m.Error) }
 
+func (m refusalMessage) read(any) error { return new(m.Refusal) }
+
 type lostReply struct{ cause error }
 
 func (r lostReply) read(any) error { return errors.Join(frame.ErrOutcomeUnknown, r.cause) }
@@ -233,14 +235,14 @@ type (
 )
 
 func parseEnvelope(raw []byte) (incoming, error) {
-	var frame envelope
-	if err := json.Unmarshal(raw, &frame, json.RejectUnknownMembers(true)); err != nil {
+	var env envelope
+	if err := json.Unmarshal(raw, &env, json.RejectUnknownMembers(true)); err != nil {
 		return nil, err
 	}
 	shapes := currentWire().Shapes
-	switch names := frame.names(); {
+	switch names := env.names(); {
 	case shapes["request"].Admits(names):
-		msg := requestMessage{ID: frame.text(frame.ID), Method: frame.text(frame.Method), Params: frame.Params}
+		msg := requestMessage{ID: env.text(env.ID), Method: env.text(env.Method), Params: env.Params}
 		number, ok := requestNumber(msg.ID)
 		if !ok || msg.Method == "" || msg.Method == wire.Methods.Cancel || msg.Params.Kind() != '{' {
 			return nil, errInvalidEnvelope
@@ -248,7 +250,7 @@ func parseEnvelope(raw []byte) (incoming, error) {
 		return incomingRequest{requestMessage: msg, number: number}, nil
 	case shapes["cancel"].Admits(names):
 		var target cancelParams
-		if frame.text(frame.Method) != wire.Methods.Cancel || decodeRequest(frame.Params, &target) != nil {
+		if env.text(env.Method) != wire.Methods.Cancel || decodeRequest(env.Params, &target) != nil {
 			return nil, errInvalidEnvelope
 		}
 		if _, ok := requestNumber(target.ID); !ok {
@@ -256,21 +258,31 @@ func parseEnvelope(raw []byte) (incoming, error) {
 		}
 		return incomingCancel{target: target.ID}, nil
 	case shapes["result"].Admits(names):
-		number, ok := requestNumber(frame.text(frame.ID))
+		number, ok := requestNumber(env.text(env.ID))
 		if !ok {
 			return nil, errInvalidEnvelope
 		}
-		return incomingReply{number: number, answer: resultMessage{Result: frame.Result}}, nil
+		return incomingReply{number: number, answer: resultMessage{Result: env.Result}}, nil
 	case shapes["failure"].Admits(names):
 		var problem Problem
-		if err := framevalue.DecodeValue(frame.Error, &problem, "failure error"); err != nil {
+		if err := framevalue.DecodeValue(env.Error, &problem, "failure error"); err != nil {
 			return nil, err
 		}
-		number, ok := requestNumber(frame.text(frame.ID))
+		number, ok := requestNumber(env.text(env.ID))
 		if !ok || !problem.valid() {
 			return nil, errInvalidEnvelope
 		}
 		return incomingReply{number: number, answer: failureMessage{Error: problem}}, nil
+	case shapes["refused"].Admits(names):
+		var refusal frame.Refusal
+		if err := framevalue.DecodeValue(env.Refusal, &refusal, "refusal"); err != nil {
+			return nil, err
+		}
+		number, ok := requestNumber(env.text(env.ID))
+		if !ok || refusal.Validate() != nil {
+			return nil, errInvalidEnvelope
+		}
+		return incomingReply{number: number, answer: refusalMessage{Refusal: refusal}}, nil
 	default:
 		return nil, errInvalidEnvelope
 	}
@@ -280,11 +292,12 @@ func parseEnvelope(raw []byte) (incoming, error) {
 // once and its variant is settled from the members it carries. A member sent
 // as null is present; unknown and repeated members are refused by the codec.
 type envelope struct {
-	ID     jsontext.Value `json:"id"`
-	Method jsontext.Value `json:"method"`
-	Params jsontext.Value `json:"params"`
-	Result jsontext.Value `json:"result"`
-	Error  jsontext.Value `json:"error"`
+	ID      jsontext.Value `json:"id"`
+	Method  jsontext.Value `json:"method"`
+	Params  jsontext.Value `json:"params"`
+	Result  jsontext.Value `json:"result"`
+	Error   jsontext.Value `json:"error"`
+	Refusal jsontext.Value `json:"refusal"`
 }
 
 func (e envelope) names() []string {
@@ -292,7 +305,7 @@ func (e envelope) names() []string {
 	for _, member := range []struct {
 		name  string
 		value jsontext.Value
-	}{{"id", e.ID}, {"method", e.Method}, {"params", e.Params}, {"result", e.Result}, {"error", e.Error}} {
+	}{{"id", e.ID}, {"method", e.Method}, {"params", e.Params}, {"result", e.Result}, {"error", e.Error}, {"refusal", e.Refusal}} {
 		if member.value != nil {
 			names = append(names, member.name)
 		}
@@ -378,6 +391,10 @@ func (p *peer) respond(ctx context.Context, cancel context.CancelFunc, request i
 		}
 	}()
 	result, err := p.handle(ctx, request.Method, request.Params)
+	if refusal, refused := frame.RefusalOf(err); refused && request.Method == wire.Methods.Call {
+		reply = refusalMessage{ID: request.ID, Refusal: *refusal}
+		return
+	}
 	if err != nil {
 		reply = failureMessage{ID: request.ID, Error: responseProblem(err)}
 		return

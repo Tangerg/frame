@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"sync"
 
+	"github.com/Tangerg/frame/sdk/go"
+	framecall "github.com/Tangerg/frame/sdk/go/call"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/samber/lo"
@@ -30,6 +32,10 @@ type (
 		ID    string  `json:"id"`
 		Error Problem `json:"error"`
 	}
+	refusalMessage struct {
+		ID      string        `json:"id"`
+		Refusal frame.Refusal `json:"refusal"`
+	}
 )
 
 // wireMessages associates each portable message name with its actual codec.
@@ -38,7 +44,9 @@ type wireMessages struct {
 	Cancel      cancelMessage         `json:"cancel"`
 	Result      resultMessage         `json:"result"`
 	Failure     failureMessage        `json:"failure"`
+	Refused     refusalMessage        `json:"refused"`
 	Problem     Problem               `json:"problem"`
+	Refusal     frame.Refusal         `json:"refusal"`
 	Hello       hello                 `json:"hello"`
 	Description description           `json:"description"`
 	Preparation preparation           `json:"preparation"`
@@ -46,6 +54,8 @@ type wireMessages struct {
 	Source      framehost.ExportRef   `json:"source"`
 	Contract    framehost.ContractRef `json:"contract"`
 	Call        callParams            `json:"call"`
+	Invocation  framecall.Invocation  `json:"invocation"`
+	Target      framecall.Target      `json:"target"`
 	Chunk       chunkParams           `json:"chunk"`
 	Cancelled   cancelParams          `json:"cancelled"`
 }

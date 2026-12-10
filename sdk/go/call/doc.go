@@ -1,4 +1,4 @@
-// Package call defines calling-owner evidence and refusal values shared by
-// protocol projections and execution adapters. Values grant no authority and
-// settle no business result.
+// Package call defines the calling-owner evidence that protocol projections and
+// execution adapters relay with a call. It grants no authority and settles no
+// business result.
 package call

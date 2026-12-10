@@ -33,7 +33,8 @@ var _ func(frame.Lifetime, error) frame.Close = frame.Lifetime.BeginClose
 var _ func(*frame.CloseCauses, ...error) error = (*frame.CloseCauses).Join
 var _ func(context.Context) error = frame.ContextError
 var _ managed.AttemptStore = sqlite.Store{}
-var _ error = call.ErrConflict
+var _ error = frame.ErrConflict
+var _ func(context.Context, call.Invocation) (context.Context, error) = call.WithInvocation
 
 type reconstructionDriver struct{ contract framehost.Contract[string] }
 

@@ -200,7 +200,7 @@ var ownerDependencies = map[string][]string{
 	"internal/localfile":    {"internal/boundedio"},
 	"sdk/go/retirement":     {"sdk/go", "sdk/go/host", "sdk/go/sqlite", "sdk/go/value"},
 	"internal/tsliteral":    {},
-	"sdk/go/process":        {"sdk/go", "sdk/go/host", "sdk/go/value", "internal/boundedio"},
+	"sdk/go/process":        {"sdk/go", "sdk/go/call", "sdk/go/host", "sdk/go/value", "internal/boundedio"},
 	"sdk/go/managed":        {"sdk/go", "sdk/go/distribution", "sdk/go/host", "internal/runner", "sdk/go/process", "sdk/go/value"},
 	"sdk/go/mcp":            {"sdk/go", "sdk/go/distribution", "sdk/go/host", "sdk/go/process", "sdk/go/value"},
 	"internal/runner":       {"sdk/go", "sdk/go/value", "internal/boundedio", "internal/localfile"},

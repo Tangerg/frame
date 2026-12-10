@@ -151,7 +151,10 @@ export class Instance<I extends Imports, E extends Exports> {
           value.name !== service.descriptor.reference
         )
           throw new ProcessError(wire.errors.contract, "approved provider differs from required service");
-        return this.#client(binding.handle, service);
+        const client = this.#client(binding.handle, service);
+        if (mode !== "many") return client;
+        const { installationId, release, unitId, export: name } = binding.source;
+        return Object.freeze({ source: Object.freeze({ installationId, release, unitId, export: name }), client });
       });
       values[slot] = mode === "many" ? Object.freeze(clients) : clients[0];
     }

@@ -9,6 +9,18 @@ export const collection = <C extends ServiceContract>(contract: C) =>
 export type Import =
   ServiceContract | { readonly contract: ServiceContract; readonly cardinality: "optional" | "many" };
 export type Imports = Readonly<Record<string, Import>>;
+/** The export the host approved for one member of a collection. */
+export interface ProviderSource {
+  readonly installationId: string;
+  readonly release: string;
+  readonly unitId: string;
+  readonly export: string;
+}
+// Members of a collection are told apart only by their source.
+export interface Provider<C extends ServiceContract> {
+  readonly source: ProviderSource;
+  readonly client: Client<C>;
+}
 export type Exports = Readonly<Record<string, ServiceContract>>;
 export type Imported<I extends Imports> = {
   readonly [K in keyof I]: I[K] extends ServiceContract
@@ -16,7 +28,7 @@ export type Imported<I extends Imports> = {
     : I[K] extends { contract: infer C extends ServiceContract; cardinality: "optional" }
       ? Client<C> | undefined
       : I[K] extends { contract: infer C extends ServiceContract }
-        ? readonly Client<C>[]
+        ? readonly Provider<C>[]
         : never;
 };
 

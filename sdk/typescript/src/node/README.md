@@ -9,7 +9,9 @@ See `examples/document-indexer` for a process with two imports and no exports.
 
 A `Capability` checks the application's portable descriptor, derives its exact
 identity and validates calls in both directions. Each import is a frozen binding
-to the host-selected export. Preparation may acquire resources and register
+to the host-selected export; each member of a `collection` import also carries
+the `source` export it was approved from, so the unit can choose among them.
+Preparation may acquire resources and register
 activation; activation may call imports and start owned work; incoming calls
 require completed activation. The owning Lifetime joins started work on closure,
 and a lost response never authorizes a new business operation.

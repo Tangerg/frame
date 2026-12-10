@@ -57,7 +57,6 @@ type authorBuild struct {
 type buildToolchain struct {
 	Node     string `json:"node,omitempty"`
 	NPM      string `json:"npm,omitempty"`
-	Python   string `json:"python,omitempty"`
 	Platform string `json:"platform"`
 }
 

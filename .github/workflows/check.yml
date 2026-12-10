@@ -16,9 +16,6 @@ jobs:
         with:
           node-version: 26
           cache: npm
-      - uses: actions/setup-python@v7.1.0
-        with:
-          python-version: "3.15"
       - name: Verify coordinated release tag
         if: startsWith(github.ref, 'refs/tags/')
         env:
@@ -38,8 +35,8 @@ jobs:
         run: test -z "$(git status --porcelain --untracked-files=all)"
       - name: Verify independent Go module consumer
         run: |
-          python3 scripts/go-consumer.test.py
-          python3 scripts/go-consumer.py
+          node --test scripts/go-consumer.test.mjs
+          node scripts/go-consumer.mjs
       - run: make check
       - run: make example
       - name: Verify original Linux cgroup release
@@ -66,34 +63,20 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Read minimum SDK runtimes from their package manifests
+      - name: Read the minimum SDK runtime from its package manifest
         id: runtime
         run: |
-          python3 - <<'PYTHON' >> "$GITHUB_OUTPUT"
-          import json
-          import re
-          import tomllib
-          from pathlib import Path
-
-          node = json.loads(Path("sdk/typescript/package.json").read_text())["engines"]["node"]
-          python = tomllib.loads(Path("sdk/python/pyproject.toml").read_text())["project"]["requires-python"]
-          for name, spec, version in (("node", node, r"\d+\.\d+\.\d+"), ("python", python, r"\d+\.\d+(?:\.\d+)?")):
-              minimum = re.fullmatch(r">=(" + version + ")", spec)
-              if not minimum:
-                  raise SystemExit(f"{name} must declare one minimum SDK version")
-              print(f"{name}={minimum[1]}")
-          PYTHON
+          node --input-type=module <<'JS' >> "$GITHUB_OUTPUT"
+          import { readFileSync } from "node:fs";
+          const spec = JSON.parse(readFileSync("sdk/typescript/package.json", "utf8")).engines.node;
+          const minimum = /^>=(\d+\.\d+\.\d+)$/.exec(spec);
+          if (!minimum) throw new Error("node must declare one minimum SDK version");
+          console.log(`node=${minimum[1]}`);
+          JS
       - uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ steps.runtime.outputs.node }}
       - run: npm run check:pack
-      - uses: actions/setup-go@v7.1.0
-        with:
-          go-version-file: go.mod
-      - uses: actions/setup-python@v7.1.0
-        with:
-          python-version: ${{ steps.runtime.outputs.python }}
-      - run: python3 scripts/check-python-sdk.py
   windows-managed-go:
     runs-on: windows-latest
     env:
@@ -103,9 +86,9 @@ jobs:
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
-      - uses: actions/setup-python@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
-          python-version: "3.15"
+          node-version: 26
       - name: Verify Windows runner and storage authority
         shell: pwsh
         run: |
@@ -120,7 +103,7 @@ jobs:
           go test -count=1 -timeout=3m -v ./sdk/go/managed -run '^(TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt|TestDisableDuringRealProcessSetupCannotPublishOrActivate|TestRecoverOriginalExitHandoffAcrossHostRestart)$'
       - name: Verify installed Windows Runner with an independent Go Host
         if: ${{ !cancelled() }}
-        run: python scripts/go-consumer.py --managed-go
+        run: node scripts/go-consumer.mjs --managed-go
   windows-workbench:
     runs-on: windows-latest
     env:

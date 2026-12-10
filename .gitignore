@@ -3,10 +3,5 @@ dist/
 out/
 coverage/
 *.tsbuildinfo
-__pycache__/
-*.py[cod]
-*.egg-info/
-.venv/
-/sdk/python/build/
 .DS_Store
 .idea/

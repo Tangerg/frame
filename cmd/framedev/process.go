@@ -25,9 +25,7 @@ import (
 
 const (
 	processCommand      = "process"
-	nodeRuntime         = "node"
-	pythonRuntime       = "python"
-	pythonExecutable    = "python3"
+	nodeExecutable      = "node"
 	processUnit         = "worker"
 	scriptLauncher      = "#!/bin/sh\nexec \"$@\"\n"
 	scriptLauncherFile  = "launch"
@@ -36,16 +34,16 @@ const (
 )
 
 type processTarget struct {
-	directory, state             string
-	interpreter, entry, language string
-	diagnostics                  io.Writer
-	toolchain                    buildToolchain
-	launcherDigest               value.Digest
-	contract                     framehost.Contract[frame.Service]
-	export                       string
-	probe                        frame.Invocation
-	scope                        framehost.ScopeGrant
-	supervisor                   *managed.Supervisor
+	directory, state   string
+	interpreter, entry string
+	diagnostics        io.Writer
+	toolchain          buildToolchain
+	launcherDigest     value.Digest
+	contract           framehost.Contract[frame.Service]
+	export             string
+	probe              frame.Invocation
+	scope              framehost.ScopeGrant
+	supervisor         *managed.Supervisor
 
 	mu     sync.Mutex
 	staged *scriptCandidate
@@ -65,9 +63,8 @@ type scriptInput struct {
 func runProcess(args []string) error {
 	flags := flag.NewFlagSet("framedev process", flag.ContinueOnError)
 	author := flags.String("author", ".", "author project directory")
-	language := flags.String("runtime", "", "node or python")
-	interpreter := flags.String("interpreter", "", "runtime executable or virtual environment interpreter")
-	entry := flags.String("entry", "", "project-relative Node module or Python entry script")
+	interpreter := flags.String("interpreter", nodeExecutable, "Node executable")
+	entry := flags.String("entry", "", "project-relative Node module")
 	descriptor := flags.String("contract", "", "project-relative portable capability descriptor")
 	version := flags.String("contract-version", "1", "exact service contract version")
 	name := flags.String("export", "worker", "name exported by the worker unit")
@@ -88,7 +85,7 @@ func runProcess(args []string) error {
 	if runtime.GOOS == "windows" {
 		return errors.New("framedev process requires a POSIX interpreter launcher")
 	}
-	executable, err := processInterpreter(*language, *interpreter)
+	executable, err := processInterpreter(*interpreter)
 	if err != nil {
 		return err
 	}
@@ -105,18 +102,14 @@ func runProcess(args []string) error {
 		return err
 	}
 	p := &processTarget{directory: directory, diagnostics: os.Stderr,
-		interpreter: executable, entry: filepath.Join(directory, *entry), language: *language, launcherDigest: value.Hash([]byte(scriptLauncher)),
+		interpreter: executable, entry: filepath.Join(directory, *entry), launcherDigest: value.Hash([]byte(scriptLauncher)),
 		contract: contract, export: *name, probe: probe}
 	runtimeVersion, err := toolVersion(executable, directory, p.diagnostics)
 	if err != nil {
 		return err
 	}
 	p.toolchain.Platform = runtime.GOOS + "/" + runtime.GOARCH
-	if p.language == nodeRuntime {
-		p.toolchain.Node = runtimeVersion
-	} else {
-		p.toolchain.Python = runtimeVersion
-	}
+	p.toolchain.Node = runtimeVersion
 	state, err := claimState(*requestedState, directory, ".frame-process-")
 	if err != nil {
 		return err
@@ -128,20 +121,8 @@ func runProcess(args []string) error {
 	return runDevelopment(d, observed, *once, state)
 }
 
-func processInterpreter(language, requested string) (string, error) {
-	var executable string
-	switch language {
-	case nodeRuntime:
-		executable = nodeRuntime
-	case pythonRuntime:
-		executable = pythonExecutable
-	default:
-		return "", errors.New("framedev process requires -runtime node or python")
-	}
-	if requested != "" {
-		executable = requested
-	}
-	executable, err := exec.LookPath(executable)
+func processInterpreter(requested string) (string, error) {
+	executable, err := exec.LookPath(requested)
 	if err != nil {
 		return "", err
 	}
@@ -275,11 +256,7 @@ func (p *processTarget) stage(ctx context.Context, input scriptInput) (_ *script
 	if err := os.WriteFile(entry, input.data, 0o400); err != nil {
 		return nil, err
 	}
-	args := []string{"--check", entry}
-	if p.language == pythonRuntime {
-		args = []string{"-c", "import sys; compile(open(sys.argv[1], 'rb').read(), sys.argv[1], 'exec')", entry}
-	}
-	command := exec.CommandContext(ctx, p.interpreter, args...)
+	command := exec.CommandContext(ctx, p.interpreter, "--check", entry)
 	command.Dir, command.Stderr = p.directory, p.diagnostics
 	if err := command.Run(); err != nil {
 		return nil, fmt.Errorf("check author script: %w", err)

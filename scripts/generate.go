@@ -12,13 +12,12 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	"github.com/Tangerg/frame/sdk/go/process"
-	"github.com/Tangerg/frame/sdk/go/value"
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/semver"
 )
 
 //go:generate go run . ..
-//go:generate node ../node_modules/prettier/bin/prettier.cjs --write ../sdk/typescript/src/node/profile.generated.json ../sdk/typescript/src/node/wire-profile.generated.json ../sdk/python/src/frame_sdk/contract-profile.generated.json ../sdk/python/src/frame_sdk/wire-profile.generated.json ../sdk/python/src/frame_sdk/identity.generated.json
+//go:generate node ../node_modules/prettier/bin/prettier.cjs --write ../sdk/typescript/src/node/profile.generated.json ../sdk/typescript/src/node/wire-profile.generated.json
 
 func main() {
 	if len(os.Args) != 2 {
@@ -58,13 +57,6 @@ func generate(root string) error {
 	if module.Module == nil || module.Go == nil {
 		return fmt.Errorf("%w: go.mod must declare the module and Go version", frame.ErrInvalid)
 	}
-	identity, err := json.Marshal(struct {
-		MaxNameBytes  int    `json:"maxNameBytes"`
-		DigestPattern string `json:"digestPattern"`
-	}{frame.MaxNameBytes, value.DigestPattern()}, json.Deterministic(true))
-	if err != nil {
-		return err
-	}
 	projections := []struct {
 		path string
 		body []byte
@@ -73,10 +65,6 @@ func generate(root string) error {
 		{"sdk/typescript/src/protocol.generated.ts", types.Bytes()},
 		{"sdk/typescript/src/node/profile.generated.json", append(encodedProfile, '\n')},
 		{"sdk/typescript/src/node/wire-profile.generated.json", append(encodedWire, '\n')},
-		{"sdk/python/src/frame_sdk/contract-profile.generated.json", append(encodedProfile, '\n')},
-		{"sdk/python/src/frame_sdk/wire-profile.generated.json", append(encodedWire, '\n')},
-		{"sdk/python/src/frame_sdk/identity.generated.json", append(identity, '\n')},
-		{"sdk/python/src/frame_sdk/_version.py", fmt.Appendf(nil, "# Generated from sdk/typescript/package.json; do not edit.\n__version__ = %q\n", version)},
 		{"cmd/frame/version.generated.go", fmt.Appendf(nil,
 			"// Code generated from sdk/typescript/package.json and go.mod; DO NOT EDIT.\npackage main\n\nconst artifactVersion = %q\nconst artifactGoVersion = %q\nconst artifactModule = %q\n",
 			"v"+version, module.Go.Version, module.Module.Mod.Path)},

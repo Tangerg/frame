@@ -265,7 +265,7 @@ func outsidePureValues(target string) bool {
 func projectionDirectory(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	for _, path := range []string{"sdk/go/browser", "cmd/frame", "sdk/python/src/frame_sdk", "sdk/typescript/src/node"} {
+	for _, path := range []string{"sdk/go/browser", "cmd/frame", "sdk/typescript/src/node"} {
 		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, path), localfile.PublicDirectoryMode))
 	}
 	for _, path := range []string{"sdk/typescript/package.json", "go.mod"} {

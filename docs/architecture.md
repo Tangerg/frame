@@ -31,8 +31,8 @@ Register related declarations in one `Host.Register` call.
 Schema admission, typed decoding and generated projections share the Go wire
 model: `value.Number` for exact numbers, `value.JSON` for opaque JSON including
 null, and constrained strings for textual encodings. A custom codec supplies both
-JSON directions and a value-receiver `JSONSchemaModel`. Node and Python consume
-the generated dialect and limits, and every runtime runs the shared corpus.
+JSON directions and a value-receiver `JSONSchemaModel`. Node consumes the
+generated dialect and limits, and both runtimes run the shared corpus.
 [Value model](../sdk/go/value/README.md) · [Contract generation](../sdk/go/contractgen/README.md) · [Conformance corpus](../sdk/go/value/testdata/schema-profile.json)
 
 Typed methods use `frame.NewTypedMethod` with `ImplementQuery` or

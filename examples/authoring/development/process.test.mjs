@@ -19,26 +19,13 @@ test("a finished workflow reaps its waiting CLI and removes its state", async (t
   }
 });
 
-const python = process.env.FRAME_PYTHON_EXECUTABLE;
-
-if (python) {
-  test("installed Python plugin process reloads", { timeout: 90000 }, (t) =>
-    reloadProcess(t, "python", "worker.py", python),
-  );
-} else {
-  test("packed Node plugin process reloads", { timeout: 90000 }, (t) =>
-    reloadProcess(t, "node", "worker.mjs", process.execPath),
-  );
-}
-
-async function reloadProcess(t, runtime, entry, interpreter) {
+test("packed Node plugin process reloads", { timeout: 90000 }, async (t) => {
+  const entry = "worker.mjs";
   const { work, start } = await developmentWorkspace(t, "frame-dev-process-", "SIGTERM");
   const author = join(work, "author");
   await cp(new URL("./process/", import.meta.url), author, { recursive: true });
-  if (runtime === "node") {
-    const archive = await sdkArchive(work);
-    await execute("npm", ["install", "--no-audit", "--no-fund", archive], { cwd: author });
-  }
+  const archive = await sdkArchive(work);
+  await execute("npm", ["install", "--no-audit", "--no-fund", archive], { cwd: author });
   const binary = await developmentBinary(work);
   const source = join(author, entry);
   const original = await readFile(source, "utf8");
@@ -51,10 +38,8 @@ async function reloadProcess(t, runtime, entry, interpreter) {
     "process",
     "-author",
     author,
-    "-runtime",
-    runtime,
     "-interpreter",
-    interpreter,
+    process.execPath,
     "-entry",
     entry,
     "-contract",
@@ -116,4 +101,4 @@ async function reloadProcess(t, runtime, entry, interpreter) {
     (await readdir(author)).some((name) => name.startsWith(".frame-process-")),
     false,
   );
-}
+});

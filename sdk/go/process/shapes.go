@@ -11,7 +11,7 @@ import (
 )
 
 // The stdio message variants. Each is identified by exactly the members it
-// carries; Go, Node and Python admit messages against these shapes.
+// carries; Go and Node admit messages against these shapes.
 type (
 	requestMessage struct {
 		ID     string         `json:"id"`

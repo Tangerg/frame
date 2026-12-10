@@ -86,13 +86,11 @@ stages a standalone copy with the build and Realm tools. See the
 
 ## Run a standalone process author project
 
-Copy [the greeting project](process/) to a directory with its SDK installed
-(the npm archive for Node, a virtual environment with the wheel for Python) and
-run from there on POSIX:
+Copy [the greeting project](process/) to a directory with the npm SDK archive
+installed and run from there on POSIX:
 
 ```sh
-framedev process -runtime node -entry worker.mjs -contract service.json -query greet -input '"Frame"'
-framedev process -runtime python -interpreter .venv/bin/python -entry worker.py -contract service.json -query greet -input '"Frame"'
+framedev process -entry worker.mjs -contract service.json -query greet -input '"Frame"'
 ```
 
 The project has one `worker` unit without imports and one portable service
@@ -146,6 +144,6 @@ The workflow stages each author outside the checkout with a real SDK tarball and
 covers lockfile and client-only changes, build failure, overlapping saves,
 failed preparation, refused updates during an open Use and confirmed shutdown.
 `make test-dev` qualifies the working tree and
-`python3 scripts/go-consumer.py --development` uses a committed source archive.
+`node scripts/go-consumer.mjs --development` uses a committed source archive.
 
 After changing the application DTOs, run `GOWORK=off go generate ./cmd/framedev`.

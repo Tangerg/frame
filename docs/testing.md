@@ -9,7 +9,7 @@ or a reproduced defect should explain what the test protects.
 | Guarantee | Evidence |
 | --- | --- |
 | An admitted contract accepts and rejects the same values across SDKs | Run the shared corpus through each public SDK. For generated code, compile a consumer and use its exported types or round-trip a value. |
-| A caller can install and run Frame | Use the installed CLI, packed npm entry points or installed Python wheel from an independent consumer. |
+| A caller can install and run Frame | Use the installed CLI, or packed npm entry points from an independent consumer. |
 | Only the original operation can release a resource or settle a retry | Drive the Host and original execution owner. Observe the exit, receipt or reopened SQLite record. A cancelled wait alone proves only that the observer left. |
 | Only the current grant authorizes a call | Fence one scope through the public Runtime. Check that an unrelated execution can still use its own grant. |
 | A file, process, network or browser boundary enforces a rule | Exercise the real filesystem, child, loopback connection or browser Realm. |
@@ -56,10 +56,9 @@ against released artifacts.
 | Identical epoch in different authorities; retirement, stale plans and proof replay | Durable browser/SQLite | `go test ./sdk/go/browser ./sdk/go/sqlite` |
 | Exit handoff before and after original acknowledgement; streaming and cancellation | Managed process and local Runner | `go test -race ./sdk/go/managed ./internal/runner` |
 | Independent ESM/type entry points and resource ownership | One SDK tarball tested with a minimal install and with Node/React dependencies | `npm run check` |
-| Installed Python wheel, shared schema corpus and actual Go/Python query, command and reverse imports | Independent Python environment and original subprocess exit owner | `make test-python` |
 | Authenticated remote session, stale handles and original handler exit | One real mTLS connection carrying both wire directions | `go test -race ./sdk/go/remote` |
 | Browser author development, isolated builds and original Realm retirement | Independent author project using the installed browser SDK, `framedev` and the Go Bridge | `make test-dev` |
-| Native project creation, installation and invocation of its word counter | A public Go module artifact and the project created by its installed `frame new` | `python3 scripts/go-consumer.py` |
+| Native project creation, installation and invocation of its word counter | A public Go module artifact and the project created by its installed `frame new` | `node scripts/go-consumer.mjs` |
 
 After building the SDK, run `go test -tags frame_interop -count=1 ./sdk/go/managed`.
 The Node relay streams a Go import back through the original Go export call and
@@ -71,7 +70,7 @@ and checks exactly one durable execution with its original exit handoff settled.
 
 Run before and after a change with the same toolchains, workload and hardware.
 Record the revision, platform and concurrency with each comparison. Build the
-Node SDK before measuring stdio. The Python command measures an installed wheel.
+Node SDK before measuring stdio.
 
 ```sh
 export GOWORK=off GOMAXPROCS=4
@@ -80,5 +79,4 @@ go test -p=1 -run '^$' -bench 'Benchmark(ArchiveAdmission|SQLiteAuthority|Public
 go test -run '^$' -bench '^BenchmarkManagedProcessRetirement$' -benchmem -benchtime=1x -count=7 ./sdk/go/managed
 npm run build
 go test -tags frame_interop -run '^$' -bench '^BenchmarkNode' -benchmem -benchtime=250ms -count=7 ./sdk/go/managed
-python3 scripts/check-python-sdk.py --benchmark
 ```

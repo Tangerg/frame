@@ -29,7 +29,6 @@ These guides describe the source in this checkout.
 | Native plugin author | [Typed importer and exports](examples/authoring/native/plugins.go) | Declare slots once, obtain the approved values during setup, bind each implementation once. |
 | Host author | [Build/check engine](examples/buildcheck/engine.go) | Select from a common snapshot, capture the choices, borrow members within one protected access. |
 | Process author | [Node unit](examples/document-indexer/index.mjs) and [Go host](examples/document-indexer/main.go) | Local duplex stdio supports exact session handles, cancellation and backpressured streaming. |
-| Python author | [Python SDK](sdk/python/README.md) · [Document analysis plugin](examples/authoring/python/README.md) | Use exact JSON, approved query and command slots and acknowledged streaming through the original session. |
 | Local plugin development | [Development workflow](examples/authoring/development/README.md) | Build an isolated browser candidate, commit through the original Host record and join the retired Realm. |
 | Remote service integrator | [Authenticated connection](sdk/go/remote/README.md) | Configure exact targets with separate mTLS credentials and retain the original peer for each admitted session. |
 | MCP host integrator | [Tools, text resources and prompts](sdk/go/mcp/README.md) | Bind approved operations through managed stdio or a configured HTTPS session. |
@@ -71,15 +70,14 @@ go install github.com/Tangerg/frame/cmd/frame-runner@v0.11.0
 go install github.com/Tangerg/frame/cmd/framedev@v0.11.0
 ```
 
-Verify the SDK archives against the release's `SHA256SUMS` before installing.
+Verify the SDK archive against the release's `SHA256SUMS` before installing.
 [v0.11.0 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.11.0)
 
 ```sh
 npm install ./frame-sdk-0.11.0.tgz
-python3 -m pip install ./tangerg_frame-0.11.0-py3-none-any.whl
 ```
 
-[TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.11.0/sdk/typescript/README.md) · [Python SDK guide](https://github.com/Tangerg/frame/blob/v0.11.0/sdk/python/README.md)
+[TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.11.0/sdk/typescript/README.md)
 
 From v0.10.0, follow the release notes for the changed Go APIs and browser
 protocol. The SQLite state format requires a fresh directory; follow the
@@ -94,8 +92,7 @@ the [upgrade guide](docs/architecture.md#upgrades).
 The Go module holds the kernel (`sdk/go`), Host (`sdk/go/host`), values
 (`sdk/go/value`), adapters (`process`, `managed`, `remote`, `mcp`, `browser`,
 `wasm`), storage (`distribution`, `sqlite`) and the [commands](cmd). The npm
-workspace publishes `@frame/sdk` from `sdk/typescript`; `sdk/python` packages
-`tangerg-frame`. [Installable example commands](examples/cmd) are `authorhost`,
+workspace publishes `@frame/sdk` from `sdk/typescript`. [Installable example commands](examples/cmd) are `authorhost`,
 `buildcheck`, `document` and `remote-inspector`.
 
 [Architecture](docs/architecture.md) · [Host and SDK upgrades](docs/architecture.md#upgrades) · [Original design proposal (PDF)](docs/Frame-Framework-Proposal-ZH.pdf) · [Original proposal source](docs/Frame-Framework-Proposal-ZH.md) · [Development and verification](DEVELOPMENT.md) · [Code rules](AGENTS.md)

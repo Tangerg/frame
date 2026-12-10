@@ -9,11 +9,11 @@ Go types.
 
 ## Installation and entry points
 
-Download `frame-sdk-0.12.0.tgz`, verify its digest against `SHA256SUMS` and
-install the archive. [v0.12.0 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.12.0)
+Download `frame-sdk-0.13.0.tgz`, verify its digest against `SHA256SUMS` and
+install the archive. [v0.13.0 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.13.0)
 
 ```sh
-npm install ./frame-sdk-0.12.0.tgz
+npm install ./frame-sdk-0.13.0.tgz
 ```
 
 | Import | Use |

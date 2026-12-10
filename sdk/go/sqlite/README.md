@@ -36,6 +36,7 @@ reports the release digests an installation still needs.
   destructive dependency check; that check seals the owner set.
 - `OwnerSchema.ProjectInstallation` writes the owner's projection inside the
   installation transaction, in owner identity order, under its normal grant.
+  The change carries the transition caller's `Intent`.
 
 Start a fresh state directory for this format. Development data is regenerated
 from current owner declarations.

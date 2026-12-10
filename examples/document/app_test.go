@@ -59,7 +59,7 @@ func TestReferenceRequiresTheAdmittedFileReader(t *testing.T) {
 	app, _, ctx := application(t)
 	_, err := app.Reference(ctx, "hello.md")
 	testcheck.NoError(t, err)
-	testcheck.NoError(t, app.Host().Disable(ctx, "files"))
+	testcheck.NoError(t, app.Host().Disable(ctx, "files", nil))
 	_, err = app.Reference(ctx, "hello.md")
 	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "disabled file authority still supplied a reference")
 }
@@ -242,7 +242,7 @@ func TestPreparedCaptureIsRejectedAfterConcurrentDisable(t *testing.T) {
 	testcheck.NoError(t, err)
 	prepared, err := app.PrepareTask(ctx, "stale", reference)
 	testcheck.NoError(t, err)
-	testcheck.NoError(t, app.Host().Disable(ctx, "converter"))
+	testcheck.NoError(t, app.Host().Disable(ctx, "converter", nil))
 	settlement, err := app.CommitTask(ctx, prepared)
 	if !errors.Is(err, framehost.ErrStaleBinding) || settlement.State != framehost.NotCommitted {
 		t.Fatalf("stale capture committed: %+v %v", settlement, err)
@@ -311,7 +311,7 @@ func TestBootstrapResumesEachCommittedPrefix(t *testing.T) {
 
 func TestCompletedBootstrapHonorsLaterUninstall(t *testing.T) {
 	first, config, ctx := application(t)
-	testcheck.NoError(t, first.Host().Uninstall(ctx, "preview"))
+	testcheck.NoError(t, first.Host().Uninstall(ctx, "preview", nil))
 	testcheck.NoError(t, first.Close(ctx))
 	restored, err := document.Open(ctx, config)
 	testcheck.NoError(t, err)
@@ -341,11 +341,11 @@ func TestPreviewArtifactFollowsTheInstalledRelease(t *testing.T) {
 		testcheck.Equal(t, response.StatusCode, want, "preview module HTTP status")
 	}
 	status(http.StatusOK)
-	testcheck.NoError(t, host.Disable(ctx, preview.ID))
+	testcheck.NoError(t, host.Disable(ctx, preview.ID, nil))
 	status(http.StatusNotFound)
-	testcheck.NoError(t, host.Enable(ctx, preview.ID))
+	testcheck.NoError(t, host.Enable(ctx, preview.ID, nil))
 	status(http.StatusOK)
-	testcheck.NoError(t, host.Uninstall(ctx, preview.ID))
+	testcheck.NoError(t, host.Uninstall(ctx, preview.ID, nil))
 	status(http.StatusNotFound)
 }
 
@@ -589,7 +589,7 @@ func TestPublicationRunsTheHostOrderedValidatorBindings(t *testing.T) {
 	if !slices.Equal(called, []string{first, last}) {
 		t.Fatalf("installation order replaced host validator order: %v", called)
 	}
-	testcheck.NoError(t, app.Host().Uninstall(ctx, first))
+	testcheck.NoError(t, app.Host().Uninstall(ctx, first, nil))
 	testcheck.NoError(t, app.Host().WaitRetired(ctx, first))
 	called = nil
 	publish("after-early-validator-retired")

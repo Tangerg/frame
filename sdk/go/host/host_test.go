@@ -144,7 +144,7 @@ func TestExactSlotsAndFrozenOptionalAbsence(t *testing.T) {
 	}))
 	_, err = use.Close(ctx)
 	testcheck.NoError(t, err)
-	testcheck.ErrorIs(t, host.Replace(ctx, "consumer", consumer, nil), nil, "returned Use.Close still retained installation")
+	testcheck.ErrorIs(t, host.Replace(ctx, "consumer", consumer, nil, nil), nil, "returned Use.Close still retained installation")
 }
 
 func TestOptionalImportRefusesMissingSetup(t *testing.T) {
@@ -231,7 +231,7 @@ func TestLateReadyCannotEscapeScopeFence(t *testing.T) {
 		activated <- err
 	}()
 	<-started
-	testcheck.NoError(t, host.Disable(ctx, "late"))
+	testcheck.NoError(t, host.Disable(ctx, "late", nil))
 	close(resume)
 	testcheck.Error(t, <-activated, "late ready published after disable")
 	testcheck.Await(t, ctx, released, "late actual resource leaked")
@@ -276,7 +276,7 @@ func TestParentCloseRacingChildAcquireLeavesNoReference(t *testing.T) {
 		_, err = parent.Close(ctx)
 		testcheck.NoError(t, err)
 	}
-	testcheck.ErrorIs(t, host.Replace(ctx, "child", plugin, nil), nil, "closed child leaked binding")
+	testcheck.ErrorIs(t, host.Replace(ctx, "child", plugin, nil, nil), nil, "closed child leaked binding")
 }
 
 func TestPortablePointHasIndependentMetadataAndValueIdentity(t *testing.T) {
@@ -321,13 +321,13 @@ func TestReleaseDeclarationsAreImmutableAcrossInstallationTransitions(t *testing
 	_, updateErr := h.Update(t.Context(), before, framehost.InstallationConfig{ID: before.ID, Plugin: changed, Enabled: true})
 	for _, actual := range []error{
 		updateErr,
-		h.Replace(t.Context(), before.ID, changed, nil),
+		h.Replace(t.Context(), before.ID, changed, nil, nil),
 	} {
 		testcheck.ErrorIs(t, actual, frame.ErrContractMismatch, "conflicting release")
 	}
 	_, err = h.Install(t.Context(), framehost.InstallationConfig{ID: "second", Plugin: changed})
 	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "same release declared by another installation")
-	testcheck.ErrorIs(t, h.Replace(t.Context(), before.ID, plugin, before.Configuration), nil, "equivalent replacement was refused")
+	testcheck.ErrorIs(t, h.Replace(t.Context(), before.ID, plugin, before.Configuration, nil), nil, "equivalent replacement was refused")
 	if after, _ := h.Installation(before.ID); after.Release != before.Release {
 		t.Fatalf("equivalent replacement advanced release: %s", after.Release)
 	}
@@ -374,7 +374,7 @@ func TestHostCloseJoinsAdmittedInstallationChanges(t *testing.T) {
 					config.Enabled = false
 					_, err = h.Update(ctx, before, config)
 				case "uninstall":
-					err = h.Uninstall(ctx, config.ID)
+					err = h.Uninstall(ctx, config.ID, nil)
 				}
 				finished <- err
 			}()
@@ -958,7 +958,7 @@ func TestInstallationRestorationPreservesScopeRevocation(t *testing.T) {
 			records := []framehost.InstallationRecord{record}
 			switch change {
 			case "fence":
-				testcheck.NoError(t, host.Disable(ctx, "original"))
+				testcheck.NoError(t, host.Disable(ctx, "original", nil))
 			case "disable":
 				records[0].Enabled = false
 			case "remove":

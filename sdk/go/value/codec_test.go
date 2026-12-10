@@ -16,6 +16,7 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 type decoderOnly string
@@ -877,18 +878,41 @@ func TestTypedSchemaPreservesOpaqueJSONNull(t *testing.T) {
 	}
 }
 
-func TestTypedSchemaRefusesImplicitNarrowerCodecs(t *testing.T) {
-	for _, derive := range []func() ([]byte, error){
-		value.SchemaFor[[]byte],
-		value.SchemaFor[map[string][]byte],
-		value.SchemaFor[time.Time],
-		value.SchemaFor[*time.Time],
-		value.SchemaFor[float32],
-		value.SchemaFor[float64],
-	} {
-		_, err := derive()
-		testcheck.Error(t, err, "implicit codec published a broader wire contract")
+// Standard codecs cross with the schema their encoder satisfies, and a plain
+// value is refused by the shape pass before any sibling codec runs.
+func TestStandardCodecsCrossWithTheirPublishedShape(t *testing.T) {
+	type record struct {
+		Ratio  float32           `json:"ratio"`
+		Data   []byte            `json:"data"`
+		At     time.Time         `json:"at"`
+		Schema jsonschema.Schema `json:"schema"`
 	}
+	descriptor, err := value.SchemaFor[record]()
+	testcheck.NoError(t, err)
+	schema, err := value.AdmitSchema(descriptor)
+	testcheck.NoError(t, err)
+	sent := record{Ratio: 0.7, Data: []byte("frame"), At: time.Date(2026, 12, 10, 8, 0, 0, 1, time.UTC), Schema: jsonschema.MustParse([]byte(`{"type":"string"}`))}
+	raw, err := json.Marshal(sent)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, schema.Validate(raw))
+	var received record
+	testcheck.NoError(t, value.DecodeValue(raw, &received, "record"))
+	if received.Ratio != sent.Ratio || string(received.Data) != "frame" || !received.At.Equal(sent.At) || string(received.Schema.JSON()) != string(sent.Schema.JSON()) {
+		t.Fatalf("standard codecs changed the value: %+v", received)
+	}
+	const valid = `"ratio":0.7,"data":"ZnJhbWU=","at":"2026-12-10T08:00:00Z","schema":true`
+	for member, refused := range map[string]string{
+		"ratio":  `{"ratio":1e39,"data":"","at":"2026-12-10T08:00:00Z","schema":true}`,
+		"data":   `{"ratio":0.7,"data":"ZnJhbWU","at":"2026-12-10T08:00:00Z","schema":true}`,
+		"schema": `{"ratio":0.7,"data":"","at":"2026-12-10T08:00:00Z","schema":"string"}`,
+	} {
+		var shape *value.ShapeError
+		if err := value.DecodeValue(jsontext.Value(refused), &received, "record"); !errors.As(err, &shape) || shape.Field != member {
+			t.Errorf("%s was not refused by the shape pass: %v", member, err)
+		}
+	}
+	testcheck.Error(t, value.DecodeValue(jsontext.Value(`{"ratio":0.7,"data":"","at":"2026-12-31T23:59:60Z","schema":true}`), &received, "record"), "time codec admitted a leap second it cannot represent")
+	testcheck.NoError(t, value.DecodeValue(jsontext.Value(`{`+valid+`}`), &received, "record"))
 }
 
 func TestTypedSchemaDoesNotInterpretAnnotationTextAsShape(t *testing.T) {
@@ -985,4 +1009,33 @@ func TestSchemaProfileEditsStayWithItsCaller(t *testing.T) {
 	if err != nil || schema.Validate([]byte(`"text"`)) == nil {
 		t.Fatalf("profile edit changed schema admission: %v", err)
 	}
+}
+
+type textIdentifier string
+
+func (v textIdentifier) MarshalText() ([]byte, error) { return []byte(v), nil }
+func (v *textIdentifier) UnmarshalText(raw []byte) error {
+	if len(raw) == 0 {
+		return errors.New("identifier is required")
+	}
+	*v = textIdentifier(raw)
+	return nil
+}
+
+func TestTextCodecCrossesAsAStringWithoutADeclaredModel(t *testing.T) {
+	type named struct {
+		ID textIdentifier `json:"id"`
+	}
+	raw, err := value.SchemaFor[named]()
+	testcheck.NoError(t, err)
+	schema, err := value.AdmitSchema(raw)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, schema.Validate([]byte(`{"id":"server"}`)))
+	testcheck.Error(t, schema.Validate([]byte(`{"id":7}`)), "schema admitted a number for a text codec")
+	var decoded named
+	testcheck.NoError(t, value.DecodeValue(jsontext.Value(`{"id":"server"}`), &decoded, "input"))
+	if decoded.ID != "server" {
+		t.Fatalf("decoded identifier = %q", decoded.ID)
+	}
+	testcheck.Error(t, value.DecodeValue(jsontext.Value(`{"id":""}`), &decoded, "input"), "decoding bypassed the text codec's refusal")
 }

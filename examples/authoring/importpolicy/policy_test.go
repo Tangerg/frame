@@ -120,7 +120,7 @@ func TestScopesShareAnAnalyzerAndInstallationsKeepSeparatePolicies(t *testing.T)
 	check(shared, strict, 1)
 	_, err = shared.Close(ctx)
 	noError(t, err)
-	noError(t, engine.Host().Uninstall(ctx, strict.ID))
+	noError(t, engine.Host().Uninstall(ctx, strict.ID, nil))
 	noError(t, engine.Host().WaitInstanceRetired(ctx, strictID))
 	check(independent, relaxed, 0)
 }

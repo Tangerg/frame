@@ -245,7 +245,7 @@ func exerciseOriginalHost(t *testing.T, ctx context.Context, directory string) {
 	if busy, err := client.Observe(ctx, attempt); err != nil || busy.State != managed.ProcessRunning || busy.Exit != nil {
 		t.Fatalf("query cancellation hid the live child: %+v, %v", busy, err)
 	}
-	noError(t, app.host.Disable(ctx, managedInstallation))
+	noError(t, app.host.Disable(ctx, managedInstallation, nil))
 	select {
 	case receipt := <-committed:
 		if !receipt.Proves(attempt.ID, attempt.Realm) {

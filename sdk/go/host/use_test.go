@@ -365,7 +365,7 @@ func TestUseFollowsInstallationScopeForPreactivatedInstance(t *testing.T) {
 				if scenario.draining {
 					testcheck.NoError(t, host.RetireInstance(ctx, instanceID))
 				}
-				testcheck.NoError(t, host.Disable(ctx, "provider"))
+				testcheck.NoError(t, host.Disable(ctx, "provider", nil))
 				synctest.Wait()
 				select {
 				case <-originalContext.Done():
@@ -416,7 +416,7 @@ func TestInstallationScopeFenceKeepsOriginalFailedSettlement(t *testing.T) {
 		defer use.Close(context.Background())
 		originalContext := use.Context()
 		protection.approval.Instances[0] = "changed-after-approval"
-		testcheck.NoError(t, host.Disable(ctx, "provider"))
+		testcheck.NoError(t, host.Disable(ctx, "provider", nil))
 		synctest.Wait()
 		select {
 		case <-originalContext.Done():

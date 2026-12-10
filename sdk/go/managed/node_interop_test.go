@@ -190,7 +190,7 @@ func TestNodeRelaysStreamingAndCancelsOriginalGoCall(t *testing.T) {
 		})
 	})
 	testcheck.NoError(t, err)
-	testcheck.NoError(t, env.host.Disable(ctx, env.export.InstallationID))
+	testcheck.NoError(t, env.host.Disable(ctx, env.export.InstallationID, nil))
 	testcheck.NoError(t, env.host.WaitRetired(ctx, env.export.InstallationID))
 	attempts, err := env.store.Attempts(ctx)
 	if err != nil || len(attempts) != 1 || attempts[0].State() != framehost.AttemptReleased {

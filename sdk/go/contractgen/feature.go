@@ -220,18 +220,16 @@ func featureNames(descriptors []frame.MethodDescriptor) (map[string]string, map[
 	if err != nil {
 		return nil, nil, err
 	}
-	labels := definitionLabels(keys)
-	owners, err := definitionOwners(keys, labels)
+	owners, err := definitionOwners(keys)
 	if err != nil {
 		return nil, nil, err
 	}
-	typeName := func(key string) string { return key[strings.IndexByte(key, '.')+1:] }
 	sharing := make(map[string]int, len(keys))
 	qualified := make(map[string]int, len(keys))
 	for key, owner := range owners {
 		if owner == key {
-			sharing[typeName(labels[key.name])]++
-			qualified[labels[key.name]]++
+			sharing[labelTypeName(key.name)]++
+			qualified[key.name]++
 		}
 	}
 	renamed := make(map[schemaDefinition]string, len(keys))
@@ -239,9 +237,9 @@ func featureNames(descriptors []frame.MethodDescriptor) (map[string]string, map[
 		if owners[key] != key {
 			continue
 		}
-		label := labels[key.name]
-		name := goFeatureIdentifier(typeName(label))
-		if sharing[typeName(label)] > 1 {
+		label := key.name
+		name := goFeatureIdentifier(labelTypeName(label))
+		if sharing[labelTypeName(label)] > 1 {
 			name = goFeatureIdentifier(label)
 		}
 		if qualified[label] > 1 {
@@ -258,7 +256,7 @@ func featureNames(descriptors []frame.MethodDescriptor) (map[string]string, map[
 // An unexported encoding with one referring definition belongs to that
 // definition's ultimate owner. Resolve ownership before allocating symbols so
 // an intermediate alias cannot acquire a name through map iteration order.
-func definitionOwners(definitions map[schemaDefinition]jsontext.Value, labels map[string]string) (map[schemaDefinition]schemaDefinition, error) {
+func definitionOwners(definitions map[schemaDefinition]jsontext.Value) (map[schemaDefinition]schemaDefinition, error) {
 	encodedBy := make(map[schemaDefinition][]schemaDefinition)
 	for key, body := range definitions {
 		name, referenced, err := pureDefinitionReference(body)
@@ -272,8 +270,7 @@ func definitionOwners(definitions map[schemaDefinition]jsontext.Value, labels ma
 	}
 	parents := make(map[schemaDefinition]schemaDefinition)
 	for target, encoders := range encodedBy {
-		label := labels[target.name]
-		initial, _ := utf8.DecodeRuneInString(label[strings.IndexByte(label, '.')+1:])
+		initial, _ := utf8.DecodeRuneInString(labelTypeName(target.name))
 		if len(encoders) == 1 && definitions[target] != nil && unicode.IsLower(initial) {
 			parents[target] = encoders[0]
 		}

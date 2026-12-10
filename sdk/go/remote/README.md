@@ -32,8 +32,8 @@ declarations and a configured target.
 
 Admission is checked before dialing, after TLS and after hello. `PrepareTimeout`
 covers dialing, authentication and wire preparation, and import/export names and
-digests must agree before author preparation. `MaxFrameBytes` must be positive and
-within the protocol's 1 MiB bound, which includes the envelope and LF.
+digests must agree before author preparation. `MaxFrameBytes` is the host's budget: positive and
+within the protocol's 64 MiB ceiling, including the envelope and LF.
 
 A disconnected session retires its Lifetime. Reuse needs a fresh preparation and
 connection; saved exports and proxies keep addressing the old peer. There is no

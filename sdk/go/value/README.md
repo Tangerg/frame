@@ -13,6 +13,17 @@ exposes enum projections for consumers such as `contractgen`.
 `ProfileStringFormats` supply the data-language profile that Frame projects to
 the Node SDK. The shared admission corpus lives in `testdata`.
 
+Floats, plain byte sequences, `time.Time` and Scope's `jsonschema.Schema` cross
+with the standard encodings the schema derivation publishes: numbers within the
+float range, base64 text, RFC 3339 text and schema documents. A float or byte
+value is refused by the same decoding it would receive; the time and schema
+codecs own their finer refusals, as an explicit codec does.
+
+A type that encodes and decodes as text crosses as a JSON string and needs no
+declared model; a value-receiver `JSONSchemaModel` can still narrow that string.
+Any other custom codec supplies both JSON directions and a value-receiver
+`JSONSchemaModel`.
+
 JSON field declarations own presence and representation. Schema tags can narrow
 values, including requiring an otherwise optional field; tags that replace a
 field's encoding are refused before publication. Pointers represent omission.

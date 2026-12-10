@@ -52,6 +52,10 @@ func (shapes typeShapes) admit(target reflect.Type) error {
 	}
 	model := encoding.model
 	shape := typeShape{wireEncoding: encoding}
+	if _, standard := standardCodecs[model]; standard || byteSequence(model) {
+		shapes[target] = shape
+		return nil
+	}
 	if model.Kind() == reflect.Struct {
 		shape.fields, err = declaredFields(model, make(map[reflect.Type]bool))
 		if err != nil {
@@ -84,13 +88,19 @@ func (shapes typeShapes) admit(target reflect.Type) error {
 		return nil
 	case reflect.Interface, reflect.Bool, reflect.String,
 		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
 		return nil
-	case reflect.Float32, reflect.Float64:
-		return fmt.Errorf("value: %s cannot represent exact JSON numbers; use value.Number", model)
 	default:
 		return fmt.Errorf("value: unsupported value type %s", model)
 	}
+}
+
+// byteSequence is the standard base64 text encoding/json/v2 gives a sequence
+// of plain bytes. A named element type keeps the array encoding a schema
+// derives for it, so it needs an explicit codec.
+func byteSequence(model reflect.Type) bool {
+	return (model.Kind() == reflect.Slice || model.Kind() == reflect.Array) && model.Elem() == reflect.TypeFor[byte]()
 }
 
 func opaqueType(target reflect.Type) bool {

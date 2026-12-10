@@ -514,21 +514,21 @@ func TestDeclaredExportsListOnlyEnabledInstallations(t *testing.T) {
 	if fresh := host.DeclaredExports(contract.Ref()); len(fresh) != 2 || fresh[0] != disabled {
 		t.Fatalf("caller changed the installation projection: %+v", fresh)
 	}
-	testcheck.NoError(t, host.Disable(ctx, "disabled"))
+	testcheck.NoError(t, host.Disable(ctx, "disabled", nil))
 	if current := host.DeclaredExports(contract.Ref()); len(current) != 1 || current[0] != enabled {
 		t.Fatalf("disabled installation remained a candidate: %+v", current)
 	}
-	testcheck.NoError(t, host.Enable(ctx, "disabled"))
+	testcheck.NoError(t, host.Enable(ctx, "disabled", nil))
 	if current := host.DeclaredExports(contract.Ref()); len(current) != 2 || current[0] != disabled || current[1] != enabled {
 		t.Fatalf("re-enabled installation did not become a candidate: %+v", current)
 	}
-	testcheck.NoError(t, host.Uninstall(ctx, "enabled"))
+	testcheck.NoError(t, host.Uninstall(ctx, "enabled", nil))
 	if current := host.DeclaredExports(contract.Ref()); len(current) != 1 || current[0] != disabled {
 		t.Fatalf("installation changes did not reach candidate reads: %+v", current)
 	}
 	replacement, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("replacement"))})
 	testcheck.NoError(t, err)
-	testcheck.NoError(t, host.Replace(ctx, "disabled", replacement, nil))
+	testcheck.NoError(t, host.Replace(ctx, "disabled", replacement, nil, nil))
 	if current := host.DeclaredExports(contract.Ref()); len(current) != 0 {
 		t.Fatalf("replacement without exports left the original declarations: %+v", current)
 	}
@@ -659,7 +659,7 @@ func TestPlanImportFailureKeepsOriginalCandidates(t *testing.T) {
 	returned := detail.Providers()
 	returned[0] = framehost.ExportRef{}
 	detail = framehost.ImportFailure{}
-	testcheck.NoError(t, host.Disable(ctx, "first"))
+	testcheck.NoError(t, host.Disable(ctx, "first", nil))
 	_, err = host.PlanUnit(ctx, "", root, nil)
 	testcheck.ErrorIs(t, err, nil, "remaining provider did not resolve a fresh plan")
 	if !errors.As(failure, &detail) {

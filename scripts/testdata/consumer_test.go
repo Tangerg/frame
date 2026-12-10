@@ -179,7 +179,7 @@ func TestRestorationUsesOriginalCommittedAuthority(t *testing.T) {
 	noError(t, err)
 	previous, err := store.Installations(t.Context())
 	noError(t, err)
-	noError(t, host.Replace(t.Context(), installed.ID, plugin, []byte("committed update")))
+	noError(t, host.Replace(t.Context(), installed.ID, plugin, []byte("committed update"), nil))
 	if len(previous) != 1 || string(previous[0].Configuration) != "original" {
 		t.Fatal("previous read did not retain the old configuration")
 	}

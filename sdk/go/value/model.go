@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"time"
 	"unicode/utf8"
+
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 type schemaModeler interface{ JSONSchemaModel() any }
@@ -95,7 +98,7 @@ func (c *encodingChain) step(target reflect.Type) (reflect.Type, bool, error) {
 	if opaqueType(target) {
 		return reflect.TypeFor[any](), false, nil
 	}
-	if target == reflect.TypeFor[jsonv1.Number]() {
+	if _, standard := standardCodecs[target]; standard || target == reflect.TypeFor[jsonv1.Number]() {
 		return target, false, nil
 	}
 	return c.codecModel(target)
@@ -126,8 +129,15 @@ func (c *encodingChain) admitEnum(target reflect.Type) error {
 func (c *encodingChain) codecModel(target reflect.Type) (reflect.Type, bool, error) {
 	encoder, decoder := encoderFor(target), decoderFor(target)
 	modeled := target.Implements(reflect.TypeFor[schemaModeler]())
-	if encoder == noCodec && decoder == noCodec && !reflect.PointerTo(target).Implements(reflect.TypeFor[schemaModeler]()) {
+	declared := reflect.PointerTo(target).Implements(reflect.TypeFor[schemaModeler]())
+	if encoder == noCodec && decoder == noCodec && !declared {
 		return target, false, nil
+	}
+	// Text crosses only as a JSON string, so a text codec in both directions
+	// already declares its shape.
+	if encoder == textCodec && decoder == textCodec && !declared {
+		c.stringOnly = true
+		return reflect.TypeFor[string](), true, nil
 	}
 	if encoder == noCodec || decoder == noCodec || !modeled {
 		return nil, false, fmt.Errorf("value: %s requires an encoder, decoder and value-receiver JSONSchemaModel", target)
@@ -135,6 +145,19 @@ func (c *encodingChain) codecModel(target reflect.Type) (reflect.Type, bool, err
 	c.stringOnly = c.stringOnly || encoder == textCodec || decoder == textCodec
 	model, err := encodingModel(target)
 	return model, true, err
+}
+
+// standardCodec is a codec that cannot declare a JSONSchemaModel. The schema
+// derivation publishes the JSON kinds it encodes; like an explicit codec, it
+// still owns its finer refusals.
+type standardCodec struct {
+	kinds  string
+	detail string
+}
+
+var standardCodecs = map[reflect.Type]standardCodec{
+	reflect.TypeFor[time.Time]():         {kinds: `"`, detail: "must be an RFC 3339 timestamp"},
+	reflect.TypeFor[jsonschema.Schema](): {kinds: "tf{", detail: "must be a JSON Schema"},
 }
 
 func stringModel(target reflect.Type) bool {

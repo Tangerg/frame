@@ -299,7 +299,7 @@ func TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt(t *testing.
 	testcheck.NoError(t, err)
 	_, err = owner.Close(e.ctx)
 	testcheck.NoError(t, err)
-	testcheck.NoError(t, e.host.Disable(e.ctx, "echo"))
+	testcheck.NoError(t, e.host.Disable(e.ctx, "echo", nil))
 	testcheck.NoError(t, e.host.WaitRetired(e.ctx, "echo"))
 	attempts, err := e.store.Attempts(e.ctx)
 	if err != nil || len(attempts) != 1 || !attempts[0].ExitProven() || attempts[0].Proof == nil {
@@ -370,7 +370,7 @@ func TestDisableDuringRealProcessSetupCannotPublishOrActivate(t *testing.T) {
 			}
 		}
 	}
-	testcheck.NoError(t, e.host.Disable(e.ctx, "echo"))
+	testcheck.NoError(t, e.host.Disable(e.ctx, "echo", nil))
 	select {
 	case err := <-result:
 		testcheck.Error(t, err, "withdrawn preparation published")
@@ -445,7 +445,7 @@ func TestRealProcessDriverRejectsNativeObjectsBeforeCreationOrBusiness(t *testin
 			if len(binding.Roots) != 1 || binding.Roots[0] != e.ref || e.source.programCalls.Load() != 1 {
 				t.Fatal("profile rejection changed the independent Portable binding")
 			}
-			testcheck.NoError(t, e.host.Disable(context.WithoutCancel(e.ctx), "echo"))
+			testcheck.NoError(t, e.host.Disable(context.WithoutCancel(e.ctx), "echo", nil))
 			testcheck.NoError(t, e.host.WaitRetired(e.ctx, "echo"))
 		})
 	}

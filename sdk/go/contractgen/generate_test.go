@@ -492,7 +492,7 @@ func TestFeatureGoProjectionPreservesTypedFramesAndIntegerBounds(t *testing.T) {
 	})
 	scoped, err := artifacts.goProjection(GoOutput{Package: "consumer"})
 	testcheck.NoError(t, err)
-	for _, required := range []string{"const CapabilityJSON", "const ReadV1Method", "type Input struct", "type Output struct"} {
+	for _, required := range []string{"const CapabilityJSON", "const ReadV1Method", "type ReadV1Input struct", "type ReadV1Output struct"} {
 		if !strings.Contains(string(scoped), required) {
 			t.Fatalf("package-scoped projection lost %s", required)
 		}

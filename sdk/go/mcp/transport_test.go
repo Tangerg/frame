@@ -314,6 +314,32 @@ func TestCustomProtocolClientConnectsThroughTransport(t *testing.T) {
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "reply above the frame budget")
 }
 
+// A call too large for the budget was never sent, so the session that refused
+// it still carries the next call.
+func TestOversizedCallIsRefusedBeforeDispatchAndTheSessionContinues(t *testing.T) {
+	ctx := t.Context()
+	server := sdk.NewServer(&sdk.Implementation{Name: "custom", Version: "1"}, nil)
+	var calls atomic.Int32
+	server.AddTool(&sdk.Tool{Name: "echo", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		calls.Add(1)
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "ok"}}}, nil
+	})
+	clientPipe, serverPipe := net.Pipe()
+	serverSession, err := server.Connect(ctx, &sdk.IOTransport{Reader: serverPipe, Writer: serverPipe}, nil)
+	testcheck.NoError(t, err)
+	defer serverSession.Close()
+	client := sdk.NewClient(&sdk.Implementation{Name: "custom-host", Version: "1"}, nil)
+	session, err := client.Connect(ctx, mustTransport(t, clientPipe, 1<<10), nil)
+	testcheck.NoError(t, err)
+	defer session.Close()
+	_, err = session.CallTool(ctx, &sdk.CallToolParams{Name: "echo", Arguments: map[string]any{"text": strings.Repeat("x", 1<<10)}})
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "call above the frame budget")
+	testcheck.ErrorIs(t, err, ErrNotSent, "call above the frame budget")
+	_, err = session.CallTool(ctx, &sdk.CallToolParams{Name: "echo", Arguments: map[string]any{}})
+	testcheck.ErrorIs(t, err, nil, "session after a refused call")
+	testcheck.Equal(t, calls.Load(), int32(1), "refused call reached the server")
+}
+
 type frameRead struct {
 	frames [][]byte
 	err    error

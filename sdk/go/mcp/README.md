@@ -131,7 +131,10 @@ terminator and contain one complete JSON-RPC object, including during
 initialization. Missing terminators, oversized or blank lines, split values,
 duplicate names, malformed Unicode and top-level arrays or scalars fail the
 stream before SDK decoding, so legacy batch decoding cannot hold requests outside
-the SDK's request owner. Outgoing frames share the budget.
+the SDK's request owner. Outgoing frames share the budget: a request or
+notification above it is refused before it is written, with an error wrapping
+`ErrNotSent` and `frame.ErrCapacity`, and the session continues. An oversized
+response fails the stream, and so does every call still waiting on it.
 
 ## Custom protocols
 

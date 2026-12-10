@@ -49,7 +49,7 @@ go run ./examples/cmd/remote-inspector -mode client -address 127.0.0.1:9443 \
 ```
 
 The report contains `label: "my-workspace"`, `bytes: 13`, `lines: 2` and the
-file digest. The reader admits at most 64 KiB; the wire bounds frames to 1 MiB.
+file digest. The reader admits at most 64 KiB; frames stay within the protocol's 64 MiB ceiling.
 The server requires a valid chain and the exact `-allowed-client` certificate.
 
 The server handles one session at a time, gives unauthenticated peers ten seconds

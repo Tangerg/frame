@@ -70,15 +70,15 @@ func TestInstallationConfigurationUsesTheRawByteLimit(t *testing.T) {
 	_, err = host.Install(ctx, framehost.InstallationConfig{ID: id, Plugin: plugin})
 	testcheck.NoError(t, err)
 	configuration := bytes.Repeat([]byte{0x00, 0xff}, limit/2)
-	testcheck.NoError(t, host.Replace(ctx, id, plugin, configuration))
-	err = host.Replace(ctx, id, plugin, append(configuration, 0))
+	testcheck.NoError(t, host.Replace(ctx, id, plugin, configuration, nil))
+	err = host.Replace(ctx, id, plugin, append(configuration, 0), nil)
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversized replacement crossed the byte limit")
 	records, err := store.Installations(ctx)
 	if err != nil || len(records) != 1 || !bytes.Equal(records[0].Configuration, configuration) {
 		t.Fatalf("raw configuration was changed: records=%+v, error=%v", records, err)
 	}
-	testcheck.NoError(t, host.Replace(ctx, id, plugin, []byte{}))
-	testcheck.NoError(t, host.Uninstall(ctx, id))
+	testcheck.NoError(t, host.Replace(ctx, id, plugin, []byte{}, nil))
+	testcheck.NoError(t, host.Uninstall(ctx, id, nil))
 }
 
 func TestInstallationWriteRejectsEachChangedOriginalField(t *testing.T) {
@@ -113,6 +113,43 @@ func TestInstallationWriteRejectsEachChangedOriginalField(t *testing.T) {
 		testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "stale original reached the business projection")
 	}
 	assertFaultDocumentCount(t, store, 1)
+}
+
+// An owner commits its own writes with each transition, so the caller's intent
+// reaches the projection inside the transaction and a refusal rolls both back.
+func TestTransitionIntentReachesTheOwnerProjection(t *testing.T) {
+	admission := framehost.NewAdmission()
+	config := testConfig(filepath.Join(t.TempDir(), "installations.db"), admission)
+	refused := errors.New("owner refused")
+	config.Owners[0].ProjectInstallation = func(ctx context.Context, tx Executor, change framehost.InstallationChange) error {
+		intent, ok := change.Intent.(string)
+		if !ok {
+			return refused
+		}
+		_, err := insertFaultDocument(ctx, tx, intent)
+		return err
+	}
+	store, err := Open(t.Context(), config)
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
+	host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
+	testcheck.NoError(t, err)
+	defer host.Close(context.Background())
+	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash(nil)})
+	testcheck.NoError(t, err)
+	ctx := t.Context()
+	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "worker", Plugin: plugin})
+	testcheck.ErrorIs(t, err, refused, "transition without the owner's intent")
+	if _, found := host.Installation("worker"); found {
+		t.Fatal("refused projection left the installation committed")
+	}
+	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "worker", Plugin: plugin, Intent: "install"})
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Enable(ctx, "worker", "enable"))
+	testcheck.NoError(t, host.Disable(ctx, "worker", "disable"))
+	testcheck.NoError(t, host.Replace(ctx, "worker", plugin, []byte("next"), "replace"))
+	testcheck.NoError(t, host.Uninstall(ctx, "worker", "uninstall"))
+	assertFaultDocumentCount(t, store, 5)
 }
 
 func TestCanceledInstallationRollsBackItsBusinessProjection(t *testing.T) {
@@ -193,7 +230,7 @@ func TestRecoveredInstallationEnableAdvancesOriginalAuthority(t *testing.T) {
 	const installation framehost.InstallationID = "original-enable"
 	_, err = host.Install(t.Context(), framehost.InstallationConfig{ID: installation, Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
-	testcheck.NoError(t, host.Disable(t.Context(), installation))
+	testcheck.NoError(t, host.Disable(t.Context(), installation, nil))
 	var lostAck atomic.Bool
 	ackLost := errors.New("test: enable COMMIT acknowledgement was lost")
 	installTransactionFault(t, store, transactionFault{
@@ -204,7 +241,7 @@ func TestRecoveredInstallationEnableAdvancesOriginalAuthority(t *testing.T) {
 			return nil
 		},
 	})
-	enableErr := host.Enable(t.Context(), installation)
+	enableErr := host.Enable(t.Context(), installation, nil)
 	if framehost.InstallationConclusion(enableErr) != framehost.CommitIndeterminate || !errors.Is(enableErr, ackLost) {
 		t.Fatalf("expected committed enable with unavailable acknowledgement: %v", enableErr)
 	}

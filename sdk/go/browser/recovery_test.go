@@ -171,7 +171,7 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	testcheck.ErrorIs(t, err, framehost.ErrFenced, "old parent admitted new work after reconstruction")
 	replacement, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("replacement-browser-plugin")), Units: []framehost.Unit{{Declaration: e.plugin.Units()[0]}}})
 	testcheck.NoError(t, err)
-	testcheck.ErrorIs(t, e.host.Replace(e.ctx, "provider-a", replacement, nil), framehost.ErrRecoveryRequired, "replacement crossed unresolved original child protection")
+	testcheck.ErrorIs(t, e.host.Replace(e.ctx, "provider-a", replacement, nil, nil), framehost.ErrRecoveryRequired, "replacement crossed unresolved original child protection")
 	prove := func(proof browser.CloseProof) {
 		t.Helper()
 		ack, err := e.bridge.Prove(e.ctx, credentials.Token, proof)
@@ -209,7 +209,7 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	prove(executionProof(second.Plan))
 	prove(executionProof(fixture.Parent.Plan))
 	assertDependencies("unrelated")
-	testcheck.ErrorIs(t, e.host.Replace(e.ctx, "provider-a", replacement, nil), framehost.ErrRecoveryRequired, "partial cleanup reopened global recovery before all owners settled")
+	testcheck.ErrorIs(t, e.host.Replace(e.ctx, "provider-a", replacement, nil, nil), framehost.ErrRecoveryRequired, "partial cleanup reopened global recovery before all owners settled")
 	prove(executionProof(fixture.Unrelated.Plan))
 	assertDependencies()
 	testcheck.NoError(t, e.host.Admission().Recover(e.ctx, func(ctx context.Context) error {
@@ -222,7 +222,7 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 		}
 		return nil
 	}))
-	testcheck.ErrorIs(t, e.host.Replace(e.ctx, "provider-a", replacement, nil), nil, "confirmed original exits did not unblock replacement")
+	testcheck.ErrorIs(t, e.host.Replace(e.ctx, "provider-a", replacement, nil, nil), nil, "confirmed original exits did not unblock replacement")
 	if outcome, err := e.host.Close(e.ctx); err != nil || !outcome.Released {
 		t.Fatalf("close reconstructed Host: %+v %v", outcome, err)
 	}

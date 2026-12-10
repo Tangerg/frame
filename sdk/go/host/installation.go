@@ -36,9 +36,12 @@ func (r InstallationRecord) equal(other InstallationRecord) bool {
 }
 
 // InstallationChange is one admitted transition; a nil side is absence.
+// Intent is the caller's value for this transition, handed unchanged to the
+// store so an owner can commit its own writes in the same transaction.
 type InstallationChange struct {
 	Before *InstallationRecord
 	After  *InstallationRecord
+	Intent any
 }
 
 // InstallationStore only encodes a transition already admitted by Host. A
@@ -55,6 +58,7 @@ type InstallationConfig struct {
 	Plugin        *Plugin
 	Configuration []byte
 	Enabled       bool
+	Intent        any
 }
 
 func (c InstallationConfig) capture() (*installed, error) {
@@ -141,7 +145,7 @@ func (h *hostState) Install(ctx context.Context, config InstallationConfig) (Ins
 	if err != nil {
 		return InstallationRecord{}, err
 	}
-	state, _, err := h.mutateInstallation(ctx, entry.record.ID, func(current *installed) (*installed, error) {
+	state, _, err := h.mutateInstallation(ctx, entry.record.ID, config.Intent, func(current *installed) (*installed, error) {
 		if current != nil {
 			return nil, fmt.Errorf("%w: installation already exists", frame.ErrInvalid)
 		}
@@ -183,7 +187,7 @@ func (h *hostState) Update(ctx context.Context, expected InstallationRecord, con
 	if next.record.ID != expected.ID {
 		return nil, frame.ErrInvalid
 	}
-	return h.changeInstallation(ctx, next.record.ID, func(current *installed) (*installed, error) {
+	return h.changeInstallation(ctx, next.record.ID, config.Intent, func(current *installed) (*installed, error) {
 		if !current.record.equal(expected) {
 			return nil, ErrStaleBinding
 		}
@@ -192,35 +196,35 @@ func (h *hostState) Update(ctx context.Context, expected InstallationRecord, con
 }
 
 // Enable grants a fresh installation scope generation to the existing record.
-func (h *hostState) Enable(ctx context.Context, id InstallationID) error {
-	_, err := h.changeInstallation(ctx, id, func(current *installed) (*installed, error) {
+func (h *hostState) Enable(ctx context.Context, id InstallationID, intent any) error {
+	_, err := h.changeInstallation(ctx, id, intent, func(current *installed) (*installed, error) {
 		return current.withEnabled(true), nil
 	})
 	return err
 }
 
 // Disable fences the installation scope and retires every current instance.
-func (h *hostState) Disable(ctx context.Context, id InstallationID) error {
-	_, err := h.changeInstallation(ctx, id, func(current *installed) (*installed, error) {
+func (h *hostState) Disable(ctx context.Context, id InstallationID, intent any) error {
+	_, err := h.changeInstallation(ctx, id, intent, func(current *installed) (*installed, error) {
 		return current.withEnabled(false), nil
 	})
 	return err
 }
 
-func (h *hostState) Replace(ctx context.Context, id InstallationID, plugin *Plugin, configuration []byte) error {
+func (h *hostState) Replace(ctx context.Context, id InstallationID, plugin *Plugin, configuration []byte, intent any) error {
 	next, err := (InstallationConfig{ID: id, Plugin: plugin, Configuration: configuration}).capture()
 	if err != nil {
 		return err
 	}
-	_, err = h.changeInstallation(ctx, id, func(current *installed) (*installed, error) {
+	_, err = h.changeInstallation(ctx, id, intent, func(current *installed) (*installed, error) {
 		next.record.Enabled = current.record.Enabled
 		return next, nil
 	})
 	return err
 }
 
-func (h *hostState) Uninstall(ctx context.Context, id InstallationID) error {
-	_, err := h.changeInstallation(ctx, id, func(*installed) (*installed, error) { return nil, nil })
+func (h *hostState) Uninstall(ctx context.Context, id InstallationID, intent any) error {
+	_, err := h.changeInstallation(ctx, id, intent, func(*installed) (*installed, error) { return nil, nil })
 	return err
 }
 
@@ -230,6 +234,7 @@ func (h *hostState) Uninstall(ctx context.Context, id InstallationID) error {
 type installationTransition struct {
 	before        *installed
 	after         *installed
+	intent        any
 	admittedScope *scopeState
 }
 
@@ -247,7 +252,7 @@ func (t *installationTransition) destructive() bool {
 }
 
 func (t *installationTransition) change() InstallationChange {
-	var change InstallationChange
+	change := InstallationChange{Intent: t.intent}
 	if t.before != nil {
 		before := t.before.record.Clone()
 		change.Before = &before
@@ -259,8 +264,8 @@ func (t *installationTransition) change() InstallationChange {
 	return change
 }
 
-func (h *hostState) changeInstallation(ctx context.Context, id InstallationID, prepare func(*installed) (*installed, error)) ([]string, error) {
-	state, retiring, err := h.mutateInstallation(ctx, id, func(current *installed) (*installed, error) {
+func (h *hostState) changeInstallation(ctx context.Context, id InstallationID, intent any, prepare func(*installed) (*installed, error)) ([]string, error) {
+	state, retiring, err := h.mutateInstallation(ctx, id, intent, func(current *installed) (*installed, error) {
 		if current == nil {
 			return nil, ErrUnavailable
 		}
@@ -269,7 +274,7 @@ func (h *hostState) changeInstallation(ctx context.Context, id InstallationID, p
 	return retiring, installationFailure(id, state, err)
 }
 
-func (h *hostState) mutateInstallation(ctx context.Context, id InstallationID, prepare func(*installed) (*installed, error)) (CommitState, []string, error) {
+func (h *hostState) mutateInstallation(ctx context.Context, id InstallationID, intent any, prepare func(*installed) (*installed, error)) (CommitState, []string, error) {
 	if err := id.Validate(); err != nil {
 		return NotCommitted, nil, err
 	}
@@ -284,6 +289,7 @@ func (h *hostState) mutateInstallation(ctx context.Context, id InstallationID, p
 			state = Committed
 			return nil
 		}
+		transition.intent = intent
 		next := transition.after
 		if next != nil && next.record.Enabled {
 			if err := h.admission.checkScopeCapacity(installationScope(id)); err != nil {

@@ -621,7 +621,7 @@ func TestDurableChildAcceptanceAndParentFinalizationShareOneAdmission(t *testing
 				if operation != string(childRequest) || len(binding.Roots) != 1 || binding.Roots[0] != f.child {
 					t.Fatalf("child lost its original operation or binding: %q, %+v", operation, binding)
 				}
-				testcheck.ErrorIs(t, f.host.Uninstall(t.Context(), f.child.InstallationID), framehost.ErrInUse, "parent finalization discarded child retention")
+				testcheck.ErrorIs(t, f.host.Uninstall(t.Context(), f.child.InstallationID, nil), framehost.ErrInUse, "parent finalization discarded child retention")
 			} else {
 				if !errors.Is(childResult.err, errParentFinal) || childResult.settlement.State != framehost.NotCommitted {
 					t.Fatalf("child bypassed final parent precondition: %+v", childResult)
@@ -632,9 +632,9 @@ func TestDurableChildAcceptanceAndParentFinalizationShareOneAdmission(t *testing
 				}); err != nil || children != 0 {
 					t.Fatalf("rejected child survived: %d, %v", children, err)
 				}
-				testcheck.ErrorIs(t, f.host.Uninstall(t.Context(), f.child.InstallationID), nil, "rejected child invented retention")
+				testcheck.ErrorIs(t, f.host.Uninstall(t.Context(), f.child.InstallationID, nil), nil, "rejected child invented retention")
 			}
-			testcheck.ErrorIs(t, f.host.Uninstall(t.Context(), f.parent.InstallationID), nil, "final parent retained its own provider")
+			testcheck.ErrorIs(t, f.host.Uninstall(t.Context(), f.parent.InstallationID, nil), nil, "final parent retained its own provider")
 		})
 	}
 }
@@ -671,7 +671,7 @@ func TestCommittedChildSurvivesParentUseClosureWithoutAutomaticDispatch(t *testi
 	finishRequest := []byte("finish-after-execution")
 	_, err = f.owner.Commit(t.Context(), f.prepare(t, finishRequest), finishRequest, finishChildParent)
 	testcheck.NoError(t, err)
-	testcheck.ErrorIs(t, f.host.Uninstall(t.Context(), f.child.InstallationID), framehost.ErrInUse, "parent Use closure erased durable child acceptance")
+	testcheck.ErrorIs(t, f.host.Uninstall(t.Context(), f.child.InstallationID, nil), framehost.ErrInUse, "parent Use closure erased durable child acceptance")
 	operation, binding := f.childBinding(t)
 	if operation != string(request) || len(binding.Roots) != 1 || binding.Roots[0] != f.child || f.calls.Load() != 0 {
 		t.Fatalf("accepted child changed or was automatically dispatched: %q, %+v, calls=%d", operation, binding, f.calls.Load())
@@ -748,7 +748,7 @@ func TestDurableChildCrashRecoveryUsesOriginalAcceptanceAndOperation(t *testing.
 			if settlement.State != framehost.Committed || operation != string(request) || string(settlement.Evidence) != operation || len(binding.Roots) != 1 || binding.Roots[0] != f.child {
 				t.Fatalf("committed child lost its original evidence: %+v; operation=%q binding=%+v", settlement, operation, binding)
 			}
-			testcheck.ErrorIs(t, f.host.Uninstall(t.Context(), f.child.InstallationID), framehost.ErrInUse, "recovered child lost durable retention")
+			testcheck.ErrorIs(t, f.host.Uninstall(t.Context(), f.child.InstallationID, nil), framehost.ErrInUse, "recovered child lost durable retention")
 			caller := frame.NewLifetime(context.Background())
 			t.Cleanup(func() { _, _ = caller.Close(context.Background()) })
 			scope, err := f.admission.OpenScope(t.Context(), "explicit-child-recovery")

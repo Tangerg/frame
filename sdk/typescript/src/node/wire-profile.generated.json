@@ -1,6 +1,6 @@
 {
-  "protocol": "aa9c544b8a164f5bc356ff6047fc83f7350a3f64ef7d27cd9d499c321e1984f5",
-  "messageSchema": "2e4748915c4a070e83083c65c7d88e2016cf2b4e821d810c31d14dbf1f10bc91",
+  "protocol": "d57f8c53283657edb0b8ddf7b36b2d599ea385cb440fca0548a3c500f283cf3e",
+  "messageSchema": "acecd688f0f2b278b2692169bfa2314fc6b9463aaf3288457a2a1f9fd5913518",
   "shapes": {
     "call": { "required": ["handle", "member", "input"], "optional": ["commandID", "stream"] },
     "cancel": { "required": ["method", "params"], "optional": [] },
@@ -18,7 +18,7 @@
     "source": { "required": ["installationId", "release", "unitId", "export", "contract"], "optional": [] }
   },
   "wire": {
-    "maxFrameBytes": 1048576,
+    "maxFrameBytes": 67108864,
     "maxInFlight": 128,
     "methods": {
       "hello": "hello",

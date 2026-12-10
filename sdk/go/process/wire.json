@@ -1,5 +1,5 @@
 {
-  "maxFrameBytes": 1048576,
+  "maxFrameBytes": 67108864,
   "maxInFlight": 128,
   "methods": {
     "hello": "hello",

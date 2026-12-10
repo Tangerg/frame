@@ -554,7 +554,7 @@ func TestConverterContinuationKeepsItsOriginalExpectedRecord(t *testing.T) {
 	testcheck.NoError(t, err)
 	blocked := beginUpdate(t, ctx, app, "stale-update", "2", document.ConverterBlocked)
 	testcheck.NoError(t, app.Cancel(ctx, "retained"))
-	testcheck.NoError(t, app.Host().Disable(ctx, "converter"))
+	testcheck.NoError(t, app.Host().Disable(ctx, "converter", nil))
 	_, err = app.ContinueConverterUpdate(ctx, blocked.ID)
 	testcheck.NoError(t, err)
 	failed := waitConverterUpdate(t, ctx, app, blocked.ID, document.ConverterFailed)

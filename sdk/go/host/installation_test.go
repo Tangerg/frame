@@ -64,9 +64,9 @@ func TestInstallationRevalidatesAfterRetentionRead(t *testing.T) {
 					testcheck.NoError(t, err)
 					replacement, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("replacement"))})
 					testcheck.NoError(t, err)
-					apply := func(ctx context.Context) error { return host.Uninstall(ctx, "original") }
+					apply := func(ctx context.Context) error { return host.Uninstall(ctx, "original", nil) }
 					if operation.replace {
-						apply = func(ctx context.Context) error { return host.Replace(ctx, "original", replacement, nil) }
+						apply = func(ctx context.Context) error { return host.Replace(ctx, "original", replacement, nil, nil) }
 					}
 					ctx, cancel := context.WithCancelCause(t.Context())
 					defer cancel(nil)
@@ -175,7 +175,7 @@ func TestRetiringInstanceRetainsItsReleaseDefinition(t *testing.T) {
 			testcheck.Check(t, resource.ConfirmReleased(nil))
 			testcheck.Check(t, h.WaitInstanceRetired(t.Context(), running.ID()))
 		}()
-		testcheck.NoError(t, h.Uninstall(t.Context(), record.ID))
+		testcheck.NoError(t, h.Uninstall(t.Context(), record.ID, nil))
 		synctest.Wait()
 		_, err = h.Install(t.Context(), framehost.InstallationConfig{ID: "replacement", Plugin: replacement})
 		testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "another definition claimed a release still in use")
@@ -207,7 +207,7 @@ func TestDeclaredPlanCannotActivateReplacementNativeCode(t *testing.T) {
 	root := record.Unit(unit.ID)
 	plan, err := h.PlanUnit(t.Context(), "", root, nil)
 	testcheck.NoError(t, err)
-	testcheck.NoError(t, h.Uninstall(t.Context(), config.ID))
+	testcheck.NoError(t, h.Uninstall(t.Context(), config.ID, nil))
 	config.Plugin = define(&replacement)
 	_, err = h.Install(t.Context(), config)
 	testcheck.NoError(t, err)
@@ -253,7 +253,7 @@ func TestDeclaredPlanCannotActivateReplacementDriver(t *testing.T) {
 	root := original.Unit(unitID)
 	plan, err := h.PlanUnit(t.Context(), "", root, nil)
 	testcheck.NoError(t, err)
-	testcheck.NoError(t, h.Uninstall(t.Context(), original.ID))
+	testcheck.NoError(t, h.Uninstall(t.Context(), original.ID, nil))
 	install(replacement.Profile())
 	testcheck.ErrorIs(t, h.Admission().Admit(t.Context(), func(ctx context.Context) error {
 		_, err := h.ValidatePlanUnder(ctx, plan)
@@ -308,7 +308,7 @@ func TestInstallationRetainsItsCapturedPlugin(t *testing.T) {
 					if operation == "update" {
 						_, err = host.Update(ctx, previous, config)
 					} else {
-						err = host.Replace(ctx, expected.ID, original, nil)
+						err = host.Replace(ctx, expected.ID, original, nil, nil)
 					}
 				}
 			case "restore":
@@ -394,7 +394,7 @@ func testInstallationRefusalAndRetirement(t *testing.T) {
 	owner, scope := ownerAndScope(t, host)
 	use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
 	testcheck.NoError(t, err)
-	refused := host.Uninstall(ctx, provider.InstallationID)
+	refused := host.Uninstall(ctx, provider.InstallationID, nil)
 	conflict, found := errors.AsType[*framehost.InstallationUseConflict](refused)
 	if !found || !errors.Is(refused, framehost.ErrInUse) || framehost.InstallationConclusion(refused) != framehost.NotCommitted {
 		t.Fatalf("expected refusal with original Use evidence, got %v", refused)
@@ -422,7 +422,7 @@ func testInstallationRefusalAndRetirement(t *testing.T) {
 	testcheck.NoError(t, err)
 	_, err = use.Close(ctx)
 	testcheck.NoError(t, err)
-	refused = host.Uninstall(ctx, provider.InstallationID)
+	refused = host.Uninstall(ctx, provider.InstallationID, nil)
 	if remaining, ok := errors.AsType[*framehost.InstallationUseConflict](refused); !ok || remaining.UseID() != other.ID() || remaining.Dependency() != provider.ReleaseRef {
 		t.Fatalf("closing one Use lost its remaining transitive holder: %v", refused)
 	}
@@ -487,7 +487,7 @@ func TestRestorationCannotRollBackCommittedConfiguration(t *testing.T) {
 	previous, err := store.Installations(t.Context())
 	testcheck.NoError(t, err)
 	updated := []byte("committed update")
-	testcheck.NoError(t, host.Replace(t.Context(), "worker", plugin, updated))
+	testcheck.NoError(t, host.Replace(t.Context(), "worker", plugin, updated, nil))
 	if len(previous) != 1 || !bytes.Equal(previous[0].Configuration, []byte("original")) {
 		t.Fatalf("previous read did not retain the superseded configuration: %+v", previous)
 	}
@@ -529,7 +529,7 @@ func TestRestorationAndMutationShareInstallationAdmission(t *testing.T) {
 		<-reading
 		updated := []byte("committed after restoration")
 		changed := make(chan error, 1)
-		go func() { changed <- host.Replace(t.Context(), "worker", plugin, updated) }()
+		go func() { changed <- host.Replace(t.Context(), "worker", plugin, updated, nil) }()
 		synctest.Wait()
 		select {
 		case err := <-changed:
@@ -796,10 +796,10 @@ func TestInstallationWithdrawalRetiresAfterDurableCommit(t *testing.T) {
 			change func(context.Context, framehost.Host, *framehost.Plugin) error
 		}{
 			{"disable", func(ctx context.Context, host framehost.Host, _ *framehost.Plugin) error {
-				return host.Disable(ctx, "worker")
+				return host.Disable(ctx, "worker", nil)
 			}},
 			{"replace", func(ctx context.Context, host framehost.Host, plugin *framehost.Plugin) error {
-				return host.Replace(ctx, "worker", plugin, []byte("next configuration"))
+				return host.Replace(ctx, "worker", plugin, []byte("next configuration"), nil)
 			}},
 			{"update", func(ctx context.Context, host framehost.Host, plugin *framehost.Plugin) error {
 				original, _ := host.Installation("worker")
@@ -807,7 +807,7 @@ func TestInstallationWithdrawalRetiresAfterDurableCommit(t *testing.T) {
 				return err
 			}},
 			{"uninstall", func(ctx context.Context, host framehost.Host, _ *framehost.Plugin) error {
-				return host.Uninstall(ctx, "worker")
+				return host.Uninstall(ctx, "worker", nil)
 			}},
 		} {
 			t.Run(phase+"/"+operation.name, func(t *testing.T) {
@@ -870,7 +870,7 @@ func TestCommittedWithdrawalDrainsUses(t *testing.T) {
 		owner, scope := ownerAndScope(t, host)
 		use, err := host.AcquireUnit(t.Context(), "", root, framehost.UseConfig{Owner: owner, Scope: scope})
 		testcheck.NoError(t, err)
-		testcheck.NoError(t, host.Disable(t.Context(), "worker"))
+		testcheck.NoError(t, host.Disable(t.Context(), "worker", nil))
 		work, err := use.Enter(t.Context())
 		testcheck.NoError(t, err)
 		type closeResult struct {
@@ -922,12 +922,12 @@ func TestCommittedWithdrawalRetainsOriginalExitProof(t *testing.T) {
 		root := framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
 		_, err := host.ActivateUnit(t.Context(), "", root)
 		testcheck.NoError(t, err)
-		testcheck.NoError(t, host.Disable(t.Context(), "worker"))
+		testcheck.NoError(t, host.Disable(t.Context(), "worker", nil))
 		synctest.Wait()
 		if outcome, closing := originalLifetime.CloseOutcome(); !closing || outcome.Released || cleanups.Load() != 1 {
 			t.Errorf("withdrawal did not retain the original unconfirmed exit: closing=%t cleanups=%d outcome=%+v", closing, cleanups.Load(), outcome)
 		}
-		testcheck.NoError(t, host.Enable(t.Context(), "worker"))
+		testcheck.NoError(t, host.Enable(t.Context(), "worker", nil))
 		if _, err := host.ActivateUnit(t.Context(), "", root); !errors.Is(err, framehost.ErrInUse) || preparations.Load() != 1 {
 			t.Errorf("installation commit substituted for original exit proof: preparations=%d error=%v", preparations.Load(), err)
 		}
@@ -976,9 +976,9 @@ func TestInterruptedInstallationWriteRequiresRecovery(t *testing.T) {
 				testcheck.NoError(t, err)
 				instanceID = <-prepared
 				if operation == "disable" {
-					apply = func() error { return host.Disable(ctx, "worker") }
+					apply = func() error { return host.Disable(ctx, "worker", nil) }
 				} else {
-					apply = func() error { return host.Uninstall(ctx, "worker") }
+					apply = func() error { return host.Uninstall(ctx, "worker", nil) }
 				}
 			}
 			store.commit = func() { panic(cause) }
@@ -1025,19 +1025,19 @@ func TestInterruptedEnableRecoversOriginalTransition(t *testing.T) {
 			return nil, nil
 		},
 	})
-	testcheck.NoError(t, host.Disable(t.Context(), "provider"))
+	testcheck.NoError(t, host.Disable(t.Context(), "provider", nil))
 	store.commit = func() { panic("original enable interrupted") }
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		defer func() { _ = recover() }()
-		_ = host.Enable(t.Context(), "provider")
+		_ = host.Enable(t.Context(), "provider", nil)
 		t.Error("interrupted enable returned")
 	}()
 	<-done
 	store.commit = nil
 	testcheck.NoError(t, host.Admission().Recover(t.Context(), func(context.Context) error { return nil }))
-	testcheck.ErrorIs(t, host.Disable(t.Context(), "provider"), framehost.ErrRecoveryRequired, "another operation replaced the original unresolved enable")
+	testcheck.ErrorIs(t, host.Disable(t.Context(), "provider", nil), framehost.ErrRecoveryRequired, "another operation replaced the original unresolved enable")
 	records, err := store.Installations(t.Context())
 	if err != nil || len(records) != 1 || !records[0].Enabled {
 		t.Fatalf("interrupted enable did not actually commit: %+v, %v", records, err)

@@ -7,19 +7,19 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"net/netip"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/scope/jsonschema"
 )
 
 type recursiveEmbedding struct{ *recursiveEmbedding }
+
+type namedByte uint8
 
 //nolint:unused // ValidateType is tested by reflection on an embedded scalar no code reads.
 type (
@@ -65,18 +65,14 @@ func TestTypeAdmissionRefusesUndecodableDeclarations(t *testing.T) {
 	})
 	nested := reflect.StructOf([]reflect.StructField{{Name: "Child", Type: duplicate, Tag: `json:"child"`}})
 	for name, typ := range map[string]reflect.Type{
-		"missing type":         nil,
-		"duplicate names":      duplicate,
-		"invalid nested":       nested,
-		"recursive embedding":  reflect.TypeFor[recursiveEmbedding](),
-		"anonymous scalar":     reflect.TypeFor[scalarEmbedding](),
-		"non-string keys":      reflect.TypeFor[map[int]string](),
-		"implicit byte string": reflect.TypeFor[[]byte](),
-		"implicit byte array":  reflect.TypeFor[[8]byte](),
-		"bounded float":        reflect.TypeFor[float64](),
-		"unmodeled timestamp":  reflect.TypeFor[time.Time](),
-		"unmodeled address":    reflect.TypeFor[netip.Addr](),
-		"unbound interface":    reflect.TypeFor[error](),
+		"missing type":        nil,
+		"duplicate names":     duplicate,
+		"invalid nested":      nested,
+		"recursive embedding": reflect.TypeFor[recursiveEmbedding](),
+		"anonymous scalar":    reflect.TypeFor[scalarEmbedding](),
+		"non-string keys":     reflect.TypeFor[map[int]string](),
+		"named byte elements": reflect.TypeFor[[]namedByte](),
+		"unbound interface":   reflect.TypeFor[error](),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := ValidateType(typ); err == nil {

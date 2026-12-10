@@ -99,7 +99,7 @@ func installationBlob(configuration []byte) []byte {
 }
 
 func cloneChange(change framehost.InstallationChange) framehost.InstallationChange {
-	var projection framehost.InstallationChange
+	projection := framehost.InstallationChange{Intent: change.Intent}
 	if change.Before != nil {
 		before := change.Before.Clone()
 		projection.Before = &before

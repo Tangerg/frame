@@ -34,7 +34,10 @@ Every installation mutation follows one lifecycle: preflight, durable commit,
 scope projection and retirement. Create requires absence; update,
 enable, replace and remove require an existing installation. A committed outcome
 survives a failed local reconciliation. Reinstalling or re-enabling requires a
-fresh plan even when release and configuration are unchanged.
+fresh plan even when release and configuration are unchanged. Each transition
+takes the caller's intent, which Host hands unchanged to the durable store as
+`InstallationChange.Intent`, so a business owner commits its own writes in the
+same transaction.
 
 `Update` returns the affected instance IDs, including consumers under other
 installations and instances already draining; wait on them with

@@ -52,7 +52,7 @@ func TestUnavailableUseOwnerFencesAdmissionUntilRecovered(t *testing.T) {
 		return nil, unavailable
 	}}
 	testcheck.NoError(t, host.Admission().RegisterUseOwner(owner))
-	if err := host.Uninstall(ctx, "retained"); !errors.Is(err, unavailable) || !errors.Is(err, framehost.ErrRecoveryRequired) {
+	if err := host.Uninstall(ctx, "retained", nil); !errors.Is(err, unavailable) || !errors.Is(err, framehost.ErrRecoveryRequired) {
 		t.Fatalf("unknown business retention was treated as unused: %v", err)
 	}
 	if err := host.Admission().RecoveryError(); !errors.Is(err, unavailable) || !errors.Is(err, framehost.ErrRecoveryRequired) {
@@ -68,7 +68,7 @@ func TestUnavailableUseOwnerFencesAdmissionUntilRecovered(t *testing.T) {
 	unavailable = nil
 	testcheck.ErrorIs(t, host.Admission().Recover(ctx, restore), nil, "repaired owner could not recover")
 	testcheck.ErrorIs(t, host.Admission().RecoveryError(), nil, "completed owner restoration retained a stale barrier")
-	testcheck.NoError(t, host.Uninstall(ctx, "retained"))
+	testcheck.NoError(t, host.Uninstall(ctx, "retained", nil))
 	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "after-recovery", Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
 }
@@ -343,7 +343,7 @@ func TestInstallationScopeCapacityIsCheckedBeforeTheDurableMutation(t *testing.T
 	}
 	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "disabled", Plugin: plugin})
 	testcheck.NoError(t, err)
-	testcheck.ErrorIs(t, host.Enable(ctx, "disabled"), frame.ErrCapacity, "enable bypassed scope capacity")
+	testcheck.ErrorIs(t, host.Enable(ctx, "disabled", nil), frame.ErrCapacity, "enable bypassed scope capacity")
 	stored, err = store.Installations(ctx)
 	testcheck.NoError(t, err)
 	for _, record := range stored {
@@ -351,10 +351,10 @@ func TestInstallationScopeCapacityIsCheckedBeforeTheDurableMutation(t *testing.T
 			t.Fatal("scope refusal durably enabled an installation")
 		}
 	}
-	testcheck.NoError(t, host.Disable(ctx, "original"))
-	testcheck.ErrorIs(t, host.Enable(ctx, "original"), nil, "original installation could not reopen its own scope")
-	testcheck.NoError(t, host.Uninstall(ctx, "original"))
-	testcheck.ErrorIs(t, host.Enable(ctx, "disabled"), frame.ErrCapacity, "uninstall erased a fenced generation")
+	testcheck.NoError(t, host.Disable(ctx, "original", nil))
+	testcheck.ErrorIs(t, host.Enable(ctx, "original", nil), nil, "original installation could not reopen its own scope")
+	testcheck.NoError(t, host.Uninstall(ctx, "original", nil))
+	testcheck.ErrorIs(t, host.Enable(ctx, "disabled", nil), frame.ErrCapacity, "uninstall erased a fenced generation")
 	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "original", Plugin: plugin, Enabled: true})
 	testcheck.ErrorIs(t, err, nil, "original identity could not reuse its retained scope record")
 }

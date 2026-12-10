@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // Decode into a fresh value so a refused shape cannot partially change its owner.
@@ -90,6 +91,15 @@ func (v *shapeValidator) validate(target reflect.Type) error {
 		}
 		return v.skip()
 	}
+	if codec, standard := standardCodecs[model]; standard {
+		if !strings.ContainsRune(codec.kinds, rune(kind)) {
+			return v.refuse(codec.detail)
+		}
+		return v.skip()
+	}
+	if byteSequence(model) {
+		return v.native(kind == '"', model, "must be base64 text")
+	}
 	switch model.Kind() {
 	case reflect.Struct:
 		return v.object(shape.fields)
@@ -104,6 +114,8 @@ func (v *shapeValidator) validate(target reflect.Type) error {
 			return v.refuse("must be a boolean")
 		}
 		return v.skip()
+	case reflect.Float32, reflect.Float64:
+		return v.native(kind == '0', model, "must be a number within "+model.Kind().String()+" range")
 	default:
 		return v.integer(kind, model)
 	}
@@ -218,6 +230,22 @@ func (v *shapeValidator) integer(kind jsontext.Kind, model reflect.Type) error {
 	}
 	if setInteger(reflect.New(model).Elem(), string(raw)) != nil {
 		return v.refuse(fmt.Sprintf("must be an integer within %s range", model.Kind()))
+	}
+	return nil
+}
+
+// native applies the standard codec of a model without a custom decoder, so a
+// value it would refuse is refused before a sibling codec runs.
+func (v *shapeValidator) native(admitted bool, model reflect.Type, detail string) error {
+	if !admitted {
+		return v.refuse(detail)
+	}
+	raw, err := v.decoder.ReadValue()
+	if err != nil {
+		return v.decodeError(err)
+	}
+	if json.Unmarshal(raw, reflect.New(model).Interface()) != nil {
+		return v.refuse(detail)
 	}
 	return nil
 }

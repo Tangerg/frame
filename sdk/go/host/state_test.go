@@ -107,7 +107,7 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 			// The two existing acquisition stages provide a deterministic pause
 			// without adding a production hook or relying on scheduler timing.
 			if !scenario.sameBinding {
-				testcheck.NoError(t, host.Replace(ctx, scenario.changed, plugin, []byte("after")))
+				testcheck.NoError(t, host.Replace(ctx, scenario.changed, plugin, []byte("after"), nil))
 			}
 			for _, installation := range []InstallationID{"root", scenario.changed} {
 				testcheck.NoError(t, host.Retire(ctx, installation))

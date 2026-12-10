@@ -235,7 +235,8 @@ export class Peer {
   async run(dispatch: Dispatch): Promise<void> {
     const interrupted = (error: Error) => this.stop(error);
     this.output.on("error", interrupted);
-    const frame = Buffer.allocUnsafe(this.#limit);
+    // The negotiated limit bounds a frame; memory follows the frames that arrive.
+    const parts: Buffer[] = [];
     let size = 0;
     try {
       for await (const incoming of this.input) {
@@ -244,12 +245,12 @@ export class Peer {
         while (start < chunk.length && !this.signal.aborted) {
           const end = chunk.indexOf(frameDelimiter, start);
           const part = chunk.subarray(start, end < 0 ? chunk.length : end);
-          const offset = size;
           size += part.length;
           if (size + frameDelimiterBytes > this.#limit) throw new RangeError("frame too large");
-          part.copy(frame, offset);
+          parts.push(part);
           if (end < 0) break;
-          this.#receive(frame.subarray(0, size), dispatch);
+          this.#receive(parts.length === 1 ? part : Buffer.concat(parts, size), dispatch);
+          parts.length = 0;
           size = 0;
           start = end + frameDelimiterBytes;
         }

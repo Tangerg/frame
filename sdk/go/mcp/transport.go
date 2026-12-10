@@ -7,11 +7,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
 
-	"github.com/Tangerg/frame/sdk/go"
+	frame "github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/go-sdk/jsonrpc"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
 
@@ -152,6 +154,11 @@ func (r *frameReader) Close() error {
 	return err
 }
 
+// ErrNotSent marks a request the transport refused before writing it, so the
+// peer never received it. Any other failure of a sent call leaves its outcome
+// to the caller.
+var ErrNotSent = errors.New("mcp: request was not sent")
+
 func frameSizeError(maximum int) error {
 	return fmt.Errorf("%w: MCP frame exceeds %d bytes", frame.ErrCapacity, maximum)
 }
@@ -165,8 +172,15 @@ type frameWriter struct {
 	maximum int
 }
 
+// An oversized request or notification was never dispatched, so its sender
+// receives the refusal and the session continues. An oversized response
+// answers a call that already ran; the stream fails, as on the process wire,
+// rather than leave the peer waiting for a reply that cannot arrive.
 func (w *frameWriter) Write(frameBytes []byte) (int, error) {
 	if len(frameBytes) > w.maximum {
+		if dispatchable(frameBytes) {
+			return 0, fmt.Errorf("%w: %w: %w", ErrNotSent, frameSizeError(w.maximum), jsonrpc.ErrRejected)
+		}
 		return 0, frameSizeError(w.maximum)
 	}
 	n, err := w.channel.Write(frameBytes)
@@ -174,6 +188,26 @@ func (w *frameWriter) Write(frameBytes []byte) (int, error) {
 		err = io.ErrShortWrite
 	}
 	return n, err
+}
+
+func dispatchable(frameBytes []byte) bool {
+	decoder := jsontext.NewDecoder(bytes.NewReader(frameBytes))
+	if token, err := decoder.ReadToken(); err != nil || token.Kind() != '{' {
+		return false
+	}
+	for decoder.PeekKind() == '"' {
+		name, err := decoder.ReadToken()
+		if err != nil {
+			return false
+		}
+		if name.String() == "method" {
+			return true
+		}
+		if decoder.SkipValue() != nil {
+			return false
+		}
+	}
+	return false
 }
 
 // A duplex stream has a single descriptor. The SDK closes it via its read half.

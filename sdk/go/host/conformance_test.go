@@ -255,7 +255,7 @@ func TestOneReleaseHasIndependentInstallationConfigurationAndLifetime(t *testing
 	}
 	_, err = left.use.Close(ctx)
 	testcheck.NoError(t, err)
-	testcheck.NoError(t, host.Uninstall(ctx, "left"))
+	testcheck.NoError(t, host.Uninstall(ctx, "left", nil))
 	testcheck.Await(t, ctx, released["left"], "left installation did not release its original resource")
 	select {
 	case <-released["right"]:
@@ -268,7 +268,7 @@ func TestOneReleaseHasIndependentInstallationConfigurationAndLifetime(t *testing
 	}))
 	_, err = right.use.Close(ctx)
 	testcheck.NoError(t, err)
-	testcheck.NoError(t, host.Uninstall(ctx, "right"))
+	testcheck.NoError(t, host.Uninstall(ctx, "right", nil))
 	testcheck.Await(t, ctx, released["right"], "right installation did not release independently")
 }
 
@@ -308,7 +308,7 @@ func TestPluginDeclaredPointDoesNotCreateAnImplicitSetupDependency(t *testing.T)
 	owner, scope := ownerAndScope(t, host)
 	use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
 	testcheck.NoError(t, err)
-	testcheck.ErrorIs(t, host.Uninstall(ctx, "declaration-publisher"), nil, "contract reference invented a setup dependency")
+	testcheck.ErrorIs(t, host.Uninstall(ctx, "declaration-publisher", nil), nil, "contract reference invented a setup dependency")
 	testcheck.NoError(t, framehost.Borrow(ctx, use, selection, func(_ context.Context, validators []func() string) error {
 		testcheck.Equal(t, validators[0](), "valid", "independent contribution changed")
 		return nil
@@ -426,9 +426,9 @@ func TestBorrowedHandlerCanRequestItsOwnDisableOrReplacementWithoutWaitingOnItse
 			var calls, closes atomic.Int64
 			change := func(ctx context.Context) error {
 				if action == "disable" {
-					return host.Disable(ctx, "self")
+					return host.Disable(ctx, "self", nil)
 				}
-				return host.Replace(ctx, "self", plugin, []byte("reconfigured"))
+				return host.Replace(ctx, "self", plugin, []byte("reconfigured"), nil)
 			}
 			plugin = installNative(t, host, "self", framehost.Unit{
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "change", Contract: contract.Ref()}}},
@@ -510,7 +510,7 @@ func TestScopedStartSharesOnlyTheOriginalGrantAndFinalStop(t *testing.T) {
 	}
 	third, err := host.StartUnit(ctx, a, root)
 	testcheck.NoError(t, err)
-	testcheck.NoError(t, host.Disable(ctx, id))
+	testcheck.NoError(t, host.Disable(ctx, id, nil))
 	testcheck.ErrorIs(t, host.WaitInstanceRetired(ctx, third.ID()), nil, "unclosed start handle blocked disable")
 	testcheck.NoError(t, third.Stop(ctx))
 }

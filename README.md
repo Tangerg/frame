@@ -54,30 +54,33 @@ The generated test installs the plugin in a Host and calls its typed service.
 The released `frame new` pins its own SDK version, so the replacement is only
 needed against a checkout.
 
-## Install v0.14.0
+## Install v0.15.0
 
 Add the Go SDK to an application.
 
 ```sh
-go get github.com/Tangerg/frame/sdk/go@v0.14.0
+go get github.com/Tangerg/frame/sdk/go@v0.15.0
 ```
 
 Install the command-line tools you use.
 
 ```sh
-go install github.com/Tangerg/frame/cmd/frame@v0.14.0
-go install github.com/Tangerg/frame/cmd/frame-runner@v0.14.0
-go install github.com/Tangerg/frame/cmd/framedev@v0.14.0
+go install github.com/Tangerg/frame/cmd/frame@v0.15.0
+go install github.com/Tangerg/frame/cmd/frame-runner@v0.15.0
+go install github.com/Tangerg/frame/cmd/framedev@v0.15.0
 ```
 
 Verify the SDK archive against the release's `SHA256SUMS` before installing.
-[v0.14.0 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.14.0)
+[v0.15.0 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.15.0)
 
 ```sh
-npm install ./frame-sdk-0.14.0.tgz
+npm install ./frame-sdk-0.15.0.tgz
 ```
 
-[TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.14.0/sdk/typescript/README.md)
+[TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.15.0/sdk/typescript/README.md)
+
+From v0.14.0, read each member of a TypeScript collection import as a `Provider`:
+its `client` sits beside the `source` export the host approved.
 
 From v0.13.0, use `frame.Refusal`, `frame.ConflictCode` and `frame.ErrConflict`
 in place of their `call` package spellings, and upgrade Hosts and process units

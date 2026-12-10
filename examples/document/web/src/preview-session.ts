@@ -15,7 +15,6 @@ import { SerialActions } from "./serial-actions.ts";
 
 const maximumPreviewModuleBytes = 1024 * 1024;
 const proofCapacity = 512;
-const pollIntervalMilliseconds = 100;
 const preparationCapacity = 1;
 const selectionRule = "documents.html-preview-priority/1";
 const previewFormat = "html";
@@ -56,7 +55,6 @@ export class PreviewSession {
       modules: { maximumBytes: maximumPreviewModuleBytes },
       resume: () => this.#resumeTransport(),
       seal: () => this.#server.request("sealRealm", { token: this.#credentials.token }),
-      intervalMilliseconds: pollIntervalMilliseconds,
       preparationCapacity,
       onError: report,
       authority: credentials.authority,

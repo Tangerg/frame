@@ -21,6 +21,7 @@ import type {
   LocalPlan,
   PreparedObject,
   Poll,
+  PollRequest,
   RealmID,
   RemoteImport,
   RouteGrant,
@@ -86,6 +87,8 @@ export class Runtime {
   #connectionRevision = 0;
   #revalidation?: { revision: number; work: Promise<void>; stopping: AbortController };
   #executionProjectionRevision = 0;
+  // The Host revision of the last projection this channel scheduled from.
+  #observedProjection?: string;
   #executions = new Map<string, ExecutionResources>();
   #uses = new Map<string, UseAdmission>();
   #admissions = new Map<string, UseAdmission>();
@@ -466,6 +469,7 @@ export class Runtime {
   disconnect(): void {
     if (this.#connection === "connected") this.#connection = "paused";
     this.#connectionRevision++;
+    this.#observedProjection = undefined;
     this.#channel.retire();
     this.#revalidation?.stopping.abort(SUPERSEDED_REVALIDATION);
   }
@@ -527,7 +531,10 @@ export class Runtime {
     }
   }
 
-  /** Scheduling stays in this observation's turn so an ACK cannot race its reservation. */
+  /**
+   * Scheduling stays in this observation's turn so an ACK cannot race its reservation.
+   * A waiting poll is held by the Host until its projection gains work this channel has not scheduled from.
+   */
   async poll(schedule: (plans: readonly LocalPlan[]) => void, wait = false, owner?: AbortSignal): Promise<void> {
     if (this.#connection === "closed") return;
     let revision = this.#connectionRevision;
@@ -542,10 +549,8 @@ export class Runtime {
       }
       if (revision !== this.#connectionRevision) return;
       const executionProjectionRevision = this.#executionProjectionRevision;
-      const pending = await this.#channel.observe(
-        (control, signal) => control.poll(wait ? { wait } : {}, signal),
-        owner,
-      );
+      const request = this.#pollRequest(wait);
+      const pending = await this.#channel.observe((control, signal) => control.poll(request, signal), owner);
       // A replacement channel owns current admission. A late observation from
       // the retired channel cannot fence it or turn it back into a paused one.
       if (revision !== this.#connectionRevision) return;
@@ -555,7 +560,7 @@ export class Runtime {
         this.fence(fence.scopeId, fence.scopeGeneration);
       }
       if (revision !== this.#connectionRevision) return;
-      plans = this.#schedulablePlans(pending, executionProjectionRevision);
+      plans = this.#adoptProjection(pending, executionProjectionRevision);
     } catch (error) {
       if (owner?.aborted) return;
       if (revision !== this.#connectionRevision) return;
@@ -572,10 +577,18 @@ export class Runtime {
       throw new FrameError("unavailable", "pending plans require authority revalidation");
   }
 
+  #pollRequest(wait: boolean): PollRequest {
+    const after = wait ? this.#observedProjection : undefined;
+    return after === undefined ? {} : { after };
+  }
+
   // Stale observations cannot create executions, but already reserved admissions remain owned.
-  #schedulablePlans(pending: Poll, projectionRevision: number): LocalPlan[] {
+  // A stale projection was not scheduled from, so the next poll must read it again.
+  #adoptProjection(pending: Poll, projectionRevision: number): LocalPlan[] {
+    const current = projectionRevision === this.#executionProjectionRevision;
+    this.#observedProjection = current ? pending.revision : undefined;
     const plans =
-      this.#connection === "connected" && projectionRevision === this.#executionProjectionRevision
+      this.#connection === "connected" && current
         ? pending.plans.filter(
             (plan) => this.#admissible(plan) && !pending.fences.some((fence) => sameScope(fence, plan)),
           )

@@ -345,7 +345,6 @@ test("dynamic native publication exits through its original execution and resend
       realm: credentials.realm,
       transport,
       modules: openModule,
-      intervalMilliseconds: 10,
       preparationCapacity: 1,
       onError(error) {
         sessionDiagnostics += String(error);

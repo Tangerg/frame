@@ -41,7 +41,6 @@ const session = connectRealm({
   },
   modules: { maximumBytes: maximumModuleBytes },
   proofCapacity,
-  intervalMilliseconds: pollInterval,
   preparationCapacity,
   remote: openApprovedImport,
   seal: sealOriginalRealm,
@@ -50,8 +49,11 @@ const session = connectRealm({
 ```
 
 - One poller reserves each pending plan's execution before preparation; excess
-  plans wait at the Host. `session.synchronize()` joins a poll and
-  `session.flushProofs()` joins proof delivery. A failing `onError` stops polling.
+  plans wait at the Host. The Host holds each poll until its projection gains a
+  plan or fence the Realm has not read, so an idle Realm issues no requests;
+  a freed preparation slot reads the deferred plans again. A failed poll retries
+  with backoff. `session.synchronize()` joins a poll and `session.flushProofs()`
+  joins proof delivery. A failing `onError` stops polling.
 - `session.reconnect(transport)` makes the Host revalidate the Realm and its live
   executions; a new authority epoch admits cleanup only. Late responses from a
   retired transport cannot schedule work.

@@ -432,12 +432,14 @@ func TestActivateUnitOnlyDispatchesIntoTheAuthenticatedRealm(t *testing.T) {
 	}
 	other, err := e.bridge.OpenRealm(e.ctx, "other-window", "abcdef0123456789abcdef0123456789")
 	testcheck.NoError(t, err)
+	idle, err := e.bridge.Poll(e.ctx, other.Token, browser.PollRequest{})
+	testcheck.NoError(t, err)
 	done := make(chan error, 1)
 	go func() {
 		_, err := e.bridge.ActivateUnit(e.ctx, other.Token, root)
 		done <- err
 	}()
-	poll, err := e.bridge.Poll(e.ctx, other.Token, browser.PollRequest{Wait: true})
+	poll, err := e.bridge.Poll(e.ctx, other.Token, browser.PollRequest{After: idle.Revision})
 	if err != nil || len(poll.Plans) != 1 || poll.Plans[0].Realm != other.Realm || poll.Plans[0].Execution == original.Execution {
 		t.Fatalf("activation crossed Realms: %+v %v", poll, err)
 	}

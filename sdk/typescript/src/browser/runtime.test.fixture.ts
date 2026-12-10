@@ -105,7 +105,7 @@ export function fixture(definitions: Record<string, Unit>, proofCapacity = 128) 
       if (proof.useId) grants.delete(proof.useId);
       return { closeId: proof.closeId, recorded: true, authority };
     }),
-    poll: vi.fn<HostControl["poll"]>(async () => ({ authority, realm, plans: [], fences: [] })),
+    poll: vi.fn<HostControl["poll"]>(async () => ({ authority, realm, revision: "0", plans: [], fences: [] })),
     reconnect: vi.fn<HostControl["reconnect"]>(async (request) => ({
       authority,
       realm,

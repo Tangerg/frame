@@ -98,7 +98,7 @@ func (b *Bridge) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 		state, err := b.store.RecordAttempt(ctx, attempt)
 		b.mu.Lock()
 		entry.recordApproval(state)
-		session.wakePollers()
+		session.advanceProjection()
 		if err != nil || state != framehost.Committed || session.sealed || ctx.Err() != nil {
 			b.fenceLocked(entry)
 		}
@@ -290,21 +290,21 @@ func (b *Bridge) fenceLocked(entry *browserExecution) {
 		return
 	}
 	entry.fence()
-	entry.session.wakePollers()
+	entry.session.advanceProjection()
 }
 
 const pollWaitLimit = 15 * time.Second
 
 // Poll reads a complete pending projection. A waiting reader holds no bridge
-// lock while idle. Returning an empty snapshot periodically bounds an HTTP
-// observation even if no plan or fence is published.
+// lock while idle. Returning the unchanged projection periodically bounds an
+// HTTP observation even if the Realm gains no work.
 func (b *Bridge) Poll(ctx context.Context, token string, request PollRequest) (Poll, error) {
 	session, err := b.anySession(token)
 	if err != nil {
 		return Poll{}, err
 	}
 	var timeout <-chan time.Time
-	if request.Wait {
+	if request.After != "" {
 		timer := time.NewTimer(pollWaitLimit)
 		defer timer.Stop()
 		timeout = timer.C
@@ -315,7 +315,7 @@ func (b *Bridge) Poll(ctx context.Context, token string, request PollRequest) (P
 		}
 		b.mu.Lock()
 		result := b.pendingLocked(session)
-		if !request.Wait || session.sealed || len(result.Plans) != 0 || len(result.Fences) != 0 {
+		if result.Revision != request.After {
 			b.mu.Unlock()
 			for i := range result.Plans {
 				result.Plans[i] = result.Plans[i].clone()
@@ -333,7 +333,7 @@ func (b *Bridge) Poll(ctx context.Context, token string, request PollRequest) (P
 		select {
 		case <-changes:
 		case <-timeout:
-			request.Wait = false
+			request.After = ""
 		case <-ctx.Done():
 			return Poll{}, frame.ContextError(ctx)
 		}
@@ -341,7 +341,7 @@ func (b *Bridge) Poll(ctx context.Context, token string, request PollRequest) (P
 }
 
 func (b *Bridge) pendingLocked(session *realmSession) Poll {
-	result := Poll{Authority: b.authority, Realm: session.realm, Plans: []LocalPlan{}, Fences: []ScopeRef{}}
+	result := Poll{Authority: b.authority, Realm: session.realm, Revision: strconv.FormatUint(session.revision, 10), Plans: []LocalPlan{}, Fences: []ScopeRef{}}
 	fences := make(map[ScopeRef]bool)
 	for _, entry := range session.executions {
 		if entry.isFenced() && entry.runtimeOwnsExit() {

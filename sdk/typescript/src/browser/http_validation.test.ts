@@ -87,12 +87,12 @@ describe("control response admission", () => {
   });
 
   it.each([
-    { authority, realm, plans: null, fences: [] },
-    { authority, realm, plans: [], fences: [{ scopeId: "scope" }] },
-    { authority: { ...authority, epoch: 1 }, realm, plans: [], fences: [] },
+    { authority, realm, revision: "0", plans: null, fences: [] },
+    { authority, realm, revision: "0", plans: [], fences: [{ scopeId: "scope" }] },
+    { authority: { ...authority, epoch: 1 }, realm, revision: "0", plans: [], fences: [] },
   ])("rejects malformed nested poll fields: %j", async (body) => {
     const f = transport(body);
-    await expect(f.control.poll({ wait: false })).rejects.toMatchObject({ code: "unavailable" });
+    await expect(f.control.poll({})).rejects.toMatchObject({ code: "unavailable" });
     await f.lifetime.close();
   });
 
@@ -108,8 +108,8 @@ describe("control response admission", () => {
     await expect(acknowledged.control.validateUse(grant)).resolves.toBeUndefined();
     await expect(acknowledged.control.closeSnapshot("snapshot")).resolves.toBeUndefined();
     await acknowledged.lifetime.close();
-    const polled = transport({ authority, realm, plans: [], fences: [] });
-    await expect(polled.control.poll({ wait: false })).resolves.toEqual({ authority, realm, plans: [], fences: [] });
+    const polled = transport({ authority, realm, revision: "0", plans: [], fences: [] });
+    await expect(polled.control.poll({})).resolves.toEqual({ authority, realm, revision: "0", plans: [], fences: [] });
     await polled.lifetime.close();
   });
 });

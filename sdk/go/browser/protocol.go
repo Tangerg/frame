@@ -105,17 +105,21 @@ type ScopeRef struct {
 	ScopeGeneration string `json:"scopeGeneration"`
 }
 
-// PollRequest reads the current projection. Wait opts into a bounded wait for
-// its next plan or fence when the projection is empty.
+// PollRequest reads the current projection. After names the Revision a caller
+// has already observed; the Host then holds the read for a bounded time until
+// the projection advances past it.
 type PollRequest struct {
-	Wait bool `json:"wait,omitzero"`
+	After string `json:"after,omitzero"`
 }
 
 // Poll is a complete pending projection, not an event log. A missed response
 // cannot lose a plan or fence; their original owners remove settled entries.
+// Revision advances whenever the projection gains a plan or fence or its Realm
+// seals, so a caller holding a projection waits only for work it has not seen.
 type Poll struct {
 	Authority Authority         `json:"authority"`
 	Realm     framehost.RealmID `json:"realm"`
+	Revision  string            `json:"revision"`
 	Plans     []LocalPlan       `json:"plans"`
 	Fences    []ScopeRef        `json:"fences"`
 }

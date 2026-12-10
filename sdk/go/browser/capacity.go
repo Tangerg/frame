@@ -88,7 +88,7 @@ func (b *Bridge) reserveProjectionLocked(session *realmSession, plan LocalPlan) 
 	if session.sealed || b.sessions.get(session.realm) != session {
 		return 0, framehost.ErrFenced
 	}
-	base := Poll{Authority: b.authority, Realm: session.realm, Plans: []LocalPlan{}, Fences: []ScopeRef{}}
+	base := Poll{Authority: b.authority, Realm: session.realm, Revision: strconv.FormatUint(math.MaxUint64, 10), Plans: []LocalPlan{}, Fences: []ScopeRef{}}
 	pollBytes, err := encodedSize(base)
 	if err != nil {
 		return 0, err

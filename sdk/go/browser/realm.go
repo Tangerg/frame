@@ -40,6 +40,7 @@ type realmOpenAttempt struct {
 type realmSession struct {
 	realm       framehost.RealmID
 	application frame.Lifetime
+	revision    uint64
 	changes     chan struct{}
 	executions  map[string]*browserExecution
 	snapshots   map[string]*snapshotLease
@@ -266,7 +267,8 @@ func (b *Bridge) sealed(session *realmSession) bool {
 	return session.sealed
 }
 
-func (s *realmSession) wakePollers() {
+func (s *realmSession) advanceProjection() {
+	s.revision++
 	if s.changes != nil {
 		close(s.changes)
 		s.changes = nil
@@ -275,7 +277,7 @@ func (s *realmSession) wakePollers() {
 
 func (b *Bridge) sealSessionLocked(session *realmSession) {
 	session.sealed = true
-	session.wakePollers()
+	session.advanceProjection()
 	b.snapshotSlots -= len(session.snapshots)
 	session.snapshots = nil
 }

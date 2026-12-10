@@ -24,6 +24,12 @@ function json(value) {
   return Response.json(value);
 }
 
+function heldPoll(signal) {
+  return new Promise((_resolve, reject) =>
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+  );
+}
+
 function fixture(t, application, control) {
   const requests = [];
   const release = [];
@@ -36,7 +42,9 @@ function fixture(t, application, control) {
       if (response !== undefined) return response;
       switch (method) {
         case "poll":
-          return json({ authority, realm, plans: [], fences: [] });
+          // The Host holds an observed projection until it changes.
+          if (input.after !== undefined) await heldPoll(options.signal);
+          return json({ authority, realm, revision: "0", plans: [], fences: [] });
         case "admitPlan":
           return json({ authority, realm, execution: input.execution, decision: "admitted" });
         case "ready":

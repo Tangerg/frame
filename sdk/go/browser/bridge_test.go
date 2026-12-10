@@ -750,38 +750,47 @@ func TestBridgeRejectsUnusablePointConfiguration(t *testing.T) {
 	}
 }
 
-func TestWaitingPollIsCancellableAndDeliversTheOriginalPlanAndFence(t *testing.T) {
+func TestWaitingPollHoldsAnObservedProjectionUntilItGainsAPlanOrFence(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "poll.sqlite"), true)
 	credentials, err := e.bridge.OpenRealm(e.ctx, "wait-realm", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
 	e.credentials = credentials
-	wait := browser.PollRequest{Wait: true}
-	idle, cancel := context.WithTimeout(e.ctx, 80*time.Millisecond)
-	defer cancel()
-	_, err = e.bridge.Poll(idle, credentials.Token, wait)
-	testcheck.ErrorIs(t, err, context.DeadlineExceeded, "idle poll returned before cancellation")
+	held := func(observed browser.Poll) {
+		t.Helper()
+		idle, cancel := context.WithTimeout(e.ctx, 80*time.Millisecond)
+		defer cancel()
+		_, err := e.bridge.Poll(idle, credentials.Token, browser.PollRequest{After: observed.Revision})
+		testcheck.ErrorIs(t, err, context.DeadlineExceeded, "observed projection was returned again before it changed")
+	}
 	type observation struct {
 		poll browser.Poll
 		err  error
 	}
-	next := func() <-chan observation {
+	next := func(observed browser.Poll) <-chan observation {
 		received := make(chan observation, 1)
-		go func() { poll, err := e.bridge.Poll(e.ctx, credentials.Token, wait); received <- observation{poll, err} }()
+		go func() {
+			poll, err := e.bridge.Poll(e.ctx, credentials.Token, browser.PollRequest{After: observed.Revision})
+			received <- observation{poll, err}
+		}()
 		return received
 	}
-	plans := next()
+	empty, err := e.bridge.Poll(e.ctx, credentials.Token, browser.PollRequest{})
+	testcheck.NoError(t, err)
+	held(empty)
+	plans := next(empty)
 	activated := beginBrowserActivation(e, "view")
 	observed := <-plans
 	if observed.err != nil || len(observed.poll.Plans) != 1 {
 		t.Fatalf("plan=%+v error=%v", observed.poll, observed.err)
 	}
 	plan := observed.poll.Plans[0]
+	held(observed.poll)
 	e.admit(plan)
 	_, err = e.bridge.Ready(e.ctx, credentials.Token, e.readyReport(plan))
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, <-activated)
 	e.plans = append(e.plans, plan)
-	fences := next()
+	fences := next(observed.poll)
 	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, credentials.Token))
 	observed = <-fences
 	if observed.err != nil {
@@ -791,6 +800,7 @@ func TestWaitingPollIsCancellableAndDeliversTheOriginalPlanAndFence(t *testing.T
 	if len(observed.poll.Fences) != 1 || observed.poll.Fences[0] != plan.ScopeRef {
 		t.Fatalf("lost original fence: %+v", observed.poll)
 	}
+	held(observed.poll)
 }
 
 func TestControlHTTPRejectsInvalidShapeBeforeDispatch(t *testing.T) {

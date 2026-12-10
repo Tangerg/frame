@@ -36,9 +36,16 @@ async function sessionFixture(t) {
       return Response.json(null);
     }
     assert.equal(path, "/frame/control");
-    const { method } = JSON.parse(init.body);
+    const { method, input: request } = JSON.parse(init.body);
     controlRequests.push({ method, signal: init.signal });
-    if (method === "poll") return Response.json({ authority, realm, plans: [], fences: [] });
+    if (method === "poll") {
+      // The Host holds an observed projection until it changes.
+      if (request.after !== undefined)
+        await new Promise((_resolve, reject) =>
+          init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }),
+        );
+      return Response.json({ authority, realm, revision: "0", plans: [], fences: [] });
+    }
     assert.equal(method, "reconnect");
     if (refuseRevalidation) {
       refuseRevalidation = false;

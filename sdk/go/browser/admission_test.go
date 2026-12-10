@@ -446,7 +446,7 @@ func TestHTTPMessageLimitIncludesTheCompleteEnvelope(t *testing.T) {
 		t.Fatalf("bootstrap did not project the protocol budget: %+v", e.credentials)
 	}
 	for _, extra := range []int{0, 1} {
-		body := []byte(`{"method":"poll","input":{"wait":false}}`)
+		body := []byte(`{"method":"poll","input":{}}`)
 		body = append(body, bytes.Repeat([]byte(" "), messageBytes+extra-len(body))...)
 		request := httptest.NewRequest(http.MethodPost, "/control", bytes.NewReader(body))
 		request.Header.Set("Authorization", "Bearer "+e.credentials.Token)

@@ -12,7 +12,7 @@ const ready: ReadyReport = {
   execution: { id: "execution", generation: "1" },
   objects: [],
 };
-const emptyPoll = { authority: ready.authority, realm: ready.realm, plans: [], fences: [] };
+const emptyPoll = { authority: ready.authority, realm: ready.realm, revision: "0", plans: [], fences: [] };
 function control(fetch: typeof globalThis.fetch, maximumMessageBytes = 4096) {
   const lifetime = new Lifetime("control");
   return {
@@ -86,7 +86,7 @@ describe("authenticated control transport", () => {
     const laterFetch = vi.fn<typeof globalThis.fetch>();
     Object.defineProperty(options, "fetch", { value: laterFetch });
     try {
-      await expect(transport.poll({ wait: false })).resolves.toEqual(emptyPoll);
+      await expect(transport.poll({})).resolves.toEqual(emptyPoll);
       expect(options.requests).toHaveLength(1);
       expect(options.requests[0]).toEqual([
         "http://localhost/control",
@@ -98,7 +98,7 @@ describe("authenticated control transport", () => {
       expect(options.reads).toEqual({ endpoint: 1, credential: 1, capacity: 1, lifetime: 1, fetch: 1 });
       expect(laterFetch).not.toHaveBeenCalled();
       await original.close();
-      await expect(transport.poll({ wait: false })).rejects.toMatchObject({ code: "closed" });
+      await expect(transport.poll({})).rejects.toMatchObject({ code: "closed" });
       expect(replacement.signal.aborted).toBe(false);
     } finally {
       await original.close();
@@ -121,7 +121,7 @@ describe("authenticated control transport", () => {
         lifetime,
         ...(explicit ? { fetch: globalThis.fetch } : {}),
       });
-      await transport.poll({ wait: false });
+      await transport.poll({});
       expect(fetch).toHaveBeenCalledOnce();
     } finally {
       await lifetime.close();
@@ -132,7 +132,7 @@ describe("authenticated control transport", () => {
   it("sends the explicit realm credential and envelope without cookies or redirects", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json(emptyPoll));
     const f = control(fetch);
-    await f.control.poll({ wait: false });
+    await f.control.poll({});
     const [url, request] = fetch.mock.calls[0]!;
     expect(url).toBe("http://localhost/control");
     expect(request).toMatchObject({
@@ -141,12 +141,12 @@ describe("authenticated control transport", () => {
       credentials: "omit",
       headers: { Authorization: "Bearer realm-secret" },
     });
-    expect(JSON.parse(request!.body as string)).toEqual({ method: "poll", input: { wait: false } });
+    expect(JSON.parse(request!.body as string)).toEqual({ method: "poll", input: {} });
     expect(request!.signal).toBeInstanceOf(AbortSignal);
     expect(request!.signal!.aborted).toBe(false);
     await f.lifetime.close();
     expect(request!.signal!.aborted).toBe(true);
-    await expect(f.control.poll({ wait: false })).rejects.toMatchObject({ code: "closed" });
+    await expect(f.control.poll({})).rejects.toMatchObject({ code: "closed" });
   });
 
   it("closes the original selection lease through the authenticated control port", async () => {
@@ -195,7 +195,7 @@ describe("authenticated control transport", () => {
     const f = control(fetch, 64);
     await expect(f.control.ready(ready)).rejects.toMatchObject({ code: "capacity" });
     expect(fetch).not.toHaveBeenCalled();
-    await expect(f.control.poll({ wait: false })).rejects.toMatchObject({ code: "unavailable" });
+    await expect(f.control.poll({})).rejects.toMatchObject({ code: "unavailable" });
     const changed = control(vi.fn(async () => new Response("{")));
     await expect(changed.control.ready(ready)).rejects.toMatchObject({ code: "outcome_unknown" });
     await f.lifetime.close();
@@ -215,7 +215,7 @@ describe("authenticated control transport", () => {
         }),
     );
     const f = control(fetch);
-    const request = expect(f.control.poll({ wait: false })).rejects.toMatchObject({ code: "unavailable" });
+    const request = expect(f.control.poll({})).rejects.toMatchObject({ code: "unavailable" });
     await entered;
     expect((await f.lifetime.close()).status).toBe("released");
     await request;

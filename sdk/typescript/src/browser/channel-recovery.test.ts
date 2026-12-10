@@ -106,7 +106,7 @@ async function fixture(suspended: SuspendedMethod) {
         result = updates.ref;
         break;
       case "poll":
-        result = { authority, realm, plans: [], fences: [] };
+        result = { authority, realm, revision: "0", plans: [], fences: [] };
         break;
       case "reconnect":
         result = {
@@ -166,7 +166,7 @@ async function fixture(suspended: SuspendedMethod) {
       throw new Error("unexpected remote binding");
     },
   });
-  const pump = new ControlPump(runtime, { intervalMilliseconds: 1, preparationCapacity: 1, onError: () => {} });
+  const pump = new ControlPump(runtime, { preparationCapacity: 1, onError: () => {} });
   onTestFinished(async () => {
     await Promise.all(transports.map((lifetime) => lifetime.close()));
     server.closeAllConnections();
@@ -331,7 +331,7 @@ it("retains a retired request until its adapter actually exits, even after Runti
   try {
     expect(replacement).toThrow(expect.objectContaining({ code: "capacity" }));
   } finally {
-    reply.resolve(Response.json({ authority, realm, plans: [], fences: [] }));
+    reply.resolve(Response.json({ authority, realm, revision: "0", plans: [], fences: [] }));
     expect((await closing).status).toBe("released");
     const next = replacement();
     expect((await next.close()).status).toBe("released");

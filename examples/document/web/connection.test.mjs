@@ -80,7 +80,14 @@ async function withApplication(t, intercept, inspect) {
         case "/api/run":
           return Response.json(taskView("original-task"));
         case "/frame/control":
-          if (body.method === "poll") return Response.json({ authority, realm, plans: [], fences: [] });
+          if (body.method === "poll") {
+            // The Host holds an observed projection until it changes.
+            if (body.input.after !== undefined)
+              await new Promise((_resolve, reject) =>
+                init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }),
+              );
+            return Response.json({ authority, realm, revision: "0", plans: [], fences: [] });
+          }
           if (body.method === "reconnect")
             return Response.json({ authority, realm, mode: "revalidated", executions: [] });
           throw new Error(`unexpected control method: ${body.method}`);

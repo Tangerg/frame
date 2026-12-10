@@ -45,7 +45,14 @@ function fixture(units: readonly Unit[], preparationCapacity = 2) {
       pending.plans = pending.plans.filter((plan) => plan.execution.id !== report.execution.id);
       return { decision: "accepted" };
     }),
-    poll: vi.fn<HostControl["poll"]>(async () => ({ authority, realm, ...pending })),
+    // The Host holds an observed projection; these tests change it only between immediate reads.
+    poll: vi.fn<HostControl["poll"]>(async (request, signal) => {
+      if (request.after !== undefined)
+        await new Promise<never>((_resolve, reject) =>
+          signal?.addEventListener("abort", () => reject(signal.reason), { once: true }),
+        );
+      return { authority, realm, revision: "0", ...pending };
+    }),
     prove: vi.fn<HostControl["prove"]>(async (proof) => {
       if (proof.scopeKind === "execution")
         pending.plans = pending.plans.filter((plan) => plan.execution.id !== proof.execution.id);
@@ -79,7 +86,7 @@ function fixture(units: readonly Unit[], preparationCapacity = 2) {
     remote: unexpected,
   });
   const onError = vi.fn<(error: unknown) => void>();
-  const pump = new ControlPump(runtime, { intervalMilliseconds: 1, preparationCapacity, onError });
+  const pump = new ControlPump(runtime, { preparationCapacity, onError });
   return { runtime, control, pump, pending, onError };
 }
 
@@ -93,7 +100,7 @@ describe("control pump ownership", () => {
       expect(error).toBe(polling);
       return fail(failure);
     });
-    const pump = new ControlPump(f.runtime, { intervalMilliseconds: 1, preparationCapacity: 1, onError });
+    const pump = new ControlPump(f.runtime, { preparationCapacity: 1, onError });
 
     await expect(pump.run()).rejects.toMatchObject({ errors: [failure] });
     await expect(pump.close()).rejects.toMatchObject({ errors: [failure] });
@@ -105,11 +112,7 @@ describe("control pump ownership", () => {
     const f = fixture([]);
     vi.mocked(f.control.poll).mockRejectedValueOnce(new Error("poll failed"));
     let closing: Promise<void> | undefined;
-    const pump = new ControlPump(f.runtime, {
-      intervalMilliseconds: 1,
-      preparationCapacity: 1,
-      onError: () => (closing = pump.close()),
-    });
+    const pump = new ControlPump(f.runtime, { preparationCapacity: 1, onError: () => (closing = pump.close()) });
 
     await pump.run();
     expect(pump.close()).toBe(closing);
@@ -122,7 +125,6 @@ describe("control pump ownership", () => {
     const entered = Promise.withResolvers<void>();
     const observer = Promise.withResolvers<void>();
     const pump = new ControlPump(f.runtime, {
-      intervalMilliseconds: 1,
       preparationCapacity: 1,
       onError() {
         entered.resolve();
@@ -154,12 +156,9 @@ describe("control pump ownership", () => {
       }),
     ]);
     class Options implements PumpOptions {
-      readonly reads = { interval: 0, capacity: 0, handler: 0 };
+      readonly reads = { capacity: 0, handler: 0 };
       readonly #failures: unknown[] = [];
 
-      get intervalMilliseconds() {
-        return ++this.reads.interval === 1 ? 1 : 0;
-      }
       get preparationCapacity() {
         return ++this.reads.capacity === 1 ? 1 : 0;
       }
@@ -181,7 +180,7 @@ describe("control pump ownership", () => {
     try {
       await pump.synchronize();
       await vi.waitFor(() => expect(options.failures).toEqual([failure]));
-      expect(options.reads).toEqual({ interval: 1, capacity: 1, handler: 1 });
+      expect(options.reads).toEqual({ capacity: 1, handler: 1 });
       expect(replacement).not.toHaveBeenCalled();
     } finally {
       await pump.close();
@@ -292,7 +291,7 @@ describe("control pump ownership", () => {
       expect((await recorded.promise).execution).toEqual(execution.identity);
       expect(f.control.poll).toHaveBeenCalledOnce();
     } finally {
-      idle.resolve({ authority, realm, plans: [], fences: [] });
+      idle.resolve({ authority, realm, revision: "0", plans: [], fences: [] });
       await f.pump.close();
       await running;
     }
@@ -372,7 +371,7 @@ describe("control pump ownership", () => {
     await f.pump.close();
   });
 
-  it("bounds pending preparations and leaves deferred plans with the Host", async () => {
+  it("waits on the Host while deferred plans exceed capacity and reads them when a slot frees", async () => {
     const first = Promise.withResolvers<Record<string, never>>();
     const second = Promise.withResolvers<Record<string, never>>();
     const firstSetup = vi.fn(() => first.promise);
@@ -384,18 +383,21 @@ describe("control pump ownership", () => {
       ],
       1,
     );
-    await f.pump.synchronize();
-    await vi.waitFor(() => expect(firstSetup).toHaveBeenCalledOnce());
-    await f.pump.synchronize();
-    expect(firstSetup).toHaveBeenCalledOnce();
-    expect(secondSetup).not.toHaveBeenCalled();
-    first.resolve({});
-    await vi.waitFor(() => expect(f.control.ready).toHaveBeenCalledOnce());
-    await f.pump.synchronize();
-    await vi.waitFor(() => expect(secondSetup).toHaveBeenCalledOnce());
-    second.resolve({});
-    await vi.waitFor(() => expect(f.control.ready).toHaveBeenCalledTimes(2));
-    await f.pump.close();
+    const running = f.pump.run();
+    try {
+      await vi.waitFor(() => expect(f.control.poll).toHaveBeenLastCalledWith({ after: "0" }, expect.any(AbortSignal)));
+      expect(f.control.poll).toHaveBeenCalledTimes(2);
+      expect(firstSetup).toHaveBeenCalledOnce();
+      expect(secondSetup).not.toHaveBeenCalled();
+      first.resolve({});
+      await vi.waitFor(() => expect(secondSetup).toHaveBeenCalledOnce());
+      second.resolve({});
+      await vi.waitFor(() => expect(f.control.ready).toHaveBeenCalledTimes(2));
+      expect(firstSetup).toHaveBeenCalledOnce();
+    } finally {
+      await f.pump.close();
+      await running;
+    }
   });
 
   it("keeps polling fences while a proof acknowledgement is pending", async () => {
@@ -488,13 +490,14 @@ describe("control pump ownership", () => {
     const polling = f.pump.synchronize();
     const current: HostControl = {
       ...f.control,
-      poll: vi.fn<HostControl["poll"]>(async () => ({ authority, realm, ...f.pending })),
+      poll: vi.fn<HostControl["poll"]>(async () => ({ authority, realm, revision: "0", ...f.pending })),
     };
     await f.runtime.reconnect(current);
     if (outcome === "reply")
       oldPoll.resolve({
         authority: { id: "retired", epoch: "0" },
         realm,
+        revision: "0",
         plans: [],
         fences: [{ scopeId: "current", scopeGeneration: "1" }],
       });

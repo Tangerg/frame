@@ -64,7 +64,6 @@ export function connectAuthor(
     realm: bootstrap.credentials.realm,
     transport: { endpoint: applicationURL(protocol.controlPath).href, credential, maximumMessageBytes },
     modules: { maximumBytes: protocol.maximumModuleBytes },
-    intervalMilliseconds: 5,
     preparationCapacity: 4,
     onError: report,
     proofCapacity: 128,

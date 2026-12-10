@@ -3,19 +3,25 @@ import { observeCallback } from "../callback-observation.js";
 import { Runtime } from "./runtime.js";
 
 export interface PumpOptions {
-  readonly intervalMilliseconds: number;
   readonly preparationCapacity: number;
   onError(error: unknown): unknown;
 }
 
+const RETRY_BASE_MILLISECONDS = 100;
+const RETRY_LIMIT_MILLISECONDS = 10_000;
+
 /** Pending plans stay at the Host until their original execution settles. */
 export class ControlPump {
   readonly #runtime: Runtime;
-  readonly #intervalMilliseconds: number;
   readonly #preparationCapacity: number;
   readonly #onError: PumpOptions["onError"];
   readonly #stopping = new AbortController();
   readonly #preparations = new Map<string, Promise<void>>();
+  // Plans left at the Host for lack of capacity do not advance its projection,
+  // so a released slot must end the held poll and read them again.
+  #deferred = false;
+  #woken = false;
+  #waiting?: AbortController;
   #polling?: Promise<void>;
   #proofs?: Promise<void>;
   #running?: Promise<void>;
@@ -23,14 +29,11 @@ export class ControlPump {
   #failure?: { error: unknown };
 
   constructor(runtime: Runtime, options: PumpOptions) {
-    const { intervalMilliseconds, preparationCapacity, onError } = options;
-    if (!Number.isSafeInteger(intervalMilliseconds) || intervalMilliseconds < 1)
-      throw new TypeError("poll interval must be a positive safe integer");
+    const { preparationCapacity, onError } = options;
     if (!Number.isSafeInteger(preparationCapacity) || preparationCapacity < 1)
       throw new TypeError("preparation capacity must be a positive safe integer");
     if (typeof onError !== "function") throw new TypeError("control pump error handler must be a function");
     this.#runtime = runtime;
-    this.#intervalMilliseconds = intervalMilliseconds;
     this.#preparationCapacity = preparationCapacity;
     this.#onError = onError.bind(options);
   }
@@ -53,29 +56,45 @@ export class ControlPump {
 
   async #synchronize(wait: boolean): Promise<void> {
     if (this.#stopping.signal.aborted) return;
-    await this.#runtime.poll(
-      (plans) => {
-        if (this.#stopping.signal.aborted) return;
-        for (const plan of plans) {
-          if (this.#preparations.has(plan.execution.id)) continue;
-          if (this.#preparations.size >= this.#preparationCapacity) break;
-          const preparation = this.#runtime
-            .prepare(plan)
-            .then(
-              () => {},
-              (error) => this.#report(error),
-            )
-            .finally(() => {
-              this.#preparations.delete(plan.execution.id);
-              this.#flushProofs();
-            });
-          this.#preparations.set(plan.execution.id, preparation);
-        }
-      },
-      wait,
-      this.#stopping.signal,
-    );
+    const waiting = wait ? new AbortController() : undefined;
+    this.#waiting = waiting;
+    try {
+      await this.#runtime.poll(
+        (plans) => {
+          if (this.#stopping.signal.aborted) return;
+          this.#deferred = false;
+          for (const plan of plans) {
+            if (this.#preparations.has(plan.execution.id)) continue;
+            if (this.#preparations.size >= this.#preparationCapacity) {
+              this.#deferred = true;
+              break;
+            }
+            const preparation = this.#runtime
+              .prepare(plan)
+              .then(
+                () => {},
+                (error) => this.#report(error),
+              )
+              .finally(() => {
+                this.#preparations.delete(plan.execution.id);
+                if (this.#deferred) this.#wake();
+                this.#flushProofs();
+              });
+            this.#preparations.set(plan.execution.id, preparation);
+          }
+        },
+        wait,
+        waiting ? AbortSignal.any([this.#stopping.signal, waiting.signal]) : this.#stopping.signal,
+      );
+    } finally {
+      if (this.#waiting === waiting) this.#waiting = undefined;
+    }
     this.#flushProofs();
+  }
+
+  #wake(): void {
+    this.#woken = true;
+    this.#waiting?.abort();
   }
 
   #flushProofs(): void {
@@ -129,13 +148,22 @@ export class ControlPump {
     this.#runtime.observeProofs(() => this.#flushProofs(), this.#stopping.signal);
     if (signal?.aborted) stop();
     try {
+      let failures = 0;
       while (!this.#stopping.signal.aborted && this.#runtime.connection !== "closed") {
+        const wait = !this.#woken;
+        this.#woken = false;
         try {
-          await this.#poll(true);
+          await this.#poll(wait);
+          failures = 0;
         } catch (error) {
           this.#report(error);
+          // Nothing announces that the Host is reachable again.
+          await delay(
+            Math.min(RETRY_BASE_MILLISECONDS * 2 ** failures, RETRY_LIMIT_MILLISECONDS),
+            this.#stopping.signal,
+          );
+          failures++;
         }
-        await delay(this.#intervalMilliseconds, this.#stopping.signal);
       }
     } finally {
       signal?.removeEventListener("abort", stop);

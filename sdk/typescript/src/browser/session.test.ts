@@ -9,8 +9,13 @@ test("closing cancels a pending reconnect and joins its original fetch", async (
     endpoint: "http://localhost/frame/control",
     credential: "original",
     maximumMessageBytes: 4096,
-    async fetch() {
-      return Response.json({ authority, realm, plans: [], fences: [] });
+    async fetch(_url, init) {
+      const { input } = JSON.parse(init!.body as string) as { input: { after?: string } };
+      if (input.after !== undefined) {
+        const signal = init!.signal!;
+        await new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+      }
+      return Response.json({ authority, realm, revision: "0", plans: [], fences: [] });
     },
   };
   const session = connectRealm({
@@ -20,7 +25,6 @@ test("closing cancels a pending reconnect and joins its original fetch", async (
     modules: { maximumBytes: 64 },
     proofCapacity: 1,
     preparationCapacity: 1,
-    intervalMilliseconds: 100,
     remote() {
       throw Error("unexpected import");
     },

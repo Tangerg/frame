@@ -48,7 +48,7 @@ it("joins a pending manual revalidation before polling its replacement channel",
   const replacement: HostControl = {
     ...f.control,
     reconnect: vi.fn<HostControl["reconnect"]>(() => reply.promise),
-    poll: vi.fn<HostControl["poll"]>(async () => ({ authority, realm, plans: [], fences: [] })),
+    poll: vi.fn<HostControl["poll"]>(async () => ({ authority, realm, revision: "0", plans: [], fences: [] })),
   };
   const schedule = vi.fn<(plans: readonly LocalPlan[]) => void>();
   const reconnecting = f.runtime.reconnect(replacement);
@@ -1389,7 +1389,7 @@ describe("approved browser execution", () => {
     await execution.close();
     await f.runtime.flushProofs();
     const next = await f.runtime.prepare(readerPlan("next", "next-reader"));
-    const oldReply: Poll = { authority, realm, plans: [original], fences: [] };
+    const oldReply: Poll = { authority, realm, revision: "0", plans: [original], fences: [] };
     firstReply.resolve(oldReply);
     await firstPoll;
     expect(firstSchedule).toHaveBeenCalledExactlyOnceWith([]);
@@ -1428,7 +1428,7 @@ describe("approved browser execution", () => {
       await expect(f.runtime.prepare(original)).rejects.toMatchObject({ code: "stale_binding" });
       expect(setup).not.toHaveBeenCalled();
       const next = await f.runtime.prepare(plan("next", unit("next-unit", "owned", [])));
-      reply.resolve({ authority, realm, plans: [original], fences: [] });
+      reply.resolve({ authority, realm, revision: "0", plans: [original], fences: [] });
       await polling;
       expect(schedule).toHaveBeenCalledExactlyOnceWith([]);
       expect(f.control.admitPlan).toHaveBeenCalledTimes(2);
@@ -1453,6 +1453,7 @@ describe("approved browser execution", () => {
     reply.resolve({
       authority,
       realm,
+      revision: "0",
       plans: [releasedPlan],
       fences: [{ scopeId: activePlan.scopeId, scopeGeneration: activePlan.scopeGeneration }],
     });

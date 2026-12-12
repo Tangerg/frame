@@ -228,7 +228,7 @@ func (v *shapeValidator) integer(kind jsontext.Kind, model reflect.Type) error {
 	if err != nil {
 		return v.decodeError(err)
 	}
-	if setInteger(reflect.New(model).Elem(), string(raw)) != nil {
+	if _, err := integerBits(model, string(raw)); err != nil {
 		return v.refuse(fmt.Sprintf("must be an integer within %s range", model.Kind()))
 	}
 	return nil

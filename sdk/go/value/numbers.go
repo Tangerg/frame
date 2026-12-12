@@ -19,14 +19,29 @@ import (
 // float64. This is v2's documented remedy: an unmarshaler that pre-populates
 // the interface with a precision-preserving type, which v1's UseNumber did.
 func Numbers() json.Options {
-	return json.WithUnmarshalers(json.JoinUnmarshalers(
-		json.UnmarshalFromFunc(decodeNumber),
-		json.UnmarshalFromFunc(decodeInteger),
-	))
+	return json.WithUnmarshalers(json.JoinUnmarshalers(numberDecoders...))
 }
 
-// The standard library caches type dispatch on each registered set of decoders.
+// json.GetOption exposes the decoder list. Keep the internally cached set
+// private so callers can replace their decoders independently.
 var numberDecoding = Numbers()
+
+// Register built-in integers directly to avoid boxing every destination
+// through any. The final callback also handles defined integer types.
+var numberDecoders = []*json.Unmarshalers{
+	json.UnmarshalFromFunc(decodeNumber),
+	json.UnmarshalFromFunc(decodeInteger[*int]),
+	json.UnmarshalFromFunc(decodeInteger[*int8]),
+	json.UnmarshalFromFunc(decodeInteger[*int16]),
+	json.UnmarshalFromFunc(decodeInteger[*int32]),
+	json.UnmarshalFromFunc(decodeInteger[*int64]),
+	json.UnmarshalFromFunc(decodeInteger[*uint]),
+	json.UnmarshalFromFunc(decodeInteger[*uint8]),
+	json.UnmarshalFromFunc(decodeInteger[*uint16]),
+	json.UnmarshalFromFunc(decodeInteger[*uint32]),
+	json.UnmarshalFromFunc(decodeInteger[*uint64]),
+	json.UnmarshalFromFunc(decodeInteger[any]),
+}
 
 func decodeNumber(decoder *jsontext.Decoder, target *any) error {
 	if decoder.PeekKind() != '0' {
@@ -42,7 +57,7 @@ func decodeNumber(decoder *jsontext.Decoder, target *any) error {
 	return nil
 }
 
-func decodeInteger(decoder *jsontext.Decoder, target any) error {
+func decodeInteger[T any](decoder *jsontext.Decoder, target T) error {
 	value := reflect.ValueOf(target).Elem()
 	switch value.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
@@ -50,37 +65,44 @@ func decodeInteger(decoder *jsontext.Decoder, target any) error {
 	default:
 		return errors.ErrUnsupported
 	}
-	if decoder.PeekKind() != '0' || decoderFor(value.Type()) != noCodec {
+	if decoder.PeekKind() != '0' || value.Type().PkgPath() != "" && decoderFor(value.Type()) != noCodec {
 		return errors.ErrUnsupported
 	}
 	raw, err := decoder.ReadValue()
 	if err != nil {
 		return err
 	}
-	return setInteger(value, string(raw))
-}
-
-// setInteger stores an exact JSON integer spelling in an integer value, or
-// refuses a fractional or out-of-range number.
-func setInteger(value reflect.Value, raw string) error {
-	integer, err := integerDecimal(raw)
+	bits, err := integerBits(value.Type(), string(raw))
 	if err != nil {
 		return err
 	}
 	if value.CanInt() {
-		parsed, err := strconv.ParseInt(integer, 10, value.Type().Bits())
-		if err != nil {
-			return fmt.Errorf("value: integer is outside %s: %w", value.Type(), err)
-		}
-		value.SetInt(parsed)
-		return nil
+		value.SetInt(int64(bits))
+	} else {
+		value.SetUint(bits)
 	}
-	parsed, err := strconv.ParseUint(integer, 10, value.Type().Bits())
-	if err != nil {
-		return fmt.Errorf("value: integer is outside %s: %w", value.Type(), err)
-	}
-	value.SetUint(parsed)
 	return nil
+}
+
+// integerBits checks the declared width before returning the two's complement
+// representation. Shape validation needs the same check without a destination.
+func integerBits(model reflect.Type, raw string) (uint64, error) {
+	integer, err := integerDecimal(raw)
+	if err != nil {
+		return 0, err
+	}
+	if reflect.Zero(model).CanInt() {
+		signed, err := strconv.ParseInt(integer, 10, model.Bits())
+		if err != nil {
+			return 0, fmt.Errorf("value: integer is outside %s: %w", model, err)
+		}
+		return uint64(signed), nil
+	}
+	unsigned, err := strconv.ParseUint(integer, 10, model.Bits())
+	if err != nil {
+		return 0, fmt.Errorf("value: integer is outside %s: %w", model, err)
+	}
+	return unsigned, nil
 }
 
 // maxIntegerDigits is the longest decimal spelling of any machine integer.

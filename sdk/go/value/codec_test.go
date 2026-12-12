@@ -510,6 +510,17 @@ func TestNumbersKeepEveryLiteralItDecoded(t *testing.T) {
 	}
 }
 
+func TestNumbersDoesNotExposeTheInternalDecoderSet(t *testing.T) {
+	decoders, ok := json.GetOption(value.Numbers(), json.WithUnmarshalers)
+	if !ok {
+		t.Fatal("missing number decoders")
+	}
+	*decoders = json.Unmarshalers{}
+	var n uint64
+	testcheck.NoError(t, value.DecodeValue([]byte("1e3"), &n, "count"))
+	testcheck.Equal(t, n, uint64(1000), "external options replaced the internal decoder")
+}
+
 // TestNumbersLeaveTypedDestinationsAlone keeps the option from becoming a second
 // decoding mode: a caller that named a concrete type still gets that type.
 func TestNumbersLeaveTypedDestinationsAlone(t *testing.T) {

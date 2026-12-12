@@ -78,9 +78,8 @@ type typeScriptEmitter struct {
 }
 
 type typeScriptDeclaration struct {
-	source      reflect.Type
-	model       reflect.Type
-	enumeration *framevalue.StringEnum
+	source reflect.Type
+	framevalue.Encoding
 }
 
 func newTypeScriptEmitter(roots []reflect.Type) (*typeScriptEmitter, error) {
@@ -95,7 +94,7 @@ func newTypeScriptEmitter(roots []reflect.Type) (*typeScriptEmitter, error) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(emitter.types)) {
 		declaration := emitter.types[name]
-		if declaration.enumeration != nil {
+		if declaration.Enum != nil {
 			if err := emitter.reserveValues("enum "+name, name+enumValuesSuffix); err != nil {
 				return nil, err
 			}
@@ -128,19 +127,16 @@ func (e *typeScriptEmitter) collect(t reflect.Type) error {
 		}
 		return nil
 	}
-	model, err := framevalue.EncodingModel(t)
+	encoding, err := framevalue.EncodingOf(t)
 	if err != nil {
 		return fmt.Errorf("browser: %w", err)
 	}
+	model := encoding.Model
 	if t == model && t.Name() != "" && (t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map) {
 		return fmt.Errorf("browser: unsupported named collection %s", t)
 	}
 	if t.PkgPath() != "" {
-		enumeration, err := framevalue.EncodingEnum(t)
-		if err != nil {
-			return err
-		}
-		e.types[name] = typeScriptDeclaration{source: t, model: model, enumeration: enumeration}
+		e.types[name] = typeScriptDeclaration{source: t, Encoding: encoding}
 	}
 	switch model.Kind() {
 	case reflect.Slice, reflect.Array:
@@ -304,11 +300,11 @@ func (e *typeScriptEmitter) writeEnum(name string, values []string) {
 }
 
 func (e *typeScriptEmitter) writeDeclaration(name string, declaration typeScriptDeclaration) error {
-	if declaration.enumeration != nil {
-		e.writeEnum(name, declaration.enumeration.Members())
+	if declaration.Enum != nil {
+		e.writeEnum(name, declaration.Enum)
 		return nil
 	}
-	t := declaration.model
+	t := declaration.Model
 	if t.Kind() != reflect.Struct {
 		spelling, err := e.renderModel(t)
 		if err != nil {

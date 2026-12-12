@@ -677,6 +677,38 @@ type publishedPhase string
 
 func (publishedPhase) JSONSchemaEnum() []string { return []string{"draft", "ready"} }
 
+type capturedPhase string
+
+var phaseNames = []string{"ready"}
+
+func (capturedPhase) JSONSchemaEnum() []string { return phaseNames }
+
+func TestProjectionAndDirectDecodeUseTheNestedTypeAdmission(t *testing.T) {
+	type response struct {
+		Phase capturedPhase `json:"phase"`
+	}
+	var result response
+	testcheck.NoError(t, value.DecodeValue([]byte(`{"phase":"ready"}`), &result, "result"))
+	phaseNames[0] = "changed"
+	defer func() { phaseNames[0] = "ready" }()
+
+	encoding, err := value.EncodingOf(reflect.TypeFor[*capturedPhase]())
+	testcheck.NoError(t, err)
+	if encoding.Model != reflect.TypeFor[capturedPhase]() || !slices.Equal(encoding.Enum, []string{"ready"}) {
+		t.Fatalf("pointer lost its admitted encoding: %+v", encoding)
+	}
+	encoding.Enum[0] = "edited"
+	var phase capturedPhase
+	if err := value.DecodeValue([]byte(`"ready"`), &phase, "phase"); err != nil || phase != result.Phase {
+		t.Errorf("standalone phase differs from its enclosing type: %q, %v", phase, err)
+	}
+	var out strings.Builder
+	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[response]()))
+	if !strings.Contains(out.String(), `capturedPhaseValues = ["ready"]`) {
+		t.Fatalf("generated vocabulary changed after admission: %s", out.String())
+	}
+}
+
 func TestTypeScriptUsesThePublishedEnumVocabulary(t *testing.T) {
 	var out strings.Builder
 	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[publishedPhase]()))

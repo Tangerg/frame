@@ -79,15 +79,15 @@ func (e *typeScriptEmitter) writeWireMatchers() error {
 			return err
 		}
 		declaration := e.types[name]
-		if declaration.model.Kind() == reflect.Struct {
-			matcher, err := e.wireObjectMatcher(declaration.model)
+		if declaration.Model.Kind() == reflect.Struct {
+			matcher, err := e.wireObjectMatcher(declaration.Model)
 			if err != nil {
 				return err
 			}
 			fmt.Fprintf(&matchers, "const matchesWire%s: (value: unknown) => value is %s = %s;\n\n", name, name, matcher)
 			continue
 		}
-		check, err := e.validateWireModel(declaration.source, declaration.model, "value")
+		check, err := e.validateWireModel(declaration.source, declaration.Model, "value")
 		if err != nil {
 			return err
 		}
@@ -168,7 +168,7 @@ func (e *typeScriptEmitter) validateWireType(t reflect.Type, value string) (stri
 
 func (e *typeScriptEmitter) validateWireModel(source, model reflect.Type, value string) (string, error) {
 	name := typeScriptTypeName(source)
-	if declaration, exists := e.types[name]; exists && declaration.enumeration != nil {
+	if declaration, exists := e.types[name]; exists && declaration.Enum != nil {
 		return fmt.Sprintf("typeof %s === \"string\" && %s%s.includes(%s as %s)", value, name, enumValuesSuffix, value, name), nil
 	}
 	if source == reflect.TypeFor[framevalue.Digest]() {

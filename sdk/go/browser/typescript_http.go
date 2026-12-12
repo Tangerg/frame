@@ -92,14 +92,14 @@ func (o HTTPOperation) validateQueryInputs() error {
 	if o.Input == nil {
 		return nil
 	}
-	model, err := framevalue.EncodingModel(o.Input)
+	encoding, err := framevalue.EncodingOf(o.Input)
 	if err != nil {
 		return err
 	}
-	if model.Kind() != reflect.Struct {
+	if encoding.Model.Kind() != reflect.Struct {
 		return fmt.Errorf("http projection: %s query input must be an object", o.Name)
 	}
-	for _, field := range framevalue.Fields(model) {
+	for _, field := range framevalue.Fields(o.Input) {
 		if field.Optional || field.Type.Kind() != reflect.String {
 			return fmt.Errorf("http projection: %s query input %s must be a required string", o.Name, field.Name)
 		}

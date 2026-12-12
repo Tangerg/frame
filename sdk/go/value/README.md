@@ -24,6 +24,12 @@ declared model; a value-receiver `JSONSchemaModel` can still narrow that string.
 Any other custom codec supplies both JSON directions and a value-receiver
 `JSONSchemaModel`.
 
+`JSONSchemaModel` and `JSONSchemaEnum` declare properties of a Go type.
+Keep their results stable across calls, including calls by the JSON Schema
+reflector. `EncodingOf(t)` returns the admitted `Model` and a detached `Enum`
+for use by generators. A nil enum imposes no membership restriction. A
+non-nil empty enum admits no strings.
+
 JSON field declarations own presence and representation. Schema tags can narrow
 values, including requiring an otherwise optional field; tags that replace a
 field's encoding are refused before publication. Pointers represent omission.

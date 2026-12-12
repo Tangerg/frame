@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -15,136 +16,104 @@ import (
 type schemaModeler interface{ JSONSchemaModel() any }
 type stringEnumerator interface{ JSONSchemaEnum() []string }
 
-// A codec may narrow its model's vocabulary; composition retains every
-// declared constraint without giving either declaration override authority.
-type StringEnum struct{ members []string }
-
-func (e *StringEnum) Members() []string { return slices.Clone(e.members) }
-
-func (e *StringEnum) contains(member string) bool { return slices.Contains(e.members, member) }
-
-func (e *StringEnum) intersect(members []string) {
-	e.members = slices.DeleteFunc(e.members, func(member string) bool { return !slices.Contains(members, member) })
+// Encoding is a detached projection of an admitted Go type. A nil Enum is
+// unrestricted. An empty, non-nil Enum is a closed empty vocabulary.
+type Encoding struct {
+	Model reflect.Type
+	Enum  []string
 }
 
-type wireEncoding struct {
-	model       reflect.Type
-	enumeration *StringEnum
-}
-
-// EncodingEnum is absent only when no declaration in the encoding chain owns
-// a vocabulary. An empty intersection remains a closed empty set.
-func EncodingEnum(target reflect.Type) (*StringEnum, error) {
-	encoding, err := encodingOf(target)
-	return encoding.enumeration, err
-}
-
-// A codec's explicit model owns its wire shape. Its private Go representation
-// must never become a competing declaration in generated consumers.
-func EncodingModel(target reflect.Type) (reflect.Type, error) {
+func EncodingOf(target reflect.Type) (Encoding, error) {
 	shapes, err := admitTypes(target)
 	if err != nil {
-		return nil, err
+		return Encoding{}, err
 	}
-	return shapes[target].model, nil
+	encoding := shapes[target].Encoding
+	encoding.Enum = slices.Clone(encoding.Enum)
+	return encoding, nil
 }
 
-func encodingOf(target reflect.Type) (wireEncoding, error) {
+// A codec can appear as a root, a field, or another codec's model. The
+// per-root shape graphs must all reference the same declaration.
+var encodings sync.Map // reflect.Type -> Encoding
+
+type encodingChain map[reflect.Type]bool
+
+func (c encodingChain) resolve(target reflect.Type) (Encoding, error) {
 	if target == nil {
-		return wireEncoding{}, errors.New("value: value type is required")
+		return Encoding{}, errors.New("value: value type is required")
 	}
-	chain := encodingChain{seen: make(map[reflect.Type]bool)}
-	for more := true; more; {
-		var err error
-		if target, more, err = chain.step(target); err != nil {
-			return wireEncoding{}, err
-		}
+	if cached, ok := encodings.Load(target); ok {
+		return cached.(Encoding), nil
 	}
-	// Text codecs can only consume and produce JSON strings, even if their model
-	// claims an opaque or numeric shape.
-	if chain.stringOnly && !stringModel(target) {
-		return wireEncoding{}, fmt.Errorf("value: text codec requires a string encoding model, got %s", target)
+	if c[target] {
+		return Encoding{}, fmt.Errorf("value: recursive encoding model for %s has no value shape", target)
 	}
-	if chain.enumerated != nil && !stringModel(target) {
-		return wireEncoding{}, fmt.Errorf("value: string enum %s requires a string encoding model", chain.enumerated)
-	}
-	return wireEncoding{model: target, enumeration: chain.enumeration}, nil
-}
-
-// encodingChain accumulates the declarations a Go type passes through on its
-// way to the model that owns its wire shape.
-type encodingChain struct {
-	seen        map[reflect.Type]bool
-	stringOnly  bool
-	enumerated  reflect.Type
-	enumeration *StringEnum
-}
-
-// step advances one declaration and reports whether another model follows.
-func (c *encodingChain) step(target reflect.Type) (reflect.Type, bool, error) {
-	if c.seen[target] {
-		return nil, false, fmt.Errorf("value: recursive encoding model for %s has no value shape", target)
-	}
-	c.seen[target] = true
+	c[target] = true
 	if target.Kind() == reflect.Pointer {
-		return target.Elem(), true, nil
+		return c.resolve(target.Elem())
 	}
-	if err := c.admitEnum(target); err != nil {
-		return nil, false, err
+	encoding, err := c.model(target)
+	if err != nil {
+		return Encoding{}, err
 	}
+	if target.Implements(reflect.TypeFor[stringEnumerator]()) {
+		if !stringModel(encoding.Model) {
+			return Encoding{}, fmt.Errorf("value: string enum %s requires a string encoding model", target)
+		}
+		members, err := enumMembers(target)
+		if err != nil {
+			return Encoding{}, err
+		}
+		// A codec may narrow its model's vocabulary. Never edit either
+		// the author's slice or the already admitted inner vocabulary.
+		members = slices.Clone(members)
+		if encoding.Enum != nil {
+			members = slices.DeleteFunc(members, func(member string) bool {
+				return !slices.Contains(encoding.Enum, member)
+			})
+		}
+		encoding.Enum = members
+	} else if reflect.PointerTo(target).Implements(reflect.TypeFor[stringEnumerator]()) {
+		return Encoding{}, fmt.Errorf("value: %s requires a value-receiver JSONSchemaEnum", target)
+	}
+	actual, _ := encodings.LoadOrStore(target, encoding)
+	return actual.(Encoding), nil
+}
+
+func (c encodingChain) model(target reflect.Type) (Encoding, error) {
 	if target.Kind() == reflect.Interface && target.NumMethod() != 0 {
-		return nil, false, fmt.Errorf("value: %s requires a concrete value type", target)
+		return Encoding{}, fmt.Errorf("value: %s requires a concrete value type", target)
 	}
 	if opaqueType(target) {
-		return reflect.TypeFor[any](), false, nil
+		return Encoding{Model: reflect.TypeFor[any]()}, nil
 	}
 	if _, standard := standardCodecs[target]; standard || target == reflect.TypeFor[jsonv1.Number]() {
-		return target, false, nil
+		return Encoding{Model: target}, nil
 	}
-	return c.codecModel(target)
-}
-
-func (c *encodingChain) admitEnum(target reflect.Type) error {
-	if !target.Implements(reflect.TypeFor[stringEnumerator]()) {
-		if reflect.PointerTo(target).Implements(reflect.TypeFor[stringEnumerator]()) {
-			return fmt.Errorf("value: %s requires a value-receiver JSONSchemaEnum", target)
-		}
-		return nil
-	}
-	members, err := enumMembers(target)
-	if err != nil {
-		return err
-	}
-	if c.enumeration == nil {
-		c.enumeration = &StringEnum{members: slices.Clone(members)}
-		c.enumerated = target
-		return nil
-	}
-	c.enumeration.intersect(members)
-	return nil
-}
-
-// codecModel follows an explicit codec to the model it declares. A type with
-// none of encoder, decoder and model is its own wire shape.
-func (c *encodingChain) codecModel(target reflect.Type) (reflect.Type, bool, error) {
 	encoder, decoder := encoderFor(target), decoderFor(target)
-	modeled := target.Implements(reflect.TypeFor[schemaModeler]())
 	declared := reflect.PointerTo(target).Implements(reflect.TypeFor[schemaModeler]())
 	if encoder == noCodec && decoder == noCodec && !declared {
-		return target, false, nil
+		return Encoding{Model: target}, nil
 	}
-	// Text crosses only as a JSON string, so a text codec in both directions
-	// already declares its shape.
 	if encoder == textCodec && decoder == textCodec && !declared {
-		c.stringOnly = true
-		return reflect.TypeFor[string](), true, nil
+		return Encoding{Model: reflect.TypeFor[string]()}, nil
 	}
-	if encoder == noCodec || decoder == noCodec || !modeled {
-		return nil, false, fmt.Errorf("value: %s requires an encoder, decoder and value-receiver JSONSchemaModel", target)
+	if encoder == noCodec || decoder == noCodec || !target.Implements(reflect.TypeFor[schemaModeler]()) {
+		return Encoding{}, fmt.Errorf("value: %s requires an encoder, decoder and value-receiver JSONSchemaModel", target)
 	}
-	c.stringOnly = c.stringOnly || encoder == textCodec || decoder == textCodec
 	model, err := encodingModel(target)
-	return model, true, err
+	if err != nil {
+		return Encoding{}, err
+	}
+	encoding, err := c.resolve(model)
+	if err != nil {
+		return Encoding{}, err
+	}
+	if (encoder == textCodec || decoder == textCodec) && !stringModel(encoding.Model) {
+		return Encoding{}, fmt.Errorf("value: text codec requires a string encoding model, got %s", encoding.Model)
+	}
+	return encoding, nil
 }
 
 // standardCodec is a codec that cannot declare a JSONSchemaModel. The schema

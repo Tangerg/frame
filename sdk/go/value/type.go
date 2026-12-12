@@ -18,7 +18,7 @@ func ValidateType(target reflect.Type) error {
 }
 
 type typeShape struct {
-	wireEncoding
+	Encoding
 	fields []Field
 }
 
@@ -46,12 +46,12 @@ func (shapes typeShapes) admit(target reflect.Type) error {
 	if _, seen := shapes[target]; seen {
 		return nil
 	}
-	encoding, err := encodingOf(target)
+	encoding, err := encodingChain{}.resolve(target)
 	if err != nil {
 		return err
 	}
-	model := encoding.model
-	shape := typeShape{wireEncoding: encoding}
+	model := encoding.Model
+	shape := typeShape{Encoding: encoding}
 	if _, standard := standardCodecs[model]; standard || byteSequence(model) {
 		shapes[target] = shape
 		return nil

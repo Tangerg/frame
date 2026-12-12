@@ -72,7 +72,7 @@ func validateDocument(raw jsontext.Value, shapes typeShapes, target reflect.Type
 
 func (v *shapeValidator) validate(target reflect.Type) error {
 	shape := v.shapes[target]
-	model := shape.model
+	model := shape.Model
 	if model.Kind() == reflect.Interface {
 		return v.skip()
 	}
@@ -108,7 +108,7 @@ func (v *shapeValidator) validate(target reflect.Type) error {
 	case reflect.Map:
 		return v.mapping(model.Elem())
 	case reflect.String:
-		return v.text(kind, shape.enumeration)
+		return v.text(kind, shape.Enum)
 	case reflect.Bool:
 		if kind != 't' && kind != 'f' {
 			return v.refuse("must be a boolean")
@@ -201,7 +201,7 @@ func (v *shapeValidator) mapping(element reflect.Type) error {
 	return v.close()
 }
 
-func (v *shapeValidator) text(kind jsontext.Kind, enumeration *StringEnum) error {
+func (v *shapeValidator) text(kind jsontext.Kind, enumeration []string) error {
 	if kind != '"' {
 		return v.refuse("must be a string")
 	}
@@ -212,7 +212,7 @@ func (v *shapeValidator) text(kind jsontext.Kind, enumeration *StringEnum) error
 	if err != nil {
 		return v.decodeError(err)
 	}
-	if !enumeration.contains(token.String()) {
+	if !slices.Contains(enumeration, token.String()) {
 		return v.refuse("is not a declared enum value")
 	}
 	return nil

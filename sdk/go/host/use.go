@@ -54,10 +54,7 @@ type useBorrow struct {
 	scope         ScopeGrant
 	members       map[string]*publication
 	selections    map[string][]string
-	instanceHolds heldInstances
-	// reachable is every instance instanceHolds retains, resolved once: a held
-	// graph cannot change, so each Enter checks it without walking it again.
-	reachable     []*unitInstance
+	instanceHolds []instanceHold
 	stops         []func() bool
 	hostResource  frame.ResourceHandle
 	ownerResource frame.ResourceHandle
@@ -168,9 +165,11 @@ func (u *useBorrow) validate() error {
 	if err := u.host.admission.ValidateScope(u.scope); err != nil {
 		return err
 	}
-	for _, instance := range u.reachable {
-		if instance.lifetime.IsClosing() {
-			return frame.ErrClosed
+	for _, hold := range u.instanceHolds {
+		for _, instance := range hold.instance.graph {
+			if instance.lifetime.IsClosing() {
+				return frame.ErrClosed
+			}
 		}
 	}
 	return nil
@@ -416,13 +415,14 @@ func (h *hostState) attachPlanMembers(use *useBorrow, plan *capturedPlan) error 
 			return err
 		}
 	}
-	use.reachable = slices.Collect(use.instanceHolds.closure())
 	return use.validate()
 }
 
 func (u *useBorrow) holdLocked(instance *unitInstance) error {
-	if instance.startGrant.Valid() && instance.startGrant != u.scope {
-		return ErrFenced
+	for _, member := range instance.graph {
+		if !member.accepts(u.scope) {
+			return ErrFenced
+		}
 	}
 	hold, err := instance.hold()
 	if err != nil {
@@ -438,9 +438,14 @@ func (u *useBorrow) holdLocked(instance *unitInstance) error {
 // come from the original holds and the admitted Uses of each reached lifetime,
 // so the walk costs the held graph, not every instance and Use of the Host.
 func (h *hostState) validateUseOwnerLocked(owner frame.Lifetime, instances iter.Seq[*unitInstance]) error {
+	// Edges only reach instance and Use lifetimes. Neither can be an
+	// application lifetime, including the Host's own lifetime.
+	if !owner.HasDomain() {
+		return nil
+	}
 	type holder struct {
 		lifetime frame.Lifetime
-		holds    heldInstances
+		holds    []instanceHold
 	}
 	var pending []holder
 	for instance := range instances {

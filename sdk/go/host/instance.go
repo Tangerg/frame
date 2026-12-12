@@ -4,10 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"iter"
-	"slices"
 
 	"github.com/Tangerg/frame/sdk/go"
+	"github.com/samber/lo"
 )
 
 type InstanceState string
@@ -91,28 +90,6 @@ type instanceHold struct {
 	work     frame.Work
 }
 
-type heldInstances []instanceHold
-
-func (holds heldInstances) closure() iter.Seq[*unitInstance] {
-	return func(yield func(*unitInstance) bool) {
-		pending := slices.Clone(holds)
-		visited := make(map[*unitInstance]bool, len(pending))
-		for len(pending) > 0 {
-			last := len(pending) - 1
-			instance := pending[last].instance
-			pending = pending[:last]
-			if visited[instance] {
-				continue
-			}
-			visited[instance] = true
-			if !yield(instance) {
-				return
-			}
-			pending = append(pending, instance.providerHolds...)
-		}
-	}
-}
-
 func (i *unitInstance) hold() (instanceHold, error) {
 	work, err := i.lifetime.Hold()
 	if err != nil {
@@ -141,8 +118,11 @@ type unitInstance struct {
 	plugin        Plugin
 	lifetime      frame.Lifetime
 	resource      frame.ResourceHandle
-	providerHolds heldInstances
-	stops         []func() bool
+	providerHolds []instanceHold
+	// graph is the provider-first closure of the original holds, including
+	// this instance. It cannot change while a consumer holds this instance.
+	graph []*unitInstance
+	stops []func() bool
 
 	// startGrant is fixed before preparation; an empty grant is installation-scoped.
 	// Only matching start claims may request retirement of a scoped instance.
@@ -194,21 +174,22 @@ func (i *unitInstance) validateServingLocked() error {
 // Portable calls may cross Realms, but a binding has no per-provider Realm
 // override. Recovery must realize the same affinity throughout the held graph.
 func (i *unitInstance) realizesRealm(realm RealmID) bool {
-	if i.realm != "" && i.realm != realm {
-		return false
-	}
-	for provider := range i.providerHolds.closure() {
-		if provider.realm != "" && provider.realm != realm {
+	for _, instance := range i.graph {
+		if instance.realm != "" && instance.realm != realm {
 			return false
 		}
 	}
 	return true
 }
 
+func (i *unitInstance) accepts(grant ScopeGrant) bool {
+	return !i.startGrant.Valid() || i.startGrant == grant
+}
+
 // Planning checks providers before consumers. An equal local binding and the
 // same already-checked provider instances therefore retain the original graph.
 func (i *unitInstance) validateReuseLocked(binding UnitBinding, providers map[UnitRef]*unitInstance, grant ScopeGrant) error {
-	if i.startGrant.Valid() && i.startGrant != grant {
+	if !i.accepts(grant) {
 		return ErrFenced
 	}
 	if !i.binding.equal(binding) {
@@ -272,7 +253,31 @@ func (i *unitInstance) holdProvidersLocked(planned map[UnitRef]*unitInstance) ([
 			resources = append(resources, provider.resource)
 		}
 	}
+	i.freezeGraph()
 	return resources, nil
+}
+
+// Each direct provider has already frozen its graph. Sharing a provider
+// through several imports must name its execution only once in the snapshot.
+func (i *unitInstance) freezeGraph() {
+	seen := make(map[*unitInstance]bool)
+	for _, hold := range i.providerHolds {
+		for _, provider := range hold.instance.graph {
+			if !seen[provider] {
+				seen[provider] = true
+				i.graph = append(i.graph, provider)
+			}
+		}
+	}
+	i.graph = append(i.graph, i)
+	source := i.binding.Source
+	i.snapshot = BindingSnapshot{
+		Roots: lo.Map(i.unit.Exports, func(export ExportDeclaration, _ int) ExportRef {
+			return source.Export(export.Name, export.Contract)
+		}),
+		UnitRoots: []UnitRef{source},
+		Units:     lo.Map(i.graph, func(instance *unitInstance, _ int) UnitBinding { return instance.binding }),
+	}
 }
 
 // Provider holds protect the frozen graph even after preparation fails. They
@@ -286,35 +291,36 @@ func (i *unitInstance) releaseProvidersLocked() {
 	}
 	i.stops = nil
 	i.providerHolds = nil
+	i.graph = nil
 }
 
 func (i *unitInstance) validateCurrentLocked() error {
 	h := i.host
-	if h.lifetime.IsClosing() || !i.isCurrentLocked() || i.lifetime.IsClosing() {
+	if h.lifetime.IsClosing() || !i.isCurrentLocked() {
 		return ErrStaleBinding
 	}
-	grant := i.startGrant
-	if i.preparation.grant.Valid() {
-		grant = i.preparation.grant
-	}
-	if grant.Valid() {
+	if grant := i.preparation.grant; grant.Valid() {
 		if err := h.admission.ValidateScope(grant); err != nil {
 			return err
 		}
 	}
-	if err := h.admission.ValidateScope(i.scope); err != nil {
-		return err
-	}
-	for provider := range i.providerHolds.closure() {
-		if provider.lifetime.IsClosing() {
+	// A committed installation change revokes its original generation.
+	// Checking that generation also covers release and configuration changes.
+	for _, instance := range i.graph {
+		if instance.lifetime.IsClosing() {
 			return errors.Join(ErrStaleBinding, frame.ErrClosed)
 		}
-		if !provider.isCurrentLocked() {
+		if !instance.isCurrentLocked() {
 			return ErrStaleBinding
 		}
-	}
-	if err := h.validateBindingLocked(i.snapshot); err != nil {
-		return err
+		if err := h.admission.ValidateScope(instance.scope); err != nil {
+			return err
+		}
+		if instance.startGrant.Valid() {
+			if err := h.admission.ValidateScope(instance.startGrant); err != nil {
+				return err
+			}
+		}
 	}
 	if i.preparation.status == preparationPending {
 		if err := i.validateImportsLocked(); err != nil {

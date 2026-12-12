@@ -113,7 +113,9 @@ settlement of the same approval.
 A Use observes its business owner, Host and ScopeGrant directly; cancelling any
 of them starts its close. Existing Uses keep their permission when a provider
 starts draining, but new admission requires current membership of the whole held
-provider closure.
+provider closure. A captured consumer cannot extend access to a provider
+started with another ScopeGrant. Every such provider, including a transitive
+one, requires the original grant and generation.
 
 ## Catalog, Points and Events
 

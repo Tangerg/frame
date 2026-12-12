@@ -45,7 +45,7 @@ type declaredPlan struct {
 
 type capturedPlan struct {
 	planHeader
-	declaration  *declaredPlan
+	reads        []bindingRead
 	catalogReads map[ContractRef]uint64
 	members      []boundMember
 	// Uses share the immutable member IDs selected at capture.
@@ -142,11 +142,12 @@ func Capture(snapshot Snapshot, selections ...SelectionRef) (BindingPlan, error)
 		}
 		graph.Selection = framevalue.Hash(encoded)
 	}
-	binding, err := graph.reachable(graph.Roots, nil)
+	ordered, err := graph.providerOrder()
 	if err != nil {
 		return BindingPlan{}, err
 	}
-	plan.binding = binding
+	graph.Units = ordered
+	plan.binding = graph
 	return BindingPlan{plan}, nil
 }
 
@@ -215,10 +216,8 @@ func (p *declaredPlan) validateLocked(h *hostState) error {
 // A captured plan stays admissible only while every catalog read, member and
 // instance it names is unchanged and still serving.
 func (p *capturedPlan) validateLocked(h *hostState) error {
-	if p.declaration != nil {
-		if err := p.declaration.validateLocked(h); err != nil {
-			return err
-		}
+	if err := h.validateBindingReadsLocked(p.reads); err != nil {
+		return err
 	}
 	for ref, revision := range p.catalogReads {
 		if h.catalog.revision(ref) != revision {

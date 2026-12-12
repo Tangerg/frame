@@ -348,29 +348,6 @@ func (b BindingSnapshot) Validate() error {
 }
 
 func (b BindingSnapshot) providerOrder() ([]UnitBinding, error) {
-	ordered, err := b.walkProviders()
-	if err != nil {
-		return nil, err
-	}
-	if len(ordered) != len(b.Units) {
-		return nil, fmt.Errorf("%w: binding includes unreachable units", frame.ErrInvalid)
-	}
-	return ordered, nil
-}
-
-// reachable projects a Host-owned graph in preparation order. Its roots and
-// provider slots stay frozen through setup, capture and acquisition.
-func (b BindingSnapshot) reachable(roots []ExportRef, unitRoots []UnitRef) (BindingSnapshot, error) {
-	b.Roots, b.UnitRoots = roots, unitRoots
-	ordered, err := b.walkProviders()
-	if err != nil {
-		return BindingSnapshot{}, err
-	}
-	b.Units = ordered
-	return b, nil
-}
-
-func (b BindingSnapshot) walkProviders() ([]UnitBinding, error) {
 	units := make(map[UnitRef]UnitBinding, len(b.Units))
 	for _, unit := range b.Units {
 		if _, found := units[unit.Source]; found {
@@ -394,6 +371,9 @@ func (b BindingSnapshot) walkProviders() ([]UnitBinding, error) {
 		if err := walk.visit(root); err != nil {
 			return nil, err
 		}
+	}
+	if len(walk.ordered) != len(b.Units) {
+		return nil, fmt.Errorf("%w: binding includes unreachable units", frame.ErrInvalid)
 	}
 	return walk.ordered, nil
 }

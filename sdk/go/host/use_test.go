@@ -874,7 +874,7 @@ func TestUseGrantRechecksRuntimeAfterApproval(t *testing.T) {
 	}
 }
 
-func TestCapturedBindingCannotExtendADrainingProvider(t *testing.T) {
+func TestCaptureRespectsOriginalProviderGrantAndWithdrawal(t *testing.T) {
 	for _, transitive := range []bool{false, true} {
 		name := "direct"
 		if transitive {
@@ -888,17 +888,22 @@ func TestCapturedBindingCannotExtendADrainingProvider(t *testing.T) {
 			output, err := framehost.NewContract[func() string]("draining.output", "1")
 			testcheck.NoError(t, err)
 			testcheck.NoError(t, host.Register(input, output))
-			var providerID string
+			owner, scope := ownerAndScope(t, host)
+			config := framehost.UseConfig{Owner: owner, Scope: scope}
 			var cleanups atomic.Int32
 			provider := installNative(t, host, "provider", framehost.Unit{
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: input.Ref()}}},
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-					providerID = setup.InstanceID()
+					if setup.ScopeGrant() != scope {
+						return nil, framehost.ErrFenced
+					}
 					_, err := setup.Cleanup("original provider", func() error { cleanups.Add(1); return nil })
 					return []framehost.ExportValue{framehost.Export("value", input).Value("original")}, err
 				},
 			})
 			dependency := source("provider", provider, "main", "value", input.Ref())
+			running, err := host.StartUnit(ctx, scope, dependency.UnitRef)
+			testcheck.NoError(t, err)
 			if transitive {
 				middle := installNative(t, host, "middle", framehost.Unit{
 					Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: input.Ref(), Fixed: []framehost.ExportRef{dependency}}}, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: input.Ref()}}},
@@ -917,7 +922,9 @@ func TestCapturedBindingCannotExtendADrainingProvider(t *testing.T) {
 				},
 			})
 			root := source("consumer", consumer, "main", "read", output.Ref())
-			_, err = host.Activate(ctx, root)
+			initial, err := host.AcquireUnit(ctx, "", root.UnitRef, config)
+			testcheck.NoError(t, err)
+			_, err = initial.Close(ctx)
 			testcheck.NoError(t, err)
 			snapshot, err := host.Snapshot(ctx, output.Ref())
 			testcheck.NoError(t, err)
@@ -927,12 +934,16 @@ func TestCapturedBindingCannotExtendADrainingProvider(t *testing.T) {
 			testcheck.NoError(t, err)
 			plan, err := framehost.Capture(snapshot, selection)
 			testcheck.NoError(t, err)
-			owner, scope := ownerAndScope(t, host)
-			config := framehost.UseConfig{Owner: owner, Scope: scope}
+			other, err := host.Admission().OpenScope(ctx, "another-caller")
+			testcheck.NoError(t, err)
+			foreign, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: other})
+			if foreign.Valid() || !errors.Is(err, framehost.ErrFenced) {
+				t.Errorf("captured consumer lent its provider's start grant: use=%v error=%v", foreign.Valid(), err)
+			}
 			original, err := host.Acquire(ctx, plan, config)
 			testcheck.NoError(t, err)
 			defer original.Close(context.Background())
-			testcheck.NoError(t, host.RetireInstance(ctx, providerID))
+			testcheck.NoError(t, host.RetireInstance(ctx, running.ID()))
 			if next, err := host.Acquire(ctx, plan, config); next.Valid() || !errors.Is(err, framehost.ErrStaleBinding) {
 				if next.Valid() {
 					defer next.Close(context.Background())

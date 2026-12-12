@@ -279,8 +279,8 @@ func TestSetupPublicationAndReadinessCommitTogether(t *testing.T) {
 	testcheck.NoError(t, err)
 	declared := plan.plan.(*declaredPlan)
 	host.mu.Lock()
-	preparation := &bindingPreparation{host: host.hostState, binding: declared.binding}
-	instance, _, err := preparation.planInstanceLocked(declared.binding.Units[0], declared.reads, preparationScope{})
+	preparation := &bindingPreparation{host: host.hostState, binding: declared.binding, reads: declared.reads}
+	instance, _, err := preparation.planInstanceLocked(declared.binding.Units[0], preparationScope{})
 	host.mu.Unlock()
 	testcheck.NoError(t, err)
 	prepared, err := host.prepareSetupExports(t.Context(), instance, []ExportValue{Export("value", contract).Value("implementation")})

@@ -604,3 +604,62 @@ func TestOptionalAbsenceRequiresTheDeclaredContract(t *testing.T) {
 	_, err := host.ActivateUnit(ctx, "", framehost.UnitRef{InstallationID: "optional", Release: p.Revision(), UnitID: "main"})
 	testcheck.NoError(t, err)
 }
+
+func TestCapturedConsumerCannotLendItsProvidersStartGrant(t *testing.T) {
+	ctx := testContext(t)
+	host := testHost(t, framehost.Config{})
+	service, err := framehost.NewContract[string]("private.service", "1")
+	testcheck.NoError(t, err)
+	point, err := framehost.NewPoint[string, string]("public.point", "1")
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(service, point))
+	provide := framehost.Export("value", service)
+	need := framehost.Required("value", service)
+	offer := framehost.Offer("entry", point)
+	plugin := installNative(t, host, "tenant",
+		framehost.Unit{
+			Declaration: framehost.UnitDeclaration{ID: "provider", Profile: framehost.NativeGo, Exports: framehost.Exports(provide)},
+			Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+				return []framehost.ExportValue{provide.Value(string(setup.ScopeGrant().ID()))}, nil
+			},
+		},
+		framehost.Unit{
+			Declaration: framehost.UnitDeclaration{ID: "consumer", Profile: framehost.NativeGo, Imports: framehost.Imports(need), Exports: framehost.Exports(offer)},
+			Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+				value, err := need.Get(setup)
+				return []framehost.ExportValue{offer.Value("entry", value)}, err
+			},
+		})
+	a, err := host.Admission().OpenScope(ctx, "tenant-a")
+	testcheck.NoError(t, err)
+	b, err := host.Admission().OpenScope(ctx, "tenant-b")
+	testcheck.NoError(t, err)
+	_, err = host.StartUnit(ctx, a, source("tenant", plugin, "provider", "value", service.Ref()).UnitRef)
+	testcheck.NoError(t, err)
+	owner := frame.NewLifetime(ctx)
+	defer owner.Close(ctx)
+	consumer := source("tenant", plugin, "consumer", "entry", point.Ref())
+	use, err := host.AcquireUnit(ctx, "", consumer.UnitRef, framehost.UseConfig{Owner: owner, Scope: a})
+	testcheck.NoError(t, err)
+	_, err = use.Close(ctx)
+	testcheck.NoError(t, err)
+
+	snapshot, err := host.Snapshot(ctx, point.Ref())
+	testcheck.NoError(t, err)
+	members, err := framehost.Candidates(snapshot, point)
+	testcheck.NoError(t, err)
+	selected, err := framehost.Select(snapshot, point, "all", members...)
+	testcheck.NoError(t, err)
+	plan, err := framehost.Capture(snapshot, selected.Ref())
+	testcheck.NoError(t, err)
+	original, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: a})
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, framehost.BorrowExport(ctx, original, consumer, func(_ context.Context, value string) error {
+		testcheck.Equal(t, value, "tenant-a", "provider grant")
+		return nil
+	}))
+	other, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: b})
+	if other.Valid() || !errors.Is(err, framehost.ErrFenced) {
+		t.Fatalf("another tenant acquired the scoped provider through a captured consumer: use=%v err=%v", other.Valid(), err)
+	}
+}

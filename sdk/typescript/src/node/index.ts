@@ -5,6 +5,7 @@ export {
   digestJSON,
   identifyJSON,
   exactFields,
+  validCommandID,
   type CapabilityDescriptor,
   type MethodDescriptor,
 } from "./contract.js";

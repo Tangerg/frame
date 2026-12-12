@@ -2,7 +2,15 @@ import { PassThrough, Writable } from "node:stream";
 import { createInterface } from "node:readline";
 import { describe, it, expect } from "vitest";
 import { Refusal } from "../errors.js";
-import { Capability, serve, ProcessError, type Client, type RequestOptions, type ProcessUnit } from "./index.js";
+import {
+  Capability,
+  serve,
+  ProcessError,
+  validCommandID,
+  type Client,
+  type RequestOptions,
+  type ProcessUnit,
+} from "./index.js";
 import { PROTOCOL, exactFields } from "./contract.js";
 import { captureUnit } from "./unit.js";
 import { Peer } from "./peer.js";
@@ -402,6 +410,7 @@ describe("query and command invocation identity", () => {
       (input: unknown, options?: RequestOptions) => Promise<unknown>
     >;
     for (const commandID of [undefined, null, "", "a".repeat(PORTABLE_LIMITS.maxCommandIDCharacters + 1), "\ud800"]) {
+      expect(validCommandID(commandID)).toBe(false);
       await expect(unchecked.change!(1, { commandID: commandID as string })).rejects.toThrow("command identity");
     }
     for (const commandID of [null, "", "not-a-query"]) {
@@ -412,6 +421,7 @@ describe("query and command invocation identity", () => {
     expect(Object.hasOwn(requests[0]!, "commandID")).toBe(false);
     const chunks: number[] = [];
     for (const commandID of identities) {
+      expect(validCommandID(commandID)).toBe(true);
       expect(await client.change(2, { commandID })).toBe(2);
       expect(
         await client.changeStream(3, {

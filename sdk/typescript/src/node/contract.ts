@@ -12,6 +12,16 @@ export const PROTOCOL = profile.protocol;
 const maximumUTF16CodeUnitsPerCodePoint = 2;
 declare const authoringDescriptor: unique symbol;
 
+export function validCommandID(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= maximumUTF16CodeUnitsPerCodePoint * PORTABLE_LIMITS.maxCommandIDCharacters &&
+    value.isWellFormed() &&
+    [...value].length <= PORTABLE_LIMITS.maxCommandIDCharacters
+  );
+}
+
 export interface MethodDescriptor {
   readonly name: string;
   readonly kind: "query" | "command";
@@ -113,14 +123,7 @@ class Method {
 
   admitInvocation(input: unknown, commandID: unknown): unknown {
     if (this.descriptor.kind === "command") {
-      if (
-        typeof commandID !== "string" ||
-        commandID.length === 0 ||
-        commandID.length > maximumUTF16CodeUnitsPerCodePoint * PORTABLE_LIMITS.maxCommandIDCharacters ||
-        !commandID.isWellFormed() ||
-        [...commandID].length > PORTABLE_LIMITS.maxCommandIDCharacters
-      )
-        throw new TypeError("plugin: bounded command identity required");
+      if (!validCommandID(commandID)) throw new TypeError("plugin: bounded command identity required");
     } else if (commandID !== undefined) {
       throw new TypeError("plugin: query must not carry a command identity");
     }

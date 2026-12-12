@@ -99,6 +99,10 @@ Unicode within `frame.MaxCommandIDCharacters` code points. The SDK never
 substitutes a transport sequence or deduplicates effects. TypeScript signatures
 require the identity for commands and `onChunk` exactly for streaming methods.
 
+Use `validCommandID(value)` when reading a retained command ID. It applies the
+same Unicode and length rules as invocation admission and Go's `frame.ValidCommandID`.
+It leaves the original string untouched.
+
 For a record that needs both canonical JSON and its content digest, call
 `identifyJSON(value)` once. The frozen result pairs `canonical` with the
 lowercase SHA-256 `digest` of its UTF-8 bytes, matching Go's `value.JSON`.

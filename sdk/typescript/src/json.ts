@@ -1,5 +1,5 @@
 import { applyEdits, format, parseTree, printParseErrorCode, visit } from "jsonc-parser";
-import { assertJSONUnicode, jsonArrayItem, jsonDate, writeNumber } from "./json-scalar.js";
+import { assertJSONUnicode, jsonArrayItem, jsonDate, jsonRecordEntries, writeNumber } from "./json-input.js";
 
 const parseOptions = { disallowComments: true, allowTrailingComma: false, allowEmptyContent: false };
 
@@ -203,8 +203,7 @@ export function captureJSONInput(input: unknown): unknown {
       }
       copy = items;
     } else {
-      copy = Object.fromEntries(Object.entries(value).map(([key, item]) => [key, capture(item)]));
-      Object.setPrototypeOf(copy, Object.getPrototypeOf(value));
+      copy = Object.fromEntries(jsonRecordEntries(value).map(([key, item]) => [key, capture(item)]));
     }
     ancestors.delete(value);
     return copy;
@@ -375,14 +374,10 @@ class JSONWriter {
       this.#write(jsonDate(value));
       return;
     }
-    const array = Array.isArray(value);
-    const prototype: unknown = Object.getPrototypeOf(value);
-    if (!array && prototype !== Object.prototype && prototype !== null)
-      throw new TypeError("JSON object must be a plain record");
     if (this.#ancestors.has(value)) throw new TypeError("cyclic JSON value");
     this.#ancestors.add(value);
-    if (array) this.#writeArray(value);
-    else this.#writeRecord(value as Record<string, unknown>);
+    if (Array.isArray(value)) this.#writeArray(value);
+    else this.#writeRecord(value);
     this.#ancestors.delete(value);
   }
 
@@ -396,9 +391,9 @@ class JSONWriter {
     this.#text += "]";
   }
 
-  #writeRecord(value: Record<string, unknown>): void {
+  #writeRecord(value: object): void {
     let separator = "{";
-    for (const [key, field] of this.#order(Object.entries(value))) {
+    for (const [key, field] of this.#order(jsonRecordEntries(value))) {
       if (field === undefined) continue;
       assertJSONUnicode(key, "member");
       this.#text += separator + JSON.stringify(key) + ":";

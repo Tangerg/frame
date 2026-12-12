@@ -113,7 +113,9 @@ content. The caller supplies the separate command identity.
 
 `RequestOptions.invocation` sends the caller's `Invocation` (`id`, `origin`,
 optional `parent` and `target`) with a call, and `CallContext.invocation` holds
-the evidence a handler received. Pass the received value on to the calls a
-handler makes for the same work. Malformed evidence is refused before dispatch.
+the evidence a handler received. Each field must belong to the invocation or
+its target when read. An inherited value cannot supply a missing field.
+Pass the received value on to the calls a handler makes for the same work.
+Malformed evidence is refused before dispatch.
 Evidence grants no authority; the receiving business owner decides what it
 permits.

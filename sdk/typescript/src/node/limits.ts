@@ -1,5 +1,5 @@
 import { jsonNumberLiteral, isJSONNumber } from "../json.js";
-import { assertJSONUnicode, jsonArrayItem, jsonDate, writeNumber } from "../json-scalar.js";
+import { assertJSONUnicode, jsonArrayItem, jsonDate, jsonRecordEntries, writeNumber } from "../json-input.js";
 import profile from "./profile.generated.json" with { type: "json" };
 
 // This is a generated Go profile, not a second configurable SDK policy.
@@ -90,18 +90,10 @@ class JSONCapture {
 
   #container(value: unknown, depth: number): unknown {
     if (typeof value !== "object" || value === null) throw new TypeError("portable: unsupported JSON value");
-    if (
-      !Array.isArray(value) &&
-      Object.getPrototypeOf(value) !== Object.prototype &&
-      Object.getPrototypeOf(value) !== null
-    )
-      throw new TypeError("portable: JSON object must be a plain record");
     if (this.#ancestors.has(value)) throw new TypeError("portable: cyclic JSON value");
     this.#ancestors.add(value);
     this.#bytes?.add(BRACKET_BYTES);
-    const captured = Array.isArray(value)
-      ? this.#array(value, depth)
-      : this.#object(value as Record<string, unknown>, depth);
+    const captured = Array.isArray(value) ? this.#array(value, depth) : this.#object(value, depth);
     this.#ancestors.delete(value);
     return captured;
   }
@@ -123,11 +115,10 @@ class JSONCapture {
     return captured;
   }
 
-  #object(value: Record<string, unknown>, depth: number): Record<string, unknown> {
+  #object(value: object, depth: number): Record<string, unknown> {
     const captured = Object.create(null) as Record<string, unknown>;
     let count = 0;
-    for (const key of Object.keys(value)) {
-      const child = value[key];
+    for (const [key, child] of jsonRecordEntries(value)) {
       if (child === undefined) continue;
       if (count++ > 0) this.#bytes?.add(SEPARATOR_BYTES);
       this.#bytes?.encoded(key);

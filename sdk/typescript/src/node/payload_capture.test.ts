@@ -25,8 +25,10 @@ function changingValue() {
   return {
     value: {
       get value() {
+        Object.defineProperty(this, "privateValue", { enumerable: false });
         return ++reads;
       },
+      privateValue: "hidden before capture",
     },
     reads: () => reads,
   };

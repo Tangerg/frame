@@ -199,12 +199,21 @@ export interface Invocation {
   readonly parent?: string;
   readonly target: { readonly scope: string; readonly reference: string };
 }
+
+// A getter can remove a later field after the initial shape check.
+function ownField(record: Record<string, unknown>, key: string): unknown {
+  return Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
 export function admitCallerInvocation(value: unknown): Invocation {
   admitShape(value, wireProfile.shapes.invocation);
-  const { id, origin, target } = value;
-  const parent = Object.hasOwn(value, "parent") ? value.parent : undefined;
+  const id = ownField(value, "id");
+  const origin = ownField(value, "origin");
+  const target = ownField(value, "target");
+  const parent = ownField(value, "parent");
   admitShape(target, wireProfile.shapes.target);
-  const { scope, reference } = target;
+  const scope = ownField(target, "scope");
+  const reference = ownField(target, "reference");
   if (
     !validName(id) ||
     !validName(origin) ||

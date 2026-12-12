@@ -19,3 +19,11 @@ export function jsonDate(value: Date): string | null {
 export function jsonArrayItem(value: readonly unknown[], index: number): unknown {
   return Object.hasOwn(value, index) ? (value[index] ?? null) : null;
 }
+
+// Capture siblings before descending. An earlier getter can hide a later
+// field, and a nested getter must not replace a sibling already read.
+export function jsonRecordEntries(value: object): [string, unknown][] {
+  const prototype: unknown = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) throw new TypeError("JSON object must be a plain record");
+  return Object.entries(value);
+}

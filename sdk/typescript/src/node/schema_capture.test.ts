@@ -1,10 +1,31 @@
 import { admittedMethod } from "./method.test.fixture.js";
 import { describe, expect, it } from "vitest";
-import { ExactNumber, parseJSON, stringifyJSON } from "../json.js";
+import { captureJSONInput, ExactNumber, parseJSON, stringifyJSON } from "../json.js";
 import { Capability, digestJSON, PROTOCOL } from "./contract.js";
 import { compileSchema, SchemaMismatch } from "./index.js";
 
 describe("portable JSON admission capture", () => {
+  it("captures a record's own enumerable fields before descending into its children", () => {
+    function source() {
+      const record = {
+        child: {
+          get value() {
+            record.revision = 2;
+            return "original";
+          },
+        },
+        revision: 1,
+      };
+      return record;
+    }
+    const expected = '{"child":{"value":"original"},"revision":1}';
+    expect(stringifyJSON(source())).toBe(expected);
+    expect(stringifyJSON(captureJSONInput(source()))).toBe(expected);
+    const admit = compileSchema({ const: source() });
+    expect(stringifyJSON(admit(source()))).toBe(expected);
+    expect(admit(parseJSON(expected))).toEqual(parseJSON(expected));
+  });
+
   it("meters and validates the original date without invoking custom serialization", () => {
     const date = new Date(0);
     const instant = date.toISOString();

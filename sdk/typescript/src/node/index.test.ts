@@ -559,6 +559,26 @@ describe("calling-owner evidence", () => {
     const { id, origin, target } = owner;
     const inherited = { __proto__: { parent: id }, id, origin, target };
     await client.read(1, { invocation: inherited });
+    const losingOrigin = {
+      __proto__: { origin: "replacement" },
+      get id() {
+        Reflect.deleteProperty(this, "origin");
+        return id;
+      },
+      origin,
+      target,
+    };
+    const losingReference = {
+      __proto__: { reference: "replacement" },
+      get scope() {
+        Reflect.deleteProperty(this, "reference");
+        return target.scope;
+      },
+      reference: target.reference,
+    };
+    for (const invocation of [losingOrigin, { ...owner, target: losingReference }]) {
+      await expect(client.read(1, { invocation })).rejects.toThrow("invalid calling-owner evidence");
+    }
     expect(relayed).toEqual([owner, undefined, owner, { id, origin, target }]);
     expect([optionReads, idReads, referenceReads]).toEqual([1, 1, 1]);
   });

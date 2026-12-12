@@ -576,6 +576,8 @@ assert.throws(() => httpRequest("echo", shared), TypeError);
 assert.throws(() => httpRequest("create", {title: "a", tags: Array(1)}), TypeError);
 assert.throws(() => httpRequest("create", {title: "a", extra: undefined}), TypeError);
 assert.throws(() => httpRequest("lookup", Object.defineProperty({}, "id", {value: "invisible"})), TypeError);
+assert.throws(() => httpRequest("lookup", Object.assign(Object.create({}), {id: "custom"})), TypeError);
+assert.equal(httpRequest("lookup", Object.assign(Object.create(null), {id: "plain"})).path, "/api/items?id=plain");
 assert.equal(httpRequest("summary", undefined).path, "/api/summary");
 for (const id of ["item", ".", "..", "", "slash?/%", "空 格", "a+b&x=y#fragment"]) {
   const url = new URL(httpRequest("lookup", {id}).path, "https://example.invalid");

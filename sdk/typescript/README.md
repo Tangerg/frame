@@ -105,8 +105,11 @@ A method also enforces its own invocation rules, including non-null inputs.
 `@frame/sdk/json` handles integers and decimals beyond JavaScript's exact
 `number` range: `parseJSON`, `stringifyJSON`, `cloneJSON`, `freezeJSON`,
 `equalJSON`, `prettyJSON`, `formatJSONText`, `ExactNumber` and numeric helpers.
-Captures return `JSONValue` or `FrozenJSONValue`. Arrays use their original
-length and own indexes. Holes and undefined items become null. Dates use the
+Captures return `JSONValue` or `FrozenJSONValue`. Use plain records with
+`Object.prototype` or a null prototype, including for HTTP query inputs.
+Each record contributes its own enumerable fields before traversal enters
+its children. Arrays use their original length and own indexes.
+Holes and undefined items become null. Dates use the
 stored instant in ISO format, with null for an invalid date. Custom `toJSON`
 methods are ignored. Omitted members disappear and a small bigint may become
 a number. `equalJSON` and schema assertions compare numbers mathematically,

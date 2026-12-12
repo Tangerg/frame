@@ -25,32 +25,9 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-func pendingBrowserPlan(e *bridgeEnvironment, id string) (browser.LocalPlan, <-chan error) {
-	e.t.Helper()
-	done := beginBrowserActivation(e, id)
-	for {
-		poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
-		if err != nil {
-			e.t.Fatal(err)
-		}
-		for _, plan := range poll.Plans {
-			if plan.Unit.Source.InstallationID == framehost.InstallationID(id) {
-				return plan, done
-			}
-		}
-		select {
-		case err := <-done:
-			e.t.Fatalf("activation ended before its plan: %v", err)
-		case <-e.ctx.Done():
-			e.t.Fatal(e.ctx.Err())
-		case <-time.After(time.Millisecond):
-		}
-	}
-}
-
 func TestPollKeepsUnadmittedExitWithHost(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
-	plan, done := pendingBrowserPlan(e, "pending")
+	plan, done := e.pendingUnit("pending")
 	for range 2 {
 		poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 		if err != nil || len(poll.Plans) != 1 || poll.Plans[0].Execution != plan.Execution {
@@ -79,7 +56,7 @@ func TestPollKeepsUnadmittedExitWithHost(t *testing.T) {
 
 func TestAdmissionRetainsOriginalBrowserExitAcrossLostReply(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
-	plan, done := pendingBrowserPlan(e, "pending")
+	plan, done := e.pendingUnit("pending")
 	e.admit(plan)
 	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
 	testcheck.Error(t, <-done, "sealed preparation succeeded")
@@ -106,7 +83,7 @@ func TestAdmissionRetainsOriginalBrowserExitAcrossLostReply(t *testing.T) {
 func TestReconnectBeforeFirstAdmissionPreservesTheRealm(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 	live := e.start("live")
-	pending, done := pendingBrowserPlan(e, "pending")
+	pending, done := e.pendingUnit("pending")
 	request := browser.ReconnectRequest{Authority: e.credentials.Authority, Realm: e.credentials.Realm, Executions: []browser.Execution{live.Execution, pending.Execution}}
 	result, err := e.bridge.Reconnect(e.ctx, e.credentials.Token, request)
 	if err != nil || result.Mode != browser.Revalidated || len(result.Executions) != 2 {
@@ -127,7 +104,7 @@ func TestReconnectBeforeFirstAdmissionPreservesTheRealm(t *testing.T) {
 
 func TestAdmissionPreservesValidationFailureAndOriginalExitOwner(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
-	plan, done := pendingBrowserPlan(e, "pending")
+	plan, done := e.pendingUnit("pending")
 	failure := errors.New("recover the original authority")
 	e.host.Admission().RequireRecovery(failure)
 	admission, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan)
@@ -147,7 +124,7 @@ func TestAdmissionPreservesValidationFailureAndOriginalExitOwner(t *testing.T) {
 func TestUncommittedNonAdmissionKeepsPendingOwner(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.sqlite")
 	e := openBridge(t, path, true)
-	plan, done := pendingBrowserPlan(e, "pending")
+	plan, done := e.pendingUnit("pending")
 	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
 	testcheck.NoError(t, err)
 	defer db.Close()
@@ -175,7 +152,7 @@ func TestAdmissionAndRealmSealHaveOneExitOwner(t *testing.T) {
 	for index := range 8 {
 		t.Run(fmt.Sprint(index), func(t *testing.T) {
 			e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
-			plan, done := pendingBrowserPlan(e, "pending")
+			plan, done := e.pendingUnit("pending")
 			start := make(chan struct{})
 			sealed := make(chan error, 1)
 			go func() {
@@ -212,7 +189,7 @@ func TestPendingAdmissionRecoveryHelper(t *testing.T) {
 		return
 	}
 	e := openBridge(t, path, false)
-	plan, _ := pendingBrowserPlan(e, "pending")
+	plan, _ := e.pendingUnit("pending")
 	switch os.Getenv("FRAME_ADMISSION_CRASH_STATE") {
 	case "admitted":
 		e.admit(plan)
@@ -272,7 +249,7 @@ func TestReconstructedHostResolvesOriginalPendingAdmission(t *testing.T) {
 	}
 }
 
-func beginBrowserActivation(e *bridgeEnvironment, id string) <-chan error {
+func (e *bridgeEnvironment) beginUnitActivation(id string) (context.Context, <-chan error) {
 	e.t.Helper()
 	if e.credentials.Token == "" {
 		credentials, err := e.bridge.OpenRealm(e.ctx, "capacity-realm", "0123456789abcdef0123456789abcdef")
@@ -284,12 +261,18 @@ func beginBrowserActivation(e *bridgeEnvironment, id string) <-chan error {
 	if _, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: framehost.InstallationID(id), Plugin: e.plugin, Enabled: true}); err != nil {
 		e.t.Fatal(err)
 	}
-	done := make(chan error, 1)
-	go func() {
+	return e.startActivation(func() error {
 		_, err := e.host.ActivateUnit(e.ctx, e.credentials.Realm, framehost.UnitRef{InstallationID: framehost.InstallationID(id), Release: e.plugin.Revision(), UnitID: "view"})
-		done <- err
-	}()
-	return done
+		return err
+	})
+}
+
+func (e *bridgeEnvironment) pendingUnit(id string) (browser.LocalPlan, <-chan error) {
+	e.t.Helper()
+	wait, done := e.beginUnitActivation(id)
+	plan, err := e.waitForPlan(wait, framehost.InstallationID(id))
+	testcheck.NoError(e.t, err)
+	return plan, done
 }
 
 func controlReply(t *testing.T, bridge *browser.Bridge, token, method string, input any) *httptest.ResponseRecorder {
@@ -313,7 +296,7 @@ func TestPlanCapacityIsRefusedBeforeExposure(t *testing.T) {
 			return json.Marshal(strings.Repeat("x", 2*messageBytes))
 		}
 	})
-	done := beginBrowserActivation(e, "oversized")
+	_, done := e.beginUnitActivation("oversized")
 	testcheck.ErrorIs(t, <-done, frame.ErrCapacity, "unsendable plan was not refused")
 	poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 	if err != nil || len(poll.Plans) != 0 || len(poll.Fences) != 0 {
@@ -361,52 +344,37 @@ func TestCompletePendingProjectionReservesEncodedBytesAndReturnsCapacityOnReleas
 	})
 	var last browser.Poll
 	limit := 1
-	refused := false
-	for index := 0; index <= limit; index++ {
-		id := fmt.Sprintf("pending-%04d", index)
-		done := beginBrowserActivation(e, id)
-		observed := false
-		for !observed && !refused {
-			var err error
-			last, err = e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
-			testcheck.NoError(t, err)
-			encoded, err := json.Marshal(last)
-			if err != nil || len(encoded) > messageBytes {
-				t.Fatalf("complete poll cannot be transported: %d %v", len(encoded), err)
-			}
-			for _, plan := range last.Plans {
-				if plan.Unit.Source.InstallationID != framehost.InstallationID(id) {
-					continue
-				}
-				observed = true
-				e.plans = append(e.plans, plan)
-				if index == 0 {
-					encoded, err := json.Marshal(plan)
-					testcheck.NoError(t, err)
-					limit = messageBytes/len(encoded) + 1
-				}
-				if response := controlReply(t, e.bridge, e.credentials.Token, "admitPlan", plan); response.Code != http.StatusOK {
-					t.Fatalf("pending plan cannot be admitted: %d %s", response.Code, response.Body.String())
-				}
-			}
-			if observed {
-				break
-			}
-			select {
-			case err := <-done:
-				testcheck.ErrorIs(t, err, frame.ErrCapacity, "activation ended before exposure")
-				refused = true
-			case <-e.ctx.Done():
-				t.Fatal(e.ctx.Err())
-			case <-time.After(time.Millisecond):
-			}
+	for index := 0; ; index++ {
+		if index > limit {
+			t.Fatal("pending projection exceeded the encoded plan budget without refusing activation")
 		}
-		if refused {
+		id := fmt.Sprintf("pending-%04d", index)
+		wait, _ := e.beginUnitActivation(id)
+		plan, planErr := e.waitForPlan(wait, framehost.InstallationID(id))
+		var err error
+		last, err = e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
+		testcheck.NoError(t, err)
+		encoded, err := json.Marshal(last)
+		if err != nil || len(encoded) > messageBytes {
+			t.Fatalf("complete poll cannot be transported: %d %v", len(encoded), err)
+		}
+		if errors.Is(planErr, context.Canceled) {
+			testcheck.ErrorIs(t, context.Cause(wait), frame.ErrCapacity, "activation ended before exposure")
 			break
 		}
+		testcheck.NoError(t, planErr)
+		e.plans = append(e.plans, plan)
+		if index == 0 {
+			encoded, err := json.Marshal(plan)
+			testcheck.NoError(t, err)
+			limit = messageBytes/len(encoded) + 1
+		}
+		if response := controlReply(t, e.bridge, e.credentials.Token, "admitPlan", plan); response.Code != http.StatusOK {
+			t.Fatalf("pending plan cannot be admitted: %d %s", response.Code, response.Body.String())
+		}
 	}
-	if !refused || len(last.Plans) < 2 {
-		t.Fatalf("pending bytes were not bounded as an aggregate: plans=%d refused=%t", len(last.Plans), refused)
+	if len(last.Plans) < 2 || len(last.Plans) != len(e.plans) {
+		t.Fatalf("incomplete pending projection: plans=%d admitted=%d", len(last.Plans), len(e.plans))
 	}
 	executions := make([]browser.Execution, 0, len(last.Plans))
 	for _, plan := range last.Plans {
@@ -418,24 +386,8 @@ func TestCompletePendingProjectionReservesEncodedBytesAndReturnsCapacityOnReleas
 	}
 	_, err := e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(last.Plans[0]))
 	testcheck.NoError(t, err)
-	done := beginBrowserActivation(e, "replacement")
-	for {
-		poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
-		testcheck.NoError(t, err)
-		for _, plan := range poll.Plans {
-			if plan.Unit.Source.InstallationID == "replacement" {
-				e.admit(plan)
-				return
-			}
-		}
-		select {
-		case err := <-done:
-			t.Fatalf("released projection did not return capacity: %v", err)
-		case <-e.ctx.Done():
-			t.Fatal(e.ctx.Err())
-		case <-time.After(time.Millisecond):
-		}
-	}
+	replacement, _ := e.pendingUnit("replacement")
+	e.admit(replacement)
 }
 
 func TestHTTPMessageLimitIncludesTheCompleteEnvelope(t *testing.T) {
@@ -576,7 +528,8 @@ func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
 			grant, err := bridge.AcquirePlan(ctx, credentials.Token, operation, plan, "")
 			acquired <- result{grant, err}
 		}()
-		local := e.pendingPlan(framehost.InstallationID(id))
+		local, err := e.waitForPlan(ctx, framehost.InstallationID(id))
+		testcheck.NoError(t, err)
 		e.admit(local)
 		export := browser.LocalExport{InstanceID: local.Execution.ID, Name: "ping", Contract: event.Ref()}
 		report := browser.ReadyReport{OperationID: "ready-" + id, Authority: local.Authority, Realm: local.Realm, Execution: local.Execution, Objects: []browser.PreparedObject{{Object: browser.ObjectRef{Export: export, ObjectID: id + "-object"}}}}

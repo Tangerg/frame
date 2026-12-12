@@ -10,7 +10,6 @@ import (
 	"slices"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
@@ -159,25 +158,8 @@ func TestAcquisitionRefusalDoesNotConsumePendingBudget(t *testing.T) {
 func TestUnadmittedRetirementRetriesOriginalProof(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.sqlite")
 	e := openBridge(t, path, true)
-	cred, err := e.bridge.OpenRealm(e.ctx, "op", "0123456789abcdef0123456789abcdef")
-	testcheck.NoError(t, err)
-	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "component", Plugin: e.plugin, Enabled: true})
-	testcheck.NoError(t, err)
-	done := make(chan error, 1)
-	go func() {
-		_, err := e.host.ActivateUnit(e.ctx, cred.Realm, framehost.UnitRef{InstallationID: "component", Release: e.plugin.Revision(), UnitID: "view"})
-		done <- err
-	}()
-	var id string
-	for id == "" {
-		records, err := e.store.Attempts(e.ctx)
-		testcheck.NoError(t, err)
-		if len(records) > 0 {
-			id = records[0].Attempt.ID
-			break
-		}
-		testcheck.Await(t, e.ctx, time.After(time.Millisecond), "time.After(time.Millisecond)")
-	}
+	plan, done := e.pendingUnit("component")
+	id := plan.Execution.ID
 	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
 	testcheck.NoError(t, err)
 	defer db.Close()
@@ -187,16 +169,16 @@ func TestUnadmittedRetirementRetriesOriginalProof(t *testing.T) {
 	if err = <-done; err == nil {
 		t.Fatal("cancelled setup succeeded")
 	}
-	poll, err := e.bridge.Poll(e.ctx, cred.Token, browser.PollRequest{})
+	poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 	if err != nil || len(poll.Plans) != 0 {
 		t.Fatalf("retired plan exposed: %+v, %v", poll, err)
 	}
-	if err = e.bridge.SealRealm(e.ctx, cred.Token); err == nil {
+	if err = e.bridge.SealRealm(e.ctx, e.credentials.Token); err == nil {
 		t.Fatal("failed durable release acknowledged")
 	}
 	_, err = db.Exec("DROP TRIGGER refuse_exit")
 	testcheck.NoError(t, err)
-	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, cred.Token))
+	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
 	record, err := e.store.Attempt(e.ctx, id)
 	if err != nil || !record.ExitProven() || record.Proof.Kind != "not-admitted" {
 		t.Fatalf("release: %+v, %v", record, err)
@@ -551,7 +533,8 @@ func routedUse(t *testing.T, e *bridgeEnvironment) (browser.UseGrant, browser.Lo
 		grant, err := e.bridge.AcquirePlan(e.ctx, credentials.Token, "acquire-route", plan, "")
 		acquired <- acquisition{grant, err}
 	}()
-	local := e.pendingPlan("emitter")
+	local, err := e.waitForPlan(e.ctx, "emitter")
+	testcheck.NoError(t, err)
 	e.admit(local)
 	export := browser.LocalExport{InstanceID: local.Execution.ID, Name: "ping", Contract: event.Ref()}
 	report := browser.ReadyReport{OperationID: "ready:emitter", Authority: local.Authority, Realm: local.Realm, Execution: local.Execution, Objects: []browser.PreparedObject{{Object: browser.ObjectRef{Export: export, ObjectID: "emitter:ping"}}}}
@@ -563,22 +546,6 @@ func routedUse(t *testing.T, e *bridgeEnvironment) (browser.UseGrant, browser.Lo
 		t.Fatal(result.err)
 	}
 	return result.grant, export
-}
-
-func (e *bridgeEnvironment) pendingPlan(installation framehost.InstallationID) browser.LocalPlan {
-	e.t.Helper()
-	for {
-		projection, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
-		if err != nil {
-			e.t.Fatal(err)
-		}
-		for _, plan := range projection.Plans {
-			if plan.Unit.Source.InstallationID == installation {
-				return plan
-			}
-		}
-		testcheck.Await(e.t, e.ctx, time.After(time.Millisecond), "time.After(time.Millisecond)")
-	}
 }
 
 func TestRouteGrantsEventDeliveryWithinItsOriginalUse(t *testing.T) {

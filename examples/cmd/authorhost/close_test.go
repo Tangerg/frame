@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/browser"
@@ -67,24 +66,20 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	activation := httptest.NewRecorder()
 	activated := make(chan struct{})
 	go func() {
+		defer cancelActivation()
 		handler.ServeHTTP(activation, request)
 		close(activated)
 	}()
+	var poll browser.PollRequest
 	var plan browser.LocalPlan
-	for plan.Execution.ID == "" {
-		pending, err := bridge.Poll(ctx, credentials.Token, browser.PollRequest{})
+	for {
+		pending, err := bridge.Poll(activationContext, credentials.Token, poll)
 		testcheck.NoError(t, err)
 		if len(pending.Plans) == 1 {
 			plan = pending.Plans[0]
 			break
 		}
-		select {
-		case <-activated:
-			t.Fatalf("activation finished before an approved plan: %d %s", activation.Code, activation.Body)
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		case <-time.After(time.Millisecond):
-		}
+		poll.After = pending.Revision
 	}
 	cancelActivation()
 	testcheck.Await(t, ctx, activated, "activated")
@@ -169,45 +164,14 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 			testcheck.NoError(t, err)
 			t.Cleanup(func() { testcheck.Check(t, bridge.SealRealm(context.Background(), credentials.Token)) })
 			handler := routes(bridge, modules, installed.Unit("view").ReleaseRef, credentials)
-			requestContext, cancelRequest := context.WithCancel(ctx)
-			defer cancelRequest()
-			request := httptest.NewRequestWithContext(
-				requestContext, http.MethodPost, "/activate", strings.NewReader(tc.body),
-			)
+			request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/activate", strings.NewReader(tc.body))
 			request.Header.Set("Authorization", "Bearer "+credentials.Token)
 			response := httptest.NewRecorder()
-			done := make(chan struct{})
-			go func() {
-				defer close(done)
-				handler.ServeHTTP(response, request)
-			}()
-
-			var plan browser.LocalPlan
-		observe:
-			for {
-				projection, err := bridge.Poll(ctx, credentials.Token, browser.PollRequest{})
-				testcheck.NoError(t, err)
-				if len(projection.Plans) != 0 {
-					plan = projection.Plans[0]
-					break
-				}
-				select {
-				case <-done:
-					break observe
-				case <-ctx.Done():
-					t.Fatal(ctx.Err())
-				case <-time.After(time.Millisecond):
-				}
-			}
-
-			cancelRequest()
-			testcheck.Await(t, ctx, done, "done")
-			testcheck.NoError(t, bridge.SealRealm(ctx, credentials.Token))
-			if plan.Execution.ID != "" {
-				testcheck.NoError(t, host.WaitInstanceRetired(ctx, plan.Execution.ID))
-				t.Fatalf("invalid complete request activated BrowserJS execution: bodyBytes=%d limit=%d execution=%s unit=%s responseAfterWaitCancellation=%d; expected boundary rejection before activation",
-					len(tc.body), browserauthor.MaxRequestBytes, plan.Execution.ID,
-					plan.Unit.Source.UnitID, response.Code)
+			handler.ServeHTTP(response, request)
+			attempts, err := store.Attempts(ctx)
+			testcheck.NoError(t, err)
+			if len(attempts) != 0 {
+				t.Fatalf("invalid request created %d execution attempts", len(attempts))
 			}
 			if response.Code != tc.status {
 				t.Fatalf("invalid body response = %d, want %d: %s", response.Code, tc.status, response.Body)

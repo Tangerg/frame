@@ -123,36 +123,41 @@ func (e *bridgeEnvironment) beginActivation(id string) (browser.LocalPlan, <-cha
 func (e *bridgeEnvironment) beginInstalledActivation(id string) (browser.LocalPlan, <-chan error) {
 	e.t.Helper()
 	root := framehost.ExportRef{InstallationID: framehost.InstallationID(id), Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
-	done := make(chan error, 1)
-	go func() {
+	wait, done := e.startActivation(func() error {
 		_, err := e.host.ActivateIn(e.ctx, e.credentials.Realm, root)
-		done <- err
-	}()
-	var plan browser.LocalPlan
-	for plan.Execution.ID == "" {
-		projection, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
-		if err != nil {
-			e.t.Fatal(err)
-		}
-		for _, pending := range projection.Plans {
-			if pending.Unit.Source.InstallationID == framehost.InstallationID(id) {
-				plan = pending
-				break
-			}
-		}
-		if plan.Execution.ID != "" {
-			break
-		}
-		select {
-		case err := <-done:
-			e.t.Fatalf("activation ended before plan: %v", err)
-		case <-e.ctx.Done():
-			e.t.Fatal(e.ctx.Err())
-		case <-time.After(time.Millisecond):
-		}
-	}
+		return err
+	})
+	plan, err := e.waitForPlan(wait, root.InstallationID)
+	testcheck.NoError(e.t, err)
 	e.admit(plan)
 	return plan, done
+}
+
+func (e *bridgeEnvironment) startActivation(run func() error) (context.Context, <-chan error) {
+	wait, stop := context.WithCancelCause(e.ctx)
+	done := make(chan error, 1)
+	go func() {
+		err := run()
+		done <- err
+		stop(err)
+	}()
+	return wait, done
+}
+
+func (e *bridgeEnvironment) waitForPlan(ctx context.Context, id framehost.InstallationID) (browser.LocalPlan, error) {
+	var request browser.PollRequest
+	for {
+		projection, err := e.bridge.Poll(ctx, e.credentials.Token, request)
+		if err != nil {
+			return browser.LocalPlan{}, err
+		}
+		for _, plan := range projection.Plans {
+			if plan.Unit.Source.InstallationID == id {
+				return plan, nil
+			}
+		}
+		request.After = projection.Revision
+	}
 }
 
 func (e *bridgeEnvironment) readyReport(plan browser.LocalPlan) browser.ReadyReport {
@@ -778,7 +783,7 @@ func TestWaitingPollHoldsAnObservedProjectionUntilItGainsAPlanOrFence(t *testing
 	testcheck.NoError(t, err)
 	held(empty)
 	plans := next(empty)
-	activated := beginBrowserActivation(e, "view")
+	_, activated := e.beginUnitActivation("view")
 	observed := <-plans
 	if observed.err != nil || len(observed.poll.Plans) != 1 {
 		t.Fatalf("plan=%+v error=%v", observed.poll, observed.err)
@@ -930,23 +935,12 @@ func TestControlResponsesMatchGeneratedSDK(t *testing.T) {
 	var err error
 	e.plugin, err = framehost.Define(framehost.Definition{Revision: value.Hash([]byte("no-export-unit")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "view", Profile: framehost.BrowserJS}}}})
 	testcheck.NoError(t, err)
-	activated = beginBrowserActivation(e, "no-exports")
-	for {
-		projection, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
-		testcheck.NoError(t, err)
-		if len(projection.Plans) > 0 {
-			break
-		}
-		select {
-		case err := <-activated:
-			t.Fatalf("activation ended before plan: %v", err)
-		case <-e.ctx.Done():
-			t.Fatal(e.ctx.Err())
-		case <-time.After(time.Millisecond):
-		}
-	}
+	plan, activated = e.pendingUnit("no-exports")
 	var received browser.Poll
 	testcheck.NoError(t, json.Unmarshal(capture("poll", browser.PollRequest{}), &received))
+	if len(received.Plans) != 1 || received.Plans[0].Execution != plan.Execution {
+		t.Fatalf("missing pending plan for unit without exports: %+v", received)
+	}
 	plan = received.Plans[0]
 	e.admit(plan)
 	capture("admitPlan", plan)

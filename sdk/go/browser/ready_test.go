@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
@@ -41,7 +40,7 @@ func TestReadyReplayIsScopedToTheAuthenticatedRealm(t *testing.T) {
 
 func TestReadyBelongsToTheOriginalRuntimeAdmission(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
-	plan, activated := pendingBrowserPlan(e, "pending-runtime")
+	plan, activated := e.pendingUnit("pending-runtime")
 	report := e.readyReport(plan)
 	if result, err := e.bridge.Ready(e.ctx, e.credentials.Token, report); err != nil || result.Decision != browser.Rejected {
 		t.Fatalf("Ready preceded Runtime admission: %+v, %v", result, err)
@@ -146,13 +145,15 @@ func TestReadyAcceptanceSurvivesRetirement(t *testing.T) {
 			plan := e.start("publisher")
 			report := e.readyReport(plan)
 			testcheck.NoError(t, revoke.run(e, plan))
+			var request browser.PollRequest
 			for {
-				poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
+				poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, request)
 				testcheck.NoError(t, err)
 				if len(poll.Fences) != 0 {
+					testcheck.Equal(t, poll.Fences[0], plan.ScopeRef, "retired scope")
 					break
 				}
-				testcheck.Await(t, e.ctx, time.After(time.Millisecond), "time.After(time.Millisecond)")
+				request.After = poll.Revision
 			}
 			for range 2 {
 				if result, err := e.bridge.Ready(e.ctx, e.credentials.Token, report); err != nil || result.Decision != browser.Accepted {
@@ -353,7 +354,7 @@ func TestOptionalSlotInPolledPlanCarriesItsAbsentContract(t *testing.T) {
 		}}},
 	})
 	testcheck.NoError(t, err)
-	plan, done := pendingBrowserPlan(e, "consumer")
+	plan, done := e.pendingUnit("consumer")
 	imports := plan.Unit.Imports
 	if len(imports) != 1 {
 		t.Fatalf("polled imports: %+v", imports)

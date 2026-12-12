@@ -1,5 +1,5 @@
 import { applyEdits, format, parseTree, printParseErrorCode, visit } from "jsonc-parser";
-import { assertJSONUnicode, writeNumber } from "./json-scalar.js";
+import { assertJSONUnicode, jsonArrayItem, jsonDate, writeNumber } from "./json-scalar.js";
 
 const parseOptions = { disallowComments: true, allowTrailingComma: false, allowEmptyContent: false };
 
@@ -191,7 +191,7 @@ export function captureJSONInput(input: unknown): unknown {
   const ancestors = new Set<object>();
   function capture(value: unknown): unknown {
     if (value === null || typeof value !== "object" || ExactNumber.is(value)) return value;
-    if (value instanceof Date) return value.toJSON();
+    if (value instanceof Date) return jsonDate(value);
     if (ancestors.has(value)) throw new TypeError("cyclic JSON value");
     ancestors.add(value);
     let copy: object;
@@ -372,9 +372,7 @@ class JSONWriter {
       return;
     }
     if (value instanceof Date) {
-      const text = JSON.stringify(value.toJSON());
-      if (this.#normalizeNumber === undefined) this.#text += text;
-      else this.#write(parseJSON(text));
+      this.#write(jsonDate(value));
       return;
     }
     const array = Array.isArray(value);
@@ -389,12 +387,11 @@ class JSONWriter {
   }
 
   #writeArray(value: unknown[]): void {
+    const length = value.length;
     this.#text += "[";
-    for (let index = 0; index < value.length; index++) {
+    for (let index = 0; index < length; index++) {
       if (index > 0) this.#text += ",";
-      const item = value[index];
-      if (item === undefined) this.#text += "null";
-      else this.#write(item);
+      this.#write(jsonArrayItem(value, index));
     }
     this.#text += "]";
   }

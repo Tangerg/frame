@@ -4,6 +4,8 @@ import {
   ExactNumber,
   isJSONNumber,
   parseJSON,
+  canonicalJSON,
+  captureJSONInput,
   stringifyJSON,
   prettyJSON,
   formatJSONText,
@@ -106,6 +108,29 @@ describe("feature JSON values", () => {
 });
 
 describe("captured JSON values", () => {
+  it("uses the date instant even when presentation methods are replaced", () => {
+    const date = new Date(0);
+    const instant = date.toISOString();
+    Object.assign(date, { toJSON: () => undefined, toISOString: () => "changed" });
+    expect(stringifyJSON(date)).toBe(JSON.stringify(instant));
+    expect(canonicalJSON(date)).toBe(JSON.stringify(instant));
+    expect(captureJSONInput(date)).toBe(instant);
+    expect(equalJSON(date, instant)).toBe(true);
+    expect(captureJSONInput(new Date(NaN))).toBeNull();
+  });
+
+  it("reads own array slots within the original length", () => {
+    const items = Array(2);
+    Object.setPrototypeOf(items, Object.create(Array.prototype, { 1: { value: "inherited" } }));
+    Object.defineProperty(items, 0, {
+      get() {
+        items.push("late");
+        return "first";
+      },
+    });
+    expect(stringifyJSON(items)).toBe('["first",null]');
+  });
+
   it("compares the admitted JSON representation symmetrically", () => {
     const date = new Date("2026-01-02T03:04:05Z");
     for (const [left, right, equal] of [

@@ -1,5 +1,5 @@
-import { jsonNumberLiteral, isJSONNumber, parseJSON, stringifyJSON } from "../json.js";
-import { assertJSONUnicode, writeNumber } from "../json-scalar.js";
+import { jsonNumberLiteral, isJSONNumber } from "../json.js";
+import { assertJSONUnicode, jsonArrayItem, jsonDate, writeNumber } from "../json-scalar.js";
 import profile from "./profile.generated.json" with { type: "json" };
 
 // This is a generated Go profile, not a second configurable SDK policy.
@@ -63,7 +63,7 @@ class JSONCapture {
   }
 
   visit(value: unknown, depth: number): unknown {
-    if (value instanceof Date) value = parseJSON(stringifyJSON(value));
+    if (value instanceof Date) value = jsonDate(value);
     if (++this.size.nodes > this.#maxNodes) exceeded("JSON value nodes", this.#maxNodes);
     if (depth > PORTABLE_LIMITS.maxJSONDepth) exceeded("JSON depth", PORTABLE_LIMITS.maxJSONDepth);
     this.size.depth = Math.max(this.size.depth, depth);
@@ -111,10 +111,9 @@ class JSONCapture {
     if (length > this.#maxNodes - this.size.nodes) exceeded("JSON value nodes", this.#maxNodes);
     const startWeight = this.size.weight;
     const captured: unknown[] = [];
-    // Every index becomes a JSON value; holes and undefined encode as null.
     for (let index = 0; index < length; index++) {
       if (index > 0) this.#bytes?.add(SEPARATOR_BYTES);
-      captured.push(this.visit(value[index] ?? null, depth + 1));
+      captured.push(this.visit(jsonArrayItem(value, index), depth + 1));
     }
     if (length > 1)
       this.size.equality = Math.min(

@@ -5,6 +5,16 @@ import { Capability, digestJSON, PROTOCOL } from "./contract.js";
 import { compileSchema, SchemaMismatch } from "./index.js";
 
 describe("portable JSON admission capture", () => {
+  it("meters and validates the original date without invoking custom serialization", () => {
+    const date = new Date(0);
+    const instant = date.toISOString();
+    date.toJSON = () => "changed";
+    const admit = compileSchema({ const: date });
+    expect(admit(date)).toBe(instant);
+    expect(admit(instant)).toBe(instant);
+    expect(() => admit("changed")).toThrow(SchemaMismatch);
+  });
+
   it("retains repeated enum members and their lexemes through capability admission", () => {
     const schema = parseJSON('{"enum":[1,1.0,1e0]}');
     const descriptor = {

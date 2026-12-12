@@ -16,6 +16,9 @@ describe("portable sparse arrays", () => {
     const unique = compileSchema({ type: "array", uniqueItems: true });
     expect(() => onlyStrings(Array(1))).toThrow(SchemaMismatch);
     expect(onlyNulls(Array(1))).toEqual([null]);
+    const inherited = Array(1);
+    Object.setPrototypeOf(inherited, Object.create(Array.prototype, { 0: { value: "inherited" } }));
+    expect(onlyNulls(inherited)).toEqual([null]);
     expect(() => unique(Array(2))).toThrow(SchemaMismatch);
   });
 });

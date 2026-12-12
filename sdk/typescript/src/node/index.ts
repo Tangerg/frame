@@ -3,6 +3,7 @@ export {
   Capability,
   compareTokens,
   digestJSON,
+  identifyJSON,
   exactFields,
   type CapabilityDescriptor,
   type MethodDescriptor,

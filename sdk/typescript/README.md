@@ -9,18 +9,18 @@ Go types.
 
 ## Installation and entry points
 
-Download `frame-sdk-0.16.0.tgz`, verify its digest against `SHA256SUMS` and
-install the archive. [v0.16.0 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.16.0)
+Download `frame-sdk-0.17.0.tgz`, verify its digest against `SHA256SUMS` and
+install the archive. [v0.17.0 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.17.0)
 
 ```sh
-npm install ./frame-sdk-0.16.0.tgz
+npm install ./frame-sdk-0.17.0.tgz
 ```
 
 | Import | Use |
 | --- | --- |
 | `@frame/sdk` | Declare native contracts and units, acquire resources and manage lifetimes. |
 | `@frame/sdk/browser` | Execute approved plans inside a browser Realm. [Browser guide](src/browser/README.md) |
-| `@frame/sdk/node` | Serve a portable unit over stdio; `digestJSON`, `compareTokens` and `exactFields` support contract extensions. [Node guide](src/node/README.md) |
+| `@frame/sdk/node` | Serve a portable unit over stdio; `identifyJSON`, `digestJSON`, `compareTokens` and `exactFields` support contract extensions. [Node guide](src/node/README.md) |
 | `@frame/sdk/react` | Bind an approved React component to an owned mount. [React guide](src/react/README.md) |
 | `@frame/sdk/json` | Parse, clone and serialize exact JSON values. |
 | `@frame/sdk/lifetime` | Use lifetime and release primitives directly. |

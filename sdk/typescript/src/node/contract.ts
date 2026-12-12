@@ -26,9 +26,17 @@ export interface CapabilityDescriptor {
   readonly reference: string;
   readonly methods: readonly MethodDescriptor[];
 }
-export function digestJSON(value: unknown): string {
-  return createHash("sha256").update(canonicalJSON(value)).digest("hex");
+
+/** Capture the canonical text and the digest of those exact UTF-8 bytes together. */
+export function identifyJSON(value: unknown): Readonly<{ canonical: string; digest: string }> {
+  const canonical = canonicalJSON(value);
+  return Object.freeze({ canonical, digest: createHash("sha256").update(canonical).digest("hex") });
 }
+
+export function digestJSON(value: unknown): string {
+  return identifyJSON(value).digest;
+}
+
 export function compareTokens(left: string, right: string): number {
   // Go orders protocol tokens by UTF-8 bytes, independently of JSON key order.
   return Buffer.compare(Buffer.from(left), Buffer.from(right));

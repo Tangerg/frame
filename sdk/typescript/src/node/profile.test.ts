@@ -2,9 +2,9 @@ import { admittedMethod } from "./method.test.fixture.js";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { Validator } from "jsonschema";
-import { freezeJSON, parseJSON } from "../json.js";
+import { canonicalJSON, freezeJSON, parseJSON } from "../json.js";
 import { digestJSON, type MethodDescriptor } from "./contract.js";
-import { compileSchema, SchemaMismatch } from "./index.js";
+import { compileSchema, identifyJSON, SchemaMismatch } from "./index.js";
 import profile from "./profile.generated.json" with { type: "json" };
 
 interface ProfileCase {
@@ -28,7 +28,9 @@ describe("shared Go and Node schema profile", () => {
 
   for (const sample of cases) {
     it(sample.name, () => {
-      expect(digestJSON(sample.schema)).toBe(sample.digest);
+      const identity = identifyJSON(sample.schema);
+      expect(identity.canonical).toBe(canonicalJSON(sample.schema));
+      expect(identity.digest).toBe(sample.digest);
       if (!sample.admitted) {
         expect(() => compileSchema(sample.schema)).toThrow();
         return;

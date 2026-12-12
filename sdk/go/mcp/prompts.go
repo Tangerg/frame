@@ -15,7 +15,7 @@ func Prompts() Protocol {
 	return queryProtocol("prompts", func(caps *sdk.ServerCapabilities) bool { return caps.Prompts != nil }, approvePrompt)
 }
 
-func approvePrompt(method *frame.Method) (operation, error) {
+func approvePrompt(method frame.Method) (operation, error) {
 	if target := method.Target(); target != "" {
 		return prompt(target).read, nil
 	}

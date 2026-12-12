@@ -28,17 +28,15 @@ func commandInvocation(t *testing.T, id, member string, input value.JSON) Invoca
 }
 
 func TestImplementationRequiresAnAdmittedCapability(t *testing.T) {
-	for _, contract := range []*Capability{nil, {}} {
-		if service, err := Implement(contract); !errors.Is(err, ErrContractMismatch) || service != nil {
-			t.Fatalf("unadmitted capability produced a callable service: %v", err)
-		}
+	if service, err := Implement(Capability{}); !errors.Is(err, ErrContractMismatch) || service != nil {
+		t.Fatalf("unadmitted capability produced a callable service: %v", err)
 	}
 }
 
 func TestUnaryHandlerCannotImplementAStreamingCapability(t *testing.T) {
 	method, err := NewStreamingMethod[string, string, string](MethodConfig{Name: "watch", Kind: Query})
 	testcheck.NoError(t, err)
-	capability, err := NewCapability("events.watch", method.Descriptor())
+	capability, err := NewCapability("events.watch", method)
 	testcheck.NoError(t, err)
 	member := method.Handle(func(context.Context, Invocation) (value.JSON, error) {
 		t.Fatal("streaming invocation reached a unary handler")
@@ -57,7 +55,7 @@ func TestTypedMemberConsumesSchemaIntegerSpellings(t *testing.T) {
 	testcheck.NoError(t, err)
 	implementation, err := member.ImplementQuery(func(_ context.Context, in input) (int64, error) { return in.Count, nil })
 	testcheck.NoError(t, err)
-	contract, err := NewCapability("typed-count", member.Descriptor())
+	contract, err := NewCapability("typed-count", member.Method())
 	testcheck.NoError(t, err)
 	service, err := Implement(contract, implementation)
 	testcheck.NoError(t, err)
@@ -123,7 +121,7 @@ func TestTypedLocalCommandKeepsPostDispatchFailureUnknown(t *testing.T) {
 				return "completed", failure
 			})
 			testcheck.NoError(t, err)
-			contract, err := NewCapability("typed.local-outcome", member.Descriptor())
+			contract, err := NewCapability("typed.local-outcome", member.Method())
 			testcheck.NoError(t, err)
 			service, err := Implement(contract, implementation)
 			testcheck.NoError(t, err)
@@ -147,7 +145,7 @@ func TestTypedInputDecodeFailureRemainsBeforeDispatch(t *testing.T) {
 		return "", nil
 	})
 	testcheck.NoError(t, err)
-	contract, err := NewCapability("typed.input-decode", member.Descriptor())
+	contract, err := NewCapability("typed.input-decode", member.Method())
 	testcheck.NoError(t, err)
 	service, err := Implement(contract, implementation)
 	testcheck.NoError(t, err)
@@ -159,7 +157,7 @@ func TestTypedInputDecodeFailureRemainsBeforeDispatch(t *testing.T) {
 
 func localTypedService(t *testing.T, implementation Implementation) Service {
 	t.Helper()
-	contract, err := NewCapability("typed.cancellation", implementation.method.Descriptor())
+	contract, err := NewCapability("typed.cancellation", implementation.Method())
 	testcheck.NoError(t, err)
 	service, err := Implement(contract, implementation)
 	testcheck.NoError(t, err)

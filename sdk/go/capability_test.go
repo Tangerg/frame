@@ -49,9 +49,9 @@ func testMethod(name string, kind frame.MethodKind) frame.MethodDescriptor {
 	return frame.MethodDescriptor{Name: name, Kind: kind, Target: "workspace", Description: "Method.", Input: []byte(`{"type":"object","properties":{"revision":{"type":"integer"}},"required":["revision"],"additionalProperties":false}`), Output: []byte(`{"type":"string"}`)}
 }
 
-func testCapability(t *testing.T, methods ...frame.MethodDescriptor) *frame.Capability {
+func testCapability(t *testing.T, methods ...frame.MethodDescriptor) frame.Capability {
 	t.Helper()
-	contract, err := frame.NewCapability("acme/records", methods...)
+	contract, err := frame.AdmitCapability(frame.CapabilityDescriptor{Protocol: frame.CapabilityProtocol, Reference: "acme/records", Methods: methods})
 	testcheck.NoError(t, err)
 	return contract
 }
@@ -76,9 +76,9 @@ func TestCapabilityOwnsAnImmutableCanonicalContract(t *testing.T) {
 	if contract.Reference() != projection.Reference || handles[0].Name() != read.Name() || handles[1].Name() != write.Name() {
 		t.Fatal("method enumeration disagrees with the canonical descriptor")
 	}
-	*handles[0] = *write
-	handles[1] = nil
-	if original, ok := contract.Method(read.Name()); !ok || original.Identity() != read.Identity() || contract.Methods()[1] == nil {
+	handles[0] = write
+	handles[1] = frame.Method{}
+	if original, ok := contract.Method(read.Name()); !ok || original.Identity() != read.Identity() || !contract.Methods()[1].Valid() {
 		t.Fatal("replacing an enumerated handle changed the admitted contract")
 	}
 	prose := write.Descriptor()
@@ -139,30 +139,6 @@ func TestCapabilityRefusesInvalidDeclarationsWithoutActivation(t *testing.T) {
 	data = append(data[:len(data)-1], []byte(`,"extra":true}`)...)
 	_, err = frame.ParseCapability(data)
 	testcheck.Error(t, err, "unknown declaration member admitted")
-}
-
-func TestCapabilityOwnsTheMethodBehindItsIdentity(t *testing.T) {
-	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
-	testcheck.NoError(t, err)
-	capability, err := frame.NewCapability("test.capture", method.Descriptor())
-	testcheck.NoError(t, err)
-	identity := capability.Identity()
-	borrowed, ok := capability.Method(method.Name())
-	if !ok {
-		t.Fatal("admitted method is missing")
-	}
-	replacement, err := frame.NewMethod[int, bool](frame.MethodConfig{Name: "read", Kind: frame.Command})
-	testcheck.NoError(t, err)
-	*borrowed = *replacement
-	retained, ok := capability.Method(method.Name())
-	if !ok || retained.Identity() != method.Identity() || capability.Identity() != identity {
-		t.Fatal("method projection replaced the semantics behind the published identity")
-	}
-	input, err := framevalue.EncodeJSON("content")
-	testcheck.NoError(t, err)
-	invocation, err := frame.NewQueryInvocation(method.Name(), input)
-	testcheck.NoError(t, err)
-	testcheck.ErrorIs(t, retained.ValidateInvocation(invocation), nil, "original invocation was rejected after replacing a projection")
 }
 
 func TestMethodOwnsStructuralAdmissionAndImmutableIdentity(t *testing.T) {
@@ -384,9 +360,9 @@ func TestPortableDescriptorLimitsPrecedeCompilationAndCannotBeReconfigured(t *te
 		methods[index] = testMethod("limit/read/"+strconv.Itoa(index), frame.Query)
 	}
 	config := "limits"
-	_, err := frame.NewCapability(config, methods[:limits.MaxMethods]...)
+	_, err := frame.AdmitCapability(frame.CapabilityDescriptor{Protocol: frame.CapabilityProtocol, Reference: config, Methods: methods[:limits.MaxMethods]})
 	testcheck.ErrorIs(t, err, nil, "exact method capacity")
-	_, err = frame.NewCapability(config, methods...)
+	_, err = frame.AdmitCapability(frame.CapabilityDescriptor{Protocol: frame.CapabilityProtocol, Reference: config, Methods: methods})
 	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "over method capacity")
 	method := testMethod("limit/read", frame.Query)
 	method.Description = strings.Repeat("x", limits.MaxDescriptorBytes)
@@ -400,12 +376,12 @@ func TestCapabilityBoundsRawSchemasAndTheCompleteMethodSet(t *testing.T) {
 	first.Output = []byte("true" + strings.Repeat(" ", maximum))
 	_, err := frame.AdmitMethod(first)
 	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "standalone raw schema")
-	_, err = frame.NewCapability("records", first)
+	_, err = frame.AdmitCapability(frame.CapabilityDescriptor{Protocol: frame.CapabilityProtocol, Reference: "records", Methods: []frame.MethodDescriptor{first}})
 	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "nested raw schema")
 
 	invalid := first
 	invalid.Name = ""
-	_, err = frame.NewCapability("records", invalid)
+	_, err = frame.AdmitCapability(frame.CapabilityDescriptor{Protocol: frame.CapabilityProtocol, Reference: "records", Methods: []frame.MethodDescriptor{invalid}})
 	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "capability raw budget must precede method admission")
 	if _, err := frame.AdmitMethod(invalid); err == nil || errors.Is(err, framevalue.ErrLimit) {
 		t.Fatalf("standalone method header must precede its raw budget: %v", err)
@@ -415,11 +391,15 @@ func TestCapabilityBoundsRawSchemasAndTheCompleteMethodSet(t *testing.T) {
 	first.Description = strings.Repeat("x", maximum/2)
 	second := first
 	second.Name = "records/write"
-	for _, method := range []frame.MethodDescriptor{first, second} {
-		_, err := frame.AdmitMethod(method)
+	var admitted []frame.Method
+	for _, descriptor := range []frame.MethodDescriptor{first, second} {
+		method, err := frame.AdmitMethod(descriptor)
 		testcheck.ErrorIs(t, err, nil, "individually bounded method")
+		admitted = append(admitted, method)
 	}
-	_, err = frame.NewCapability("records", first, second)
+	_, err = frame.NewCapability("records", admitted...)
+	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "composing methods bypassed the total budget")
+	_, err = frame.AdmitCapability(frame.CapabilityDescriptor{Protocol: frame.CapabilityProtocol, Reference: "records", Methods: []frame.MethodDescriptor{first, second}})
 	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "combined descriptor")
 }
 
@@ -641,4 +621,52 @@ func TestSchemaSizeConstraintsUseExactNonnegativeIntegers(t *testing.T) {
 			}
 		}
 	}
+}
+
+func BenchmarkComposeCapability(b *testing.B) {
+	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
+	testcheck.NoError(b, err)
+	for b.Loop() {
+		contract, err := frame.NewCapability("records", method)
+		testcheck.NoError(b, err)
+		if _, ok := contract.Method("read"); !ok {
+			b.Fatal("missing method")
+		}
+	}
+}
+
+func TestServiceRetainsItsAdmittedMethod(t *testing.T) {
+	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
+	testcheck.NoError(t, err)
+	methods := []frame.Method{method}
+	contract, err := frame.NewCapability("records", methods...)
+	testcheck.NoError(t, err)
+	implementation := method.Handle(func(_ context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
+		return invocation.Input(), nil
+	})
+	service, err := frame.Implement(contract, implementation)
+	testcheck.NoError(t, err)
+	replacement, err := frame.NewMethod[int, int](frame.MethodConfig{Name: "read", Kind: frame.Query})
+	testcheck.NoError(t, err)
+	methods[0] = replacement
+	projection := implementation.Method().Descriptor()
+	projection.Input[0] = '!'
+	retained, ok := contract.Method(method.Name())
+	if !ok || retained.Identity() != method.Identity() {
+		t.Fatal("caller replaced the admitted contract")
+	}
+	original, err := framevalue.EncodeJSON("content")
+	testcheck.NoError(t, err)
+	read, err := frame.NewQueryInvocation(method.Name(), original)
+	testcheck.NoError(t, err)
+	result, err := service.Invoke(t.Context(), read)
+	if err != nil || result != original {
+		t.Fatalf("original invocation changed: %v, %v", result, err)
+	}
+	input, err := framevalue.EncodeJSON(42)
+	testcheck.NoError(t, err)
+	query, err := frame.NewQueryInvocation("read", input)
+	testcheck.NoError(t, err)
+	_, err = service.Invoke(t.Context(), query)
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "service accepted input outside its declared schema")
 }

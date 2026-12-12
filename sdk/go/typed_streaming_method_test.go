@@ -14,6 +14,9 @@ func TestBoundMethodKeepsItsOwnersWireIdentity(t *testing.T) {
 	type published struct {
 		Count int64 `json:"count"`
 	}
+	if _, err := BindTypedMethod[published, int64](Method{}); !errors.Is(err, ErrContractMismatch) {
+		t.Fatalf("bound an unadmitted method: %v", err)
+	}
 	owner, err := NewMethod[published, int64](MethodConfig{Name: "count", Kind: Query, Description: "Count."})
 	testcheck.NoError(t, err)
 	type domain struct {
@@ -54,7 +57,7 @@ func TestTypedStreamingMemberDeliversChunksBeforeItsOutcome(t *testing.T) {
 		return commandID, nil
 	})
 	testcheck.NoError(t, err)
-	contract, err := NewCapability("typed.stream", member.Descriptor())
+	contract, err := NewCapability("typed.stream", member.Method())
 	testcheck.NoError(t, err)
 	service, err := Implement(contract, implementation)
 	testcheck.NoError(t, err)

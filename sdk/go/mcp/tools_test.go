@@ -88,7 +88,13 @@ func TestToolsOnApprovedRunner(t *testing.T) {
 		{"call", 4, false, nil}, {"catalog-budget", 1, false, frame.ErrCapacity}, {"schema-drift", 4, true, frame.ErrContractMismatch},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			capability, err := frame.NewCapability("thirdparty", frame.MethodDescriptor{Name: "read", Kind: frame.Query, Input: []byte(inputSchema), Output: []byte(outputSchema)}, frame.MethodDescriptor{Name: "text", Kind: frame.Command, Input: []byte(inputSchema), Output: []byte(`{"type":"object","required":["content"]}`)})
+			capability, err := frame.AdmitCapability(frame.CapabilityDescriptor{
+				Protocol: frame.CapabilityProtocol, Reference: "thirdparty",
+				Methods: []frame.MethodDescriptor{
+					{Name: "read", Kind: frame.Query, Input: []byte(inputSchema), Output: []byte(outputSchema)},
+					{Name: "text", Kind: frame.Command, Input: []byte(inputSchema), Output: []byte(`{"type":"object","required":["content"]}`)},
+				},
+			})
 			testcheck.NoError(t, err)
 			p := Tools(ToolConfig{MaxCatalogPages: tc.pages, Result: func(_ framehost.ExportDeclaration, name string) ToolResult { return resultWhen(name == "text") }})
 			checkExecution(t, p, capability, func(t *testing.T, dir string) managed.Program {
@@ -189,7 +195,7 @@ func TestStandardToolRequestsCarryOnlyOriginalCommandIdentity(t *testing.T) {
 	defer cancel()
 	server := sdk.NewServer(&sdk.Implementation{Name: "identity-test", Version: "1"}, nil)
 	observed := make(chan sdk.Meta, 1)
-	var methods []*frame.Method
+	var methods []frame.Method
 	for _, kind := range []frame.MethodKind{frame.Query, frame.Command} {
 		method, err := frame.AdmitMethod(frame.MethodDescriptor{Name: string(kind), Kind: kind, Input: []byte(`{"type":"object","additionalProperties":false}`), Output: []byte(`{"type":"string"}`)})
 		testcheck.NoError(t, err)
@@ -229,15 +235,13 @@ func TestStandardToolRequestsCarryOnlyOriginalCommandIdentity(t *testing.T) {
 	}
 }
 
-func connectedToolService(t *testing.T, binding *sessionBinding, form ToolResult, methods ...*frame.Method) frame.Service {
+func connectedToolService(t *testing.T, binding *sessionBinding, form ToolResult, methods ...frame.Method) frame.Service {
 	t.Helper()
-	var descriptors []frame.MethodDescriptor
 	var members []frame.Implementation
 	for _, method := range methods {
-		descriptors = append(descriptors, method.Descriptor())
 		members = append(members, operation(form.call).implementation(binding, method))
 	}
-	capability, err := frame.NewCapability("test.tools", descriptors...)
+	capability, err := frame.NewCapability("test.tools", methods...)
 	testcheck.NoError(t, err)
 	service, err := frame.Implement(capability, members...)
 	testcheck.NoError(t, err)
@@ -403,7 +407,7 @@ func (s fixtureSource) Program(context.Context, framehost.UnitBinding) (managed.
 }
 
 // Exercise the installed declaration, approved binding, durable launch and final exit proof.
-func checkExecution(t *testing.T, protocol process.Protocol, capability *frame.Capability, source func(*testing.T, string) managed.Program, want error, check func(context.Context, frame.Service, string)) {
+func checkExecution(t *testing.T, protocol process.Protocol, capability frame.Capability, source func(*testing.T, string) managed.Program, want error, check func(context.Context, frame.Service, string)) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
@@ -484,12 +488,17 @@ const (
 	promptLarge   = "large-response"
 )
 
-func promptCapability(t *testing.T) *frame.Capability {
+func promptCapability(t *testing.T) frame.Capability {
 	t.Helper()
-	capability, err := frame.NewCapability("author.welcome", frame.MethodDescriptor{
-		Name: promptMember, Kind: frame.Query, Target: promptTarget,
-		Input:  []byte(`{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}`),
-		Output: []byte(`{"type":"object","properties":{"messages":{"type":"array","minItems":1}},"required":["messages"]}`),
+	capability, err := frame.AdmitCapability(frame.CapabilityDescriptor{
+		Protocol: frame.CapabilityProtocol, Reference: "author.welcome",
+		Methods: []frame.MethodDescriptor{
+			{
+				Name: promptMember, Kind: frame.Query, Target: promptTarget,
+				Input:  []byte(`{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}`),
+				Output: []byte(`{"type":"object","properties":{"messages":{"type":"array","minItems":1}},"required":["messages"]}`),
+			},
+		},
 	})
 	testcheck.NoError(t, err)
 	return capability
@@ -578,7 +587,7 @@ func TestTextResourceUsesExactApprovedTargetOnManagedStdio(t *testing.T) {
 	testcheck.NoError(t, err)
 	drift, err := frame.NewMethod[struct{}, string](frame.MethodConfig{Name: "drift", Kind: frame.Query, Target: mismatchedResource})
 	testcheck.NoError(t, err)
-	capability, err := frame.NewCapability("workspace.policy", read.Descriptor(), drift.Descriptor())
+	capability, err := frame.NewCapability("workspace.policy", read, drift)
 	testcheck.NoError(t, err)
 	checkExecution(t, TextResources(), capability, func(t *testing.T, dir string) managed.Program {
 		executable, err := os.Executable()

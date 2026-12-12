@@ -102,7 +102,7 @@ func (s Setup) ValueContract(ref ContractRef) (ContractRef, error) {
 	return s.host.ValueContract(ref)
 }
 
-func (s Setup) Capability(ref ContractRef) (*frame.Capability, error) {
+func (s Setup) Capability(ref ContractRef) (frame.Capability, error) {
 	return s.host.Capability(ref)
 }
 

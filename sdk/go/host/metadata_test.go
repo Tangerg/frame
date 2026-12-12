@@ -94,13 +94,21 @@ func (m *fallibleMetadata) UnmarshalJSON(raw []byte) error {
 	return m.JSON.UnmarshalJSON(raw)
 }
 
-func TestMetadataReadReportsOriginalCodecFailure(t *testing.T) {
-	ctx := testContext(t)
-	host := testHost(t, framehost.Config{})
-	capability, err := frame.NewCapability("metadata.codec", frame.MethodDescriptor{Name: "read", Kind: frame.Query, Input: []byte(`{"type":"string"}`), Output: []byte(`{"type":"string"}`)})
+func metadataService(t *testing.T, name string) framehost.Contract[string] {
+	t.Helper()
+	read, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
+	testcheck.NoError(t, err)
+	capability, err := frame.NewCapability(name, read)
 	testcheck.NoError(t, err)
 	service, err := framehost.NewPortableContract[string]("1", capability)
 	testcheck.NoError(t, err)
+	return service
+}
+
+func TestMetadataReadReportsOriginalCodecFailure(t *testing.T) {
+	ctx := testContext(t)
+	host := testHost(t, framehost.Config{})
+	service := metadataService(t, "metadata.codec")
 	point, err := framehost.NewPortablePoint[fallibleMetadata]("metadata.fallible", "1", []byte(`true`), service)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Register(service, point))
@@ -285,10 +293,7 @@ func TestPublishedWireMetadataHasNoFrozenGoTarget(t *testing.T) {
 	type metadata struct {
 		Label *string `json:"label,omitzero"`
 	}
-	capability, err := frame.NewCapability("example.wire-metadata.value", frame.MethodDescriptor{Name: "read", Kind: frame.Query, Input: []byte(`{"type":"string"}`), Output: []byte(`{"type":"string"}`)})
-	testcheck.NoError(t, err)
-	service, err := framehost.NewPortableContract[string]("1", capability)
-	testcheck.NoError(t, err)
+	service := metadataService(t, "example.wire-metadata.value")
 	schema, err := framevalue.SchemaFor[metadata]()
 	testcheck.NoError(t, err)
 	point, err := framehost.NewPortablePoint[metadata]("example.wire-metadata.point", "1", schema, service)
@@ -379,12 +384,7 @@ func TestPortableMetadataUsesAdmittedValueShape(t *testing.T) {
 func TestPointRejectsUnencodableMetadataProjection(t *testing.T) {
 	_, err := framehost.NewPoint[chan string, string]("test.native-lossy", "1")
 	testcheck.Error(t, err, "native constructor admitted an unencodable metadata projection")
-	capability, err := frame.NewCapability("test.metadata-projection", frame.MethodDescriptor{
-		Name: "read", Kind: frame.Query, Input: []byte(`{"type":"string"}`), Output: []byte(`{"type":"string"}`),
-	})
-	testcheck.NoError(t, err)
-	service, err := framehost.NewPortableContract[string]("1", capability)
-	testcheck.NoError(t, err)
+	service := metadataService(t, "test.metadata-projection")
 	point, err := framehost.NewPortablePoint[framevalue.JSON]("test.metadata-projection", "1", []byte(`true`), service)
 	testcheck.NoError(t, err)
 	_, err = framehost.NewPortablePoint[chan string]("test.live-projection", "1", []byte(`true`), service)
@@ -402,10 +402,7 @@ func checkPortableMetadata[M any](t *testing.T, document string, mutate ...func(
 	testcheck.ErrorIs(t, schema.Validate([]byte(document)), nil, "canonical schema refused input")
 	var decoded M
 	testcheck.ErrorIs(t, framevalue.DecodeValue([]byte(document), &decoded, "metadata"), nil, "canonical value decoder refused input")
-	capability, err := frame.NewCapability("portable.metadata.service", frame.MethodDescriptor{Name: "read", Kind: frame.Query, Input: []byte(`{"type":"string"}`), Output: []byte(`{"type":"string"}`)})
-	testcheck.NoError(t, err)
-	service, err := framehost.NewPortableContract[string]("1", capability)
-	testcheck.NoError(t, err)
+	service := metadataService(t, "portable.metadata.service")
 	point, err := framehost.NewPortablePoint[M]("portable.metadata.point", "1", rawSchema, service)
 	testcheck.NoError(t, err)
 	host := testHost(t, framehost.Config{})
@@ -535,10 +532,7 @@ func newMetadataAccess(t *testing.T) metadataAccessFixture {
 	t.Helper()
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
-	capability, err := frame.NewCapability("test.access-metadata-service", frame.MethodDescriptor{Name: "read", Kind: frame.Query, Input: []byte(`{"type":"string"}`), Output: []byte(`{"type":"string"}`)})
-	testcheck.NoError(t, err)
-	service, err := framehost.NewPortableContract[string]("1", capability)
-	testcheck.NoError(t, err)
+	service := metadataService(t, "test.access-metadata-service")
 	point, err := framehost.NewPortablePoint[accessCodecMetadata]("test.access-metadata", "1", []byte(`{"type":"string"}`), service)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Register(service, point))

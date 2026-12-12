@@ -41,7 +41,7 @@ type chunkParams struct {
 // boundService is one handle a peer may call: the admitted capability that
 // validates every invocation and the implementation behind it.
 type boundService struct {
-	contract *frame.Capability
+	contract frame.Capability
 	service  frame.Service
 }
 
@@ -53,11 +53,11 @@ type deliveries struct {
 }
 type sink struct {
 	call   *streamCall
-	method *frame.Method
+	method frame.Method
 	emit   frame.Emit
 }
 
-func (d *deliveries) open(call *streamCall, m *frame.Method, emit frame.Emit) (string, func()) {
+func (d *deliveries) open(call *streamCall, m frame.Method, emit frame.Emit) (string, func()) {
 	token := rand.Text()
 	s := &sink{call: call, method: m, emit: emit}
 	d.mu.Lock()
@@ -97,7 +97,7 @@ func (d *deliveries) receive(ctx context.Context, raw jsontext.Value) (jsontext.
 type remote struct {
 	peer       *peer
 	handle     string
-	contract   *frame.Capability
+	contract   frame.Capability
 	deliveries *deliveries
 }
 
@@ -194,7 +194,7 @@ func dispatchCall(ctx context.Context, conn *peer, services map[string]boundServ
 	return output, nil
 }
 
-func sendStream(ctx context.Context, conn *peer, source frame.StreamingService, method *frame.Method, token string, invocation frame.Invocation) (result value.JSON, err error) {
+func sendStream(ctx context.Context, conn *peer, source frame.StreamingService, method frame.Method, token string, invocation frame.Invocation) (result value.JSON, err error) {
 	call := newStreamCall(ctx)
 	defer func() { err = call.finish(err) }()
 	return source.Stream(call.ctx, invocation, func(wait context.Context, chunk value.JSON) error {

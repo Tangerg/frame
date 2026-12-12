@@ -457,7 +457,7 @@ func TestApprovedToolPreservesOriginalReplyAndCommandOverHTTPS(t *testing.T) {
 	}{{"json", true}, {"sse", false}} {
 		t.Run(response.name, func(t *testing.T) {
 			method, tool := catalogContract(t, frame.Command)
-			capability, err := frame.NewCapability("remote.command", method.Descriptor())
+			capability, err := frame.NewCapability("remote.command", method)
 			testcheck.NoError(t, err)
 			var calls, lists atomic.Int32
 			identities := make(chan json.RawMessage, 2)
@@ -531,7 +531,7 @@ func TestExpiredHTTPSessionRetiresItsHostInstance(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	method, tool := catalogContract(t, frame.Query)
-	capability, err := frame.NewCapability("remote.lookup", method.Descriptor())
+	capability, err := frame.NewCapability("remote.lookup", method)
 	testcheck.NoError(t, err)
 	server := sdk.NewServer(&sdk.Implementation{Name: "stateful-peer", Version: "1"}, &sdk.ServerOptions{
 		SupportedProtocolVersions: []string{"2025-11-25"},
@@ -566,7 +566,7 @@ func TestExpiredHTTPSessionRetiresItsHostInstance(t *testing.T) {
 func TestApprovedTextResourceOverHTTPS(t *testing.T) {
 	method, err := frame.NewMethod[struct{}, string](frame.MethodConfig{Name: "policy", Kind: frame.Query, Target: approvedResource})
 	testcheck.NoError(t, err)
-	capability, err := frame.NewCapability("workspace.policy", method.Descriptor())
+	capability, err := frame.NewCapability("workspace.policy", method)
 	testcheck.NoError(t, err)
 	server := policyServer()
 	httpServer := httptest.NewTLSServer(sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil))
@@ -607,7 +607,7 @@ func (t authorizedTransport) RoundTrip(r *http.Request) (*http.Response, error) 
 	return t.delegate.RoundTrip(request)
 }
 
-func installHTTP(t *testing.T, ctx context.Context, protocol Protocol, capability *frame.Capability, endpoint string, client *http.Client) (framehost.Host, framehost.ExportRef, framehost.ScopeGrant) {
+func installHTTP(t *testing.T, ctx context.Context, protocol Protocol, capability frame.Capability, endpoint string, client *http.Client) (framehost.Host, framehost.ExportRef, framehost.ScopeGrant) {
 	t.Helper()
 	const unit, export, installation = "peer", "service", "source"
 	contract, err := framehost.NewPortableContract[frame.Service]("1", capability)

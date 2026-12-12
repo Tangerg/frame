@@ -53,8 +53,8 @@ func (i Invocation) Kind() MethodKind {
 	return Query
 }
 
-func (m *Method) ValidateInvocation(invocation Invocation) error {
-	if m == nil || m.Name() != invocation.Member() || m.Kind() != invocation.Kind() {
+func (m Method) ValidateInvocation(invocation Invocation) error {
+	if !m.Valid() || m.Name() != invocation.Member() || m.Kind() != invocation.Kind() {
 		return errors.New("frame: invocation does not match the admitted method")
 	}
 	return m.ValidateInput(invocation.Input())

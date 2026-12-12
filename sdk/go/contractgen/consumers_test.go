@@ -24,7 +24,7 @@ func generateConsumer(t *testing.T, directory string, samples []projectionSample
 	for _, sample := range samples {
 		methods = append(methods, frame.MethodDescriptor{Name: sample.name, Kind: frame.Query, Description: "Read the declared value.", Input: []byte(`{"type":"object","properties":{"body":{"type":"object"}}}`), Output: []byte(sample.schema)})
 	}
-	capability, err := frame.NewCapability("test/projection", methods...)
+	capability, err := frame.AdmitCapability(frame.CapabilityDescriptor{Protocol: frame.CapabilityProtocol, Reference: "test/projection", Methods: methods})
 	testcheck.NoError(t, err)
 	for _, sample := range samples {
 		if sample.wire == "" {

@@ -36,9 +36,12 @@ value-receiver `JSONSchemaModel`. Node consumes the
 generated dialect and limits, and both runtimes run the shared corpus.
 [Value model](../sdk/go/value/README.md) · [Contract generation](../sdk/go/contractgen/README.md) · [Conformance corpus](../sdk/go/value/testdata/schema-profile.json)
 
-Typed methods use `frame.NewTypedMethod` with `ImplementQuery` or
-`ImplementCommand`, assembled by `frame.Implement`; descriptor-only methods use
-`frame.AdmitMethod`. Calls validate before dispatch and recheck permission before
+Go methods and capabilities are immutable value handles. Compose a service with
+`frame.NewCapability(reference, method.Method())` for a typed method or pass a
+`frame.Method` directly. Use `frame.Implement` with the handlers returned by
+`ImplementQuery` or `ImplementCommand`. The handlers and the service share the
+original admitted validators. For external declarations use `frame.AdmitMethod`,
+`frame.AdmitCapability` or `frame.ParseCapability`. Calls validate before dispatch and recheck permission before
 the handler. Relays preserve a command's ID. A lost response after dispatch can
 leave the outcome unknown: observe the operation before replaying it.
 [Typed invocation](../sdk/go/typed_method.go) · [Process wire contract](../sdk/go/process/WIRE.md)

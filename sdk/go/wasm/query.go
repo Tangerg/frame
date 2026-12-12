@@ -14,7 +14,7 @@ import (
 type guestExecution func(context.Context, []byte) (value.JSON, error)
 
 type guestQuery struct {
-	method     *frame.Method
+	method     frame.Method
 	inputBytes uint32
 	timeout    time.Duration
 	execute    guestExecution

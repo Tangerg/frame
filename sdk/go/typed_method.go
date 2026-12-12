@@ -11,7 +11,7 @@ import (
 
 // Keeping the Go types with their descriptor prevents a handler from being
 // registered under a schema derived from different input or output types.
-type TypedMethod[Input, Output any] struct{ method *Method }
+type TypedMethod[Input, Output any] struct{ method Method }
 
 func NewTypedMethod[Input, Output any](config MethodConfig) (TypedMethod[Input, Output], error) {
 	method, err := deriveMethod[Input, Output](config, nil)
@@ -20,14 +20,14 @@ func NewTypedMethod[Input, Output any](config MethodConfig) (TypedMethod[Input, 
 
 // BindTypedMethod adopts a unary method its contract owner already admitted.
 // The descriptor keeps the wire identity; the Go codecs only have to admit it.
-func BindTypedMethod[Input, Output any](method *Method) (TypedMethod[Input, Output], error) {
-	if method == nil || method.Streaming() {
+func BindTypedMethod[Input, Output any](method Method) (TypedMethod[Input, Output], error) {
+	if !method.Valid() || method.Streaming() {
 		return TypedMethod[Input, Output]{}, ErrContractMismatch
 	}
 	if err := admitCodecs(method.Name(), reflect.TypeFor[Input](), reflect.TypeFor[Output]()); err != nil {
 		return TypedMethod[Input, Output]{}, err
 	}
-	return TypedMethod[Input, Output]{new(*method)}, nil
+	return TypedMethod[Input, Output]{method}, nil
 }
 
 func admitCodecs(name string, types ...reflect.Type) error {
@@ -39,29 +39,28 @@ func admitCodecs(name string, types ...reflect.Type) error {
 	return nil
 }
 
-func (m TypedMethod[Input, Output]) Descriptor() MethodDescriptor { return m.method.Descriptor() }
-func (m TypedMethod[Input, Output]) Method() *Method              { return new(*m.method) }
+func (m TypedMethod[Input, Output]) Method() Method { return m.method }
 
 type StreamHandler func(context.Context, Invocation, Emit) (framevalue.JSON, error)
 
 type Implementation struct {
-	method *Method
+	method Method
 	invoke Handler
 	stream StreamHandler
 }
 
 // Method is the member this implementation serves, so a host can compose one
 // service from implementations of several owners.
-func (m Implementation) Method() *Method { return m.method }
+func (m Implementation) Method() Method { return m.method }
 
 // Handle binds a wire-level handler to this exact method. Implement checks
 // the complete capability and validates each invocation and successful reply.
-func (m *Method) Handle(handler Handler) Implementation {
+func (m Method) Handle(handler Handler) Implementation {
 	return Implementation{method: m, invoke: handler}
 }
 
 // HandleStream binds a wire-level handler to this exact streaming method.
-func (m *Method) HandleStream(handler StreamHandler) Implementation {
+func (m Method) HandleStream(handler StreamHandler) Implementation {
 	return Implementation{method: m, stream: handler}
 }
 
@@ -79,7 +78,7 @@ func (m TypedMethod[Input, Output]) ImplementCommand(handler func(context.Contex
 }
 
 func (m TypedMethod[Input, Output]) implement(kind MethodKind, handler func(context.Context, string, Input) (Output, error)) (Implementation, error) {
-	if m.method == nil || handler == nil {
+	if !m.method.Valid() || handler == nil {
 		return Implementation{}, ErrInvalid
 	}
 	if m.method.Kind() != kind {
@@ -93,7 +92,7 @@ func (m TypedMethod[Input, Output]) implement(kind MethodKind, handler func(cont
 // ImplementInvocation also hands the handler its admitted invocation, for an
 // owner that retains outcomes against the exact admitted input bytes.
 func (m TypedMethod[Input, Output]) ImplementInvocation(handler func(context.Context, Invocation, Input) (Output, error)) (Implementation, error) {
-	if m.method == nil || handler == nil {
+	if !m.method.Valid() || handler == nil {
 		return Implementation{}, ErrInvalid
 	}
 	return m.method.Handle(func(ctx context.Context, invocation Invocation) (framevalue.JSON, error) {
@@ -105,7 +104,7 @@ func (m TypedMethod[Input, Output]) ImplementInvocation(handler func(context.Con
 	}), nil
 }
 
-func decodeInput[Input any](ctx context.Context, method *Method, invocation Invocation) (Input, error) {
+func decodeInput[Input any](ctx context.Context, method Method, invocation Invocation) (Input, error) {
 	var input Input
 	if err := framevalue.DecodeValue(invocation.Input().Bytes(), &input, method.Name()); err != nil {
 		return input, err
@@ -158,8 +157,8 @@ func (m TypedMethod[Input, Output]) call(ctx context.Context, service Service, i
 	return decodeOutput[Output](m.method, reply)
 }
 
-func prepareInvocation[Input any](ctx context.Context, method *Method, input Input, of invocationOf) (Invocation, error) {
-	if method == nil {
+func prepareInvocation[Input any](ctx context.Context, method Method, input Input, of invocationOf) (Invocation, error) {
+	if !method.Valid() {
 		return Invocation{}, ErrInvalid
 	}
 	if err := ContextError(ctx); err != nil {
@@ -179,7 +178,7 @@ func prepareInvocation[Input any](ctx context.Context, method *Method, input Inp
 	return invocation, ContextError(ctx)
 }
 
-func decodeOutput[Output any](method *Method, reply framevalue.JSON) (Output, error) {
+func decodeOutput[Output any](method Method, reply framevalue.JSON) (Output, error) {
 	var output Output
 	document := reply.Bytes()
 	if err := method.ValidateOutput(document); err != nil {
@@ -193,18 +192,18 @@ func decodeOutput[Output any](method *Method, reply framevalue.JSON) (Output, er
 
 // Implement builds a service for every member of the admitted capability. A
 // capability with streaming members yields a StreamingService.
-func Implement(contract *Capability, members ...Implementation) (Service, error) {
-	if contract == nil || contract.Identity().Validate() != nil || len(members) != len(contract.methods) {
+func Implement(contract Capability, members ...Implementation) (Service, error) {
+	if !contract.Valid() || len(members) != len(contract.methods) {
 		return nil, ErrContractMismatch
 	}
 	methods := make(map[string]Implementation, len(members))
 	for _, member := range members {
-		if member.method == nil || (member.invoke == nil) == (member.stream == nil) {
+		if !member.method.Valid() || (member.invoke == nil) == (member.stream == nil) {
 			return nil, ErrInvalid
 		}
 		name := member.method.Name()
 		declared, exists := contract.Method(name)
-		if !exists || declared.Streaming() != (member.stream != nil) || methods[name].method != nil || declared.Identity() != member.method.Identity() {
+		if !exists || declared.Streaming() != (member.stream != nil) || methods[name].method.Valid() || declared.Identity() != member.method.Identity() {
 			return nil, fmt.Errorf("%w: member %s", ErrContractMismatch, name)
 		}
 		methods[name] = member

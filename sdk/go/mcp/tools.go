@@ -57,7 +57,7 @@ func (p ToolConfig) bind(setup framehost.Setup, metadata process.ExportMetadata,
 		return nil, fmt.Errorf("%w: MCP tools requires a positive catalog page limit", frame.ErrInvalid)
 	}
 	catalog := toolCatalog{pages: p.MaxCatalogPages, required: make(toolRequirements)}
-	return bindSession(setup, metadata, maximum, catalog.admit, func(export framehost.ExportDeclaration, method *frame.Method) (operation, error) {
+	return bindSession(setup, metadata, maximum, catalog.admit, func(export framehost.ExportDeclaration, method frame.Method) (operation, error) {
 		result, err := p.resultOf(export, method.Name())
 		if err != nil {
 			return nil, err

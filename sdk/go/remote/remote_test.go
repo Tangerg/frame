@@ -79,7 +79,7 @@ func (c certificates) serverAdapter(t testing.TB) *remote.Server {
 type contracts struct {
 	query   frame.TypedMethod[string, string]
 	command frame.TypedMethod[string, string]
-	api     *frame.Capability
+	api     frame.Capability
 	ref     framehost.Contract[frame.Service]
 }
 
@@ -89,7 +89,7 @@ func makeContracts(t testing.TB) contracts {
 	testcheck.NoError(t, err)
 	command, err := frame.NewTypedMethod[string, string](frame.MethodConfig{Name: "write", Kind: frame.Command})
 	testcheck.NoError(t, err)
-	api, err := frame.NewCapability("test.remote", query.Descriptor(), command.Descriptor())
+	api, err := frame.NewCapability("test.remote", query.Method(), command.Method())
 	testcheck.NoError(t, err)
 	ref, err := framehost.NewPortableContract[frame.Service]("1", api)
 	testcheck.NoError(t, err)
@@ -97,7 +97,7 @@ func makeContracts(t testing.TB) contracts {
 }
 
 func (c contracts) unit(prepare func(context.Context, process.Setup) (process.Prepared, error)) process.Unit {
-	return process.Unit{ID: "worker", Imports: map[string]*frame.Capability{"host": c.api}, Exports: map[string]*frame.Capability{"remote": c.api}, Prepare: prepare}
+	return process.Unit{ID: "worker", Imports: map[string]frame.Capability{"host": c.api}, Exports: map[string]frame.Capability{"remote": c.api}, Prepare: prepare}
 }
 
 type accepted struct {
@@ -529,7 +529,7 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 		certs := makeCertificates(t)
 		server := certs.serverAdapter(t)
 		unit := process.Unit{
-			ID: unitID, Exports: map[string]*frame.Capability{output: contracts.api},
+			ID: unitID, Exports: map[string]frame.Capability{output: contracts.api},
 			Prepare: func(context.Context, process.Setup) (process.Prepared, error) {
 				service := frame.Handler(func(context.Context, frame.Invocation) (value.JSON, error) {
 					return value.EncodeJSON(label)

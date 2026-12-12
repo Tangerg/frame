@@ -138,7 +138,7 @@ func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor 
 	cleanup := context.WithoutCancel(ctx)
 	method, err := frame.NewTypedMethod[string, string](frame.MethodConfig{Name: exportName, Kind: kind})
 	testcheck.NoError(t, err)
-	capability, err := frame.NewCapability("examples.wasm.transform", method.Descriptor())
+	capability, err := frame.NewCapability("examples.wasm.transform", method.Method())
 	testcheck.NoError(t, err)
 	contract, err := framehost.NewPortableContract[frame.Service]("1", capability)
 	testcheck.NoError(t, err)

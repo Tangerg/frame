@@ -30,8 +30,8 @@ type Contracts struct {
 	readLabel frame.TypedMethod[struct{}, string]
 	reports   framehost.Contract[frame.Service]
 	labels    framehost.Contract[frame.Service]
-	report    *frame.Capability
-	label     *frame.Capability
+	report    frame.Capability
+	label     frame.Capability
 }
 
 func NewContracts() (*Contracts, error) {
@@ -43,11 +43,11 @@ func NewContracts() (*Contracts, error) {
 	if err != nil {
 		return nil, err
 	}
-	reports, err := frame.NewCapability("author.remote.text-inspection", inspect.Descriptor())
+	reports, err := frame.NewCapability("author.remote.text-inspection", inspect.Method())
 	if err != nil {
 		return nil, err
 	}
-	labels, err := frame.NewCapability("author.remote.attribution", label.Descriptor())
+	labels, err := frame.NewCapability("author.remote.attribution", label.Method())
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +66,7 @@ func NewContracts() (*Contracts, error) {
 // service closure; a replacement cannot take over an earlier connection's grant.
 func (c *Contracts) Unit() process.Unit {
 	return process.Unit{
-		ID: inspectorUnit, Imports: map[string]*frame.Capability{attributionSlot: c.label}, Exports: map[string]*frame.Capability{inspectionExport: c.report},
+		ID: inspectorUnit, Imports: map[string]frame.Capability{attributionSlot: c.label}, Exports: map[string]frame.Capability{inspectionExport: c.report},
 		Prepare: func(_ context.Context, setup process.Setup) (process.Prepared, error) {
 			imports := setup.Imports[attributionSlot]
 			if len(imports) != 1 {

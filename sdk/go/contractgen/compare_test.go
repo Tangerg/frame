@@ -15,9 +15,9 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-func capability(t *testing.T, method frame.MethodDescriptor) *frame.Capability {
+func capability(t *testing.T, method frame.MethodDescriptor) frame.Capability {
 	t.Helper()
-	c, err := frame.NewCapability("document.query", method)
+	c, err := frame.AdmitCapability(frame.CapabilityDescriptor{Protocol: frame.CapabilityProtocol, Reference: "document.query", Methods: []frame.MethodDescriptor{method}})
 	testcheck.NoError(t, err)
 	return c
 }

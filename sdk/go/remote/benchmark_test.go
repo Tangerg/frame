@@ -53,7 +53,7 @@ func benchmarkReverseQuery(b *testing.B, size int, run func(func() error)) {
 	use := app.acquire(b)
 	payload, err := value.EncodeJSON(strings.Repeat("x", size))
 	testcheck.NoError(b, err)
-	query, err := frame.NewQueryInvocation(contracts.query.Descriptor().Name, payload)
+	query, err := frame.NewQueryInvocation(contracts.query.Method().Name(), payload)
 	testcheck.NoError(b, err)
 	b.SetBytes(int64(size))
 	b.ReportAllocs()

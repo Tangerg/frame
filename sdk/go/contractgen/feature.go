@@ -87,7 +87,7 @@ func buildFeature(data []byte, decode func([]byte) (Publication, error)) (*featu
 	if err != nil {
 		return nil, fmt.Errorf("%w: capability: %w", frame.ErrInvalid, err)
 	}
-	if publication.Service == nil || publication.Descriptor.Validate() != nil || publication.Identity.Validate() != nil {
+	if !publication.Service.Valid() || publication.Descriptor.Validate() != nil || publication.Identity.Validate() != nil {
 		return nil, fmt.Errorf("%w: a publication requires its method service, descriptor and identity", frame.ErrInvalid)
 	}
 	if _, reserved := publication.Metadata["contract"]; reserved {

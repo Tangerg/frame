@@ -84,7 +84,7 @@ type declaration struct {
 	descriptor     []byte
 	valueContract  ContractRef
 	metadataSchema *framevalue.Schema
-	capability     *frame.Capability
+	capability     frame.Capability
 }
 
 type goContractTypes struct {
@@ -221,8 +221,8 @@ func NewContract[T any](name, version string) (Contract[T], error) {
 
 // NewPortableContract binds a published capability to its local implementation type.
 // The owner supplies the contract version. Name and content identity come from the capability.
-func NewPortableContract[T any](version string, capability *frame.Capability) (Contract[T], error) {
-	if capability == nil || capability.Identity().Validate() != nil {
+func NewPortableContract[T any](version string, capability frame.Capability) (Contract[T], error) {
+	if !capability.Valid() {
 		return Contract[T]{}, frame.ErrInvalid
 	}
 	captured := capability.IdentityModel()

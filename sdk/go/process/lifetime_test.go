@@ -90,11 +90,11 @@ func TestInvalidPreparationGrantLeavesTheOriginalUnitAdmissible(t *testing.T) {
 	t.Cleanup(func() { _, _ = life.Close(context.Background()) })
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
 	testcheck.NoError(t, err)
-	contract, err := frame.NewCapability("test.original-import", method.Descriptor())
+	contract, err := frame.NewCapability("test.original-import", method)
 	testcheck.NoError(t, err)
 	var calls int
 	s := &server{state: described, life: life, unit: Unit{
-		Imports: map[string]*frame.Capability{"original": contract},
+		Imports: map[string]frame.Capability{"original": contract},
 		Prepare: func(_ context.Context, setup Setup) (Prepared, error) {
 			calls++
 			if bindings, ok := setup.Imports["original"]; !ok || len(bindings) != 0 {
@@ -182,7 +182,7 @@ func admissionClient(t *testing.T, life frame.Lifetime, callback bool, handler f
 	t.Helper()
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "write", Kind: frame.Command})
 	testcheck.NoError(t, err)
-	contract, err := frame.NewCapability("test.admission", method.Descriptor())
+	contract, err := frame.NewCapability("test.admission", method)
 	testcheck.NoError(t, err)
 	bound := map[string]boundService{"service": {contract, handler}}
 	left, right := net.Pipe()
@@ -299,9 +299,9 @@ func TestLifetimeAdmissionPreservesCancellationCause(t *testing.T) {
 	}
 }
 
-func connectedService(t *testing.T, descriptor frame.MethodDescriptor, implementation frame.Service) *remote {
+func connectedService(t *testing.T, method frame.Method, implementation frame.Service) *remote {
 	t.Helper()
-	contract, err := frame.NewCapability("test.outcome", descriptor)
+	contract, err := frame.NewCapability("test.outcome", method)
 	testcheck.NoError(t, err)
 	a, b := net.Pipe()
 	delivery := &deliveries{}
@@ -332,7 +332,7 @@ func TestStreamFailureCannotBeErasedByProducerSuccess(t *testing.T) {
 				_ = emit(ctx, chunk)
 				return in, nil
 			}}
-			service := connectedService(t, method.Descriptor(), implementation)
+			service := connectedService(t, method, implementation)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			result, err := service.Stream(ctx, queryInvocation(t, "stream", input), func(context.Context, value.JSON) error {
@@ -365,7 +365,7 @@ func TestStreamFinalResultJoinsPendingConsumer(t *testing.T) {
 	method, err := frame.NewStreamingMethod[string, string, string](frame.MethodConfig{Name: "stream", Kind: frame.Query})
 	testcheck.NoError(t, err)
 	entered, consumed, emitted := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	service := connectedService(t, method.Descriptor(), testStream{func(ctx context.Context, in value.JSON, emit frame.Emit) (value.JSON, error) {
+	service := connectedService(t, method, testStream{func(ctx context.Context, in value.JSON, emit frame.Emit) (value.JSON, error) {
 		go func() { defer close(emitted); _ = emit(ctx, in) }()
 		<-entered
 		return in, nil
@@ -394,7 +394,7 @@ func TestEscapedEmitterCannotPublishAfterFinalResult(t *testing.T) {
 	method, err := frame.NewStreamingMethod[string, string, string](frame.MethodConfig{Name: "stream", Kind: frame.Query})
 	testcheck.NoError(t, err)
 	emitter := make(chan frame.Emit, 1)
-	service := connectedService(t, method.Descriptor(), testStream{func(_ context.Context, in value.JSON, emit frame.Emit) (value.JSON, error) {
+	service := connectedService(t, method, testStream{func(_ context.Context, in value.JSON, emit frame.Emit) (value.JSON, error) {
 		emitter <- emit
 		return in, nil
 	}})
@@ -415,7 +415,7 @@ func TestHandlerFailureCannotClaimNonDispatchAfterAnEffect(t *testing.T) {
 	for _, failure := range []error{context.Canceled, &Problem{wire.Errors.Contract, "handler failed after its effect"}} {
 		t.Run(failure.Error(), func(t *testing.T) {
 			var effects atomic.Int32
-			service := connectedService(t, method.Descriptor(), frame.Handler(func(context.Context, frame.Invocation) (value.JSON, error) {
+			service := connectedService(t, method, frame.Handler(func(context.Context, frame.Invocation) (value.JSON, error) {
 				effects.Add(1)
 				return value.JSON{}, failure
 			}))
@@ -434,7 +434,7 @@ func TestHandlerFailureCannotClaimNonDispatchAfterAnEffect(t *testing.T) {
 func TestRejectionBeforeHandlerDoesNotClaimAnUnknownEffect(t *testing.T) {
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "mutate", Kind: frame.Command})
 	testcheck.NoError(t, err)
-	service := connectedService(t, method.Descriptor(), frame.Handler(func(context.Context, frame.Invocation) (value.JSON, error) {
+	service := connectedService(t, method, frame.Handler(func(context.Context, frame.Invocation) (value.JSON, error) {
 		t.Error("rejected invocation entered the handler")
 		return value.JSON{}, nil
 	}))

@@ -41,7 +41,14 @@ func (d MethodDescriptor) clone() MethodDescriptor {
 	return d
 }
 
+// A Method shares immutable validators and identity across every binding.
+// Publisher prose can be omitted without rebuilding the contract.
 type Method struct {
+	*methodContract
+	description string
+}
+
+type methodContract struct {
 	descriptor MethodDescriptor
 	identity   framevalue.JSON
 	input      framevalue.Schema
@@ -49,57 +56,59 @@ type Method struct {
 	stream     framevalue.Schema
 }
 
-func AdmitMethod(descriptor MethodDescriptor) (*Method, error) {
+func AdmitMethod(descriptor MethodDescriptor) (Method, error) {
 	if err := descriptor.checkHeader(); err != nil {
-		return nil, err
+		return Method{}, err
 	}
 	if err := descriptor.checkRawFields(); err != nil {
-		return nil, err
+		return Method{}, err
 	}
 	if err := framevalue.CheckDescriptorValue(descriptor); err != nil {
-		return nil, err
+		return Method{}, err
 	}
 	return descriptor.compile()
 }
 
 // Admission checks the enclosing method or capability budget before compiling its schemas.
-func (descriptor MethodDescriptor) compile() (*Method, error) {
+func (descriptor MethodDescriptor) compile() (Method, error) {
 	descriptor = descriptor.clone()
 	input, err := framevalue.AdmitSchema(descriptor.Input)
 	if err != nil {
-		return nil, fmt.Errorf("frame: %s input contract: %w", descriptor.Name, err)
+		return Method{}, fmt.Errorf("frame: %s input contract: %w", descriptor.Name, err)
 	}
 	switch err := input.Validate([]byte(framevalue.Null)); {
 	case err == nil:
-		return nil, errors.New("frame: method input must exclude null")
+		return Method{}, errors.New("frame: method input must exclude null")
 	case !framevalue.IsSchemaMismatch(err):
-		return nil, fmt.Errorf("frame: %s input null check: %w", descriptor.Name, err)
+		return Method{}, fmt.Errorf("frame: %s input null check: %w", descriptor.Name, err)
 	}
 	output, err := framevalue.AdmitSchema(descriptor.Output)
 	if err != nil {
-		return nil, fmt.Errorf("frame: %s output contract: %w", descriptor.Name, err)
+		return Method{}, fmt.Errorf("frame: %s output contract: %w", descriptor.Name, err)
 	}
 	var stream framevalue.Schema
 	if len(descriptor.Stream) != 0 {
 		stream, err = framevalue.AdmitSchema(descriptor.Stream)
 		if err != nil {
-			return nil, fmt.Errorf("frame: %s stream contract: %w", descriptor.Name, err)
+			return Method{}, fmt.Errorf("frame: %s stream contract: %w", descriptor.Name, err)
 		}
 	}
-	method := &Method{descriptor: descriptor, input: input, output: output, stream: stream}
-	canonical, err := framevalue.EncodeJSON(method.identityModel().Descriptor())
+	description := descriptor.Description
+	descriptor.Description = ""
+	identity, err := framevalue.EncodeJSON(descriptor)
 	if err != nil {
-		return nil, err
+		return Method{}, err
 	}
-	method.identity = canonical
-	return method, nil
+	contract := &methodContract{descriptor: descriptor, identity: identity, input: input, output: output, stream: stream}
+	return Method{contract, description}, nil
 }
 
-// Presentation prose does not change callable identity. Exact schemas do.
-func (m *Method) identityModel() *Method {
-	model := new(*m)
-	model.descriptor.Description = ""
-	return model
+func (m Method) Valid() bool { return m.methodContract != nil }
+
+func (m Method) descriptorWithProse() MethodDescriptor {
+	d := m.descriptor
+	d.Description = m.description
+	return d
 }
 
 func (descriptor MethodDescriptor) checkHeader() error {
@@ -126,28 +135,28 @@ func (descriptor MethodDescriptor) checkRawFields() error {
 	return nil
 }
 
-func (m *Method) Name() string                 { return m.descriptor.Name }
-func (m *Method) Kind() MethodKind             { return m.descriptor.Kind }
-func (m *Method) Target() string               { return m.descriptor.Target }
-func (m *Method) Descriptor() MethodDescriptor { return m.descriptor.clone() }
-func (m *Method) Identity() framevalue.JSON    { return m.identity }
+func (m Method) Name() string                 { return m.descriptor.Name }
+func (m Method) Kind() MethodKind             { return m.descriptor.Kind }
+func (m Method) Target() string               { return m.descriptor.Target }
+func (m Method) Descriptor() MethodDescriptor { return m.descriptorWithProse().clone() }
+func (m Method) Identity() framevalue.JSON    { return m.identity }
 
-func (m *Method) ValidateInput(input framevalue.JSON) error {
+func (m Method) ValidateInput(input framevalue.JSON) error {
 	if err := input.Validate(); err != nil {
 		return err
 	}
 	return m.input.Validate(input.Bytes())
 }
 
-func (m *Method) ValidateOutput(output jsontext.Value) error {
+func (m Method) ValidateOutput(output jsontext.Value) error {
 	return m.output.Validate(output)
 }
 
 // Streaming reports whether the contract declares a chunk schema; callers pair
 // it with the presence of an emit callback before dispatch.
-func (m *Method) Streaming() bool { return len(m.descriptor.Stream) != 0 }
+func (m Method) Streaming() bool { return len(m.descriptor.Stream) != 0 }
 
-func (m *Method) ValidateChunk(chunk jsontext.Value) error {
+func (m Method) ValidateChunk(chunk jsontext.Value) error {
 	if !m.Streaming() {
 		return errors.New("frame: method does not support streaming")
 	}
@@ -161,26 +170,26 @@ type MethodConfig struct {
 	Description string
 }
 
-func NewMethod[Input, Output any](config MethodConfig) (*Method, error) {
+func NewMethod[Input, Output any](config MethodConfig) (Method, error) {
 	return deriveMethod[Input, Output](config, nil)
 }
 
-func NewStreamingMethod[Input, Chunk, Output any](config MethodConfig) (*Method, error) {
+func NewStreamingMethod[Input, Chunk, Output any](config MethodConfig) (Method, error) {
 	chunk, err := framevalue.SchemaFor[Chunk]()
 	if err != nil {
-		return nil, fmt.Errorf("frame: %s stream codec: %w", config.Name, err)
+		return Method{}, fmt.Errorf("frame: %s stream codec: %w", config.Name, err)
 	}
 	return deriveMethod[Input, Output](config, chunk)
 }
 
-func deriveMethod[Input, Output any](config MethodConfig, chunk jsontext.Value) (*Method, error) {
+func deriveMethod[Input, Output any](config MethodConfig, chunk jsontext.Value) (Method, error) {
 	input, err := framevalue.SchemaFor[Input]()
 	if err != nil {
-		return nil, fmt.Errorf("frame: %s input codec: %w", config.Name, err)
+		return Method{}, fmt.Errorf("frame: %s input codec: %w", config.Name, err)
 	}
 	output, err := framevalue.SchemaFor[Output]()
 	if err != nil {
-		return nil, fmt.Errorf("frame: %s output codec: %w", config.Name, err)
+		return Method{}, fmt.Errorf("frame: %s output codec: %w", config.Name, err)
 	}
 	return AdmitMethod(MethodDescriptor{Name: config.Name, Kind: config.Kind, Target: config.Target, Description: config.Description, Input: input, Output: output, Stream: chunk})
 }

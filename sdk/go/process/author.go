@@ -18,8 +18,8 @@ import (
 // Unit's contracts are published by the author before a host supplies any grants.
 type Unit struct {
 	ID      framehost.UnitID
-	Imports map[string]*frame.Capability
-	Exports map[string]*frame.Capability
+	Imports map[string]frame.Capability
+	Exports map[string]frame.Capability
 	Prepare func(context.Context, Setup) (Prepared, error)
 }
 
@@ -237,16 +237,11 @@ func Serve(ctx context.Context, channel io.ReadWriteCloser, unit Unit) error {
 	}
 	unit.Imports = maps.Clone(unit.Imports)
 	unit.Exports = maps.Clone(unit.Exports)
-	for _, set := range []map[string]*frame.Capability{unit.Imports, unit.Exports} {
+	for _, set := range []map[string]frame.Capability{unit.Imports, unit.Exports} {
 		for name, contract := range set {
-			if !frame.ValidName(name) || contract == nil {
+			if !frame.ValidName(name) || !contract.Valid() {
 				return errors.Join(frame.ErrInvalid, channel.Close())
 			}
-			captured := new(*contract)
-			if captured.Identity().Validate() != nil {
-				return errors.Join(frame.ErrInvalid, channel.Close())
-			}
-			set[name] = captured
 		}
 	}
 	s := &server{unit: unit, life: frame.NewLifetime(ctx)}

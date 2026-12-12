@@ -40,7 +40,7 @@ func TestDuplexStreamingAllowsNestedCallsWithAcknowledgedChunks(t *testing.T) {
 	defer cancel()
 	method, err := frame.NewStreamingMethod[string, string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
 	testcheck.NoError(t, err)
-	contract, err := frame.NewCapability("test.stream", method.Descriptor())
+	contract, err := frame.NewCapability("test.stream", method)
 	testcheck.NoError(t, err)
 	a, b := net.Pipe()
 	delivery := &deliveries{}
@@ -310,7 +310,7 @@ func (c admissionObservedContext) Err() error {
 func TestCancellationWhileWaitingForAdmissionDoesNotDispatch(t *testing.T) {
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "write", Kind: frame.Command})
 	testcheck.NoError(t, err)
-	contract, err := frame.NewCapability("test.writer", method.Descriptor())
+	contract, err := frame.NewCapability("test.writer", method)
 	testcheck.NoError(t, err)
 	input, err := framevalue.EncodeJSON("effect")
 	testcheck.NoError(t, err)
@@ -376,7 +376,7 @@ func TestCancellationDuringPayloadEncodingDoesNotDispatch(t *testing.T) {
 func TestHandlerPanicReturnsUnknownAndReleasesCallCapacity(t *testing.T) {
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "exit", Kind: frame.Query})
 	testcheck.NoError(t, err)
-	service := connectedService(t, method.Descriptor(), frame.Handler(func(context.Context, frame.Invocation) (framevalue.JSON, error) {
+	service := connectedService(t, method, frame.Handler(func(context.Context, frame.Invocation) (framevalue.JSON, error) {
 		panic("handler interrupted")
 	}))
 	input, err := framevalue.EncodeJSON("content")
@@ -416,7 +416,7 @@ func testInterruptedStreamConsumer(t *testing.T, emit frame.Emit, cause error) {
 	t.Helper()
 	method, err := frame.NewStreamingMethod[string, string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
 	testcheck.NoError(t, err)
-	contract, err := frame.NewCapability("test.interrupted-stream", method.Descriptor())
+	contract, err := frame.NewCapability("test.interrupted-stream", method)
 	testcheck.NoError(t, err)
 	a, b := net.Pipe()
 	delivery := &deliveries{}
@@ -528,7 +528,7 @@ func TestTypedCommandRelayKeepsDecodeFailureUnknown(t *testing.T) {
 	method, err := frame.NewTypedMethod[string, relayedReply](frame.MethodConfig{Name: "mutate", Kind: frame.Command})
 	testcheck.NoError(t, err)
 	var effects atomic.Int32
-	service := connectedService(t, method.Descriptor(), frame.Handler(func(context.Context, frame.Invocation) (framevalue.JSON, error) {
+	service := connectedService(t, method.Method(), frame.Handler(func(context.Context, frame.Invocation) (framevalue.JSON, error) {
 		effects.Add(1)
 		return framevalue.ParseJSON([]byte(`"completed"`))
 	}))
@@ -546,7 +546,7 @@ func TestCommandIdentitySurvivesNeutralRelayAndRejectionsDoNotEnterHandler(t *te
 			method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "invoke", Kind: kind})
 			testcheck.NoError(t, err)
 			seen := make(chan frame.Invocation, 1)
-			service := connectedService(t, method.Descriptor(), frame.Handler(func(_ context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
+			service := connectedService(t, method, frame.Handler(func(_ context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
 				seen <- invocation
 				return invocation.Input(), nil
 			}))
@@ -592,7 +592,7 @@ func TestCallingOwnerEvidenceCrossesTheWireUnchanged(t *testing.T) {
 		found      bool
 	}
 	seen := make(chan observation, 1)
-	service := connectedService(t, method.Descriptor(), frame.Handler(func(ctx context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
+	service := connectedService(t, method, frame.Handler(func(ctx context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
 		owner, found := framecall.InvocationFrom(ctx)
 		seen <- observation{owner, found}
 		return invocation.Input(), nil
@@ -633,7 +633,7 @@ func TestBusinessRefusalCrossesTheWireAsADefiniteOutcome(t *testing.T) {
 	testcheck.NoError(t, err)
 	refusal := &frame.Refusal{Code: "quota_exhausted", Message: "no seats remain"}
 	var answer error
-	service := connectedService(t, method.Descriptor(), frame.Handler(func(context.Context, frame.Invocation) (framevalue.JSON, error) {
+	service := connectedService(t, method, frame.Handler(func(context.Context, frame.Invocation) (framevalue.JSON, error) {
 		return framevalue.JSON{}, answer
 	}))
 	input, err := framevalue.EncodeJSON("seat")
@@ -665,7 +665,7 @@ func TestTypedCommandHandlerReceivesOriginalIdentity(t *testing.T) {
 		return input, nil
 	})
 	testcheck.NoError(t, err)
-	contract, err := frame.NewCapability("typed.commands", member.Descriptor())
+	contract, err := frame.NewCapability("typed.commands", member.Method())
 	testcheck.NoError(t, err)
 	service, err := frame.Implement(contract, implementation)
 	testcheck.NoError(t, err)
@@ -685,11 +685,11 @@ func TestWireStreamTokenIsAdmittedBeforeDispatch(t *testing.T) {
 	streaming, err := frame.NewStreamingMethod[string, string, string](config)
 	testcheck.NoError(t, err)
 	var calls atomic.Int32
-	plain := connectedService(t, unary.Descriptor(), frame.Handler(func(_ context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
+	plain := connectedService(t, unary, frame.Handler(func(_ context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
 		calls.Add(1)
 		return invocation.Input(), nil
 	}))
-	stream := connectedService(t, streaming.Descriptor(), testStream{func(_ context.Context, input framevalue.JSON, _ frame.Emit) (framevalue.JSON, error) {
+	stream := connectedService(t, streaming, testStream{func(_ context.Context, input framevalue.JSON, _ frame.Emit) (framevalue.JSON, error) {
 		calls.Add(1)
 		return input, nil
 	}})
@@ -776,13 +776,13 @@ func TestFalseLifecycleAcknowledgementHasUnknownOutcome(t *testing.T) {
 func TestServeRetainsTheCapabilityItDescribed(t *testing.T) {
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
 	testcheck.NoError(t, err)
-	contract, err := frame.NewCapability("test.capture", method.Descriptor())
+	contract, err := frame.NewCapability("test.capture", method)
 	testcheck.NoError(t, err)
-	admitted := *contract
+	exports := map[string]frame.Capability{"reader": contract}
 	a, b := net.Pipe()
 	served := make(chan error, 1)
 	go func() {
-		served <- Serve(context.WithoutCancel(t.Context()), a, Unit{ID: "worker", Exports: map[string]*frame.Capability{"reader": contract}, Prepare: func(context.Context, Setup) (Prepared, error) {
+		served <- Serve(context.WithoutCancel(t.Context()), a, Unit{ID: "worker", Exports: exports, Prepare: func(context.Context, Setup) (Prepared, error) {
 			return Prepared{Exports: map[string]frame.Service{"reader": frame.Handler(func(_ context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
 				return invocation.Input(), nil
 			})}}, nil
@@ -799,17 +799,17 @@ func TestServeRetainsTheCapabilityItDescribed(t *testing.T) {
 	defer cancel()
 	var actual description
 	testcheck.NoError(t, client.request(ctx, wire.Methods.Hello, hello{currentWire().Protocol, int64(wire.MaxFrameBytes)}, &actual))
-	testcheck.Equal(t, actual.Exports["reader"], admitted.Identity().Digest().String(), "handshake changed the declared contract")
+	testcheck.Equal(t, actual.Exports["reader"], contract.Identity().Digest().String(), "handshake changed the declared contract")
 	replacement, err := frame.NewMethod[int, bool](frame.MethodConfig{Name: "read", Kind: frame.Command})
 	testcheck.NoError(t, err)
-	replacementContract, err := frame.NewCapability("test.capture", replacement.Descriptor())
+	replacementContract, err := frame.NewCapability("test.capture", replacement)
 	testcheck.NoError(t, err)
-	*contract = *replacementContract
+	exports["reader"] = replacementContract
 	testcheck.NoError(t, client.acknowledge(ctx, wire.Methods.Prepare, preparation{Imports: map[string][]offered{}}))
 	testcheck.NoError(t, client.acknowledge(ctx, wire.Methods.Activate, struct{}{}))
 	input, err := framevalue.EncodeJSON("content")
 	testcheck.NoError(t, err)
-	service := remote{peer: client, handle: "reader", contract: &admitted}
+	service := remote{peer: client, handle: "reader", contract: contract}
 	result, err := service.Invoke(ctx, queryInvocation(t, method.Name(), input))
 	if err != nil || result != input {
 		t.Fatalf("caller replaced the described service: result=%s error=%v", result.String(), err)

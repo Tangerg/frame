@@ -56,22 +56,22 @@ func CompareFiles(before, after string) (ContractDiff, error) {
 	return Compare(old, next)
 }
 
-func readCapability(source string) (*frame.Capability, error) {
+func readCapability(source string) (frame.Capability, error) {
 	bytes, _, err := readDescriptor(source)
 	if err != nil {
-		return nil, err
+		return frame.Capability{}, err
 	}
 	capability, err := frame.ParseCapability(bytes)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", frame.ErrInvalid, err)
+		return frame.Capability{}, fmt.Errorf("%w: %w", frame.ErrInvalid, err)
 	}
 	return capability, nil
 }
 
 // Compare judges declared value shapes from the old caller's perspective.
 // Identity, admission and the behavioral meaning of a method remain separate.
-func Compare(before, after *frame.Capability) (ContractDiff, error) {
-	if before == nil || after == nil || before.Identity().Validate() != nil || after.Identity().Validate() != nil {
+func Compare(before, after frame.Capability) (ContractDiff, error) {
+	if !before.Valid() || !after.Valid() {
 		return ContractDiff{}, frame.ErrInvalid
 	}
 	left, right := before.Descriptor(), after.Descriptor()

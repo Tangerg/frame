@@ -20,13 +20,13 @@ const (
 	waitForCancellation   = "wait for cancellation"
 )
 
-func managedCapability(t *testing.T) *frame.Capability {
+func managedCapability(t *testing.T) frame.Capability {
 	t.Helper()
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: managedMethod, Kind: frame.Query, Target: managedInstallation, Description: "Read exact editor text."})
 	if err != nil {
 		t.Fatal(err)
 	}
-	capability, err := frame.NewCapability(managedMethod, method.Descriptor())
+	capability, err := frame.NewCapability(managedMethod, method)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestInstalledManagedGoWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = process.ServeStdio(context.Background(), process.Unit{
-		ID: managedUnit, Exports: map[string]*frame.Capability{managedExport: managedCapability(t)},
+		ID: managedUnit, Exports: map[string]frame.Capability{managedExport: managedCapability(t)},
 		Prepare: func(context.Context, process.Setup) (process.Prepared, error) {
 			read := frame.Handler(func(ctx context.Context, invocation frame.Invocation) (value.JSON, error) {
 				if invocation.Input() != waiting {

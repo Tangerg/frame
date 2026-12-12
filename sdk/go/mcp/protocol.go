@@ -47,7 +47,7 @@ func (p Protocol) Prepare(setup framehost.Setup, metadata process.ExportMetadata
 type operation func(context.Context, *sdk.ClientSession, frame.Invocation) (value.JSON, error)
 type sessionAdmission func(context.Context, *sdk.Client, *sdk.ClientSession) error
 
-func bindSession(setup framehost.Setup, metadata process.ExportMetadata, maximum int, admit sessionAdmission, approve func(framehost.ExportDeclaration, *frame.Method) (operation, error)) (*sessionBinding, error) {
+func bindSession(setup framehost.Setup, metadata process.ExportMetadata, maximum int, admit sessionAdmission, approve func(framehost.ExportDeclaration, frame.Method) (operation, error)) (*sessionBinding, error) {
 	unit := setup.Unit()
 	if len(unit.Imports) != 0 {
 		return nil, fmt.Errorf("%w: standard MCP profiles require an export-only unit", frame.ErrContractMismatch)
@@ -75,7 +75,7 @@ func bindSession(setup framehost.Setup, metadata process.ExportMetadata, maximum
 	return binding, nil
 }
 
-func (call operation) implementation(binding *sessionBinding, method *frame.Method) frame.Implementation {
+func (call operation) implementation(binding *sessionBinding, method frame.Method) frame.Implementation {
 	return method.Handle(func(ctx context.Context, invocation frame.Invocation) (value.JSON, error) {
 		return call(ctx, binding.session, invocation)
 	})

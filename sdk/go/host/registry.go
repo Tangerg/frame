@@ -86,14 +86,14 @@ func (h *hostState) ValueContract(ref ContractRef) (ContractRef, error) {
 }
 
 // The returned handle cannot replace the admitted model retained by this Host.
-func (h *hostState) Capability(ref ContractRef) (*frame.Capability, error) {
+func (h *hostState) Capability(ref ContractRef) (frame.Capability, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	definition := h.contracts.valueDefinition(ref)
-	if definition == nil || definition.capability == nil {
-		return nil, frame.ErrContractMismatch
+	if definition == nil || !definition.capability.Valid() {
+		return frame.Capability{}, frame.ErrContractMismatch
 	}
-	return new(*definition.capability), nil
+	return definition.capability, nil
 }
 
 func (h *hostState) PrepareMetadata(contract ContractRef, data []byte) (PreparedMetadata, error) {

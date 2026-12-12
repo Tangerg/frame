@@ -77,7 +77,7 @@ func TestCapturedRealmReconstruction(t *testing.T) {
 func TestPortableContractAndTypedCall(t *testing.T) {
 	method, err := frame.NewTypedMethod[string, string](frame.MethodConfig{Name: "replace", Kind: frame.Command})
 	noError(t, err)
-	capability, err := frame.NewCapability("editor.portable", method.Descriptor())
+	capability, err := frame.NewCapability("editor.portable", method.Method())
 	noError(t, err)
 	implementation, err := method.ImplementCommand(func(_ context.Context, id, input string) (string, error) {
 		if id != "original-command" {

@@ -16,7 +16,7 @@ func TextResources() Protocol {
 	return queryProtocol("text-resources", func(caps *sdk.ServerCapabilities) bool { return caps.Resources != nil }, approveTextResource)
 }
 
-func approveTextResource(method *frame.Method) (operation, error) {
+func approveTextResource(method frame.Method) (operation, error) {
 	target := method.Target()
 	uri, err := url.Parse(target)
 	if err != nil || !uri.IsAbs() {

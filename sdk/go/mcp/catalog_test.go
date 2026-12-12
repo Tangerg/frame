@@ -30,7 +30,7 @@ import (
 
 type catalogExport struct {
 	name       string
-	capability *frame.Capability
+	capability frame.Capability
 }
 
 func prepareCatalog(t *testing.T, ctx context.Context, exports []catalogExport, check func(context.Context, framehost.Setup) error) error {
@@ -89,9 +89,14 @@ func connectPreparedCatalog(t *testing.T, ctx context.Context, connection proces
 func TestToolsPrepareRequiresImplicitToolTarget(t *testing.T) {
 	for _, target := range []string{"lookup", "another-tool"} {
 		t.Run(target, func(t *testing.T) {
-			capability, err := frame.NewCapability("catalog.search", frame.MethodDescriptor{
-				Name: "lookup", Kind: frame.Query, Target: target,
-				Input: []byte(inputSchema), Output: []byte(outputSchema),
+			capability, err := frame.AdmitCapability(frame.CapabilityDescriptor{
+				Protocol: frame.CapabilityProtocol, Reference: "catalog.search",
+				Methods: []frame.MethodDescriptor{
+					{
+						Name: "lookup", Kind: frame.Query, Target: target,
+						Input: []byte(inputSchema), Output: []byte(outputSchema),
+					},
+				},
 			})
 			testcheck.NoError(t, err)
 			err = prepareCatalog(t, t.Context(), []catalogExport{{"search", capability}}, func(_ context.Context, setup framehost.Setup) error {
@@ -120,7 +125,7 @@ func TestToolsPrepareRejectsContradictorySharedSchemas(t *testing.T) {
 						member.Output = []byte(`{"type":"boolean"}`)
 					}
 				}
-				capability, err := frame.NewCapability("catalog."+name, member)
+				capability, err := frame.AdmitCapability(frame.CapabilityDescriptor{Protocol: frame.CapabilityProtocol, Reference: "catalog." + name, Methods: []frame.MethodDescriptor{member}})
 				testcheck.NoError(t, err)
 				exports = append(exports, catalogExport{name, capability})
 			}
@@ -155,7 +160,7 @@ func TestToolsPrepareRetainsSharedViewsAndRemoteRequirements(t *testing.T) {
 						member.Input = []byte(`{"properties":{"action":{"type":"string"}},"additionalProperties":false,"type":"object"}`)
 						member.Output = []byte(`{"type":"object","required":["content"],"properties":{"content":{"type":"array"}}}`)
 					}
-					capability, err := frame.NewCapability("catalog."+name, member)
+					capability, err := frame.AdmitCapability(frame.CapabilityDescriptor{Protocol: frame.CapabilityProtocol, Reference: "catalog." + name, Methods: []frame.MethodDescriptor{member}})
 					testcheck.NoError(t, err)
 					exports = append(exports, catalogExport{name, capability})
 				}
@@ -206,7 +211,7 @@ func TestToolsPrepareRetainsSharedViewsAndRemoteRequirements(t *testing.T) {
 	}
 }
 
-func catalogContract(t *testing.T, kind frame.MethodKind) (*frame.Method, *sdk.Tool) {
+func catalogContract(t *testing.T, kind frame.MethodKind) (frame.Method, *sdk.Tool) {
 	t.Helper()
 	method, err := frame.AdmitMethod(frame.MethodDescriptor{
 		Name: "invoke", Kind: kind,
@@ -222,7 +227,7 @@ func catalogContract(t *testing.T, kind frame.MethodKind) (*frame.Method, *sdk.T
 	return method, tool
 }
 
-func connectCatalogOverPipe(t *testing.T, ctx context.Context, server *sdk.Server, method *frame.Method, pages int, form ToolResult) (frame.Service, error) {
+func connectCatalogOverPipe(t *testing.T, ctx context.Context, server *sdk.Server, method frame.Method, pages int, form ToolResult) (frame.Service, error) {
 	t.Helper()
 	clientPipe, serverPipe := net.Pipe()
 	t.Cleanup(func() { _ = clientPipe.Close(); _ = serverPipe.Close() })
@@ -242,7 +247,7 @@ func connectCatalogOverPipe(t *testing.T, ctx context.Context, server *sdk.Serve
 	return connectedToolService(t, connection, form, method), nil
 }
 
-func catalogInvocation(t *testing.T, method *frame.Method) frame.Invocation {
+func catalogInvocation(t *testing.T, method frame.Method) frame.Invocation {
 	t.Helper()
 	input, err := value.ParseJSON([]byte(`{}`))
 	testcheck.NoError(t, err)

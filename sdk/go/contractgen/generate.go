@@ -23,7 +23,7 @@ type GoOutput struct{ Path, Package, Prefix string }
 // published by their host. Metadata contains the host's TypeScript fields;
 // the contract digest always comes from Identity.
 type Publication struct {
-	Service    *frame.Capability
+	Service    frame.Capability
 	Descriptor framevalue.JSON
 	Identity   framevalue.JSON
 	Metadata   map[string]string

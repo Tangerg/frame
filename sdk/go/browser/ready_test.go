@@ -278,8 +278,13 @@ func TestReadyRevalidatesAfterMetadataPreparation(t *testing.T) {
 
 func TestPortablePublicationsPreserveOriginalWireMetadata(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "metadata.db"), true)
-	capability, err := frame.NewCapability("test.metadata-value", frame.MethodDescriptor{
-		Name: "read", Kind: frame.Query, Input: []byte(`{"type":"string"}`), Output: []byte(`{"type":"string"}`),
+	capability, err := frame.AdmitCapability(frame.CapabilityDescriptor{
+		Protocol: frame.CapabilityProtocol, Reference: "test.metadata-value",
+		Methods: []frame.MethodDescriptor{
+			{
+				Name: "read", Kind: frame.Query, Input: []byte(`{"type":"string"}`), Output: []byte(`{"type":"string"}`),
+			},
+		},
 	})
 	testcheck.NoError(t, err)
 	service, err := framehost.NewPortableContract[browser.Object]("1", capability)

@@ -34,12 +34,12 @@ type description struct {
 	Imports map[string]string `json:"imports"`
 }
 
-func describe(terms hello, unit string, exports, imports map[string]*frame.Capability) description {
+func describe(terms hello, unit string, exports, imports map[string]frame.Capability) description {
 	return description{hello: terms, Unit: unit, Exports: identities(exports), Imports: identities(imports)}
 }
 
-func identities(contracts map[string]*frame.Capability) map[string]string {
-	return lo.MapValues(contracts, func(contract *frame.Capability, _ string) string { return contract.Identity().Digest().String() })
+func identities(contracts map[string]frame.Capability) map[string]string {
+	return lo.MapValues(contracts, func(contract frame.Capability, _ string) string { return contract.Identity().Digest().String() })
 }
 
 type offered struct {
@@ -48,7 +48,7 @@ type offered struct {
 	ValueContract *framehost.ContractRef `json:"valueContract,omitzero"`
 }
 
-func (g offered) validates(contract *frame.Capability) bool {
+func (g offered) validates(contract frame.Capability) bool {
 	if !frame.ValidName(g.Handle) || g.Source.Validate() != nil {
 		return false
 	}
@@ -115,7 +115,7 @@ func prepareConnection(setup framehost.Setup, metadata ExportMetadata, maxFrameB
 	s.grants = map[string]boundService{}
 	s.lifetime = setup.Lifetime()
 	unit := setup.Unit()
-	exports := make(map[string]*frame.Capability, len(unit.Exports))
+	exports := make(map[string]frame.Capability, len(unit.Exports))
 	values := make([]framehost.ExportValue, 0, len(unit.Exports))
 	for _, export := range unit.Exports {
 		contract, err := setup.Capability(export.Contract)
@@ -125,7 +125,7 @@ func prepareConnection(setup framehost.Setup, metadata ExportMetadata, maxFrameB
 		exports[export.Name] = contract
 		values = append(values, metadata.Export(export, &remote{s.peer, export.Name, contract, &s.deliveries}))
 	}
-	imports := make(map[string]*frame.Capability, len(unit.Imports))
+	imports := make(map[string]frame.Capability, len(unit.Imports))
 	prepared := preparation{Imports: map[string][]offered{}}
 	for _, slot := range unit.Imports {
 		contract, err := setup.Capability(slot.Contract)
@@ -148,7 +148,7 @@ func prepareConnection(setup framehost.Setup, metadata ExportMetadata, maxFrameB
 
 // offer grants the child one handle per provider the Host bound to slot. A
 // provider inside the same unit is served back through the child itself.
-func (s *hostSession) offer(setup framehost.Setup, slot string, contract *frame.Capability) ([]offered, error) {
+func (s *hostSession) offer(setup framehost.Setup, slot string, contract frame.Capability) ([]offered, error) {
 	resolved, err := setup.Imports(slot)
 	if err != nil {
 		return nil, err

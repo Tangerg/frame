@@ -172,7 +172,7 @@ func publishedDeclaration(t *testing.T, local framehost.Declaration) framehost.D
 func TestKnownCapabilityIsAdmittedBeforeBindingOrRegistration(t *testing.T) {
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
 	testcheck.NoError(t, err)
-	capability, err := frame.NewCapability("test.admitted", method.Descriptor())
+	capability, err := frame.NewCapability("test.admitted", method)
 	testcheck.NoError(t, err)
 	invalid := capability.Descriptor()
 	invalid.Methods[0].Kind = frame.MethodKind("invented")
@@ -193,18 +193,15 @@ func TestKnownCapabilityIsAdmittedBeforeBindingOrRegistration(t *testing.T) {
 	}
 }
 
-func TestRegistryRetainsOriginalCapabilityAcrossRegistrationAndHandleReplacement(t *testing.T) {
+func TestRegistryExposesOnlyTheOriginalCallableIdentity(t *testing.T) {
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query, Description: "Publisher documentation."})
 	testcheck.NoError(t, err)
-	original, err := frame.NewCapability("test.retained", method.Descriptor())
-	testcheck.NoError(t, err)
-	replacement, err := frame.NewCapability("test.replacement", method.Descriptor())
+	original, err := frame.NewCapability("test.retained", method)
 	testcheck.NoError(t, err)
 	identity := original.Identity()
 	for _, construction := range []string{"model", "descriptor"} {
 		t.Run(construction, func(t *testing.T) {
-			model := new(*original)
-			contract, err := framehost.NewPortableContract[frame.Service]("1", model)
+			contract, err := framehost.NewPortableContract[frame.Service]("1", original)
 			testcheck.NoError(t, err)
 			if construction == "descriptor" {
 				descriptor := contract.Descriptor()
@@ -212,7 +209,7 @@ func TestRegistryRetainsOriginalCapabilityAcrossRegistrationAndHandleReplacement
 				testcheck.NoError(t, err)
 				descriptor[0] = '!'
 			}
-			*model = *replacement
+
 			point, err := framehost.NewPortablePoint[struct{}]("test.retained.members", "1", []byte(`true`), contract)
 			testcheck.NoError(t, err)
 			for _, descriptorFirst := range []bool{false, true} {
@@ -226,12 +223,10 @@ func TestRegistryRetainsOriginalCapabilityAcrossRegistrationAndHandleReplacement
 					if err != nil || view.Identity() != identity {
 						t.Fatalf("registered identity changed: %v", err)
 					}
-					*view = *replacement
-					retained, err := host.Capability(ref)
-					if err != nil || retained.Identity() != identity {
-						t.Fatalf("read handle replaced the registered identity: %v", err)
-					}
-					read, ok := retained.Method(method.Name())
+
+					projection := view.Methods()
+					projection[0] = frame.Method{}
+					read, ok := view.Method(method.Name())
 					if !ok || read.Identity() != method.Identity() {
 						t.Fatal("read handle replaced the registered method")
 					}

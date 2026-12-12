@@ -1,5 +1,6 @@
 import type { PassThrough } from "node:stream";
 import { expect, it } from "vitest";
+import { Refusal } from "../errors.js";
 import { Capability, type Client } from "./index.js";
 import { connectUnit, serviceBinding } from "./session.test.fixture.js";
 import { PROTOCOL } from "./contract.js";
@@ -56,6 +57,26 @@ it("returns the output value admitted by the method boundary", async () => {
     reads: 1,
     frame: '{"id":"4","result":{"value":1}}\n',
   });
+});
+
+it("cannot turn an output failure into a business refusal after the handler returned", async () => {
+  const { host, signal } = await connectUnit({
+    id: "capture-provider",
+    imports: {},
+    exports: { value: contract },
+    setup: () => ({
+      value: {
+        read: () => ({
+          get value(): number {
+            throw new Refusal("quota", "output unavailable");
+          },
+        }),
+      },
+    }),
+  });
+  await expect(
+    host.request(wire.methods.call, { handle: "value", member: "read", input: { value: 1 } }, signal),
+  ).rejects.toMatchObject({ code: wire.errors.unknown, outcomeUnknown: true });
 });
 
 it("sends the input value admitted by the method boundary", async () => {

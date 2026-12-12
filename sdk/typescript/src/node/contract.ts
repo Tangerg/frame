@@ -201,24 +201,26 @@ export interface Invocation {
 }
 export function admitCallerInvocation(value: unknown): Invocation {
   admitShape(value, wireProfile.shapes.invocation);
-  const target: unknown = value.target;
+  const { id, origin, target } = value;
+  const parent = Object.hasOwn(value, "parent") ? value.parent : undefined;
   admitShape(target, wireProfile.shapes.target);
+  const { scope, reference } = target;
   if (
-    !validName(value.id) ||
-    !validName(value.origin) ||
-    (value.parent !== undefined && (!validName(value.parent) || value.parent === value.id)) ||
-    !validName(target.scope) ||
-    typeof target.reference !== "string" ||
-    target.reference.length === 0 ||
-    !target.reference.isWellFormed() ||
-    /\p{Cc}/u.test(target.reference)
+    !validName(id) ||
+    !validName(origin) ||
+    (parent !== undefined && (!validName(parent) || parent === id)) ||
+    !validName(scope) ||
+    typeof reference !== "string" ||
+    reference.length === 0 ||
+    !reference.isWellFormed() ||
+    /\p{Cc}/u.test(reference)
   )
     throw new TypeError("invalid calling-owner evidence");
   return Object.freeze({
-    id: value.id,
-    origin: value.origin,
-    ...(value.parent === undefined ? {} : { parent: value.parent }),
-    target: Object.freeze({ scope: target.scope, reference: target.reference }),
+    id,
+    origin,
+    ...(parent === undefined ? {} : { parent }),
+    target: Object.freeze({ scope, reference }),
   });
 }
 export interface RequestOptions<C = unknown> {

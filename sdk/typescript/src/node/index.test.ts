@@ -536,7 +536,31 @@ describe("calling-owner evidence", () => {
     await expect(client.read(1, { invocation: { ...owner, parent: owner.id } })).rejects.toThrow(
       "invalid calling-owner evidence",
     );
-    expect(relayed).toEqual([owner, undefined]);
+    let optionReads = 0;
+    let idReads = 0;
+    let referenceReads = 0;
+    await client.read(1, {
+      get invocation() {
+        optionReads++;
+        return {
+          ...owner,
+          get id() {
+            return ++idReads === 1 ? owner.id : "changed";
+          },
+          target: {
+            scope: owner.target.scope,
+            get reference() {
+              return ++referenceReads === 1 ? owner.target.reference : "changed";
+            },
+          },
+        };
+      },
+    });
+    const { id, origin, target } = owner;
+    const inherited = { __proto__: { parent: id }, id, origin, target };
+    await client.read(1, { invocation: inherited });
+    expect(relayed).toEqual([owner, undefined, owner, { id, origin, target }]);
+    expect([optionReads, idReads, referenceReads]).toEqual([1, 1, 1]);
   });
 
   it("hands received evidence to the handler and refuses malformed evidence before it", async () => {

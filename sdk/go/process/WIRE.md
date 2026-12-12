@@ -86,6 +86,9 @@ A call may carry `invocation`, the caller's `call.Invocation` evidence. The
 receiver refuses malformed evidence with `invalid_request` before the handler and
 otherwise hands it over unchanged: Go attaches it to the handler's context, where
 `call.InvocationFrom` reads it and every call made under that context relays it.
+The Node client captures the supplied invocation fields once before reading
+the input. Only the handler can refuse a request. A failure reading or
+encoding the returned value leaves the outcome unknown.
 Evidence grants no authority; the receiving business owner decides what it
 permits.
 

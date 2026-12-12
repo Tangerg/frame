@@ -31,6 +31,16 @@ function mismatchedReceiver(): TypeError {
   return new TypeError("stream receiver differs from the declared method");
 }
 
+// Only the handler can refuse a call. Reading its result can still fail
+// after an effect has taken place.
+function admitReply(method: Method, result: unknown): unknown {
+  try {
+    return method.admitOutput(result);
+  } catch (cause) {
+    throw ProcessError.afterDispatch(cause);
+  }
+}
+
 function checkPortableRef(value: unknown): asserts value is Record<string, unknown> {
   admitShape(value, shapes.contract);
   if (
@@ -75,9 +85,9 @@ export class Instance<I extends Imports, E extends Exports> {
 
   async #request(handle: string, method: Method, input: unknown, options: RequestOptions): Promise<unknown> {
     this.#expect("activating", "active");
-    const { commandID, signal: wait, onChunk } = options;
+    const { commandID, signal: wait, onChunk, invocation: evidence } = options;
+    const invocation = evidence === undefined ? undefined : admitCallerInvocation(evidence);
     const captured = method.admitInvocation(input, commandID);
-    const invocation = options.invocation === undefined ? undefined : admitCallerInvocation(options.invocation);
     const signal = wait === undefined ? this.lifetime.signal : AbortSignal.any([this.lifetime.signal, wait]);
     const invoke = async (active: AbortSignal, stream?: string) => {
       const result = await this.peer.request(
@@ -85,11 +95,7 @@ export class Instance<I extends Imports, E extends Exports> {
         { handle, member: method.descriptor.name, input: captured, stream, commandID, invocation },
         active,
       );
-      try {
-        return method.admitOutput(result);
-      } catch (cause) {
-        throw ProcessError.afterDispatch(cause);
-      }
+      return admitReply(method, result);
     };
     const admitChunk = method.admitChunk;
     if (!admitChunk) {
@@ -327,27 +333,28 @@ export class Instance<I extends Imports, E extends Exports> {
       const call = operation.admitChunk ? new StreamCall(active) : undefined;
       const invoke = async (running: AbortSignal) => {
         running.throwIfAborted();
+        const context: CallContext<unknown> = {
+          signal: running,
+          commandID,
+          invocation,
+          emit: (chunk) => {
+            if (!call || !operation.admitChunk)
+              return Promise.reject(new TypeError("method does not support chunk delivery"));
+            return call.deliver(running, async (delivery) => {
+              const captured = operation.admitChunk!(chunk);
+              if ((await this.peer.request(wire.methods.chunk, { stream, value: captured }, delivery)) !== true)
+                throw new Error("chunk not acknowledged");
+            });
+          },
+        };
+        let result: unknown;
         try {
-          const context: CallContext<unknown> = {
-            signal: running,
-            commandID,
-            invocation,
-            emit: (chunk) => {
-              if (!call || !operation.admitChunk)
-                return Promise.reject(new TypeError("method does not support chunk delivery"));
-              return call.deliver(running, async (delivery) => {
-                const captured = operation.admitChunk!(chunk);
-                if ((await this.peer.request(wire.methods.chunk, { stream, value: captured }, delivery)) !== true)
-                  throw new Error("chunk not acknowledged");
-              });
-            },
-          };
-          const result = await Reflect.apply(handler, receiver, [input, context]);
-          return operation.admitOutput(result);
+          result = await Reflect.apply(handler, receiver, [input, context]);
         } catch (cause) {
           if (cause instanceof Refusal) throw cause;
           throw ProcessError.afterDispatch(cause);
         }
+        return admitReply(operation, result);
       };
       return call ? call.run(invoke) : invoke(active);
     });

@@ -651,6 +651,10 @@ func TestBusinessRefusalCrossesTheWireAsADefiniteOutcome(t *testing.T) {
 	if err := invoke(); !errors.Is(err, frame.ErrOutcomeUnknown) {
 		t.Fatalf("a refusal joined with an unknown outcome became definite: %v", err)
 	}
+	answer = errors.Join(refusal, errors.New("transaction not confirmed"))
+	if err := invoke(); !errors.Is(err, frame.ErrOutcomeUnknown) {
+		t.Fatalf("a refusal hid a second handler failure: %v", err)
+	}
 	answer = errors.New("store unavailable")
 	if err := invoke(); !errors.Is(err, frame.ErrOutcomeUnknown) {
 		t.Fatalf("a handler failure became definite: %v", err)

@@ -65,8 +65,9 @@ code, and neither cancellation nor an unknown outcome authorizes replay.
 
 A refusal is the business owner's own definite answer, `frame.Refusal` in Go and
 `Refusal` in TypeScript. It crosses the wire unchanged and the caller receives the
-same value. A refusal joined with cancellation, an unknown outcome or a failed
-stream delivery stays unknown.
+same value. Go handlers may wrap a single refusal with context. A refusal
+joined with any other cause, including another refusal, leaves the outcome
+unknown.
 
 Each accepted request reserves an unknown reply before invoking its handler, so a
 panic or goroutine exit still produces one reply with the original ID; a queue

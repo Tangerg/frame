@@ -3,6 +3,7 @@ package frame_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/Tangerg/frame/sdk/go"
@@ -15,7 +16,13 @@ func TestRefusalIsDefiniteOnlyAlone(t *testing.T) {
 	if found, ok := frame.RefusalOf(refusal); !ok || found != refusal || !errors.Is(refusal, frame.ErrConflict) {
 		t.Fatal("a sole refusal lost its identity or conflict category")
 	}
+	wrapped := fmt.Errorf("reserve: %w", errors.Join(refusal, nil))
+	if found, ok := frame.RefusalOf(wrapped); !ok || found != refusal {
+		t.Fatal("context around a sole refusal changed its outcome")
+	}
 	for _, open := range []error{
+		fmt.Errorf("reserve: %w", errors.Join(refusal, errors.New("commit failed"))),
+		errors.Join(refusal, &frame.Refusal{Code: "capacity"}),
 		errors.Join(refusal, frame.ErrOutcomeUnknown),
 		errors.Join(refusal, context.Canceled),
 		frame.CallbackPanicError("handler", refusal),

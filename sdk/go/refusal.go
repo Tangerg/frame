@@ -32,20 +32,37 @@ func (r Refusal) Validate() error {
 	return nil
 }
 
-// RefusalOf reports err as a definite refusal. A refusal joined with
-// cancellation or an unknown outcome is not definite: the failure beside it
-// leaves open whether the request took effect.
+// RefusalOf reports a refusal only when it is the sole cause. A handler can
+// add context, but a second failure leaves the effect unconfirmed.
 func RefusalOf(err error) (*Refusal, bool) {
-	refusal, found := errors.AsType[*Refusal](err)
-	if !found || refusal == nil || refusal.Validate() != nil {
+	refusal, _ := soleCause(err).(*Refusal)
+	if refusal == nil || refusal.Validate() != nil {
 		return nil, false
 	}
+	// A wrapper can classify the call independently through Is.
 	for _, cause := range []error{ErrOutcomeUnknown, context.Canceled, context.DeadlineExceeded, ErrCallbackPanic, ErrCallbackExited} {
 		if errors.Is(err, cause) {
 			return nil, false
 		}
 	}
 	return refusal, true
+}
+
+func soleCause(err error) error {
+	for {
+		switch wrapped := err.(type) {
+		case interface{ Unwrap() []error }:
+			causes := wrapped.Unwrap()
+			if len(causes) != 1 {
+				return nil
+			}
+			err = causes[0]
+		case interface{ Unwrap() error }:
+			err = wrapped.Unwrap()
+		default:
+			return err
+		}
+	}
 }
 
 // HandlerFailure classifies an error after entering a business handler.

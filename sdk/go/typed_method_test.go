@@ -107,7 +107,8 @@ func (unencodableReply) MarshalJSON() ([]byte, error) { return nil, errReplyEnco
 func (unencodableReply) JSONSchemaModel() any         { return "" }
 
 func TestTypedLocalCommandKeepsPostDispatchFailureUnknown(t *testing.T) {
-	for _, failure := range []error{context.Canceled, ErrContractMismatch, nil} {
+	mixed := errors.Join(&Refusal{Code: "quota", Message: "no seats"}, errors.New("commit unconfirmed"))
+	for _, failure := range []error{context.Canceled, ErrContractMismatch, mixed, nil} {
 		name := "output encoding"
 		if failure != nil {
 			name = failure.Error()

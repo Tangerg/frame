@@ -37,8 +37,25 @@ func (r Refusal) Validate() error {
 // leaves open whether the request took effect.
 func RefusalOf(err error) (*Refusal, bool) {
 	refusal, found := errors.AsType[*Refusal](err)
-	if !found || refusal == nil || refusal.Validate() != nil || errors.Is(err, ErrOutcomeUnknown) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if !found || refusal == nil || refusal.Validate() != nil {
 		return nil, false
 	}
+	for _, cause := range []error{ErrOutcomeUnknown, context.Canceled, context.DeadlineExceeded, ErrCallbackPanic, ErrCallbackExited} {
+		if errors.Is(err, cause) {
+			return nil, false
+		}
+	}
 	return refusal, true
+}
+
+// HandlerFailure classifies an error after entering a business handler.
+// A codec or admission failure before dispatch must retain its own category.
+func HandlerFailure(err error) error {
+	if err == nil || errors.Is(err, ErrOutcomeUnknown) {
+		return err
+	}
+	if refusal, refused := RefusalOf(err); refused {
+		return refusal
+	}
+	return errors.Join(ErrOutcomeUnknown, err)
 }

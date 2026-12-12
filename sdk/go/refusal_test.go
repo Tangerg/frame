@@ -18,6 +18,8 @@ func TestRefusalIsDefiniteOnlyAlone(t *testing.T) {
 	for _, open := range []error{
 		errors.Join(refusal, frame.ErrOutcomeUnknown),
 		errors.Join(refusal, context.Canceled),
+		frame.CallbackPanicError("handler", refusal),
+		errors.Join(refusal, frame.ErrCallbackExited),
 		&frame.Refusal{Code: "", Message: "no code"},
 	} {
 		if _, ok := frame.RefusalOf(open); ok {

@@ -13,6 +13,8 @@ Duplicate keys and malformed frames terminate the channel.
 
 Requests are `{id,method,params}`; an answer has the original ID and exactly one
 of `result`, `error:{code,message}` or, for a call, `refusal:{code,message}`.
+A refusal for any other method is a protocol error. The peer closes the
+channel and pending operations retain unknown outcomes.
 Cancellation is the notification `{method:"cancel",params:{id}}`. A stopped wait
 never proves a mutation did not execute.
 

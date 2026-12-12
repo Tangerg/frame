@@ -324,7 +324,7 @@ func TestStreamFailureCannotBeErasedByProducerSuccess(t *testing.T) {
 	invalid, _ := value.EncodeJSON(1)
 	for _, failure := range []string{"consumer-error", "consumer-panic", "consumer-error-panic", "invalid-chunk"} {
 		t.Run(failure, func(t *testing.T) {
-			implementation := testStream{func(ctx context.Context, in value.JSON, emit frame.Emit) (value.JSON, error) {
+			implementation := testStream{func(ctx context.Context, in value.JSON, emit frame.Send[value.JSON]) (value.JSON, error) {
 				chunk := in
 				if failure == "invalid-chunk" {
 					chunk = invalid
@@ -365,7 +365,7 @@ func TestStreamFinalResultJoinsPendingConsumer(t *testing.T) {
 	method, err := frame.NewStreamingMethod[string, string, string](frame.MethodConfig{Name: "stream", Kind: frame.Query})
 	testcheck.NoError(t, err)
 	entered, consumed, emitted := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	service := connectedService(t, method, testStream{func(ctx context.Context, in value.JSON, emit frame.Emit) (value.JSON, error) {
+	service := connectedService(t, method, testStream{func(ctx context.Context, in value.JSON, emit frame.Send[value.JSON]) (value.JSON, error) {
 		go func() { defer close(emitted); _ = emit(ctx, in) }()
 		<-entered
 		return in, nil
@@ -393,8 +393,8 @@ func TestStreamFinalResultJoinsPendingConsumer(t *testing.T) {
 func TestEscapedEmitterCannotPublishAfterFinalResult(t *testing.T) {
 	method, err := frame.NewStreamingMethod[string, string, string](frame.MethodConfig{Name: "stream", Kind: frame.Query})
 	testcheck.NoError(t, err)
-	emitter := make(chan frame.Emit, 1)
-	service := connectedService(t, method, testStream{func(_ context.Context, in value.JSON, emit frame.Emit) (value.JSON, error) {
+	emitter := make(chan frame.Send[value.JSON], 1)
+	service := connectedService(t, method, testStream{func(_ context.Context, in value.JSON, emit frame.Send[value.JSON]) (value.JSON, error) {
 		emitter <- emit
 		return in, nil
 	}})
@@ -406,7 +406,7 @@ func TestEscapedEmitterCannotPublishAfterFinalResult(t *testing.T) {
 	if err != nil || result != input {
 		t.Fatal(result, err)
 	}
-	testcheck.ErrorIs(t, (<-emitter)(t.Context(), input), errStreamClosed, "escaped emitter kept delivery authority")
+	testcheck.ErrorIs(t, (<-emitter)(t.Context(), input), frame.ErrClosed, "escaped emitter kept delivery authority")
 }
 
 func TestHandlerFailureCannotClaimNonDispatchAfterAnEffect(t *testing.T) {
@@ -448,66 +448,5 @@ func TestRejectionBeforeHandlerDoesNotClaimAnUnknownEffect(t *testing.T) {
 	err = service.peer.request(t.Context(), wire.Methods.Call, callParams{Handle: service.handle, Member: "undeclared", Input: input}, &result)
 	if err == nil || errors.Is(err, frame.ErrOutcomeUnknown) {
 		t.Fatalf("framework pre-dispatch rejection: %v", err)
-	}
-}
-
-func TestStreamCancellationPreservesCategoryAndCause(t *testing.T) {
-	for _, category := range []error{context.Canceled, context.DeadlineExceeded} {
-		for _, timing := range []struct {
-			name   string
-			before bool
-			wait   bool
-		}{
-			{name: "before-call", before: true},
-			{name: "before-wait", before: true, wait: true},
-			{name: "inside-consumer"},
-			{name: "inside-wait", wait: true},
-		} {
-			t.Run(category.Error()+"/"+timing.name, func(t *testing.T) {
-				synctest.Test(t, func(t *testing.T) {
-					cause := errors.New("consumer stopped waiting for the original chunk")
-					var selected context.Context
-					var trigger, cleanup func()
-					if category == context.Canceled {
-						var cancel context.CancelCauseFunc
-						selected, cancel = context.WithCancelCause(t.Context())
-						trigger = func() { cancel(cause) }
-						cleanup = func() { cancel(nil) }
-					} else {
-						duration := time.Second
-						if timing.before {
-							duration = 0
-						}
-						selected, cleanup = context.WithTimeoutCause(t.Context(), duration, cause)
-						trigger = func() {}
-					}
-					defer cleanup()
-					if timing.before {
-						trigger()
-					}
-					call, wait := t.Context(), t.Context()
-					if timing.wait {
-						wait = selected
-					} else {
-						call = selected
-					}
-					stream := newStreamCall(call)
-					called := false
-					err := stream.deliver(wait, func(ctx context.Context) error {
-						called = true
-						trigger()
-						<-ctx.Done()
-						return nil
-					})
-					err = stream.finish(err)
-					if !errors.Is(err, category) || !errors.Is(err, cause) || !errors.Is(err, frame.ErrOutcomeUnknown) {
-						t.Fatalf("chunk rejection lost outcome, cancellation category, or cause: %v", err)
-					}
-					if called == timing.before {
-						t.Fatalf("consumer called=%t before=%t", called, timing.before)
-					}
-				})
-			})
-		}
 	}
 }

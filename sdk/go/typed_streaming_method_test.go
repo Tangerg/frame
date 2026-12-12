@@ -5,6 +5,8 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -82,5 +84,152 @@ func TestTypedStreamingMemberDeliversChunksBeforeItsOutcome(t *testing.T) {
 	_, err = member.Command(t.Context(), service, "stopped", 3, func(context.Context, int64) error { return stopped })
 	if !errors.Is(err, ErrOutcomeUnknown) || !errors.Is(err, stopped) {
 		t.Fatalf("an interrupted stream claimed a known outcome: %v", err)
+	}
+}
+
+func TestIgnoredDeliveryFailureCannotSettleALocalCommand(t *testing.T) {
+	method, err := NewTypedStreamingMethod[string, string, string](MethodConfig{Name: "publish", Kind: Command})
+	testcheck.NoError(t, err)
+	rejected := &Refusal{Code: "quota", Message: "receiver refused the chunk"}
+	for _, scenario := range []string{"success", "refusal", "receiver refusal", "wire handler"} {
+		t.Run(scenario, func(t *testing.T) {
+			cause := errors.New("receiver disconnected")
+			if scenario == "receiver refusal" {
+				cause = rejected
+			}
+			handler, err := method.ImplementCommand(func(ctx context.Context, _, input string, send Send[string]) (string, error) {
+				_ = send(ctx, input)
+				if scenario == "refusal" {
+					return "", rejected
+				}
+				return "done", nil
+			})
+			testcheck.NoError(t, err)
+			if scenario == "wire handler" {
+				handler = method.Method().HandleStream(func(ctx context.Context, inv Invocation, emit Send[value.JSON]) (value.JSON, error) {
+					_ = emit(ctx, inv.Input())
+					return inv.Input(), nil
+				})
+			}
+			var calls int
+			got, err := method.Command(t.Context(), localTypedService(t, handler), "original", "chunk", func(context.Context, string) error {
+				calls++
+				return cause
+			})
+			_, refused := RefusalOf(err)
+			if calls != 1 || got != "" || !errors.Is(err, cause) || !errors.Is(err, ErrOutcomeUnknown) || refused {
+				t.Fatalf("ignored rejection settled the command: calls=%d result=%q error=%v", calls, got, err)
+			}
+		})
+	}
+}
+
+func TestLocalStreamJoinsPendingDeliveryAndRevokesSender(t *testing.T) {
+	method, err := NewTypedStreamingMethod[string, string, string](MethodConfig{Name: "publish", Kind: Query})
+	testcheck.NoError(t, err)
+	entered := make(chan struct{})
+	finished := make(chan struct{})
+	var escaped Send[string]
+	handler, err := method.ImplementQuery(func(ctx context.Context, input string, send Send[string]) (string, error) {
+		escaped = send
+		go func() { _ = send(ctx, input) }()
+		<-entered
+		return "early", nil
+	})
+	testcheck.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	got, err := method.Query(ctx, localTypedService(t, handler), "chunk", func(ctx context.Context, _ string) error {
+		close(entered)
+		<-ctx.Done()
+		close(finished)
+		return nil
+	})
+	if got != "" || !errors.Is(err, ErrOutcomeUnknown) {
+		t.Fatalf("final result overtook pending delivery: %q %v", got, err)
+	}
+	select {
+	case <-finished:
+	default:
+		t.Fatal("stream returned before the consumer")
+	}
+	testcheck.ErrorIs(t, escaped(t.Context(), "late"), ErrClosed, "escaped sender retained its call")
+}
+
+func TestIgnoredChunkEncodingErrorKeepsOutcomeUnknown(t *testing.T) {
+	method, err := NewTypedStreamingMethod[string, unencodableReply, string](MethodConfig{Name: "publish", Kind: Query})
+	testcheck.NoError(t, err)
+	handler, err := method.ImplementQuery(func(ctx context.Context, input string, send Send[unencodableReply]) (string, error) {
+		_ = send(ctx, unencodableReply(input))
+		return "done", nil
+	})
+	testcheck.NoError(t, err)
+	got, err := method.Query(t.Context(), localTypedService(t, handler), "chunk", func(context.Context, unencodableReply) error {
+		t.Error("unencodable chunk reached consumer")
+		return nil
+	})
+	if got != "" || !errors.Is(err, errReplyEncode) || !errors.Is(err, ErrOutcomeUnknown) {
+		t.Fatalf("chunk encoding failure lost: %q %v", got, err)
+	}
+}
+
+func TestStreamCancellationPreservesCategoryAndCause(t *testing.T) {
+	for _, category := range []error{context.Canceled, context.DeadlineExceeded} {
+		for _, timing := range []struct {
+			name   string
+			before bool
+			wait   bool
+		}{
+			{name: "before-call", before: true},
+			{name: "before-wait", before: true, wait: true},
+			{name: "inside-consumer"},
+			{name: "inside-wait", wait: true},
+		} {
+			t.Run(category.Error()+"/"+timing.name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					cause := errors.New("consumer stopped waiting for the original chunk")
+					var selected context.Context
+					var trigger, cleanup func()
+					if category == context.Canceled {
+						var cancel context.CancelCauseFunc
+						selected, cancel = context.WithCancelCause(t.Context())
+						trigger = func() { cancel(cause) }
+						cleanup = func() { cancel(nil) }
+					} else {
+						duration := time.Second
+						if timing.before {
+							duration = 0
+						}
+						selected, cleanup = context.WithTimeoutCause(t.Context(), duration, cause)
+						trigger = func() {}
+					}
+					defer cleanup()
+					if timing.before {
+						trigger()
+					}
+					call, wait := t.Context(), t.Context()
+					if timing.wait {
+						wait = selected
+					} else {
+						call = selected
+					}
+					called := false
+					_, err := RunStream(call, func(_ context.Context, send Send[string]) (string, error) {
+						return "", send(wait, "chunk")
+					}, func(ctx context.Context, _ string) error {
+						called = true
+						trigger()
+						<-ctx.Done()
+						return nil
+					})
+					if !errors.Is(err, category) || !errors.Is(err, cause) || !errors.Is(err, ErrOutcomeUnknown) {
+						t.Fatalf("chunk rejection lost outcome, cancellation category, or cause: %v", err)
+					}
+					if called == timing.before {
+						t.Fatalf("consumer called=%t before=%t", called, timing.before)
+					}
+				})
+			})
+		}
 	}
 }

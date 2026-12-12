@@ -41,8 +41,6 @@ func admitCodecs(name string, types ...reflect.Type) error {
 
 func (m TypedMethod[Input, Output]) Method() Method { return m.method }
 
-type StreamHandler func(context.Context, Invocation, Emit) (framevalue.JSON, error)
-
 type Implementation struct {
 	method Method
 	invoke Handler
@@ -56,12 +54,13 @@ func (m Implementation) Method() Method { return m.method }
 // Handle binds a wire-level handler to this exact method. Implement checks
 // the complete capability and validates each invocation and successful reply.
 func (m Method) Handle(handler Handler) Implementation {
-	return Implementation{method: m, invoke: handler}
-}
-
-// HandleStream binds a wire-level handler to this exact streaming method.
-func (m Method) HandleStream(handler StreamHandler) Implementation {
-	return Implementation{method: m, stream: handler}
+	if handler == nil {
+		return Implementation{}
+	}
+	return Implementation{method: m, invoke: func(ctx context.Context, invocation Invocation) (framevalue.JSON, error) {
+		result, err := handler(ctx, invocation)
+		return result, HandlerFailure(err)
+	}}
 }
 
 func (m TypedMethod[Input, Output]) ImplementQuery(handler func(context.Context, Input) (Output, error)) (Implementation, error) {
@@ -95,13 +94,13 @@ func (m TypedMethod[Input, Output]) ImplementInvocation(handler func(context.Con
 	if !m.method.Valid() || handler == nil {
 		return Implementation{}, ErrInvalid
 	}
-	return m.method.Handle(func(ctx context.Context, invocation Invocation) (framevalue.JSON, error) {
+	return Implementation{method: m.method, invoke: func(ctx context.Context, invocation Invocation) (framevalue.JSON, error) {
 		input, err := decodeInput[Input](ctx, m.method, invocation)
 		if err != nil {
 			return framevalue.JSON{}, err
 		}
 		return settle(handler(ctx, invocation, input))
-	}), nil
+	}}, nil
 }
 
 func decodeInput[Input any](ctx context.Context, method Method, invocation Invocation) (Input, error) {
@@ -112,14 +111,9 @@ func decodeInput[Input any](ctx context.Context, method Method, invocation Invoc
 	return input, ContextError(ctx)
 }
 
-// Only a refusal proves that no effect happened; every other handler failure
-// leaves the outcome unknown.
 func settle[Output any](output Output, err error) (framevalue.JSON, error) {
-	if refusal, refused := RefusalOf(err); refused {
-		return framevalue.JSON{}, refusal
-	}
 	if err != nil {
-		return framevalue.JSON{}, errors.Join(ErrOutcomeUnknown, err)
+		return framevalue.JSON{}, HandlerFailure(err)
 	}
 	encoded, err := framevalue.EncodeJSON(output)
 	if err != nil {
@@ -230,22 +224,6 @@ func (s implemented) Invoke(ctx context.Context, invocation Invocation) (frameva
 		return framevalue.JSON{}, err
 	}
 	return m.reply(m.invoke(ctx, invocation))
-}
-
-func (s implemented) Stream(ctx context.Context, invocation Invocation, emit Emit) (framevalue.JSON, error) {
-	if emit == nil {
-		return framevalue.JSON{}, ErrInvalid
-	}
-	m, err := s.member(ctx, invocation, true)
-	if err != nil {
-		return framevalue.JSON{}, err
-	}
-	return m.reply(m.stream(ctx, invocation, func(ctx context.Context, chunk framevalue.JSON) error {
-		if err := m.method.ValidateChunk(chunk.Bytes()); err != nil {
-			return errors.Join(ErrContractMismatch, err)
-		}
-		return emit(ctx, chunk)
-	}))
 }
 
 func (m Implementation) reply(value framevalue.JSON, err error) (framevalue.JSON, error) {

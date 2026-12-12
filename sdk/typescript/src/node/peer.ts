@@ -46,7 +46,7 @@ export class ProcessError extends Error {
 }
 
 type Dispatch = (method: string, params: unknown, signal: AbortSignal) => Promise<unknown>;
-type Pending = { resolve(value: unknown): void; reject(reason: unknown): void; dispose(): void };
+type Pending = { method: string; resolve(value: unknown): void; reject(reason: unknown): void; dispose(): void };
 
 const maxCallWrites = wire.maxInFlight;
 const maxReplyWrites = wire.maxInFlight;
@@ -158,7 +158,7 @@ export class Peer {
         void this.#send({ method: wire.methods.cancel, params: { id } }).catch((err) => this.stop(err));
       };
       const dispose = () => signal.removeEventListener("abort", abort);
-      this.#pending.set(id, { resolve, reject, dispose });
+      this.#pending.set(id, { method, resolve, reject, dispose });
       signal.addEventListener("abort", abort, { once: true });
       void this.#write(data).catch((error) => this.stop(error));
     });
@@ -182,6 +182,7 @@ export class Peer {
     const id = value.id as string;
     const call = this.#pending.get(id);
     if (!call) throw new TypeError("unknown response");
+    if (refused && call.method !== wire.methods.call) throw new TypeError("unexpected business refusal");
     const failure = failed ? replyFailure(value.error) : refused ? replyRefusal(value.refusal) : undefined;
     this.#pending.delete(id);
     call.dispose();

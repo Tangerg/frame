@@ -49,22 +49,16 @@ func mismatch() error { return &Problem{wire.Errors.Contract, "service contract 
 
 type deliveries struct {
 	mu    sync.Mutex
-	sinks map[string]*sink
-}
-type sink struct {
-	call   *streamCall
-	method frame.Method
-	emit   frame.Emit
+	sinks map[string]frame.Send[value.JSON]
 }
 
-func (d *deliveries) open(call *streamCall, m frame.Method, emit frame.Emit) (string, func()) {
+func (d *deliveries) open(send frame.Send[value.JSON]) (string, func()) {
 	token := rand.Text()
-	s := &sink{call: call, method: m, emit: emit}
 	d.mu.Lock()
 	if d.sinks == nil {
-		d.sinks = make(map[string]*sink)
+		d.sinks = make(map[string]frame.Send[value.JSON])
 	}
-	d.sinks[token] = s
+	d.sinks[token] = send
 	d.mu.Unlock()
 	return token, func() {
 		d.mu.Lock()
@@ -72,23 +66,19 @@ func (d *deliveries) open(call *streamCall, m frame.Method, emit frame.Emit) (st
 		d.mu.Unlock()
 	}
 }
+
 func (d *deliveries) receive(ctx context.Context, raw jsontext.Value) (jsontext.Value, error) {
 	var part chunkParams
 	if err := decodeRequest(raw, &part); err != nil {
 		return nil, err
 	}
 	d.mu.Lock()
-	s := d.sinks[part.Stream]
+	send := d.sinks[part.Stream]
 	d.mu.Unlock()
-	if s == nil {
+	if send == nil {
 		return nil, mismatch()
 	}
-	if err := s.call.deliver(ctx, func(delivery context.Context) error {
-		if err := s.method.ValidateChunk(part.Value.Bytes()); err != nil {
-			return errors.Join(mismatch(), err)
-		}
-		return s.emit(delivery, part.Value)
-	}); err != nil {
+	if err := send(ctx, part.Value); err != nil {
 		return nil, err
 	}
 	return jsontext.Value(acknowledged), nil
@@ -104,13 +94,15 @@ type remote struct {
 func (r *remote) Invoke(ctx context.Context, invocation frame.Invocation) (value.JSON, error) {
 	return r.invoke(ctx, invocation, nil)
 }
-func (r *remote) Stream(ctx context.Context, invocation frame.Invocation, emit frame.Emit) (value.JSON, error) {
+
+func (r *remote) Stream(ctx context.Context, invocation frame.Invocation, emit frame.Send[value.JSON]) (value.JSON, error) {
 	if emit == nil {
 		return value.JSON{}, frame.ErrInvalid
 	}
 	return r.invoke(ctx, invocation, emit)
 }
-func (r *remote) invoke(ctx context.Context, invocation frame.Invocation, emit frame.Emit) (result value.JSON, err error) {
+
+func (r *remote) invoke(ctx context.Context, invocation frame.Invocation, emit frame.Send[value.JSON]) (value.JSON, error) {
 	method, ok := r.contract.Method(invocation.Member())
 	if !ok || method.Streaming() != (emit != nil) {
 		return value.JSON{}, mismatch()
@@ -123,24 +115,30 @@ func (r *remote) invoke(ctx context.Context, invocation frame.Invocation, emit f
 		params.Invocation = &owner
 	}
 	if invocation.Kind() == frame.Command {
-		params.CommandID, err = json.Marshal(invocation.CommandID())
+		id, err := json.Marshal(invocation.CommandID())
 		if err != nil {
 			return value.JSON{}, err
 		}
+		params.CommandID = id
 	}
-	if emit != nil {
-		call := newStreamCall(ctx)
-		token, closeSink := r.deliveries.open(call, method, emit)
-		defer func() {
-			closeSink()
-			err = call.finish(err)
-			if err != nil {
-				result = value.JSON{}
-			}
-		}()
+	if emit == nil {
+		return r.call(ctx, method, params)
+	}
+	return frame.RunStream(ctx, func(ctx context.Context, send frame.Send[value.JSON]) (value.JSON, error) {
+		token, closeSink := r.deliveries.open(send)
+		defer closeSink()
 		params.Stream = &token
-		ctx = call.ctx
-	}
+		return r.call(ctx, method, params)
+	}, func(ctx context.Context, chunk value.JSON) error {
+		if err := method.ValidateChunk(chunk.Bytes()); err != nil {
+			return errors.Join(mismatch(), err)
+		}
+		return emit(ctx, chunk)
+	})
+}
+
+func (r *remote) call(ctx context.Context, method frame.Method, params callParams) (value.JSON, error) {
+	var result value.JSON
 	if err := r.peer.request(ctx, wire.Methods.Call, params, &result); err != nil {
 		return result, err
 	}
@@ -179,13 +177,8 @@ func dispatchCall(ctx context.Context, conn *peer, services map[string]boundServ
 	} else {
 		result, err = selected.service.Invoke(ctx, invocation)
 	}
-	if refusal, refused := frame.RefusalOf(err); refused {
-		return nil, refusal
-	}
 	if err != nil {
-		// Other handler errors cannot prove that an admitted effect did not
-		// occur. Only the business owner can reconcile an absent result.
-		return nil, errors.Join(frame.ErrOutcomeUnknown, err)
+		return nil, frame.HandlerFailure(err)
 	}
 	output := result.Bytes()
 	if err := method.ValidateOutput(output); err != nil {
@@ -194,15 +187,13 @@ func dispatchCall(ctx context.Context, conn *peer, services map[string]boundServ
 	return output, nil
 }
 
-func sendStream(ctx context.Context, conn *peer, source frame.StreamingService, method frame.Method, token string, invocation frame.Invocation) (result value.JSON, err error) {
-	call := newStreamCall(ctx)
-	defer func() { err = call.finish(err) }()
-	return source.Stream(call.ctx, invocation, func(wait context.Context, chunk value.JSON) error {
-		return call.deliver(wait, func(delivery context.Context) error {
-			if err := method.ValidateChunk(chunk.Bytes()); err != nil {
-				return err
-			}
-			return conn.acknowledge(delivery, wire.Methods.Chunk, chunkParams{token, chunk})
-		})
+func sendStream(ctx context.Context, conn *peer, source frame.StreamingService, method frame.Method, token string, invocation frame.Invocation) (value.JSON, error) {
+	return frame.RunStream(ctx, func(ctx context.Context, send frame.Send[value.JSON]) (value.JSON, error) {
+		return source.Stream(ctx, invocation, send)
+	}, func(ctx context.Context, chunk value.JSON) error {
+		if err := method.ValidateChunk(chunk.Bytes()); err != nil {
+			return err
+		}
+		return conn.acknowledge(ctx, wire.Methods.Chunk, chunkParams{token, chunk})
 	})
 }

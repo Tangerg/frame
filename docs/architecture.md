@@ -46,6 +46,19 @@ the handler. Relays preserve a command's ID. A lost response after dispatch can
 leave the outcome unknown: observe the operation before replaying it.
 [Typed invocation](../sdk/go/typed_method.go) · [Process wire contract](../sdk/go/process/WIRE.md)
 
+## Streaming and handler outcomes
+
+Use `frame.Send[value.JSON]` for a wire-level sender and `frame.Send[Chunk]`
+for a typed one. A sender belongs to one call. Each delivery waits for the
+receiver, and the producer must await it before sending again or returning.
+`frame.RunStream` owns that interval for native handlers and process adapters.
+It joins pending deliveries and rejects late sends with `frame.ErrClosed`.
+
+A delivery failure leaves the outcome unknown even if the producer returns a
+result or a business refusal. `frame.HandlerFailure` preserves a definite
+refusal only from the handler. A panic, cancellation or unconfirmed outcome
+cannot establish a refusal. Input rejection before dispatch remains distinct.
+
 ## Execution boundaries
 
 1. Read one catalog Snapshot and apply the application's selection policy to

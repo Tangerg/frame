@@ -21,7 +21,7 @@ function connectedPeer() {
     await running;
   });
   const reply = (id: string, result: unknown) => input.write(JSON.stringify({ id, result }) + "\n");
-  return { peer, frames, reply, running };
+  return { peer, input, frames, reply, running };
 }
 
 describe("process request admission", () => {
@@ -58,6 +58,14 @@ describe("process request admission", () => {
     await expect(request).rejects.toMatchObject({ code: wire.errors.unknown, outcomeUnknown: true, cause: failure });
     expect(caller.signal.aborted).toBe(true);
     expect(await running).toBe(failure);
+  });
+
+  it("rejects a business refusal answering a chunk acknowledgement", async () => {
+    const { peer, input, frames, running } = connectedPeer();
+    const pending = peer.request(wire.methods.chunk, { stream: "token", value: "chunk" }, new AbortController().signal);
+    input.write(JSON.stringify({ id: frames[0]!.id, refusal: { code: "quota", message: "no seats" } }) + "\n");
+    await expect(pending).rejects.toMatchObject({ code: wire.errors.unknown, outcomeUnknown: true });
+    expect(await running).toBeInstanceOf(TypeError);
   });
 
   it("settles pending calls with the incoming frame failure", async () => {

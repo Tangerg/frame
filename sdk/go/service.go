@@ -21,8 +21,11 @@ func (f Handler) Invoke(ctx context.Context, invocation Invocation) (value.JSON,
 	return f(ctx, invocation)
 }
 
-type Emit func(context.Context, value.JSON) error
+// Send returns after the receiver has accepted the chunk. A sender belongs
+// to one call, which joins its accepted deliveries before returning.
+type Send[Chunk any] func(context.Context, Chunk) error
+
 type StreamingService interface {
 	Service
-	Stream(context.Context, Invocation, Emit) (value.JSON, error)
+	Stream(context.Context, Invocation, Send[value.JSON]) (value.JSON, error)
 }

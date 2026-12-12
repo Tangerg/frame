@@ -325,3 +325,18 @@ func TestTypedLocalMethodPreservesResultsAfterDispatchCancellation(t *testing.T)
 		})
 	}
 }
+
+func TestWireHandlerFailureAfterDispatchIsUnknown(t *testing.T) {
+	method, err := NewMethod[string, string](MethodConfig{Name: "perform", Kind: Command})
+	testcheck.NoError(t, err)
+	input, err := value.EncodeJSON("request")
+	testcheck.NoError(t, err)
+	original := errors.New("effect may have committed")
+	implementation := method.Handle(func(context.Context, Invocation) (value.JSON, error) {
+		return input, original
+	})
+	result, err := localTypedService(t, implementation).Invoke(t.Context(), commandInvocation(t, "original", method.Name(), input))
+	if result.Validate() == nil || !errors.Is(err, original) || !errors.Is(err, ErrOutcomeUnknown) {
+		t.Fatalf("handler failure lost the original uncertainty: %v %v", result, err)
+	}
+}

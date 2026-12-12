@@ -51,7 +51,7 @@ func TestDuplexStreamingAllowsNestedCallsWithAcknowledgedChunks(t *testing.T) {
 		return nil, mismatch()
 	})
 	var called atomic.Int32
-	implementation := testStream{func(ctx context.Context, chunk framevalue.JSON, emit frame.Emit) (framevalue.JSON, error) {
+	implementation := testStream{func(ctx context.Context, chunk framevalue.JSON, emit frame.Send[framevalue.JSON]) (framevalue.JSON, error) {
 		if err := emit(ctx, chunk); err != nil {
 			return framevalue.JSON{}, err
 		}
@@ -83,13 +83,13 @@ func TestDuplexStreamingAllowsNestedCallsWithAcknowledgedChunks(t *testing.T) {
 }
 
 type testStream struct {
-	emit func(context.Context, framevalue.JSON, frame.Emit) (framevalue.JSON, error)
+	emit func(context.Context, framevalue.JSON, frame.Send[framevalue.JSON]) (framevalue.JSON, error)
 }
 
 func (testStream) Invoke(context.Context, frame.Invocation) (framevalue.JSON, error) {
 	return framevalue.JSON{}, mismatch()
 }
-func (s testStream) Stream(ctx context.Context, invocation frame.Invocation, emit frame.Emit) (framevalue.JSON, error) {
+func (s testStream) Stream(ctx context.Context, invocation frame.Invocation, emit frame.Send[framevalue.JSON]) (framevalue.JSON, error) {
 	return s.emit(ctx, invocation.Input(), emit)
 }
 
@@ -394,7 +394,7 @@ func TestHandlerPanicReturnsUnknownAndReleasesCallCapacity(t *testing.T) {
 func TestInterruptedStreamConsumerRejectsAnUnconfirmedFinalResult(t *testing.T) {
 	for _, test := range []struct {
 		name  string
-		emit  frame.Emit
+		emit  frame.Send[framevalue.JSON]
 		cause error
 	}{
 		{
@@ -412,7 +412,7 @@ func TestInterruptedStreamConsumerRejectsAnUnconfirmedFinalResult(t *testing.T) 
 	}
 }
 
-func testInterruptedStreamConsumer(t *testing.T, emit frame.Emit, cause error) {
+func testInterruptedStreamConsumer(t *testing.T, emit frame.Send[framevalue.JSON], cause error) {
 	t.Helper()
 	method, err := frame.NewStreamingMethod[string, string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
 	testcheck.NoError(t, err)
@@ -452,9 +452,9 @@ func TestConsumerPanicCauseCannotBecomeAWireCancellation(t *testing.T) {
 	a, b := net.Pipe()
 	client := newPeer(a, wire.MaxFrameBytes, nil)
 	server := newPeer(b, wire.MaxFrameBytes, func(ctx context.Context, _ string, _ jsontext.Value) (jsontext.Value, error) {
-		call := newStreamCall(ctx)
-		defer call.finish(nil)
-		err := call.deliver(ctx, func(context.Context) error { panic(context.Canceled) })
+		_, err := frame.RunStream(ctx, func(ctx context.Context, send frame.Send[string]) (string, error) {
+			return "", send(ctx, "chunk")
+		}, func(context.Context, string) error { panic(context.Canceled) })
 		return nil, err
 	})
 	startTestPeers(t, client, server)
@@ -689,7 +689,7 @@ func TestWireStreamTokenIsAdmittedBeforeDispatch(t *testing.T) {
 		calls.Add(1)
 		return invocation.Input(), nil
 	}))
-	stream := connectedService(t, streaming, testStream{func(_ context.Context, input framevalue.JSON, _ frame.Emit) (framevalue.JSON, error) {
+	stream := connectedService(t, streaming, testStream{func(_ context.Context, input framevalue.JSON, _ frame.Send[framevalue.JSON]) (framevalue.JSON, error) {
 		calls.Add(1)
 		return input, nil
 	}})
@@ -851,4 +851,27 @@ func TestHandshakeIdentifiesNestedMemberTypes(t *testing.T) {
 	if text.MessageSchema == list.MessageSchema || text.Protocol == list.Protocol {
 		t.Fatal("hello admitted incompatible nested payload types")
 	}
+}
+
+func TestAcknowledgementCannotReportABusinessRefusal(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	local, remote := net.Pipe()
+	defer remote.Close()
+	client := newPeer(local, wire.MaxFrameBytes, nil)
+	client.start()
+	defer client.end(frame.ErrClosed)
+	deadline, _ := ctx.Deadline()
+	testcheck.NoError(t, remote.SetDeadline(deadline))
+	result := make(chan error, 1)
+	go func() { result <- client.acknowledge(ctx, wire.Methods.Activate, struct{}{}) }()
+	_, err := bufio.NewReader(remote).ReadString('\n')
+	testcheck.NoError(t, err)
+	_, err = io.WriteString(remote, `{"id":"1","refusal":{"code":"quota","message":"no seats"}}`+"\n")
+	testcheck.NoError(t, err)
+	err = testcheck.Await(t, ctx, result, "activation reply")
+	if _, refused := frame.RefusalOf(err); refused || !errors.Is(err, frame.ErrOutcomeUnknown) {
+		t.Fatalf("activation received a business outcome: %v", err)
+	}
+	testcheck.Await(t, ctx, client.joined, "invalid reply left the transport open")
 }

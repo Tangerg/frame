@@ -56,6 +56,11 @@ type cancelParams struct {
 }
 type dispatch func(context.Context, string, jsontext.Value) (jsontext.Value, error)
 
+type pendingRequest struct {
+	method string
+	reply  chan answer
+}
+
 type peer struct {
 	transport         io.ReadWriteCloser
 	handle            dispatch
@@ -71,7 +76,7 @@ type peer struct {
 	partialFrameBytes int // Minimum complete size of the frame waiting for more input.
 	next              uint64
 	lastIn            uint64
-	pending           map[uint64]chan answer
+	pending           map[uint64]pendingRequest
 	running           map[string]context.CancelFunc
 	workers           sync.WaitGroup
 	once              sync.Once
@@ -84,7 +89,7 @@ func newPeer(channel io.ReadWriteCloser, maxFrame int, handle dispatch) *peer {
 	// Both call directions share this budget; writeLoop holds its active frame outside the queue.
 	return &peer{transport: channel, handle: handle, ctx: ctx, stop: stop, done: make(chan struct{}), readDone: make(chan struct{}), writeDone: make(chan struct{}), joined: make(chan struct{}),
 		out: make(chan []byte, callQueueCapacity+replyQueueCapacity), maxFrame: maxFrame,
-		pending: make(map[uint64]chan answer), running: make(map[string]context.CancelFunc)}
+		pending: make(map[uint64]pendingRequest), running: make(map[string]context.CancelFunc)}
 }
 
 func (p *peer) start() {
@@ -103,23 +108,14 @@ func (p *peer) end(err error) {
 		p.mu.Lock()
 		p.stop(err)
 		lost := lostReply{cause: context.Cause(p.ctx)}
-		for id := range p.pending {
-			p.completeLocked(id, lost)
+		for _, request := range p.pending {
+			request.reply <- lost
 		}
+		clear(p.pending)
 		p.mu.Unlock()
 		p.closeErr = p.transport.Close()
 		close(p.done)
 	})
-}
-
-func (p *peer) completeLocked(id uint64, outcome answer) bool {
-	call, ok := p.pending[id]
-	if !ok {
-		return false
-	}
-	delete(p.pending, id)
-	call <- outcome
-	return true
 }
 
 var errIncomingFrameTooLarge = fmt.Errorf("process: incoming frame: %w", boundedio.ErrTooLarge)
@@ -153,8 +149,6 @@ func (p *peer) admitFramePrefix(size int, complete bool) bool {
 	return true
 }
 
-// sendLocked writes one message variant: requestMessage, cancelMessage,
-// resultMessage or failureMessage.
 func (p *peer) sendLocked(message any) error {
 	data, err := json.Marshal(message)
 	if err != nil {
@@ -347,9 +341,15 @@ func (r incomingReply) deliverTo(p *peer) error {
 	if r.number > p.next {
 		return errors.New("process: response precedes its request")
 	}
-	if !p.completeLocked(r.number, r.answer) {
+	request, ok := p.pending[r.number]
+	if !ok {
 		return errors.New("process: duplicate or unknown response")
 	}
+	if _, refused := r.answer.(refusalMessage); refused && request.method != wire.Methods.Call {
+		return errInvalidEnvelope
+	}
+	delete(p.pending, r.number)
+	request.reply <- r.answer
 	return nil
 }
 
@@ -451,7 +451,7 @@ func (p *peer) request(ctx context.Context, method string, params, result any) e
 		return err
 	}
 	p.next = number
-	p.pending[number] = reply
+	p.pending[number] = pendingRequest{method: method, reply: reply}
 	p.mu.Unlock()
 	select {
 	case answered := <-reply:

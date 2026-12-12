@@ -51,7 +51,7 @@ func (u *upstream) Invoke(ctx context.Context, invocation frame.Invocation) (fra
 		return framevalue.JSON{}, frame.ErrContractMismatch
 	}
 }
-func (u *upstream) Stream(ctx context.Context, invocation frame.Invocation, emit frame.Emit) (framevalue.JSON, error) {
+func (u *upstream) Stream(ctx context.Context, invocation frame.Invocation, emit frame.Send[framevalue.JSON]) (framevalue.JSON, error) {
 	if invocation.Member() != "read" {
 		return framevalue.JSON{}, frame.ErrContractMismatch
 	}

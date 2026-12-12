@@ -945,10 +945,15 @@ func TestExactRootUsesItsDriverRealmWhenOtherRealmsAreReady(t *testing.T) {
 				testcheck.NoError(t, err)
 				root := source("provider", plugin, "value", "value", contract.Ref())
 				owner, scope := ownerAndScope(t, host)
-				for _, realm := range []framehost.RealmID{"realm-a", "realm-b"} {
-					_, err := host.ActivateIn(ctx, realm, root)
+				activate := func(realm framehost.RealmID) string {
+					t.Helper()
+					plan, err := host.ActivateIn(ctx, realm, root)
 					testcheck.NoError(t, err)
+					id, err := plan.RootInstance()
+					testcheck.NoError(t, err)
+					return id
 				}
+				first, second := activate("realm-a"), activate("realm-b")
 				for _, realm := range []framehost.RealmID{"realm-a", "realm-b"} {
 					plan, err := host.PlanWith(ctx, realm, nil, root)
 					testcheck.NoError(t, err)
@@ -979,6 +984,11 @@ func TestExactRootUsesItsDriverRealmWhenOtherRealmsAreReady(t *testing.T) {
 							t.Fatalf("close: %+v, %v", outcome, err)
 						}
 					}
+				}
+				testcheck.NoError(t, host.RetireInstance(ctx, first))
+				testcheck.NoError(t, host.WaitInstanceRetired(ctx, first))
+				if same := activate("realm-b") == second; same != bound {
+					t.Fatalf("retirement crossed execution identity: realm-bound=%v same=%v", bound, same)
 				}
 			})
 		}

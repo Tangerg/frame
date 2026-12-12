@@ -943,7 +943,20 @@ func TestCaptureRespectsOriginalProviderGrantAndWithdrawal(t *testing.T) {
 			original, err := host.Acquire(ctx, plan, config)
 			testcheck.NoError(t, err)
 			defer original.Close(context.Background())
-			testcheck.NoError(t, host.RetireInstance(ctx, running.ID()))
+			ref, err := original.RootInstance(ctx, root.UnitRef)
+			testcheck.NoError(t, err)
+			if transitive {
+				stopped, cancel := context.WithCancel(ctx)
+				cancel()
+				testcheck.ErrorIs(t, running.Stop(stopped), context.Canceled, "Stop released a held provider")
+			} else {
+				testcheck.NoError(t, host.RetireInstance(ctx, running.ID()))
+			}
+			select {
+			case <-ref.Withdrawn:
+			default:
+				t.Fatal("consumer still advertised after its provider stopped admitting Uses")
+			}
 			if next, err := host.Acquire(ctx, plan, config); next.Valid() || !errors.Is(err, framehost.ErrStaleBinding) {
 				if next.Valid() {
 					defer next.Close(context.Background())
@@ -963,6 +976,13 @@ func TestCaptureRespectsOriginalProviderGrantAndWithdrawal(t *testing.T) {
 				return nil
 			}); err != nil || cleanups.Load() != 0 {
 				t.Fatalf("withdrawal invalidated an already accepted borrow: cleanups=%d error=%v", cleanups.Load(), err)
+			}
+			_, err = original.Close(ctx)
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, running.Stop(ctx))
+			testcheck.NoError(t, host.WaitInstanceRetired(ctx, ref.ID))
+			if cleanups.Load() != 1 {
+				t.Fatalf("provider cleanups after consumer exit = %d", cleanups.Load())
 			}
 		})
 	}

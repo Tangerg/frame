@@ -427,6 +427,9 @@ func testInstallationRefusalAndRetirement(t *testing.T) {
 		t.Fatalf("closing one Use lost its remaining transitive holder: %v", refused)
 	}
 	testcheck.NoError(t, host.Retire(ctx, provider.InstallationID))
+	if consumer := observe(consumerID); consumer.State != framehost.Draining || consumer.Close != nil {
+		t.Fatalf("consumer must drain its accepted Use before closing: %+v", consumer)
+	}
 	_, err = other.Close(ctx)
 	testcheck.NoError(t, err)
 	synctest.Wait()

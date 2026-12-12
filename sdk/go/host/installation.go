@@ -360,7 +360,7 @@ func (h *hostState) applyInstallationTransition(transition *installationTransiti
 	h.installationTransition = nil
 	var retiring []string
 	for instance := range h.resident.byInstallation[id] {
-		instance.beginRetireLocked()
+		instance.withdrawLocked()
 		retiring = append(retiring, instance.id)
 	}
 	slices.Sort(retiring)

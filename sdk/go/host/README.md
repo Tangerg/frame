@@ -117,6 +117,12 @@ provider closure. A captured consumer cannot extend access to a provider
 started with another ScopeGrant. Every such provider, including a transitive
 one, requires the original grant and generation.
 
+Stopping the last start claim or calling `RetireInstance` withdraws that
+execution and its direct and transitive consumers together. Other executions
+of the same installation stay available. `Retire` withdraws the installation's
+executions and their consumers across Realms. The consumers release their
+holds only after their own resources have exited.
+
 ## Catalog, Points and Events
 
 Catalog membership alone decides visibility. Each Point publication captures its

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/samber/lo"
@@ -310,9 +311,6 @@ func (i *unitInstance) validateCurrentLocked() error {
 		if instance.lifetime.IsClosing() {
 			return errors.Join(ErrStaleBinding, frame.ErrClosed)
 		}
-		if !instance.isCurrentLocked() {
-			return ErrStaleBinding
-		}
 		if err := h.admission.ValidateScope(instance.scope); err != nil {
 			return err
 		}
@@ -352,8 +350,23 @@ func (i *unitInstance) beginRetire() {
 	i.beginRetireLocked()
 }
 
-// Withdrawal starts the original worker and retains the slot until its exit.
+// Every consumer holds this provider until its own exit. Waiting for provider
+// cancellation to withdraw the consumer would make each wait for the other.
+// The installation index also contains unrelated units and other Realms.
+// Each graph includes its own execution, so this also withdraws i.
 func (i *unitInstance) beginRetireLocked() {
+	if !i.isCurrentLocked() {
+		return
+	}
+	for dependent := range i.host.resident.byInstallation[i.binding.Source.InstallationID] {
+		if slices.Contains(dependent.graph, i) {
+			dependent.withdrawLocked()
+		}
+	}
+}
+
+// Withdrawal starts the original worker and retains the slot until its exit.
+func (i *unitInstance) withdrawLocked() {
 	if !i.isCurrentLocked() {
 		return
 	}
@@ -429,21 +442,21 @@ func (h *hostState) registerInstanceLocked(instance *unitInstance, providers []f
 	return nil
 }
 
-// Retire withdraws every current instance of an installation. Instances keep
-// their resources until their consumers have drained.
+// Retire withdraws every instance of an installation and its bound consumers.
+// Accepted Uses keep their resources until release.
 func (h *hostState) Retire(ctx context.Context, id InstallationID) error {
 	return h.admission.Maintenance(ctx, func(context.Context) error {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		for instance := range h.resident.byInstallation[id] {
-			if instance.binding.Source.InstallationID == id {
-				instance.beginRetireLocked()
-			}
+			instance.withdrawLocked()
 		}
 		return nil
 	})
 }
 
+// RetireInstance withdraws an execution and its bound consumers, leaving
+// independent executions of the same installation available.
 func (h *hostState) RetireInstance(ctx context.Context, id string) error {
 	return h.admission.Maintenance(ctx, func(context.Context) error {
 		h.mu.Lock()

@@ -54,30 +54,37 @@ The generated test installs the plugin in a Host and calls its typed service.
 The released `frame new` pins its own SDK version, so the replacement is only
 needed against a checkout.
 
-## Install v0.18.0
+## Install v0.19.0
 
 Add the Go SDK to an application.
 
 ```sh
-go get github.com/Tangerg/frame/sdk/go@v0.18.0
+go get github.com/Tangerg/frame/sdk/go@v0.19.0
 ```
 
 Install the command-line tools you use.
 
 ```sh
-go install github.com/Tangerg/frame/cmd/frame@v0.18.0
-go install github.com/Tangerg/frame/cmd/frame-runner@v0.18.0
-go install github.com/Tangerg/frame/cmd/framedev@v0.18.0
+go install github.com/Tangerg/frame/cmd/frame@v0.19.0
+go install github.com/Tangerg/frame/cmd/frame-runner@v0.19.0
+go install github.com/Tangerg/frame/cmd/framedev@v0.19.0
 ```
 
 Verify the SDK archive against the release's `SHA256SUMS` before installing.
-[v0.18.0 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.18.0)
+[v0.19.0 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.19.0)
 
 ```sh
-npm install ./frame-sdk-0.18.0.tgz
+npm install ./frame-sdk-0.19.0.tgz
 ```
 
-[TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.18.0/sdk/typescript/README.md)
+[TypeScript SDK guide](https://github.com/Tangerg/frame/blob/v0.19.0/sdk/typescript/README.md)
+
+From v0.19.0, pass Go methods and capabilities by value. Compose a typed
+method with `frame.NewCapability(reference, method.Method())`. Use
+`frame.Send[value.JSON]` for wire-level chunks and `value.EncodingOf(t)` for
+codec projections. Pass plain records to generated HTTP clients.
+See the [upgrade notes](https://github.com/Tangerg/frame/releases/tag/v0.19.0)
+for changes to grants, stream delivery and business refusals.
 
 From v0.14.0, read each member of a TypeScript collection import as a `Provider`:
 its `client` sits beside the `source` export the host approved.

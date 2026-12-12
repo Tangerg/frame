@@ -1,7 +1,7 @@
-import { admittedMethod, admitOutputSchema } from "./method.test.fixture.js";
+import { admittedMethod } from "./method.test.fixture.js";
 import { describe, expect, it } from "vitest";
 import { digestJSON } from "./contract.js";
-import { SchemaMismatch } from "./schema.js";
+import { compileSchema, SchemaMismatch } from "./index.js";
 
 describe("admitted schema reference graph", () => {
   it("preserves reference siblings and composition in every method value", () => {
@@ -33,21 +33,21 @@ describe("admitted schema reference graph", () => {
   it.each(["$defs", "definitions"])("keeps author %s names separate from generated node indexes", (keyword) => {
     for (const name of ["0", "id", "$id", "$defs", "definitions", "__proto__"]) {
       const schema = { [keyword]: { [name]: { const: "admitted" } }, $ref: "#/" + keyword + "/" + name };
-      const validate = admitOutputSchema(schema);
+      const validate = compileSchema(schema);
       expect(() => validate("admitted")).not.toThrow();
       expect(() => validate("different")).toThrow(SchemaMismatch);
     }
   });
 
   it.each(["id", "$id"])("refuses schema %s before engine projection", (keyword) => {
-    expect(() => admitOutputSchema({ [keyword]: "https://frame.invalid/schema", type: "string" })).toThrow(
+    expect(() => compileSchema({ [keyword]: "https://frame.invalid/schema", type: "string" })).toThrow(
       /unsupported schema keyword/,
     );
   });
 
   it("keeps references to boolean schemas exact", () => {
     for (const allowed of [true, false]) {
-      const validate = admitOutputSchema({ $defs: { allowed }, $ref: "#/$defs/allowed" });
+      const validate = compileSchema({ $defs: { allowed }, $ref: "#/$defs/allowed" });
       if (allowed) expect(() => validate({})).not.toThrow();
       else expect(() => validate({})).toThrow(SchemaMismatch);
     }
@@ -65,7 +65,7 @@ describe("admitted schema reference graph", () => {
       },
       $ref: "#/definitions/node~01~1",
     };
-    const validate = admitOutputSchema(schema);
+    const validate = compileSchema(schema);
     expect(() => validate({ count: 1, next: { count: 2 } })).not.toThrow();
     expect(() => validate({ count: 1, next: { count: "2" } })).toThrow(SchemaMismatch);
     expect(() => validate({ count: 1, extra: true })).toThrow(SchemaMismatch);

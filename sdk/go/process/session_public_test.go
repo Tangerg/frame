@@ -103,3 +103,39 @@ func TestGeneratedWireProfileMatchesOwners(t *testing.T) {
 		t.Fatal("wire profile projection is stale; run go generate ./scripts")
 	}
 }
+
+func TestHandshakeFailureEndsAtPreparation(t *testing.T) {
+	for _, phase := range []string{"hello", "prepare"} {
+		t.Run(phase, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			host, err := framehost.New(ctx, framehost.Config{})
+			testcheck.NoError(t, err)
+			t.Cleanup(func() { _, err := host.Close(context.Background()); testcheck.Check(t, err) })
+			plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(phase)), Units: []framehost.Unit{{
+				Declaration: framehost.UnitDeclaration{ID: "unit", Profile: framehost.NativeGo},
+				Setup: func(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+					return process.Connect(ctx, setup, 4096, func(context.Context) (io.ReadWriteCloser, error) {
+						local, remote := net.Pipe()
+						if phase == "hello" {
+							return local, remote.Close()
+						}
+						go func() {
+							_ = process.Serve(ctx, remote, process.Unit{ID: "unit", Prepare: func(context.Context, process.Setup) (process.Prepared, error) {
+								return process.Prepared{}, remote.Close()
+							}})
+						}()
+						return local, nil
+					})
+				},
+			}}})
+			testcheck.NoError(t, err)
+			_, err = host.Install(ctx, framehost.InstallationConfig{ID: "example", Plugin: plugin, Enabled: true})
+			testcheck.NoError(t, err)
+			_, err = host.ActivateUnit(ctx, "", framehost.UnitRef{InstallationID: "example", Release: plugin.Revision(), UnitID: "unit"})
+			if err == nil || errors.Is(err, process.ErrHandshake) != (phase == "hello") || errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("disconnect during %s: %v", phase, err)
+			}
+		})
+	}
+}

@@ -8,6 +8,7 @@ export {
   type MethodDescriptor,
 } from "./contract.js";
 export type { Client, RequestOptions, CallContext, Handlers, Invocation } from "./contract.js";
+export { compileSchema, SchemaMismatch } from "./schema.js";
 export { ProcessError } from "./peer.js";
 export { optional, collection, type Activation, type ProcessUnit, type Provider, type ProviderSource } from "./unit.js";
 export { serve } from "./serve.js";

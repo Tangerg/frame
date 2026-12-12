@@ -113,6 +113,31 @@ func (u Use) Sources() []ExportRef {
 	return slices.Clone(u.borrow.binding.Roots)
 }
 
+// InstanceRef observes one execution without holding its resources.
+// Withdrawn closes when the Host stops admitting new Uses of this instance.
+// Existing Uses can still be draining. WaitInstanceRetired joins final release.
+type InstanceRef struct {
+	ID        string
+	Withdrawn <-chan struct{}
+}
+
+// RootInstance identifies the original root held by this Use. The reference
+// remains bound to that execution after the Use closes, even across replacement.
+func (u Use) RootInstance(ctx context.Context, source UnitRef) (InstanceRef, error) {
+	work, err := u.Enter(ctx)
+	if err != nil {
+		return InstanceRef{}, err
+	}
+	defer work.Finish()
+	for _, hold := range u.borrow.instanceHolds {
+		instance := hold.instance
+		if instance.binding.Source == source {
+			return InstanceRef{ID: instance.id, Withdrawn: instance.withdrawn}, nil
+		}
+	}
+	return InstanceRef{}, ErrStaleBinding
+}
+
 // Enter retains this Use's resources and checks its original grant before new
 // work begins, even while asynchronous retirement has not observed a fence.
 func (u Use) Enter(ctx context.Context) (frame.Work, error) {

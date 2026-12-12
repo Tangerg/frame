@@ -1,10 +1,10 @@
-import { admittedMethod, admitOutputSchema } from "./method.test.fixture.js";
+import { admittedMethod } from "./method.test.fixture.js";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { Validator } from "jsonschema";
 import { freezeJSON, parseJSON } from "../json.js";
 import { digestJSON, type MethodDescriptor } from "./contract.js";
-import { SchemaMismatch } from "./schema.js";
+import { compileSchema, SchemaMismatch } from "./index.js";
 import profile from "./profile.generated.json" with { type: "json" };
 
 interface ProfileCase {
@@ -30,10 +30,10 @@ describe("shared Go and Node schema profile", () => {
     it(sample.name, () => {
       expect(digestJSON(sample.schema)).toBe(sample.digest);
       if (!sample.admitted) {
-        expect(() => admitOutputSchema(sample.schema)).toThrow();
+        expect(() => compileSchema(sample.schema)).toThrow();
         return;
       }
-      const validate = admitOutputSchema(sample.schema);
+      const validate = compileSchema(sample.schema);
       expect(digestJSON(sample.schema)).toBe(sample.digest);
       for (const value of sample.accepts ?? []) validate(value);
       for (const value of sample.rejects ?? []) expect(() => validate(value)).toThrow(SchemaMismatch);
@@ -48,7 +48,7 @@ describe("shared Go and Node schema profile", () => {
       "additionalProperties": false
     }`),
     );
-    const validate = admitOutputSchema(schema);
+    const validate = compileSchema(schema);
     const instance = Object.freeze({});
     expect(() => validate(instance)).not.toThrow();
     expect(Object.keys(instance)).toEqual([]);

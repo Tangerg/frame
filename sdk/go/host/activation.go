@@ -298,6 +298,7 @@ func (p *bindingPreparation) planInstanceLocked(bound UnitBinding, reads []bindi
 		plugin:        installation.plugin,
 		lifetime:      lifetime,
 		preparation:   preparation,
+		withdrawn:     make(chan struct{}),
 		closeReady:    make(chan struct{}),
 		retired:       make(chan struct{}),
 		closeCauses:   lifetime.ObserveCloseCauses(),

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { access, copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,10 +47,10 @@ try {
   const expected = await readJSON(join(root, "sdk/typescript/package.json"));
   let filename;
   if (args.length === 0) {
-    const [packed] = JSON.parse(
-      npm(["pack", "--json", "--ignore-scripts", "--pack-destination", directory], join(root, "sdk/typescript")),
-    );
-    filename = packed.filename;
+    npm(["pack", "--ignore-scripts", "--silent", "--pack-destination", directory], join(root, "sdk/typescript"));
+    const artifacts = await readdir(directory);
+    assert.equal(artifacts.length, 1, "expected a single SDK archive");
+    filename = artifacts[0];
   } else {
     filename = "downloaded-sdk.tgz";
     await copyFile(resolve(args[1]), join(directory, filename));

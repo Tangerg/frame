@@ -956,3 +956,55 @@ func TestCapturedBindingCannotExtendADrainingProvider(t *testing.T) {
 		})
 	}
 }
+
+func TestRootWithdrawalPrecedesReleaseAndCannotFollowASuccessor(t *testing.T) {
+	ctx := testContext(t)
+	host := testHost(t, framehost.Config{})
+	plugin := installNative(t, host, "generation", framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
+		Setup:       func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return nil, nil },
+	})
+	root := framehost.UnitRef{InstallationID: "generation", Release: plugin.Revision(), UnitID: "main"}
+	owner, scope := ownerAndScope(t, host)
+	acquire := func() (framehost.Use, framehost.InstanceRef) {
+		t.Helper()
+		use, err := host.AcquireUnit(ctx, "", root, framehost.UseConfig{Owner: owner, Scope: scope})
+		testcheck.NoError(t, err)
+		ref, err := use.RootInstance(ctx, root)
+		testcheck.NoError(t, err)
+		return use, ref
+	}
+	original, ref := acquire()
+	other := root
+	other.UnitID = "another"
+	_, err := original.RootInstance(ctx, other)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "unheld root")
+	testcheck.NoError(t, host.WaitUnitDrain(ctx, "", root.InstallationID, root.UnitID))
+	testcheck.NoError(t, host.RetireInstance(ctx, ref.ID))
+	select {
+	case <-ref.Withdrawn:
+	case <-ctx.Done():
+		t.Fatal("withdrawal waited for the Use it must notify")
+	}
+	testcheck.NoError(t, host.ValidateUse(ctx, original))
+	stopped, stop := context.WithCancel(ctx)
+	stop()
+	testcheck.ErrorIs(t, host.WaitUnitDrain(stopped, "", root.InstallationID, root.UnitID), context.Canceled, "held execution released its slot")
+	_, err = original.Close(ctx)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.WaitUnitDrain(ctx, "", root.InstallationID, root.UnitID))
+	next, successor := acquire()
+	if ref.ID == successor.ID {
+		t.Fatal("successor reused the original identity")
+	}
+	testcheck.NoError(t, host.WaitInstanceRetired(ctx, ref.ID))
+	_, err = original.RootInstance(ctx, root)
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "retired Use found its successor")
+	_, err = next.Close(ctx)
+	testcheck.NoError(t, err)
+	select {
+	case <-successor.Withdrawn:
+		t.Fatal("closing a Use withdrew its provider")
+	default:
+	}
+}

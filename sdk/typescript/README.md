@@ -9,11 +9,11 @@ Go types.
 
 ## Installation and entry points
 
-Download `frame-sdk-0.15.0.tgz`, verify its digest against `SHA256SUMS` and
-install the archive. [v0.15.0 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.15.0)
+Download `frame-sdk-0.16.0.tgz`, verify its digest against `SHA256SUMS` and
+install the archive. [v0.16.0 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.16.0)
 
 ```sh
-npm install ./frame-sdk-0.15.0.tgz
+npm install ./frame-sdk-0.16.0.tgz
 ```
 
 | Import | Use |
@@ -90,6 +90,15 @@ observation. `withResource(label, create, release, work)` returns only after
 clean release: diagnostics reject with `FrameError` `close_failed`, unconfirmed
 release with `close_unconfirmed`, each caused by the bounded `CloseOutcome`. A
 work failure plus close failure is an `AggregateError` of both.
+
+## Standalone schema admission
+
+Use `compileSchema(schema)` from `@frame/sdk/node` for data that has a
+portable schema without a service method. Compilation captures the schema
+under the descriptor budget. Calling the returned function checks and
+returns an independent value. `SchemaMismatch` identifies a mismatch.
+Invalid descriptors and data outside the JSON profile remain separate errors.
+A method also enforces its own invocation rules, including non-null inputs.
 
 ## Exact JSON
 

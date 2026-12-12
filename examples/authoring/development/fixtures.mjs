@@ -53,11 +53,10 @@ export async function developmentBinary(work) {
 
 export async function sdkArchive(work) {
   if (process.env.FRAME_DEV_SDK_ARCHIVE) return resolve(process.env.FRAME_DEV_SDK_ARCHIVE);
-  const { stdout } = await execute("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", work], {
+  const { stdout } = await execute("npm", ["pack", "--silent", "--ignore-scripts", "--pack-destination", work], {
     cwd: join(root, "sdk/typescript"),
   });
-  const [packed] = JSON.parse(stdout);
-  return join(work, packed.filename);
+  return join(work, stdout.trim());
 }
 
 export async function until(predicate, diagnostics) {

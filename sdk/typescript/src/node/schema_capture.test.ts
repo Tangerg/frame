@@ -1,8 +1,8 @@
-import { admittedMethod, admitOutputSchema } from "./method.test.fixture.js";
+import { admittedMethod } from "./method.test.fixture.js";
 import { describe, expect, it } from "vitest";
 import { ExactNumber, parseJSON, stringifyJSON } from "../json.js";
 import { Capability, digestJSON, PROTOCOL } from "./contract.js";
-import { SchemaMismatch } from "./schema.js";
+import { compileSchema, SchemaMismatch } from "./index.js";
 
 describe("portable JSON admission capture", () => {
   it("retains repeated enum members and their lexemes through capability admission", () => {
@@ -39,13 +39,13 @@ describe("portable JSON admission capture", () => {
     let reads = 0;
     const input = ["initial"];
     Object.defineProperty(input, "0", { enumerable: true, get: () => (++reads === 1 ? "accepted" : "changed") });
-    const validate = admitOutputSchema({ type: "array", items: { const: "accepted" } });
+    const validate = compileSchema({ type: "array", items: { const: "accepted" } });
     expect(() => validate(input)).not.toThrow();
     expect(reads).toBe(1);
   });
 
   it("rejects unencodable values at admission and preserves encoded omissions", () => {
-    const admit = admitOutputSchema(true);
+    const admit = compileSchema(true);
     expect(() => admit(undefined)).toThrow(TypeError);
     expect(() => admit({ value: Number.MAX_SAFE_INTEGER + 1 })).toThrow(TypeError);
     expect(() => admit(["\ud800"])).toThrow(SyntaxError);

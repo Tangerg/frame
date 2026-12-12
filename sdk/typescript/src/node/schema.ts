@@ -12,7 +12,7 @@ import {
   jsonNumberLiteral,
   type JSONNumber,
 } from "../json.js";
-import { captureValue, exceeded, PORTABLE_LIMITS, type JSONSize } from "./limits.js";
+import { captureDescriptor, captureValue, exceeded, PORTABLE_LIMITS, type JSONSize } from "./limits.js";
 
 type RecordValue = Record<string, unknown>;
 
@@ -167,10 +167,10 @@ function admitSchemaKeywords(value: RecordValue, patterns: Map<string, RegExp>):
   }
 }
 
-// Capability has already bounded and frozen this schema. The engine gets a
-// private projection so normalizing references cannot change its published identity.
+/** Capture one bounded portable schema. The returned function admits and
+ * copies each value under the same profile as a method input or result. */
 export function compileSchema(source: unknown): (value: unknown) => unknown {
-  const graph = new SchemaGraph(captureValue(source).value);
+  const graph = new SchemaGraph(captureDescriptor(source));
   const validator = new Validator() as Validator & { types: Record<string, (value: unknown) => boolean> };
   validator.types.number = numeric;
   validator.types.integer = isJSONInteger;

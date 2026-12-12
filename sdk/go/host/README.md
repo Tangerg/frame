@@ -88,6 +88,14 @@ delegating to an execution that can outlive the Host; that delegation needs
 durable approval. Child admission takes the original Use and inherits its scope,
 Realm and execution. `WithUse` owns its callback and cleanup locally.
 
+`use.RootInstance(ctx, source)` returns the exact root execution held by
+that Use, including when the Host restored a record. Watch `ref.Withdrawn`
+to remove the instance from discovery. An accepted Use can keep serving
+until it closes. Release it before joining `WaitInstanceRetired(ctx, ref.ID)`.
+For an activation that knows only the destination slot, `WaitUnitDrain`
+joins the retiring occupant across release changes. It leaves an active
+instance alone. Neither observation authorizes a call.
+
 A delegated Use has two release facts: its Lifetime proves resource release and
 execution protection settles the durable approval. `ApproveUse` reports
 `CommitState` separately from its error; `NotCommitted` creates no settlement

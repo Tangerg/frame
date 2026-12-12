@@ -156,7 +156,7 @@ type unitInstance struct {
 
 	// Only this worker drains preparation and consumers. The barrier admits
 	// observers to the Lifetime's close without another close owner.
-	retiring    bool
+	withdrawn   chan struct{}
 	closeReady  chan struct{}
 	retired     chan struct{}
 	closeCauses *frame.CloseCauses
@@ -167,7 +167,12 @@ const instanceResourcePrefix = "unit:"
 func instanceResourceName(id string) string { return instanceResourcePrefix + id }
 
 func (i *unitInstance) isCurrentLocked() bool {
-	return !i.retiring
+	select {
+	case <-i.withdrawn:
+		return false
+	default:
+		return true
+	}
 }
 
 // grant is the authority under which the setup runs: the starting grant of a
@@ -343,10 +348,10 @@ func (i *unitInstance) beginRetire() {
 
 // Withdrawal starts the original worker and retains the slot until its exit.
 func (i *unitInstance) beginRetireLocked() {
-	if i.retiring {
+	if !i.isCurrentLocked() {
 		return
 	}
-	i.retiring = true
+	close(i.withdrawn)
 	i.host.catalog.withdrawInstance(i)
 	causes := i.closeCauses
 	go func() {
@@ -444,6 +449,22 @@ func (h *hostState) RetireInstance(ctx context.Context, id string) error {
 		instance.beginRetireLocked()
 		return nil
 	})
+}
+
+// WaitUnitDrain joins an already withdrawn occupant of this slot across
+// releases. An empty slot or an active occupant returns immediately. The
+// caller still needs admission to start work after this observation.
+func (h *hostState) WaitUnitDrain(ctx context.Context, realm RealmID, installation InstallationID, unit UnitID) error {
+	h.mu.Lock()
+	original := h.resident.bySlot[instanceSlot{installation: installation, unit: unit, realm: realm}]
+	if original == nil || original.isCurrentLocked() {
+		h.mu.Unlock()
+		return nil
+	}
+	retired := original.retired
+	h.mu.Unlock()
+	_, err := frame.AwaitCompletion(ctx, retired)
+	return err
 }
 
 // WaitInstanceRetired joins exactly the original instance and does not wait for

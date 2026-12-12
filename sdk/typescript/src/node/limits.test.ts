@@ -1,4 +1,5 @@
-import { admittedMethod, admitOutputSchema } from "./method.test.fixture.js";
+import { compileSchema } from "./index.js";
+import { admittedMethod } from "./method.test.fixture.js";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { Decimal } from "decimal.js";
@@ -56,7 +57,7 @@ describe("Go-owned portable profile budgets", () => {
 
     const cycle: Record<string, unknown> = {};
     cycle.default = cycle;
-    expect(() => admitOutputSchema(cycle)).toThrow(/cyclic/);
+    expect(() => compileSchema(cycle)).toThrow(/cyclic/);
   });
 
   it("admits the exact method capacity and refuses a larger declaration", () => {
@@ -79,12 +80,12 @@ describe("Go-owned portable profile budgets", () => {
       { $ref: "https://example.invalid/schema" },
       { $id: "https://example.invalid/local", type: "string" },
     ])
-      expect(() => admitOutputSchema(source)).toThrow();
-    expect(() => admitOutputSchema(referenceChain(PORTABLE_LIMITS.maxReferenceDepth - 1))).not.toThrow();
-    expect(() => admitOutputSchema(referenceChain(PORTABLE_LIMITS.maxReferenceDepth))).toThrow(/profile limit/);
-    expect(() => admitOutputSchema(referenceChain(14, true))).toThrow(/profile limit/);
+      expect(() => compileSchema(source)).toThrow();
+    expect(() => compileSchema(referenceChain(PORTABLE_LIMITS.maxReferenceDepth - 1))).not.toThrow();
+    expect(() => compileSchema(referenceChain(PORTABLE_LIMITS.maxReferenceDepth))).toThrow(/profile limit/);
+    expect(() => compileSchema(referenceChain(14, true))).toThrow(/profile limit/);
     expect(() =>
-      admitOutputSchema({
+      compileSchema({
         $defs: { value: true },
         allOf: Array.from({ length: PORTABLE_LIMITS.maxReferences + 1 }, () => ({ $ref: "#/$defs/value" })),
       }),
@@ -99,7 +100,7 @@ describe("Go-owned portable profile budgets", () => {
       expect(() => validate(nestedObject(PORTABLE_LIMITS.maxJSONDepth))).not.toThrow();
       expect(() => validate(nestedObject(PORTABLE_LIMITS.maxJSONDepth + 1))).toThrow(/JSON depth/);
     }
-    const branching = admitOutputSchema({
+    const branching = compileSchema({
       type: "object",
       allOf: [{ properties: { next: { $ref: "#" } } }, { properties: { next: { $ref: "#" } } }],
     });
@@ -114,10 +115,10 @@ describe("Go-owned portable profile budgets", () => {
       }
     }
     const two = new DisplayNumber("2.0");
-    const even = admitOutputSchema({ multipleOf: two });
+    const even = compileSchema({ multipleOf: two });
     expect(() => even(new DisplayNumber("4.0"))).not.toThrow();
     expect(() => even(new DisplayNumber("3.0"))).toThrow(/does not satisfy/);
-    const pair = admitOutputSchema({ minItems: two });
+    const pair = compileSchema({ minItems: two });
     expect(() => pair([0])).toThrow(/does not satisfy/);
     expect(() => pair([0, 1])).not.toThrow();
   });
@@ -148,12 +149,12 @@ describe("Go-owned portable profile budgets", () => {
       expect(() => contract.admitOutput(number)).toThrow(/profile limit/);
       expect(() => contract.admitChunk!(number)).toThrow(/profile limit/);
       for (const source of [{ minimum: number }, { maximum: number }, { const: number }, { enum: [number] }])
-        expect(() => admitOutputSchema(source)).toThrow(/profile limit/);
+        expect(() => compileSchema(source)).toThrow(/profile limit/);
     }
   });
 
   it("keeps large chat bodies and vector batches under their caller byte budgets", () => {
-    const vectors = admitOutputSchema({
+    const vectors = compileSchema({
       type: "object",
       properties: {
         space: { type: "string" },
@@ -164,7 +165,7 @@ describe("Go-owned portable profile budgets", () => {
     expect(() =>
       vectors({ space: "captured-model", vectors: Array.from({ length: 64 }, () => Array<number>(3072).fill(0)) }),
     ).not.toThrow();
-    const chat = admitOutputSchema({
+    const chat = compileSchema({
       type: "object",
       properties: {
         messages: {
@@ -191,7 +192,7 @@ describe("Go-owned portable profile budgets", () => {
       Decimal.set({ precision: 1, minE: -1, maxE: 1 });
       const exponent = PORTABLE_LIMITS.maxAbsExponent;
       const unit = new ExactNumber(`1e-${exponent}`);
-      const validate = admitOutputSchema({
+      const validate = compileSchema({
         type: "number",
         minimum: unit,
         maximum: new ExactNumber(`1e${exponent}`),
@@ -201,9 +202,7 @@ describe("Go-owned portable profile budgets", () => {
         expect(() => validate(new ExactNumber(raw))).not.toThrow();
       for (const raw of [`1.1e-${exponent}`, `0.1e-${exponent}`, `2e${exponent}`])
         expect(() => validate(new ExactNumber(raw))).toThrow(/does not satisfy/);
-      const indivisible = admitOutputSchema({
-        multipleOf: new ExactNumber("9".repeat(PORTABLE_LIMITS.maxNumberBytes)),
-      });
+      const indivisible = compileSchema({ multipleOf: new ExactNumber("9".repeat(PORTABLE_LIMITS.maxNumberBytes)) });
       expect(() => indivisible(1)).toThrow(/does not satisfy/);
     } finally {
       Decimal.set(previous);
@@ -212,9 +211,9 @@ describe("Go-owned portable profile budgets", () => {
 
   it("keeps fixed identifier patterns without admitting variable backtracking", () => {
     for (const pattern of [String.raw`\S`, "^[0-9a-fA-F]{40}$", "^mem_[0-9a-f]{32}$"])
-      expect(() => admitOutputSchema({ type: "string", pattern })).not.toThrow();
+      expect(() => compileSchema({ type: "string", pattern })).not.toThrow();
     for (const pattern of ["(a+)+$", "a|aa", "a*", "a{1,100}", String.raw`(a)\1`, "a{1000000000}"])
-      expect(() => admitOutputSchema({ type: "string", pattern })).toThrow();
+      expect(() => compileSchema({ type: "string", pattern })).toThrow();
   });
 
   it("accounts for equality text costs only for relevant schemas", () => {
@@ -222,13 +221,13 @@ describe("Go-owned portable profile budgets", () => {
     const values = ["a" + large, "b" + large, "c" + large, "d" + large];
     const source = { enum: values };
     expect(JSON.stringify(source).length).toBeLessThan(PORTABLE_LIMITS.maxDescriptorBytes);
-    expect(() => admitOutputSchema(source)).toThrow(/equality work/);
+    expect(() => compileSchema(source)).toThrow(/equality work/);
     const repeated = { enum: Array(3).fill(large) };
-    expect(() => admitOutputSchema(repeated)).not.toThrow();
+    expect(() => compileSchema(repeated)).not.toThrow();
     repeated.enum.push(large);
-    expect(() => admitOutputSchema(repeated)).toThrow(/equality work/);
-    const unique = admitOutputSchema({ type: "array", uniqueItems: true });
-    const ordinary = admitOutputSchema({ type: "array" });
+    expect(() => compileSchema(repeated)).toThrow(/equality work/);
+    const unique = compileSchema({ type: "array", uniqueItems: true });
+    const ordinary = compileSchema({ type: "array" });
     const keys = values.map((_, index) => ({ [index + large]: index }));
     const numbers = Array.from({ length: 64 }, () => new ExactNumber("9".repeat(512)));
     for (const value of [values, keys, numbers]) {
@@ -248,12 +247,12 @@ it("checks the portable size corpus without changing descriptor lexemes", () => 
     const bound = new ExactNumber(sample.literal);
     for (const keyword of ["minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties"]) {
       const schema = { [keyword]: bound };
-      if (sample.admitted) expect(() => admitOutputSchema(schema)).not.toThrow();
-      else expect(() => admitOutputSchema(schema)).toThrow();
+      if (sample.admitted) expect(() => compileSchema(schema)).not.toThrow();
+      else expect(() => compileSchema(schema)).toThrow();
       expect(schema[keyword]!.text).toBe(sample.literal);
     }
   }
-  const validate = admitOutputSchema({ minLength: new ExactNumber("2.0") });
+  const validate = compileSchema({ minLength: new ExactNumber("2.0") });
   validate("ab");
   expect(() => validate("😀")).toThrow();
 });

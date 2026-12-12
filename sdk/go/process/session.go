@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json/jsontext"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -14,6 +15,10 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/samber/lo"
 )
+
+// ErrHandshake means the opening exchange failed before the Host could
+// send Prepare. It says nothing about process exit or earlier sessions.
+var ErrHandshake = errors.New("process: handshake failed")
 
 type hello struct {
 	Protocol      framevalue.Digest `json:"protocol"`
@@ -180,13 +185,13 @@ func (a *wireConnection) Connect(ctx context.Context, ch io.ReadWriteCloser) ([]
 	}
 	var actual description
 	if err := s.peer.request(ctx, wire.Methods.Hello, expected.hello, &actual); err != nil {
-		return nil, err
+		return nil, errors.Join(ErrHandshake, err)
 	}
 	if actual.Protocol != expected.Protocol || actual.Unit != expected.Unit || actual.Exports == nil || actual.Imports == nil || !maps.Equal(actual.Exports, expected.Exports) || !maps.Equal(actual.Imports, expected.Imports) {
-		return nil, fmt.Errorf("%w: process handshake differs from declared unit", frame.ErrContractMismatch)
+		return nil, fmt.Errorf("%w: %w: peer differs from declared unit", ErrHandshake, frame.ErrContractMismatch)
 	}
 	if err := s.peer.reduceFrame(actual.MaxFrameBytes); err != nil {
-		return nil, err
+		return nil, errors.Join(ErrHandshake, err)
 	}
 	a.negotiated = true
 	if err := a.setup.ValidateCurrent(ctx); err != nil {

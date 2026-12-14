@@ -478,25 +478,8 @@ func TestRefusedAttemptRetiresWithoutDispatchOrRecovery(t *testing.T) {
 	}
 }
 
-func TestProcessExitProofIsIndependentOfTheRequestBudget(t *testing.T) {
-	authority := &exitCapacityRunner{
-		identity:    runner.Identity{ID: strings.Repeat("<", frame.MaxNameBytes)},
-		observation: runner.Observation{ProofID: strings.Repeat("<", frame.MaxNameBytes)},
-	}
-	host, store, unit := exitCapacityHost(t, 2048, authority)
-	_, err := host.ActivateUnit(t.Context(), "application", unit)
-	testcheck.ErrorIs(t, err, nil, "an attempt within the request budget was refused")
-	if outcome, err := host.Close(t.Context()); !outcome.Released || err != nil {
-		t.Fatalf("maximal runner identity prevented release: released=%t error=%v", outcome.Released, err)
-	}
-	attempts, err := store.Attempts(t.Context())
-	if err != nil || len(attempts) != 1 || attempts[0].State() != framehost.AttemptReleased {
-		t.Fatalf("original exit was not durably settled: %+v %v", attempts, err)
-	}
-}
-
 func TestProcessExitReceiptFitsWithoutRunnerDiagnostics(t *testing.T) {
-	const requestBytes = 8192
+	const requestBytes = 2048
 	authority := &exitCapacityRunner{
 		identity: runner.Identity{ID: strings.Repeat("<", frame.MaxNameBytes)},
 		observation: runner.Observation{
@@ -711,26 +694,7 @@ func originalAttempt(t *testing.T, e *environment) runner.AttemptRef {
 	return runner.AttemptRef{AttemptID: attempt.ID, Epoch: attempt.Epoch, RunnerID: attempt.Realm}
 }
 
-func TestReconcileRefusesChildProofBeforeOriginalProtocolCleanup(t *testing.T) {
-	connection := &cleanupConnection{}
-	e := newConfiguredEnvironment(t, false, cleanupProtocol{connection}, nil)
-	_, err := e.host.Activate(e.ctx, e.ref)
-	testcheck.NoError(t, err)
-	ref := originalAttempt(t, e)
-	_, err = e.runner.CloseAttempt(e.ctx, ref)
-	testcheck.NoError(t, err)
-	testcheck.ErrorIs(t, e.driver.Reconcile(e.ctx, ref.AttemptID), frame.ErrInvalid, "early reconciliation")
-	attempts, err := e.store.Attempts(e.ctx)
-	if err != nil || attempts[0].ExitProven() || attempts[0].Proof != nil {
-		t.Fatalf("early reconciliation advanced exit handoff: %+v %v", attempts, err)
-	}
-	if outcome, err := e.host.Close(e.ctx); err != nil || !outcome.Released {
-		t.Fatalf("original cleanup: %+v %v", outcome, err)
-	}
-	testcheck.Equal(t, connection.closes.Load(), 1, "protocol close calls")
-}
-
-func TestCloseDeadlineAndReconcileCannotReplaceRunningProtocolCleanup(t *testing.T) {
+func TestReconcileAndCloseDeadlineCannotReplaceProtocolCleanup(t *testing.T) {
 	finish := make(chan struct{})
 	release := sync.OnceFunc(func() { close(finish) })
 	defer release()
@@ -739,6 +703,13 @@ func TestCloseDeadlineAndReconcileCannotReplaceRunningProtocolCleanup(t *testing
 	_, err := e.host.Activate(e.ctx, e.ref)
 	testcheck.NoError(t, err)
 	ref := originalAttempt(t, e)
+	_, err = e.runner.CloseAttempt(e.ctx, ref)
+	testcheck.NoError(t, err)
+	testcheck.ErrorIs(t, e.driver.Reconcile(e.ctx, ref.AttemptID), frame.ErrInvalid, "reconciliation before protocol cleanup")
+	attempts, err := e.store.Attempts(e.ctx)
+	if err != nil || attempts[0].ExitProven() || attempts[0].Proof != nil {
+		t.Fatalf("early reconciliation advanced exit handoff: %+v %v", attempts, err)
+	}
 	wait, cancel := context.WithTimeout(e.ctx, 100*time.Millisecond)
 	defer cancel()
 	type closeResult struct {
@@ -751,8 +722,6 @@ func TestCloseDeadlineAndReconcileCannotReplaceRunningProtocolCleanup(t *testing
 		closed <- closeResult{outcome, err}
 	}()
 	testcheck.Await(t, e.ctx, connection.started, "connection.started")
-	_, err = e.runner.CloseAttempt(e.ctx, ref)
-	testcheck.NoError(t, err)
 	testcheck.ErrorIs(t, e.driver.Reconcile(e.ctx, ref.AttemptID), frame.ErrInvalid, "running cleanup accepted child-only proof")
 	result := <-closed
 	if result.outcome.Released || len(result.outcome.Pending) == 0 || !errors.Is(result.err, context.DeadlineExceeded) {

@@ -469,7 +469,7 @@ func TestCachedTrustPanicLeavesContentUnclaimed(t *testing.T) {
 	testcheck.ErrorIs(t, store.Remove(t.Context(), release.Digest), nil, "trust panic leaked its private lease")
 }
 
-func TestLeaseCopiesShareOneContentClaim(t *testing.T) {
+func TestLeaseClaimReleasesOnce(t *testing.T) {
 	_, _, archive, _ := packageFixture(t)
 	store := storeFixture(t, nil)
 	release := installArchive(t, store, archive)
@@ -478,7 +478,7 @@ func TestLeaseCopiesShareOneContentClaim(t *testing.T) {
 	checkLeaseClaimClosesOnce(t, store, lease)
 }
 
-func TestPublishedLeaseCopiesShareOneContentClaim(t *testing.T) {
+func TestPublishedLeaseClaimReleasesOnce(t *testing.T) {
 	for _, cached := range []bool{false, true} {
 		name := "new"
 		if cached {

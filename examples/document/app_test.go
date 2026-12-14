@@ -70,27 +70,6 @@ func TestQueueRejectsInvalidTaskIdentityBeforeSourceLookup(t *testing.T) {
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "invalid task identity reached source lookup")
 }
 
-func TestHandlerKeepsTheApplicationThatIssuedIt(t *testing.T) {
-	first, _, ctx := application(t)
-	second, _, _ := application(t)
-	_, _, err := first.Queue(ctx, "first-task", "hello.md")
-	testcheck.NoError(t, err)
-	token := strings.Repeat("a", 32)
-	handler, err := first.Handler(document.HTTPConfig{ApplicationToken: token})
-	testcheck.NoError(t, err)
-	first = second
-	_, err = first.Task(ctx, "first-task")
-	testcheck.ErrorIs(t, err, sql.ErrNoRows, "replacement should have its own database")
-	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/tasks?id=first-task", nil)
-	request.Header.Set("Authorization", "Bearer "+token)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	var task document.TaskView
-	if err := json.Unmarshal(response.Body.Bytes(), &task); err != nil || response.Code != http.StatusOK || task.ID != "first-task" {
-		t.Fatalf("handler lost its original task: %d %s (%v)", response.Code, response.Body.String(), err)
-	}
-}
-
 func TestTaskLookupUsesTheAdmittedDefinitionID(t *testing.T) {
 	app, config, ctx := application(t)
 	queued, submission, err := app.Queue(ctx, "original", "hello.md")

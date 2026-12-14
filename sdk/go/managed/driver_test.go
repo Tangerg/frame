@@ -560,27 +560,20 @@ func TestSourceFailureRetainsItsReturnedContentLease(t *testing.T) {
 	}
 }
 
-func TestSourceFailureReleasesReturnedContentExactlyOnce(t *testing.T) {
-	failure := errors.New("program resolution failed after acquisition")
-	var releases atomic.Int32
-	host, unit := contentHost(t, func(context.Context, framehost.UnitBinding) (managed.Program, error) {
-		return managed.Program{ReleaseContent: func() error { releases.Add(1); return nil }}, failure
-	}, false)
-	_, err := host.ActivateUnit(t.Context(), "application", unit)
-	testcheck.ErrorIs(t, err, failure, "source failure")
-	if outcome, err := host.Close(t.Context()); !outcome.Released || releases.Load() != 1 {
-		t.Fatalf("content release ownership: %+v releases=%d error=%v", outcome, releases.Load(), err)
-	}
-}
-
-func TestSourceFailureWithoutContentLeavesNoResource(t *testing.T) {
-	failure := errors.New("program resolution refused")
-	host, unit := contentHost(t, func(context.Context, framehost.UnitBinding) (managed.Program, error) {
-		return managed.Program{}, failure
-	}, false)
-	_, err := host.ActivateUnit(t.Context(), "application", unit)
-	testcheck.ErrorIs(t, err, failure, "source failure")
-	if outcome, err := host.Close(t.Context()); !outcome.Released {
-		t.Fatalf("empty content reservation retained a resource: %+v %v", outcome, err)
+func TestSourceFailureReleasesOnlyReturnedContent(t *testing.T) {
+	for _, returned := range []bool{false, true} {
+		failure := errors.New("program resolution failed")
+		var releases atomic.Int32
+		host, unit := contentHost(t, func(context.Context, framehost.UnitBinding) (managed.Program, error) {
+			if !returned {
+				return managed.Program{}, failure
+			}
+			return managed.Program{ReleaseContent: func() error { releases.Add(1); return nil }}, failure
+		}, false)
+		_, err := host.ActivateUnit(t.Context(), "application", unit)
+		testcheck.ErrorIs(t, err, failure, "source failure")
+		if outcome, err := host.Close(t.Context()); !outcome.Released || (releases.Load() == 1) != returned {
+			t.Fatalf("content release ownership: returned=%t %+v releases=%d error=%v", returned, outcome, releases.Load(), err)
+		}
 	}
 }

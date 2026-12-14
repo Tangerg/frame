@@ -52,6 +52,5 @@ engine call and closes the guest before release. Loading and interpreter
 bookkeeping run in the Host process: OS memory, aggregate CPU and isolation from
 engine defects need a process boundary in multi-tenant deployments.
 
-`go test -race ./sdk/go/wasm` installs and runs the `testdata/` archives (a Go
-WASI command and WAT modules) through the public Host path. Rebuild a changed WAT
-fixture with `wat2wasm testdata/<name>.wat -o testdata/<name>.wasm`.
+Rebuild a changed WAT fixture with
+`wat2wasm testdata/<name>.wat -o testdata/<name>.wasm`.

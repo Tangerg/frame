@@ -90,8 +90,8 @@ epoch or request conflicts. A failed journal write keeps the observation in
 memory, withholds its proof and fences creation until storage recovers. A runner
 reopened from disk needs a newer epoch before creating again.
 
-The journal requires fresh state for this format. Only an absent journal starts
-empty; a malformed one is never repaired into an empty history.
+Only an absent journal starts empty; a malformed one is never repaired into an
+empty history.
 
 ## Attachment
 

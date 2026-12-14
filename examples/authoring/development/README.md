@@ -140,9 +140,7 @@ GOWORK=off go test -race ./cmd/framedev
 GOWORK=off node --test examples/authoring/development/workflow.test.mjs
 ```
 
-The workflow stages each author outside the checkout with a real SDK tarball and
-covers lockfile and client-only changes, build failure, overlapping saves,
-failed preparation, refused updates during an open Use and confirmed shutdown.
+The workflow stages each author outside the checkout with a real SDK tarball.
 `make test-dev` qualifies the working tree and
 `node scripts/go-consumer.mjs --development` uses a committed source archive.
 

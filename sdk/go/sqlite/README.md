@@ -38,9 +38,6 @@ reports the release digests an installation still needs.
   installation transaction, in owner identity order, under its normal grant.
   The change carries the transition caller's `Intent`.
 
-Start a fresh state directory for this format. Development data is regenerated
-from current owner declarations.
-
 ## Business submission
 
 1. `Owner.Prepare` allocates a monotonic `SubmissionID` and stores the original
@@ -63,10 +60,8 @@ settles the same way as an error.
 `Owner.Update` admits a compare-and-set on an existing business row in its own
 transaction. `Store.Read` and `Database.Read` lend a read-only `Reader`.
 
-Every issued executor, reader and cursor expires with its callback; the scope
-joins its cursors before restoring connection authority. Nested readers share
-read leases and the writer regains authority only after the last one returns.
-Nested `Database.RunInTx` joins the outer transaction. The pool is never exposed.
+Every issued executor, reader and cursor expires with its callback. Nested
+`Database.RunInTx` joins the outer transaction. The pool is never exposed.
 
 `Settlement` reads the original conclusion. `RecoverPrepared` rejects remaining
 Prepared intents once this Store holds exclusive authority. The composition root
@@ -74,11 +69,8 @@ calls `Admission.Recover` after restoring every owner and execution scope.
 `Host.Restore(ctx, plugins)` projects the committed installation catalog under
 maintenance.
 
-An original submission is prepared, committed or rejected. Every transition
-validates the stored request digest. During preparation SQLite's retained row
-count and indexed integer endpoints must agree with the issuance and compaction
-watermarks. Reopening verifies the count and original evidence from the rows.
-Corrupt or missing evidence fences admission.
+Every transition validates the stored request digest. Reopening verifies the
+retained evidence; corrupt or missing evidence fences admission.
 
 `Close` seals new transactions, joins admitted ones, closes the pool and
 releases the lock. A lost standalone commit acknowledgement fences that Database;
@@ -131,9 +123,8 @@ configuration bytes and protection records. Exit proofs use their own
 
 `Config.MaxRealmHistoryBytes` (default 256 MiB) bounds retained Realm credential
 fields, receipt identities and digests, completed receipts and the reserved reply
-envelope of unfinished operations. Each row's charge is derived from the row.
-SQLite maintains their total in the same transaction as each row change and
-verifies the total when reopening the store.
+envelope of unfinished operations. The total is charged in the same transaction
+as each row change and verified on reopen.
 
 `RegisterRealm` returns its `CommitState`; after an indeterminate commit,
 `RealmOperation` resolves the credential by its opening operation ID.
@@ -148,9 +139,7 @@ reopen with a larger budget when retained responsibility fills it.
 
 ## Reopen, replace and back up
 
-Reopen with the same owner schemas and installation catalog layout. A legacy
-installation catalog requires a fresh data directory. Before replacing a
-deployment, stop new admissions, join runner and browser executions and settle
+Reopen with the same owner schemas. Before replacing a deployment, stop new admissions, join runner and browser executions and settle
 their proofs and receipts. A fresh directory is a new authority. Back up after closing the
 authority, keeping the database, WAL and application state together. A restored
 backup holds evidence, but surviving executions are still confirmed by their

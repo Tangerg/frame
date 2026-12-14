@@ -62,8 +62,4 @@ keep their meaning. Each renderer owns its namespace and suffixes colliding name
 deterministically. Method dictionaries use computed own keys, so `__proto__` stays
 an ordinary method. Projected names never change the descriptor or its digest.
 
-## Tests
-
-The suite generates and compiles real Go and TypeScript consumers. Run `npm ci`
-before `go test ./sdk/go/contractgen ./sdk/go/value`; positive assignments and
-`@ts-expect-error` negatives run together so a weakened type fails.
+The tests compile generated Go and TypeScript consumers; run `npm ci` first.

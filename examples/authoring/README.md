@@ -1,9 +1,7 @@
 # Public author exercises
 
-These paired exercises implement new document plugins with Frame's public APIs.
-They are maintained examples and contract tests, not results from independent
-third-party authors. Both reuse the document consumer's public contract owner.
-Neither calls the document workbench's built-in plugin factories.
+These paired exercises implement new document plugins with Frame's public APIs
+and reuse the document consumer's public contracts.
 
 | Task                              | Go author                                    | TypeScript author                                     |
 | --------------------------------- | -------------------------------------------- | ----------------------------------------------------- |
@@ -28,12 +26,4 @@ GOWORK=off go test -race ./examples/authoring/native
 ```
 
 The workflow script builds both Go hosts and runs the TypeScript author and Happy
-DOM document suites over loopback HTTP; `FRAME_CHROME_EXECUTABLE` adds real
-browser preview and crash-recovery scenarios. For release acceptance, build
-independent projects from these sources with only the public module and packed
-npm artifacts, and record release, commands and durations outside the tree.
-
-The [polling example](native/workflow_test.go) starts a unit with
-`Host.StartUnit`, runs a fixed-delay loop through `setup.Lifetime().Go` and shows
-that a cancelled stop waiter leaves retirement pending while a second handle
-joins the exit.
+DOM document suites over loopback HTTP; `FRAME_CHROME_EXECUTABLE` adds Chromium.

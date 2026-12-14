@@ -136,20 +136,8 @@ keep their owner's cancellation cause after the stream closes.
 An Event route connects two exact objects in admitted Uses. Each delivery holds
 its Use and Work and checks them before and after application code.
 
-## Internal ownership
+## Internal invariants
 
-| File | Owns |
-| --- | --- |
-| `instance.go` | Instance membership, withdrawal and its single retirement worker |
-| `preparation.go` | Pending, ready and failed preparation and its execution interval |
-| `activation.go` | One binding preparation from graph admission to instance handoff |
-| `running.go` | Start claims reserved before plugin code runs |
-| `plan.go`, `selection.go` | Plan forms and their construction; catalog reads and selection |
-| `catalog.go` | Export membership and publication receipts |
-| `use_retirement.go` | Use close continuation, settlement retry and observation |
-| `event.go` | Route participants and deliveries |
-| `scope.go`, `admission.go` | Scope generations and fences; the gate and recovery |
-
-Shared rules: membership is the only withdrawal state; confirmed completion wins
-over cancellation of an observer's wait; a Lifetime's original context is its
-only cancellation cause; successors are admitted only after actual release proof.
+Membership is the only withdrawal state; confirmed completion wins over
+cancellation of an observer's wait; a Lifetime's original context is its only
+cancellation cause; successors are admitted only after actual release proof.

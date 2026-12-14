@@ -58,15 +58,3 @@ Transport EOF, local release and remote completion are separate facts. Closing
 the socket cancels the session and pending calls; accepted frames are consumed
 and accepted reverse-call handlers joined before release. Host cleanup covers the
 socket and workers, not remote process exit.
-
-## Acceptance
-
-```sh
-GOWORK=off go test -race ./sdk/go/remote ./examples/authoring/remote/...
-```
-
-The tests use real loopback TCP and mutual TLS: 768 KiB payloads both ways,
-archive admission for two targets, credential rotation, oversized refusal, wrong
-server names, untrusted or unapproved clients, silent handshakes, revoked scopes,
-mismatched declarations, revocation during hello, reverse calls, stale handles
-after reconnection, in-flight handlers and the text inspection example.

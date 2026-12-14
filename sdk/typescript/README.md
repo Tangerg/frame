@@ -9,12 +9,9 @@ Go types.
 
 ## Installation and entry points
 
-Download `frame-sdk-0.19.0.tgz`, verify its digest against `SHA256SUMS` and
-install the archive. [v0.19.0 release notes and downloads](https://github.com/Tangerg/frame/releases/tag/v0.19.0)
-
-```sh
-npm install ./frame-sdk-0.19.0.tgz
-```
+Download `frame-sdk-<version>.tgz` from a
+[release](https://github.com/Tangerg/frame/releases/latest), verify it against
+`SHA256SUMS` and run `npm install ./frame-sdk-<version>.tgz`.
 
 | Import | Use |
 | --- | --- |

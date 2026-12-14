@@ -81,12 +81,8 @@ npm run build --workspace @frame/example-author-browser
 FRAME_AUTHOR_HOST_BINARY=/tmp/frame-authorhost npm run test:workflow --workspace @frame/example-author-browser
 ```
 
-The workflow uses a real Go process, SQLite, loopback HTTP and native JavaScript
-in Node, with no mock Host. It covers conversion, a nonempty Validator
-diagnostic, multi-Point acquisition, resource access after the callback, Blob
-revocation, cancellation of a pending body, lost Snapshot and acquisition
-acknowledgements, closing an uncertain acquisition and failed setup. Chrome DOM
-execution is covered separately by the document workbench browser workflow.
+The workflow runs the real Go process, SQLite and loopback HTTP with native
+JavaScript in Node.
 
 For an independent exercise, copy this directory into a new npm project, install
 the `@frame/sdk` tarball with its own lock and install the fixture with

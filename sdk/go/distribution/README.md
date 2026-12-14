@@ -76,13 +76,9 @@ bytes, manifest bytes and compression ratio. ZIP checksums and artifact hashes
 are both verified.
 
 Staging is removed unless atomically published to the read-only
-content-addressed cache. On Unix files and directories are sealed and
-synchronized leaves-first; publication renames the root, then seals and
-synchronizes that inode and the cache parent before the first lease, because
-macOS refuses renaming a non-writable directory. Windows flushes data before
-setting attributes and uses write-through renames. Readers refuse noncanonical
-permissions; reimporting a trusted release revalidates and repairs the whole seal
-under admission. Acquire and reads never change permissions.
+content-addressed cache. Readers refuse noncanonical permissions; reimporting a
+trusted release revalidates and repairs the whole seal under admission. Acquire
+and reads never change permissions.
 
 ## Leases and collection
 
@@ -94,7 +90,5 @@ not a cryptographic proof.
 
 `Remove` enters the same admission, checks active leases and the application's
 retention query and treats storage errors, recovery or cancellation as refusal.
-Collection changes the root's mode only after excluding every claim, restores it
-if withdrawal fails and unseals descendants after leaving the public namespace.
 Copies of a Lease share one claim; a closed Lease keeps only its detached
 declaration and cannot keep the Store alive.

@@ -117,8 +117,6 @@ FRAME_DOCUMENT_BINARY=/tmp/frame-document \
   FRAME_CHROME_EXECUTABLE=/path/to/chrome npm run test:browser --workspace @frame/example-document-web
 ```
 
-`test:workflow` drives the real Go process with Happy DOM, including dynamic
-publication and lost proof acknowledgement. `test:browser` uses Chromium for a
-real iframe, interrupted module downloads, a killed and reconstructed Host and a
-page reload before a new Realm. `FRAME_BROWSER_EVIDENCE=/path/to/evidence.json`
-records the engine version and scenario results.
+`test:workflow` drives the real Go process with Happy DOM; `test:browser` uses
+Chromium. `FRAME_BROWSER_EVIDENCE=/path/to/evidence.json` records the engine
+version and scenario results.

@@ -43,11 +43,10 @@ JavaScript and TypeScript module cycles, and the [architecture test](scripts/arc
 - `make test-dev` runs `framedev` against independent browser authors and a
   standalone Node plugin with an installed SDK tarball.
 - `go test -tags frame_interop -count=1 ./sdk/go/managed` runs the two-way
-  streaming and cancellation exercise after the SDK is built.
+  Go/Node streaming and cancellation exercise after the SDK is built.
 
-The [conformance matrix](docs/testing.md#conformance-matrix) lists the entry and
-command for each integration. Application-specific protocols, such as Flame's
-MCP business protocol, are qualified in their owning application.
+Application-specific protocols, such as Flame's MCP business protocol, are
+qualified in their owning application.
 
 ## Independent consumers
 

@@ -388,7 +388,8 @@ func TestExplicitEmptyEnvironmentSurvivesTransport(t *testing.T) {
 		env  []string
 		want string
 	}{
-		{"default-empty", nil, ""}, {"empty", []string{}, ""}, {"explicit", []string{"FRAME_ENV_TEST_MARKER=child"}, "child"},
+		{"default-empty", nil, ""}, {"empty", []string{}, ""},
+		{"explicit", []string{"FRAME_ENV_TEST_MARKER=child \ufffd \U0001d11e"}, "child \ufffd \U0001d11e"},
 	} {
 		request := launchFixture(t, client, tc.name, 1, t.TempDir())
 		request.Env = tc.env

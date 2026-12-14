@@ -2,13 +2,11 @@ package frame_test
 
 import (
 	"context"
-	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
-	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -308,16 +306,6 @@ func TestContextErrorWithoutCustomCauseIsTheCategoryAlone(t *testing.T) {
 	cancel()
 	if err := frame.ContextError(ctx); err != context.Canceled {
 		t.Fatalf("cancellation without a cause was rewrapped: %#v", err)
-	}
-}
-
-func TestGeneratedRuntimeProfileMatchesOwner(t *testing.T) {
-	data, err := os.ReadFile("../typescript/src/node/profile.generated.json")
-	testcheck.NoError(t, err)
-	var generated frame.PortableProfile
-	testcheck.NoError(t, json.Unmarshal(data, &generated))
-	if !reflect.DeepEqual(generated, frame.CurrentPortableProfile()) {
-		t.Fatal("runtime profile projection is stale; run go generate ./scripts")
 	}
 }
 

@@ -167,7 +167,7 @@ func newSettlementEnvironment(t *testing.T) *settlementEnvironment {
 			t.Errorf("host close: %+v %v", outcome, err)
 		}
 	})
-	e.driver, err = managed.New(managed.Config{Supervisor: managed.SupervisorForTest(e.runner), Host: e.host, Source: e.source, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: cleanupProtocol{connection: &cleanupConnection{}}})
+	e.driver, err = managed.New(managed.Config{Supervisor: managed.SupervisorForTest(e.runner), Host: e.host, Source: e.source, CloseTimeout: 200 * time.Millisecond, MaxFrameBytes: 4096, Protocol: cleanupProtocol{connection: &cleanupConnection{}}})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.host.RegisterDriver(e.driver))
 	e.unit = installTestUnit(t, t.Context(), e.host, "provider", framehost.Unit{

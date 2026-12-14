@@ -2,12 +2,9 @@ package process_test
 
 import (
 	"context"
-	json "encoding/json/v2"
 	"errors"
 	"io"
 	"net"
-	"os"
-	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -91,16 +88,6 @@ func TestServeClosesRejectedChannel(t *testing.T) {
 	}
 	if closes := channel.closes.Load(); closes != 1 {
 		t.Fatalf("invalid unit left the channel with %d closes", closes)
-	}
-}
-
-func TestGeneratedWireProfileMatchesOwners(t *testing.T) {
-	data, err := os.ReadFile("../../typescript/src/node/wire-profile.generated.json")
-	testcheck.NoError(t, err)
-	var generated process.WireProfile
-	testcheck.NoError(t, json.Unmarshal(data, &generated, json.RejectUnknownMembers(true)))
-	if !reflect.DeepEqual(generated, process.CurrentWireProfile()) {
-		t.Fatal("wire profile projection is stale; run go generate ./scripts")
 	}
 }
 

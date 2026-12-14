@@ -3,11 +3,8 @@
 package main
 
 import (
-	"bufio"
 	"context"
-	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -55,93 +52,35 @@ func blockJournal(t *testing.T, directory string) func() {
 	return restore
 }
 
-func TestShutdownRetainsOriginalAuthorityWithoutControlTransport(t *testing.T) {
+func TestServeRetainsOriginalWaitAuthorityUntilJournalRecovers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	directory := t.TempDir()
-	server, err := runner.Open(runner.Config{Directory: directory})
-	testcheck.NoError(t, err)
-	t.Cleanup(func() { testcheck.Check(t, server.Close()) })
-	testcheck.NoError(t, server.Fence(ctx, 1))
-	identity, err := server.Identity(ctx)
-	testcheck.NoError(t, err)
-	request := shutdownChild(t, identity.ID)
-	if observed, err := server.Launch(ctx, request); err != nil || observed.State != runner.Running {
-		t.Fatalf("launch original child: %+v %v", observed, err)
-	}
-	restore := blockJournal(t, directory)
-	signals := make(chan os.Signal, 1)
-	diagnostic := shutdownDiagnostic{observed: make(chan string, 1)}
-	done := make(chan struct{})
-	var closeErr error
-	go func() { closeErr = shutdown(server, signals, diagnostic); close(done) }()
-	t.Cleanup(func() {
-		restore()
-		select {
-		case <-done:
-			return
-		case signals <- os.Interrupt:
-		}
-		<-done
-	})
-	select {
-	case line := <-diagnostic.observed:
-		if !strings.Contains(line, "shutdown remains unconfirmed") {
-			t.Fatal(line)
-		}
-	case <-done:
-		t.Fatalf("shutdown discarded retained authority: %v", closeErr)
-	case <-ctx.Done():
-		t.Fatal(context.Cause(ctx))
-	}
-	if replacement, err := runner.Open(runner.Config{Directory: directory}); err == nil {
-		_ = replacement.Close()
-		t.Fatal("unconfirmed shutdown handed off directory authority")
-	}
-	restore()
-	signals <- os.Interrupt
-	testcheck.Await(t, ctx, done, "done")
-	testcheck.NoError(t, closeErr)
-	reopened, err := runner.Open(runner.Config{Directory: directory})
-	testcheck.NoError(t, err)
-	defer reopened.Close()
-	observed, err := reopened.Inspect(ctx, request.AttemptRef)
-	if err != nil || observed.State != runner.Exited || observed.ProofID == "" || observed.RunnerID != identity.ID {
-		t.Fatalf("original proof lost: %+v %v", observed, err)
-	}
-}
-
-func TestExecutableRetainsOriginalWaitAuthorityUntilJournalRecovers(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	executable := filepath.Join(t.TempDir(), "frame-runner")
-	build := exec.CommandContext(ctx, "go", "build", "-o", executable, ".")
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build executable: %v\n%s", err, output)
-	}
+	// A Unix socket path must stay short, so the state lives outside t.TempDir.
 	directory, err := os.MkdirTemp("", "frame-shutdown-")
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(directory) })
 	socket := filepath.Join(directory, "socket")
-	command := exec.Command(executable, "--"+runner.DirectoryFlag, directory, "--"+runner.SocketFlag, socket)
-	stderr, err := command.StderrPipe()
-	testcheck.NoError(t, err)
-	testcheck.NoError(t, command.Start())
-	diagnostics := make(chan string, 2)
-	exited := make(chan struct{})
-	var exitErr error
+	stopping := make(chan os.Signal, 1)
+	diagnostic := shutdownDiagnostic{observed: make(chan string, 1)}
+	done := make(chan struct{})
+	var serveErr error
 	go func() {
-		scanner := bufio.NewScanner(stderr)
-		for scanner.Scan() {
+		serveErr = serve(runner.Config{Directory: directory}, socket, stopping, diagnostic)
+		close(done)
+	}()
+	var restore func()
+	t.Cleanup(func() {
+		if restore != nil {
+			restore()
+		}
+		for {
 			select {
-			case diagnostics <- scanner.Text():
-			case <-ctx.Done():
+			case <-done:
+				return
+			case stopping <- os.Interrupt:
 			}
 		}
-		exitErr = errors.Join(scanner.Err(), command.Wait())
-		close(exited)
-	}()
-	t.Cleanup(func() { _ = command.Process.Kill(); <-exited })
+	})
 	client, err := runner.NewClient(socket)
 	testcheck.NoError(t, err)
 	var identity runner.Identity
@@ -153,8 +92,8 @@ func TestExecutableRetainsOriginalWaitAuthorityUntilJournalRecovers(t *testing.T
 			break
 		}
 		select {
-		case <-exited:
-			t.Fatalf("executable exited before readiness: %v", exitErr)
+		case <-done:
+			t.Fatalf("runner stopped before readiness: %v", serveErr)
 		case <-ctx.Done():
 			t.Fatal(context.Cause(ctx))
 		case <-ticker.C:
@@ -165,33 +104,26 @@ func TestExecutableRetainsOriginalWaitAuthorityUntilJournalRecovers(t *testing.T
 	if observed, err := client.Launch(ctx, request); err != nil || observed.State != runner.Running {
 		t.Fatalf("launch original child: %+v %v", observed, err)
 	}
-	restore := blockJournal(t, directory)
-	testcheck.NoError(t, command.Process.Signal(os.Interrupt))
+	restore = blockJournal(t, directory)
+	stopping <- os.Interrupt
 	select {
-	case line := <-diagnostics:
+	case line := <-diagnostic.observed:
 		if !strings.Contains(line, "shutdown remains unconfirmed") {
 			t.Fatalf("missing unfinished-shutdown diagnostic: %q", line)
 		}
-	case <-exited:
-		t.Fatalf("unconfirmed shutdown destroyed its original owner: %v", exitErr)
+	case <-done:
+		t.Fatalf("unconfirmed shutdown destroyed its original owner: %v", serveErr)
 	case <-ctx.Done():
 		t.Fatal(context.Cause(ctx))
-	}
-	select {
-	case <-exited:
-		t.Fatalf("unconfirmed shutdown destroyed its original owner: %v", exitErr)
-	default:
 	}
 	if replacement, err := runner.Open(runner.Config{Directory: directory}); err == nil {
 		_ = replacement.Close()
 		t.Fatal("unconfirmed shutdown released directory authority")
 	}
 	restore()
-	testcheck.NoError(t, command.Process.Signal(os.Interrupt))
-	testcheck.Await(t, ctx, exited, "restored journal did not complete original shutdown")
-	if exitErr != nil {
-		t.Fatalf("confirmed shutdown failed: %v", exitErr)
-	}
+	stopping <- os.Interrupt
+	testcheck.Await(t, ctx, done, "restored journal did not complete original shutdown")
+	testcheck.NoError(t, serveErr)
 	reopened, err := runner.Open(runner.Config{Directory: directory})
 	testcheck.NoError(t, err)
 	defer reopened.Close()

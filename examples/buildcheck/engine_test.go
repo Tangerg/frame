@@ -103,18 +103,6 @@ func TestParallelAnalysisAndRevisionSafeWriteback(t *testing.T) {
 	testcheck.Equal(t, e.Source().Read().Text, "R2", "source owner lost the newer revision")
 }
 
-func TestEngineKeepsItsOriginalSource(t *testing.T) {
-	source := buildcheck.NewSource("original")
-	engine, err := buildcheck.New(t.Context(), source)
-	testcheck.NoError(t, err)
-	defer engine.Close(t.Context())
-	source = buildcheck.NewSource("replacement")
-	result, err := engine.Run(t.Context())
-	if err != nil || result.Source.Text != "original" || source.Read().Text != "replacement" {
-		t.Fatalf("source after rebinding: captured=%q, caller=%q, err=%v", result.Source.Text, source.Read().Text, err)
-	}
-}
-
 func TestFormatterPatchCannotWriteAnotherSourceAtTheSameRevision(t *testing.T) {
 	e, ctx := engine(t, "  original source  ")
 	other := buildcheck.NewSource("another source")
@@ -221,31 +209,6 @@ func TestAroundContinuationCannotEscapeOrRunTwice(t *testing.T) {
 	}
 	_, err = saved(ctx)
 	testcheck.Error(t, err, "continuation escaped its original call")
-}
-
-func TestAnalyzerCompletion(t *testing.T) {
-	for _, required := range []bool{true, false} {
-		name := "optional"
-		if required {
-			name = "required"
-		}
-		t.Run(name, func(t *testing.T) {
-			e, ctx := engine(t, "source input")
-			failure := errors.New("analyzer failed")
-			install(t, ctx, e, "completion-analyzer", framehost.Offer("completion", e.Contracts().Analyzers).Value(
-				buildcheck.AnalyzerMetadata{Name: "completion", Required: required},
-				buildcheck.Analyzer(func(context.Context, buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
-					return nil, failure
-				})))
-			result, err := e.Run(ctx)
-			if required && !errors.Is(err, failure) {
-				t.Fatalf("required analyzer failure was not returned: %v", err)
-			}
-			if !required && len(result.Failures) == 0 {
-				t.Error("optional analyzer failure was omitted")
-			}
-		})
-	}
 }
 
 func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing.T) {

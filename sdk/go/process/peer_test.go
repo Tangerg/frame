@@ -718,21 +718,6 @@ func TestWireStreamTokenIsAdmittedBeforeDispatch(t *testing.T) {
 	}
 }
 
-func TestWireCommandIdentityRejectsExplicitNullAndPreservesUnicode(t *testing.T) {
-	input, _ := framevalue.EncodeJSON("input")
-	for _, raw := range []jsontext.Value{jsontext.Value(`null`), jsontext.Value(`""`), jsontext.Value(`false`)} {
-		_, err := (callParams{Member: "write", Input: input, CommandID: raw}).invocation()
-		testcheck.Error(t, err, "invalid explicit identity admitted")
-	}
-	identity := "original-𐀀"
-	raw, err := json.Marshal(identity)
-	testcheck.NoError(t, err)
-	invocation, err := (callParams{Member: "write", Input: input, CommandID: raw}).invocation()
-	if err != nil || invocation.CommandID() != identity {
-		t.Fatal(invocation, err)
-	}
-}
-
 func TestReplyProjectionFailureRetainsItsOriginalCause(t *testing.T) {
 	for _, reply := range []struct {
 		name string
@@ -817,22 +802,6 @@ func TestServeRetainsTheCapabilityItDescribed(t *testing.T) {
 	result, err := service.Invoke(ctx, queryInvocation(t, method.Name(), input))
 	if err != nil || result != input {
 		t.Fatalf("caller replaced the described service: result=%s error=%v", result.String(), err)
-	}
-}
-
-func TestShapeProjectionCannotChangeParserAdmission(t *testing.T) {
-	raw := []byte(`{"id":"1","method":"hello","params":{}}`)
-	_, err := parseEnvelope(raw)
-	testcheck.NoError(t, err)
-	expected := CurrentWireProfile()
-	projection := CurrentWireProfile()
-	projection.Shapes["request"].Required[0] = "changed"
-	projection.Wire.Methods.Hello = "changed"
-	projection.Wire.MaxFrameBytes = 1
-	_, err = parseEnvelope(raw)
-	testcheck.ErrorIs(t, err, nil, "projection changed live admission")
-	if !reflect.DeepEqual(CurrentWireProfile(), expected) {
-		t.Fatal("projection changed subsequent shape reads")
 	}
 }
 

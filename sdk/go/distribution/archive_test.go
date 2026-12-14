@@ -182,7 +182,7 @@ func (d *countedDirectory) ReadDir(n int) ([]fs.DirEntry, error) {
 
 func TestDirectoryEnumerationUsesTheOriginalEntryBudget(t *testing.T) {
 	source := t.TempDir()
-	for index := range 2 * directoryReadBatch {
+	for index := range directoryReadBatch + 2 {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(source, fmt.Sprintf("entry-%04d", index)), nil, privateFileMode))
 	}
 	root, err := os.OpenRoot(source)

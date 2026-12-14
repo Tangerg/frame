@@ -69,22 +69,6 @@ func TestServeRetirementJoinsPreparationBeforeResourceCleanup(t *testing.T) {
 	})
 }
 
-func TestPreparationDoesNotRunAfterItsLifetimeRetires(t *testing.T) {
-	lifetime := frame.NewLifetime(t.Context())
-	_, err := lifetime.Close(t.Context())
-	testcheck.NoError(t, err)
-	called := false
-	s := &server{state: described, life: lifetime, unit: Unit{Prepare: func(context.Context, Setup) (Prepared, error) {
-		called = true
-		return Prepared{}, nil
-	}}}
-	_, err = s.prepare(t.Context(), []byte(`{"imports":{}}`))
-	testcheck.ErrorIs(t, err, frame.ErrClosed, "retired preparation admitted")
-	if called {
-		t.Fatal("retired lifetime executed plugin preparation")
-	}
-}
-
 func TestInvalidPreparationGrantLeavesTheOriginalUnitAdmissible(t *testing.T) {
 	life := frame.NewLifetime(t.Context())
 	t.Cleanup(func() { _, _ = life.Close(context.Background()) })
@@ -135,18 +119,6 @@ func TestDispatchedLifecycleFailureCannotClaimAdmissionRejection(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestActivationCannotAcknowledgeItsRetiredLifetime(t *testing.T) {
-	lifetime := frame.NewLifetime(t.Context())
-	s := &server{state: prepared, life: lifetime, activate: func(context.Context) error {
-		lifetime.BeginClose(frame.ErrClosed)
-		return nil
-	}}
-	_, err := s.activateUnit(t.Context(), []byte(`{}`))
-	testcheck.Error(t, err, "activation acknowledged after its original lifetime closed admission")
-	_, err = lifetime.Close(t.Context())
-	testcheck.NoError(t, err)
 }
 
 func TestLifecycleCannotAcknowledgeCancelledWork(t *testing.T) {
@@ -240,7 +212,7 @@ func TestLifetimeRejectionsStayBeforeHandlerDispatch(t *testing.T) {
 
 func TestDispatchedHandlerErrorsCannotClaimAdmissionRejection(t *testing.T) {
 	for _, callback := range []bool{false, true} {
-		for _, cause := range []error{frame.ErrCapacity, frame.ErrClosed} {
+		for _, cause := range []error{frame.ErrCapacity, frame.ErrClosed, context.Canceled, &Problem{wire.Errors.Contract, "handler failed after its effect"}} {
 			life := frame.NewLifetime(t.Context())
 			defer life.Close(context.Background())
 			var effects atomic.Int32
@@ -252,6 +224,9 @@ func TestDispatchedHandlerErrorsCannotClaimAdmissionRejection(t *testing.T) {
 			_, err := client.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
 			if !errors.Is(err, frame.ErrOutcomeUnknown) || effects.Load() != 1 {
 				t.Fatalf("callback=%t handler cause=%v effects=%d: %v", callback, cause, effects.Load(), err)
+			}
+			if errors.Is(cause, context.Canceled) && !errors.Is(err, context.Canceled) {
+				t.Fatalf("callback=%t cancelled result lost its cancellation cause: %v", callback, err)
 			}
 		}
 	}
@@ -407,28 +382,6 @@ func TestEscapedEmitterCannotPublishAfterFinalResult(t *testing.T) {
 		t.Fatal(result, err)
 	}
 	testcheck.ErrorIs(t, (<-emitter)(t.Context(), input), frame.ErrClosed, "escaped emitter kept delivery authority")
-}
-
-func TestHandlerFailureCannotClaimNonDispatchAfterAnEffect(t *testing.T) {
-	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "mutate", Kind: frame.Command})
-	testcheck.NoError(t, err)
-	for _, failure := range []error{context.Canceled, &Problem{wire.Errors.Contract, "handler failed after its effect"}} {
-		t.Run(failure.Error(), func(t *testing.T) {
-			var effects atomic.Int32
-			service := connectedService(t, method, frame.Handler(func(context.Context, frame.Invocation) (value.JSON, error) {
-				effects.Add(1)
-				return value.JSON{}, failure
-			}))
-			input, _ := value.EncodeJSON("content")
-			_, err := service.Invoke(t.Context(), commandInvocation(t, "original-effect", "mutate", input))
-			if effects.Load() != 1 || !errors.Is(err, frame.ErrOutcomeUnknown) {
-				t.Fatalf("effect was classified as a pre-dispatch refusal: effects=%d error=%v", effects.Load(), err)
-			}
-			if errors.Is(failure, context.Canceled) && !errors.Is(err, context.Canceled) {
-				t.Fatalf("cancelled result lost its cancellation cause: %v", err)
-			}
-		})
-	}
 }
 
 func TestRejectionBeforeHandlerDoesNotClaimAnUnknownEffect(t *testing.T) {

@@ -94,61 +94,6 @@ func TestControlRequestPreservesProgramTextOrRejectsBeforeWriting(t *testing.T) 
 	}
 }
 
-func TestControlLaunchPreservesExactEnvironmentWithoutSocketTransport(t *testing.T) {
-	t.Setenv("FRAME_ENV_TEST_MARKER", "parent")
-	for _, input := range []struct {
-		name string
-		env  []string
-		want string
-	}{
-		{name: "absent"},
-		{name: "empty", env: []string{}},
-		{name: "unicode", env: []string{"FRAME_ENV_TEST_MARKER=original \ufffd \U0001d11e"}, want: "original \ufffd \U0001d11e"},
-	} {
-		t.Run(input.name, func(t *testing.T) {
-			server, err := Open(Config{Directory: t.TempDir()})
-			testcheck.NoError(t, err)
-			t.Cleanup(func() { _ = server.Close() })
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-			defer cancel()
-			testcheck.NoError(t, server.Fence(ctx, 1))
-			request := launchFixture(t, server, "wire-original", 1, t.TempDir())
-			request.Args = append(request.Args, "--", "report-environment")
-			request.Env = input.env
-			host, endpoint := net.Pipe()
-			defer host.Close()
-			served := make(chan struct{})
-			go func() {
-				defer close(served)
-				defer endpoint.Close()
-				server.handle(ctx, endpoint, func() {})
-			}()
-			testcheck.NoError(t, writeRequest(host, launchControlRequest{request}))
-			raw, err := readLine(bufio.NewReader(host))
-			testcheck.NoError(t, err)
-			response, err := decodeResponse(raw, methodLaunch)
-			if err != nil || response == nil || response.(Observation).AttemptRef != request.AttemptRef {
-				t.Fatalf("control launch changed the original attempt: %+v, %v", response, err)
-			}
-			<-served
-			server.mu.Lock()
-			live := server.processes[request.AttemptID]
-			server.mu.Unlock()
-			if live != nil {
-				testcheck.Await(t, ctx, live.done, "live.done")
-			}
-			observation, err := server.Inspect(ctx, request.AttemptRef)
-			if err != nil || observation.State != Exited || observation.ExitCode == nil || *observation.ExitCode != 0 {
-				t.Fatalf("original child did not complete: %+v, %v", observation, err)
-			}
-			actual, err := os.ReadFile(filepath.Join(request.Directory, "observed"))
-			if err != nil || string(actual) != input.want {
-				t.Fatalf("program environment changed: %q, %v", actual, err)
-			}
-		})
-	}
-}
-
 func TestLaunchCancellationDuringSnapshotSettlesOriginalAttempt(t *testing.T) {
 	ctx, timeout := context.WithTimeout(t.Context(), 10*time.Second)
 	defer timeout()

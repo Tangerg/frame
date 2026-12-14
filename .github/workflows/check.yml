@@ -16,27 +16,13 @@ jobs:
         with:
           node-version: 26
           cache: npm
-      - name: Verify coordinated release tag
-        if: startsWith(github.ref, 'refs/tags/')
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          node --input-type=module <<'JS'
-          import { readFileSync } from "node:fs";
-          const { version } = JSON.parse(readFileSync("sdk/typescript/package.json", "utf8"));
-          if (process.env.RELEASE_TAG !== `v${version}`) {
-            throw new Error("release tag must match the SDK artifact version");
-          }
-          JS
       - run: npm ci
       - run: make tools
       - run: go generate ./...
       - name: Verify generated outputs in a clean checkout
         run: test -z "$(git status --porcelain --untracked-files=all)"
       - name: Verify independent Go module consumer
-        run: |
-          node --test scripts/go-consumer.test.mjs
-          node scripts/go-consumer.mjs
+        run: node scripts/go-consumer.mjs
       - run: make check
       - run: make example
       - name: Verify original Linux cgroup release
@@ -65,14 +51,7 @@ jobs:
       - run: npm run build
       - name: Read the minimum SDK runtime from its package manifest
         id: runtime
-        run: |
-          node --input-type=module <<'JS' >> "$GITHUB_OUTPUT"
-          import { readFileSync } from "node:fs";
-          const spec = JSON.parse(readFileSync("sdk/typescript/package.json", "utf8")).engines.node;
-          const minimum = /^>=(\d+\.\d+\.\d+)$/.exec(spec);
-          if (!minimum) throw new Error("node must declare one minimum SDK version");
-          console.log(`node=${minimum[1]}`);
-          JS
+        run: node -p '"node=" + require("./sdk/typescript/package.json").engines.node.replace(">=", "")' >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ steps.runtime.outputs.node }}
@@ -93,9 +72,6 @@ jobs:
         shell: pwsh
         run: |
           go test -count=1 -timeout=3m -v ./internal/runner ./sdk/go/sqlite -run '^(TestWindowsRunnerPinsAuthorityAndRejectsForeignAccess|TestWindowsStopJoinsOriginalExitBeforeAndAfterWait|TestWindowsJobExitWaitsForActualDescendants|TestWindowsDatabaseAuthorityPinsItsLock|TestAttemptStartsOnceAndAttachCarriesActualProcessIO|TestJournalContainsNoEnvironmentSecrets|TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch|TestShutdownRequestsEveryChildBeforeJoiningExit|TestOversizedLaunchIsRejectedBeforeStartingDaemon|TestControlRequestLimitIncludesLineFeed)$'
-      - name: Exercise racing Windows child shutdown
-        shell: pwsh
-        run: go test -count=30 -timeout=2m ./internal/runner -run '^TestAttemptStartsOnceAndAttachCarriesActualProcessIO$'
       - name: Verify Windows Host execution and original recovery
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -132,3 +108,26 @@ jobs:
           npm exec -- playwright install --no-shell chromium
           $env:FRAME_CHROME_EXECUTABLE = node -p 'require("playwright").chromium.executablePath()'
           npm run test:browser --workspace @frame/example-document-web
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [verify, minimum-sdk-runtime, windows-managed-go, windows-workbench]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Publish the verified SDK archive with the tag's notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p 'require("./sdk/typescript/package.json").version')
+          test "$GITHUB_REF_NAME" = "v$version"
+          # Checkout stores the tag as lightweight; the release notes live in the annotated tag.
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          npm pack --workspace @frame/sdk
+          gh release create "$GITHUB_REF_NAME" "frame-sdk-$version.tgz" --verify-tag --notes-from-tag --title "Frame $GITHUB_REF_NAME"

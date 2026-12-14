@@ -10,8 +10,8 @@ Go types.
 ## Installation and entry points
 
 Download `frame-sdk-<version>.tgz` from a
-[release](https://github.com/Tangerg/frame/releases/latest), verify it against
-`SHA256SUMS` and run `npm install ./frame-sdk-<version>.tgz`.
+[release](https://github.com/Tangerg/frame/releases/latest) and run
+`npm install ./frame-sdk-<version>.tgz`.
 
 | Import | Use |
 | --- | --- |

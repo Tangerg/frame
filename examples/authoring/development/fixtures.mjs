@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createInterface } from "node:readline";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -45,14 +45,12 @@ export async function developmentWorkspace(t, prefix, stopSignal) {
 }
 
 export async function developmentBinary(work) {
-  if (process.env.FRAME_DEV_BINARY) return process.env.FRAME_DEV_BINARY;
   const binary = join(work, "framedev");
   await execute("go", ["build", "-o", binary, "./cmd/framedev"], { cwd: root, env: { ...process.env, GOWORK: "off" } });
   return binary;
 }
 
 export async function sdkArchive(work) {
-  if (process.env.FRAME_DEV_SDK_ARCHIVE) return resolve(process.env.FRAME_DEV_SDK_ARCHIVE);
   const { stdout } = await execute("npm", ["pack", "--silent", "--ignore-scripts", "--pack-destination", work], {
     cwd: join(root, "sdk/typescript"),
   });

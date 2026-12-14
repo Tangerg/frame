@@ -141,7 +141,6 @@ GOWORK=off node --test examples/authoring/development/workflow.test.mjs
 ```
 
 The workflow stages each author outside the checkout with a real SDK tarball.
-`make test-dev` qualifies the working tree and
-`node scripts/go-consumer.mjs --development` uses a committed source archive.
+`make test-dev` qualifies the working tree.
 
 After changing the application DTOs, run `GOWORK=off go generate ./cmd/framedev`.

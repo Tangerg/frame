@@ -58,9 +58,9 @@ go install github.com/Tangerg/frame/cmd/framedev@latest
 ```
 
 Each [release](https://github.com/Tangerg/frame/releases/latest) carries upgrade
-notes and the `frame-sdk-<version>.tgz` npm package; verify it against the
-release's `SHA256SUMS` before `npm install ./frame-sdk-<version>.tgz`. Releases
-do not migrate data; follow the [upgrade procedure](docs/architecture.md#upgrades).
+notes and the `frame-sdk-<version>.tgz` npm package for
+`npm install ./frame-sdk-<version>.tgz`. Releases do not migrate data; follow
+the [upgrade procedure](docs/architecture.md#upgrades).
 
 ## Repository
 

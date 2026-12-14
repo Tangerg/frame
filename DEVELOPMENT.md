@@ -54,27 +54,15 @@ qualified in their owning application.
 `node scripts/go-consumer.mjs` packages committed `HEAD` into a temporary Go
 module proxy and tests public APIs from independent modules: the `frame new`
 project, the import-policy author, installed commands run outside the checkout,
-and a dependency-graph leak check. `--version` labels the candidate, `--proxy
-<new-directory>` keeps it, `--development` adds `framedev` with author fixtures
-and `--managed-go` exercises the installed Runner across Host and Runner
-restarts (named pipe on Windows, Unix transport elsewhere).
+and a dependency-graph leak check. `--managed-go` exercises the installed Runner
+across Host and Runner restarts (named pipe on Windows, Unix transport elsewhere).
 
 ## Releases
 
-Verify the public commands and SDK tarball, then choose a coordinated version in
-the SDK manifest, which the Go consumer, author projects and CLI follow.
-Regenerate projections, refresh the lockfile and push an annotated Go tag; tag
-CI checks it matches the SDK version. The GitHub Release carries upgrade
-notes, the tarball, design proposal and `SHA256SUMS`. Protocol and contract
-identities are independent of package versions.
-
-For a published release, from the tag's unmodified sources with the SDK built:
-
-```sh
-node scripts/check-published.mjs --tag v0.x.y
-```
-
-It verifies the downloaded `frame-sdk-<version>.tgz` against `SHA256SUMS`,
-installs it in independent consumers and runs
-`scripts/go-consumer.mjs --public` against `proxy.golang.org` and `sum.golang.org` with a fresh module cache. The
-`Published consumers` workflow runs it after each release.
+Choose the coordinated version in the SDK manifest, which the Go consumer,
+author projects and CLI follow. Run `go generate ./...` and `npm install` to
+project it, commit, and push an annotated `v0.x.y` tag whose message holds the
+upgrade notes. Once every verification job passes on the tag, CI checks that the
+tag matches the SDK version and publishes a GitHub Release with those notes and
+the packed `frame-sdk-<version>.tgz`. Protocol and contract identities are
+independent of package versions.

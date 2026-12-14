@@ -30,13 +30,21 @@ for browser-owned behavior such as module loading, Realm exit and reconnection.
 - Do not prove Go value semantics. A handle that wraps one owner pointer shares
   it when copied, and reassigning a caller's variable cannot reach a value the
   callee already received. Test the owner's behavior through one handle.
+- Do not count how often trusted options, declarations or contract refs are
+  read. Test the receiver a callback runs with and the effects a caller sees.
+- Multiply dimensions only where they interact. When one owner handles each
+  dimension, pick rows that cover every value once, or every pair where pairs
+  matter; strict JSON, schema and stdlib rules stay with their owner's tests.
 - Control an external input, clock or failed acknowledgement when it exposes
   a real outcome. Subscribe before the action and wait for the resulting event,
   commit or teardown. Use bounded readiness probes for real process startup.
   Repeating a command or extending a timeout can conceal the original failure.
-- Retain type, import-direction, generation-drift, build and distribution
-  checks. Prefer the existing checks to a new lint rule about test style.
-  Give product scenarios temporary state, test credentials and local peers.
+- Retain type, import-direction, build and distribution checks. CI's
+  clean-checkout `go generate` step owns drift for every generated artifact.
+  Prefer the existing checks to a new lint rule about test style. Give product
+  scenarios temporary state, test credentials and local peers.
+- Wait out a timeout only when the scenario needs it to expire, and size it to
+  that scenario. Run tests that spawn toolchains in parallel.
 
 ## Benchmarks
 

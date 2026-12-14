@@ -5,8 +5,8 @@ coverage to retain.
 
 Use the minimum Go toolchain in go.mod with GOWORK=off, npm with the checked-in
 lockfile and the Node version in the SDK manifest's `engines.node`. `make tools`
-installs the pinned linter and vulnerability scanner. Install
-and build from the repository root.
+installs the pinned linter and vulnerability scanner. Install and build from the
+repository root.
 
 ```sh
 npm ci
@@ -28,12 +28,13 @@ the vulnerability gate.
 Run `go generate ./...` and `npm run build` after changing a wire declaration or
 contract owner; CI checks drift. The generator writes the portable and wire
 profiles into the Node sources, projects the SDK manifest's version into the CLI
-and reads the module path and language version from
-`go.mod`. Each example owns its projection at its command entry point, such as
+and reads the module path and language version from `go.mod`. Each example owns
+its projection at its command entry point, such as
 `go run ./examples/cmd/document -command generate -out <path>`.
 
 The Go compiler refuses package cycles, oxlint's `import/no-cycle` refuses
-JavaScript and TypeScript module cycles, and the [architecture test](scripts/architecture_test.go) enforces Go package direction.
+JavaScript and TypeScript module cycles, and the
+[architecture test](scripts/architecture_test.go) enforces Go package direction.
 
 ## Integration paths
 
@@ -61,8 +62,9 @@ restarts (named pipe on Windows, Unix transport elsewhere).
 ## Releases
 
 Verify the public commands and SDK tarball, then choose a coordinated version in
-the SDK manifest, which the Go consumer, author projects and CLI follow. Regenerate projections, refresh the lockfile and push an annotated Go
-tag; tag CI checks it matches the SDK version. The GitHub Release carries upgrade
+the SDK manifest, which the Go consumer, author projects and CLI follow.
+Regenerate projections, refresh the lockfile and push an annotated Go tag; tag
+CI checks it matches the SDK version. The GitHub Release carries upgrade
 notes, the tarball, design proposal and `SHA256SUMS`. Protocol and contract
 identities are independent of package versions.
 
@@ -73,6 +75,6 @@ node scripts/check-published.mjs --tag v0.x.y
 ```
 
 It verifies the downloaded `frame-sdk-<version>.tgz` against `SHA256SUMS`,
-installs it in independent consumers and runs `scripts/go-consumer.mjs --public` against
-`proxy.golang.org` and `sum.golang.org` with a fresh module cache. The
+installs it in independent consumers and runs
+`scripts/go-consumer.mjs --public` against `proxy.golang.org` and `sum.golang.org` with a fresh module cache. The
 `Published consumers` workflow runs it after each release.

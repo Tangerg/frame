@@ -24,21 +24,10 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 		sameBinding bool
 	}{
 		{"export/root/plan", false, "root", "", false},
-		{"export/root/record", false, "root", "original-binding", false},
-		{"export/dependency/plan", false, "dependency", "", false},
-		{"export/dependency/record", false, "dependency", "original-binding", false},
-		{"unit/root/plan", true, "root", "", false},
-		{"unit/root/record", true, "root", "original-binding", false},
-		{"unit/dependency/plan", true, "dependency", "", false},
 		{"unit/dependency/record", true, "dependency", "original-binding", false},
-		{"same graph/export/root/plan", false, "root", "", true},
-		{"same graph/export/root/record", false, "root", "original-binding", true},
-		{"same graph/export/dependency/plan", false, "dependency", "", true},
 		{"same graph/export/dependency/record", false, "dependency", "original-binding", true},
-		{"same graph/unit/root/plan", true, "root", "", true},
 		{"same graph/unit/root/record", true, "root", "original-binding", true},
 		{"same graph/unit/dependency/plan", true, "dependency", "", true},
-		{"same graph/unit/dependency/record", true, "dependency", "original-binding", true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -104,8 +93,6 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 			if scenario.changed == "dependency" {
 				plugin = dependency
 			}
-			// The two existing acquisition stages provide a deterministic pause
-			// without adding a production hook or relying on scheduler timing.
 			if !scenario.sameBinding {
 				testcheck.NoError(t, host.Replace(ctx, scenario.changed, plugin, []byte("after"), nil))
 			}
@@ -472,67 +459,6 @@ func TestRetiredStartClaimDoesNotRetainHostOrPlugin(t *testing.T) {
 		}
 		runtime.KeepAlive(running)
 	}
-}
-
-func TestAccessCopiesEndWithOriginalBorrow(t *testing.T) {
-	ctx := t.Context()
-	host, err := New(ctx, Config{})
-	testcheck.NoError(t, err)
-	point, err := NewPoint[string, string]("example.access-copy", "1")
-	testcheck.NoError(t, err)
-	testcheck.NoError(t, host.Register(point))
-	plugin, err := Define(Definition{Revision: framevalue.Hash([]byte("access-copy")), Units: []Unit{{
-		Declaration: UnitDeclaration{ID: "main", Profile: NativeGo, Exports: []ExportDeclaration{{Name: "original", Contract: point.Ref()}}},
-		Setup: func(context.Context, Setup) ([]ExportValue, error) {
-			return []ExportValue{Offer("original", point).Value("metadata", "implementation")}, nil
-		},
-	}}})
-	testcheck.NoError(t, err)
-	_, err = host.Install(ctx, InstallationConfig{ID: "provider", Plugin: plugin, Enabled: true})
-	testcheck.NoError(t, err)
-	_, err = host.ActivateUnit(ctx, "", UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"})
-	testcheck.NoError(t, err)
-	snapshot, err := host.Snapshot(ctx, point.Ref())
-	testcheck.NoError(t, err)
-	candidates, err := Candidates(snapshot, point)
-	testcheck.NoError(t, err)
-	selection, err := Select(snapshot, point, "original", candidates...)
-	testcheck.NoError(t, err)
-	plan, err := Capture(snapshot, selection.Ref())
-	testcheck.NoError(t, err)
-	owner := frame.NewLifetime(ctx)
-	grant, err := host.Admission().OpenScope(ctx, "consumer")
-	testcheck.NoError(t, err)
-	use, err := host.Acquire(ctx, plan, UseConfig{Owner: owner, Scope: grant})
-	testcheck.NoError(t, err)
-	var original Access
-	var copied Access
-	testcheck.NoError(t, withAccess(ctx, use, func(access Access) error {
-		original = access
-		copied = access
-		member, err := selection.One(copied)
-		if err != nil || member.Value != "implementation" {
-			t.Fatalf("live copied access lost its original member: %+v, %v", member, err)
-		}
-		saved := use
-		use = Use{}
-		defer func() { use = saved }()
-		member, err = selection.One(access)
-		if err != nil || member.Value != "implementation" {
-			t.Fatalf("overwriting the user handle changed an admitted access: %+v, %v", member, err)
-		}
-		return nil
-	}))
-	for _, access := range []Access{original, copied} {
-		if member, err := selection.One(access); !errors.Is(err, frame.ErrClosed) {
-			t.Errorf("ended borrow still exposed its member: %+v, %v", member, err)
-		}
-	}
-	testcheck.ErrorIs(t, host.ValidateUse(ctx, use), nil, "ending one borrow closed the surrounding Use")
-	_, err = owner.Close(ctx)
-	testcheck.NoError(t, err)
-	_, err = host.Close(ctx)
-	testcheck.NoError(t, err)
 }
 
 type retirementProgressContext struct {

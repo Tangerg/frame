@@ -321,46 +321,54 @@ func TestPrepareFencesWrongEndpointsAtTheOriginalCount(t *testing.T) {
 }
 
 func TestCorruptSubmissionFencesEverySettlementBoundary(t *testing.T) {
-	for _, corruption := range []string{
-		`UPDATE frame_submissions SET evidence=x'01'`,
-		`UPDATE frame_submissions SET state='not_committed', evidence=x'01'`,
-		`UPDATE frame_submissions SET state='invalid'`,
-		`UPDATE frame_submissions SET request=x'01'`,
-		`UPDATE frame_submissions SET digest='invalid'`,
-		`DELETE FROM frame_submissions`,
+	const (
+		corruptEvidence = `UPDATE frame_submissions SET evidence=x'01'`
+		corruptRequest  = `UPDATE frame_submissions SET request=x'01'`
+		missingRow      = `DELETE FROM frame_submissions`
+	)
+	// Each operation reaches the single-row or the ledger scan; together the
+	// rows give both scans every corruption the record validation refuses.
+	for _, test := range []struct{ operation, corruption string }{
+		{"commit", corruptEvidence},
+		{"commit", corruptRequest},
+		{"settlement", `UPDATE frame_submissions SET state='invalid'`},
+		{"settlement", missingRow},
+		{"retain", `UPDATE frame_submissions SET digest='invalid'`},
+		{"recover", corruptRequest},
+		{"compact", missingRow},
+		{"compact-settled", `UPDATE frame_submissions SET state='not_committed', evidence=x'01'`},
 	} {
-		for _, operation := range []string{"commit", "settlement", "recover", "retain", "compact", "compact-settled"} {
-			t.Run(operation+"/"+corruption, func(t *testing.T) {
-				store, owner, admission := testStore(t)
-				request := []byte("original intent")
-				id, err := owner.Prepare(t.Context(), request)
+		operation, corruption := test.operation, test.corruption
+		t.Run(operation+"/"+corruption, func(t *testing.T) {
+			store, owner, admission := testStore(t)
+			request := []byte("original intent")
+			id, err := owner.Prepare(t.Context(), request)
+			testcheck.NoError(t, err)
+			for _, query := range []string{`PRAGMA ignore_check_constraints=ON`, corruption, `PRAGMA ignore_check_constraints=OFF`} {
+				_, err := store.db.ExecContext(t.Context(), query)
 				testcheck.NoError(t, err)
-				for _, query := range []string{`PRAGMA ignore_check_constraints=ON`, corruption, `PRAGMA ignore_check_constraints=OFF`} {
-					_, err := store.db.ExecContext(t.Context(), query)
-					testcheck.NoError(t, err)
-				}
-				switch operation {
-				case "commit":
-					_, err = owner.Commit(t.Context(), id, request, func(context.Context, Executor) ([]byte, error) {
-						t.Fatal("corrupt intent ran business mutation")
-						return nil, nil
-					})
-				case "settlement":
-					_, err = owner.Settlement(t.Context(), id, request)
-				case "recover":
-					err = owner.RecoverPrepared(t.Context())
-				case "retain":
-					err = owner.RetainEvidence(t.Context(), id, "business-recovery")
-				case "compact":
-					err = owner.Compact(t.Context(), id.Sequence)
-				case "compact-settled":
-					err = owner.CompactSettled(t.Context())
-				}
-				if !errors.Is(err, ErrIndeterminate) || admission.RecoveryError() == nil {
-					t.Fatalf("corrupt submission admitted at %s: error=%v recovery=%v", operation, err, admission.RecoveryError())
-				}
-			})
-		}
+			}
+			switch operation {
+			case "commit":
+				_, err = owner.Commit(t.Context(), id, request, func(context.Context, Executor) ([]byte, error) {
+					t.Fatal("corrupt intent ran business mutation")
+					return nil, nil
+				})
+			case "settlement":
+				_, err = owner.Settlement(t.Context(), id, request)
+			case "recover":
+				err = owner.RecoverPrepared(t.Context())
+			case "retain":
+				err = owner.RetainEvidence(t.Context(), id, "business-recovery")
+			case "compact":
+				err = owner.Compact(t.Context(), id.Sequence)
+			case "compact-settled":
+				err = owner.CompactSettled(t.Context())
+			}
+			if !errors.Is(err, ErrIndeterminate) || admission.RecoveryError() == nil {
+				t.Fatalf("corrupt submission admitted at %s: error=%v recovery=%v", operation, err, admission.RecoveryError())
+			}
+		})
 	}
 }
 

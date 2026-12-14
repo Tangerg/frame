@@ -336,39 +336,43 @@ func TestDistributionCancellationPreservesCategoryAndCause(t *testing.T) {
 	store := storeFixture(t, nil)
 	release := installArchive(t, store, archive)
 	cause := errors.New("request owner stopped")
-	for _, category := range []error{context.Canceled, context.DeadlineExceeded} {
-		t.Run(category.Error(), func(t *testing.T) {
-			ctx, cancel := context.WithCancelCause(t.Context())
-			if category == context.DeadlineExceeded {
-				deadline, stop := context.WithDeadlineCause(t.Context(), time.Time{}, cause)
-				defer stop()
-				ctx = deadline
-			} else {
-				cancel(cause)
-			}
-			defer cancel(nil)
-			for _, operation := range []struct {
-				name string
-				run  func() error
-			}{
-				{"bounded read", func() error { _, err := readBounded(ctx, strings.NewReader("kept"), 4); return err }},
-				{"manifest-only capture", func() error {
-					_, err := Capture(ctx, source, Manifest{Package: "metadata", Version: "1"}, Limits{})
-					return err
-				}},
-				{"build", func() error { _, err := Build(ctx, source, manifest, io.Discard); return err }},
-				{"directory import", func() error { _, err := store.ImportDirectory(ctx, source, nil); return err }},
-				{"cache inspection", func() error { _, err := store.Inspect(ctx, release.Digest); return err }},
-				{"archive emission", func() error {
-					contents := Package{files: map[string]archiveFile{"entry": {mode: privateFileMode}}, limits: DefaultLimits()}
-					return contents.writeArchive(ctx, io.Discard)
-				}},
-			} {
-				t.Run(operation.name, func(t *testing.T) {
-					if err := operation.run(); !errors.Is(err, category) || !errors.Is(err, cause) {
-						t.Fatalf("cancellation lost %v or its cause: %v", category, err)
-					}
-				})
+	interrupted := func(category error) context.Context {
+		if category == context.DeadlineExceeded {
+			ctx, stop := context.WithDeadlineCause(t.Context(), time.Time{}, cause)
+			t.Cleanup(stop)
+			return ctx
+		}
+		ctx, cancel := context.WithCancelCause(t.Context())
+		cancel(cause)
+		return ctx
+	}
+	for _, operation := range []struct {
+		name     string
+		category error
+		run      func(context.Context) error
+	}{
+		{"bounded read", context.Canceled, func(ctx context.Context) error {
+			_, err := readBounded(ctx, strings.NewReader("kept"), 4)
+			return err
+		}},
+		{"manifest-only capture", context.DeadlineExceeded, func(ctx context.Context) error {
+			_, err := Capture(ctx, source, Manifest{Package: "metadata", Version: "1"}, Limits{})
+			return err
+		}},
+		{"build", context.Canceled, func(ctx context.Context) error { _, err := Build(ctx, source, manifest, io.Discard); return err }},
+		{"directory import", context.DeadlineExceeded, func(ctx context.Context) error {
+			_, err := store.ImportDirectory(ctx, source, nil)
+			return err
+		}},
+		{"cache inspection", context.Canceled, func(ctx context.Context) error { _, err := store.Inspect(ctx, release.Digest); return err }},
+		{"archive emission", context.DeadlineExceeded, func(ctx context.Context) error {
+			contents := Package{files: map[string]archiveFile{"entry": {mode: privateFileMode}}, limits: DefaultLimits()}
+			return contents.writeArchive(ctx, io.Discard)
+		}},
+	} {
+		t.Run(operation.name, func(t *testing.T) {
+			if err := operation.run(interrupted(operation.category)); !errors.Is(err, operation.category) || !errors.Is(err, cause) {
+				t.Fatalf("cancellation lost %v or its cause: %v", operation.category, err)
 			}
 		})
 	}

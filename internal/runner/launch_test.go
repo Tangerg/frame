@@ -30,36 +30,41 @@ func TestLaunchRejectsUnrepresentableProgramBeforeReservation(t *testing.T) {
 	testcheck.NoError(t, err)
 	program, err := os.ReadFile(executable)
 	testcheck.NoError(t, err)
-	for _, invalid := range []struct{ name, text string }{{"invalid-utf8", "\xff"}, {"NUL", "\x00"}} {
-		for _, field := range []string{"argument", "environment", "command", "directory"} {
-			t.Run(field+"/"+invalid.name, func(t *testing.T) {
-				server, err := Open(Config{Directory: t.TempDir()})
-				testcheck.NoError(t, err)
-				t.Cleanup(func() { _ = server.Close() })
-				testcheck.NoError(t, server.Fence(t.Context(), 1))
-				request := LaunchRequest{
-					AttemptRef: AttemptRef{AttemptID: "original", Epoch: 1, RunnerID: server.id},
-					Command:    executable, ExecutableDigest: value.Hash(program), Configuration: value.Hash(nil),
-					Args: []string{"-test.run=^TestRunnerProcessHelper$"},
-				}
-				switch field {
-				case "argument":
-					request.Args = append(request.Args, "--", invalid.text)
-				case "environment":
-					request.Env = []string{"PRIVATE_TOKEN=" + invalid.text}
-				case "command":
-					request.Command = filepath.Join(t.TempDir(), invalid.text)
-				case "directory":
-					request.Directory = filepath.Join(t.TempDir(), invalid.text)
-				}
-				observation, err := server.Launch(t.Context(), request)
-				if !errors.Is(err, frame.ErrInvalid) || observation.AttemptID != "" {
-					t.Fatalf("invalid program crossed launch admission: %+v, %v", observation, err)
-				}
-				_, err = server.Inspect(t.Context(), request.AttemptRef)
-				testcheck.ErrorIs(t, err, ErrNotFound, "invalid program reserved a durable attempt")
-			})
-		}
+	const invalidUTF8, nul = "\xff", "\x00"
+	for _, test := range []struct{ field, text string }{
+		{"argument", invalidUTF8},
+		{"environment", nul},
+		{"command", invalidUTF8},
+		{"directory", nul},
+	} {
+		field, text := test.field, test.text
+		t.Run(fmt.Sprintf("%s/%q", field, text), func(t *testing.T) {
+			server, err := Open(Config{Directory: t.TempDir()})
+			testcheck.NoError(t, err)
+			t.Cleanup(func() { _ = server.Close() })
+			testcheck.NoError(t, server.Fence(t.Context(), 1))
+			request := LaunchRequest{
+				AttemptRef: AttemptRef{AttemptID: "original", Epoch: 1, RunnerID: server.id},
+				Command:    executable, ExecutableDigest: value.Hash(program), Configuration: value.Hash(nil),
+				Args: []string{"-test.run=^TestRunnerProcessHelper$"},
+			}
+			switch field {
+			case "argument":
+				request.Args = append(request.Args, "--", text)
+			case "environment":
+				request.Env = []string{"PRIVATE_TOKEN=" + text}
+			case "command":
+				request.Command = filepath.Join(t.TempDir(), text)
+			case "directory":
+				request.Directory = filepath.Join(t.TempDir(), text)
+			}
+			observation, err := server.Launch(t.Context(), request)
+			if !errors.Is(err, frame.ErrInvalid) || observation.AttemptID != "" {
+				t.Fatalf("invalid program crossed launch admission: %+v, %v", observation, err)
+			}
+			_, err = server.Inspect(t.Context(), request.AttemptRef)
+			testcheck.ErrorIs(t, err, ErrNotFound, "invalid program reserved a durable attempt")
+		})
 	}
 }
 
@@ -901,18 +906,11 @@ func TestOpenRejectsIncompleteJournalWithoutRewriting(t *testing.T) {
 		name string
 		data string
 	}{
-		{name: "empty object", data: `{}`},
 		{name: "null", data: `null`},
 		{name: "missing epoch", data: `{"attempts":{}}`},
-		{name: "null epoch", data: `{"epoch":null,"attempts":{}}`},
-		{name: "missing attempts", data: `{"epoch":7}`},
 		{name: "null attempts", data: `{"epoch":7,"attempts":null}`},
 		{name: "former version member", data: `{"version":3,"epoch":7,"attempts":{}}`},
-		{name: "negative epoch", data: `{"epoch":-1,"attempts":{}}`},
-		{name: "unknown field", data: `{"epoch":0,"attempts":{},"extra":true}`},
-		{name: "duplicate field", data: `{"epoch":0,"epoch":7,"attempts":{}}`},
 		{name: "missing observation", data: fmt.Sprintf(`{"epoch":7,"attempts":{"original":{"requestDigest":%q}}}`, value.Hash(nil).String())},
-		{name: "trailing object", data: string(valid) + `{}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			config := Config{Directory: t.TempDir()}

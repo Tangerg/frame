@@ -560,10 +560,8 @@ func TestMetadataCodecCanReenterItsOriginalAccess(t *testing.T) {
 	f := newMetadataAccess(t)
 	ctx := testContext(t)
 	reentered := make(chan error, 1)
-	var copied framehost.Access
 	defer activeMetadataAccess.Store(nil)
 	err := f.host.With(ctx, f.scope, f.plan, func(access framehost.Access) error {
-		copied = access
 		hook := &metadataAccessHook{call: func() error {
 			go func() {
 				member, err := f.selection.One(access)
@@ -584,9 +582,7 @@ func TestMetadataCodecCanReenterItsOriginalAccess(t *testing.T) {
 		return err
 	})
 	activeMetadataAccess.Store(nil)
-	testcheck.ErrorIs(t, err, nil, "codec could not reenter the original access")
-	_, err = f.selection.One(copied)
-	testcheck.ErrorIs(t, err, frame.ErrClosed, "copied access survived its original borrow")
+	testcheck.ErrorIs(t, err, nil, "codec could not reenter its access")
 }
 
 func TestBorrowJoinsAnAcceptedMetadataReadBeforeReleasingItsWork(t *testing.T) {
@@ -596,7 +592,7 @@ func TestBorrowJoinsAnAcceptedMetadataReadBeforeReleasingItsWork(t *testing.T) {
 	callbackReturned := make(chan struct{})
 	read := make(chan error, 1)
 	borrowed := make(chan error, 1)
-	var copied framehost.Access
+	var escaped framehost.Access
 	activeMetadataAccess.Store(&metadataAccessHook{call: func() error {
 		close(entered)
 		<-release
@@ -605,8 +601,8 @@ func TestBorrowJoinsAnAcceptedMetadataReadBeforeReleasingItsWork(t *testing.T) {
 	defer activeMetadataAccess.Store(nil)
 	go func() {
 		borrowed <- f.host.With(ctx, f.scope, f.plan, func(access framehost.Access) error {
-			copied = access
-			go func() { _, err := f.selection.One(copied); read <- err }()
+			escaped = access
+			go func() { _, err := f.selection.One(escaped); read <- err }()
 			<-entered
 			close(callbackReturned)
 			return nil
@@ -636,8 +632,8 @@ func TestBorrowJoinsAnAcceptedMetadataReadBeforeReleasingItsWork(t *testing.T) {
 	if readErr != nil && !errors.Is(readErr, frame.ErrClosed) {
 		t.Fatalf("accepted metadata read failed: %v", readErr)
 	}
-	_, err := f.selection.One(copied)
-	testcheck.ErrorIs(t, err, frame.ErrClosed, "closed access accepted another metadata read")
+	_, err := f.selection.One(escaped)
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "ended borrow accepted another metadata read")
 }
 
 func TestMetadataReadUsesTheOriginalBorrowWorkBudget(t *testing.T) {

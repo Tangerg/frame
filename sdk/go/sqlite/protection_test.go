@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -418,94 +419,101 @@ func TestReopenDerivesProtectionRecoveryFromValidatedRecords(t *testing.T) {
 }
 
 func TestProtectionRollbackDoesNotFenceHealthyStore(t *testing.T) {
-	for _, operation := range []string{"attempt approval", "use approval", "attempt settlement", "use settlement", "realm use settlement", "subordinate exit proof"} {
-		for _, canceled := range []bool{false, true} {
-			name := "statement failure"
-			if canceled {
-				name = "request cancellation"
-			}
-			t.Run(operation+"/"+name, func(t *testing.T) {
-				store, owner, admission := testStore(t)
-				attempt := protectedAttempt(t, store)
-				approval := protectedUse(t, store, attempt)
-				proof := attempt.LocalExit("original-exit", "original execution exited")
-				ctx, cancel := context.WithCancelCause(t.Context())
-				defer cancel(nil)
-				failure := errors.New("test: original write interrupted")
-				var apply func(context.Context) error
-				var statement string
-				switch operation {
-				case "attempt approval":
-					attempt.ID = "pending-execution"
-					statement = "INSERT INTO frame_attempts"
-					apply = func(ctx context.Context) error {
-						state, err := store.RecordAttempt(ctx, attempt)
+	// The shared transaction runner owns the failure-versus-cancellation
+	// classification, so each operation needs only one of the two interruptions.
+	for _, test := range []struct {
+		operation string
+		canceled  bool
+	}{
+		{"attempt approval", false},
+		{"use approval", true},
+		{"attempt settlement", true},
+		{"use settlement", false},
+		{"realm use settlement", true},
+		{"subordinate exit proof", false},
+	} {
+		operation, canceled := test.operation, test.canceled
+		t.Run(fmt.Sprintf("%s/canceled=%t", operation, canceled), func(t *testing.T) {
+			store, owner, admission := testStore(t)
+			attempt := protectedAttempt(t, store)
+			approval := protectedUse(t, store, attempt)
+			proof := attempt.LocalExit("original-exit", "original execution exited")
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			failure := errors.New("test: original write interrupted")
+			var apply func(context.Context) error
+			var statement string
+			switch operation {
+			case "attempt approval":
+				attempt.ID = "pending-execution"
+				statement = "INSERT INTO frame_attempts"
+				apply = func(ctx context.Context) error {
+					state, err := store.RecordAttempt(ctx, attempt)
+					if state != framehost.NotCommitted {
+						t.Errorf("rolled-back approval reported %s", state)
+					}
+					return err
+				}
+			case "use approval":
+				approval.ID = "pending-use"
+				statement = "INSERT INTO frame_use_approvals"
+				apply = func(ctx context.Context) error {
+					return admission.Admit(ctx, func(ctx context.Context) error {
+						state, err := store.ApproveUse(ctx, approval)
 						if state != framehost.NotCommitted {
 							t.Errorf("rolled-back approval reported %s", state)
 						}
 						return err
-					}
-				case "use approval":
-					approval.ID = "pending-use"
-					statement = "INSERT INTO frame_use_approvals"
-					apply = func(ctx context.Context) error {
-						return admission.Admit(ctx, func(ctx context.Context) error {
-							state, err := store.ApproveUse(ctx, approval)
-							if state != framehost.NotCommitted {
-								t.Errorf("rolled-back approval reported %s", state)
-							}
-							return err
-						})
-					}
-				case "attempt settlement":
-					statement = "UPDATE frame_attempts"
-					apply = func(ctx context.Context) error { return store.ReleaseAttempt(ctx, proof) }
-				case "use settlement":
-					statement = "UPDATE frame_use_approvals"
-					apply = func(ctx context.Context) error {
-						return store.SettleUse(ctx, approval, frame.ReleaseProof{CloseID: 1})
-					}
-				case "realm use settlement":
-					store.epoch++
-					statement = "UPDATE frame_use_approvals"
-					apply = func(ctx context.Context) error {
-						return store.ReleaseRealmUse(ctx, approval.ID, proof)
-					}
-				case "subordinate exit proof":
-					statement = "INSERT INTO frame_exit_proofs"
-					apply = func(ctx context.Context) error {
-						return store.RecordExitProof(ctx, attempt.ID, "child", "child-exit", []byte("original exit"))
-					}
+					})
 				}
-				var injected atomic.Bool
-				var rollbacks atomic.Int32
-				installTransactionFault(t, store, transactionFault{afterExec: func(sql string) error {
-					if sql == "ROLLBACK" {
-						rollbacks.Add(1)
-					}
-					if strings.HasPrefix(sql, statement) && injected.CompareAndSwap(false, true) {
-						if canceled {
-							cancel(failure)
-							return nil
-						}
-						return failure
-					}
-					return nil
-				}})
-				err := apply(ctx)
-				if !injected.Load() || rollbacks.Load() != 1 || !errors.Is(err, failure) || canceled && !errors.Is(err, context.Canceled) {
-					t.Fatalf("original rollback or cause lost: injected=%t rollbacks=%d error=%v", injected.Load(), rollbacks.Load(), err)
+			case "attempt settlement":
+				statement = "UPDATE frame_attempts"
+				apply = func(ctx context.Context) error { return store.ReleaseAttempt(ctx, proof) }
+			case "use settlement":
+				statement = "UPDATE frame_use_approvals"
+				apply = func(ctx context.Context) error {
+					return store.SettleUse(ctx, approval, frame.ReleaseProof{CloseID: 1})
 				}
-				testcheck.ErrorIs(t, admission.RecoveryError(), nil, "confirmed rollback fenced a healthy Store")
-				request := []byte("original operation terminal receipt")
-				id, err := owner.Prepare(t.Context(), request)
-				testcheck.ErrorIs(t, err, nil, "confirmed rollback blocked terminal receipt")
-				result, err := owner.Commit(t.Context(), id, request, func(context.Context, Executor) ([]byte, error) { return []byte("finished"), nil })
-				if err != nil || result.State != framehost.Committed {
-					t.Fatalf("terminal receipt could not settle: %+v %v", result, err)
+			case "realm use settlement":
+				store.epoch++
+				statement = "UPDATE frame_use_approvals"
+				apply = func(ctx context.Context) error {
+					return store.ReleaseRealmUse(ctx, approval.ID, proof)
 				}
-			})
-		}
+			case "subordinate exit proof":
+				statement = "INSERT INTO frame_exit_proofs"
+				apply = func(ctx context.Context) error {
+					return store.RecordExitProof(ctx, attempt.ID, "child", "child-exit", []byte("original exit"))
+				}
+			}
+			var injected atomic.Bool
+			var rollbacks atomic.Int32
+			installTransactionFault(t, store, transactionFault{afterExec: func(sql string) error {
+				if sql == "ROLLBACK" {
+					rollbacks.Add(1)
+				}
+				if strings.HasPrefix(sql, statement) && injected.CompareAndSwap(false, true) {
+					if canceled {
+						cancel(failure)
+						return nil
+					}
+					return failure
+				}
+				return nil
+			}})
+			err := apply(ctx)
+			if !injected.Load() || rollbacks.Load() != 1 || !errors.Is(err, failure) || canceled && !errors.Is(err, context.Canceled) {
+				t.Fatalf("original rollback or cause lost: injected=%t rollbacks=%d error=%v", injected.Load(), rollbacks.Load(), err)
+			}
+			testcheck.ErrorIs(t, admission.RecoveryError(), nil, "confirmed rollback fenced a healthy Store")
+			request := []byte("original operation terminal receipt")
+			id, err := owner.Prepare(t.Context(), request)
+			testcheck.ErrorIs(t, err, nil, "confirmed rollback blocked terminal receipt")
+			result, err := owner.Commit(t.Context(), id, request, func(context.Context, Executor) ([]byte, error) { return []byte("finished"), nil })
+			if err != nil || result.State != framehost.Committed {
+				t.Fatalf("terminal receipt could not settle: %+v %v", result, err)
+			}
+		})
 	}
 }
 

@@ -256,68 +256,76 @@ func TestDirectoryWalkRefusesReplacementBeforeDescending(t *testing.T) {
 }
 
 func TestExecutableInventoryOwnsPublishedPermissions(t *testing.T) {
-	for _, executable := range []bool{false, true} {
-		for _, mode := range []fs.FileMode{0, 0o010, 0o001, 0o100, 0o111} {
-			t.Run(fmt.Sprintf("executable=%t/mode=%03o", executable, mode), func(t *testing.T) {
-				source, manifest, _, _ := packageFixture(t)
-				testcheck.NoError(t, os.WriteFile(filepath.Join(source, "theme.css"), []byte("#!/bin/sh\nexit 0\n"), privateFileMode))
-				manifest.Artifacts[0].Executable = executable
-				var built bytes.Buffer
-				_, err := Build(t.Context(), source, manifest, &built)
+	for _, test := range []struct {
+		executable bool
+		mode       fs.FileMode
+	}{
+		{false, 0},
+		{false, 0o001},
+		{true, 0},
+		{true, 0o010},
+		{true, 0o100},
+	} {
+		executable, mode := test.executable, test.mode
+		t.Run(fmt.Sprintf("executable=%t/mode=%03o", executable, mode), func(t *testing.T) {
+			source, manifest, _, _ := packageFixture(t)
+			testcheck.NoError(t, os.WriteFile(filepath.Join(source, "theme.css"), []byte("#!/bin/sh\nexit 0\n"), privateFileMode))
+			manifest.Artifacts[0].Executable = executable
+			var built bytes.Buffer
+			_, err := Build(t.Context(), source, manifest, &built)
+			testcheck.NoError(t, err)
+			reader, err := zip.NewReader(bytes.NewReader(built.Bytes()), int64(built.Len()))
+			testcheck.NoError(t, err)
+			var changed bytes.Buffer
+			writer := zip.NewWriter(&changed)
+			for _, entry := range reader.File {
+				header := entry.FileHeader
+				if header.Name == "theme.css" {
+					header.SetMode(mode)
+				}
+				output, err := writer.CreateHeader(&header)
 				testcheck.NoError(t, err)
-				reader, err := zip.NewReader(bytes.NewReader(built.Bytes()), int64(built.Len()))
+				input, err := entry.Open()
 				testcheck.NoError(t, err)
-				var changed bytes.Buffer
-				writer := zip.NewWriter(&changed)
-				for _, entry := range reader.File {
-					header := entry.FileHeader
-					if header.Name == "theme.css" {
-						header.SetMode(mode)
-					}
-					output, err := writer.CreateHeader(&header)
-					testcheck.NoError(t, err)
-					input, err := entry.Open()
-					testcheck.NoError(t, err)
-					_, copyErr := io.Copy(output, input)
-					testcheck.NoError(t, errors.Join(copyErr, input.Close()))
+				_, copyErr := io.Copy(output, input)
+				testcheck.NoError(t, errors.Join(copyErr, input.Close()))
+			}
+			testcheck.NoError(t, writer.Close())
+			store := storeFixture(t, nil)
+			archive := filepath.Join(t.TempDir(), "release.zip")
+			testcheck.NoError(t, os.WriteFile(archive, changed.Bytes(), privateFileMode))
+			digest := value.Hash(changed.Bytes())
+			verified, verifyErr := VerifyArchive(t.Context(), archive, &digest, DefaultLimits())
+			lease, err := store.ImportArchive(t.Context(), archive, &digest, nil)
+			if (mode&fileExecuteMask != 0) != executable {
+				if !errors.Is(verifyErr, ErrIntegrity) || !errors.Is(err, ErrIntegrity) {
+					t.Fatalf("mismatched executable declaration: verification %v, import %v", verifyErr, err)
 				}
-				testcheck.NoError(t, writer.Close())
-				store := storeFixture(t, nil)
-				archive := filepath.Join(t.TempDir(), "release.zip")
-				testcheck.NoError(t, os.WriteFile(archive, changed.Bytes(), privateFileMode))
-				digest := value.Hash(changed.Bytes())
-				verified, verifyErr := VerifyArchive(t.Context(), archive, &digest, DefaultLimits())
-				lease, err := store.ImportArchive(t.Context(), archive, &digest, nil)
-				if (mode&fileExecuteMask != 0) != executable {
-					if !errors.Is(verifyErr, ErrIntegrity) || !errors.Is(err, ErrIntegrity) {
-						t.Fatalf("mismatched executable declaration: verification %v, import %v", verifyErr, err)
-					}
-					return
-				}
-				testcheck.NoError(t, err)
-				defer lease.Close()
-				release := lease.Snapshot()
-				if verifyErr != nil || verified.Release.Digest != release.Digest {
-					t.Fatalf("verification and import disagree on the release: %+v, %v", verified, verifyErr)
-				}
-				path := filepath.Join(store.directory, release.Digest.String(), "theme.css")
-				info, err := os.Stat(path)
-				testcheck.NoError(t, err)
-				publishedMode := sealedFileMode
-				if executable {
-					publishedMode |= ownerExecuteBit
-				}
-				if info.Mode().Perm() != publishedMode {
-					t.Fatalf("published mode=%o", info.Mode().Perm())
-				}
-				path, err = lease.Executable(t.Context(), "theme.css")
-				if !executable {
-					testcheck.ErrorIs(t, err, frame.ErrInvalid, "non-executable exposed")
-					return
-				}
-				testcheck.NoError(t, err)
-				testcheck.ErrorIs(t, exec.CommandContext(t.Context(), path).Run(), nil, "verified executable could not execute")
-			})
-		}
+				return
+			}
+			testcheck.NoError(t, err)
+			defer lease.Close()
+			release := lease.Snapshot()
+			if verifyErr != nil || verified.Release.Digest != release.Digest {
+				t.Fatalf("verification and import disagree on the release: %+v, %v", verified, verifyErr)
+			}
+			path := filepath.Join(store.directory, release.Digest.String(), "theme.css")
+			info, err := os.Stat(path)
+			testcheck.NoError(t, err)
+			publishedMode := sealedFileMode
+			if executable {
+				publishedMode |= ownerExecuteBit
+			}
+			if info.Mode().Perm() != publishedMode {
+				t.Fatalf("published mode=%o", info.Mode().Perm())
+			}
+			path, err = lease.Executable(t.Context(), "theme.css")
+			if !executable {
+				testcheck.ErrorIs(t, err, frame.ErrInvalid, "non-executable exposed")
+				return
+			}
+			testcheck.NoError(t, err)
+			testcheck.ErrorIs(t, exec.CommandContext(t.Context(), path).Run(), nil, "verified executable could not execute")
+		})
 	}
 }

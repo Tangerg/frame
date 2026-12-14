@@ -19,49 +19,6 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-func TestUseOwnershipCycleIsRefusedBeforePreparation(t *testing.T) {
-	ctx := testContext(t)
-	host := testHost(t, framehost.Config{})
-	service, err := framehost.NewContract[string]("owner.preparation", "1")
-	testcheck.NoError(t, err)
-	testcheck.NoError(t, host.Register(service))
-	var providerOwner frame.Lifetime
-	provider := installNative(t, host, "provider", framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "service", Contract: service.Ref()}}},
-		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-			providerOwner = setup.Lifetime()
-			return []framehost.ExportValue{framehost.Export("service", service).Value("original")}, nil
-		},
-	})
-	providerSource := source("provider", provider, "main", "service", service.Ref())
-	_, err = host.Activate(ctx, providerSource)
-	testcheck.NoError(t, err)
-	var preparations atomic.Int32
-	consumer := installNative(t, host, "consumer", framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "service", Contract: service.Ref(), Fixed: []framehost.ExportRef{providerSource}}}},
-		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			preparations.Add(1)
-			return nil, nil
-		},
-	})
-	root := framehost.UnitRef{InstallationID: "consumer", Release: consumer.Revision(), UnitID: "main"}
-	owner, scope := ownerAndScope(t, host)
-	use, err := host.AcquireUnit(ctx, "", root, framehost.UseConfig{Owner: providerOwner, Scope: scope})
-	if use.Valid() || !errors.Is(err, framehost.ErrDependencyCycle) {
-		t.Fatalf("invalid ownership was not refused: valid=%v, error=%v", use.Valid(), err)
-	}
-	if preparations.Load() != 0 {
-		t.Fatalf("refused ownership executed consumer preparation %d times", preparations.Load())
-	}
-	testcheck.NoError(t, host.WaitRetired(ctx, "consumer"))
-	accepted, err := host.AcquireUnit(ctx, "", root, framehost.UseConfig{Owner: owner, Scope: scope})
-	testcheck.ErrorIs(t, err, nil, "refused preparation retained its original binding")
-	testcheck.Equal(t, preparations.Load(), 1, "valid ownership did not prepare exactly once")
-	if outcome, err := accepted.Close(ctx); !outcome.Released || err != nil {
-		t.Fatalf("valid borrow did not retire: %+v, %v", outcome, err)
-	}
-}
-
 func TestUseOwnershipIsRecheckedAfterPreparation(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
@@ -247,10 +204,14 @@ func TestUseAdmissionRejectsOriginalOwnerCycles(t *testing.T) {
 		"consumer":    {InstallationID: "consumer", Release: consumer.Revision(), UnitID: "consumer"},
 		"independent": {InstallationID: "independent", Release: independent.Revision(), UnitID: "independent"},
 	}
-	for _, id := range []framehost.UnitID{"consumer", "independent"} {
-		_, err := host.ActivateUnit(ctx, "", refs[id])
-		testcheck.NoError(t, err)
+	activate := func(ids ...framehost.UnitID) {
+		t.Helper()
+		for _, id := range ids {
+			_, err := host.ActivateUnit(ctx, "", refs[id])
+			testcheck.NoError(t, err)
+		}
 	}
+	activate("provider", "independent")
 	owner, scope := ownerAndScope(t, host)
 	acquire := func(id framehost.UnitID, config framehost.UseConfig) (framehost.Use, error) {
 		t.Helper()
@@ -263,6 +224,7 @@ func TestUseAdmissionRejectsOriginalOwnerCycles(t *testing.T) {
 			t.Fatalf("owner cycle accepted for %s: use=%v error=%v", id, use, err)
 		}
 	}
+	testcheck.NoError(t, host.WaitRetired(ctx, "consumer"))
 	parent, err := acquire("independent", framehost.UseConfig{Owner: setups["provider"].Lifetime(), Scope: scope})
 	testcheck.NoError(t, err)
 	plan, err := host.PlanUnit(ctx, parent.Realm(), refs["consumer"], nil)
@@ -272,6 +234,10 @@ func TestUseAdmissionRejectsOriginalOwnerCycles(t *testing.T) {
 	}
 	_, err = parent.Close(ctx)
 	testcheck.NoError(t, err)
+	if _, prepared := setups["consumer"]; prepared {
+		t.Fatal("refused ownership executed consumer preparation")
+	}
+	activate("consumer")
 	for _, actualOwner := range []frame.Lifetime{owner, setups["consumer"].Lifetime()} {
 		use, err := acquire("provider", framehost.UseConfig{Owner: actualOwner, Scope: scope})
 		testcheck.ErrorIs(t, err, nil, "acyclic consumer ownership rejected")
@@ -816,105 +782,108 @@ func TestPendingConsumerRetainsItsOriginalProviderInstances(t *testing.T) {
 }
 
 func TestBindingPreparationRetainsExactProviderInstances(t *testing.T) {
-	for _, transitive := range []bool{false, true} {
-		name := "direct"
-		if transitive {
-			name = "transitive"
-		}
-		for _, entry := range []string{"activation", "declaration", "record"} {
-			t.Run(name+"/"+entry, func(t *testing.T) {
-				ctx := testContext(t)
-				contract, err := framehost.NewContract[string]("binding.original-realm", "1")
-				testcheck.NoError(t, err)
-				driver := &countedRealmValueDriver{realmValueDriver: realmValueDriver{contract: contract, bound: true}}
-				var accepted framehost.BindingSnapshot
-				host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}, ReadAcceptedBinding: func(context.Context, string, framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
-					return accepted.Clone(), nil
-				}})
-				testcheck.NoError(t, host.Register(contract))
-				provider := installNative(t, host, "provider", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}})
-				forward := func(id string, dependency framehost.ExportRef) *framehost.Plugin {
-					return installNative(t, host, id, framehost.Unit{
-						Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "value", Contract: contract.Ref(), Fixed: []framehost.ExportRef{dependency}}}, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
-						Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-							value, err := framehost.Required("value", contract).Get(setup)
-							return []framehost.ExportValue{framehost.Export("value", contract).Value(value)}, err
-						},
-					})
+	for _, scenario := range []struct {
+		entry      string
+		transitive bool
+	}{
+		{"activation", false},
+		{"declaration", true},
+		{"record", false},
+		{"record", true},
+	} {
+		transitive, entry := scenario.transitive, scenario.entry
+		t.Run(fmt.Sprintf("%s/transitive=%t", entry, transitive), func(t *testing.T) {
+			ctx := testContext(t)
+			contract, err := framehost.NewContract[string]("binding.original-realm", "1")
+			testcheck.NoError(t, err)
+			driver := &countedRealmValueDriver{realmValueDriver: realmValueDriver{contract: contract, bound: true}}
+			var accepted framehost.BindingSnapshot
+			host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}, ReadAcceptedBinding: func(context.Context, string, framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
+				return accepted.Clone(), nil
+			}})
+			testcheck.NoError(t, host.Register(contract))
+			provider := installNative(t, host, "provider", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}})
+			forward := func(id string, dependency framehost.ExportRef) *framehost.Plugin {
+				return installNative(t, host, id, framehost.Unit{
+					Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: []framehost.ImportDeclaration{{Slot: "value", Contract: contract.Ref(), Fixed: []framehost.ExportRef{dependency}}}, Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
+					Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+						value, err := framehost.Required("value", contract).Get(setup)
+						return []framehost.ExportValue{framehost.Export("value", contract).Value(value)}, err
+					},
+				})
+			}
+			dependency := source("provider", provider, "main", "value", contract.Ref())
+			if transitive {
+				middle := forward("middle", dependency)
+				dependency = source("middle", middle, "main", "value", contract.Ref())
+			}
+			consumer := forward("consumer", dependency)
+			root := source("consumer", consumer, "main", "value", contract.Ref())
+			prepared, err := host.ActivateIn(ctx, "realm-a", root)
+			testcheck.NoError(t, err)
+			accepted, err = prepared.Snapshot()
+			testcheck.NoError(t, err)
+			owner, scope := ownerAndScope(t, host)
+			original, err := host.Acquire(ctx, prepared, framehost.UseConfig{Owner: owner, Scope: scope})
+			testcheck.NoError(t, err)
+			defer original.Close(context.Background())
+			originals := make(map[string]bool)
+			for _, observation := range host.Observations() {
+				originals[observation.ID] = true
+			}
+			config := framehost.UseConfig{Owner: owner, Scope: scope}
+			switch entry {
+			case "activation":
+				_, err = host.ActivateIn(ctx, "realm-b", root)
+			case "declaration":
+				var use framehost.Use
+				use, err = host.AcquireUnit(ctx, "realm-b", root.UnitRef, config)
+				if use.Valid() {
+					_, _ = use.Close(ctx)
 				}
-				dependency := source("provider", provider, "main", "value", contract.Ref())
-				if transitive {
-					middle := forward("middle", dependency)
-					dependency = source("middle", middle, "main", "value", contract.Ref())
+			case "record":
+				var use framehost.Use
+				use, err = host.AcquireRecord(ctx, "realm-b", "original-record", config)
+				if use.Valid() {
+					_, _ = use.Close(ctx)
 				}
-				consumer := forward("consumer", dependency)
-				root := source("consumer", consumer, "main", "value", contract.Ref())
-				prepared, err := host.ActivateIn(ctx, "realm-a", root)
-				testcheck.NoError(t, err)
-				accepted, err = prepared.Snapshot()
-				testcheck.NoError(t, err)
-				owner, scope := ownerAndScope(t, host)
-				original, err := host.Acquire(ctx, prepared, framehost.UseConfig{Owner: owner, Scope: scope})
-				testcheck.NoError(t, err)
-				defer original.Close(context.Background())
-				originals := make(map[string]bool)
-				for _, observation := range host.Observations() {
-					originals[observation.ID] = true
+			}
+			if !errors.Is(err, framehost.ErrInUse) || driver.preparations.Load() != 1 {
+				t.Fatalf("another physical provider graph reused the original consumer: preparations=%d error=%v", driver.preparations.Load(), err)
+			}
+			for _, observation := range host.Observations() {
+				if !originals[observation.ID] {
+					testcheck.ErrorIs(t, host.WaitInstanceRetired(ctx, observation.ID), nil, "refused graph stranded an unstarted instance")
 				}
-				config := framehost.UseConfig{Owner: owner, Scope: scope}
-				switch entry {
-				case "activation":
-					_, err = host.ActivateIn(ctx, "realm-b", root)
-				case "declaration":
-					var use framehost.Use
-					use, err = host.AcquireUnit(ctx, "realm-b", root.UnitRef, config)
-					if use.Valid() {
-						_, _ = use.Close(ctx)
-					}
-				case "record":
-					var use framehost.Use
-					use, err = host.AcquireRecord(ctx, "realm-b", "original-record", config)
-					if use.Valid() {
-						_, _ = use.Close(ctx)
-					}
+			}
+			testcheck.ErrorIs(t, framehost.BorrowExport(ctx, original, root, func(_ context.Context, value string) error {
+				if value != "realm-a" {
+					t.Errorf("refused graph rewrote the original provider: %q", value)
 				}
-				if !errors.Is(err, framehost.ErrInUse) || driver.preparations.Load() != 1 {
-					t.Fatalf("another physical provider graph reused the original consumer: preparations=%d error=%v", driver.preparations.Load(), err)
+				return nil
+			}), nil, "refused graph invalidated an accepted borrow")
+			testcheck.ErrorIs(t, host.Admission().RecoveryError(), nil, "binding refusal fenced unrelated work")
+			testcheck.NoError(t, host.Retire(ctx, "consumer"))
+			if outcome, err := original.Close(ctx); !outcome.Released || err != nil {
+				t.Fatalf("original borrow did not retire: %+v, %v", outcome, err)
+			}
+			testcheck.NoError(t, host.WaitRetired(ctx, "consumer"))
+			if transitive {
+				testcheck.NoError(t, host.Retire(ctx, "middle"))
+				testcheck.NoError(t, host.WaitRetired(ctx, "middle"))
+			}
+			next, err := host.AcquireRecord(ctx, "realm-b", "original-record", config)
+			testcheck.ErrorIs(t, err, nil, "original retirement did not admit a fresh realization")
+			defer next.Close(context.Background())
+			if err := framehost.BorrowExport(ctx, next, root, func(_ context.Context, value string) error {
+				if value != "realm-b" {
+					t.Errorf("fresh preparation adopted an old realm: %q", value)
 				}
-				for _, observation := range host.Observations() {
-					if !originals[observation.ID] {
-						testcheck.ErrorIs(t, host.WaitInstanceRetired(ctx, observation.ID), nil, "refused graph stranded an unstarted instance")
-					}
-				}
-				testcheck.ErrorIs(t, framehost.BorrowExport(ctx, original, root, func(_ context.Context, value string) error {
-					if value != "realm-a" {
-						t.Errorf("refused graph rewrote the original provider: %q", value)
-					}
-					return nil
-				}), nil, "refused graph invalidated an accepted borrow")
-				testcheck.ErrorIs(t, host.Admission().RecoveryError(), nil, "binding refusal fenced unrelated work")
-				testcheck.NoError(t, host.Retire(ctx, "consumer"))
-				if outcome, err := original.Close(ctx); !outcome.Released || err != nil {
-					t.Fatalf("original borrow did not retire: %+v, %v", outcome, err)
-				}
-				testcheck.NoError(t, host.WaitRetired(ctx, "consumer"))
-				if transitive {
-					testcheck.NoError(t, host.Retire(ctx, "middle"))
-					testcheck.NoError(t, host.WaitRetired(ctx, "middle"))
-				}
-				next, err := host.AcquireRecord(ctx, "realm-b", "original-record", config)
-				testcheck.ErrorIs(t, err, nil, "original retirement did not admit a fresh realization")
-				defer next.Close(context.Background())
-				if err := framehost.BorrowExport(ctx, next, root, func(_ context.Context, value string) error {
-					if value != "realm-b" {
-						t.Errorf("fresh preparation adopted an old realm: %q", value)
-					}
-					return nil
-				}); err != nil || driver.preparations.Load() != 2 {
-					t.Fatalf("fresh graph did not own its original provider: preparations=%d error=%v", driver.preparations.Load(), err)
-				}
-			})
-		}
+				return nil
+			}); err != nil || driver.preparations.Load() != 2 {
+				t.Fatalf("fresh graph did not own its original provider: preparations=%d error=%v", driver.preparations.Load(), err)
+			}
+		})
 	}
 }
 

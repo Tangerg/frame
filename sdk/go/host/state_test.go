@@ -400,7 +400,6 @@ func closedUse(t *testing.T) (Use, weak.Pointer[hostState], weak.Pointer[retaine
 		testcheck.Equal(t, actual, value, "borrow did not preserve the original native object")
 		return nil
 	}))
-	copied := use
 	if outcome, err := use.Close(ctx); err != nil || !outcome.Released {
 		t.Fatalf("use close: %+v, %v", outcome, err)
 	}
@@ -409,7 +408,7 @@ func closedUse(t *testing.T) (Use, weak.Pointer[hostState], weak.Pointer[retaine
 	if outcome, err := host.Close(ctx); err != nil || !outcome.Released {
 		t.Fatalf("host close: %+v, %v", outcome, err)
 	}
-	return copied, weak.Make(host.hostState), weak.Make(value)
+	return use, weak.Make(host.hostState), weak.Make(value)
 }
 
 func TestTerminalUseDoesNotRetainHostOrNativeObject(t *testing.T) {

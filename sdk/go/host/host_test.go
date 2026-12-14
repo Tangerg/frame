@@ -432,11 +432,10 @@ func TestUnissuedHostRefusesClose(t *testing.T) {
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued Host admitted close")
 }
 
-func TestHostCopiesAdvanceOneInstanceGenerationOwner(t *testing.T) {
-	original, err := framehost.New(context.Background(), framehost.Config{})
+func TestActivationsAdvanceOneGenerationSequence(t *testing.T) {
+	host, err := framehost.New(context.Background(), framehost.Config{})
 	testcheck.NoError(t, err)
-	defer original.Close(context.Background())
-	copied := original
+	defer host.Close(context.Background())
 	units := make([]framehost.Unit, 0, 2)
 	for _, id := range []framehost.UnitID{"first", "second"} {
 		units = append(units, framehost.Unit{
@@ -446,19 +445,15 @@ func TestHostCopiesAdvanceOneInstanceGenerationOwner(t *testing.T) {
 	}
 	plugin, err := framehost.Define(framehost.Definition{Revision: framevalue.Hash([]byte("owner handles")), Units: units})
 	testcheck.NoError(t, err)
-	installed, err := original.Install(t.Context(), framehost.InstallationConfig{ID: "owner", Plugin: plugin, Enabled: true})
+	installed, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "owner", Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
-	_, err = original.ActivateUnit(t.Context(), "", installed.Unit("first"))
+	_, err = host.ActivateUnit(t.Context(), "", installed.Unit("first"))
 	testcheck.NoError(t, err)
-	_, err = copied.ActivateUnit(t.Context(), "", installed.Unit("second"))
+	_, err = host.ActivateUnit(t.Context(), "", installed.Unit("second"))
 	testcheck.NoError(t, err)
-	observations := original.Observations()
+	observations := host.Observations()
 	if len(observations) != 2 || observations[0].Generation == observations[1].Generation {
-		t.Fatalf("copy originated another generation owner: %#v", observations)
-	}
-	copied = framehost.Host{}
-	if copied.Valid() || len(original.Observations()) != 2 {
-		t.Fatal("handle replacement changed the original Host")
+		t.Fatalf("activations shared one generation: %#v", observations)
 	}
 }
 

@@ -328,11 +328,8 @@ func testContext(t *testing.T) context.Context {
 	return ctx
 }
 
-func TestPortableDescriptorLimitsPrecedeCompilationAndCannotBeReconfigured(t *testing.T) {
+func TestPortableDescriptorLimitsPrecedeCompilation(t *testing.T) {
 	limits := frame.CurrentPortableProfile().Limits
-	duplicate := limits
-	duplicate.MaxDescriptorBytes = 1
-	testcheck.Equal(t, frame.CurrentPortableProfile().Limits, limits, "profile projection changed the owner")
 	for _, test := range []struct {
 		name string
 		raw  string

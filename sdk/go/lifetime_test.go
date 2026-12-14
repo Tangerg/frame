@@ -610,8 +610,7 @@ func TestFinishedIntervalsCannotReleaseSuccessorWork(t *testing.T) {
 			testcheck.NoError(t, err)
 			original, err := acquisition.acquire(lifetime)
 			testcheck.NoError(t, err)
-			copied := original
-			copied.Finish()
+			original.Finish()
 			successor, err := acquisition.acquire(lifetime)
 			testcheck.NoError(t, err)
 			defer successor.Finish()

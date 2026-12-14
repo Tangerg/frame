@@ -251,10 +251,10 @@ func TestStartClaimsShareOriginalInstanceWorkCapacity(t *testing.T) {
 	if second.ID() != first.ID() || preparations.Load() != 1 {
 		t.Fatal("capacity refusal replaced the original preparation")
 	}
-	copied := first
 	stopped := make(chan error, 2)
-	go func() { stopped <- first.Stop(t.Context()) }()
-	go func() { stopped <- copied.Stop(t.Context()) }()
+	for range cap(stopped) {
+		go func() { stopped <- first.Stop(t.Context()) }()
+	}
 	for range cap(stopped) {
 		testcheck.NoError(t, <-stopped)
 	}

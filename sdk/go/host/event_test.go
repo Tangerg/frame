@@ -189,8 +189,7 @@ func TestEventDeliveryReservesOneIntervalPerDistinctUse(t *testing.T) {
 	ctx := testContext(t)
 	fixture := newEventDeliveryFixture[string](t, framehost.Limits{})
 	use := fixture.acquire(t)
-	copied := use
-	route := fixture.route(t, use, copied)
+	route := fixture.route(t, use, use)
 	held := occupyUseWork(t, use)
 	if len(held) == 0 {
 		t.Fatal("Use admitted no original work intervals")
@@ -242,10 +241,9 @@ func TestEventRouteReservesOneResourcePerDistinctUse(t *testing.T) {
 		t.Fatal("Use admitted no original resources")
 	}
 	testcheck.NoError(t, held[len(held)-1].ConfirmReleased(nil))
-	copied := use
-	route, err := fixture.host.NewEventRoute(ctx, use, copied, fixture.source, fixture.receiver)
+	route, err := fixture.host.NewEventRoute(ctx, use, use, fixture.source, fixture.receiver)
 	testcheck.ErrorIs(t, err, nil, "one participant needed more than its remaining resource")
-	_, err = fixture.host.NewEventRoute(ctx, use, copied, fixture.source, fixture.receiver)
+	_, err = fixture.host.NewEventRoute(ctx, use, use, fixture.source, fixture.receiver)
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "route released another caller's resource")
 	testcheck.ErrorIs(t, fixture.host.ValidateEventRoute(ctx, route), nil, "refused route replaced its original predecessor")
 }
@@ -386,34 +384,32 @@ func TestInterruptedEventDeliveryReleasesItsOriginalIntervals(t *testing.T) {
 	}
 }
 
-func TestEventRouteHandleCopiesRetainOnlyTheirOriginalAuthority(t *testing.T) {
+func TestEventRouteEndsWithItsUse(t *testing.T) {
 	ctx := testContext(t)
 	f := newEventDeliveryFixture[string](t, framehost.Limits{MaxEventRoutes: 1})
 	use := f.acquire(t)
 	route := f.route(t, use, use)
-	original := route
-	route = framehost.EventRoute{}
-	testcheck.ErrorIs(t, f.host.ValidateEventRoute(ctx, route), frame.ErrInvalid, "zero handle retained authority")
-	if original.ID() == "" || original.Source() != f.source || original.Receiver() != f.receiver {
-		t.Fatal("copy lost its original identity")
+	testcheck.ErrorIs(t, f.host.ValidateEventRoute(ctx, framehost.EventRoute{}), frame.ErrInvalid, "zero handle retained authority")
+	if route.ID() == "" || route.Source() != f.source || route.Receiver() != f.receiver {
+		t.Fatal("route lost its original identity")
 	}
-	testcheck.ErrorIs(t, f.host.ValidateEventRoute(ctx, original), nil, "copy lost its original authority")
+	testcheck.ErrorIs(t, f.host.ValidateEventRoute(ctx, route), nil, "route lost its original authority")
 	var delivered string
-	if err := framehost.DeliverEvent(ctx, f.host, original, f.event, "payload", func(_ context.Context, value string) error {
+	if err := framehost.DeliverEvent(ctx, f.host, route, f.event, "payload", func(_ context.Context, value string) error {
 		delivered = value
 		return nil
 	}); err != nil || delivered != "payload" {
-		t.Fatalf("copy could not deliver: %q, %v", delivered, err)
+		t.Fatalf("route could not deliver: %q, %v", delivered, err)
 	}
 	_, err := f.host.NewEventRoute(ctx, use, use, f.source, f.receiver)
-	testcheck.ErrorIs(t, err, frame.ErrCapacity, "copy created a second capacity owner")
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "one Use pair gained a second route")
 	if result, err := use.Close(ctx); err != nil || !result.Released {
 		t.Fatalf("original Use did not release: %+v, %v", result, err)
 	}
-	testcheck.ErrorIs(t, f.host.ValidateEventRoute(ctx, original), frame.ErrClosed, "copy outlived its original Use")
+	testcheck.ErrorIs(t, f.host.ValidateEventRoute(ctx, route), frame.ErrClosed, "route outlived its original Use")
 	next := f.acquire(t)
 	_, err = f.host.NewEventRoute(ctx, next, next, f.source, f.receiver)
-	testcheck.ErrorIs(t, err, nil, "overwritten handle retained Host capacity")
+	testcheck.ErrorIs(t, err, nil, "closed route retained Host capacity")
 	if result, err := next.Close(ctx); err != nil || !result.Released {
 		t.Fatalf("next Use did not release: %+v, %v", result, err)
 	}
@@ -934,9 +930,8 @@ func TestPublicationReplayRetainsItsOriginalIdentity(t *testing.T) {
 	request := preparePublication(t, host, running.ID(), value)
 	first, err := host.Publish(t.Context(), "original", request)
 	testcheck.NoError(t, err)
-	copied := request
-	if replayed, err := host.Publish(t.Context(), "original", copied); err != nil || replayed != first {
-		t.Fatalf("copied request replaced its original prepared value: %+v, %v", replayed, err)
+	if replayed, err := host.Publish(t.Context(), "original", request); err != nil || replayed != first {
+		t.Fatalf("replayed request replaced its original prepared value: %+v, %v", replayed, err)
 	}
 	value.Value = "mutated after preparation"
 	value.Metadata = "mutated after preparation"

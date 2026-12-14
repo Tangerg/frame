@@ -11,7 +11,7 @@ type LifetimeLimits struct {
 	MaxResources int
 }
 
-// Copies share the owner; replacing a handle cannot redirect existing work.
+// Copies share the owner.
 type Lifetime struct{ *lifetimeRecord }
 
 // Identity permits dependency inspection without granting control of the lifetime.

@@ -8,8 +8,7 @@ pure values; process, browser and persistence adapters depend on it.
 ## Handles and authority
 
 `Host` and `Admission` are value handles to private owners. Copies share one
-catalog, generation sequence, recovery barrier and scope authority, and replacing
-a caller's handle never redirects an in-flight operation. `Config` calls
+catalog, generation sequence, recovery barrier and scope authority. `Config` calls
 `Authority.BindHost()` once. An `Admission` is volatile; a `Durable` authority
 such as the SQLite Store also owns the creation epoch, installation persistence
 and execution protection, so the Host derives its gate and epoch from it.

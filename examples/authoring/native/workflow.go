@@ -121,7 +121,7 @@ type View struct {
 	resource *viewResource
 }
 
-// Cleanup retains the original resource even if a caller replaces its View.
+// Copies of a View share one resource and its cleanup.
 type viewResource struct {
 	use    framehost.Use
 	file   *os.File

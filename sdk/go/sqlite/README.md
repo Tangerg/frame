@@ -10,8 +10,7 @@ It requires a reliable local filesystem.
 - The database runs with WAL, synchronous FULL, foreign keys and committed reads.
 - `Open` returns a `Store` value handle that implements `framehost.Durable`. Pass
   it as `host.Config.Authority`; the Host derives its admission gate and epoch
-  from it. Copies share one private authority and one shutdown, so reassigning a
-  caller's variable never redirects an issued Owner or reservation.
+  from it. Copies share one private authority and one shutdown.
 - A failed `Open` or `OpenSchema` releases what it acquired and returns a zero
   handle. Zero handles refuse operations with `frame.ErrInvalid`; closing one is safe.
 

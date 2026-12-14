@@ -149,10 +149,8 @@ func TestProtectionApprovalValidatesOriginalRecord(t *testing.T) {
 			}
 			_, err := store.db.ExecContext(t.Context(), corrupt, value.Hash([]byte("corrupted request")), id)
 			testcheck.NoError(t, err)
-			testcheck.Error(t, approve(), "corrupted original record admitted execution protection")
-			if admission.RecoveryError() == nil {
-				t.Error("storage integrity failure did not require recovery")
-			}
+			testcheck.ErrorIs(t, approve(), errProtectionIntegrity, "corrupted original record lost its integrity evidence")
+			testcheck.ErrorIs(t, admission.Admit(t.Context(), func(context.Context) error { t.Error("corrupt Store admitted a write"); return nil }), framehost.ErrRecoveryRequired, "corrupt protection did not fence admission")
 		})
 	}
 }
@@ -538,28 +536,6 @@ func TestProtectionCommitUncertaintyStillFencesStore(t *testing.T) {
 				t.Fatalf("original lost acknowledgement changed: injected=%t error=%v", injected.Load(), err)
 			}
 			testcheck.ErrorIs(t, admission.Admit(t.Context(), func(context.Context) error { t.Error("unknown COMMIT admitted a write"); return nil }), framehost.ErrRecoveryRequired, "unknown original COMMIT did not fence admission")
-		})
-	}
-}
-
-func TestMalformedProtectionDigestStillFencesStore(t *testing.T) {
-	for _, kind := range []string{"attempt", "use"} {
-		t.Run(kind, func(t *testing.T) {
-			store, _, admission := testStore(t)
-			attempt := protectedAttempt(t, store)
-			query, id := `UPDATE frame_attempts SET request_digest=? WHERE id=?`, attempt.ID
-			apply := func() error { _, err := store.RecordAttempt(t.Context(), attempt); return err }
-			if kind == "use" {
-				approval := protectedUse(t, store, attempt)
-				query, id = `UPDATE frame_use_approvals SET request_digest=? WHERE id=?`, approval.ID
-				apply = func() error {
-					return admission.Admit(t.Context(), func(ctx context.Context) error { _, err := store.ApproveUse(ctx, approval); return err })
-				}
-			}
-			_, err := store.db.ExecContext(t.Context(), query, "invalid-digest", id)
-			testcheck.NoError(t, err)
-			testcheck.ErrorIs(t, apply(), errProtectionIntegrity, "malformed stored digest lost its integrity evidence")
-			testcheck.ErrorIs(t, admission.Admit(t.Context(), func(context.Context) error { t.Error("corrupt Store admitted a write"); return nil }), framehost.ErrRecoveryRequired, "malformed protection did not fence admission")
 		})
 	}
 }

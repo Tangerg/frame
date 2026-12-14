@@ -277,30 +277,22 @@ func TestApplicationCapabilitiesExpireWithTheirOwnerCallback(t *testing.T) {
 
 func TestSubmissionSchemaRejectsImpossibleStates(t *testing.T) {
 	store, owner, _ := testStore(t)
-	id, err := owner.Prepare(t.Context(), []byte("original intent"))
-	testcheck.NoError(t, err)
-	for _, query := range []string{
-		`UPDATE frame_submissions SET state='committed_synchronized' WHERE sequence=?`,
-		`UPDATE frame_submissions SET evidence=x'01' WHERE sequence=?`,
-		`UPDATE frame_submissions SET state='invalid' WHERE sequence=?`,
-	} {
-		if _, err := store.db.ExecContext(t.Context(), query, id.Sequence); err == nil {
-			t.Fatalf("schema admitted an impossible submission: %s", query)
-		}
-	}
-}
-
-func TestSubmissionSequenceMustRemainAnInteger(t *testing.T) {
-	store, owner, _ := testStore(t)
 	for range 3 {
 		_, err := owner.Prepare(t.Context(), []byte("original intent"))
 		testcheck.NoError(t, err)
 	}
-	_, err := store.db.ExecContext(t.Context(), `UPDATE frame_submissions SET sequence=1.5 WHERE owner_id=? AND sequence=2`, owner.ID())
-	testcheck.Error(t, err, "fractional sequence replaced an issued receipt")
-	_, err = store.db.ExecContext(t.Context(), `INSERT INTO frame_submissions(owner_id,sequence,digest,request,state)
-		SELECT owner_id,1.5,digest,request,state FROM frame_submissions WHERE owner_id=? AND sequence=2`, owner.ID())
-	testcheck.Error(t, err, "fractional sequence entered the retained interval")
+	for _, query := range []string{
+		`UPDATE frame_submissions SET state='committed_synchronized' WHERE owner_id=? AND sequence=2`,
+		`UPDATE frame_submissions SET evidence=x'01' WHERE owner_id=? AND sequence=2`,
+		`UPDATE frame_submissions SET state='invalid' WHERE owner_id=? AND sequence=2`,
+		`UPDATE frame_submissions SET sequence=1.5 WHERE owner_id=? AND sequence=2`,
+		`INSERT INTO frame_submissions(owner_id,sequence,digest,request,state)
+			SELECT owner_id,1.5,digest,request,state FROM frame_submissions WHERE owner_id=? AND sequence=2`,
+	} {
+		if _, err := store.db.ExecContext(t.Context(), query, owner.ID()); err == nil {
+			t.Fatalf("schema admitted an impossible submission: %s", query)
+		}
+	}
 	next, err := owner.Prepare(t.Context(), []byte("later intent"))
 	testcheck.NoError(t, err)
 	testcheck.Equal(t, next.Sequence, uint64(4), "refused write changed issuance")

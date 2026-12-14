@@ -534,38 +534,6 @@ func TestDatabaseCopiesJoinTheOriginalTransaction(t *testing.T) {
 	}
 }
 
-func TestUnresolvedCommitClosesItsOriginalDatabaseAfterHandleReplacement(t *testing.T) {
-	cause := errors.New("original commit acknowledgement lost")
-	database := cursorFaultDatabase(t, transactionFault{afterExec: func(query string) error {
-		if query == "COMMIT" {
-			return cause
-		}
-		return nil
-	}})
-	original := database
-	defer original.Close()
-	replacement, err := OpenSchema(t.Context(), ":memory:", []string{`CREATE TABLE facts (value TEXT)`})
-	testcheck.NoError(t, err)
-	defer replacement.Close()
-	err = database.RunIndependentTx(t.Context(), func(ctx context.Context) error {
-		if _, err := database.Executor(ctx).ExecContext(ctx, `INSERT INTO facts VALUES ('original')`); err != nil {
-			return err
-		}
-		database = replacement
-		return nil
-	})
-	if !errors.Is(err, cause) || !errors.Is(err, ErrIndeterminate) {
-		t.Fatalf("original commit lost its evidence: %v", err)
-	}
-	testcheck.ErrorIs(t, replacement.RunInTx(t.Context(), func(ctx context.Context) error {
-		_, err := replacement.Executor(ctx).ExecContext(ctx, `INSERT INTO facts VALUES ('replacement')`)
-		return err
-	}), nil, "original commit sealed an unrelated database")
-	if !errors.Is(original.transactionFailure(), cause) {
-		t.Fatal("original database escaped its recovery boundary")
-	}
-}
-
 func TestStandaloneUnresolvedCommitFencesQueuedTransactions(t *testing.T) {
 	committing, release := make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })

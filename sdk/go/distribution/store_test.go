@@ -249,21 +249,17 @@ func TestRecoveryReclaimsPrivateOperationsOnlyAfterExclusiveOwnership(t *testing
 	closeStore(t, final)
 }
 
-func TestStoreCopiesShareTheOriginalDirectoryClose(t *testing.T) {
+func TestClosedStoreKeepsItsOutcomeAndRefusesReads(t *testing.T) {
 	store, err := Open(ownerConfig(t.TempDir()))
 	testcheck.NoError(t, err)
-	copied := store
-	t.Cleanup(func() { testcheck.Check(t, copied.Close(context.Background())) })
-	testcheck.NoError(t, copied.Close(t.Context()))
+	testcheck.NoError(t, store.Close(t.Context()))
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	for range 32 {
-		testcheck.ErrorIs(t, store.Close(cancelled), nil, "cancelled observer lost the directory close outcome")
-	}
+	testcheck.ErrorIs(t, store.Close(cancelled), nil, "cancelled observer lost the directory close outcome")
 	_, err = store.Path(framevalue.Hash([]byte("release")))
-	testcheck.ErrorIs(t, err, frame.ErrClosed, "copy left another directory authority open")
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "closed Store resolved a path")
 	_, err = store.Digests(t.Context())
-	testcheck.ErrorIs(t, err, frame.ErrClosed, "copy bypassed the original directory close")
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "closed Store listed releases")
 }
 
 func TestResourceDriverRejectsAnUnissuedStore(t *testing.T) {
@@ -479,7 +475,7 @@ func TestLeaseCopiesShareOneContentClaim(t *testing.T) {
 	release := installArchive(t, store, archive)
 	lease, err := store.Acquire(t.Context(), release.Digest)
 	testcheck.NoError(t, err)
-	checkCopiedLeaseClaim(t, store, lease)
+	checkLeaseClaimClosesOnce(t, store, lease)
 }
 
 func TestPublishedLeaseCopiesShareOneContentClaim(t *testing.T) {
@@ -498,34 +494,31 @@ func TestPublishedLeaseCopiesShareOneContentClaim(t *testing.T) {
 			testcheck.NoError(t, os.WriteFile(path, archive, privateFileMode))
 			lease, err := store.ImportArchive(t.Context(), path, new(framevalue.Hash(archive)), nil)
 			testcheck.NoError(t, err)
-			checkCopiedLeaseClaim(t, store, lease)
+			checkLeaseClaimClosesOnce(t, store, lease)
 		})
 	}
 }
 
-func checkCopiedLeaseClaim(t *testing.T, store Store, original Lease) {
+func checkLeaseClaimClosesOnce(t *testing.T, store Store, original Lease) {
 	t.Helper()
 	t.Cleanup(func() { _ = original.Close() })
 	release := original.Snapshot()
 	independent, err := store.Acquire(t.Context(), release.Digest)
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = independent.Close() })
-	copied := original
 	var closers sync.WaitGroup
-	for _, lease := range []Lease{original, copied} {
+	for range 2 {
 		closers.Go(func() {
-			testcheck.Check(t, lease.Close())
+			testcheck.Check(t, original.Close())
 		})
 	}
 	closers.Wait()
-	for _, lease := range []Lease{original, copied} {
-		_, err := lease.Read(t.Context(), "theme.css")
-		testcheck.ErrorIs(t, err, frame.ErrClosed, "closed claim allowed a read")
-		_, err = lease.Directory()
-		testcheck.ErrorIs(t, err, frame.ErrClosed, "closed claim exposed its directory")
-		testcheck.Equal(t, lease.Snapshot().Digest, release.Digest, "closing discarded the detached release identity")
-	}
-	testcheck.ErrorIs(t, store.Remove(t.Context(), release.Digest), framehost.ErrInUse, "copied claim released an independent lease")
+	_, err = original.Read(t.Context(), "theme.css")
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "closed claim allowed a read")
+	_, err = original.Directory()
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "closed claim exposed its directory")
+	testcheck.Equal(t, original.Snapshot().Digest, release.Digest, "closing discarded the detached release identity")
+	testcheck.ErrorIs(t, store.Remove(t.Context(), release.Digest), framehost.ErrInUse, "repeated close released an independent lease")
 	_, err = independent.Read(t.Context(), "theme.css")
 	testcheck.ErrorIs(t, err, nil, "independent lease lost content")
 	testcheck.NoError(t, independent.Close())

@@ -23,19 +23,17 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-func TestAuthoredViewCopiesKeepTheOriginalFileOwner(t *testing.T) {
+func TestAuthoredViewReleasesWithItsOwner(t *testing.T) {
 	workbench, _, output, reference, ctx := authorWorkbench(t)
 	prepared, err := workbench.Prepare(ctx)
 	testcheck.NoError(t, err)
 	owner := authorOwner(t)
 	view, err := prepared.Acquire(ctx, owner, reference)
 	testcheck.NoError(t, err)
-	copied := *view
-	*view = View{}
-	testcheck.NoError(t, copied.WithReader(ctx, func(_ context.Context, reader io.Reader) error {
+	testcheck.NoError(t, view.WithReader(ctx, func(_ context.Context, reader io.Reader) error {
 		content, err := io.ReadAll(reader)
-		if err == nil && string(content) != copied.Report().Converted.HTML {
-			return errors.New("copied view lost its original content")
+		if err == nil && string(content) != view.Report().Converted.HTML {
+			return errors.New("view lost its original content")
 		}
 		return err
 	}))
@@ -43,10 +41,10 @@ func TestAuthoredViewCopiesKeepTheOriginalFileOwner(t *testing.T) {
 		t.Fatalf("original owner close: %+v, %v", outcome, err)
 	}
 	assertDirectoryEmpty(t, output)
-	testcheck.ErrorIs(t, copied.WithReader(ctx, func(context.Context, io.Reader) error {
-		t.Fatal("copy read a released resource")
+	testcheck.ErrorIs(t, view.WithReader(ctx, func(context.Context, io.Reader) error {
+		t.Fatal("view read a released resource")
 		return nil
-	}), frame.ErrClosed, "copied view outlived its original Use")
+	}), frame.ErrClosed, "view outlived its original Use")
 }
 
 func TestAuthoredResourceCancellationJoinsTheOriginalReader(t *testing.T) {
@@ -156,16 +154,6 @@ func authorWorkbench(t *testing.T) (Workbench, Configuration, string, document.D
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { testcheck.Check(t, workbench.Close(authorContext(t))) })
 	return workbench, config, output, reference, ctx
-}
-
-func TestWorkbenchCloseKeepsItsOriginalHost(t *testing.T) {
-	first, _, _, _, ctx := authorWorkbench(t)
-	second, _, _, _, _ := authorWorkbench(t)
-	closeFirst := first.Close
-	first = second
-	testcheck.NoError(t, closeFirst(ctx))
-	_, err := first.Prepare(ctx)
-	testcheck.ErrorIs(t, err, nil, "closing the first workbench closed the second")
 }
 
 func authorOwner(t *testing.T) frame.Lifetime {
@@ -349,9 +337,8 @@ func TestAuthoredPollingJoinsItsOriginalCallback(t *testing.T) {
 		if frame.ContextError(callbackContext) == nil {
 			t.Fatal("original callback did not observe lifetime cancellation")
 		}
-		copied := running
 		stopped := make(chan error, 1)
-		go func() { stopped <- copied.Stop(t.Context()) }()
+		go func() { stopped <- running.Stop(t.Context()) }()
 		synctest.Wait()
 		select {
 		case err := <-stopped:
@@ -361,7 +348,7 @@ func TestAuthoredPollingJoinsItsOriginalCallback(t *testing.T) {
 		release <- struct{}{}
 		testcheck.NoError(t, <-stopped)
 		testcheck.ErrorIs(t, <-reported, failure, "polling lost the original business failure")
-		testcheck.ErrorIs(t, running.Stop(t.Context()), nil, "original handle did not join the same retirement")
+		testcheck.ErrorIs(t, running.Stop(t.Context()), nil, "repeated stop did not join the same retirement")
 		time.Sleep(2 * interval)
 		testcheck.Equal(t, calls.Load(), 2, "released polling started another callback")
 	})

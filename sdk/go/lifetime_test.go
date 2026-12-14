@@ -353,23 +353,17 @@ func TestCompletedReleaseWinsOverWaitCancellation(t *testing.T) {
 	}
 }
 
-func TestLifetimeCopiesShareTheOriginalResourceAndCloseOwner(t *testing.T) {
-	original := frame.NewLifetime(context.Background())
-	copied := original
+func TestRepeatedCloseJoinsTheOriginalOperation(t *testing.T) {
+	owner := frame.NewLifetime(context.Background())
 	closed := 0
-	_, err := copied.Cleanup("copied resource", func() error { closed++; return nil })
+	_, err := owner.Cleanup("resource", func() error { closed++; return nil })
 	testcheck.NoError(t, err)
-	first := original.BeginClose(frame.ErrClosed)
+	first := owner.BeginClose(frame.ErrClosed)
 	if outcome, err := first.WaitReleased(t.Context()); err != nil || !outcome.Released || closed != 1 {
-		t.Fatalf("copied resource escaped original owner: %#v %v, closed=%d", outcome, err, closed)
+		t.Fatalf("original close = %#v %v, closed=%d", outcome, err, closed)
 	}
-	testcheck.Equal(t, copied.BeginClose(frame.ErrClosed).Outcome().ID, first.Outcome().ID, "copy originated another close operation")
-	copied = frame.Lifetime{}
-	_, err = copied.Enter(t.Context())
-	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued lifetime accepted work")
-	if !original.Valid() || original.BeginClose(frame.ErrClosed).Outcome().ID != first.Outcome().ID {
-		t.Fatal("handle replacement changed the original owner")
-	}
+	testcheck.Equal(t, owner.BeginClose(errors.New("later cause")).Outcome().ID, first.Outcome().ID, "repeated close originated another operation")
+	testcheck.Equal(t, closed, 1, "repeated close ran cleanup again")
 }
 
 func TestLateProofRetainsDependenciesUntilRunningCleanupJoins(t *testing.T) {
@@ -552,7 +546,7 @@ func BenchmarkLifetimeDependencyChain(b *testing.B) {
 	}
 }
 
-func TestCloseCopiesObserveOriginalLateCleanup(t *testing.T) {
+func TestCloseObservesLateCleanup(t *testing.T) {
 	ctx := testContext(t)
 	owner := frame.NewLifetime(context.Background())
 	entered, resume := make(chan struct{}), make(chan struct{})
@@ -577,68 +571,29 @@ func TestCloseCopiesObserveOriginalLateCleanup(t *testing.T) {
 	if _, err := operation.Wait(ctx); !errors.Is(err, frame.ErrUnconfirmedRelease) {
 		t.Fatal(err)
 	}
-	copied := operation
 	testcheck.NoError(t, consumer.ConfirmReleased(nil))
 	testcheck.Await(t, ctx, entered, "entered")
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	_, err = copied.Wait(cancelled)
-	testcheck.ErrorIs(t, err, context.Canceled, "copy ignored the original running cleanup")
+	_, err = operation.Wait(cancelled)
+	testcheck.ErrorIs(t, err, context.Canceled, "settlement ignored the running late cleanup")
 	release.Do(func() { close(resume) })
-	if outcome, err := copied.WaitReleased(ctx); err != nil || !outcome.Released {
-		t.Fatalf("copy lost original release: %+v, %v", outcome, err)
+	if outcome, err := operation.WaitReleased(ctx); err != nil || !outcome.Released {
+		t.Fatalf("late cleanup lost its release: %+v, %v", outcome, err)
 	}
 }
 
-func TestReplacingCloseHandleCannotResetOriginalRetirement(t *testing.T) {
-	ctx := testContext(t)
-	owner := frame.NewLifetime(context.Background())
-	resource, err := owner.Own(frame.Resource{Name: "late proof", Close: func(context.Context) (frame.ReleaseState, error) {
-		return frame.ResourceUnconfirmed, nil
-	}})
-	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		_ = resource.ConfirmReleased(nil)
-		_, err := owner.Close(testContext(t))
-		testcheck.Check(t, err)
-	})
-	operation := owner.BeginClose(frame.ErrClosed)
-	if _, err := operation.Wait(ctx); !errors.Is(err, frame.ErrUnconfirmedRelease) {
-		t.Fatal(err)
-	}
-	original := operation
-	operation = frame.Close{}
-	_, err = operation.ReleaseProof()
-	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued handle produced release evidence")
-	_, proofErr := owner.BeginClose(frame.ErrClosed).ReleaseProof()
-	testcheck.ErrorIs(t, proofErr, frame.ErrUnconfirmedRelease, "caller replacement rewrote the original retirement")
-	testcheck.Equal(t, original.Outcome().ID, owner.BeginClose(frame.ErrClosed).Outcome().ID, "caller replacement changed the original close identity")
-}
-
-func TestUnissuedCloseHandleCannotObserveOrProveRelease(t *testing.T) {
+func TestUnissuedHandlesCannotAdmitWorkOrProveRelease(t *testing.T) {
+	_, err := frame.Lifetime{}.Enter(t.Context())
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued lifetime accepted work")
 	var operation frame.Close
 	if outcome := operation.Outcome(); outcome.ID != 0 || outcome.Released {
 		t.Errorf("unissued handle reported release: %+v", outcome)
 	}
-	_, err := operation.Wait(t.Context())
+	_, err = operation.Wait(t.Context())
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued handle observed settlement")
 	_, err = operation.WaitReleased(t.Context())
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued handle observed release")
-}
-
-func TestWorkCopiesShareTheOriginalInterval(t *testing.T) {
-	lifetime, err := frame.NewLifetimeWithLimits(t.Context(), frame.LifetimeLimits{MaxWork: 1})
-	testcheck.NoError(t, err)
-	work, err := lifetime.Enter(t.Context())
-	testcheck.NoError(t, err)
-	defer work.Finish()
-	duplicate := work
-	duplicate.Finish()
-	next, err := lifetime.Enter(t.Context())
-	testcheck.ErrorIs(t, err, nil, "finishing the copied handle did not release the original interval")
-	next.Finish()
-	_, err = work.Cleanup("late", func() error { return nil })
-	testcheck.ErrorIs(t, err, frame.ErrClosed, "original handle accepted a resource after its interval finished")
 }
 
 func TestFinishedIntervalsCannotReleaseSuccessorWork(t *testing.T) {
@@ -704,18 +659,6 @@ func TestReleasedLastHoldSurvivesObserverCancellation(t *testing.T) {
 		observed := holdWaitContext{ctx, sync.OnceFunc(func() { hold.Finish(); cancel() })}
 		testcheck.NoError(t, lifetime.AwaitUnheld(observed))
 	}
-}
-
-func TestFinishedWorkCannotBeReopenedThroughACopy(t *testing.T) {
-	lifetime := frame.NewLifetime(t.Context())
-	work, err := lifetime.Enter(t.Context())
-	testcheck.NoError(t, err)
-	duplicate := work
-	work.Finish()
-	_, err = duplicate.Cleanup("late", func() error { return nil })
-	testcheck.ErrorIs(t, err, frame.ErrClosed, "copied handle accepted a resource after its interval finished")
-	_, err = lifetime.Close(context.Background())
-	testcheck.NoError(t, err)
 }
 
 type opaqueCloseFailure struct{ inspections atomic.Int32 }

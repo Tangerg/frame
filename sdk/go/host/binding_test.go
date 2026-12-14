@@ -463,15 +463,6 @@ func TestAcquireKeepsItsOriginalPlanAcrossAdmissionWait(t *testing.T) {
 	}
 }
 
-func TestSnapshotCopiesRetainCandidateProvenance(t *testing.T) {
-	fixture := newSelectionHandles(t)
-	copied := fixture.snapshot
-	candidates, err := fixture.snapshot.Candidates(fixture.point.Ref())
-	testcheck.NoError(t, err)
-	_, err = framehost.SelectRefs(copied, fixture.point.Ref(), "copied", candidates[0])
-	testcheck.ErrorIs(t, err, nil, "copy lost its original catalog read")
-}
-
 func TestOnePlanKeepsItsSelectionAcrossIndependentUses(t *testing.T) {
 	fixture := newSelectionHandles(t)
 	ctx := testContext(t)

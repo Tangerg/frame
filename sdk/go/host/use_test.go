@@ -14,7 +14,7 @@ import (
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
-func TestUseCopiesShareOriginalAdmissionAndRetirement(t *testing.T) {
+func TestUseRetirementEndsItsAdmissionAndChildren(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
 	plugin := installNative(t, host, "use-handle", framehost.Unit{
@@ -29,23 +29,21 @@ func TestUseCopiesShareOriginalAdmissionAndRetirement(t *testing.T) {
 	testcheck.NoError(t, err)
 	use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
 	testcheck.NoError(t, err)
-	copied := use
-	testcheck.ErrorIs(t, host.ValidateUse(ctx, copied), nil, "copy lost its original admission")
-	use = framehost.Use{}
-	testcheck.ErrorIs(t, host.ValidateUse(ctx, use), frame.ErrInvalid, "zero handle retained admission")
-	_, err = use.Close(ctx)
+	var zero framehost.Use
+	testcheck.ErrorIs(t, host.ValidateUse(ctx, zero), frame.ErrInvalid, "zero handle retained admission")
+	_, err = zero.Close(ctx)
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "zero handle closed an owner")
-	child, err := host.AcquireChild(ctx, copied, plan)
-	testcheck.ErrorIs(t, err, nil, "copy could not admit a child")
-	if outcome, err := copied.Close(ctx); err != nil || !outcome.Released {
+	child, err := host.AcquireChild(ctx, use, plan)
+	testcheck.NoError(t, err)
+	if outcome, err := use.Close(ctx); err != nil || !outcome.Released {
 		t.Fatalf("original retirement: %+v, %v", outcome, err)
 	}
 	if outcome, err := child.WaitRetired(ctx); err != nil || !outcome.Released {
 		t.Fatalf("child outlived its original parent: %+v, %v", outcome, err)
 	}
-	testcheck.ErrorIs(t, host.ValidateUse(ctx, copied), frame.ErrClosed, "retired copy retained admission")
-	if copied.ID() == "" || !copied.Lifetime().Valid() {
-		t.Fatal("retired copy lost its immutable identity")
+	testcheck.ErrorIs(t, host.ValidateUse(ctx, use), frame.ErrClosed, "retired Use retained admission")
+	if use.ID() == "" || !use.Lifetime().Valid() {
+		t.Fatal("retired Use lost its immutable identity")
 	}
 }
 

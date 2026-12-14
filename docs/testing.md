@@ -27,6 +27,9 @@ for browser-owned behavior such as module loading, Realm exit and reconnection.
   recheck the same guarantee through a helper, constructor, generated source
   fragment or simulated UI journey. Before removing a regression's only proof,
   move its assertion to a consumer that would still catch the original fault.
+- Do not prove Go value semantics. A handle that wraps one owner pointer shares
+  it when copied, and reassigning a caller's variable cannot reach a value the
+  callee already received. Test the owner's behavior through one handle.
 - Control an external input, clock or failed acknowledgement when it exposes
   a real outcome. Subscribe before the action and wait for the resulting event,
   commit or teardown. Use bounded readiness probes for real process startup.

@@ -251,9 +251,14 @@ func TestStartClaimsShareOriginalInstanceWorkCapacity(t *testing.T) {
 	if second.ID() != first.ID() || preparations.Load() != 1 {
 		t.Fatal("capacity refusal replaced the original preparation")
 	}
-	if err := first.Stop(t.Context()); err != nil || cleanups.Load() != 0 {
-		t.Fatalf("one claim released another's original execution: cleanups=%d error=%v", cleanups.Load(), err)
+	copied := first
+	stopped := make(chan error, 2)
+	go func() { stopped <- first.Stop(t.Context()) }()
+	go func() { stopped <- copied.Stop(t.Context()) }()
+	for range cap(stopped) {
+		testcheck.NoError(t, <-stopped)
 	}
+	testcheck.Equal(t, cleanups.Load(), 0, "one claim stopped twice released another's original execution")
 	if err := second.Stop(t.Context()); err != nil || cleanups.Load() != 1 {
 		t.Fatalf("final claim lost original exit: cleanups=%d error=%v", cleanups.Load(), err)
 	}
@@ -382,38 +387,6 @@ func TestCanceledStartRetainsOriginalUnconfirmedExit(t *testing.T) {
 			t.Errorf("late proof replaced or repeated original cleanup: preparations=%d, cleanups=%d, error=%v", preparations.Load(), cleanups.Load(), err)
 		}
 	})
-}
-
-func TestRunningUnitCopiesShareOneStartClaim(t *testing.T) {
-	ctx := testContext(t)
-	host := testHost(t, framehost.Config{})
-	root, cleanups := installCleanupProbe(t, host, "worker", "worker")
-	grant, err := host.Admission().OpenScope(ctx, "worker-owner")
-	testcheck.NoError(t, err)
-	first, err := host.StartUnit(ctx, grant, root)
-	testcheck.NoError(t, err)
-	second, err := host.StartUnit(ctx, grant, root)
-	testcheck.NoError(t, err)
-	copied := first
-	stopped := make(chan error, 2)
-	go func() { stopped <- first.Stop(ctx) }()
-	go func() { stopped <- copied.Stop(ctx) }()
-	for range cap(stopped) {
-		testcheck.NoError(t, <-stopped)
-	}
-	if first.ID() != copied.ID() || first.ID() != second.ID() || cleanups.Load() != 0 {
-		t.Fatalf("copies consumed an independent start claim: first=%s, copy=%s, second=%s, cleanups=%d", first.ID(), copied.ID(), second.ID(), cleanups.Load())
-	}
-	third, err := host.StartUnit(ctx, grant, root)
-	testcheck.ErrorIs(t, err, nil, "copied stop withdrew the shared instance")
-	testcheck.Equal(t, third.ID(), second.ID(), "copy stopping replaced the original instance")
-	testcheck.NoError(t, second.Stop(ctx))
-	testcheck.Equal(t, cleanups.Load(), 0, "an independent claim stopped the remaining client")
-	testcheck.NoError(t, third.Stop(ctx))
-	stoppedCopy := copied
-	if err := stoppedCopy.Stop(ctx); err != nil || cleanups.Load() != 1 {
-		t.Fatalf("original retirement changed: cleanups=%d, error=%v", cleanups.Load(), err)
-	}
 }
 
 func TestOriginalStartClaimsCannotWithdrawSuccessor(t *testing.T) {

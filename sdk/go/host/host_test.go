@@ -432,20 +432,6 @@ func TestUnissuedHostRefusesClose(t *testing.T) {
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued Host admitted close")
 }
 
-func TestAdmissionCopiesFenceTheOriginalScopeAuthority(t *testing.T) {
-	original := framehost.NewAdmission()
-	copied := original
-	grant, err := copied.OpenScope(t.Context(), "original")
-	testcheck.NoError(t, err)
-	testcheck.ErrorIs(t, original.ValidateScope(grant), nil, "copy issued another authority")
-	original.FenceScope("original")
-	testcheck.ErrorIs(t, copied.ValidateScope(grant), framehost.ErrFenced, "copy bypassed original fence")
-	copied = framehost.Admission{}
-	if copied.Valid() || !original.Valid() {
-		t.Fatal("handle replacement changed the original authority")
-	}
-}
-
 func TestHostCopiesAdvanceOneInstanceGenerationOwner(t *testing.T) {
 	original, err := framehost.New(context.Background(), framehost.Config{})
 	testcheck.NoError(t, err)
@@ -473,51 +459,6 @@ func TestHostCopiesAdvanceOneInstanceGenerationOwner(t *testing.T) {
 	copied = framehost.Host{}
 	if copied.Valid() || len(original.Observations()) != 2 {
 		t.Fatal("handle replacement changed the original Host")
-	}
-}
-
-func TestHostCapturesTheIssuedApplicationLifetime(t *testing.T) {
-	owner := frame.NewLifetime(context.Background())
-	original := owner
-	host, err := framehost.New(t.Context(), framehost.Config{Lifetime: owner})
-	testcheck.NoError(t, err)
-	owner = frame.Lifetime{}
-	if owner.Valid() {
-		t.Fatal("replacement handle stayed issued")
-	}
-	if outcome, err := host.Close(t.Context()); err != nil || !outcome.Released {
-		t.Fatal(outcome, err)
-	}
-	if !original.IsClosing() {
-		t.Fatal("Host lost its original lifetime after caller replacement")
-	}
-}
-
-func TestCopiedWatchReleasesItsOriginalSubscription(t *testing.T) {
-	host, err := framehost.New(context.Background(), framehost.Config{Limits: framehost.Limits{MaxWatches: 1}})
-	testcheck.NoError(t, err)
-	_, original, err := host.Watch(context.Background())
-	testcheck.NoError(t, err)
-	copied := original
-	copied.Close()
-	_, replacement, err := host.Watch(context.Background())
-	testcheck.ErrorIs(t, err, nil, "copied handle closed the stream but retained its original subscription")
-	original.Close()
-	copied.Close()
-	if _, extra, err := host.Watch(context.Background()); !errors.Is(err, frame.ErrCapacity) || extra.Valid() {
-		t.Fatalf("original handle released another subscription: %v", err)
-	}
-	select {
-	case _, open := <-original.Changes():
-		if open {
-			t.Fatal("copied handle did not close its original stream")
-		}
-	default:
-		t.Fatal("original stream remains open")
-	}
-	replacement.Close()
-	if outcome, err := host.Close(testContext(t)); err != nil || !outcome.Released {
-		t.Fatalf("closed watch handles retained the host: %+v, %v", outcome, err)
 	}
 }
 

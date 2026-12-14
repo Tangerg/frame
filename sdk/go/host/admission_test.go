@@ -510,8 +510,15 @@ func TestWatchCapacityRefusesNewStreamsWithoutEvictingOriginal(t *testing.T) {
 		t.Fatal("original watch stopped observing")
 	}
 	original.Close()
+	if _, open := <-original.Changes(); open {
+		t.Fatal("closed watch kept its stream open")
+	}
 	_, next, err := host.Watch(ctx, point.Ref())
 	testcheck.ErrorIs(t, err, nil, "watch closure did not release capacity")
+	original.Close()
+	if _, extra, err := host.Watch(ctx, point.Ref()); !errors.Is(err, frame.ErrCapacity) || extra.Valid() {
+		t.Fatalf("repeated close released another subscription: %v", err)
+	}
 	next.Close()
 }
 

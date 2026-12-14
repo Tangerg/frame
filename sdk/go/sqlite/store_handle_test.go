@@ -21,100 +21,26 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-func TestStoreHandlesKeepIssuedCapabilitiesWithTheirOriginalAuthority(t *testing.T) {
-	for _, replacement := range []string{"zero", "another authority"} {
-		t.Run(replacement, func(t *testing.T) {
-			admission := framehost.NewAdmission()
-			config := sqlite.Config{
-				Path:      filepath.Join(t.TempDir(), "authority.db"),
-				Admission: admission,
-				Owners: []sqlite.OwnerSchema{{
-					ID:         "business",
-					Statements: []string{`CREATE TABLE facts (value TEXT NOT NULL)`},
-					References: func(context.Context, sqlite.Reader, framehost.InstallationID) ([]value.Digest, error) {
-						return nil, nil
-					},
-				}},
-			}
-			store, err := sqlite.Open(t.Context(), config)
-			testcheck.NoError(t, err)
-			copied := store
-			t.Cleanup(func() { testcheck.Check(t, copied.Close()) })
-			owner, err := store.Owner("business")
-			testcheck.NoError(t, err)
-			reservation, err := store.ReserveRealmReceipt(t.Context(), "original-operation", value.Hash([]byte("request")), 128)
-			testcheck.NoError(t, err)
-			id, epoch := store.ID(), store.Epoch()
-			if replacement == "zero" {
-				store = sqlite.Store{}
-			} else {
-				config.Path = filepath.Join(t.TempDir(), "other.db")
-				config.Admission = framehost.NewAdmission()
-				other, err := sqlite.Open(t.Context(), config)
-				testcheck.NoError(t, err)
-				t.Cleanup(func() { testcheck.Check(t, other.Close()) })
-				store = other
-			}
-			testcheck.ErrorIs(t, owner.Update(t.Context(), func(ctx context.Context, tx sqlite.Executor) error {
-				_, err := tx.ExecContext(ctx, `INSERT INTO facts VALUES ('original authority')`)
-				return err
-			}), nil, "replacing the caller's Store changed an issued Owner")
-			testcheck.ErrorIs(t, reservation.Record(t.Context(), []byte("original receipt")), nil, "replacing the caller's Store changed an issued reservation")
-			if copied.ID() != id || copied.Epoch() != epoch || copied.Admission() != admission {
-				t.Fatal("copy lost its original authority identity")
-			}
-			var fact string
-			if err := copied.Read(t.Context(), func(reader sqlite.Reader) error {
-				return reader.QueryRowContext(t.Context(), `SELECT value FROM facts`).Scan(&fact)
-			}); err != nil || fact != "original authority" {
-				t.Fatalf("copy lost the original database: %q, %v", fact, err)
-			}
-			if receipt, err := copied.RealmReceipt(t.Context(), "original-operation"); err != nil || string(receipt) != "original receipt" {
-				t.Fatalf("copy lost the original receipt: %q, %v", receipt, err)
-			}
-			testcheck.NoError(t, copied.Close())
-			testcheck.ErrorIs(t, owner.Update(t.Context(), func(context.Context, sqlite.Executor) error {
-				t.Fatal("issued capability outlived its original authority")
-				return nil
-			}), frame.ErrClosed, "closed authority admitted an issued capability")
-			testcheck.ErrorIs(t, store.Close(), nil, "zero handle retained another authority")
-		})
-	}
-}
-
-func TestRebindingAnOwnerHandlePreservesTheRegisteredAuthority(t *testing.T) {
-	admission := framehost.NewAdmission()
-	dependency := framehost.ReleaseRef{InstallationID: "provider", Release: value.Hash([]byte("original provider"))}
+func TestClosedStoreRefusesItsIssuedCapabilities(t *testing.T) {
 	store, err := sqlite.Open(t.Context(), sqlite.Config{
-		Path: filepath.Join(t.TempDir(), "owner-capability.db"), Admission: admission,
-		Owners: []sqlite.OwnerSchema{
-			{ID: "retained", References: func(context.Context, sqlite.Reader, framehost.InstallationID) ([]value.Digest, error) {
-				return []value.Digest{dependency.Release}, nil
-			}},
-			{ID: "unretained", References: func(context.Context, sqlite.Reader, framehost.InstallationID) ([]value.Digest, error) {
-				return nil, nil
-			}},
-		},
+		Path:      filepath.Join(t.TempDir(), "authority.db"),
+		Admission: framehost.NewAdmission(),
+		Owners: []sqlite.OwnerSchema{{ID: "business", References: func(context.Context, sqlite.Reader, framehost.InstallationID) ([]value.Digest, error) {
+			return nil, nil
+		}}},
 	})
 	testcheck.NoError(t, err)
-	defer store.Close()
-	owner, err := store.Owner("retained")
+	owner, err := store.Owner("business")
 	testcheck.NoError(t, err)
-	other, err := store.Owner("unretained")
+	reservation, err := store.ReserveRealmReceipt(t.Context(), "original-operation", value.Hash([]byte("request")), 128)
 	testcheck.NoError(t, err)
-	handle := &owner
-	testcheck.NoError(t, admission.RegisterUseOwner(handle.UseOwner()))
-	testcheck.ErrorIs(t, admission.CheckUnused(t.Context(), dependency.InstallationID), framehost.ErrInUse, "fixture did not retain the original provider")
-	owner = other
-	testcheck.Equal(t, owner.ID(), "unretained", "caller could not rebind its local capability")
-	original, err := store.Owner("retained")
-	testcheck.NoError(t, err)
-	testcheck.Equal(t, original.ID(), "retained", "rebound handle rewrote the Store's original owner")
-	testcheck.ErrorIs(t, admission.CheckUnused(t.Context(), dependency.InstallationID), framehost.ErrInUse, "rebound handle discarded the registered owner's retained dependency")
-	issued, err := original.Prepare(t.Context(), []byte("original owner request"))
-	if err != nil || issued.Owner != "retained" {
-		t.Fatalf("original lookup issued another owner's intent: %+v %v", issued, err)
-	}
+	testcheck.NoError(t, store.Close())
+	testcheck.ErrorIs(t, owner.Update(t.Context(), func(context.Context, sqlite.Executor) error {
+		t.Fatal("issued Owner outlived its Store")
+		return nil
+	}), frame.ErrClosed, "closed Store admitted an issued Owner")
+	testcheck.ErrorIs(t, reservation.Record(t.Context(), []byte("late receipt")), frame.ErrClosed, "closed Store admitted an issued reservation")
+	testcheck.ErrorIs(t, sqlite.Store{}.Close(), nil, "zero Store close")
 }
 
 func TestZeroOwnerRefusesEveryOperation(t *testing.T) {

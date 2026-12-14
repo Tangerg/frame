@@ -73,15 +73,14 @@ func TestTransportTransfersItsAttachedStreamOnce(t *testing.T) {
 	attached, other := net.Pipe()
 	defer other.Close()
 	transport := mustTransport(t, attached, 256)
-	copied := *transport
 	original, err := transport.Connect(t.Context())
 	testcheck.NoError(t, err)
 	defer original.Close()
-	if duplicate, err := copied.Connect(t.Context()); !errors.Is(err, frame.ErrClosed) || duplicate != nil {
+	if duplicate, err := transport.Connect(t.Context()); !errors.Is(err, frame.ErrClosed) || duplicate != nil {
 		if duplicate != nil {
 			defer duplicate.Close()
 		}
-		t.Fatalf("a copy added another SDK reader to the original stream: %v", err)
+		t.Fatalf("a second connection added another SDK reader to the original stream: %v", err)
 	}
 	written := make(chan error, 1)
 	go func() {

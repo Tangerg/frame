@@ -517,23 +517,6 @@ func TestStandaloneConnectionRequiresOriginalTransaction(t *testing.T) {
 	testcheck.ErrorIs(t, err, sql.ErrTxDone, "unscoped executor admitted work")
 }
 
-func TestDatabaseCopiesJoinTheOriginalTransaction(t *testing.T) {
-	database, err := OpenSchema(t.Context(), ":memory:", []string{`CREATE TABLE facts (value TEXT)`})
-	testcheck.NoError(t, err)
-	defer database.Close()
-	duplicate := database
-	testcheck.NoError(t, database.RunInTx(t.Context(), func(ctx context.Context) error {
-		return duplicate.RunInTx(ctx, func(ctx context.Context) error {
-			_, err := duplicate.Executor(ctx).ExecContext(ctx, `INSERT INTO facts VALUES ('original')`)
-			return err
-		})
-	}))
-	testcheck.NoError(t, duplicate.Close())
-	if err := database.Read(t.Context(), func(Reader) error { t.Fatal("copy close did not close original owner"); return nil }); !errors.Is(err, frame.ErrClosed) {
-		t.Fatal(err)
-	}
-}
-
 func TestStandaloneUnresolvedCommitFencesQueuedTransactions(t *testing.T) {
 	committing, release := make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })

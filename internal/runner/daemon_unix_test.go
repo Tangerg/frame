@@ -26,7 +26,7 @@ func TestDaemonCloseDistinguishesItsStopFromAnOriginalCrash(t *testing.T) {
 			t.Cleanup(func() { _ = os.RemoveAll(directory) })
 			executable := filepath.Join(directory, "unready")
 			testcheck.NoError(t, os.WriteFile(executable, []byte("#!/bin/sh\nexec /bin/sleep 60\n"), 0700))
-			original, err := NewDaemon(DaemonConfig{Executable: executable, Directory: directory, StartTimeout: time.Second})
+			original, err := NewDaemon(DaemonConfig{Executable: executable, Directory: directory, StartTimeout: 100 * time.Millisecond})
 			testcheck.NoError(t, err)
 			t.Cleanup(func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

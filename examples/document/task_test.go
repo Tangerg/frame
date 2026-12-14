@@ -181,7 +181,7 @@ func TestCloseJoinsTaskSettlementBeforeClosingItsStore(t *testing.T) {
 		})
 	}()
 	testcheck.Await(t, ctx, held, "held")
-	closing, cancel := context.WithTimeout(ctx, time.Second)
+	closing, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 	closeErr := app.Close(closing)
 	cancel()
 	if !errors.Is(closeErr, frame.ErrUnconfirmedRelease) || !errors.Is(closeErr, context.DeadlineExceeded) {

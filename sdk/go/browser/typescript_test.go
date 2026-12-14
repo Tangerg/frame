@@ -42,6 +42,7 @@ type escapedWireFields struct {
 }
 
 func TestTypeScriptProjectionPreservesEscapedFieldAndEnumValues(t *testing.T) {
+	t.Parallel()
 	var out strings.Builder
 	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[escapedWireFields]()))
 	checkTypeScriptConsumer(t, out.String(), `import { escapedWireValueValues, type escapedWireFields } from "./types.generated.js";
@@ -148,6 +149,7 @@ func (v *nullableWireJSON) UnmarshalJSON(raw []byte) error {
 }
 
 func TestGeneratedTypeScriptConsumerPreservesCodecAndNullContracts(t *testing.T) {
+	t.Parallel()
 	var nested nestedWireDTO
 	testcheck.NoError(t, value.DecodeValue([]byte(`{"rows":[["cell"]],"content":"text","title":"title"}`), &nested, "request"))
 	testcheck.Error(t, value.DecodeValue([]byte(`{"rows":[],"content":"text","title":null}`), &nested, "request"), "required pointer accepted null")
@@ -234,6 +236,7 @@ type integerWireDTO struct {
 }
 
 func TestTypeScriptIntegerProjectionPreservesWideAndSafeValues(t *testing.T) {
+	t.Parallel()
 	var out strings.Builder
 	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[integerWireDTO]()))
 	checkTypeScriptConsumer(t, out.String(), `import type { integerWireDTO } from "./types.generated.js";
@@ -281,6 +284,7 @@ type genericWireDTO struct {
 }
 
 func TestTypeScriptProjectionNamesGenericDeclarationsAndReferences(t *testing.T) {
+	t.Parallel()
 	roots := []reflect.Type{reflect.TypeFor[genericWireDTO](), reflect.TypeFor[genericWireEnvelope[string]]()}
 	var out strings.Builder
 	testcheck.NoError(t, WriteTypeScriptTypes(&out, roots...))
@@ -313,6 +317,7 @@ type enum_Values struct {
 }
 
 func TestTypeScriptProjectionPreservesLegalDeclarationNamespaces(t *testing.T) {
+	t.Parallel()
 	type number int32
 	type await struct {
 		Value string `json:"value"`
@@ -360,6 +365,7 @@ void [state, listProjection, count, waiting, hidden, contextual, readable, compo
 }
 
 func TestTypeScriptProjectionPreservesContextualNames(t *testing.T) {
+	t.Parallel()
 	type as string
 	type asserts string
 	type is string
@@ -428,6 +434,7 @@ type httpProjectionValue struct {
 }
 
 func TestGeneratedHTTPConsumerPreservesOperationAndWireContracts(t *testing.T) {
+	t.Parallel()
 	operations := []HTTPOperation{
 		{Name: "lookup", Method: http.MethodGet, Path: "/api/items", SuccessStatus: http.StatusOK, Input: reflect.TypeFor[httpProjectionQuery](), Output: reflect.TypeFor[httpProjectionValue]()},
 		{Name: "create", Method: http.MethodPost, Path: "/api/items", SuccessStatus: http.StatusOK, Input: reflect.TypeFor[httpProjectionCreate](), Output: reflect.TypeFor[httpProjectionValue]()},
@@ -675,6 +682,7 @@ func TestProjectionAndDirectDecodeUseTheNestedTypeAdmission(t *testing.T) {
 }
 
 func TestTypeScriptUsesThePublishedEnumVocabulary(t *testing.T) {
+	t.Parallel()
 	var out strings.Builder
 	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[publishedPhase]()))
 	checkTypeScriptConsumer(t, out.String(), `
@@ -704,6 +712,7 @@ func (v *publishedWrappedPhase) UnmarshalJSON(raw []byte) error {
 }
 
 func TestGeneratedConsumerKeepsComposedEnumConstraints(t *testing.T) {
+	t.Parallel()
 	var out strings.Builder
 	testcheck.NoError(t, WriteTypeScriptHTTP(&out, []HTTPOperation{{Name: "phase", Method: http.MethodGet, Path: "/phase", SuccessStatus: http.StatusOK, Output: reflect.TypeFor[publishedWrappedPhase]()}}))
 	checkTypeScriptConsumer(t, out.String(), `

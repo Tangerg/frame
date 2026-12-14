@@ -88,6 +88,7 @@ func TestToolsOnApprovedRunner(t *testing.T) {
 		{"call", 4, false, nil}, {"catalog-budget", 1, false, frame.ErrCapacity}, {"schema-drift", 4, true, frame.ErrContractMismatch},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			capability, err := frame.AdmitCapability(frame.CapabilityDescriptor{
 				Protocol: frame.CapabilityProtocol, Reference: "thirdparty",
 				Methods: []frame.MethodDescriptor{

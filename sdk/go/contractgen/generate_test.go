@@ -216,6 +216,7 @@ func TestCommitFailureRestoresPreviouslyPublishedProjections(t *testing.T) {
 }
 
 func TestGeneratedNamespacesPreserveLegalContractNames(t *testing.T) {
+	t.Parallel()
 	definitions := map[string]jsontext.Value{
 		"MethodInputs": []byte(`{"type":"string"}`), "MethodOutputs": []byte(`{"type":"string"}`),
 		"MethodChunks": []byte(`{"type":"string"}`), "JSONNumber": []byte(`{"type":"string"}`),
@@ -500,40 +501,5 @@ func TestFeatureGoProjectionPreservesTypedFramesAndIntegerBounds(t *testing.T) {
 	for _, output := range []GoOutput{{Package: "consumer; bad", Prefix: "Example"}, {Package: "consumer", Prefix: "lowercase"}} {
 		_, err := artifacts.goProjection(output)
 		testcheck.Error(t, err, "invalid Go output configuration accepted")
-	}
-}
-
-func TestGeneratedConsumersRoundTripDateAndMixedObjectOutputs(t *testing.T) {
-	directory := t.TempDir()
-	methods := []frame.MethodDescriptor{
-		{Name: "date", Kind: frame.Query, Description: "Read date.", Input: []byte(`{"type":"object"}`), Output: []byte(`{"type":"string","format":"date-time","$defs":{"pkg.":{"type":"string"},"Wrapper":{"$ref":"#/$defs/pkg."}}}`)},
-		{Name: "mixed", Kind: frame.Query, Description: "Read object.", Input: []byte(`{"type":"object"}`), Output: []byte(`{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"],"additionalProperties":{"type":"string"}} `)},
-	}
-	descriptor, err := featureDescriptor(methods...)
-	testcheck.NoError(t, err)
-	source := filepath.Join(directory, "source.json")
-	testcheck.NoError(t, os.WriteFile(source, descriptor, 0600))
-	testcheck.NoError(t, Generate(GenerateConfig{Source: source, TypeScriptDirectory: directory, Go: []GoOutput{{Path: filepath.Join(directory, "types.go"), Package: "consumer"}}}))
-	ts, err := os.ReadFile(filepath.Join(directory, "methods.generated.ts"))
-	if err != nil || !strings.Contains(string(ts), "{ id: JSONNumber } & Record<string, string | JSONNumber>") {
-		t.Fatalf("unusable mixed object projection: %s, %v", ts, err)
-	}
-	test := `package consumer
-import ("testing"; json "encoding/json/v2")
-func TestConsumer(t *testing.T){
- for _,sample:=range []struct{wire string;value any}{
-  {"\"2025-01-01T00:00:00Z\"",new(DateOutput)},
-  {"{\"id\":1,\"memo\":\"ok\"}",new(MixedOutput)},
- }{
-   if err:=json.Unmarshal([]byte(sample.wire),sample.value);err!=nil{t.Fatal(err)}
-   got,err:=json.Marshal(sample.value,json.Deterministic(true))
-   if err!=nil||string(got)!=sample.wire{t.Fatalf("%s: %s %v",sample.wire,got,err)}
- }
-}
-`
-	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer_test.go"), []byte(test), 0600))
-	cmd := exec.CommandContext(t.Context(), "go", "test", filepath.Join(directory, "types.go"), filepath.Join(directory, "consumer_test.go"))
-	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("actual generated consumer: %s %v", output, err)
 	}
 }

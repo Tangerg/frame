@@ -43,6 +43,7 @@ func generateConsumer(t *testing.T, directory string, samples []projectionSample
 }
 
 func TestGeneratedGoConsumersPreserveAllAdmittedValues(t *testing.T) {
+	t.Parallel()
 	samples := []projectionSample{
 		{"number", `{"type":"number"}`, `9007199254740993`},
 		{"integer", `{"type":"integer"}`, `18446744073709551616`},
@@ -66,6 +67,8 @@ func TestGeneratedGoConsumersPreserveAllAdmittedValues(t *testing.T) {
 		{"anyValue", `true`, `{"value":null}`},
 		{"memberNames", `{"type":"object","properties":{"":{"type":"number"},"-":{"type":"number"},"a,b":{"type":"number"},"a'b":{"type":"number"},"a\"b":{"type":"number"}},"additionalProperties":false}`, `{"":1,"-":2,"a,b":3,"a'b":4,"a\"b":5}`},
 		{"unicodeName", `{"type":"object","properties":{"世界":{"type":"string"}},"additionalProperties":false}`, `{"世界":"kept"}`},
+		{"date", `{"type":"string","format":"date-time","$defs":{"pkg.":{"type":"string"},"Wrapper":{"$ref":"#/$defs/pkg."}}}`, `"2025-01-01T00:00:00Z"`},
+		{"typedAdditional", `{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"],"additionalProperties":{"type":"string"}}`, `{"id":1,"memo":"ok"}`},
 	}
 	directory := t.TempDir()
 	generateConsumer(t, directory, samples)
@@ -84,6 +87,7 @@ func TestGeneratedGoConsumersPreserveAllAdmittedValues(t *testing.T) {
 }
 
 func TestGeneratedTypeScriptConsumersPreserveShapeConstraints(t *testing.T) {
+	t.Parallel()
 	samples := []projectionSample{
 		{"array", `{"type":"array","items":{"allOf":[{"type":"string"},{"const":"x"}]}}`, `["x"]`},
 		{"union", `{"type":"object","properties":{"id":{"type":"string"},"kind":{"type":"string"}},"required":["id"],"oneOf":[{"properties":{"kind":{"const":"a"}},"required":["kind"]},{"properties":{"kind":{"const":"b"}},"required":["kind"]}]}`, `{"id":"id-1","kind":"a"}`},
@@ -157,6 +161,7 @@ func runTypeScriptConsumer(t *testing.T, directory string) {
 }
 
 func TestGenerationResolvesLocalPointersAndPreservesTheirPredicates(t *testing.T) {
+	t.Parallel()
 	samples := []projectionSample{
 		{"escaped", `{"$defs":{"A/B~C":{"type":"string"}},"$ref":"#/$defs/A~1B~0C"}`, `"ok"`},
 		{"nested", `{"$defs":{"Container":{"type":"object","properties":{"name":{"type":"string"}}}},"$ref":"#/$defs/Container/properties/name"}`, `"ok"`},
@@ -231,6 +236,7 @@ func TestExactNumberPublishesItsNumericShape(t *testing.T) {
 }
 
 func TestGeneratedConsumersShareAdmittedStringEnums(t *testing.T) {
+	t.Parallel()
 	directory := t.TempDir()
 	generateConsumer(t, directory, []projectionSample{
 		{name: "review", schema: `{"$defs":{"Decision":{"type":"string","enum":["approved","denied"]}},"type":"object","properties":{"state":{"type":"string","$ref":"#/$defs/Decision","pattern":"^approved$"}},"required":["state"],"additionalProperties":false}`, wire: `{"state":"approved"}`},
@@ -302,6 +308,7 @@ void [review,other,exclusive,open,invalidReview,invalidOther,invalidExclusive,in
 }
 
 func TestGeneratedNullableOutputAndChunkUseTheDeclaredCodec(t *testing.T) {
+	t.Parallel()
 	descriptor, err := featureDescriptor(frame.MethodDescriptor{
 		Name: "read", Kind: frame.Query, Description: "Read a nullable value.",
 		Input:  []byte(`{"type":"object","additionalProperties":false}`),
@@ -360,6 +367,7 @@ void [output, chunk, present, invalidOutput, invalidChunk];
 }
 
 func TestGeneratedConsumersPreserveIndependentSchemaScopes(t *testing.T) {
+	t.Parallel()
 	methods := []frame.MethodDescriptor{
 		{
 			Name: "first", Kind: frame.Query, Description: "Read separate method frames.",
@@ -491,6 +499,7 @@ void [input,output,chunk,streaming,recursive,text,boolean,wrongInput,wrongOutput
 }
 
 func TestExpandedRootKeepsAddressedSubschemas(t *testing.T) {
+	t.Parallel()
 	method := frame.MethodDescriptor{
 		Name: "read", Kind: frame.Query, Description: "Read the original field shape.",
 		Input: []byte(`{"type":"boolean"}`),
@@ -564,6 +573,7 @@ void [original,mirrored,invalid,invalidMirror];
 }
 
 func TestGeneratedAliasChainsHaveOneDeterministicOwner(t *testing.T) {
+	t.Parallel()
 	const schema = `{
 			"$defs":{
 				"example.Public":{"$ref":"#/$defs/example.first"},
@@ -633,6 +643,7 @@ void [output,wrong];
 }
 
 func TestGeneratedReferenceSiblingsRetainTheirSchema(t *testing.T) {
+	t.Parallel()
 	for _, sample := range []struct {
 		name, sibling, value string
 	}{

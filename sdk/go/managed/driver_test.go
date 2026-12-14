@@ -261,7 +261,7 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol process.Protocol
 			}
 		}
 	})
-	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(client), Host: host, Source: source, CloseTimeout: 3 * time.Second, MaxFrameBytes: 1 << 20, Protocol: protocol})
+	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(client), Host: host, Source: source, CloseTimeout: time.Second, MaxFrameBytes: 1 << 20, Protocol: protocol})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.RegisterDriver(driver))
 	testcheck.NoError(t, host.Register(contract))

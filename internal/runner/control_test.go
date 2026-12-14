@@ -64,18 +64,6 @@ func TestControlReaderRefusesAnImpossibleLineBeforeTheNextRead(t *testing.T) {
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "full control line without space for its terminator")
 }
 
-func TestRunnerCannotServeAnUnrestrictedNetworkListener(t *testing.T) {
-	server, err := Open(Config{Directory: t.TempDir()})
-	testcheck.NoError(t, err)
-	defer server.Close()
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
-	testcheck.NoError(t, err)
-	defer listener.Close()
-	if err = server.Serve(t.Context(), listener); !errors.Is(err, frame.ErrInvalid) {
-		t.Fatalf("unsupported listener: %v", err)
-	}
-}
-
 func TestInvalidExitReceiptIsRejectedBeforeConnecting(t *testing.T) {
 	client, daemon := unavailableControls(t)
 	ref := AttemptRef{AttemptID: "attempt", Epoch: 1, RunnerID: "runner"}
@@ -509,11 +497,16 @@ func TestServerCloseJoinsItsAcceptedConnections(t *testing.T) {
 	}
 }
 
-func TestServeRefusesAnUnownedUnixListener(t *testing.T) {
+func TestServeRefusesListenersItDidNotPublish(t *testing.T) {
 	directory := listenerDirectory(t)
 	server := openListenerServer(t, directory)
-	listener, err := net.Listen("unix", filepath.Join(directory, "foreign"))
+	unowned, err := net.Listen("unix", filepath.Join(directory, "foreign"))
 	testcheck.NoError(t, err)
-	t.Cleanup(func() { _ = listener.Close() })
-	testcheck.ErrorIs(t, server.Serve(context.Background(), listener), frame.ErrInvalid, "Serve adopted an independent publication owner")
+	t.Cleanup(func() { _ = unowned.Close() })
+	network, err := net.Listen("tcp4", "127.0.0.1:0")
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { _ = network.Close() })
+	for _, listener := range []net.Listener{unowned, network} {
+		testcheck.ErrorIs(t, server.Serve(context.Background(), listener), frame.ErrInvalid, "Serve adopted an independent publication owner")
+	}
 }

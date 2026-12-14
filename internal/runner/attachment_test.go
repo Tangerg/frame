@@ -103,12 +103,8 @@ func TestFailedAttachmentReleasesOriginalStdout(t *testing.T) {
 }
 
 func TestAttachmentReleaseJoinsOriginalChildAndPipe(t *testing.T) {
-	for _, concurrent := range []bool{false, true} {
-		name := "child-exit"
-		if concurrent {
-			name = "concurrent-close"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, release := range []string{"child-exit", "disconnect", "concurrent-close"} {
+		t.Run(release, func(t *testing.T) {
 			server, client, ctx := serveFixture(t)
 			testcheck.NoError(t, client.Fence(ctx, 1))
 			request := launchFixture(t, client, "attached-pipe", 1, t.TempDir())
@@ -123,7 +119,22 @@ func TestAttachmentReleaseJoinsOriginalChildAndPipe(t *testing.T) {
 			if line, err := bufio.NewReader(stream).ReadString('\n'); err != nil || line != "ready\n" {
 				t.Fatalf("attached child readiness: %q %v", line, err)
 			}
-			if concurrent {
+			switch release {
+			case "child-exit":
+				_, err := client.CloseAttempt(ctx, request.AttemptRef)
+				testcheck.NoError(t, err)
+				if output, err := io.ReadAll(stream); err != nil || len(output) != 0 {
+					t.Fatalf("original output stream did not reach EOF: %q %v", output, err)
+				}
+				testcheck.NoError(t, server.Close())
+			case "disconnect":
+				testcheck.NoError(t, stream.Close())
+				observation, err := client.CloseAttempt(ctx, request.AttemptRef)
+				if err != nil || observation.State != Exited || observation.ProofID == "" {
+					t.Fatalf("disconnect did not settle original exit: %+v %v", observation, err)
+				}
+				testcheck.NoError(t, server.Close())
+			case "concurrent-close":
 				var closing sync.WaitGroup
 				closing.Go(func() { _ = stream.Close() })
 				closing.Go(func() {
@@ -134,13 +145,6 @@ func TestAttachmentReleaseJoinsOriginalChildAndPipe(t *testing.T) {
 					testcheck.Check(t, server.Close())
 				})
 				closing.Wait()
-			} else {
-				_, err := client.CloseAttempt(ctx, request.AttemptRef)
-				testcheck.NoError(t, err)
-				if output, err := io.ReadAll(stream); err != nil || len(output) != 0 {
-					t.Fatalf("original output stream did not reach EOF: %q %v", output, err)
-				}
-				testcheck.NoError(t, server.Close())
 			}
 			assertPipeReleased(t, pipe)
 		})

@@ -379,25 +379,6 @@ func TestJournalContainsNoEnvironmentSecrets(t *testing.T) {
 	testcheck.NoError(t, json.Unmarshal(data, &value))
 }
 
-func TestAttachmentDisconnectClosesOriginalProcess(t *testing.T) {
-	_, client, ctx := serveFixture(t)
-	testcheck.NoError(t, client.Fence(ctx, 1))
-	request := launchFixture(t, client, "disconnect", 1, t.TempDir())
-	_, err := client.Launch(ctx, request)
-	testcheck.NoError(t, err)
-	stream, err := client.Attach(ctx, request.AttemptRef)
-	testcheck.NoError(t, err)
-	_, err = io.WriteString(stream, "ready\n")
-	testcheck.NoError(t, err)
-	_, err = bufio.NewReader(stream).ReadString('\n')
-	testcheck.NoError(t, err)
-	testcheck.NoError(t, stream.Close())
-	observation, err := client.CloseAttempt(ctx, request.AttemptRef)
-	if err != nil || observation.State != Exited || observation.ProofID == "" {
-		t.Fatalf("disconnect did not settle original exit: %+v %v", observation, err)
-	}
-}
-
 func TestExplicitEmptyEnvironmentSurvivesTransport(t *testing.T) {
 	t.Setenv("FRAME_ENV_TEST_MARKER", "parent")
 	_, client, ctx := serveFixture(t)

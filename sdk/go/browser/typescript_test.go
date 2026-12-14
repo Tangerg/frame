@@ -80,20 +80,30 @@ func TestTypeScriptProjectionKeepsRecursiveStructReferences(t *testing.T) {
 	}
 }
 
-func TestTypeScriptProjectionRejectsInvalidOrUnsupportedRoots(t *testing.T) {
-	for _, root := range []reflect.Type{
-		nil,
-		reflect.TypeFor[func()](),
-		reflect.TypeFor[map[int]string](),
-		reflect.TypeFor[unsupportedNames](),
-		reflect.TypeFor[unsupportedGroups](),
+func TestTypeScriptProjectionRefusesWithoutPublishing(t *testing.T) {
+	type number int32
+	type number_ string
+	type as string
+	type as_ bool
+	for _, roots := range [][]reflect.Type{
+		{nil},
+		{reflect.TypeFor[func()]()},
+		{reflect.TypeFor[map[int]string]()},
+		{reflect.TypeFor[unsupportedNames]()},
+		{reflect.TypeFor[unsupportedGroups]()},
+		{reflect.TypeFor[nilWireModel]()},
+		{reflect.TypeFor[recursiveWireModel]()},
+		{reflect.TypeFor[numericWireEnum]()},
+		{reflect.TypeFor[genericWireEnvelope[string]](), reflect.TypeFor[genericWireEnvelope_string]()},
+		{reflect.TypeFor[number](), reflect.TypeFor[number_]()},
+		{reflect.TypeFor[as](), reflect.TypeFor[as_]()},
 	} {
-		var out strings.Builder
-		if err := WriteTypeScriptTypes(&out, root); err == nil {
-			t.Fatalf("admitted projection root %v: %s", root, out.String())
-		}
-		if out.Len() != 0 {
-			t.Fatalf("refused root %v published partial output: %s", root, out.String())
+		for range 2 {
+			var out strings.Builder
+			if err := WriteTypeScriptTypes(&out, roots...); err == nil || out.Len() != 0 {
+				t.Fatalf("refused roots %v published output: %s, %v", roots, out.String(), err)
+			}
+			slices.Reverse(roots)
 		}
 	}
 }
@@ -127,20 +137,6 @@ type numericWireEnum int
 func (nilWireModel) JSONSchemaModel() any        { return nil }
 func (recursiveWireModel) JSONSchemaModel() any  { return recursiveWireModel{} }
 func (numericWireEnum) JSONSchemaEnum() []string { return []string{"one"} }
-
-func TestTypeScriptProjectionRejectsInvalidModelsWithoutPublishing(t *testing.T) {
-	for _, root := range []reflect.Type{
-		reflect.TypeFor[nilWireModel](),
-		reflect.TypeFor[recursiveWireModel](),
-		reflect.TypeFor[numericWireEnum](),
-	} {
-		var out strings.Builder
-		err := WriteTypeScriptTypes(&out, root)
-		if err == nil || out.Len() != 0 {
-			t.Fatalf("invalid model %s published a projection: %s, %v", root, out.String(), err)
-		}
-	}
-}
 
 type nullableWireJSON struct{ raw jsontext.Value }
 
@@ -308,17 +304,6 @@ type genericWireEnvelope_string struct {
 	Value bool `json:"value"`
 }
 
-func TestTypeScriptProjectionRejectsCollidingGenericNamesBeforePublication(t *testing.T) {
-	roots := []reflect.Type{reflect.TypeFor[genericWireEnvelope[string]](), reflect.TypeFor[genericWireEnvelope_string]()}
-	for range 2 {
-		var out strings.Builder
-		if err := WriteTypeScriptTypes(&out, roots...); err == nil || out.Len() != 0 {
-			t.Fatalf("colliding projected names published output: %s, %v", out.String(), err)
-		}
-		slices.Reverse(roots)
-	}
-}
-
 type enum string
 
 func (enum) JSONSchemaEnum() []string { return []string{"ready", "closed"} }
@@ -374,15 +359,6 @@ void [state, listProjection, count, waiting, hidden, contextual, readable, compo
 `)
 }
 
-func TestTypeScriptProjectionRejectsReservedNameCollisionsBeforePublication(t *testing.T) {
-	type number int32
-	type number_ string
-	var out strings.Builder
-	if err := WriteTypeScriptTypes(&out, reflect.TypeFor[number](), reflect.TypeFor[number_]()); err == nil || out.Len() != 0 {
-		t.Fatalf("reserved declaration name collided after publication: %s, %v", out.String(), err)
-	}
-}
-
 func TestTypeScriptProjectionPreservesContextualNames(t *testing.T) {
 	type as string
 	type asserts string
@@ -412,19 +388,6 @@ const values: contextualNames = {alias, assertion, predicate, satisfied, intrins
 const invalid: as_ = 42;
 void [values, invalid];
 `)
-}
-
-func TestTypeScriptProjectionRejectsContextualNameCollisionsBeforePublication(t *testing.T) {
-	type as string
-	type as_ bool
-	roots := []reflect.Type{reflect.TypeFor[as](), reflect.TypeFor[as_]()}
-	for range 2 {
-		var out strings.Builder
-		if err := WriteTypeScriptTypes(&out, roots...); err == nil || out.Len() != 0 {
-			t.Fatalf("contextual name collision published output: %s, %v", out.String(), err)
-		}
-		slices.Reverse(roots)
-	}
 }
 
 type httpProjectionPhase string

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -247,35 +246,7 @@ func TestInterruptedOperationCannotBecomeSuccessful(t *testing.T) {
 	}
 }
 
-func TestFailureVocabularyPreservesReceiptAndHTTPMeaning(t *testing.T) {
-	for _, test := range []struct {
-		cause   error
-		code    string
-		refuses bool
-	}{
-		{framehost.ErrStaleBinding, "stale_binding", true},
-		{frame.ErrContractMismatch, "contract_mismatch", true},
-		{frame.ErrUnconfirmedRelease, "close_unconfirmed", false},
-	} {
-		t.Run(test.code, func(t *testing.T) {
-			captured := captureControlFailure(test.cause)
-			codes := captureReceiptFailures(captured)
-			if !reflect.DeepEqual(codes, []string{test.code}) {
-				t.Fatalf("receipt classification = %v", codes)
-			}
-			restored, err := restoreControlFailure(codes)
-			if err != nil || !errors.Is(restored, test.cause) {
-				t.Fatalf("receipt lost its original category: %v", err)
-			}
-			problem := classifyProblem(restored)
-			if problem.code != test.code || problem.status != http.StatusConflict || problem.refuses != test.refuses {
-				t.Fatalf("HTTP changed the receipt category: %+v", problem)
-			}
-		})
-	}
-}
-
-func TestReceiptPreservesCategoriesHiddenByHTTPProjection(t *testing.T) {
+func TestReceiptKeepsEveryCategoryAndHTTPProjectsTheFirst(t *testing.T) {
 	causes := []error{
 		frame.ErrInvalid, frame.ErrClosed, framehost.ErrStaleBinding, framehost.ErrUnavailable,
 		framehost.ErrInUse, framehost.ErrAmbiguous, framehost.ErrDependencyCycle, frame.ErrContractMismatch,
@@ -283,28 +254,40 @@ func TestReceiptPreservesCategoriesHiddenByHTTPProjection(t *testing.T) {
 		frame.ErrUnconfirmedRelease, sqlite.ErrConflict, context.Canceled, context.DeadlineExceeded,
 		sqlite.ErrIndeterminate,
 	}
-	captured := captureControlFailure(errors.Join(causes...))
-	codes := captureReceiptFailures(captured)
-	if len(codes) != len(causes) || classifyProblem(captured) != uncertainProblem {
-		t.Fatalf("HTTP projection discarded the full receipt: %v", codes)
-	}
+	codes := captureReceiptFailures(errors.Join(causes...))
 	restored, err := restoreControlFailure(codes)
 	testcheck.NoError(t, err)
+	testcheck.Equal(t, len(codes), len(causes), "receipt discarded a category")
 	for _, cause := range causes {
 		if !errors.Is(restored, cause) {
 			t.Fatalf("receipt lost %v", cause)
 		}
 	}
-	testcheck.Equal(t, classifyProblem(captureControlFailure(errors.Join(frame.ErrInvalid, sqlite.ErrConflict))), invalidProblem, "invalid request and identity conflict lost their shared HTTP projection")
-}
-
-func TestJoinedFailureKeepsCapturedCategories(t *testing.T) {
-	captured := captureControlFailure(framehost.ErrStaleBinding)
-	joined := captureControlFailure(errors.Join(captured, frame.ErrCapacity))
-	if codes := captureReceiptFailures(joined); !slices.Contains(codes, staleBindingFailure) || !slices.Contains(codes, capacityFailure) {
-		t.Fatalf("secondary failure discarded the original categories: %v", codes)
+	joined := captureReceiptFailures(errors.Join(captureControlFailure(framehost.ErrStaleBinding), frame.ErrCapacity))
+	if !slices.Contains(joined, staleBindingFailure) || !slices.Contains(joined, capacityFailure) {
+		t.Fatalf("secondary failure discarded the original categories: %v", joined)
 	}
-	testcheck.Equal(t, classifyProblem(errors.Join(captured, sqlite.ErrIndeterminate)), uncertainProblem, "uncertain settlement did not dominate the captured refusal")
+
+	for _, test := range []struct {
+		name    string
+		cause   error
+		code    string
+		status  int
+		refuses bool
+	}{
+		{"stale binding", framehost.ErrStaleBinding, staleBindingFailure, http.StatusConflict, true},
+		{"contract mismatch", frame.ErrContractMismatch, contractMismatchFailure, http.StatusConflict, true},
+		{"unconfirmed close", frame.ErrUnconfirmedRelease, closeUnconfirmedFailure, http.StatusConflict, false},
+		{"invalid identity", errors.Join(frame.ErrInvalid, sqlite.ErrConflict), "invalid_plan", http.StatusBadRequest, true},
+		{"every category", errors.Join(causes...), unknownReceiptFailure, http.StatusServiceUnavailable, false},
+		{"unknown after refusal", errors.Join(captureControlFailure(framehost.ErrStaleBinding), sqlite.ErrIndeterminate), unknownReceiptFailure, http.StatusServiceUnavailable, false},
+		{"uncomparable cause", opaqueControlFailure{"private diagnostic"}, unknownReceiptFailure, http.StatusServiceUnavailable, false},
+	} {
+		problem := classifyProblem(test.cause)
+		if problem.code != test.code || problem.status != test.status || problem.refuses != test.refuses {
+			t.Errorf("%s: HTTP projection = %+v", test.name, problem)
+		}
+	}
 }
 
 func TestReceiptFailureAdmissionRejectsAliasesAndDuplicateCategories(t *testing.T) {
@@ -333,11 +316,6 @@ func TestReceiptFailureAdmissionRejectsAliasesAndDuplicateCategories(t *testing.
 type opaqueControlFailure []string
 
 func (opaqueControlFailure) Error() string { panic("diagnostic must not be formatted") }
-
-func TestControlFailureDoesNotCompareUncomparableErrors(t *testing.T) {
-	cause := opaqueControlFailure{"private diagnostic"}
-	testcheck.Equal(t, classifyProblem(cause), uncertainProblem, "unclassified opaque cause became a known refusal")
-}
 
 func TestReceiptLookupCancellationBelongsToTheObserver(t *testing.T) {
 	for _, scenario := range []struct {

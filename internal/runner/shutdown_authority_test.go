@@ -13,6 +13,7 @@ import (
 )
 
 func TestUnconfirmedShutdownRetainsOriginalDirectoryWithoutObserver(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	config := Config{Directory: t.TempDir()}
 	path := filepath.Join(config.Directory, journalFilename)

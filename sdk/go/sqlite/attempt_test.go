@@ -247,11 +247,10 @@ func TestUseApprovalReportsOriginalTransactionConclusion(t *testing.T) {
 		state     framehost.CommitState
 		stored    bool
 	}{
+		// Attempt settlement owns the transaction-statement rows; a Use adds
+		// only its own insert and the recovery that follows indeterminacy.
 		{name: "committed", state: framehost.Committed, stored: true},
-		{name: "begin refused", statement: "BEGIN IMMEDIATE", state: framehost.NotCommitted},
-		{name: "begin acknowledgement lost", statement: "BEGIN IMMEDIATE", after: true, state: framehost.NotCommitted},
 		{name: "insert refused", statement: "INSERT INTO frame_use_approvals", state: framehost.NotCommitted},
-		{name: "commit refused", statement: "COMMIT", state: framehost.NotCommitted},
 		{name: "commit acknowledgement lost", statement: "COMMIT", after: true, state: framehost.CommitIndeterminate, stored: true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {

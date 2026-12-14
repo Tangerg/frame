@@ -15,6 +15,7 @@ import (
 )
 
 func TestInvalidSocketAddressNeverCreatesOrReconnectsAnAuthority(t *testing.T) {
+	t.Parallel()
 	directory := filepath.Join(t.TempDir(), strings.Repeat("x", socketPathLimit()))
 	socket := filepath.Join(directory, "control.sock")
 	_, err := NewDaemon(DaemonConfig{Executable: "/unstarted-runner", Directory: directory, StartTimeout: time.Second})
@@ -32,6 +33,7 @@ func TestInvalidSocketAddressNeverCreatesOrReconnectsAnAuthority(t *testing.T) {
 }
 
 func TestSocketParentUsesTheOriginalPhysicalDirectory(t *testing.T) {
+	t.Parallel()
 	directory, err := os.MkdirTemp("", "frame-alias-")
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(directory) })
@@ -51,6 +53,7 @@ func TestSocketParentUsesTheOriginalPhysicalDirectory(t *testing.T) {
 }
 
 func TestRunnerRejectsAuthorityDirectoryWithForeignWriters(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	testcheck.NoError(t, os.Chmod(dir, 0777))
 	if s, err := Open(Config{Directory: dir}); err == nil {

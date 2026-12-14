@@ -61,6 +61,7 @@ func testContainedDescendantExit(t *testing.T, config Config, proof string) {
 }
 
 func TestTreePeer(t *testing.T) {
+	t.Parallel()
 	switch os.Getenv(treeTestRole) {
 	case "parent":
 		child := exec.Command(os.Args[0], "-test.run=^TestTreePeer$")

@@ -63,6 +63,7 @@ func (p capacityPreparation) Prepare(ctx context.Context, setup framehost.Setup)
 }
 
 func TestDriverRefusesAnotherHostSharingItsStore(t *testing.T) {
+	t.Parallel()
 	e := newSettlementEnvironment(t)
 	other, err := framehost.New(t.Context(), framehost.Config{Authority: e.store, Drivers: []framehost.Driver{e.driver}})
 	testcheck.NoError(t, err)
@@ -76,6 +77,7 @@ func TestDriverRefusesAnotherHostSharingItsStore(t *testing.T) {
 }
 
 func TestPreparationReservesExitBeforeDurableCreation(t *testing.T) {
+	t.Parallel()
 	e := newSettlementEnvironment(t)
 	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(e.runner), Host: e.host, Source: e.source, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: capacityProtocol{cleanupProtocol{connection: &cleanupConnection{}}}})
 	testcheck.NoError(t, err)
@@ -215,6 +217,7 @@ func (e *settlementEnvironment) assertReleased(t *testing.T, kind string) {
 }
 
 func TestInvalidProgramDoesNotRecordAnAttempt(t *testing.T) {
+	t.Parallel()
 	e := newSettlementEnvironment(t)
 	e.source.program.Args = []string{"\xff"}
 	_, err := e.host.ActivateUnit(t.Context(), "application", e.unit)
@@ -229,6 +232,7 @@ func TestInvalidProgramDoesNotRecordAnAttempt(t *testing.T) {
 }
 
 func TestOriginalUndispatchedLaunchReleasesApprovedAttempt(t *testing.T) {
+	t.Parallel()
 	e := newSettlementEnvironment(t)
 	cause := errors.New("cancelled immediately after durable approval")
 	e.runner.launch = func(ctx context.Context, request runner.LaunchRequest) (runner.LaunchResult, error) {
@@ -243,6 +247,7 @@ func TestOriginalUndispatchedLaunchReleasesApprovedAttempt(t *testing.T) {
 }
 
 func TestCapacityRefusalSettlesTheOriginalAttemptInTheCurrentEpoch(t *testing.T) {
+	t.Parallel()
 	e := newSettlementEnvironment(t)
 	testcheck.NoError(t, e.runner.Fence(t.Context(), e.store.Epoch()))
 	identity, err := e.runner.Identity(t.Context())
@@ -259,6 +264,7 @@ func TestCapacityRefusalSettlesTheOriginalAttemptInTheCurrentEpoch(t *testing.T)
 }
 
 func TestReconcileNeverReplacesAnUnknownLaunchWithAnUndispatchedRetry(t *testing.T) {
+	t.Parallel()
 	e := newSettlementEnvironment(t)
 	var original runner.LaunchRequest
 	e.runner.launch = func(ctx context.Context, request runner.LaunchRequest) (runner.LaunchResult, error) {
@@ -288,6 +294,7 @@ func TestReconcileNeverReplacesAnUnknownLaunchWithAnUndispatchedRetry(t *testing
 }
 
 func TestReturningRunnerReleasesOriginalExecutionAndContent(t *testing.T) {
+	t.Parallel()
 	e := newSettlementEnvironment(t)
 	e.runner.unreachable.Store(true)
 	defer e.runner.unreachable.Store(false)
@@ -308,6 +315,7 @@ func TestReturningRunnerReleasesOriginalExecutionAndContent(t *testing.T) {
 }
 
 func TestReconcileContinuesTheStoredExitHandoff(t *testing.T) {
+	t.Parallel()
 	e := newSettlementEnvironment(t)
 	var receipts []runner.ExitReceipt
 	e.runner.acknowledge = func(receipt runner.ExitReceipt) error {
@@ -334,6 +342,7 @@ func TestReconcileContinuesTheStoredExitHandoff(t *testing.T) {
 }
 
 func TestCallerCancellationJoinsADispatchedCreation(t *testing.T) {
+	t.Parallel()
 	e := newSettlementEnvironment(t)
 	activation, cancel := context.WithCancelCause(t.Context())
 	cause := errors.New("caller stopped waiting after dispatch")
@@ -458,6 +467,7 @@ func exitCapacityHost(t *testing.T, requestBytes int, authority *exitCapacityRun
 }
 
 func TestRefusedAttemptRetiresWithoutDispatchOrRecovery(t *testing.T) {
+	t.Parallel()
 	const requestBytes = 256
 	authority := &exitCapacityRunner{identity: runner.Identity{ID: "original-runner"}}
 	host, store, unit := exitCapacityHost(t, requestBytes, authority)
@@ -479,6 +489,7 @@ func TestRefusedAttemptRetiresWithoutDispatchOrRecovery(t *testing.T) {
 }
 
 func TestProcessExitReceiptFitsWithoutRunnerDiagnostics(t *testing.T) {
+	t.Parallel()
 	const requestBytes = 2048
 	authority := &exitCapacityRunner{
 		identity: runner.Identity{ID: strings.Repeat("<", frame.MaxNameBytes)},
@@ -526,6 +537,7 @@ func (r *replaceAfterIdentity) Identity(ctx context.Context) (runner.Identity, e
 }
 
 func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"same-runner", "replacement-runner", "replacement-after-identity"} {
 		t.Run(scenario, func(t *testing.T) {
 			directory := t.TempDir()
@@ -594,6 +606,7 @@ func recordAttempt(t *testing.T, store sqlite.Store, identity runner.Identity) f
 }
 
 func TestRecoverOriginalExitHandoffAcrossHostRestart(t *testing.T) {
+	t.Parallel()
 	for _, alreadyAcknowledged := range []bool{false, true} {
 		name := "needs-runner-ack"
 		if alreadyAcknowledged {
@@ -695,6 +708,7 @@ func originalAttempt(t *testing.T, e *environment) runner.AttemptRef {
 }
 
 func TestReconcileAndCloseDeadlineCannotReplaceProtocolCleanup(t *testing.T) {
+	t.Parallel()
 	finish := make(chan struct{})
 	release := sync.OnceFunc(func() { close(finish) })
 	defer release()
@@ -735,6 +749,7 @@ func TestReconcileAndCloseDeadlineCannotReplaceProtocolCleanup(t *testing.T) {
 }
 
 func TestReconcileAcceptsLateExitAfterOriginalLocalCleanup(t *testing.T) {
+	t.Parallel()
 	closeDiagnostic := errors.New("original protocol close deadline")
 	connection := &cleanupConnection{finishClose: func(ctx context.Context) error { <-ctx.Done(); return closeDiagnostic }}
 	e := newConfiguredEnvironment(t, false, cleanupProtocol{connection}, closeDiagnostic)
@@ -770,6 +785,7 @@ func TestReconcileAcceptsLateExitAfterOriginalLocalCleanup(t *testing.T) {
 }
 
 func TestCloseDeadlineKeepsOwnershipOfLateProtocolPreparation(t *testing.T) {
+	t.Parallel()
 	entered, finish := make(chan struct{}), make(chan struct{})
 	release := sync.OnceFunc(func() { close(finish) })
 	defer release()

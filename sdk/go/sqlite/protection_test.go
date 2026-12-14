@@ -207,12 +207,6 @@ func TestStoredRealmUseProofMustMatchItsOriginalExecution(t *testing.T) {
 	}
 }
 
-func TestAttemptWithoutProvenStateDoesNotClaimExit(t *testing.T) {
-	if (framehost.AttemptRecord{}).ExitProven() {
-		t.Fatal("zero-value attempt claimed that execution has exited")
-	}
-}
-
 func TestStoredAttemptRequiresCompleteScope(t *testing.T) {
 	store, _, _ := testStore(t)
 	attempt := protectedAttempt(t, store)

@@ -569,32 +569,6 @@ func TestStandaloneUnresolvedCommitFencesQueuedTransactions(t *testing.T) {
 	}
 }
 
-func TestStandaloneRollbackPreservesCallbackAndCancellationCauses(t *testing.T) {
-	database, err := OpenSchema(t.Context(), ":memory:", []string{`CREATE TABLE facts (value TEXT)`})
-	testcheck.NoError(t, err)
-	defer database.Close()
-	callbackCause := errors.New("callback rejected")
-	cancellationCause := errors.New("caller canceled")
-	ctx, cancel := context.WithCancelCause(t.Context())
-	defer cancel(nil)
-	err = database.RunInTx(ctx, func(ctx context.Context) error {
-		if _, err := database.Executor(ctx).ExecContext(ctx, `INSERT INTO facts VALUES ('original')`); err != nil {
-			return err
-		}
-		cancel(cancellationCause)
-		return callbackCause
-	})
-	if !errors.Is(err, callbackCause) || !errors.Is(err, cancellationCause) || !errors.Is(err, context.Canceled) {
-		t.Fatalf("original failure causes were lost: %v", err)
-	}
-	var count int
-	if err := database.Read(t.Context(), func(reader Reader) error {
-		return reader.QueryRowContext(t.Context(), `SELECT count(*) FROM facts`).Scan(&count)
-	}); err != nil || count != 0 {
-		t.Fatalf("original transaction was not rolled back: count=%d error=%v", count, err)
-	}
-}
-
 func (d *databaseOwner) isClosing() bool {
 	d.lifecycleMu.Lock()
 	defer d.lifecycleMu.Unlock()

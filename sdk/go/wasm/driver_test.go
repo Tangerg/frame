@@ -253,7 +253,7 @@ func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 	testcheck.NoError(t, app.host.WaitRetired(app.ctx, app.export.InstallationID))
 	t.Run("call deadline", func(t *testing.T) {
 		timed := limits
-		timed.CallTimeout = time.Second
+		timed.CallTimeout = 200 * time.Millisecond
 		app := installWASI(t, module, timed)
 		use, err := app.acquire()
 		testcheck.NoError(t, err)

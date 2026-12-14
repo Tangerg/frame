@@ -70,6 +70,7 @@ func (failedAttachConnection) SetReadDeadline(time.Time) error  { return nil }
 func (failedAttachConnection) SetWriteDeadline(time.Time) error { return nil }
 
 func TestFailedAttachmentReleasesOriginalStdout(t *testing.T) {
+	t.Parallel()
 	failure := errors.New("attachment peer disconnected")
 	for _, test := range []struct {
 		name        string
@@ -103,6 +104,7 @@ func TestFailedAttachmentReleasesOriginalStdout(t *testing.T) {
 }
 
 func TestAttachmentReleaseJoinsOriginalChildAndPipe(t *testing.T) {
+	t.Parallel()
 	for _, release := range []string{"child-exit", "disconnect", "concurrent-close"} {
 		t.Run(release, func(t *testing.T) {
 			server, client, ctx := serveFixture(t)
@@ -240,6 +242,7 @@ func fillChildInput(t *testing.T, input *os.File) {
 }
 
 func TestAttachmentControlClosesBackpressuredOriginalChild(t *testing.T) {
+	t.Parallel()
 	for _, interrupt := range []string{"host-disconnect", "client-close", "server-cancel"} {
 		t.Run(interrupt, func(t *testing.T) {
 			server, request, live, pipe, ctx, cancel := attachmentFixture(t, "wait-for-kill")
@@ -286,6 +289,7 @@ func TestAttachmentControlClosesBackpressuredOriginalChild(t *testing.T) {
 }
 
 func TestFailedAttachmentStreamReleasesControlAndOriginalChild(t *testing.T) {
+	t.Parallel()
 	failure := errors.New("attachment stream handshake failed")
 	for _, test := range []struct {
 		name        string
@@ -314,6 +318,7 @@ func TestFailedAttachmentStreamReleasesControlAndOriginalChild(t *testing.T) {
 }
 
 func TestAttachmentControlRetiresBeforeStreamConnects(t *testing.T) {
+	t.Parallel()
 	for _, interrupt := range []string{"host-disconnect", "server-cancel", "child-exit"} {
 		t.Run(interrupt, func(t *testing.T) {
 			server, request, live, pipe, ctx, cancel := attachmentFixture(t, "wait-for-kill")
@@ -340,6 +345,7 @@ func TestAttachmentControlRetiresBeforeStreamConnects(t *testing.T) {
 }
 
 func TestAttachmentRequiresOriginalControlAndOneStream(t *testing.T) {
+	t.Parallel()
 	server, request, _, pipe, ctx, _ := attachmentFixture(t, "wait-for-kill")
 	_, _, _, err := openAttachmentPipe(t, server, ctx, methodAttachStream, request.AttemptRef)
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "data connection acquired attachment ownership")
@@ -363,6 +369,7 @@ func TestAttachmentRequiresOriginalControlAndOneStream(t *testing.T) {
 }
 
 func TestAttachmentDrainsFinalOutputAfterOriginalWait(t *testing.T) {
+	t.Parallel()
 	server, request, live, pipe, ctx, _ := attachmentFixture(t, "reply-and-exit")
 	_, _, controlDone, err := openAttachmentPipe(t, server, ctx, methodAttachControl, request.AttemptRef)
 	testcheck.NoError(t, err)
@@ -386,6 +393,7 @@ func TestAttachmentDrainsFinalOutputAfterOriginalWait(t *testing.T) {
 }
 
 func TestAttachmentAfterOriginalExitIsUnavailable(t *testing.T) {
+	t.Parallel()
 	server, client, ctx := serveFixture(t)
 	testcheck.NoError(t, client.Fence(ctx, 1))
 	request := launchFixture(t, client, "original-exit", 1, t.TempDir())
@@ -430,6 +438,7 @@ func TestAttachmentAfterOriginalExitIsUnavailable(t *testing.T) {
 }
 
 func TestFailedLaunchAttachmentIsUnavailable(t *testing.T) {
+	t.Parallel()
 	server, client, ctx := serveFixture(t)
 	testcheck.NoError(t, client.Fence(ctx, 1))
 	request := launchFixture(t, client, "not-created", 1, t.TempDir())

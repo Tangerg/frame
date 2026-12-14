@@ -373,46 +373,54 @@ func TestCorruptSubmissionFencesEverySettlementBoundary(t *testing.T) {
 }
 
 func TestMissingIssuedEvidenceFencesTheWholeRetainedInterval(t *testing.T) {
-	for _, sequence := range []uint64{1, 2, 3} {
-		for _, operation := range []string{"prepare", "recover", "compact-settled", "reopen", "reopen-stale-count"} {
-			t.Run(operation+"/"+strconv.FormatUint(sequence, 10), func(t *testing.T) {
-				admission := framehost.NewAdmission()
-				config := testConfig(filepath.Join(t.TempDir(), "evidence.db"), admission)
-				store, err := Open(t.Context(), config)
+	// A maintained count exposes any missing row the same way, so each entry
+	// point needs one position. Only a stale count leaves the scanned
+	// endpoints and row count to find the first, middle and last gap.
+	for _, row := range []struct {
+		operation string
+		sequence  uint64
+	}{
+		{"prepare", 2}, {"recover", 1}, {"compact-settled", 3}, {"reopen", 2},
+		{"reopen-stale-count", 1}, {"reopen-stale-count", 2}, {"reopen-stale-count", 3},
+	} {
+		operation, sequence := row.operation, row.sequence
+		t.Run(operation+"/"+strconv.FormatUint(sequence, 10), func(t *testing.T) {
+			admission := framehost.NewAdmission()
+			config := testConfig(filepath.Join(t.TempDir(), "evidence.db"), admission)
+			store, err := Open(t.Context(), config)
+			testcheck.NoError(t, err)
+			defer store.Close()
+			owner, err := store.Owner("documents")
+			testcheck.NoError(t, err)
+			for range 3 {
+				_, err := owner.Prepare(t.Context(), []byte("original intent"))
 				testcheck.NoError(t, err)
-				defer store.Close()
-				owner, err := store.Owner("documents")
-				testcheck.NoError(t, err)
-				for range 3 {
-					_, err := owner.Prepare(t.Context(), []byte("original intent"))
+			}
+			_, err = store.db.ExecContext(t.Context(), `DELETE FROM frame_submissions WHERE owner_id=? AND sequence=?`, owner.id, sequence)
+			testcheck.NoError(t, err)
+			switch operation {
+			case "prepare":
+				_, err = owner.Prepare(t.Context(), []byte("later intent"))
+			case "recover":
+				err = owner.RecoverPrepared(t.Context())
+			case "compact-settled":
+				err = owner.CompactSettled(t.Context())
+			case "reopen", "reopen-stale-count":
+				if operation == "reopen-stale-count" {
+					_, err = store.db.ExecContext(t.Context(), `UPDATE frame_owners SET retained_submissions=3 WHERE id=?`, owner.id)
 					testcheck.NoError(t, err)
 				}
-				_, err = store.db.ExecContext(t.Context(), `DELETE FROM frame_submissions WHERE owner_id=? AND sequence=?`, owner.id, sequence)
-				testcheck.NoError(t, err)
-				switch operation {
-				case "prepare":
-					_, err = owner.Prepare(t.Context(), []byte("later intent"))
-				case "recover":
-					err = owner.RecoverPrepared(t.Context())
-				case "compact-settled":
-					err = owner.CompactSettled(t.Context())
-				case "reopen", "reopen-stale-count":
-					if operation == "reopen-stale-count" {
-						_, err = store.db.ExecContext(t.Context(), `UPDATE frame_owners SET retained_submissions=3 WHERE id=?`, owner.id)
-						testcheck.NoError(t, err)
-					}
-					testcheck.NoError(t, store.Close())
-					admission = framehost.NewAdmission()
-					config.Admission = admission
-					var reopened Store
-					reopened, err = Open(t.Context(), config)
-					defer reopened.Close()
-				}
-				if !errors.Is(err, ErrIndeterminate) || admission.RecoveryError() == nil {
-					t.Fatalf("lost issued evidence admitted at %s: error=%v recovery=%v", operation, err, admission.RecoveryError())
-				}
-			})
-		}
+				testcheck.NoError(t, store.Close())
+				admission = framehost.NewAdmission()
+				config.Admission = admission
+				var reopened Store
+				reopened, err = Open(t.Context(), config)
+				defer reopened.Close()
+			}
+			if !errors.Is(err, ErrIndeterminate) || admission.RecoveryError() == nil {
+				t.Fatalf("lost issued evidence admitted at %s: error=%v recovery=%v", operation, err, admission.RecoveryError())
+			}
+		})
 	}
 }
 

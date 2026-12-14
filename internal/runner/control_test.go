@@ -41,6 +41,7 @@ func controlLaunchFixture(t *testing.T, arg string) LaunchRequest {
 }
 
 func TestControlRequestLimitIncludesLineFeed(t *testing.T) {
+	t.Parallel()
 	req := launchControlRequest{controlLaunchFixture(t, "")}
 	encoded, err := encodeRequest(req)
 	testcheck.NoError(t, err)
@@ -58,6 +59,7 @@ func TestControlRequestLimitIncludesLineFeed(t *testing.T) {
 }
 
 func TestControlReaderRefusesAnImpossibleLineBeforeTheNextRead(t *testing.T) {
+	t.Parallel()
 	nextRead := errors.New("unexpected read beyond the control limit")
 	input := io.MultiReader(strings.NewReader(strings.Repeat("x", maxControlBytes)), iotest.ErrReader(nextRead))
 	_, err := readLine(bufio.NewReader(input))
@@ -65,6 +67,7 @@ func TestControlReaderRefusesAnImpossibleLineBeforeTheNextRead(t *testing.T) {
 }
 
 func TestInvalidExitReceiptIsRejectedBeforeConnecting(t *testing.T) {
+	t.Parallel()
 	client, daemon := unavailableControls(t)
 	ref := AttemptRef{AttemptID: "attempt", Epoch: 1, RunnerID: "runner"}
 	for _, state := range []State{Starting, Running, Unknown} {
@@ -84,6 +87,7 @@ func TestInvalidExitReceiptIsRejectedBeforeConnecting(t *testing.T) {
 }
 
 func TestInvalidLaunchIsRejectedBeforeStartingDaemon(t *testing.T) {
+	t.Parallel()
 	_, daemon := unavailableControls(t)
 	request := LaunchRequest{AttemptRef: AttemptRef{AttemptID: "attempt", RunnerID: "runner"}}
 	result, err := daemon.Client().Launch(t.Context(), request)
@@ -93,6 +97,7 @@ func TestInvalidLaunchIsRejectedBeforeStartingDaemon(t *testing.T) {
 }
 
 func TestOversizedLaunchIsRejectedBeforeStartingDaemon(t *testing.T) {
+	t.Parallel()
 	client, daemon := unavailableControls(t)
 	request := controlLaunchFixture(t, strings.Repeat("x", maxControlBytes))
 	for _, launch := range []func(context.Context, LaunchRequest) (LaunchResult, error){client.Launch, daemon.Client().Launch} {
@@ -127,6 +132,7 @@ type attemptControls interface {
 }
 
 func TestInvalidAttemptControlsAreRejectedBeforeConnecting(t *testing.T) {
+	t.Parallel()
 	client, daemon := unavailableControls(t)
 	ref := AttemptRef{AttemptID: "attempt", RunnerID: "runner"}
 	for _, endpoint := range []struct {
@@ -157,6 +163,7 @@ func TestInvalidAttemptControlsAreRejectedBeforeConnecting(t *testing.T) {
 }
 
 func TestControlDecoderRejectsInvalidOperationIdentities(t *testing.T) {
+	t.Parallel()
 	ref := AttemptRef{AttemptID: "attempt", RunnerID: "runner"}
 	for _, request := range []controlRequest{
 		fenceRequest{}, inspectRequest{}, launchControlRequest{}, closeRequest{ref}, proveAbsentRequest{ref},
@@ -174,6 +181,7 @@ func TestControlDecoderRejectsInvalidOperationIdentities(t *testing.T) {
 }
 
 func TestClientRejectsExitEvidenceForAnotherAttempt(t *testing.T) {
+	t.Parallel()
 	directory := listenerDirectory(t)
 	server := openListenerServer(t, directory)
 	socket := filepath.Join(directory, "socket")
@@ -206,6 +214,7 @@ func TestClientRejectsExitEvidenceForAnotherAttempt(t *testing.T) {
 }
 
 func TestControlResponsesRejectMissingNullAndForeignResults(t *testing.T) {
+	t.Parallel()
 	for _, method := range []controlMethod{methodIdentity, methodFence, methodProveAbsent, methodAcknowledgeExit, methodLaunch, methodInspect, methodClose, methodAttachControl, methodAttachStream} {
 		for _, data := range []string{`null`, `{}`, `{"result":null}`, `{"error":null}`, `{"error":""}`, `{"error":"unrecognized"}`, `{"result":null,"error":"unknown"}`, `{"result":true,"identity":null}`, `{"result":true,"error":null}`} {
 			if response, err := decodeResponse([]byte(data), method); !errors.Is(err, frame.ErrInvalid) || response != nil {
@@ -234,6 +243,7 @@ func TestControlResponsesRejectMissingNullAndForeignResults(t *testing.T) {
 }
 
 func TestControlResponsesAdmitOnlyTheRequestedResultVariant(t *testing.T) {
+	t.Parallel()
 	for _, method := range []controlMethod{methodFence, methodAcknowledgeExit, methodAttachControl, methodAttachStream} {
 		response, err := decodeResponse([]byte(`{"result":true}`), method)
 		if _, ok := response.(controlAcknowledgment); err != nil || !ok {
@@ -259,6 +269,7 @@ func TestControlResponsesAdmitOnlyTheRequestedResultVariant(t *testing.T) {
 }
 
 func TestControlRequestsHaveClosedOperationParameters(t *testing.T) {
+	t.Parallel()
 	ref := AttemptRef{AttemptID: "attempt", Epoch: 1, RunnerID: "runner"}
 	requests := []struct {
 		request  controlRequest
@@ -312,6 +323,7 @@ func TestControlRequestsHaveClosedOperationParameters(t *testing.T) {
 }
 
 func TestControlRequestEnvelopeRequiresExactlyOneKnownVariant(t *testing.T) {
+	t.Parallel()
 	for _, input := range []string{
 		`null`, `{}`, `{"operation":"identity"}`, `{"operation":"identity","params":null}`,
 		`{"operation":null,"params":{}}`, `{"operation":"future","params":{}}`,
@@ -329,6 +341,7 @@ func TestControlRequestEnvelopeRequiresExactlyOneKnownVariant(t *testing.T) {
 }
 
 func TestControlResponseEvidenceRequiresEveryNonNullMember(t *testing.T) {
+	t.Parallel()
 	ref := AttemptRef{AttemptID: "attempt", Epoch: 1, RunnerID: "runner"}
 	proof, err := ref.absenceProof(2)
 	testcheck.NoError(t, err)
@@ -386,6 +399,7 @@ func assertSocketIdentity(t *testing.T, path string, original os.FileInfo) {
 }
 
 func TestClosedServerAndListenerCannotReplaceSuccessorSocket(t *testing.T) {
+	t.Parallel()
 	directory := listenerDirectory(t)
 	first := openListenerServer(t, directory)
 	path := filepath.Join(directory, "socket")
@@ -411,6 +425,7 @@ func TestClosedServerAndListenerCannotReplaceSuccessorSocket(t *testing.T) {
 }
 
 func TestListenerPublicationHasOneActiveOwner(t *testing.T) {
+	t.Parallel()
 	directory := listenerDirectory(t)
 	server := openListenerServer(t, directory)
 	path := filepath.Join(directory, "socket")
@@ -435,6 +450,7 @@ func TestListenerPublicationHasOneActiveOwner(t *testing.T) {
 }
 
 func TestListenerCloseDoesNotUnlinkAReplacedPath(t *testing.T) {
+	t.Parallel()
 	directory := listenerDirectory(t)
 	server := openListenerServer(t, directory)
 	path := filepath.Join(directory, "socket")
@@ -449,6 +465,7 @@ func TestListenerCloseDoesNotUnlinkAReplacedPath(t *testing.T) {
 }
 
 func TestListenAndCloseSerializeDirectoryAuthority(t *testing.T) {
+	t.Parallel()
 	directory := listenerDirectory(t)
 	server := openListenerServer(t, directory)
 	path := filepath.Join(directory, "socket")
@@ -477,6 +494,7 @@ func TestListenAndCloseSerializeDirectoryAuthority(t *testing.T) {
 }
 
 func TestServerCloseJoinsItsAcceptedConnections(t *testing.T) {
+	t.Parallel()
 	server, client, ctx := serveFixture(t)
 	connection, err := client.dial(ctx)
 	testcheck.NoError(t, err)
@@ -498,6 +516,7 @@ func TestServerCloseJoinsItsAcceptedConnections(t *testing.T) {
 }
 
 func TestServeRefusesListenersItDidNotPublish(t *testing.T) {
+	t.Parallel()
 	directory := listenerDirectory(t)
 	server := openListenerServer(t, directory)
 	unowned, err := net.Listen("unix", filepath.Join(directory, "foreign"))

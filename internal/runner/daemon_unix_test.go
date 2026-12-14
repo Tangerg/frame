@@ -15,6 +15,7 @@ import (
 )
 
 func TestDaemonCloseDistinguishesItsStopFromAnOriginalCrash(t *testing.T) {
+	t.Parallel()
 	for _, external := range []bool{false, true} {
 		name := "requested stop"
 		if external {

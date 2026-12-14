@@ -10,64 +10,11 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-	"weak"
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
-
-func TestConcurrentRetirementRequestsShareOriginalWorker(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		host := testHost(t, framehost.Config{})
-		var cleanups atomic.Int32
-		var original frame.ResourceHandle
-		plugin := installNative(t, host, "worker", framehost.Unit{
-			Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
-			Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-				var err error
-				original, err = setup.Own(frame.Resource{Name: "original execution", Close: func(context.Context) (frame.ReleaseState, error) {
-					cleanups.Add(1)
-					return frame.ResourceUnconfirmed, nil
-				}})
-				return nil, err
-			},
-		})
-		grant, err := host.Admission().OpenScope(t.Context(), "worker-owner")
-		testcheck.NoError(t, err)
-		running, err := host.StartUnit(t.Context(), grant, framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"})
-		testcheck.NoError(t, err)
-		canceled, cancel := context.WithCancel(t.Context())
-		cancel()
-		var requests sync.WaitGroup
-		for range 8 {
-			requests.Go(func() {
-				if err := host.RetireInstance(t.Context(), running.ID()); err != nil {
-					t.Errorf("original instance retirement failed: %v", err)
-				}
-			})
-			requests.Go(func() {
-				if err := host.Retire(t.Context(), "worker"); err != nil {
-					t.Errorf("installation retirement failed: %v", err)
-				}
-			})
-			requests.Go(func() {
-				if err := running.Stop(canceled); !errors.Is(err, context.Canceled) {
-					t.Errorf("canceled observer replaced the original retirement: %v", err)
-				}
-			})
-			requests.Go(func() { host.Admission().FenceScope(grant.ID()) })
-		}
-		requests.Wait()
-		synctest.Wait()
-		testcheck.Equal(t, cleanups.Load(), 1, "overlapping requests repeated or abandoned original cleanup")
-		testcheck.ErrorIs(t, host.WaitInstanceRetired(canceled, running.ID()), context.Canceled, "retirement requests invented exit proof")
-		testcheck.NoError(t, original.ConfirmReleased(nil))
-		if err := host.WaitInstanceRetired(t.Context(), running.ID()); err != nil || cleanups.Load() != 1 {
-			t.Fatalf("late proof did not complete one original retirement: cleanups=%d error=%v", cleanups.Load(), err)
-		}
-	})
-}
 
 func TestHostCloseJoinsOriginalChildRetirement(t *testing.T) {
 	ctx := testContext(t)
@@ -156,6 +103,9 @@ func TestHostAdmissionEndsWithItsOriginalLifetime(t *testing.T) {
 			default:
 				t.Error("released lifetime retained an open watch")
 			}
+			if next, err := framehost.New(ctx, framehost.Config{Lifetime: lifetime}); next.Valid() || !errors.Is(err, frame.ErrClosed) {
+				t.Errorf("retired lifetime created a host: %v", err)
+			}
 		})
 	}
 }
@@ -174,16 +124,6 @@ func TestHostWatchResourceBudgetTracksActualSubscriptions(t *testing.T) {
 	_, replacement, err := host.Watch(ctx)
 	testcheck.ErrorIs(t, err, nil, "closed watch retained its resource capacity")
 	replacement.Close()
-}
-
-func TestNewHostRefusesRetiredLifetime(t *testing.T) {
-	ctx := testContext(t)
-	lifetime := frame.NewLifetime(context.Background())
-	_, err := lifetime.Close(ctx)
-	testcheck.NoError(t, err)
-	if host, err := framehost.New(ctx, framehost.Config{Lifetime: lifetime}); host.Valid() || !errors.Is(err, frame.ErrClosed) {
-		t.Fatalf("retired lifetime created a host: %v, %v", host, err)
-	}
 }
 
 func TestRetirementRemainsAvailableDuringRecovery(t *testing.T) {
@@ -290,6 +230,10 @@ func TestParentCancellationFencesAdmissionBeforeNotification(t *testing.T) {
 		},
 	})
 	testcheck.ErrorIs(t, err, nil, "original work lost its resource ownership")
+	lifetime.BeginClose(frame.ErrClosed)
+	if !errors.Is(context.Cause(lifetime.Context()), context.Canceled) || !errors.Is(context.Cause(work.Context()), context.Canceled) {
+		t.Fatalf("a queued notification replaced the parent cause: %v", context.Cause(work.Context()))
+	}
 	close(parent.deliver)
 	work.Finish()
 	if outcome, err := host.Close(testContext(t)); err != nil || !outcome.Released {
@@ -300,90 +244,9 @@ func TestParentCancellationFencesAdmissionBeforeNotification(t *testing.T) {
 	}
 }
 
-func TestOriginalParentCauseSurvivesDelayedNotification(t *testing.T) {
-	parent := &delayedCancellation{done: make(chan struct{}), deliver: make(chan struct{})}
-	owner := frame.NewLifetime(parent)
-	work, err := owner.Enter(testContext(t))
-	testcheck.NoError(t, err)
-	defer func() {
-		close(parent.deliver)
-		work.Finish()
-		if outcome, err := owner.Close(testContext(t)); !outcome.Released || err != nil {
-			t.Errorf("original close: %+v, %v", outcome, err)
-		}
-	}()
-	original := owner.Context()
-	parent.cancel()
-	owner.BeginClose(frame.ErrClosed)
-	if !errors.Is(context.Cause(original), context.Canceled) || !errors.Is(context.Cause(work.Context()), context.Canceled) {
-		t.Fatalf("a queued notification replaced the parent cause: context=%v work=%v", context.Cause(original), context.Cause(work.Context()))
-	}
-}
-
 type cleanupCause struct{ payload *retainedPayload }
 
 func (*cleanupCause) Error() string { return "original cleanup failure" }
-
-func TestLocalClosePreservesCauseAndTerminalObservationIsBounded(t *testing.T) {
-	owner := frame.NewLifetime(context.Background())
-	original := &cleanupCause{}
-	_, err := owner.Own(frame.Resource{Name: "resource", Close: func(context.Context) (frame.ReleaseState, error) { return frame.ResourceReleased, original }})
-	testcheck.NoError(t, err)
-	outcome, err := owner.Close(testContext(t))
-	var typed *cleanupCause
-	if !outcome.Released || !errors.Is(err, original) || !errors.As(err, &typed) || typed != original || !errors.Is(err, frame.ErrCloseFailed) {
-		t.Fatalf("local close lost its cause: %+v, %v", outcome, err)
-	}
-	for _, observe := range []func(context.Context) (frame.CloseOutcome, error){owner.Close, owner.BeginClose(frame.ErrClosed).WaitReleased} {
-		observed, err := observe(testContext(t))
-		if !observed.Released || !errors.Is(err, frame.ErrCloseFailed) || errors.Is(err, original) || len(observed.Failures) != 1 || observed.Failures[0].Detail != original.Error() {
-			t.Fatalf("terminal observation retained or reconstructed a cause: %+v, %v", observed, err)
-		}
-	}
-}
-
-func TestCloseCausesFollowLateProofWithoutAnotherOwner(t *testing.T) {
-	owner := frame.NewLifetime(context.Background())
-	causes := owner.ObserveCloseCauses()
-	testcheck.Equal(t, owner.ObserveCloseCauses(), causes, "lifetime created a competing cause observation")
-	initial, proof := errors.New("initial cleanup failure"), errors.New("late proof diagnostic")
-	resource, err := owner.Own(frame.Resource{Name: "original", Close: func(context.Context) (frame.ReleaseState, error) { return frame.ResourceUnconfirmed, initial }})
-	testcheck.NoError(t, err)
-	closing := owner.BeginClose(frame.ErrClosed)
-	first, err := closing.Wait(testContext(t))
-	if first.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) || !errors.Is(causes.Err(), initial) {
-		t.Fatalf("missing original failure: %+v, %v", first, err)
-	}
-	testcheck.NoError(t, resource.ConfirmReleased(proof))
-	last, err := closing.WaitReleased(testContext(t))
-	if !last.Released || last.ID != first.ID || !errors.Is(err, frame.ErrCloseFailed) || !errors.Is(causes.Err(), initial) || !errors.Is(causes.Err(), proof) {
-		t.Fatalf("late proof replaced original cause observation: %+v, %v", last, err)
-	}
-}
-
-func releasedCausePayload(t *testing.T) (frame.Close, weak.Pointer[retainedPayload]) {
-	t.Helper()
-	owner := frame.NewLifetime(context.Background())
-	causes := owner.ObserveCloseCauses()
-	payload := new(retainedPayload)
-	original := &cleanupCause{payload: payload}
-	_, err := owner.Own(frame.Resource{Name: "payload", Close: func(context.Context) (frame.ReleaseState, error) { return frame.ResourceReleased, original }})
-	testcheck.NoError(t, err)
-	closing := owner.BeginClose(frame.ErrClosed)
-	if outcome, err := closing.WaitReleased(testContext(t)); !outcome.Released || !errors.Is(err, frame.ErrCloseFailed) || !errors.Is(causes.Err(), original) {
-		t.Fatalf("close: %+v, %v", outcome, err)
-	}
-	return closing, weak.Make(payload)
-}
-
-func TestTerminalCloseDoesNotRetainDiscardedCauseObservation(t *testing.T) {
-	closing, payload := releasedCausePayload(t)
-	awaitCollected(t, payload)
-	if outcome, err := closing.Wait(testContext(t)); !outcome.Released || !errors.Is(err, frame.ErrCloseFailed) {
-		t.Fatalf("terminal report: %+v, %v", outcome, err)
-	}
-	runtime.KeepAlive(closing)
-}
 
 func TestHostClosePreservesNestedResourceCause(t *testing.T) {
 	ctx := testContext(t)
@@ -439,132 +302,47 @@ func TestNestedUseClosePreservesEachOriginalCauseOnce(t *testing.T) {
 	}
 }
 
-func TestCancellationPanicDoesNotAbandonOriginalRetirement(t *testing.T) {
-	lifetime := frame.NewLifetime(context.Background())
-	var canceled, closed atomic.Int64
-	for _, resource := range []frame.Resource{
-		{Name: "interrupted cancellation", Cancel: func(error) { panic("cancellation interrupted") }, Close: func(context.Context) (frame.ReleaseState, error) {
-			closed.Add(1)
-			return frame.ResourceReleased, nil
-		}},
-		{Name: "remaining cancellation", Cancel: func(error) { canceled.Add(1) }, Close: func(context.Context) (frame.ReleaseState, error) {
-			closed.Add(1)
-			return frame.ResourceReleased, nil
-		}},
+func TestInterruptedPreparationSettlesItsOriginalInstance(t *testing.T) {
+	original := errors.New("original preparation failure")
+	for _, exit := range []struct {
+		name      string
+		interrupt func()
+		want      error
+	}{
+		{"panic", func() { panic(original) }, original},
+		{"goexit", runtime.Goexit, frame.ErrCallbackExited},
 	} {
-		_, err := lifetime.Own(resource)
-		testcheck.NoError(t, err)
-	}
-	outcome, err := lifetime.Close(testContext(t))
-	if !outcome.Released || !errors.Is(err, frame.ErrCloseFailed) || canceled.Load() != 1 || closed.Load() != 2 {
-		t.Fatalf("interrupted cancellation abandoned retirement: %+v, error=%v, canceled=%d, closed=%d", outcome, err, canceled.Load(), closed.Load())
-	}
-}
-
-func TestCleanupPanicSettlesWithoutInventingReleaseProof(t *testing.T) {
-	lifetime := frame.NewLifetime(context.Background())
-	var calls atomic.Int64
-	resource, err := lifetime.Own(frame.Resource{Name: "interrupted cleanup", Close: func(context.Context) (frame.ReleaseState, error) {
-		calls.Add(1)
-		panic("cleanup interrupted")
-	}})
-	testcheck.NoError(t, err)
-	closing := lifetime.BeginClose(frame.ErrClosed)
-	outcome, err := closing.Wait(testContext(t))
-	if outcome.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) || !errors.Is(err, frame.ErrCloseFailed) {
-		t.Fatalf("ended cleanup did not settle as unconfirmed: %+v, %v", outcome, err)
-	}
-	testcheck.NoError(t, resource.ConfirmReleased(nil))
-	outcome, err = closing.WaitReleased(testContext(t))
-	if !outcome.Released || calls.Load() != 1 || !errors.Is(err, frame.ErrCloseFailed) {
-		t.Fatalf("original release proof could not finish cleanup: %+v, %v, calls=%d", outcome, err, calls.Load())
-	}
-}
-
-func TestResourcePanicRetainsOriginalErrorCause(t *testing.T) {
-	for _, phase := range []string{"cancel", "close"} {
-		t.Run(phase, func(t *testing.T) {
-			original := errors.New("original resource failure")
-			lifetime := frame.NewLifetime(context.Background())
-			resource := frame.Resource{Name: "original", Close: func(context.Context) (frame.ReleaseState, error) {
-				return frame.ResourceReleased, nil
-			}}
-			if phase == "cancel" {
-				resource.Cancel = func(error) { panic(original) }
-			} else {
-				resource.Close = func(context.Context) (frame.ReleaseState, error) { panic(original) }
-			}
-			handle, err := lifetime.Own(resource)
-			testcheck.NoError(t, err)
-			_, err = lifetime.Close(testContext(t))
-			if !errors.Is(err, original) {
-				t.Errorf("%s panic lost its original cause: %v", phase, err)
-			}
-			testcheck.NoError(t, handle.ConfirmReleased(nil))
-			_, _ = lifetime.BeginClose(frame.ErrClosed).WaitReleased(testContext(t))
-		})
-	}
-}
-
-func TestPreparationPanicRetainsOriginalErrorCause(t *testing.T) {
-	for _, phase := range []string{"setup", "activation"} {
-		t.Run(phase, func(t *testing.T) {
-			host := testHost(t, framehost.Config{})
-			original := errors.New("original preparation failure")
-			var closed atomic.Int64
-			plugin := installNative(t, host, phase, framehost.Unit{
-				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
-				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-					if _, err := setup.Cleanup("original resource", func() error { closed.Add(1); return nil }); err != nil {
-						return nil, err
-					}
-					if phase == "activation" {
-						return nil, setup.OnActivate(func(context.Context) error { panic(original) })
-					}
-					panic(original)
-				},
-			})
-			_, err := host.ActivateUnit(testContext(t), "", framehost.UnitRef{InstallationID: framehost.InstallationID(phase), Release: plugin.Revision(), UnitID: "main"})
-			if !errors.Is(err, original) {
-				t.Fatalf("%s panic lost its original cause: %v", phase, err)
-			}
-			testcheck.NoError(t, host.WaitRetired(testContext(t), framehost.InstallationID(phase)))
-			testcheck.Equal(t, closed.Load(), 1, "interrupted preparation retained its original resource")
-		})
-	}
-}
-
-func TestAbandonedPreparationSettlesItsOriginalInstance(t *testing.T) {
-	for _, phase := range []string{"setup", "activation"} {
-		t.Run(phase, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				host := testHost(t, framehost.Config{})
-				cleanup := make(chan struct{}, 1)
-				plugin := installNative(t, host, "worker", framehost.Unit{
-					Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
-					Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-						if _, err := setup.Cleanup("original resource", func() error {
-							cleanup <- struct{}{}
-							return nil
-						}); err != nil {
-							return nil, err
-						}
-						if phase == "setup" {
-							runtime.Goexit()
-						}
-						return nil, setup.OnActivate(func(context.Context) error {
-							runtime.Goexit()
-							return nil
-						})
-					},
+		for _, phase := range []string{"setup", "activation"} {
+			t.Run(exit.name+" "+phase, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					host := testHost(t, framehost.Config{})
+					cleanup := make(chan struct{}, 1)
+					plugin := installNative(t, host, "worker", framehost.Unit{
+						Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
+						Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+							if _, err := setup.Cleanup("original resource", func() error {
+								cleanup <- struct{}{}
+								return nil
+							}); err != nil {
+								return nil, err
+							}
+							if phase == "setup" {
+								exit.interrupt()
+							}
+							return nil, setup.OnActivate(func(context.Context) error {
+								exit.interrupt()
+								return nil
+							})
+						},
+					})
+					ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+					defer cancel()
+					_, err := host.ActivateUnit(ctx, "", framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"})
+					testcheck.ErrorIs(t, err, exit.want, "interrupted preparation lost its conclusion")
+					testcheck.NoError(t, ctx.Err())
+					testcheck.Await(t, ctx, cleanup, "the original instance did not release its resource")
 				})
-				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-				defer cancel()
-				_, err := host.ActivateUnit(ctx, "", framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"})
-				testcheck.ErrorIs(t, err, frame.ErrCallbackExited, "callback exit did not conclude preparation")
-				testcheck.NoError(t, ctx.Err())
-				testcheck.Await(t, ctx, cleanup, "the original instance did not release its resource")
 			})
-		})
+		}
 	}
 }

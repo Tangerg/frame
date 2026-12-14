@@ -843,7 +843,7 @@ func TestWithdrawnPayloadsLiveOnlyThroughTheirAcceptedUse(t *testing.T) {
 		t.Fatalf("original Use: %+v, %v", result, err)
 	}
 	for name, ref := range refs {
-		t.Run(name, func(t *testing.T) { awaitCollected(t, ref) })
+		t.Run(name, func(t *testing.T) { testcheck.Collected(t, ref, "a withdrawn payload") })
 	}
 	runtime.KeepAlive(host)
 }

@@ -4,7 +4,9 @@ package testcheck
 import (
 	"context"
 	"errors"
+	"runtime"
 	"testing"
+	"weak"
 )
 
 func NoError(t testing.TB, err error) {
@@ -57,4 +59,18 @@ func Await[T any](t testing.TB, ctx context.Context, ch <-chan T, what string) T
 		t.Fatalf("%s: %v", what, context.Cause(ctx))
 		panic("unreachable")
 	}
+}
+
+// Collected fails unless garbage collection reclaims the referent, proving that
+// no live handle still retains it.
+func Collected[T any](t testing.TB, value weak.Pointer[T], what string) {
+	t.Helper()
+	for range 100 {
+		runtime.GC()
+		if value.Value() == nil {
+			return
+		}
+		runtime.Gosched()
+	}
+	t.Fatalf("%s was retained", what)
 }

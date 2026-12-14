@@ -675,7 +675,7 @@ func retiredUseFailurePayload(t *testing.T) (framehost.Use, weak.Pointer[retaine
 
 func TestRetiredUseDropsOriginalFailureObservation(t *testing.T) {
 	use, payload := retiredUseFailurePayload(t)
-	awaitCollected(t, payload)
+	testcheck.Collected(t, payload, "a retired Use failure")
 	if outcome, err := use.Close(testContext(t)); !outcome.Released || !errors.Is(err, frame.ErrCloseFailed) {
 		t.Fatalf("terminal Use lost its bounded conclusion: outcome=%+v error=%v", outcome, err)
 	}

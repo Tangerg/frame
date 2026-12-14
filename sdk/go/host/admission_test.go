@@ -144,33 +144,6 @@ func TestDestructiveReadSealsItsBusinessOwnerSet(t *testing.T) {
 	testcheck.NoError(t, <-finished)
 }
 
-func TestAdmissionProofRequiresAnActiveUncancelledContext(t *testing.T) {
-	admission := framehost.NewAdmission()
-	for _, test := range []struct {
-		name string
-		ctx  context.Context
-	}{
-		{name: "unadmitted context", ctx: context.Background()},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			testcheck.ErrorIs(t, admission.CheckAdmitted(test.ctx), frame.ErrInvalid, "invalid admission context")
-		})
-	}
-	var retained context.Context
-	cause := errors.New("original admitted request cancelled")
-	testcheck.NoError(t, admission.Admit(t.Context(), func(admitted context.Context) error {
-		retained = admitted
-		testcheck.NoError(t, admission.CheckAdmitted(admitted))
-		cancelled, cancel := context.WithCancelCause(admitted)
-		cancel(cause)
-		if err := admission.CheckAdmitted(cancelled); !errors.Is(err, context.Canceled) || !errors.Is(err, cause) {
-			t.Errorf("cancelled capability still authorized work: %v", err)
-		}
-		return nil
-	}))
-	testcheck.ErrorIs(t, admission.CheckAdmitted(retained), frame.ErrInvalid, "retained admission capability")
-}
-
 type recoveryBudgetCause struct {
 	detail  string
 	onError func()
@@ -204,7 +177,7 @@ func TestRecoveryDiagnosticsRetainTheFirstCauseWithoutAccumulatingErrorGraphs(t 
 	before := admission.RecoveryError()
 	reports := reportAdditionalRecovery(admission)
 	for _, report := range reports {
-		awaitCollected(t, report)
+		testcheck.Collected(t, report, "a later recovery report")
 	}
 	observed := admission.RecoveryError()
 	if !errors.Is(observed, framehost.ErrRecoveryRequired) || !errors.Is(observed, first) {
@@ -228,57 +201,6 @@ func TestRecoveryDiagnosticsRetainTheFirstCauseWithoutAccumulatingErrorGraphs(t 
 		t.Fatalf("new recovery fence inherited the preceding diagnostics: %v", err)
 	}
 	runtime.KeepAlive(admission)
-}
-
-func TestRepeatedRecoveryCauseInvalidatesInFlightRecovery(t *testing.T) {
-	admission := framehost.NewAdmission()
-	cause := errors.New("original operation remains unsettled")
-	admission.RequireRecovery(cause)
-	err := admission.Recover(t.Context(), func(context.Context) error {
-		admission.RequireRecovery(cause)
-		return nil
-	})
-	if !errors.Is(err, framehost.ErrRecoveryRequired) || !errors.Is(err, cause) {
-		t.Fatalf("an equal cause reused the old recovery authority: %v", err)
-	}
-	testcheck.ErrorIs(t, admission.RecoveryError(), cause, "in-flight recovery erased the latest report")
-}
-
-func TestAdditionalRecoveryReportPreventsAnOlderRecoveryFromClearingTheFence(t *testing.T) {
-	ctx := testContext(t)
-	admission := framehost.NewAdmission()
-	first := errors.New("original unsettled operation")
-	admission.RequireRecovery(first)
-	entered, release := make(chan struct{}), make(chan struct{})
-	finished := make(chan error, 1)
-	go func() {
-		finished <- admission.Recover(ctx, func(context.Context) error {
-			close(entered)
-			<-release
-			return nil
-		})
-	}()
-	select {
-	case <-entered:
-	case <-ctx.Done():
-		close(release)
-		t.Fatal(ctx.Err())
-	}
-	admission.RequireRecovery(errors.New("another original owner requires settlement"))
-	close(release)
-	if err := <-finished; !errors.Is(err, framehost.ErrRecoveryRequired) || !errors.Is(err, first) {
-		t.Fatalf("late recovery cleared a newly reported failure: %v", err)
-	}
-	called := false
-	if err := admission.Admit(ctx, func(context.Context) error { called = true; return nil }); !errors.Is(err, framehost.ErrRecoveryRequired) || called {
-		t.Fatalf("new admission crossed the retained fence: called=%v, %v", called, err)
-	}
-	if err := admission.Recover(ctx, func(context.Context) error { return nil }); err != nil || admission.RecoveryError() != nil {
-		t.Fatalf("fresh original-owner recovery could not clear its own fence: %v", err)
-	}
-	if err := admission.Admit(ctx, func(context.Context) error { called = true; return nil }); err != nil || !called {
-		t.Fatalf("confirmed recovery left admission closed: called=%v, %v", called, err)
-	}
 }
 
 func TestScopeCapacityRetainsFencedGenerations(t *testing.T) {
@@ -386,14 +308,6 @@ func TestRestorationChecksTheWholeScopeBudgetBeforeProjection(t *testing.T) {
 	store.setRecords(records[1:]...)
 	testcheck.ErrorIs(t, host.Restore(t.Context(), []*framehost.Plugin{plugin}), nil, "rejected batch consumed scope capacity")
 	testcheck.ErrorIs(t, host.Restore(t.Context(), []*framehost.Plugin{plugin}), nil, "same original restoration consumed another scope")
-}
-
-func TestNegativeAdmissionBudgetsAreRejected(t *testing.T) {
-	for _, limits := range []framehost.AdmissionLimits{{MaxScopes: -1}, {MaxUseOwners: -1}} {
-		if admission, err := framehost.NewAdmissionWithLimits(limits); !errors.Is(err, frame.ErrInvalid) || admission.Valid() {
-			t.Fatalf("invalid admission budget was accepted: %v, %v", admission, err)
-		}
-	}
 }
 
 func TestInterruptedAdmissionReadAndRecoveryRequireRecovery(t *testing.T) {
@@ -511,89 +425,6 @@ func TestScopeFencedDuringAcceptedReadDoesNotPrepare(t *testing.T) {
 	}
 }
 
-func TestLifetimeWorkCapacityDoesNotCancelAcceptedWork(t *testing.T) {
-	ctx := testContext(t)
-	lifetime, err := frame.NewLifetimeWithLimits(context.Background(), frame.LifetimeLimits{MaxWork: 2, MaxResources: 1})
-	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		_, err := lifetime.Close(testContext(t))
-		testcheck.Check(t, err)
-	})
-	type result struct {
-		work frame.Work
-		err  error
-	}
-	completed := make(chan result, 16)
-	for range 16 {
-		go func() {
-			work, err := lifetime.Enter(ctx)
-			completed <- result{work, err}
-		}()
-	}
-	var accepted []frame.Work
-	for range 16 {
-		result := <-completed
-		if result.err == nil {
-			accepted = append(accepted, result.work)
-		} else if !errors.Is(result.err, frame.ErrCapacity) {
-			t.Fatalf("unexpected work refusal: %v", result.err)
-		}
-	}
-	testcheck.Equal(t, len(accepted), 2, "concurrent admission exceeded work budget")
-	for _, work := range accepted {
-		testcheck.ErrorIs(t, work.Context().Err(), nil, "capacity refusal canceled accepted work")
-	}
-	accepted[0].Finish()
-	replacement, err := lifetime.Enter(ctx)
-	testcheck.ErrorIs(t, err, nil, "original completion did not release work capacity")
-	replacement.Finish()
-	accepted[1].Finish()
-}
-
-func TestLifetimeResourceCapacityWaitsForOriginalProof(t *testing.T) {
-	ctx := testContext(t)
-	lifetime, err := frame.NewLifetimeWithLimits(context.Background(), frame.LifetimeLimits{MaxWork: 1, MaxResources: 1})
-	testcheck.NoError(t, err)
-	var originalCloses, rejectedCloses atomic.Int64
-	original, err := lifetime.Own(frame.Resource{Name: "original", Close: func(context.Context) (frame.ReleaseState, error) {
-		originalCloses.Add(1)
-		return frame.ResourceUnconfirmed, nil
-	}})
-	testcheck.NoError(t, err)
-	rejected := frame.Resource{Name: "new", Close: func(context.Context) (frame.ReleaseState, error) {
-		rejectedCloses.Add(1)
-		return frame.ResourceReleased, nil
-	}}
-	_, err = lifetime.Own(rejected)
-	testcheck.ErrorIs(t, err, frame.ErrCapacity, "resource capacity was not enforced")
-	work, err := lifetime.Enter(ctx)
-	testcheck.NoError(t, err)
-	_, err = work.Own(rejected)
-	testcheck.ErrorIs(t, err, frame.ErrCapacity, "work ownership bypassed the resource budget")
-	if originalCloses.Load() != 0 || rejectedCloses.Load() != 0 {
-		t.Fatal("capacity admission evicted or closed a resource")
-	}
-	testcheck.NoError(t, original.ConfirmReleased(nil))
-	pending, err := lifetime.Own(frame.Resource{Name: "pending", Close: func(context.Context) (frame.ReleaseState, error) {
-		originalCloses.Add(1)
-		return frame.ResourceUnconfirmed, nil
-	}})
-	testcheck.ErrorIs(t, err, nil, "original proof did not release capacity")
-	closing := lifetime.BeginClose(frame.ErrClosed)
-	_, err = work.Own(rejected)
-	testcheck.ErrorIs(t, err, frame.ErrCapacity, "closing work dropped an unconfirmed resource to admit another")
-	work.Finish()
-	first, err := closing.Wait(ctx)
-	if !errors.Is(err, frame.ErrUnconfirmedRelease) || first.Released || len(first.Pending) != 1 || first.Pending[0] != "pending" || originalCloses.Load() != 1 {
-		t.Fatalf("original unknown resource was lost: %+v, %v; closes=%d", first, err, originalCloses.Load())
-	}
-	testcheck.NoError(t, pending.ConfirmReleased(nil))
-	final, err := closing.WaitReleased(ctx)
-	if err != nil || !final.Released || final.ID != first.ID || originalCloses.Load() != 1 {
-		t.Fatalf("proof did not finish the original retirement: %+v, %v", final, err)
-	}
-}
-
 func TestHostUseCapacityIncludesUnconfirmedRetirement(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{Limits: framehost.Limits{MaxUses: 1}})
@@ -684,19 +515,6 @@ func TestWatchCapacityRefusesNewStreamsWithoutEvictingOriginal(t *testing.T) {
 	next.Close()
 }
 
-func TestNegativeCoreBudgetsAreRejected(t *testing.T) {
-	for _, limits := range []frame.LifetimeLimits{{MaxWork: -1}, {MaxResources: -1}} {
-		if lifetime, err := frame.NewLifetimeWithLimits(t.Context(), limits); !errors.Is(err, frame.ErrInvalid) || lifetime.Valid() {
-			t.Fatalf("invalid lifetime budget was accepted: %v, %v", lifetime, err)
-		}
-	}
-	for _, config := range []framehost.Config{{Limits: framehost.Limits{MaxUses: -1}}, {Limits: framehost.Limits{MaxWatches: -1}}} {
-		if host, err := framehost.New(t.Context(), config); !errors.Is(err, frame.ErrInvalid) || host.Valid() {
-			t.Fatalf("invalid Host budget was accepted: %v, %v", host, err)
-		}
-	}
-}
-
 func TestHostResourceCapacityRefusalClosesItsOriginalUnpublishedUse(t *testing.T) {
 	ctx := testContext(t)
 	hostLifetime, err := frame.NewLifetimeWithLimits(context.Background(), frame.LifetimeLimits{MaxResources: 1})
@@ -715,5 +533,66 @@ func TestHostResourceCapacityRefusalClosesItsOriginalUnpublishedUse(t *testing.T
 	outcome, err := owner.BeginClose(frame.ErrClosed).WaitReleased(ctx)
 	if err != nil || !outcome.Released || len(outcome.Failures) != 0 {
 		t.Fatalf("admission refusal became a fabricated cleanup failure: %+v, %v", outcome, err)
+	}
+}
+
+func TestRecoveryReportedDuringRecoveryKeepsTheFence(t *testing.T) {
+	first := errors.New("original unsettled operation")
+	for _, test := range []struct {
+		name  string
+		later error
+	}{
+		{"same cause", first},
+		{"another cause", errors.New("another original owner requires settlement")},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := testContext(t)
+			admission := framehost.NewAdmission()
+			admission.RequireRecovery(first)
+			err := admission.Recover(ctx, func(context.Context) error {
+				admission.RequireRecovery(test.later)
+				return nil
+			})
+			if !errors.Is(err, framehost.ErrRecoveryRequired) || !errors.Is(err, first) {
+				t.Fatalf("an older recovery cleared a newly reported failure: %v", err)
+			}
+			called := false
+			if err := admission.Admit(ctx, func(context.Context) error { called = true; return nil }); !errors.Is(err, framehost.ErrRecoveryRequired) || called {
+				t.Fatalf("new admission crossed the retained fence: called=%v, %v", called, err)
+			}
+			testcheck.NoError(t, admission.Recover(ctx, func(context.Context) error { return nil }))
+			testcheck.NoError(t, admission.Admit(ctx, func(context.Context) error { return nil }))
+		})
+	}
+}
+
+func TestAdmissionProofRequiresAnActiveUncancelledContext(t *testing.T) {
+	admission := framehost.NewAdmission()
+	testcheck.ErrorIs(t, admission.CheckAdmitted(t.Context()), frame.ErrInvalid, "unadmitted context")
+	var retained context.Context
+	cause := errors.New("original admitted request cancelled")
+	testcheck.NoError(t, admission.Admit(t.Context(), func(admitted context.Context) error {
+		retained = admitted
+		testcheck.NoError(t, admission.CheckAdmitted(admitted))
+		cancelled, cancel := context.WithCancelCause(admitted)
+		cancel(cause)
+		if err := admission.CheckAdmitted(cancelled); !errors.Is(err, context.Canceled) || !errors.Is(err, cause) {
+			t.Errorf("cancelled capability still authorized work: %v", err)
+		}
+		return nil
+	}))
+	testcheck.ErrorIs(t, admission.CheckAdmitted(retained), frame.ErrInvalid, "retained admission capability")
+}
+
+func TestNegativeBudgetsAreRejected(t *testing.T) {
+	for _, limits := range []framehost.AdmissionLimits{{MaxScopes: -1}, {MaxUseOwners: -1}} {
+		if admission, err := framehost.NewAdmissionWithLimits(limits); !errors.Is(err, frame.ErrInvalid) || admission.Valid() {
+			t.Fatalf("invalid admission budget was accepted: %v, %v", admission, err)
+		}
+	}
+	for _, config := range []framehost.Config{{Limits: framehost.Limits{MaxUses: -1}}, {Limits: framehost.Limits{MaxWatches: -1}}} {
+		if host, err := framehost.New(t.Context(), config); !errors.Is(err, frame.ErrInvalid) || host.Valid() {
+			t.Fatalf("invalid Host budget was accepted: %v, %v", host, err)
+		}
 	}
 }

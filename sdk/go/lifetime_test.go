@@ -808,3 +808,94 @@ func TestCloseCompositionPreservesSharedFailureIdentities(t *testing.T) {
 		}
 	}
 }
+
+func TestLifetimeWorkCapacityDoesNotCancelAcceptedWork(t *testing.T) {
+	ctx := testContext(t)
+	lifetime, err := frame.NewLifetimeWithLimits(context.Background(), frame.LifetimeLimits{MaxWork: 2, MaxResources: 1})
+	testcheck.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := lifetime.Close(testContext(t))
+		testcheck.Check(t, err)
+	})
+	type result struct {
+		work frame.Work
+		err  error
+	}
+	completed := make(chan result, 16)
+	for range 16 {
+		go func() {
+			work, err := lifetime.Enter(ctx)
+			completed <- result{work, err}
+		}()
+	}
+	var accepted []frame.Work
+	for range 16 {
+		result := <-completed
+		if result.err == nil {
+			accepted = append(accepted, result.work)
+		} else if !errors.Is(result.err, frame.ErrCapacity) {
+			t.Fatalf("unexpected work refusal: %v", result.err)
+		}
+	}
+	testcheck.Equal(t, len(accepted), 2, "concurrent admission exceeded work budget")
+	for _, work := range accepted {
+		testcheck.ErrorIs(t, work.Context().Err(), nil, "capacity refusal canceled accepted work")
+	}
+	accepted[0].Finish()
+	replacement, err := lifetime.Enter(ctx)
+	testcheck.ErrorIs(t, err, nil, "original completion did not release work capacity")
+	replacement.Finish()
+	accepted[1].Finish()
+}
+
+func TestLifetimeResourceCapacityWaitsForOriginalProof(t *testing.T) {
+	ctx := testContext(t)
+	lifetime, err := frame.NewLifetimeWithLimits(context.Background(), frame.LifetimeLimits{MaxWork: 1, MaxResources: 1})
+	testcheck.NoError(t, err)
+	var originalCloses, rejectedCloses atomic.Int64
+	original, err := lifetime.Own(frame.Resource{Name: "original", Close: func(context.Context) (frame.ReleaseState, error) {
+		originalCloses.Add(1)
+		return frame.ResourceUnconfirmed, nil
+	}})
+	testcheck.NoError(t, err)
+	rejected := frame.Resource{Name: "new", Close: func(context.Context) (frame.ReleaseState, error) {
+		rejectedCloses.Add(1)
+		return frame.ResourceReleased, nil
+	}}
+	_, err = lifetime.Own(rejected)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "resource capacity was not enforced")
+	work, err := lifetime.Enter(ctx)
+	testcheck.NoError(t, err)
+	_, err = work.Own(rejected)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "work ownership bypassed the resource budget")
+	if originalCloses.Load() != 0 || rejectedCloses.Load() != 0 {
+		t.Fatal("capacity admission evicted or closed a resource")
+	}
+	testcheck.NoError(t, original.ConfirmReleased(nil))
+	pending, err := lifetime.Own(frame.Resource{Name: "pending", Close: func(context.Context) (frame.ReleaseState, error) {
+		originalCloses.Add(1)
+		return frame.ResourceUnconfirmed, nil
+	}})
+	testcheck.ErrorIs(t, err, nil, "original proof did not release capacity")
+	closing := lifetime.BeginClose(frame.ErrClosed)
+	_, err = work.Own(rejected)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "closing work dropped an unconfirmed resource to admit another")
+	work.Finish()
+	first, err := closing.Wait(ctx)
+	if !errors.Is(err, frame.ErrUnconfirmedRelease) || first.Released || len(first.Pending) != 1 || first.Pending[0] != "pending" || originalCloses.Load() != 1 {
+		t.Fatalf("original unknown resource was lost: %+v, %v; closes=%d", first, err, originalCloses.Load())
+	}
+	testcheck.NoError(t, pending.ConfirmReleased(nil))
+	final, err := closing.WaitReleased(ctx)
+	if err != nil || !final.Released || final.ID != first.ID || originalCloses.Load() != 1 {
+		t.Fatalf("proof did not finish the original retirement: %+v, %v", final, err)
+	}
+}
+
+func TestNegativeLifetimeBudgetsAreRejected(t *testing.T) {
+	for _, limits := range []frame.LifetimeLimits{{MaxWork: -1}, {MaxResources: -1}} {
+		if lifetime, err := frame.NewLifetimeWithLimits(t.Context(), limits); !errors.Is(err, frame.ErrInvalid) || lifetime.Valid() {
+			t.Fatalf("invalid lifetime budget was accepted: %v, %v", lifetime, err)
+		}
+	}
+}

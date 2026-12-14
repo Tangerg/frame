@@ -4,13 +4,11 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
-	"weak"
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
@@ -428,18 +426,6 @@ func TestActivationRegistrationEndsWhenPreparationReturns(t *testing.T) {
 }
 
 type retainedPayload [1 << 20]byte
-
-func awaitCollected[T any](t *testing.T, value weak.Pointer[T]) {
-	t.Helper()
-	for range 100 {
-		runtime.GC()
-		if value.Value() == nil {
-			return
-		}
-		runtime.Gosched()
-	}
-	t.Fatal("terminal handle retained its former resource owner")
-}
 
 func TestUnissuedHostRefusesClose(t *testing.T) {
 	_, err := (framehost.Host{}).Close(t.Context())

@@ -122,6 +122,7 @@ func TestRunningStopJoinsOriginalRetirementAfterCanceledWait(t *testing.T) {
 func TestEveryStartClaimJoinsAuthoritativeRetirement(t *testing.T) {
 	for _, operation := range []struct {
 		name   string
+		cause  error
 		retire func(context.Context, framehost.Host, framehost.RunningUnit, framehost.ScopeGrant) error
 	}{
 		{name: "instance", retire: func(ctx context.Context, host framehost.Host, running framehost.RunningUnit, _ framehost.ScopeGrant) error {
@@ -130,7 +131,7 @@ func TestEveryStartClaimJoinsAuthoritativeRetirement(t *testing.T) {
 		{name: "installation", retire: func(ctx context.Context, host framehost.Host, _ framehost.RunningUnit, _ framehost.ScopeGrant) error {
 			return host.Retire(ctx, "worker")
 		}},
-		{name: "scope", retire: func(_ context.Context, host framehost.Host, _ framehost.RunningUnit, grant framehost.ScopeGrant) error {
+		{name: "scope", cause: framehost.ErrFenced, retire: func(_ context.Context, host framehost.Host, _ framehost.RunningUnit, grant framehost.ScopeGrant) error {
 			host.Admission().FenceScope(grant.ID())
 			return nil
 		}},
@@ -152,14 +153,19 @@ func TestEveryStartClaimJoinsAuthoritativeRetirement(t *testing.T) {
 				host := testHost(t, framehost.Config{})
 				var original frame.ResourceHandle
 				var cleanups atomic.Int32
+				notified := make(chan error, 1)
 				plugin := installNative(t, host, "worker", framehost.Unit{
 					Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
 					Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 						var err error
-						original, err = setup.Own(frame.Resource{Name: "original execution", Close: func(context.Context) (frame.ReleaseState, error) {
-							cleanups.Add(1)
-							return frame.ResourceUnconfirmed, nil
-						}})
+						original, err = setup.Own(frame.Resource{
+							Name:   "original execution",
+							Cancel: func(cause error) { notified <- cause },
+							Close: func(context.Context) (frame.ReleaseState, error) {
+								cleanups.Add(1)
+								return frame.ResourceUnconfirmed, nil
+							},
+						})
 						return nil, err
 					},
 				})
@@ -171,8 +177,15 @@ func TestEveryStartClaimJoinsAuthoritativeRetirement(t *testing.T) {
 				second, err := host.StartUnit(t.Context(), grant, root)
 				testcheck.NoError(t, err)
 				host.Admission().RequireRecovery(errors.New("original recovery barrier"))
-				testcheck.NoError(t, operation.retire(t.Context(), host, first, grant))
+				var requests sync.WaitGroup
+				for range 8 {
+					requests.Go(func() { testcheck.Check(t, operation.retire(t.Context(), host, first, grant)) })
+				}
+				requests.Wait()
 				synctest.Wait()
+				if cause := <-notified; operation.cause != nil && !errors.Is(cause, operation.cause) {
+					t.Errorf("retirement replaced its original cancellation cause: %v", cause)
+				}
 				canceled, cancel := context.WithCancel(t.Context())
 				cancel()
 				for _, claim := range []framehost.RunningUnit{first, second} {
@@ -357,6 +370,7 @@ func TestCanceledStartRetainsOriginalUnconfirmedExit(t *testing.T) {
 		}
 		synctest.Wait()
 		testcheck.Equal(t, cleanups.Load(), 1, "original preparation did not request exit")
+		testcheck.ErrorIs(t, host.Admission().ValidateScope(grant), nil, "canceled request fenced another owner's permission")
 		if running, err := host.StartUnit(t.Context(), grant, root); running.Valid() || !errors.Is(err, framehost.ErrInUse) {
 			t.Fatalf("cancellation replaced an unconfirmed execution: valid=%v, error=%v", running.Valid(), err)
 		}
@@ -366,44 +380,6 @@ func TestCanceledStartRetainsOriginalUnconfirmedExit(t *testing.T) {
 		testcheck.NoError(t, err)
 		if err := next.Stop(t.Context()); err != nil || cleanups.Load() != 2 || preparations.Load() != 2 {
 			t.Errorf("late proof replaced or repeated original cleanup: preparations=%d, cleanups=%d, error=%v", preparations.Load(), cleanups.Load(), err)
-		}
-	})
-}
-
-func TestCanceledStartRetiresOnlyItsOriginalPreparation(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		host := testHost(t, framehost.Config{})
-		request, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		var preparations, cleanups atomic.Int32
-		plugin := installNative(t, host, "worker", framehost.Unit{
-			Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
-			Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-				preparations.Add(1)
-				if _, err := setup.Cleanup("original worker", func() error { cleanups.Add(1); return nil }); err != nil {
-					return nil, err
-				}
-				return nil, setup.OnActivate(func(context.Context) error { cancel(); return nil })
-			},
-		})
-		grant, err := host.Admission().OpenScope(t.Context(), "worker-owner")
-		testcheck.NoError(t, err)
-		root := framehost.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
-		if running, err := host.StartUnit(request, grant, root); running.Valid() || !errors.Is(err, context.Canceled) {
-			t.Fatalf("canceled request acquired a start claim: valid=%v, error=%v", running.Valid(), err)
-		}
-		synctest.Wait()
-		if cleanups.Load() != 1 {
-			t.Errorf("canceled start left its original preparation running: cleanups=%d, instances=%+v", cleanups.Load(), host.Observations())
-		}
-		testcheck.ErrorIs(t, host.Admission().ValidateScope(grant), nil, "canceled request fenced another owner's permission")
-		next, err := host.StartUnit(t.Context(), grant, root)
-		testcheck.NoError(t, err)
-		if preparations.Load() != 2 {
-			t.Errorf("fresh start adopted abandoned preparation: preparations=%d", preparations.Load())
-		}
-		if err := next.Stop(t.Context()); err != nil || cleanups.Load() != 2 {
-			t.Errorf("fresh start did not own its original retirement: cleanups=%d, error=%v", cleanups.Load(), err)
 		}
 	})
 }
@@ -469,42 +445,6 @@ func TestOriginalStartClaimsCannotWithdrawSuccessor(t *testing.T) {
 		testcheck.NoError(t, claim.Stop(ctx))
 	}
 	testcheck.Equal(t, cleanups.Load(), 2, "original and successor cleanup count")
-}
-
-func TestScopedRetirementKeepsOriginalCancellationCause(t *testing.T) {
-	ctx := testContext(t)
-	host := testHost(t, framehost.Config{})
-	notified := make(chan error, 1)
-	var cleanups atomic.Int32
-	plugin := installNative(t, host, "original-cause", framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
-		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-			_, err := setup.Own(frame.Resource{
-				Name:   "original execution",
-				Cancel: func(cause error) { notified <- cause },
-				Close: func(context.Context) (frame.ReleaseState, error) {
-					cleanups.Add(1)
-					return frame.ResourceReleased, nil
-				},
-			})
-			return nil, err
-		},
-	})
-	grant, err := host.Admission().OpenScope(ctx, "original-start")
-	testcheck.NoError(t, err)
-	running, err := host.StartUnit(ctx, grant, framehost.UnitRef{InstallationID: "original-cause", Release: plugin.Revision(), UnitID: "main"})
-	testcheck.NoError(t, err)
-	host.Admission().FenceScope(grant.ID())
-	testcheck.NoError(t, host.WaitInstanceRetired(ctx, running.ID()))
-	select {
-	case cause := <-notified:
-		testcheck.ErrorIs(t, cause, framehost.ErrFenced, "instance retirement replaced its original fence")
-	default:
-		t.Fatal("original resource received no cancellation")
-	}
-	if err := running.Stop(ctx); err != nil || cleanups.Load() != 1 {
-		t.Fatalf("original retirement changed its physical exit: cleanups=%d error=%v", cleanups.Load(), err)
-	}
 }
 
 func TestScopedStartDoesNotAdoptInstallationScopedInstance(t *testing.T) {

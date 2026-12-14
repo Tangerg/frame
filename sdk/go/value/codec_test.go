@@ -62,18 +62,6 @@ func TestCustomCodecsRequireBothDirectionsAndAnOwnedModel(t *testing.T) {
 	}
 }
 
-func TestOpaqueDecodersPreserveNull(t *testing.T) {
-	for _, target := range []any{new(value.JSON), new(jsonv1.RawMessage), new(jsontext.Value), new(any)} {
-		if err := value.DecodeValue(jsontext.Value("null"), target, "opaque"); err != nil {
-			t.Fatalf("%T lost null: %v", target, err)
-		}
-		encoded, err := json.Marshal(target)
-		if err != nil || string(encoded) != "null" {
-			t.Fatalf("%T changed null: %s, %v", target, encoded, err)
-		}
-	}
-}
-
 func TestModeledNumberPreservesValuesBeyondMachineFloats(t *testing.T) {
 	schemaJSON, err := value.SchemaFor[value.Number]()
 	testcheck.NoError(t, err)
@@ -690,6 +678,11 @@ func TestNullableModelsOwnRootAndNestedNull(t *testing.T) {
 	t.Run("slice element", func(t *testing.T) { modelRoundTrip[[]wrappedJSON](t, `[null]`, `[null]`) })
 	t.Run("map value", func(t *testing.T) { modelRoundTrip[map[string]modeledJSON](t, `{"key":null}`, `{"key":null}`) })
 	t.Run("opaque root", func(t *testing.T) { modelRoundTrip[value.JSON](t, `null`, `null`) })
+	t.Run("opaque field", func(t *testing.T) {
+		modelRoundTrip[struct {
+			Payload value.JSON `json:"payload"`
+		}](t, `{"payload":null}`, `{"payload":null}`)
+	})
 	t.Run("raw message", func(t *testing.T) { modelRoundTrip[jsonv1.RawMessage](t, `null`, `null`) })
 	t.Run("raw text", func(t *testing.T) { modelRoundTrip[jsontext.Value](t, `null`, `null`) })
 	t.Run("interface", func(t *testing.T) { modelRoundTrip[any](t, `null`, `null`) })
@@ -871,22 +864,6 @@ func TestTypedSchemaKeepsOmissionOpaqueNullAndNarrowingConstraints(t *testing.T)
 		Name: "Payload", Type: reflect.TypeFor[any](), Tag: `json:"payload" jsonschema:"nullable"`,
 	}})
 	testcheck.Error(t, value.ValidateType(opaque), "nullable tag created a second nullability declaration")
-}
-
-func TestTypedSchemaPreservesOpaqueJSONNull(t *testing.T) {
-	type input struct {
-		Payload value.JSON `json:"payload"`
-	}
-	rawSchema, err := value.SchemaFor[input]()
-	testcheck.NoError(t, err)
-	schema, err := value.AdmitSchema(rawSchema)
-	testcheck.NoError(t, err)
-	raw := jsontext.Value(`{"payload":null}`)
-	testcheck.NoError(t, schema.Validate(raw))
-	var decoded input
-	if err := value.DecodeValue(raw, &decoded, "input"); err != nil || decoded.Payload.String() != "null" {
-		t.Fatalf("opaque JSON lost null: %s, %v", decoded.Payload.String(), err)
-	}
 }
 
 // Standard codecs cross with the schema their encoder satisfies, and a plain

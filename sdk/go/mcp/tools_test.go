@@ -295,17 +295,6 @@ func TestToolResultRequiresOriginalContentArray(t *testing.T) {
 	}
 }
 
-func TestToolResultExtensionsCannotChangeOutcomeClassification(t *testing.T) {
-	const result = `{"content":[],"isError":false,"IsError":true,"ResultType":"input_required"}`
-	service := toolWireService(t, result, EnvelopeResult, `{"type":"object","required":["content"]}`)
-	input, _ := value.ParseJSON([]byte(`{}`))
-	reply, err := service.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
-	want, _ := value.ParseJSON([]byte(result))
-	if err != nil || reply != want {
-		t.Fatalf("extension changed result classification: %s %v", reply.String(), err)
-	}
-}
-
 func TestToolResultAdmitsNegotiatedCompleteEnvelope(t *testing.T) {
 	method, err := frame.AdmitMethod(frame.MethodDescriptor{
 		Name: "read", Kind: frame.Query, Input: []byte(`{"type":"object","additionalProperties":false}`),
@@ -328,7 +317,8 @@ func TestToolResultAdmitsNegotiatedCompleteEnvelope(t *testing.T) {
 }
 
 func TestToolResultRetainsEnvelopeExtensions(t *testing.T) {
-	const result = `{"content":[{"type":"text","text":"ok","vendor":{"exact":9007199254740993}}],"runId":"original-run","isError":false}`
+	// Differently cased members are extensions; they cannot reclassify the outcome.
+	const result = `{"content":[{"type":"text","text":"ok","vendor":{"exact":9007199254740993}}],"runId":"original-run","isError":false,"IsError":true,"ResultType":"input_required"}`
 	service := toolWireService(t, result, EnvelopeResult, `{"type":"object","required":["content","runId"],"properties":{"content":{"type":"array"},"runId":{"type":"string"}}}`)
 	input, _ := value.ParseJSON([]byte(`{}`))
 	reply, err := service.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))

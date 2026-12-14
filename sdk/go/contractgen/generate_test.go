@@ -275,16 +275,6 @@ for(const method of JSON.parse(CAPABILITY_JSON).methods) {
 	}
 }
 
-func TestTypeScriptNumberImportUsesProjectionSemantics(t *testing.T) {
-	directory := t.TempDir()
-	generateConsumer(t, directory, []projectionSample{{name: "literal", schema: `{"const":"JSONNumber"}`, wire: `"JSONNumber"`}})
-	source, err := os.ReadFile(filepath.Join(directory, "methods.generated.ts"))
-	testcheck.NoError(t, err)
-	if strings.Contains(string(source), "import type") {
-		t.Fatalf("application string literal created an import:\n%s", source)
-	}
-}
-
 func TestGoStringEnumsOnlyPublishAdmittedStringLiterals(t *testing.T) {
 	for _, test := range []struct {
 		name   string

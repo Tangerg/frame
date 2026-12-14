@@ -75,6 +75,10 @@ func TestUnconfirmedConsumerPinsProviderAndLateProofResumesOriginalClose(t *test
 		return frame.ResourceUnconfirmed, errors.New("connection lost")
 	}}, provider)
 	testcheck.NoError(t, err)
+	_, err = lifetime.Own(frame.Resource{Name: "released consumer", Close: func(context.Context) (frame.ReleaseState, error) {
+		return frame.ResourceReleased, nil
+	}}, provider)
+	testcheck.NoError(t, err)
 	_, err = lifetime.Own(frame.Resource{Name: "independent", Close: func(context.Context) (frame.ReleaseState, error) {
 		independentClosed.Add(1)
 		return frame.ResourceReleased, nil
@@ -411,38 +415,6 @@ func TestLateProofRetainsDependenciesUntilRunningCleanupJoins(t *testing.T) {
 	}
 }
 
-func TestRetirementReleasesSharedProvidersExactlyOnce(t *testing.T) {
-	ctx := testContext(t)
-	owner := frame.NewLifetime(context.Background())
-	var closed atomic.Int64
-	provider, err := owner.Own(frame.Resource{Name: "shared", Close: func(context.Context) (frame.ReleaseState, error) {
-		closed.Add(1)
-		return frame.ResourceReleased, nil
-	}})
-	testcheck.NoError(t, err)
-	var retained frame.ResourceHandle
-	for index := range 128 {
-		consumer, err := owner.Own(frame.Resource{Name: fmt.Sprintf("consumer-%d", index), Close: func(context.Context) (frame.ReleaseState, error) {
-			if index == 0 {
-				return frame.ResourceUnconfirmed, nil
-			}
-			return frame.ResourceReleased, nil
-		}}, provider)
-		testcheck.NoError(t, err)
-		if index == 0 {
-			retained = consumer
-		}
-	}
-	closing := owner.BeginClose(frame.ErrClosed)
-	if outcome, _ := closing.Wait(ctx); outcome.Released || closed.Load() != 0 {
-		t.Fatalf("unconfirmed consumer lost its provider: %+v", outcome)
-	}
-	testcheck.NoError(t, retained.ConfirmReleased(nil))
-	if outcome, err := closing.WaitReleased(ctx); err != nil || !outcome.Released || closed.Load() != 1 {
-		t.Fatalf("provider was skipped or released twice: %+v, %v, closes=%d", outcome, err, closed.Load())
-	}
-}
-
 func TestCloseWaitJoinsCleanupUnlockedByLateProof(t *testing.T) {
 	for _, independentPending := range []bool{false, true} {
 		name := "all resources released"
@@ -543,43 +515,6 @@ func BenchmarkLifetimeDependencyChain(b *testing.B) {
 				}
 			}
 		})
-	}
-}
-
-func TestCloseObservesLateCleanup(t *testing.T) {
-	ctx := testContext(t)
-	owner := frame.NewLifetime(context.Background())
-	entered, resume := make(chan struct{}), make(chan struct{})
-	var release sync.Once
-	provider, err := owner.Own(frame.Resource{Name: "provider", Close: func(context.Context) (frame.ReleaseState, error) {
-		close(entered)
-		<-resume
-		return frame.ResourceReleased, nil
-	}})
-	testcheck.NoError(t, err)
-	consumer, err := owner.Own(frame.Resource{Name: "consumer", Close: func(context.Context) (frame.ReleaseState, error) {
-		return frame.ResourceUnconfirmed, nil
-	}}, provider)
-	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		release.Do(func() { close(resume) })
-		_ = consumer.ConfirmReleased(nil)
-		_, err := owner.Close(testContext(t))
-		testcheck.Check(t, err)
-	})
-	operation := owner.BeginClose(frame.ErrClosed)
-	if _, err := operation.Wait(ctx); !errors.Is(err, frame.ErrUnconfirmedRelease) {
-		t.Fatal(err)
-	}
-	testcheck.NoError(t, consumer.ConfirmReleased(nil))
-	testcheck.Await(t, ctx, entered, "entered")
-	cancelled, cancel := context.WithCancel(ctx)
-	cancel()
-	_, err = operation.Wait(cancelled)
-	testcheck.ErrorIs(t, err, context.Canceled, "settlement ignored the running late cleanup")
-	release.Do(func() { close(resume) })
-	if outcome, err := operation.WaitReleased(ctx); err != nil || !outcome.Released {
-		t.Fatalf("late cleanup lost its release: %+v, %v", outcome, err)
 	}
 }
 

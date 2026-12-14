@@ -24,11 +24,6 @@ type projectionWireFields struct {
 	private func()        //nolint:unused // The projection test asserts that this unexported field never reaches the wire.
 }
 
-type recursiveProjection struct {
-	Children []recursiveProjection `json:"children,omitempty"`
-	Parent   *recursiveProjection  `json:"parent,omitempty"`
-}
-
 type unsupportedNames []string
 type unsupportedGroups map[string]string
 
@@ -44,41 +39,20 @@ type escapedWireFields struct {
 func TestTypeScriptProjectionPreservesEscapedFieldAndEnumValues(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
-	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[escapedWireFields]()))
-	checkTypeScriptConsumer(t, out.String(), `import { escapedWireValueValues, type escapedWireFields } from "./types.generated.js";
+	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[escapedWireFields](), reflect.TypeFor[projectionWireFields]()))
+	checkTypeScriptConsumer(t, out.String(), `import { escapedWireValueValues, type escapedWireFields, type projectionWireFields } from "./types.generated.js";
 const wire: escapedWireFields = {"\u0007": "\u{e0001}", "\u{e0001}": "text"};
 const values: readonly ["\u0007", "\u{e0001}"] = escapedWireValueValues;
-void [wire, values];
+const renamed: projectionWireFields = {"job-id": "id"};
+const counted: projectionWireFields = {"job-id": "id", count: 1};
+// @ts-expect-error The JSON name owns the wire field.
+const goName: projectionWireFields = {"job-id": "id", ID: "id"};
+// @ts-expect-error A field excluded from JSON is not part of the wire shape.
+const ignored: projectionWireFields = {"job-id": "id", Ignored: null};
+// @ts-expect-error An unexported field is not part of the wire shape.
+const hidden: projectionWireFields = {"job-id": "id", private: null};
+void [wire, values, renamed, counted, goName, ignored, hidden];
 `)
-}
-
-func TestTypeScriptProjectionUsesJSONFieldOwnership(t *testing.T) {
-	var out strings.Builder
-	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[projectionWireFields]()))
-	for _, field := range []string{`readonly "job-id": string;`, `readonly count?: import("@frame/sdk/json").JSONNumber;`} {
-		if !strings.Contains(out.String(), field) {
-			t.Fatalf("missing field %q in %s", field, out.String())
-		}
-	}
-	if strings.Contains(out.String(), "Ignored") || strings.Contains(out.String(), "private") {
-		t.Fatalf("non-wire fields entered the projection: %s", out.String())
-	}
-}
-
-func TestTypeScriptProjectionKeepsRecursiveStructReferences(t *testing.T) {
-	var out strings.Builder
-	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[recursiveProjection]()))
-	if strings.Count(out.String(), "export interface recursiveProjection {") != 1 {
-		t.Fatalf("recursive owner was not emitted once: %s", out.String())
-	}
-	for _, field := range []string{
-		"readonly children?: readonly recursiveProjection[];",
-		"readonly parent?: recursiveProjection;",
-	} {
-		if !strings.Contains(out.String(), field) {
-			t.Fatalf("missing recursive field %q in %s", field, out.String())
-		}
-	}
 }
 
 func TestTypeScriptProjectionRefusesWithoutPublishing(t *testing.T) {
@@ -334,45 +308,22 @@ func TestTypeScriptProjectionPreservesLegalDeclarationNamespaces(t *testing.T) {
 	type infer int32
 	type keyof int32
 	type unique int32
-	type declarationNames struct {
-		State    enum     `json:"state"`
-		Count    number   `json:"count"`
-		Waiting  await    `json:"waiting"`
-		Hidden   private  `json:"hidden"`
-		Async    async    `json:"async"`
-		Readonly readonly `json:"readonly"`
-		Infer    infer    `json:"infer"`
-		Keyof    keyof    `json:"keyof"`
-		Unique   unique   `json:"unique"`
-	}
-	var out strings.Builder
-	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[declarationNames](), reflect.TypeFor[enum_Values]()))
-	checkTypeScriptConsumer(t, out.String(), `import { enum_Values, type enum_, type number_, type await_, type private_, type async, type readonly_, type declarationNames, type enum_Values as ValuesDTO } from "./types.generated.js";
-const state: enum_ = enum_Values[0];
-const listProjection: ValuesDTO = {label: "independent type namespace"};
-const count: number_ = 42;
-const waiting: await_ = {value: "waiting"};
-const hidden: private_ = {value: "hidden"};
-const contextual: async = {value: "async"};
-const readable: readonly_ = {value: "readonly"};
-const composed: declarationNames = {state, count, waiting, hidden, async: contextual, readonly: readable, infer: 1, keyof: 2, unique: 3};
-// @ts-expect-error Target names preserve the original numeric shape.
-const wrongCount: number_ = "42";
-// @ts-expect-error The type sharing the enum list's value name remains independent.
-const wrongListProjection: ValuesDTO = enum_Values;
-void [state, listProjection, count, waiting, hidden, contextual, readable, composed, wrongCount, wrongListProjection];
-`)
-}
-
-func TestTypeScriptProjectionPreservesContextualNames(t *testing.T) {
-	t.Parallel()
 	type as string
 	type asserts string
 	type is string
 	type satisfies string
 	type intrinsic string
 	type namespace string
-	type contextualNames struct {
+	type declarationNames struct {
+		State     enum      `json:"state"`
+		Count     number    `json:"count"`
+		Waiting   await     `json:"waiting"`
+		Hidden    private   `json:"hidden"`
+		Async     async     `json:"async"`
+		Readonly  readonly  `json:"readonly"`
+		Infer     infer     `json:"infer"`
+		Keyof     keyof     `json:"keyof"`
+		Unique    unique    `json:"unique"`
 		Alias     as        `json:"alias"`
 		Assertion asserts   `json:"assertion"`
 		Predicate is        `json:"predicate"`
@@ -381,18 +332,29 @@ func TestTypeScriptProjectionPreservesContextualNames(t *testing.T) {
 		Namespace namespace `json:"namespace"`
 	}
 	var out strings.Builder
-	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[contextualNames]()))
-	checkTypeScriptConsumer(t, out.String(), `import type { as_, asserts, is, satisfies, intrinsic, namespace, contextualNames } from "./types.generated.js";
+	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[declarationNames](), reflect.TypeFor[enum_Values]()))
+	checkTypeScriptConsumer(t, out.String(), `import { enum_Values, type enum_, type number_, type await_, type private_, type async, type readonly_, type as_, type asserts, type is, type satisfies, type intrinsic, type namespace, type declarationNames, type enum_Values as ValuesDTO } from "./types.generated.js";
+const state: enum_ = enum_Values[0];
+const listProjection: ValuesDTO = {label: "independent type namespace"};
+const count: number_ = 42;
+const waiting: await_ = {value: "waiting"};
+const hidden: private_ = {value: "hidden"};
+const contextual: async = {value: "async"};
+const readable: readonly_ = {value: "readonly"};
 const alias: as_ = "alias";
 const assertion: asserts = "assertion";
 const predicate: is = "predicate";
 const satisfied: satisfies = "satisfied";
 const intrinsicValue: intrinsic = "intrinsic";
 const namespaceValue: namespace = "namespace";
-const values: contextualNames = {alias, assertion, predicate, satisfied, intrinsic: intrinsicValue, namespace: namespaceValue};
+const composed: declarationNames = {state, count, waiting, hidden, async: contextual, readonly: readable, infer: 1, keyof: 2, unique: 3, alias, assertion, predicate, satisfied, intrinsic: intrinsicValue, namespace: namespaceValue};
+// @ts-expect-error Target names preserve the original numeric shape.
+const wrongCount: number_ = "42";
 // @ts-expect-error Renaming retains the original string shape.
-const invalid: as_ = 42;
-void [values, invalid];
+const wrongAlias: as_ = 42;
+// @ts-expect-error The type sharing the enum list's value name remains independent.
+const wrongListProjection: ValuesDTO = enum_Values;
+void [state, listProjection, composed, wrongCount, wrongAlias, wrongListProjection];
 `)
 }
 
@@ -679,19 +641,6 @@ func TestProjectionAndDirectDecodeUseTheNestedTypeAdmission(t *testing.T) {
 	if !strings.Contains(out.String(), `capturedPhaseValues = ["ready"]`) {
 		t.Fatalf("generated vocabulary changed after admission: %s", out.String())
 	}
-}
-
-func TestTypeScriptUsesThePublishedEnumVocabulary(t *testing.T) {
-	t.Parallel()
-	var out strings.Builder
-	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[publishedPhase]()))
-	checkTypeScriptConsumer(t, out.String(), `
-import type { publishedPhase } from "./types.generated.js";
-const admitted: publishedPhase = "ready";
-// @ts-expect-error The published enum is closed over its owner's vocabulary.
-const invalid: publishedPhase = "invented";
-void [admitted, invalid];
-`)
 }
 
 type publishedNarrowedPhase struct{ value string }

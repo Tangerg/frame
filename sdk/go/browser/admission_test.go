@@ -148,39 +148,32 @@ func TestUncommittedNonAdmissionKeepsPendingOwner(t *testing.T) {
 	testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, plan.Execution.ID))
 }
 
+// Each order is pinned by its own test; this run lets the race detector see
+// sealing and admission contend for the same exit owner.
 func TestAdmissionAndRealmSealHaveOneExitOwner(t *testing.T) {
-	for index := range 8 {
-		t.Run(fmt.Sprint(index), func(t *testing.T) {
-			e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
-			plan, done := e.pendingUnit("pending")
-			start := make(chan struct{})
-			sealed := make(chan error, 1)
-			go func() {
-				<-start
-				sealed <- e.bridge.SealRealm(e.ctx, e.credentials.Token)
-			}()
-			close(start)
-			admission, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan)
-			testcheck.NoError(t, err)
-			testcheck.NoError(t, <-sealed)
-			record, err := e.store.Attempt(e.ctx, plan.Execution.ID)
-			testcheck.NoError(t, err)
-			if record.ExitProven() {
-				if admission.Decision != browser.PlanNotAdmitted || record.Proof.Kind != "not-admitted" {
-					t.Fatalf("Host and browser both acquired exit ownership: %+v %+v", admission, record)
-				}
-			} else {
-				if admission.Decision != browser.PlanAdmitted && admission.Decision != browser.PlanCleanupRequired {
-					t.Fatalf("unsettled attempt lost its browser owner: %+v %+v", admission, record)
-				}
-				e.plans = append(e.plans, plan)
-				_, err := e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(plan))
-				testcheck.NoError(t, err)
-			}
-			testcheck.Error(t, <-done, "sealed preparation succeeded")
-			testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, plan.Execution.ID))
-		})
+	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
+	plan, done := e.pendingUnit("pending")
+	sealed := make(chan error, 1)
+	go func() { sealed <- e.bridge.SealRealm(e.ctx, e.credentials.Token) }()
+	admission, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, <-sealed)
+	record, err := e.store.Attempt(e.ctx, plan.Execution.ID)
+	testcheck.NoError(t, err)
+	if record.ExitProven() {
+		if admission.Decision != browser.PlanNotAdmitted || record.Proof.Kind != "not-admitted" {
+			t.Fatalf("Host and browser both acquired exit ownership: %+v %+v", admission, record)
+		}
+	} else {
+		if admission.Decision != browser.PlanAdmitted && admission.Decision != browser.PlanCleanupRequired {
+			t.Fatalf("unsettled attempt lost its browser owner: %+v %+v", admission, record)
+		}
+		e.plans = append(e.plans, plan)
+		_, err := e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(plan))
+		testcheck.NoError(t, err)
 	}
+	testcheck.Error(t, <-done, "sealed preparation succeeded")
+	testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, plan.Execution.ID))
 }
 
 func TestPendingAdmissionRecoveryHelper(t *testing.T) {

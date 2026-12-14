@@ -261,7 +261,7 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol process.Protocol
 			}
 		}
 	})
-	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(client), Host: host, Source: source, CloseTimeout: time.Second, MaxFrameBytes: 1 << 20, Protocol: protocol})
+	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(client), Host: host, Source: source, CloseTimeout: 200 * time.Millisecond, MaxFrameBytes: 1 << 20, Protocol: protocol})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.RegisterDriver(driver))
 	testcheck.NoError(t, host.Register(contract))
@@ -415,40 +415,39 @@ func TestProcessCapturesSelectionBeforeCallingAnotherOwner(t *testing.T) {
 }
 
 func TestRealProcessDriverRejectsNativeObjectsBeforeCreationOrBusiness(t *testing.T) {
+	e := newEnvironment(t, false)
+	native, err := framehost.NewContract[func() *int]("document.shared-native", "1")
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, e.host.Register(native))
 	for _, direction := range []string{"export", "import"} {
-		t.Run(direction, func(t *testing.T) {
-			e := newEnvironment(t, false)
-			native, err := framehost.NewContract[func() *int]("document.shared-native", "1")
-			testcheck.NoError(t, err)
-			testcheck.NoError(t, e.host.Register(native))
-			declaration := framehost.UnitDeclaration{ID: "backend", Profile: framehost.LocalProcess, Exports: []framehost.ExportDeclaration{{Name: "native", Contract: native.Ref()}}}
-			if direction == "import" {
-				declaration.Exports = []framehost.ExportDeclaration{{Name: "echo", Contract: e.ref.Contract}}
-				declaration.Imports = []framehost.ImportDeclaration{{Slot: "shared", Contract: native.Ref(), Optional: true}}
-			}
-			plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(direction)), Units: []framehost.Unit{{Declaration: declaration}}})
-			testcheck.NoError(t, err)
-			_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "invalid-native", Plugin: plugin, Enabled: true})
-			testcheck.NoError(t, err)
-			root := framehost.ExportRef{InstallationID: "invalid-native", Release: plugin.Revision(), UnitID: "backend", Export: declaration.Exports[0].Name, Contract: declaration.Exports[0].Contract}
-			_, err = e.host.Activate(e.ctx, root)
-			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "process profile accepted a synchronous shared object")
-			testcheck.Equal(t, e.source.programCalls.Load(), 0, "incompatible profile reached executable selection")
-			_, err = os.Stat(filepath.Join(e.directory, "prepared"))
-			testcheck.ErrorIs(t, err, os.ErrNotExist, "incompatible profile reached the actual backend setup")
-			// The same real runner, store and driver must still admit Portable
-			// execution after rejecting the native contract.
-			prepared, err := e.host.Activate(e.ctx, e.ref)
-			testcheck.NoError(t, err)
-			binding, err := prepared.Snapshot()
-			testcheck.NoError(t, err)
-			if len(binding.Roots) != 1 || binding.Roots[0] != e.ref || e.source.programCalls.Load() != 1 {
-				t.Fatal("profile rejection changed the independent Portable binding")
-			}
-			testcheck.NoError(t, e.host.Disable(context.WithoutCancel(e.ctx), "echo", nil))
-			testcheck.NoError(t, e.host.WaitRetired(e.ctx, "echo"))
-		})
+		declaration := framehost.UnitDeclaration{ID: "backend", Profile: framehost.LocalProcess, Exports: []framehost.ExportDeclaration{{Name: "native", Contract: native.Ref()}}}
+		if direction == "import" {
+			declaration.Exports = []framehost.ExportDeclaration{{Name: "echo", Contract: e.ref.Contract}}
+			declaration.Imports = []framehost.ImportDeclaration{{Slot: "shared", Contract: native.Ref(), Optional: true}}
+		}
+		plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(direction)), Units: []framehost.Unit{{Declaration: declaration}}})
+		testcheck.NoError(t, err)
+		installation := framehost.InstallationID("invalid-native-" + direction)
+		_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: installation, Plugin: plugin, Enabled: true})
+		testcheck.NoError(t, err)
+		root := framehost.ExportRef{InstallationID: installation, Release: plugin.Revision(), UnitID: "backend", Export: declaration.Exports[0].Name, Contract: declaration.Exports[0].Contract}
+		_, err = e.host.Activate(e.ctx, root)
+		testcheck.ErrorIs(t, err, frame.ErrContractMismatch, direction+": process profile accepted a synchronous shared object")
 	}
+	testcheck.Equal(t, e.source.programCalls.Load(), 0, "incompatible profile reached executable selection")
+	_, err = os.Stat(filepath.Join(e.directory, "prepared"))
+	testcheck.ErrorIs(t, err, os.ErrNotExist, "incompatible profile reached the actual backend setup")
+	// The same real runner, store and driver must still admit Portable
+	// execution after rejecting the native contracts.
+	prepared, err := e.host.Activate(e.ctx, e.ref)
+	testcheck.NoError(t, err)
+	binding, err := prepared.Snapshot()
+	testcheck.NoError(t, err)
+	if len(binding.Roots) != 1 || binding.Roots[0] != e.ref || e.source.programCalls.Load() != 1 {
+		t.Fatal("profile rejection changed the independent Portable binding")
+	}
+	testcheck.NoError(t, e.host.Disable(context.WithoutCancel(e.ctx), "echo", nil))
+	testcheck.NoError(t, e.host.WaitRetired(e.ctx, "echo"))
 }
 
 func TestUnsupportedPortableDescriptorDoesNotCreateAnAttempt(t *testing.T) {

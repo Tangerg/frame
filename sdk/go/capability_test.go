@@ -299,9 +299,6 @@ func TestCancellationPreservesCategoryAndCauseWithoutDiagnostics(t *testing.T) {
 	if frame.ContextError(t.Context()) != nil {
 		t.Fatal("active context reported cancellation")
 	}
-}
-
-func TestContextErrorWithoutCustomCauseIsTheCategoryAlone(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := frame.ContextError(ctx); err != context.Canceled {

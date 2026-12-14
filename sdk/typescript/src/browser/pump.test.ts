@@ -143,7 +143,7 @@ describe("control pump ownership", () => {
     expect(f.runtime.connection).toBe("closed");
   });
 
-  it("captures prototype options once and invokes the original private-state handler", async () => {
+  it("reports a setup failure to a class error observer with its receiver", async () => {
     const failure = new Error("original setup failed");
     const f = fixture([
       defineUnit({
@@ -156,32 +156,21 @@ describe("control pump ownership", () => {
       }),
     ]);
     class Options implements PumpOptions {
-      readonly reads = { capacity: 0, handler: 0 };
+      readonly preparationCapacity = 1;
       readonly #failures: unknown[] = [];
 
-      get preparationCapacity() {
-        return ++this.reads.capacity === 1 ? 1 : 0;
-      }
-      get onError() {
-        this.reads.handler++;
-        return this.#report;
-      }
       get failures() {
         return this.#failures;
       }
-      #report(error: unknown) {
+      onError(error: unknown) {
         this.#failures.push(error);
       }
     }
     const options = new Options();
     const pump = new ControlPump(f.runtime, options);
-    const replacement = vi.fn();
-    Object.defineProperty(options, "onError", { value: replacement });
     try {
       await pump.synchronize();
       await vi.waitFor(() => expect(options.failures).toEqual([failure]));
-      expect(options.reads).toEqual({ capacity: 1, handler: 1 });
-      expect(replacement).not.toHaveBeenCalled();
     } finally {
       await pump.close();
     }

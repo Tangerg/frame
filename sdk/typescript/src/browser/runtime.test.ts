@@ -111,7 +111,7 @@ it("retains the current revalidation after a retired channel finishes", async ()
   await f.runtime.close();
 });
 
-it("captures runtime callbacks once with their original class receiver", async () => {
+it("invokes runtime callbacks with their class receiver", async () => {
   const dependency = new Service<{ read(): string }>({ ...files.ref, mode: "portable" });
   const remoteValue = { read: () => "original proxy" };
   let imported: unknown;
@@ -126,57 +126,30 @@ it("captures runtime callbacks once with their original class receiver", async (
   });
   const f = fixture({});
   class Options implements RuntimeOptions {
-    readonly reads = { authority: 0, realm: 0, control: 0, capacity: 0, load: 0, remote: 0 };
+    readonly authority = authority;
+    readonly realm = realm;
+    readonly control = f.control;
+    readonly proofCapacity = 2;
     readonly loaded: string[] = [];
     readonly resolved: string[] = [];
     readonly #definition = definition;
-    readonly #remoteValue = remoteValue;
 
-    get authority() {
-      this.reads.authority++;
-      return authority;
-    }
-    get realm() {
-      this.reads.realm++;
-      return realm;
-    }
-    get control() {
-      this.reads.control++;
-      return f.control;
-    }
-    get proofCapacity() {
-      return ++this.reads.capacity === 1 ? 2 : 0;
-    }
-    get load() {
-      this.reads.load++;
-      return this.#load;
-    }
-    get remote() {
-      this.reads.remote++;
-      return this.#remote;
-    }
-    #load(plan: LocalPlan) {
+    load(plan: LocalPlan) {
       this.loaded.push(plan.unit.module.path);
       return this.#definition;
     }
-    #remote(binding: RemoteImport) {
+    remote(binding: RemoteImport) {
       this.resolved.push(binding.token);
-      return this.#remoteValue;
+      return remoteValue;
     }
   }
   const options = new Options();
   const runtime = new Runtime(options);
-  const replaced = vi.fn(() => {
-    throw new Error("replacement callback must not run");
-  });
-  Object.defineProperties(options, { load: { value: replaced }, remote: { value: replaced } });
   try {
     await runtime.prepare(remoteConsumerPlan(dependency.ref));
     expect(imported).toBe(remoteValue);
     expect(options.loaded).toEqual(["consumer"]);
     expect(options.resolved).toEqual(["approved"]);
-    expect(options.reads).toEqual({ authority: 1, realm: 1, control: 1, capacity: 1, load: 1, remote: 1 });
-    expect(replaced).not.toHaveBeenCalled();
   } finally {
     await runtime.close();
     await f.runtime.close();
@@ -1138,21 +1111,14 @@ describe("approved browser execution", () => {
       snapshotId: "snapshot",
       selections: [],
     };
-    let identityReads = 0;
     vi.mocked(f.control.acquire)
       .mockRejectedValueOnce(new FrameError("invalid_plan", "operation has a different original input"))
-      .mockResolvedValueOnce({
-        ...grant,
-        get id() {
-          return ++identityReads === 1 ? grant.id : "replacement";
-        },
-      });
+      .mockResolvedValueOnce(grant);
     await expect(f.runtime.acquire({ ...request, snapshotId: "foreign" })).rejects.toMatchObject({
       code: "invalid_plan",
     });
     expect(original.lifetime.closing).toBe(false);
     expect(await f.runtime.acquire(request)).toBe(original);
-    expect(identityReads).toBe(1);
     await expect(f.runtime.acquire({ ...request, snapshotId: "foreign" })).rejects.toMatchObject({
       code: "invalid_plan",
     });

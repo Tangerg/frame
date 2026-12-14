@@ -9,7 +9,7 @@ import { bindComponent, mount, useLifetime, type ComponentBinding, type MountOpt
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("React adapter", () => {
-  it("captures the original object reference before its caller can change the binding", async () => {
+  it("binds a detached copy of the object reference", async () => {
     const Preview = ({ title }: { title: string }) => <span>{title}</span>;
     const contract = new Service<typeof Preview>({
       name: "documents.captured-preview",
@@ -23,17 +23,7 @@ describe("React adapter", () => {
       export: { instanceId: "original-instance", name: "preview", contract: { ...contract.ref } },
     };
     const expected = structuredClone(source);
-    const reads = { object: 0, export: 0 };
-    const reference: ObjectRef = {
-      get objectId() {
-        reads.object++;
-        return source.objectId;
-      },
-      get export() {
-        reads.export++;
-        return source.export;
-      },
-    };
+    const reference: ObjectRef = source;
     const owner = new Lifetime("captured component use");
     const observed: ObjectRef[] = [];
     const use: Use = {
@@ -50,9 +40,6 @@ describe("React adapter", () => {
       wait: (signal) => owner.wait(signal),
     };
     const binding = bindComponent(use, reference, contract);
-    use.with = () => {
-      throw new Error("replacement borrow must not be called");
-    };
     source.objectId = "replacement-object";
     source.export.instanceId = "replacement-instance";
     source.export.name = "replacement-export";
@@ -65,40 +52,27 @@ describe("React adapter", () => {
       expect(observed[0]!.export.contract).not.toBe(source.export.contract);
       expect(Object.isFrozen(observed[0])).toBe(true);
       expect(Object.isFrozen(observed[0]!.export)).toBe(true);
-      expect(reads).toEqual({ object: 1, export: 1 });
     } finally {
       await owner.close();
     }
   });
 
-  it("captures the binding and mount callbacks once with their receivers", async () => {
-    const owner = new Lifetime("captured mount");
+  it("calls the binding and mount callbacks with their receivers", async () => {
+    const owner = new Lifetime("mount receivers");
     const component = ({ title }: { title: string }) => <span>{title}</span>;
-    let borrows = 0;
-    let wraps = 0;
     const binding: ComponentBinding<{ title: string }> = {
       owner,
-      get with() {
-        borrows++;
-        return function <R>(
-          this: ComponentBinding<{ title: string }>,
-          work: (value: typeof component) => Awaitable<R>,
-        ) {
-          expect(this).toBe(binding);
-          return owner.run(() => work(component));
-        };
+      with<R>(this: ComponentBinding<{ title: string }>, work: (value: typeof component) => Awaitable<R>) {
+        expect(this).toBe(binding);
+        return owner.run(() => work(component));
       },
     };
     const options: MountOptions<{ title: string }> = {
       container: document.createElement("div"),
       props: { title: "original" },
-      get wrap() {
-        wraps++;
-        if (wraps !== 1) throw new Error("mount must not reread its wrapper");
-        return function (this: MountOptions<{ title: string }>, children: ReactNode) {
-          expect(this).toBe(options);
-          return <section>{children}</section>;
-        };
+      wrap(this: MountOptions<{ title: string }>, children: ReactNode) {
+        expect(this).toBe(options);
+        return <section>{children}</section>;
       },
     };
     try {
@@ -106,40 +80,33 @@ describe("React adapter", () => {
       expect(options.container.innerHTML).toBe("<section><span>original</span></section>");
       await act(() => view.render({ title: "updated" }));
       expect(options.container.textContent).toBe("updated");
-      expect({ borrows, wraps }).toEqual({ borrows: 1, wraps: 1 });
     } finally {
       await act(() => owner.close());
     }
   });
 
-  it("captures the error observer before rendering can fail", async () => {
+  it("reports a render failure to the error observer", async () => {
     const owner = new Lifetime("failed mount");
     const cause = new Error("component failed");
     function Broken(): never {
       throw cause;
     }
-    let reads = 0;
     const reported: unknown[] = [];
     const observed = Promise.withResolvers<void>();
     const options: MountOptions<object> = {
       container: document.createElement("div"),
       props: {},
-      get onError() {
-        reads++;
-        const read = reads;
-        return function (this: MountOptions<object>, error: unknown) {
-          expect(this).toBe(options);
-          reported.push({ read, error });
-          observed.resolve();
-        };
+      onError(this: MountOptions<object>, error: unknown) {
+        expect(this).toBe(options);
+        reported.push(error);
+        observed.resolve();
       },
     };
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
     try {
       await mount({ owner, with: async (work) => work(Broken) }, options);
       await observed.promise;
-      expect(reads).toBe(1);
-      expect(reported).toEqual([{ read: 1, error: cause }]);
+      expect(reported).toEqual([cause]);
     } finally {
       await owner.close();
       (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

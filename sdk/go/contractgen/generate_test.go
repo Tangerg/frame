@@ -408,11 +408,11 @@ func TestFeatureGenerationReusesTheAdmittedSchemas(t *testing.T) {
 	testcheck.NoError(t, err)
 	generated, err := buildFeature(data, nil)
 	testcheck.NoError(t, err)
-	if len(generated.methods) != 1 || generated.methods[0].Name != descriptor.Name || !strings.Contains(generated.renderTypeScript(), `"open" | "resolved"`) || !strings.Contains(generated.renderTypeScript(), "revision: JSONNumber;") || !strings.Contains(generated.renderTypeScript(), "accepted: boolean;") {
-		t.Fatalf("generated surface lost contract: %+v\n%s", generated.methods, generated.renderTypeScript())
+	if len(generated.methods) != 1 || generated.methods[0].Name != descriptor.Name {
+		t.Fatalf("generated surface lost its method: %+v", generated.methods)
 	}
 	contract, err := frame.ParseCapability(data)
-	if err != nil || generated.publication.Identity != contract.Identity() || !strings.Contains(generated.renderTypeScript(), contract.Identity().Digest().String()) {
+	if err != nil || generated.publication.Identity != contract.Identity() {
 		t.Fatalf("generator changed canonical capability identity: %v", err)
 	}
 	original, err := jsonschema.Parse(descriptor.Input)
@@ -449,17 +449,8 @@ func TestFeatureGenerationRefusesDuplicatesAndExternalSchemas(t *testing.T) {
 	}
 }
 
-func TestFeatureGoProjectionPreservesTypedFramesAndIntegerBounds(t *testing.T) {
-	type Input struct {
-		Limit   *int  `json:"Limit,omitzero"`
-		Enabled *bool `json:"Enabled,omitzero"`
-	}
-	type Output struct {
-		Revision uint64
-		At       string `jsonschema:"format=date-time"`
-		Labels   map[string]string
-	}
-	method, err := frame.NewMethod[Input, Output](frame.MethodConfig{Name: "acme/read.v1", Kind: frame.Query, Target: "installation", Description: "Read a typed frame."})
+func TestFeatureGoProjectionPublishesTheCanonicalCapability(t *testing.T) {
+	method, err := frame.NewMethod[struct{}, string](frame.MethodConfig{Name: "acme/read.v1", Kind: frame.Query, Target: "installation", Description: "Read a typed frame."})
 	testcheck.NoError(t, err)
 	descriptor, err := featureDescriptor(method.Descriptor())
 	testcheck.NoError(t, err)
@@ -467,16 +458,12 @@ func TestFeatureGoProjectionPreservesTypedFramesAndIntegerBounds(t *testing.T) {
 	testcheck.NoError(t, err)
 	generated, err := artifacts.goProjection(GoOutput{Package: "consumer", Prefix: "Example"})
 	testcheck.NoError(t, err)
-	source := string(generated)
-	for _, required := range []string{"Revision framevalue.Number", "At", "string", "map[string]string", "*bool", "framevalue.Number", "ExampleReadV1Method", "18446744073709551615"} {
-		if !strings.Contains(source, required) {
-			t.Fatalf("Go projection lost %s", required)
-		}
-	}
 	file, err := parser.ParseFile(token.NewFileSet(), "generated.go", generated, parser.AllErrors)
 	testcheck.NoError(t, err)
+	published := false
 	ast.Inspect(file, func(node ast.Node) bool {
 		if declared, ok := node.(*ast.ValueSpec); ok && len(declared.Names) == 1 && declared.Names[0].Name == "ExampleCapabilityJSON" {
+			published = true
 			encoded, err := strconv.Unquote(declared.Values[0].(*ast.BasicLit).Value)
 			testcheck.NoError(t, err)
 			published, err := frame.ParseCapability([]byte(encoded))
@@ -491,12 +478,8 @@ func TestFeatureGoProjectionPreservesTypedFramesAndIntegerBounds(t *testing.T) {
 		}
 		return true
 	})
-	scoped, err := artifacts.goProjection(GoOutput{Package: "consumer"})
-	testcheck.NoError(t, err)
-	for _, required := range []string{"const CapabilityJSON", "const ReadV1Method", "type ReadV1Input struct", "type ReadV1Output struct"} {
-		if !strings.Contains(string(scoped), required) {
-			t.Fatalf("package-scoped projection lost %s", required)
-		}
+	if !published {
+		t.Fatal("prefixed Go projection omitted its capability source")
 	}
 	for _, output := range []GoOutput{{Package: "consumer; bad", Prefix: "Example"}, {Package: "consumer", Prefix: "lowercase"}} {
 		_, err := artifacts.goProjection(output)

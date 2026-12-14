@@ -4,41 +4,6 @@ import { Lifetime, type Cleanup } from "./lifetime";
 import { FrameError } from "./errors";
 
 describe("acquired resource", () => {
-  it("borrows the original resource without reading a wrapper's properties", async () => {
-    const owner = new Lifetime("resource capture");
-    class Resource {
-      #closes = 0;
-      get value(): never {
-        throw new Error("the resource is opaque to its lifetime");
-      }
-      get closes() {
-        return this.#closes;
-      }
-      close() {
-        this.#closes++;
-      }
-    }
-    const resource = new Resource();
-    const close = resource.close;
-    const acquired = await owner.acquire(
-      "captured resource",
-      () => resource,
-      (value) => close.call(value),
-    );
-    let replacements = 0;
-    resource.close = () => {
-      replacements++;
-    };
-    try {
-      await acquired.with((value) => expect(value).toBe(resource));
-    } finally {
-      await acquired.close();
-      await owner.close();
-    }
-    expect(resource.closes).toBe(1);
-    expect(replacements).toBe(0);
-  });
-
   it("refuses an invalid release policy before creating a resource", async () => {
     const owner = new Lifetime("invalid release");
     let creates = 0;

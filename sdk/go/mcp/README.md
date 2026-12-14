@@ -126,10 +126,10 @@ Outcomes:
 Each inbound newline-delimited frame must fit `MaxFrameBytes` with its
 terminator and contain one complete JSON-RPC object; anything else, including a
 batch array, fails the stream before SDK decoding. Outgoing frames share the
-budget: a request or
-notification above it is refused before it is written, with an error wrapping
-`ErrNotSent` and `frame.ErrCapacity`, and the session continues. An oversized
-response fails the stream, and so does every call still waiting on it.
+budget: a request or notification above it is refused before it is written,
+with an error wrapping `ErrNotSent` and `frame.ErrCapacity`, and the session
+continues. An oversized response fails the stream, and so does every call still
+waiting on it.
 
 ## Custom protocols
 

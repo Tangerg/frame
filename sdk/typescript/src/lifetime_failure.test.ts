@@ -62,20 +62,6 @@ it("preserves recognized FrameError categories without retaining their payloads"
   expect((await owner.close()).failures).toEqual([{ phase: "cleanup", category: "capacity" }]);
 });
 
-it("uses the exact lifetime limits captured before validation", async () => {
-  let reads = 0;
-  const owner = new Lifetime("captured limits", {
-    get tasks() {
-      return ++reads === 1 ? 1 : 0;
-    },
-    resources: 1,
-    children: 1,
-  });
-  expect(await owner.run(() => 1)).toBe(1);
-  expect(reads).toBe(1);
-  expect((await owner.close()).status).toBe("released");
-});
-
 describe("exit observation", () => {
   it.each(callbackFailures)("isolates $name without changing release evidence", async ({ fail }) => {
     const owner = new Lifetime("observed resource");

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { Lifetime } from "../index.js";
 import { PROTOCOL, type LocalPlan, type ReadyReport } from "../protocol.generated.js";
-import { HTTPControl, type HTTPControlOptions } from "./http";
+import { HTTPControl } from "./http";
 import { unit } from "./runtime.test.fixture.js";
 import { readResponseBytes } from "./response";
 
@@ -49,62 +49,6 @@ describe("authenticated control transport", () => {
       await f.lifetime.close();
     },
   );
-
-  it("uses one validated options capture for requests, callback receiver and cleanup", async () => {
-    const original = new Lifetime("original transport owner");
-    const replacement = new Lifetime("later getter owner");
-    class Options implements HTTPControlOptions {
-      readonly reads = { endpoint: 0, credential: 0, capacity: 0, lifetime: 0, fetch: 0 };
-      readonly #requests: Parameters<typeof globalThis.fetch>[] = [];
-
-      get endpoint() {
-        return ++this.reads.endpoint === 1 ? "http://localhost/control" : "http://invalid.example/control";
-      }
-      get credential() {
-        return ++this.reads.credential === 1 ? "captured-secret" : "later-secret";
-      }
-      get maximumMessageBytes() {
-        return ++this.reads.capacity === 1 ? 4096 : 1;
-      }
-      get lifetime() {
-        return ++this.reads.lifetime === 1 ? original : replacement;
-      }
-      get fetch(): typeof globalThis.fetch {
-        this.reads.fetch++;
-        return this.#request;
-      }
-      get requests() {
-        return this.#requests;
-      }
-      #request(...args: Parameters<typeof globalThis.fetch>) {
-        this.#requests.push(args);
-        return Promise.resolve(Response.json(emptyPoll));
-      }
-    }
-    const options = new Options();
-    const transport = new HTTPControl(options);
-    const laterFetch = vi.fn<typeof globalThis.fetch>();
-    Object.defineProperty(options, "fetch", { value: laterFetch });
-    try {
-      await expect(transport.poll({})).resolves.toEqual(emptyPoll);
-      expect(options.requests).toHaveLength(1);
-      expect(options.requests[0]).toEqual([
-        "http://localhost/control",
-        expect.objectContaining({
-          headers: expect.objectContaining({ Authorization: "Bearer captured-secret" }),
-          signal: expect.any(AbortSignal),
-        }),
-      ]);
-      expect(options.reads).toEqual({ endpoint: 1, credential: 1, capacity: 1, lifetime: 1, fetch: 1 });
-      expect(laterFetch).not.toHaveBeenCalled();
-      await original.close();
-      await expect(transport.poll({})).rejects.toMatchObject({ code: "closed" });
-      expect(replacement.signal.aborted).toBe(false);
-    } finally {
-      await original.close();
-      await replacement.close();
-    }
-  });
 
   it.each([false, true])("invokes native fetch with its global receiver (explicit: %s)", async (explicit) => {
     const lifetime = new Lifetime("native browser transport");

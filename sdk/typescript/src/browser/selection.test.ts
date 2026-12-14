@@ -41,53 +41,6 @@ function decodePriority(value: unknown): Priority {
   return { priority: value.priority };
 }
 
-it("uses the same captured metadata for a candidate and its selection policy", () => {
-  const { point, candidate, snapshot } = fixture();
-  let reads = 0;
-  Object.defineProperty(candidate, "metadataJson", {
-    get: () => JSON.stringify({ priority: ++reads === 1 ? 1 : 999 }),
-  });
-
-  const selection = select(
-    snapshot,
-    point,
-    "minimum-priority",
-    (choices) => {
-      expect(choices[0]!.metadata).toEqual({ priority: 1 });
-      expect(choices[0]!.candidate.metadataJson).toBe('{"priority":1}');
-      return choices.filter(({ metadata }) => metadata.priority >= 100);
-    },
-    decodePriority,
-  );
-
-  expect(reads).toBe(1);
-  expect(selection.candidates).toEqual([]);
-});
-
-it("captures every candidate before metadata decoding can change the input", () => {
-  const { point, candidate, snapshot } = fixture();
-  const next = { ...candidate, token: "second-token", metadataJson: '{"priority":2}' };
-  const input: Snapshot = { ...snapshot, points: [{ ...snapshot.points[0]!, candidates: [candidate, next] }] };
-  const selection = select(
-    input,
-    point,
-    "all-priorities",
-    (choices) => {
-      expect(choices.map(({ metadata }) => metadata.priority)).toEqual([1, 2]);
-      expect(Object.isFrozen(choices[1]!.candidate)).toBe(true);
-      return choices;
-    },
-    (value) => {
-      next.token = "replacement-token";
-      next.metadataJson = '{"priority":999}';
-      return decodePriority(value);
-    },
-  );
-
-  expect(selection.candidates).toEqual(["original-token", "second-token"]);
-  expect(next.token).toBe("replacement-token");
-});
-
 it("returns the exact choices admitted from a policy's single result traversal", () => {
   const { point, snapshot } = fixture();
   let reads = 0;

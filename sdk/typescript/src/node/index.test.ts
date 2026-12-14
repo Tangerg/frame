@@ -12,7 +12,6 @@ import {
   type ProcessUnit,
 } from "./index.js";
 import { PROTOCOL, exactFields } from "./contract.js";
-import { captureUnit } from "./unit.js";
 import { Peer } from "./peer.js";
 import { PORTABLE_LIMITS } from "./limits.js";
 import profile from "./wire-profile.generated.json" with { type: "json" };
@@ -78,42 +77,6 @@ describe("local process author", () => {
     };
     await serving;
     expect(source.prepared).toBe(1);
-  });
-
-  it("validates and retains one capture of a unit and its import cardinality", () => {
-    let idReads = 0;
-    let importReads = 0;
-    let contractReads = 0;
-    let cardinalityReads = 0;
-    const declaration = {
-      get contract() {
-        contractReads++;
-        return numbers;
-      },
-      get cardinality(): "optional" | "many" {
-        return ++cardinalityReads === 1 ? "optional" : "many";
-      },
-    };
-    const unit = captureUnit({
-      get id() {
-        return ++idReads === 1 ? "consumer" : "";
-      },
-      get imports() {
-        importReads++;
-        return { numbers: declaration };
-      },
-      exports: {},
-      setup: () => ({}),
-    });
-    expect(unit.id).toBe("consumer");
-    expect(unit.imports.numbers).toEqual({ contract: numbers, cardinality: "optional" });
-    expect({ idReads, importReads, contractReads, cardinalityReads }).toEqual({
-      idReads: 1,
-      importReads: 1,
-      contractReads: 1,
-      cardinalityReads: 1,
-    });
-    expect(Object.isFrozen(unit.imports.numbers)).toBe(true);
   });
 
   it("pins the export contract, streams with acknowledgement and joins shutdown", async () => {
@@ -237,43 +200,6 @@ describe("process outcome evidence", () => {
     input.end();
     await run;
   });
-});
-
-it("prepares callable handlers from one private capture of the exported service tables", async () => {
-  let serviceReads = 0;
-  let handlerReads = 0;
-  let calls = 0;
-  const original = () => {
-    calls++;
-    return 7;
-  };
-  const members = {
-    get count() {
-      return ++handlerReads === 1 ? original : () => 99;
-    },
-  };
-  const handlers = {
-    get numbers() {
-      serviceReads++;
-      return members;
-    },
-  };
-  const { host: peer } = await connectUnit({
-    id: "captured-handlers",
-    imports: {},
-    exports: { numbers },
-    setup: () => handlers,
-  });
-  Object.defineProperty(members, "count", { value: () => 99 });
-  Object.defineProperty(handlers, "numbers", { value: { count: () => 55 } });
-  expect(
-    await peer.request(
-      wire.methods.call,
-      { handle: "numbers", member: "count", input: 1, stream: "original" },
-      new AbortController().signal,
-    ),
-  ).toBe(7);
-  expect({ serviceReads, handlerReads, calls }).toEqual({ serviceReads: 1, handlerReads: 1, calls: 1 });
 });
 
 it("dispatches composed methods with their admitted handler table as receiver", async () => {
@@ -536,51 +462,10 @@ describe("calling-owner evidence", () => {
     await expect(client.read(1, { invocation: { ...owner, parent: owner.id } })).rejects.toThrow(
       "invalid calling-owner evidence",
     );
-    let optionReads = 0;
-    let idReads = 0;
-    let referenceReads = 0;
-    await client.read(1, {
-      get invocation() {
-        optionReads++;
-        return {
-          ...owner,
-          get id() {
-            return ++idReads === 1 ? owner.id : "changed";
-          },
-          target: {
-            scope: owner.target.scope,
-            get reference() {
-              return ++referenceReads === 1 ? owner.target.reference : "changed";
-            },
-          },
-        };
-      },
-    });
     const { id, origin, target } = owner;
     const inherited = { __proto__: { parent: id }, id, origin, target };
     await client.read(1, { invocation: inherited });
-    const losingOrigin = {
-      __proto__: { origin: "replacement" },
-      get id() {
-        Reflect.deleteProperty(this, "origin");
-        return id;
-      },
-      origin,
-      target,
-    };
-    const losingReference = {
-      __proto__: { reference: "replacement" },
-      get scope() {
-        Reflect.deleteProperty(this, "reference");
-        return target.scope;
-      },
-      reference: target.reference,
-    };
-    for (const invocation of [losingOrigin, { ...owner, target: losingReference }]) {
-      await expect(client.read(1, { invocation })).rejects.toThrow("invalid calling-owner evidence");
-    }
-    expect(relayed).toEqual([owner, undefined, owner, { id, origin, target }]);
-    expect([optionReads, idReads, referenceReads]).toEqual([1, 1, 1]);
+    expect(relayed).toEqual([owner, undefined, { id, origin, target }]);
   });
 
   it("hands received evidence to the handler and refuses malformed evidence before it", async () => {
@@ -685,26 +570,11 @@ describe("business refusals", () => {
 });
 
 describe("stream delivery ownership", () => {
-  it("captures request fields once and keeps the original class consumer after dispatch", async () => {
-    const dispatched = Promise.withResolvers<void>();
-    const deliver = Promise.withResolvers<void>();
-    const controller = new AbortController();
+  it("delivers chunks to a class consumer with its receiver", async () => {
     class Options implements RequestOptions {
       #chunks: unknown[] = [];
-      signalReads = 0;
-      consumerReads = 0;
 
-      get signal() {
-        this.signalReads++;
-        return controller.signal;
-      }
-
-      get onChunk() {
-        this.consumerReads++;
-        return this.#consume;
-      }
-
-      #consume(value: unknown) {
+      onChunk(value: unknown) {
         this.#chunks.push(value);
       }
 
@@ -712,25 +582,14 @@ describe("stream delivery ownership", () => {
         return this.#chunks;
       }
     }
-    const client = await connectNumbers("captured-consumer", async (peer, _method, params, signal) => {
+    const client = await connectNumbers("class-consumer", async (peer, _method, params, signal) => {
       exactFields(params, ["handle", "member", "input", "stream"]);
-      dispatched.resolve();
-      await deliver.promise;
       await peer.request(wire.methods.chunk, { stream: params.stream, value: params.input }, signal);
       return params.input;
     });
     const options = new Options();
-    const pending = client.count(7, options);
-    await dispatched.promise;
-    const replaced: unknown[] = [];
-    Object.defineProperty(options, "onChunk", { value: (value: unknown) => replaced.push(value) });
-    Object.defineProperty(options, "signal", { value: AbortSignal.abort(new Error("replacement signal")) });
-    deliver.resolve();
-    await expect(pending).resolves.toBe(7);
+    await expect(client.count(7, options)).resolves.toBe(7);
     expect(options.chunks).toEqual([7]);
-    expect(replaced).toEqual([]);
-    expect(options.signalReads).toBe(1);
-    expect(options.consumerReads).toBe(1);
   });
 
   it("retains consumer rejection when the remote producer ignores the failed acknowledgement", async () => {

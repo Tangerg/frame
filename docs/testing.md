@@ -44,7 +44,13 @@ for browser-owned behavior such as module loading, Realm exit and reconnection.
   Prefer the existing checks to a new lint rule about test style. Give product
   scenarios temporary state, test credentials and local peers.
 - Wait out a timeout only when the scenario needs it to expire, and size it to
-  that scenario. Run tests that spawn toolchains in parallel.
+  that scenario. Run tests that spawn toolchains in parallel, and compile one
+  consumer per projected shape, not one per row that shares it.
+- Keep tests that reopen a store or runner directory sequential with tests
+  that start children. Between fork and exec a child holds a copy of every
+  descriptor, so a released lock can still look held to the reopening test.
+- A concurrent run lets the race detector see contention. Pin each ordering in
+  its own deterministic test instead of repeating the race until it lands.
 
 ## Benchmarks
 

@@ -26,7 +26,6 @@ import (
 )
 
 func TestLaunchRejectsUnrepresentableProgramBeforeReservation(t *testing.T) {
-	t.Parallel()
 	executable, err := os.Executable()
 	testcheck.NoError(t, err)
 	program, err := os.ReadFile(executable)
@@ -70,7 +69,6 @@ func TestLaunchRejectsUnrepresentableProgramBeforeReservation(t *testing.T) {
 }
 
 func TestControlRequestPreservesProgramTextOrRejectsBeforeWriting(t *testing.T) {
-	t.Parallel()
 	for _, input := range []struct{ name, text string }{{"invalid-utf8", "\xff"}, {"replacement-rune", "replacement \ufffd"}, {"non-BMP", "unicode \U0001d11e"}} {
 		t.Run(input.name, func(t *testing.T) {
 			request := launchControlRequest{LaunchRequest{
@@ -97,7 +95,6 @@ func TestControlRequestPreservesProgramTextOrRejectsBeforeWriting(t *testing.T) 
 }
 
 func TestLaunchCancellationDuringSnapshotSettlesOriginalAttempt(t *testing.T) {
-	t.Parallel()
 	ctx, timeout := context.WithTimeout(t.Context(), 10*time.Second)
 	defer timeout()
 	executable, err := os.Executable()
@@ -199,7 +196,6 @@ func capacityFixture(t *testing.T) (*Server, LaunchRequest, AttemptRef) {
 }
 
 func TestCapacityRefusalHasAnOriginalDurableReceiptWithoutAnActiveSlot(t *testing.T) {
-	t.Parallel()
 	server, request, first := capacityFixture(t)
 	host, endpoint := net.Pipe()
 	t.Cleanup(func() { _ = host.Close() })
@@ -243,7 +239,6 @@ func TestCapacityRefusalHasAnOriginalDurableReceiptWithoutAnActiveSlot(t *testin
 }
 
 func TestCapacityRefusalWithUnavailableReceiptStorageRemainsUnknown(t *testing.T) {
-	t.Parallel()
 	server, request, _ := capacityFixture(t)
 	testcheck.NoError(t, os.Symlink("unavailable-receipt-parent", filepath.Join(server.config.Directory, receiptDirectory)))
 	defer os.Remove(filepath.Join(server.config.Directory, receiptDirectory))
@@ -270,7 +265,6 @@ func TestCapacityRefusalWithUnavailableReceiptStorageRemainsUnknown(t *testing.T
 }
 
 func TestLaunchNonDispatchEvidenceBindsOnlyTheOriginalInvocation(t *testing.T) {
-	t.Parallel()
 	server, request, _ := capacityFixture(t)
 	cause := errors.New("original caller cancelled")
 	ctx, cancel := context.WithCancelCause(t.Context())
@@ -305,7 +299,6 @@ func TestLaunchNonDispatchEvidenceBindsOnlyTheOriginalInvocation(t *testing.T) {
 }
 
 func TestControlWriteWithoutReplyCannotProveNonDispatch(t *testing.T) {
-	t.Parallel()
 	_, request, _ := capacityFixture(t)
 	host, endpoint := net.Pipe()
 	defer host.Close()
@@ -319,7 +312,6 @@ func TestControlWriteWithoutReplyCannotProveNonDispatch(t *testing.T) {
 }
 
 func TestDurableNonCreationReceiptSurvivesAnInterruptedJournalProjection(t *testing.T) {
-	t.Parallel()
 	server, request, first := capacityFixture(t)
 	occupied, err := server.Inspect(t.Context(), first)
 	testcheck.NoError(t, err)
@@ -350,7 +342,6 @@ func TestDurableNonCreationReceiptSurvivesAnInterruptedJournalProjection(t *test
 }
 
 func TestShutdownRequestsEveryChildBeforeJoiningExit(t *testing.T) {
-	t.Parallel()
 	server, client, ctx := serveFixture(t)
 	testcheck.NoError(t, client.Fence(ctx, 1))
 	ids := []string{"first-child", "second-child"}
@@ -412,7 +403,6 @@ func TestShutdownRequestsEveryChildBeforeJoiningExit(t *testing.T) {
 }
 
 func TestFailedKillRetainsOriginalCloseAndAuthority(t *testing.T) {
-	t.Parallel()
 	for _, closeServer := range []bool{false, true} {
 		name := "attempt"
 		if closeServer {
@@ -481,7 +471,6 @@ func TestFailedKillRetainsOriginalCloseAndAuthority(t *testing.T) {
 }
 
 func TestCloseAttemptPreservesWaitCancellationAndCompletedExit(t *testing.T) {
-	t.Parallel()
 	server, err := Open(Config{Directory: t.TempDir()})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { testcheck.Check(t, server.Close()) })
@@ -564,7 +553,6 @@ func (c cancellationControlConnection) Read(data []byte) (int, error) {
 }
 
 func TestControlExchangePreservesCancellationAtIOBoundaries(t *testing.T) {
-	t.Parallel()
 	encoded, err := encodeRequest(identityRequest{})
 	testcheck.NoError(t, err)
 	for _, category := range []error{context.Canceled, context.DeadlineExceeded} {
@@ -649,7 +637,6 @@ func interruptJournal(t *testing.T, server *Server) func() {
 }
 
 func TestUnconfirmedFenceRetriesTheSameEpoch(t *testing.T) {
-	t.Parallel()
 	server, client, ctx := serveFixture(t)
 	const previousEpoch, nextEpoch = 1, 2
 	testcheck.NoError(t, client.Fence(ctx, previousEpoch))
@@ -674,7 +661,6 @@ func TestUnconfirmedFenceRetriesTheSameEpoch(t *testing.T) {
 }
 
 func TestWaitEvidenceSurvivesJournalFailureAndCompletesHandoff(t *testing.T) {
-	t.Parallel()
 	server, client, ctx := serveFixture(t)
 	testcheck.NoError(t, client.Fence(ctx, 1))
 	request := launchFixture(t, client, "recover-original-wait", 1, t.TempDir())
@@ -740,7 +726,6 @@ func TestWaitEvidenceSurvivesJournalFailureAndCompletesHandoff(t *testing.T) {
 }
 
 func TestCloseRetainsAuthorityUntilOriginalWaitIsDurable(t *testing.T) {
-	t.Parallel()
 	server, client, ctx := serveFixture(t)
 	testcheck.NoError(t, client.Fence(ctx, 1))
 	request := launchFixture(t, client, "close-with-pending-evidence", 1, t.TempDir())
@@ -769,7 +754,6 @@ func TestCloseRetainsAuthorityUntilOriginalWaitIsDurable(t *testing.T) {
 }
 
 func TestCompletedServerCloseSurvivesObserverCancellation(t *testing.T) {
-	t.Parallel()
 	server, err := Open(Config{Directory: t.TempDir()})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, server.Close())
@@ -781,7 +765,6 @@ func TestCompletedServerCloseSurvivesObserverCancellation(t *testing.T) {
 }
 
 func TestFirstCanceledServerCloseJoinsOriginalChild(t *testing.T) {
-	t.Parallel()
 	server, client, ctx := serveFixture(t)
 	testcheck.NoError(t, client.Fence(ctx, 1))
 	request := launchFixture(t, client, "canceled-close", 1, t.TempDir())
@@ -816,7 +799,6 @@ func TestFirstCanceledServerCloseJoinsOriginalChild(t *testing.T) {
 }
 
 func TestReservationFailureRetainsOriginalNonCreationEvidence(t *testing.T) {
-	t.Parallel()
 	server, err := Open(Config{Directory: t.TempDir()})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = server.Close() })
@@ -863,7 +845,6 @@ func TestReservationFailureRetainsOriginalNonCreationEvidence(t *testing.T) {
 }
 
 func TestOpenRejectsIncompleteJournalWithoutRewriting(t *testing.T) {
-	t.Parallel()
 	valid, err := json.Marshal(journal{Attempts: map[string]storedAttempt{}})
 	testcheck.NoError(t, err)
 	for _, test := range []struct {
@@ -898,7 +879,6 @@ func TestOpenRejectsIncompleteJournalWithoutRewriting(t *testing.T) {
 }
 
 func TestOpenCreatesAndRestoresExplicitInitialJournal(t *testing.T) {
-	t.Parallel()
 	config := Config{Directory: t.TempDir()}
 	for range 2 {
 		server, err := Open(config)
@@ -912,7 +892,6 @@ func TestOpenCreatesAndRestoresExplicitInitialJournal(t *testing.T) {
 }
 
 func TestOpenValidatesAttemptEpochBeforeRestoringWait(t *testing.T) {
-	t.Parallel()
 	for _, epoch := range []uint64{1, 2} {
 		t.Run(fmt.Sprint(epoch), func(t *testing.T) {
 			config := Config{Directory: t.TempDir()}

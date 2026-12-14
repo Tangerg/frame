@@ -69,7 +69,6 @@ func serveFixture(t *testing.T) (*Server, *Client, context.Context) {
 }
 
 func TestAttemptStartsOnceAndAttachCarriesActualProcessIO(t *testing.T) {
-	t.Parallel()
 	server, client, ctx := serveFixture(t)
 	testcheck.NoError(t, client.Fence(ctx, 1))
 	request := launchFixture(t, client, "convert-1", 1, t.TempDir())
@@ -109,7 +108,6 @@ func TestAttemptStartsOnceAndAttachCarriesActualProcessIO(t *testing.T) {
 }
 
 func TestFenceSettlesOldCreationAndKeepsOriginalExitReachable(t *testing.T) {
-	t.Parallel()
 	_, client, ctx := serveFixture(t)
 	testcheck.NoError(t, client.Fence(ctx, 1))
 	request := launchFixture(t, client, "old", 1, t.TempDir())
@@ -132,7 +130,6 @@ func TestFenceSettlesOldCreationAndKeepsOriginalExitReachable(t *testing.T) {
 }
 
 func TestFailedExecutableIsTerminalAndNeverStartsOnRetry(t *testing.T) {
-	t.Parallel()
 	_, client, ctx := serveFixture(t)
 	testcheck.NoError(t, client.Fence(ctx, 1))
 	request := launchFixture(t, client, "bad", 1, t.TempDir())
@@ -157,7 +154,6 @@ func executableSnapshots(t *testing.T, server *Server) []string {
 }
 
 func TestFailedProcessCreationReleasesVerifiedExecutable(t *testing.T) {
-	t.Parallel()
 	for _, failure := range []string{"invalid-format", "missing-directory"} {
 		t.Run(failure, func(t *testing.T) {
 			server, client, ctx := serveFixture(t)
@@ -187,7 +183,6 @@ func TestFailedProcessCreationReleasesVerifiedExecutable(t *testing.T) {
 }
 
 func TestChildWaitOwnsExecutableReleaseAndReportsCleanupFailure(t *testing.T) {
-	t.Parallel()
 	for _, refuseRemoval := range []bool{false, true} {
 		t.Run(fmt.Sprint(refuseRemoval), func(t *testing.T) {
 			server, client, ctx := serveFixture(t)
@@ -228,7 +223,6 @@ func TestChildWaitOwnsExecutableReleaseAndReportsCleanupFailure(t *testing.T) {
 }
 
 func TestSeparateRunnerSurvivesClientAndLosesNoAttemptOnRestart(t *testing.T) {
-	t.Parallel()
 	directory, err := os.MkdirTemp("", "frame-daemon-")
 	testcheck.NoError(t, err)
 	defer os.RemoveAll(directory)
@@ -359,7 +353,6 @@ func TestRunnerProcessHelper(t *testing.T) {
 }
 
 func TestJournalContainsNoEnvironmentSecrets(t *testing.T) {
-	t.Parallel()
 	server, client, ctx := serveFixture(t)
 	testcheck.NoError(t, client.Fence(ctx, 1))
 	request := launchFixture(t, client, "secret", 1, t.TempDir())
@@ -427,7 +420,6 @@ func TestExplicitEmptyEnvironmentSurvivesTransport(t *testing.T) {
 }
 
 func TestReturnedExitIsDetachedFromJournal(t *testing.T) {
-	t.Parallel()
 	s, c, ctx := serveFixture(t)
 	testcheck.NoError(t, c.Fence(ctx, 1))
 	r := launchFixture(t, c, "exit-alias", 1, t.TempDir())
@@ -446,7 +438,6 @@ func TestReturnedExitIsDetachedFromJournal(t *testing.T) {
 }
 
 func TestFailedStartRequiresDurableExitBeforePublishingProof(t *testing.T) {
-	t.Parallel()
 	s, c, ctx := serveFixture(t)
 	testcheck.NoError(t, c.Fence(ctx, 1))
 	r := launchFixture(t, c, "failed-proof", 1, t.TempDir())
@@ -483,7 +474,6 @@ func TestFailedStartRequiresDurableExitBeforePublishingProof(t *testing.T) {
 }
 
 func TestOnlyAcceptedExitReleasesCapacityAndPreventsReplay(t *testing.T) {
-	t.Parallel()
 	s, c, ctx := serveFixture(t)
 	s.config.MaxAttempts = 1
 	testcheck.NoError(t, c.Fence(ctx, 1))
@@ -524,7 +514,6 @@ func TestOnlyAcceptedExitReleasesCapacityAndPreventsReplay(t *testing.T) {
 }
 
 func TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch(t *testing.T) {
-	t.Parallel()
 	ctx := t.Context()
 	cfg := Config{Directory: filepath.Join(t.TempDir(), "runner"), MaxAttempts: 1}
 	open := func(epoch uint64) *Server {
@@ -561,7 +550,6 @@ func TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch(t *testing.T) {
 }
 
 func TestAbsentProofRequiresTheOriginalDurableFence(t *testing.T) {
-	t.Parallel()
 	_, client, ctx := serveFixture(t)
 	testcheck.NoError(t, client.Fence(ctx, 1))
 	identity, err := client.Identity(ctx)
@@ -596,7 +584,6 @@ func TestAbsentProofRequiresTheOriginalDurableFence(t *testing.T) {
 }
 
 func TestAnotherRunnerCannotLaunchOrControlOriginalAttempt(t *testing.T) {
-	t.Parallel()
 	_, original, ctx := serveFixture(t)
 	_, other, _ := serveFixture(t)
 	for _, c := range []*Client{original, other} {
@@ -622,7 +609,6 @@ func TestAnotherRunnerCannotLaunchOrControlOriginalAttempt(t *testing.T) {
 }
 
 func TestExitReceiptRequiresAnAdmittedTerminalObservation(t *testing.T) {
-	t.Parallel()
 	ref := AttemptRef{AttemptID: "original", Epoch: 1, RunnerID: "runner"}
 	for _, test := range []struct {
 		name     string
@@ -656,7 +642,6 @@ func TestExitReceiptRequiresAnAdmittedTerminalObservation(t *testing.T) {
 }
 
 func TestStateDirectoryOwnsTheAuthorityLock(t *testing.T) {
-	t.Parallel()
 	directory := t.TempDir()
 	server, err := Open(Config{Directory: directory})
 	testcheck.NoError(t, err)
@@ -673,7 +658,6 @@ func TestStateDirectoryOwnsTheAuthorityLock(t *testing.T) {
 }
 
 func TestRenamedAuthorityRetainsOriginalJournalAndCleanup(t *testing.T) {
-	t.Parallel()
 	parent := t.TempDir()
 	directory, retired := filepath.Join(parent, "current"), filepath.Join(parent, "original")
 	server, err := Open(Config{Directory: directory})
@@ -719,7 +703,6 @@ func TestRenamedAuthorityRetainsOriginalJournalAndCleanup(t *testing.T) {
 }
 
 func TestDaemonKeepsTheOriginalProcessAuthorityAndJoinsItsExit(t *testing.T) {
-	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	executable := filepath.Join(t.TempDir(), "frame-runner")

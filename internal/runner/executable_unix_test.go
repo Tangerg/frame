@@ -11,7 +11,6 @@ import (
 )
 
 func TestFIFOIsRejectedBeforeReading(t *testing.T) {
-	t.Parallel()
 	s, c, ctx := serveFixture(t)
 	testcheck.NoError(t, c.Fence(ctx, 1))
 	r := launchFixture(t, c, "fifo", 1, t.TempDir())

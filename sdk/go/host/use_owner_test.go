@@ -224,6 +224,7 @@ func TestUseAdmissionRejectsOriginalOwnerCycles(t *testing.T) {
 			t.Fatalf("owner cycle accepted for %s: use=%v error=%v", id, use, err)
 		}
 	}
+	// Each refusal retires the consumer instance it reserved, asynchronously.
 	testcheck.NoError(t, host.WaitRetired(ctx, "consumer"))
 	parent, err := acquire("independent", framehost.UseConfig{Owner: setups["provider"].Lifetime(), Scope: scope})
 	testcheck.NoError(t, err)
@@ -237,6 +238,7 @@ func TestUseAdmissionRejectsOriginalOwnerCycles(t *testing.T) {
 	if _, prepared := setups["consumer"]; prepared {
 		t.Fatal("refused ownership executed consumer preparation")
 	}
+	testcheck.NoError(t, host.WaitRetired(ctx, "consumer"))
 	activate("consumer")
 	for _, actualOwner := range []frame.Lifetime{owner, setups["consumer"].Lifetime()} {
 		use, err := acquire("provider", framehost.UseConfig{Owner: actualOwner, Scope: scope})

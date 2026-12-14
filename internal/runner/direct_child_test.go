@@ -19,13 +19,11 @@ import (
 const stderrDescendantMode = "FRAME_STDERR_DESCENDANT"
 
 func TestDirectChildExitDoesNotWaitForDescendantStderr(t *testing.T) {
-	t.Parallel()
 	server, _, ctx := serveFixture(t)
 	checkDirectChildExit(t, server, ctx)
 }
 
 func TestDirectChildWaitWithNoControlTransport(t *testing.T) {
-	t.Parallel()
 	server, err := Open(Config{Directory: t.TempDir()})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { testcheck.Check(t, server.Close()) })

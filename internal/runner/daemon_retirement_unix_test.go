@@ -32,7 +32,6 @@ func TestDaemonRetirementProcess(t *testing.T) {
 }
 
 func TestDaemonCloseCanAdvanceItsRetainedOriginalShutdown(t *testing.T) {
-	t.Parallel()
 	command := exec.Command(os.Args[0], "-test.run=^TestDaemonRetirementProcess$")
 	command.Env = append(os.Environ(), daemonRetirementFixture+"=1")
 	stdout, err := command.StdoutPipe()

@@ -261,7 +261,7 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol process.Protocol
 			}
 		}
 	})
-	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(client), Host: host, Source: source, CloseTimeout: 200 * time.Millisecond, MaxFrameBytes: 1 << 20, Protocol: protocol})
+	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(client), Host: host, Source: source, CloseTimeout: time.Second, MaxFrameBytes: 1 << 20, Protocol: protocol})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.RegisterDriver(driver))
 	testcheck.NoError(t, host.Register(contract))
@@ -273,7 +273,6 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol process.Protocol
 }
 
 func TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt(t *testing.T) {
-	t.Parallel()
 	e := newEnvironment(t, false)
 	binding, err := e.host.Plan(e.ctx, e.ref)
 	testcheck.NoError(t, err)
@@ -317,7 +316,6 @@ func TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt(t *testing.
 }
 
 func TestManagedCloseReportsCleanupAfterFailedPreparation(t *testing.T) {
-	t.Parallel()
 	e := newConfiguredEnvironment(t, false, nil, errors.New("outcome_unknown"))
 	e.source.program.Env = append(e.source.program.Env, failPreparationEnv+"=1")
 	_, err := e.host.Activate(e.ctx, e.ref)
@@ -330,7 +328,6 @@ func TestManagedCloseReportsCleanupAfterFailedPreparation(t *testing.T) {
 }
 
 func TestManagedChildExitRetiresItsOriginalHostInstance(t *testing.T) {
-	t.Parallel()
 	e := newEnvironment(t, false)
 	_, err := e.host.Activate(e.ctx, e.ref)
 	testcheck.NoError(t, err)
@@ -353,7 +350,6 @@ func TestManagedChildExitRetiresItsOriginalHostInstance(t *testing.T) {
 }
 
 func TestDisableDuringRealProcessSetupCannotPublishOrActivate(t *testing.T) {
-	t.Parallel()
 	e := newEnvironment(t, true)
 	result := make(chan error, 1)
 	go func() { _, err := e.host.Activate(e.ctx, e.ref); result <- err }()
@@ -403,7 +399,6 @@ func (p *sourceCaptureProtocol) Prepare(setup framehost.Setup, metadata process.
 }
 
 func TestProcessCapturesSelectionBeforeCallingAnotherOwner(t *testing.T) {
-	t.Parallel()
 	protocol := &sourceCaptureProtocol{cleanupProtocol: cleanupProtocol{connection: &cleanupConnection{}}}
 	e := newConfiguredEnvironment(t, false, protocol, nil)
 	original, err := value.EncodeJSON("original metadata")
@@ -420,7 +415,6 @@ func TestProcessCapturesSelectionBeforeCallingAnotherOwner(t *testing.T) {
 }
 
 func TestRealProcessDriverRejectsNativeObjectsBeforeCreationOrBusiness(t *testing.T) {
-	t.Parallel()
 	e := newEnvironment(t, false)
 	native, err := framehost.NewContract[func() *int]("document.shared-native", "1")
 	testcheck.NoError(t, err)
@@ -457,7 +451,6 @@ func TestRealProcessDriverRejectsNativeObjectsBeforeCreationOrBusiness(t *testin
 }
 
 func TestUnsupportedPortableDescriptorDoesNotCreateAnAttempt(t *testing.T) {
-	t.Parallel()
 	e := newEnvironment(t, false)
 	descriptor := []byte(`{"type":"string"}`)
 	ref := framehost.ContractRef{Name: "domain.data", Version: "1", Kind: framehost.ServiceKind, Mode: framehost.PortableMode, Digest: value.Hash(descriptor)}
@@ -529,7 +522,6 @@ func contentHost(t *testing.T, source contentSource, saturated bool) (framehost.
 }
 
 func TestContentCapacityIsReservedBeforeSourceAcquisition(t *testing.T) {
-	t.Parallel()
 	var acquisitions atomic.Int32
 	host, unit := contentHost(t, func(context.Context, framehost.UnitBinding) (managed.Program, error) {
 		acquisitions.Add(1)
@@ -543,7 +535,6 @@ func TestContentCapacityIsReservedBeforeSourceAcquisition(t *testing.T) {
 }
 
 func TestSourceFailureRetainsItsReturnedContentLease(t *testing.T) {
-	t.Parallel()
 	file, err := os.CreateTemp(t.TempDir(), "content-")
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = file.Close() })
@@ -569,7 +560,6 @@ func TestSourceFailureRetainsItsReturnedContentLease(t *testing.T) {
 }
 
 func TestSourceFailureReleasesOnlyReturnedContent(t *testing.T) {
-	t.Parallel()
 	for _, returned := range []bool{false, true} {
 		failure := errors.New("program resolution failed")
 		var releases atomic.Int32

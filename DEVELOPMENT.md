@@ -19,9 +19,8 @@ The Go race suite uses temporary SQLite files, real subprocesses and loopback
 sockets. The JavaScript check typechecks the workspace, runs runtime and React
 tests and installs and tests the SDK tarball (which needs registry access or a
 populated npm cache). The example crosses Go and Node through the real local
-driver, including the generic streaming and cancellation exercise. `make hooks`
-enables local whitespace and conventional commit checks; `make security` runs
-the vulnerability gate.
+driver, including the generic streaming and cancellation exercise. `make security`
+runs the vulnerability gate.
 
 ## Generation
 
@@ -34,7 +33,8 @@ its projection at its command entry point, such as
 
 The Go compiler refuses package cycles, oxlint's `import/no-cycle` refuses
 JavaScript and TypeScript module cycles, and the
-[architecture test](scripts/architecture_test.go) enforces Go package direction.
+[architecture test](scripts/architecture_test.go) keeps the kernel beneath its
+adapters, MCP optional and examples on public packages.
 
 ## Integration paths
 

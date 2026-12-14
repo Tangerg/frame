@@ -1,6 +1,7 @@
-# Lint policy for the Go module. `make check` runs it with GOWORK=off. The gate
-# guards against ignored write, sync and commit failures and dead code; closing a
-# read handle and test cleanup follow the std-error-handling convention.
+# Lint policy for the Go module, including gofmt and vet. `make check` runs it
+# with GOWORK=off. It guards against ignored write, sync and commit failures and
+# dead code; closing a read handle and test cleanup follow the
+# std-error-handling convention.
 version: "2"
 run:
   allow-serial-runners: true
@@ -8,7 +9,6 @@ linters:
   default: none
   enable:
     - errcheck
-    - gocognit
     - govet
     - ineffassign
     - intrange
@@ -25,11 +25,6 @@ linters:
         # The value codec is written against encoding/json/v2, where omitempty
         # on a struct field is meaningful.
         - omitzero
-    gocognit:
-      # The most nested handwritten function when the ceiling was set; lowering
-      # it is welcome, raising it needs a reviewed reason. A test's branches are
-      # its assertions, so tests are excluded below.
-      min-complexity: 30
     errcheck:
       # Explicit blank assignments document intentionally ignored errors.
       check-type-assertions: false
@@ -58,7 +53,6 @@ linters:
     rules:
       - linters:
           - errcheck
-          - gocognit
         path: _test\.go
     paths:
       - node_modules

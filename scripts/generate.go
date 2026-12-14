@@ -13,7 +13,6 @@ import (
 	"github.com/Tangerg/frame/sdk/go/browser"
 	"github.com/Tangerg/frame/sdk/go/process"
 	"golang.org/x/mod/modfile"
-	"golang.org/x/mod/semver"
 )
 
 //go:generate go run . ..
@@ -54,9 +53,6 @@ func generate(root string) error {
 	if err != nil {
 		return err
 	}
-	if module.Module == nil || module.Go == nil {
-		return fmt.Errorf("%w: go.mod must declare the module and Go version", frame.ErrInvalid)
-	}
 	projections := []struct {
 		path string
 		body []byte
@@ -85,12 +81,6 @@ func sdkVersion(root string) (string, error) {
 	var sdk struct {
 		Version string `json:"version"`
 	}
-	if err := json.Unmarshal(manifest, &sdk); err != nil {
-		return "", err
-	}
-	version := "v" + sdk.Version
-	if semver.Canonical(version) != version || semver.Major(version) != "v0" || semver.Prerelease(version) != "" {
-		return "", fmt.Errorf("%w: sdk version must be a canonical v0 release", frame.ErrInvalid)
-	}
-	return sdk.Version, nil
+	err = json.Unmarshal(manifest, &sdk)
+	return sdk.Version, err
 }

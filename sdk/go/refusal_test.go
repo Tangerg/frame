@@ -29,11 +29,31 @@ func TestRefusalIsDefiniteOnlyAlone(t *testing.T) {
 		errors.Join(refusal, frame.ErrCallbackExited),
 		&frame.Refusal{Code: "", Message: "no code"},
 	} {
-		if _, ok := frame.RefusalOf(open); ok {
+		if _, ok := frame.RefusalOf(open); ok || frame.RefusalCause(open) != nil {
 			t.Fatalf("%v was reported as a definite refusal", open)
 		}
 	}
 	if errors.Is(&frame.Refusal{Code: "invalid_input"}, frame.ErrConflict) {
 		t.Fatal("an independent refusal became a command conflict")
+	}
+}
+
+func TestRefusalCausePreservesOnlyAnUnambiguousBusinessCause(t *testing.T) {
+	wrapped := fmt.Errorf("reserve: %w", errors.Join(frame.ErrConflict))
+	if frame.RefusalCause(wrapped) != frame.ErrConflict {
+		t.Fatal("a single wrapped conflict lost its cause")
+	}
+	if _, refused := frame.RefusalOf(wrapped); refused {
+		t.Fatal("an unclassified cause became a definite refusal")
+	}
+	for _, failure := range []error{
+		nil, (*frame.Refusal)(nil), context.Canceled, context.DeadlineExceeded,
+		frame.ErrOutcomeUnknown, frame.ErrCallbackExited, frame.ErrCallbackPanic,
+		frame.CallbackPanicError("handler", frame.ErrConflict),
+		fmt.Errorf("reserve: %w", errors.Join(frame.ErrConflict, errors.New("cleanup"))),
+	} {
+		if frame.RefusalCause(failure) != nil {
+			t.Fatalf("ambiguous failure became classifiable: %v", failure)
+		}
 	}
 }

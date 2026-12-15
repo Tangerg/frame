@@ -35,17 +35,28 @@ func (r Refusal) Validate() error {
 // RefusalOf reports a refusal only when it is the sole cause. A handler can
 // add context, but a second failure leaves the effect unconfirmed.
 func RefusalOf(err error) (*Refusal, bool) {
-	refusal, _ := soleCause(err).(*Refusal)
-	if refusal == nil || refusal.Validate() != nil {
-		return nil, false
+	refusal, ok := RefusalCause(err).(*Refusal)
+	return refusal, ok
+}
+
+// RefusalCause returns the sole cause a business owner may consider for
+// classification, or nil for ambiguous failures, interrupted calls and invalid
+// refusals. A non-nil cause alone does not establish that no effect occurred.
+func RefusalCause(err error) error {
+	cause := soleCause(err)
+	if cause == nil {
+		return nil
+	}
+	if refusal, ok := cause.(*Refusal); ok && (refusal == nil || refusal.Validate() != nil) {
+		return nil
 	}
 	// A wrapper can classify the call independently through Is.
-	for _, cause := range []error{ErrOutcomeUnknown, context.Canceled, context.DeadlineExceeded, ErrCallbackPanic, ErrCallbackExited} {
-		if errors.Is(err, cause) {
-			return nil, false
+	for _, unknown := range []error{ErrOutcomeUnknown, context.Canceled, context.DeadlineExceeded, ErrCallbackPanic, ErrCallbackExited} {
+		if errors.Is(err, unknown) {
+			return nil
 		}
 	}
-	return refusal, true
+	return cause
 }
 
 func soleCause(err error) error {

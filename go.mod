@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/Microsoft/go-winio v0.6.4
-	github.com/Tangerg/go-sdk v1.9.1-scope.2
+	github.com/Tangerg/go-sdk v1.9.1-scope.3
 	github.com/Tangerg/scope/jsonschema v0.69.0
 	github.com/samber/lo v1.53.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3

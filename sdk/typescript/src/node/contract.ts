@@ -9,6 +9,7 @@ import wireProfile from "./wire-profile.generated.json" with { type: "json" };
 import { captureDescriptor, exceeded, PORTABLE_LIMITS } from "./limits.js";
 
 export const PROTOCOL = profile.protocol;
+export const CONFLICT_CODE = profile.conflictCode;
 const maximumUTF16CodeUnitsPerCodePoint = 2;
 declare const authoringDescriptor: unique symbol;
 
@@ -76,11 +77,6 @@ export function exactFields(
     throw new Error("plugin: invalid protocol members");
 }
 
-// Presentation prose does not change callable identity. Exact schemas do.
-function identityDescriptor(descriptor: MethodDescriptor): MethodDescriptor {
-  return { ...descriptor, description: "" };
-}
-
 function admitMethodDescriptor(value: unknown): asserts value is MethodDescriptor {
   admitShape(value, profile.descriptors.method);
   if (
@@ -97,6 +93,7 @@ export type { Method };
 
 class Method {
   readonly descriptor: MethodDescriptor;
+  readonly identityModel: MethodDescriptor;
   readonly identity: string;
   readonly admitInput: (value: unknown) => unknown;
   readonly admitOutput: (value: unknown) => unknown;
@@ -117,7 +114,9 @@ class Method {
     if (admitsNull) throw new Error("plugin: method input must exclude null");
     this.admitOutput = compileSchema(descriptor.output);
     if (Object.hasOwn(descriptor, "stream")) this.admitChunk = compileSchema(descriptor.stream);
-    this.identity = digestJSON(identityDescriptor(descriptor));
+    // Presentation prose does not change callable identity. Exact schemas do.
+    this.identityModel = Object.freeze({ ...descriptor, description: "" });
+    this.identity = digestJSON(this.identityModel);
     Object.freeze(this);
   }
 
@@ -272,6 +271,7 @@ export type Handlers<C extends ServiceContract> = MethodHandlers<Described<C>>;
 export class Capability<const D extends CapabilityDescriptor = CapabilityDescriptor> {
   declare private readonly [authoringDescriptor]: D;
   readonly descriptor: CapabilityDescriptor;
+  readonly identityModel: CapabilityDescriptor;
   readonly identity: string;
   readonly #methods: ReadonlyMap<string, Method>;
 
@@ -297,10 +297,11 @@ export class Capability<const D extends CapabilityDescriptor = CapabilityDescrip
       reference: descriptor.reference,
       methods: Object.freeze(methods.map((method) => method.descriptor)),
     });
-    this.identity = digestJSON({
+    this.identityModel = Object.freeze({
       ...this.descriptor,
-      methods: methods.map((method) => identityDescriptor(method.descriptor)),
+      methods: Object.freeze(methods.map((method) => method.identityModel)),
     });
+    this.identity = digestJSON(this.identityModel);
     Object.freeze(this);
   }
   implement(handlers: MethodHandlers<D["methods"][number]>): MethodHandlers<D["methods"][number]> {

@@ -2,7 +2,7 @@ import { admittedMethod } from "./method.test.fixture.js";
 import { describe, expect, it } from "vitest";
 import { captureJSONInput, ExactNumber, parseJSON, stringifyJSON } from "../json.js";
 import { Capability, digestJSON, PROTOCOL } from "./contract.js";
-import { compileSchema, SchemaMismatch } from "./index.js";
+import { compileSchema, CONFLICT_CODE, SchemaMismatch } from "./index.js";
 
 describe("portable JSON admission capture", () => {
   it("captures a record's own enumerable fields before descending into its children", () => {
@@ -64,6 +64,34 @@ describe("portable JSON admission capture", () => {
       expect(() => admit(2)).toThrow(SchemaMismatch);
       expect(() => admit("1")).toThrow(SchemaMismatch);
     }
+  });
+
+  it("publishes the immutable digest input in callable order", () => {
+    const read = {
+      name: "read",
+      kind: "query",
+      description: "Read.",
+      input: { type: "string" },
+      output: true,
+    } as const;
+    const write = { ...read, name: "write", kind: "command" } as const;
+    const descriptor = { protocol: PROTOCOL, reference: "store", methods: [write, read] };
+    const capability = new Capability(descriptor);
+    const model = capability.identityModel;
+    expect(model.methods.map(({ name, description }) => [name, description])).toEqual([
+      ["read", ""],
+      ["write", ""],
+    ]);
+    expect(model.methods[0]).toBe(capability.method("read").identityModel);
+    for (const value of [model, model.methods, model.methods[0], model.methods[0]!.input]) {
+      expect(Object.isFrozen(value)).toBe(true);
+    }
+    expect(digestJSON(model)).toBe(capability.identity);
+    expect(new Capability({ ...descriptor, methods: [{ ...read, description: "Changed" }, write] }).identity).toBe(
+      capability.identity,
+    );
+    expect(new Capability({ ...descriptor, methods: [read] }).identity).not.toBe(capability.identity);
+    expect(CONFLICT_CODE).toBe("command_conflict");
   });
 
   it("meters and validates the same array element", () => {

@@ -52,7 +52,11 @@ own members satisfy object constraints and the caller's values stay unchanged.
 
 Inferred client and handler types project kinds, openness, required members,
 arrays and literals (numbers as `JSONNumber`); `Capability.descriptor` is the
-admitted `CapabilityDescriptor`. Runtime admission still checks every value.
+admitted `CapabilityDescriptor`. Each capability and method exposes the frozen
+`identityModel` used to compute its `identity`. Capability methods are sorted
+by name and method descriptions are empty in this model. `CONFLICT_CODE`
+identifies a refusal to reuse a command ID for a different request.
+Runtime admission still checks every value.
 
 ## Cancellation and result evidence
 

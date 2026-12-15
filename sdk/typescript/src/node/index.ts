@@ -1,6 +1,7 @@
 /// <reference types="node" preserve="true" />
 export {
   Capability,
+  CONFLICT_CODE,
   compareTokens,
   digestJSON,
   identifyJSON,

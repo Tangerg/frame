@@ -32,17 +32,19 @@ type PortableProfileLimits struct {
 // PortableProfile is everything another runtime needs to admit and validate
 // portable contracts exactly as Go does.
 type PortableProfile struct {
-	Protocol    string                `json:"protocol"`
-	Limits      PortableProfileLimits `json:"limits"`
-	Pattern     value.PatternSyntax   `json:"pattern"`
-	Formats     value.StringFormats   `json:"formats"`
-	Schema      value.SchemaProfile   `json:"schema"`
-	Descriptors DescriptorShapes      `json:"descriptors"`
+	ConflictCode string                `json:"conflictCode"`
+	Protocol     string                `json:"protocol"`
+	Limits       PortableProfileLimits `json:"limits"`
+	Pattern      value.PatternSyntax   `json:"pattern"`
+	Formats      value.StringFormats   `json:"formats"`
+	Schema       value.SchemaProfile   `json:"schema"`
+	Descriptors  DescriptorShapes      `json:"descriptors"`
 }
 
 func CurrentPortableProfile() PortableProfile {
 	return PortableProfile{
-		Protocol: CapabilityProtocol,
+		ConflictCode: ConflictCode,
+		Protocol:     CapabilityProtocol,
 		Limits: PortableProfileLimits{
 			PortableProfileLimits:  value.PortableLimits(),
 			MaxMethods:             MaxCapabilityMethods,

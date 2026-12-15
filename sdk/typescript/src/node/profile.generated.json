@@ -1,4 +1,5 @@
 {
+  "conflictCode": "command_conflict",
   "protocol": "io.github.tangerg.frame/portable/1",
   "limits": {
     "maxDescriptorBytes": 1048576,

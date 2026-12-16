@@ -249,7 +249,7 @@ func connectedToolService(t *testing.T, binding *sessionBinding, form ToolResult
 	return service
 }
 
-func toolWireService(t *testing.T, result string, form ToolResult, outputSchema string) frame.Service {
+func toolWireService(t *testing.T, version, result string, form ToolResult, outputSchema string) frame.Service {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	t.Cleanup(cancel)
@@ -270,6 +270,10 @@ func toolWireService(t *testing.T, result string, form ToolResult, outputSchema 
 			}
 			switch request.Method {
 			case "server/discover":
+				if version == "2026-07-28" {
+					_, _ = fmt.Fprintf(peer, `{"jsonrpc":"2.0","id":%s,"result":{"supportedVersions":[%q],"capabilities":{"tools":{}},"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"raw-tool","version":"1"}}}}`+"\n", request.ID, version)
+					continue
+				}
 				_, _ = fmt.Fprintf(peer, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"error\":{\"code\":-32601,\"message\":\"unsupported\"}}\n", request.ID)
 			case "initialize":
 				_, _ = fmt.Fprintf(peer, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"raw-tool\",\"version\":\"1\"}}}\n", request.ID)
@@ -279,31 +283,53 @@ func toolWireService(t *testing.T, result string, form ToolResult, outputSchema 
 		}
 	}()
 	conn := connectToolClient(t, ctx, client)
+	if negotiated := conn.session.InitializeResult().ProtocolVersion; negotiated != version {
+		t.Fatalf("negotiated %q, want %q", negotiated, version)
+	}
 	method, err := frame.AdmitMethod(frame.MethodDescriptor{Name: "write", Kind: frame.Command, Input: []byte(`{"type":"object","additionalProperties":false}`), Output: []byte(outputSchema)})
 	testcheck.NoError(t, err)
 	return connectedToolService(t, conn, form, method)
 }
 
-func TestStructuredResultUsesTheDeclaredOutputWithoutText(t *testing.T) {
-	for _, out := range []string{`{"count":9007199254740993}`, `null`} {
-		input, _ := value.ParseJSON([]byte(`{}`))
-		result := `{"structuredContent":` + out + `}`
-		service := toolWireService(t, result, StructuredResult, `{"type":["object","null"]}`)
+func TestStructuredResultUsesNegotiatedOutput(t *testing.T) {
+	input, _ := value.ParseJSON([]byte(`{}`))
+	for _, test := range []struct {
+		version, result, want string
+	}{
+		{"2025-11-25", `{"content":[],"structuredContent":{"count":9007199254740993}}`, `{"count":9007199254740993}`},
+		{"2026-07-28", `{"resultType":"complete","content":[],"structuredContent":null}`, `null`},
+	} {
+		service := toolWireService(t, test.version, test.result, StructuredResult, `{"type":["object","null"]}`)
 		reply, err := service.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
-		want, _ := value.ParseJSON([]byte(out))
+		want, _ := value.ParseJSON([]byte(test.want))
 		if err != nil || reply != want {
-			t.Fatalf("structured result %s: got %s, %v", result, reply.String(), err)
+			t.Fatalf("structured result %s: got %s, %v", test.result, reply.String(), err)
 		}
-		service = toolWireService(t, result, EnvelopeResult, `{"type":"object"}`)
-		_, err = service.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
-		testcheck.ErrorIs(t, err, frame.ErrOutcomeUnknown, "envelope without a content array became success")
+	}
+}
+
+func TestBothProjectionsRejectInvalidNegotiatedResults(t *testing.T) {
+	input, _ := value.ParseJSON([]byte(`{}`))
+	for _, test := range []struct {
+		version, result string
+	}{
+		{"2025-11-25", `{"structuredContent":{"count":9007199254740993}}`},
+		{"2025-11-25", `{"content":[],"structuredContent":null}`},
+		{"2026-07-28", `{"resultType":"complete","structuredContent":null}`},
+		{"2026-07-28", `{"content":[],"structuredContent":{}}`},
+	} {
+		for _, form := range []ToolResult{EnvelopeResult, StructuredResult} {
+			service := toolWireService(t, test.version, test.result, form, `{"type":["object","null"]}`)
+			_, err := service.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
+			testcheck.ErrorIs(t, err, frame.ErrOutcomeUnknown, "invalid response settled a command")
+		}
 	}
 }
 
 func TestToolResultRequiresOriginalContentArray(t *testing.T) {
 	for _, result := range []string{"null", `{}`, `{"content":null}`, `{"content":{}}`, `{"Content":[]}`, `{"content":[],"isError":null}`, `{"content":[],"_meta":null}`} {
 		t.Run(result, func(t *testing.T) {
-			service := toolWireService(t, result, EnvelopeResult, `{"type":"object","required":["content"]}`)
+			service := toolWireService(t, "2025-11-25", result, EnvelopeResult, `{"type":"object","required":["content"]}`)
 			input, _ := value.ParseJSON([]byte(`{}`))
 			_, err := service.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
 			testcheck.ErrorIs(t, err, frame.ErrOutcomeUnknown, "invalid original result became success")
@@ -335,7 +361,7 @@ func TestToolResultAdmitsNegotiatedCompleteEnvelope(t *testing.T) {
 func TestToolResultRetainsEnvelopeExtensions(t *testing.T) {
 	// Differently cased members are extensions; they cannot reclassify the outcome.
 	const result = `{"content":[{"type":"text","text":"ok","vendor":{"exact":9007199254740993}}],"runId":"original-run","isError":false,"IsError":true,"ResultType":"input_required"}`
-	service := toolWireService(t, result, EnvelopeResult, `{"type":"object","required":["content","runId"],"properties":{"content":{"type":"array"},"runId":{"type":"string"}}}`)
+	service := toolWireService(t, "2025-11-25", result, EnvelopeResult, `{"type":"object","required":["content","runId"],"properties":{"content":{"type":"array"},"runId":{"type":"string"}}}`)
 	input, _ := value.ParseJSON([]byte(`{}`))
 	reply, err := service.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
 	want, _ := value.ParseJSON([]byte(result))
@@ -346,7 +372,7 @@ func TestToolResultRetainsEnvelopeExtensions(t *testing.T) {
 
 func TestToolErrorRetainsOriginalEnvelope(t *testing.T) {
 	const result = `{"content":[],"isError":true,"runId":"refused-run"}`
-	service := toolWireService(t, result, StructuredResult, `{"type":"string"}`)
+	service := toolWireService(t, "2025-11-25", result, StructuredResult, `{"type":"string"}`)
 	input, _ := value.ParseJSON([]byte(`{}`))
 	_, err := service.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
 	reported, ok := errors.AsType[*ToolError](err)

@@ -4,6 +4,7 @@ import (
 	"reflect"
 
 	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 // DescriptorShapes projects the member sets of published descriptors and the
@@ -32,13 +33,14 @@ type PortableProfileLimits struct {
 // PortableProfile is everything another runtime needs to admit and validate
 // portable contracts exactly as Go does.
 type PortableProfile struct {
-	ConflictCode string                `json:"conflictCode"`
-	Protocol     string                `json:"protocol"`
-	Limits       PortableProfileLimits `json:"limits"`
-	Pattern      value.PatternSyntax   `json:"pattern"`
-	Formats      value.StringFormats   `json:"formats"`
-	Schema       value.SchemaProfile   `json:"schema"`
-	Descriptors  DescriptorShapes      `json:"descriptors"`
+	ConflictCode       string                `json:"conflictCode"`
+	Protocol           string                `json:"protocol"`
+	Limits             PortableProfileLimits `json:"limits"`
+	Pattern            value.PatternSyntax   `json:"pattern"`
+	ResourceURIPattern string                `json:"resourceUriPattern"`
+	Formats            value.StringFormats   `json:"formats"`
+	Schema             value.SchemaProfile   `json:"schema"`
+	Descriptors        DescriptorShapes      `json:"descriptors"`
 }
 
 func CurrentPortableProfile() PortableProfile {
@@ -50,9 +52,10 @@ func CurrentPortableProfile() PortableProfile {
 			MaxMethods:             MaxCapabilityMethods,
 			MaxCommandIDCharacters: MaxCommandIDCharacters,
 		},
-		Pattern:     value.ProfilePatternSyntax(),
-		Formats:     value.ProfileStringFormats(),
-		Schema:      value.ProfileSchema(),
-		Descriptors: profileDescriptors(),
+		Pattern:            value.ProfilePatternSyntax(),
+		ResourceURIPattern: jsonschema.ResourceURIPattern,
+		Formats:            value.ProfileStringFormats(),
+		Schema:             value.ProfileSchema(),
+		Descriptors:        profileDescriptors(),
 	}
 }

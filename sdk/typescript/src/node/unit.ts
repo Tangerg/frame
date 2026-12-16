@@ -22,15 +22,21 @@ export interface Provider<C extends ServiceContract> {
   readonly client: Client<C>;
 }
 export type Exports = Readonly<Record<string, ServiceContract>>;
-export type Imported<I extends Imports> = {
-  readonly [K in keyof I]: I[K] extends ServiceContract
-    ? Client<I[K]>
-    : I[K] extends { contract: infer C extends ServiceContract; cardinality: "optional" }
-      ? Client<C> | undefined
-      : I[K] extends { contract: infer C extends ServiceContract }
-        ? readonly Provider<C>[]
-        : never;
-};
+// Distribute over the declaration itself. An indexed access to a dynamic
+// slot would otherwise collapse a union of cardinalities to one binding.
+type Binding<S extends Import> = S extends ServiceContract
+  ? Client<S>
+  : S extends { contract: infer C extends ServiceContract; cardinality: infer K extends "optional" | "many" }
+    ? { optional: Client<C> | undefined; many: readonly Provider<C>[] }[K]
+    : never;
+
+export type Imported<I extends Imports> = { readonly [K in keyof I]: Binding<I[K]> };
+
+export function isProviderCollection<C extends ServiceContract>(
+  binding: Client<C> | readonly Provider<C>[] | undefined,
+): binding is readonly Provider<C>[] {
+  return Array.isArray(binding);
+}
 
 export interface Activation {
   start(job: (signal: AbortSignal) => Awaitable<void>): void;

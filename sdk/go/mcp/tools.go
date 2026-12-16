@@ -108,9 +108,6 @@ func (form ToolResult) call(ctx context.Context, session *sdk.ClientSession, inv
 		return value.JSON{}, &ToolError{Result: reply}
 	}
 	if form == EnvelopeResult {
-		if result.Content == nil {
-			return value.JSON{}, fmt.Errorf("%w: MCP tool %q omitted the content array", frame.ErrOutcomeUnknown, name)
-		}
 		return reply, nil
 	}
 	if result.StructuredContent == nil {

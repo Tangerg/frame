@@ -1,4 +1,4 @@
-import { compileSchema } from "./index.js";
+import { compileSchema, captureDescriptor } from "./index.js";
 import { admittedMethod } from "./method.test.fixture.js";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
@@ -33,6 +33,16 @@ function nestedObject(depth: number): unknown {
 }
 
 describe("Go-owned portable profile budgets", () => {
+  it("bounds the whole external descriptor before a host selects its service members", () => {
+    const request = { label: "first", methods: [method()] };
+    const accepted = captureDescriptor(request);
+    request.label = "second";
+    expect(accepted).toMatchObject({ label: "first" });
+    expect(() => captureDescriptor({ ...request, label: "x".repeat(PORTABLE_LIMITS.maxDescriptorBytes) })).toThrow(
+      /descriptor bytes/,
+    );
+  });
+
   it("checks exact descriptor nodes and total bytes before cloning or compiling", () => {
     const output = { default: [] as number[] };
     const descriptor = {

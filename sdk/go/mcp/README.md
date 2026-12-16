@@ -89,8 +89,11 @@ Commands carry the caller's original ID at
 adds no receipts or idempotency to a third-party server.
 
 By default the tool must advertise the declared output schema and return a
-matching `structuredContent`. A structured reply may omit `content`. An explicit
-JSON null is a value only when the declared output admits it.
+matching `structuredContent`. Complete replies always require a `content` array,
+which can be empty. With protocol 2025-11-25, structured output must be an
+object. Protocol 2026-07-28 requires `resultType: "complete"` and permits any
+JSON value admitted by the declared output schema, including explicit null.
+A malformed reply after dispatch leaves the command outcome unknown.
 `ToolConfig.Result` selects `mcp.EnvelopeResult`
 per export and method; the Frame output is then the MCP result object with its
 `content` array, retaining extension fields and exact numbers. The choice is

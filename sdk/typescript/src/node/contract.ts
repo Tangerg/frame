@@ -1,5 +1,5 @@
 import type { Awaitable } from "../index.js";
-import type { JSONNumber } from "../json.js";
+import type { JSONNumber, JSONValue } from "../json.js";
 import { createHash } from "node:crypto";
 import { canonicalJSON, freezeJSON, parseJSON } from "../json.js";
 import { validName } from "../identity.js";
@@ -95,9 +95,9 @@ class Method {
   readonly descriptor: MethodDescriptor;
   readonly identityModel: MethodDescriptor;
   readonly identity: string;
-  readonly admitInput: (value: unknown) => unknown;
-  readonly admitOutput: (value: unknown) => unknown;
-  readonly admitChunk?: (value: unknown) => unknown;
+  readonly admitInput: ReturnType<typeof compileSchema>;
+  readonly admitOutput: ReturnType<typeof compileSchema>;
+  readonly admitChunk?: ReturnType<typeof compileSchema>;
 
   // Capability owns the bounded, frozen descriptor shared with this member.
   constructor(descriptor: unknown) {
@@ -120,7 +120,7 @@ class Method {
     Object.freeze(this);
   }
 
-  admitInvocation(input: unknown, commandID: unknown): unknown {
+  admitInvocation(input: unknown, commandID: unknown): JSONValue {
     if (this.descriptor.kind === "command") {
       if (!validCommandID(commandID)) throw new TypeError("plugin: bounded command identity required");
     } else if (commandID !== undefined) {
@@ -276,8 +276,8 @@ export class Capability<const D extends CapabilityDescriptor = CapabilityDescrip
   readonly #methods: ReadonlyMap<string, Method>;
 
   constructor(source: D);
-  constructor(source: CapabilityDescriptor extends D ? string : never);
-  constructor(source: D | string) {
+  constructor(source: CapabilityDescriptor extends D ? unknown : never);
+  constructor(source: unknown) {
     if (typeof source === "string" && Buffer.byteLength(source) > PORTABLE_LIMITS.maxDescriptorBytes)
       exceeded("descriptor bytes", PORTABLE_LIMITS.maxDescriptorBytes);
     const descriptor: unknown = freezeJSON(captureDescriptor(typeof source === "string" ? parseJSON(source) : source));

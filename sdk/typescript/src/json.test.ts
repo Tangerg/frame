@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import {
   ExactNumber,
   isJSONNumber,
+  isJSONObject,
   parseJSON,
   canonicalJSON,
   captureJSONInput,
@@ -22,6 +23,17 @@ import {
 } from "./json";
 
 describe("feature JSON values", () => {
+  it("distinguishes object members from number tokens and non-record values", () => {
+    const plain = Object.create(null) as Record<string, unknown>;
+    plain.__proto__ = "own";
+    for (const value of [plain, parseJSON('{"constructor":1,"text":"0.1"}'), {}]) {
+      expect(isJSONObject(value)).toBe(true);
+    }
+    for (const value of [parseJSON("0.50000000000000000001"), parseJSON("-0"), 2n, null, [], new Date(0), new Map()]) {
+      expect(isJSONObject(value)).toBe(false);
+    }
+  });
+
   it("round-trips the same feature numeric corpus as the Go transport", () => {
     const source = readFileSync(new URL("../../../sdk/go/value/testdata/values.json", import.meta.url), "utf8").trim();
     expect(stringifyJSON(parseJSON(source))).toBe(source);
@@ -247,6 +259,16 @@ describe("exact numeric semantics", () => {
 });
 
 describe("number projection", () => {
+  it("rejects invalid input at the projection boundary", () => {
+    const cycle: unknown[] = [];
+    cycle.push(cycle);
+    const sparse: unknown[] = [];
+    sparse.length = 1;
+    const invalid: unknown[] = [undefined, NaN, new Map(), sparse, { nested: undefined }, cycle];
+    for (const value of invalid) expect(() => projectNumbers(value)).toThrow(TypeError);
+    const shared: unknown = { amount: 3n };
+    expect(projectNumbers([shared, shared])).toEqual([{ amount: 3 }, { amount: 3 }]);
+  });
   it("projects every exactly representable number in a document", () => {
     const projected = projectNumbers(parseJSON('{"a":[1.0,2e1,{"b":9007199254740991}],"c":"1","d":null}'));
     expect(projected).toEqual({ a: [1, 20, { b: 9007199254740991 }], c: "1", d: null });

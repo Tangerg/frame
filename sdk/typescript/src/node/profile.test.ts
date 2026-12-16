@@ -2,7 +2,7 @@ import { admittedMethod } from "./method.test.fixture.js";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { Validator } from "jsonschema";
-import { canonicalJSON, freezeJSON, parseJSON } from "../json.js";
+import { canonicalJSON, freezeJSON, parseJSON, projectNumbers } from "../json.js";
 import { digestJSON, type MethodDescriptor } from "./contract.js";
 import { compileSchema, identifyJSON, SchemaMismatch } from "./index.js";
 import profile from "./profile.generated.json" with { type: "json" };
@@ -24,6 +24,14 @@ describe("shared Go and Node schema profile", () => {
   it("models exactly the method kinds Go publishes", () => {
     const modeled: MethodDescriptor["kind"][] = ["query", "command"];
     expect(profile.descriptors.methodKinds).toEqual(modeled);
+  });
+
+  it("projects captured values only when all numbers can be represented", () => {
+    const admit = compileSchema({ type: "object" });
+    const precise = admit(parseJSON('{"count":9007199254740993}'));
+    expect(() => projectNumbers(precise)).toThrow(RangeError);
+    expect(canonicalJSON(precise)).toBe('{"count":9007199254740993}');
+    expect(projectNumbers(admit({ count: 3n }))).toEqual({ count: 3 });
   });
 
   for (const sample of cases) {

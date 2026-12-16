@@ -1,6 +1,8 @@
 import { applyEdits, format, parseTree, printParseErrorCode, visit } from "jsonc-parser";
 import { assertJSONUnicode, jsonArrayItem, jsonDate, jsonRecordEntries, writeNumber } from "./json-input.js";
 
+export { isJSONObject } from "./json-input.js";
+
 const parseOptions = { disallowComments: true, allowTrailingComma: false, allowEmptyContent: false };
 
 function validateJSON(text: string): void {
@@ -177,11 +179,39 @@ export type ProjectedJSONValue =
 
 // Authoring schemas consume plain numbers. Each number is projected exactly or
 // refused, so walking a document can never round a value admitted exactly.
-export function projectNumbers(value: FrozenJSONValue): ProjectedJSONValue {
-  if (isJSONNumber(value)) return projectNumber(value);
-  if (value === null || typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.map(projectNumbers);
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, projectNumbers(item)]));
+export function projectNumbers(input: unknown): ProjectedJSONValue {
+  const ancestors = new Set<object>();
+  function project(value: unknown): ProjectedJSONValue {
+    if (isJSONNumber(value)) return projectNumber(value);
+    if (value === null || typeof value === "boolean") return value;
+    if (typeof value === "string") {
+      assertJSONUnicode(value, "string");
+      return value;
+    }
+    if (typeof value !== "object") throw new TypeError("expected a JSON value");
+    if (ancestors.has(value)) throw new TypeError("cyclic JSON value");
+    ancestors.add(value);
+    let projected: ProjectedJSONValue;
+    if (Array.isArray(value)) {
+      const items: ProjectedJSONValue[] = [];
+      const length = value.length;
+      for (let index = 0; index < length; index++) {
+        if (!Object.hasOwn(value, index)) throw new TypeError("expected a JSON array item");
+        items.push(project(value[index]));
+      }
+      projected = items;
+    } else {
+      projected = Object.fromEntries(
+        jsonRecordEntries(value).map(([key, child]) => {
+          assertJSONUnicode(key, "member");
+          return [key, project(child)];
+        }),
+      );
+    }
+    ancestors.delete(value);
+    return projected;
+  }
+  return project(input);
 }
 
 /** Captures the enumerable input a wire schema will check and send.

@@ -13,6 +13,17 @@ exposes enum projections for consumers such as `contractgen`.
 `ProfileStringFormats` supply the data-language profile that Frame projects to
 the Node SDK. The shared admission corpus lives in `testdata`.
 
+The `base64` format enforces the alphabet and padding of Go's JSON byte codec.
+`contentEncoding` alone is an annotation. `media-type` validates a complete
+MIME declaration, including its parameters, without rewriting the value.
+
+The `resource-uri` string format identifies an absolute resource without URL
+resolution, normalization or network access. It preserves Unicode paths and
+opaque identifiers. The Scope JSON Schema package supplies its grammar. Both
+runtimes validate IPv6 literals and numeric ports, require hosts for HTTP(S),
+WS(S) and FTP, and reject credentials and ports on file identifiers. This
+format grants no permission to access the resource.
+
 Floats, plain byte sequences, `time.Time` and Scope's `jsonschema.Schema` cross
 with the standard encodings the schema derivation publishes: numbers within the
 float range, base64 text, RFC 3339 text and schema documents. A float or byte

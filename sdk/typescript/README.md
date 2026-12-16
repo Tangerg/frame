@@ -88,12 +88,29 @@ clean release: diagnostics reject with `FrameError` `close_failed`, unconfirmed
 release with `close_unconfirmed`, each caused by the bounded `CloseOutcome`. A
 work failure plus close failure is an `AggregateError` of both.
 
+## Dynamic Node contracts
+
+`new Capability(value)` checks a decoded descriptor or JSON text. A literal
+descriptor keeps its inferred method types. An external `unknown` value yields
+a dynamic client after validation. If your protocol wraps a service descriptor,
+`captureDescriptor(value)` checks and copies the entire JSON value under the
+descriptor limits before you select the service members.
+
+Setup preserves mixed import cardinalities even when names are dynamic.
+`isProviderCollection(binding)` narrows a bound slot to its readonly provider
+list. A single service supplies a client, and an absent optional service
+supplies `undefined`.
+
 ## Standalone schema admission
 
 Use `compileSchema(schema)` from `@frame/sdk/node` for data that has a
 portable schema without a service method. Compilation captures the schema
 under the descriptor budget. Calling the returned function checks and
-returns an independent value. `SchemaMismatch` identifies a mismatch.
+returns an independent `JSONValue`. Pass it directly to `projectNumbers` for a
+consumer that needs ordinary numbers and must refuse precision loss.
+`projectNumbers` also accepts unknown input, checking that it is a JSON value
+and rejecting sparse arrays, non-record objects and cycles.
+`SchemaMismatch` identifies a mismatch.
 Invalid descriptors and data outside the JSON profile remain separate errors.
 A method also enforces its own invocation rules, including non-null inputs.
 
@@ -102,7 +119,9 @@ A method also enforces its own invocation rules, including non-null inputs.
 `@frame/sdk/json` handles integers and decimals beyond JavaScript's exact
 `number` range: `parseJSON`, `stringifyJSON`, `cloneJSON`, `freezeJSON`,
 `equalJSON`, `prettyJSON`, `formatJSONText`, `ExactNumber` and numeric helpers.
-Captures return `JSONValue` or `FrozenJSONValue`. Use plain records with
+Captures return `JSONValue` or `FrozenJSONValue`. `isJSONObject` checks the
+container without traversing its fields or confusing an `ExactNumber` with
+a record. Use plain records with
 `Object.prototype` or a null prototype, including for HTTP query inputs.
 Each record contributes its own enumerable fields before traversal enters
 its children. Arrays use their original length and own indexes.

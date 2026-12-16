@@ -1,4 +1,4 @@
-import { jsonNumberLiteral, isJSONNumber } from "../json.js";
+import { jsonNumberLiteral, isJSONNumber, type JSONValue } from "../json.js";
 import { assertJSONUnicode, jsonArrayItem, jsonDate, jsonRecordEntries, writeNumber } from "../json-input.js";
 import profile from "./profile.generated.json" with { type: "json" };
 
@@ -62,7 +62,7 @@ class JSONCapture {
     this.#bytes = bytes;
   }
 
-  visit(value: unknown, depth: number): unknown {
+  visit(value: unknown, depth: number): JSONValue {
     if (value instanceof Date) value = jsonDate(value);
     if (++this.size.nodes > this.#maxNodes) exceeded("JSON value nodes", this.#maxNodes);
     if (depth > PORTABLE_LIMITS.maxJSONDepth) exceeded("JSON depth", PORTABLE_LIMITS.maxJSONDepth);
@@ -88,7 +88,7 @@ class JSONCapture {
     this.#bytes?.add(lexeme.length);
   }
 
-  #container(value: unknown, depth: number): unknown {
+  #container(value: unknown, depth: number): JSONValue {
     if (typeof value !== "object" || value === null) throw new TypeError("portable: unsupported JSON value");
     if (this.#ancestors.has(value)) throw new TypeError("portable: cyclic JSON value");
     this.#ancestors.add(value);
@@ -98,11 +98,11 @@ class JSONCapture {
     return captured;
   }
 
-  #array(value: readonly unknown[], depth: number): unknown[] {
+  #array(value: readonly unknown[], depth: number): JSONValue[] {
     const length = value.length;
     if (length > this.#maxNodes - this.size.nodes) exceeded("JSON value nodes", this.#maxNodes);
     const startWeight = this.size.weight;
-    const captured: unknown[] = [];
+    const captured: JSONValue[] = [];
     for (let index = 0; index < length; index++) {
       if (index > 0) this.#bytes?.add(SEPARATOR_BYTES);
       captured.push(this.visit(jsonArrayItem(value, index), depth + 1));
@@ -115,8 +115,8 @@ class JSONCapture {
     return captured;
   }
 
-  #object(value: object, depth: number): Record<string, unknown> {
-    const captured = Object.create(null) as Record<string, unknown>;
+  #object(value: object, depth: number): Record<string, JSONValue> {
+    const captured = Object.create(null) as Record<string, JSONValue>;
     let count = 0;
     for (const [key, child] of jsonRecordEntries(value)) {
       if (child === undefined) continue;
@@ -132,11 +132,11 @@ class JSONCapture {
   }
 }
 
-export function captureDescriptor(value: unknown): unknown {
+export function captureDescriptor(value: unknown): JSONValue {
   return new JSONCapture(PORTABLE_LIMITS.maxDescriptorNodes, new DescriptorBytes()).visit(value, 1);
 }
 
-export function captureValue(source: unknown): { value: unknown; size: JSONSize } {
+export function captureValue(source: unknown): { value: JSONValue; size: JSONSize } {
   const capture = new JSONCapture(PORTABLE_LIMITS.maxValueNodes);
   return { value: capture.visit(source, 1), size: capture.size };
 }

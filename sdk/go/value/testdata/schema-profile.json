@@ -289,6 +289,120 @@
     "schema": { "type": "string", "format": "iri" }
   },
   {
+    "admitted": true,
+    "digest": "5db3c91ba58d8074a29cd59a1593084f735c1b8d42005cef319147405ceca6a5",
+    "name": "byte strings enforce the standard alphabet and padding",
+    "schema": {
+      "type": "string",
+      "format": "base64"
+    },
+    "accepts": [
+      "",
+      "AA==",
+      "Zg==",
+      "Zh==",
+      "abcd",
+      "/x==",
+      "abc=",
+      "++//"
+    ],
+    "rejects": [
+      "Zg",
+      "Zg=",
+      "Zg===",
+      "Zg==\n",
+      "Z\ng==",
+      "____",
+      "----",
+      "ab=c",
+      "Z g==",
+      "Zg==Zg==",
+      "====",
+      "AA=A"
+    ]
+  },
+  {
+    "admitted": true,
+    "digest": "7fcc92a9d95f68cc344db330818ce05cc095d5c78dcd01589b763f7831c48c03",
+    "name": "media types require a subtype and consistent parameters",
+    "schema": {
+      "type": "string",
+      "format": "media-type"
+    },
+    "accepts": [
+      "audio/wav; rate=16000",
+      "audio/*",
+      " IMAGE/PNG ",
+      "application/vnd.api+json",
+      "image/png;",
+      "image/png; a=b; A=\"b\"",
+      "text/plain; name=\"a;b\"",
+      "text/plain;\u0085charset=UTF-8",
+      "application/json; name*=utf-8''example"
+    ],
+    "rejects": [
+      "",
+      "inline",
+      "/x",
+      "x/",
+      "x/a/b",
+      "image/png;name",
+      "text/plain; name=",
+      "text/plain; name=\"broken",
+      "text/plain;\ufeffcharset=UTF-8",
+      "text/plain; a=b; A=c",
+      "x/x;;",
+      "x/x; a=b c"
+    ]
+  },
+  {
+    "admitted": true,
+    "digest": "ef2bd97247839f80fc0ca7e480570461f0927366da03606f211c3e9366d71095",
+    "name": "resource identifiers preserve their spelling without URL resolution",
+    "schema": { "type": "string", "format": "resource-uri" },
+    "accepts": [
+      "https://example.com/a",
+      "mailto:someone@example.com",
+      "https://例子.test/值?x=é#🧪",
+      "file:///tmp/a",
+      "urn:isbn:0-1#part",
+      "custom:/",
+      "data:text/plain,x%20y",
+      "https://a:b@[2001:db8::1]:65535/x%20y?q=:?#x/y",
+      "custom://[::ffff:192.0.2.1]:0/"
+    ],
+    "rejects": [
+      "urn:x　y",
+      "/a/b",
+      "https:",
+      "https://example.com/a b",
+      "mailto:a b",
+      " https://example.com",
+      "https://exa mple.com",
+      "",
+      "urn:",
+      "file://",
+      "HTTPS:///path",
+      "http:/path",
+      "https://a]",
+      "http://example.com:65537/",
+      "file://host:8/x",
+      "file://user@host/x",
+      "https://[fe80::1%25en0]/",
+      "https://%25/abc",
+      "https://:8/abc",
+      "https://[192.0.2.1]",
+      "https://[:::]",
+      "https://x:",
+      "https://a@b@host/x",
+      "https://host/x{y}",
+      "urn:a%3",
+      "urn:a?bad=%",
+      "urn:a#b#c",
+      "urn:a\n"
+    ]
+  },
+  {
     "admitted": false,
     "digest": "f9757109fae32f55a22a6fe81eec0503fb3976db0fb4c7fc85a3d794d8014521",
     "name": "reject unshared format 'uri'",

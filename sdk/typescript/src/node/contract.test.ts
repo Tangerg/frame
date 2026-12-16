@@ -1,6 +1,7 @@
-import { expect, it } from "vitest";
+import { expect, expectTypeOf, it } from "vitest";
 import { ExactNumber } from "../json.js";
 import { Capability, PROTOCOL, type Client } from "./contract.js";
+import { type Imported, type Provider, collection, optional, isProviderCollection } from "./unit.js";
 
 const shapes = new Capability({
   protocol: PROTOCOL,
@@ -155,3 +156,30 @@ it("keeps method and capability identity independent of description prose", () =
   expect(reshaped.identity).not.toBe(original.identity);
   expect(reshaped.method("read").identity).not.toBe(original.method("read").identity);
 });
+
+it("keeps every possible binding in a dynamic slot", () => {
+  const one = optional(shapes);
+  const many = collection(shapes);
+  type Dynamic = Imported<Record<string, typeof one | typeof many>>;
+  expectTypeOf<Dynamic[string]>().toEqualTypeOf<
+    Client<typeof shapes> | undefined | readonly Provider<typeof shapes>[]
+  >();
+  type Mixed = Imported<Record<string, typeof shapes | typeof many>>;
+  expectTypeOf<Mixed[string]>().toEqualTypeOf<Client<typeof shapes> | readonly Provider<typeof shapes>[]>();
+});
+
+it("admits already decoded external descriptors under the dynamic contract", () => {
+  const value: unknown = shapes.descriptor;
+  expect(new Capability(value).identity).toBe(shapes.identity);
+  const invalid: unknown = { ...shapes.descriptor, methods: null };
+  expect(() => new Capability(invalid)).toThrow();
+});
+
+function checkMixedImports(slot: Client<typeof shapes> | readonly Provider<typeof shapes>[] | undefined) {
+  if (isProviderCollection(slot)) {
+    expectTypeOf(slot).toEqualTypeOf<readonly Provider<typeof shapes>[]>();
+  } else {
+    expectTypeOf(slot).toEqualTypeOf<Client<typeof shapes> | undefined>();
+  }
+}
+void checkMixedImports;

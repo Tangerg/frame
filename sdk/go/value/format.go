@@ -6,9 +6,14 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 type StringFormats struct {
+	Base64              string `json:"base64"`
+	MediaType           string `json:"mediaType"`
+	ResourceURI         string `json:"resourceUri"`
 	Date                string `json:"date"`
 	Time                string `json:"time"`
 	DateTime            string `json:"dateTime"`
@@ -21,7 +26,10 @@ type StringFormats struct {
 // names must not silently become unconstrained values on another runtime.
 func ProfileStringFormats() StringFormats {
 	return StringFormats{
-		Date: "date", Time: "time", DateTime: "date-time", UUID: "uuid",
+		Base64:      jsonschema.Base64Format,
+		MediaType:   jsonschema.MediaTypeFormat,
+		ResourceURI: jsonschema.ResourceURIFormat,
+		Date:        "date", Time: "time", DateTime: "date-time", UUID: "uuid",
 		JSONPointer: "json-pointer", RelativeJSONPointer: "relative-json-pointer",
 	}
 }
@@ -49,6 +57,12 @@ func (p formatPredicate) validate(value any) error {
 func formatPredicates() []formatPredicate {
 	formats := ProfileStringFormats()
 	return []formatPredicate{
+		{formats.Base64, jsonschema.ValidBase64},
+		{formats.MediaType, func(value string) bool {
+			_, err := jsonschema.ParseMediaType(value)
+			return err == nil
+		}},
+		{formats.ResourceURI, jsonschema.ValidResourceURI},
 		{formats.Date, validDate},
 		{formats.Time, validTime},
 		{formats.DateTime, validDateTime},

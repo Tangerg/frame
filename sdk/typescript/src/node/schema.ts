@@ -5,12 +5,14 @@ import { checkFormat, validateFormat } from "./format.js";
 import profile from "./profile.generated.json" with { type: "json" };
 import {
   isJSONNumber as numeric,
+  isJSONObject,
   equalJSON,
   jsonEqualityKey,
   isJSONInteger,
   compareJSONNumbers,
   jsonNumberLiteral,
   type JSONNumber,
+  type JSONValue,
 } from "../json.js";
 import { captureDescriptor, captureValue, exceeded, PORTABLE_LIMITS, type JSONSize } from "./limits.js";
 
@@ -77,9 +79,6 @@ const keywords = admitKeywords(profile.schema.keywords);
 function pointerToken(key: string): string {
   return key.replaceAll("~", "~0").replaceAll("/", "~1");
 }
-function schemaObject(value: unknown): value is RecordValue {
-  return value !== null && typeof value === "object" && !Array.isArray(value) && !numeric(value);
-}
 function localReference(value: unknown): string {
   if (typeof value !== "string" || (value !== "#" && !value.startsWith("#/")))
     throw new Error("portable: schema references must be local JSON pointers");
@@ -93,7 +92,7 @@ interface Subschema {
 function* subschemas(key: string, field: unknown): Generator<Subschema> {
   const keyword = keywords[key];
   if (keyword?.children === "map") {
-    if (!schemaObject(field)) throw new Error("portable: schema map must be an object");
+    if (!isJSONObject(field)) throw new Error("portable: schema map must be an object");
     for (const [name, value] of Object.entries(field))
       yield { value, suffix: "/" + pointerToken(name), edge: keyword.edge };
   } else if (keyword?.children === "schema") {
@@ -169,13 +168,12 @@ function admitSchemaKeywords(value: RecordValue, patterns: Map<string, RegExp>):
 
 /** Capture one bounded portable schema. The returned function admits and
  * copies each value under the same profile as a method input or result. */
-export function compileSchema(source: unknown): (value: unknown) => unknown {
+export function compileSchema(source: unknown): (value: unknown) => JSONValue {
   const graph = new SchemaGraph(captureDescriptor(source));
   const validator = new Validator() as Validator & { types: Record<string, (value: unknown) => boolean> };
   validator.types.number = numeric;
   validator.types.integer = isJSONInteger;
-  validator.types.object = (value) =>
-    value !== null && typeof value === "object" && !Array.isArray(value) && !numeric(value);
+  validator.types.object = isJSONObject;
   // The engine's legacy not handler coerces subschemas to property keys.
   // Same-instance validation preserves prototype-free schemas and local refs.
   validator.attributes.not = ((value, schema, options, ctx) => {
@@ -189,7 +187,7 @@ export function compileSchema(source: unknown): (value: unknown) => unknown {
       ? ""
       : "pattern constraint failed") as CustomProperty;
   validator.attributes.patternProperties = ((value, schema, options, ctx) => {
-    if (!schemaObject(value)) return "";
+    if (!isJSONObject(value)) return "";
     const result = new ValidatorResult(value, schema, options, ctx);
     for (const [name, child] of Object.entries(value)) {
       let matched = Object.hasOwn(schema.properties ?? {}, name);
@@ -329,7 +327,7 @@ function schemaNodes(document: unknown): SchemaNode[] {
   const paths = new Map<string, number>();
   const references: { source: number; path: string }[] = [];
   function visit(value: unknown, path: string): number {
-    if (typeof value !== "boolean" && !schemaObject(value))
+    if (typeof value !== "boolean" && !isJSONObject(value))
       throw new Error("portable: schema must be an object or boolean");
     const index = nodes.length;
     const node: SchemaNode = { schema: value, same: [], descend: [], local: 1, unique: false };

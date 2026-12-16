@@ -42,7 +42,11 @@ func (s *Server) snapshotExecutable(request LaunchRequest) (_ string, err error)
 		return "", errors.Join(err, s.directory.Remove(directory))
 	}
 	defer func() {
-		err = errors.Join(err, file.Close())
+		if err == nil {
+			err = closeExecutable(s.directory, path, file)
+		} else {
+			err = errors.Join(err, file.Close())
+		}
 		if err != nil {
 			err = errors.Join(err, s.releaseExecutable(path))
 		}

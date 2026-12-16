@@ -71,7 +71,9 @@ environment. Shell arguments must exclude secrets.
 
 The runner verifies a read-only executable copy in a private directory, keeps the
 declared basename and passes the declared command as `argv[0]`. The copy lives
-until the child's Wait completes; every pre-start failure releases it.
+until the child's Wait completes. Every pre-start failure releases it. On Linux,
+the runner waits for concurrent forks to release inherited write handles before
+executing the verified copy. The private filesystem must support flock locks.
 
 The attempt record is synced to disk before the first creation effect, and one
 attempt never creates twice. `Launch` returns a `LaunchResult`:

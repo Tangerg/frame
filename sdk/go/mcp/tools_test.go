@@ -284,6 +284,22 @@ func toolWireService(t *testing.T, result string, form ToolResult, outputSchema 
 	return connectedToolService(t, conn, form, method)
 }
 
+func TestStructuredResultUsesTheDeclaredOutputWithoutText(t *testing.T) {
+	for _, out := range []string{`{"count":9007199254740993}`, `null`} {
+		input, _ := value.ParseJSON([]byte(`{}`))
+		result := `{"structuredContent":` + out + `}`
+		service := toolWireService(t, result, StructuredResult, `{"type":["object","null"]}`)
+		reply, err := service.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
+		want, _ := value.ParseJSON([]byte(out))
+		if err != nil || reply != want {
+			t.Fatalf("structured result %s: got %s, %v", result, reply.String(), err)
+		}
+		service = toolWireService(t, result, EnvelopeResult, `{"type":"object"}`)
+		_, err = service.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
+		testcheck.ErrorIs(t, err, frame.ErrOutcomeUnknown, "envelope without a content array became success")
+	}
+}
+
 func TestToolResultRequiresOriginalContentArray(t *testing.T) {
 	for _, result := range []string{"null", `{}`, `{"content":null}`, `{"content":{}}`, `{"Content":[]}`, `{"content":[],"isError":null}`, `{"content":[],"_meta":null}`} {
 		t.Run(result, func(t *testing.T) {

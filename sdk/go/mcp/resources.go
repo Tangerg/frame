@@ -39,7 +39,7 @@ func (uri textResource) read(ctx context.Context, session *sdk.ClientSession, _ 
 	if err != nil {
 		return value.JSON{}, errors.Join(frame.ErrOutcomeUnknown, err, frame.ContextError(ctx))
 	}
-	if reply.NeedsInput() || len(reply.Contents) != 1 || reply.Contents[0] == nil {
+	if reply.NeedsInput() || len(reply.Contents) != 1 {
 		return value.JSON{}, fmt.Errorf("%w: mcp read requires one text result", frame.ErrOutcomeUnknown)
 	}
 	content := reply.Contents[0]

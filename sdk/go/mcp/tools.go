@@ -100,19 +100,23 @@ func (form ToolResult) call(ctx context.Context, session *sdk.ClientSession, inv
 	if result.NeedsInput() {
 		return value.JSON{}, fmt.Errorf("%w: MCP tool requested an unsupported input round", frame.ErrOutcomeUnknown)
 	}
-	reply, err := admitToolResult(result.Raw())
+	reply, err := value.ParseJSON(result.Raw())
 	if err != nil {
 		return value.JSON{}, errors.Join(frame.ErrOutcomeUnknown, err)
 	}
 	if result.IsError {
 		return value.JSON{}, &ToolError{Result: reply}
 	}
-	if form == StructuredResult {
-		if result.StructuredContent == nil {
-			return value.JSON{}, fmt.Errorf("%w: MCP tool %q omitted structuredContent", frame.ErrOutcomeUnknown, name)
+	if form == EnvelopeResult {
+		if result.Content == nil {
+			return value.JSON{}, fmt.Errorf("%w: MCP tool %q omitted the content array", frame.ErrOutcomeUnknown, name)
 		}
-		reply, err = sdkValue(result.StructuredContent)
+		return reply, nil
 	}
+	if result.StructuredContent == nil {
+		return value.JSON{}, fmt.Errorf("%w: MCP tool %q omitted structuredContent", frame.ErrOutcomeUnknown, name)
+	}
+	reply, err = sdkValue(result.StructuredContent)
 	if err != nil {
 		return value.JSON{}, errors.Join(frame.ErrOutcomeUnknown, err)
 	}

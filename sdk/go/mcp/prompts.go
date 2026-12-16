@@ -36,8 +36,8 @@ func (p prompt) read(ctx context.Context, session *sdk.ClientSession, invocation
 	if err != nil {
 		return value.JSON{}, errors.Join(frame.ErrOutcomeUnknown, err, frame.ContextError(ctx))
 	}
-	if reply.NeedsInput() || reply.Messages == nil {
-		return value.JSON{}, fmt.Errorf("%w: mcp prompt requires a messages array in one response", frame.ErrOutcomeUnknown)
+	if reply.NeedsInput() {
+		return value.JSON{}, fmt.Errorf("%w: mcp prompt requires a single response", frame.ErrOutcomeUnknown)
 	}
 	result, err := sdkValue(reply)
 	if err != nil {

@@ -1,9 +1,11 @@
 github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=
 github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
-github.com/Tangerg/go-sdk v1.9.1-scope.3 h1:flvnx3siD9OPEm88VxR+3w85zuSqeJtZaerSL5MSDzU=
-github.com/Tangerg/go-sdk v1.9.1-scope.3/go.mod h1:p1V70fE8BNGrQFXsIh9u0OMmEy2aToX6FlYX09pqTNc=
-github.com/Tangerg/scope/jsonschema v0.69.0 h1:Tl8Hcm3nghVD2G6bUZHEHvzYmg1GBsyIrBbTduIM9jw=
-github.com/Tangerg/scope/jsonschema v0.69.0/go.mod h1:cLHzes25ILf4e54QMPS1OThzASjwqck3SQCCA9LGdSo=
+github.com/Tangerg/go-sdk v1.9.1-scope.10 h1:qq7ZDsT7fLZ3bP3jChHSvv/93n8bidiQm7mmS6vE730=
+github.com/Tangerg/go-sdk v1.9.1-scope.10/go.mod h1:6iISSllrgm0OOelB4PbBDq9KAnZlzzZDv2lLhOUCJzE=
+github.com/Tangerg/scope/jsonschema v0.76.0 h1:jDf54vwIW5LveafJf4DYNpS0T/z79LVSeCJA4cM9OIk=
+github.com/Tangerg/scope/jsonschema v0.76.0/go.mod h1:kCl4tBdd0YIvD03OHFu5raTLQlNmmTacMkOcYz9izno=
+github.com/Tangerg/sse v0.4.0 h1:KT9GSSj0VA4+oezPrjtRIefNU63yQu1bImFt93CtqhI=
+github.com/Tangerg/sse v0.4.0/go.mod h1:IvejoVMEZvn/rv6lIgd5CBf7BeXRxE/Cubk+YSnh8JY=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=
 github.com/bahlo/generic-list-go v0.2.0/go.mod h1:2KvAjgMlE5NNynlg/5iLrrCCZ2+5xWbdbCW3pNTGyYg=
 github.com/buger/jsonparser v1.6.1 h1:I0phFv0PlbLHnM7TZAVjZ2MJ2/eWRTDyuO7GLR98IEs=

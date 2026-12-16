@@ -28,6 +28,11 @@ descriptors, package names or prefixes and conflicting destinations return
 published descriptor, identity and metadata while the service supplies method
 shapes.
 
+Hosts that already publish their own descriptor can call
+`TypeScriptDeclarations` with the admitted service. It returns the same
+TypeScript method types without emitting runtime constants or requiring an
+intermediate file. The host still binds and validates with the published service.
+
 Local JSON Pointer references, escaped names, nested subschemas and recursion
 resolve into one projection graph shared by both renderers. Each method schema
 keeps its own document scope, so equal definition names in different documents

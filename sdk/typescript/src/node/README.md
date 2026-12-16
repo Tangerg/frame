@@ -8,7 +8,11 @@ See `examples/document-indexer` for a process with two imports and no exports.
 ## Units and lifecycle
 
 A `Capability` checks the application's portable descriptor, derives its exact
-identity and validates calls in both directions. Each import is a frozen binding
+identity and validates calls in both directions. Pass a literal descriptor for
+inferred method types or the published JSON text for a dynamic capability.
+Text uses the portable byte limit and exact JSON numbers. A dynamic descriptor
+cannot declare a narrower static contract.
+Each import is a frozen binding
 to the host-selected export; each member of a `collection` import also carries
 the `source` export it was approved from, so the unit can choose among them.
 Preparation may acquire resources and register
@@ -114,6 +118,10 @@ Use `digestJSON(value)` when only the digest is needed. A digest identifies
 content. The caller supplies the separate command identity.
 
 ## Calling-owner evidence
+
+Use `admitCallerInvocation(value)` when reopening caller evidence. It validates
+and freezes the same fields that the transport admits. The host decides which
+origins and targets may exercise an operation.
 
 `RequestOptions.invocation` sends the caller's `Invocation` (`id`, `origin`,
 optional `parent` and `target`) with a call, and `CallContext.invocation` holds

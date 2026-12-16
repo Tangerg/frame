@@ -18,7 +18,7 @@ import (
 
 type projectionSample struct{ name, schema, wire string }
 
-func generateConsumer(t *testing.T, directory string, samples []projectionSample) {
+func generateConsumer(t *testing.T, directory string, samples []projectionSample) frame.Capability {
 	t.Helper()
 	var methods []frame.MethodDescriptor
 	for _, sample := range samples {
@@ -40,6 +40,7 @@ func generateConsumer(t *testing.T, directory string, samples []projectionSample
 	source := filepath.Join(directory, "capability.json")
 	testcheck.NoError(t, os.WriteFile(source, data, 0600))
 	testcheck.NoError(t, Generate(GenerateConfig{Source: source, ArtifactDirectory: filepath.Join(directory, "schema"), TypeScriptDirectory: directory, Go: []GoOutput{{Path: filepath.Join(directory, "types.go"), Package: "consumer"}}}))
+	return capability
 }
 
 func TestGeneratedGoConsumersPreserveAllAdmittedValues(t *testing.T) {
@@ -102,13 +103,16 @@ func TestGeneratedTypeScriptConsumersPreserveShapeConstraints(t *testing.T) {
 		{"applicator", `{"properties":{"id":{"type":"string"}},"required":["id"]}`, `42`},
 	}
 	directory := t.TempDir()
-	generateConsumer(t, directory, samples)
+	service := generateConsumer(t, directory, samples)
 	source := `import type {ArrayOutput,UnionOutput,OpenOutput,OpenInput,NestedOutput,ExactUnionOutput,ImpossibleOutput,ContradictoryLiteralOutput,ForbiddenOutput,NullableObjectOutput,RequiredAdditionalOutput,ApplicatorOutput} from "./methods.generated.js";
 const array: ArrayOutput = ["x"];
 const union: UnionOutput = {id:"id-1",kind:"a"};
 const open: OpenOutput = {memo:"kept"};
 const input: OpenInput = {body:{k:1}};
 const nested: NestedOutput = {detail:"explanation",type:"failed"};
+nested.detail.toUpperCase();
+// @ts-expect-error Undefined would omit a required property from JSON.
+const absent: NestedOutput = {detail:undefined,type:"failed"};
 const exact: ExactUnionOutput = 9007199254740993n;
 // @ts-expect-error An exact numeric union still excludes strings.
 const invalidNumber: ExactUnionOutput = "1e400";
@@ -137,10 +141,15 @@ const missingApplicatorId: ApplicatorOutput = {};
 void [array,union,open,input,nested,exact,invalidNumber,nullable,nullableRecord,requiredAdditional,applicator,missingId,scalar,missingDetail,impossible,contradictory,forbidden,missingNullableId,invalidAdditional,missingApplicatorId];
 `
 	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(source), 0600))
-	runTypeScriptConsumer(t, directory)
+	declarations, err := TypeScriptDeclarations(service)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "declarations.ts"), declarations, 0600))
+	consumer := strings.Replace(source, "./methods.generated.js", "./declarations.js", 1)
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "standalone.ts"), []byte(consumer), 0600))
+	runTypeScriptConsumer(t, directory, "standalone.ts")
 }
 
-func runTypeScriptConsumer(t *testing.T, directory string) {
+func runTypeScriptConsumer(t *testing.T, directory string, additional ...string) {
 	t.Helper()
 	root, err := filepath.Abs("../../..")
 	testcheck.NoError(t, err)
@@ -148,7 +157,7 @@ func runTypeScriptConsumer(t *testing.T, directory string) {
 		CompilerOptions map[string]any `json:"compilerOptions"`
 		Files           []string       `json:"files"`
 	}{
-		CompilerOptions: map[string]any{"strict": true, "noEmit": true, "target": "ES2024", "module": "NodeNext", "paths": map[string][]string{"@frame/sdk/json": {filepath.Join(root, "sdk", "typescript", "src", "json.ts")}}}, Files: []string{"consumer.ts"},
+		CompilerOptions: map[string]any{"strict": true, "noEmit": true, "target": "ES2024", "module": "NodeNext", "paths": map[string][]string{"@frame/sdk/json": {filepath.Join(root, "sdk", "typescript", "src", "json.ts")}}}, Files: append([]string{"consumer.ts"}, additional...),
 	}
 	data, err := json.Marshal(config)
 	testcheck.NoError(t, err)

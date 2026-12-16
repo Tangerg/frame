@@ -1,7 +1,7 @@
 import type { Awaitable } from "../index.js";
 import type { JSONNumber } from "../json.js";
 import { createHash } from "node:crypto";
-import { canonicalJSON, freezeJSON } from "../json.js";
+import { canonicalJSON, freezeJSON, parseJSON } from "../json.js";
 import { validName } from "../identity.js";
 import { compileSchema, SchemaMismatch } from "./schema.js";
 import profile from "./profile.generated.json" with { type: "json" };
@@ -275,8 +275,12 @@ export class Capability<const D extends CapabilityDescriptor = CapabilityDescrip
   readonly identity: string;
   readonly #methods: ReadonlyMap<string, Method>;
 
-  constructor(source: D) {
-    const descriptor: unknown = freezeJSON(captureDescriptor(source));
+  constructor(source: D);
+  constructor(source: CapabilityDescriptor extends D ? string : never);
+  constructor(source: D | string) {
+    if (typeof source === "string" && Buffer.byteLength(source) > PORTABLE_LIMITS.maxDescriptorBytes)
+      exceeded("descriptor bytes", PORTABLE_LIMITS.maxDescriptorBytes);
+    const descriptor: unknown = freezeJSON(captureDescriptor(typeof source === "string" ? parseJSON(source) : source));
     admitShape(descriptor, profile.descriptors.capability);
     if (
       descriptor.protocol !== PROTOCOL ||

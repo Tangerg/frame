@@ -4,8 +4,8 @@ go 1.27.5
 
 require (
 	github.com/Microsoft/go-winio v0.6.4
-	github.com/Tangerg/go-sdk v1.9.1-scope.3
-	github.com/Tangerg/scope/jsonschema v0.69.0
+	github.com/Tangerg/go-sdk v1.9.1-scope.10
+	github.com/Tangerg/scope/jsonschema v0.76.0
 	github.com/samber/lo v1.53.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/tetratelabs/wazero v1.12.0
@@ -15,6 +15,7 @@ require (
 )
 
 require (
+	github.com/Tangerg/sse v0.4.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.6.1 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect

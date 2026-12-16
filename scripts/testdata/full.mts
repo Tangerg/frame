@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { parseJSON, stringifyJSON } from "@frame/sdk/json";
 import { mount } from "@frame/sdk/react";
-import { Capability, compareTokens, digestJSON, exactFields, serve } from "@frame/sdk/node";
+import { Capability, admitCallerInvocation, compareTokens, digestJSON, exactFields, serve } from "@frame/sdk/node";
 
 // An external author takes the protocol from its own descriptor, not from
 // files inside the installed package.
@@ -40,3 +40,15 @@ boundaryMethod.admitInput({ "a😀a": 1 });
 assert.throws(() => boundaryMethod.admitInput({ aa: 1 }));
 boundaryMethod.admitOutput("a😀");
 assert.throws(() => boundaryMethod.admitOutput("😀a"));
+
+const exactDescriptor = `{"protocol":"${protocol}","reference":"package.read","methods":[{"name":"read","kind":"query","description":"","input":{"const":9007199254740993},"output":true}]}`;
+const fromText = new Capability(exactDescriptor);
+const read = fromText.method("read");
+read.admitInput(9007199254740993n);
+assert.throws(() => read.admitInput(9007199254740992n));
+assert.throws(() => new Capability(exactDescriptor.replace('"input":', '"input":true,"input":')));
+const evidence = { id: "request", origin: "caller", target: { scope: "account", reference: "a" } };
+const caller = admitCallerInvocation(parseJSON(stringifyJSON(evidence)));
+assert.deepEqual(caller, evidence);
+assert.throws(() => admitCallerInvocation({ ...caller, parent: caller.id }));
+assert.throws(() => admitCallerInvocation({ ...caller, target: { scope: "account" } }));

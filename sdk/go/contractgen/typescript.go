@@ -49,7 +49,7 @@ func (t *typeScript) Definition(name string, node *projectionNode) string {
 		var out strings.Builder
 		fmt.Fprintf(&out, "export interface %s {\n", name)
 		for _, name := range t.propertyNames(node) {
-			fmt.Fprintf(&out, "  %s%s: %s;\n", tsliteral.PropertyKey(name), node.optionalMark(name), t.TypeOf(node.object.property(name)))
+			fmt.Fprintf(&out, "  %s%s: %s;\n", tsliteral.PropertyKey(name), node.optionalMark(name), t.propertyType(node, name))
 		}
 		out.WriteString("}\n\n")
 		return out.String()
@@ -141,7 +141,7 @@ func (t *typeScript) object(node *projectionNode) string {
 	}
 	names := t.propertyNames(node)
 	fields := lo.Map(names, func(name string, _ int) string {
-		return fmt.Sprintf("%s%s: %s", tsliteral.PropertyKey(name), node.optionalMark(name), t.TypeOf(node.object.property(name)))
+		return fmt.Sprintf("%s%s: %s", tsliteral.PropertyKey(name), node.optionalMark(name), t.propertyType(node, name))
 	})
 	object := "{ " + strings.Join(fields, "; ") + " }"
 	switch {
@@ -151,7 +151,7 @@ func (t *typeScript) object(node *projectionNode) string {
 		}
 		return object + " & " + typeScriptRecord + "<string, unknown>"
 	case node.object.openness == objectTyped:
-		members := append([]string{t.TypeOf(node.object.additional)}, lo.Map(names, func(name string, _ int) string { return t.TypeOf(node.object.property(name)) })...)
+		members := append([]string{t.TypeOf(node.object.additional)}, lo.Map(names, func(name string, _ int) string { return t.propertyType(node, name) })...)
 		index := typeScriptRecord + "<string, " + unionOf(members) + ">"
 		if len(fields) == 0 {
 			return index
@@ -163,6 +163,16 @@ func (t *typeScript) object(node *projectionNode) string {
 		}
 		return object
 	}
+}
+
+func (t *typeScript) propertyType(node *projectionNode, name string) string {
+	typ := t.TypeOf(node.object.property(name))
+	// A required constraint can narrow an optional field declared in another
+	// branch. Intersecting it with unknown would leave undefined in the type.
+	if typ == tsUnknown && node.required(name) {
+		return "{} | null"
+	}
+	return typ
 }
 
 func (n *projectionNode) optionalMark(name string) string {

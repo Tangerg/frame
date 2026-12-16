@@ -89,7 +89,9 @@ Commands carry the caller's original ID at
 adds no receipts or idempotency to a third-party server.
 
 By default the tool must advertise the declared output schema and return a
-matching `structuredContent`. `ToolConfig.Result` selects `mcp.EnvelopeResult`
+matching `structuredContent`. A structured reply may omit `content`. An explicit
+JSON null is a value only when the declared output admits it.
+`ToolConfig.Result` selects `mcp.EnvelopeResult`
 per export and method; the Frame output is then the MCP result object with its
 `content` array, retaining extension fields and exact numbers. The choice is
 frozen before connecting.
@@ -111,8 +113,8 @@ Outcomes:
 - `isError` returns a `*mcp.ToolError` with the original content; it proves
   neither rollback nor non-execution.
 - A missing or invalid reply, an input request or a cancelled dispatched call
-  carries `frame.ErrOutcomeUnknown`. Null or absent `content` never becomes an
-  empty success.
+  carries `frame.ErrOutcomeUnknown`. An envelope requires a `content` array. Neither
+  profile converts missing data into an empty success.
 - Discovery is admitted once; later `tools/list`, including the SDK's implicit
   header-mismatch refresh, is refused with the original `HeaderMismatch`
   inspectable.

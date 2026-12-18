@@ -16,6 +16,34 @@ interface Evaluation {
   retired: boolean;
 }
 
+let blobModules: Promise<boolean> | undefined;
+
+// A browser fetches a Blob module off the calling task, but parses a data URL on
+// it. Node imports only data URLs, so each Realm is asked once which it accepts.
+function importsBlobModules(): Promise<boolean> {
+  blobModules ??= (async () => {
+    const url = URL.createObjectURL(new Blob(["export {}"], { type: "text/javascript" }));
+    try {
+      await import(/* @vite-ignore */ url);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  })();
+  return blobModules;
+}
+
+// Hash and evaluation consume the same detached bytes. Native import must never
+// fetch a mutable URL after a different response was verified.
+function moduleURL(bytes: Uint8Array<ArrayBuffer>, blob: boolean): string {
+  if (blob) return URL.createObjectURL(new Blob([bytes], { type: "text/javascript" }));
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return `data:text/javascript;base64,${btoa(binary)}`;
+}
+
 /** One instance belongs to the actual Realm, independently of individual plans. */
 export class RealmModules {
   readonly #open: (unit: PlannedUnit, signal: AbortSignal) => Promise<ModuleLease>;
@@ -100,21 +128,20 @@ export class RealmModules {
     owner.assertOpen();
     if (actualDigest !== digest)
       throw new FrameError("contract_mismatch", "module bytes do not match the approved artifact digest");
-    // Hash and evaluation consume the same detached bytes. Native import must
-    // never fetch a mutable URL after a different response was verified.
-    let binary = "";
-    for (const byte of bytes) binary += String.fromCharCode(byte);
-    const url = `data:text/javascript;base64,${btoa(binary)}`;
+    const blob = await importsBlobModules();
+    owner.assertOpen();
     currentEvaluation();
-    evaluation = this.#evaluated.get(url);
+    evaluation = this.#evaluated.get(digest);
     if (evaluation?.retired)
       throw new FrameError("reload_required", "evaluated module cannot be revived through another artifact identity");
     if (!evaluation) {
+      const url = moduleURL(bytes, blob);
       // The browser owns ESM evaluation. An attempted evaluation is never made
-      // retryable by deleting a Promise or appending a cache-busting query.
-      const promise = import(/* @vite-ignore */ url) as Promise<Record<string, unknown>>;
+      // retryable by deleting a Promise or importing the bytes again.
+      const imported = import(/* @vite-ignore */ url) as Promise<Record<string, unknown>>;
+      const promise = blob ? imported.finally(() => URL.revokeObjectURL(url)) : imported;
       evaluation = { digest: digest, promise, leases: 0, retired: false };
-      this.#evaluated.set(url, evaluation);
+      this.#evaluated.set(digest, evaluation);
     }
     this.#authority ??= authority;
     this.#releases.set(installation, release);

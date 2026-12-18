@@ -138,7 +138,8 @@ Reuse one session per JavaScript Realm. `modules: { maximumBytes }` reads bounde
 same-origin artifacts; for authenticated storage, `modules(unit, signal)` returns
 a `ModuleLease` with captured bytes and a close capability. The SDK hashes the
 captured bytes against the plan digest and imports exactly those bytes through a
-data URL, so serve standalone or bundled ESM and allow data-module imports in CSP.
+Blob URL. A Realm that cannot import Blob modules, such as Node, receives a data
+URL. Serve standalone or bundled ESM and allow `blob:` module scripts in CSP.
 
 `load` expects a default Frame unit declaration; `evaluate` adapts another
 authoring format. ESM evaluation cannot be cancelled or unloaded: a retiring

@@ -56,6 +56,18 @@ func requireEnd(reader io.Reader) error {
 	return nil
 }
 
+// A trailing separator on Unix asks the OS to resolve a directory before
+// the final open can wait for a FIFO writer.
+func openDirectory(path string) (*os.Root, error) {
+	if path == "" {
+		return nil, frame.ErrInvalid
+	}
+	if nonblockingOpen != 0 && !os.IsPathSeparator(path[len(path)-1]) {
+		path += "/"
+	}
+	return os.OpenRoot(path)
+}
+
 // openRegularIn refuses directories, devices and FIFOs that replaced a checked
 // path; the root keeps the open inside the workbench's directory.
 func openRegularIn(root *os.Root, path string) (*os.File, int64, error) {

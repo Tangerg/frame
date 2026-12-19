@@ -112,21 +112,15 @@ func (w Workbench) Prepare(ctx context.Context) (*Prepared, error) {
 
 type Report struct {
 	Source      document.DocumentRef
-	Converted   document.Converted
+	Title       string
 	Diagnostics []document.Diagnostic
 }
 
-// View is an acquired resource result. Its real temporary file and all selected
-// providers remain in the original Use until Close or caller-lifetime closure.
+// Copies of a View borrow the same file and providers through their original
+// Use. Only metadata may be read after the Use has closed.
 type View struct {
-	resource *viewResource
-}
-
-// Copies of a View share one resource and its cleanup.
-type viewResource struct {
 	use    framehost.Use
 	file   *os.File
-	size   int64
 	report Report
 }
 
@@ -141,17 +135,18 @@ func (p *Prepared) Acquire(ctx context.Context, owner frame.Lifetime, reference 
 			err = errors.Join(err, closeErr)
 		}
 	}()
-	report := Report{Source: reference}
+	var converted document.Converted
 	if err := framehost.Borrow(ctx, use, p.converter, func(ctx context.Context, values []document.Converter) error {
 		var err error
-		report.Converted, err = values[0](ctx, reference)
+		converted, err = values[0](ctx, reference)
 		return err
 	}); err != nil {
 		return nil, err
 	}
+	report := Report{Source: reference, Title: converted.Title}
 	if err := framehost.Borrow(ctx, use, p.validators, func(ctx context.Context, values []document.Validator) error {
 		for _, validate := range values {
-			diagnostics, err := validate(ctx, report.Converted)
+			diagnostics, err := validate(ctx, converted)
 			if err != nil {
 				return err
 			}
@@ -166,70 +161,73 @@ func (p *Prepared) Acquire(ctx context.Context, owner frame.Lifetime, reference 
 		return nil, err
 	}
 	defer work.Finish()
-	result := &viewResource{use: use, report: report}
-	if _, err := work.Cleanup("authored document view", result.releaseFile); err != nil {
+	var file *os.File
+	if _, err := work.Cleanup("authored document view", func() error {
+		if file == nil {
+			return nil
+		}
+		return file.Close()
+	}); err != nil {
 		return nil, err
 	}
-	result.file, err = os.CreateTemp(p.output, "view-*.html")
+	file, err = newViewFile(p.output)
 	if err != nil {
 		return nil, err
 	}
-	written, err := io.WriteString(result.file, report.Converted.HTML)
-	if err != nil {
+	if _, err := io.WriteString(file, converted.HTML); err != nil {
 		return nil, err
 	}
 	if err := frame.ContextError(work.Context()); err != nil {
 		return nil, err
 	}
-	result.size = int64(written)
-	return &View{resource: result}, nil
-}
-
-func (v *viewResource) releaseFile() error {
-	if v.file == nil {
-		return nil
-	}
-	closeErr := v.file.Close()
-	removeErr := os.Remove(v.file.Name())
-	if errors.Is(removeErr, os.ErrNotExist) {
-		removeErr = nil
-	}
-	return errors.Join(closeErr, removeErr)
+	return &View{use: use, file: file, report: report}, nil
 }
 
 func (v *View) Report() Report {
-	if v == nil || v.resource == nil {
+	if v == nil {
 		return Report{}
 	}
-	result := v.resource.report
+	result := v.report
 	result.Diagnostics = slices.Clone(result.Diagnostics)
 	return result
 }
 
 func (v *View) Binding() framehost.BindingSnapshot {
-	if v == nil || v.resource == nil {
+	if v == nil {
 		return framehost.BindingSnapshot{}
 	}
-	return v.resource.use.Binding()
+	return v.use.Binding()
 }
 
 func (v *View) WithReader(ctx context.Context, read func(context.Context, io.Reader) error) error {
-	if v == nil || v.resource == nil {
+	if v == nil || read == nil {
 		return frame.ErrInvalid
 	}
-	resource := v.resource
-	work, err := resource.use.Enter(ctx)
+	work, err := v.use.Enter(ctx)
 	if err != nil {
 		return err
 	}
 	defer work.Finish()
-	return read(work.Context(), io.NewSectionReader(resource.file, 0, resource.size))
+	return read(work.Context(), &viewReader{file: v.file})
+}
+
+// Each borrow has its own offset. SectionReader.Outer would also expose
+// the underlying writable file and its Close method.
+type viewReader struct {
+	file   *os.File
+	offset int64
+}
+
+func (r *viewReader) Read(p []byte) (int, error) {
+	n, err := r.file.ReadAt(p, r.offset)
+	r.offset += int64(n)
+	return n, err
 }
 
 func (v *View) Close(ctx context.Context) error {
-	if v == nil || v.resource == nil {
+	if v == nil {
 		return frame.ErrInvalid
 	}
-	_, err := v.resource.use.Close(ctx)
+	_, err := v.use.Close(ctx)
 	return err
 }

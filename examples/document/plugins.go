@@ -2,9 +2,7 @@ package document
 
 import (
 	"context"
-	json "encoding/json/v2"
 	"html"
-	"os"
 	"strings"
 
 	"github.com/Tangerg/frame/sdk/go"
@@ -91,16 +89,10 @@ func FilePlugin(contracts Contracts) (*framehost.Plugin, error) {
 		},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 			var configuration FileConfiguration
-			if err := json.Unmarshal(setup.Configuration(), &configuration); err != nil {
+			if err := value.DecodeValue(setup.Configuration(), &configuration, "document files"); err != nil {
 				return nil, err
 			}
-			root, _, err := framehost.AcquireResource(setup, "document files", func(context.Context) (*os.Root, error) {
-				return os.OpenRoot(configuration.Directory)
-			}, (*os.Root).Close)
-			if err != nil {
-				return nil, err
-			}
-			reader, err := NewFileReader(root, maximumDocumentBytes)
+			reader, err := AcquireFileReader(setup, configuration.Directory, maximumDocumentBytes)
 			if err != nil {
 				return nil, err
 			}

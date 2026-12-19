@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame/sdk/go"
+	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -20,10 +21,17 @@ type FileReader struct {
 	maxBytes int64
 }
 
-// NewFileReader borrows a source root. The setup that opened it owns its close.
-func NewFileReader(root *os.Root, maxBytes int64) (FileReader, error) {
-	if root == nil || maxBytes <= 0 {
+// AcquireFileReader keeps the directory handle and its release with Setup.
+// A consumer can borrow the reader without gaining the ability to close it.
+func AcquireFileReader(setup framehost.Setup, directory string, maxBytes int64) (FileReader, error) {
+	if maxBytes <= 0 {
 		return FileReader{}, frame.ErrInvalid
+	}
+	root, _, err := framehost.AcquireResource(setup, "document files", func(context.Context) (*os.Root, error) {
+		return openDirectory(directory)
+	}, (*os.Root).Close)
+	if err != nil {
+		return FileReader{}, err
 	}
 	return FileReader{root: root, maxBytes: maxBytes}, nil
 }
@@ -52,7 +60,7 @@ func (r FileReader) Read(ctx context.Context, reference DocumentRef) (string, er
 }
 
 func (r FileReader) capture(ctx context.Context, path string, text *strings.Builder) (_ value.Digest, err error) {
-	if !fs.ValidPath(path) || path == "." {
+	if r.root == nil || !fs.ValidPath(path) || path == "." {
 		return value.Digest{}, frame.ErrInvalid
 	}
 	if err := frame.ContextError(ctx); err != nil {

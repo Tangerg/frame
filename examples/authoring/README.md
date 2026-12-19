@@ -10,7 +10,7 @@ and reuse the document consumer's public contracts.
 | Multiple Points                   | One Converter/Validator snapshot and Capture | One snapshot and acquisition for both Points          |
 | Resource-valued result            | HTML file View protected by the original Use | HTML Blob URL Acquired handle under the original Use  |
 | Cancellation                      | Cancel and join an admitted reader           | Abort and join an active HTTP source body             |
-| Partial setup failure             | Missing template after workspace acquisition | Staged Validator and Blob URL followed by setup error |
+| Partial setup failure             | Missing template after file service import   | Staged Validator and Blob URL followed by setup error |
 
 The Go [native exercise](native/README.md) needs no database or transport; the
 [TypeScript exercise](browser/README.md) uses the real Go Host, SQLite and Bridge

@@ -5,31 +5,27 @@ package native
 import (
 	"context"
 	"embed"
-	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"html"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/Tangerg/frame/examples/document"
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 const (
-	maxSourceBytes                         = 1 << 20
-	minimumTitleRunes                      = 8
-	nonemptyValidationOrder                = 10
-	titleValidationOrder                   = 20
-	uppercaseConverterPriority             = 50
-	textFormat                             = "text"
-	textConverterRule                      = "authoring.text-priority/1"
-	contentSlot                            = "{{content}}"
-	templateFileMode           fs.FileMode = 0o600
+	maxSourceBytes             = 1 << 20
+	minimumTitleRunes          = 8
+	nonemptyValidationOrder    = 10
+	titleValidationOrder       = 20
+	uppercaseConverterPriority = 50
+	textFormat                 = "text"
+	textConverterRule          = "authoring.text-priority/1"
+	contentSlot                = "{{content}}"
 )
 
 //go:embed plugins.go release.go
@@ -37,19 +33,13 @@ var pluginSources embed.FS
 
 type Configuration struct {
 	SourceDirectory string               `json:"sourceDirectory"`
-	WorkDirectory   string               `json:"workDirectory"`
 	Template        document.DocumentRef `json:"template"`
 }
 
 func configuration(setup framehost.Setup) (Configuration, error) {
-	var value Configuration
-	if err := json.Unmarshal(setup.Configuration(), &value); err != nil {
-		return value, err
-	}
-	if value.SourceDirectory == "" || value.WorkDirectory == "" {
-		return value, errors.New("authoring: source and work directories are required")
-	}
-	return value, nil
+	var config Configuration
+	err := value.DecodeValue(setup.Configuration(), &config, "authored documents")
+	return config, err
 }
 
 // Plugin uses the bytes of the authored implementation as its release identity.
@@ -71,11 +61,7 @@ func filesUnit(contracts document.Contracts) framehost.Unit {
 			if err != nil {
 				return nil, err
 			}
-			root, _, err := framehost.AcquireResource(setup, "authored file root", func(context.Context) (*os.Root, error) { return os.OpenRoot(config.SourceDirectory) }, (*os.Root).Close)
-			if err != nil {
-				return nil, err
-			}
-			reader, err := document.NewFileReader(root, maxSourceBytes)
+			reader, err := document.AcquireFileReader(setup, config.SourceDirectory, maxSourceBytes)
 			if err != nil {
 				return nil, err
 			}
@@ -98,40 +84,27 @@ func converterUnit(contracts document.Contracts) framehost.Unit {
 			if err != nil {
 				return nil, err
 			}
-			workspace, _, err := framehost.AcquireResource(setup, "authored converter workspace", func(context.Context) (string, error) { return os.MkdirTemp(config.WorkDirectory, "converter-") }, os.RemoveAll)
-			if err != nil {
-				return nil, err
-			}
-			// Loading a missing or stale template fails after a real resource
-			// was acquired. Its original Setup still owns the workspace.
 			template, err := files.Read(setup.Context(), config.Template)
 			if err != nil {
 				return nil, err
 			}
-			if strings.Count(template, contentSlot) != 1 {
+			prefix, suffix, found := strings.Cut(template, contentSlot)
+			if !found || strings.Contains(suffix, contentSlot) {
 				return nil, errors.New("authoring: template requires one content slot")
 			}
-			preparedTemplate := filepath.Join(workspace, "template.html")
-			if err := os.WriteFile(preparedTemplate, []byte(template), templateFileMode); err != nil {
-				return nil, err
-			}
-			return []framehost.ExportValue{upper.Value(document.ConverterMetadata{Format: textFormat, Priority: uppercaseConverterPriority}, uppercaseConverter(files, preparedTemplate))}, nil
+			return []framehost.ExportValue{upper.Value(document.ConverterMetadata{Format: textFormat, Priority: uppercaseConverterPriority}, uppercaseConverter(files, prefix, suffix))}, nil
 		},
 	}
 }
 
-func uppercaseConverter(files document.FileReader, preparedTemplate string) document.Converter {
+func uppercaseConverter(files document.FileReader, prefix, suffix string) document.Converter {
 	return func(ctx context.Context, ref document.DocumentRef) (document.Converted, error) {
 		source, err := files.Read(ctx, ref)
 		if err != nil {
 			return document.Converted{}, err
 		}
-		compiled, err := os.ReadFile(preparedTemplate)
-		if err != nil {
-			return document.Converted{}, err
-		}
 		content := html.EscapeString(strings.ToUpper(source))
-		output := strings.Replace(string(compiled), contentSlot, content, 1)
+		output := prefix + content + suffix
 		if err := frame.ContextError(ctx); err != nil {
 			return document.Converted{}, err
 		}

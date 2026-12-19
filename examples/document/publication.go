@@ -53,7 +53,7 @@ func OpenPublicationStore(directory string) (*PublicationStore, error) {
 	if err := os.MkdirAll(path, privateDirectoryMode); err != nil {
 		return nil, err
 	}
-	root, err := os.OpenRoot(path)
+	root, err := openDirectory(path)
 	if err != nil {
 		return nil, err
 	}

@@ -27,5 +27,5 @@ func pluginRevision() (framevalue.Digest, error) {
 	if err != nil {
 		return framevalue.Digest{}, err
 	}
-	return framevalue.Hash(encoded.Bytes()), nil
+	return encoded.Digest(), nil
 }

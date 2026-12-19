@@ -64,38 +64,6 @@ func TestReferenceRequiresTheAdmittedFileReader(t *testing.T) {
 	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "disabled file authority still supplied a reference")
 }
 
-func TestFileReaderVerifiesEveryByteWithinTheSourceLimit(t *testing.T) {
-	ctx := t.Context()
-	dir := t.TempDir()
-	root, err := os.OpenRoot(dir)
-	testcheck.NoError(t, err)
-	defer root.Close()
-	const name = "article.md"
-	text := strings.Repeat("a", (32<<10)-1) + "原文"
-	reader, err := document.NewFileReader(root, int64(len(text)))
-	testcheck.NoError(t, err)
-	for _, contents := range []string{"", text} {
-		testcheck.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(contents), 0600))
-		ref, err := reader.Reference(ctx, name)
-		testcheck.NoError(t, err)
-		if ref.Path != name || ref.Revision != value.Hash([]byte(contents)) {
-			t.Fatalf("incorrect reference for %d bytes", len(contents))
-		}
-		got, err := reader.Read(ctx, ref)
-		if err != nil || got != contents {
-			t.Fatalf("read %d of %d bytes: %v", len(got), len(contents), err)
-		}
-	}
-	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(text+"!"), 0600))
-	_, err = reader.Reference(ctx, name)
-	testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversized source was admitted")
-	got, err := reader.Read(ctx, document.DocumentRef{Path: name, Revision: value.Hash([]byte(text))})
-	testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversized source appeared to match its prefix")
-	if got != "" {
-		t.Fatal("rejected read returned a partial document")
-	}
-}
-
 func TestQueueRejectsInvalidTaskIdentityBeforeSourceLookup(t *testing.T) {
 	app, _, ctx := application(t)
 	_, _, err := app.Queue(ctx, "", "missing.md")

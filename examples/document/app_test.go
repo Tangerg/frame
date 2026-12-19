@@ -70,26 +70,36 @@ func TestQueueRejectsInvalidTaskIdentityBeforeSourceLookup(t *testing.T) {
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "invalid task identity reached source lookup")
 }
 
-func TestTaskLookupUsesTheAdmittedDefinitionID(t *testing.T) {
+func TestTaskStorageBindsIdentityAndOutcomeToTheOriginalRun(t *testing.T) {
 	app, config, ctx := application(t)
 	queued, submission, err := app.Queue(ctx, "original", "hello.md")
 	testcheck.NoError(t, err)
 	owner, err := app.Store().Owner(submission.Owner)
 	testcheck.NoError(t, err)
-	err = owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
-		_, err := tx.ExecContext(ctx, `UPDATE document_tasks SET id='alias' WHERE id='original'`)
-		return err
-	})
-	if err == nil {
-		alias, err := app.Task(ctx, "alias")
-		t.Fatalf("independently renamed task resolves to %q: %v", alias.Definition.ID, err)
+	for _, change := range []string{
+		`id='alias'`,
+		`run_epoch=1`,
+		`state='unsettled'`,
+		`state='completed',run_epoch=1`,
+		`state='completed',run_epoch=1,result=CAST('null' AS BLOB)`,
+		`state='publishing',run_epoch=1,result=CAST('{"converted":{}}' AS BLOB)`,
+		`state='failed',run_epoch=1,result=CAST('{"converted":{}}' AS BLOB)`,
+		`state='cancelled',failure='stale failure'`,
+	} {
+		err = owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
+			_, err := tx.ExecContext(ctx, `UPDATE document_tasks SET `+change+` WHERE id='original'`)
+			return err
+		})
+		if err == nil {
+			t.Fatalf("stored contradictory task: %s", change)
+		}
 	}
 	testcheck.NoError(t, app.Close(ctx))
 	reopened, err := document.Open(ctx, config)
 	testcheck.NoError(t, err)
 	defer reopened.Close(ctx)
 	task, err := reopened.Task(ctx, queued.Definition.ID)
-	if err != nil || task.Submission != submission || task.Definition.ID != queued.Definition.ID {
+	if err != nil || task.Submission != submission || task.Definition.ID != queued.Definition.ID || task.State != document.Queued {
 		t.Fatalf("original identity after reopening: %+v, %v", task, err)
 	}
 	_, err = reopened.Task(ctx, "alias")

@@ -229,7 +229,7 @@ func describeError(err error) (int, APIFailure) {
 	case errors.Is(err, framehost.ErrRecoveryRequired), errors.Is(err, sqlite.ErrIndeterminate):
 		return http.StatusServiceUnavailable, APIFailure{Code: FailureRecoveryRequired, Message: "observe the original operation after recovery"}
 	case errors.Is(err, ErrTaskFinished), errors.Is(err, ErrTaskOutcomeUnknown), errors.Is(err, ErrSourceChanged), errors.Is(err, ErrPublicationRefused), errors.Is(err, sqlite.ErrConflict), errors.Is(err, framehost.ErrInUse), errors.Is(err, framehost.ErrStaleBinding), errors.Is(err, framehost.ErrUnavailable):
-		return http.StatusConflict, APIFailure{Code: FailureConflict, Message: err.Error()}
+		return http.StatusConflict, APIFailure{Code: FailureConflict, Message: frame.Diagnostic(err)}
 	default:
 		return http.StatusInternalServerError, APIFailure{Code: FailureInternal, Message: "application operation failed"}
 	}

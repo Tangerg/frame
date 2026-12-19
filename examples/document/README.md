@@ -11,8 +11,10 @@ and `app.Contracts()` expose the components issued for that workbench.
 The Markdown converter imports the native file service once. A task captures one
 converter and an ordered validator collection in one Snapshot, and `CommitTask`
 validates that capture in the SQLite transaction that creates the queued task.
-The task row keeps its binding while queued or unsettled, so replacement is
-refused even when nothing is running. Use a fresh database for this schema.
+The task row keeps its binding while queued, unsettled or publishing, so
+replacement is refused even when nothing is running. Use a fresh database for
+this schema. SQLite checks the execution epoch, result and failure against the
+task state. A staged publication needs both the intent and the expected receipt.
 
 - Queuing the same task ID and path returns the original submission; a different
   path conflicts. A completed task returns its result without converting again;
@@ -20,7 +22,8 @@ refused even when nothing is running. Use a fresh database for this schema.
 - `unsettled` is the business obligation; its run separately reports `active`,
   `settlement_pending` or `outcome_unknown`. A known result survives a failed
   write and a repeated `Run` retries only persistence. `Cancel` keeps a known
-  result. An uncertain result is never replayed.
+  result. A failed execution retains its original error locally and persists
+  a bounded UTF-8 diagnostic. An uncertain result is never replayed.
 - Shutdown seals admission, cancels and joins runs, then settles their known
   results. A full receipt ledger reclaims settled, unretained evidence.
 

@@ -100,15 +100,20 @@ type taskCapture struct {
 
 func taskSchema() sqlite.OwnerSchema {
 	states := taskStateSQL(TaskState("").JSONSchemaEnum())
-	taskTable := `CREATE TABLE document_tasks (
+	taskTable := fmt.Sprintf(`CREATE TABLE document_tasks (
 		admission_sequence INTEGER PRIMARY KEY CHECK(admission_sequence > 0),
 		definition BLOB NOT NULL,
 		id TEXT GENERATED ALWAYS AS (json_extract(CAST(definition AS TEXT),'$.id')) VIRTUAL NOT NULL UNIQUE,
-		state TEXT NOT NULL CHECK(state IN (` + states + `)),
-		run_epoch INTEGER NOT NULL DEFAULT 0,
-		result BLOB,
-		failure TEXT NOT NULL DEFAULT ''
-	) WITHOUT ROWID`
+		state TEXT NOT NULL CHECK(state IN (%s)),
+		run_epoch INTEGER NOT NULL DEFAULT 0 CHECK(run_epoch >= 0),
+		result BLOB CHECK(result IS NULL OR json_type(CAST(result AS TEXT),'$.converted') IS 'object'),
+		failure TEXT NOT NULL DEFAULT '',
+		CHECK(state = '%s' OR (state = '%s') = (run_epoch = 0)),
+		CHECK((state IN ('%s','%s')) = (result IS NOT NULL)),
+		CHECK(state != '%s' OR (json_type(CAST(definition AS TEXT),'$.publication') IS 'object'
+			AND json_type(CAST(result AS TEXT),'$.publication') IS 'object')),
+		CHECK(state = '%s' OR failure = '')
+	) STRICT, WITHOUT ROWID`, states, Cancelled, Queued, Publishing, Completed, Publishing, Failed)
 	return sqlite.OwnerSchema{ID: taskOwnerID, ReclaimSettledOnCapacity: true, Statements: []string{taskTable, `CREATE TABLE document_bootstrap (singleton INTEGER PRIMARY KEY CHECK(singleton=1))`}, References: func(ctx context.Context, tx sqlite.Reader, id framehost.InstallationID) ([]value.Digest, error) {
 		tasks, err := retainedTasks(ctx, tx, id)
 		if err != nil {
@@ -338,7 +343,7 @@ func (r taskRecord) observe(storeID string) (Task, error) {
 		RunEpoch:   r.epoch,
 		Failure:    r.failure,
 	}
-	if r.state != Publishing && len(r.result) != 0 {
+	if r.state == Completed {
 		if err := json.Unmarshal(r.result, &task.Result); err != nil {
 			return Task{}, err
 		}

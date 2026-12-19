@@ -234,13 +234,13 @@ func (a App) readPublication(ctx context.Context, id string) (_ []byte, err erro
 func (a App) stagePublication(ctx context.Context, task Task, epoch uint64, result TaskResult) error {
 	result.Publication = &PublicationReceipt{Digest: value.Hash([]byte(result.Converted.HTML)), Bytes: int64(len(result.Converted.HTML))}
 	result.Converted.HTML = ""
-	payload := concludeTask(result, nil)
-	if payload.cause != nil {
-		return payload.cause
+	payload, err := encodeTaskResult(result)
+	if err != nil {
+		return err
 	}
 	return a.owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
 		return changedTask(tx.ExecContext(ctx, `UPDATE document_tasks SET state=?,result=? WHERE id=? AND state=? AND run_epoch=?`,
-			Publishing, payload.payload, task.Definition.ID, Unsettled, epoch))
+			Publishing, payload, task.Definition.ID, Unsettled, epoch))
 	})
 }
 

@@ -1,8 +1,8 @@
 package document
 
 import (
-	"bytes"
 	"context"
+	"database/sql"
 	json "encoding/json/v2"
 	"errors"
 	"maps"
@@ -28,28 +28,33 @@ func (TaskRunStatus) JSONSchemaEnum() []string {
 	return []string{string(TaskRunActive), string(TaskSettlementPending), string(TaskOutcomeUnknown)}
 }
 
+// A nil conclusion means the outcome is unknown. Only an explicit cancellation
+// after exit can settle it without either a result or a failure.
 type taskConclusion struct {
-	state   TaskState
-	payload []byte
-	failure string
-	cause   error
+	result []byte
+	cause  error
 }
 
-func concludeTask(result TaskResult, cause error) *taskConclusion {
-	conclusion := &taskConclusion{state: Completed}
-	if cause == nil {
-		conclusion.payload, cause = json.Marshal(result)
-		if len(conclusion.payload) > maximumTaskBytes {
-			cause = frame.ErrCapacity
-		}
+func (c taskConclusion) state() TaskState {
+	switch {
+	case c.cause != nil:
+		return Failed
+	case c.result != nil:
+		return Completed
+	default:
+		return Cancelled
 	}
-	if cause != nil {
-		conclusion.state = Failed
-		conclusion.payload = nil
-		conclusion.failure = cause.Error()
-		conclusion.cause = cause
+}
+
+func encodeTaskResult(result TaskResult) ([]byte, error) {
+	data, err := json.Marshal(result)
+	if err != nil {
+		return nil, err
 	}
-	return conclusion
+	if len(data) > maximumTaskBytes {
+		return nil, frame.ErrCapacity
+	}
+	return data, nil
 }
 
 type taskSettlement struct {
@@ -186,15 +191,19 @@ func (r *taskRun) project(task *Task) error {
 	if conclusion == nil {
 		return nil
 	}
-	task.Failure = conclusion.failure
-	if len(conclusion.payload) != 0 {
-		return json.Unmarshal(conclusion.payload, &task.Result)
+	task.Failure = frame.Diagnostic(conclusion.cause)
+	if conclusion.result != nil {
+		return json.Unmarshal(conclusion.result, &task.Result)
 	}
 	return nil
 }
 
 func (r *taskRun) complete(ctx context.Context, result TaskResult, cause error) (Task, error) {
-	conclusion := concludeTask(result, cause)
+	var data []byte
+	if cause == nil {
+		data, cause = encodeTaskResult(result)
+	}
+	conclusion := &taskConclusion{result: data, cause: frame.CaptureError(cause)}
 	r.mu.Lock()
 	r.conclusion = conclusion
 	r.mu.Unlock()
@@ -235,7 +244,7 @@ func (r *taskRun) cancel(ctx context.Context) error {
 		return framehost.ErrInUse
 	}
 	if r.conclusion == nil {
-		r.conclusion = &taskConclusion{state: Cancelled}
+		r.conclusion = &taskConclusion{}
 	}
 	r.mu.Unlock()
 	_, err := r.settle(ctx)
@@ -302,22 +311,21 @@ func (r *taskRun) settle(ctx context.Context) (taskRecord, error) {
 }
 
 func (r *taskRun) persist(ctx context.Context, conclusion *taskConclusion) (taskRecord, error) {
-	var record taskRecord
+	record := taskRecord{state: conclusion.state(), epoch: r.epoch, result: conclusion.result, failure: frame.Diagnostic(conclusion.cause)}
 	err := r.app.owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE document_tasks SET state=?,result=?,failure=? WHERE id=? AND state=? AND run_epoch=?`,
-			conclusion.state, conclusion.payload, conclusion.failure, r.id, Unsettled, r.epoch); err != nil {
+			record.state, record.result, record.failure, r.id, Unsettled, record.epoch); err != nil {
 			return err
 		}
-		observed, err := readTaskRecord(ctx, tx, r.id)
-		if err != nil {
-			return err
-		}
-		if observed.epoch != r.epoch || observed.state != conclusion.state ||
-			!bytes.Equal(observed.result, conclusion.payload) || observed.failure != conclusion.failure {
+		// A retry may find the original result already committed. Compare it in
+		// SQLite so its complete payload never has to cross back for verification.
+		err := tx.QueryRowContext(ctx, `SELECT admission_sequence,definition FROM document_tasks
+			WHERE id=? AND run_epoch=? AND state=? AND result IS ? AND failure=?`,
+			r.id, record.epoch, record.state, record.result, record.failure).Scan(&record.sequence, &record.definition)
+		if errors.Is(err, sql.ErrNoRows) {
 			return sqlite.ErrConflict
 		}
-		record = observed
-		return nil
+		return err
 	})
 	if err != nil {
 		return taskRecord{}, err

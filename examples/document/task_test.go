@@ -298,6 +298,10 @@ func TestActiveTaskDoesNotAcceptCancellationAsExitEvidence(t *testing.T) {
 	}
 }
 
+type unprintableValidationFailure struct{}
+
+func (*unprintableValidationFailure) Error() string { panic("validator diagnostic failed") }
+
 func TestTaskRetainsItsKnownConclusionUntilPersistenceRecovers(t *testing.T) {
 	businessFailure := errors.New("original validation refused the document")
 	for _, scenario := range []struct {
@@ -309,6 +313,8 @@ func TestTaskRetainsItsKnownConclusionUntilPersistenceRecovers(t *testing.T) {
 		{"explicit cancel", "cancel", nil},
 		{"retry close", "close", nil},
 		{"known failure", "run", businessFailure},
+		{"unprintable failure", "run", &unprintableValidationFailure{}},
+		{"invalid diagnostic text", "run", errors.New("\xff" + strings.Repeat("界", 1800))},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			app, config, ctx := application(t)
@@ -333,9 +339,10 @@ func TestTaskRetainsItsKnownConclusionUntilPersistenceRecovers(t *testing.T) {
 				if task.Result == nil || task.Result.Converted.Title != "Original" {
 					t.Fatalf("known result changed: %+v", task)
 				}
-			} else if !errors.Is(err, scenario.cause) || task.Failure != scenario.cause.Error() || task.Result != nil {
+			} else if !errors.Is(err, scenario.cause) || task.Failure == "" || task.Failure != frame.Diagnostic(scenario.cause) || task.Result != nil {
 				t.Fatalf("known failure changed: %+v, %v", task, err)
 			}
+			detail := task.Failure
 			closing, cancel := context.WithCancel(ctx)
 			cancel()
 			testcheck.ErrorIs(t, app.Close(closing), frame.ErrUnconfirmedRelease, "shutdown discarded the known result")
@@ -346,7 +353,7 @@ func TestTaskRetainsItsKnownConclusionUntilPersistenceRecovers(t *testing.T) {
 			case "run":
 				task, err = app.Run(ctx, id)
 				stored, readErr := app.Task(ctx, id)
-				if readErr != nil || !reflect.DeepEqual(task, stored) {
+				if readErr != nil || stored.Failure != detail || !reflect.DeepEqual(task, stored) {
 					t.Fatalf("retried settlement did not return the committed task: %+v, observed %+v (%v)", task, stored, readErr)
 				}
 			case "cancel":

@@ -15,9 +15,8 @@ import (
 // Numbers keeps opaque numbers as their lexemes and lets machine integers
 // consume equivalent decimal and exponent spellings without passing through
 // floating point. Identifiers, schema bounds and protocol ids routinely exceed
-// IEEE-754's exact range, and encoding/json/v2 decodes a number in an any as a
-// float64. This is v2's documented remedy: an unmarshaler that pre-populates
-// the interface with a precision-preserving type, which v1's UseNumber did.
+// IEEE-754's exact range, and encoding/json/v2 otherwise decodes numbers in
+// an any as float64.
 func Numbers() json.Options {
 	return json.WithUnmarshalers(json.JoinUnmarshalers(numberDecoders...))
 }
@@ -49,11 +48,11 @@ func decodeNumber(decoder *jsontext.Decoder, target *any) error {
 		// as a mutation error rather than a decline.
 		return errors.ErrUnsupported
 	}
-	var number jsonv1.Number
-	if err := json.UnmarshalDecode(decoder, &number); err != nil {
+	raw, err := decoder.ReadValue()
+	if err != nil {
 		return err
 	}
-	*target = number
+	*target = jsonv1.Number(raw)
 	return nil
 }
 

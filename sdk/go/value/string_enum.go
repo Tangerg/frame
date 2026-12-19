@@ -3,7 +3,6 @@ package value
 import (
 	"fmt"
 	"maps"
-	"net/url"
 	"slices"
 
 	"github.com/samber/lo"
@@ -30,13 +29,9 @@ func ProjectStringEnums(raw []byte) ([]StringEnumeration, error) {
 		if !document.graph.nodes[document.graph.paths[pointer]].stringOnly {
 			continue
 		}
-		schema := document.root
-		if pointer != "" {
-			location := schemaResourceURL + (&url.URL{Fragment: pointer}).String()
-			schema, err = document.compiler.Compile(location)
-			if err != nil {
-				return nil, err
-			}
+		schema, err := document.schemaAt(pointer)
+		if err != nil {
+			return nil, err
 		}
 		members, err := stringEnum(schema, scalarWork[document.graph.paths[pointer]])
 		if err != nil {

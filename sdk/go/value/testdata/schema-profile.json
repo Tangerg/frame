@@ -589,6 +589,43 @@
   },
   {
     "admitted": true,
+    "digest": "5a4a9a9aa9a6fa4482837fe75d84da1430d228b87619537abeac2c33fd919422",
+    "name": "a bound outside float range still constrains number items",
+    "schema": { "items": { "type": "number", "minimum": -1e4095 } },
+    "accepts": [[-1e4095, 0, 1e4096]],
+    "rejects": [[-1e4096]]
+  },
+  {
+    "admitted": true,
+    "digest": "cd37f5c2ab586d737e057a59015cc41bc9252ef3fb74eaa019a2314685a2a5f3",
+    "name": "referenced arrays compare exact bounds even when rounded values coincide",
+    "schema": {
+      "$defs": {
+        "batch": { "items": { "type": "number", "minimum": -1e-4096, "exclusiveMaximum": 9007199254740993 } }
+      },
+      "$ref": "#/$defs/batch"
+    },
+    "accepts": [[-1e-4096, 0, 9007199254740992]],
+    "rejects": [[-2e-4096], [0, 9007199254740993], [9007199254740994]]
+  },
+  {
+    "admitted": true,
+    "digest": "88c8073082e9637eb4b0c39697805db6d2ebd8a67f0cfae870badf0167e79e5b",
+    "name": "integer items accept equivalent decimals and exponents",
+    "schema": { "items": { "type": "integer", "exclusiveMinimum": -1, "maximum": 2 } },
+    "accepts": [[-0, 1.0, 20e-1]],
+    "rejects": [[-1], [1.0000000000000001], [2.01], [1, null]]
+  },
+  {
+    "admitted": true,
+    "digest": "4ea4441e04fec461741032465b1ae72011eec23dd3e7a46cac1137bb07b36173",
+    "name": "number items still enforce additional predicates",
+    "schema": { "items": { "type": "number", "multipleOf": 0.5 } },
+    "accepts": [[0, 0.5, 1]],
+    "rejects": [[0, 0.25]]
+  },
+  {
+    "admitted": true,
     "digest": "4abd70460457b549849e4823b7bd6a1a7f0d5bbf7cf2f54140ecf54a35d6d8c0",
     "name": "array items keep exact constraints through a local reference",
     "schema": {

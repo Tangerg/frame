@@ -27,6 +27,9 @@ func AdmitSchema(raw []byte) (Schema, error) {
 	if err != nil {
 		return Schema{}, err
 	}
+	if err := document.compileNumericItems(); err != nil {
+		return Schema{}, err
+	}
 	work, _ := document.work(document.graph.limits.MaxJSONDepth)
 	return Schema{compiled: document.root, work: work, unique: document.graph.unique()}, nil
 }
@@ -70,6 +73,13 @@ func newSchemaDocument(raw []byte) (*schemaDocument, error) {
 
 const schemaResourceURL = "urn:frame:portable-schema"
 
+func (d *schemaDocument) schemaAt(pointer string) (*jsonschema.Schema, error) {
+	if pointer == "" {
+		return d.root, nil
+	}
+	return d.compiler.Compile(schemaResourceURL + (&url.URL{Fragment: pointer}).String())
+}
+
 // The compiler enforces exactly the patterns admission compiled: the meta-schema
 // regex check and the pattern keywords reuse them instead of compiling again.
 // The profile admits no regex format, so instances never reach this engine.
@@ -110,6 +120,9 @@ func (s Schema) Validate(raw []byte) error {
 	if s.work[size.depth] > maximum/(size.nodes+size.keys) {
 		return NewLimitError("schema validation work", maximum)
 	}
+	if s.compiled.Bool != nil && *s.compiled.Bool {
+		return nil
+	}
 	value, err := decodeBoundedJSON(raw)
 	if err != nil {
 		return err
@@ -129,6 +142,7 @@ type schemaNode struct {
 	local         int
 	unique        bool
 	stringOnly    bool
+	numericItems  SchemaType
 }
 
 type schemaReference struct {
@@ -169,6 +183,7 @@ func (g *schemaGraph) visit(value any, path string) (int, error) {
 	}
 	kind, _ := object[KeywordType].(string)
 	g.nodes[index].stringOnly = kind == string(SchemaTypeString)
+	g.nodes[index].numericItems = numericItemType(object[KeywordItems])
 	for key, field := range object {
 		if err := g.visitKeyword(index, key, field, path+"/"+PointerToken(key)); err != nil {
 			return 0, err

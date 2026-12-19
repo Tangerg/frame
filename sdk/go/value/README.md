@@ -13,6 +13,13 @@ exposes enum projections for consumers such as `contractgen`.
 `ProfileStringFormats` supply the data-language profile that Frame projects to
 the Node SDK. The shared admission corpus lives in `testdata`.
 
+Validation checks the complete document and its work budgets before building
+a value tree. An unconditional schema needs no tree. For arrays of numbers
+with only type and range constraints, admission compiles a bulk check from the
+exact item schema. Only strictly separated bounds can prove a match after
+rounding. The original predicate handles ties, overflow, ambiguous integers
+and all errors at their original item paths.
+
 The `base64` format enforces the alphabet and padding of Go's JSON byte codec.
 `contentEncoding` alone is an annotation. `media-type` validates a complete
 MIME declaration, including its parameters, without rewriting the value.

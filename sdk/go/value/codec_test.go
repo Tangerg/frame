@@ -1005,6 +1005,18 @@ func TestSharedSchemaProfileCorpus(t *testing.T) {
 	}
 }
 
+func TestUnconstrainedSchemaStillChecksOnePortableDocument(t *testing.T) {
+	schema, err := value.AdmitSchema([]byte("true"))
+	testcheck.NoError(t, err)
+	for _, raw := range []string{`{"id":1,"id":2}`, "1 2", "[0,"} {
+		if err := schema.Validate([]byte(raw)); err == nil || value.IsSchemaMismatch(err) {
+			t.Errorf("expected invalid JSON for %s, got %v", raw, err)
+		}
+	}
+	oversize := fmt.Appendf(nil, "[1e%d]", value.PortableLimits().MaxAbsExponent+1)
+	testcheck.ErrorIs(t, schema.Validate(oversize), value.ErrLimit, "number in unconstrained array")
+}
+
 func TestSchemaProfileEditsStayWithItsCaller(t *testing.T) {
 	profile := value.ProfileSchema()
 	delete(profile.Keywords, value.KeywordNot)

@@ -79,12 +79,11 @@ type converterUpdate struct {
 	desired  framehost.InstallationConfig
 	probe    DocumentRef
 
-	// App.mu guards progress shared by the original worker and its observers.
+	// The worker publishes immutable progress snapshots under App.mu.
 	progress converterUpdateProgress
 }
 
 type converterUpdateProgress struct {
-	phase            ConverterUpdatePhase
 	commit           framehost.CommitState
 	originals        []string
 	joined           int
@@ -93,6 +92,23 @@ type converterUpdateProgress struct {
 	blockerReadError error
 	failure          error
 	readiness        *ConverterReadiness
+}
+
+func (p converterUpdateProgress) phase() ConverterUpdatePhase {
+	switch {
+	case p.failure != nil:
+		return ConverterFailed
+	case p.commit == "":
+		return ConverterApplying
+	case p.commit == framehost.NotCommitted:
+		return ConverterBlocked
+	case p.joined < len(p.originals):
+		return ConverterRetiring
+	case p.readiness == nil:
+		return ConverterChecking
+	default:
+		return ConverterReady
+	}
 }
 
 func (a App) BeginConverterUpdate(ctx context.Context, request ConverterUpdateRequest) (ConverterUpdateView, error) {
@@ -133,7 +149,7 @@ func (a App) BeginConverterUpdate(ctx context.Context, request ConverterUpdateRe
 				}
 				return nil
 			}
-			if current.progress.phase.running() {
+			if current.progress.phase().running() {
 				return current.inProgress()
 			}
 		}
@@ -156,7 +172,7 @@ func (a App) ContinueConverterUpdate(ctx context.Context, id string) (ConverterU
 		if update == nil || update.request.ID != id {
 			return sql.ErrNoRows
 		}
-		if update.progress.phase == ConverterBlocked {
+		if update.progress.phase() == ConverterBlocked {
 			return a.startConverterUpdateLocked(update)
 		}
 		return nil
@@ -172,75 +188,67 @@ func (a App) startConverterUpdateLocked(update *converterUpdate) error {
 	if err != nil {
 		return err
 	}
-	update.progress.phase = ConverterApplying
+	update.progress.commit = ""
 	a.update = update
-	go func() {
-		defer work.Finish()
-		a.applyConverterUpdate(work.Context(), update)
-	}()
+	go a.applyConverterUpdate(work, update, update.progress)
 	return nil
 }
 
-func (a App) applyConverterUpdate(ctx context.Context, update *converterUpdate) {
-	originals, err := a.host.Update(ctx, update.expected, update.desired)
-	commit := framehost.InstallationConclusion(err)
-	blocked := commit == framehost.NotCommitted && errors.Is(err, framehost.ErrInUse)
-	var tasks []TaskRetention
-	var readErr error
-	if blocked {
-		readErr = a.store.Read(ctx, func(tx sqlite.Reader) error {
-			var err error
-			tasks, err = retainedTasks(ctx, tx, update.expected.ID)
-			return err
-		})
-	}
-	a.mu.Lock()
-	progress := &update.progress
-	progress.commit = commit
-	progress.originals = originals
-	switch {
-	case err == nil:
-		progress.phase = ConverterRetiring
-	case blocked:
-		progress.phase, progress.refusal = ConverterBlocked, err
-		progress.blockerReadError = readErr
-		progress.blockers = lo.Union(progress.blockers, lo.Map(tasks, func(task TaskRetention, _ int) string { return task.ID }))
-	default:
-		progress.phase, progress.failure = ConverterFailed, err
-	}
-	a.mu.Unlock()
-	if err != nil {
-		return
-	}
-	for _, id := range originals {
-		if err := a.host.WaitInstanceRetired(ctx, id); err != nil {
-			a.mu.Lock()
-			progress.phase, progress.failure = ConverterFailed, err
-			a.mu.Unlock()
-			return
-		}
+func (a App) applyConverterUpdate(work frame.Work, update *converterUpdate, progress converterUpdateProgress) {
+	defer work.Finish()
+	publish := func() {
 		a.mu.Lock()
-		progress.joined++
+		update.progress = progress
 		a.mu.Unlock()
 	}
-	a.mu.Lock()
-	progress.phase = ConverterChecking
-	a.mu.Unlock()
-
-	readiness, err := a.checkConverter(ctx, update)
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			progress.failure = frame.CallbackPanicError("converter update", recovered)
+		} else if progress.phase().running() {
+			progress.failure = frame.ErrCallbackExited
+		}
+		publish()
+	}()
+	ctx := work.Context()
+	var err error
+	progress.originals, err = a.host.Update(ctx, update.expected, update.desired)
+	progress.commit = framehost.InstallationConclusion(err)
 	if err != nil {
-		progress.phase, progress.failure = ConverterFailed, err
+		if progress.commit != framehost.NotCommitted || !errors.Is(err, framehost.ErrInUse) {
+			progress.failure = frame.CaptureError(err)
+			return
+		}
+		progress.refusal = err
+		progress.blockerReadError = a.store.Read(ctx, func(tx sqlite.Reader) error {
+			tasks, err := retainedTasks(ctx, tx, update.expected.ID)
+			if err == nil {
+				progress.blockers = lo.Union(progress.blockers, lo.Map(tasks, func(task TaskRetention, _ int) string { return task.ID }))
+			}
+			return err
+		})
 		return
 	}
-	progress.phase, progress.readiness = ConverterReady, &readiness
+	for _, id := range progress.originals {
+		publish()
+		if err := a.host.WaitInstanceRetired(ctx, id); err != nil {
+			progress.failure = frame.CaptureError(err)
+			return
+		}
+		progress.joined++
+	}
+	publish()
+	readiness, err := a.checkConverter(ctx, update)
+	if err != nil {
+		progress.failure = err
+		return
+	}
+	progress.readiness = &readiness
 }
 
 func (a App) checkConverter(ctx context.Context, update *converterUpdate) (ConverterReadiness, error) {
 	plan, err := a.plan(ctx)
 	if err != nil {
-		return ConverterReadiness{}, fmt.Errorf("plan converter readiness: %w", err)
+		return ConverterReadiness{}, fmt.Errorf("plan converter readiness: %w", frame.CaptureError(err))
 	}
 	var result TaskResult
 	err = a.host.WithUse(ctx, a.currentScope(), plan, func(use framehost.Use) error {
@@ -255,7 +263,7 @@ func (a App) checkConverter(ctx context.Context, update *converterUpdate) (Conve
 		return err
 	})
 	if err != nil {
-		return ConverterReadiness{}, fmt.Errorf("check converter readiness: %w", err)
+		return ConverterReadiness{}, fmt.Errorf("check converter readiness: %w", frame.CaptureError(err))
 	}
 	return ConverterReadiness{Source: result.Converted.Source, Title: result.Converted.Title, Diagnostics: result.Diagnostics}, nil
 }
@@ -273,8 +281,9 @@ func (a App) allowNewTasks() error {
 	defer a.mu.Unlock()
 	if update := a.update; update != nil {
 		progress := update.progress
-		if progress.phase.running() || progress.phase == ConverterBlocked ||
-			progress.phase == ConverterFailed && progress.commit != framehost.NotCommitted {
+		phase := progress.phase()
+		if phase.running() || phase == ConverterBlocked ||
+			phase == ConverterFailed && progress.commit != framehost.NotCommitted {
 			return update.inProgress()
 		}
 	}
@@ -293,13 +302,12 @@ func (a App) ConverterUpdate(ctx context.Context, id string) (ConverterUpdateVie
 		return ConverterUpdateView{}, sql.ErrNoRows
 	}
 	progress := update.progress
-	progress.blockers = slices.Clone(progress.blockers)
 	a.mu.Unlock()
 	originals := slices.Clone(progress.originals)
 	expected := framehost.ReleaseRef{InstallationID: update.expected.ID, Release: update.expected.Release}
 	view := ConverterUpdateView{
 		ID: id, Revision: update.request.Revision, Release: update.release().Release, ObservedAt: at.Format(time.RFC3339Nano),
-		Phase: progress.phase, Commit: progress.commit, OriginalInstances: originals, RetiredInstances: slices.Clone(originals[:progress.joined]),
+		Phase: progress.phase(), Commit: progress.commit, OriginalInstances: originals, RetiredInstances: slices.Clone(originals[:progress.joined]),
 		Failure: frame.Diagnostic(progress.failure),
 		Diagnostics: retirement.Observe(ctx, a.host, retirement.Subject{
 			Expected: expected, OriginalInstances: originals, Refusal: errors.Join(progress.refusal, progress.failure),
@@ -315,9 +323,9 @@ func (a App) ConverterUpdate(ctx context.Context, id string) (ConverterUpdateVie
 			Source: taskOwnerID, Detail: frame.Diagnostic(progress.blockerReadError),
 		})
 	}
-	if progress.phase == ConverterBlocked || len(progress.blockers) != 0 {
+	if view.Phase == ConverterBlocked || len(progress.blockers) != 0 {
 		err := a.store.Read(ctx, func(tx sqlite.Reader) error {
-			if progress.phase == ConverterBlocked {
+			if view.Phase == ConverterBlocked {
 				tasks, err := retainedTasks(ctx, tx, expected.InstallationID)
 				if err != nil {
 					return err
@@ -325,12 +333,12 @@ func (a App) ConverterUpdate(ctx context.Context, id string) (ConverterUpdateVie
 				view.BlockingTasks = tasks
 			}
 			for _, id := range progress.blockers {
-				task, err := readTaskRecord(ctx, tx, id)
+				state, err := readTaskState(ctx, tx, id)
 				if err != nil {
 					return err
 				}
-				if task.state.terminal() {
-					view.TaskSettlements = append(view.TaskSettlements, TaskSettlement{id, task.state})
+				if state.terminal() {
+					view.TaskSettlements = append(view.TaskSettlements, TaskSettlement{id, state})
 				}
 			}
 			return nil

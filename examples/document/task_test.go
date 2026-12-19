@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -395,6 +396,40 @@ func TestRecoveredUnsettledTaskRequiresAnExplicitDecision(t *testing.T) {
 		t.Fatalf("recovered task replayed or acquired a result: %+v, %v", task, err)
 	}
 	testcheck.ErrorIs(t, restored.Cancel(ctx, id), nil, "recovered original task could not be explicitly settled")
+}
+
+func TestInterruptedConverterReadinessKeepsTheCommitAndAllowsAnotherProbe(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		interrupt func()
+		want      error
+	}{
+		{"exit", runtime.Goexit, frame.ErrCallbackExited},
+		{"panic", func() { panic("validator interrupted") }, frame.ErrCallbackPanic},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, _, ctx := application(t)
+			var attempts atomic.Int32
+			installRunValidator(t, app, func(context.Context, document.Converted) ([]document.Diagnostic, error) {
+				if attempts.Add(1) == 1 {
+					tc.interrupt()
+				}
+				return nil, nil
+			})
+			failed := beginUpdate(t, ctx, app, "interrupted", "2", document.ConverterFailed)
+			if failed.Commit != framehost.Committed || failed.Readiness != nil || !strings.Contains(failed.Failure, tc.want.Error()) {
+				t.Fatalf("lost committed installation or probe failure: %+v", failed)
+			}
+			_, _, err := app.Queue(ctx, "premature", "hello.md")
+			testcheck.ErrorIs(t, err, framehost.ErrInUse, "admitted work before readiness")
+			ready := beginUpdate(t, ctx, app, "retry", "2", document.ConverterReady)
+			if ready.Release != failed.Release || ready.Readiness == nil || attempts.Load() != 2 {
+				t.Fatalf("did not verify the installed revision: %+v", ready)
+			}
+			_, _, err = app.Queue(ctx, "verified", "hello.md")
+			testcheck.NoError(t, err)
+		})
+	}
 }
 
 func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {

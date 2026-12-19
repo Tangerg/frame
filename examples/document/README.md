@@ -36,6 +36,9 @@ native DOM objects in their own Realm; theme reads return immutable bytes.
 Open **Converter update**, select a revision and choose **Start update**; the
 current **Document path** is converted and validated against the replacement.
 While an update is applying, draining or checking, new task admission pauses.
+If a readiness callback panics or exits, the update reports `failed` and keeps
+the installation's commit decision. Start an update with a new ID for the
+installed revision to check it again before admitting tasks.
 
 If blocked, the status names the retained tasks, their releases, the business
 owner or Use and live instance holds. Settle those tasks, then choose **Continue

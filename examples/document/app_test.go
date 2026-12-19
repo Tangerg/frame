@@ -76,6 +76,15 @@ func TestTaskStorageBindsIdentityAndOutcomeToTheOriginalRun(t *testing.T) {
 	testcheck.NoError(t, err)
 	owner, err := app.Store().Owner(submission.Owner)
 	testcheck.NoError(t, err)
+	orphan := queued.Definition
+	orphan.ID = "alias"
+	encoded, err := json.Marshal(orphan)
+	testcheck.NoError(t, err)
+	err = owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO document_tasks(definition,state) VALUES(?,?)`, encoded, document.Queued)
+		return err
+	})
+	testcheck.Error(t, err, "task minted its own submission sequence")
 	for _, change := range []string{
 		`id='alias'`,
 		`run_epoch=1`,
@@ -585,6 +594,14 @@ func TestPublicationRunsTheHostOrderedValidatorBindings(t *testing.T) {
 	publish("after-early-validator-retired")
 	if !slices.Equal(called, []string{last}) {
 		t.Fatalf("next task used a retired validator: %v", called)
+	}
+	called = nil
+	testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "large.md"), bytes.Repeat([]byte("&"), 2<<20), 0600))
+	_, _, err = app.Queue(ctx, "too-large", "large.md")
+	testcheck.NoError(t, err)
+	task, err := app.Run(ctx, "too-large")
+	if !errors.Is(err, frame.ErrCapacity) || task.State != document.Failed || task.Result != nil || len(called) != 0 {
+		t.Fatalf("oversized conversion reached validation or publication: %v, %v, %v", called, task.State, err)
 	}
 }
 

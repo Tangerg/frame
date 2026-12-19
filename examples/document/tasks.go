@@ -100,11 +100,13 @@ type taskCapture struct {
 
 func taskSchema() sqlite.OwnerSchema {
 	states := taskStateSQL(TaskState("").JSONSchemaEnum())
+	// A rowid table keeps large results out of index seeks. INT deliberately
+	// avoids the rowid alias so only admission can supply the sequence.
 	taskTable := fmt.Sprintf(`CREATE TABLE document_tasks (
-		admission_sequence INTEGER PRIMARY KEY CHECK(admission_sequence > 0),
+		admission_sequence INT PRIMARY KEY CHECK(admission_sequence > 0),
+		state TEXT NOT NULL CHECK(state IN (%s)),
 		definition BLOB NOT NULL,
 		id TEXT GENERATED ALWAYS AS (json_extract(CAST(definition AS TEXT),'$.id')) VIRTUAL NOT NULL UNIQUE,
-		state TEXT NOT NULL CHECK(state IN (%s)),
 		run_epoch INTEGER NOT NULL DEFAULT 0 CHECK(run_epoch >= 0),
 		result BLOB CHECK(result IS NULL OR json_type(CAST(result AS TEXT),'$.converted') IS 'object'),
 		failure TEXT NOT NULL DEFAULT '',
@@ -113,7 +115,7 @@ func taskSchema() sqlite.OwnerSchema {
 		CHECK(state != '%s' OR (json_type(CAST(definition AS TEXT),'$.publication') IS 'object'
 			AND json_type(CAST(result AS TEXT),'$.publication') IS 'object')),
 		CHECK(state = '%s' OR failure = '')
-	) STRICT, WITHOUT ROWID`, states, Cancelled, Queued, Publishing, Completed, Publishing, Failed)
+	) STRICT`, states, Cancelled, Queued, Publishing, Completed, Publishing, Failed)
 	return sqlite.OwnerSchema{ID: taskOwnerID, ReclaimSettledOnCapacity: true, Statements: []string{taskTable, `CREATE TABLE document_bootstrap (singleton INTEGER PRIMARY KEY CHECK(singleton=1))`}, References: func(ctx context.Context, tx sqlite.Reader, id framehost.InstallationID) ([]value.Digest, error) {
 		tasks, err := retainedTasks(ctx, tx, id)
 		if err != nil {
@@ -325,6 +327,12 @@ func readTaskRecord(ctx context.Context, tx sqlite.Reader, id string) (taskRecor
 	return scanTaskRecord(tx.QueryRowContext(ctx, `SELECT `+taskRecordColumns+` FROM document_tasks WHERE id=?`, id))
 }
 
+func readTaskState(ctx context.Context, tx sqlite.Reader, id string) (TaskState, error) {
+	var state TaskState
+	err := tx.QueryRowContext(ctx, `SELECT state FROM document_tasks WHERE id=?`, id).Scan(&state)
+	return state, err
+}
+
 func scanTaskRecord(row *sqlite.Row) (taskRecord, error) {
 	var record taskRecord
 	err := row.Scan(&record.sequence, &record.definition, &record.state, &record.epoch, &record.result, &record.failure)
@@ -467,46 +475,41 @@ func changedTask(result sql.Result, err error) error {
 }
 
 func (a App) convert(ctx context.Context, reference DocumentRef, use framehost.Use) (TaskResult, error) {
-	result := TaskResult{Diagnostics: []Diagnostic{}}
-	var runErr error
-	converted := false
-	for _, source := range use.Sources() {
-		switch source.Contract {
-		case a.contracts.Converters.Ref():
-			if converted {
-				runErr = framehost.ErrAmbiguous
-				break
-			}
-			converted = true
-			runErr = framehost.BorrowExport(ctx, use, source, func(ctx context.Context, converter Converter) error {
-				var err error
-				result.Converted, err = converter(ctx, reference)
-				return err
-			})
-		case a.contracts.Validators.Ref():
-			if !converted {
-				runErr = frame.ErrInvalid
-				break
-			}
-			runErr = framehost.BorrowExport(ctx, use, source, func(ctx context.Context, validator Validator) error {
-				diagnostics, err := validator(ctx, result.Converted)
-				result.Diagnostics = append(result.Diagnostics, diagnostics...)
-				return err
-			})
-		default:
-			runErr = frame.ErrContractMismatch
-		}
-		if runErr != nil {
-			break
-		}
+	sources := use.Sources()
+	if len(sources) == 0 {
+		return TaskResult{}, framehost.ErrUnavailable
 	}
-	if !converted && runErr == nil {
-		runErr = framehost.ErrUnavailable
+	if sources[0].Contract != a.contracts.Converters.Ref() {
+		return TaskResult{}, frame.ErrContractMismatch
+	}
+	result := TaskResult{Diagnostics: []Diagnostic{}}
+	err := framehost.BorrowExport(ctx, use, sources[0], func(ctx context.Context, converter Converter) error {
+		var err error
+		result.Converted, err = converter(ctx, reference)
+		return err
+	})
+	if err != nil {
+		return TaskResult{}, err
 	}
 	if len(result.Converted.HTML) > maximumConvertedHTMLBytes {
-		runErr = frame.ErrCapacity
+		return TaskResult{}, frame.ErrCapacity
 	}
-	return result, runErr
+	for _, source := range sources[1:] {
+		if source.Contract != a.contracts.Validators.Ref() {
+			return TaskResult{}, frame.ErrContractMismatch
+		}
+		err := framehost.BorrowExport(ctx, use, source, func(ctx context.Context, validator Validator) error {
+			diagnostics, err := validator(ctx, result.Converted)
+			if err == nil {
+				result.Diagnostics = append(result.Diagnostics, diagnostics...)
+			}
+			return err
+		})
+		if err != nil {
+			return TaskResult{}, err
+		}
+	}
+	return result, nil
 }
 
 // A business cancellation cannot stop an active callback or erase its known
@@ -519,8 +522,8 @@ func (a App) Cancel(ctx context.Context, id string) error {
 		if a.taskRun(id) != nil {
 			return framehost.ErrInUse
 		}
-		var state TaskState
-		if err := tx.QueryRowContext(ctx, `SELECT state FROM document_tasks WHERE id=?`, id).Scan(&state); err != nil {
+		state, err := readTaskState(ctx, tx, id)
+		if err != nil {
 			return err
 		}
 		if state.terminal() {

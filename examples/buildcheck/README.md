@@ -4,13 +4,14 @@ This native Go consumer owns
 source revisions and the meaning of four independent Points:
 
 - Compiler passes run in an explicit phase order.
-- Analyzers run concurrently, then join before a result returns. Required
-  failures cancel the batch; optional failures remain diagnostics.
+- Analyzers run concurrently, then join before a result returns. A panic
+  or goroutine exit counts as an analyzer failure. Required failures cancel
+  the batch. Optional failures remain diagnostics.
 - One formatter is selected by consumer priority. It receives the captured text
   and returns replacement text.
 - Around functions receive the captured source and a once-only continuation of
-  that check. They decorate its report. The original continuation's failure
-  remains part of the result.
+  that check. They decorate its report. A failed or interrupted continuation
+  prevents writeback even when the wrapper returns a successful report.
 
 Pass the value from `NewSource` to `New`. The resulting Engine uses that
 source for its lifetime. `engine.Source()` returns a handle to the same revisions.

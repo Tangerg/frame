@@ -166,7 +166,7 @@ func captureCloseFailure(err error) *closeDiagnostic {
 	failure := new(closeDiagnostic)
 	failure.local.include(err)
 	for i, cause := range failure.local.additional {
-		failure.local.additional[i] = captureError(cause)
+		failure.local.additional[i] = CaptureError(cause)
 	}
 	failure.detail = boundedDiagnostic(failure.local.Error())
 	return failure

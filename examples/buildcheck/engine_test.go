@@ -3,6 +3,7 @@ package buildcheck_test
 import (
 	"context"
 	"errors"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/Tangerg/frame/examples/buildcheck"
 	"github.com/Tangerg/frame/internal/testcheck"
+	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -145,46 +147,83 @@ func TestAroundCannotTurnRequiredFailureIntoSuccess(t *testing.T) {
 	e, ctx := engine(t, "input")
 	failure := errors.New("original required check failed")
 	install(t, ctx, e, "required-check", framehost.Offer("required", e.Contracts().Analyzers).Value(buildcheck.AnalyzerMetadata{Name: "required", Required: true}, buildcheck.Analyzer(func(context.Context, buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
-		return nil, failure
+		panic(failure)
 	})))
 	install(t, ctx, e, "observing-wrapper", framehost.Offer("observe", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "observe", Order: 20}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
 		report, _ := next(ctx)
 		return report, nil
 	})))
 	result, err := e.Run(ctx)
-	if !errors.Is(err, failure) || result.Patch != (buildcheck.Patch{}) {
+	if !errors.Is(err, failure) || !errors.Is(err, frame.ErrCallbackPanic) || result.Patch != (buildcheck.Patch{}) {
 		t.Fatalf("wrapper concluded a failed check as success: %+v, %v", result, err)
 	}
+	testcheck.Equal(t, strings.Count(err.Error(), failure.Error()), 1, "batch cancellation repeated the original failure")
 }
 
 func TestOptionalFailureIsCollectedAndRequiredFailureJoinsCancellation(t *testing.T) {
 	e, ctx := engine(t, "input")
 	optionalFailure := errors.New("optional diagnostic unavailable")
-	install(t, ctx, e, "optional", framehost.Offer("optional", e.Contracts().Analyzers).Value(buildcheck.AnalyzerMetadata{Name: "optional"}, buildcheck.Analyzer(func(context.Context, buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
-		return nil, optionalFailure
-	})))
+	exits := buildcheck.Analyzer(func(context.Context, buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
+		runtime.Goexit()
+		return nil, nil
+	})
+	install(t, ctx, e, "optional",
+		framehost.Offer("optional", e.Contracts().Analyzers).Value(buildcheck.AnalyzerMetadata{Name: "optional"}, buildcheck.Analyzer(func(context.Context, buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
+			return nil, optionalFailure
+		})),
+		framehost.Offer("exit", e.Contracts().Analyzers).Value(buildcheck.AnalyzerMetadata{Name: "exit"}, exits))
 	result, err := e.Run(ctx)
-	if err != nil || len(result.Failures) != 1 || !strings.Contains(result.Failures[0], optionalFailure.Error()) {
+	want := []string{"exit: " + frame.ErrCallbackExited.Error(), "optional: " + optionalFailure.Error()}
+	if err != nil || !slices.Equal(result.Failures, want) || result.Patch.Text() != "input\n" {
 		t.Fatalf("optional policy: %+v %v", result, err)
 	}
 	requiredFailure := errors.New("required analyzer failed")
 	joined := make(chan struct{})
-	install(t, ctx, e, "required", framehost.Offer("required", e.Contracts().Analyzers).Value(buildcheck.AnalyzerMetadata{Name: "required", Required: true}, buildcheck.Analyzer(func(context.Context, buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
-		return nil, requiredFailure
-	})),
-
+	install(t, ctx, e, "required",
+		framehost.Offer("required", e.Contracts().Analyzers).Value(buildcheck.AnalyzerMetadata{Name: "required", Required: true}, buildcheck.Analyzer(func(context.Context, buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
+			return nil, requiredFailure
+		})),
+		framehost.Offer("abandoned", e.Contracts().Analyzers).Value(buildcheck.AnalyzerMetadata{Name: "abandoned", Required: true}, exits),
 		framehost.Offer("cancelled", e.Contracts().Analyzers).Value(buildcheck.AnalyzerMetadata{Name: "cancelled"}, buildcheck.Analyzer(func(ctx context.Context, _ buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
 			<-ctx.Done()
 			close(joined)
 			return nil, ctx.Err()
 		})),
 	)
-	_, err = e.Run(ctx)
+	result, err = e.Run(ctx)
 	testcheck.ErrorIs(t, err, requiredFailure, "required policy")
+	testcheck.ErrorIs(t, err, frame.ErrCallbackExited, "abandoned required analyzer")
+	if result.Patch != (buildcheck.Patch{}) {
+		t.Fatalf("required failures: %+v, %v", result, err)
+	}
 	select {
 	case <-joined:
 	default:
 		t.Fatal("Run returned before an analyzer joined")
+	}
+}
+
+func TestAroundCannotDiscardAnInterruptedPass(t *testing.T) {
+	e, ctx := engine(t, "input")
+	wrapper := buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_, _ = next(ctx)
+		}()
+		<-done
+		return buildcheck.Report{}, nil
+	})
+	pass := buildcheck.CompilerPass(func(context.Context, string) (string, error) {
+		runtime.Goexit()
+		return "", nil
+	})
+	install(t, ctx, e, "abandon",
+		framehost.Offer("outer", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "guard", Order: 30}, wrapper),
+		framehost.Offer("pass", e.Contracts().Passes).Value(buildcheck.PassMetadata{Stage: "abandon", Order: 40}, pass))
+	result, err := e.Run(ctx)
+	if !errors.Is(err, frame.ErrCallbackExited) || result.Patch != (buildcheck.Patch{}) {
+		t.Fatalf("lost interrupted continuation: %+v %v", result, err)
 	}
 }
 

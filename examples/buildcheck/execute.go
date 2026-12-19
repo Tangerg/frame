@@ -25,7 +25,7 @@ func execute(ctx context.Context, base *SourceRevision, passes []framehost.Membe
 		if err == nil {
 			patch = Patch{base: base, text: text}
 		}
-		return report, err
+		return report, frame.CaptureError(err)
 	})
 	for _, interceptor := range slices.Backward(around) {
 		run = wrap(source, interceptor.Value, run)
@@ -46,7 +46,7 @@ func check(ctx context.Context, source SourceRevision, passes []framehost.Member
 		}
 		output, err := pass.Value(ctx, report.Output)
 		if err != nil {
-			return report, fmt.Errorf("buildcheck: %s pass: %w", pass.Metadata.Stage, err)
+			return report, fmt.Errorf("buildcheck: %s pass: %w", pass.Metadata.Stage, frame.CaptureError(err))
 		}
 		report.Output = output
 		report.Trace = append(report.Trace, "pass:"+pass.Metadata.Stage)
@@ -81,17 +81,17 @@ type continuationCall struct {
 }
 
 func (c *continuation) around(source SourceRevision, wrapper Around, cancel context.CancelCauseFunc) (report Report, err error) {
-	returned := false
+	err = frame.ErrCallbackExited
 	defer func() {
 		c.mu.Lock()
 		c.next = nil
 		original := c.original
 		c.mu.Unlock()
-		if !returned || err != nil {
+		if err != nil {
 			cancel(err)
 		}
 		if original == nil {
-			if returned && err == nil {
+			if err == nil {
 				err = errors.New("buildcheck: around contract requires one continuation")
 			}
 			return
@@ -101,9 +101,7 @@ func (c *continuation) around(source SourceRevision, wrapper Around, cancel cont
 			err = errors.Join(err, original.failure)
 		}
 	}()
-	report, err = wrapper(c.owner, source, c.call)
-	returned = true
-	return report, err
+	return wrapper(c.owner, source, c.call)
 }
 
 func (c *continuation) call(ctx context.Context) (_ Report, err error) {
@@ -116,7 +114,13 @@ func (c *continuation) call(ctx context.Context) (_ Report, err error) {
 	original := &continuationCall{done: make(chan struct{})}
 	c.original, c.next = original, nil
 	c.mu.Unlock()
+	// A wrapper may run next in another goroutine and return its own report.
+	// Only an actual return from next can establish success.
+	err = frame.ErrCallbackExited
 	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = frame.CallbackPanicError("build continuation", recovered)
+		}
 		original.failure = err
 		close(original.done)
 	}()
@@ -137,8 +141,8 @@ func (c *continuation) call(ctx context.Context) (_ Report, err error) {
 }
 
 func analyze(ctx context.Context, source SourceRevision, analyzers []framehost.Member[AnalyzerMetadata, Analyzer]) ([]Diagnostic, []string, error) {
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
+	batch, cancel := context.WithCancel(ctx)
+	defer cancel()
 	type outcome struct {
 		diagnostics []Diagnostic
 		err         error
@@ -146,16 +150,19 @@ func analyze(ctx context.Context, source SourceRevision, analyzers []framehost.M
 	results := make([]outcome, len(analyzers))
 	var joined sync.WaitGroup
 	for i, analyzer := range analyzers {
-		joined.Add(1)
-		go func() {
+		joined.Go(func() {
+			result := &results[i]
+			result.err = frame.ErrCallbackExited
 			defer func() {
-				if analyzer.Metadata.Required && results[i].err != nil {
-					cancel(results[i].err)
+				if recovered := recover(); recovered != nil {
+					result.err = frame.CallbackPanicError("build analyzer", recovered)
 				}
-				joined.Done()
+				if analyzer.Metadata.Required && result.err != nil {
+					cancel()
+				}
 			}()
-			results[i].diagnostics, results[i].err = analyzer.Value(ctx, source)
-		}()
+			result.diagnostics, result.err = analyzer.Value(batch, source)
+		})
 	}
 	joined.Wait()
 	var diagnostics []Diagnostic
@@ -164,9 +171,9 @@ func analyze(ctx context.Context, source SourceRevision, analyzers []framehost.M
 	for i, result := range results {
 		if result.err != nil {
 			if analyzers[i].Metadata.Required {
-				required = append(required, fmt.Errorf("buildcheck: analyzer %s: %w", analyzers[i].Metadata.Name, result.err))
+				required = append(required, fmt.Errorf("buildcheck: analyzer %s: %w", analyzers[i].Metadata.Name, frame.CaptureError(result.err)))
 			} else {
-				failures = append(failures, analyzers[i].Metadata.Name+": "+result.err.Error())
+				failures = append(failures, analyzers[i].Metadata.Name+": "+frame.Diagnostic(result.err))
 			}
 			continue
 		}

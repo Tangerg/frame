@@ -10,10 +10,22 @@ const maxDiagnosticBytes = 2048
 // Diagnostic returns bounded UTF-8 for display. The caller joins the formatter
 // and must not hold a lock that the error may need.
 func Diagnostic(err error) string {
-	if err == nil {
-		return ""
+	if captured := CaptureError(err); captured != nil {
+		return captured.Error()
 	}
-	return diagnosticText(err.Error)
+	return ""
+}
+
+// CaptureError keeps a bounded display snapshot while preserving the original
+// cause for errors.Is and errors.As. Like Diagnostic, it joins the formatter.
+func CaptureError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if _, captured := err.(*capturedError); captured {
+		return err
+	}
+	return &capturedError{cause: err, detail: diagnosticText(err.Error)}
 }
 
 // Error and String methods are caller code. A separate goroutine is necessary
@@ -36,10 +48,6 @@ func diagnosticText(render func() string) string {
 type capturedError struct {
 	cause  error
 	detail string
-}
-
-func captureError(cause error) *capturedError {
-	return &capturedError{cause: cause, detail: Diagnostic(cause)}
 }
 
 func (e *capturedError) Error() string { return e.detail }

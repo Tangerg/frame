@@ -122,7 +122,9 @@ An error's display text cannot change that proof. Close captures a bounded
 diagnostic for each new failure and keeps original errors available to local
 observers through `errors.Is` and `errors.As`. For other display boundaries,
 use `frame.Diagnostic(err)` outside locks. It waits for the formatter and
-isolates a panic or goroutine exit.
+isolates a panic or goroutine exit. Use `frame.CaptureError(err)` when
+wrapping a callback error or retaining it for later display. It captures the
+same bounded text once and keeps the original cause available for inspection.
 [Resource acquisition](../sdk/go/resource.go) · [Close and proof](../sdk/go/close.go) · [Local causes](../sdk/go/close_causes.go)
 
 ## Execution protocols

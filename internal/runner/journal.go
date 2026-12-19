@@ -5,9 +5,11 @@ import (
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
+	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/internal/localfile"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
@@ -33,7 +35,7 @@ type journal struct {
 // loadJournal reads the attempts of an earlier runner. A child it was still
 // waiting for becomes Unknown: no later runner holds that wait identity.
 func loadJournal(directory *os.Root, maxAttempts int) (journal, error) {
-	data, err := directory.ReadFile(journalFilename)
+	data, err := readRecord(directory, journalFilename)
 	if errors.Is(err, os.ErrNotExist) {
 		return journal{Attempts: make(map[string]storedAttempt)}, nil
 	}
@@ -83,6 +85,20 @@ func (s *Server) persist() error {
 	}
 	s.journal = projection
 	return nil
+}
+
+func readRecord(directory *os.Root, path string) ([]byte, error) {
+	file, info, err := localfile.OpenRegularIn(directory, path)
+	if err != nil {
+		return nil, err
+	}
+	// storeRecord replaces an immutable record by rename. Changes to the
+	// opened file itself cannot be part of a legitimate commit.
+	data, err := boundedio.ReadAll(file, info.Size(), info.Size())
+	if err == nil && int64(len(data)) != info.Size() {
+		err = io.ErrUnexpectedEOF
+	}
+	return data, errors.Join(err, file.Close())
 }
 
 func storeRecord(directory *os.Root, path string, value any) (err error) {

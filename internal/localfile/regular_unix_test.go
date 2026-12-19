@@ -19,7 +19,7 @@ func TestFIFORefusedWithoutWaitingForWriter(t *testing.T) {
 	testcheck.NoError(t, syscall.Mkfifo(path, 0600))
 	done := make(chan error, 1)
 	go func() {
-		file, err := OpenRegular(path)
+		file, _, err := OpenRegular(path)
 		if file != nil {
 			_ = file.Close()
 		}
@@ -36,4 +36,13 @@ func TestFIFORefusedWithoutWaitingForWriter(t *testing.T) {
 		}
 		t.Fatal("open waited for a FIFO writer")
 	}
+}
+
+func TestSyncDirectoryRefusesARegularFile(t *testing.T) {
+	dir := t.TempDir()
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "file"), nil, 0600))
+	root, err := OpenRoot(dir)
+	testcheck.NoError(t, err)
+	defer root.Close()
+	testcheck.ErrorIs(t, SyncDirectory(root, "file"), fs.ErrInvalid, "a file cannot confirm directory durability")
 }

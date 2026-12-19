@@ -352,7 +352,7 @@ func TestDistributionCancellationPreservesCategoryAndCause(t *testing.T) {
 		run      func(context.Context) error
 	}{
 		{"bounded read", context.Canceled, func(ctx context.Context) error {
-			_, err := readBounded(ctx, strings.NewReader("kept"), 4)
+			_, err := readBounded(ctx, strings.NewReader("kept"), 4, 4)
 			return err
 		}},
 		{"manifest-only capture", context.DeadlineExceeded, func(ctx context.Context) error {
@@ -410,7 +410,7 @@ func TestDistributionIOErrorsKeepCancellationWithoutReplacingCompletedResults(t 
 	t.Run("read failure", func(t *testing.T) {
 		ctx, cancel := context.WithCancelCause(t.Context())
 		defer cancel(nil)
-		_, err := readBounded(ctx, canceledRead{cancel: cancel, cause: cause, result: failure}, 16)
+		_, err := readBounded(ctx, canceledRead{cancel: cancel, cause: cause, result: failure}, 8, 16)
 		if !errors.Is(err, failure) || !errors.Is(err, context.Canceled) || !errors.Is(err, cause) {
 			t.Fatalf("read error lost its original evidence: %v", err)
 		}
@@ -418,7 +418,7 @@ func TestDistributionIOErrorsKeepCancellationWithoutReplacingCompletedResults(t 
 	t.Run("completed read", func(t *testing.T) {
 		ctx, cancel := context.WithCancelCause(t.Context())
 		defer cancel(nil)
-		data, err := readBounded(ctx, canceledRead{cancel: cancel, cause: cause, result: io.EOF}, 16)
+		data, err := readBounded(ctx, canceledRead{cancel: cancel, cause: cause, result: io.EOF}, 8, 16)
 		if err != nil || string(data) != "complete" {
 			t.Fatalf("complete read was replaced by cancellation: %q, %v", data, err)
 		}

@@ -19,15 +19,11 @@ const (
 )
 
 func (s *Server) snapshotExecutable(request LaunchRequest) (_ string, err error) {
-	input, err := localfile.OpenRegular(request.Command)
+	input, info, err := localfile.OpenRegular(request.Command)
 	if err != nil {
 		return "", err
 	}
 	defer input.Close()
-	info, err := input.Stat()
-	if err != nil {
-		return "", err
-	}
 	if info.Size() > s.config.MaxExecutableBytes {
 		return "", errors.New("runner: invalid executable")
 	}

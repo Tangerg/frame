@@ -1,10 +1,8 @@
 package distribution
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
-	"io"
+	"errors"
 	"io/fs"
 	"os"
 
@@ -38,11 +36,16 @@ func VerifyArchive(ctx context.Context, name string, expected *value.Digest, lim
 }
 
 func (a releaseArchive) verify(ctx context.Context) (Release, error) {
-	var manifest bytes.Buffer
-	if _, err := transferArchiveEntry(ctx, a.manifest, &manifest); err != nil {
+	input, err := a.manifest.Open()
+	if err != nil {
 		return Release{}, err
 	}
-	release, err := parseRelease(manifest.Bytes())
+	size := int64(a.manifest.UncompressedSize64)
+	manifest, err := readBounded(ctx, input, size, size)
+	if err := errors.Join(err, input.Close()); err != nil {
+		return Release{}, err
+	}
+	release, err := parseRelease(manifest)
 	if err != nil {
 		return Release{}, err
 	}
@@ -52,13 +55,15 @@ func (a releaseArchive) verify(ctx context.Context) (Release, error) {
 			continue
 		}
 		if err := artifacts.check(entry.Name, unsealedTree, func(limit int64) (artifactCapture, error) {
-			if entry.UncompressedSize64 > uint64(limit) {
+			if entry.UncompressedSize64 != uint64(limit) {
 				return artifactCapture{}, ErrIntegrity
 			}
-			return measureArtifact(io.Discard, func(writer io.Writer) (int64, fs.FileMode, error) {
-				size, err := transferArchiveEntry(ctx, entry, writer)
-				return size, entry.Mode(), err
-			})
+			input, err := entry.Open()
+			if err != nil {
+				return artifactCapture{}, err
+			}
+			content, err := measureArtifact(ctx, input, entry.Mode(), limit)
+			return content, errors.Join(err, input.Close())
 		}); err != nil {
 			return Release{}, err
 		}
@@ -67,15 +72,6 @@ func (a releaseArchive) verify(ctx context.Context) (Release, error) {
 		return Release{}, err
 	}
 	return release, nil
-}
-
-func transferArchiveEntry(ctx context.Context, entry *zip.File, writer io.Writer) (size int64, err error) {
-	err = withArchiveEntry(entry, func(reader io.Reader) error {
-		copied, copyErr := copyBounded(ctx, writer, reader, int64(entry.UncompressedSize64))
-		size = copied
-		return copyErr
-	})
-	return size, err
 }
 
 func (s *storeAuthority) Inspect(ctx context.Context, digest value.Digest) (Release, error) {
@@ -122,12 +118,17 @@ func validateTree(ctx context.Context, root *os.Root, limits Limits, admission t
 	return release, nil
 }
 
-func readReleaseMetadata(ctx context.Context, root *os.Root, limit int64) (Release, error) {
-	var manifest bytes.Buffer
-	if _, _, err := transferRegular(ctx, root, ManifestName, limit, &manifest); err != nil {
+func readReleaseMetadata(ctx context.Context, root *os.Root, limit int64) (_ Release, err error) {
+	file, info, err := openArtifact(root, ManifestName, limit)
+	if err != nil {
 		return Release{}, err
 	}
-	return parseRelease(manifest.Bytes())
+	defer func() { err = errors.Join(err, file.Close()) }()
+	manifest, err := readBounded(ctx, file, info.Size(), limit)
+	if err != nil {
+		return Release{}, err
+	}
+	return parseRelease(manifest)
 }
 
 type treeVerifier struct {
@@ -163,7 +164,7 @@ func (v *treeVerifier) visit(name string, entry fs.DirEntry) error {
 		return nil
 	}
 	return v.artifacts.check(name, v.admission, func(limit int64) (artifactCapture, error) {
-		return captureArtifact(v.ctx, v.root, name, limit, io.Discard)
+		return captureArtifact(v.ctx, v.root, name, limit, nil)
 	})
 }
 

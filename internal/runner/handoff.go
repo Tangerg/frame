@@ -69,7 +69,7 @@ func (s *Server) originalAttempt(ref AttemptRef) (storedAttempt, error) {
 }
 
 func (s *Server) readReceipt(id string) (storedAttempt, bool, error) {
-	data, err := s.directory.ReadFile(receiptPath(id))
+	data, err := readRecord(s.directory, receiptPath(id))
 	if errors.Is(err, os.ErrNotExist) {
 		return storedAttempt{}, false, nil
 	}

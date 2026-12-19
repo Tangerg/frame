@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"syscall"
+
+	"github.com/Tangerg/frame/internal/localfile"
 )
 
 // A concurrent fork can inherit the writable snapshot until exec closes
@@ -17,7 +19,7 @@ func closeExecutable(root *os.Root, path string, writer *os.File) error {
 	if err := writer.Close(); err != nil {
 		return err
 	}
-	reader, err := root.Open(path)
+	reader, _, err := localfile.OpenRegularIn(root, path)
 	if err != nil {
 		return err
 	}

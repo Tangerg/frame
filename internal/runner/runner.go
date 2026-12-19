@@ -174,7 +174,7 @@ func Open(config Config) (_ *Server, err error) {
 	if err != nil {
 		return nil, err
 	}
-	directory, err := os.OpenRoot(config.Directory)
+	directory, err := localfile.OpenRoot(config.Directory)
 	if err != nil {
 		return nil, err
 	}

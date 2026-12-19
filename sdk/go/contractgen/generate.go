@@ -46,7 +46,7 @@ func portablePublication(data []byte) (Publication, error) {
 // GenerateConfig selects the projections of one published capability
 // descriptor. An empty directory requests none of that directory's files.
 type GenerateConfig struct {
-	// Source is a descriptor path, or StandardInput.
+	// Source is a regular descriptor file or StandardInput for a stream.
 	Source string
 	// Decode admits a host-owned descriptor. Nil selects the portable Frame format.
 	Decode              func([]byte) (Publication, error)
@@ -119,22 +119,22 @@ func Generate(config GenerateConfig) error {
 	return publishArtifacts(config.Source, file, outputs)
 }
 
-func readDescriptor(source string) ([]byte, os.FileInfo, error) {
+func readDescriptor(source string) (_ []byte, _ os.FileInfo, err error) {
 	reader := os.Stdin
-	if source != StandardInput {
-		file, err := os.Open(source)
-		if err != nil {
-			return nil, nil, err
-		}
-		defer file.Close()
-		reader = file
+	var file os.FileInfo
+	if source == StandardInput {
+		file, err = reader.Stat()
+	} else {
+		reader, file, err = localfile.OpenRegular(source)
 	}
-	file, err := reader.Stat()
 	if err != nil {
 		return nil, nil, err
 	}
+	if source != StandardInput {
+		defer func() { err = errors.Join(err, reader.Close()) }()
+	}
 	maximum := framevalue.PortableLimits().MaxDescriptorBytes
-	data, err := boundedio.ReadAll(reader, int64(maximum))
+	data, err := boundedio.ReadAll(reader, file.Size(), int64(maximum))
 	if err == boundedio.ErrTooLarge {
 		return nil, nil, fmt.Errorf("%w: capability: %w", frame.ErrInvalid, framevalue.NewLimitError("descriptor bytes", maximum))
 	}

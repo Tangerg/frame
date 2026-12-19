@@ -76,18 +76,11 @@ func (s *storeAuthority) withdraw(digest value.Digest, retiring string) (withdra
 	if err != nil {
 		return nil, err
 	}
-	if !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
-		return nil, ErrIntegrity
-	}
-	releaseRoot, err := s.root.OpenRoot(name)
+	releaseRoot, err := s.openDirectory(name, info)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, releaseRoot.Close()) }()
-	opened, err := releaseRoot.Stat(".")
-	if err != nil || !os.SameFile(info, opened) {
-		return nil, errors.Join(ErrIntegrity, err)
-	}
 	// The Store lock excludes other authorities, and admission serializes names
 	// created by this one. A pre-existing private tree belongs to its own removal.
 	if _, err := s.root.Lstat(retiring); err == nil {

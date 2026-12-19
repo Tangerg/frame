@@ -8,7 +8,6 @@ import (
 	"os"
 
 	"github.com/Tangerg/frame/internal/boundedio"
-	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -20,46 +19,61 @@ type artifactCapture struct {
 	mode   fs.FileMode
 }
 
-func captureArtifact(ctx context.Context, root *os.Root, name string, limit int64, output io.Writer) (artifactCapture, error) {
-	return measureArtifact(output, func(writer io.Writer) (int64, fs.FileMode, error) {
-		return transferRegular(ctx, root, name, limit, writer)
-	})
+// The caller supplies a destination only when it needs the verified bytes.
+// Inspection alone streams directly into the digest.
+func captureArtifact(ctx context.Context, root *os.Root, name string, limit int64, contents *[]byte) (_ artifactCapture, err error) {
+	file, info, err := openArtifact(root, name, limit)
+	if err != nil {
+		return artifactCapture{}, err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	if contents == nil {
+		return measureArtifact(ctx, file, info.Mode(), limit)
+	}
+	data, err := readBounded(ctx, file, info.Size(), limit)
+	if err != nil {
+		return artifactCapture{}, err
+	}
+	*contents = data
+	return artifactCapture{digest: value.Hash(data), size: int64(len(data)), mode: info.Mode()}, nil
 }
 
-func measureArtifact(output io.Writer, transfer func(io.Writer) (int64, fs.FileMode, error)) (artifactCapture, error) {
+func measureArtifact(ctx context.Context, input io.Reader, mode fs.FileMode, limit int64) (artifactCapture, error) {
+	// Discard can reuse its copy buffer across all entries in the tree.
 	digest := value.NewDigester()
-	size, mode, err := transfer(io.MultiWriter(output, digest))
+	size, err := copyBounded(ctx, io.Discard, io.TeeReader(input, digest), limit)
 	if err != nil {
 		return artifactCapture{}, err
 	}
 	return artifactCapture{digest: digest.Digest(), size: size, mode: mode}, nil
 }
 
-func transferRegular(ctx context.Context, root *os.Root, name string, limit int64, output io.Writer) (_ int64, _ fs.FileMode, err error) {
-	if !validPath(name) {
-		return 0, 0, frame.ErrInvalid
+func openArtifact(root *os.Root, name string, limit int64) (*os.File, fs.FileInfo, error) {
+	// Root confines lookups but permits links within it. Artifact names
+	// already passed path admission and must be literal at every component.
+	for i := range len(name) {
+		if name[i] != '/' {
+			continue
+		}
+		if parent, err := root.Lstat(name[:i]); err != nil || !parent.IsDir() {
+			return nil, nil, errors.Join(ErrIntegrity, err)
+		}
 	}
-	// A symbolic link is never an artifact, even when it resolves inside root.
-	if info, err := root.Lstat(name); err != nil || !info.Mode().IsRegular() {
-		return 0, 0, errors.Join(ErrIntegrity, err)
+	info, err := root.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, nil, errors.Join(ErrIntegrity, err)
 	}
-	file, err := localfile.OpenRegularIn(root, name)
+	file, opened, err := openObserved(root, name, info)
 	if err != nil {
-		return 0, 0, err
-	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-	opened, err := file.Stat()
-	if err != nil {
-		return 0, 0, err
+		return nil, nil, err
 	}
 	if opened.Size() > limit {
-		return 0, 0, ErrIntegrity
+		return nil, nil, errors.Join(ErrIntegrity, file.Close())
 	}
 	if opened.Mode()&specialFileModes != 0 {
-		return 0, 0, frame.ErrInvalid
+		return nil, nil, errors.Join(frame.ErrInvalid, file.Close())
 	}
-	size, err := copyBounded(ctx, output, file, limit)
-	return size, opened.Mode(), err
+	return file, opened, nil
 }
 
 type contextReader struct {
@@ -77,8 +91,12 @@ func (r contextReader) Read(buffer []byte) (int, error) {
 	}
 	return n, err
 }
-func readBounded(ctx context.Context, reader io.Reader, limit int64) ([]byte, error) {
-	return boundedio.ReadAll(contextReader{ctx, reader}, limit)
+
+func readBounded(ctx context.Context, reader io.Reader, size, limit int64) ([]byte, error) {
+	if err := frame.ContextError(ctx); err != nil {
+		return nil, err
+	}
+	return boundedio.ReadAll(contextReader{ctx, reader}, size, limit)
 }
 
 func copyBounded(ctx context.Context, writer io.Writer, reader io.Reader, limit int64) (int64, error) {

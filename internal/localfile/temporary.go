@@ -25,7 +25,7 @@ func NewTemporaryDirectory(parent, pattern string) (*TemporaryDirectory, error) 
 	if err != nil {
 		return nil, err
 	}
-	root, err := os.OpenRoot(path)
+	root, err := OpenRoot(path)
 	if err != nil {
 		return nil, errors.Join(err, os.Remove(path))
 	}

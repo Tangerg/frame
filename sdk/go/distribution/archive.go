@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"io"
 	"io/fs"
 	"math"
 	"strings"
@@ -73,15 +72,6 @@ func readArchive(ctx context.Context, name string, expected *value.Digest, limit
 	return archive, nil
 }
 
-func withArchiveEntry(entry *zip.File, read func(io.Reader) error) (err error) {
-	input, err := entry.Open()
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, input.Close()) }()
-	return read(input)
-}
-
 func captureArchive(ctx context.Context, fileName string, limit int64, expected *value.Digest) (_ []byte, _ value.Digest, err error) {
 	var pin value.Digest
 	if expected != nil {
@@ -90,19 +80,15 @@ func captureArchive(ctx context.Context, fileName string, limit int64, expected 
 			return nil, value.Digest{}, frame.ErrInvalid
 		}
 	}
-	file, err := localfile.OpenRegular(fileName)
+	file, info, err := localfile.OpenRegular(fileName)
 	if err != nil {
 		return nil, value.Digest{}, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, value.Digest{}, err
-	}
 	if info.Size() > limit {
 		return nil, value.Digest{}, frame.ErrCapacity
 	}
-	data, err := readBounded(ctx, file, limit)
+	data, err := readBounded(ctx, file, info.Size(), limit)
 	if err != nil {
 		return nil, value.Digest{}, err
 	}

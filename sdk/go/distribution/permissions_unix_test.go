@@ -1,0 +1,81 @@
+//go:build darwin || dragonfly || freebsd || linux || netbsd || openbsd
+
+package distribution
+
+import (
+	"os"
+	"path/filepath"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/Tangerg/frame/internal/testcheck"
+)
+
+func TestReplacedDirectoryCannotBlockReleaseAdmission(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	testcheck.NoError(t, err)
+	defer root.Close()
+	const name = "staged"
+	path := filepath.Join(dir, name)
+	testcheck.NoError(t, os.Mkdir(path, 0700))
+	expected, err := root.Stat(name)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, os.Rename(path, path+".original"))
+	testcheck.NoError(t, syscall.Mkfifo(path, 0600))
+
+	store := storeAuthority{root: root}
+	ctx := t.Context()
+	for _, test := range []struct {
+		name string
+		open func() error
+		want error
+	}{
+		{"capture", func() error {
+			_, err := Capture(ctx, path, Manifest{}, Limits{})
+			return err
+		}, syscall.ENOTDIR},
+		{"walk", func() error {
+			_, err := (pathInventory{}).readDirectory(ctx, root, name, expected, DefaultLimits().MaxEntries)
+			return err
+		}, ErrIntegrity},
+		{"seal", func() error {
+			return sealEntry(root, name, expected, sealedDirectoryMode)
+		}, ErrIntegrity},
+		{"reopen", func() error {
+			child, err := store.openDirectory(name, expected)
+			if child != nil {
+				child.Close()
+			}
+			return err
+		}, syscall.ENOTDIR},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			done := make(chan error, 1)
+			go func() { done <- test.open() }()
+			select {
+			case err := <-done:
+				testcheck.ErrorIs(t, err, test.want, "replacement directory")
+			case <-time.After(2 * time.Second):
+				// Release a blocking open so the failed test can still close its root.
+				writer, err := os.OpenFile(path, os.O_RDWR|syscall.O_NONBLOCK, 0)
+				testcheck.NoError(t, err)
+				defer writer.Close()
+				t.Fatalf("waited for a FIFO writer: %v", <-done)
+			}
+		})
+	}
+}
+
+func TestCaptureRejectsSymbolicLinksInEveryPathComponent(t *testing.T) {
+	dir, manifest, _, _ := packageFixture(t)
+	testcheck.NoError(t, os.Symlink("theme.css", filepath.Join(dir, "theme-link.css")))
+	testcheck.NoError(t, os.Symlink(".", filepath.Join(dir, "linked")))
+	for _, name := range []string{"theme-link.css", "linked/theme.css"} {
+		manifest.Artifacts[0].Path = name
+		manifest.Units[0].Resources[0] = name
+		_, err := Capture(t.Context(), dir, manifest, Limits{})
+		testcheck.ErrorIs(t, err, ErrIntegrity, name)
+	}
+}

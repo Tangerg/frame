@@ -22,7 +22,7 @@ const (
 )
 
 func (s *storeAuthority) openOwner() (err error) {
-	s.root, err = os.OpenRoot(s.directory)
+	s.root, err = localfile.OpenRoot(s.directory)
 	if err != nil {
 		return err
 	}
@@ -76,9 +76,6 @@ func (s *storeAuthority) reclaimPrivate() (err error) {
 			info, err := s.root.Lstat(entry.Name())
 			if err != nil {
 				return err
-			}
-			if !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
-				return ErrIntegrity
 			}
 			if err := s.removePrivate(entry.Name(), info); err != nil {
 				return err
@@ -185,15 +182,25 @@ func (s *storeAuthority) openRelease(digest value.Digest) (*os.Root, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.IsDir() || info.Mode()&(fs.ModeSymlink|specialFileModes) != 0 || !modesMatch(info.Mode(), sealedDirectoryMode) {
+	if info.Mode()&specialFileModes != 0 || !modesMatch(info.Mode(), sealedDirectoryMode) {
 		return nil, ErrIntegrity
 	}
-	root, err := s.root.OpenRoot(name)
+	return s.openDirectory(name, info)
+}
+
+// Only use the directory observed by the operation that authorized this name.
+// The final dot makes the name an intermediate component, which OpenRoot
+// opens as a directory even if a FIFO has replaced it since Lstat.
+func (s *storeAuthority) openDirectory(name string, expected fs.FileInfo) (*os.Root, error) {
+	if !expected.IsDir() || expected.Mode()&fs.ModeSymlink != 0 {
+		return nil, ErrIntegrity
+	}
+	root, err := s.root.OpenRoot(name + "/.")
 	if err != nil {
 		return nil, err
 	}
 	opened, err := root.Stat(".")
-	if err != nil || !os.SameFile(info, opened) || opened.Mode() != info.Mode() {
+	if err != nil || !os.SameFile(expected, opened) || expected.Mode() != opened.Mode() {
 		return nil, errors.Join(ErrIntegrity, err, root.Close())
 	}
 	return root, nil
@@ -207,16 +214,12 @@ func (s *storeAuthority) removePrivate(name string, original fs.FileInfo) error 
 	if err != nil {
 		return err
 	}
-	if !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 || !os.SameFile(original, info) {
+	if !os.SameFile(original, info) {
 		return ErrIntegrity
 	}
-	root, err := s.root.OpenRoot(name)
+	root, err := s.openDirectory(name, info)
 	if err != nil {
 		return err
-	}
-	opened, err := root.Stat(".")
-	if err != nil || !os.SameFile(original, opened) {
-		return errors.Join(ErrIntegrity, err, root.Close())
 	}
 	err = fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {

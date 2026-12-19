@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"os"
 
+	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -21,7 +21,7 @@ func (s *storeAuthority) ImportDirectory(ctx context.Context, directory string, 
 		return Lease{}, err
 	}
 	defer done()
-	input, err := os.OpenRoot(directory)
+	input, err := localfile.OpenRoot(directory)
 	if err != nil {
 		return Lease{}, err
 	}

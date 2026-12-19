@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -76,7 +77,7 @@ func openDevelopment(config options) (_ *development, returned error) {
 	if err != nil {
 		return nil, err
 	}
-	assets, err := os.OpenRoot(filepath.Join(config.build.directory, "src", "assets"))
+	assets, err := localfile.OpenRoot(filepath.Join(config.build.directory, "src", "assets"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}

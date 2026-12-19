@@ -18,6 +18,10 @@ policy.
 
 ## Generation
 
+Descriptor paths must name regular files. For piped input, use `-` on the
+command line or `contractgen.StandardInput` in Go. The byte budget applies to
+the complete stream, including input redirected from a file.
+
 `Generate` reads one admitted portable descriptor, which stays the callable
 authority. Its schema bundle and Go and TypeScript types are consumer projections
 that cannot express every format, numeric or cross-field predicate, so inputs,

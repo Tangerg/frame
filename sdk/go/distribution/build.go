@@ -58,7 +58,7 @@ func Capture(ctx context.Context, source string, manifest Manifest, limits Limit
 	if err := frame.ContextError(ctx); err != nil {
 		return Package{}, err
 	}
-	input, err := os.OpenRoot(source)
+	input, err := localfile.OpenRoot(source)
 	if err != nil {
 		return Package{}, err
 	}
@@ -108,7 +108,7 @@ func (c *Package) readArtifacts(ctx context.Context, input *os.Root, artifacts [
 		if err := paths.admitBounded(artifact.Path, fileEntry, c.limits.MaxEntries); err != nil {
 			return err
 		}
-		var data bytes.Buffer
+		var data []byte
 		content, err := captureArtifact(ctx, input, artifact.Path, c.limits.MaxExpandedBytes-c.total, &data)
 		if err != nil {
 			return err
@@ -116,7 +116,7 @@ func (c *Package) readArtifacts(ctx context.Context, input *os.Root, artifacts [
 		c.total += content.size
 		artifacts[i].Digest = content.digest
 		artifacts[i].Size = content.size
-		c.files[artifact.Path] = archiveFile{data: data.Bytes(), mode: artifact.fileMode(unsealedTree)}
+		c.files[artifact.Path] = archiveFile{data: data, mode: artifact.fileMode(unsealedTree)}
 	}
 	return nil
 }

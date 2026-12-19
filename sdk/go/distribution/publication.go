@@ -64,18 +64,14 @@ func (s *storeAuthority) publishStaged(staged *staging, destination string) erro
 
 // The admission gate keeps the original cached root in place through repair.
 func (s *storeAuthority) resealCached(ctx context.Context, digest value.Digest, original fs.FileInfo) (err error) {
-	if !original.IsDir() || original.Mode()&specialFileModes != 0 || !modesMatch(original.Mode(), sealedDirectoryMode) && !modesMatch(original.Mode(), privateDirectoryMode) {
+	if original.Mode()&specialFileModes != 0 || !modesMatch(original.Mode(), sealedDirectoryMode) && !modesMatch(original.Mode(), privateDirectoryMode) {
 		return ErrIntegrity
 	}
-	root, err := s.root.OpenRoot(digest.String())
+	root, err := s.openDirectory(digest.String(), original)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	opened, err := root.Stat(".")
-	if err != nil || !os.SameFile(opened, original) {
-		return errors.Join(ErrIntegrity, err)
-	}
 	cached, err := validateTree(ctx, root, s.limits, unsealedTree)
 	if err != nil || cached.Digest != digest {
 		return errors.Join(ErrIntegrity, err)

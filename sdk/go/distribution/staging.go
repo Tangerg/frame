@@ -10,7 +10,6 @@ import (
 	"os"
 	"path"
 
-	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -32,13 +31,9 @@ func (s *storeAuthority) stage() (*staging, error) {
 	if err != nil {
 		return nil, err
 	}
-	root, err := s.root.OpenRoot(name)
+	root, err := s.openDirectory(name, identity)
 	if err != nil {
-		return nil, errors.Join(err, s.root.Remove(name))
-	}
-	opened, err := root.Stat(".")
-	if err != nil || !identity.IsDir() || !os.SameFile(identity, opened) {
-		return nil, errors.Join(ErrIntegrity, err, root.Close())
+		return nil, err
 	}
 	return &staging{store: s, name: name, identity: identity, root: root, limits: s.limits}, nil
 }
@@ -85,22 +80,24 @@ func (s *staging) copyRegular(ctx context.Context, input *os.Root, name string, 
 	if !entry.Type().IsRegular() {
 		return fmt.Errorf("%w: only regular files are accepted", frame.ErrInvalid)
 	}
-	file, err := localfile.OpenRegularIn(input, name)
+	info, err := entry.Info()
 	if err != nil {
 		return err
 	}
-	opened, err := file.Stat()
-	if err == nil {
-		err = s.writeFile(ctx, name, opened.Mode(), file)
+	file, opened, err := openObserved(input, name, info)
+	if err != nil {
+		return err
 	}
-	return errors.Join(err, file.Close())
+	return errors.Join(s.writeFile(ctx, name, opened.Mode(), file), file.Close())
 }
 
 func (s *staging) extract(ctx context.Context, archive releaseArchive) error {
 	for _, entry := range archive.files {
-		if err := withArchiveEntry(entry, func(input io.Reader) error {
-			return s.writeFile(ctx, entry.Name, entry.Mode(), input)
-		}); err != nil {
+		input, err := entry.Open()
+		if err != nil {
+			return err
+		}
+		if err := errors.Join(s.writeFile(ctx, entry.Name, entry.Mode(), input), input.Close()); err != nil {
 			return err
 		}
 	}

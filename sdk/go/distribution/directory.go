@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -51,21 +52,28 @@ func (paths pathInventory) readDirectory(ctx context.Context, root *os.Root, nam
 	if err := frame.ContextError(ctx); err != nil {
 		return nil, err
 	}
-	directory, err := root.OpenRoot(name)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { err = errors.Join(err, directory.Close()) }()
-	opened, err := directory.Stat(".")
-	if err != nil || !os.SameFile(identity, opened) || opened.Mode() != identity.Mode() {
-		return nil, errors.Join(ErrIntegrity, err)
-	}
-	file, err := directory.Open(".")
+	file, _, err := openObserved(root, name, identity)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	return paths.readEntries(ctx, file, name, limit)
+}
+
+// The handle that supplies content or receives a seal must still name the
+// original entry. Its size can change, so byte limits apply to the stream.
+func openObserved(root *os.Root, name string, expected fs.FileInfo) (*os.File, fs.FileInfo, error) {
+	if !expected.Mode().IsRegular() && !expected.IsDir() {
+		return nil, nil, ErrIntegrity
+	}
+	file, opened, err := localfile.OpenEntryIn(root, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !os.SameFile(expected, opened) || opened.Mode() != expected.Mode() {
+		return nil, nil, errors.Join(ErrIntegrity, file.Close())
+	}
+	return file, opened, nil
 }
 
 // The inventory admits entries before another batch can be allocated. Only

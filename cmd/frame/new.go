@@ -49,7 +49,7 @@ func runNew(args []string, output io.Writer) error {
 	if err := os.Mkdir(*destination, localfile.PublicDirectoryMode); err != nil {
 		return err
 	}
-	root, err := os.OpenRoot(*destination)
+	root, err := localfile.OpenRoot(*destination)
 	if err != nil {
 		return err
 	}

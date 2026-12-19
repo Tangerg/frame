@@ -1,10 +1,8 @@
 package distribution
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"io"
 	"path/filepath"
 	"sync"
 
@@ -72,11 +70,11 @@ func (l Lease) Read(ctx context.Context, name string) ([]byte, error) {
 	if !found {
 		return nil, frame.ErrInvalid
 	}
-	content := bytes.NewBuffer([]byte{})
-	if err := claim.store.copyArtifact(ctx, claim.release.Digest, artifact, content); err != nil {
+	var data []byte
+	if err := claim.store.verifyArtifact(ctx, claim.release.Digest, artifact, &data); err != nil {
 		return nil, err
 	}
-	return content.Bytes(), nil
+	return data, nil
 }
 
 // Executable returns only a verified executable in the immutable leased tree.
@@ -95,7 +93,7 @@ func (l Lease) Executable(ctx context.Context, name string) (string, error) {
 	if !found || !artifact.Executable {
 		return "", frame.ErrInvalid
 	}
-	if err := claim.store.copyArtifact(ctx, claim.release.Digest, artifact, io.Discard); err != nil {
+	if err := claim.store.verifyArtifact(ctx, claim.release.Digest, artifact, nil); err != nil {
 		return "", err
 	}
 	return filepath.Join(claim.store.directory, claim.release.Digest.String(), filepath.FromSlash(name)), nil
@@ -149,7 +147,7 @@ func (l Lease) Directory() (string, error) {
 	return claim.store.Path(claim.release.Digest)
 }
 
-func (s *storeAuthority) copyArtifact(ctx context.Context, release value.Digest, artifact Artifact, output io.Writer) error {
+func (s *storeAuthority) verifyArtifact(ctx context.Context, release value.Digest, artifact Artifact, output *[]byte) error {
 	done, err := s.beginOperation(leaseOperation)
 	if err != nil {
 		return err

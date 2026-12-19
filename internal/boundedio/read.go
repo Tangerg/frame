@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 
 	"github.com/Tangerg/frame/sdk/go"
 )
@@ -14,10 +15,19 @@ import (
 // input without translating it.
 var ErrTooLarge = fmt.Errorf("%w: input exceeds its read limit", frame.ErrCapacity)
 
-// ReadAll returns the complete input if it fits in limit bytes.
-func ReadAll(reader io.Reader, limit int64) ([]byte, error) {
+// ReadAll returns the complete input if it fits in limit bytes. A file
+// may change after Stat, so its reported size only guides allocation.
+func ReadAll(reader io.Reader, sizeHint, limit int64) ([]byte, error) {
 	if limit < 0 {
 		return nil, ErrTooLarge
+	}
+	if sizeHint >= bytes.MinRead && sizeHint <= limit && sizeHint <= math.MaxInt-bytes.MinRead {
+		// Buffer.ReadFrom reserves MinRead even for the read that discovers EOF.
+		data := bytes.NewBuffer(make([]byte, 0, sizeHint+bytes.MinRead))
+		if _, err := Copy(data, reader, limit); err != nil {
+			return nil, err
+		}
+		return data.Bytes(), nil
 	}
 	data, err := io.ReadAll(io.LimitReader(reader, limit))
 	if err != nil {

@@ -51,7 +51,7 @@ func runContract(args []string, output io.Writer) error {
 	}
 	flags := flag.NewFlagSet("frame contract", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	feature := flags.String("feature", "", "published capability descriptor, or - for stdin")
+	feature := flags.String("feature", "", "regular capability descriptor file, or - for stdin")
 	out := flags.String("out", ".", "artifact directory; empty writes only requested projections")
 	ts := flags.String("ts", "", "TypeScript projection directory")
 	goOut := flags.String("go-out", "", "Go projection file")

@@ -83,19 +83,9 @@ func sealReleaseContents(ctx context.Context, root *os.Root, manifest Manifest, 
 }
 
 func sealEntry(root *os.Root, name string, expected fs.FileInfo, mode fs.FileMode) error {
-	var file *os.File
-	var err error
-	if expected.IsDir() {
-		file, err = root.Open(name)
-	} else {
-		file, err = localfile.OpenRegularIn(root, name)
-	}
+	file, _, err := openObserved(root, name, expected)
 	if err != nil {
 		return err
-	}
-	opened, err := file.Stat()
-	if err != nil || !os.SameFile(expected, opened) || opened.Mode().Type() != expected.Mode().Type() {
-		return errors.Join(ErrIntegrity, err, file.Close())
 	}
 	return errors.Join(sealMode(root, name, file, mode), file.Close())
 }

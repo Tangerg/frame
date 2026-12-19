@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"slices"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -28,26 +27,38 @@ func EncodingOf(target reflect.Type) (Encoding, error) {
 	if err != nil {
 		return Encoding{}, err
 	}
-	encoding := shapes[target].Encoding
-	encoding.Enum = slices.Clone(encoding.Enum)
+	shape := shapes[target]
+	encoding := Encoding{Model: shape.model}
+	if shape.enum != nil {
+		encoding.Enum = make([]string, len(shape.enum))
+		for name, index := range shape.enum {
+			encoding.Enum[index] = name
+		}
+	}
 	return encoding, nil
+}
+
+// Each member's ordinal preserves the authored order for generated code.
+type codecShape struct {
+	model reflect.Type
+	enum  map[string]int
 }
 
 // A codec can appear as a root, a field, or another codec's model. The
 // per-root shape graphs must all reference the same declaration.
-var encodings sync.Map // reflect.Type -> Encoding
+var encodings sync.Map // reflect.Type -> codecShape
 
 type encodingChain map[reflect.Type]bool
 
-func (c encodingChain) resolve(target reflect.Type) (Encoding, error) {
+func (c encodingChain) resolve(target reflect.Type) (codecShape, error) {
 	if target == nil {
-		return Encoding{}, errors.New("value: value type is required")
+		return codecShape{}, errors.New("value: value type is required")
 	}
 	if cached, ok := encodings.Load(target); ok {
-		return cached.(Encoding), nil
+		return cached.(codecShape), nil
 	}
 	if c[target] {
-		return Encoding{}, fmt.Errorf("value: recursive encoding model for %s has no value shape", target)
+		return codecShape{}, fmt.Errorf("value: recursive encoding model for %s has no value shape", target)
 	}
 	c[target] = true
 	if target.Kind() == reflect.Pointer {
@@ -55,63 +66,54 @@ func (c encodingChain) resolve(target reflect.Type) (Encoding, error) {
 	}
 	encoding, err := c.model(target)
 	if err != nil {
-		return Encoding{}, err
+		return codecShape{}, err
 	}
 	if target.Implements(reflect.TypeFor[stringEnumerator]()) {
-		if !stringModel(encoding.Model) {
-			return Encoding{}, fmt.Errorf("value: string enum %s requires a string encoding model", target)
+		if !stringModel(encoding.model) {
+			return codecShape{}, fmt.Errorf("value: string enum %s requires a string encoding model", target)
 		}
-		members, err := enumMembers(target)
+		encoding.enum, err = enumMembers(target, encoding.enum)
 		if err != nil {
-			return Encoding{}, err
+			return codecShape{}, err
 		}
-		// A codec may narrow its model's vocabulary. Never edit either
-		// the author's slice or the already admitted inner vocabulary.
-		members = slices.Clone(members)
-		if encoding.Enum != nil {
-			members = slices.DeleteFunc(members, func(member string) bool {
-				return !slices.Contains(encoding.Enum, member)
-			})
-		}
-		encoding.Enum = members
 	} else if reflect.PointerTo(target).Implements(reflect.TypeFor[stringEnumerator]()) {
-		return Encoding{}, fmt.Errorf("value: %s requires a value-receiver JSONSchemaEnum", target)
+		return codecShape{}, fmt.Errorf("value: %s requires a value-receiver JSONSchemaEnum", target)
 	}
 	actual, _ := encodings.LoadOrStore(target, encoding)
-	return actual.(Encoding), nil
+	return actual.(codecShape), nil
 }
 
-func (c encodingChain) model(target reflect.Type) (Encoding, error) {
+func (c encodingChain) model(target reflect.Type) (codecShape, error) {
 	if target.Kind() == reflect.Interface && target.NumMethod() != 0 {
-		return Encoding{}, fmt.Errorf("value: %s requires a concrete value type", target)
+		return codecShape{}, fmt.Errorf("value: %s requires a concrete value type", target)
 	}
 	if opaqueType(target) {
-		return Encoding{Model: reflect.TypeFor[any]()}, nil
+		return codecShape{model: reflect.TypeFor[any]()}, nil
 	}
 	if _, standard := standardCodecs[target]; standard || target == reflect.TypeFor[jsonv1.Number]() {
-		return Encoding{Model: target}, nil
+		return codecShape{model: target}, nil
 	}
 	encoder, decoder := encoderFor(target), decoderFor(target)
 	declared := reflect.PointerTo(target).Implements(reflect.TypeFor[schemaModeler]())
 	if encoder == noCodec && decoder == noCodec && !declared {
-		return Encoding{Model: target}, nil
+		return codecShape{model: target}, nil
 	}
 	if encoder == textCodec && decoder == textCodec && !declared {
-		return Encoding{Model: reflect.TypeFor[string]()}, nil
+		return codecShape{model: reflect.TypeFor[string]()}, nil
 	}
 	if encoder == noCodec || decoder == noCodec || !target.Implements(reflect.TypeFor[schemaModeler]()) {
-		return Encoding{}, fmt.Errorf("value: %s requires an encoder, decoder and value-receiver JSONSchemaModel", target)
+		return codecShape{}, fmt.Errorf("value: %s requires an encoder, decoder and value-receiver JSONSchemaModel", target)
 	}
 	model, err := encodingModel(target)
 	if err != nil {
-		return Encoding{}, err
+		return codecShape{}, err
 	}
 	encoding, err := c.resolve(model)
 	if err != nil {
-		return Encoding{}, err
+		return codecShape{}, err
 	}
-	if (encoder == textCodec || decoder == textCodec) && !stringModel(encoding.Model) {
-		return Encoding{}, fmt.Errorf("value: text codec requires a string encoding model, got %s", encoding.Model)
+	if (encoder == textCodec || decoder == textCodec) && !stringModel(encoding.model) {
+		return codecShape{}, fmt.Errorf("value: text codec requires a string encoding model, got %s", encoding.model)
 	}
 	return encoding, nil
 }
@@ -133,17 +135,32 @@ func stringModel(target reflect.Type) bool {
 	return target.Kind() == reflect.String && target != reflect.TypeFor[jsonv1.Number]()
 }
 
-func enumMembers(target reflect.Type) ([]string, error) {
+func enumMembers(target reflect.Type, model map[string]int) (map[string]int, error) {
 	members := reflect.Zero(target).Interface().(stringEnumerator).JSONSchemaEnum()
 	if len(members) == 0 {
 		return nil, fmt.Errorf("value: enum vocabulary for %s must not be empty", target)
 	}
-	for index, member := range members {
-		if !utf8.ValidString(member) || slices.Contains(members[:index], member) {
+	index := make(map[string]int, len(members))
+	for i, member := range members {
+		if _, duplicate := index[member]; duplicate || !utf8.ValidString(member) {
 			return nil, fmt.Errorf("value: enum vocabulary for %s requires distinct UTF-8 strings", target)
 		}
+		index[member] = i
 	}
-	return members, nil
+	// Narrow only after validating the complete declaration. A duplicate is
+	// invalid even when the inner model would exclude it.
+	if model != nil {
+		next := 0
+		for _, member := range members {
+			if _, allowed := model[member]; !allowed {
+				delete(index, member)
+				continue
+			}
+			index[member] = next
+			next++
+		}
+	}
+	return index, nil
 }
 
 func encodingModel(target reflect.Type) (reflect.Type, error) {

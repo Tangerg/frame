@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -72,7 +71,7 @@ func validateDocument(raw jsontext.Value, shapes typeShapes, target reflect.Type
 
 func (v *shapeValidator) validate(target reflect.Type) error {
 	shape := v.shapes[target]
-	model := shape.Model
+	model := shape.model
 	if model.Kind() == reflect.Interface {
 		return v.skip()
 	}
@@ -102,13 +101,13 @@ func (v *shapeValidator) validate(target reflect.Type) error {
 	}
 	switch model.Kind() {
 	case reflect.Struct:
-		return v.object(shape.fields)
+		return v.object(shape)
 	case reflect.Slice, reflect.Array:
 		return v.sequence(model)
 	case reflect.Map:
 		return v.mapping(model.Elem())
 	case reflect.String:
-		return v.text(kind, shape.Enum)
+		return v.text(kind, shape.enum)
 	case reflect.Bool:
 		if kind != 't' && kind != 'f' {
 			return v.refuse("must be a boolean")
@@ -121,24 +120,24 @@ func (v *shapeValidator) validate(target reflect.Type) error {
 	}
 }
 
-func (v *shapeValidator) object(fields []Field) error {
+func (v *shapeValidator) object(shape typeShape) error {
 	if err := v.open('{', "must be an object"); err != nil {
 		return err
 	}
-	present := make([]bool, len(fields))
+	present := make([]bool, len(shape.fields))
 	for v.decoder.PeekKind() == '"' {
 		name, err := v.decoder.ReadToken()
 		if err != nil {
 			return v.decodeError(err)
 		}
 		member := name.String()
-		index := slices.IndexFunc(fields, func(field Field) bool { return field.Name == member })
+		index, declared := shape.byName[member]
 		mark := v.enterField(member)
-		if index < 0 {
+		if !declared {
 			return v.refuse("is not a declared field")
 		}
 		present[index] = true
-		if err := v.validate(fields[index].Type); err != nil {
+		if err := v.validate(shape.fields[index].Type); err != nil {
 			return err
 		}
 		v.path = v.path[:mark]
@@ -146,7 +145,7 @@ func (v *shapeValidator) object(fields []Field) error {
 	if err := v.close(); err != nil {
 		return err
 	}
-	for index, field := range fields {
+	for index, field := range shape.fields {
 		if !present[index] && !field.Optional {
 			v.enterField(field.Name)
 			return v.refuse("is required")
@@ -201,7 +200,7 @@ func (v *shapeValidator) mapping(element reflect.Type) error {
 	return v.close()
 }
 
-func (v *shapeValidator) text(kind jsontext.Kind, enumeration []string) error {
+func (v *shapeValidator) text(kind jsontext.Kind, enumeration map[string]int) error {
 	if kind != '"' {
 		return v.refuse("must be a string")
 	}
@@ -212,7 +211,7 @@ func (v *shapeValidator) text(kind jsontext.Kind, enumeration []string) error {
 	if err != nil {
 		return v.decodeError(err)
 	}
-	if !slices.Contains(enumeration, token.String()) {
+	if _, declared := enumeration[token.String()]; !declared {
 		return v.refuse("is not a declared enum value")
 	}
 	return nil

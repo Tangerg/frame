@@ -18,8 +18,9 @@ func ValidateType(target reflect.Type) error {
 }
 
 type typeShape struct {
-	Encoding
+	codecShape
 	fields []Field
+	byName map[string]int
 }
 
 // A declaration is frozen for one admission. Recursive fields can refer to a
@@ -50,15 +51,16 @@ func (shapes typeShapes) admit(target reflect.Type) error {
 	if err != nil {
 		return err
 	}
-	model := encoding.Model
-	shape := typeShape{Encoding: encoding}
+	model := encoding.model
+	shape := typeShape{codecShape: encoding}
 	if _, standard := standardCodecs[model]; standard || byteSequence(model) {
 		shapes[target] = shape
 		return nil
 	}
 	if model.Kind() == reflect.Struct {
-		shape.fields, err = declaredFields(model, make(map[reflect.Type]bool))
-		if err != nil {
+		shape.byName = make(map[string]int, model.NumField())
+		selectors := make(map[string]bool, model.NumField())
+		if err := shape.addFields(model, make(map[reflect.Type]bool), selectors); err != nil {
 			return err
 		}
 	}
@@ -141,46 +143,46 @@ func decoderFor(target reflect.Type) codecKind {
 	}
 }
 
-func declaredFields(owner reflect.Type, visiting map[reflect.Type]bool) ([]Field, error) {
-	if owner == nil || owner.Kind() != reflect.Struct {
-		return nil, nil
-	}
+// Embedded fields share one namespace. Each wire name and Go selector must
+// have one owner for decoding and generated projections to agree.
+func (s *typeShape) addFields(owner reflect.Type, visiting map[reflect.Type]bool, selectors map[string]bool) error {
 	if visiting[owner] {
-		return nil, fmt.Errorf("value: recursive embedding of %s", owner)
+		return fmt.Errorf("value: recursive embedding of %s", owner)
 	}
 	visiting[owner] = true
 	defer delete(visiting, owner)
-	var fields []Field
-	var hasJSONTag, hasJSONField bool
+	hasDeclaration := owner.NumField() == 0
 	for field := range owner.Fields() {
-		_, tagged := field.Tag.Lookup("json")
-		hasJSONTag = hasJSONTag || tagged
 		name, options, err := parseFieldTag(field)
 		if err != nil {
-			return nil, fmt.Errorf("value: field %s.%s: %w", owner, field.Name, err)
+			return fmt.Errorf("value: field %s.%s: %w", owner, field.Name, err)
 		}
-		hasJSONField = hasJSONField || options.embedded || name != ""
+		hasDeclaration = hasDeclaration || options.ignored || options.embedded || name != ""
 		switch {
 		case options.embedded:
-			children, err := embeddedFields(owner, field, visiting)
+			embedded, err := embeddedType(owner, field)
 			if err != nil {
-				return nil, err
+				return err
 			}
-			fields = append(fields, children...)
+			if err := s.addFields(embedded, visiting, selectors); err != nil {
+				return err
+			}
 		case name != "":
-			fields = append(fields, Field{Name: name, Type: field.Type, GoName: field.Name, Optional: options.omitEmpty || options.omitZero})
+			if _, duplicate := s.byName[name]; duplicate || selectors[field.Name] {
+				return fmt.Errorf("value: ambiguous field %s.%s", owner, field.Name)
+			}
+			selectors[field.Name] = true
+			s.byName[name] = len(s.fields)
+			s.fields = append(s.fields, Field{Name: name, Type: field.Type, GoName: field.Name, Optional: options.omitEmpty || options.omitZero})
 		}
 	}
-	if owner.NumField() != 0 && !hasJSONTag && !hasJSONField {
-		return nil, fmt.Errorf("value: %s has no encoded fields; use an explicit codec or ignore its fields", owner)
+	if !hasDeclaration {
+		return fmt.Errorf("value: %s has no encoded fields; use an explicit codec or ignore its fields", owner)
 	}
-	if err := uniqueFields(owner, fields); err != nil {
-		return nil, err
-	}
-	return fields, nil
+	return nil
 }
 
-func embeddedFields(owner reflect.Type, field reflect.StructField, visiting map[reflect.Type]bool) ([]Field, error) {
+func embeddedType(owner reflect.Type, field reflect.StructField) (reflect.Type, error) {
 	embedded := field.Type
 	if embedded.Kind() == reflect.Pointer {
 		// Fresh decoding cannot allocate through an unexported pointer field.
@@ -192,19 +194,5 @@ func embeddedFields(owner reflect.Type, field reflect.StructField, visiting map[
 	if embedded.Kind() != reflect.Struct || encoderFor(embedded) != noCodec || decoderFor(embedded) != noCodec {
 		return nil, fmt.Errorf("value: field %s.%s: embedding requires a plain struct", owner, field.Name)
 	}
-	return declaredFields(embedded, visiting)
-}
-
-// uniqueFields refuses a wire name or Go selector reached twice: decoding and
-// generated projections would otherwise pick different owners for it.
-func uniqueFields(owner reflect.Type, fields []Field) error {
-	names := make(map[string]bool, len(fields))
-	selectors := make(map[string]bool, len(fields))
-	for _, field := range fields {
-		if names[field.Name] || selectors[field.GoName] {
-			return fmt.Errorf("value: ambiguous field %s.%s", owner, field.Name)
-		}
-		names[field.Name], selectors[field.GoName] = true, true
-	}
-	return nil
+	return embedded, nil
 }

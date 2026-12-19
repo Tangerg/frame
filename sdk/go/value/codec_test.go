@@ -235,6 +235,31 @@ func TestCodecCompositionPreservesEveryOwnedVocabulary(t *testing.T) {
 	t.Run("composed model", checkComposedEnum[wrappedPhase])
 }
 
+type reorderedPhase struct{ narrowedPhase }
+type disjointPhase struct{ narrowedPhase }
+type repeatedPhase struct{ narrowedPhase }
+
+func (reorderedPhase) JSONSchemaEnum() []string { return []string{"closed", "ready", "draft"} }
+func (disjointPhase) JSONSchemaEnum() []string  { return []string{"closed"} }
+func (repeatedPhase) JSONSchemaEnum() []string  { return []string{"closed", "ready", "closed"} }
+
+func TestCodecVocabularyKeepsOuterOrderAndEmptyIntersection(t *testing.T) {
+	ordered, err := value.EncodingOf(reflect.TypeFor[reorderedPhase]())
+	testcheck.NoError(t, err)
+	if !slices.Equal(ordered.Enum, []string{"ready", "draft"}) {
+		t.Fatalf("codec order lost in model intersection: %v", ordered.Enum)
+	}
+	empty, err := value.EncodingOf(reflect.TypeFor[disjointPhase]())
+	testcheck.NoError(t, err)
+	if empty.Enum == nil || len(empty.Enum) != 0 {
+		t.Fatalf("disjoint vocabularies became %#v", empty.Enum)
+	}
+	for _, raw := range []string{`"closed"`, `"ready"`} {
+		testcheck.Error(t, value.DecodeValue(jsontext.Value(raw), new(disjointPhase), "phase"), "empty vocabulary accepted a member")
+	}
+	testcheck.Error(t, value.ValidateType(reflect.TypeFor[repeatedPhase]()), "intersection hid duplicate codec members")
+}
+
 type numericPhase int
 
 func (numericPhase) JSONSchemaEnum() []string { return []string{"ready"} }

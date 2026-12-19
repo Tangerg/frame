@@ -29,6 +29,7 @@ func Fields(owner reflect.Type) []Field {
 }
 
 type wireTagOptions struct {
+	ignored   bool
 	embedded  bool
 	omitEmpty bool
 	omitZero  bool
@@ -42,7 +43,7 @@ const (
 func parseFieldTag(field reflect.StructField) (string, wireTagOptions, error) {
 	tag, tagged := field.Tag.Lookup("json")
 	if tag == "-" {
-		return "", wireTagOptions{}, nil
+		return "", wireTagOptions{ignored: true}, nil
 	}
 	name, rest, hasOptions := strings.Cut(tag, ",")
 	options := wireTagOptions{embedded: field.Anonymous && name == ""}
@@ -73,7 +74,7 @@ func parseFieldTag(field reflect.StructField) (string, wireTagOptions, error) {
 		}
 		// omitempty intentionally omits JSON null. With omitzero alone, decoding
 		// null to nil would erase presence before the value's codec can retain it.
-		if encoding.Model.Kind() == reflect.Interface {
+		if encoding.model.Kind() == reflect.Interface {
 			return "", wireTagOptions{}, errors.New("omitzero cannot preserve null in a pointer or interface field")
 		}
 	}

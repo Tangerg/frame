@@ -1,7 +1,6 @@
 import { admittedMethod } from "./method.test.fixture.js";
 import { readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
-import { Validator } from "jsonschema";
+import { describe, expect, it } from "vitest";
 import { canonicalJSON, freezeJSON, parseJSON, projectNumbers } from "../json.js";
 import { digestJSON, type MethodDescriptor } from "./contract.js";
 import { compileSchema, identifyJSON, SchemaMismatch } from "./index.js";
@@ -103,31 +102,5 @@ describe("shared Go and Node schema profile", () => {
         output: true,
       }),
     ).toThrow("method input must exclude null");
-  });
-
-  it("does not treat an engine failure as evidence that input excludes null", () => {
-    const failure = new Error("schema engine failed");
-    const validate = Validator.prototype.validate;
-    const engine = vi.spyOn(Validator.prototype, "validate").mockImplementation(function (
-      this: Validator,
-      value,
-      ...arguments_
-    ) {
-      if (value === null) throw failure;
-      return validate.call(this, value, ...arguments_);
-    });
-    try {
-      expect(() =>
-        admittedMethod({
-          name: "read",
-          kind: "query",
-          description: "Read an object.",
-          input: { type: "object" },
-          output: true,
-        }),
-      ).toThrow(failure);
-    } finally {
-      engine.mockRestore();
-    }
   });
 });

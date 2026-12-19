@@ -17,8 +17,8 @@ const method = (name = "limits/read"): MethodDescriptor => ({
   stream: { type: "number" },
 });
 
-function referenceChain(depth: number, duplicate = false): unknown {
-  const definitions: Record<string, unknown> = { d0: true };
+function referenceChain(depth: number, duplicate = false, leaf: unknown = true) {
+  const definitions: Record<string, unknown> = { d0: leaf };
   for (let index = 1; index < depth; index++) {
     const ref = { $ref: "#/$defs/d" + (index - 1) };
     definitions["d" + index] = duplicate ? { allOf: [ref, ref] } : ref;
@@ -102,6 +102,17 @@ describe("Go-owned portable profile budgets", () => {
     ).toThrow(/schema references/);
   });
 
+  it("propagates validation limits when checking that method input excludes null", () => {
+    // Twelve doublings stay within the expansion budget but take the
+    // original literal just beyond the work budget, even for one null.
+    const depth = 13;
+    const literal = "x".repeat(PORTABLE_LIMITS.maxValidationWork / 2 ** (depth - 1));
+    const input = referenceChain(depth, true, { const: literal });
+    const validate = compileSchema(input);
+    expect(() => validate(null)).toThrow(/validation work/);
+    expect(() => admittedMethod({ ...method(), input })).toThrow(/validation work/);
+  });
+
   it("bounds structural recursion for query input, output, and stream identically", () => {
     const schema = { type: "object", properties: { next: { $ref: "#" } }, additionalProperties: false };
     const contract = admittedMethod({ ...method(), input: schema, output: schema, stream: schema });
@@ -116,6 +127,15 @@ describe("Go-owned portable profile budgets", () => {
     });
     expect(() => branching(nestedObject(4))).not.toThrow();
     expect(() => branching(nestedObject(40))).toThrow(/validation work/);
+  });
+
+  it("allows the full value depth through a full chain of local references", () => {
+    const schema = referenceChain(PORTABLE_LIMITS.maxReferenceDepth - 1);
+    schema.$defs.d0 = { type: "object", properties: { next: { $ref: schema.$ref } }, additionalProperties: false };
+    const validate = compileSchema(schema);
+    expect(validate(nestedObject(PORTABLE_LIMITS.maxJSONDepth))).toEqual(nestedObject(PORTABLE_LIMITS.maxJSONDepth));
+    expect(() => validate({ next: { next: false } })).toThrow(/does not satisfy/);
+    expect(() => validate(nestedObject(PORTABLE_LIMITS.maxJSONDepth + 1))).toThrow(/JSON depth/);
   });
 
   it("uses exact wire literals for divisibility and array-size constraints", () => {

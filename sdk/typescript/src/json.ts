@@ -128,6 +128,9 @@ class DecimalValue {
 }
 
 export function compareJSONNumbers(left: JSONNumber, right: JSONNumber): number {
+  // The shortest round-trip decimal preserves the order of distinct finite doubles.
+  if (typeof left === "number" && typeof right === "number" && Number.isFinite(left) && Number.isFinite(right))
+    return left === right ? 0 : left < right ? -1 : 1;
   return new DecimalValue(jsonNumberLiteral(left)).compare(new DecimalValue(jsonNumberLiteral(right)));
 }
 

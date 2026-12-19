@@ -1,6 +1,46 @@
 [
   {
     "admitted": true,
+    "digest": "5f09f536341c69975f8c5a791916f067cbc5c6853baf47fafda5b988bf36443a",
+    "name": "a referenced condition selects the branch and oneOf requires exactly one match",
+    "schema": {
+      "$defs": { "n": { "type": "number" } },
+      "if": { "$ref": "#/$defs/n" },
+      "then": { "oneOf": [{ "minimum": 0 }, { "maximum": 0 }] },
+      "else": { "anyOf": [{ "type": "null" }, { "type": "string", "minLength": 2 }] }
+    },
+    "accepts": [1, -1e-4096, null, "😀x"],
+    "rejects": [0, -0, "😀", false]
+  },
+  {
+    "admitted": true,
+    "digest": "d89b0c3042a85cf203d32a023fb3b0d92c70005580a211a84acf091ece89c7e0",
+    "name": "orphan branches impose no constraint and false applies only to a present field",
+    "schema": {
+      "allOf": [{ "then": false }, { "else": false }],
+      "properties": { "hidden": false },
+      "minProperties": 1,
+      "maxProperties": 2
+    },
+    "accepts": [{ "a": 0 }, { "a": 0, "b": 1 }, false],
+    "rejects": [{}, { "hidden": null }, { "a": 1, "b": 2, "c": 3 }]
+  },
+  {
+    "admitted": true,
+    "digest": "922756aea93357c5fdb4443952ae9b8ccaed863bc152b9e30f7e4d596cb55dfe",
+    "name": "each item has its own composition verdict alongside array constraints",
+    "schema": {
+      "type": "array",
+      "items": { "anyOf": [{ "type": "string" }, { "type": "integer" }] },
+      "contains": { "const": "done" },
+      "minItems": 2,
+      "maxItems": 3
+    },
+    "accepts": [[1.0, "done"], ["done", 2, "ready"]],
+    "rejects": [["done"], ["done", 0.1], [1, 2], ["done", 1, 2, 3]]
+  },
+  {
+    "admitted": true,
     "digest": "fd1611382c53e65a25cf41140786a14d4dfbd5d6a35f0a97c0e97dbbed5b6e42",
     "name": "ascii whitespace",
     "schema": { "type": "string", "pattern": "^\\s$" },

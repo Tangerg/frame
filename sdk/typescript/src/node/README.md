@@ -42,8 +42,9 @@ own members satisfy object constraints and the caller's values stay unchanged.
   capture; `admitInput`, `admitOutput`, `admitChunk` and `admitInvocation` return
   it. Array budgets count every index, including holes.
 - Local references resolve once into the admitted graph, and the engine sees
-  only generated numeric reference paths, so escapes or definition names cannot
-  redirect evaluation. Recursive references must consume instance depth.
+  each target by its admitted index. A single value shares each node's verdict
+  across references and composition. Only descent into a child value adds a
+  call frame. Recursive references must consume instance depth.
 - `enum` tests membership; repeated equivalent entries are admissible and keep
   their order and numeric spellings in the identity. Size constraints accept
   integers in the profile's exact range, keeping their original text.

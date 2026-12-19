@@ -1,7 +1,7 @@
 import { isIPv6 } from "node:net";
 import profile from "./profile.generated.json" with { type: "json" };
 
-export function checkFormat(name: unknown): void {
+export function checkFormat(name: unknown): asserts name is string {
   if (typeof name !== "string" || !Object.values(profile.formats).includes(name))
     throw new Error("portable: unsupported schema format");
 }

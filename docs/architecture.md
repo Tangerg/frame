@@ -53,6 +53,9 @@ for a typed one. A sender belongs to one call. Each delivery waits for the
 receiver, and the producer must await it before sending again or returning.
 `frame.RunStream` owns that interval for native handlers and process adapters.
 It joins pending deliveries and rejects late sends with `frame.ErrClosed`.
+The Node SDK seals `emit` before signalling that the handler has finished.
+An abort callback that emits at that point receives `closed` and cannot
+change the original result or refusal.
 
 A delivery failure leaves the outcome unknown even if the producer returns a
 result or a business refusal. `frame.HandlerFailure` preserves a definite

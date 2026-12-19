@@ -54,9 +54,11 @@ const session = connectRealm({
   a freed preparation slot reads the deferred plans again. A failed poll retries
   with backoff. `session.synchronize()` joins a poll and `session.flushProofs()`
   joins proof delivery. A failing `onError` stops polling.
-- `session.reconnect(transport)` makes the Host revalidate the Realm and its live
-  executions; a new authority epoch admits cleanup only. Late responses from a
-  retired transport cannot schedule work.
+- `session.reconnect(transport)` asks the Host to revalidate the Realm and its
+  live executions. A new authority epoch admits cleanup only. A later reconnect
+  supersedes an outstanding one, including when an abort handler starts it.
+  The superseded observation rejects with `unavailable`. A retired transport
+  cannot schedule work or reopen a closed Runtime.
 - `await session.close()` joins the Host seal and local retirement. A failed seal
   keeps the channel for cleanup; `resume` supplies fresh credentials for a retry.
   Concurrent closes share one attempt. Reload the page afterwards.

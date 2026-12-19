@@ -58,10 +58,12 @@ export class StreamCall {
       response = { status: "returned", value: await invoke(this.signal) };
     } catch (cause) {
       response = { status: "failed", cause };
-      this.#stop.abort(cause);
     }
+    // Abort handlers can synchronously emit again. Only deliveries accepted
+    // before the producer settled can affect its outcome.
     this.#closed = true;
     const pending = this.#pending;
+    if (response.status === "failed") this.#stop.abort(response.cause);
     if (pending) {
       this.#fail(
         new Error(
@@ -71,9 +73,9 @@ export class StreamCall {
       );
       await pending.catch(() => {});
     }
-    this.#stop.abort(new ProcessError(wire.errors.closed, "stream is closed"));
     if (this.#failure) throw this.#failure;
     if (response.status === "failed") throw response.cause;
+    this.#stop.abort(new ProcessError(wire.errors.closed, "stream is closed"));
     return response.value;
   }
 }

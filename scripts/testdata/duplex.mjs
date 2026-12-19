@@ -1,3 +1,4 @@
+import { Refusal } from "@frame/sdk";
 import { Capability, serve } from "@frame/sdk/node";
 import declaration from "./duplex.json" with { type: "json" };
 
@@ -10,6 +11,10 @@ await serve({
     return {
       relay: {
         read(input, { signal, emit }) {
+          if (input === "refuse") {
+            signal.addEventListener("abort", () => void emit("late").catch(() => {}), { once: true });
+            throw new Refusal("quota_exhausted", "no seats remain");
+          }
           return imports.upstream.read(input, { signal, onChunk: emit });
         },
         replace(input, { signal, commandID }) {

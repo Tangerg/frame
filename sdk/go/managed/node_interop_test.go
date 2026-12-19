@@ -137,10 +137,20 @@ func TestNodeRelaysStreamingAndCancelsOriginalGoCall(t *testing.T) {
 		return framehost.BorrowExport[frame.Service](ctx, use, env.export, func(ctx context.Context, relay frame.Service) error {
 			input, _ := framevalue.EncodeJSON("done")
 			var seen []string
-			final, err := relay.(frame.StreamingService).Stream(ctx, queryInvocation(t, "read", input), func(_ context.Context, chunk framevalue.JSON) error {
+			receive := func(_ context.Context, chunk framevalue.JSON) error {
 				seen = append(seen, chunk.String())
 				return nil
-			})
+			}
+			stream := relay.(frame.StreamingService)
+			refuse, err := framevalue.EncodeJSON("refuse")
+			if err != nil {
+				return err
+			}
+			_, err = stream.Stream(ctx, queryInvocation(t, "read", refuse), receive)
+			if refusal, ok := frame.RefusalOf(err); !ok || refusal.Code != "quota_exhausted" || len(seen) != 0 {
+				return errors.Join(errors.New("late emit during shutdown changed the original refusal"), err)
+			}
+			final, err := stream.Stream(ctx, queryInvocation(t, "read", input), receive)
 			if err != nil {
 				return err
 			}

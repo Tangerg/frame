@@ -111,6 +111,85 @@ it("retains the current revalidation after a retired channel finishes", async ()
   await f.runtime.close();
 });
 
+it("keeps the replacement started by a retiring poll's abort handler", async () => {
+  const { runtime, control } = fixture({});
+  const replacement = { ...control };
+  let reconnecting: Promise<void> | undefined;
+  vi.mocked(control.poll).mockImplementationOnce((_request, signal) => {
+    signal!.addEventListener(
+      "abort",
+      () => {
+        reconnecting = runtime.reconnect(replacement);
+      },
+      { once: true },
+    );
+    return new Promise<Poll>(() => {});
+  });
+  const schedule = vi.fn();
+  const pending = runtime.poll(schedule);
+  runtime.disconnect();
+  await Promise.all([pending, reconnecting]);
+  expect(schedule).not.toHaveBeenCalled();
+  expect(runtime.control).toBe(replacement);
+  expect(runtime.connection).toBe("connected");
+  await runtime.close();
+});
+
+it("lets only the latest reconnect dispatch when a superseded adapter reenters", async () => {
+  const { runtime, control } = fixture({});
+  const middle = { ...control, reconnect: vi.fn<HostControl["reconnect"]>((...args) => control.reconnect(...args)) };
+  const latest = { ...control };
+  let nested: Promise<void> | undefined;
+  vi.mocked(control.reconnect).mockImplementationOnce((_request, signal) => {
+    signal!.addEventListener(
+      "abort",
+      () => {
+        nested = runtime.reconnect(latest);
+      },
+      { once: true },
+    );
+    return new Promise<ReconnectResult>(() => {});
+  });
+  const original = runtime.reconnect(control);
+  const superseded = runtime.reconnect(middle);
+  await Promise.all([
+    expect(original).rejects.toMatchObject({ code: "unavailable" }),
+    expect(superseded).rejects.toMatchObject({ code: "unavailable" }),
+    nested,
+  ]);
+  expect(middle.reconnect).not.toHaveBeenCalled();
+  expect(runtime.control).toBe(latest);
+  await runtime.close();
+});
+
+it("keeps a runtime closed when a revoked execution closes it during revalidation", async () => {
+  let closing: ReturnType<Runtime["close"]> | undefined;
+  const reader = defineUnit({
+    id: "reader",
+    imports: {},
+    exports: {},
+    setup({ lifetime }) {
+      lifetime.signal.addEventListener(
+        "abort",
+        () => {
+          closing = runtime.close();
+        },
+        { once: true },
+      );
+      return {};
+    },
+  });
+  const { runtime, control } = fixture({ reader });
+  await runtime.prepare(plan("old", unit("source", "reader", [])));
+  vi.mocked(control.reconnect).mockResolvedValueOnce({ authority, realm, mode: "revalidated", executions: [] });
+  await expect(runtime.reconnect(control)).rejects.toMatchObject({ code: "unavailable" });
+  expect(await closing).toMatchObject([{ status: "released" }]);
+  expect(runtime.connection).toBe("closed");
+  await expect(runtime.prepare(plan("new", unit("source", "reader", [])))).rejects.toMatchObject({
+    code: "unavailable",
+  });
+});
+
 it("invokes runtime callbacks with their class receiver", async () => {
   const dependency = new Service<{ read(): string }>({ ...files.ref, mode: "portable" });
   const remoteValue = { read: () => "original proxy" };

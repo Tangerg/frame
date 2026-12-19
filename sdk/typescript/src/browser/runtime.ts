@@ -44,6 +44,11 @@ import {
 
 const SUPERSEDED_REVALIDATION = Object.freeze(new FrameError("unavailable", "control revalidation was superseded"));
 
+interface Revalidation {
+  readonly work: Promise<void>;
+  readonly stopping: AbortController;
+}
+
 export interface RuntimeOptions {
   readonly authority: Authority;
   readonly realm: RealmID;
@@ -85,7 +90,7 @@ export class Runtime {
   readonly #outbox: ProofOutbox;
   #connection: ConnectionState = "connected";
   #connectionRevision = 0;
-  #revalidation?: { revision: number; work: Promise<void>; stopping: AbortController };
+  #revalidation?: Revalidation;
   #executionProjectionRevision = 0;
   // The Host revision of the last projection this channel scheduled from.
   #observedProjection?: string;
@@ -467,34 +472,40 @@ export class Runtime {
   }
 
   disconnect(): void {
+    this.#retireChannel();
+  }
+
+  #retireChannel(next?: Revalidation): number {
+    // Both aborts can synchronously start another reconnect. Publish the new
+    // owner first and retire only the observations it displaced.
+    const previous = this.#revalidation;
+    const revision = ++this.#connectionRevision;
+    this.#revalidation = next;
     if (this.#connection === "connected") this.#connection = "paused";
-    this.#connectionRevision++;
     this.#observedProjection = undefined;
     this.#channel.retire();
-    this.#revalidation?.stopping.abort(SUPERSEDED_REVALIDATION);
+    previous?.stopping.abort(SUPERSEDED_REVALIDATION);
+    return revision;
   }
 
   async reconnect(control: HostControl): Promise<void> {
-    await this.#revalidate(control);
+    await this.#revalidate(control).work;
     await this.flushProofs();
   }
 
-  #revalidate(control: HostControl): Promise<void> {
-    this.disconnect();
-    const revision = this.#connectionRevision;
+  #revalidate(control: HostControl) {
     const completion = Promise.withResolvers<void>();
     const work: Promise<void> = completion.promise.finally(() => {
       if (this.#revalidation?.work === work) this.#revalidation = undefined;
     });
-    // Publish the original observation before the adapter can reenter polling.
     const stopping = new AbortController();
-    this.#revalidation = { revision, work, stopping };
-    this.#revalidateControl(control, revision, stopping.signal).then(completion.resolve, completion.reject);
-    return work;
+    const revision = this.#retireChannel({ work, stopping });
+    this.#revalidateControl(control, stopping.signal).then(completion.resolve, completion.reject);
+    return { revision, work };
   }
 
-  async #revalidateControl(control: HostControl, revision: number, signal: AbortSignal): Promise<void> {
-    const closing = this.#connection === "closed";
+  async #revalidateControl(control: HostControl, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted();
     const result = await observePromise(
       control.reconnect(
         {
@@ -508,27 +519,25 @@ export class Runtime {
       ),
       signal,
     );
-    if (revision !== this.#connectionRevision) throw new FrameError("unavailable", "reconnection was superseded");
+    signal.throwIfAborted();
     if (result.realm !== this.#realm)
       throw new FrameError("permission_denied", "reconnection belongs to another realm");
-    const sameEpoch = sameAuthority(result.authority, this.#authority);
+    const resume = sameAuthority(result.authority, this.#authority) && result.mode === "revalidated";
     this.#channel = new ControlChannel(result.authority, control);
-    if (closing) {
-      this.#connection = "closed";
-    } else if (sameEpoch && result.mode === "revalidated") {
-      for (const entry of this.#executions.values()) {
-        if (
-          !result.executions.some(
-            (approved) => sameExecution(approved.execution, entry.plan.execution) && sameScope(approved, entry.plan),
-          )
+    if (this.#connection === "closed") return;
+    if (!resume) this.#connection = "cleanupOnly";
+    for (const entry of this.#executions.values()) {
+      if (
+        !resume ||
+        !result.executions.some(
+          (approved) => sameExecution(approved.execution, entry.plan.execution) && sameScope(approved, entry.plan),
         )
-          entry.lifetime.beginClose();
-      }
-      this.#connection = "connected";
-    } else {
-      this.#connection = "cleanupOnly";
-      for (const entry of this.#executions.values()) entry.lifetime.beginClose();
+      )
+        entry.lifetime.beginClose();
     }
+    // A revoked unit may have closed the Runtime from its abort handler.
+    signal.throwIfAborted();
+    if (resume) this.#connection = "connected";
   }
 
   /**
@@ -541,11 +550,9 @@ export class Runtime {
     let plans: LocalPlan[];
     try {
       if (this.#connection === "paused") {
-        const pending = this.#revalidation;
-        const revalidating =
-          pending?.revision === this.#connectionRevision ? pending.work : this.#revalidate(this.control);
-        revision = this.#connectionRevision;
-        await revalidating;
+        let work = this.#revalidation?.work;
+        if (!work) ({ revision, work } = this.#revalidate(this.control));
+        await work;
       }
       if (revision !== this.#connectionRevision) return;
       const executionProjectionRevision = this.#executionProjectionRevision;
@@ -637,9 +644,7 @@ export class Runtime {
 
   async #close(): Promise<readonly CloseOutcome[]> {
     this.#connection = "closed";
-    this.#connectionRevision++;
-    this.#channel.retire();
-    this.#revalidation?.stopping.abort(SUPERSEDED_REVALIDATION);
+    this.#retireChannel();
     this.#channel = new ControlChannel(this.#authority, this.control);
     const entries = [...this.#executions.values()];
     const unresolved = new Set(entries.filter((entry) => entry.admission.pending));

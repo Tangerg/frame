@@ -18,16 +18,15 @@ import (
 // IEEE-754's exact range, and encoding/json/v2 otherwise decodes numbers in
 // an any as float64.
 func Numbers() json.Options {
-	return json.WithUnmarshalers(json.JoinUnmarshalers(numberDecoders...))
+	return json.WithUnmarshalers(json.JoinUnmarshalers(builtinDecoders, json.UnmarshalFromFunc(decodeDefinedNumber)))
 }
 
 // json.GetOption exposes the decoder list. Keep the internally cached set
 // private so callers can replace their decoders independently.
-var numberDecoding = Numbers()
+var dynamicNumbers = Numbers()
+var builtinNumbers = json.WithUnmarshalers(builtinDecoders)
 
-// Register built-in integers directly to avoid boxing every destination
-// through any. The final callback also handles defined integer types.
-var numberDecoders = []*json.Unmarshalers{
+var builtinDecoders = json.JoinUnmarshalers(
 	json.UnmarshalFromFunc(decodeNumber),
 	json.UnmarshalFromFunc(decodeInteger[*int]),
 	json.UnmarshalFromFunc(decodeInteger[*int8]),
@@ -39,7 +38,43 @@ var numberDecoders = []*json.Unmarshalers{
 	json.UnmarshalFromFunc(decodeInteger[*uint16]),
 	json.UnmarshalFromFunc(decodeInteger[*uint32]),
 	json.UnmarshalFromFunc(decodeInteger[*uint64]),
-	json.UnmarshalFromFunc(decodeInteger[any]),
+)
+
+// An any callback boxes every destination, including unrelated vector items.
+// Only defined numeric destinations and streaming codecs that may introduce
+// their own destinations need that dispatch.
+func needsDynamicNumbers(t reflect.Type) bool {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return reflect.PointerTo(t).Implements(reflect.TypeFor[json.UnmarshalerFrom]()) ||
+		t.PkgPath() != "" && (t.Kind() == reflect.Interface || machineInteger(t))
+}
+
+func machineInteger(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return true
+	}
+	return false
+}
+
+func decodeDefinedNumber(decoder *jsontext.Decoder, target any) error {
+	value := reflect.ValueOf(target).Elem()
+	t := value.Type()
+	if t.Kind() == reflect.Interface && t.NumMethod() == 0 {
+		var number any
+		if err := decodeNumber(decoder, &number); err != nil {
+			return err
+		}
+		value.Set(reflect.ValueOf(number))
+		return nil
+	}
+	if !machineInteger(t) || decoderFor(t) != noCodec {
+		return errors.ErrUnsupported
+	}
+	return decodeInteger(decoder, target)
 }
 
 func decodeNumber(decoder *jsontext.Decoder, target *any) error {
@@ -58,13 +93,7 @@ func decodeNumber(decoder *jsontext.Decoder, target *any) error {
 
 func decodeInteger[T any](decoder *jsontext.Decoder, target T) error {
 	value := reflect.ValueOf(target).Elem()
-	switch value.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-	default:
-		return errors.ErrUnsupported
-	}
-	if decoder.PeekKind() != '0' || value.Type().PkgPath() != "" && decoderFor(value.Type()) != noCodec {
+	if decoder.PeekKind() != '0' {
 		return errors.ErrUnsupported
 	}
 	raw, err := decoder.ReadValue()

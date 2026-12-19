@@ -1,6 +1,7 @@
 package value
 
 import (
+	"encoding/json/jsontext"
 	"fmt"
 	"maps"
 	"slices"
@@ -12,7 +13,7 @@ import (
 // A missing projection has no proven finite bound; an empty Values slice is a
 // closed empty vocabulary. Pointer stays in its original document scope.
 type StringEnumeration struct {
-	Pointer string
+	Pointer jsontext.Pointer
 	Values  []string
 }
 

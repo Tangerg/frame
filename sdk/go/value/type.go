@@ -25,36 +25,42 @@ type typeShape struct {
 
 // A declaration is frozen for one admission. Recursive fields can refer to a
 // shape as soon as its model is known.
-type typeShapes map[reflect.Type]typeShape
+type wireModel struct {
+	shapes  map[reflect.Type]typeShape
+	numbers json.Options
+}
 
 // A Go type's declarations are fixed for the life of the process, so its
 // admitted shapes are derived once and then only read.
-var admittedTypes sync.Map // reflect.Type -> typeShapes
+var admittedTypes sync.Map // reflect.Type -> *wireModel
 
-func admitTypes(target reflect.Type) (typeShapes, error) {
+func admitTypes(target reflect.Type) (*wireModel, error) {
 	if admitted, ok := admittedTypes.Load(target); ok {
-		return admitted.(typeShapes), nil
+		return admitted.(*wireModel), nil
 	}
-	shapes := make(typeShapes)
-	if err := shapes.admit(target); err != nil {
+	wire := &wireModel{shapes: make(map[reflect.Type]typeShape), numbers: builtinNumbers}
+	if err := wire.admit(target); err != nil {
 		return nil, err
 	}
-	admitted, _ := admittedTypes.LoadOrStore(target, shapes)
-	return admitted.(typeShapes), nil
+	admitted, _ := admittedTypes.LoadOrStore(target, wire)
+	return admitted.(*wireModel), nil
 }
 
-func (shapes typeShapes) admit(target reflect.Type) error {
-	if _, seen := shapes[target]; seen {
+func (wire *wireModel) admit(target reflect.Type) error {
+	if _, seen := wire.shapes[target]; seen {
 		return nil
 	}
 	encoding, err := encodingChain{}.resolve(target)
 	if err != nil {
 		return err
 	}
+	if needsDynamicNumbers(target) {
+		wire.numbers = dynamicNumbers
+	}
 	model := encoding.model
 	shape := typeShape{codecShape: encoding}
 	if _, standard := standardCodecs[model]; standard || byteSequence(model) {
-		shapes[target] = shape
+		wire.shapes[target] = shape
 		return nil
 	}
 	if model.Kind() == reflect.Struct {
@@ -64,13 +70,13 @@ func (shapes typeShapes) admit(target reflect.Type) error {
 			return err
 		}
 	}
-	shapes[target] = shape
+	wire.shapes[target] = shape
 	switch model.Kind() {
 	case reflect.Slice, reflect.Array:
 		if model.Elem().Kind() == reflect.Uint8 {
 			return fmt.Errorf("value: %s requires an explicit string or array encoding", model)
 		}
-		return shapes.admit(model.Elem())
+		return wire.admit(model.Elem())
 	case reflect.Map:
 		key := model.Key()
 		if key.Kind() != reflect.String {
@@ -80,10 +86,10 @@ func (shapes typeShapes) admit(target reflect.Type) error {
 			reflect.PointerTo(key).Implements(reflect.TypeFor[stringEnumerator]()) {
 			return fmt.Errorf("value: %s requires string keys without custom codecs or enums", model)
 		}
-		return shapes.admit(model.Elem())
+		return wire.admit(model.Elem())
 	case reflect.Struct:
 		for _, field := range shape.fields {
-			if err := shapes.admit(field.Type); err != nil {
+			if err := wire.admit(field.Type); err != nil {
 				return fmt.Errorf("value: field %s.%s: %w", model, field.Name, err)
 			}
 		}

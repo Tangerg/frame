@@ -739,7 +739,7 @@ func TestReplyProjectionFailureRetainsItsOriginalCause(t *testing.T) {
 			}{Ready: true}
 			err := client.request(ctx, wire.Methods.Prepare, struct{}{}, &result)
 			shape, ok := errors.AsType[*framevalue.ShapeError](err)
-			if !errors.Is(err, frame.ErrOutcomeUnknown) || !ok || shape.Field != "ready" {
+			if !errors.Is(err, frame.ErrOutcomeUnknown) || !ok || shape.JSONPointer != "/ready" {
 				t.Fatalf("reply failure lost its classification or cause: %v", err)
 			}
 			if !result.Ready {

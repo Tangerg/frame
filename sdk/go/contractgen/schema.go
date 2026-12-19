@@ -5,15 +5,16 @@ import (
 	json "encoding/json/v2"
 	"fmt"
 	"maps"
-	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/samber/lo"
 )
 
-const RefPrefix = "#" + framevalue.DefinitionPointer
+const definitionsPath jsontext.Pointer = "/" + framevalue.KeywordDefs
+const RefPrefix = "#" + string(definitionsPath) + "/"
 
 type objectOpenness uint8
 
@@ -50,7 +51,7 @@ type projectionNode struct {
 
 type projection struct {
 	declarations []*projectionNode
-	paths        map[string]*projectionNode
+	paths        map[jsontext.Pointer]*projectionNode
 }
 
 type schemaDocument struct {
@@ -77,10 +78,10 @@ type schemaDocument struct {
 }
 
 func newProjection(definitions map[string]jsontext.Value) (*projection, error) {
-	p := &projection{paths: make(map[string]*projectionNode)}
+	p := &projection{paths: make(map[jsontext.Pointer]*projectionNode)}
 	named := make(map[string]*projectionNode, len(definitions))
 	for _, name := range slices.Sorted(maps.Keys(definitions)) {
-		node, err := p.parse(definitions[name], framevalue.DefinitionPointer+framevalue.PointerToken(name))
+		node, err := p.parse(definitions[name], definitionsPath.AppendToken(name))
 		if err != nil {
 			return nil, err
 		}
@@ -92,7 +93,7 @@ func newProjection(definitions map[string]jsontext.Value) (*projection, error) {
 		if node.referencePath == "" {
 			continue
 		}
-		targetPath, err := referencePath(node.referencePath)
+		targetPath, err := framevalue.ParseSchemaReference(node.referencePath)
 		if err != nil {
 			return nil, err
 		}
@@ -104,10 +105,7 @@ func newProjection(definitions map[string]jsontext.Value) (*projection, error) {
 		if target.definitionName != "" {
 			continue
 		}
-		tokens, err := framevalue.PointerNames(targetPath)
-		if err != nil {
-			return nil, err
-		}
+		tokens := slices.Collect(targetPath.Tokens())
 		name := goFeatureIdentifier(strings.Join(tokens[1:], " "))
 		if named[name] != nil {
 			name += "Reference" + framevalue.Hash([]byte(targetPath)).String()
@@ -124,7 +122,7 @@ func newProjection(definitions map[string]jsontext.Value) (*projection, error) {
 	return p, nil
 }
 
-func (p *projection) parse(raw jsontext.Value, path string) (*projectionNode, error) {
+func (p *projection) parse(raw jsontext.Value, path jsontext.Pointer) (*projectionNode, error) {
 	n := &projectionNode{}
 	p.paths[path] = n
 	if string(raw) == jsonTrue {
@@ -168,7 +166,7 @@ func (p *projection) parse(raw jsontext.Value, path string) (*projectionNode, er
 
 // parseMembers parses the named subschemas; only properties become members
 // of the projected object.
-func (p *projection) parseMembers(n *projectionNode, wire schemaDocument, path string) error {
+func (p *projection) parseMembers(n *projectionNode, wire schemaDocument, path jsontext.Pointer) error {
 	n.object.properties = make(map[string]*projectionNode, len(wire.Properties))
 	for _, entry := range []struct {
 		keyword  string
@@ -177,7 +175,7 @@ func (p *projection) parseMembers(n *projectionNode, wire schemaDocument, path s
 		{framevalue.KeywordProperties, wire.Properties}, {framevalue.KeywordPatternProperties, wire.PatternProperties}, {framevalue.KeywordDefs, wire.Defs}, {framevalue.KeywordDefinitions, wire.Definitions},
 	} {
 		for _, name := range slices.Sorted(maps.Keys(entry.children)) {
-			child, err := p.parse(entry.children[name], path+"/"+entry.keyword+"/"+framevalue.PointerToken(name))
+			child, err := p.parse(entry.children[name], path.AppendToken(entry.keyword).AppendToken(name))
 			if err != nil {
 				return err
 			}
@@ -191,7 +189,7 @@ func (p *projection) parseMembers(n *projectionNode, wire schemaDocument, path s
 
 // parseSubschemas parses the single-schema keywords. Only additional
 // properties and items shape the projection; the others are still admitted.
-func (p *projection) parseSubschemas(n *projectionNode, wire schemaDocument, path string) error {
+func (p *projection) parseSubschemas(n *projectionNode, wire schemaDocument, path jsontext.Pointer) error {
 	for _, entry := range []struct {
 		keyword string
 		raw     jsontext.Value
@@ -203,7 +201,7 @@ func (p *projection) parseSubschemas(n *projectionNode, wire schemaDocument, pat
 		if len(entry.raw) == 0 {
 			continue
 		}
-		child, err := p.parse(entry.raw, path+"/"+entry.keyword)
+		child, err := p.parse(entry.raw, path.AppendToken(entry.keyword))
 		if err != nil {
 			return err
 		}
@@ -223,7 +221,7 @@ func (p *projection) parseSubschemas(n *projectionNode, wire schemaDocument, pat
 
 // parseCombinators parses allOf, anyOf and oneOf. A oneOf beside an anyOf is
 // a further constraint, so it joins allOf rather than widening anyOf.
-func (p *projection) parseCombinators(n *projectionNode, wire schemaDocument, path string) error {
+func (p *projection) parseCombinators(n *projectionNode, wire schemaDocument, path jsontext.Pointer) error {
 	for _, entry := range []struct {
 		keyword  string
 		children []jsontext.Value
@@ -235,7 +233,7 @@ func (p *projection) parseCombinators(n *projectionNode, wire schemaDocument, pa
 			continue
 		}
 		children, err := lo.MapErr(entry.children, func(raw jsontext.Value, index int) (*projectionNode, error) {
-			return p.parse(raw, fmt.Sprintf("%s/%s/%d", path, entry.keyword, index))
+			return p.parse(raw, path.AppendToken(entry.keyword).AppendToken(strconv.Itoa(index)))
 		})
 		if err != nil {
 			return err
@@ -264,13 +262,6 @@ func (n *projectionNode) required(name string) bool { return slices.Contains(n.o
 
 func (n *projectionNode) pureReference() bool {
 	return n.reference != nil && n.kind == "" && len(n.kinds) == 0 && !n.forbidden && len(n.literals) == 0 && len(n.allOf) == 0 && len(n.anyOf) == 0 && len(n.object.properties) == 0 && len(n.object.required) == 0 && n.object.openness == objectOpen && n.items == nil
-}
-
-func referencePath(ref string) (string, error) {
-	if !strings.HasPrefix(ref, "#") {
-		return "", fmt.Errorf("contractgen: nonlocal reference %q", ref)
-	}
-	return url.PathUnescape(strings.TrimPrefix(ref, "#"))
 }
 
 func (o objectProjection) impossible() bool {

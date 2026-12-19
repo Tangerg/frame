@@ -13,6 +13,19 @@ exposes enum projections for consumers such as `contractgen`.
 `ProfileStringFormats` supply the data-language profile that Frame projects to
 the Node SDK. The shared admission corpus lives in `testdata`.
 
+`DecodeValue` checks the complete wire shape before invoking custom codecs.
+On a shape refusal, inspect `ShapeError.JSONPointer` as a `jsontext.Pointer`.
+An empty pointer addresses the root, `/` an empty key, and `/items/0/a~1b` the
+member named `a/b` on the first item. The decoder owns the location. Use
+`AppendToken`, `Tokens` and `IsValid` for pointer operations and
+`ParseSchemaReference` to read a local schema fragment.
+
+The admitted Go type selects numeric decoding once. Empty interfaces,
+including defined ones, receive `encoding/json.Number` with the original
+lexeme. Floating-point fields use the token's target precision for range
+checks before decoding. Defined integers accept the same exact decimal and
+exponent spellings as built-in integers.
+
 Validation checks the complete document and its work budgets before building
 a value tree. An unconditional schema needs no tree. For arrays of numbers
 with only type and range constraints, admission compiles a bulk check from the

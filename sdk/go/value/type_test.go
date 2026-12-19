@@ -116,19 +116,27 @@ func TestDecodeValueAddressesTheRefusedMember(t *testing.T) {
 	type document struct {
 		Items []leaf  `json:"items"`
 		Pair  [2]bool `json:"pair"`
+		Flat  string  `json:"items[0].count,omitzero"`
 	}
-	for raw, field := range map[string]string{
-		`{"items":[{"count":1},{"count":128}],"pair":[true,false]}`:         "items[1].count",
-		`{"items":[{"count":1,"attrs":{"a.b":2}}],"pair":[true,false]}`:     `items[0].attrs["a.b"]`,
-		`{"items":[{}],"pair":[true,false]}`:                                "items[0].count",
-		`{"items":[],"pair":[true]}`:                                        "pair",
-		`{"items":[{"count":1.5}],"pair":[true,false],"extra":null}`:        "items[0].count",
-		`{"items":[{"count":1,"extra":true}],"pair":[true,false,false]}`:    "items[0].extra",
-		`{"items":[{"count":1,"attrs":null}],"pair":[true,false],"x":true}`: "items[0].attrs",
+	for raw, field := range map[string]jsontext.Pointer{
+		`false`:                  "",
+		`{"": 1}`:                "/",
+		`{"items[0].count": 42}`: "/items[0].count",
+		`{"items":[{"count":1,"attrs":{"a/b~c":true}}]}`:                    "/items/0/attrs/a~1b~0c",
+		`{"pair":[false,true,{}]}`:                                          "/pair",
+		`{"items":[{"count":1},{}]}`:                                        "/items/1/count",
+		`{"items":[{"count":1},[]]}`:                                        "/items/1",
+		`{"items":[{"count":1},{"count":128}],"pair":[true,false]}`:         "/items/1/count",
+		`{"items":[{"count":1,"attrs":{"a.b":2}}],"pair":[true,false]}`:     "/items/0/attrs/a.b",
+		`{"items":[{}],"pair":[true,false]}`:                                "/items/0/count",
+		`{"items":[],"pair":[true]}`:                                        "/pair",
+		`{"items":[{"count":1.5}],"pair":[true,false],"extra":null}`:        "/items/0/count",
+		`{"items":[{"count":1,"extra":true}],"pair":[true,false,false]}`:    "/items/0/extra",
+		`{"items":[{"count":1,"attrs":null}],"pair":[true,false],"x":true}`: "/items/0/attrs",
 	} {
 		var decoded document
 		shape, ok := errors.AsType[*ShapeError](DecodeValue(jsontext.Value(raw), &decoded, "document"))
-		if !ok || shape.Field != field {
+		if !ok || shape.JSONPointer != field {
 			t.Errorf("%s refused at %+v, want field %q", raw, shape, field)
 		}
 	}

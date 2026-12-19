@@ -173,6 +173,26 @@ func TestDecodeValueChecksSiblingFieldsBeforeCallingACodec(t *testing.T) {
 	}
 }
 
+func TestFloatRangeRefusalPrecedesSiblingCodec(t *testing.T) {
+	type score float32
+	type request struct {
+		First  boundaryCodec `json:"first"`
+		Scores []score       `json:"scores"`
+		Weight float64       `json:"weight"`
+	}
+	for tail, pointer := range map[string]jsontext.Pointer{
+		`"scores":[1.5,1e39],"weight":0`:          "/scores/1",
+		`"scores":[3.4028235e38],"weight":-1e309`: "/weight",
+	} {
+		var dst request
+		raw := jsontext.Value(`{"first":` + boundaryRecordJSON + `,` + tail + `}`)
+		shape, ok := errors.AsType[*value.ShapeError](value.DecodeValue(raw, &dst, "request"))
+		if !ok || shape.JSONPointer != pointer {
+			t.Fatalf("expected refusal at %s, got %v", pointer, shape)
+		}
+	}
+}
+
 type narrowedPhase struct{ value string }
 
 func (narrowedPhase) JSONSchemaModel() any              { return boundaryPhase("") }
@@ -548,6 +568,26 @@ func TestNumbersLeaveTypedDestinationsAlone(t *testing.T) {
 	}
 }
 
+func TestDefinedOpaqueFieldsKeepExactNumbers(t *testing.T) {
+	type payload any
+	type record struct {
+		ID     payload    `json:"id"`
+		Bounds []*payload `json:"bounds"`
+	}
+	raw := []byte(`{"id":9007199254740993,"bounds":[1e400,-0]}`)
+	for _, decode := range []func(*record) error{
+		func(dst *record) error { return value.DecodeValue(raw, dst, "record") },
+		func(dst *record) error { return json.Unmarshal(raw, dst, value.Numbers()) },
+	} {
+		var got record
+		testcheck.NoError(t, decode(&got))
+		if got.ID != jsonv1.Number("9007199254740993") || len(got.Bounds) != 2 ||
+			*got.Bounds[0] != jsonv1.Number("1e400") || *got.Bounds[1] != jsonv1.Number("-0") {
+			t.Fatalf("lost opaque number: %#v", got)
+		}
+	}
+}
+
 type signedAlias int64
 type unsignedAlias uint64
 
@@ -920,7 +960,7 @@ func TestStandardCodecsCrossWithTheirPublishedShape(t *testing.T) {
 		"schema": `{"ratio":0.7,"data":"","at":"2026-12-10T08:00:00Z","schema":"string"}`,
 	} {
 		var shape *value.ShapeError
-		if err := value.DecodeValue(jsontext.Value(refused), &received, "record"); !errors.As(err, &shape) || shape.Field != member {
+		if err := value.DecodeValue(jsontext.Value(refused), &received, "record"); !errors.As(err, &shape) || shape.JSONPointer != jsontext.Pointer("").AppendToken(member) {
 			t.Errorf("%s was not refused by the shape pass: %v", member, err)
 		}
 	}

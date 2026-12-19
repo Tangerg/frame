@@ -1,10 +1,10 @@
 package value
 
 import (
+	"encoding/json/jsontext"
 	"fmt"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/Tangerg/scope/jsonschema"
@@ -67,7 +67,7 @@ func formatPredicates() []formatPredicate {
 		{formats.Time, validTime},
 		{formats.DateTime, validDateTime},
 		{formats.UUID, uuidExpression.MatchString},
-		{formats.JSONPointer, validJSONPointer},
+		{formats.JSONPointer, func(value string) bool { return jsontext.Pointer(value).IsValid() }},
 		{formats.RelativeJSONPointer, validRelativeJSONPointer},
 	}
 }
@@ -141,22 +141,6 @@ func validDateTime(value string) bool {
 		validDate(value[:dateLength]) && validTime(value[dateLength+1:])
 }
 
-func validJSONPointer(value string) bool {
-	if value != "" && !strings.HasPrefix(value, "/") {
-		return false
-	}
-	for index := 0; index < len(value); index++ {
-		if value[index] != '~' {
-			continue
-		}
-		index++
-		if index == len(value) || value[index] != '0' && value[index] != '1' {
-			return false
-		}
-	}
-	return true
-}
-
 func validRelativeJSONPointer(value string) bool {
 	index := 0
 	for index < len(value) && value[index] >= '0' && value[index] <= '9' {
@@ -165,5 +149,5 @@ func validRelativeJSONPointer(value string) bool {
 	if index == 0 || index > 1 && value[0] == '0' {
 		return false
 	}
-	return value[index:] == "#" || validJSONPointer(value[index:])
+	return value[index:] == "#" || jsontext.Pointer(value[index:]).IsValid()
 }

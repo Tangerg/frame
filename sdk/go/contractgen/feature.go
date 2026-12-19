@@ -30,7 +30,7 @@ type featureMethod struct {
 
 type featureArtifacts struct {
 	definitions map[string]jsontext.Value
-	stringEnums map[string][]string
+	stringEnums map[jsontext.Pointer][]string
 	methods     []featureMethod
 	publication Publication
 	projection  *projection
@@ -103,7 +103,7 @@ func buildFeature(data []byte, decode func([]byte) (Publication, error)) (*featu
 
 func projectMethods(service frame.Capability) (*featureArtifacts, error) {
 	descriptors := service.Descriptor().Methods
-	artifacts := &featureArtifacts{definitions: make(map[string]jsontext.Value), stringEnums: make(map[string][]string)}
+	artifacts := &featureArtifacts{definitions: make(map[string]jsontext.Value), stringEnums: make(map[jsontext.Pointer][]string)}
 	roots, renamed, err := featureNames(descriptors)
 	if err != nil {
 		return nil, err
@@ -166,7 +166,7 @@ func (f *featureArtifacts) typeScriptDeclarations(schemaSource string) string {
 	line("")
 	output.WriteString(declarations.String())
 	typeName := func(reference string) string {
-		return emitter.names[f.projection.paths[strings.TrimPrefix(reference, schemaFile+"#")]]
+		return emitter.names[f.projection.paths[jsontext.Pointer(strings.TrimPrefix(reference, schemaFile+"#"))]]
 	}
 	line("export interface %s {", methodInputs)
 	for _, method := range f.methods {
@@ -350,16 +350,12 @@ func pureDefinitionReference(raw jsontext.Value) (string, bool, error) {
 	if err := json.Unmarshal(schema[framevalue.KeywordRef], &ref); err != nil {
 		return "", false, err
 	}
-	path, err := referencePath(ref)
+	path, err := framevalue.ParseSchemaReference(ref)
 	if err != nil {
 		return "", false, err
 	}
-	tokens, err := framevalue.PointerNames(path)
-	if err != nil {
-		return "", false, err
-	}
-	if len(tokens) == 2 && tokens[0] == framevalue.KeywordDefs {
-		return tokens[1], true, nil
+	if path.Parent() == definitionsPath {
+		return path.LastToken(), true, nil
 	}
 	return "", false, nil
 }
@@ -527,7 +523,7 @@ func (s definitionScope) reference(encoded jsontext.Value) (jsontext.Value, erro
 	if err := json.Unmarshal(encoded, &ref); err != nil {
 		return nil, err
 	}
-	path, err := referencePath(ref)
+	path, err := framevalue.ParseSchemaReference(ref)
 	if err != nil {
 		return nil, err
 	}
@@ -535,29 +531,25 @@ func (s definitionScope) reference(encoded jsontext.Value) (jsontext.Value, erro
 	if err != nil {
 		return nil, err
 	}
-	fragment := url.URL{Fragment: pointer}
+	fragment := url.URL{Fragment: string(pointer)}
 	return json.Marshal(fragment.String())
 }
 
-func (s definitionScope) pointer(pointer string) (string, error) {
-	tokens, err := framevalue.PointerNames(pointer)
-	if err != nil {
-		return "", err
+func (s definitionScope) pointer(pointer jsontext.Pointer) (jsontext.Pointer, error) {
+	if !definitionsPath.Contains(pointer) || pointer == definitionsPath {
+		return definitionsPath.AppendToken(s.root) + pointer, nil
 	}
-	target := []string{framevalue.KeywordDefs, s.root}
-	if len(tokens) >= 2 && tokens[0] == framevalue.KeywordDefs {
-		name := s.renamed[tokens[1]]
-		if name == "" {
-			return "", fmt.Errorf("contractgen: unknown definition %q", tokens[1])
-		}
-		target = []string{framevalue.KeywordDefs, name}
-		tokens = tokens[2:]
+	// Only the original definition name moves. The remaining pointer
+	// already addresses a descendant with the correct escaping.
+	original := pointer
+	for original.Parent() != definitionsPath {
+		original = original.Parent()
 	}
-	target = append(target, tokens...)
-	for i, token := range target {
-		target[i] = framevalue.PointerToken(token)
+	renamed := s.renamed[original.LastToken()]
+	if renamed == "" {
+		return "", fmt.Errorf("contractgen: unknown definition %q", original.LastToken())
 	}
-	return "/" + strings.Join(target, "/"), nil
+	return definitionsPath.AppendToken(renamed) + pointer[len(original):], nil
 }
 
 func (s definitionScope) children(raw jsontext.Value, children framevalue.SchemaChildren) (jsontext.Value, error) {

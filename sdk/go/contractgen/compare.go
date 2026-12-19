@@ -36,9 +36,9 @@ type ContractChange struct {
 }
 
 type DiffEdit struct {
-	Path   string         `json:"path"`
-	Before jsontext.Value `json:"before,omitzero"`
-	After  jsontext.Value `json:"after,omitzero"`
+	Path   jsontext.Pointer `json:"path"`
+	Before jsontext.Value   `json:"before,omitzero"`
+	After  jsontext.Value   `json:"after,omitzero"`
 }
 
 func CompareFiles(before, after string) (ContractDiff, error) {
@@ -160,7 +160,7 @@ func schemaEdits(before, after jsontext.Value) []DiffEdit {
 		if sameJSON(previous, current) {
 			continue
 		}
-		path := "/" + value.PointerToken(key)
+		path := jsontext.Pointer("").AppendToken(key)
 		if key != value.KeywordProperties {
 			edits = append(edits, DiffEdit{path, previous, current})
 			continue
@@ -168,7 +168,7 @@ func schemaEdits(before, after jsontext.Value) []DiffEdit {
 		oldProperties, newProperties := objectFields(previous), objectFields(current)
 		for _, name := range fieldNames(oldProperties, newProperties) {
 			if a, b := oldProperties[name], newProperties[name]; !sameJSON(a, b) {
-				edits = append(edits, DiffEdit{path + "/" + value.PointerToken(name), a, b})
+				edits = append(edits, DiffEdit{path.AppendToken(name), a, b})
 			}
 		}
 		if len(oldProperties) == 0 && len(newProperties) == 0 {

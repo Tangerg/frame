@@ -16,6 +16,10 @@ changes and adding or removing a stream are breaking. `shape_compatible` covers
 declared values only: deployment still uses the exact digest and application
 policy.
 
+`DiffEdit.Path` and `value.StringEnumeration.Pointer` use `jsontext.Pointer`.
+Their JSON representation is an RFC 6901 string. Append each original name
+with `AppendToken` so a slash or tilde still identifies a single member.
+
 ## Generation
 
 Descriptor paths must name regular files. For piped input, use `-` on the

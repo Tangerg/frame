@@ -21,11 +21,11 @@ type Field struct {
 
 // Fields describes the object members of the admitted wire model.
 func Fields(owner reflect.Type) []Field {
-	shapes, err := admitTypes(owner)
+	wire, err := admitTypes(owner)
 	if err != nil {
 		panic(err)
 	}
-	return slices.Clone(shapes[owner].fields)
+	return slices.Clone(wire.shapes[owner].fields)
 }
 
 type wireTagOptions struct {

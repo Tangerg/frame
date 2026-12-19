@@ -23,11 +23,11 @@ type Encoding struct {
 }
 
 func EncodingOf(target reflect.Type) (Encoding, error) {
-	shapes, err := admitTypes(target)
+	wire, err := admitTypes(target)
 	if err != nil {
 		return Encoding{}, err
 	}
-	shape := shapes[target]
+	shape := wire.shapes[target]
 	encoding := Encoding{Model: shape.model}
 	if shape.enum != nil {
 		encoding.Enum = make([]string, len(shape.enum))

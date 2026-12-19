@@ -2,6 +2,7 @@ package value
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"math/big"
@@ -49,7 +50,7 @@ func newSchemaDocument(raw []byte) (*schemaDocument, error) {
 	if err != nil {
 		return nil, err
 	}
-	document := &schemaDocument{graph: schemaGraph{limits: PortableLimits(), paths: make(map[string]int), patterns: make(map[string]*regexp.Regexp)}}
+	document := &schemaDocument{graph: schemaGraph{limits: PortableLimits(), paths: make(map[jsontext.Pointer]int), patterns: make(map[string]*regexp.Regexp)}}
 	if _, err := document.graph.visit(value, ""); err != nil {
 		return nil, err
 	}
@@ -73,11 +74,11 @@ func newSchemaDocument(raw []byte) (*schemaDocument, error) {
 
 const schemaResourceURL = "urn:frame:portable-schema"
 
-func (d *schemaDocument) schemaAt(pointer string) (*jsonschema.Schema, error) {
+func (d *schemaDocument) schemaAt(pointer jsontext.Pointer) (*jsonschema.Schema, error) {
 	if pointer == "" {
 		return d.root, nil
 	}
-	return d.compiler.Compile(schemaResourceURL + (&url.URL{Fragment: pointer}).String())
+	return d.compiler.Compile(schemaResourceURL + (&url.URL{Fragment: string(pointer)}).String())
 }
 
 // The compiler enforces exactly the patterns admission compiled: the meta-schema
@@ -147,7 +148,7 @@ type schemaNode struct {
 
 type schemaReference struct {
 	source int
-	path   string
+	path   jsontext.Pointer
 }
 
 type schemaVisitState uint8
@@ -165,12 +166,12 @@ const (
 type schemaGraph struct {
 	limits     PortableProfileLimits
 	nodes      []schemaNode
-	paths      map[string]int
+	paths      map[jsontext.Pointer]int
 	references []schemaReference
 	patterns   map[string]*regexp.Regexp
 }
 
-func (g *schemaGraph) visit(value any, path string) (int, error) {
+func (g *schemaGraph) visit(value any, path jsontext.Pointer) (int, error) {
 	index := len(g.nodes)
 	g.nodes = append(g.nodes, schemaNode{local: 1})
 	g.paths[path] = index
@@ -185,14 +186,14 @@ func (g *schemaGraph) visit(value any, path string) (int, error) {
 	g.nodes[index].stringOnly = kind == string(SchemaTypeString)
 	g.nodes[index].numericItems = numericItemType(object[KeywordItems])
 	for key, field := range object {
-		if err := g.visitKeyword(index, key, field, path+"/"+PointerToken(key)); err != nil {
+		if err := g.visitKeyword(index, key, field, path.AppendToken(key)); err != nil {
 			return 0, err
 		}
 	}
 	return index, nil
 }
 
-func (g *schemaGraph) visitKeyword(index int, key string, field any, path string) error {
+func (g *schemaGraph) visitKeyword(index int, key string, field any, path jsontext.Pointer) error {
 	keyword, supported := LookupSchemaKeyword(key)
 	if !supported {
 		return fmt.Errorf("portable: unsupported schema keyword %q", key)
@@ -257,7 +258,7 @@ func (g *schemaGraph) sizeConstraint(key string, field any) error {
 	return nil
 }
 
-func (g *schemaGraph) visitChild(index int, field any, path string, edge SchemaEdge) error {
+func (g *schemaGraph) visitChild(index int, field any, path jsontext.Pointer, edge SchemaEdge) error {
 	child, err := g.visit(field, path)
 	if err != nil {
 		return err
@@ -271,13 +272,13 @@ func (g *schemaGraph) visitChild(index int, field any, path string, edge SchemaE
 	return nil
 }
 
-func (g *schemaGraph) visitComposition(index int, field any, path string, edge SchemaEdge) error {
+func (g *schemaGraph) visitComposition(index int, field any, path jsontext.Pointer, edge SchemaEdge) error {
 	children, ok := field.([]any)
 	if !ok || len(children) == 0 {
 		return errors.New("portable: schema composition requires a nonempty array")
 	}
 	for n, child := range children {
-		if err := g.visitChild(index, child, path+"/"+strconv.Itoa(n), edge); err != nil {
+		if err := g.visitChild(index, child, path.AppendToken(strconv.Itoa(n)), edge); err != nil {
 			return err
 		}
 	}
@@ -297,14 +298,28 @@ func (g *schemaGraph) enum(index int, field any) error {
 	return nil
 }
 
-func (g *schemaGraph) reference(index int, field any) error {
-	ref, ok := field.(string)
-	if !ok || ref != "#" && !strings.HasPrefix(ref, "#/") {
-		return errors.New("portable: schema references must be local JSON pointers")
+// ParseSchemaReference resolves a local URI fragment to a pointer in the
+// original document. Only the schema graph can establish that it names a node.
+func ParseSchemaReference(ref string) (jsontext.Pointer, error) {
+	if ref != "#" && !strings.HasPrefix(ref, "#/") {
+		return "", errors.New("portable: schema references must be local JSON pointers")
 	}
-	decoded, err := url.PathUnescape(ref[1:])
+	path, err := url.PathUnescape(ref[1:])
 	if err != nil {
-		return fmt.Errorf("portable: schema reference: %w", err)
+		return "", fmt.Errorf("portable: schema reference: %w", err)
+	}
+	pointer := jsontext.Pointer(path)
+	if !pointer.IsValid() {
+		return "", fmt.Errorf("portable: invalid schema reference %q", ref)
+	}
+	return pointer, nil
+}
+
+func (g *schemaGraph) reference(index int, field any) error {
+	ref, _ := field.(string)
+	decoded, err := ParseSchemaReference(ref)
+	if err != nil {
+		return err
 	}
 	g.references = append(g.references, schemaReference{source: index, path: decoded})
 	if len(g.references) > g.limits.MaxReferences {
@@ -313,7 +328,7 @@ func (g *schemaGraph) reference(index int, field any) error {
 	return nil
 }
 
-func (g *schemaGraph) visitMap(index int, key string, field any, path string, edge SchemaEdge) error {
+func (g *schemaGraph) visitMap(index int, key string, field any, path jsontext.Pointer, edge SchemaEdge) error {
 	children, ok := field.(map[string]any)
 	if !ok {
 		return errors.New("portable: schema map must be an object")
@@ -324,7 +339,7 @@ func (g *schemaGraph) visitMap(index int, key string, field any, path string, ed
 				return err
 			}
 		}
-		if err := g.visitChild(index, child, path+"/"+PointerToken(name), edge); err != nil {
+		if err := g.visitChild(index, child, path.AppendToken(name), edge); err != nil {
 			return err
 		}
 	}

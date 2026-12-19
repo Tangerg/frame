@@ -268,7 +268,7 @@ func CheckDescriptorValue(value any) error {
 // keep their lexemes for the schema compiler.
 func decodeBoundedJSON(raw []byte) (any, error) {
 	var value any
-	if err := json.Unmarshal(raw, &value, numberDecoding); err != nil {
+	if err := json.Unmarshal(raw, &value, builtinNumbers); err != nil {
 		return nil, err
 	}
 	return value, nil

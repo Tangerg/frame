@@ -720,6 +720,22 @@
   },
   {
     "admitted": true,
+    "digest": "f9623c379b5c7545f8ed23b77d141820b6860e44fd4b0d7ee87d467c44c14372",
+    "name": "enum and const both apply to present members through references",
+    "schema": {
+      "$defs": {
+        "state": { "enum": [{ "id": 1, "code": "ok" }, { "id": 2 }], "const": { "code": "ok", "id": 1.00 } }
+      },
+      "properties": {
+        "state": { "$ref": "#/$defs/state" },
+        "blocked": { "const": null, "enum": [false, 0] }
+      }
+    },
+    "accepts": [{}, { "state": { "id": 1e0, "code": "ok" } }],
+    "rejects": [{ "state": { "id": 2 } }, { "blocked": null }, { "blocked": false }, { "blocked": 0 }]
+  },
+  {
+    "admitted": true,
     "digest": "37bac02a6206efd2b5b69e1d2596839e50377fd76eba6cb07476eec9c972fb1d",
     "name": "enum repetition cannot weaken uniqueItems",
     "schema": { "type": "array", "enum": [[1, 1], [1.0, 1e0], [1, 2]], "uniqueItems": true },

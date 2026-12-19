@@ -24,9 +24,7 @@ func ProjectStringEnums(raw []byte) ([]StringEnumeration, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Every candidate is an admitted string: one value at depth one. Compute
-	// that profile bound once instead of rebuilding every depth for each field.
-	scalarWork := document.graph.workAtDepth(document.order, document.graph.workAtDepth(document.order, nil))
+	_, scalarWork := document.work(1)
 	var enumerations []StringEnumeration
 	for _, pointer := range slices.Sorted(maps.Keys(document.graph.paths)) {
 		if !document.graph.nodes[document.graph.paths[pointer]].stringOnly {

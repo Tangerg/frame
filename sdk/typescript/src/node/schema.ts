@@ -6,7 +6,6 @@ import profile from "./profile.generated.json" with { type: "json" };
 import {
   isJSONNumber as numeric,
   isJSONObject,
-  equalJSON,
   jsonEqualityKey,
   isJSONInteger,
   compareJSONNumbers,
@@ -157,6 +156,10 @@ function admitAnnotations(key: string, field: unknown, patterns: Map<string, Reg
 function admitSchemaKeywords(value: RecordValue, patterns: Map<string, RegExp>): void {
   for (const [key, field] of Object.entries(value)) {
     if (!Object.hasOwn(keywords, key)) throw new Error(`plugin: unsupported schema keyword ${key}`);
+    // The graph already charged every original literal. Only the private
+    // engine projection can collapse equal numbers and reordered objects.
+    if (key === "enum") value.enum = new Set((field as unknown[]).map(jsonEqualityKey));
+    if (key === "const") value.const = jsonEqualityKey(field);
     if (key === "patternProperties") {
       for (const name of Object.keys(field as RecordValue)) patterns.set(name, compilePattern(name));
     }
@@ -224,14 +227,11 @@ export function compileSchema(source: unknown): (value: unknown) => JSONValue {
     }) as CustomProperty;
   }
   validator.attributes.enum = ((value: unknown, schema: Schema) => {
-    if (value === undefined) return "";
-    const key = jsonEqualityKey(value);
-    return schema.enum!.some((candidate: unknown) => jsonEqualityKey(candidate) === key)
-      ? ""
-      : "enum constraint failed";
+    const keys = (schema as RecordValue).enum as ReadonlySet<string | undefined>;
+    return value === undefined || keys.has(jsonEqualityKey(value)) ? "" : "enum constraint failed";
   }) as CustomProperty;
   validator.attributes.const = ((value: unknown, schema: Schema) =>
-    value === undefined || equalJSON(value, schema.const) ? "" : "const constraint failed") as CustomProperty;
+    value === undefined || jsonEqualityKey(value) === schema.const ? "" : "const constraint failed") as CustomProperty;
   validator.attributes.uniqueItems = ((value: unknown, schema: Schema) => {
     if (!schema.uniqueItems || !Array.isArray(value)) return "";
     const seen = new Set<string | undefined>();
@@ -276,7 +276,7 @@ const schemaBase = "https://frame.invalid/schema";
 class SchemaGraph {
   readonly schema: Schema;
   readonly #patterns = new Map<string, RegExp>();
-  readonly #budget: { work: number[]; unique: boolean };
+  readonly #budget: ReturnType<typeof schemaWork>;
 
   constructor(document: unknown) {
     const nodes = schemaNodes(document);
@@ -361,7 +361,7 @@ function schemaNodes(document: unknown): SchemaNode[] {
 
 // This bound measures graph traversal without evaluating a predicate. The Go
 // profile uses the same bound; engine projections cannot expand references.
-function schemaWork(nodes: SchemaNode[]): { work: number[]; unique: boolean } {
+function schemaWork(nodes: SchemaNode[]): { work: Uint32Array; unique: boolean } {
   const state = new Uint8Array(nodes.length);
   const expansion = new Uint32Array(nodes.length);
   const depths = new Uint32Array(nodes.length);
@@ -385,21 +385,26 @@ function schemaWork(nodes: SchemaNode[]): { work: number[]; unique: boolean } {
     order.push(index);
   }
   for (let index = 0; index < nodes.length; index++) expand(index);
-  const work: number[] = [];
+  const work = new Uint32Array(PORTABLE_LIMITS.maxJSONDepth + 1);
   let previous = new Uint32Array(nodes.length);
-  for (let depth = 0; depth <= PORTABLE_LIMITS.maxJSONDepth; depth++) {
-    const current = new Uint32Array(nodes.length);
+  let current = new Uint32Array(nodes.length);
+  for (let depth = 0; depth < work.length; depth++) {
+    let stable = true;
     for (const index of order) {
       let cost = nodes[index]!.local;
       for (const child of nodes[index]!.same)
         cost = Math.min(PORTABLE_LIMITS.maxValidationWork + 1, cost + current[child]!);
-      if (depth > 0)
-        for (const child of nodes[index]!.descend)
-          cost = Math.min(PORTABLE_LIMITS.maxValidationWork + 1, cost + previous[child]!);
+      for (const child of nodes[index]!.descend)
+        cost = Math.min(PORTABLE_LIMITS.maxValidationWork + 1, cost + previous[child]!);
       current[index] = cost;
+      if (cost !== previous[index]) stable = false;
     }
-    work.push(current[0]!);
-    previous = current;
+    if (stable) {
+      work.fill(current[0]!, depth);
+      break;
+    }
+    work[depth] = current[0]!;
+    [previous, current] = [current, previous];
   }
   let unique = false;
   const visited = new Set<number>();

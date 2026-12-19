@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -26,7 +27,8 @@ func AdmitSchema(raw []byte) (Schema, error) {
 	if err != nil {
 		return Schema{}, err
 	}
-	return Schema{compiled: document.root, work: document.graph.work(document.order), unique: document.graph.unique()}, nil
+	work, _ := document.work(document.graph.limits.MaxJSONDepth)
+	return Schema{compiled: document.root, work: work, unique: document.graph.unique()}, nil
 }
 
 type schemaDocument struct {
@@ -366,35 +368,37 @@ func (g *schemaGraph) expansionOrder() ([]int, error) {
 	return order, nil
 }
 
-// Saturating dynamic programming bounds recursion without unfolding it. Summing
-// every possible child and multiplying by instance nodes is deliberately
-// conservative; admission never executes predicates to guess a cheaper path.
-func (g *schemaGraph) work(order []int) []int {
-	work := make([]int, g.limits.MaxJSONDepth+1)
-	var previous []int
-	for depth := range work {
-		current := g.workAtDepth(order, previous)
-		work[depth] = current[0]
-		previous = current
-	}
-	return work
-}
-
-func (g *schemaGraph) workAtDepth(order, previous []int) []int {
-	current := make([]int, len(g.nodes))
-	for _, index := range order {
-		cost := g.nodes[index].local
-		for _, child := range g.nodes[index].same {
-			cost = min(g.limits.MaxValidationWork+1, cost+current[child])
-		}
-		if previous != nil {
-			for _, child := range g.nodes[index].descend {
-				cost = min(g.limits.MaxValidationWork+1, cost+previous[child])
+// Validation needs the root bound at each depth. String enumeration needs
+// the bound of every node at depth one. Both use the same saturating sum
+// over all possible branches, without running any predicate.
+func (d *schemaDocument) work(maxDepth int) (rootByDepth, nodesAtMaxDepth []int) {
+	nodes := d.graph.nodes
+	limit := d.graph.limits.MaxValidationWork + 1
+	rootByDepth = make([]int, maxDepth+1)
+	previous, current := make([]int, len(nodes)), make([]int, len(nodes))
+	for depth := range rootByDepth {
+		for _, index := range d.order {
+			node := &nodes[index]
+			cost := node.local
+			for _, child := range node.same {
+				cost = min(limit, cost+current[child])
 			}
+			for _, child := range node.descend {
+				cost = min(limit, cost+previous[child])
+			}
+			current[index] = cost
 		}
-		current[index] = cost
+		rootByDepth[depth] = current[0]
+		// A fixed point of the entire graph holds at every greater depth.
+		if slices.Equal(current, previous) {
+			for i := depth + 1; i < len(rootByDepth); i++ {
+				rootByDepth[i] = current[0]
+			}
+			return rootByDepth, current
+		}
+		previous, current = current, previous
 	}
-	return current
+	return rootByDepth, previous
 }
 
 func (g *schemaGraph) unique() bool {

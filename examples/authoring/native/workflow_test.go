@@ -370,8 +370,12 @@ func TestClosedViewReleasesItsOriginalFileAndProviders(t *testing.T) {
 	testcheck.NoError(t, err)
 	view, err := prepared.Acquire(ctx, authorOwner(t), reference)
 	testcheck.NoError(t, err)
+	original := view.file
+	var first [1]byte
+	_, err = original.ReadAt(first[:], 0)
+	testcheck.NoError(t, err)
 	testcheck.NoError(t, view.Close(ctx))
-	_, err = view.file.Stat()
+	_, err = original.ReadAt(first[:], 0)
 	testcheck.ErrorIs(t, err, os.ErrClosed, "original file descriptor remained open")
 	testcheck.ErrorIs(t, workbench.Host().Uninstall(ctx, Installation, nil), nil, "released file retained its providers")
 	testcheck.NoError(t, workbench.Host().WaitRetired(ctx, Installation))

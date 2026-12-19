@@ -108,7 +108,7 @@ func (m TypedStreamingMethod[Input, Chunk, Output]) call(ctx context.Context, se
 	if !ok || receive == nil {
 		return output, ErrContractMismatch
 	}
-	invocation, err := prepareInvocation(ctx, m.method, input, of)
+	invocation, err := prepareInvocation(ctx, m.method, service, input, of)
 	if err != nil {
 		return output, err
 	}

@@ -83,8 +83,8 @@ func (b *Bridge) publishObject(ctx context.Context, request PublicationRequest) 
 		return framehost.Publication{}, err
 	}
 	prepared, err := b.config.Host.PreparePublication(ctx, request.Object.Export.InstanceID, framehost.ExportValue{
-		Name: request.Object.Export.Name, Contract: request.Object.Export.Contract,
-		Metadata: metadata, Value: Object{Reference: request.Object},
+		ExportDeclaration: request.Object.Export.ExportDeclaration,
+		Metadata:          metadata, Value: Object{Reference: request.Object},
 	})
 	if err != nil {
 		return framehost.Publication{}, err

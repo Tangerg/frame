@@ -85,7 +85,7 @@ func FilePlugin(contracts Contracts) (*framehost.Plugin, error) {
 		Declaration: framehost.UnitDeclaration{
 			ID:      fileReaderUnitID,
 			Profile: framehost.NativeGo,
-			Exports: framehost.Exports(read),
+			Exports: []framehost.ExportDeclaration{read.Declaration()},
 		},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 			var configuration FileConfiguration
@@ -109,8 +109,8 @@ func converterPlugin(contracts Contracts, revision ConverterRevision) (*framehos
 		Declaration: framehost.UnitDeclaration{
 			ID:      converterUnitID,
 			Profile: framehost.NativeGo,
-			Imports: framehost.Imports(filesSlot),
-			Exports: framehost.Exports(markdown),
+			Imports: []framehost.ImportDeclaration{filesSlot.Declaration()},
+			Exports: []framehost.ExportDeclaration{markdown.Declaration()},
 		},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 			files, err := filesSlot.Get(setup)
@@ -157,7 +157,7 @@ func ValidationPlugin(contracts Contracts) (*framehost.Plugin, error) {
 		Declaration: framehost.UnitDeclaration{
 			ID:      validationUnitID,
 			Profile: framehost.NativeGo,
-			Exports: framehost.Exports(title),
+			Exports: []framehost.ExportDeclaration{title.Declaration()},
 		},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 			return []framehost.ExportValue{title.Value(ValidatorMetadata{Name: titleRuleName, Order: defaultTitleValidationOrder}, Validator(func(ctx context.Context, converted Converted) ([]Diagnostic, error) {

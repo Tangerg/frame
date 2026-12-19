@@ -158,7 +158,7 @@ func (s *hostSession) offer(setup framehost.Setup, slot string, contract frame.C
 		svc, ok := provider.Value.(frame.Service)
 		if provider.Local {
 			svc = &remote{s.peer, provider.Source.Export, contract, &s.deliveries}
-		} else if !ok || svc == nil {
+		} else if !ok {
 			return nil, fmt.Errorf("%w: slot %s requires a portable service", frame.ErrContractMismatch, slot)
 		}
 		handle := rand.Text()

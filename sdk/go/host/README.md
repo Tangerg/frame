@@ -70,10 +70,16 @@ the same unit in several Realms. Select one of those executions before
 calling `Capture`. Combining roots from different executions of that unit
 returns `ErrAmbiguous`, even across separate selections.
 
-Native units and drivers return their complete export set from preparation. A
-typed slot's `Value` builds an export from its declaration and `Get(setup)` reads
-an import with its cardinality and contract. The Host validates the whole set
-before activation and publication.
+Native units and drivers return their complete export set from preparation.
+Use `[]host.ImportDeclaration{input.Declaration()}` and
+`[]host.ExportDeclaration{output.Declaration()}` in the unit. The same slots
+read the bound input with `input.Get(setup)` and supply the implementation
+with `output.Value(implementation)`. All non-event exports require a
+non-nil implementation, including values held in Go interfaces. The Host checks
+the entire set for missing implementations before calling a driver validator.
+The same requirement applies to dynamic publications. `OrderExports` matches
+the complete batch, putting declared exports in declaration order followed
+by additional Point members in the order returned by the driver.
 
 Import resolution:
 

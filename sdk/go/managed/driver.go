@@ -17,6 +17,7 @@ import (
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/process"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 // Program is an immutable distribution projection. Secret material belongs in
@@ -88,7 +89,7 @@ type execution struct {
 }
 
 func New(config Config) (*Driver, error) {
-	if !config.Host.Valid() || config.Supervisor == nil || config.Source == nil || config.CloseTimeout <= 0 {
+	if !config.Host.Valid() || config.Supervisor == nil || lo.IsNil(config.Source) || config.CloseTimeout <= 0 {
 		return nil, fmt.Errorf("%w: process driver requires a host, supervisor, source and a close timeout", frame.ErrInvalid)
 	}
 	store, ok := config.Host.Durable().(AttemptStore)
@@ -100,6 +101,8 @@ func New(config Config) (*Driver, error) {
 	}
 	if config.Protocol == nil {
 		config.Protocol = process.Stdio{}
+	} else if lo.IsNil(config.Protocol) {
+		return nil, fmt.Errorf("%w: nil process protocol", frame.ErrInvalid)
 	}
 	name := config.Protocol.Profile()
 	if err := name.Validate(); err != nil {
@@ -132,6 +135,9 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 	connection, err := d.config.Protocol.Prepare(setup, program.Metadata, d.config.MaxFrameBytes)
 	if err != nil {
 		return nil, err
+	}
+	if lo.IsNil(connection) {
+		return nil, fmt.Errorf("%w: protocol %s returned no connection", frame.ErrInvalid, d.profile)
 	}
 	realm, err := d.currentRunner(ctx, setup.Epoch())
 	if err != nil {

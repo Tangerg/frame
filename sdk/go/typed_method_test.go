@@ -27,6 +27,18 @@ func commandInvocation(t *testing.T, id, member string, input value.JSON) Invoca
 	return invocation
 }
 
+func TestTypedCallsRejectAbsentServicesBeforeDispatch(t *testing.T) {
+	read, err := NewTypedMethod[int64, int64](MethodConfig{Name: "read", Kind: Query})
+	testcheck.NoError(t, err)
+	_, err = read.Query(t.Context(), Handler(nil), 1)
+	testcheck.ErrorIs(t, err, ErrContractMismatch, "nil handler")
+
+	watch, err := NewTypedStreamingMethod[int64, int64, string](MethodConfig{Name: "watch", Kind: Query})
+	testcheck.NoError(t, err)
+	_, err = watch.Query(t.Context(), (*implemented)(nil), 1, func(context.Context, int64) error { return nil })
+	testcheck.ErrorIs(t, err, ErrContractMismatch, "nil streaming service")
+}
+
 func TestImplementationRequiresAnAdmittedCapability(t *testing.T) {
 	if service, err := Implement(Capability{}); !errors.Is(err, ErrContractMismatch) || service != nil {
 		t.Fatalf("unadmitted capability produced a callable service: %v", err)

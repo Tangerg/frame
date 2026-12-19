@@ -55,7 +55,10 @@ func Plugin(contracts document.Contracts) (*framehost.Plugin, error) {
 func filesUnit(contracts document.Contracts) framehost.Unit {
 	readOut := framehost.Export("read", contracts.Files)
 	return framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "files", Profile: framehost.NativeGo, Exports: framehost.Exports(readOut)},
+		Declaration: framehost.UnitDeclaration{
+			ID: "files", Profile: framehost.NativeGo,
+			Exports: []framehost.ExportDeclaration{readOut.Declaration()},
+		},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 			config, err := configuration(setup)
 			if err != nil {
@@ -74,7 +77,11 @@ func converterUnit(contracts document.Contracts) framehost.Unit {
 	filesSlot := framehost.Required("files", contracts.Files)
 	upper := framehost.Offer("uppercase", contracts.Converters)
 	return framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "converter", Profile: framehost.NativeGo, Imports: framehost.Imports(filesSlot), Exports: framehost.Exports(upper)},
+		Declaration: framehost.UnitDeclaration{
+			ID: "converter", Profile: framehost.NativeGo,
+			Imports: []framehost.ImportDeclaration{filesSlot.Declaration()},
+			Exports: []framehost.ExportDeclaration{upper.Declaration()},
+		},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 			config, err := configuration(setup)
 			if err != nil {
@@ -127,7 +134,10 @@ func validationUnit(contracts document.Contracts) framehost.Unit {
 	nonemptyOut := framehost.Offer(nonempty.metadata.Name, contracts.Validators)
 	titleOut := framehost.Offer(title.metadata.Name, contracts.Validators)
 	return framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "validation", Profile: framehost.NativeGo, Exports: framehost.Exports(nonemptyOut, titleOut)},
+		Declaration: framehost.UnitDeclaration{
+			ID: "validation", Profile: framehost.NativeGo,
+			Exports: []framehost.ExportDeclaration{nonemptyOut.Declaration(), titleOut.Declaration()},
+		},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 			return []framehost.ExportValue{
 				nonemptyOut.Value(nonempty.metadata, nonempty.validate),

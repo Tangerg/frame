@@ -504,12 +504,20 @@ func (d authorityProbeDriver) Profile() framehost.Profile {
 	return "test.authority-admission"
 }
 
+type absentStore struct{}
+
+func (absentStore) BindHost() (framehost.Admission, framehost.Durable) {
+	return framehost.NewAdmission(), (*durableDouble)(nil)
+}
+
 func TestHostRejectsUnissuedAuthorityBeforeDriverCallbacks(t *testing.T) {
 	for _, test := range []struct {
 		name      string
 		authority framehost.Authority
 	}{
 		{"unissued admission", framehost.Admission{}},
+		{"nil authority pointer", (*durableDouble)(nil)},
+		{"nil durable pointer", absentStore{}},
 		{"unissued store", sqlite.Store{}},
 		{"durable without epoch", zeroEpochDurable{protectionAuthority(acceptedProtection{})}},
 	} {

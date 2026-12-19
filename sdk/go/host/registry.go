@@ -5,6 +5,7 @@ import (
 
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 // Each nominal key admits one exact descriptor and an optional Host-local type
@@ -45,7 +46,7 @@ func (r contractRegistry) admit(definitions ...*declaration) error {
 func (h *hostState) Register(declarations ...Declaration) error {
 	definitions := make([]*declaration, 0, len(declarations))
 	for _, token := range declarations {
-		if token == nil {
+		if lo.IsNil(token) {
 			return frame.ErrInvalid
 		}
 		definition := token.definition()

@@ -47,7 +47,10 @@ func compilerUnit(point framehost.Point[PassMetadata, CompilerPass]) framehost.U
 	normalize := framehost.Offer(normalization.Stage, point)
 	emit := framehost.Offer(emission.Stage, point)
 	return framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "compiler", Profile: framehost.NativeGo, Exports: framehost.Exports(normalize, emit)},
+		Declaration: framehost.UnitDeclaration{
+			ID: "compiler", Profile: framehost.NativeGo,
+			Exports: []framehost.ExportDeclaration{normalize.Declaration(), emit.Declaration()},
+		},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 			return []framehost.ExportValue{
 				normalize.Value(normalization, func(ctx context.Context, input string) (string, error) {
@@ -100,7 +103,10 @@ func analysisUnit(point framehost.Point[AnalyzerMetadata, Analyzer]) framehost.U
 	todo := framehost.Offer(unfinished.metadata.Name, point)
 	length := framehost.Offer(longLine.metadata.Name, point)
 	return framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "analysis", Profile: framehost.NativeGo, Exports: framehost.Exports(todo, length)},
+		Declaration: framehost.UnitDeclaration{
+			ID: "analysis", Profile: framehost.NativeGo,
+			Exports: []framehost.ExportDeclaration{todo.Declaration(), length.Declaration()},
+		},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 			return []framehost.ExportValue{
 				todo.Value(unfinished.metadata, unfinished.analyze),
@@ -116,7 +122,10 @@ func formatterUnit(point framehost.Point[FormatterMetadata, Formatter]) framehos
 	trim := framehost.Offer(trimmed.Name, point)
 	identity := framehost.Offer(unchanged.Name, point)
 	return framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "format", Profile: framehost.NativeGo, Exports: framehost.Exports(trim, identity)},
+		Declaration: framehost.UnitDeclaration{
+			ID: "format", Profile: framehost.NativeGo,
+			Exports: []framehost.ExportDeclaration{trim.Declaration(), identity.Declaration()},
+		},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 			return []framehost.ExportValue{
 				trim.Value(trimmed, func(ctx context.Context, text string) (string, error) {
@@ -140,7 +149,10 @@ func tracingUnit(point framehost.Point[AroundMetadata, Around]) framehost.Unit {
 	metadata := AroundMetadata{Name: "trace", Order: traceAroundOrder}
 	trace := framehost.Offer(metadata.Name, point)
 	return framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "trace", Profile: framehost.NativeGo, Exports: framehost.Exports(trace)},
+		Declaration: framehost.UnitDeclaration{
+			ID: "trace", Profile: framehost.NativeGo,
+			Exports: []framehost.ExportDeclaration{trace.Declaration()},
+		},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 			return []framehost.ExportValue{
 				trace.Value(metadata, func(ctx context.Context, _ SourceRevision, next Next) (Report, error) {

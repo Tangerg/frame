@@ -26,7 +26,10 @@ type Policy struct {
 func Define(analyzers host.Point[buildcheck.AnalyzerMetadata, buildcheck.Analyzer]) (*host.Plugin, error) {
 	offer := host.Offer(analyzerName, analyzers)
 	unit := host.Unit{
-		Declaration: host.UnitDeclaration{ID: analyzerName, Profile: host.NativeGo, Exports: host.Exports(offer)},
+		Declaration: host.UnitDeclaration{
+			ID: analyzerName, Profile: host.NativeGo,
+			Exports: []host.ExportDeclaration{offer.Declaration()},
+		},
 		Setup: func(_ context.Context, setup host.Setup) ([]host.ExportValue, error) {
 			var policy Policy
 			if err := value.DecodeValue(setup.Configuration(), &policy, analyzerName); err != nil {

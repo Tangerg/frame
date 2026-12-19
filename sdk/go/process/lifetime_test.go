@@ -69,6 +69,26 @@ func TestServeRetirementJoinsPreparationBeforeResourceCleanup(t *testing.T) {
 	})
 }
 
+func TestPreparationCannotAcknowledgeANilService(t *testing.T) {
+	life := frame.NewLifetime(t.Context())
+	t.Cleanup(func() { _, _ = life.Close(context.Background()) })
+	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
+	testcheck.NoError(t, err)
+	contract, err := frame.NewCapability("test.service", method)
+	testcheck.NoError(t, err)
+	s := &server{state: described, life: life, unit: Unit{
+		Exports: map[string]frame.Capability{"run": contract},
+		Prepare: func(context.Context, Setup) (Prepared, error) {
+			return Prepared{Exports: map[string]frame.Service{"run": frame.Handler(nil)}}, nil
+		},
+	}}
+	ack, err := s.prepare(t.Context(), []byte(`{"imports":{}}`))
+	var problem *Problem
+	if ack != nil || !errors.Is(err, frame.ErrOutcomeUnknown) || !errors.As(err, &problem) || problem.Code != wire.Errors.Contract {
+		t.Fatalf("nil service preparation returned %s, %v", ack, err)
+	}
+}
+
 func TestInvalidPreparationGrantLeavesTheOriginalUnitAdmissible(t *testing.T) {
 	life := frame.NewLifetime(t.Context())
 	t.Cleanup(func() { _, _ = life.Close(context.Background()) })

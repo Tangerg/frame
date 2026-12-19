@@ -10,6 +10,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/sqlite"
+	"github.com/samber/lo"
 )
 
 type ModuleSource interface {
@@ -74,7 +75,7 @@ type browserUse struct {
 }
 
 func NewBridge(ctx context.Context, config BridgeConfig) (*Bridge, error) {
-	if !config.Host.Valid() || config.Source == nil {
+	if !config.Host.Valid() || lo.IsNil(config.Source) || config.Remote != nil && lo.IsNil(config.Remote) {
 		return nil, frame.ErrInvalid
 	}
 	store, ok := config.Host.Durable().(sqlite.Store)

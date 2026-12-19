@@ -59,7 +59,7 @@ func (b *Bridge) checkPlanCapacity(plan LocalPlan) error {
 	}
 	ready := ReadyReport{OperationID: plan.ApprovalToken, Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, Objects: []PreparedObject{}}
 	for _, export := range plan.Unit.Exports {
-		object := ObjectRef{ObjectID: plan.ApprovalToken, Export: LocalExport{InstanceID: plan.Execution.ID, Name: export.Name, Contract: export.Contract}}
+		object := ObjectRef{ObjectID: plan.ApprovalToken, Export: LocalExport{InstanceID: plan.Execution.ID, ExportDeclaration: export}}
 		prepared := PreparedObject{Object: object}
 		if export.Contract.Kind == framehost.PointKind {
 			prepared.MetadataJSON = framevalue.Null

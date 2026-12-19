@@ -242,7 +242,8 @@ func TestCaptureRequiresOneExecutionForEachRootUnit(t *testing.T) {
 	host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}})
 	testcheck.NoError(t, host.Register(contract))
 	plugin := installNative(t, host, "provider", framehost.Unit{Declaration: framehost.UnitDeclaration{
-		ID: "main", Profile: driver.Profile(), Exports: framehost.Exports(framehost.Export("value", contract)),
+		ID: "main", Profile: driver.Profile(),
+		Exports: []framehost.ExportDeclaration{framehost.Export("value", contract).Declaration()},
 	}})
 	root := source("provider", plugin, "main", "value", contract.Ref())
 	for _, realm := range []framehost.RealmID{"first", "second"} {
@@ -597,6 +598,10 @@ func TestUnissuedSelectionHandlesCannotAdmitWork(t *testing.T) {
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued snapshot returned a catalog revision")
 	_, err = framehost.Capture(snapshot)
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued snapshot produced a plan")
+	_, err = framehost.SelectOne(fixture.snapshot, fixture.point, "missing", nil)
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "selected one without a chooser")
+	_, err = framehost.SelectMany(fixture.snapshot, fixture.point, "missing", nil)
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "selected many without a chooser")
 	var plan framehost.BindingPlan
 	_, err = plan.Snapshot()
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued plan produced a binding")

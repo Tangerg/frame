@@ -13,6 +13,7 @@ import (
 
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/samber/lo"
 )
 
 // Unit's contracts are published by the author before a host supplies any grants.
@@ -216,7 +217,7 @@ func (s *server) prepare(ctx context.Context, raw jsontext.Value) (jsontext.Valu
 		bound := make(map[string]boundService, len(p.Exports))
 		for name, contract := range s.unit.Exports {
 			svc := p.Exports[name]
-			if svc == nil {
+			if lo.IsNil(svc) {
 				return mismatch()
 			}
 			bound[name] = boundService{contract, svc}

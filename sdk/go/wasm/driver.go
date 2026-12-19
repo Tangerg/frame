@@ -150,7 +150,7 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 		return nil, err
 	}
 	service := &guestQuery{method: methods[0], inputBytes: d.limits.InputBytes, timeout: d.limits.CallTimeout, execute: execute}
-	return []framehost.ExportValue{{Name: export.Name, Contract: export.Contract, Value: service}}, nil
+	return []framehost.ExportValue{{ExportDeclaration: export, Value: service}}, nil
 }
 
 func (d *Driver) readModule(ctx context.Context, ref framehost.UnitRef) (_ []byte, err error) {

@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/Tangerg/frame/sdk/go"
+	"github.com/samber/lo"
 )
 
 // AcceptedBindingReader reads a currently authorized business record under
@@ -158,11 +159,14 @@ func (c Config) authority() (Admission, Durable, error) {
 	if c.Authority == nil {
 		return NewAdmission(), nil, nil
 	}
+	if lo.IsNil(c.Authority) {
+		return Admission{}, nil, fmt.Errorf("%w: nil authority", frame.ErrInvalid)
+	}
 	admission, durable := c.Authority.BindHost()
 	if !admission.Valid() {
 		return Admission{}, nil, fmt.Errorf("%w: authority requires an issued admission", frame.ErrInvalid)
 	}
-	if durable != nil && durable.Epoch() == 0 {
+	if durable != nil && (lo.IsNil(durable) || durable.Epoch() == 0) {
 		return Admission{}, nil, fmt.Errorf("%w: durable authority requires its epoch", frame.ErrInvalid)
 	}
 	return admission, durable, nil
@@ -171,7 +175,7 @@ func (c Config) authority() (Admission, Durable, error) {
 func (h *hostState) Admission() Admission { return h.admission }
 
 func (h *hostState) RegisterDriver(driver Driver) error {
-	if driver == nil {
+	if lo.IsNil(driver) {
 		return fmt.Errorf("%w: nil driver", frame.ErrInvalid)
 	}
 	profile := driver.Profile()

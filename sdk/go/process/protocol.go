@@ -12,8 +12,8 @@ import (
 
 // Protocol binds a Frame execution profile to a conversation on an attached
 // child. Prepare must validate the frozen declaration and its own frame limit
-// before launch and must not acquire resources. The driver alone owns launch,
-// attach and exit proof.
+// before launch and return a non-nil Connection on success without acquiring
+// resources. The driver alone owns launch, attach and exit proof.
 type Protocol interface {
 	Profile() framehost.Profile
 	Prepare(setup framehost.Setup, metadata ExportMetadata, maxFrameBytes int) (Connection, error)
@@ -39,7 +39,7 @@ func ValidateFrameLimit(maxFrameBytes int) error {
 type ExportMetadata map[string]value.JSON
 
 func (m ExportMetadata) Export(decl framehost.ExportDeclaration, service frame.Service) framehost.ExportValue {
-	v := framehost.ExportValue{Name: decl.Name, Contract: decl.Contract, Value: service}
+	v := framehost.ExportValue{ExportDeclaration: decl, Value: service}
 	if metadata, exists := m[decl.Name]; exists {
 		v.Metadata = metadata
 	}

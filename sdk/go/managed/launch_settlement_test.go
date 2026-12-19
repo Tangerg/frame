@@ -75,6 +75,32 @@ func TestDriverRefusesAnotherHostSharingItsStore(t *testing.T) {
 	}
 }
 
+func TestPreparationRequiresAConnectionBeforeDurableCreation(t *testing.T) {
+	e := newSettlementEnvironment(t)
+	config := managed.Config{
+		Supervisor: managed.SupervisorForTest(e.runner), Host: e.host, Source: e.source,
+		CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: capacityProtocol{},
+	}
+	missing := config
+	missing.Source = (*source)(nil)
+	_, err := managed.New(missing)
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "nil program source")
+	missing = config
+	missing.Protocol = (*capacityProtocol)(nil)
+	_, err = managed.New(missing)
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "nil protocol")
+
+	driver, err := managed.New(config)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, e.host.RegisterDriver(driver))
+	unit := installTestUnit(t, t.Context(), e.host, "empty-connection", framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "main", Profile: capacityProfile},
+	})
+	_, err = e.host.ActivateUnit(t.Context(), "", unit)
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "nil prepared connection")
+	e.assertNotDispatched(t)
+}
+
 func TestPreparationReservesExitBeforeDurableCreation(t *testing.T) {
 	e := newSettlementEnvironment(t)
 	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(e.runner), Host: e.host, Source: e.source, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: capacityProtocol{cleanupProtocol{connection: &cleanupConnection{}}}})
@@ -85,13 +111,18 @@ func TestPreparationReservesExitBeforeDurableCreation(t *testing.T) {
 	})
 	_, err = e.host.ActivateUnit(t.Context(), "", unit)
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "preparation did not reach the original resource limit")
+	e.assertNotDispatched(t)
+}
+
+func (e *settlementEnvironment) assertNotDispatched(t *testing.T) {
+	t.Helper()
 	if outcome, err := e.host.Close(t.Context()); !outcome.Released || err != nil {
 		t.Fatalf("refused preparation did not retire: %+v, %v", outcome, err)
 	}
 	records, err := e.store.Attempts(t.Context())
 	testcheck.NoError(t, err)
 	if len(records) != 0 {
-		t.Errorf("preparation without an exit reservation wrote compensating attempt records: %+v", records)
+		t.Errorf("refused preparation wrote compensating attempt records: %+v", records)
 	}
 	if e.runner.calls.Load() != 0 || e.contentReleased.Load() != 1 {
 		t.Errorf("refused preparation dispatched or lost content ownership: launches=%d, content releases=%d", e.runner.calls.Load(), e.contentReleased.Load())

@@ -17,6 +17,7 @@ import (
 func TestDriverRegistrationRequiresAnInstance(t *testing.T) {
 	host := testHost(t, framehost.Config{})
 	testcheck.ErrorIs(t, host.RegisterDriver(nil), frame.ErrInvalid, "registered absent driver")
+	testcheck.ErrorIs(t, host.RegisterDriver((*realmValueDriver)(nil)), frame.ErrInvalid, "registered nil driver pointer")
 	created, err := framehost.New(t.Context(), framehost.Config{Drivers: []framehost.Driver{nil}})
 	if created.Valid() {
 		_, _ = created.Close(t.Context())
@@ -31,6 +32,7 @@ func TestDeclarationRegistrationRejectsUnissuedHandleAtomically(t *testing.T) {
 	service, err := framehost.NewContract[string]("example.original", "1")
 	testcheck.NoError(t, err)
 	testcheck.ErrorIs(t, host.Register(service, framehost.Contract[string]{}), frame.ErrInvalid, "registered unissued declaration")
+	testcheck.ErrorIs(t, host.Register(service, (*framehost.Contract[string])(nil)), frame.ErrInvalid, "registered nil declaration pointer")
 	_, err = host.ValueContract(service.Ref())
 	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "failed registration left the first contract in the registry")
 }
@@ -458,7 +460,7 @@ func (d *exportBatchDriver) ValidateExport(_ string, value framehost.ExportValue
 }
 
 func TestExportValidationSeesTheCompleteSetupResult(t *testing.T) {
-	contract, err := framehost.NewContract[string]("test.value", "1")
+	contract, err := framehost.NewContract[any]("test.value", "1")
 	testcheck.NoError(t, err)
 	first := framehost.Export("first", contract)
 	second := framehost.Export("second", contract)
@@ -468,9 +470,10 @@ func TestExportValidationSeesTheCompleteSetupResult(t *testing.T) {
 		want   error
 	}{
 		{"missing declaration", []framehost.ExportValue{first.Value("one")}, frame.ErrContractMismatch},
+		{"nil implementation", []framehost.ExportValue{first.Value("one"), second.Value((func())(nil))}, frame.ErrContractMismatch},
 		{"duplicate name", []framehost.ExportValue{first.Value("one"), first.Value("two")}, frame.ErrInvalid},
 		{"validator panic", []framehost.ExportValue{first.Value("one"), second.Value("two")}, metadataFailure},
-		{"callback changes returned slice", []framehost.ExportValue{first.Value("one"), second.Value("two")}, nil},
+		{"callback changes reversed result", []framehost.ExportValue{second.Value("two"), first.Value("one")}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			driver := &exportBatchDriver{output: tc.output}
@@ -481,7 +484,10 @@ func TestExportValidationSeesTheCompleteSetupResult(t *testing.T) {
 					panic(metadataFailure)
 				}
 				if calls == 1 {
-					driver.output[1] = first.Value("replacement")
+					if export.Name != "first" || export.Value != "one" {
+						return errors.New("validator did not receive declaration order")
+					}
+					driver.output[0] = first.Value("replacement")
 				} else if export.Name != "second" || export.Value != "two" {
 					return errors.New("validator received a replacement export")
 				}
@@ -489,7 +495,10 @@ func TestExportValidationSeesTheCompleteSetupResult(t *testing.T) {
 			}
 			host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}})
 			testcheck.NoError(t, host.Register(contract))
-			unit := framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: framehost.Exports(first, second)}
+			unit := framehost.UnitDeclaration{
+				ID: "main", Profile: driver.Profile(),
+				Exports: []framehost.ExportDeclaration{first.Declaration(), second.Declaration()},
+			}
 			plugin := installNative(t, host, "provider", framehost.Unit{Declaration: unit})
 			_, err := host.Activate(t.Context(), source("provider", plugin, "main", "first", contract.Ref()))
 			testcheck.ErrorIs(t, err, tc.want, "activation")
@@ -540,6 +549,22 @@ func TestScopeFencedDuringSetupRefusesMetadataCallback(t *testing.T) {
 	}
 }
 
+func TestAcquisitionRequiresReleaseBeforeOpening(t *testing.T) {
+	host := testHost(t, framehost.Config{})
+	plugin := installNative(t, host, "resources", framehost.Unit{
+		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
+		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+			_, _, err := framehost.AcquireResource(setup, "connection", func(context.Context) (int, error) {
+				t.Error("opened without a release function")
+				return 0, errors.New("unexpected open")
+			}, nil)
+			return nil, err
+		},
+	})
+	_, err := host.ActivateUnit(t.Context(), "", framehost.UnitRef{InstallationID: "resources", Release: plugin.Revision(), UnitID: "main"})
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "incomplete resource")
+}
+
 func TestSetupPublishesItsReturnedExports(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})
@@ -551,7 +576,10 @@ func TestSetupPublishesItsReturnedExports(t *testing.T) {
 	var original framehost.Setup
 	var activations atomic.Int32
 	plugin := installNative(t, host, "setup-result", framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: framehost.Exports(first, returned)},
+		Declaration: framehost.UnitDeclaration{
+			ID: "main", Profile: framehost.NativeGo,
+			Exports: []framehost.ExportDeclaration{first.Declaration(), returned.Declaration()},
+		},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 			original = setup
 			if err := setup.OnActivate(func(context.Context) error { activations.Add(1); return nil }); err != nil {
@@ -595,7 +623,10 @@ func TestSetupRejectsDuplicatesAcrossItsWholeResult(t *testing.T) {
 	output := framehost.Export("value", contract)
 	var activated, cleaned atomic.Int32
 	plugin := installNative(t, host, "duplicate-result", framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: framehost.Exports(output)},
+		Declaration: framehost.UnitDeclaration{
+			ID: "main", Profile: framehost.NativeGo,
+			Exports: []framehost.ExportDeclaration{output.Declaration()},
+		},
 		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 			if _, err := setup.Cleanup("original result", func() error { cleaned.Add(1); return nil }); err != nil {
 				return nil, err
@@ -636,7 +667,10 @@ func TestInterruptedSetupSealsItsWholeResult(t *testing.T) {
 			var original framehost.Setup
 			var activated, cleaned atomic.Int32
 			unit := framehost.Unit{
-				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: framehost.Exports(output)},
+				Declaration: framehost.UnitDeclaration{
+					ID: "main", Profile: framehost.NativeGo,
+					Exports: []framehost.ExportDeclaration{output.Declaration()},
+				},
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 					original = setup
 					if _, err := setup.Cleanup("original preparation", func() error { cleaned.Add(1); return nil }); err != nil {

@@ -64,7 +64,7 @@ func (d ResourceDriver) Prepare(ctx context.Context, setup framehost.Setup) ([]f
 		if export.Metadata != (framevalue.JSON{}) {
 			metadata = export.Metadata
 		}
-		values = append(values, framehost.ExportValue{Name: export.Name, Contract: export.Contract, Metadata: metadata, Value: resources})
+		values = append(values, framehost.ExportValue{ExportDeclaration: export.ExportDeclaration, Metadata: metadata, Value: resources})
 	}
 	return values, nil
 }

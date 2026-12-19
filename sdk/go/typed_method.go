@@ -7,6 +7,7 @@ import (
 	"reflect"
 
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 // Keeping the Go types with their descriptor prevents a handler from being
@@ -140,7 +141,7 @@ func commandInvocationOf(commandID string) invocationOf {
 
 func (m TypedMethod[Input, Output]) call(ctx context.Context, service Service, input Input, of invocationOf) (Output, error) {
 	var output Output
-	invocation, err := prepareInvocation(ctx, m.method, input, of)
+	invocation, err := prepareInvocation(ctx, m.method, service, input, of)
 	if err != nil {
 		return output, err
 	}
@@ -151,12 +152,15 @@ func (m TypedMethod[Input, Output]) call(ctx context.Context, service Service, i
 	return decodeOutput[Output](m.method, reply)
 }
 
-func prepareInvocation[Input any](ctx context.Context, method Method, input Input, of invocationOf) (Invocation, error) {
+func prepareInvocation[Input any](ctx context.Context, method Method, service Service, input Input, of invocationOf) (Invocation, error) {
 	if !method.Valid() {
 		return Invocation{}, ErrInvalid
 	}
 	if err := ContextError(ctx); err != nil {
 		return Invocation{}, err
+	}
+	if lo.IsNil(service) {
+		return Invocation{}, ErrContractMismatch
 	}
 	raw, err := framevalue.EncodeJSON(input)
 	if err != nil {

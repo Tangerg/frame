@@ -37,7 +37,6 @@ const (
 	problemUnexpectedMetadata   readyProblem = "metadata requires a point export"
 	problemUndeclaredExports    readyProblem = "actual exports differ from approved declarations"
 	problemInvalidPointMetadata readyProblem = "invalid point metadata"
-	problemUndeclaredMember     readyProblem = "undeclared prepared contribution"
 	problemMissingMetadata      readyProblem = "missing prepared metadata"
 	problemExecutionReleased    readyProblem = "execution already released"
 )
@@ -435,77 +434,43 @@ func (b *Bridge) Ready(ctx context.Context, token string, report ReadyReport) (D
 }
 
 func (b *Bridge) readyExports(plan LocalPlan, objects []PreparedObject) ([]framehost.ExportValue, error) {
-	ordered, err := plan.orderPreparedObjects(objects)
-	if err != nil {
-		return nil, err
-	}
-	exports := make([]framehost.ExportValue, len(ordered))
-	for i, prepared := range ordered {
-		exports[i], err = prepared.exportValue(b.config.Host)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return exports, nil
-}
-
-// Check every identity before invoking an application metadata decoder. Declared
-// exports retain declaration order and additional Point members retain report order.
-func (plan LocalPlan) orderPreparedObjects(objects []PreparedObject) ([]PreparedObject, error) {
-	byName := make(map[string]PreparedObject, len(objects))
+	actual := make([]framehost.ExportValue, len(objects))
 	ids := make(map[string]bool, len(objects))
-	for _, prepared := range objects {
+	metadata := make(map[string]string)
+	for i, prepared := range objects {
 		object := prepared.Object
 		if !object.validIn(plan.Execution.ID) {
 			return nil, problemInvalidObjectSource
 		}
-		if _, exists := byName[object.Export.Name]; exists {
-			return nil, problemDuplicateExport
-		}
 		if ids[object.ObjectID] {
 			return nil, problemDuplicateObject
 		}
-		byName[object.Export.Name] = prepared
 		ids[object.ObjectID] = true
+		if object.Export.Contract.Kind == framehost.PointKind {
+			if prepared.MetadataJSON == "" {
+				return nil, problemMissingMetadata
+			}
+			metadata[object.Export.Name] = prepared.MetadataJSON
+		} else if prepared.MetadataJSON != "" {
+			return nil, problemUnexpectedMetadata
+		}
+		actual[i] = framehost.ExportValue{ExportDeclaration: object.Export.ExportDeclaration, Value: Object{Reference: object}}
 	}
-	ordered := make([]PreparedObject, 0, len(objects))
-	for _, declared := range plan.Unit.Exports {
-		prepared, exists := byName[declared.Name]
-		if !exists || prepared.Object.Export.Contract != declared.Contract {
-			return nil, problemUndeclaredExports
-		}
-		ordered = append(ordered, prepared)
-		delete(byName, declared.Name)
+	ordered, err := framehost.OrderExports(plan.Unit.Exports, actual)
+	if errors.Is(err, frame.ErrInvalid) {
+		return nil, problemDuplicateExport
 	}
-	for _, prepared := range objects {
-		ref := prepared.Object.Export
-		if _, additional := byName[ref.Name]; !additional {
-			continue
+	if err != nil {
+		return nil, problemUndeclaredExports
+	}
+	for i, export := range ordered {
+		if raw, ok := metadata[export.Name]; ok {
+			prepared, err := b.config.Host.PrepareMetadata(export.Contract, []byte(raw))
+			if err != nil {
+				return nil, problemInvalidPointMetadata
+			}
+			ordered[i].Metadata = prepared
 		}
-		if !framehost.DeclaresPoint(plan.Unit.Exports, ref.Contract) {
-			return nil, problemUndeclaredMember
-		}
-		ordered = append(ordered, prepared)
 	}
 	return ordered, nil
-}
-
-func (p PreparedObject) exportValue(host framehost.Host) (framehost.ExportValue, error) {
-	ref := p.Object.Export
-	export := framehost.ExportValue{Name: ref.Name, Contract: ref.Contract, Value: Object{Reference: p.Object}}
-	if ref.Contract.Kind != framehost.PointKind {
-		if p.MetadataJSON != "" {
-			return framehost.ExportValue{}, problemUnexpectedMetadata
-		}
-		return export, nil
-	}
-	if p.MetadataJSON == "" {
-		return framehost.ExportValue{}, problemMissingMetadata
-	}
-	metadata, err := host.PrepareMetadata(ref.Contract, []byte(p.MetadataJSON))
-	if err != nil {
-		return framehost.ExportValue{}, problemInvalidPointMetadata
-	}
-	export.Metadata = metadata
-	return export, nil
 }

@@ -589,7 +589,11 @@ func TestOptionalAbsenceRequiresTheDeclaredContract(t *testing.T) {
 	testcheck.NoError(t, host.Register(files, count))
 	absent := framehost.Optional("source", files)
 	foreign := framehost.Optional("source", count)
-	u := framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Imports: framehost.Imports(absent)},
+	u := framehost.Unit{
+		Declaration: framehost.UnitDeclaration{
+			ID: "main", Profile: framehost.NativeGo,
+			Imports: []framehost.ImportDeclaration{absent.Declaration()},
+		},
 		Setup: func(_ context.Context, s framehost.Setup) ([]framehost.ExportValue, error) {
 			if _, ok, err := absent.Get(s); ok || err != nil {
 				return nil, errors.New("valid absence was rejected")
@@ -618,13 +622,20 @@ func TestCapturedConsumerCannotLendItsProvidersStartGrant(t *testing.T) {
 	offer := framehost.Offer("entry", point)
 	plugin := installNative(t, host, "tenant",
 		framehost.Unit{
-			Declaration: framehost.UnitDeclaration{ID: "provider", Profile: framehost.NativeGo, Exports: framehost.Exports(provide)},
+			Declaration: framehost.UnitDeclaration{
+				ID: "provider", Profile: framehost.NativeGo,
+				Exports: []framehost.ExportDeclaration{provide.Declaration()},
+			},
 			Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 				return []framehost.ExportValue{provide.Value(string(setup.ScopeGrant().ID()))}, nil
 			},
 		},
 		framehost.Unit{
-			Declaration: framehost.UnitDeclaration{ID: "consumer", Profile: framehost.NativeGo, Imports: framehost.Imports(need), Exports: framehost.Exports(offer)},
+			Declaration: framehost.UnitDeclaration{
+				ID: "consumer", Profile: framehost.NativeGo,
+				Imports: []framehost.ImportDeclaration{need.Declaration()},
+				Exports: []framehost.ExportDeclaration{offer.Declaration()},
+			},
 			Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
 				value, err := need.Get(setup)
 				return []framehost.ExportValue{offer.Value("entry", value)}, err

@@ -43,7 +43,10 @@ func Open(ctx context.Context, address string, credentials remote.ClientTLS, lab
 	}
 	labelSlot := framehost.Export(labelExport, contracts.labels)
 	attribution, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("author.remote.attribution/1")), Units: []framehost.Unit{{
-		Declaration: framehost.UnitDeclaration{ID: attributionUnit, Profile: framehost.NativeGo, Exports: framehost.Exports(labelSlot)},
+		Declaration: framehost.UnitDeclaration{
+			ID: attributionUnit, Profile: framehost.NativeGo,
+			Exports: []framehost.ExportDeclaration{labelSlot.Declaration()},
+		},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 			return []framehost.ExportValue{labelSlot.Value(labelService)}, nil
 		},

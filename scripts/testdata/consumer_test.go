@@ -115,7 +115,10 @@ func TestPlugin(t *testing.T) {
 	noError(t, host.Register(service))
 	output := framehost.Export("title", service)
 	unit := framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "outline", Profile: framehost.NativeGo, Exports: framehost.Exports(output)},
+		Declaration: framehost.UnitDeclaration{
+			ID: "outline", Profile: framehost.NativeGo,
+			Exports: []framehost.ExportDeclaration{output.Declaration()},
+		},
 		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 			return []framehost.ExportValue{output.Value("Frame")}, nil
 		},

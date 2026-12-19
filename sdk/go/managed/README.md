@@ -5,6 +5,9 @@
 approved Frame `Setup` and performs no provider lookup. The
 [MCP adapter](../mcp/README.md) can replace the wire protocol; every protocol
 uses the same durable attempt, runner and exit-proof path.
+Omit `Config.Protocol` to use stdio. A typed nil protocol is invalid. If
+preparation returns no connection, the driver releases the program content
+without recording an attempt or launching the program.
 
 `process.Connect` binds the same wire to an opener supplied by a channel adapter,
 such as [remote TLS](../remote/README.md). Frame claims the Setup before opening,

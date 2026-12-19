@@ -21,9 +21,8 @@ type Execution struct {
 }
 
 type LocalExport struct {
-	InstanceID string                `json:"instanceId"`
-	Name       string                `json:"name"`
-	Contract   framehost.ContractRef `json:"contract"`
+	InstanceID string `json:"instanceId"`
+	framehost.ExportDeclaration
 }
 
 type RemoteImport struct {

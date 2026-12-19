@@ -41,10 +41,58 @@ type registeredDriver struct {
 type SetupFunc func(context.Context, Setup) ([]ExportValue, error)
 
 type ExportValue struct {
-	Name     string
-	Contract ContractRef
+	ExportDeclaration
 	Metadata any
 	Value    any
+}
+
+func (e ExportValue) validate() error {
+	if err := validateName("export name", e.Name); err != nil {
+		return err
+	}
+	if e.Contract.Kind != EventKind && lo.IsNil(e.Value) {
+		return fmt.Errorf("%w: nil implementation for %s", frame.ErrContractMismatch, e.Name)
+	}
+	return nil
+}
+
+// OrderExports checks a complete preparation against an admitted unit before
+// any driver validator or metadata codec runs. It detaches the returned slice
+// because those callbacks can reenter the driver. Declared exports come first
+// in declaration order, then additional Point members in preparation order.
+func OrderExports(declared []ExportDeclaration, actual []ExportValue) ([]ExportValue, error) {
+	byName := make(map[string]int, len(actual))
+	for i, export := range actual {
+		if err := export.validate(); err != nil {
+			return nil, err
+		}
+		if _, found := byName[export.Name]; found {
+			return nil, fmt.Errorf("%w: duplicate actual export %s", frame.ErrInvalid, export.Name)
+		}
+		byName[export.Name] = i
+	}
+	ordered := make([]ExportValue, 0, len(actual))
+	for _, expected := range declared {
+		i, found := byName[expected.Name]
+		if !found || actual[i].Contract != expected.Contract {
+			return nil, fmt.Errorf("%w: missing exact export %s", frame.ErrContractMismatch, expected.Name)
+		}
+		ordered = append(ordered, actual[i])
+		delete(byName, expected.Name)
+	}
+	if len(byName) == 0 {
+		return ordered, nil
+	}
+	for _, export := range actual {
+		if _, additional := byName[export.Name]; !additional {
+			continue
+		}
+		if !DeclaresPoint(declared, export.Contract) {
+			return nil, fmt.Errorf("%w: undeclared export %s", frame.ErrContractMismatch, export.Name)
+		}
+		ordered = append(ordered, export)
+	}
+	return ordered, nil
 }
 
 type BoundValue struct {

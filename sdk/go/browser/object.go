@@ -18,8 +18,7 @@ func (o ObjectRef) validIn(instanceID string) bool {
 
 func (*Bridge) ValidateExport(instanceID string, export framehost.ExportValue) error {
 	object, ok := export.Value.(Object)
-	if !ok || !object.Reference.validIn(instanceID) ||
-		object.Reference.Export.Name != export.Name || object.Reference.Export.Contract != export.Contract {
+	if !ok || !object.Reference.validIn(instanceID) || object.Reference.Export.ExportDeclaration != export.ExportDeclaration {
 		return frame.ErrContractMismatch
 	}
 	return nil

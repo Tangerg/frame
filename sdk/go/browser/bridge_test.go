@@ -703,8 +703,13 @@ func TestBridgeRequiresSQLiteHostAuthority(t *testing.T) {
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "volatile host opened a browser bridge")
 }
 
-func TestBridgeRejectsUnusablePointConfiguration(t *testing.T) {
+func TestBridgeRejectsUnusableConfiguration(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
+	_, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Source: (*testModules)(nil)})
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "nil module source")
+	type remote struct{ browser.RemoteSource }
+	_, err = browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Source: testModules{}, Remote: (*remote)(nil)})
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "nil remote source")
 	service, err := framehost.NewContract[string]("test.service", "1")
 	testcheck.NoError(t, err)
 	otherVersion, err := framehost.NewPoint[testMetadata, browser.Object](e.first.Ref().Name, "2")

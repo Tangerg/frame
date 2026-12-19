@@ -292,6 +292,20 @@ func TestAuthenticationAndScopeRefusalsNeverPrepareTheUnit(t *testing.T) {
 	}
 }
 
+func TestServerRequiresAPresentStreamAndSigner(t *testing.T) {
+	certs := makeCertificates(t)
+	server := certs.serverAdapter(t)
+	err := server.Serve(t.Context(), (*net.TCPConn)(nil), process.Unit{})
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "absent stream")
+
+	certs.server.PrivateKey = (*ed25519.PrivateKey)(nil)
+	_, err = remote.NewServer(remote.ServerConfig{
+		Identity: certs.server, ClientCAs: certs.roots, ClientCertificate: value.Hash(certs.client.Certificate[0]),
+		HandshakeTimeout: time.Second,
+	})
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "absent signer")
+}
+
 func TestUnauthenticatedConnectionCannotWaitWithoutBound(t *testing.T) {
 	certs, c := makeCertificates(t), makeContracts(t)
 	server, err := remote.NewServer(remote.ServerConfig{Identity: certs.server, ClientCAs: certs.roots, ClientCertificate: value.Hash(certs.client.Certificate[0]), HandshakeTimeout: 100 * time.Millisecond})

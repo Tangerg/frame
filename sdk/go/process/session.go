@@ -106,15 +106,28 @@ type wireConnection struct {
 }
 
 func (Stdio) Prepare(setup framehost.Setup, metadata ExportMetadata, maxFrameBytes int) (Connection, error) {
-	return prepareConnection(setup, metadata, maxFrameBytes)
+	connection, err := prepareConnection(setup, metadata, maxFrameBytes)
+	if err != nil {
+		return nil, err
+	}
+	return connection, nil
 }
 
 func prepareConnection(setup framehost.Setup, metadata ExportMetadata, maxFrameBytes int) (*wireConnection, error) {
+	if !setup.Valid() {
+		return nil, frame.ErrInvalid
+	}
+	if err := ValidateFrameLimit(maxFrameBytes); err != nil {
+		return nil, err
+	}
+	unit := setup.Unit()
+	if err := unit.RequirePortable(); err != nil {
+		return nil, err
+	}
 	s := &hostSession{}
-	s.peer = newPeer(nil, maxFrameBytes, s.dispatch)
+	s.peer = newPeer(maxFrameBytes, s.dispatch)
 	s.grants = map[string]boundService{}
 	s.lifetime = setup.Lifetime()
-	unit := setup.Unit()
 	exports := make(map[string]frame.Capability, len(unit.Exports))
 	values := make([]framehost.ExportValue, 0, len(unit.Exports))
 	for _, export := range unit.Exports {
@@ -178,8 +191,9 @@ func (s *hostSession) offer(setup framehost.Setup, slot string, contract frame.C
 
 func (a *wireConnection) Connect(ctx context.Context, ch io.ReadWriteCloser) ([]framehost.ExportValue, error) {
 	s, expected := a.session, a.expected
-	s.peer.transport = ch
-	s.peer.start()
+	if err := s.peer.attach(ch); err != nil {
+		return nil, err
+	}
 	if err := a.setup.ValidateCurrent(ctx); err != nil {
 		return nil, err
 	}
@@ -224,7 +238,5 @@ func (a *wireConnection) Close(ctx context.Context) error {
 	if a.negotiated && s.peer.ctx.Err() == nil {
 		err = s.peer.acknowledge(ctx, wire.Methods.Close, struct{}{})
 	}
-	s.peer.end(io.EOF)
-	<-s.peer.joined
-	return err
+	return errors.Join(err, s.peer.shutdown(io.EOF))
 }

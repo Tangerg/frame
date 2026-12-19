@@ -23,15 +23,26 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
+func awaitPeerExit(t *testing.T, ctx context.Context, p *peer, message string) {
+	t.Helper()
+	joined := make(chan struct{})
+	go func() {
+		p.workers.Wait()
+		close(joined)
+	}()
+	testcheck.Await(t, ctx, joined, message)
+}
+
 func startTestPeers(t *testing.T, client, server *peer) {
 	t.Helper()
-	client.start()
-	server.start()
+	left, right := net.Pipe()
+	testcheck.NoError(t, client.attach(left))
+	testcheck.NoError(t, server.attach(right))
 	t.Cleanup(func() {
 		client.end(context.Canceled)
 		server.end(context.Canceled)
-		<-client.joined
-		<-server.joined
+		client.workers.Wait()
+		server.workers.Wait()
 	})
 }
 
@@ -42,9 +53,8 @@ func TestDuplexStreamingAllowsNestedCallsWithAcknowledgedChunks(t *testing.T) {
 	testcheck.NoError(t, err)
 	contract, err := frame.NewCapability("test.stream", method)
 	testcheck.NoError(t, err)
-	a, b := net.Pipe()
 	delivery := &deliveries{}
-	left := newPeer(a, wire.MaxFrameBytes, func(ctx context.Context, method string, data jsontext.Value) (jsontext.Value, error) {
+	left := newPeer(wire.MaxFrameBytes, func(ctx context.Context, method string, data jsontext.Value) (jsontext.Value, error) {
 		if method == wire.Methods.Chunk {
 			return delivery.receive(ctx, data)
 		}
@@ -61,13 +71,10 @@ func TestDuplexStreamingAllowsNestedCallsWithAcknowledgedChunks(t *testing.T) {
 		return chunk, nil
 	}}
 	var right *peer
-	right = newPeer(b, wire.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (jsontext.Value, error) {
+	right = newPeer(wire.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (jsontext.Value, error) {
 		return dispatchCall(ctx, right, map[string]boundService{"one": {contract, implementation}}, raw)
 	})
-	left.start()
-	right.start()
-	defer left.end(context.Canceled)
-	defer right.end(context.Canceled)
+	startTestPeers(t, left, right)
 	svc := &remote{left, "one", contract, delivery}
 	in, _ := framevalue.EncodeJSON("value")
 	got, err := svc.Stream(ctx, queryInvocation(t, "read", in), func(_ context.Context, value framevalue.JSON) error {
@@ -96,18 +103,14 @@ func (s testStream) Stream(ctx context.Context, invocation frame.Invocation, emi
 func TestCancellationTargetsOriginalCall(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	started, finished := make(chan struct{}), make(chan struct{})
-	a, b := net.Pipe()
-	left := newPeer(a, wire.MaxFrameBytes, nil)
-	right := newPeer(b, wire.MaxFrameBytes, func(ctx context.Context, _ string, _ jsontext.Value) (jsontext.Value, error) {
+	left := newPeer(wire.MaxFrameBytes, nil)
+	right := newPeer(wire.MaxFrameBytes, func(ctx context.Context, _ string, _ jsontext.Value) (jsontext.Value, error) {
 		close(started)
 		<-ctx.Done()
 		close(finished)
 		return nil, context.Cause(ctx)
 	})
-	left.start()
-	right.start()
-	defer left.end(context.Canceled)
-	defer right.end(context.Canceled)
+	startTestPeers(t, left, right)
 	go func() { <-started; cancel() }()
 	err := left.acknowledge(ctx, "wait", struct{}{})
 	if !errors.Is(err, context.Canceled) || !errors.Is(err, frame.ErrOutcomeUnknown) {
@@ -126,12 +129,11 @@ func TestPeerExitRetiresAnAbandonedOutboundRequest(t *testing.T) {
 	call, abandon := context.WithCancel(ctx)
 	defer abandon()
 	local, remote := net.Pipe()
-	p := newPeer(local, wire.MaxFrameBytes, nil)
-	p.start()
+	p := newPeer(wire.MaxFrameBytes, nil)
+	testcheck.NoError(t, p.attach(local))
 	t.Cleanup(func() {
-		remote.Close()
-		p.end(frame.ErrClosed)
-		<-p.joined
+		_ = remote.Close()
+		testcheck.Check(t, p.shutdown(frame.ErrClosed))
 	})
 	deadline, _ := ctx.Deadline()
 	testcheck.NoError(t, remote.SetReadDeadline(deadline))
@@ -150,7 +152,7 @@ func TestPeerExitRetiresAnAbandonedOutboundRequest(t *testing.T) {
 		t.Fatalf("the still-connected peer retained %d original slots, want 1", pending)
 	}
 	testcheck.NoError(t, remote.Close())
-	testcheck.Await(t, ctx, p.joined, "the disconnected peer did not join")
+	awaitPeerExit(t, ctx, p, "the disconnected peer did not join")
 	if len(p.pending) != 0 {
 		t.Fatalf("the disconnected peer retained %d original slots", len(p.pending))
 	}
@@ -160,11 +162,12 @@ func TestClosedPeerDoesNotAdmitBufferedRequest(t *testing.T) {
 	local, remote := net.Pipe()
 	defer remote.Close()
 	var ran bool
-	p := newPeer(local, wire.MaxFrameBytes, func(context.Context, string, jsontext.Value) (jsontext.Value, error) {
+	p := newPeer(wire.MaxFrameBytes, func(context.Context, string, jsontext.Value) (jsontext.Value, error) {
 		ran = true
 		return nil, nil
 	})
-	p.end(frame.ErrClosed)
+	testcheck.NoError(t, p.attach(local))
+	testcheck.NoError(t, p.shutdown(frame.ErrClosed))
 	request, err := parseEnvelope([]byte(`{"id":"1","method":"activate","params":{}}`))
 	testcheck.NoError(t, err)
 	err = request.deliverTo(p)
@@ -204,12 +207,9 @@ func TestNegotiatedLimitAppliesBeforeTerminator(t *testing.T) {
 			deadline, _ := ctx.Deadline()
 			testcheck.NoError(t, b.SetWriteDeadline(deadline))
 			started := make(chan struct{}, 1)
-			p := newPeer(observedReads{Conn: a, started: started}, wire.MaxFrameBytes, nil)
-			p.start()
-			defer func() {
-				p.end(context.Canceled)
-				<-p.joined
-			}()
+			p := newPeer(wire.MaxFrameBytes, nil)
+			testcheck.NoError(t, p.attach(observedReads{Conn: a, started: started}))
+			defer p.shutdown(context.Canceled)
 			testcheck.Await(t, ctx, started, "first read did not start")
 			if !scenario.partial {
 				testcheck.NoError(t, p.reduceFrame(limit))
@@ -220,7 +220,7 @@ func TestNegotiatedLimitAppliesBeforeTerminator(t *testing.T) {
 				testcheck.Await(t, ctx, started, "partial frame did not wait for more bytes")
 				testcheck.ErrorIs(t, p.reduceFrame(limit), frame.ErrCapacity, "already buffered frame exceeds the new limit")
 			}
-			testcheck.Await(t, ctx, p.done, "oversized unterminated frame held the session")
+			awaitPeerExit(t, ctx, p, "oversized unterminated frame held the session")
 			testcheck.ErrorIs(t, context.Cause(p.ctx), frame.ErrCapacity, "oversized frame ended the session")
 		})
 	}
@@ -318,7 +318,7 @@ func TestCancellationWhileWaitingForAdmissionDoesNotDispatch(t *testing.T) {
 	defer cancel()
 	observed := make(chan struct{})
 	ctx := admissionObservedContext{base, sync.OnceFunc(func() { close(observed) })}
-	p := newPeer(nil, wire.MaxFrameBytes, nil)
+	p := newPeer(wire.MaxFrameBytes, nil)
 	service := &remote{peer: p, handle: "writer", contract: contract}
 	p.mu.Lock()
 	finished := make(chan error, 1)
@@ -355,7 +355,7 @@ func TestCancellationDuringPayloadEncodingDoesNotDispatch(t *testing.T) {
 	// before admission without depending on scheduler timing or payload size.
 	continued := make(chan struct{})
 	payload := pausedPayload{started: make(chan struct{}), continueMarshal: continued}
-	p := newPeer(nil, wire.MaxFrameBytes, nil)
+	p := newPeer(wire.MaxFrameBytes, nil)
 	finished := make(chan error, 1)
 	go func() {
 		var result bool
@@ -418,13 +418,12 @@ func testInterruptedStreamConsumer(t *testing.T, emit frame.Send[framevalue.JSON
 	testcheck.NoError(t, err)
 	contract, err := frame.NewCapability("test.interrupted-stream", method)
 	testcheck.NoError(t, err)
-	a, b := net.Pipe()
 	delivery := &deliveries{}
-	left := newPeer(a, wire.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (jsontext.Value, error) {
+	left := newPeer(wire.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (jsontext.Value, error) {
 		return delivery.receive(ctx, raw)
 	})
 	var right *peer
-	right = newPeer(b, wire.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (jsontext.Value, error) {
+	right = newPeer(wire.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (jsontext.Value, error) {
 		var params callParams
 		if err := decodeRequest(raw, &params); err != nil {
 			return nil, err
@@ -449,9 +448,8 @@ func testInterruptedStreamConsumer(t *testing.T, emit frame.Send[framevalue.JSON
 }
 
 func TestConsumerPanicCauseCannotBecomeAWireCancellation(t *testing.T) {
-	a, b := net.Pipe()
-	client := newPeer(a, wire.MaxFrameBytes, nil)
-	server := newPeer(b, wire.MaxFrameBytes, func(ctx context.Context, _ string, _ jsontext.Value) (jsontext.Value, error) {
+	client := newPeer(wire.MaxFrameBytes, nil)
+	server := newPeer(wire.MaxFrameBytes, func(ctx context.Context, _ string, _ jsontext.Value) (jsontext.Value, error) {
 		_, err := frame.RunStream(ctx, func(ctx context.Context, send frame.Send[string]) (string, error) {
 			return "", send(ctx, "chunk")
 		}, func(context.Context, string) error { panic(context.Canceled) })
@@ -470,22 +468,14 @@ func TestConsumerPanicCauseCannotBecomeAWireCancellation(t *testing.T) {
 func TestInterruptedReplyAfterDisconnectionReleasesOriginalSlot(t *testing.T) {
 	entered, released := make(chan struct{}), make(chan struct{})
 	release := sync.OnceFunc(func() { close(released) })
-	left, right := net.Pipe()
-	client := newPeer(left, wire.MaxFrameBytes, nil)
-	server := newPeer(right, wire.MaxFrameBytes, func(context.Context, string, jsontext.Value) (jsontext.Value, error) {
+	client := newPeer(wire.MaxFrameBytes, nil)
+	server := newPeer(wire.MaxFrameBytes, func(context.Context, string, jsontext.Value) (jsontext.Value, error) {
 		close(entered)
 		<-released
 		panic("handler interrupted after disconnection")
 	})
-	client.start()
-	server.start()
-	t.Cleanup(func() {
-		release()
-		client.end(context.Canceled)
-		server.end(context.Canceled)
-		<-client.joined
-		<-server.joined
-	})
+	startTestPeers(t, client, server)
+	t.Cleanup(release)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	result := make(chan error, 1)
@@ -495,8 +485,8 @@ func TestInterruptedReplyAfterDisconnectionReleasesOriginalSlot(t *testing.T) {
 	release()
 	testcheck.ErrorIs(t, <-result, frame.ErrOutcomeUnknown, "disconnected invocation lost its unknown outcome")
 	client.end(context.Canceled)
-	testcheck.Await(t, ctx, server.joined, "interrupted worker prevented the original peer from joining")
-	<-client.joined
+	awaitPeerExit(t, ctx, server, "interrupted worker prevented the original peer from joining")
+	client.workers.Wait()
 	if len(server.running) != 0 {
 		t.Fatalf("closed peer retained %d request slots", len(server.running))
 	}
@@ -737,9 +727,8 @@ func TestReplyProjectionFailureRetainsItsOriginalCause(t *testing.T) {
 		{name: "null member", body: jsontext.Value(`{"ready":null}`)},
 	} {
 		t.Run(reply.name, func(t *testing.T) {
-			local, remote := net.Pipe()
-			client := newPeer(local, wire.MaxFrameBytes, nil)
-			server := newPeer(remote, wire.MaxFrameBytes, func(context.Context, string, jsontext.Value) (jsontext.Value, error) {
+			client := newPeer(wire.MaxFrameBytes, nil)
+			server := newPeer(wire.MaxFrameBytes, func(context.Context, string, jsontext.Value) (jsontext.Value, error) {
 				return reply.body, nil
 			})
 			startTestPeers(t, client, server)
@@ -761,9 +750,8 @@ func TestReplyProjectionFailureRetainsItsOriginalCause(t *testing.T) {
 }
 
 func TestFalseLifecycleAcknowledgementHasUnknownOutcome(t *testing.T) {
-	local, remote := net.Pipe()
-	client := newPeer(local, wire.MaxFrameBytes, nil)
-	server := newPeer(remote, wire.MaxFrameBytes, func(context.Context, string, jsontext.Value) (jsontext.Value, error) {
+	client := newPeer(wire.MaxFrameBytes, nil)
+	server := newPeer(wire.MaxFrameBytes, func(context.Context, string, jsontext.Value) (jsontext.Value, error) {
 		return jsontext.Value("false"), nil
 	})
 	startTestPeers(t, client, server)
@@ -787,11 +775,10 @@ func TestServeRetainsTheCapabilityItDescribed(t *testing.T) {
 			})}}, nil
 		}})
 	}()
-	client := newPeer(b, wire.MaxFrameBytes, nil)
-	client.start()
+	client := newPeer(wire.MaxFrameBytes, nil)
+	testcheck.NoError(t, client.attach(b))
 	t.Cleanup(func() {
-		client.end(io.EOF)
-		<-client.joined
+		testcheck.Check(t, client.shutdown(io.EOF))
 		testcheck.Check(t, <-served)
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -841,8 +828,8 @@ func TestAcknowledgementCannotReportABusinessRefusal(t *testing.T) {
 	defer cancel()
 	local, remote := net.Pipe()
 	defer remote.Close()
-	client := newPeer(local, wire.MaxFrameBytes, nil)
-	client.start()
+	client := newPeer(wire.MaxFrameBytes, nil)
+	testcheck.NoError(t, client.attach(local))
 	defer client.end(frame.ErrClosed)
 	deadline, _ := ctx.Deadline()
 	testcheck.NoError(t, remote.SetDeadline(deadline))
@@ -856,5 +843,5 @@ func TestAcknowledgementCannotReportABusinessRefusal(t *testing.T) {
 	if _, refused := frame.RefusalOf(err); refused || !errors.Is(err, frame.ErrOutcomeUnknown) {
 		t.Fatalf("activation received a business outcome: %v", err)
 	}
-	testcheck.Await(t, ctx, client.joined, "invalid reply left the transport open")
+	awaitPeerExit(t, ctx, client, "invalid reply left the transport open")
 }

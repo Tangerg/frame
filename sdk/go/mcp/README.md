@@ -157,8 +157,10 @@ func (c *connection) Connect(ctx context.Context, channel io.ReadWriteCloser) ([
 }
 ```
 
-A transport transfers its stream to one session; cancellation before transfer
-leaves the stream available, and closing the session closes the channel.
+A transport transfers its stream to one session. Cancellation before transfer
+leaves the stream available. Closing the session closes the channel. Once a
+prepared protocol binding attempts initialization, another stream requires a
+fresh binding, even when the handshake failed.
 Resource browsing, elicitation, streaming methods and reverse imports remain
 application policy. See the
 [MCP tools specification](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)

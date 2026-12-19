@@ -14,6 +14,7 @@ import (
 	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
+	"github.com/samber/lo"
 )
 
 type Problem struct {
@@ -66,10 +67,6 @@ type peer struct {
 	handle            dispatch
 	ctx               context.Context
 	stop              context.CancelCauseFunc
-	done              chan struct{}
-	readDone          chan struct{}
-	writeDone         chan struct{}
-	joined            chan struct{}
 	out               chan []byte
 	mu                sync.Mutex
 	maxFrame          int
@@ -83,24 +80,45 @@ type peer struct {
 	closeErr          error
 }
 
-func newPeer(channel io.ReadWriteCloser, maxFrame int, handle dispatch) *peer {
+func newPeer(maxFrame int, handle dispatch) *peer {
 	ctx, stop := context.WithCancelCause(context.Background())
 	callQueueCapacity, replyQueueCapacity := wire.MaxInFlight, wire.MaxInFlight
 	// Both call directions share this budget; writeLoop holds its active frame outside the queue.
-	return &peer{transport: channel, handle: handle, ctx: ctx, stop: stop, done: make(chan struct{}), readDone: make(chan struct{}), writeDone: make(chan struct{}), joined: make(chan struct{}),
+	return &peer{
+		handle: handle, ctx: ctx, stop: stop,
 		out: make(chan []byte, callQueueCapacity+replyQueueCapacity), maxFrame: maxFrame,
-		pending: make(map[uint64]pendingRequest), running: make(map[string]context.CancelFunc)}
+		pending: make(map[uint64]pendingRequest), running: make(map[string]context.CancelFunc),
+	}
 }
 
-func (p *peer) start() {
-	go p.writeLoop()
-	go p.readLoop()
-	go func() {
-		<-p.readDone
-		<-p.writeDone
-		p.workers.Wait()
-		close(p.joined)
-	}()
+// Prepared service handles already refer to this peer. Its stream cannot
+// be replaced, even when the original handshake failed.
+func (p *peer) attach(channel io.ReadWriteCloser) error {
+	if lo.IsNil(channel) {
+		return frame.ErrInvalid
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.transport != nil {
+		return frame.ErrClosed
+	}
+	p.transport = channel
+	// The read loop stays in the group until it has admitted its last
+	// handler. A waiter cannot see zero between reading and dispatch.
+	p.workers.Go(p.writeLoop)
+	p.workers.Go(p.readLoop)
+	return nil
+}
+
+// The owner joins acquisition before shutdown. If opening failed there
+// are no loops to interrupt or join.
+func (p *peer) shutdown(cause error) error {
+	if p.transport == nil {
+		return nil
+	}
+	p.end(cause)
+	p.workers.Wait()
+	return p.closeErr
 }
 
 func (p *peer) end(err error) {
@@ -114,7 +132,6 @@ func (p *peer) end(err error) {
 		clear(p.pending)
 		p.mu.Unlock()
 		p.closeErr = p.transport.Close()
-		close(p.done)
 	})
 }
 
@@ -169,7 +186,6 @@ func (p *peer) sendLocked(message any) error {
 }
 
 func (p *peer) writeLoop() {
-	defer close(p.writeDone)
 	for {
 		select {
 		case <-p.ctx.Done():
@@ -188,7 +204,6 @@ func (p *peer) writeLoop() {
 }
 
 func (p *peer) readLoop() {
-	defer close(p.readDone)
 	reader := bufio.NewReader(p.transport)
 	for {
 		line, err := boundedio.ReadLineChecked(reader, p.admitFramePrefix)
@@ -369,13 +384,11 @@ func (r incomingRequest) deliverTo(p *peer) error {
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
 	p.running[r.ID] = cancel
-	p.workers.Add(1)
-	go p.respond(ctx, cancel, r)
+	p.workers.Go(func() { p.respond(ctx, cancel, r) })
 	return nil
 }
 
 func (p *peer) respond(ctx context.Context, cancel context.CancelFunc, request incomingRequest) {
-	defer p.workers.Done()
 	defer cancel()
 	var reply any = failureMessage{ID: request.ID, Error: unknownProblem()}
 	// A handler panic still answers the original request with an unknown

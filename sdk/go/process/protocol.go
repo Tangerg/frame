@@ -19,7 +19,8 @@ type Protocol interface {
 	Prepare(setup framehost.Setup, metadata ExportMetadata, maxFrameBytes int) (Connection, error)
 }
 
-// Connection is private to one execution. Connect must honor cancellation so
+// Connection is private to one execution. Attaching a stream consumes the
+// connection even when the handshake fails. Connect must honor cancellation so
 // retirement can join preparation before attempting protocol shutdown on the
 // original stream. Close follows every Connect, including failed handshakes, and
 // must join its host-side work before returning. The driver owns final stream

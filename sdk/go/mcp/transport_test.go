@@ -51,7 +51,7 @@ func connectToolClient(t *testing.T, ctx context.Context, channel io.ReadWriteCl
 	return c
 }
 
-func TestTransportRequiresAFrameBudget(t *testing.T) {
+func TestTransportRequiresAnAttachedStreamAndFrameBudget(t *testing.T) {
 	from, to := net.Pipe()
 	defer from.Close()
 	defer to.Close()
@@ -62,11 +62,25 @@ func TestTransportRequiresAFrameBudget(t *testing.T) {
 	}{
 		{name: "zero budget", channel: from},
 		{name: "negative budget", channel: from, maximum: -1},
+		{name: "missing stream", maximum: 256},
+		{name: "nil stream pointer", channel: (*net.TCPConn)(nil), maximum: 256},
 	} {
 		if transport, err := NewTransport(test.channel, test.maximum); !errors.Is(err, frame.ErrInvalid) || transport != nil {
 			t.Fatalf("%s: got %v, %v", test.name, transport, err)
 		}
 	}
+	var missing Transport
+	_, err := missing.Connect(t.Context())
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued transport")
+}
+
+func TestFailedInitializationConsumesThePreparedBinding(t *testing.T) {
+	binding := &sessionBinding{maximum: 4096}
+	_, err := binding.Connect(t.Context(), inputStream{strings.NewReader("")})
+	testcheck.Error(t, err, "a disconnected server initialized a session")
+	testcheck.NoError(t, binding.Close(t.Context()))
+	_, err = binding.Connect(t.Context(), inputStream{strings.NewReader("")})
+	testcheck.ErrorIs(t, err, frame.ErrClosed, "second initialization of the same binding")
 }
 
 func TestTransportTransfersItsAttachedStreamOnce(t *testing.T) {
@@ -383,6 +397,20 @@ func FuzzFrameReaderAdmitsOnlyCompleteBoundedValues(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestHTTPTargetDistinguishesDefaultAndAbsentTransport(t *testing.T) {
+	client := &http.Client{}
+	target := HTTPTarget{
+		Unit:     framehost.UnitRef{InstallationID: "mcp", Release: value.Hash([]byte("tools")), UnitID: "main"},
+		Endpoint: "https://example.com/mcp", Client: client,
+	}
+	config := HTTPConfig{Protocol: Prompts(), MaxFrameBytes: 4096, PrepareTimeout: time.Second, Targets: []HTTPTarget{target}}
+	_, err := NewHTTP(config)
+	testcheck.NoError(t, err)
+	client.Transport = (*http.Transport)(nil)
+	_, err = NewHTTP(config)
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "nil transport pointer")
 }
 
 func TestApprovedPromptOverStreamableHTTPS(t *testing.T) {

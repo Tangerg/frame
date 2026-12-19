@@ -13,6 +13,7 @@ import (
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/process"
 	sdk "github.com/Tangerg/go-sdk/mcp"
+	"github.com/samber/lo"
 )
 
 const (
@@ -70,6 +71,9 @@ func NewHTTP(config HTTPConfig) (*HTTPDriver, error) {
 		transport := client.Transport
 		if transport == nil {
 			transport = http.DefaultTransport
+		}
+		if lo.IsNil(transport) {
+			return nil, fmt.Errorf("%w: mcp target requires an http transport", frame.ErrInvalid)
 		}
 		client.Transport = boundedHTTP{transport: transport, maximum: int64(d.maximum)}
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

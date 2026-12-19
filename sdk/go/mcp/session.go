@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -16,6 +17,7 @@ type sessionBinding struct {
 	maximum  int
 	admit    sessionAdmission
 	values   []framehost.ExportValue
+	claimed  atomic.Bool
 	session  *sdk.ClientSession
 	observer sync.WaitGroup
 }
@@ -29,6 +31,11 @@ func (b *sessionBinding) Connect(ctx context.Context, channel io.ReadWriteCloser
 }
 
 func (b *sessionBinding) open(ctx context.Context, transport sdk.Transport) ([]framehost.ExportValue, error) {
+	// An unsuccessful initialize already consumed this binding, even though
+	// the SDK never returned a ClientSession.
+	if b.claimed.Swap(true) {
+		return nil, frame.ErrClosed
+	}
 	client := sdk.NewClient(&sdk.Implementation{Name: "frame", Version: "1"}, &sdk.ClientOptions{
 		Capabilities:   &sdk.ClientCapabilities{},
 		MultiRoundTrip: &sdk.MultiRoundTripOptions{Disabled: true},

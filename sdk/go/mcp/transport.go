@@ -15,6 +15,7 @@ import (
 	frame "github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/go-sdk/jsonrpc"
 	sdk "github.com/Tangerg/go-sdk/mcp"
+	"github.com/samber/lo"
 )
 
 // Transport carries one MCP session over the stream a process driver attached
@@ -50,6 +51,9 @@ func (a *streamAttachment) take() io.ReadWriteCloser {
 // NewTransport binds the attached channel to the frame budget the driver passed
 // to [process.Protocol.Prepare].
 func NewTransport(channel io.ReadWriteCloser, maxFrameBytes int) (*Transport, error) {
+	if lo.IsNil(channel) {
+		return nil, fmt.Errorf("%w: transport requires an attached stream", frame.ErrInvalid)
+	}
 	if maxFrameBytes <= 0 {
 		return nil, fmt.Errorf("%w: transport requires a positive frame budget", frame.ErrInvalid)
 	}
@@ -61,6 +65,9 @@ const sdkFrameLimitDisabled = -1
 func (t *Transport) Connect(ctx context.Context) (sdk.Connection, error) {
 	if err := frame.ContextError(ctx); err != nil {
 		return nil, err
+	}
+	if t == nil || t.attachment == nil {
+		return nil, frame.ErrInvalid
 	}
 	channel := t.attachment.take()
 	if channel == nil {

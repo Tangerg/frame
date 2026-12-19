@@ -34,8 +34,11 @@ func (p Protocol) HTTPProfile() framehost.Profile {
 }
 
 func (p Protocol) Prepare(setup framehost.Setup, metadata process.ExportMetadata, maximum int) (process.Connection, error) {
-	if p.bind == nil {
+	if p.bind == nil || !setup.Valid() {
 		return nil, frame.ErrInvalid
+	}
+	if err := process.ValidateFrameLimit(maximum); err != nil {
+		return nil, err
 	}
 	binding, err := p.bind(setup, metadata, maximum)
 	if err != nil {

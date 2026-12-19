@@ -35,8 +35,8 @@ func TestServeRetirementJoinsPreparationBeforeResourceCleanup(t *testing.T) {
 		client, server := net.Pipe()
 		served := make(chan error, 1)
 		go func() { served <- Serve(ctx, server, unit) }()
-		host := newPeer(client, wire.MaxFrameBytes, nil)
-		host.start()
+		host := newPeer(wire.MaxFrameBytes, nil)
+		testcheck.NoError(t, host.attach(client))
 		defer host.end(context.Canceled)
 		var description description
 		testcheck.NoError(t, host.request(context.Background(), wire.Methods.Hello, hello{currentWire().Protocol, int64(wire.MaxFrameBytes)}, &description))
@@ -65,7 +65,7 @@ func TestServeRetirementJoinsPreparationBeforeResourceCleanup(t *testing.T) {
 		default:
 			t.Fatal("joined preparation left its resource uncleaned")
 		}
-		<-host.joined
+		host.workers.Wait()
 	})
 }
 
@@ -177,17 +177,16 @@ func admissionClient(t *testing.T, life frame.Lifetime, callback bool, handler f
 	contract, err := frame.NewCapability("test.admission", method)
 	testcheck.NoError(t, err)
 	bound := map[string]boundService{"service": {contract, handler}}
-	left, right := net.Pipe()
-	caller := newPeer(left, wire.MaxFrameBytes, nil)
+	caller := newPeer(wire.MaxFrameBytes, nil)
 	var receiver *peer
 	if callback {
 		session := &hostSession{lifetime: life, grants: bound}
 		session.acceptingImports.Store(true)
-		receiver = newPeer(right, wire.MaxFrameBytes, session.dispatch)
+		receiver = newPeer(wire.MaxFrameBytes, session.dispatch)
 		session.peer = receiver
 	} else {
 		server := &server{state: active, life: life, bound: bound}
-		receiver = newPeer(right, wire.MaxFrameBytes, server.handle)
+		receiver = newPeer(wire.MaxFrameBytes, server.handle)
 		server.peer = receiver
 	}
 	startTestPeers(t, caller, receiver)
@@ -298,13 +297,12 @@ func connectedService(t *testing.T, method frame.Method, implementation frame.Se
 	t.Helper()
 	contract, err := frame.NewCapability("test.outcome", method)
 	testcheck.NoError(t, err)
-	a, b := net.Pipe()
 	delivery := &deliveries{}
-	left := newPeer(a, wire.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (jsontext.Value, error) {
+	left := newPeer(wire.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (jsontext.Value, error) {
 		return delivery.receive(ctx, raw)
 	})
 	var right *peer
-	right = newPeer(b, wire.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (jsontext.Value, error) {
+	right = newPeer(wire.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (jsontext.Value, error) {
 		return dispatchCall(ctx, right, map[string]boundService{"one": {contract, implementation}}, raw)
 	})
 	startTestPeers(t, left, right)

@@ -13,11 +13,8 @@ import (
 // aborts the transport and joins local handlers without waiting for proof from
 // the independently owned peer.
 func Connect(ctx context.Context, setup framehost.Setup, maxFrameBytes int, open func(context.Context) (io.ReadWriteCloser, error)) ([]framehost.ExportValue, error) {
-	if err := ValidateFrameLimit(maxFrameBytes); err != nil {
-		return nil, err
-	}
-	if err := setup.Unit().RequirePortable(); err != nil {
-		return nil, err
+	if open == nil {
+		return nil, frame.ErrInvalid
 	}
 	connection, err := prepareConnection(setup, nil, maxFrameBytes)
 	if err != nil {
@@ -28,14 +25,8 @@ func Connect(ctx context.Context, setup framehost.Setup, maxFrameBytes int, open
 	}
 	p := connection.session.peer
 	if _, err := setup.Own(frame.Resource{Name: "process channel", Close: func(context.Context) (frame.ReleaseState, error) {
-		// Lifetime drains the Setup work before cleanup reads its acquisition.
-		if p.transport == nil {
-			return frame.ResourceReleased, nil
-		}
-		p.end(frame.ErrClosed)
-		<-p.joined
-		if p.closeErr != nil {
-			return frame.ResourceUnconfirmed, p.closeErr
+		if err := p.shutdown(frame.ErrClosed); err != nil {
+			return frame.ResourceUnconfirmed, err
 		}
 		return frame.ResourceReleased, nil
 	}}); err != nil {
@@ -47,7 +38,9 @@ func Connect(ctx context.Context, setup framehost.Setup, maxFrameBytes int, open
 	}
 	exports, err := connection.Connect(ctx, channel)
 	if err != nil {
-		p.end(err)
+		// The Lifetime owns the original shutdown result, including any
+		// unconfirmed close. Interrupt the failed negotiation before returning.
+		_ = p.shutdown(err)
 		return nil, err
 	}
 	living := setup.Lifetime().Context()

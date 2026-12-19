@@ -50,6 +50,9 @@ func TestConnectOwnsOneChannelPerSetup(t *testing.T) {
 	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("public session")), Units: []framehost.Unit{{
 		Declaration: framehost.UnitDeclaration{ID: "empty", Profile: framehost.NativeGo},
 		Setup: func(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+			if _, err := process.Connect(ctx, setup, 4096, nil); !errors.Is(err, frame.ErrInvalid) {
+				t.Errorf("missing opener: %v", err)
+			}
 			if _, err := process.Connect(ctx, setup, 0, open); !errors.Is(err, frame.ErrInvalid) || opens != 0 {
 				t.Errorf("invalid frame limit: opens=%d, error=%v", opens, err)
 			}
@@ -59,6 +62,9 @@ func TestConnectOwnsOneChannelPerSetup(t *testing.T) {
 			}
 			if _, err := process.Connect(ctx, setup, 4096, open); !errors.Is(err, frame.ErrInvalid) || opens != 1 {
 				t.Errorf("setup opened another channel: opens=%d, error=%v", opens, err)
+			}
+			if duplicate, err := (process.Stdio{}).Prepare(setup, nil, 4096); !errors.Is(err, frame.ErrInvalid) || duplicate != nil {
+				t.Errorf("second preparation returned %T, %v", duplicate, err)
 			}
 			return values, nil
 		},
@@ -80,6 +86,7 @@ func TestConnectOwnsOneChannelPerSetup(t *testing.T) {
 }
 
 func TestServeClosesRejectedChannel(t *testing.T) {
+	testcheck.ErrorIs(t, process.Serve(t.Context(), (*countedChannel)(nil), process.Unit{}), frame.ErrInvalid, "nil channel")
 	left, right := net.Pipe()
 	defer right.Close()
 	channel := &countedChannel{Conn: left}
@@ -91,35 +98,79 @@ func TestServeClosesRejectedChannel(t *testing.T) {
 	}
 }
 
+func activateSession(t *testing.T, setup framehost.SetupFunc) error {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	host, err := framehost.New(ctx, framehost.Config{})
+	testcheck.NoError(t, err)
+	t.Cleanup(func() {
+		outcome, err := host.Close(context.Background())
+		if !outcome.Released || err != nil {
+			t.Errorf("session did not retire: %+v, %v", outcome, err)
+		}
+	})
+	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(t.Name())), Units: []framehost.Unit{{
+		Declaration: framehost.UnitDeclaration{ID: "unit", Profile: framehost.NativeGo},
+		Setup:       setup,
+	}}})
+	testcheck.NoError(t, err)
+	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "example", Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
+	_, err = host.ActivateUnit(ctx, "", framehost.UnitRef{InstallationID: "example", Release: plugin.Revision(), UnitID: "unit"})
+	return err
+}
+
+func TestMissingChannelDoesNotStartAConversation(t *testing.T) {
+	err := activateSession(t, func(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+		return process.Connect(ctx, setup, 4096, func(context.Context) (io.ReadWriteCloser, error) {
+			return (*countedChannel)(nil), nil
+		})
+	})
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "missing channel")
+}
+
+func TestFailedHandshakeCannotAttachAnotherStream(t *testing.T) {
+	err := activateSession(t, func(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+		connection, err := (process.Stdio{}).Prepare(setup, nil, 4096)
+		if err != nil {
+			return nil, err
+		}
+		left, right := net.Pipe()
+		original := &countedChannel{Conn: left}
+		_ = right.Close()
+		_, err = connection.Connect(ctx, original)
+		if closeErr := connection.Close(ctx); closeErr != nil || original.closes.Load() != 1 {
+			t.Errorf("original channel closed %d times: %v", original.closes.Load(), closeErr)
+		}
+		other, peer := net.Pipe()
+		defer other.Close()
+		defer peer.Close()
+		if _, repeated := connection.Connect(ctx, other); !errors.Is(repeated, frame.ErrClosed) {
+			t.Errorf("second channel accepted: %v", repeated)
+		}
+		return nil, err
+	})
+	testcheck.ErrorIs(t, err, process.ErrHandshake, "original handshake failure")
+}
+
 func TestHandshakeFailureEndsAtPreparation(t *testing.T) {
 	for _, phase := range []string{"hello", "prepare"} {
 		t.Run(phase, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-			defer cancel()
-			host, err := framehost.New(ctx, framehost.Config{})
-			testcheck.NoError(t, err)
-			t.Cleanup(func() { _, err := host.Close(context.Background()); testcheck.Check(t, err) })
-			plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(phase)), Units: []framehost.Unit{{
-				Declaration: framehost.UnitDeclaration{ID: "unit", Profile: framehost.NativeGo},
-				Setup: func(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-					return process.Connect(ctx, setup, 4096, func(context.Context) (io.ReadWriteCloser, error) {
-						local, remote := net.Pipe()
-						if phase == "hello" {
-							return local, remote.Close()
-						}
-						go func() {
-							_ = process.Serve(ctx, remote, process.Unit{ID: "unit", Prepare: func(context.Context, process.Setup) (process.Prepared, error) {
-								return process.Prepared{}, remote.Close()
-							}})
-						}()
-						return local, nil
-					})
-				},
-			}}})
-			testcheck.NoError(t, err)
-			_, err = host.Install(ctx, framehost.InstallationConfig{ID: "example", Plugin: plugin, Enabled: true})
-			testcheck.NoError(t, err)
-			_, err = host.ActivateUnit(ctx, "", framehost.UnitRef{InstallationID: "example", Release: plugin.Revision(), UnitID: "unit"})
+			err := activateSession(t, func(ctx context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+				return process.Connect(ctx, setup, 4096, func(context.Context) (io.ReadWriteCloser, error) {
+					local, remote := net.Pipe()
+					if phase == "hello" {
+						return local, remote.Close()
+					}
+					go func() {
+						_ = process.Serve(ctx, remote, process.Unit{ID: "unit", Prepare: func(context.Context, process.Setup) (process.Prepared, error) {
+							return process.Prepared{}, remote.Close()
+						}})
+					}()
+					return local, nil
+				})
+			})
 			if err == nil || errors.Is(err, process.ErrHandshake) != (phase == "hello") || errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("disconnect during %s: %v", phase, err)
 			}

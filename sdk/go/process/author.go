@@ -230,34 +230,47 @@ func (s *server) prepare(ctx context.Context, raw jsontext.Value) (jsontext.Valu
 	})
 }
 
-// Serve owns the duplex channel until disconnection and joins accepted plugin work.
-func Serve(ctx context.Context, channel io.ReadWriteCloser, unit Unit) error {
-	if unit.ID.Validate() != nil || unit.Prepare == nil {
-		return errors.Join(frame.ErrInvalid, channel.Close())
+func (u Unit) validate() error {
+	if u.ID.Validate() != nil || u.Prepare == nil {
+		return frame.ErrInvalid
 	}
-	unit.Imports = maps.Clone(unit.Imports)
-	unit.Exports = maps.Clone(unit.Exports)
-	for _, set := range []map[string]frame.Capability{unit.Imports, unit.Exports} {
+	for _, set := range []map[string]frame.Capability{u.Imports, u.Exports} {
 		for name, contract := range set {
 			if !frame.ValidName(name) || !contract.Valid() {
-				return errors.Join(frame.ErrInvalid, channel.Close())
+				return frame.ErrInvalid
 			}
 		}
 	}
+	return nil
+}
+
+// Serve owns the duplex channel until disconnection and joins accepted plugin work.
+func Serve(ctx context.Context, channel io.ReadWriteCloser, unit Unit) error {
+	unit.Imports = maps.Clone(unit.Imports)
+	unit.Exports = maps.Clone(unit.Exports)
+	if err := unit.validate(); err != nil {
+		if lo.IsNil(channel) {
+			return err
+		}
+		return errors.Join(err, channel.Close())
+	}
 	s := &server{unit: unit, life: frame.NewLifetime(ctx)}
-	s.peer = newPeer(channel, wire.MaxFrameBytes, s.handle)
-	s.peer.start()
+	s.peer = newPeer(wire.MaxFrameBytes, s.handle)
+	if err := s.peer.attach(channel); err != nil {
+		_, cleanupErr := s.life.Close(context.Background())
+		return errors.Join(err, cleanupErr)
+	}
 	stop := context.AfterFunc(ctx, func() { s.peer.end(frame.ContextError(ctx)) })
-	<-s.peer.done
+	<-s.peer.ctx.Done()
 	stop()
-	s.life.BeginClose(context.Cause(s.peer.ctx))
-	<-s.peer.joined
-	_, cleanupErr := s.life.Close(context.Background())
 	cause := context.Cause(s.peer.ctx)
+	s.life.BeginClose(cause)
+	closeErr := s.peer.shutdown(cause)
+	_, cleanupErr := s.life.Close(context.Background())
 	if errors.Is(cause, io.EOF) {
 		cause = nil
 	}
-	return errors.Join(cause, s.peer.closeErr, cleanupErr)
+	return errors.Join(cause, closeErr, cleanupErr)
 }
 
 type stdio struct{}

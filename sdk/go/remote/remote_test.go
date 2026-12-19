@@ -96,6 +96,10 @@ func makeContracts(t testing.TB) contracts {
 	return contracts{query, command, api, ref}
 }
 
+func (c contracts) implement(handler frame.Handler) (frame.Service, error) {
+	return frame.Implement(c.api, c.query.Method().Handle(handler), c.command.Method().Handle(handler))
+}
+
 func (c contracts) unit(prepare func(context.Context, process.Setup) (process.Prepared, error)) process.Unit {
 	return process.Unit{ID: "worker", Imports: map[string]frame.Capability{"host": c.api}, Exports: map[string]frame.Capability{"remote": c.api}, Prepare: prepare}
 }
@@ -155,7 +159,7 @@ type application struct {
 
 const prepareTimeout = 5 * time.Second
 
-func newApplication(t testing.TB, c contracts, address string, client remote.ClientTLS, timeout time.Duration, service frame.Service) application {
+func newApplication(t testing.TB, c contracts, address string, client remote.ClientTLS, timeout time.Duration, handler frame.Handler) application {
 	t.Helper()
 	gate := framehost.NewAdmission()
 	// Cleanup owns the Host lifetime. Each operation gets its own wait deadline.
@@ -169,6 +173,8 @@ func newApplication(t testing.TB, c contracts, address string, client remote.Cli
 		testcheck.Check(t, err)
 	})
 	testcheck.NoError(t, h.Register(c.ref))
+	service, err := c.implement(handler)
+	testcheck.NoError(t, err)
 	hostPlugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("test host")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{ID: "native", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "host", Contract: c.ref.Ref()}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
 		return []framehost.ExportValue{framehost.Export("host", c.ref).Value(service)}, nil
 	}}}})
@@ -217,15 +223,13 @@ func TestAuthenticatedConnectionCarriesBoundedCallsBothWays(t *testing.T) {
 		if len(setup.Imports["host"]) != 1 || setup.Imports["host"][0].Source.InstallationID != "host" {
 			return process.Prepared{}, frame.ErrContractMismatch
 		}
-		return process.Prepared{Exports: map[string]frame.Service{"remote": frame.Handler(func(ctx context.Context, call frame.Invocation) (value.JSON, error) {
-			return setup.Imports["host"][0].Service.Invoke(ctx, call)
-		})}}, nil
+		return process.Prepared{Exports: map[string]frame.Service{"remote": setup.Imports["host"][0].Service}}, nil
 	})
 	network := listen(t, func(ctx context.Context, channel net.Conn) error { return server.Serve(ctx, channel, unit) })
-	app := newApplication(t, c, network.address, certs.clientTLS(), prepareTimeout, frame.Handler(func(ctx context.Context, call frame.Invocation) (value.JSON, error) {
+	app := newApplication(t, c, network.address, certs.clientTLS(), prepareTimeout, func(ctx context.Context, call frame.Invocation) (value.JSON, error) {
 		reverse.Add(1)
 		return echo(ctx, call)
-	}))
+	})
 	use := app.acquire(t)
 	for _, input := range []string{strings.Repeat("x", 768<<10), "small after large"} {
 		testcheck.NoError(t, framehost.BorrowExport(waitContext(t), use, app.export, func(ctx context.Context, service frame.Service) error {
@@ -257,7 +261,8 @@ func TestAuthenticationAndScopeRefusalsNeverPrepareTheUnit(t *testing.T) {
 			var preparations atomic.Int32
 			unit := c.unit(func(context.Context, process.Setup) (process.Prepared, error) {
 				preparations.Add(1)
-				return process.Prepared{Exports: map[string]frame.Service{"remote": frame.Handler(echo)}}, nil
+				service, err := c.implement(echo)
+				return process.Prepared{Exports: map[string]frame.Service{"remote": service}}, err
 			})
 			client := certs.clientTLS()
 			switch name {
@@ -273,7 +278,7 @@ func TestAuthenticationAndScopeRefusalsNeverPrepareTheUnit(t *testing.T) {
 				unit.ID = "another-unit"
 			}
 			network := listen(t, func(ctx context.Context, channel net.Conn) error { return server.Serve(ctx, channel, unit) })
-			app := newApplication(t, c, network.address, client, prepareTimeout, frame.Handler(echo))
+			app := newApplication(t, c, network.address, client, prepareTimeout, echo)
 			if name == "scope" {
 				app.gate.FenceScope(app.scope.ID())
 			}
@@ -332,7 +337,7 @@ func TestSilentServerCannotRetainHostPreparation(t *testing.T) {
 		return err
 	})
 	const timeout = 100 * time.Millisecond
-	app := newApplication(t, c, network.address, certs.clientTLS(), timeout, frame.Handler(echo))
+	app := newApplication(t, c, network.address, certs.clientTLS(), timeout, echo)
 	ctx := waitContext(t)
 	if _, err := app.prepare(ctx); !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
 		t.Fatalf("preparation did not enforce its own deadline: %v", err)
@@ -360,7 +365,7 @@ func TestDisconnectKeepsOriginalCommandUnknownAcrossNewSession(t *testing.T) {
 	unit := c.unit(func(_ context.Context, setup process.Setup) (process.Prepared, error) {
 		preparations.Add(1)
 		imports <- setup.Imports["host"][0].Service
-		return process.Prepared{Exports: map[string]frame.Service{"remote": frame.Handler(func(_ context.Context, call frame.Invocation) (value.JSON, error) {
+		service, err := c.implement(func(_ context.Context, call frame.Invocation) (value.JSON, error) {
 			if call.Kind() == frame.Command {
 				if call.CommandID() != "original-command" {
 					return value.JSON{}, errors.New("command identity changed")
@@ -371,10 +376,11 @@ func TestDisconnectKeepsOriginalCommandUnknownAcrossNewSession(t *testing.T) {
 				}
 			}
 			return call.Input(), nil
-		})}}, nil
+		})
+		return process.Prepared{Exports: map[string]frame.Service{"remote": service}}, err
 	})
 	network := listen(t, func(ctx context.Context, channel net.Conn) error { return server.Serve(ctx, channel, unit) })
-	app := newApplication(t, c, network.address, certs.clientTLS(), prepareTimeout, frame.Handler(echo))
+	app := newApplication(t, c, network.address, certs.clientTLS(), prepareTimeout, echo)
 	finishOnce := sync.OnceFunc(func() { close(finish) })
 	t.Cleanup(finishOnce)
 	use := app.acquire(t)
@@ -434,11 +440,11 @@ func TestDisconnectJoinsOriginalReverseHandlerBeforeLocalRelease(t *testing.T) {
 		return process.Prepared{Exports: map[string]frame.Service{"remote": setup.Imports["host"][0].Service}}, nil
 	})
 	network := listen(t, func(ctx context.Context, channel net.Conn) error { return server.Serve(ctx, channel, unit) })
-	app := newApplication(t, c, network.address, certs.clientTLS(), prepareTimeout, frame.Handler(func(_ context.Context, call frame.Invocation) (value.JSON, error) {
+	app := newApplication(t, c, network.address, certs.clientTLS(), prepareTimeout, func(_ context.Context, call frame.Invocation) (value.JSON, error) {
 		close(started)
 		<-finish
 		return call.Input(), nil
-	}))
+	})
 	finishOnce := sync.OnceFunc(func() { close(finish) })
 	t.Cleanup(finishOnce)
 	use := app.acquire(t)
@@ -482,7 +488,8 @@ func TestAdmissionIsRecheckedAfterAuthenticatedSlowHello(t *testing.T) {
 	var preparations atomic.Int32
 	unit := c.unit(func(context.Context, process.Setup) (process.Prepared, error) {
 		preparations.Add(1)
-		return process.Prepared{Exports: map[string]frame.Service{"remote": frame.Handler(echo)}}, nil
+		service, err := c.implement(echo)
+		return process.Prepared{Exports: map[string]frame.Service{"remote": service}}, err
 	})
 	network := listen(t, func(ctx context.Context, channel net.Conn) error {
 		secured := tls.Server(channel, &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{certs.server}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: certs.roots})
@@ -492,7 +499,7 @@ func TestAdmissionIsRecheckedAfterAuthenticatedSlowHello(t *testing.T) {
 		}
 		return process.Serve(ctx, &pausedHello{ReadWriteCloser: secured, ready: ready, proceed: proceed}, unit)
 	})
-	app := newApplication(t, c, network.address, certs.clientTLS(), prepareTimeout, frame.Handler(echo))
+	app := newApplication(t, c, network.address, certs.clientTLS(), prepareTimeout, echo)
 	proceedOnce := sync.OnceFunc(func() { close(proceed) })
 	t.Cleanup(proceedOnce)
 	result := make(chan error, 1)
@@ -545,10 +552,10 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 		unit := process.Unit{
 			ID: unitID, Exports: map[string]frame.Capability{output: contracts.api},
 			Prepare: func(context.Context, process.Setup) (process.Prepared, error) {
-				service := frame.Handler(func(context.Context, frame.Invocation) (value.JSON, error) {
+				service, err := contracts.implement(func(context.Context, frame.Invocation) (value.JSON, error) {
 					return value.EncodeJSON(label)
 				})
-				return process.Prepared{Exports: map[string]frame.Service{output: service}}, nil
+				return process.Prepared{Exports: map[string]frame.Service{output: service}}, err
 			},
 		}
 		network := listen(t, func(ctx context.Context, channel net.Conn) error { return server.Serve(ctx, channel, unit) })
@@ -662,7 +669,7 @@ func TestOnlyTCPConnectionFailureIsClassifiedAsEndpointUnavailable(t *testing.T)
 	testcheck.NoError(t, err)
 	address := conn.Addr().String()
 	testcheck.NoError(t, conn.Close())
-	unavailable := newApplication(t, contracts, address, certs.clientTLS(), prepareTimeout, frame.Handler(echo))
+	unavailable := newApplication(t, contracts, address, certs.clientTLS(), prepareTimeout, echo)
 	_, err = unavailable.prepare(waitContext(t))
 	testcheck.ErrorIs(t, err, remote.ErrEndpointUnavailable, "TCP refusal lost its availability category")
 	server := certs.serverAdapter(t)
@@ -673,7 +680,7 @@ func TestOnlyTCPConnectionFailureIsClassifiedAsEndpointUnavailable(t *testing.T)
 	})
 	wrong := certs.clientTLS()
 	wrong.ServerName = "other.test"
-	denied := newApplication(t, contracts, service.address, wrong, prepareTimeout, frame.Handler(echo))
+	denied := newApplication(t, contracts, service.address, wrong, prepareTimeout, echo)
 	_, err = denied.prepare(waitContext(t))
 	var verification *tls.CertificateVerificationError
 	if !errors.As(err, &verification) || errors.Is(err, remote.ErrEndpointUnavailable) {

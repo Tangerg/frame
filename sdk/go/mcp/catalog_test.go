@@ -241,7 +241,7 @@ func connectCatalogOverPipe(t *testing.T, ctx context.Context, server *sdk.Serve
 	t.Cleanup(func() { _ = connection.Close(ctx) })
 	_, err = connection.Connect(ctx, clientPipe)
 	if err != nil {
-		return nil, err
+		return frame.Service{}, err
 	}
 	t.Logf("negotiated MCP protocol=%s", connection.session.InitializeResult().ProtocolVersion)
 	return connectedToolService(t, connection, form, method), nil

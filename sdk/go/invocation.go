@@ -13,9 +13,10 @@ const MaxCommandIDCharacters = 256
 // The business caller owns command identity. Transports carry this immutable
 // invocation without inventing a new identity after cancellation or relay.
 type Invocation struct {
-	member    string
-	input     value.JSON
-	commandID string
+	member         string
+	input          value.JSON
+	commandID      string
+	methodIdentity value.JSON
 }
 
 func NewQueryInvocation(member string, input value.JSON) (Invocation, error) {
@@ -53,9 +54,25 @@ func (i Invocation) Kind() MethodKind {
 	return Query
 }
 
-func (m Method) ValidateInvocation(invocation Invocation) error {
-	if !m.Valid() || m.Name() != invocation.Member() || m.Kind() != invocation.Kind() {
-		return errors.New("frame: invocation does not match the admitted method")
+// AdmitInvocation binds an immutable input to the exact callable contract.
+// A relay can reuse that admission but cannot retarget it. The proof stays
+// local: a receiving process admits wire input against its own bound handle.
+func (m Method) AdmitInvocation(i Invocation) (Invocation, error) {
+	if !m.Valid() {
+		return Invocation{}, ErrContractMismatch
 	}
-	return m.ValidateInput(invocation.Input())
+	if i.methodIdentity != (value.JSON{}) {
+		if i.methodIdentity != m.Identity() {
+			return Invocation{}, ErrContractMismatch
+		}
+		return i, nil
+	}
+	if m.Name() != i.Member() || m.Kind() != i.Kind() {
+		return Invocation{}, ErrContractMismatch
+	}
+	if err := m.ValidateInput(i.Input()); err != nil {
+		return Invocation{}, errors.Join(ErrContractMismatch, err)
+	}
+	i.methodIdentity = m.Identity()
+	return i, nil
 }

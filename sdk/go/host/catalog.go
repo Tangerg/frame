@@ -225,7 +225,7 @@ func (h *hostState) prepareSetupExports(ctx context.Context, instance *unitInsta
 // without holding Host.mu, because metadata decoding may be slow.
 func (h *hostState) prepareExport(ctx context.Context, instance *unitInstance, export ExportValue) (*preparedExport, error) {
 	h.mu.Lock()
-	definition := h.contracts.lookup(export.Contract)
+	definition := h.contracts.exportDefinition(export)
 	driver := h.drivers[instance.unit.Profile]
 	h.mu.Unlock()
 	if definition == nil {

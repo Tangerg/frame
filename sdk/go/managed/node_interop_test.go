@@ -29,32 +29,36 @@ type upstream struct {
 	commandCalls atomic.Int32
 }
 
-func (u *upstream) Invoke(ctx context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
-	switch invocation.Member() {
-	case "probe":
-		return invocation.Input(), nil
-	case "replace":
-		if invocation.CommandID() != "original-command" || invocation.Kind() != frame.Command {
-			return framevalue.JSON{}, errors.New("relay lost original command identity")
-		}
-		u.commandCalls.Add(1)
-		return invocation.Input(), nil
-	case "wait":
-		if u.waitCalls.Add(1) != 1 {
-			return framevalue.JSON{}, errors.New("duplicate wait")
-		}
-		close(u.started)
-		<-ctx.Done()
-		close(u.stopped)
-		return framevalue.JSON{}, context.Cause(ctx)
-	default:
-		return framevalue.JSON{}, frame.ErrContractMismatch
-	}
+func (u *upstream) service(c frame.Capability) (frame.Service, error) {
+	probe, _ := c.Method("probe")
+	replace, _ := c.Method("replace")
+	wait, _ := c.Method("wait")
+	read, _ := c.Method("read")
+	return frame.Implement(c,
+		probe.Handle(func(_ context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
+			return invocation.Input(), nil
+		}),
+		replace.Handle(func(_ context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
+			if invocation.CommandID() != "original-command" || invocation.Kind() != frame.Command {
+				return framevalue.JSON{}, errors.New("relay lost original command identity")
+			}
+			u.commandCalls.Add(1)
+			return invocation.Input(), nil
+		}),
+		wait.Handle(func(ctx context.Context, _ frame.Invocation) (framevalue.JSON, error) {
+			if u.waitCalls.Add(1) != 1 {
+				return framevalue.JSON{}, errors.New("duplicate wait")
+			}
+			close(u.started)
+			<-ctx.Done()
+			close(u.stopped)
+			return framevalue.JSON{}, context.Cause(ctx)
+		}),
+		read.HandleStream(u.read),
+	)
 }
-func (u *upstream) Stream(ctx context.Context, invocation frame.Invocation, emit frame.Send[framevalue.JSON]) (framevalue.JSON, error) {
-	if invocation.Member() != "read" {
-		return framevalue.JSON{}, frame.ErrContractMismatch
-	}
+
+func (u *upstream) read(ctx context.Context, invocation frame.Invocation, emit frame.Send[framevalue.JSON]) (framevalue.JSON, error) {
 	if u.streamJoined != nil {
 		defer func() { u.streamJoined <- struct{}{} }()
 	}
@@ -115,8 +119,10 @@ func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
 	ref := contract.Ref()
 	testcheck.NoError(t, h.Register(contract))
 	original := &upstream{started: make(chan struct{}), stopped: make(chan struct{})}
+	service, err := original.service(c)
+	testcheck.NoError(t, err)
 	source := installTestUnit(t, ctx, h, "source", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "provider", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "upstream", Contract: ref}}}, Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-		return []framehost.ExportValue{framehost.Export("upstream", contract).Value(frame.Service(original))}, nil
+		return []framehost.ExportValue{framehost.Export("upstream", contract).Value(service)}, nil
 	}})
 	provider := framehost.ExportRef{InstallationID: source.InstallationID, UnitID: source.UnitID, Release: source.Release, Export: "upstream", Contract: ref}
 	worker := installTestUnit(t, ctx, h, "node", framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "worker", Profile: framehost.LocalProcess, Imports: []framehost.ImportDeclaration{{Slot: "upstream", Contract: ref, Fixed: []framehost.ExportRef{provider}}}, Exports: []framehost.ExportDeclaration{{Name: "relay", Contract: ref}}}})
@@ -141,16 +147,15 @@ func TestNodeRelaysStreamingAndCancelsOriginalGoCall(t *testing.T) {
 				seen = append(seen, chunk.String())
 				return nil
 			}
-			stream := relay.(frame.StreamingService)
 			refuse, err := framevalue.EncodeJSON("refuse")
 			if err != nil {
 				return err
 			}
-			_, err = stream.Stream(ctx, queryInvocation(t, "read", refuse), receive)
+			_, err = relay.Stream(ctx, queryInvocation(t, "read", refuse), receive)
 			if refusal, ok := frame.RefusalOf(err); !ok || refusal.Code != "quota_exhausted" || len(seen) != 0 {
 				return errors.Join(errors.New("late emit during shutdown changed the original refusal"), err)
 			}
-			final, err := stream.Stream(ctx, queryInvocation(t, "read", input), receive)
+			final, err := relay.Stream(ctx, queryInvocation(t, "read", input), receive)
 			if err != nil {
 				return err
 			}

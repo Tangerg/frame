@@ -80,7 +80,7 @@ and accepted calls. Callbacks acknowledge only with uncancelled work and an open
 Lifetime; failure begins retirement. Serve captures the unit's capabilities
 before the handshake.
 
-`frame.Service.Invoke` and `frame.StreamingService.Stream` take a
+`frame.Service.Invoke` and `frame.Service.Stream` take a
 `frame.Invocation` from `frame.NewQueryInvocation` or
 `frame.NewCommandInvocation`; relays carry the caller's command identity to the
 final handler, and transport request IDs never authorize replay. Protocols

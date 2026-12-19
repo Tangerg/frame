@@ -55,7 +55,7 @@ type server struct {
 	deliveries deliveries
 	mu         sync.Mutex
 	state      phase
-	bound      map[string]boundService
+	bound      map[string]frame.Service
 	activate   func(context.Context) error
 }
 
@@ -202,7 +202,11 @@ func (s *server) prepare(ctx context.Context, raw jsontext.Value) (jsontext.Valu
 			if !grant.validates(contract) {
 				return nil, mismatch()
 			}
-			imports = append(imports, Import{grant.Source, &remote{s.peer, grant.Handle, contract, &s.deliveries}})
+			service, err := remoteService(s.peer, grant.Handle, contract, &s.deliveries)
+			if err != nil {
+				return nil, err
+			}
+			imports = append(imports, Import{grant.Source, service})
 		}
 		setup.Imports[name] = imports
 	}
@@ -214,13 +218,13 @@ func (s *server) prepare(ctx context.Context, raw jsontext.Value) (jsontext.Valu
 		if len(p.Exports) != len(s.unit.Exports) {
 			return mismatch()
 		}
-		bound := make(map[string]boundService, len(p.Exports))
+		bound := make(map[string]frame.Service, len(p.Exports))
 		for name, contract := range s.unit.Exports {
 			svc := p.Exports[name]
-			if lo.IsNil(svc) {
+			if !svc.Implements(contract) {
 				return mismatch()
 			}
-			bound[name] = boundService{contract, svc}
+			bound[name] = svc
 		}
 		s.mu.Lock()
 		s.bound = bound

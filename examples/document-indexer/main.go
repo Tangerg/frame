@@ -47,31 +47,37 @@ const documentText = "Frame indexes this document without an agent."
 
 type documents struct{ indexed chan document }
 
-func (d *documents) read(_ context.Context, invocation frame.Invocation) (value.JSON, error) {
-	var request fileRead
-	if err := value.DecodeValue(invocation.Input().Bytes(), &request, invocation.Member()); err != nil {
-		return value.JSON{}, err
+func bindRead(contract frame.Capability) (frame.Implementation, error) {
+	method, _ := contract.Method("read")
+	read, err := frame.BindTypedMethod[fileRead, textResult](method)
+	if err != nil {
+		return frame.Implementation{}, err
 	}
-	if request.Path != allowedDocument {
-		return value.JSON{}, errors.New("document access denied")
-	}
-	return value.EncodeJSON(textResult{documentText})
+	return read.ImplementQuery(func(_ context.Context, request fileRead) (textResult, error) {
+		if request.Path != allowedDocument {
+			return textResult{}, errors.New("document access denied")
+		}
+		return textResult{documentText}, nil
+	})
 }
 
-func (d *documents) replace(ctx context.Context, invocation frame.Invocation) (value.JSON, error) {
-	var request document
-	if err := value.DecodeValue(invocation.Input().Bytes(), &request, invocation.Member()); err != nil {
-		return value.JSON{}, err
+func (d *documents) bindReplace(contract frame.Capability) (frame.Implementation, error) {
+	method, _ := contract.Method("replace")
+	replace, err := frame.BindTypedMethod[document, writeResult](method)
+	if err != nil {
+		return frame.Implementation{}, err
 	}
-	if request.Path != allowedDocument {
-		return value.JSON{}, errors.New("document access denied")
-	}
-	select {
-	case d.indexed <- request:
-	case <-ctx.Done():
-		return value.JSON{}, frame.ContextError(ctx)
-	}
-	return value.EncodeJSON(writeResult{true})
+	return replace.ImplementCommand(func(ctx context.Context, _ string, request document) (writeResult, error) {
+		if request.Path != allowedDocument {
+			return writeResult{}, errors.New("document access denied")
+		}
+		select {
+		case d.indexed <- request:
+			return writeResult{true}, nil
+		case <-ctx.Done():
+			return writeResult{}, frame.ContextError(ctx)
+		}
+	})
 }
 
 func install(ctx context.Context, h framehost.Host, id framehost.InstallationID, revision value.Digest, u framehost.Unit) (framehost.UnitRef, error) {
@@ -93,11 +99,11 @@ func (d *documents) install(ctx context.Context, h framehost.Host, pluginRevisio
 	child := framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "document-indexer", Profile: framehost.LocalProcess}}
 	hostRevision := value.Hash(domain)
 	services := []struct {
-		slot           string
-		implementation frame.Service
+		slot string
+		bind func(frame.Capability) (frame.Implementation, error)
 	}{
-		{"files", frame.Handler(d.read)},
-		{"index", frame.Handler(d.replace)},
+		{"files", bindRead},
+		{"index", d.bindReplace},
 	}
 	values := []framehost.ExportValue{}
 	for _, service := range services {
@@ -110,6 +116,14 @@ func (d *documents) install(ctx context.Context, h framehost.Host, pluginRevisio
 		if err != nil {
 			return framehost.UnitRef{}, err
 		}
+		member, err := service.bind(c)
+		if err != nil {
+			return framehost.UnitRef{}, err
+		}
+		implementation, err := frame.Implement(c, member)
+		if err != nil {
+			return framehost.UnitRef{}, err
+		}
 		contract, err := framehost.NewPortableContract[frame.Service]("1", c)
 		if err != nil {
 			return framehost.UnitRef{}, err
@@ -118,8 +132,9 @@ func (d *documents) install(ctx context.Context, h framehost.Host, pluginRevisio
 		if err = h.Register(contract); err != nil {
 			return framehost.UnitRef{}, err
 		}
-		host.Declaration.Exports = append(host.Declaration.Exports, framehost.ExportDeclaration{Name: slot, Contract: ref})
-		values = append(values, framehost.Export(slot, contract).Value(service.implementation))
+		output := framehost.Export(slot, contract)
+		host.Declaration.Exports = append(host.Declaration.Exports, output.Declaration())
+		values = append(values, output.Value(implementation))
 		provider := framehost.ExportRef{InstallationID: hostID, Release: hostRevision, UnitID: host.Declaration.ID, Export: slot, Contract: ref}
 		child.Declaration.Imports = append(child.Declaration.Imports, framehost.ImportDeclaration{Slot: slot, Contract: ref, Fixed: []framehost.ExportRef{provider}})
 	}

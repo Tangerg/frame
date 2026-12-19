@@ -7,7 +7,6 @@ import (
 	"reflect"
 
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
-	"github.com/samber/lo"
 )
 
 // Keeping the Go types with their descriptor prevents a handler from being
@@ -42,28 +41,6 @@ func admitCodecs(name string, types ...reflect.Type) error {
 
 func (m TypedMethod[Input, Output]) Method() Method { return m.method }
 
-type Implementation struct {
-	method Method
-	invoke Handler
-	stream StreamHandler
-}
-
-// Method is the member this implementation serves, so a host can compose one
-// service from implementations of several owners.
-func (m Implementation) Method() Method { return m.method }
-
-// Handle binds a wire-level handler to this exact method. Implement checks
-// the complete capability and validates each invocation and successful reply.
-func (m Method) Handle(handler Handler) Implementation {
-	if handler == nil {
-		return Implementation{}
-	}
-	return Implementation{method: m, invoke: func(ctx context.Context, invocation Invocation) (framevalue.JSON, error) {
-		result, err := handler(ctx, invocation)
-		return result, HandlerFailure(err)
-	}}
-}
-
 func (m TypedMethod[Input, Output]) ImplementQuery(handler func(context.Context, Input) (Output, error)) (Implementation, error) {
 	if handler == nil {
 		return Implementation{}, ErrInvalid
@@ -95,7 +72,7 @@ func (m TypedMethod[Input, Output]) ImplementInvocation(handler func(context.Con
 	if !m.method.Valid() || handler == nil {
 		return Implementation{}, ErrInvalid
 	}
-	return Implementation{method: m.method, invoke: func(ctx context.Context, invocation Invocation) (framevalue.JSON, error) {
+	return Implementation{method: m.method, call: func(ctx context.Context, invocation Invocation, _ Send[framevalue.JSON]) (framevalue.JSON, error) {
 		input, err := decodeInput[Input](ctx, m.method, invocation)
 		if err != nil {
 			return framevalue.JSON{}, err
@@ -107,14 +84,14 @@ func (m TypedMethod[Input, Output]) ImplementInvocation(handler func(context.Con
 func decodeInput[Input any](ctx context.Context, method Method, invocation Invocation) (Input, error) {
 	var input Input
 	if err := framevalue.DecodeValue(invocation.Input().Bytes(), &input, method.Name()); err != nil {
-		return input, err
+		return input, errors.Join(ErrContractMismatch, err)
 	}
 	return input, ContextError(ctx)
 }
 
 func settle[Output any](output Output, err error) (framevalue.JSON, error) {
 	if err != nil {
-		return framevalue.JSON{}, HandlerFailure(err)
+		return framevalue.JSON{}, handlerFailure(err)
 	}
 	encoded, err := framevalue.EncodeJSON(output)
 	if err != nil {
@@ -124,11 +101,11 @@ func settle[Output any](output Output, err error) (framevalue.JSON, error) {
 }
 
 func (m TypedMethod[Input, Output]) Query(ctx context.Context, service Service, input Input) (Output, error) {
-	return m.call(ctx, service, input, NewQueryInvocation)
+	return callTyped[Output](ctx, service, m.method, input, NewQueryInvocation, nil)
 }
 
 func (m TypedMethod[Input, Output]) Command(ctx context.Context, service Service, commandID string, input Input) (Output, error) {
-	return m.call(ctx, service, input, commandInvocationOf(commandID))
+	return callTyped[Output](ctx, service, m.method, input, commandInvocationOf(commandID), nil)
 }
 
 type invocationOf func(string, framevalue.JSON) (Invocation, error)
@@ -139,103 +116,32 @@ func commandInvocationOf(commandID string) invocationOf {
 	}
 }
 
-func (m TypedMethod[Input, Output]) call(ctx context.Context, service Service, input Input, of invocationOf) (Output, error) {
+func callTyped[Output, Input any](ctx context.Context, service Service, method Method, input Input, of invocationOf, receive Send[framevalue.JSON]) (Output, error) {
 	var output Output
-	invocation, err := prepareInvocation(ctx, m.method, service, input, of)
-	if err != nil {
-		return output, err
-	}
-	reply, err := service.Invoke(ctx, invocation)
-	if err != nil {
-		return output, err
-	}
-	return decodeOutput[Output](m.method, reply)
-}
-
-func prepareInvocation[Input any](ctx context.Context, method Method, service Service, input Input, of invocationOf) (Invocation, error) {
 	if !method.Valid() {
-		return Invocation{}, ErrInvalid
+		return output, ErrInvalid
 	}
 	if err := ContextError(ctx); err != nil {
-		return Invocation{}, err
+		return output, err
 	}
-	if lo.IsNil(service) {
-		return Invocation{}, ErrContractMismatch
+	member := service.member(method.Name())
+	if !member.method.Valid() || member.method.Identity() != method.Identity() {
+		return output, ErrContractMismatch
 	}
 	raw, err := framevalue.EncodeJSON(input)
 	if err != nil {
-		return Invocation{}, err
+		return output, err
 	}
 	invocation, err := of(method.Name(), raw)
 	if err != nil {
-		return Invocation{}, errors.Join(ErrInvalid, err)
+		return output, errors.Join(ErrInvalid, err)
 	}
-	if err := method.ValidateInvocation(invocation); err != nil {
-		return Invocation{}, errors.Join(ErrContractMismatch, err)
+	reply, err := member.dispatch(ctx, invocation, receive)
+	if err != nil {
+		return output, err
 	}
-	return invocation, ContextError(ctx)
-}
-
-func decodeOutput[Output any](method Method, reply framevalue.JSON) (Output, error) {
-	var output Output
-	document := reply.Bytes()
-	if err := method.ValidateOutput(document); err != nil {
-		return output, errors.Join(ErrOutcomeUnknown, err)
-	}
-	if err := framevalue.DecodeValue(document, &output, method.Name()); err != nil {
+	if err := framevalue.DecodeValue(reply.Bytes(), &output, method.Name()); err != nil {
 		return output, errors.Join(ErrOutcomeUnknown, err)
 	}
 	return output, nil
-}
-
-// Implement builds a service for every member of the admitted capability. A
-// capability with streaming members yields a StreamingService.
-func Implement(contract Capability, members ...Implementation) (Service, error) {
-	if !contract.Valid() || len(members) != len(contract.methods) {
-		return nil, ErrContractMismatch
-	}
-	methods := make(map[string]Implementation, len(members))
-	for _, member := range members {
-		if !member.method.Valid() || (member.invoke == nil) == (member.stream == nil) {
-			return nil, ErrInvalid
-		}
-		name := member.method.Name()
-		declared, exists := contract.Method(name)
-		if !exists || declared.Streaming() != (member.stream != nil) || methods[name].method.Valid() || declared.Identity() != member.method.Identity() {
-			return nil, fmt.Errorf("%w: member %s", ErrContractMismatch, name)
-		}
-		methods[name] = member
-	}
-	return implemented(methods), nil
-}
-
-type implemented map[string]Implementation
-
-func (s implemented) member(ctx context.Context, invocation Invocation, streaming bool) (Implementation, error) {
-	m, ok := s[invocation.Member()]
-	if !ok || (m.stream != nil) != streaming {
-		return Implementation{}, ErrContractMismatch
-	}
-	if err := m.method.ValidateInvocation(invocation); err != nil {
-		return Implementation{}, errors.Join(ErrContractMismatch, err)
-	}
-	return m, ContextError(ctx)
-}
-
-func (s implemented) Invoke(ctx context.Context, invocation Invocation) (framevalue.JSON, error) {
-	m, err := s.member(ctx, invocation, false)
-	if err != nil {
-		return framevalue.JSON{}, err
-	}
-	return m.reply(m.invoke(ctx, invocation))
-}
-
-func (m Implementation) reply(value framevalue.JSON, err error) (framevalue.JSON, error) {
-	if err != nil {
-		return framevalue.JSON{}, err
-	}
-	if err = m.method.ValidateOutput(value.Bytes()); err != nil {
-		return framevalue.JSON{}, errors.Join(ErrOutcomeUnknown, err)
-	}
-	return value, nil
 }

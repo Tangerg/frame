@@ -56,13 +56,12 @@ func BenchmarkNodeSlowStreamCancellation(b *testing.B) {
 	const consumerHold = time.Millisecond
 	err = env.host.WithUse(ctx, env.grant, env.plan, func(use framehost.Use) error {
 		return framehost.BorrowExport(ctx, use, env.export, func(ctx context.Context, service frame.Service) error {
-			stream := service.(frame.StreamingService)
 			for b.Loop() {
 				call, cancel := context.WithCancel(ctx)
 				started := time.Now()
 				var canceled time.Time
 				chunks := 0
-				_, err := stream.Stream(call, query, func(context.Context, value.JSON) error {
+				_, err := service.Stream(call, query, func(context.Context, value.JSON) error {
 					chunks++
 					firstChunk += time.Since(started)
 					time.Sleep(consumerHold)

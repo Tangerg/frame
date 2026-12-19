@@ -149,7 +149,10 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]framehos
 	if err := guest.Close(ctx); err != nil {
 		return nil, err
 	}
-	service := &guestQuery{method: methods[0], inputBytes: d.limits.InputBytes, timeout: d.limits.CallTimeout, execute: execute}
+	service, err := execute.transport(d.limits.InputBytes, d.limits.CallTimeout).Bind(capability)
+	if err != nil {
+		return nil, err
+	}
 	return []framehost.ExportValue{{ExportDeclaration: export, Value: service}}, nil
 }
 

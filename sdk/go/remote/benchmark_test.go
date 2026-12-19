@@ -49,7 +49,7 @@ func benchmarkReverseQuery(b *testing.B, size int, run func(func() error)) {
 		return process.Prepared{Exports: map[string]frame.Service{"remote": setup.Imports["host"][0].Service}}, nil
 	})
 	network := listen(b, func(ctx context.Context, conn net.Conn) error { return server.Serve(ctx, conn, unit) })
-	app := newApplication(b, contracts, network.address, certs.clientTLS(), prepareTimeout, frame.Handler(echo))
+	app := newApplication(b, contracts, network.address, certs.clientTLS(), prepareTimeout, echo)
 	use := app.acquire(b)
 	payload, err := value.EncodeJSON(strings.Repeat("x", size))
 	testcheck.NoError(b, err)

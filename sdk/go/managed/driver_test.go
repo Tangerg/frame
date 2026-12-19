@@ -23,8 +23,10 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
+const echoMember = "document.echo"
+
 func echoContract() (frame.Capability, error) {
-	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "document.echo", Kind: frame.Query, Target: "document", Description: "Read the exact document text."})
+	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: echoMember, Kind: frame.Query, Target: "document", Description: "Read the exact document text."})
 	if err != nil {
 		return frame.Capability{}, err
 	}
@@ -61,12 +63,16 @@ func TestLocalProcessHelper(t *testing.T) {
 					}
 					return process.Prepared{}, errors.New("staged output preparation failed")
 				}
-				echo := frame.Handler(func(ctx context.Context, invocation frame.Invocation) (value.JSON, error) {
+				method, _ := contract.Method(echoMember)
+				echo, err := frame.Implement(contract, method.Handle(func(ctx context.Context, invocation frame.Invocation) (value.JSON, error) {
 					if _, err := os.Stat(filepath.Join(directory, "activated")); err != nil {
 						return value.JSON{}, errors.New("business executed before activation")
 					}
 					return invocation.Input(), nil
-				})
+				}))
+				if err != nil {
+					return process.Prepared{}, err
+				}
 				return process.Prepared{Exports: map[string]frame.Service{"echo": echo},
 					Activate: func(context.Context) error {
 						return os.WriteFile(filepath.Join(directory, "activated"), []byte("once"), 0600)
@@ -284,7 +290,7 @@ func TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt(t *testing.
 	input, err := value.EncodeJSON("document exact text")
 	testcheck.NoError(t, err)
 	err = framehost.BorrowExport[frame.Service](e.ctx, use, e.ref, func(ctx context.Context, capability frame.Service) error {
-		invocation, err := frame.NewQueryInvocation("document.echo", input)
+		invocation, err := frame.NewQueryInvocation(echoMember, input)
 		if err != nil {
 			return err
 		}

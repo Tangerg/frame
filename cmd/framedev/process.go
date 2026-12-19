@@ -156,7 +156,8 @@ func readinessProbe(descriptorPath, version, method, input string) (framehost.Co
 	if !found || query.Streaming() {
 		return framehost.Contract[frame.Service]{}, frame.Invocation{}, frame.ErrContractMismatch
 	}
-	if err := query.ValidateInvocation(probe); err != nil {
+	probe, err = query.AdmitInvocation(probe)
+	if err != nil {
 		return framehost.Contract[frame.Service]{}, frame.Invocation{}, err
 	}
 	return contract, probe, nil

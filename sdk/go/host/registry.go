@@ -63,6 +63,24 @@ func (h *hostState) Register(declarations ...Declaration) error {
 	return h.contracts.admit(definitions...)
 }
 
+func (r contractRegistry) exportDefinition(export ExportValue) *declaration {
+	definition := r.lookup(export.Contract)
+	service, ok := export.Value.(frame.Service)
+	if !ok || definition == nil {
+		return definition
+	}
+	if !service.Valid() {
+		return nil
+	}
+	if export.Contract.Mode == PortableMode {
+		callable := r.valueDefinition(export.Contract)
+		if callable == nil || !service.Implements(callable.capability) {
+			return nil
+		}
+	}
+	return definition
+}
+
 func (r contractRegistry) valueDefinition(ref ContractRef) *declaration {
 	definition := r.lookup(ref)
 	if definition != nil && ref.Kind == PointKind {

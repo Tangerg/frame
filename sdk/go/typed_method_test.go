@@ -30,17 +30,17 @@ func commandInvocation(t *testing.T, id, member string, input value.JSON) Invoca
 func TestTypedCallsRejectAbsentServicesBeforeDispatch(t *testing.T) {
 	read, err := NewTypedMethod[int64, int64](MethodConfig{Name: "read", Kind: Query})
 	testcheck.NoError(t, err)
-	_, err = read.Query(t.Context(), Handler(nil), 1)
-	testcheck.ErrorIs(t, err, ErrContractMismatch, "nil handler")
+	_, err = read.Query(t.Context(), Service{}, 1)
+	testcheck.ErrorIs(t, err, ErrContractMismatch, "absent service")
 
 	watch, err := NewTypedStreamingMethod[int64, int64, string](MethodConfig{Name: "watch", Kind: Query})
 	testcheck.NoError(t, err)
-	_, err = watch.Query(t.Context(), (*implemented)(nil), 1, func(context.Context, int64) error { return nil })
-	testcheck.ErrorIs(t, err, ErrContractMismatch, "nil streaming service")
+	_, err = watch.Query(t.Context(), Service{}, 1, func(context.Context, int64) error { return nil })
+	testcheck.ErrorIs(t, err, ErrContractMismatch, "absent streaming service")
 }
 
 func TestImplementationRequiresAnAdmittedCapability(t *testing.T) {
-	if service, err := Implement(Capability{}); !errors.Is(err, ErrContractMismatch) || service != nil {
+	if service, err := Implement(Capability{}); !errors.Is(err, ErrContractMismatch) || service.Valid() {
 		t.Fatalf("unadmitted capability produced a callable service: %v", err)
 	}
 }
@@ -54,7 +54,7 @@ func TestUnaryHandlerCannotImplementAStreamingCapability(t *testing.T) {
 		t.Fatal("streaming invocation reached a unary handler")
 		return value.JSON{}, nil
 	})
-	if service, err := Implement(capability, member); service != nil || !errors.Is(err, ErrContractMismatch) {
+	if service, err := Implement(capability, member); service.Valid() || !errors.Is(err, ErrContractMismatch) {
 		t.Fatalf("streaming capability acquired a unary service: %v", err)
 	}
 }
@@ -93,10 +93,10 @@ func TestTypedCommandDecodeFailureKeepsUnknownOutcome(t *testing.T) {
 	member, err := NewTypedMethod[string, undecodableReply](MethodConfig{Name: "mutate", Kind: Command})
 	testcheck.NoError(t, err)
 	var effects atomic.Int32
-	service := Handler(func(context.Context, Invocation) (value.JSON, error) {
+	service := localTypedService(t, member.Method().Handle(func(context.Context, Invocation) (value.JSON, error) {
 		effects.Add(1)
 		return value.ParseJSON([]byte(`"completed"`))
-	})
+	}))
 	result, err := member.Command(t.Context(), service, "original-command", "input")
 	if effects.Load() != 1 || result != "" || !errors.Is(err, ErrOutcomeUnknown) || !errors.Is(err, errReplyDecode) {
 		t.Fatalf("post-dispatch evidence was lost: effects=%d, result=%q, error=%v", effects.Load(), result, err)
@@ -248,10 +248,10 @@ func TestTypedCallerChecksCancellationAroundInputEncoding(t *testing.T) {
 			}
 			encoded := 0
 			input := encodingCancellationInput{func() { encoded++; cancel() }}
-			service := Handler(func(context.Context, Invocation) (value.JSON, error) {
+			service := localTypedService(t, member.Method().Handle(func(context.Context, Invocation) (value.JSON, error) {
 				t.Error("cancelled typed caller dispatched to its service")
 				return value.JSON{}, nil
-			})
+			}))
 			_, err = member.Command(ctx, service, "original-command", input)
 			if !errors.Is(err, context.Canceled) || errors.Is(err, ErrOutcomeUnknown) {
 				t.Fatalf("encoding cancellation changed outcome classification: %v", err)
@@ -352,4 +352,50 @@ func TestWireHandlerFailureAfterDispatchIsUnknown(t *testing.T) {
 	if result.Validate() == nil || !errors.Is(err, original) || !errors.Is(err, ErrOutcomeUnknown) {
 		t.Fatalf("handler failure lost the original uncertainty: %v %v", result, err)
 	}
+}
+
+func TestTypedCommandRequiresTheDeclaredTarget(t *testing.T) {
+	config := MethodConfig{Name: "save", Kind: Command, Target: "invoice"}
+	caller, err := NewTypedMethod[string, string](config)
+	testcheck.NoError(t, err)
+	config.Target = "receipt"
+	provider, err := NewTypedMethod[string, string](config)
+	testcheck.NoError(t, err)
+	effects := 0
+	handler, err := provider.ImplementCommand(func(_ context.Context, _ string, input string) (string, error) {
+		effects++
+		return input, nil
+	})
+	testcheck.NoError(t, err)
+	service := localTypedService(t, handler)
+	_, err = caller.Command(t.Context(), service, "original", "input")
+	if effects != 0 || !errors.Is(err, ErrContractMismatch) || errors.Is(err, ErrOutcomeUnknown) {
+		t.Fatalf("wrong target: effects=%d, error=%v", effects, err)
+	}
+	config.Description = "Local documentation"
+	documented, err := NewTypedMethod[string, string](config)
+	testcheck.NoError(t, err)
+	got, err := documented.Command(t.Context(), service, "original", "input")
+	if effects != 1 || err != nil || got != "input" {
+		t.Fatalf("matching contract: effects=%d, result=%q, error=%v", effects, got, err)
+	}
+}
+
+func TestTransportBoundsTypedInputBeforeSchemaValidation(t *testing.T) {
+	method, err := NewMethod[int, string](MethodConfig{Name: "read", Kind: Query})
+	testcheck.NoError(t, err)
+	caller, err := BindTypedMethod[string, string](method)
+	testcheck.NoError(t, err)
+	contract, err := NewCapability("test.transport", method)
+	testcheck.NoError(t, err)
+	transport := Transport{MaxInputBytes: 4, Call: func(context.Context, Invocation, Send[value.JSON]) (value.JSON, error) {
+		t.Fatal("transport received rejected input")
+		return value.JSON{}, nil
+	}}
+	service, err := transport.Bind(contract)
+	testcheck.NoError(t, err)
+	_, err = caller.Query(t.Context(), service, "abc")
+	testcheck.ErrorIs(t, err, ErrCapacity, "oversized input reached schema validation")
+	_, err = caller.Query(t.Context(), service, "ab")
+	testcheck.ErrorIs(t, err, ErrContractMismatch, "input at the byte limit skipped validation")
 }

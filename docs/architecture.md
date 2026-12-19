@@ -36,14 +36,25 @@ value-receiver `JSONSchemaModel`. Node consumes the
 generated dialect and limits, and both runtimes run the shared corpus.
 [Value model](../sdk/go/value/README.md) · [Contract generation](../sdk/go/contractgen/README.md) · [Conformance corpus](../sdk/go/value/testdata/schema-profile.json)
 
-Go methods and capabilities are immutable value handles. Compose a service with
-`frame.NewCapability(reference, method.Method())` for a typed method or pass a
-`frame.Method` directly. Use `frame.Implement` with the handlers returned by
-`ImplementQuery` or `ImplementCommand`. The handlers and the service share the
-original admitted validators. For external declarations use `frame.AdmitMethod`,
-`frame.AdmitCapability` or `frame.ParseCapability`. Calls validate before dispatch and recheck permission before
-the handler. Relays preserve a command's ID. A lost response after dispatch can
-leave the outcome unknown: observe the operation before replaying it.
+In Go, a `frame.Service` is an immutable binding to one capability. Copies
+retain the original binding. A zero service cannot be published or called.
+Build a capability with `frame.NewCapability(reference, method.Method())` or
+admit an external descriptor with `frame.ParseCapability`. Supply exactly
+one implementation per member to `frame.Implement`.
+
+- Typed handlers use `ImplementQuery` or `ImplementCommand`.
+- Wire handlers use `method.Handle(handler)` or `method.HandleStream(handler)`.
+- A transport uses `frame.Transport.Bind` and owns the evidence of whether
+  the call reached the peer.
+
+Use `service.Invoke` or `service.Stream` on the same handle. The binding checks
+the method, call kind, input, chunks and final output. Typed callers must match
+the entire method identity, including its target. Publisher descriptions do
+not affect identity. To preflight a call, keep the invocation returned by
+`method.AdmitInvocation`. A local relay can reuse that admission only for
+the same method. Each receiving process checks its own binding.
+Relays preserve a command's ID. Observe the operation before replaying it
+when a lost response leaves its outcome unknown.
 [Typed invocation](../sdk/go/typed_method.go) · [Process wire contract](../sdk/go/process/WIRE.md)
 
 ## Streaming and handler outcomes
@@ -58,8 +69,8 @@ An abort callback that emits at that point receives `closed` and cannot
 change the original result or refusal.
 
 A delivery failure leaves the outcome unknown even if the producer returns a
-result or a business refusal. `frame.HandlerFailure` preserves a definite
-refusal only from the handler. A panic, cancellation or unconfirmed outcome
+result or a business refusal. Only the handler can establish a definite
+refusal. A panic, cancellation or unconfirmed outcome
 cannot establish a refusal. Input rejection before dispatch remains distinct.
 
 ## Execution boundaries

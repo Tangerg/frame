@@ -98,7 +98,7 @@ func (c *Contracts) Unit() process.Unit {
 func (c *Contracts) attribution(label string) (frame.Service, error) {
 	member, err := c.readLabel.ImplementQuery(func(context.Context, struct{}) (string, error) { return label, nil })
 	if err != nil {
-		return nil, err
+		return frame.Service{}, err
 	}
 	return frame.Implement(c.label, member)
 }

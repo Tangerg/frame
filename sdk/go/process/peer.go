@@ -426,6 +426,9 @@ func responseProblem(err error) Problem {
 	if errors.Is(err, frame.ErrOutcomeUnknown) {
 		return unknownProblem()
 	}
+	if errors.Is(err, frame.ErrContractMismatch) {
+		return *mismatch()
+	}
 	if established, ok := errors.AsType[*Problem](err); ok && established != nil && established.valid() {
 		return *established
 	}

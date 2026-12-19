@@ -681,9 +681,18 @@ type cleanupProtocol struct{ connection *cleanupConnection }
 func (cleanupProtocol) Profile() framehost.Profile { return framehost.LocalProcess }
 func (p cleanupProtocol) Prepare(setup framehost.Setup, metadata process.ExportMetadata, _ int) (process.Connection, error) {
 	for _, export := range setup.Unit().Exports {
-		p.connection.values = append(p.connection.values, metadata.Export(export, frame.Handler(func(_ context.Context, invocation frame.Invocation) (value.JSON, error) {
+		capability, err := setup.Capability(export.Contract)
+		if err != nil {
+			return nil, err
+		}
+		method, _ := capability.Method(echoMember)
+		service, err := frame.Implement(capability, method.Handle(func(_ context.Context, invocation frame.Invocation) (value.JSON, error) {
 			return invocation.Input(), nil
-		})))
+		}))
+		if err != nil {
+			return nil, err
+		}
+		p.connection.values = append(p.connection.values, metadata.Export(export, service))
 	}
 	return p.connection, nil
 }

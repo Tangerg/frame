@@ -76,9 +76,9 @@ func soleCause(err error) error {
 	}
 }
 
-// HandlerFailure classifies an error after entering a business handler.
+// handlerFailure classifies an error after entering a business handler.
 // A codec or admission failure before dispatch must retain its own category.
-func HandlerFailure(err error) error {
+func handlerFailure(err error) error {
 	if err == nil || errors.Is(err, ErrOutcomeUnknown) {
 		return err
 	}

@@ -72,7 +72,7 @@ type hostSession struct {
 	peer             *peer
 	acceptingImports atomic.Bool
 	lifetime         frame.Lifetime
-	grants           map[string]boundService
+	grants           map[string]frame.Service
 	deliveries       deliveries
 }
 
@@ -126,7 +126,7 @@ func prepareConnection(setup framehost.Setup, metadata ExportMetadata, maxFrameB
 	}
 	s := &hostSession{}
 	s.peer = newPeer(maxFrameBytes, s.dispatch)
-	s.grants = map[string]boundService{}
+	s.grants = map[string]frame.Service{}
 	s.lifetime = setup.Lifetime()
 	exports := make(map[string]frame.Capability, len(unit.Exports))
 	values := make([]framehost.ExportValue, 0, len(unit.Exports))
@@ -136,7 +136,11 @@ func prepareConnection(setup framehost.Setup, metadata ExportMetadata, maxFrameB
 			return nil, err
 		}
 		exports[export.Name] = contract
-		values = append(values, metadata.Export(export, &remote{s.peer, export.Name, contract, &s.deliveries}))
+		service, err := remoteService(s.peer, export.Name, contract, &s.deliveries)
+		if err != nil {
+			return nil, err
+		}
+		values = append(values, metadata.Export(export, service))
 	}
 	imports := make(map[string]frame.Capability, len(unit.Imports))
 	prepared := preparation{Imports: map[string][]offered{}}
@@ -170,12 +174,15 @@ func (s *hostSession) offer(setup framehost.Setup, slot string, contract frame.C
 	for _, provider := range resolved {
 		svc, ok := provider.Value.(frame.Service)
 		if provider.Local {
-			svc = &remote{s.peer, provider.Source.Export, contract, &s.deliveries}
-		} else if !ok {
+			svc, err = remoteService(s.peer, provider.Source.Export, contract, &s.deliveries)
+			if err != nil {
+				return nil, err
+			}
+		} else if !ok || !svc.Implements(contract) {
 			return nil, fmt.Errorf("%w: slot %s requires a portable service", frame.ErrContractMismatch, slot)
 		}
 		handle := rand.Text()
-		s.grants[handle] = boundService{contract, svc}
+		s.grants[handle] = svc
 		offer := offered{Handle: handle, Source: provider.Source}
 		if provider.Source.Contract.Kind == framehost.PointKind {
 			value, err := setup.ValueContract(provider.Source.Contract)

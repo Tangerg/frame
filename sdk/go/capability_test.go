@@ -231,16 +231,22 @@ func TestInvocationRetainsOriginalCommandIdentityAcrossMethodValidation(t *testi
 	testcheck.NoError(t, err)
 	const identity = "caller-owned-effect"
 	command, err := frame.NewCommandInvocation(identity, method.Name(), input)
-	if err != nil || method.ValidateInvocation(command) != nil {
-		t.Fatalf("command admission: %v", err)
-	}
+	testcheck.NoError(t, err)
+	command, err = method.AdmitInvocation(command)
+	testcheck.NoError(t, err)
 	if command.CommandID() != identity || command.Input() != input || command.Kind() != frame.Command {
 		t.Fatal("command projection changed its original evidence")
 	}
+	other, err := frame.NewMethod[string, bool](frame.MethodConfig{Name: method.Name(), Kind: frame.Command})
+	testcheck.NoError(t, err)
+	_, err = other.AdmitInvocation(command)
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "relay changed the reply contract of an admitted command")
 	query, err := frame.NewQueryInvocation(method.Name(), input)
 	testcheck.NoError(t, err)
-	testcheck.Error(t, method.ValidateInvocation(query), "query invocation admitted for a command")
-	testcheck.Error(t, method.ValidateInvocation(frame.Invocation{}), "zero invocation admitted")
+	_, err = method.AdmitInvocation(query)
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "query invocation admitted for a command")
+	_, err = method.AdmitInvocation(frame.Invocation{})
+	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "zero invocation admitted")
 }
 
 func TestInvocationConstructorsRejectInvalidEvidenceAndCountUnicodeCharacters(t *testing.T) {

@@ -61,6 +61,41 @@ func TestActualExportsRejectNilValues(t *testing.T) {
 	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "nil was published as an actual service")
 }
 
+func TestPortableExportsRequireTheDeclaredServiceBinding(t *testing.T) {
+	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
+	testcheck.NoError(t, err)
+	declared, err := frame.NewCapability("test.documents", method)
+	testcheck.NoError(t, err)
+	contract, err := framehost.NewPortableContract[frame.Service]("1", declared)
+	testcheck.NoError(t, err)
+	point, err := framehost.NewPortablePoint[struct{}]("test.members", "1", []byte("true"), contract)
+	testcheck.NoError(t, err)
+	other, err := frame.NewCapability("test.receipts", method)
+	testcheck.NoError(t, err)
+	wrong, err := frame.Implement(other, method.Handle(func(_ context.Context, invocation frame.Invocation) (value.JSON, error) {
+		return invocation.Input(), nil
+	}))
+	testcheck.NoError(t, err)
+	for _, export := range []framehost.ExportValue{
+		framehost.Export("empty", contract).Value(frame.Service{}),
+		framehost.Export("wrong", contract).Value(wrong),
+		framehost.Offer("contribution", point).Value(struct{}{}, wrong),
+	} {
+		t.Run(export.Name, func(t *testing.T) {
+			host := testHost(t, framehost.Config{})
+			testcheck.NoError(t, host.Register(contract, point))
+			plugin := installNative(t, host, "provider", framehost.Unit{
+				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{export.ExportDeclaration}},
+				Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+					return []framehost.ExportValue{export}, nil
+				},
+			})
+			_, err := host.Activate(t.Context(), source("provider", plugin, "main", export.Name, export.Contract))
+			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "incorrect service published")
+		})
+	}
+}
+
 func TestContractBatchRejectsConflictsWithoutPartialRegistration(t *testing.T) {
 	text, _ := framehost.NewContract[string]("example.batch", "1")
 	number, _ := framehost.NewContract[int]("example.batch", "1")

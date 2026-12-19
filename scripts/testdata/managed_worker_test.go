@@ -42,10 +42,15 @@ func TestInstalledManagedGoWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	contract := managedCapability(t)
+	method, ok := contract.Method(managedMethod)
+	if !ok {
+		t.Fatal("managed method is missing")
+	}
 	err = process.ServeStdio(context.Background(), process.Unit{
-		ID: managedUnit, Exports: map[string]frame.Capability{managedExport: managedCapability(t)},
+		ID: managedUnit, Exports: map[string]frame.Capability{managedExport: contract},
 		Prepare: func(context.Context, process.Setup) (process.Prepared, error) {
-			read := frame.Handler(func(ctx context.Context, invocation frame.Invocation) (value.JSON, error) {
+			read, err := frame.Implement(contract, method.Handle(func(ctx context.Context, invocation frame.Invocation) (value.JSON, error) {
 				if invocation.Input() != waiting {
 					return invocation.Input(), nil
 				}
@@ -54,8 +59,8 @@ func TestInstalledManagedGoWorker(t *testing.T) {
 				}
 				<-ctx.Done()
 				return value.JSON{}, frame.ContextError(ctx)
-			})
-			return process.Prepared{Exports: map[string]frame.Service{managedExport: read}}, nil
+			}))
+			return process.Prepared{Exports: map[string]frame.Service{managedExport: read}}, err
 		},
 	})
 	if err != nil {

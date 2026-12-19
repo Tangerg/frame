@@ -2,7 +2,6 @@ package host
 
 import (
 	"context"
-	"crypto/rand"
 	"fmt"
 
 	"github.com/Tangerg/frame/sdk/go"
@@ -56,20 +55,18 @@ type Candidate[M, V any] struct {
 // accepts it only together with that same read.
 type CandidateRef struct {
 	snapshot *catalogSnapshot
-	member   snapshotMember
+	member   *snapshotMember
 }
 
-func (c CandidateRef) ID() string                    { return c.member.id }
-func (c CandidateRef) Source() ExportRef             { return c.member.source }
-func (c CandidateRef) InstanceID() string            { return c.member.instanceID }
-func (c CandidateRef) MetadataJSON() framevalue.JSON { return c.member.metadata }
+func (c CandidateRef) ID() string                    { return lo.FromPtr(c.member).id }
+func (c CandidateRef) Source() ExportRef             { return lo.FromPtr(c.member).source }
+func (c CandidateRef) InstanceID() string            { return lo.FromPtr(c.member).instanceID }
+func (c CandidateRef) MetadataJSON() framevalue.JSON { return lo.FromPtr(c.member).metadata }
 
 type SelectionRef struct {
-	id       string
 	snapshot *catalogSnapshot
-	contract ContractRef
-	rule     string
-	members  []snapshotMember
+	rule     *selectionRule
+	members  []*snapshotMember
 }
 
 type Selection[M, V any] struct{ value SelectionRef }
@@ -132,7 +129,11 @@ func (s *catalogSnapshot) Candidates(contract ContractRef) ([]CandidateRef, erro
 	if err != nil {
 		return nil, err
 	}
-	return lo.Map(point.members, func(member snapshotMember, _ int) CandidateRef { return CandidateRef{snapshot: s, member: member} }), nil
+	refs := make([]CandidateRef, len(point.members))
+	for i := range point.members {
+		refs[i] = CandidateRef{snapshot: s, member: &point.members[i]}
+	}
+	return refs, nil
 }
 
 func (s *catalogSnapshot) Revision(contract ContractRef) (uint64, error) {
@@ -149,7 +150,8 @@ func Candidates[M, V any](snapshot Snapshot, point Point[M, V]) ([]Candidate[M, 
 		return nil, err
 	}
 	result := make([]Candidate[M, V], len(captured.members))
-	for i, member := range captured.members {
+	for i := range captured.members {
+		member := &captured.members[i]
 		metadata, err := readMetadata[M](member.metadata)
 		if err != nil {
 			return nil, err
@@ -169,17 +171,21 @@ func SelectRefs(snapshot Snapshot, contract ContractRef, rule string, candidates
 	if _, err := snapshot.point(contract); err != nil {
 		return SelectionRef{}, err
 	}
-	selection := SelectionRef{id: rand.Text(), snapshot: snapshot.catalogSnapshot, contract: contract, rule: rule, members: []snapshotMember{}}
-	chosen := make(map[string]bool, len(candidates))
-	for _, candidate := range candidates {
+	selection := SelectionRef{
+		snapshot: snapshot.catalogSnapshot,
+		rule:     &selectionRule{Contract: contract, Rule: rule, Count: len(candidates)},
+		members:  make([]*snapshotMember, len(candidates)),
+	}
+	chosen := make(map[*snapshotMember]bool, len(candidates))
+	for i, candidate := range candidates {
 		if candidate.snapshot != snapshot.catalogSnapshot || candidate.member.source.Contract != contract {
 			return SelectionRef{}, frame.ErrContractMismatch
 		}
-		if chosen[candidate.member.id] {
+		if chosen[candidate.member] {
 			return SelectionRef{}, frame.ErrInvalid
 		}
-		chosen[candidate.member.id] = true
-		selection.members = append(selection.members, candidate.member)
+		chosen[candidate.member] = true
+		selection.members[i] = candidate.member
 	}
 	return selection, nil
 }

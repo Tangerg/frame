@@ -65,6 +65,11 @@ finished preparation; pass it to `h.Acquire(ctx, prepared, config)`.
 or replacement instance makes a plan stale even when a fresh plan has the same
 routing data.
 
+Each root unit in a plan names one execution. A portable snapshot may offer
+the same unit in several Realms. Select one of those executions before
+calling `Capture`. Combining roots from different executions of that unit
+returns `ErrAmbiguous`, even across separate selections.
+
 Native units and drivers return their complete export set from preparation. A
 typed slot's `Value` builds an export from its declaration and `Get(setup)` reads
 an import with its cardinality and contract. The Host validates the whole set
@@ -132,6 +137,17 @@ catalog reference and frees its publication slot. An accepted Use keeps the
 value until release. Each instance remembers its publication operation IDs
 until retirement, so replay cannot resurrect withdrawn membership. Watches
 keep their owner's cancellation cause after the stream closes.
+
+`Capture` records the contract, rule and number of ordered roots for each
+selection, including empty groups. Changing the grouping changes the binding
+identity. Regenerate development records that depend on earlier selection
+digests. Service descriptors and setup identities are independent of this
+consumer choice.
+
+Keep the selection handle passed to `Capture`. Use `Borrow` to call just
+its implementations in the selected order. Use `Selection.Members` or
+`Selection.One` inside `Host.With` to also read fresh metadata. Only a
+metadata read can fail because of the metadata decoder.
 
 An Event route connects two exact objects in admitted Uses. Each delivery holds
 its Use and Work and checks them before and after application code.

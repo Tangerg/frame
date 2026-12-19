@@ -67,15 +67,6 @@ func (r *eventRoute) releaseResourcesLocked() {
 	r.resources = nil
 }
 
-func (u *useBorrow) exports(source ExportRef) bool {
-	for _, member := range u.members {
-		if member.source == source {
-			return true
-		}
-	}
-	return false
-}
-
 func (h *hostState) NewEventRoute(ctx context.Context, sourceUse, receiverUse Use, source, receiver ExportRef) (EventRoute, error) {
 	if !h.useDomain.Owns(sourceUse.Lifetime()) || !h.useDomain.Owns(receiverUse.Lifetime()) {
 		return EventRoute{}, frame.ErrInvalid
@@ -102,7 +93,7 @@ func (h *hostState) admitRouteLocked(route *eventRoute) error {
 	if err := h.validateRouteUsesLocked(route); err != nil {
 		return err
 	}
-	if !route.source.exports(route.identity.source) || !route.receiver.exports(route.identity.receiver) {
+	if route.source.publication(route.identity.source) == nil || route.receiver.publication(route.identity.receiver) == nil {
 		return frame.ErrContractMismatch
 	}
 	if route.source.realm != route.receiver.realm && route.identity.source.Contract.Mode == NativeMode {

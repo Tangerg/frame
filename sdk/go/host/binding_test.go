@@ -5,6 +5,7 @@ import (
 	"context"
 	json "encoding/json/v2"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 
@@ -231,6 +232,96 @@ func TestBindingIdentitySurvivesPublicJSONRoundTrip(t *testing.T) {
 			t.Fatalf("public serialization changed binding identity: before=%s, after=%s", before, after)
 		}
 	}
+}
+
+func TestCaptureRequiresOneExecutionForEachRootUnit(t *testing.T) {
+	ctx := t.Context()
+	contract, err := framehost.NewDescriptorContract[string]("binding.realms", "1", []byte(`{"protocol":"realm"}`))
+	testcheck.NoError(t, err)
+	driver := realmValueDriver{contract: contract, bound: true}
+	host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}})
+	testcheck.NoError(t, host.Register(contract))
+	plugin := installNative(t, host, "provider", framehost.Unit{Declaration: framehost.UnitDeclaration{
+		ID: "main", Profile: driver.Profile(), Exports: framehost.Exports(framehost.Export("value", contract)),
+	}})
+	root := source("provider", plugin, "main", "value", contract.Ref())
+	for _, realm := range []framehost.RealmID{"first", "second"} {
+		_, err := host.ActivateIn(ctx, realm, root)
+		testcheck.NoError(t, err)
+	}
+	snapshot, err := host.Snapshot(ctx, contract.Ref())
+	testcheck.NoError(t, err)
+	candidates, err := snapshot.Candidates(contract.Ref())
+	testcheck.NoError(t, err)
+	if len(candidates) != 2 || candidates[0].InstanceID() == candidates[1].InstanceID() {
+		t.Fatal("snapshot lost a portable instance")
+	}
+	selection, err := framehost.SelectRefs(snapshot, contract.Ref(), "all", candidates...)
+	testcheck.NoError(t, err)
+	_, err = framehost.Capture(snapshot, selection)
+	testcheck.ErrorIs(t, err, framehost.ErrAmbiguous, "one root address admitted two executions")
+}
+
+func TestBindingIdentityIncludesSelectionBoundaries(t *testing.T) {
+	f := newSelectionHandles(t)
+	candidates, err := framehost.Candidates(f.snapshot, f.point)
+	testcheck.NoError(t, err)
+	identity := func(split int) value.Digest {
+		first, err := framehost.Select(f.snapshot, f.point, "primary", candidates[:split]...)
+		testcheck.NoError(t, err)
+		rest, err := framehost.Select(f.snapshot, f.point, "remaining", candidates[split:]...)
+		testcheck.NoError(t, err)
+		plan, err := framehost.Capture(f.snapshot, first.Ref(), rest.Ref())
+		testcheck.NoError(t, err)
+		binding, err := plan.Snapshot()
+		testcheck.NoError(t, err)
+		digest, err := binding.Identity()
+		testcheck.NoError(t, err)
+		return digest
+	}
+	original := identity(1)
+	if identity(0) == original || identity(2) == original || identity(1) != original {
+		t.Fatal("binding identity must distinguish which rule selected each root")
+	}
+}
+
+func TestBorrowKeepsCapturedGroupsAndExactContracts(t *testing.T) {
+	f := newSelectionHandles(t)
+	ctx := t.Context()
+	candidates, err := framehost.Candidates(f.snapshot, f.point)
+	testcheck.NoError(t, err)
+	selectGroup := func(members ...framehost.Candidate[string, string]) framehost.Selection[string, string] {
+		selection, err := framehost.Select(f.snapshot, f.point, "original", members...)
+		testcheck.NoError(t, err)
+		return selection
+	}
+	both := selectGroup(candidates[1], candidates[0])
+	empty := selectGroup()
+	first := f.selections[0]
+	plan, err := framehost.Capture(f.snapshot, both.Ref(), empty.Ref(), first.Ref())
+	testcheck.NoError(t, err)
+	_, scope := ownerAndScope(t, f.host)
+	testcheck.NoError(t, f.host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
+		check := func(selection framehost.Selection[string, string], want ...string) {
+			t.Helper()
+			testcheck.NoError(t, framehost.Borrow(ctx, use, selection, func(_ context.Context, values []string) error {
+				if !slices.Equal(values, want) {
+					t.Errorf("borrowed %q, want %q", values, want)
+				}
+				return nil
+			}))
+		}
+		check(both, "second", "first")
+		check(empty)
+		check(first, "first")
+		err := framehost.Borrow(ctx, use, selectGroup(candidates[0]), func(context.Context, []string) error { return nil })
+		testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "a new selection replaced the original handle")
+		wrong := f.sources[0]
+		wrong.Contract.Version = "2"
+		err = framehost.BorrowExport(ctx, use, wrong, func(context.Context, string) error { return nil })
+		testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "the export name bypassed its contract")
+		return nil
+	}))
 }
 
 func TestCapturedBindingReconstructionUsesOriginalInstanceRealms(t *testing.T) {

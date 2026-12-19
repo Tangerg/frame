@@ -169,7 +169,7 @@ func (u *useBorrow) retire(diagnostic error) {
 	ownerResource, hostResource := u.ownerResource, u.hostResource
 	h.uses.remove(u)
 	u.members = nil
-	u.selections = nil
+	u.index = memberIndex{}
 	u.instanceHolds = nil
 	u.stops = nil
 	u.hostResource = frame.ResourceHandle{}

@@ -45,33 +45,60 @@ type declaredPlan struct {
 
 type capturedPlan struct {
 	planHeader
-	reads        []bindingRead
-	catalogReads map[ContractRef]uint64
-	members      []boundMember
-	// Uses share the immutable member IDs selected at capture.
-	selections map[string][]string
-	// Roots name exact executions; their original holds own the provider graph.
-	// The binding is its routing projection, not a second instance selector.
-	roots map[string]UnitRef
+	reads               []bindingRead
+	catalogReads        map[ContractRef]uint64
+	publicationIDs      []string // Same order as binding.Roots.
+	reconstructionError error
+	index               memberIndex
+	// An export address has no Realm component. All roots of the same
+	// unit must refer to a single execution, even across separate selections.
+	roots map[UnitRef]string
 }
 
-func (p *capturedPlan) includeMember(member boundMember) {
-	p.members = append(p.members, member)
-	p.includeRoot(member.instanceID, member.source.UnitRef)
+// Indexes belong to the immutable plan. A Use holds only the publications
+// in that order, so it can release their payloads independently of the plan.
+type memberIndex struct {
+	bySource    map[exportKey]int
+	bySelection map[*selectionRule]int
 }
 
-func (p *capturedPlan) includeRoot(id string, source UnitRef) {
-	if p.roots == nil {
-		p.roots = make(map[string]UnitRef)
+// A unit publishes each export name once. Its contract still has to
+// match when an external reference is used to borrow the publication.
+type exportKey struct {
+	unit UnitRef
+	name string
+}
+
+func (s ExportRef) key() exportKey { return exportKey{unit: s.UnitRef, name: s.Export} }
+
+func newCapturedPlan(header planHeader, count int) *capturedPlan {
+	return &capturedPlan{
+		planHeader:     header,
+		publicationIDs: make([]string, 0, count),
+		roots:          make(map[UnitRef]string),
+		index:          memberIndex{bySource: make(map[exportKey]int, count)},
 	}
-	p.roots[id] = source
+}
+
+func (p *capturedPlan) includeMember(member boundMember) error {
+	unit := member.source.UnitRef
+	if id, exists := p.roots[unit]; exists && id != member.instanceID {
+		return fmt.Errorf("%w: multiple executions of %s", ErrAmbiguous, unit)
+	}
+	p.roots[unit] = member.instanceID
+	p.index.bySource[member.source.key()] = len(p.publicationIDs)
+	p.publicationIDs = append(p.publicationIDs, member.id)
+	if p.reconstructionError == nil {
+		p.reconstructionError = member.reconstructionError
+	}
+	return nil
 }
 
 // RootInstance identifies the original execution when a prepared plan has one root instance.
 func (p BindingPlan) RootInstance() (string, error) {
 	captured, ok := p.plan.(*capturedPlan)
 	if ok && len(captured.roots) == 1 {
-		for id := range captured.roots {
+		for _, id := range captured.roots {
 			return id, nil
 		}
 	}
@@ -86,19 +113,19 @@ func (p BindingPlan) Snapshot() (BindingSnapshot, error) {
 	case nil:
 		return BindingSnapshot{}, frame.ErrInvalid
 	case *capturedPlan:
-		for _, member := range plan.members {
-			if member.reconstructionError != nil {
-				return BindingSnapshot{}, member.reconstructionError
-			}
+		if plan.reconstructionError != nil {
+			return BindingSnapshot{}, plan.reconstructionError
 		}
 	}
 	return p.plan.header().binding.Clone(), nil
 }
 
-// selectionRule is the identity of one consumer ordering rule in a capture.
+// The address identifies one selection in memory. The encoded fields
+// preserve which ordered roots belong to each rule, including empty ones.
 type selectionRule struct {
 	Contract ContractRef `json:"contract"`
 	Rule     string      `json:"rule"`
+	Count    int         `json:"count"`
 }
 
 // Capture freezes selections into one exact graph. The selection rules become
@@ -107,23 +134,26 @@ func Capture(snapshot Snapshot, selections ...SelectionRef) (BindingPlan, error)
 	if !snapshot.Valid() {
 		return BindingPlan{}, frame.ErrInvalid
 	}
-	plan := &capturedPlan{
-		planHeader:   planHeader{owner: snapshot.owner, realm: snapshot.realm},
-		catalogReads: lo.MapValues(snapshot.points, func(point pointSnapshot, _ ContractRef) uint64 { return point.revision }),
-		selections:   make(map[string][]string, len(selections)),
-	}
-	var graph BindingSnapshot
-	units := make(map[UnitRef]UnitBinding)
-	rules := make([]selectionRule, 0, len(selections))
+	count := 0
 	for _, selection := range selections {
-		if selection.snapshot != snapshot.catalogSnapshot || selection.id == "" {
+		if selection.snapshot != snapshot.catalogSnapshot {
 			return BindingPlan{}, frame.ErrInvalid
 		}
-		rules = append(rules, selectionRule{Contract: selection.contract, Rule: selection.rule})
-		ids := make([]string, 0, len(selection.members))
+		count += len(selection.members)
+	}
+	plan := newCapturedPlan(planHeader{owner: snapshot.owner, realm: snapshot.realm}, count)
+	plan.catalogReads = lo.MapValues(snapshot.points, func(point pointSnapshot, _ ContractRef) uint64 { return point.revision })
+	plan.index.bySelection = make(map[*selectionRule]int, len(selections))
+	graph := BindingSnapshot{Roots: make([]ExportRef, 0, count)}
+	units := make(map[UnitRef]UnitBinding)
+	rules := make([]*selectionRule, 0, len(selections))
+	for _, selection := range selections {
+		rules = append(rules, selection.rule)
+		plan.index.bySelection[selection.rule] = len(plan.publicationIDs)
 		for _, member := range selection.members {
-			ids = append(ids, member.id)
-			plan.includeMember(member.boundMember)
+			if err := plan.includeMember(member.boundMember); err != nil {
+				return BindingPlan{}, err
+			}
 			graph.Roots = append(graph.Roots, member.source)
 			for _, unit := range member.units {
 				if previous, exists := units[unit.Source]; exists && !previous.equal(unit) {
@@ -132,7 +162,6 @@ func Capture(snapshot Snapshot, selections ...SelectionRef) (BindingPlan, error)
 				units[unit.Source] = unit
 			}
 		}
-		plan.selections[selection.id] = ids
 	}
 	graph.Units = slices.Collect(maps.Values(units))
 	if len(rules) > 0 {
@@ -224,13 +253,14 @@ func (p *capturedPlan) validateLocked(h *hostState) error {
 			return ErrStaleBinding
 		}
 	}
-	for _, member := range p.members {
-		actual := h.catalog.live[member.id]
-		if actual == nil || actual.source != member.source || actual.instance.id != member.instanceID {
+	for i, id := range p.publicationIDs {
+		actual := h.catalog.live[id]
+		source := p.binding.Roots[i]
+		if actual == nil || actual.source != source || actual.instance.id != p.roots[source.UnitRef] {
 			return ErrStaleBinding
 		}
 	}
-	for id, source := range p.roots {
+	for source, id := range p.roots {
 		instance := h.resident.byID[id]
 		if instance == nil || instance.binding.Source != source {
 			return ErrStaleBinding

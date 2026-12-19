@@ -146,6 +146,14 @@ func TestMetadataReadReportsOriginalCodecFailure(t *testing.T) {
 		_, err := selection.One(access)
 		return err
 	}), errMetadataDecode, "selected metadata lost its decoder error")
+	testcheck.NoError(t, host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
+		return framehost.Borrow(ctx, use, selection, func(_ context.Context, values []string) error {
+			if len(values) != 1 || values[0] != "callable" {
+				t.Fatalf("value-only borrow lost the selected implementation: %v", values)
+			}
+			return nil
+		})
+	}))
 }
 
 type mutatingMetadata struct {
@@ -636,7 +644,7 @@ func TestBorrowJoinsAnAcceptedMetadataReadBeforeReleasingItsWork(t *testing.T) {
 	testcheck.ErrorIs(t, err, frame.ErrClosed, "ended borrow accepted another metadata read")
 }
 
-func TestMetadataReadUsesTheOriginalBorrowWorkBudget(t *testing.T) {
+func TestSelectionBorrowUsesOneWorkInterval(t *testing.T) {
 	f := newMetadataAccess(t)
 	ctx := testContext(t)
 	use, err := f.host.Acquire(ctx, f.plan, framehost.UseConfig{Owner: f.owner, Scope: f.scope})

@@ -301,8 +301,8 @@ func (b UnitBinding) equal(other UnitBinding) bool {
 // BindingSnapshot is immutable routing evidence when retained by its domain
 // owner. It contains no running pointer, publication grant or business outcome.
 // All units from one installation share its captured release and configuration.
-// Selection identifies the consumer ordering rules a capture applied. Setup
-// bindings have none: provider rules belong to the consumer, not setup identity.
+// Selection identifies each consumer rule and its span of ordered roots.
+// Setup bindings have none because selection belongs to the consumer.
 type BindingSnapshot struct {
 	Roots     []ExportRef       `json:"roots"`
 	UnitRoots []UnitRef         `json:"unitRoots"`

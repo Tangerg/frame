@@ -202,18 +202,20 @@ func (p *bindingPreparation) checkUseOwner(owner frame.Lifetime) error {
 // Preparation hands off its original instances. Looking them up again by unit
 // would allow a successor with the same binding to replace that preparation.
 func (p *bindingPreparation) captureLocked() (*capturedPlan, error) {
-	plan := &capturedPlan{planHeader: planHeader{owner: p.host.domain, realm: p.realm, binding: p.binding}, reads: p.reads}
+	plan := newCapturedPlan(planHeader{owner: p.host.domain, realm: p.realm, binding: p.binding}, len(p.binding.Roots))
+	plan.reads = p.reads
 	for _, source := range p.binding.Roots {
 		instance := p.instances[source.UnitRef]
 		export, err := p.host.catalog.bound(instance, source)
 		if err != nil {
 			return nil, err
 		}
-		plan.includeMember(export.memberBinding(p.realm))
+		if err := plan.includeMember(export.memberBinding(p.realm)); err != nil {
+			return nil, err
+		}
 	}
 	for _, source := range p.binding.UnitRoots {
-		instance := p.instances[source]
-		plan.includeRoot(instance.id, source)
+		plan.roots[source] = p.instances[source].id
 	}
 	if err := p.host.validatePlanLocked(plan); err != nil {
 		return nil, err

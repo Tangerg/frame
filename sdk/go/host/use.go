@@ -52,8 +52,8 @@ type useBorrow struct {
 	host          *hostState
 	owner         frame.Lifetime
 	scope         ScopeGrant
-	members       map[string]*publication
-	selections    map[string][]string
+	members       []*publication
+	index         memberIndex
 	instanceHolds []instanceHold
 	stops         []func() bool
 	hostResource  frame.ResourceHandle
@@ -108,6 +108,14 @@ func (u Use) Sources() []ExportRef {
 		return nil
 	}
 	return slices.Clone(u.borrow.binding.Roots)
+}
+
+func (u *useBorrow) publication(source ExportRef) *publication {
+	i, ok := u.index.bySource[source.key()]
+	if !ok || u.members[i].source.Contract != source.Contract {
+		return nil
+	}
+	return u.members[i]
 }
 
 // InstanceRef observes one execution without holding its resources.
@@ -330,8 +338,8 @@ func (h *hostState) acquirePrepared(ctx context.Context, plan *capturedPlan, con
 		initialized: make(chan struct{}),
 		retirement:  newUseRetirement(lifetime),
 		host:        h,
-		members:     make(map[string]*publication),
-		selections:  plan.selections,
+		members:     make([]*publication, len(plan.publicationIDs)),
+		index:       plan.index,
 	}
 	published := false
 	defer func() {
@@ -403,10 +411,10 @@ func (h *hostState) attachPlanMembers(use *useBorrow, plan *capturedPlan) error 
 	if len(h.uses.byID) >= h.limits.MaxUses {
 		return fmt.Errorf("%w: active uses", frame.ErrCapacity)
 	}
-	for _, member := range plan.members {
-		use.members[member.id] = h.catalog.live[member.id]
+	for i, id := range plan.publicationIDs {
+		use.members[i] = h.catalog.live[id]
 	}
-	instances := lo.MapToSlice(plan.roots, func(id string, _ UnitRef) *unitInstance { return h.resident.byID[id] })
+	instances := lo.MapToSlice(plan.roots, func(_ UnitRef, id string) *unitInstance { return h.resident.byID[id] })
 	if err := h.validateUseOwnerLocked(use.owner, slices.Values(instances)); err != nil {
 		return err
 	}

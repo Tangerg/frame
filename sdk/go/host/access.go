@@ -5,7 +5,6 @@ import (
 	"sync"
 
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/samber/lo"
 )
 
 // Access borrows every selected member under one admitted work interval.
@@ -17,7 +16,6 @@ type accessInterval struct {
 	mu      sync.Mutex
 	use     *useBorrow
 	ctx     context.Context
-	work    frame.Work
 	readers sync.WaitGroup
 }
 
@@ -40,32 +38,32 @@ func (a Access) Context() context.Context {
 func (a *accessInterval) close() {
 	a.mu.Lock()
 	a.use = nil
-	work := a.work
-	a.work = frame.Work{}
 	a.mu.Unlock()
 	a.readers.Wait()
-	work.Finish()
-}
-
-func withAccess(ctx context.Context, use Use, call func(Access) error) error {
-	if use.borrow == nil || call == nil {
-		return frame.ErrInvalid
-	}
-	borrow := use.borrow
-	work, err := borrow.enter(ctx)
-	if err != nil {
-		return err
-	}
-	interval := &accessInterval{use: borrow, ctx: work.Context(), work: work}
-	defer interval.close()
-	return call(Access{interval: interval})
 }
 
 func (h *hostState) With(ctx context.Context, grant ScopeGrant, plan BindingPlan, call func(Access) error) error {
 	if call == nil {
 		return frame.ErrInvalid
 	}
-	return h.WithUse(ctx, grant, plan, func(use Use) error { return withAccess(ctx, use, call) })
+	return h.WithUse(ctx, grant, plan, func(use Use) error {
+		work, err := use.Enter(ctx)
+		if err != nil {
+			return err
+		}
+		defer work.Finish()
+		interval := &accessInterval{use: use.borrow, ctx: work.Context()}
+		defer interval.close()
+		return call(Access{interval: interval})
+	})
+}
+
+func (s Selection[M, V]) publications(use *useBorrow) ([]*publication, error) {
+	start, ok := use.index.bySelection[s.value.rule]
+	if !ok {
+		return nil, frame.ErrContractMismatch
+	}
+	return use.members[start : start+s.value.rule.Count], nil
 }
 
 func (s Selection[M, V]) Members(access Access) ([]Member[M, V], error) {
@@ -84,16 +82,12 @@ func (s Selection[M, V]) Members(access Access) ([]Member[M, V], error) {
 	interval.readers.Add(1)
 	interval.mu.Unlock()
 	defer interval.readers.Done()
-	ids, ok := use.selections[s.value.id]
-	if !ok {
-		return nil, frame.ErrContractMismatch
+	selected, err := s.publications(use)
+	if err != nil {
+		return nil, err
 	}
-	members := make([]Member[M, V], len(ids))
-	for n, id := range ids {
-		publisher := use.members[id]
-		if publisher == nil {
-			return nil, frame.ErrClosed
-		}
+	members := make([]Member[M, V], len(selected))
+	for n, publisher := range selected {
 		value, ok := publisher.value.(V)
 		if !ok {
 			return nil, frame.ErrContractMismatch
@@ -129,47 +123,50 @@ func (s Selection[M, V]) One(access Access) (Member[M, V], error) {
 	}
 }
 
+// Borrow reads only the selected implementations. Use Members on an Access
+// when the caller also needs to decode the publication metadata.
 func Borrow[M, V any](ctx context.Context, use Use, selection Selection[M, V], call func(context.Context, []V) error) error {
 	if call == nil {
 		return frame.ErrInvalid
 	}
-	return withAccess(ctx, use, func(a Access) error {
-		members, err := selection.Members(a)
-		if err != nil {
-			return err
-		}
-		return call(a.Context(), lo.Map(members, func(member Member[M, V], _ int) V { return member.Value }))
-	})
-}
-
-func BorrowExport[V any](ctx context.Context, use Use, source ExportRef, call func(context.Context, V) error) error {
-	if use.borrow == nil || call == nil {
-		return frame.ErrInvalid
-	}
-	borrow := use.borrow
-	work, err := borrow.enter(ctx)
+	work, err := use.Enter(ctx)
 	if err != nil {
 		return err
 	}
 	defer work.Finish()
-	value, found := exportValue[V](borrow, source)
-	if !found {
+	selected, err := selection.publications(use.borrow)
+	if err != nil {
+		return err
+	}
+	values := make([]V, len(selected))
+	for i, member := range selected {
+		value, ok := member.value.(V)
+		if !ok {
+			return frame.ErrContractMismatch
+		}
+		values[i] = value
+	}
+	return call(work.Context(), values)
+}
+
+func BorrowExport[V any](ctx context.Context, use Use, source ExportRef, call func(context.Context, V) error) error {
+	if call == nil {
+		return frame.ErrInvalid
+	}
+	work, err := use.Enter(ctx)
+	if err != nil {
+		return err
+	}
+	defer work.Finish()
+	member := use.borrow.publication(source)
+	if member == nil {
+		return frame.ErrContractMismatch
+	}
+	value, ok := member.value.(V)
+	if !ok {
 		return frame.ErrContractMismatch
 	}
 	return call(work.Context(), value)
-}
-
-func exportValue[V any](use *useBorrow, source ExportRef) (V, bool) {
-	use.host.mu.Lock()
-	defer use.host.mu.Unlock()
-	for _, member := range use.members {
-		if member.source == source {
-			value, ok := member.value.(V)
-			return value, ok
-		}
-	}
-	var zero V
-	return zero, false
 }
 
 // WithUse acquires plan for one callback under a private owner, then closes

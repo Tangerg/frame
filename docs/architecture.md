@@ -105,7 +105,11 @@ the same request and epoch. [SQLite submission and execution protection](../sdk/
 
 Lifetime and admission handles share private state; a zero handle is unissued. A
 Lifetime owns its first cancellation cause, work, resources and close. A
-cancelled wait releases only the observer.
+cancelled wait releases only the observer. When a caller interrupts `Close.Wait`
+or `Close.WaitReleased`, the error includes the cancellation cause and the
+observed close status. Check `frame.ErrUnconfirmedRelease` and
+`frame.ErrCloseFailed` with `errors.Is`. A later wait observes the original
+operation independently of the earlier cancellation.
 
 | Caller needs | Operation |
 | --- | --- |

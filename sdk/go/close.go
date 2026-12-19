@@ -278,6 +278,7 @@ func (c *closeOperation) ReleaseProof() (ReleaseProof, error) {
 // Wait reports bounded evidence from the original close. Resource causes belong
 // to an explicit CloseCauses observation, so retaining this terminal operation
 // cannot retain arbitrary plugin objects through an error chain.
+// An interrupted wait reports both the current outcome and the caller's cancellation.
 func (c *closeOperation) Wait(ctx context.Context) (CloseOutcome, error) {
 	return c.wait(ctx, true)
 }
@@ -304,7 +305,7 @@ func (c *closeOperation) wait(ctx context.Context, allowPending bool) (CloseOutc
 			if settled {
 				return outcome, outcome.Err()
 			}
-			return outcome, waitErr
+			return outcome, newLocalCloseError(outcome.status(), []error{waitErr}, nil)
 		}
 		changed := l.changedLocked()
 		l.mu.Unlock()

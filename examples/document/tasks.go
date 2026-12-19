@@ -436,11 +436,8 @@ func (a App) Run(ctx context.Context, id string) (returned Task, returnErr error
 		return task, err
 	}
 	defer func() {
-		outcome, err := use.Close(context.WithoutCancel(ctx))
+		_, err := use.Close(context.WithoutCancel(ctx))
 		returnErr = errors.Join(returnErr, err)
-		if !outcome.Released {
-			returnErr = errors.Join(returnErr, frame.ErrUnconfirmedRelease)
-		}
 	}()
 	if err := run.start(ctx, task.Definition.Binding); err != nil {
 		return task, err

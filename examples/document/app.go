@@ -366,7 +366,7 @@ func (a App) Close(ctx context.Context) error {
 	outcome, err := a.host.Close(ctx)
 	err = causes.Join(err)
 	if !outcome.Released {
-		return errors.Join(frame.ErrUnconfirmedRelease, err)
+		return err
 	}
 	if contentErr := a.content.Close(ctx); contentErr != nil {
 		return errors.Join(err, contentErr)

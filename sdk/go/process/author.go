@@ -176,8 +176,7 @@ func (s *server) close(ctx context.Context, raw jsontext.Value) (jsontext.Value,
 	if err := decodeRequest(raw, &struct{}{}); err != nil {
 		return nil, err
 	}
-	outcome, err := s.life.Close(ctx)
-	if err != nil || !outcome.Released {
+	if _, err := s.life.Close(ctx); err != nil {
 		return nil, errors.Join(frame.ErrOutcomeUnknown, err)
 	}
 	return jsontext.Value(acknowledged), nil

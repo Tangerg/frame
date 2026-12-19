@@ -117,7 +117,7 @@ func TestCanceledWaiterDoesNotCancelOwnerAndLateAcquisitionIsCanceled(t *testing
 	testcheck.Equal(t, canceled.Load(), 1, "late resource missed cancellation")
 	for _, wait := range []func(context.Context) (frame.CloseOutcome, error){closing.Wait, closing.WaitReleased} {
 		outcome, err := wait(waitCtx)
-		if !errors.Is(err, context.Canceled) || !errors.Is(err, cause) || outcome.ActiveWork != 1 ||
+		if !errors.Is(err, context.Canceled) || !errors.Is(err, cause) || !errors.Is(err, frame.ErrUnconfirmedRelease) || outcome.ActiveWork != 1 ||
 			outcome.Released || len(outcome.Pending) != 1 || outcome.Pending[0] != "late" {
 			t.Fatalf("cancelled wait lost current evidence: %+v, %v", outcome, err)
 		}
@@ -631,6 +631,18 @@ func TestCloseConclusionsDoNotCreateOriginalFailures(t *testing.T) {
 				t.Errorf("derived close conclusion became another original failure: %v", causes.Err())
 			}
 			if !released {
+				wait, cancel := context.WithCancel(t.Context())
+				cancel()
+				pending, waitErr := closing.WaitReleased(wait)
+				if pending.ID != first.ID || !errors.Is(waitErr, context.Canceled) || !errors.Is(waitErr, frame.ErrUnconfirmedRelease) ||
+					errors.Is(waitErr, frame.ErrCloseFailed) != (failures > 0) {
+					t.Fatalf("interrupted wait lost its close conclusion: %+v, %v", pending, waitErr)
+				}
+				state, diagnostic := pending.ResourceState(waitErr)
+				if state != frame.ResourceUnconfirmed || errors.Is(diagnostic, frame.ErrUnconfirmedRelease) ||
+					!errors.Is(diagnostic, context.Canceled) || errors.Is(diagnostic, frame.ErrCloseFailed) != (failures > 0) {
+					t.Fatalf("nested close misclassified the wait: %v, %v", state, diagnostic)
+				}
 				testcheck.NoError(t, resource.ConfirmReleased(nil))
 				if outcome, _ := closing.WaitReleased(t.Context()); !outcome.Released {
 					t.Errorf("original late proof did not conclude close: %+v", outcome)

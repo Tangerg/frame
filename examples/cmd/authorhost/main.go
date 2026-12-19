@@ -26,7 +26,6 @@ import (
 
 	browserexample "github.com/Tangerg/frame/examples/authoring/browser"
 	"github.com/Tangerg/frame/examples/document"
-	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -140,10 +139,7 @@ func serve(state string, contracts document.Contracts, author browserauthor.Arti
 func closeHost(host framehost.Host) error {
 	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 	defer cancel()
-	outcome, err := host.Close(ctx)
-	if !outcome.Released {
-		err = errors.Join(err, frame.ErrUnconfirmedRelease)
-	}
+	_, err := host.Close(ctx)
 	return err
 }
 

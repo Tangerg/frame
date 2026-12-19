@@ -324,11 +324,11 @@ func (b *Bridge) settleUse(ctx context.Context, record sqlite.UseRecord, origina
 		// The proof can arrive after an initial unconfirmed close. Join that same
 		// exit's terminal evidence before asking the Use to settle durable protection.
 		if outcome, err := original.use.Lifetime().BeginClose(frame.ErrClosed).WaitReleased(ctx); !outcome.Released {
-			return errors.Join(frame.ErrUnconfirmedRelease, err)
+			return err
 		}
 		outcome, err := original.use.Close(ctx)
 		if !outcome.Released {
-			return errors.Join(frame.ErrUnconfirmedRelease, err)
+			return err
 		}
 		b.mu.Lock()
 		delete(b.uses, id)

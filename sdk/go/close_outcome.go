@@ -55,7 +55,7 @@ func (c closeConclusion) Unwrap() []error {
 	return status
 }
 
-func (outcome CloseOutcome) Err() error {
+func (outcome CloseOutcome) status() closeStatus {
 	var status closeStatus
 	if !outcome.Released {
 		status |= closeUnconfirmed
@@ -63,8 +63,10 @@ func (outcome CloseOutcome) Err() error {
 	if len(outcome.Failures) > 0 || outcome.OmittedFailures > 0 {
 		status |= closeFailed
 	}
-	return status.err()
+	return status
 }
+
+func (outcome CloseOutcome) Err() error { return outcome.status().err() }
 
 // Only Frame's own conclusion may lose its temporary unconfirmed category.
 // An opaque error is an actual failure, even if it wraps that same category.

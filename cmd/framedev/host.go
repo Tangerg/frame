@@ -12,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/browser"
 	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
@@ -230,7 +229,7 @@ func (d *development) close(ctx context.Context) (bool, error) {
 	}
 	outcome, err := d.host.Close(ctx)
 	if !outcome.Released {
-		return false, errors.Join(realmErr, err, frame.ErrUnconfirmedRelease)
+		return false, errors.Join(realmErr, err)
 	}
 	if d.process != nil {
 		if runnerErr := d.process.supervisor.Close(ctx); runnerErr != nil {

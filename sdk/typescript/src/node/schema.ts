@@ -1,5 +1,5 @@
 import { Decimal } from "decimal.js";
-import { Validator, ValidatorResult, type CustomProperty, type Schema } from "jsonschema";
+import { Validator, type CustomProperty, type Options, type Schema, type SchemaContext } from "jsonschema";
 import { compilePattern } from "./pattern.js";
 import { checkFormat, validateFormat } from "./format.js";
 import profile from "./profile.generated.json" with { type: "json" };
@@ -169,14 +169,65 @@ function admitSchemaKeywords(value: RecordValue, patterns: Map<string, RegExp>):
   }
 }
 
+type SchemaValidator = Validator & { types: Record<string, (value: unknown) => boolean> };
+
+function configureCollections(validator: SchemaValidator, graph: SchemaGraph): void {
+  // The graph has already resolved every reference and charged the whole value.
+  // Collection checks need one verdict, not a path and error list for each child.
+  function predicate(schema: Schema | boolean, options: Options, ctx: SchemaContext) {
+    if (typeof schema === "boolean") return () => schema;
+    if (typeof schema.type === "string" && Object.keys(schema).length === 1) return validator.types[schema.type]!;
+    return (child: unknown) => validator.validate(child, schema, options, ctx).valid;
+  }
+
+  validator.attributes.items = (value, schema, options, ctx) => {
+    if (!Array.isArray(value)) return "";
+    // The portable profile admits one item schema, never positional schemas.
+    return value.every(predicate(schema.items as Schema, options, ctx)) ? "" : "items constraint failed";
+  };
+  validator.attributes.contains = (value, schema, options, ctx) => {
+    if (!Array.isArray(value)) return "";
+    return value.some(predicate(schema.contains!, options, ctx)) ? "" : "contains constraint failed";
+  };
+  validator.attributes.propertyNames = (value, schema, options, ctx) => {
+    if (!isJSONObject(value)) return "";
+    const accepts = predicate(schema.propertyNames!, options, ctx);
+    for (const name in value) if (!accepts(name)) return "property name constraint failed";
+    return "";
+  };
+
+  const fields: CustomProperty = (value, schema, options, ctx) => {
+    if (!isJSONObject(value)) return "";
+    const patterns = Object.entries(schema.patternProperties ?? {}).map(
+      ([pattern, rule]) => [pattern, predicate(rule, options, ctx)] as const,
+    );
+    const additional =
+      schema.additionalProperties === undefined ? undefined : predicate(schema.additionalProperties, options, ctx);
+    for (const name in value) {
+      let matched = schema.properties && Object.hasOwn(schema.properties, name);
+      for (const [pattern, accepts] of patterns) {
+        if (!graph.matches(pattern, name)) continue;
+        if (!accepts(value[name])) return "pattern property constraint failed";
+        matched = true;
+      }
+      if (!matched && additional && !additional(value[name])) return "additional property constraint failed";
+    }
+    return "";
+  };
+  validator.attributes.patternProperties = fields;
+  validator.attributes.additionalProperties = (value, schema, options, ctx) =>
+    schema.patternProperties ? "" : fields(value, schema, options, ctx);
+}
+
 /** Capture one bounded portable schema. The returned function admits and
  * copies each value under the same profile as a method input or result. */
 export function compileSchema(source: unknown): (value: unknown) => JSONValue {
   const graph = new SchemaGraph(captureDescriptor(source));
-  const validator = new Validator() as Validator & { types: Record<string, (value: unknown) => boolean> };
+  const validator = new Validator() as SchemaValidator;
   validator.types.number = numeric;
   validator.types.integer = isJSONInteger;
   validator.types.object = isJSONObject;
+  configureCollections(validator, graph);
   // The engine's legacy not handler coerces subschemas to property keys.
   // Same-instance validation preserves prototype-free schemas and local refs.
   validator.attributes.not = ((value, schema, options, ctx) => {
@@ -189,28 +240,6 @@ export function compileSchema(source: unknown): (value: unknown) => JSONValue {
     typeof value !== "string" || graph.matches(schema.pattern as string, value)
       ? ""
       : "pattern constraint failed") as CustomProperty;
-  validator.attributes.patternProperties = ((value, schema, options, ctx) => {
-    if (!isJSONObject(value)) return "";
-    const result = new ValidatorResult(value, schema, options, ctx);
-    for (const [name, child] of Object.entries(value)) {
-      let matched = Object.hasOwn(schema.properties ?? {}, name);
-      const validate = (subschema: Schema) => {
-        const childResult = validator.validate(child, subschema, options, ctx.makeChild(subschema, name));
-        result.errors.push(...childResult.errors);
-      };
-      for (const [pattern, subschema] of Object.entries(schema.patternProperties ?? {})) {
-        if (graph.matches(pattern, name)) {
-          matched = true;
-          validate(subschema);
-        }
-      }
-      if (!matched) {
-        if (schema.additionalProperties === false) result.addError("additional property is not allowed");
-        else if (typeof schema.additionalProperties === "object") validate(schema.additionalProperties);
-      }
-    }
-    return result;
-  }) as CustomProperty;
   for (const [name, keyword] of Object.entries(keywords)) if (keyword.annotation) validator.attributes[name] = () => "";
   for (const [keyword, compare] of Object.entries({
     minimum: (left: JSONNumber, right: JSONNumber) => compareJSONNumbers(left, right) >= 0,

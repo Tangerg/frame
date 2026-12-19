@@ -132,7 +132,9 @@ export function compareJSONNumbers(left: JSONNumber, right: JSONNumber): number 
 }
 
 export function isJSONInteger(value: unknown): boolean {
-  return isJSONNumber(value) && new DecimalValue(jsonNumberLiteral(value)).isInteger();
+  if (typeof value === "number") return Number.isInteger(value);
+  if (typeof value === "bigint") return true;
+  return ExactNumber.is(value) && new DecimalValue(value.text).isInteger();
 }
 
 export function equalJSON(left: unknown, right: unknown): boolean {

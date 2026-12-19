@@ -581,6 +581,46 @@
   },
   {
     "admitted": true,
+    "digest": "c86c0f8075e8c683ed0757189aacca629958b747fa48681219c7ab1ee3b86197",
+    "name": "number arrays require one exact integer anywhere",
+    "schema": { "items": { "type": "number" }, "contains": { "type": "integer" } },
+    "accepts": [[1.0000000000000001, 2.0], [9007199254740993], "non-array"],
+    "rejects": [[], [1.0000000000000001], [2, false]]
+  },
+  {
+    "admitted": true,
+    "digest": "4abd70460457b549849e4823b7bd6a1a7f0d5bbf7cf2f54140ecf54a35d6d8c0",
+    "name": "array items keep exact constraints through a local reference",
+    "schema": {
+      "$defs": { "amount": { "type": "number", "maximum": 1 } },
+      "items": { "$ref": "#/$defs/amount" }
+    },
+    "accepts": [[1, 0.125], []],
+    "rejects": [[1, 1.0000000000000001], ["1"]]
+  },
+  {
+    "admitted": true,
+    "digest": "ee76cdee5bcee207be945031751d71d6b5122d8123b3a6e83092769a048c3747",
+    "name": "declared fields must satisfy every matching pattern and the name rule",
+    "schema": {
+      "propertyNames": { "pattern": "^[a-z]" },
+      "properties": { "id": { "type": "integer" } },
+      "patternProperties": { "^i": { "minimum": 1 }, "d$": { "maximum": 5 } },
+      "additionalProperties": { "type": "boolean" }
+    },
+    "accepts": [{ "id": 2, "item": 8, "end": 0, "flag": true }, {}],
+    "rejects": [{ "id": 2.5 }, { "id": 0 }, { "id": 6 }, { "flag": 1 }, { "Flag": true }]
+  },
+  {
+    "admitted": true,
+    "digest": "100bb1adbff925ca29fef63620b669aa6cd5d0de9a17642331ad33efb740caa1",
+    "name": "false child schemas admit only empty containers",
+    "schema": { "items": false, "propertyNames": false },
+    "accepts": [[], {}, null],
+    "rejects": [[null], { "a": false }]
+  },
+  {
+    "admitted": true,
     "digest": "12ee90028228f95b7f206f0139772f12e679ec773c348c183f36fe32b3c0ab97",
     "name": "local references preserve prototype names",
     "schema": {

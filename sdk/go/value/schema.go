@@ -1,6 +1,7 @@
 package value
 
 import (
+	"bytes"
 	"encoding/json"
 	"encoding/json/jsontext"
 	"errors"
@@ -21,6 +22,7 @@ type Schema struct {
 	compiled *jsonschema.Schema
 	work     []int
 	unique   bool
+	accept   func(jsontext.Value) bool
 }
 
 func AdmitSchema(raw []byte) (Schema, error) {
@@ -32,7 +34,12 @@ func AdmitSchema(raw []byte) (Schema, error) {
 		return Schema{}, err
 	}
 	work, _ := document.work(document.graph.limits.MaxJSONDepth)
-	return Schema{compiled: document.root, work: work, unique: document.graph.unique()}, nil
+	return Schema{
+		compiled: document.root,
+		work:     work,
+		unique:   document.graph.unique(),
+		accept:   document.directMatch(),
+	}, nil
 }
 
 type schemaDocument struct {
@@ -40,6 +47,7 @@ type schemaDocument struct {
 	order    []int
 	compiler *jsonschema.Compiler
 	root     *jsonschema.Schema
+	rootType SchemaType
 }
 
 func newSchemaDocument(raw []byte) (*schemaDocument, error) {
@@ -69,6 +77,7 @@ func newSchemaDocument(raw []byte) (*schemaDocument, error) {
 	if err != nil {
 		return nil, fmt.Errorf("portable: compile schema: %w", err)
 	}
+	document.rootType = simpleType(value)
 	return document, nil
 }
 
@@ -104,6 +113,53 @@ func newSchemaCompiler(document any, patterns map[string]*regexp.Regexp) (*jsons
 	return compiler, nil
 }
 
+func (kind SchemaType) numeric() bool {
+	return kind == SchemaTypeNumber || kind == SchemaTypeInteger
+}
+
+// A type and optional numeric bounds must account for every assertion.
+func simpleType(document any) SchemaType {
+	object, _ := document.(map[string]any)
+	name, _ := object[KeywordType].(string)
+	kind := SchemaType(name)
+	for key := range object {
+		switch key {
+		case KeywordSchema, KeywordType:
+		case KeywordMinimum, KeywordMaximum, KeywordExclusiveMinimum, KeywordExclusiveMaximum:
+			if !kind.numeric() {
+				return ""
+			}
+		default:
+			return ""
+		}
+	}
+	return kind
+}
+
+// Only positive matches can avoid a decoded tree. The schema engine still
+// owns precise boundary comparisons and rejection diagnostics.
+func (d *schemaDocument) directMatch() func(jsontext.Value) bool {
+	if d.root.Bool != nil && *d.root.Bool {
+		return func(jsontext.Value) bool { return true }
+	}
+	switch d.rootType {
+	case SchemaTypeNull:
+		return func(v jsontext.Value) bool { return v.Kind() == 'n' }
+	case SchemaTypeBoolean:
+		return func(v jsontext.Value) bool { return v.Kind() == 't' || v.Kind() == 'f' }
+	case SchemaTypeString:
+		return func(v jsontext.Value) bool { return v.Kind() == '"' }
+	case SchemaTypeArray:
+		return func(v jsontext.Value) bool { return v.Kind() == '[' }
+	case SchemaTypeObject:
+		return func(v jsontext.Value) bool { return v.Kind() == '{' }
+	case SchemaTypeNumber, SchemaTypeInteger:
+		bounds := interval(d.root, d.rootType)
+		return func(v jsontext.Value) bool { return v.Kind() == '0' && bounds.inside(json.Number(bytes.TrimSpace(v))) }
+	}
+	return nil
+}
+
 func (s Schema) Validate(raw []byte) error {
 	if s.compiled == nil || len(s.work) == 0 {
 		return errors.New("portable: schema is not admitted")
@@ -121,7 +177,7 @@ func (s Schema) Validate(raw []byte) error {
 	if s.work[size.depth] > maximum/(size.nodes+size.keys) {
 		return NewLimitError("schema validation work", maximum)
 	}
-	if s.compiled.Bool != nil && *s.compiled.Bool {
+	if s.accept != nil && s.accept(raw) {
 		return nil
 	}
 	value, err := decodeBoundedJSON(raw)
@@ -143,7 +199,7 @@ type schemaNode struct {
 	local         int
 	unique        bool
 	stringOnly    bool
-	numericItems  SchemaType
+	itemType      SchemaType
 }
 
 type schemaReference struct {
@@ -184,7 +240,7 @@ func (g *schemaGraph) visit(value any, path jsontext.Pointer) (int, error) {
 	}
 	kind, _ := object[KeywordType].(string)
 	g.nodes[index].stringOnly = kind == string(SchemaTypeString)
-	g.nodes[index].numericItems = numericItemType(object[KeywordItems])
+	g.nodes[index].itemType = simpleType(object[KeywordItems])
 	for key, field := range object {
 		if err := g.visitKeyword(index, key, field, path.AppendToken(key)); err != nil {
 			return 0, err

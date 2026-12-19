@@ -16,7 +16,11 @@ const Null = "null"
 type JSON struct{ document string }
 
 func ParseJSON(data []byte) (JSON, error) {
-	formatted, err := jsontext.AppendFormat(nil, data, jsontext.ReorderRawObjects(true))
+	return formatJSON(nil, data)
+}
+
+func formatJSON(dst, data []byte) (JSON, error) {
+	formatted, err := jsontext.AppendFormat(dst, data, jsontext.ReorderRawObjects(true))
 	if err != nil {
 		return JSON{}, err
 	}
@@ -28,7 +32,8 @@ func EncodeJSON[T any](value T) (JSON, error) {
 	if err != nil {
 		return JSON{}, err
 	}
-	return ParseJSON(data)
+	// Marshal owns this buffer. ParseJSON must preserve its caller's bytes.
+	return formatJSON(data[:0], data)
 }
 
 func (j JSON) Validate() error {

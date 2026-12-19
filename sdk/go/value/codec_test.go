@@ -1045,16 +1045,41 @@ func TestSharedSchemaProfileCorpus(t *testing.T) {
 	}
 }
 
-func TestUnconstrainedSchemaStillChecksOnePortableDocument(t *testing.T) {
-	schema, err := value.AdmitSchema([]byte("true"))
-	testcheck.NoError(t, err)
-	for _, raw := range []string{`{"id":1,"id":2}`, "1 2", "[0,"} {
-		if err := schema.Validate([]byte(raw)); err == nil || value.IsSchemaMismatch(err) {
-			t.Errorf("expected invalid JSON for %s, got %v", raw, err)
+func TestDirectSchemaMatchesStillCheckOnePortableDocument(t *testing.T) {
+	oversize := fmt.Appendf(nil, "[1e%d]", value.PortableLimits().MaxAbsExponent+1)
+	for _, declaration := range []string{"true", `{"type":"array"}`, `{"type":"object"}`, `{"type":"number"}`} {
+		schema, err := value.AdmitSchema([]byte(declaration))
+		testcheck.NoError(t, err)
+		for _, raw := range []string{`{"id":1,"id":2}`, "1 2", "[0,"} {
+			if err := schema.Validate([]byte(raw)); err == nil || value.IsSchemaMismatch(err) {
+				t.Errorf("%s: expected invalid JSON for %s, got %v", declaration, raw, err)
+			}
+		}
+		testcheck.ErrorIs(t, schema.Validate(oversize), value.ErrLimit, declaration)
+	}
+}
+
+func TestRootAndArrayNumbersShareExactBounds(t *testing.T) {
+	const predicate = `{"type":"integer","minimum":-1,"exclusiveMaximum":9007199254740993}`
+	for _, contract := range []struct{ schema, input string }{
+		{predicate, "%s"},
+		{`{"type":"array","items":` + predicate + "}", "[0,%s]"},
+	} {
+		schema, err := value.AdmitSchema([]byte(contract.schema))
+		testcheck.NoError(t, err)
+		for _, number := range []string{" -1 ", "0.0", "1e2", "9007199254740992"} {
+			input := fmt.Appendf(nil, contract.input, number)
+			if err := schema.Validate(input); err != nil {
+				t.Errorf("rejected %s: %v", input, err)
+			}
+		}
+		for _, number := range []string{"-2", "0.5", "9007199254740993", "1e400", `"1"`} {
+			input := fmt.Appendf(nil, contract.input, number)
+			if err := schema.Validate(input); !value.IsSchemaMismatch(err) {
+				t.Errorf("expected schema mismatch for %s, got %v", input, err)
+			}
 		}
 	}
-	oversize := fmt.Appendf(nil, "[1e%d]", value.PortableLimits().MaxAbsExponent+1)
-	testcheck.ErrorIs(t, schema.Validate(oversize), value.ErrLimit, "number in unconstrained array")
 }
 
 func TestSchemaProfileEditsStayWithItsCaller(t *testing.T) {

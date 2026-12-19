@@ -26,12 +26,13 @@ lexeme. Floating-point fields use the token's target precision for range
 checks before decoding. Defined integers accept the same exact decimal and
 exponent spellings as built-in integers.
 
-Validation checks the complete document and its work budgets before building
-a value tree. An unconditional schema needs no tree. For arrays of numbers
-with only type and range constraints, admission compiles a bulk check from the
-exact item schema. Only strictly separated bounds can prove a match after
-rounding. The original predicate handles ties, overflow, ambiguous integers
-and all errors at their original item paths.
+Validation checks the complete document and its work budgets first.
+An unconditional schema or a matching JSON kind can settle a type-only
+contract without building a value tree. A root number and numeric array
+items share the same interval check when type and bounds are the only
+assertions. Only strictly separated bounds can prove a match after rounding.
+The compiled schema handles ties, overflow, ambiguous integers and errors
+at their original paths.
 
 The `base64` format enforces the alphabet and padding of Go's JSON byte codec.
 `contentEncoding` alone is an annotation. `media-type` validates a complete

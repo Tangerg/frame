@@ -10,35 +10,39 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-// Only these item schemas can be satisfied by proving a type and an interval.
-func numericItemType(items any) SchemaType {
-	schema, _ := items.(map[string]any)
-	kind, _ := schema[KeywordType].(string)
-	if kind != string(SchemaTypeNumber) && kind != string(SchemaTypeInteger) {
-		return ""
-	}
-	for key := range schema {
-		switch key {
-		case KeywordType, KeywordMinimum, KeywordMaximum, KeywordExclusiveMinimum, KeywordExclusiveMaximum:
-		default:
-			return ""
+type numberInterval struct {
+	lower, upper float64
+	integer      bool
+}
+
+func interval(schema *jsonschema.Schema, kind SchemaType) numberInterval {
+	rule := numberInterval{lower: math.Inf(-1), upper: math.Inf(1), integer: kind == SchemaTypeInteger}
+	for _, limit := range []*big.Rat{schema.Minimum, schema.ExclusiveMinimum} {
+		if limit != nil {
+			bound, _ := limit.Float64()
+			rule.lower = max(rule.lower, bound)
 		}
 	}
-	return SchemaType(kind)
+	for _, limit := range []*big.Rat{schema.Maximum, schema.ExclusiveMaximum} {
+		if limit != nil {
+			bound, _ := limit.Float64()
+			rule.upper = min(rule.upper, bound)
+		}
+	}
+	return rule
 }
 
 type numericItems struct {
-	item         *jsonschema.Schema
-	lower, upper float64
-	integer      bool
+	item *jsonschema.Schema
+	numberInterval
 }
 
 // Replace only the array's per-item dispatch before publishing the schema.
 // References to the item itself still use the original, exact predicate.
 func (d *schemaDocument) compileNumericItems() error {
 	for pointer, index := range d.graph.paths {
-		kind := d.graph.nodes[index].numericItems
-		if kind == "" {
+		kind := d.graph.nodes[index].itemType
+		if !kind.numeric() {
 			continue
 		}
 		array, err := d.schemaAt(pointer)
@@ -46,19 +50,7 @@ func (d *schemaDocument) compileNumericItems() error {
 			return err
 		}
 		item := array.Items2020
-		rule := numericItems{item: item, lower: math.Inf(-1), upper: math.Inf(1), integer: kind == SchemaTypeInteger}
-		for _, limit := range []*big.Rat{item.Minimum, item.ExclusiveMinimum} {
-			if limit != nil {
-				bound, _ := limit.Float64()
-				rule.lower = max(rule.lower, bound)
-			}
-		}
-		for _, limit := range []*big.Rat{item.Maximum, item.ExclusiveMaximum} {
-			if limit != nil {
-				bound, _ := limit.Float64()
-				rule.upper = min(rule.upper, bound)
-			}
-		}
+		rule := numericItems{item, interval(item, kind)}
 		array.Items2020 = nil
 		array.Extensions = append(array.Extensions, rule)
 	}
@@ -77,7 +69,7 @@ func (n numericItems) Validate(ctx *jsonschema.ValidatorContext, value any) {
 	}
 }
 
-func (n numericItems) inside(number json.Number) bool {
+func (n numberInterval) inside(number json.Number) bool {
 	text := number.String()
 	if n.integer && strings.ContainsAny(text, ".eE") {
 		return false

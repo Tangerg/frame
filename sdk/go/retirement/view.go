@@ -3,7 +3,6 @@ package retirement
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 
@@ -127,13 +126,13 @@ func Observe(ctx context.Context, h framehost.Host, subject Subject) View {
 	held, err := h.Admission().Retained(ctx, subject.Expected.InstallationID)
 	view.Retained = held
 	if err != nil {
-		view.Errors = append(view.Errors, ObservationError{RetentionSource, Detail(err)})
+		view.Errors = append(view.Errors, ObservationError{RetentionSource, frame.Diagnostic(err)})
 	}
 	protection, err := observeProtection(ctx, h.Durable(), sqlite.ProtectionScope{
 		Release: subject.Expected, Instances: instances, Realms: subject.Realms, Uses: slices.Collect(maps.Keys(uses)),
 	})
 	if err != nil {
-		view.Errors = append(view.Errors, ObservationError{ProtectionSource, Detail(err)})
+		view.Errors = append(view.Errors, ObservationError{ProtectionSource, frame.Diagnostic(err)})
 	}
 	view.observeExecutions(protection)
 	view.observeUses(h, protection.Uses, uses)
@@ -189,7 +188,7 @@ func (s *View) observeInstances(observations []framehost.InstanceObservation, or
 			s.Instances = append(s.Instances, Instance{
 				ID: observed.ID, Generation: observed.Generation, Source: observed.Source, Realm: observed.Realm,
 				State: observed.State, ConsumerInstances: observed.ConsumerInstances, Uses: observed.Uses,
-				Close: observed.Close, Failure: Detail(observed.Failure),
+				Close: observed.Close, Failure: frame.Diagnostic(observed.Failure),
 			})
 		}
 	}
@@ -234,7 +233,7 @@ func (s *View) observeUses(h framehost.Host, records []sqlite.UseRecord, uses ma
 	for _, id := range slices.Sorted(maps.Keys(uses)) {
 		use := Use{ID: id, Protection: uses[id]}
 		if observed, found := h.ObserveUse(id); found {
-			use.Host = &UseActivity{Close: observed.Close, SettlementError: Detail(observed.SettlementError)}
+			use.Host = &UseActivity{Close: observed.Close, SettlementError: frame.Diagnostic(observed.SettlementError)}
 		}
 		if use.Host != nil || use.Protection != nil {
 			s.Uses = append(s.Uses, use)
@@ -247,12 +246,4 @@ func executionExit(proof *framehost.ExitProof) *Exit {
 		return nil
 	}
 	return &Exit{ID: proof.ExitID, Kind: proof.Kind}
-}
-
-// Detail bounds a diagnostic error for display.
-func Detail(err error) string {
-	if err == nil {
-		return ""
-	}
-	return frame.BoundedDiagnostic(fmt.Sprint(err))
 }

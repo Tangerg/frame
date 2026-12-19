@@ -577,20 +577,19 @@ func TestInstallationReportsTheOriginalCommit(t *testing.T) {
 	}
 }
 
-type instanceExitDiagnostic struct {
-	lifetime frame.Lifetime
-	once     sync.Once
-	forward  func()
+type retirementDiagnostic struct {
+	formats atomic.Int32
+	reenter func()
 }
 
-func (e *instanceExitDiagnostic) Error() string {
-	if outcome, closing := e.lifetime.CloseOutcome(); closing && outcome.Released {
-		e.once.Do(e.forward)
+func (e *retirementDiagnostic) Error() string {
+	if e.formats.Add(1) == 1 {
+		e.reenter()
 	}
-	return "original instance cleanup diagnostic"
+	return "original cleanup diagnostic"
 }
 
-func TestConfirmedInstanceExitAllowsSuccessorBeforeDiagnosticForwarding(t *testing.T) {
+func TestOnlyConfirmedInstanceExitAllowsSuccessor(t *testing.T) {
 	for _, lateProof := range []bool{false, true} {
 		name := "cleanup proves release"
 		if lateProof {
@@ -611,7 +610,8 @@ func TestConfirmedInstanceExitAllowsSuccessorBeforeDiagnosticForwarding(t *testi
 			})
 			var prepares atomic.Int32
 			var originalID, successorID string
-			diagnostic := &instanceExitDiagnostic{}
+			var lifetime frame.Lifetime
+			diagnostic := &retirementDiagnostic{}
 			plugin := installNative(t, host, "successor", framehost.Unit{
 				Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
 				Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
@@ -619,7 +619,7 @@ func TestConfirmedInstanceExitAllowsSuccessorBeforeDiagnosticForwarding(t *testi
 						successorID = setup.InstanceID()
 						return nil, nil
 					}
-					originalID, diagnostic.lifetime = setup.InstanceID(), setup.Lifetime()
+					originalID, lifetime = setup.InstanceID(), setup.Lifetime()
 					var err error
 					resource, err = setup.Own(frame.Resource{Name: "original execution", Close: func(context.Context) (frame.ReleaseState, error) {
 						if lateProof {
@@ -631,13 +631,16 @@ func TestConfirmedInstanceExitAllowsSuccessorBeforeDiagnosticForwarding(t *testi
 				},
 			})
 			root := framehost.UnitRef{InstallationID: "successor", Release: plugin.Revision(), UnitID: "main"}
-			var successorErr error
-			diagnostic.forward = func() { _, successorErr = host.ActivateUnit(ctx, "", root) }
+			var earlyErr error
+			diagnostic.reenter = func() { _, earlyErr = host.ActivateUnit(ctx, "", root) }
 			_, err = host.ActivateUnit(ctx, "", root)
 			testcheck.NoError(t, err)
 			testcheck.NoError(t, host.RetireInstance(ctx, originalID))
-			exit := diagnostic.lifetime.BeginClose(frame.ErrClosed)
+			exit := lifetime.BeginClose(frame.ErrClosed)
 			outcome, err := exit.Wait(ctx)
+			if !errors.Is(earlyErr, framehost.ErrInUse) || prepares.Load() != 1 {
+				t.Fatalf("diagnostic admitted an overlapping successor: prepares=%d error=%v", prepares.Load(), earlyErr)
+			}
 			if lateProof {
 				if outcome.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) {
 					t.Fatalf("unconfirmed cleanup became exit proof: %+v, %v", outcome, err)
@@ -649,16 +652,22 @@ func TestConfirmedInstanceExitAllowsSuccessorBeforeDiagnosticForwarding(t *testi
 			} else if !outcome.Released || !errors.Is(err, frame.ErrCloseFailed) {
 				t.Fatalf("original exit lost its conclusion: %+v, %v", outcome, err)
 			}
-			testcheck.NoError(t, host.WaitInstanceRetired(ctx, originalID))
+			outcome, err = exit.WaitReleased(ctx)
+			if !outcome.Released || !errors.Is(err, frame.ErrCloseFailed) {
+				t.Fatalf("release lost its original error: %+v, %v", outcome, err)
+			}
+			_, successorErr := host.ActivateUnit(ctx, "", root)
 			if successorErr != nil || prepares.Load() != 2 || successorID == "" || successorID == originalID {
 				t.Fatalf("confirmed exit still blocked its successor: prepares=%d successor=%q error=%v", prepares.Load(), successorID, successorErr)
 			}
+			testcheck.NoError(t, host.WaitInstanceRetired(ctx, originalID))
+			testcheck.Equal(t, diagnostic.formats.Load(), int32(1), "retirement formatted the original error again")
 			plan, err := host.ActivateUnit(ctx, "", root)
 			testcheck.NoError(t, err)
 			current, err := plan.RootInstance()
 			testcheck.NoError(t, err)
 			if current != successorID || prepares.Load() != 2 {
-				t.Fatalf("original diagnostic completion withdrew its successor: current=%q prepares=%d", current, prepares.Load())
+				t.Fatalf("original retirement withdrew its successor: current=%q prepares=%d", current, prepares.Load())
 			}
 		})
 	}

@@ -300,7 +300,7 @@ func (a App) ConverterUpdate(ctx context.Context, id string) (ConverterUpdateVie
 	view := ConverterUpdateView{
 		ID: id, Revision: update.request.Revision, Release: update.release().Release, ObservedAt: at.Format(time.RFC3339Nano),
 		Phase: progress.phase, Commit: progress.commit, OriginalInstances: originals, RetiredInstances: slices.Clone(originals[:progress.joined]),
-		Failure: retirement.Detail(progress.failure),
+		Failure: frame.Diagnostic(progress.failure),
 		Diagnostics: retirement.Observe(ctx, a.host, retirement.Subject{
 			Expected: expected, OriginalInstances: originals, Refusal: errors.Join(progress.refusal, progress.failure),
 		}),
@@ -312,7 +312,7 @@ func (a App) ConverterUpdate(ctx context.Context, id string) (ConverterUpdateVie
 	}
 	if progress.blockerReadError != nil {
 		view.Diagnostics.Errors = append(view.Diagnostics.Errors, retirement.ObservationError{
-			Source: taskOwnerID, Detail: retirement.Detail(progress.blockerReadError),
+			Source: taskOwnerID, Detail: frame.Diagnostic(progress.blockerReadError),
 		})
 	}
 	if progress.phase == ConverterBlocked || len(progress.blockers) != 0 {
@@ -337,7 +337,7 @@ func (a App) ConverterUpdate(ctx context.Context, id string) (ConverterUpdateVie
 		})
 		if err != nil {
 			view.Diagnostics.Errors = append(view.Diagnostics.Errors, retirement.ObservationError{
-				Source: taskOwnerID, Detail: retirement.Detail(err),
+				Source: taskOwnerID, Detail: frame.Diagnostic(err),
 			})
 		}
 	}

@@ -118,6 +118,11 @@ cancelled wait releases only the observer.
 Shutdown joins cancellation notices for resources acquired by finishing work
 before starting cleanup. A cleanup panic or a callback that exits without a
 result leaves release unconfirmed until the original handle provides proof.
+An error's display text cannot change that proof. Close captures a bounded
+diagnostic for each new failure and keeps original errors available to local
+observers through `errors.Is` and `errors.As`. For other display boundaries,
+use `frame.Diagnostic(err)` outside locks. It waits for the formatter and
+isolates a panic or goroutine exit.
 [Resource acquisition](../sdk/go/resource.go) · [Close and proof](../sdk/go/close.go) · [Local causes](../sdk/go/close_causes.go)
 
 ## Execution protocols

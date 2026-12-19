@@ -62,20 +62,7 @@ func TestUseOwnershipIsRecheckedAfterPreparation(t *testing.T) {
 	testcheck.ErrorIs(t, host.Admission().RecoveryError(), nil, "refused cyclic ownership fenced unrelated work")
 }
 
-type retirementReentryError struct {
-	use     framehost.Use
-	once    sync.Once
-	reenter func()
-}
-
-func (e *retirementReentryError) Error() string {
-	if outcome, closing := e.use.Lifetime().CloseOutcome(); closing && outcome.Released {
-		e.once.Do(e.reenter)
-	}
-	return "original cleanup diagnostic"
-}
-
-func TestReleasedUseDropsOriginalEdgesBeforeForwardingDiagnostics(t *testing.T) {
+func TestUseOwnershipBlocksReverseAcquisitionUntilRelease(t *testing.T) {
 	ctx := testContext(t)
 	host, err := framehost.New(ctx, framehost.Config{})
 	testcheck.NoError(t, err)
@@ -115,7 +102,7 @@ func TestReleasedUseDropsOriginalEdgesBeforeForwardingDiagnostics(t *testing.T) 
 	use, err := host.AcquireUnit(ctx, "", rightRoot, framehost.UseConfig{Owner: left, Scope: scope})
 	testcheck.NoError(t, err)
 	var acquireErr error
-	cause := &retirementReentryError{use: use, reenter: func() {
+	cause := &retirementDiagnostic{reenter: func() {
 		reverse, acquireErr = host.AcquireUnit(ctx, "", leftRoot, framehost.UseConfig{Owner: right, Scope: scope})
 	}}
 	if _, err := use.Lifetime().Own(frame.Resource{Name: "diagnostic", Close: func(context.Context) (frame.ReleaseState, error) {
@@ -123,11 +110,16 @@ func TestReleasedUseDropsOriginalEdgesBeforeForwardingDiagnostics(t *testing.T) 
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if outcome, err := use.Close(ctx); !outcome.Released || !errors.Is(err, frame.ErrCloseFailed) {
+	if outcome, err := use.Close(ctx); !outcome.Released || !errors.Is(err, frame.ErrCloseFailed) || !errors.Is(err, cause) {
 		t.Fatalf("original Use close: %+v, %v", outcome, err)
 	}
-	if !reverse.Valid() || acquireErr != nil {
-		t.Fatalf("released edge still governed diagnostic reentry: %v", acquireErr)
+	if reverse.Valid() || !errors.Is(acquireErr, framehost.ErrDependencyCycle) {
+		t.Fatalf("diagnostic acquired a cyclic Use: %v", acquireErr)
+	}
+	testcheck.Equal(t, cause.formats.Load(), int32(1), "retirement formatted the original error again")
+	reverse, err = host.AcquireUnit(ctx, "", leftRoot, framehost.UseConfig{Owner: right, Scope: scope})
+	if !reverse.Valid() || err != nil {
+		t.Fatalf("released edge still blocked reverse acquisition: %v", err)
 	}
 }
 

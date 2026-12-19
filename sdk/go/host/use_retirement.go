@@ -180,8 +180,8 @@ func (u *useBorrow) retireWithProof(proof frame.ReleaseProof, diagnostic error) 
 	u.retirement.complete()
 }
 
-// Actual hold release and removal from Host commit together. Diagnostic
-// forwarding can reenter admission and must observe the released edges.
+// Release the original holds and their index entries together before
+// notifying the parent lifetimes that this Use has retired.
 func (u *useBorrow) retire(diagnostic error) {
 	for _, stop := range u.stops {
 		stop()

@@ -10,7 +10,6 @@ import (
 
 	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sdk/go/retirement"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -88,7 +87,7 @@ func (o *reloadOperation) snapshot() (reloadView, error) {
 }
 
 func (o *reloadOperation) finish(phase reloadPhase, err error) {
-	detail := retirement.Detail(err)
+	detail := frame.Diagnostic(err)
 	o.mu.Lock()
 	o.view.Phase, o.view.Complete, o.view.Error = phase, true, detail
 	o.err = err

@@ -172,7 +172,11 @@ func TestRecoveryDiagnosticsRetainTheFirstCauseWithoutAccumulatingErrorGraphs(t 
 	dependency := framehost.ReleaseRef{InstallationID: "original", Release: value.Hash([]byte("original-release"))}
 	testcheck.NoError(t, admission.RegisterUseOwner(ownerHolding("consumer.original", dependency.Release)))
 	first := &recoveryBudgetCause{detail: strings.Repeat("original failure ", 1000)}
-	first.onError = func() { admission.Scope("diagnostic") }
+	var formats atomic.Int32
+	first.onError = func() {
+		formats.Add(1)
+		admission.Scope("diagnostic")
+	}
 	admission.RequireRecovery(first)
 	before := admission.RecoveryError()
 	reports := reportAdditionalRecovery(admission)
@@ -192,6 +196,7 @@ func TestRecoveryDiagnosticsRetainTheFirstCauseWithoutAccumulatingErrorGraphs(t 
 	if strings.Contains(before.Error(), "additional recovery reports") {
 		t.Fatal("later reports mutated an earlier diagnostic snapshot")
 	}
+	testcheck.Equal(t, formats.Load(), int32(1), "recovery snapshots formatted the same cause repeatedly")
 	testcheck.ErrorIs(t, admission.CheckUnused(t.Context(), "original"), framehost.ErrInUse, "diagnostic compaction erased an original business dependency")
 	testcheck.NoError(t, admission.Recover(t.Context(), func(context.Context) error { return nil }))
 	testcheck.ErrorIs(t, admission.RecoveryError(), nil, "successful recovery retained old diagnostics")

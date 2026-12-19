@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Tangerg/frame/sdk/go"
 	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/retirement"
 	"github.com/samber/lo"
@@ -69,7 +70,7 @@ func (p *realmProcess) observation() realmView {
 	slices.SortFunc(observed.Requests, func(a, b realmRequest) int { return cmp.Compare(a.ID, b.ID) })
 	select {
 	case <-p.waited:
-		observed.Wait = &childWaitView{ObservedAt: p.waitedAt, Error: retirement.Detail(errors.Join(p.waitError, p.destroyError))}
+		observed.Wait = &childWaitView{ObservedAt: p.waitedAt, Error: frame.Diagnostic(errors.Join(p.waitError, p.destroyError))}
 		if p.process != nil {
 			observed.Wait.ExitCode = new(p.process.ExitCode())
 		}

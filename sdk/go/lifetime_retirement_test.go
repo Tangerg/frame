@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"unsafe"
 	"weak"
 
 	"github.com/Tangerg/frame/internal/testcheck"
@@ -140,9 +143,89 @@ func TestCleanupCallbackExitLeavesReleaseUnconfirmedUntilProof(t *testing.T) {
 	}
 }
 
+type interruptedDiagnostic struct {
+	calls     atomic.Int32
+	interrupt func(error)
+}
+
+func (d *interruptedDiagnostic) Error() string {
+	d.calls.Add(1)
+	d.interrupt(errors.New("formatting failed"))
+	return "diagnostic"
+}
+
+func TestDiagnosticCannotReplaceResourceEvidence(t *testing.T) {
+	for _, stop := range interruptions {
+		for _, origin := range []string{"cleanup", "late proof", "cancellation"} {
+			t.Run(origin+"/"+stop.name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					owner := frame.NewLifetime(t.Context())
+					causes := owner.ObserveCloseCauses()
+					failure := &interruptedDiagnostic{interrupt: stop.interrupt}
+					resource := frame.Resource{Name: "consumer", Close: func(context.Context) (frame.ReleaseState, error) {
+						switch origin {
+						case "late proof":
+							return frame.ResourceUnconfirmed, nil
+						case "cleanup":
+							return frame.ResourceReleased, failure
+						default:
+							return frame.ResourceReleased, nil
+						}
+					}}
+					if origin == "cancellation" {
+						resource.Cancel = func(error) { panic(failure) }
+					}
+					handle, err := owner.Own(resource)
+					testcheck.NoError(t, err)
+					closing := owner.BeginClose(frame.ErrClosed)
+					synctest.Wait()
+					if origin == "late proof" {
+						first, err := closing.Wait(t.Context())
+						if first.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) {
+							t.Fatalf("early release %+v", first)
+						}
+						testcheck.NoError(t, handle.ConfirmReleased(failure))
+					}
+					final, err := closing.WaitReleased(t.Context())
+					if !final.Released || !errors.Is(err, frame.ErrCloseFailed) || len(final.Failures) != 1 || final.Failures[0].Detail == "" {
+						t.Fatalf("diagnostic replaced release: %+v", final)
+					}
+					report := causes.Join(err)
+					if !errors.Is(report, failure) || errors.Is(report, frame.ErrCallbackPanic) != (origin == "cancellation") {
+						t.Fatal("formatting changed the original cause")
+					}
+					if text := report.Error(); text == "" || report.Error() != text || failure.calls.Load() != 1 {
+						t.Fatalf("display re-entered error callback %d times", failure.calls.Load())
+					}
+				})
+			})
+		}
+	}
+}
+
 type retainedCause struct{ payload *[1 << 20]byte }
 
 func (*retainedCause) Error() string { return "original cleanup failure" }
+
+func TestCloseEvidenceDetachesShortSubstrings(t *testing.T) {
+	closing, buffer := func() (frame.Close, weak.Pointer[byte]) {
+		owner := frame.NewLifetime(t.Context())
+		text := "resource:failure" + strings.Repeat("x", 1<<20)
+		_, err := owner.Own(frame.Resource{Name: text[:8], Close: func(context.Context) (frame.ReleaseState, error) {
+			return frame.ResourceReleased, errors.New(text[9:16])
+		}})
+		testcheck.NoError(t, err)
+		closing := owner.BeginClose(frame.ErrClosed)
+		outcome, err := closing.WaitReleased(testContext(t))
+		if !outcome.Released || !errors.Is(err, frame.ErrCloseFailed) || len(outcome.Failures) != 1 {
+			t.Fatalf("lost cleanup failure: %+v, %v", outcome, err)
+		}
+		testcheck.Equal(t, outcome.Failures[0], frame.CloseFailure{Resource: "resource", Detail: "failure"}, "cleanup evidence")
+		return closing, weak.Make(unsafe.StringData(text))
+	}()
+	testcheck.Collected(t, buffer, "the backing buffer of short resource diagnostics")
+	runtime.KeepAlive(closing)
+}
 
 func TestTerminalCloseKeepsOnlyBoundedEvidence(t *testing.T) {
 	closing, cause, value := func() (frame.Close, weak.Pointer[[1 << 20]byte], weak.Pointer[[1 << 20]byte]) {

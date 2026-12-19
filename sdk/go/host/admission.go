@@ -59,11 +59,12 @@ type admissionState struct {
 // original cause, so old observations cannot retain later error graphs.
 type recoveryReport struct {
 	cause      error
+	detail     func() string
 	additional uint64
 }
 
 func (r *recoveryReport) Error() string {
-	text := ErrRecoveryRequired.Error() + ": " + frame.BoundedDiagnostic(r.cause.Error())
+	text := ErrRecoveryRequired.Error() + ": " + r.detail()
 	if r.additional != 0 {
 		text += fmt.Sprintf("; %d additional recovery reports", r.additional)
 	}
@@ -189,17 +190,20 @@ func (a *admissionState) checkAdmission(ctx context.Context, kind admissionKind)
 }
 
 func (a *admissionState) RequireRecovery(cause error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if previous := a.recovery; previous != nil {
+		next := *previous
+		next.additional++
+		a.recovery = &next
+		return
+	}
 	if cause == nil {
 		cause = ErrRecoveryRequired
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	next := &recoveryReport{cause: cause}
-	if previous := a.recovery; previous != nil {
-		next.cause = previous.cause
-		next.additional = previous.additional + 1
-	}
-	a.recovery = next
+	// Publish the fence before running caller code. Every snapshot shares
+	// the first cause's immutable diagnostic, even as the count advances.
+	a.recovery = &recoveryReport{cause: cause, detail: sync.OnceValue(func() string { return frame.Diagnostic(cause) })}
 }
 
 func (a *admissionState) RecoveryError() error {

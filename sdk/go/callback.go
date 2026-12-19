@@ -16,9 +16,10 @@ var ErrCallbackExited = errors.New("frame: callback exited without returning")
 
 func CallbackPanicError(callback string, value any) error {
 	if cause, ok := value.(error); ok {
-		return fmt.Errorf("%w: %s: %w", ErrCallbackPanic, callback, cause)
+		return fmt.Errorf("%w: %s: %w", ErrCallbackPanic, callback, captureError(cause))
 	}
-	return fmt.Errorf("%w: %s: %v", ErrCallbackPanic, callback, value)
+	detail := diagnosticText(func() string { return fmt.Sprint(value) })
+	return fmt.Errorf("%w: %s: %s", ErrCallbackPanic, callback, detail)
 }
 
 // InvokeCallback turns a plugin callback's panic into its error, so one failing

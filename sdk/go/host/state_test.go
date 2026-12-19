@@ -15,6 +15,26 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
+func TestRetiringInstanceCannotRemoveReoccupiedSlot(t *testing.T) {
+	resident := residentInstances{
+		byID:           make(map[string]*unitInstance),
+		bySlot:         make(map[instanceSlot]*unitInstance),
+		byInstallation: make(bindingDependents[*unitInstance]),
+	}
+	instance := func(id string) *unitInstance {
+		unit := UnitBinding{Source: UnitRef{InstallationID: "plugin", Release: framevalue.Hash([]byte(id)), UnitID: "main"}}
+		return &unitInstance{id: id, binding: unit, snapshot: BindingSnapshot{Units: []UnitBinding{unit}}}
+	}
+	original, successor := instance("original"), instance("successor")
+	// The successor can be admitted between exit proof and the original worker's removal.
+	resident.add(original)
+	resident.add(successor)
+	resident.remove(original)
+	if resident.current(successor.binding.Source, "") != successor {
+		t.Fatal("retiring the original execution withdrew its successor")
+	}
+}
+
 func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 	for _, scenario := range []struct {
 		name        string

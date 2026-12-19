@@ -4,9 +4,7 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"strings"
 	"sync/atomic"
-	"unicode/utf8"
 	"weak"
 
 	"github.com/samber/lo"
@@ -15,9 +13,8 @@ import (
 const (
 	// Close evidence is retained in terminal handles and wire reports, so its
 	// size cannot grow with the number or verbosity of failing resources.
-	maxCloseFailures        = 32
-	maxCloseDiagnosticBytes = 2048
-	cancellationResource    = "cancellation"
+	maxCloseFailures     = 32
+	cancellationResource = "cancellation"
 )
 
 // Close is one owned retirement, independent of all callers waiting for it.
@@ -95,9 +92,9 @@ func (l *lifetimeRecord) notifyCancellation(name string, cancel func(error), cau
 	err := ErrCallbackExited
 	defer func() {
 		if err != nil {
-			detail := closeFailureDetail(err)
+			failure := captureCloseFailure(err)
 			l.mu.Lock()
-			l.recordFailureLocked(name, detail, err)
+			l.recordFailureLocked(name, failure)
 			l.mu.Unlock()
 		}
 	}()
@@ -203,7 +200,7 @@ func (l *lifetimeRecord) forgetResourceLocked(entry *resourceEntry) {
 		dependency.consumers--
 		l.enqueueResourceLocked(dependency)
 	}
-	entry.resource = Resource{Name: entry.resource.Name}
+	entry.resource = Resource{}
 	entry.dependencies = nil
 	last := len(l.resources) - 1
 	l.resources[entry.index] = l.resources[last]
@@ -223,7 +220,7 @@ func (l *lifetimeRecord) closeResource(entry *resourceEntry) {
 }
 
 func (l *lifetimeRecord) finishResource(entry *resourceEntry, state ReleaseState, err error) {
-	detail := closeFailureDetail(err)
+	failure := captureCloseFailure(err)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	entry.cleanup = cleanupFinished
@@ -231,24 +228,25 @@ func (l *lifetimeRecord) finishResource(entry *resourceEntry, state ReleaseState
 	if state == ResourceReleased {
 		entry.released = true
 	}
-	if err != nil {
-		l.recordFailureLocked(entry.resource.Name, detail, err)
-	}
+	l.recordFailureLocked(entry.resource.Name, failure)
 	if entry.released {
 		l.forgetResourceLocked(entry)
 	}
 	l.signalLocked()
 }
 
-func (l *lifetimeRecord) recordFailureLocked(name, detail string, cause error) {
+func (l *lifetimeRecord) recordFailureLocked(name string, failure *closeDiagnostic) {
+	if failure == nil {
+		return
+	}
 	if observation := l.causes.Value(); observation != nil {
-		observation.record(name, cause)
+		observation.record(name, failure.local)
 	}
 	if len(l.failures) == maxCloseFailures {
 		l.omittedFailures++
 		return
 	}
-	l.failures = append(l.failures, CloseFailure{Resource: name, Detail: detail})
+	l.failures = append(l.failures, CloseFailure{Resource: name, Detail: failure.detail})
 }
 
 func (l *lifetimeRecord) outcomeLocked(id uint64) CloseOutcome {
@@ -328,24 +326,3 @@ func (l *lifetimeRecord) Close(ctx context.Context) (CloseOutcome, error) {
 }
 
 var closeSequence atomic.Uint64
-
-// Callers format outside the state lock: an error's Error method may call back
-// into the resource owner that holds this Lifetime.
-func closeFailureDetail(err error) string {
-	if err == nil {
-		return ""
-	}
-	return BoundedDiagnostic(err.Error())
-}
-
-func BoundedDiagnostic(text string) string {
-	text = strings.ToValidUTF8(text, string(utf8.RuneError))
-	if len(text) > maxCloseDiagnosticBytes {
-		text = text[:maxCloseDiagnosticBytes]
-		for !utf8.ValidString(text) {
-			text = text[:len(text)-1]
-		}
-		return strings.Clone(text)
-	}
-	return text
-}

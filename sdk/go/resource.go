@@ -76,7 +76,7 @@ func (l *lifetimeRecord) ownLocked(resource Resource, dependencies []ResourceHan
 	if len(l.resources) >= l.limits.MaxResources {
 		return ResourceHandle{}, fmt.Errorf("%w: lifetime resources", ErrCapacity)
 	}
-	resource.Name = BoundedDiagnostic(resource.Name)
+	resource.Name = boundedDiagnostic(resource.Name)
 	entry := &resourceEntry{resource: resource, index: len(l.resources)}
 	seen := make(map[*resourceEntry]bool)
 	for _, dependency := range dependencies {
@@ -118,7 +118,7 @@ func (h ResourceHandle) ConfirmReleased(diagnostic error) error {
 	if !h.Valid() {
 		return ErrInvalid
 	}
-	detail := closeFailureDetail(diagnostic)
+	failure := captureCloseFailure(diagnostic)
 	l := h.lifetime
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -126,9 +126,7 @@ func (h ResourceHandle) ConfirmReleased(diagnostic error) error {
 		return nil
 	}
 	h.entry.released = true
-	if diagnostic != nil {
-		l.recordFailureLocked(h.entry.resource.Name, detail, diagnostic)
-	}
+	l.recordFailureLocked(h.entry.resource.Name, failure)
 	if h.entry.cleanup != cleanupRunning {
 		l.forgetResourceLocked(h.entry)
 	}

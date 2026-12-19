@@ -129,53 +129,63 @@ func (c *CloseCauses) Join(observed ...error) error {
 	if c == nil {
 		return errors.Join(append([]error{ErrInvalid}, observed...)...)
 	}
-	var status closeStatus
-	var additional []error
-	causes := c.snapshot()
+	joined := localCloseError{causes: c.snapshot()}
 	for _, err := range observed {
-		switch original := err.(type) {
-		case nil:
-		case closeConclusion:
-			status |= original.status
-		case *localCloseError:
-			status |= original.status
-			additional = append(additional, original.additional...)
-			causes = causes.merge(original.causes)
-		case *closeCauseReport:
-			causes = causes.merge(original)
-		default:
-			additional = append(additional, err)
-		}
+		joined.include(err)
 	}
-	return newLocalCloseError(status, additional, causes)
+	return newLocalCloseError(joined.status, joined.additional, joined.causes)
+}
+
+func (e *localCloseError) include(err error) {
+	switch original := err.(type) {
+	case nil:
+	case closeConclusion:
+		e.status |= original.status
+	case *localCloseError:
+		e.status |= original.status
+		e.additional = append(e.additional, original.additional...)
+		e.causes = e.causes.merge(original.causes)
+	case *closeCauseReport:
+		e.causes = e.causes.merge(original)
+	default:
+		e.additional = append(e.additional, err)
+	}
+}
+
+type closeDiagnostic struct {
+	detail string
+	local  localCloseError
+}
+
+// Snapshot only new leaves outside the state lock. Child reports already
+// own their diagnostics, and displaying them must never re-enter a plugin.
+func captureCloseFailure(err error) *closeDiagnostic {
+	if err == nil {
+		return nil
+	}
+	failure := new(closeDiagnostic)
+	failure.local.include(err)
+	for i, cause := range failure.local.additional {
+		failure.local.additional[i] = captureError(cause)
+	}
+	failure.detail = boundedDiagnostic(failure.local.Error())
+	return failure
 }
 
 // Parent callbacks and release proofs can observe the same child failure. Copy
 // its original leaf identities, so nesting owners cannot multiply error trees.
-func (c *CloseCauses) record(resource string, cause error) {
+func (c *CloseCauses) record(resource string, local localCloseError) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	var inherited *closeCauseReport
-	var additional []error
-	switch original := cause.(type) {
-	case *localCloseError:
-		inherited = original.causes
-		additional = original.additional
-	case *closeCauseReport:
-		inherited = original
-	case closeConclusion:
-	default:
-		additional = []error{cause}
-	}
-	if inherited != nil {
-		for _, original := range inherited.causes {
+	if local.causes != nil {
+		for _, original := range local.causes.causes {
 			if !slices.Contains(c.causes, original) {
 				c.causes = append(c.causes, original)
 				c.report = nil
 			}
 		}
 	}
-	for _, failure := range additional {
+	for _, failure := range local.additional {
 		c.causes = append(c.causes, &closeCause{resource: resource, cause: failure})
 		c.report = nil
 	}

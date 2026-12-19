@@ -48,7 +48,8 @@ func slotOf(source UnitRef, realm RealmID) instanceSlot {
 }
 
 // The slot belongs to the last admitted execution across release changes.
-// Its original exit can free the slot before diagnostic forwarding finishes.
+// A successor may take the slot once the original Lifetime proves release,
+// before the retiring worker removes its other indexes.
 type residentInstances struct {
 	byID           map[string]*unitInstance
 	bySlot         map[instanceSlot]*unitInstance

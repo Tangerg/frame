@@ -245,15 +245,13 @@ test(
       );
 
       after = events.length;
-      await save(
-        sourcePath,
-        updated
-          .replace('"Reloaded " + title', '"Recovered " + title')
-          .replace(
-            "const document = await read(reference, signal);",
-            `await fetch(${JSON.stringify(`${dependencyOrigin}/preview`)}, { signal });\n      const document = await read(reference, signal);`,
-          ),
+      const restored = updated.replace('"Reloaded " + title', '"Recovered " + title');
+      const withPreview = restored.replace(
+        "const convert: Converter = async (reference, signal) => {",
+        `$&\n      await fetch(${JSON.stringify(`${dependencyOrigin}/preview`)}, { signal });`,
       );
+      assert.notEqual(withPreview, restored);
+      await save(sourcePath, withPreview);
       const recovered = await terminal("callable", after);
       assert.equal(recovered.operation.result.document.title, "Recovered Public author");
       assert.equal(

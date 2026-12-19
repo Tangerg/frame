@@ -19,6 +19,11 @@ The document consumer owns the contract identities and DTOs in
 `contracts.ts` adds the native function signatures. All functions stay in one JS
 Realm.
 
+The version 2 FileReader returns verified text. The Converter returns
+`{ html, title }`. The task captures its own reference at creation and exposes it
+as `RenderedDocument.source`. A reader can use the original Blob URL while
+inside `with`. Closing the Use revokes that URL.
+
 The `partial` Unit fails setup after reserving a resource and staging a
 contribution. Its error contains the Blob URL so the test can verify the original
 owner revoked it; the failed Unit never publishes.

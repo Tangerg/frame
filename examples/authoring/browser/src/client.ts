@@ -24,7 +24,7 @@ export function openDevelopment(bootstrap: Bootstrap & SourceConfiguration, repo
     const task = client.createConversion(converter, reference);
     try {
       const converted = await task.run();
-      return await converted.with(({ document, diagnostics }) => ({ document, diagnostics }));
+      return await converted.with(({ source, document, diagnostics }) => ({ source, document, diagnostics }));
     } finally {
       await task.close();
     }

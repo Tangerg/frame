@@ -111,6 +111,7 @@ func (w Workbench) Prepare(ctx context.Context) (*Prepared, error) {
 }
 
 type Report struct {
+	Source      document.DocumentRef
 	Converted   document.Converted
 	Diagnostics []document.Diagnostic
 }
@@ -140,7 +141,7 @@ func (p *Prepared) Acquire(ctx context.Context, owner frame.Lifetime, reference 
 			err = errors.Join(err, closeErr)
 		}
 	}()
-	var report Report
+	report := Report{Source: reference}
 	if err := framehost.Borrow(ctx, use, p.converter, func(ctx context.Context, values []document.Converter) error {
 		var err error
 		report.Converted, err = values[0](ctx, reference)

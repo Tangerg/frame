@@ -49,7 +49,6 @@ const matchesWireBootstrap: (value: unknown) => value is Bootstrap = wireObject(
 ]);
 
 const matchesWireConverted: (value: unknown) => value is Converted = wireObject([
-  ["source", (member) => matchesWireDocumentRef(member)],
   ["html", (member) => typeof member === "string"],
   ["title", (member) => typeof member === "string"],
 ]);
@@ -75,11 +74,6 @@ const matchesWireDiagnostic: (value: unknown) => value is Diagnostic = wireObjec
 function matchesWireDigest(value: unknown): value is Digest {
   return typeof value === "string" && wireDigest.test(value);
 }
-
-const matchesWireDocument: (value: unknown) => value is Document = wireObject([
-  ["ref", (member) => matchesWireDocumentRef(member)],
-  ["text", (member) => typeof member === "string"],
-]);
 
 const matchesWireDocumentRef: (value: unknown) => value is DocumentRef = wireObject([
   ["path", (member) => typeof member === "string"],
@@ -174,7 +168,6 @@ const wireValues = {
   ["Credentials"]: matchesWireCredentials,
   ["Diagnostic"]: matchesWireDiagnostic,
   ["Digest"]: matchesWireDigest,
-  ["Document"]: matchesWireDocument,
   ["DocumentRef"]: matchesWireDocumentRef,
   ["Execution"]: matchesWireExecution,
   ["RealmID"]: matchesWireRealmID,
@@ -212,7 +205,6 @@ export interface Bootstrap {
 }
 
 export interface Converted {
-  readonly source: DocumentRef;
   readonly html: string;
   readonly title: string;
 }
@@ -236,11 +228,6 @@ export interface Diagnostic {
 }
 
 export type Digest = string;
-
-export interface Document {
-  readonly ref: DocumentRef;
-  readonly text: string;
-}
 
 export interface DocumentRef {
   readonly path: string;
@@ -268,22 +255,22 @@ export interface ValidatorMetadata {
 export const documentContracts = {
   files: {
     name: "documents.file-reader",
-    version: "1",
-    digest: "18691428e6bced66f16f816cffd070725866aa014b420e235c49dea42620b1bc",
+    version: "2",
+    digest: "cf92f983dfc3f145952e49e1bf586bb4e0c6b0dda8242f9863f666c4cdeea2cb",
     kind: "service",
     mode: "native",
   },
   converters: {
     name: "documents.converters",
-    version: "1",
-    digest: "c7976f6be89024bef2ba409fc83d5645e4c0f92f48e7a0e17d7b172644acd9e9",
+    version: "2",
+    digest: "c28ef322bf9a94f2698fdb84b03a8926f2864f677bdf1bec1f28544c59ac50af",
     kind: "point",
     mode: "native",
   },
   validators: {
     name: "documents.validators",
-    version: "1",
-    digest: "6a063280fb221dcb7179bb9c62708b2d0417d0d23892eedb7c2f454aa4afd7c4",
+    version: "2",
+    digest: "f5ddf5ba18dcbb52883ec27b553d73514ce0cf6d60c9c4f792b3fb023196857e",
     kind: "point",
     mode: "native",
   },

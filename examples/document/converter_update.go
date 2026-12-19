@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Tangerg/frame/sdk/go"
@@ -265,7 +266,8 @@ func (a App) checkConverter(ctx context.Context, update *converterUpdate) (Conve
 	if err != nil {
 		return ConverterReadiness{}, fmt.Errorf("check converter readiness: %w", frame.CaptureError(err))
 	}
-	return ConverterReadiness{Source: result.Converted.Source, Title: result.Converted.Title, Diagnostics: result.Diagnostics}, nil
+	// A heading can keep the entire source alive for the lifetime of this update.
+	return ConverterReadiness{Source: update.probe, Title: strings.Clone(result.Converted.Title), Diagnostics: result.Diagnostics}, nil
 }
 
 func (u *converterUpdate) release() framehost.ReleaseRef {

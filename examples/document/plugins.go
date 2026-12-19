@@ -15,10 +15,10 @@ import (
 const (
 	fileReaderUnitID            framehost.UnitID  = "files"
 	fileReadExportName                            = "read"
-	fileReaderRevision                            = "document/file-reader/1"
+	fileReaderRevision                            = "document/file-reader/2"
 	maximumDocumentBytes                          = 4 << 20
 	converterUnitID             framehost.UnitID  = "converter"
-	converterRevisionPrefix                       = "document/converter/"
+	converterRevisionPrefix                       = "document/markdown/"
 	initialConverterRevision    ConverterRevision = "1"
 	updatedConverterRevision    ConverterRevision = "2"
 	fileImportSlot                                = "files"
@@ -26,7 +26,7 @@ const (
 	markdownFormat                                = "markdown"
 	defaultMarkdownPriority                       = 10
 	validationUnitID            framehost.UnitID  = "validation"
-	validationRevision                            = "document/validation/1"
+	validationRevision                            = "document/validation/2"
 	titleValidatorExportName                      = "title"
 	titleRuleName                                 = "title"
 	defaultTitleValidationOrder                   = 10
@@ -126,13 +126,14 @@ func converterPlugin(contracts Contracts, revision ConverterRevision) (*framehos
 				return nil, err
 			}
 			convert := Converter(func(ctx context.Context, reference DocumentRef) (Converted, error) {
-				document, err := files.Read(ctx, reference)
+				text, err := files.Read(ctx, reference)
 				if err != nil {
 					return Converted{}, err
 				}
-				result := Converted{Source: reference}
+				var result Converted
 				var output strings.Builder
-				for line := range strings.SplitSeq(document.Text, "\n") {
+				output.Grow(len(text))
+				for line := range strings.SplitSeq(text, "\n") {
 					if err := frame.ContextError(ctx); err != nil {
 						return Converted{}, err
 					}
@@ -140,9 +141,13 @@ func converterPlugin(contracts Contracts, revision ConverterRevision) (*framehos
 					case strings.HasPrefix(line, "# "):
 						title := strings.TrimPrefix(line, "# ")
 						result.Title = title
-						output.WriteString("<h1>" + html.EscapeString(title) + "</h1>\n")
+						output.WriteString("<h1>")
+						output.WriteString(html.EscapeString(title))
+						output.WriteString("</h1>\n")
 					case line != "":
-						output.WriteString("<p>" + html.EscapeString(line) + "</p>\n")
+						output.WriteString("<p>")
+						output.WriteString(html.EscapeString(line))
+						output.WriteString("</p>\n")
 					}
 				}
 				result.HTML = output.String()

@@ -16,6 +16,12 @@ replacement is refused even when nothing is running. Use a fresh database for
 this schema. SQLite checks the execution epoch, result and failure against the
 task state. A staged publication needs both the intent and the expected receipt.
 
+Rebuild document plugins against version 2 of the file reader, converter,
+validator and preview contracts. `FileReader.Read` verifies the captured revision
+and returns the text. Converters return HTML and a title. Read the source from
+`Task.Definition.Source` in Go, `definition.source` in CLI output and `source`
+on the HTTP task view. Readiness reports the source captured at update start.
+
 - Queuing the same task ID and path returns the original submission; a different
   path conflicts. A completed task returns its result without converting again;
   a source whose digest changed after queuing is rejected.

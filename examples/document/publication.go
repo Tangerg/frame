@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -69,7 +70,7 @@ func OpenPublicationStore(directory string) (*PublicationStore, error) {
 func (s *PublicationStore) loadIdentity() (_ value.Digest, err error) {
 	const name = ".frame-publisher"
 	var seed [32]byte
-	file, err := openRegularIn(s.root, name)
+	file, _, err := openRegularIn(s.root, name)
 	if errors.Is(err, os.ErrNotExist) {
 		if _, err := rand.Read(seed[:]); err != nil {
 			return value.Digest{}, err
@@ -84,20 +85,19 @@ func (s *PublicationStore) loadIdentity() (_ value.Digest, err error) {
 		if err != nil {
 			return value.Digest{}, err
 		}
-		file, err = openRegularIn(s.root, name)
+		file, _, err = openRegularIn(s.root, name)
 	}
 	if err != nil {
 		return value.Digest{}, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	data, err := readBounded(file, int64(len(seed)))
-	if err != nil {
+	if _, err := io.ReadFull(file, seed[:]); err != nil {
+		return value.Digest{}, fmt.Errorf("document: incomplete publisher identity: %w", err)
+	}
+	if err := requireEnd(file); err != nil {
 		return value.Digest{}, err
 	}
-	if len(data) != len(seed) {
-		return value.Digest{}, errors.New("document: incomplete publisher identity")
-	}
-	return value.Hash(data), s.confirmPublication(name)
+	return value.Hash(seed[:]), s.confirmPublication(name)
 }
 
 func (s *PublicationStore) Identity() value.Digest { return s.identity }
@@ -142,7 +142,11 @@ func (s *PublicationStore) Open(ctx context.Context, id value.Digest) (io.ReadCl
 	if err := frame.ContextError(ctx); err != nil {
 		return nil, err
 	}
-	return openRegularIn(s.root, publicationFile(id))
+	file, _, err := openRegularIn(s.root, publicationFile(id))
+	if err != nil {
+		return nil, err
+	}
+	return file, nil
 }
 
 func (s *PublicationStore) Receipt(ctx context.Context, id value.Digest) (_ PublicationReceipt, err error) {
@@ -160,21 +164,9 @@ func (s *PublicationStore) Receipt(ctx context.Context, id value.Digest) (_ Publ
 
 func publicationFile(id value.Digest) string { return id.String() + ".html" }
 
-type publicationReader struct {
-	io.Reader
-	ctx context.Context
-}
-
-func (r publicationReader) Read(chunk []byte) (int, error) {
-	if err := frame.ContextError(r.ctx); err != nil {
-		return 0, err
-	}
-	return r.Reader.Read(chunk)
-}
-
 func measurePublication(ctx context.Context, output io.Writer, input io.Reader) (PublicationReceipt, error) {
 	digest := value.NewDigester()
-	size, err := copyBounded(io.MultiWriter(output, digest), publicationReader{input, ctx}, maximumConvertedHTMLBytes)
+	size, err := copyBounded(ctx, io.MultiWriter(output, digest), input, maximumConvertedHTMLBytes, nil)
 	if err != nil {
 		return PublicationReceipt{}, err
 	}

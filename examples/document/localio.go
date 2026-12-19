@@ -1,6 +1,7 @@
 package document
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -21,23 +22,22 @@ const (
 // oversized input without translating it.
 var errTooLarge = fmt.Errorf("%w: input exceeds its read limit", frame.ErrCapacity)
 
-// readBounded returns the complete input if it fits in limit bytes.
-func readBounded(reader io.Reader, limit int64) ([]byte, error) {
-	data, err := io.ReadAll(io.LimitReader(reader, limit))
-	if err != nil {
-		return nil, err
+type contextReader struct {
+	io.Reader
+	ctx context.Context
+}
+
+func (r contextReader) Read(chunk []byte) (int, error) {
+	if err := frame.ContextError(r.ctx); err != nil {
+		return 0, err
 	}
-	if int64(len(data)) == limit {
-		if err := requireEnd(reader); err != nil {
-			return nil, err
-		}
-	}
-	return data, nil
+	return r.Reader.Read(chunk)
 }
 
 // copyBounded transfers a complete input of at most limit bytes.
-func copyBounded(writer io.Writer, reader io.Reader, limit int64) (int64, error) {
-	written, err := io.Copy(writer, io.LimitReader(reader, limit))
+func copyBounded(ctx context.Context, writer io.Writer, input io.Reader, limit int64, buffer []byte) (int64, error) {
+	reader := contextReader{input, ctx}
+	written, err := io.CopyBuffer(writer, io.LimitReader(reader, limit), buffer)
 	if err != nil || written < limit {
 		return written, err
 	}
@@ -58,17 +58,17 @@ func requireEnd(reader io.Reader) error {
 
 // openRegularIn refuses directories, devices and FIFOs that replaced a checked
 // path; the root keeps the open inside the workbench's directory.
-func openRegularIn(root *os.Root, path string) (*os.File, error) {
+func openRegularIn(root *os.Root, path string) (*os.File, int64, error) {
 	file, err := root.OpenFile(path, os.O_RDONLY|nonblockingOpen, 0)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	info, err := file.Stat()
 	if err == nil && !info.Mode().IsRegular() {
 		err = &fs.PathError{Op: "open regular file", Path: file.Name(), Err: fs.ErrInvalid}
 	}
 	if err != nil {
-		return nil, errors.Join(err, file.Close())
+		return nil, 0, errors.Join(err, file.Close())
 	}
-	return file, nil
+	return file, info.Size(), nil
 }

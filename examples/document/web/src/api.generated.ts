@@ -98,7 +98,6 @@ const matchesWireContractsView: (value: unknown) => value is ContractsView = wir
 ]);
 
 const matchesWireConverted: (value: unknown) => value is Converted = wireObject([
-  ["source", (member) => matchesWireDocumentRef(member)],
   ["html", (member) => typeof member === "string"],
   ["title", (member) => typeof member === "string"],
 ]);
@@ -664,7 +663,6 @@ export interface ContractsView {
 }
 
 export interface Converted {
-  readonly source: DocumentRef;
   readonly html: string;
   readonly title: string;
 }

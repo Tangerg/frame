@@ -42,7 +42,7 @@ export const fileReader = defineUnit({
       const bytes = await readResponseBytes(response, maximumDocumentBytes);
       signal.throwIfAborted();
       if ((await sha256(bytes)) !== reference.revision) throw new Error("document source revision changed");
-      return { ref: reference, text: new TextDecoder("utf-8", { fatal: true }).decode(bytes) };
+      return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     };
     return { files: read };
   },
@@ -55,9 +55,9 @@ export const converter = defineUnit({
   setup(context) {
     const read = context.imports.files;
     const convert: Converter = async (reference, signal) => {
-      const document = await read(reference, signal);
+      const text = await read(reference, signal);
       signal.throwIfAborted();
-      const lines = document.text.trimEnd().split("\n");
+      const lines = text.trimEnd().split("\n");
       const title = lines[0]?.startsWith("# ") ? lines[0].slice(2) : "";
       const escape = (value: string) =>
         value.replaceAll(
@@ -65,7 +65,6 @@ export const converter = defineUnit({
           (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!,
         );
       return {
-        source: document.ref,
         title,
         html: lines
           .map((line) => (line.startsWith("# ") ? `<h1>${escape(line.slice(2))}</h1>` : `<p>${escape(line)}</p>`))

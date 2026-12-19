@@ -21,14 +21,9 @@ type DocumentRef struct {
 	Path     string       `json:"path"`
 	Revision value.Digest `json:"revision"`
 }
-type Document struct {
-	Ref  DocumentRef `json:"ref"`
-	Text string      `json:"text"`
-}
 type Converted struct {
-	Source DocumentRef `json:"source"`
-	HTML   string      `json:"html"`
-	Title  string      `json:"title"`
+	HTML  string `json:"html"`
+	Title string `json:"title"`
 }
 type Diagnostic struct {
 	Rule    string `json:"rule"`
@@ -60,19 +55,19 @@ type Contracts struct {
 func NewContracts() (Contracts, error) {
 	var contracts Contracts
 	var err error
-	contracts.Files, err = framehost.NewContract[FileReader]("documents.file-reader", "1")
+	contracts.Files, err = framehost.NewContract[FileReader]("documents.file-reader", "2")
 	if err != nil {
 		return contracts, err
 	}
-	contracts.Converters, err = framehost.NewPoint[ConverterMetadata, Converter]("documents.converters", "1")
+	contracts.Converters, err = framehost.NewPoint[ConverterMetadata, Converter]("documents.converters", "2")
 	if err != nil {
 		return contracts, err
 	}
-	contracts.Validators, err = framehost.NewPoint[ValidatorMetadata, Validator]("documents.validators", "1")
+	contracts.Validators, err = framehost.NewPoint[ValidatorMetadata, Validator]("documents.validators", "2")
 	if err != nil {
 		return contracts, err
 	}
-	contracts.Previews, err = framehost.NewPoint[PreviewMetadata, browser.Object]("documents.previews", "1")
+	contracts.Previews, err = framehost.NewPoint[PreviewMetadata, browser.Object]("documents.previews", "2")
 	if err != nil {
 		return contracts, err
 	}

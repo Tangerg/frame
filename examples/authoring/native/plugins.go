@@ -108,11 +108,11 @@ func converterUnit(contracts document.Contracts) framehost.Unit {
 			if err != nil {
 				return nil, err
 			}
-			if strings.Count(template.Text, contentSlot) != 1 {
+			if strings.Count(template, contentSlot) != 1 {
 				return nil, errors.New("authoring: template requires one content slot")
 			}
 			preparedTemplate := filepath.Join(workspace, "template.html")
-			if err := os.WriteFile(preparedTemplate, []byte(template.Text), templateFileMode); err != nil {
+			if err := os.WriteFile(preparedTemplate, []byte(template), templateFileMode); err != nil {
 				return nil, err
 			}
 			return []framehost.ExportValue{upper.Value(document.ConverterMetadata{Format: textFormat, Priority: uppercaseConverterPriority}, uppercaseConverter(files, preparedTemplate))}, nil
@@ -130,13 +130,13 @@ func uppercaseConverter(files document.FileReader, preparedTemplate string) docu
 		if err != nil {
 			return document.Converted{}, err
 		}
-		content := html.EscapeString(strings.ToUpper(source.Text))
+		content := html.EscapeString(strings.ToUpper(source))
 		output := strings.Replace(string(compiled), contentSlot, content, 1)
 		if err := frame.ContextError(ctx); err != nil {
 			return document.Converted{}, err
 		}
-		heading, _, _ := strings.Cut(source.Text, "\n")
-		return document.Converted{Source: ref, HTML: output, Title: strings.TrimSpace(heading)}, nil
+		heading, _, _ := strings.Cut(source, "\n")
+		return document.Converted{HTML: output, Title: strings.Clone(strings.TrimSpace(heading))}, nil
 	}
 }
 

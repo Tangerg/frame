@@ -24,7 +24,7 @@ var assets embed.FS
 const (
 	artifactPathPrefix                      = "/frame/artifacts/"
 	previewPackageName                      = "example.document-preview"
-	previewPackageVersion                   = "1"
+	previewPackageVersion                   = "2"
 	previewModulePath                       = "preview.js"
 	previewUnitID          framehost.UnitID = "preview"
 	previewExportName                       = "preview"

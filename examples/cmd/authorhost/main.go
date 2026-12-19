@@ -192,7 +192,7 @@ func (a *activity) report(w http.ResponseWriter, _ *http.Request) {
 func writeContracts(path string, contracts document.Contracts) error {
 	var output bytes.Buffer
 	if err := browser.WriteTypeScriptHTTP(&output, append(browserauthor.RealmOperations(), activityHTTP),
-		reflect.TypeFor[document.Document](), reflect.TypeFor[document.Converted](),
+		reflect.TypeFor[document.DocumentRef](), reflect.TypeFor[document.Converted](),
 		reflect.TypeFor[document.Diagnostic](), reflect.TypeFor[document.ConverterMetadata](),
 		reflect.TypeFor[document.ValidatorMetadata](),
 		reflect.TypeFor[browserauthor.SourceConfiguration](), reflect.TypeFor[browserauthor.Bootstrap](),

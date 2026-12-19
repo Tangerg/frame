@@ -8,7 +8,7 @@ export function taskView(id, state = "completed") {
     runEpoch: "1",
     submission: { store: "test-store", owner: "test-owner", sequence: "1" },
     ...(state === "completed"
-      ? { result: { converted: { source, html: "<p>kept</p>", title: "Kept" }, diagnostics: [] } }
+      ? { result: { converted: { html: "<p>kept</p>", title: "Kept" }, diagnostics: [] } }
       : {}),
   };
 }

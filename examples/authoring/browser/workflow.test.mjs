@@ -228,15 +228,18 @@ test("public TS author tasks use the real Host and original resource owners", { 
     });
 
     await t.test("FileReader import and a single multi-Point Use return a resource", async () => {
-      const task = client.createConversion(converter, reference);
+      const input = { ...reference };
+      const task = client.createConversion(converter, input);
+      input.path = "untitled.md";
       const rendered = await task.run();
       let url;
       await rendered.with(async (resource) => {
         assert.equal(resource.document.title, "Public author");
-        assert.deepEqual(resource.document.source, reference);
+        assert.deepEqual(resource.source, reference);
         assert.deepEqual(resource.diagnostics, []);
         url = resource.url;
         assert.match(await (await fetch(url)).text(), /<h1>Public author<\/h1>/);
+        assert.equal(Reflect.set(resource, "url", "blob:reassigned"), false);
       });
       assert.equal((await rendered.close()).status, "released");
       await assert.rejects(fetch(url));

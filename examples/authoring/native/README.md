@@ -38,6 +38,10 @@ The complete converter loads and validates a template. It reserves cleanup
 capacity with `AcquireResource` before opening its temporary workspace.
 Its release digest covers its embedded implementation sources.
 
+In the version 2 document contracts, `FileReader.Read` returns verified text.
+The converter supplies `Report.Converted.HTML` and `Report.Converted.Title`.
+`Report.Source` comes from the reference passed to `Acquire`.
+
 `Open` in [workflow.go](workflow.go) assembles a Host from the source
 directory, work directory and expected template revision. The workbench selects
 a converter and validators from one Point snapshot. Borrow the resulting view

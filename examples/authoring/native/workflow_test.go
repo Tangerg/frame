@@ -180,7 +180,7 @@ func TestAuthoredConverterImportsFilesAndReturnsAnOwnedResource(t *testing.T) {
 	view, err := prepared.Acquire(ctx, authorOwner(t), reference)
 	testcheck.NoError(t, err)
 	report := view.Report()
-	if report.Converted.Source != reference || !strings.Contains(report.Converted.HTML, "HELLO &lt;WORLD&gt;") || len(report.Diagnostics) != 1 || report.Diagnostics[0].Rule != "title" {
+	if report.Source != reference || !strings.Contains(report.Converted.HTML, "HELLO &lt;WORLD&gt;") || len(report.Diagnostics) != 1 || report.Diagnostics[0].Rule != "title" {
 		t.Fatalf("authored converter/validators did not run: %+v", report)
 	}
 	binding := view.Binding()

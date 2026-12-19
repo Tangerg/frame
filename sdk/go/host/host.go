@@ -253,23 +253,19 @@ func (h *hostState) Close(ctx context.Context) (frame.CloseOutcome, error) {
 	if h == nil {
 		return frame.CloseOutcome{}, frame.ErrInvalid
 	}
-	type releaseRetry struct {
-		retirement *useRetirement
-		observed   *releaseFailure
-	}
-	var retries []releaseRetry
+	var retries []*releaseAttempt
 	causes := h.lifetime.ObserveCloseCauses()
 	h.mu.Lock()
 	for _, use := range h.uses.byID {
-		if observed, _ := use.retirement.requestRetry(); observed != nil {
-			retries = append(retries, releaseRetry{retirement: use.retirement, observed: observed})
+		if attempt := use.retirement.requestRetry(); attempt != nil && attempt.retryOf != nil {
+			retries = append(retries, attempt)
 		}
 	}
 	h.mu.Unlock()
 	operation := h.lifetime.BeginClose(frame.ErrClosed)
 	var observed []error
 	for _, retry := range retries {
-		observed = append(observed, retry.retirement.await(ctx, retry.observed))
+		observed = append(observed, retry.await(ctx))
 	}
 	outcome, err := operation.Wait(ctx)
 	return outcome, causes.Join(append(observed, err)...)

@@ -45,7 +45,7 @@ type useBorrow struct {
 	// initialized is closed once admission has published or refused the Use;
 	// retirement reads no admission-written field before then.
 	initialized chan struct{}
-	retirement  *useRetirement
+	retirement  useRetirement
 
 	// Host.mu guards the fields below. Retirement clears them only after the
 	// Use's Lifetime has released, so work inside the Use may read them.
@@ -596,12 +596,11 @@ func (h *hostState) reserveUse(use *useBorrow) error {
 // Parent cancellation revokes permission even before its resource-close
 // callbacks run. The reservation still waits for this Use's actual settlement.
 func (u *useBorrow) reserveOwner(owner frame.Lifetime, dependencies ...frame.ResourceHandle) (frame.ResourceHandle, error) {
-	causes := u.retirement.observeCauses()
 	resource, err := owner.Own(frame.Resource{
 		Name:   useResourcePrefix + u.id,
 		Cancel: func(cause error) { u.lifetime.BeginClose(cause) },
 		Close: func(ctx context.Context) (frame.ReleaseState, error) {
-			outcome, err := u.close(ctx, u.retirement.observeFailure(), causes)
+			outcome, err := u.close(ctx, u.retirement.current())
 			return outcome.ResourceState(err)
 		},
 	}, dependencies...)

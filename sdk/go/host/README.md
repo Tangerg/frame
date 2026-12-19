@@ -103,10 +103,11 @@ settlement of the same approval.
 
 - `Use.Lifetime().CloseOutcome()` reads physical exit evidence.
 - `Use.Close` joins both facts and reports a pending retirement while settlement
-  is still running or failed. An interrupted settlement retains the approval
-  and proof for an explicit retry of that attempt.
-- `Use.WaitRetired` joins full retirement; `Host.ObserveUse` reads close and
-  settlement errors while the Host holds the Use.
+  is still running or failed. Each caller observes the attempt it joined.
+  A failed attempt returns `frame.ErrUnconfirmedRelease` with the cause.
+  A later explicit close retries with the same approval and proof.
+- `Use.WaitRetired` joins full retirement across retries. `Host.ObserveUse`
+  reads physical exit and the outstanding failure while the Host holds the Use.
 - Close errors compose with `CloseCauses.Join`, keeping shared failure identities.
 
 A Use observes its business owner, Host and ScopeGrant directly; cancelling any

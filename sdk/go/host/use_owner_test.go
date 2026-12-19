@@ -652,6 +652,60 @@ func (p *gatedUseRelease) SettleUse(context.Context, framehost.UseApproval, fram
 	return <-p.result
 }
 
+type retirementProgressContext struct {
+	context.Context
+	advance func()
+}
+
+func (ctx retirementProgressContext) Done() <-chan struct{} {
+	ctx.advance()
+	return ctx.Context.Done()
+}
+
+func TestRetirementWaitReadsConclusionBeforeObserverCancellation(t *testing.T) {
+	for _, retryFails := range []bool{false, true} {
+		name := "confirmed completion"
+		if retryFails {
+			name = "new failure"
+		}
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				protection := &gatedUseRelease{entered: make(chan struct{}), result: make(chan error)}
+				host, owner, use := acquireProtectedUse(t, protection)
+				use.Lifetime().BeginClose(frame.ErrClosed)
+				<-protection.entered
+				protection.result <- errors.New("first settlement failure")
+				synctest.Wait()
+
+				var conclusion error
+				if retryFails {
+					conclusion = errors.New("second settlement failure")
+				}
+				parent, cancel := context.WithCancel(t.Context())
+				cancel()
+				ctx := retirementProgressContext{Context: parent, advance: sync.OnceFunc(func() {
+					<-protection.entered
+					protection.result <- conclusion
+					synctest.Wait()
+				})}
+				outcome, err := use.Close(ctx)
+				if outcome.Released != (conclusion == nil) || !errors.Is(err, conclusion) || errors.Is(err, context.Canceled) {
+					t.Errorf("observer cancellation replaced the original conclusion: %+v, %v", outcome, err)
+				}
+				if retryFails {
+					go func() { <-protection.entered; protection.result <- nil }()
+					_, err = use.Close(t.Context())
+					testcheck.NoError(t, err)
+				}
+				_, err = owner.Close(t.Context())
+				testcheck.Check(t, err)
+				_, err = host.Close(t.Context())
+				testcheck.Check(t, err)
+			})
+		})
+	}
+}
+
 func TestOverlappingUseClosesCannotPreauthorizeAnotherFailureRetry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		protection := &gatedUseRelease{entered: make(chan struct{}), result: make(chan error)}
@@ -659,40 +713,64 @@ func TestOverlappingUseClosesCannotPreauthorizeAnotherFailureRetry(t *testing.T)
 		first, second := errors.New("first release failure"), errors.New("second release failure")
 		use.Lifetime().BeginClose(frame.ErrClosed)
 		<-protection.entered
-		protection.result <- first
-		synctest.Wait()
-
 		type closeResult struct {
 			outcome frame.CloseOutcome
 			err     error
 		}
+		retired := make(chan closeResult, 1)
+		go func() {
+			outcome, err := use.WaitRetired(t.Context())
+			retired <- closeResult{outcome, err}
+		}()
+		synctest.Wait()
+		protection.result <- first
+		synctest.Wait()
+
 		closed := make(chan closeResult, 2)
-		closeUse := func() {
-			outcome, err := use.Close(t.Context())
+		closeUse := func(ctx context.Context) {
+			outcome, err := use.Close(ctx)
 			closed <- closeResult{outcome, err}
 		}
-		go closeUse()
+		go closeUse(t.Context())
 		<-protection.entered
-		go closeUse()
+		if observed, found := host.ObserveUse(use.ID()); !found || !errors.Is(observed.SettlementError, first) {
+			t.Fatal("retry hid the outstanding settlement failure")
+		}
+		go closeUse(t.Context())
+		// Keep a third observer from reading its conclusion until a later
+		// caller has already completed the next settlement.
+		resume := make(chan struct{})
+		go closeUse(retirementProgressContext{Context: t.Context(), advance: func() { <-resume }})
 		synctest.Wait()
 		protection.result <- second
 		synctest.Wait()
 		if calls := protection.calls.Load(); calls != 2 {
 			t.Errorf("overlapping closes authorized an unobserved failure's retry: calls=%d", calls)
 		}
+		if len(retired) != 0 {
+			t.Fatal("full retirement completed on a failed attempt")
+		}
 		for range 2 {
 			result := <-closed
-			if result.outcome.Released || !errors.Is(result.err, second) {
+			if result.outcome.Released || !errors.Is(result.err, second) || !errors.Is(result.err, frame.ErrUnconfirmedRelease) {
 				t.Errorf("overlapping close lost the original failed attempt: %+v, %v", result.outcome, result.err)
 			}
 		}
 
-		go closeUse()
+		go closeUse(t.Context())
 		<-protection.entered
 		protection.result <- nil
 		result := <-closed
 		if !result.outcome.Released || result.err != nil || protection.calls.Load() != 3 {
 			t.Errorf("later explicit close did not settle the original release: %+v, %v, calls=%d", result.outcome, result.err, protection.calls.Load())
+		}
+		if final := <-retired; !final.outcome.Released || final.outcome.ID != result.outcome.ID || final.err != nil {
+			t.Errorf("retirement wait failed to span the original retries: %+v, %v", final.outcome, final.err)
+		}
+		close(resume)
+		delayed := <-closed
+		if delayed.outcome.Released || delayed.outcome.ID != result.outcome.ID || !errors.Is(delayed.err, second) {
+			t.Errorf("delayed close adopted a later settlement: %+v, %v", delayed.outcome, delayed.err)
 		}
 		_, err := owner.Close(t.Context())
 		testcheck.Check(t, err)

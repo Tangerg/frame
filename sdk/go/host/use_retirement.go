@@ -7,15 +7,6 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-type retirementState uint8
-
-const (
-	retirementPending retirementState = iota
-	retirementFailed
-	retirementRetrying
-	retirementComplete
-)
-
 type UseObservation struct {
 	Close           *frame.CloseOutcome
 	SettlementError error
@@ -30,120 +21,108 @@ func (h *hostState) ObserveUse(id string) (UseObservation, bool) {
 	if use == nil {
 		return UseObservation{}, false
 	}
-	var observed UseObservation
-	if failure := use.retirement.observeFailure(); failure != nil {
-		observed.SettlementError = failure.cause
-	}
+	observed := UseObservation{SettlementError: use.retirement.settlementError()}
 	if outcome, closing := use.lifetime.CloseOutcome(); closing {
 		observed.Close = &outcome
 	}
 	return observed, true
 }
 
-// Retry authority belongs to this failed attempt, not to its notification.
-type releaseFailure struct {
-	cause error
-	retry chan struct{}
+// An attempt publishes one result. Waiters keep that result even if another
+// caller retries and settles the approval before they resume.
+type releaseAttempt struct {
+	done    chan struct{}
+	causes  *frame.CloseCauses
+	retryOf error
+	err     error
 }
 
-// Retirement retains original causes until both physical exit and settlement
-// complete. Lifetime alone may already have discarded its weak observation.
+func (a *releaseAttempt) await(ctx context.Context) error {
+	if _, err := frame.AwaitCompletion(ctx, a.done); err != nil {
+		return err
+	}
+	return a.err
+}
+
+// Only an explicit close can consume the failed attempt's continuation.
+// Full retirement spans all attempts and releases the local cause observation.
 type useRetirement struct {
 	mu      sync.Mutex
-	state   retirementState
-	failure *releaseFailure
-	changed chan struct{}
-	causes  *frame.CloseCauses
-	done    chan struct{}
+	attempt *releaseAttempt
+	retry   func()
+	retired chan struct{}
 }
 
-func newUseRetirement(lifetime frame.Lifetime) *useRetirement {
-	return &useRetirement{changed: make(chan struct{}), done: make(chan struct{}), causes: lifetime.ObserveCloseCauses()}
+func newUseRetirement(lifetime frame.Lifetime) useRetirement {
+	return useRetirement{attempt: &releaseAttempt{done: make(chan struct{}), causes: lifetime.ObserveCloseCauses()}}
 }
 
-func (r *useRetirement) observeCauses() *frame.CloseCauses {
+func (r *useRetirement) current() *releaseAttempt {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.causes
+	return r.attempt
 }
 
-func (r *useRetirement) observeFailure() *releaseFailure {
+func (r *useRetirement) settlementError() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.failure
-}
-
-func (r *useRetirement) fail(err error) <-chan struct{} {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if err == nil || r.state != retirementPending && r.state != retirementRetrying {
-		panic("host: invalid release settlement failure")
+	if r.attempt == nil {
+		return nil
 	}
-	r.failure = &releaseFailure{cause: err, retry: make(chan struct{})}
-	r.state = retirementFailed
-	close(r.changed)
-	r.changed = make(chan struct{})
-	return r.failure.retry
+	if r.attempt.err != nil {
+		return r.attempt.err
+	}
+	return r.attempt.retryOf
+}
+
+func (r *useRetirement) fail(err error, retry func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.attempt.err = err
+	r.retry = retry
+	close(r.attempt.done)
 }
 
 func (r *useRetirement) complete() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.state != retirementPending && r.state != retirementRetrying {
-		panic("host: invalid use retirement completion")
+	close(r.attempt.done)
+	r.attempt = nil
+	if r.retired != nil {
+		close(r.retired)
+		r.retired = nil
 	}
-	r.state = retirementComplete
-	r.failure = nil
-	r.causes = nil
-	close(r.done)
-	close(r.changed)
 }
 
-func (r *useRetirement) requestRetry() (*releaseFailure, *frame.CloseCauses) {
+func (r *useRetirement) waitRetired(ctx context.Context) error {
+	r.mu.Lock()
+	if r.attempt == nil {
+		r.mu.Unlock()
+		return nil
+	}
+	if r.retired == nil {
+		r.retired = make(chan struct{})
+	}
+	retired := r.retired
+	r.mu.Unlock()
+	_, err := frame.AwaitCompletion(ctx, retired)
+	return err
+}
+
+func (r *useRetirement) requestRetry() *releaseAttempt {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	// A fast retry can complete and detach the causes before its caller waits.
-	failure, causes := r.failure, r.causes
-	if r.state == retirementFailed {
-		r.state = retirementRetrying
-		close(failure.retry)
+	if retry := r.retry; retry != nil {
+		r.attempt = &releaseAttempt{done: make(chan struct{}), causes: r.attempt.causes, retryOf: r.attempt.err}
+		r.retry = nil
+		go retry()
 	}
-	return failure, causes
-}
-
-func (r *useRetirement) await(ctx context.Context, observed *releaseFailure) error {
-	var canceled error
-	r.mu.Lock()
-	for {
-		switch r.state {
-		case retirementComplete:
-			r.mu.Unlock()
-			return nil
-		case retirementFailed, retirementRetrying:
-			if r.state == retirementFailed || r.failure != observed {
-				err := r.failure.cause
-				r.mu.Unlock()
-				return err
-			}
-		}
-		if canceled != nil {
-			r.mu.Unlock()
-			return canceled
-		}
-		changed := r.changed
-		r.mu.Unlock()
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			canceled = frame.ContextError(ctx)
-		}
-		r.mu.Lock()
-	}
+	return r.attempt
 }
 
 func (u *useBorrow) retireAfterClose() {
 	<-u.initialized
-	causes := u.retirement.observeCauses()
+	causes := u.retirement.current().causes
 	operation := u.lifetime.BeginClose(frame.ErrClosed)
 	// This join cannot be cancelled; cleanup diagnostics cannot invalidate its proof.
 	outcome, _ := operation.WaitReleased(context.Background())
@@ -162,11 +141,7 @@ func (u *useBorrow) retireWithProof(proof frame.ReleaseProof, diagnostic error) 
 				return
 			}
 			h.admission.RequireRecovery(err)
-			retry := u.retirement.fail(err)
-			go func() {
-				<-retry
-				u.retireWithProof(proof, diagnostic)
-			}()
+			u.retirement.fail(err, func() { u.retireWithProof(proof, diagnostic) })
 		}()
 		err = frame.InvokeCallback("use settlement", func() error {
 			return h.durable.SettleUse(context.Background(), approval.clone(), proof)
@@ -216,24 +191,23 @@ func (u Use) Close(ctx context.Context) (frame.CloseOutcome, error) {
 		return frame.CloseOutcome{}, frame.ErrInvalid
 	}
 	borrow := u.borrow
-	observed, causes := borrow.retirement.requestRetry()
-	return borrow.close(ctx, observed, causes)
+	return borrow.close(ctx, borrow.retirement.requestRetry())
 }
 
-func (u *useBorrow) close(ctx context.Context, observed *releaseFailure, causes *frame.CloseCauses) (frame.CloseOutcome, error) {
-	if causes == nil {
-		causes = new(frame.CloseCauses)
-	}
+func (u *useBorrow) close(ctx context.Context, attempt *releaseAttempt) (frame.CloseOutcome, error) {
 	outcome, err := u.lifetime.BeginClose(frame.ErrClosed).Wait(ctx)
-	if !outcome.Released {
-		return outcome, causes.Join(err)
+	if attempt == nil {
+		return outcome, err
 	}
-	if settleErr := u.retirement.await(ctx, observed); settleErr != nil {
+	if !outcome.Released {
+		return outcome, attempt.causes.Join(err)
+	}
+	if settleErr := attempt.await(ctx); settleErr != nil {
 		outcome.Released = false
 		outcome.Pending = append(outcome.Pending, useRetirementPrefix+u.id)
-		return outcome, causes.Join(err, settleErr)
+		return outcome, attempt.causes.Join(outcome.Err(), settleErr)
 	}
-	return outcome, causes.Join(err)
+	return outcome, attempt.causes.Join(err)
 }
 
 // WaitRetired joins the original exit, including stable execution-protection
@@ -243,7 +217,7 @@ func (u Use) WaitRetired(ctx context.Context) (frame.CloseOutcome, error) {
 		return frame.CloseOutcome{}, frame.ErrInvalid
 	}
 	borrow := u.borrow
-	if _, err := frame.AwaitCompletion(ctx, borrow.retirement.done); err != nil {
+	if err := borrow.retirement.waitRetired(ctx); err != nil {
 		return frame.CloseOutcome{}, err
 	}
 	outcome, _ := borrow.lifetime.CloseOutcome()

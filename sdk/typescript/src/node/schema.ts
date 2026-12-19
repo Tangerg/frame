@@ -1,6 +1,6 @@
 import { Decimal } from "decimal.js";
 import { compilePattern } from "./pattern.js";
-import { checkFormat, validateFormat } from "./format.js";
+import { compileFormat } from "./format.js";
 import profile from "./profile.generated.json" with { type: "json" };
 import {
   isJSONNumber as numeric,
@@ -401,8 +401,7 @@ function constraint(node: SchemaNode, key: string, field: unknown, pattern: (sou
       return (value) => typeof value !== "string" || expression.test(value);
     }
     case "format":
-      checkFormat(field);
-      return (value) => validateFormat(field, value);
+      return compileFormat(field);
     case "uniqueItems":
       if (typeof field !== "boolean") throw new Error("plugin: schema boolean constraint is invalid");
       node.unique = field;

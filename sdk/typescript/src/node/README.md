@@ -32,26 +32,27 @@ mutation cannot replace an admitted handler.
 
 ## Schemas
 
-`value.ProfileSchema` owns the admitted dialect, keywords, value shapes and
-traversal edges; the generated profile supplies them and Node keeps its own
-engine. Validation runs on a private prototype-free projection, so only declared
-own members satisfy object constraints and the caller's values stay unchanged.
+`value.ProfileSchema` defines the dialect, keywords, value shapes and traversal
+edges. Node compiles the admitted graph against the generated profile.
+Validation reads a private capture with prototype-free records, so only own
+members satisfy object constraints and the caller's values stay unchanged.
 
 - Each caller value is captured once by a bounded traversal. Descriptor checks,
   compilation, identity, transport encoding and handler delivery all use that
   capture; `admitInput`, `admitOutput`, `admitChunk` and `admitInvocation` return
   it. Array budgets count every index, including holes.
-- Local references resolve once into the admitted graph, and the engine sees
-  each target by its admitted index. A single value shares each node's verdict
-  across references and composition. Only descent into a child value adds a
-  call frame. Recursive references must consume instance depth.
+- Local references resolve once to node indexes in the admitted graph.
+  For each value, references and composition share the verdict for each node.
+  Only descent into a child value adds a call frame. Recursive references must
+  consume instance depth.
 - `enum` tests membership; repeated equivalent entries are admissible and keep
   their order and numeric spellings in the identity. Size constraints accept
   integers in the profile's exact range, keeping their original text.
-- Formats are the generated list (`date`, `time`, `date-time`, `uuid`,
-  `json-pointer`, `relative-json-pointer`); unknown formats are refused. RFC 3339
-  components need two digits and leap seconds are checked at the end of the UTC
-  day. Patterns follow the Go profile's classes and rune boundaries (`\s`, `.`,
+- [The generated profile](profile.generated.json) lists the formats published by
+  `value.ProfileStringFormats`. Compilation binds each format to its predicate
+  and rejects unknown names. RFC 3339 time components need two digits.
+  Leap seconds are checked at the end of the UTC day. Patterns follow the Go
+  profile's classes and rune boundaries (`\s`, `.`,
   `\b`, `\B`), never match between surrogate halves, and `^`/`$` anchor the whole
   input.
 

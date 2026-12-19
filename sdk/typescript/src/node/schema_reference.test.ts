@@ -39,7 +39,7 @@ describe("admitted schema reference graph", () => {
     }
   });
 
-  it.each(["id", "$id"])("refuses schema %s before engine projection", (keyword) => {
+  it.each(["id", "$id"])("refuses schema %s outside the local reference dialect", (keyword) => {
     expect(() => compileSchema({ [keyword]: "https://frame.invalid/schema", type: "string" })).toThrow(
       /unsupported schema keyword/,
     );

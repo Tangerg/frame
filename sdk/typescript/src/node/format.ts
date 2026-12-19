@@ -1,11 +1,6 @@
 import { isIPv6 } from "node:net";
 import profile from "./profile.generated.json" with { type: "json" };
 
-export function checkFormat(name: unknown): asserts name is string {
-  if (typeof name !== "string" || !Object.values(profile.formats).includes(name))
-    throw new Error("portable: unsupported schema format");
-}
-
 // MIME tokens follow RFC 2045. The web MIME parser accepts broken
 // parameters and discards duplicates that the retained declaration keeps.
 const mimeToken = /[!#$%&'*+.^_`{|}~\w-]+/.source;
@@ -136,40 +131,29 @@ function pointer(value: string): boolean {
   return true;
 }
 
-// These predicates implement the portable format contract; engine defaults
-// cannot widen it independently of the Go and Node conformance corpus.
-export function validateFormat(name: string, value: unknown): boolean {
-  if (typeof value !== "string") return true;
-  const formats = profile.formats;
-  switch (name) {
-    case formats.base64:
-      return value.length % 4 === 0 && /^[a-zA-Z0-9+/]*={0,2}$/.test(value);
-    case formats.mediaType:
-      return mediaType(value);
-    case formats.resourceUri:
-      return resourceURI(value);
-    case formats.date:
-      return date(value);
-    case formats.time:
-      return time(value);
-    case formats.dateTime:
-      return (
-        value.length >= 20 &&
-        (value[10] === "T" || value[10] === "t") &&
-        date(value.slice(0, 10)) &&
-        time(value.slice(11))
-      );
-    case formats.uuid:
-      return /^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/.test(value);
-    case formats.jsonPointer:
-      return pointer(value);
-    case formats.relativeJSONPointer: {
-      const prefix = /^(?:0|[1-9][0-9]*)/.exec(value);
-      if (!prefix) return false;
-      const suffix = value.slice(prefix[0].length);
-      return suffix === "#" || pointer(suffix);
-    }
-    default:
-      throw new Error("portable: unsupported schema format");
-  }
+type Format = keyof typeof profile.formats;
+const formats = Object.keys(profile.formats) as Format[];
+const predicates: Record<Format, (text: string) => boolean> = {
+  base64: (value) => value.length % 4 === 0 && /^[a-zA-Z0-9+/]*={0,2}$/.test(value),
+  mediaType,
+  resourceUri: resourceURI,
+  date,
+  time,
+  dateTime: (value) =>
+    value.length >= 20 && (value[10] === "T" || value[10] === "t") && date(value.slice(0, 10)) && time(value.slice(11)),
+  uuid: (value) => /^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/.test(value),
+  jsonPointer: pointer,
+  relativeJSONPointer(value) {
+    const prefix = /^(?:0|[1-9][0-9]*)/.exec(value);
+    if (!prefix) return false;
+    const suffix = value.slice(prefix[0].length);
+    return suffix === "#" || pointer(suffix);
+  },
+};
+
+export function compileFormat(name: unknown): (value: unknown) => boolean {
+  const key = formats.find((key) => profile.formats[key] === name);
+  if (key === undefined) throw new Error("portable: unsupported schema format");
+  const accepts = predicates[key];
+  return (value) => typeof value !== "string" || accepts(value);
 }

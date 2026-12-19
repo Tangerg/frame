@@ -1,5 +1,5 @@
 import { jsonNumberLiteral, isJSONNumber, type JSONValue } from "../json.js";
-import { assertJSONUnicode, jsonArrayItem, jsonDate, jsonRecordEntries, writeNumber } from "../json-input.js";
+import { assertJSONUnicode, jsonArrayItem, jsonDate, jsonRecordEntries, jsonNumber } from "../json-input.js";
 import profile from "./profile.generated.json" with { type: "json" };
 
 // This is a generated Go profile, not a second configurable SDK policy.
@@ -69,7 +69,7 @@ class JSONCapture {
     this.size.depth = Math.max(this.size.depth, depth);
     this.size.weight++;
     if (isJSONNumber(value)) {
-      this.#number(typeof value === "number" ? writeNumber(value) : jsonNumberLiteral(value));
+      this.#number(typeof value === "number" ? String(jsonNumber(value)) : jsonNumberLiteral(value));
       return value;
     } else if (typeof value === "string") {
       this.size.weight += Buffer.byteLength(value);

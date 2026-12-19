@@ -1,58 +1,55 @@
-import { applyEdits, format, parseTree, printParseErrorCode, visit } from "jsonc-parser";
-import { assertJSONUnicode, jsonArrayItem, jsonDate, jsonRecordEntries, writeNumber } from "./json-input.js";
+import { applyEdits, format, printParseErrorCode, visit, type ParseErrorCode } from "jsonc-parser";
+import {
+  assertJSONUnicode,
+  jsonArrayItem,
+  jsonDate,
+  jsonRecordEntries,
+  isSafeJSONNumber,
+  jsonNumber,
+} from "./json-input.js";
 
 export { isJSONObject } from "./json-input.js";
 
 const parseOptions = { disallowComments: true, allowTrailingComma: false, allowEmptyContent: false };
 
-function validateJSON(text: string): void {
-  const objects: Array<Set<string>> = [];
-  visit(
-    text,
-    {
-      onObjectBegin() {
-        objects.push(new Set());
-      },
-      onObjectProperty(name, offset) {
-        assertJSONUnicode(name, "member", offset);
-        const members = objects.at(-1)!;
-        if (members.has(name)) {
-          throw new SyntaxError("duplicate JSON member at offset " + offset);
-        }
-        members.add(name);
-      },
-      onObjectEnd() {
-        objects.pop();
-      },
-      onLiteralValue(value: unknown, offset) {
-        if (typeof value === "string") assertJSONUnicode(value, "string", offset);
-      },
-      onError(code, offset) {
-        throw new SyntaxError(printParseErrorCode(code) + " at offset " + offset);
-      },
-    },
-    parseOptions,
-  );
+function syntaxError(code: ParseErrorCode, offset: number): never {
+  throw new SyntaxError(printParseErrorCode(code) + " at offset " + offset);
+}
+
+const exactNumbers = new WeakSet<object>();
+
+// The document visitor already proved the token. Both entry points publish
+// the same immutable literal without re-parsing it or accepting a forged prototype.
+function numberFromToken(text: string, target: ExactNumber = Object.create(ExactNumber.prototype)): ExactNumber {
+  Object.defineProperty(target, "text", { value: text, enumerable: true });
+  exactNumbers.add(target);
+  return Object.freeze(target);
 }
 
 // A feature owns arbitrary numeric ranges and receipt lexemes. Values that a
 // JS number cannot round-trip stay textual without expanding huge exponents.
 export class ExactNumber {
-  static readonly #validated = new WeakSet<object>();
-  readonly text: string;
+  declare readonly text: string;
 
   constructor(text: string) {
-    validateJSON(text);
-    const node = parseTree(text)!;
-    if (node.type !== "number" || node.offset !== 0 || node.length !== text.length)
-      throw new TypeError("exact number requires one JSON number literal");
-    this.text = text;
-    Object.freeze(this);
-    ExactNumber.#validated.add(this);
+    if (typeof text !== "string") throw new TypeError("exact number requires a string");
+    let literal = false;
+    visit(
+      text,
+      {
+        onLiteralValue(value, offset, length) {
+          literal = typeof value === "number" && offset === 0 && length === text.length;
+        },
+        onError: syntaxError,
+      },
+      parseOptions,
+    );
+    if (!literal) throw new TypeError("exact number requires one JSON number literal");
+    numberFromToken(text, this);
   }
 
   static is(value: unknown): value is ExactNumber {
-    return value !== null && typeof value === "object" && ExactNumber.#validated.has(value);
+    return value !== null && typeof value === "object" && exactNumbers.has(value);
   }
 
   toString(): string {
@@ -94,10 +91,12 @@ class DecimalValue {
     const pointAt = mantissa.indexOf(".");
     const fraction = pointAt < 0 ? 0 : mantissa.length - pointAt - 1;
     const coefficient = mantissa.replace("-", "").replace(".", "");
-    const significant = coefficient.replace(/0+$/, "");
-    this.digits = significant.replace(/^0+/, "");
+    // Trying a trailing-zero regex at every leading zero is quadratic for tiny fractions.
+    let end = coefficient.length;
+    while (end > 0 && coefficient[end - 1] === "0") end--;
+    this.digits = coefficient.slice(0, end).replace(/^0+/, "");
     this.negative = this.digits.length > 0 && literal.startsWith("-");
-    const trailingZeros = coefficient.length - significant.length;
+    const trailingZeros = coefficient.length - end;
     this.exponent =
       this.digits.length === 0
         ? 0n
@@ -155,22 +154,10 @@ function normalizedDecimal(literal: string): string {
 // received evidence; this projection refuses values the DTO cannot represent.
 export function projectNumber(value: unknown): number {
   if (!isJSONNumber(value)) throw new TypeError("wire projection requires a JSON number");
-  if (
-    typeof value === "number" &&
-    (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))
-  )
+  const projected = typeof value === "number" ? value : Number(jsonNumberLiteral(value));
+  if (!isSafeJSONNumber(projected) || (typeof value !== "number" && compareJSONNumbers(value, projected) !== 0))
     throw new RangeError("wire number is not exactly representable; consume exact query JSON");
-  if (typeof value !== "number") {
-    const projected = Number(jsonNumberLiteral(value));
-    if (
-      !Number.isFinite(projected) ||
-      (Number.isInteger(projected) && !Number.isSafeInteger(projected)) ||
-      compareJSONNumbers(value, projected) !== 0
-    )
-      throw new RangeError("wire number is not exactly representable; consume exact query JSON");
-    return projected;
-  }
-  return value;
+  return projected;
 }
 
 /** JSON whose numbers are ordinary JavaScript numbers. */
@@ -218,67 +205,96 @@ export function projectNumbers(input: unknown): ProjectedJSONValue {
  * Presence, sparse indexes and exact numbers must survive until validation.
  */
 export function captureJSONInput(input: unknown): unknown {
+  return capture(input, "input");
+}
+
+export function cloneJSON(value: unknown): JSONValue | undefined {
+  return value === undefined ? value : capture(value, "wire");
+}
+
+function wireScalar(value: unknown): JSONValue {
+  if (value === null || typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    assertJSONUnicode(value, "string");
+    return value;
+  }
+  if (typeof value === "number") return jsonNumber(value);
+  if (typeof value === "bigint" || ExactNumber.is(value)) {
+    const literal = jsonNumberLiteral(value);
+    return readNumber(literal, Number(literal));
+  }
+  throw new TypeError("unsupported JSON value");
+}
+
+function capture(input: unknown, mode: "wire"): JSONValue;
+function capture(input: unknown, mode: "input"): unknown;
+function capture(input: unknown, mode: "wire" | "input"): unknown {
   const ancestors = new Set<object>();
-  function capture(value: unknown): unknown {
-    if (value === null || typeof value !== "object" || ExactNumber.is(value)) return value;
+  function copy(value: unknown): unknown {
+    if (value === null || typeof value !== "object" || ExactNumber.is(value))
+      return mode === "wire" ? wireScalar(value) : value;
     if (value instanceof Date) return jsonDate(value);
     if (ancestors.has(value)) throw new TypeError("cyclic JSON value");
     ancestors.add(value);
-    let copy: object;
+    let result: object;
     if (Array.isArray(value)) {
       const items: unknown[] = [];
       items.length = value.length;
       for (let index = 0; index < items.length; index++) {
-        if (Object.hasOwn(value, index)) items[index] = capture(value[index]);
+        if (mode === "wire") items[index] = copy(jsonArrayItem(value, index));
+        else if (Object.hasOwn(value, index)) items[index] = copy(value[index]);
       }
-      copy = items;
+      result = items;
     } else {
-      copy = Object.fromEntries(jsonRecordEntries(value).map(([key, item]) => [key, capture(item)]));
+      const record = {};
+      for (const [key, field] of jsonRecordEntries(value)) {
+        if (mode === "wire") {
+          if (field === undefined) continue;
+          assertJSONUnicode(key, "member");
+        }
+        setMember(record, key, copy(field));
+      }
+      result = record;
     }
     ancestors.delete(value);
-    return copy;
+    return result;
   }
-  return capture(input);
-}
-
-// Structured cloning strips ExactNumber's encoding from captured JSON evidence.
-export function cloneJSON(value: unknown): JSONValue | undefined {
-  return value === undefined ? value : parseJSON(stringifyJSON(value));
+  return copy(input);
 }
 
 export function freezeJSON(value: unknown): FrozenJSONValue | undefined {
-  return value === undefined ? value : parseFrozenJSON(stringifyJSON(value));
+  const copy = cloneJSON(value);
+  return copy === undefined ? copy : freezeTree(copy);
 }
 
-// A parsed document is a fresh acyclic tree that only the caller holds, so it
-// is frozen in place; only its ExactNumber leaves arrive already frozen.
 export function parseFrozenJSON(text: string): FrozenJSONValue {
-  const freeze = (value: unknown): void => {
-    if (value === null || typeof value !== "object" || Object.isFrozen(value)) return;
-    for (const child of Object.values(value)) freeze(child);
+  return freezeTree(parseJSON(text));
+}
+
+// Only fresh trees arrive here. Exact number leaves are already immutable.
+function freezeTree(value: JSONValue): FrozenJSONValue {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) freezeTree(child);
     Object.freeze(value);
-  };
-  const value = parseJSON(text);
-  freeze(value);
+  }
   return value;
 }
 
 function readNumber(raw: string, value: number): JSONNumber {
-  if (
-    Number.isFinite(value) &&
-    (!Number.isInteger(value) || Number.isSafeInteger(value)) &&
-    JSON.stringify(value) === raw
-  )
-    return value;
+  if (isSafeJSONNumber(value) && String(value) === raw) return value;
   if (/^-?\d+$/.test(raw) && raw !== "-0") return BigInt(raw);
-  return new ExactNumber(raw);
+  return numberFromToken(raw);
 }
 
-// One visit validates the strict grammar, member uniqueness and Unicode while
-// it builds the value, so a document is scanned once. A member named like an
-// Object.prototype property is defined rather than assigned, so "__proto__"
-// and frozen intrinsics cannot intercept it.
+// Inherited setters and frozen intrinsics cannot intercept captured members.
+function setMember(record: Record<string, unknown>, key: string, value: unknown): void {
+  if (key in Object.prototype)
+    Object.defineProperty(record, key, { value, enumerable: true, configurable: true, writable: true });
+  else record[key] = value;
+}
+
 export function parseJSON(text: string): JSONValue {
+  if (typeof text !== "string") throw new TypeError("JSON input must be a string");
   const open: Array<JSONValue[] | Record<string, JSONValue>> = [];
   let member = "";
   let root: JSONValue = null;
@@ -286,9 +302,7 @@ export function parseJSON(text: string): JSONValue {
     const parent = open.at(-1);
     if (parent === undefined) root = value;
     else if (Array.isArray(parent)) parent.push(value);
-    else if (member in Object.prototype)
-      Object.defineProperty(parent, member, { value, enumerable: true, configurable: true, writable: true });
-    else parent[member] = value;
+    else setMember(parent, member, value);
   };
   visit(
     text,
@@ -320,9 +334,7 @@ export function parseJSON(text: string): JSONValue {
           typeof value === "number" ? readNumber(text.slice(offset, offset + length), value) : (value as JSONValue),
         );
       },
-      onError(code, offset) {
-        throw new SyntaxError(printParseErrorCode(code) + " at offset " + offset);
-      },
+      onError: syntaxError,
     },
     parseOptions,
   );
@@ -381,7 +393,7 @@ class JSONWriter {
         this.#writeNumber(String(value));
         return;
       case "number":
-        this.#writeNumber(writeNumber(value));
+        this.#writeNumber(String(jsonNumber(value)));
         return;
       case "object":
         this.#writeObject(value);

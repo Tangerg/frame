@@ -5,10 +5,14 @@ export function assertJSONUnicode(value: string, kind: "member" | "string", offs
   }
 }
 
-export function writeNumber(value: number): string {
-  if (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))
-    throw new TypeError("unsafe JSON number; use bigint or ExactNumber");
-  return String(value);
+export function isSafeJSONNumber(value: number): boolean {
+  return Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value));
+}
+
+export function jsonNumber(value: number): number {
+  if (!isSafeJSONNumber(value)) throw new TypeError("unsafe JSON number; use bigint or ExactNumber");
+  // Native numbers encode both zeros as "0". An explicit "-0" token is exact.
+  return value === 0 ? 0 : value;
 }
 
 // Custom presentation methods cannot replace the instant being admitted.

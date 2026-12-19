@@ -36,7 +36,8 @@ describe("feature JSON values", () => {
 
   it("round-trips the same feature numeric corpus as the Go transport", () => {
     const source = readFileSync(new URL("../../../sdk/go/value/testdata/values.json", import.meta.url), "utf8").trim();
-    expect(stringifyJSON(parseJSON(source))).toBe(source);
+    const parsed = parseJSON(source);
+    for (const value of [parsed, cloneJSON(parsed), freezeJSON(parsed)]) expect(stringifyJSON(value)).toBe(source);
   });
   it.each([
     "18446744073709551615",
@@ -102,6 +103,18 @@ describe("feature JSON values", () => {
     const uninitialized = Object.create(ExactNumber.prototype);
     expect(isJSONNumber(uninitialized)).toBe(false);
     expect(() => stringifyJSON(uninitialized)).toThrow(TypeError);
+  });
+  it("admits only immutable primitive text for numeric evidence", () => {
+    const text = Object("1.25");
+    expect(() => new ExactNumber(text)).toThrow(TypeError);
+    expect(() => parseJSON(text)).toThrow(TypeError);
+    for (const literal of ["1.0", "1e999", "-0"]) {
+      const parsed = parseJSON(literal);
+      expect(parsed).toBeInstanceOf(ExactNumber);
+      expect(ExactNumber.is(parsed)).toBe(true);
+      expect(Object.isFrozen(parsed)).toBe(true);
+      expect(stringifyJSON(parsed)).toBe(literal);
+    }
   });
   it("refuses already rounded numbers and unsupported values before dispatch", () => {
     for (const value of [9007199254740992, Infinity, NaN, { fn: () => undefined }, new Map()])
@@ -181,6 +194,32 @@ describe("captured JSON values", () => {
     }).toThrow(TypeError);
   });
 
+  it("preserves input presence until the wire snapshot normalizes it", () => {
+    const items = Array(3);
+    items[1] = undefined;
+    items[2] = new ExactNumber("1");
+    const source = { ["__proto__"]: items, omitted: undefined, native: -0, exact: new ExactNumber("-0") };
+    const input = captureJSONInput(source) as typeof source;
+    expect(Object.hasOwn(input, "omitted")).toBe(true);
+    expect(Object.hasOwn(input.__proto__, 0)).toBe(false);
+    expect(Object.hasOwn(input.__proto__, 1)).toBe(true);
+    expect(input.__proto__[2]).toBeInstanceOf(ExactNumber);
+    const expected = parseJSON(stringifyJSON(source));
+    for (const copy of [cloneJSON(input), freezeJSON(input)]) {
+      expect(Object.getPrototypeOf(copy)).toBe(Object.prototype);
+      expect(isJSONObject(copy) && Object.hasOwn(copy, "__proto__")).toBe(true);
+      expect(copy).toStrictEqual(expected);
+    }
+  });
+
+  it("rejects the same invalid members when cloning and writing JSON", () => {
+    const cycle: unknown[] = [];
+    cycle.push(cycle);
+    for (const value of [cycle, { bad: NaN }, [9007199254740992], { ["\ud800"]: true }, ["\udc00"], new Map()]) {
+      for (const encode of [cloneJSON, freezeJSON, stringifyJSON]) expect(() => encode(value)).toThrow();
+    }
+  });
+
   it("does not claim that arbitrary caller types survive serialization", () => {
     const date = new Date("2026-01-02T03:04:05Z");
     expectTypeOf(cloneJSON(date)).toEqualTypeOf<JSONValue | undefined>();
@@ -229,6 +268,11 @@ describe("recorded JSON presentation", () => {
 });
 
 describe("exact numeric semantics", () => {
+  it("keeps the significant digits between long zero runs", () => {
+    const decimal = new ExactNumber("0." + "0".repeat(1000) + "1000");
+    expect(equalJSON(decimal, new ExactNumber("1e-1001"))).toBe(true);
+  });
+
   it.each([
     ["1e-9007199254740992", "0", 1],
     ["-1e-9007199254740992", "0", -1],

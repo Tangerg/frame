@@ -561,17 +561,27 @@ func TestCommandIdentitySurvivesNeutralRelayAndRejectionsDoNotEnterHandler(t *te
 			if observed := <-seen; observed != invocation {
 				t.Fatal("relay changed original invocation")
 			}
-			invalid := []jsontext.Value{nil, jsontext.Value(`""`), jsontext.Value(`null`), jsontext.Value(`1`)}
-			if kind == frame.Query {
-				invalid = invalid[1:]
-				invalid = append(invalid, jsontext.Value(`"unexpected"`))
-			}
-			for _, commandID := range invalid {
+			params := map[string]any{"handle": service.handle, "member": method.Name(), "input": input}
+			reject := func(code string) {
+				t.Helper()
 				var result framevalue.JSON
-				err := service.peer.request(t.Context(), wire.Methods.Call, callParams{Handle: service.handle, Member: method.Name(), Input: input, CommandID: commandID}, &result)
-				if err == nil || errors.Is(err, frame.ErrOutcomeUnknown) {
-					t.Fatalf("invalid identity reached handler: %s %v", commandID, err)
+				err := service.peer.request(t.Context(), wire.Methods.Call, params, &result)
+				if problem, ok := errors.AsType[*Problem](err); !ok || problem.Code != code || errors.Is(err, frame.ErrOutcomeUnknown) {
+					t.Fatalf("call %v: got %v, want %s", params, err, code)
 				}
+			}
+			if kind == frame.Command {
+				reject(wire.Errors.Contract)
+			}
+			for _, commandID := range []any{nil, 1} {
+				params["commandID"] = commandID
+				reject(wire.Errors.Invalid)
+			}
+			params["commandID"] = ""
+			reject(wire.Errors.Contract)
+			if kind == frame.Query {
+				params["commandID"] = "unexpected"
+				reject(wire.Errors.Contract)
 			}
 			select {
 			case <-seen:

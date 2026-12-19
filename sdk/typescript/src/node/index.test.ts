@@ -1,6 +1,7 @@
 import { PassThrough, Writable } from "node:stream";
 import { createInterface } from "node:readline";
 import { describe, it, expect } from "vitest";
+import { ExactNumber, stringifyJSON } from "../json.js";
 import { Refusal } from "../errors.js";
 import {
   Capability,
@@ -54,6 +55,25 @@ async function connectNumbers(id: string, dispatch: HostDispatch) {
 }
 
 describe("local process author", () => {
+  it("refuses malformed grants before setup with definite non-dispatch", async () => {
+    let prepared = false;
+    await expect(
+      connectUnit(
+        {
+          id: "invalid-grant",
+          imports: { numbers },
+          exports: {},
+          setup() {
+            prepared = true;
+            return {};
+          },
+        },
+        { numbers: [{ handle: "host-numbers" }] },
+      ),
+    ).rejects.toMatchObject({ code: wire.errors.invalid, outcomeUnknown: false });
+    expect(prepared).toBe(false);
+  });
+
   it("keeps a captured setup method on its original class instance", async () => {
     class Unit implements ProcessUnit<{}, {}> {
       id = "class-unit";
@@ -102,13 +122,13 @@ describe("local process author", () => {
       { input, output },
     );
     let id = 0;
-    const send = (value: unknown) => input.write(JSON.stringify(value) + "\n");
+    const send = (value: unknown) => input.write(stringifyJSON(value) + "\n");
     const request = (method: string, params: unknown) => send({ id: String(++id), method, params });
     const next = async () => JSON.parse((await responses.next()).value!);
-    request("hello", { protocol: profile.protocol, maxFrameBytes: 8192 });
+    request("hello", { protocol: profile.protocol, maxFrameBytes: new ExactNumber("8.192e3") });
     expect(await next()).toMatchObject({
       id: "1",
-      result: { exports: { numbers: numbers.identity }, unit: "counter" },
+      result: { exports: { numbers: numbers.identity }, unit: "counter", maxFrameBytes: 8192 },
     });
     request("activate", {});
     expect(await next()).toMatchObject({ error: { code: wire.errors.closed } });
@@ -404,13 +424,20 @@ describe("query and command invocation identity", () => {
         { handle: "operations", member, input: 1, commandID, stream },
         new AbortController().signal,
       );
-    for (const commandID of [undefined, null, "", "a".repeat(PORTABLE_LIMITS.maxCommandIDCharacters + 1)]) {
+    for (const commandID of [null, 1]) {
+      await expect(invoke("change", commandID)).rejects.toMatchObject({
+        code: wire.errors.invalid,
+        outcomeUnknown: false,
+      });
+    }
+    for (const commandID of [undefined, "", "a".repeat(PORTABLE_LIMITS.maxCommandIDCharacters + 1)]) {
       await expect(invoke("change", commandID)).rejects.toMatchObject({
         code: wire.errors.contract,
         outcomeUnknown: false,
       });
     }
-    for (const commandID of [null, "", "not-a-query"]) {
+    await expect(invoke("read", null)).rejects.toMatchObject({ code: wire.errors.invalid, outcomeUnknown: false });
+    for (const commandID of ["", "not-a-query"]) {
       await expect(invoke("read", commandID)).rejects.toMatchObject({
         code: wire.errors.contract,
         outcomeUnknown: false,

@@ -3,6 +3,7 @@ import { Refusal } from "../errors.js";
 import { closeFailure, Lifetime, type Awaitable } from "../lifetime.js";
 import type { ContractKind, ContractMode } from "../protocol.generated.js";
 import { validDigest, validName } from "../identity.js";
+import { projectNumber } from "../json.js";
 import {
   admitCallerInvocation,
   admitShape,
@@ -29,6 +30,17 @@ const pointKind: ContractKind = "point";
 
 function mismatchedReceiver(): TypeError {
   return new TypeError("stream receiver differs from the declared method");
+}
+
+// Only decoding the peer's payload can establish non-dispatch. Author callbacks
+// and their results must stay outside this boundary.
+function decodeRequest<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (cause) {
+    if (cause instanceof ProcessError) throw cause;
+    throw new ProcessError(wire.errors.invalid, "invalid payload", { cause });
+  }
 }
 
 // Only the handler can refuse a call. Reading its result can still fail
@@ -188,14 +200,13 @@ export class Instance<I extends Imports, E extends Exports> {
 
   #hello(params: unknown) {
     this.#expect("new");
-    admitShape(params, shapes.hello);
-    if (
-      params.protocol !== profile.protocol ||
-      !Number.isSafeInteger(params.maxFrameBytes) ||
-      (params.maxFrameBytes as number) < 1
-    )
+    const { protocol, limit } = decodeRequest(() => {
+      admitShape(params, shapes.hello);
+      return { protocol: params.protocol, limit: projectNumber(params.maxFrameBytes) };
+    });
+    if (protocol !== profile.protocol || !Number.isSafeInteger(limit) || limit < 1)
       throw new ProcessError(wire.errors.contract, "incompatible process profile");
-    const maxFrameBytes = Math.min(wire.maxFrameBytes, params.maxFrameBytes as number);
+    const maxFrameBytes = Math.min(wire.maxFrameBytes, limit);
     this.peer.limit(maxFrameBytes);
     this.#phase = "described";
     return {
@@ -233,8 +244,10 @@ export class Instance<I extends Imports, E extends Exports> {
   }
 
   #prepare(params: unknown, signal: AbortSignal) {
-    admitShape(params, shapes.preparation);
-    const imports = this.#imports(params.imports);
+    const imports = decodeRequest(() => {
+      admitShape(params, shapes.preparation);
+      return this.#imports(params.imports);
+    });
     return this.#advance("described", "preparing", "prepared", signal, async () => {
       const handlers = await this.unit.setup({
         imports,
@@ -258,7 +271,7 @@ export class Instance<I extends Imports, E extends Exports> {
   }
 
   #activateUnit(params: unknown, signal: AbortSignal) {
-    exactFields(params, []);
+    decodeRequest(() => exactFields(params, []));
     return this.#advance("prepared", "activating", "active", signal, () => {
       const activate = this.#activate;
       this.#activate = undefined;
@@ -274,7 +287,7 @@ export class Instance<I extends Imports, E extends Exports> {
   }
 
   async #close(params: unknown, signal: AbortSignal) {
-    exactFields(params, []);
+    decodeRequest(() => exactFields(params, []));
     const failure = closeFailure(await this.lifetime.close(signal));
     if (failure) throw ProcessError.afterDispatch(failure);
     return true;
@@ -282,19 +295,40 @@ export class Instance<I extends Imports, E extends Exports> {
 
   async #chunk(params: unknown, signal: AbortSignal) {
     this.#expect("activating", "active");
-    admitShape(params, shapes.chunk);
-    const receive = typeof params.stream === "string" ? this.#streams.get(params.stream) : undefined;
-    if (!receive) throw new TypeError("unknown stream handle");
-    await receive(params.value, signal);
+    const { stream, value } = decodeRequest(() => {
+      admitShape(params, shapes.chunk);
+      if (typeof params.stream !== "string") throw new TypeError("expected a stream token");
+      return { stream: params.stream, value: params.value };
+    });
+    const receive = this.#streams.get(stream);
+    if (!receive) throw new ProcessError(wire.errors.contract, "unknown stream handle");
+    await receive(value, signal);
     return true;
   }
 
-  #boundCall(params: unknown) {
+  #boundCall(raw: unknown) {
     this.#expect("active");
+    const params = decodeRequest(() => {
+      admitShape(raw, shapes.call);
+      const { handle, member, stream, commandID, input, invocation } = raw;
+      if (
+        typeof handle !== "string" ||
+        typeof member !== "string" ||
+        (stream !== undefined && typeof stream !== "string") ||
+        (commandID !== undefined && typeof commandID !== "string")
+      )
+        throw new TypeError("expected string call identifiers");
+      return {
+        handle,
+        member,
+        stream,
+        commandID,
+        input,
+        invocation: invocation === undefined ? undefined : admitCallerInvocation(invocation),
+      };
+    });
     try {
-      admitShape(params, shapes.call);
-      if (!validName(params.handle) || !validName(params.member) || !Object.hasOwn(this.#exports, params.handle))
-        throw new TypeError("unknown bound member");
+      if (!Object.hasOwn(this.#exports, params.handle)) throw new TypeError("unknown bound member");
       const service = this.unit.exports[params.handle]!;
       const operation = service.method(params.member);
       const receiver = this.#exports[params.handle]!;
@@ -308,26 +342,16 @@ export class Instance<I extends Imports, E extends Exports> {
         receiver,
         input,
         stream: params.stream,
-        commandID: params.commandID as string | undefined,
-        evidence: params.invocation,
+        commandID: params.commandID,
+        invocation: params.invocation,
       };
     } catch (cause) {
       throw new ProcessError(wire.errors.contract, "service contract mismatch", { cause });
     }
   }
 
-  #evidence(value: unknown) {
-    if (value === undefined) return undefined;
-    try {
-      return admitCallerInvocation(value);
-    } catch (cause) {
-      throw new ProcessError(wire.errors.invalid, "invalid calling-owner evidence", { cause });
-    }
-  }
-
   async #call(params: unknown, signal: AbortSignal): Promise<unknown> {
-    const { operation, handler, receiver, input, stream, commandID, evidence } = this.#boundCall(params);
-    const invocation = this.#evidence(evidence);
+    const { operation, handler, receiver, input, stream, commandID, invocation } = this.#boundCall(params);
     return this.lifetime.withWork(async (lifetimeSignal) => {
       const active = AbortSignal.any([lifetimeSignal, signal]);
       const call = operation.admitChunk ? new StreamCall(active) : undefined;

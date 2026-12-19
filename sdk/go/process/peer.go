@@ -466,8 +466,7 @@ func (p *peer) request(ctx context.Context, method string, params, result any) e
 	default:
 	}
 	// The caller can stop waiting without releasing the remote workload's slot.
-	cancellation, _ := json.Marshal(cancelParams{id})
-	cancelErr := p.sendLocked(cancelMessage{Method: wire.Methods.Cancel, Params: cancellation})
+	cancelErr := p.sendLocked(cancelMessage{Method: wire.Methods.Cancel, Params: cancelParams{id}})
 	p.mu.Unlock()
 	if cancelErr != nil {
 		p.end(cancelErr)

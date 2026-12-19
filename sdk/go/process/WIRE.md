@@ -11,7 +11,8 @@ including LF. Each endpoint issues increasing canonical positive decimal string
 IDs; commands, attempts and business operations keep their own identities.
 Duplicate keys and malformed frames terminate the channel.
 
-Requests are `{id,method,params}`; an answer has the original ID and exactly one
+Requests are `{id,method,params}` with a nonempty string method and an object
+payload. A malformed envelope closes the channel. An answer has the original ID and exactly one
 of `result`, `error:{code,message}` or, for a call, `refusal:{code,message}`.
 A refusal for any other method is a protocol error. The peer closes the
 channel and pending operations retain unknown outcomes.
@@ -78,10 +79,14 @@ consumes no ID, slot or frame.
 
 ## Commands and streams
 
-The declared method decides query or command. Queries omit `commandID` (an empty
-string or null is refused); commands carry the caller's nonempty valid Unicode
+The declared method decides query or command. Queries omit `commandID`. Commands
+carry the caller's nonempty valid Unicode
 identity within `maxCommandIDCharacters`, unchanged across relays. Unary calls
 omit `stream`; streaming calls carry a token within Frame's name rules.
+When present, both fields must be strings. A malformed payload, including a
+null identifier, returns `invalid_request`. A correctly typed identifier that
+violates the method's requirements returns `contract_mismatch`. Both refusals
+precede the handler.
 
 A call may carry `invocation`, the caller's `call.Invocation` evidence. The
 receiver refuses malformed evidence with `invalid_request` before the handler and

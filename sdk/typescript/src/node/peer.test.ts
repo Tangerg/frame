@@ -25,6 +25,17 @@ function connectedPeer() {
 }
 
 describe("process request admission", () => {
+  it.each([
+    { method: "", params: {} },
+    { method: wire.methods.call, params: null },
+    { method: wire.methods.call, params: [] },
+  ])("terminates a malformed request before dispatch ($method, $params)", async (request) => {
+    const { input, frames, running } = connectedPeer();
+    input.end(JSON.stringify({ id: "1", ...request }) + "\n");
+    expect(await running).toBeInstanceOf(TypeError);
+    expect(frames).toEqual([]);
+  });
+
   it("closes the session after a write failure instead of reusing uncertain slots", async () => {
     const input = new PassThrough();
     const failure = new Error("write interrupted");

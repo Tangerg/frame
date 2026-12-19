@@ -1,6 +1,6 @@
 import type { Readable, Writable } from "node:stream";
 import { Refusal } from "../errors.js";
-import { parseJSON, stringifyJSON } from "../json.js";
+import { isJSONObject, parseJSON, stringifyJSON } from "../json.js";
 import { admitShape } from "./contract.js";
 import profile from "./wire-profile.generated.json" with { type: "json" };
 
@@ -166,17 +166,16 @@ export class Peer {
 
   #receive(data: Buffer, dispatch: Dispatch): void {
     if (data.length + frameDelimiterBytes > this.#limit) throw new RangeError("frame too large");
-    const parsed = parseJSON(new TextDecoder("utf-8", { fatal: true }).decode(data));
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new TypeError("expected wire object");
-    const value = parsed as Record<string, unknown>;
-    if (!("method" in value)) this.#receiveResponse(value);
+    const value = parseJSON(new TextDecoder("utf-8", { fatal: true }).decode(data));
+    if (!isJSONObject(value)) throw new TypeError("expected wire object");
+    if (!Object.hasOwn(value, "method")) this.#receiveResponse(value);
     else if (value.method === wire.methods.cancel) this.#receiveCancellation(value);
     else this.#receiveRequest(value, dispatch);
   }
 
   #receiveResponse(value: Record<string, unknown>): void {
-    const failed = "error" in value;
-    const refused = "refusal" in value;
+    const failed = Object.hasOwn(value, "error");
+    const refused = Object.hasOwn(value, "refusal");
     admitShape(value, failed ? shapes.failure : refused ? shapes.refused : shapes.result);
     sequence(value.id);
     const id = value.id as string;
@@ -200,7 +199,9 @@ export class Peer {
   #receiveRequest(value: Record<string, unknown>, dispatch: Dispatch): void {
     admitShape(value, shapes.request);
     const num = sequence(value.id);
-    if (num <= this.#received || typeof value.method !== "string") throw new TypeError("invalid request order");
+    if (num <= this.#received) throw new TypeError("invalid request order");
+    if (typeof value.method !== "string" || !value.method || !isJSONObject(value.params))
+      throw new TypeError("expected a method and an object payload");
     this.#received = num;
     if (this.#incoming.size >= wire.maxInFlight) {
       void this.#send({ id: value.id, error: { code: wire.errors.capacity, message: "call capacity exceeded" } }).catch(

@@ -1,6 +1,6 @@
 {
-  "protocol": "9bb0f01c632b5922c2c46ea2b7be05caa241a1c8b4576ca26e328b9751845f3d",
-  "messageSchema": "037a782f8d1dc2228470094ddf911ab93d41192930bcfdfcb93a8f72ae77ebe0",
+  "protocol": "85d62b9b733f0f4c7f3e5770cad44c082567d03055e9b26b47a25a080f6b3c20",
+  "messageSchema": "f27cf130e96c369866299569e2fe761bf5c58280ed4effb3694f5e4c88b2dddb",
   "shapes": {
     "call": { "required": ["handle", "member", "input"], "optional": ["commandID", "stream", "invocation"] },
     "cancel": { "required": ["method", "params"], "optional": [] },

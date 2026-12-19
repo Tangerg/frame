@@ -21,8 +21,8 @@ type (
 		Params jsontext.Value `json:"params"`
 	}
 	cancelMessage struct {
-		Method string         `json:"method"`
-		Params jsontext.Value `json:"params"`
+		Method string       `json:"method"`
+		Params cancelParams `json:"params"`
 	}
 	resultMessage struct {
 		ID     string         `json:"id"`

@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json/jsontext"
-	json "encoding/json/v2"
 	"errors"
 	"sync"
 
@@ -17,18 +16,14 @@ type callParams struct {
 	Handle     string                `json:"handle"`
 	Member     string                `json:"member"`
 	Input      value.JSON            `json:"input"`
-	CommandID  jsontext.Value        `json:"commandID,omitzero"`
+	CommandID  *string               `json:"commandID,omitzero"`
 	Stream     *string               `json:"stream,omitzero"`
 	Invocation *framecall.Invocation `json:"invocation,omitzero"`
 }
 
 func (p callParams) invocation() (frame.Invocation, error) {
-	if len(p.CommandID) != 0 {
-		var id string
-		if p.CommandID.Kind() != '"' || json.Unmarshal(p.CommandID, &id) != nil {
-			return frame.Invocation{}, mismatch()
-		}
-		return frame.NewCommandInvocation(id, p.Member, p.Input)
+	if p.CommandID != nil {
+		return frame.NewCommandInvocation(*p.CommandID, p.Member, p.Input)
 	}
 	return frame.NewQueryInvocation(p.Member, p.Input)
 }
@@ -115,11 +110,7 @@ func (r *remote) invoke(ctx context.Context, invocation frame.Invocation, emit f
 		params.Invocation = &owner
 	}
 	if invocation.Kind() == frame.Command {
-		id, err := json.Marshal(invocation.CommandID())
-		if err != nil {
-			return value.JSON{}, err
-		}
-		params.CommandID = id
+		params.CommandID = new(invocation.CommandID())
 	}
 	if emit == nil {
 		return r.call(ctx, method, params)

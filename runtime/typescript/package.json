@@ -1,6 +1,6 @@
 {
   "name": "@frame/runtime",
-  "version": "0.28.0",
+  "version": "0.29.0",
   "type": "module",
   "exports": {
     "./browser": {
@@ -31,7 +31,7 @@
     "prepack": "npm run build"
   },
   "peerDependencies": {
-    "@frame/sdk": "0.28.0",
+    "@frame/sdk": "0.29.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

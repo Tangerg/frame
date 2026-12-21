@@ -563,6 +563,18 @@ func TestHostReconstructionAcceptsOriginalProofWithoutRecreation(t *testing.T) {
 	if err != nil || reopened.Realm != fixture.Credentials.Realm {
 		t.Fatalf("original open operation created another Realm: %+v %v", reopened, err)
 	}
+	held, err := e.bridge.Retained(e.ctx)
+	testcheck.NoError(t, err)
+	if len(held) != 2 {
+		t.Fatalf("reconstructed obligations: %+v", held)
+	}
+	want := map[string]browser.ScopeRef{"": fixture.Plan.ScopeRef, fixture.Grant.ID: fixture.Grant.ScopeRef}
+	for _, row := range held {
+		if row.Realm != fixture.Plan.Realm || row.ExecutionID != fixture.Plan.Execution.ID || row.ScopeRef != want[row.UseID] {
+			t.Fatalf("lost original scope after Host reconstruction: %+v", row)
+		}
+		delete(want, row.UseID)
+	}
 	leaf := executionProof(fixture.Plan)
 	leaf.ScopeKind, leaf.PublicationOperationID, leaf.CloseID = browser.PublicationScope, "old-publication", "publication-close"
 	for range 2 {

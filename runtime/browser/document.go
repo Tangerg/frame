@@ -92,8 +92,11 @@ func (b *Bridge) releaseDestroyedAttempt(ctx context.Context, attempt framehost.
 
 // Retention identifies an independent execution or Use still protecting
 // released content. An empty UseID denotes the execution's own obligation.
+// Match ScopeRef against Poll.Fences in the same Realm, even after all Uses
+// have exited. A fence requests cleanup and does not prove release.
 type Retention struct {
-	Realm       framehost.RealmID
+	Realm framehost.RealmID
+	ScopeRef
 	ExecutionID string
 	UseID       string
 	Releases    []frame.ReleaseRef
@@ -109,11 +112,22 @@ func (b *Bridge) Retained(ctx context.Context) ([]Retention, error) {
 	var retained []Retention
 	for _, attempt := range observed.Attempts {
 		if attempt.Profile == b.Profile() {
-			retained = append(retained, Retention{Realm: framehost.RealmID(attempt.Realm), ExecutionID: attempt.ID, Releases: attempt.Binding().Dependencies()})
+			retained = append(retained, Retention{
+				Realm:       framehost.RealmID(attempt.Realm),
+				ScopeRef:    scopeRef(attempt.Scope, attempt.ScopeGeneration),
+				ExecutionID: attempt.ID,
+				Releases:    attempt.Binding().Dependencies(),
+			})
 		}
 	}
 	for _, use := range observed.Uses {
-		retained = append(retained, Retention{Realm: use.Realm, ExecutionID: use.ExecutionID, UseID: use.ID, Releases: use.Binding.Dependencies()})
+		retained = append(retained, Retention{
+			Realm:       use.Realm,
+			ScopeRef:    scopeRef(use.Scope, use.ScopeGeneration),
+			ExecutionID: use.ExecutionID,
+			UseID:       use.ID,
+			Releases:    use.Binding.Dependencies(),
+		})
 	}
 	return retained, nil
 }

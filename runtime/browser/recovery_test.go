@@ -236,6 +236,9 @@ func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
 	if err != nil || len(before.Fences) != 0 {
 		t.Fatalf("ready execution was already fenced: %+v %v", before, err)
 	}
+	_, use := e.acquire(plan, "last-use")
+	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, useProof(plan, use))
+	testcheck.NoError(t, err)
 	fault, err := sql.Open("sqlite", path)
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
@@ -250,8 +253,14 @@ func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
 	testcheck.Error(t, err, "fault did not reach durable release")
 	for range 2 {
 		pending, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
-		if err != nil || len(pending.Plans) != 0 || len(pending.Fences) != 1 || pending.Fences[0].ScopeID != plan.ScopeID || pending.Fences[0].ScopeGeneration != plan.ScopeGeneration {
+		if err != nil || len(pending.Plans) != 0 || len(pending.Fences) != 1 || pending.Fences[0] != plan.ScopeRef {
 			t.Fatalf("unsettled exit disappeared from complete projection: %+v %v", pending, err)
+		}
+		held, err := e.bridge.Retained(e.ctx)
+		testcheck.NoError(t, err)
+		if len(held) != 1 || held[0].UseID != "" || held[0].Realm != pending.Realm ||
+			held[0].ExecutionID != plan.Execution.ID || held[0].ScopeRef != pending.Fences[0] {
+			t.Fatalf("cannot identify the fenced execution after its last Use: %+v", held)
 		}
 	}
 	_, err = fault.Exec(`DROP TRIGGER refuse_release`)

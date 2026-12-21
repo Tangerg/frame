@@ -150,7 +150,7 @@ func (b *Bridge) localPlan(ctx context.Context, realm framehost.RealmID, setup f
 		Authority:     b.authority,
 		Realm:         realm,
 		Execution:     Execution{ID: setup.InstanceID(), Generation: strconv.FormatUint(setup.Generation(), 10)},
-		ScopeRef:      ScopeRef{ScopeID: string(grant.WireID()), ScopeGeneration: strconv.FormatUint(grant.Generation(), 10)},
+		ScopeRef:      scopeRef(grant.WireID(), grant.Generation()),
 		Unit:          unit,
 	}, nil
 }

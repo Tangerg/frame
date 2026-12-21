@@ -127,10 +127,9 @@ func (b *Bridge) recordedPlanAdmission(ctx context.Context, plan LocalPlan, resu
 func matchesAttempt(attempt framehost.Attempt, authority Authority, realm framehost.RealmID, execution Execution, scope ScopeRef) bool {
 	return attempt.Profile == frame.BrowserJS && attempt.ID == execution.ID &&
 		attempt.Realm == string(realm) && authority.Epoch == strconv.FormatUint(attempt.Epoch, 10) &&
-		execution.Generation == strconv.FormatUint(attempt.Generation, 10) && scope == attemptScope(attempt)
+		execution.Generation == strconv.FormatUint(attempt.Generation, 10) && scope == scopeRef(attempt.Scope, attempt.ScopeGeneration)
 }
 
-// attemptScope projects the recorded scope generation onto its wire spelling.
-func attemptScope(attempt framehost.Attempt) ScopeRef {
-	return ScopeRef{ScopeID: string(attempt.Scope), ScopeGeneration: strconv.FormatUint(attempt.ScopeGeneration, 10)}
+func scopeRef(id framehost.ScopeID, generation uint64) ScopeRef {
+	return ScopeRef{ScopeID: string(id), ScopeGeneration: strconv.FormatUint(generation, 10)}
 }

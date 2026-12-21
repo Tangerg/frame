@@ -101,7 +101,11 @@ A host owning the environment can use `OpenDocument` and call
 `Document.Destroyed` after witnessing its destruction. The handle settles its
 own Realm, and Bridge startup finishes witnessed exits left by an earlier Host.
 Navigation, socket loss and missed heartbeats leave the execution outstanding.
-`Bridge.Retained` lists held Realm, execution, Use and release identities.
+`Bridge.Retained` reports each outstanding execution or Use with its protected
+releases and its original `ScopeRef`. Compare it with `Poll.Fences` for the
+same Realm. The reference survives the last Use and Host reconstruction.
+It grants no authority. A fence requests cleanup, and only exit evidence
+can discharge the obligation.
 
 | Limit | Bounds |
 | --- | --- |

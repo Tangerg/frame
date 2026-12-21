@@ -12,7 +12,7 @@ export GOWORK=off
 go build -o "$work/authorhost" ./examples/cmd/authorhost
 go build -o "$work/document" ./examples/cmd/document
 
-npm run build --workspace @frame/sdk
+npm run build
 npm run build --workspace @frame/example-author-browser
 npm run build --workspace @frame/example-document-web
 

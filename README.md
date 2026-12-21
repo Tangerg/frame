@@ -30,7 +30,7 @@ The indexer receives a document-scoped reader and writer, starts only after acti
 | Local plugin development | [Development workflow](examples/authoring/development/README.md) | Build an isolated browser candidate, commit through the original Host record and join the retired Realm. |
 | Remote service integrator | [Authenticated connection](runtime/remote/README.md) | Configure exact targets with separate mTLS credentials and retain the original peer for each admitted session. |
 | MCP host integrator | [Tools, text resources and prompts](runtime/mcp/README.md) | Bind approved operations through managed stdio or a configured HTTPS session. |
-| Browser and React author | [Browser exercise](examples/authoring/browser) · [React adapter](sdk/typescript/src/react/README.md) | Native objects remain in their original realm and are held for the duration of their use. |
+| Browser and React author | [Browser exercise](examples/authoring/browser) · [Component hook](sdk/typescript/src/react/README.md) · [Host adapter](runtime/typescript/src/react/README.md) | Native objects remain in their original realm and are held for the duration of their use. |
 | Wasm author | [Transforms and WASI commands](runtime/wasm/README.md) | Expose one portable query through a bounded, isolated WebAssembly guest. |
 | Distribution or operations | [Archive tools](cmd/frame/README.md) · [Archive format](runtime/distribution/README.md) · [Runner](internal/runner/README.md) · [SQLite](runtime/sqlite/README.md) | Content identity, installation authority, real process exit and business settlement have separate owners. |
 
@@ -57,10 +57,10 @@ go install github.com/Tangerg/frame/cmd/frame-runner@latest
 go install github.com/Tangerg/frame/cmd/framedev@latest
 ```
 
-Each [release](https://github.com/Tangerg/frame/releases/latest) carries upgrade
-notes and the `frame-sdk-<version>.tgz` npm package for
-`npm install ./frame-sdk-<version>.tgz`. Releases do not migrate data; follow
-the [upgrade procedure](docs/architecture.md#upgrades).
+Download the npm archives from a [release](https://github.com/Tangerg/frame/releases/latest).
+Plugin authors install `./frame-sdk-<version>.tgz`. Browser hosts install that SDK
+together with `./frame-runtime-<version>.tgz` from the same release.
+Follow the [upgrade procedure](docs/architecture.md#upgrades) for persistent data.
 
 ## Repository
 
@@ -68,8 +68,9 @@ Plugin authors use [the Go SDK](sdk/go) for declarations, calls, resource
 lifetimes and process servers. Applications use [the Host](runtime/host)
 and choose execution and storage adapters from [runtime](runtime).
 See [Go imports and migration](docs/architecture.md#go-author-and-host-boundaries)
-and the [commands](cmd). The npm
-workspace publishes `@frame/sdk` from `sdk/typescript`. [Installable example commands](examples/cmd) are `authorhost`,
+and the [commands](cmd). The npm workspace provides the
+[TypeScript SDK](sdk/typescript) for plugin authors and the
+[TypeScript runtime](runtime/typescript) for browser hosts. [Installable example commands](examples/cmd) are `authorhost`,
 `buildcheck`, `document` and `remote-inspector`.
 
 [Architecture](docs/architecture.md) · [Original design proposal (PDF)](docs/Frame-Framework-Proposal-ZH.pdf) · [Original proposal source](docs/Frame-Framework-Proposal-ZH.md) · [Development and verification](DEVELOPMENT.md) · [Code rules](AGENTS.md)

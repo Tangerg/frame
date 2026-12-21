@@ -1,6 +1,6 @@
 # PNG metadata author
 
-This author uses the public browser SDK to inspect the dimensions in a PNG
+This author uses the TypeScript SDK to inspect the dimensions in a PNG
 header. The project owns its `image.inspectors` Point, the PNG Unit and its
 read-only query. The Go generator projects the same exact declaration into the
 Host registration and the TypeScript client.
@@ -13,10 +13,11 @@ npm ci
 npm run build
 GOWORK=off go install ./cmd/framedev
 work=$(mktemp -d)
-archive=$(npm pack ./sdk/typescript --silent --pack-destination "$work")
+sdk=$(npm pack ./sdk/typescript --silent --pack-destination "$work")
+runtime=$(npm pack ./runtime/typescript --silent --pack-destination "$work")
 node examples/authoring/development/project.mjs examples/authoring/image "$work/author"
 cd "$work/author"
-npm install "$work/$archive"
+npm install "$work/$sdk" "$work/$runtime"
 "$(go env GOPATH)/bin/framedev" -realm realm.mjs
 ```
 

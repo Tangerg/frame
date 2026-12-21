@@ -4,8 +4,10 @@
 resource ownership and exact JSON. The native entry point has no React or Node
 runtime dependency. The published `package.json` owns the supported Node range in
 `engines.node`; CI runs the installed tarball's entry checks on its minimum.
-Control messages and response decoders are generated from `frame/runtime/browser`
-Go types.
+The Go SDK defines contract references, enum values, digest and name constraints,
+default work and resource limits, and the close failure budget. TypeScript
+projects these definitions and supplies typed callbacks, declarations and
+lifetime operations. Browser hosts install `@frame/runtime` separately.
 
 ## Installation and entry points
 
@@ -16,16 +18,19 @@ Download `frame-sdk-<version>.tgz` from a
 | Import | Use |
 | --- | --- |
 | `@frame/sdk` | Declare native contracts and units, acquire resources and manage lifetimes. |
-| `@frame/sdk/browser` | Execute approved plans inside a browser Realm. [Browser guide](src/browser/README.md) |
+| `@frame/sdk/browser` | Read a response stream up to an explicit byte limit with `readResponseBytes`. |
 | `@frame/sdk/node` | Serve a portable unit over stdio; `identifyJSON`, `digestJSON`, `compareTokens` and `exactFields` support contract extensions. [Node guide](src/node/README.md) |
-| `@frame/sdk/react` | Bind an approved React component to an owned mount. [React guide](src/react/README.md) |
+| `@frame/sdk/react` | Read the current mount lifetime with `useLifetime`. [React guide](src/react/README.md) |
 | `@frame/sdk/json` | Parse, clone and serialize exact JSON values. |
 | `@frame/sdk/lifetime` | Use lifetime and release primitives directly. |
-| `@frame/sdk/protocol` | Consume the generated control-plane messages and constants. |
 
-The native and browser entries work with `--omit=optional`; the Node entry uses
-the optional validation dependencies. React needs `react` and `react-dom` 19 (and
-their `@types` packages for TypeScript).
+The native and browser entries work with `--omit=optional`. The Node entry uses
+the optional validation dependencies. The React hook needs React 19 and
+`@types/react` for TypeScript.
+
+Import `ContractRef`, `ContractKind`, `ContractMode`, `Digest` and `ReleaseState`
+from `@frame/sdk`. Hosts import control messages from `@frame/runtime/protocol`,
+Realm sessions from `@frame/runtime/browser` and mounting from `@frame/runtime/react`.
 
 ## Native contracts and units
 
@@ -63,6 +68,10 @@ another provider. A static Point export returns one contribution, such as
 ready batch; dynamic contributions use explicit publication and withdrawal.
 
 ## Ownership
+
+The default task and resource capacities follow Go's lifetime limits. The
+TypeScript child limit applies separately to direct branches. Provide
+`{ tasks, resources, children }` to set explicit capacities.
 
 - `Lifetime.run` starts owned work whose failures belong in the close report;
   `withWork` joins a caller's operation and returns its failure to that caller.

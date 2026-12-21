@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { Refusal } from "../errors.js";
 import { closeFailure, Lifetime, type Awaitable } from "../lifetime.js";
-import type { ContractKind, ContractMode } from "../protocol.generated.js";
+import type { ContractRef } from "../author.generated.js";
+import { validContractRef } from "../contracts.js";
 import { validDigest, validName } from "../identity.js";
 import { projectNumber } from "../json.js";
 import {
@@ -22,11 +23,6 @@ type Phase = "new" | "described" | "preparing" | "prepared" | "activating" | "ac
 type Handler = (input: unknown, context: CallContext<unknown>) => Awaitable<unknown>;
 
 const { shapes, wire } = profile;
-// A process unit binds only portable services and their Points; these typed
-// constants keep the comparisons checked against the generated vocabulary.
-const portableMode: ContractMode = "portable";
-const serviceKind: ContractKind = "service";
-const pointKind: ContractKind = "point";
 
 function mismatchedReceiver(): TypeError {
   return new TypeError("stream receiver differs from the declared method");
@@ -53,16 +49,11 @@ function admitReply(method: Method, result: unknown): unknown {
   }
 }
 
-function checkPortableRef(value: unknown): asserts value is Record<string, unknown> {
+function portableRef(value: unknown): ContractRef {
   admitShape(value, shapes.contract);
-  if (
-    !validName(value.name) ||
-    !validName(value.version) ||
-    !validDigest(value.digest) ||
-    value.mode !== portableMode ||
-    (value.kind !== serviceKind && value.kind !== pointKind)
-  )
+  if (!validContractRef(value) || value.mode !== "portable" || (value.kind !== "service" && value.kind !== "point"))
     throw new ProcessError(wire.errors.contract, "invalid portable contract identity");
+  return value;
 }
 
 export class Instance<I extends Imports, E extends Exports> {
@@ -156,15 +147,13 @@ export class Instance<I extends Imports, E extends Exports> {
           !validDigest(binding.source.release)
         )
           throw new ProcessError(wire.errors.contract, "invalid approved provider identity");
-        const ref = binding.source.contract;
-        checkPortableRef(ref);
-        const point = ref.kind === pointKind;
+        const ref = portableRef(binding.source.contract);
+        const point = ref.kind === "point";
         if (point !== Object.hasOwn(binding, "valueContract"))
           throw new ProcessError(wire.errors.contract, "invalid provider value contract");
-        const value = point ? binding.valueContract : ref;
-        checkPortableRef(value);
+        const value = point ? portableRef(binding.valueContract) : ref;
         if (
-          value.kind !== serviceKind ||
+          value.kind !== "service" ||
           value.digest !== service.identity ||
           value.name !== service.descriptor.reference
         )

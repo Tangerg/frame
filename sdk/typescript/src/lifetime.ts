@@ -1,6 +1,11 @@
 import { FrameError, type ErrorCode } from "./errors.js";
 import { observeCallback } from "./callback-observation.js";
-import type { ReleaseState } from "./protocol.generated.js";
+import {
+  DEFAULT_LIFETIME_WORK,
+  DEFAULT_LIFETIME_RESOURCES,
+  MAX_CLOSE_FAILURES,
+  type ReleaseState,
+} from "./author.generated.js";
 
 export type Awaitable<T> = T | PromiseLike<T>;
 
@@ -36,8 +41,11 @@ export interface LifetimeLimits {
   readonly children: number;
 }
 
-const DEFAULT_LIMITS: LifetimeLimits = Object.freeze({ tasks: 1024, resources: 1024, children: 256 });
-const FAILURE_LIMIT = 32;
+const DEFAULT_LIMITS: LifetimeLimits = Object.freeze({
+  tasks: DEFAULT_LIFETIME_WORK,
+  resources: DEFAULT_LIFETIME_RESOURCES,
+  children: 256,
+});
 const maximumLifetimeTextCodeUnits = 1024;
 // An AbortSignal keeps its reason after release. A fresh Error at Close would
 // also keep engine-specific call sites and their receivers alive indefinitely.
@@ -213,7 +221,7 @@ class OwnedResource {
   #confirm(evidence: string): void {
     boundedLifetimeText(evidence, "release evidence");
     if (this.#state.status === "released") return;
-    if (this.#state.status === "pending") throw new FrameError("invalid_plan", "resource exit has not started");
+    if (this.#state.status === "pending") throw new FrameError("invalid", "resource exit has not started");
     const { resume } = this.#state;
     this.#state = { status: "released" };
     resume();
@@ -362,7 +370,7 @@ export class Lifetime {
     child.#parentRelease = (outcome) => {
       this.#children.delete(child);
       for (const item of outcome.failures) {
-        if (this.#failures.length < FAILURE_LIMIT) this.#failures.push(item);
+        if (this.#failures.length < MAX_CLOSE_FAILURES) this.#failures.push(item);
         else this.#omittedFailures++;
       }
       this.#omittedFailures += outcome.omittedFailures;
@@ -379,7 +387,7 @@ export class Lifetime {
     // Admission must consider both edges before introducing another wait.
     const reachable = new Set<Lifetime>([this]);
     for (const current of reachable) {
-      if (current === provider) throw new FrameError("invalid_plan", "resource dependency cycle");
+      if (current === provider) throw new FrameError("invalid", "resource dependency cycle");
       for (const child of current.#children) reachable.add(child);
       for (const dependent of current.#dependents) reachable.add(dependent);
     }
@@ -413,7 +421,7 @@ export class Lifetime {
   }
 
   #record(phase: Failure["phase"], error: unknown): void {
-    if (this.#failures.length < FAILURE_LIMIT) this.#failures.push(failure(phase, error));
+    if (this.#failures.length < MAX_CLOSE_FAILURES) this.#failures.push(failure(phase, error));
     else this.#omittedFailures++;
   }
 

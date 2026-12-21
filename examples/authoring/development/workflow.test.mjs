@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { developmentBinary, developmentWorkspace, execute, sdkArchive, until } from "./fixtures.mjs";
+import { developmentBinary, developmentWorkspace, execute, packageArchive, until } from "./fixtures.mjs";
 import { writeProject } from "./project.mjs";
 
 const authoring = fileURLToPath(new URL("../", import.meta.url));
@@ -16,23 +16,28 @@ const chromium = process.env.FRAME_CHROME_EXECUTABLE;
 async function installAuthor(work, project) {
   const author = join(work, "author");
   await writeProject(join(authoring, project), author);
-  const archive = await sdkArchive(work);
   const manifestPath = join(author, "package.json");
   const manifest = await readJSON(manifestPath);
-  const version = manifest.dependencies["@frame/sdk"];
-  manifest.dependencies["@frame/sdk"] = "file:" + archive;
+  const versions = { ...manifest.dependencies };
+  for (const name of ["sdk", "runtime"]) {
+    const archive = await packageArchive(work, name);
+    manifest.dependencies["@frame/" + name] = "file:" + archive;
+  }
   await writeFile(manifestPath, JSON.stringify(manifest));
   await execute("npm", ["install", "--no-audit", "--no-fund"], { cwd: author });
-  const lockfile = join(author, "package-lock.json");
-  const pinned = (await readJSON(lockfile)).packages["node_modules/@frame/sdk"];
-  const digest = createHash("sha512").update(await readFile(archive));
-  assert.equal(pinned.version, version);
-  assert.equal(pinned.integrity, "sha512-" + digest.digest("base64"));
+  const { packages } = await readJSON(join(author, "package-lock.json"));
+  for (const [name, version] of Object.entries(versions)) {
+    const pinned = packages["node_modules/" + name];
+    const archive = manifest.dependencies[name].slice("file:".length);
+    const digest = createHash("sha512").update(await readFile(archive));
+    assert.equal(pinned.version, version);
+    assert.equal(pinned.integrity, "sha512-" + digest.digest("base64"));
+  }
   return author;
 }
 
 test(
-  `an independent packed SDK author completes the controlled development loop in ${chromium ? "Chromium" : "Node"}`,
+  `an independent author with the packed SDK and runtime completes the controlled development loop in ${chromium ? "Chromium" : "Node"}`,
   { timeout: 120000 },
   async (t) => {
     const { work, start } = await developmentWorkspace(t, "frame-development-workflow-", "SIGKILL");

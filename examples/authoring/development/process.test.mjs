@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { cp, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { developmentBinary, developmentWorkspace, execute, sdkArchive, until } from "./fixtures.mjs";
+import { developmentBinary, developmentWorkspace, execute, packageArchive, until } from "./fixtures.mjs";
 
 test("a finished workflow reaps its waiting CLI and removes its state", async (t) => {
   let fixture, child;
@@ -24,7 +24,7 @@ test("packed Node plugin process reloads", { timeout: 90000 }, async (t) => {
   const { work, start } = await developmentWorkspace(t, "frame-dev-process-", "SIGTERM");
   const author = join(work, "author");
   await cp(new URL("./process/", import.meta.url), author, { recursive: true });
-  const archive = await sdkArchive(work);
+  const archive = await packageArchive(work, "sdk");
   await execute("npm", ["install", "--no-audit", "--no-fund", archive], { cwd: author });
   const binary = await developmentBinary(work);
   const source = join(author, entry);

@@ -1,8 +1,8 @@
 import { sameContract, type Acquired } from "@frame/sdk";
 import { compareJSONNumbers } from "@frame/sdk/json";
-import { select, type Use } from "@frame/sdk/browser";
-import type { AcquireRequest, Snapshot } from "@frame/sdk/protocol";
-import type { Query } from "@frame/sdk/browser/author";
+import { select, type Use } from "@frame/runtime/browser";
+import type { AcquireRequest, Snapshot } from "@frame/runtime/protocol";
+import type { Query } from "@frame/runtime/browser/author";
 import { decodeWireValue, type Converted, type Diagnostic, type DocumentRef } from "./contracts.generated";
 import { converters, validators, markdownFormat } from "./contracts";
 

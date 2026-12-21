@@ -4,7 +4,7 @@ The Go Host owns installation, contribution membership, binding selection and
 event routes. The Bridge authenticates a Realm and registers each execution and
 its release evidence with the Host's SQLite Store. The browser owns JavaScript
 objects, their work and exit proofs; see the
-[Browser Realm SDK](../../sdk/typescript/src/browser/README.md) for the client side.
+[Browser Realm runtime](../typescript/src/browser/README.md) for the client side.
 
 ## Connect a Host
 
@@ -28,7 +28,7 @@ the control API. Host reconstruction rotates the authority epoch and signing key
 `Handler` accepts authenticated POST `{method,input}` envelopes. The application
 owns TLS, origin policy and bootstrap authentication; keep the bearer credential
 out of configuration, URLs and logs, and pass `Credentials.maxMessageBytes` to
-the SDK transport.
+the Realm transport.
 
 `value.DecodeValue` admits the whole wire shape (presence, nullability, unknown
 members, lengths, integer bounds, enums) before custom decoders run and leaves

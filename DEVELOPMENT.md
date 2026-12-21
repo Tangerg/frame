@@ -17,17 +17,19 @@ make example
 
 The Go race suite uses temporary SQLite files, real subprocesses and loopback
 sockets. The JavaScript check typechecks the workspace, runs runtime and React
-tests and installs and tests the SDK tarball (which needs registry access or a
-populated npm cache). The example crosses Go and Node through the real local
+tests and installs the SDK tarball alone before testing a second installation
+with the matching runtime. These checks need registry access or a populated npm cache. The example crosses Go and Node through the real local
 driver, including the generic streaming and cancellation exercise. `make security`
 runs the vulnerability gate.
 
 ## Generation
 
 Run `go generate ./...` and `npm run build` after changing a wire declaration or
-contract owner; CI checks drift. The generator writes the portable and wire
-profiles into the Node sources, projects the SDK manifest's version into the CLI
-and reads the module path and language version from `go.mod`. Each example owns
+contract owner. CI checks drift. The generator projects Go author declarations
+into `sdk/typescript/src/author.generated.ts` and the browser bridge into
+`runtime/typescript/src/protocol.generated.ts`. It writes portable and wire
+profiles into the Node sources, projects the SDK version into the runtime
+manifest and CLI and reads the module path and language version from `go.mod`. Each example owns
 its projection at its command entry point, such as
 `go run ./examples/cmd/document -command generate -out <path>`.
 
@@ -63,6 +65,6 @@ Choose the coordinated version in the SDK manifest, which the Go consumer,
 author projects and CLI follow. Run `go generate ./...` and `npm install` to
 project it, commit, and push an annotated `v0.x.y` tag whose message holds the
 upgrade notes. Once every verification job passes on the tag, CI checks that the
-tag matches the SDK version and publishes a GitHub Release with those notes and
-the packed `frame-sdk-<version>.tgz`. Protocol and contract identities are
+tag matches both package versions and publishes a GitHub Release with those notes and
+both `frame-sdk-<version>.tgz` and `frame-runtime-<version>.tgz`. Protocol and contract identities are
 independent of package versions.

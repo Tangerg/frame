@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test from "node:test";
-import { FrameError } from "@frame/sdk";
+import { RealmError } from "@frame/runtime/browser";
 import { DocumentServer } from "./src/document-server.ts";
 import { taskView } from "./task-fixture.mjs";
 
@@ -135,7 +135,7 @@ test("application transport failures preserve their original cause and outcome c
         throw cause;
       };
       await assert.rejects(client.request(scenario.operation, scenario.input), (error) => {
-        assert.ok(error instanceof FrameError);
+        assert.ok(error instanceof RealmError);
         assert.equal(error.code, scenario.code);
         assert.equal(error.cause, cause);
         assert.ok(error.message.includes(scenario.operation));

@@ -1,5 +1,6 @@
-import { FrameError, Lifetime } from "@frame/sdk";
-import { type RealmTransport, readResponseBytes } from "@frame/sdk/browser";
+import { Lifetime } from "@frame/sdk";
+import { readResponseBytes } from "@frame/sdk/browser";
+import { RealmError, type RealmTransport } from "@frame/runtime/browser";
 import { parseJSON, projectNumber } from "@frame/sdk/json";
 import {
   decodeWireValue,
@@ -56,14 +57,14 @@ export class DocumentServer {
         value = parseJSON(text);
         wait?.throwIfAborted();
       } catch (cause) {
-        throw new FrameError(failureCode, `application response was not observed: ${operation}`, { cause });
+        throw new RealmError(failureCode, `application response was not observed: ${operation}`, { cause });
       }
       if (!response.ok) {
         let failure;
         try {
           failure = decodeWireValue("APIFailure", value);
         } catch (cause) {
-          throw new FrameError(failureCode, "application error response is invalid", { cause });
+          throw new RealmError(failureCode, "application error response is invalid", { cause });
         }
         throw new ApplicationFailure(failure);
       }
@@ -71,7 +72,7 @@ export class DocumentServer {
         if (response.status !== contract.status) throw new TypeError("application response status is invalid");
         return contract.decode(value);
       } catch (cause) {
-        throw new FrameError(failureCode, "application response is invalid", { cause });
+        throw new RealmError(failureCode, "application response is invalid", { cause });
       }
     });
   }

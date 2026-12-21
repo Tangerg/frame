@@ -2,6 +2,8 @@
 
 import { captureJSONInput, stringifyJSON } from "@frame/sdk/json";
 
+import { ContractKindValues, ContractModeValues, validDigest as matchesWireDigest } from "@frame/sdk";
+
 import { isJSONNumber, isJSONInteger, compareJSONNumbers } from "@frame/sdk/json";
 
 function wireInteger(value: unknown, minimum: bigint, maximum: bigint): boolean {
@@ -34,8 +36,6 @@ function wireArray(value: unknown, matches: (item: unknown) => boolean): value i
   }
   return true;
 }
-
-const wireDigest = new RegExp("^[0-9a-f]{64}$");
 
 const matchesWireAPIFailure: (value: unknown) => value is APIFailure = wireObject([
   ["code", (member) => matchesWireFailureCode(member)],
@@ -77,15 +77,15 @@ function matchesWireCommitState(value: unknown): value is CommitState {
   return typeof value === "string" && CommitStateValues.includes(value as CommitState);
 }
 
-function matchesWireContractKind(value: unknown): value is ContractKind {
-  return typeof value === "string" && ContractKindValues.includes(value as ContractKind);
+function matchesWireContractKind(value: unknown): value is import("@frame/sdk").ContractKind {
+  return typeof value === "string" && ContractKindValues.includes(value as import("@frame/sdk").ContractKind);
 }
 
-function matchesWireContractMode(value: unknown): value is ContractMode {
-  return typeof value === "string" && ContractModeValues.includes(value as ContractMode);
+function matchesWireContractMode(value: unknown): value is import("@frame/sdk").ContractMode {
+  return typeof value === "string" && ContractModeValues.includes(value as import("@frame/sdk").ContractMode);
 }
 
-const matchesWireContractRef: (value: unknown) => value is ContractRef = wireObject([
+const matchesWireContractRef: (value: unknown) => value is import("@frame/sdk").ContractRef = wireObject([
   ["name", (member) => typeof member === "string"],
   ["version", (member) => typeof member === "string"],
   ["digest", (member) => matchesWireDigest(member)],
@@ -154,10 +154,6 @@ const matchesWireDiagnostic: (value: unknown) => value is Diagnostic = wireObjec
   ["rule", (member) => typeof member === "string"],
   ["message", (member) => typeof member === "string"],
 ]);
-
-function matchesWireDigest(value: unknown): value is Digest {
-  return typeof value === "string" && wireDigest.test(value);
-}
 
 const matchesWireDocumentRef: (value: unknown) => value is DocumentRef = wireObject([
   ["path", (member) => typeof member === "string"],
@@ -612,7 +608,7 @@ export interface APIFailure {
   readonly task?: TaskView;
 }
 
-export const AttemptStateValues = ["approved", "handoff", "released"] as const;
+export const AttemptStateValues = Object.freeze(["approved", "handoff", "released"] as const);
 export type AttemptState = (typeof AttemptStateValues)[number];
 
 export interface Authority {
@@ -624,7 +620,7 @@ export interface BindingSnapshot {
   readonly roots: readonly ExportRef[];
   readonly unitRoots: readonly UnitRef[];
   readonly units: readonly UnitBinding[];
-  readonly selection?: Digest;
+  readonly selection?: import("@frame/sdk").Digest;
 }
 
 export interface CloseFailure {
@@ -641,25 +637,11 @@ export interface CloseOutcome {
   readonly omittedFailures: import("@frame/sdk/json").JSONNumber;
 }
 
-export const CommitStateValues = ["committed", "notCommitted", "indeterminate"] as const;
+export const CommitStateValues = Object.freeze(["committed", "notCommitted", "indeterminate"] as const);
 export type CommitState = (typeof CommitStateValues)[number];
 
-export const ContractKindValues = ["service", "point", "event"] as const;
-export type ContractKind = (typeof ContractKindValues)[number];
-
-export const ContractModeValues = ["native", "portable"] as const;
-export type ContractMode = (typeof ContractModeValues)[number];
-
-export interface ContractRef {
-  readonly name: string;
-  readonly version: string;
-  readonly digest: Digest;
-  readonly kind: ContractKind;
-  readonly mode: ContractMode;
-}
-
 export interface ContractsView {
-  readonly previews: ContractRef;
+  readonly previews: import("@frame/sdk").ContractRef;
 }
 
 export interface Converted {
@@ -673,14 +655,21 @@ export interface ConverterReadiness {
   readonly diagnostics: readonly Diagnostic[];
 }
 
-export const ConverterRevisionValues = ["1", "2"] as const;
+export const ConverterRevisionValues = Object.freeze(["1", "2"] as const);
 export type ConverterRevision = (typeof ConverterRevisionValues)[number];
 
 export interface ConverterUpdateKey {
   readonly id: string;
 }
 
-export const ConverterUpdatePhaseValues = ["applying", "blocked", "retiring", "checking", "ready", "failed"] as const;
+export const ConverterUpdatePhaseValues = Object.freeze([
+  "applying",
+  "blocked",
+  "retiring",
+  "checking",
+  "ready",
+  "failed",
+] as const);
 export type ConverterUpdatePhase = (typeof ConverterUpdatePhaseValues)[number];
 
 export interface ConverterUpdateRequest {
@@ -692,7 +681,7 @@ export interface ConverterUpdateRequest {
 export interface ConverterUpdateView {
   readonly id: string;
   readonly revision: ConverterRevision;
-  readonly release: Digest;
+  readonly release: import("@frame/sdk").Digest;
   readonly observedAt: string;
   readonly phase: ConverterUpdatePhase;
   readonly commit?: CommitState;
@@ -718,11 +707,9 @@ export interface Diagnostic {
   readonly message: string;
 }
 
-export type Digest = string;
-
 export interface DocumentRef {
   readonly path: string;
-  readonly revision: Digest;
+  readonly revision: import("@frame/sdk").Digest;
 }
 
 export interface Execution {
@@ -743,13 +730,13 @@ export interface Exit {
 
 export interface ExportRef {
   readonly installationId: InstallationID;
-  readonly release: Digest;
+  readonly release: import("@frame/sdk").Digest;
   readonly unitId: UnitID;
   readonly export: string;
-  readonly contract: ContractRef;
+  readonly contract: import("@frame/sdk").ContractRef;
 }
 
-export const FailureCodeValues = [
+export const FailureCodeValues = Object.freeze([
   "unauthenticated",
   "not_found",
   "capacity",
@@ -758,12 +745,12 @@ export const FailureCodeValues = [
   "recovery_required",
   "conflict",
   "internal",
-] as const;
+] as const);
 export type FailureCode = (typeof FailureCodeValues)[number];
 
 export interface ImportBinding {
   readonly slot: string;
-  readonly contract: ContractRef;
+  readonly contract: import("@frame/sdk").ContractRef;
   readonly optional: boolean;
   readonly providers: readonly ExportRef[];
 }
@@ -776,7 +763,7 @@ export interface ImportFailure {
 
 export interface ImportRequirement {
   readonly slot: string;
-  readonly contract: ContractRef;
+  readonly contract: import("@frame/sdk").ContractRef;
   readonly optional: boolean;
 }
 
@@ -794,7 +781,14 @@ export interface Instance {
   readonly failure?: string;
 }
 
-export const InstanceStateValues = ["preparing", "ready", "draining", "closing", "closeFailed", "closed"] as const;
+export const InstanceStateValues = Object.freeze([
+  "preparing",
+  "ready",
+  "draining",
+  "closing",
+  "closeFailed",
+  "closed",
+] as const);
 export type InstanceState = (typeof InstanceStateValues)[number];
 
 export interface ObservationError {
@@ -815,7 +809,7 @@ export interface PreviewMetadata {
 export type Profile = string;
 
 export interface PublicationView {
-  readonly digest: Digest;
+  readonly digest: import("@frame/sdk").Digest;
   readonly bytes: import("@frame/sdk/json").JSONNumber;
   readonly path: string;
   readonly filename: string;
@@ -839,7 +833,7 @@ export interface ReleaseProof {
 
 export interface ReleaseRef {
   readonly installationId: InstallationID;
-  readonly release: Digest;
+  readonly release: import("@frame/sdk").Digest;
 }
 
 export interface ResumeRealmRequest {
@@ -856,7 +850,7 @@ export interface SealRealmRequest {
   readonly token: string;
 }
 
-export const SourceValues = ["retention", "protection"] as const;
+export const SourceValues = Object.freeze(["retention", "protection"] as const);
 export type Source = (typeof SourceValues)[number];
 
 export interface SubmissionView {
@@ -882,7 +876,7 @@ export interface TaskRetention {
   readonly runStatus?: TaskRunStatus;
 }
 
-export const TaskRunStatusValues = ["active", "settlement_pending", "outcome_unknown"] as const;
+export const TaskRunStatusValues = Object.freeze(["active", "settlement_pending", "outcome_unknown"] as const);
 export type TaskRunStatus = (typeof TaskRunStatusValues)[number];
 
 export interface TaskSettlement {
@@ -890,7 +884,14 @@ export interface TaskSettlement {
   readonly state: TaskState;
 }
 
-export const TaskStateValues = ["queued", "unsettled", "publishing", "completed", "failed", "cancelled"] as const;
+export const TaskStateValues = Object.freeze([
+  "queued",
+  "unsettled",
+  "publishing",
+  "completed",
+  "failed",
+  "cancelled",
+] as const);
 export type TaskState = (typeof TaskStateValues)[number];
 
 export interface TaskView {
@@ -911,7 +912,7 @@ export interface ThemeView {
 
 export interface UnitBinding {
   readonly source: UnitRef;
-  readonly configuration: Digest;
+  readonly configuration: import("@frame/sdk").Digest;
   readonly imports: readonly ImportBinding[];
 }
 
@@ -919,7 +920,7 @@ export type UnitID = string;
 
 export interface UnitRef {
   readonly installationId: InstallationID;
-  readonly release: Digest;
+  readonly release: import("@frame/sdk").Digest;
   readonly unitId: UnitID;
 }
 
@@ -950,7 +951,7 @@ export interface UseProtection {
 
 export interface View {
   readonly installation: InstallationID;
-  readonly expectedRelease?: Digest;
+  readonly expectedRelease?: import("@frame/sdk").Digest;
   readonly useConflict?: UseConflict;
   readonly retainedConflict?: RetainedDependency;
   readonly importFailure?: ImportFailure;

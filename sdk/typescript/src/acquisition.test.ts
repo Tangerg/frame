@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Lifetime, type Cleanup } from "./lifetime";
 import { FrameError } from "./errors";
-import { expectCollected } from "./retention.test.fixture.js";
+import { expectCollected } from "../../../scripts/testdata/retention.test.fixture.js";
 
 describe("acquired resource", () => {
   it("refuses an invalid release policy before creating a resource", async () => {

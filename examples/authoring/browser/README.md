@@ -1,9 +1,8 @@
 # TypeScript document author task
 
-A maintainer-authored public-API exercise: new native JavaScript FileReader,
-Converter and Validator Units written with `@frame/sdk`, executed by the Go Host's
-approved plans through `@frame/sdk/browser`. Neither package needs React or a
-product runtime.
+The FileReader, Converter and Validator Units use `@frame/sdk`.
+The client runs the Go Host's approved plans through `@frame/runtime/browser`.
+Both packages work without React.
 
 ## Units
 
@@ -90,7 +89,7 @@ The workflow runs the real Go process, SQLite and loopback HTTP with native
 JavaScript in Node.
 
 For an independent exercise, copy this directory into a new npm project, install
-the `@frame/sdk` tarball with its own lock and install the fixture with
+the matching `@frame/sdk` and `@frame/runtime` tarballs with a local lock and install the fixture with
 `GOWORK=off go install github.com/Tangerg/frame/examples/cmd/authorhost@<release>`.
 The committed projection needs no Go compiler; regenerate it only with the same
 release.

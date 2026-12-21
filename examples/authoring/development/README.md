@@ -6,7 +6,7 @@ captures an immutable candidate, updates the Host installation and replaces the
 Realm. The author client chooses which Units to activate and runs a read-only
 readiness query.
 
-It uses the real Go Host, SQLite, Browser Bridge, SDK Runtime and author client.
+It uses the real Go Host, SQLite, Browser Bridge, TypeScript runtime and author client.
 Node coordinates the Realm over loopback HTTP; set `FRAME_CHROME_EXECUTABLE` to
 run the Runtime and client in Chromium through Playwright instead. Plugin and npm
 build code run with the developer's OS privileges.
@@ -140,7 +140,7 @@ GOWORK=off go test -race ./cmd/framedev
 GOWORK=off node --test examples/authoring/development/workflow.test.mjs
 ```
 
-The workflow stages each author outside the checkout with a real SDK tarball.
+The workflow stages each author outside the checkout with packed SDK and runtime archives.
 `make test-dev` qualifies the working tree.
 
 After changing the application DTOs, run `GOWORK=off go generate ./cmd/framedev`.

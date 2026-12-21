@@ -10,12 +10,14 @@ import (
 
 	"github.com/Tangerg/frame/internal/duplex"
 	"github.com/Tangerg/frame/internal/localfile"
+	"github.com/Tangerg/frame/internal/tsmodel"
 	"github.com/Tangerg/frame/runtime/browser"
 	"github.com/Tangerg/frame/sdk/go"
 	"golang.org/x/mod/modfile"
 )
 
 //go:generate go run . ..
+//go:generate node runtime-package.mjs
 //go:generate node ../node_modules/prettier/bin/prettier.cjs --write ../sdk/typescript/src/node/profile.generated.json ../sdk/typescript/src/node/wire-profile.generated.json
 
 func main() {
@@ -28,7 +30,10 @@ func main() {
 }
 
 func generate(root string) error {
-	var control, types bytes.Buffer
+	var sdk, control, types bytes.Buffer
+	if err := tsmodel.WriteSDK(&sdk); err != nil {
+		return err
+	}
 	if err := browser.WriteControlProtocol(&control, &types); err != nil {
 		return err
 	}
@@ -58,7 +63,8 @@ func generate(root string) error {
 		body []byte
 	}{
 		{"runtime/browser/protocol_identity.generated.go", control.Bytes()},
-		{"sdk/typescript/src/protocol.generated.ts", types.Bytes()},
+		{"sdk/typescript/src/author.generated.ts", sdk.Bytes()},
+		{"runtime/typescript/src/protocol.generated.ts", types.Bytes()},
 		{"sdk/typescript/src/node/profile.generated.json", append(encodedProfile, '\n')},
 		{"sdk/typescript/src/node/wire-profile.generated.json", append(encodedWire, '\n')},
 		{"cmd/frame/version.generated.go", fmt.Appendf(nil,

@@ -13,7 +13,7 @@ import (
 const (
 	// Close evidence is retained in terminal handles and wire reports, so its
 	// size cannot grow with the number or verbosity of failing resources.
-	maxCloseFailures     = 32
+	MaxCloseFailures     = 32
 	cancellationResource = "cancellation"
 )
 
@@ -214,7 +214,7 @@ func (l *lifetimeRecord) recordFailureLocked(name string, failure *closeDiagnost
 	if observation := l.causes.Value(); observation != nil {
 		observation.record(name, failure.local)
 	}
-	if len(l.failures) == maxCloseFailures {
+	if len(l.failures) == MaxCloseFailures {
 		l.omittedFailures++
 		return
 	}

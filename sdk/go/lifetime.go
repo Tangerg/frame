@@ -40,8 +40,8 @@ type lifetimeRecord struct {
 }
 
 const (
-	defaultLifetimeWork      = 4096
-	defaultLifetimeResources = 4096
+	DefaultLifetimeWork      = 4096
+	DefaultLifetimeResources = 4096
 )
 
 func NewLifetime(parent context.Context) Lifetime {
@@ -56,10 +56,10 @@ func NewLifetime(parent context.Context) Lifetime {
 // resources whose cleanup returned without a release conclusion.
 func NewLifetimeWithLimits(parent context.Context, limits LifetimeLimits) (Lifetime, error) {
 	var err error
-	if limits.MaxWork, err = ResolveLimit("lifetime work", limits.MaxWork, defaultLifetimeWork); err != nil {
+	if limits.MaxWork, err = ResolveLimit("lifetime work", limits.MaxWork, DefaultLifetimeWork); err != nil {
 		return Lifetime{}, err
 	}
-	if limits.MaxResources, err = ResolveLimit("lifetime resources", limits.MaxResources, defaultLifetimeResources); err != nil {
+	if limits.MaxResources, err = ResolveLimit("lifetime resources", limits.MaxResources, DefaultLifetimeResources); err != nil {
 		return Lifetime{}, err
 	}
 	ctx, cancel := context.WithCancelCause(parent)

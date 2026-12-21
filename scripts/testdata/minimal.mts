@@ -1,23 +1,29 @@
-import { defineUnit, type Event, type Point, type Service } from "@frame/sdk";
+import { defineUnit, Service, type ContractRef, type Event, type Point } from "@frame/sdk";
 import { Lifetime } from "@frame/sdk/lifetime";
-import { connectAuthor } from "@frame/sdk/browser/author";
 import * as browser from "@frame/sdk/browser";
-import { PROTOCOL } from "@frame/sdk/protocol";
 import { parseJSON } from "@frame/sdk/json";
 
-if (![defineUnit, Lifetime, browser.connectRealm, connectAuthor].every((v) => typeof v === "function") || !PROTOCOL)
-  throw new Error("broken public entry");
-for (const internal of ["Runtime", "HTTPControl", "ControlPump", "RealmModules"])
-  if (Object.hasOwn(browser, internal)) throw new Error("private browser implementation exported: " + internal);
-const runtimePath = "@frame/sdk/dist/browser/runtime.js";
-await import(runtimePath).then(
-  () => {
-    throw new Error("private browser runtime can be imported");
-  },
-  (error: { code?: string }) => {
-    if (error.code !== "ERR_PACKAGE_PATH_NOT_EXPORTED") throw error;
-  },
-);
+if (Object.hasOwn(browser, "connectRealm")) throw new Error("SDK exposes Realm execution");
+const bytes = await browser.readResponseBytes(new Response("ok"), 2);
+if (new TextDecoder().decode(bytes) !== "ok") throw new Error("broken browser response");
+const reference: ContractRef = {
+  name: "external.value",
+  version: "1",
+  digest: "a".repeat(64),
+  kind: "service",
+  mode: "native",
+};
+const value = new Service<number>(reference);
+const unit = defineUnit({ id: "external", imports: {}, exports: { value }, setup: () => ({ value: 42 }) });
+if (unit.exports.value !== value) throw new Error("broken native declaration");
+for (const path of ["@frame/sdk/protocol", "@frame/sdk/browser/author", "@frame/sdk/dist/browser/runtime.js"]) {
+  try {
+    await import(path);
+    throw new Error("host entry exposed by the SDK: " + path);
+  } catch (error) {
+    if ((error as { code?: string }).code !== "ERR_PACKAGE_PATH_NOT_EXPORTED") throw error;
+  }
+}
 if (parseJSON("9007199254740993") !== 9007199254740993n) throw new Error("lost exact number");
 const owner = new Lifetime("external resource owner");
 let released = false;
@@ -51,12 +57,3 @@ function checkContracts(service: Service<string>, point: Point<string, number>, 
   void [wrongService, wrongMetadata, wrongEvent];
 }
 void checkContracts;
-
-type RemoteAdapter = import("@frame/sdk/browser").RealmOptions["remote"];
-const scalarProxy: RemoteAdapter = () => 0;
-const booleanProxy: RemoteAdapter = () => false;
-// @ts-expect-error Only the Host may admit an absent provider.
-const missingProxy: RemoteAdapter = () => undefined;
-// @ts-expect-error A selected provider requires an implementation.
-const nullProxy: RemoteAdapter = () => null;
-void [scalarProxy, booleanProxy, missingProxy, nullProxy];

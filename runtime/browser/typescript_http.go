@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame/internal/tsliteral"
+	"github.com/Tangerg/frame/internal/tsmodel"
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
@@ -54,15 +55,14 @@ func WriteTypeScriptHTTP(out io.Writer, operations []HTTPOperation, roots ...ref
 		return err
 	}
 	for _, reserved := range []string{"HTTPInputs", "HTTPOutputs", "HTTPMessage", "WireValues"} {
-		if _, exists := emitter.types[reserved]; exists {
+		if _, exists := emitter.Types[reserved]; exists {
 			return fmt.Errorf("http projection: generated name %s is reserved", reserved)
 		}
 	}
-	emitter.WriteString(generatedHeader)
 	if err := emitter.writeHTTPOperations(operations); err != nil {
 		return err
 	}
-	return emitter.finish(out)
+	return emitter.Finish(out)
 }
 
 func (o HTTPOperation) validate() error {
@@ -108,7 +108,7 @@ func (o HTTPOperation) validateQueryInputs() error {
 }
 
 func (e *typeScriptEmitter) writeHTTPOperations(operations []HTTPOperation) error {
-	if err := e.reserveValues("http projection", "httpOperations", "httpRequest", "captureJSONInput", "stringifyJSON", "prepareHTTPInput", "decodeHTTPResult", "wireValues", "decodeWireValue"); err != nil {
+	if err := e.ReserveValues("http projection", "httpOperations", "httpRequest", "captureJSONInput", "stringifyJSON", "prepareHTTPInput", "decodeHTTPResult", "wireValues", "decodeWireValue"); err != nil {
 		return err
 	}
 	var bindings strings.Builder
@@ -190,8 +190,8 @@ func (e *typeScriptEmitter) httpMessageMatcher(model reflect.Type) (string, erro
 	if model == nil {
 		return "undefined", nil
 	}
-	name := typeScriptTypeName(model)
-	if declaration, exists := e.types[name]; exists && declaration.source == model {
+	name := tsmodel.TypeName(model)
+	if declaration, exists := e.Types[name]; exists && declaration.Source == model {
 		return "matchesWire" + name, nil
 	}
 	spelling, err := e.renderMessage(model)

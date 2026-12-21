@@ -1,14 +1,15 @@
-import { FrameError, Point, type Lifetime } from "@frame/sdk";
+import { Point, type ContractRef, type Lifetime } from "@frame/sdk";
 import {
+  RealmError,
   connectRealm,
   type RealmSession,
   type RealmTransport,
   isControlRefusal,
   select,
   type Use,
-} from "@frame/sdk/browser";
+} from "@frame/runtime/browser";
 import { compareJSONNumbers } from "@frame/sdk/json";
-import type { AcquireRequest, ContractRef, Execution, Snapshot } from "@frame/sdk/protocol";
+import type { AcquireRequest, Execution, Snapshot } from "@frame/runtime/protocol";
 import { decodeWireValue, type Converted, type Credentials, type PreviewMetadata } from "./api.generated.ts";
 import { DocumentServer } from "./document-server.ts";
 import { SerialActions } from "./serial-actions.ts";
@@ -145,7 +146,7 @@ export class PreviewSession {
     try {
       const snapshot = await this.#session.snapshot({ operationId, points: [this.#point.ref.name] });
       if (snapshot.id !== operationId)
-        throw new FrameError("outcome_unknown", "preview capture returned another snapshot identity");
+        throw new RealmError("outcome_unknown", "preview capture returned another snapshot identity");
       return snapshot;
     } catch (error) {
       // A fresh ID has no earlier dispatch that could still own a lease.

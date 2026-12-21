@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { validName, validDigest } from "./index";
 import { Service } from "./contracts";
 import { defineUnit } from "./unit";
-import { MAX_NAME_BYTES, type ContractRef } from "./protocol.generated";
+import { MAX_NAME_BYTES, type ContractRef } from "./author.generated";
 
 const reference: ContractRef = {
   name: "example.value",

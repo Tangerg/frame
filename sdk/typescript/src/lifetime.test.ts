@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Lifetime } from "./lifetime";
-import { expectCollected } from "./retention.test.fixture.js";
+import { expectCollected } from "../../../scripts/testdata/retention.test.fixture.js";
 
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;

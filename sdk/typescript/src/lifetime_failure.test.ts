@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { callbackFailures } from "./callback-observation.test.fixture.js";
+import { callbackFailures } from "../../../scripts/testdata/callback-observation.test.fixture.js";
 import { FrameError } from "./errors.js";
 import { Lifetime, type CloseOutcome } from "./lifetime.js";
 

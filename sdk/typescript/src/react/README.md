@@ -1,17 +1,9 @@
-# Frame React
+# React component lifetime
 
-Bind an approved browser component once, then mount it independently into one or more containers.
+A component calls `useLifetime()` from `@frame/sdk/react` to acquire resources
+and start work under its current mount. The hook requires React 19 and throws
+a `FrameError` with code `invalid` outside a lifetime provider.
 
-```ts
-import { bindComponent, mount } from "@frame/sdk/react";
-
-const preview = bindComponent(use, previewRef, contracts.preview);
-const left = await mount(preview, { container: leftPane, props });
-const right = await mount(preview, { container: rightPane, props });
-await left.close();
-await right.render(updated);
-```
-
-Each mount owns a child lifetime of the approved Use. Unmounting a view releases only its work. Closing the parent cancels both views and retains the provider until child work drains. Components acquire the current mount lifetime with `useLifetime()`. Only same-Realm native components can be mounted.
-
-Binding captures the approved Use's borrowing method and exact object reference once. Mounting captures the binding and options once, preserving callback receivers. A mount acquires its React root through the same Lifetime resource capability; root release unmounts effects while the mount still joins their asynchronous work.
+An embedding application can supply `<LifetimeProvider value={owner}>` in its
+own React tree. The Frame host adapter in `@frame/runtime/react` supplies the
+provider automatically and closes the mount's child lifetime on unmount.

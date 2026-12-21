@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { parseJSON, stringifyJSON } from "@frame/sdk/json";
-import { mount } from "@frame/sdk/react";
+import { LifetimeProvider, useLifetime } from "@frame/sdk/react";
 import { Capability, admitCallerInvocation, compareTokens, digestJSON, exactFields, serve } from "@frame/sdk/node";
 
 // An external author takes the protocol from its own descriptor, not from
@@ -12,7 +12,8 @@ exactFields(publishedShape, ["a"], ["b"]);
 assert.throws(() => exactFields(publishedShape, ["a"]));
 assert.equal(digestJSON(publishedShape), "43258cff783fe7036d8a43033f830adfc60ec037382473548ac742b888292777");
 assert.ok(compareTokens("\u{10000}", "\uE000") > 0);
-if (![mount, serve].every((v) => typeof v === "function")) throw new Error("broken optional entry");
+if (!LifetimeProvider || ![useLifetime, serve].every((v) => typeof v === "function"))
+  throw new Error("broken optional entry");
 const enumSchema = '{"enum":[1,1.0,1e0]}';
 const enumContract = new Capability({
   protocol,

@@ -15,17 +15,9 @@
       "types": "./dist/json.d.ts",
       "import": "./dist/json.js"
     },
-    "./protocol": {
-      "types": "./dist/protocol.generated.d.ts",
-      "import": "./dist/protocol.generated.js"
-    },
     "./browser": {
-      "types": "./dist/browser/index.d.ts",
-      "import": "./dist/browser/index.js"
-    },
-    "./browser/author": {
-      "types": "./dist/browser/author/index.d.ts",
-      "import": "./dist/browser/author/index.js"
+      "types": "./dist/browser.d.ts",
+      "import": "./dist/browser.js"
     },
     "./node": {
       "types": "./dist/node/index.d.ts",
@@ -54,14 +46,10 @@
     "decimal.js": "10.6.0"
   },
   "peerDependencies": {
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react": "^19.0.0"
   },
   "peerDependenciesMeta": {
     "react": {
-      "optional": true
-    },
-    "react-dom": {
       "optional": true
     }
   },

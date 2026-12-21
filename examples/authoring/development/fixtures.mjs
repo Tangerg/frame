@@ -50,9 +50,9 @@ export async function developmentBinary(work) {
   return binary;
 }
 
-export async function sdkArchive(work) {
+export async function packageArchive(work, name) {
   const { stdout } = await execute("npm", ["pack", "--silent", "--ignore-scripts", "--pack-destination", work], {
-    cwd: join(root, "sdk/typescript"),
+    cwd: join(root, name, "typescript"),
   });
   return join(work, stdout.trim());
 }

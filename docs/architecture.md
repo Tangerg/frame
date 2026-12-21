@@ -176,12 +176,28 @@ same bounded text once and keeps the original cause available for inspection.
 | Managed process | Register the driver, supervisor and durable authority with an explicit executable and environment. | The Runner observes the direct child's exit. [Managed processes](../runtime/managed/README.md) |
 | Remote service | Authenticate the endpoint and bind the exact peer and target. | The session and handler account for their own work. [Remote sessions](../runtime/remote/README.md) |
 | MCP | Map the peer's tools, prompts or resources to declared methods. | The session closes; the Runner owns local child exit. [MCP adapter](../runtime/mcp/README.md) |
-| Browser | Bind the Go bridge to its Realm and open `connectRealm`. | The Realm reports proof for its execution over the control channel. [Host bridge](../runtime/browser/README.md) · [Realm SDK](../sdk/typescript/src/browser/README.md) |
+| Browser | Bind the Go bridge to its Realm and open `connectRealm`. | The Realm reports proof for its execution over the control channel. [Host bridge](../runtime/browser/README.md) · [Realm runtime](../runtime/typescript/src/browser/README.md) |
 | WebAssembly | Register the transform or WASI driver with resource limits. | Each invocation joins the engine call and closes its guest. [Wasm adapter](../runtime/wasm/README.md) |
 
 Native and local process code run with their OS permissions. A peer catalog,
 disconnected stream or cancelled observer cannot grant providers, settle a
 command or certify exit.
+
+## TypeScript author and host boundaries
+
+The [TypeScript SDK](../sdk/typescript/README.md) projects Go contract references,
+enum values, identity constraints and shared lifetime limits. Native unit setup
+and the Node process server are author APIs. Browser plans, transport,
+credentials, execution and exit proofs belong to the
+[TypeScript runtime](../runtime/typescript/README.md). It consumes the SDK as
+a peer and generates its control decoders from the Go bridge.
+
+For a host upgrade, move browser connections, selection and `RealmError` to
+`@frame/runtime/browser`, author connections to `@frame/runtime/browser/author`,
+wire messages to `@frame/runtime/protocol` and mounting to `@frame/runtime/react`.
+Plugin code continues to import `ContractRef` from `@frame/sdk`,
+`readResponseBytes` from `@frame/sdk/browser` and `useLifetime` from `@frame/sdk/react`.
+The package split preserves browser and process wire identities.
 
 ## Upgrades
 

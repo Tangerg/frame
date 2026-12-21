@@ -2,6 +2,8 @@
 
 import { captureJSONInput, stringifyJSON } from "@frame/sdk/json";
 
+import { validDigest as matchesWireDigest } from "@frame/sdk";
+
 import { isJSONNumber, isJSONInteger, compareJSONNumbers } from "@frame/sdk/json";
 
 function wireInteger(value: unknown, minimum: bigint, maximum: bigint): boolean {
@@ -26,8 +28,6 @@ function wireObject<T>(
     );
   };
 }
-
-const wireDigest = new RegExp("^[0-9a-f]{64}$");
 
 const matchesWireActivationRequest: (value: unknown) => value is ActivationRequest = wireObject([
   ["unit", (member) => matchesWireUnitID(member)],
@@ -70,10 +70,6 @@ const matchesWireDiagnostic: (value: unknown) => value is Diagnostic = wireObjec
   ["rule", (member) => typeof member === "string"],
   ["message", (member) => typeof member === "string"],
 ]);
-
-function matchesWireDigest(value: unknown): value is Digest {
-  return typeof value === "string" && wireDigest.test(value);
-}
 
 const matchesWireDocumentRef: (value: unknown) => value is DocumentRef = wireObject([
   ["path", (member) => typeof member === "string"],
@@ -227,11 +223,9 @@ export interface Diagnostic {
   readonly message: string;
 }
 
-export type Digest = string;
-
 export interface DocumentRef {
   readonly path: string;
-  readonly revision: Digest;
+  readonly revision: import("@frame/sdk").Digest;
 }
 
 export interface Execution {

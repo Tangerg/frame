@@ -12,6 +12,7 @@
     "format:check": "prettier --check \"src/**/*.{ts,json}\" \"*.mjs\" package.json tsconfig.json README.md"
   },
   "dependencies": {
+    "@frame/runtime": "file:../../../runtime/typescript",
     "@frame/sdk": "file:../../../sdk/typescript"
   }
 }

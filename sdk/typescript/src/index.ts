@@ -1,3 +1,15 @@
+export {
+  sameContract,
+  ContractKindValues,
+  ContractModeValues,
+  ReleaseStateValues,
+  type ContractKind,
+  type ContractMode,
+  type ContractRef,
+  type Digest,
+  type ReleaseState,
+} from "./author.generated.js";
+export { observeCallback } from "./callback-observation.js";
 export { FrameError, Refusal, type ErrorCode } from "./errors.js";
 export { validName, validDigest } from "./identity.js";
 export {
@@ -11,16 +23,7 @@ export {
   type Cleanup,
   type Acquired,
 } from "./lifetime.js";
-export {
-  Service,
-  Point,
-  Event,
-  optional,
-  sameContract,
-  type Contract,
-  type ContractValue,
-  type Optional,
-} from "./contracts.js";
+export { Service, Point, Event, optional, type Contract, type ContractValue, type Optional } from "./contracts.js";
 export {
   defineUnit,
   type Unit,

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { PROTOCOL } from "@frame/sdk/protocol";
+import { PROTOCOL } from "@frame/runtime/protocol";
 import { connect, sha256 } from "./dist/client.mjs";
 import { controlPath, httpRequest } from "./src/contracts.generated.ts";
 

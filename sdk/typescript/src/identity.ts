@@ -1,4 +1,4 @@
-import { DIGEST_PATTERN, MAX_NAME_BYTES } from "./protocol.generated.js";
+import { DIGEST_PATTERN, MAX_NAME_BYTES } from "./author.generated.js";
 
 const digestPattern = new RegExp(DIGEST_PATTERN);
 

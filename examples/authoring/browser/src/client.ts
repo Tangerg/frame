@@ -2,7 +2,7 @@ import * as protocol from "./contracts.generated";
 import { readResponseBytes } from "@frame/sdk/browser";
 import type { Bootstrap, DocumentRef, Execution, SourceConfiguration } from "./contracts.generated";
 import { converterUnit, maximumDocumentBytes, sha256, validatorUnit } from "./contracts";
-import { connectAuthor } from "@frame/sdk/browser/author";
+import { connectAuthor } from "@frame/runtime/browser/author";
 import { documentConversion } from "./conversion";
 
 export { converters, validators, sha256 } from "./contracts";

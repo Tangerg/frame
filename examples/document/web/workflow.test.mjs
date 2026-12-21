@@ -282,7 +282,7 @@ test("dynamic native publication exits through its original execution and resend
         load(id) {
           if (id === fixture)
             return [
-              'export { connectRealm, select } from "@frame/sdk/browser";',
+              'export { connectRealm, select } from "@frame/runtime/browser";',
               'export { Point } from "@frame/sdk";',
             ].join("\n");
         },

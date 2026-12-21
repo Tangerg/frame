@@ -1,0 +1,6 @@
+{
+  "extends": ["../../../.oxlintrc.json"],
+  "rules": {
+    "no-restricted-imports": ["error", { "patterns": ["@frame/runtime", "@frame/runtime/*", "**/runtime/typescript/**"] }]
+  }
+}

@@ -4,18 +4,19 @@
   "type": "module",
   "workspaces": [
     "sdk/typescript",
+    "runtime/typescript",
     "examples/authoring/browser",
     "examples/document/web"
   ],
   "scripts": {
-    "build": "npm run build -w @frame/sdk",
+    "build": "npm run build -w @frame/sdk && npm run build -w @frame/runtime",
     "typecheck": "npm run build && npm run typecheck --workspaces --if-present",
     "test": "npm run build && npm run test:built",
-    "test:built": "vitest run sdk/typescript --pool forks --execArgv=--expose-gc --maxWorkers=2 && npm run test:unit --workspaces --if-present",
+    "test:built": "vitest run sdk/typescript runtime/typescript --pool forks --execArgv=--expose-gc --maxWorkers=2 && npm run test:unit --workspaces --if-present",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run test:built && npm run check:pack",
     "check:pack": "node scripts/check-pack.mjs",
-    "lint": "oxlint --deny-warnings sdk/typescript/src examples/authoring/development examples/authoring/image/src examples/document-indexer examples/document/assets scripts && npm run lint --workspaces --if-present",
-    "format:check": "prettier --check \"sdk/typescript/src/**/*.{ts,tsx}\" \"scripts/**/*.{mjs,mts}\" \"examples/authoring/development/*.{mjs,ts}\" \"examples/authoring/image/src/*.ts\" && npm run format:check --workspaces --if-present"
+    "lint": "oxlint --deny-warnings sdk/typescript/src runtime/typescript/src examples/authoring/development examples/authoring/image/src examples/document-indexer examples/document/assets scripts && npm run lint --workspaces --if-present",
+    "format:check": "prettier --check \"{sdk,runtime}/typescript/src/**/*.{ts,tsx}\" \"scripts/**/*.{mjs,mts,ts}\" \"examples/authoring/development/*.{mjs,ts}\" \"examples/authoring/image/src/*.ts\" && npm run format:check --workspaces --if-present"
   },
   "prettier": {
     "printWidth": 120,

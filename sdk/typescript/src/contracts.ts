@@ -1,15 +1,14 @@
-import { ContractModeValues, type ContractRef } from "./protocol.generated.js";
-
+import { ContractKindValues, ContractModeValues, type ContractRef } from "./author.generated.js";
 import { FrameError } from "./errors.js";
-import { identity, validDigest } from "./identity.js";
+import { validName, validDigest } from "./identity.js";
 
-export function sameContract(left: ContractRef, right: ContractRef): boolean {
+export function validContractRef(ref: Partial<Record<keyof ContractRef, unknown>>): ref is ContractRef {
   return (
-    left.name === right.name &&
-    left.version === right.version &&
-    left.digest === right.digest &&
-    left.kind === right.kind &&
-    left.mode === right.mode
+    validName(ref.name) &&
+    validName(ref.version) &&
+    validDigest(ref.digest) &&
+    ContractKindValues.some((kind) => kind === ref.kind) &&
+    ContractModeValues.some((mode) => mode === ref.mode)
   );
 }
 
@@ -21,9 +20,7 @@ function checked(ref: ContractRef, kind: ContractRef["kind"]): ContractRef {
     kind: ref.kind,
     mode: ref.mode,
   };
-  identity(captured.name, "contract name");
-  identity(captured.version, "contract version");
-  if (!validDigest(captured.digest) || captured.kind !== kind || !ContractModeValues.includes(captured.mode)) {
+  if (!validContractRef(captured) || captured.kind !== kind) {
     throw new FrameError("contract_mismatch", "invalid published contract reference");
   }
   return Object.freeze(captured);

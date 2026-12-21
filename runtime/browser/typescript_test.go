@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
+	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -153,20 +154,6 @@ void [required, modeled, opaqueValues, flatRows, nullTitle, privateCode, private
 `)
 }
 
-// sdkSourceResolution lets Node run the SDK's TypeScript sources directly.
-// They import their siblings by the .js names the published build emits, which
-// tsc maps to sources but Node's type stripping does not.
-const sdkSourceResolution = `
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier.startsWith("./") && specifier.endsWith(".js") && context.parentURL?.endsWith(".ts")) {
-      return nextResolve(specifier.slice(0, -".js".length) + ".ts", context);
-    }
-    return nextResolve(specifier, context);
-  },
-});
-`
-
 func checkTypeScriptConsumer(t *testing.T, generated, consumer string) {
 	t.Helper()
 	directory := t.TempDir()
@@ -177,19 +164,25 @@ func checkTypeScriptConsumer(t *testing.T, generated, consumer string) {
 	testcheck.NoError(t, err)
 	config := struct {
 		CompilerOptions struct {
-			Strict bool                `json:"strict"`
-			NoEmit bool                `json:"noEmit"`
-			Target string              `json:"target"`
-			Module string              `json:"module"`
-			Paths  map[string][]string `json:"paths"`
+			Strict         bool                `json:"strict"`
+			NoEmit         bool                `json:"noEmit"`
+			NoUnusedLocals bool                `json:"noUnusedLocals"`
+			Target         string              `json:"target"`
+			Module         string              `json:"module"`
+			Paths          map[string][]string `json:"paths"`
 		} `json:"compilerOptions"`
 		Files []string `json:"files"`
 	}{Files: []string{"consumer.ts"}}
 	config.CompilerOptions.Strict = true
 	config.CompilerOptions.NoEmit = true
+	config.CompilerOptions.NoUnusedLocals = true
 	config.CompilerOptions.Target = "ES2024"
 	config.CompilerOptions.Module = "NodeNext"
-	config.CompilerOptions.Paths = map[string][]string{"@frame/sdk/json": {filepath.Join(root, "sdk", "typescript", "src", "json.ts")}}
+	sdk := filepath.Join(root, "sdk", "typescript", "src")
+	config.CompilerOptions.Paths = map[string][]string{
+		"@frame/sdk":      {filepath.Join(sdk, "index.ts")},
+		"@frame/sdk/json": {filepath.Join(sdk, "json.ts")},
+	}
 	data, err := json.Marshal(config)
 	testcheck.NoError(t, err)
 	path := filepath.Join(directory, "tsconfig.json")
@@ -198,6 +191,22 @@ func checkTypeScriptConsumer(t *testing.T, generated, consumer string) {
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("generated TypeScript consumer: %s\n%v\n%s", output, err, generated)
 	}
+}
+
+func TestTypeOnlyConsumerUsesTheSDKReferenceWithoutWireImports(t *testing.T) {
+	t.Parallel()
+	type document struct {
+		Ref frame.ContractRef `json:"ref"`
+	}
+	var out strings.Builder
+	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[document]()))
+	checkTypeScriptConsumer(t, out.String(), `import type { document } from "./types.generated.js";
+import type { ContractRef } from "@frame/sdk";
+declare const ref: ContractRef;
+const item: document = { ref };
+const same: ContractRef = item.ref;
+void same;
+`)
 }
 
 type integerWireDTO struct {
@@ -228,18 +237,13 @@ void [wide, safe, exponent, text, bigintSmall, nullWide];
 `)
 	encoded, err := value.EncodeJSON(integerWireDTO{Signed: math.MinInt64, Unsigned: math.MaxUint64, Native: 42, NativeUnsigned: 42, Small: math.MinInt32, SmallUnsigned: math.MaxUint32})
 	testcheck.NoError(t, err)
-	module, err := filepath.Abs("../../sdk/typescript/src/json.ts")
-	testcheck.NoError(t, err)
-	command := exec.CommandContext(t.Context(), "node", "--input-type=module", "-e", `
+	command := exec.CommandContext(t.Context(), "node", "--import", "../../scripts/testdata/sdk-source.mjs", "--input-type=module", "-e", `
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
-import { pathToFileURL } from "node:url";
-`+sdkSourceResolution+`
-const { parseJSON } = await import(pathToFileURL(process.argv[1]));
+import { parseJSON } from "@frame/sdk/json";
 const value = parseJSON(readFileSync(0, "utf8"));
 assert.deepEqual(value, {signed: -9223372036854775808n, unsigned: 18446744073709551615n, native: 42, nativeUnsigned: 42, small: -2147483648, smallUnsigned: 4294967295});
-`, module)
+`)
 	command.Stdin = strings.NewReader(encoded.String())
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("generated integer DTO does not match SDK decoding: %s\n%v", output, err)
@@ -519,31 +523,11 @@ for (const id of ["item", ".", "..", "", "slash?/%", "空 格", "a+b&x=y#fragmen
   assert.deepEqual([...url.searchParams], [["id", id]]);
 }
 `
-	const loader = `
-import { registerHooks } from "node:module";
-import { pathToFileURL } from "node:url";
-
-const jsonModule = pathToFileURL(process.argv[2]).href;
-` + sdkSourceResolution + `
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier === "@frame/sdk/json") return {url: jsonModule, shortCircuit: true};
-    return nextResolve(specifier, context);
-  },
-});
-await import("./consumer.mjs");
-`
 	directory := t.TempDir()
-	for _, file := range []struct{ name, source string }{
-		{name: "types.generated.ts", source: out.String()},
-		{name: "consumer.mjs", source: consumer},
-		{name: "loader.mjs", source: loader},
-	} {
-		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, file.name), []byte(file.source), 0600))
-	}
-	module, err := filepath.Abs("../../sdk/typescript/src/json.ts")
-	testcheck.NoError(t, err)
-	command := exec.CommandContext(t.Context(), "node", filepath.Join(directory, "loader.mjs"), module)
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "types.generated.ts"), []byte(out.String()), 0600))
+	path := filepath.Join(directory, "consumer.mjs")
+	testcheck.NoError(t, os.WriteFile(path, []byte(consumer), 0600))
+	command := exec.CommandContext(t.Context(), "node", "--import", "../../scripts/testdata/sdk-source.mjs", path)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("generated HTTP boundary changed its source contract: %s\n%v", output, err)
 	}
@@ -638,7 +622,7 @@ func TestProjectionAndDirectDecodeUseTheNestedTypeAdmission(t *testing.T) {
 	}
 	var out strings.Builder
 	testcheck.NoError(t, WriteTypeScriptTypes(&out, reflect.TypeFor[response]()))
-	if !strings.Contains(out.String(), `capturedPhaseValues = ["ready"]`) {
+	if !strings.Contains(out.String(), `capturedPhaseValues = Object.freeze(["ready"] as const)`) {
 		t.Fatalf("generated vocabulary changed after admission: %s", out.String())
 	}
 }

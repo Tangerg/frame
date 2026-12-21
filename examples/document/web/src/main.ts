@@ -1,4 +1,4 @@
-import { FrameError } from "@frame/sdk";
+import { RealmError } from "@frame/runtime/browser";
 import { ConverterRevisionValues, type ConverterUpdateView, type TaskView } from "./api.generated.ts";
 import { converterUpdateDetails } from "./converter-update.ts";
 import { DocumentServer } from "./document-server.ts";
@@ -81,7 +81,7 @@ class DocumentWorkbench {
         this.#converterUpdateId.value = update.id;
         return update;
       } catch (error) {
-        if (error instanceof FrameError && error.code === "outcome_unknown") {
+        if (error instanceof RealmError && error.code === "outcome_unknown") {
           this.#converterUpdateId.value = id;
           this.#resetConverterView();
         }

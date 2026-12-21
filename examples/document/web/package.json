@@ -13,6 +13,7 @@
     "test:browser": "node --test browser.test.mjs"
   },
   "dependencies": {
+    "@frame/runtime": "file:../../../runtime/typescript",
     "@frame/sdk": "file:../../../sdk/typescript"
   }
 }

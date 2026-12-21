@@ -105,7 +105,7 @@ jobs:
         run: |
           $env:FRAME_DOCUMENT_BINARY = Join-Path $env:RUNNER_TEMP 'frame-document.exe'
           go build -o $env:FRAME_DOCUMENT_BINARY ./examples/cmd/document
-          npm run build --workspace @frame/sdk
+          npm run build
           npm run build --workspace @frame/example-document-web
           npm exec -- playwright install --no-shell chromium
           $env:FRAME_CHROME_EXECUTABLE = node -p 'require("playwright").chromium.executablePath()'
@@ -123,7 +123,7 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
-      - name: Publish the verified SDK archive with the tag's notes
+      - name: Publish the verified SDK and runtime archives with the tag's notes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -131,5 +131,6 @@ jobs:
           test "$GITHUB_REF_NAME" = "v$version"
           # Checkout stores the tag as lightweight; the release notes live in the annotated tag.
           git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
-          npm pack --workspace @frame/sdk
-          gh release create "$GITHUB_REF_NAME" "frame-sdk-$version.tgz" --verify-tag --notes-from-tag --title "Frame $GITHUB_REF_NAME"
+          test "$(node -p 'require("./runtime/typescript/package.json").version')" = "$version"
+          npm pack --workspace @frame/sdk --workspace @frame/runtime
+          gh release create "$GITHUB_REF_NAME" "frame-sdk-$version.tgz" "frame-runtime-$version.tgz" --verify-tag --notes-from-tag --title "Frame $GITHUB_REF_NAME"

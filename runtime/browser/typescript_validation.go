@@ -10,13 +10,14 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame/internal/tsliteral"
+	"github.com/Tangerg/frame/internal/tsmodel"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 // Typed captures and response admission use the same Go declarations. A JSON
 // round trip cannot establish a protocol type or settle an operation by itself.
 func (e *typeScriptEmitter) writeProtocolDecoders() error {
-	if err := e.reserveValues("control decoders", "wireValues", "decodeProtocolValue", "controlOutputs", "decodeControlOutput", "isControlProblem"); err != nil {
+	if err := e.ReserveValues("control decoders", "wireValues", "decodeProtocolValue", "controlOutputs", "decodeControlOutput", "isControlProblem"); err != nil {
 		return err
 	}
 	if err := e.writeWireMatchers(); err != nil {
@@ -54,7 +55,7 @@ export function isControlProblem(value: unknown): value is HTTPProblem & { code:
 
 func (e *typeScriptEmitter) writeValueDecoders(typeName, decoder, problem string) {
 	e.WriteString("const wireValues = {\n")
-	for _, name := range slices.Sorted(maps.Keys(e.types)) {
+	for _, name := range slices.Sorted(maps.Keys(e.Types)) {
 		fmt.Fprintf(e, "  %s: matchesWire%s,\n", tsliteral.ComputedKey(name), name)
 	}
 	fmt.Fprintf(e, `} as const;
@@ -74,27 +75,38 @@ export function %[2]s<K extends keyof %[1]s>(name: K, value: unknown): %[1]s[K] 
 
 func (e *typeScriptEmitter) writeWireMatchers() error {
 	var matchers strings.Builder
-	for _, name := range slices.Sorted(maps.Keys(e.types)) {
-		if err := e.reserveValues("wire matcher "+name, "matchesWire"+name); err != nil {
+	var imports []string
+	for _, name := range slices.Sorted(maps.Keys(e.Types)) {
+		if err := e.ReserveValues("wire matcher "+name, "matchesWire"+name); err != nil {
 			return err
 		}
-		declaration := e.types[name]
+		declaration := e.Types[name]
+		if declaration.Source == reflect.TypeFor[framevalue.Digest]() {
+			imports = append(imports, "validDigest as matchesWire"+name)
+			continue
+		}
+		if declaration.FromSDK && declaration.Enum != nil {
+			imports = append(imports, name+tsmodel.EnumValuesSuffix)
+		}
 		if declaration.Model.Kind() == reflect.Struct {
 			matcher, err := e.wireObjectMatcher(declaration.Model)
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(&matchers, "const matchesWire%s: (value: unknown) => value is %s = %s;\n\n", name, name, matcher)
+			fmt.Fprintf(&matchers, "const matchesWire%s: (value: unknown) => value is %s = %s;\n\n", name, e.TypeRef(name), matcher)
 			continue
 		}
-		check, err := e.validateWireModel(declaration.source, declaration.Model, "value")
+		check, err := e.validateWireModel(declaration.Source, declaration.Model, "value")
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(&matchers, "function matchesWire%s(value: unknown): value is %s {\n  return %s;\n}\n\n", name, name, check)
+		fmt.Fprintf(&matchers, "function matchesWire%s(value: unknown): value is %s {\n  return %s;\n}\n\n", name, e.TypeRef(name), check)
+	}
+	if len(imports) > 0 {
+		fmt.Fprintf(e, "import { %s } from \"@frame/sdk\";\n\n", strings.Join(imports, ", "))
 	}
 	if e.needsIntegerChecks {
-		if err := e.reserveValues("integer validation", "isJSONNumber", "isJSONInteger", "compareJSONNumbers", "wireInteger"); err != nil {
+		if err := e.ReserveValues("integer validation", "isJSONNumber", "isJSONInteger", "compareJSONNumbers", "wireInteger"); err != nil {
 			return err
 		}
 		e.WriteString(`import { isJSONNumber, isJSONInteger, compareJSONNumbers } from "@frame/sdk/json";
@@ -106,13 +118,13 @@ function wireInteger(value: unknown, minimum: bigint, maximum: bigint): boolean 
 
 `)
 	} else if e.needsNumberChecks {
-		if err := e.reserveValues("number validation", "isJSONNumber"); err != nil {
+		if err := e.ReserveValues("number validation", "isJSONNumber"); err != nil {
 			return err
 		}
 		e.WriteString("import { isJSONNumber } from \"@frame/sdk/json\";\n\n")
 	}
 	if e.needsObjectChecks {
-		if err := e.reserveValues("wire validation", "wireObject"); err != nil {
+		if err := e.ReserveValues("wire validation", "wireObject"); err != nil {
 			return err
 		}
 		e.WriteString(`function wireObject<T>(fields: readonly [name: string, matches: (member: unknown) => boolean, optional?: "optional"][]): (value: unknown) => value is T {
@@ -129,7 +141,7 @@ function wireInteger(value: unknown, minimum: bigint, maximum: bigint): boolean 
 `)
 	}
 	if e.needsArrayChecks {
-		if err := e.reserveValues("wire validation", "wireArray"); err != nil {
+		if err := e.ReserveValues("wire validation", "wireArray"); err != nil {
 			return err
 		}
 		e.WriteString(`function wireArray(value: unknown, matches: (item: unknown) => boolean): value is readonly unknown[] {
@@ -141,12 +153,6 @@ function wireInteger(value: unknown, minimum: bigint, maximum: bigint): boolean 
 }
 
 `)
-	}
-	if e.needsDigestCheck {
-		if err := e.reserveValues("wire validation", "wireDigest"); err != nil {
-			return err
-		}
-		fmt.Fprintf(e, "const wireDigest = new RegExp(%s);\n\n", tsliteral.String(framevalue.DigestPattern()))
 	}
 	e.WriteString(matchers.String())
 	return nil
@@ -161,19 +167,15 @@ func (e *typeScriptEmitter) validateWireType(t reflect.Type, value string) (stri
 		return "isJSONNumber(" + value + ")", nil
 	}
 	if t.PkgPath() != "" && t.Name() != "" {
-		return "matchesWire" + typeScriptTypeName(t) + "(" + value + ")", nil
+		return "matchesWire" + tsmodel.TypeName(t) + "(" + value + ")", nil
 	}
 	return e.validateWireModel(t, t, value)
 }
 
 func (e *typeScriptEmitter) validateWireModel(source, model reflect.Type, value string) (string, error) {
-	name := typeScriptTypeName(source)
-	if declaration, exists := e.types[name]; exists && declaration.Enum != nil {
-		return fmt.Sprintf("typeof %s === \"string\" && %s%s.includes(%s as %s)", value, name, enumValuesSuffix, value, name), nil
-	}
-	if source == reflect.TypeFor[framevalue.Digest]() {
-		e.needsDigestCheck = true
-		return fmt.Sprintf("typeof %s === \"string\" && wireDigest.test(%s)", value, value), nil
+	name := tsmodel.TypeName(source)
+	if declaration, exists := e.Types[name]; exists && declaration.Enum != nil {
+		return fmt.Sprintf("typeof %s === \"string\" && %s%s.includes(%s as %s)", value, name, tsmodel.EnumValuesSuffix, value, e.TypeRef(name)), nil
 	}
 	if model == reflect.TypeFor[jsonv1.Number]() {
 		e.needsNumberChecks = true

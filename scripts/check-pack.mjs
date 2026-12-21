@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { access, copyFile, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,33 +39,44 @@ async function check(programs, excluded = []) {
   );
 }
 
+function pack(workspace) {
+  const archive = npm(["pack", "--ignore-scripts", "--silent", "--pack-destination", directory], join(root, workspace));
+  return "file:" + archive.trim();
+}
+
+async function install(manifest, minimal, full, excluded, optional) {
+  await writeFile(join(directory, "package.json"), JSON.stringify(manifest));
+  const options = ["--ignore-scripts", "--no-audit", "--no-fund"];
+  const include = ["--include=dev", "--include=optional", "--include=peer"];
+  npm(["install", "--package-lock-only", ...options, ...include]);
+  npm(["ci", ...options, "--omit=dev", "--omit=optional", "--omit=peer"]);
+  await check(minimal, [...excluded, ...optional, ...Object.keys(manifest.devDependencies)]);
+  npm(["ci", ...options, ...include]);
+  await check(full, excluded);
+}
+
 try {
-  npm(["pack", "--ignore-scripts", "--silent", "--pack-destination", directory], join(root, "sdk/typescript"));
-  const [filename] = await readdir(directory);
   const sdk = await readJSON(join(root, "sdk/typescript/package.json"));
+  const runtime = await readJSON(join(root, "runtime/typescript/package.json"));
   const project = await readJSON(join(root, "package.json"));
+  const dependencies = (names) => Object.fromEntries(names.map((name) => [name, project.devDependencies[name]]));
+  const optional = Object.keys(sdk.optionalDependencies);
   const manifest = {
     name: "frame-external-consumer",
     version: "1.0.0",
     private: true,
     type: "module",
-    dependencies: { [sdk.name]: "file:" + filename },
-    devDependencies: Object.fromEntries(
-      ["react", "react-dom", "@types/react", "@types/react-dom"].map((name) => [name, project.devDependencies[name]]),
-    ),
+    dependencies: { [sdk.name]: pack("sdk/typescript") },
+    devDependencies: dependencies(["react", "@types/react"]),
   };
-  await writeFile(join(directory, "package.json"), JSON.stringify(manifest));
-  // Resolve the tarball as an independent consumer, including its own
-  // transitive versions, before reusing that lock for both installations.
-  const options = ["--ignore-scripts", "--no-audit", "--no-fund"];
-  npm(["install", "--package-lock-only", ...options, "--include=dev", "--include=optional", "--include=peer"]);
-  const install = ["ci", ...options];
-  npm([...install, "--omit=dev", "--omit=optional", "--omit=peer"]);
-  await check(["minimal.mts"], [...Object.keys(sdk.optionalDependencies), ...Object.keys(sdk.peerDependencies)]);
-  npm([...install, "--include=dev", "--include=optional", "--include=peer"]);
-  await copyFile(join(root, "scripts/testdata/duplex.json"), join(directory, "service.json"));
-  await check(["minimal.mts", "full.mts"]);
-  console.log("Installed SDK tarball passed minimal browser and full Node/React consumer checks.");
+  await copyFile(join(consumers, "duplex.json"), join(directory, "service.json"));
+  await install(manifest, ["minimal.mts"], ["minimal.mts", "full.mts"], [runtime.name, "react-dom"], optional);
+  console.log("Installed SDK passed standalone browser, Node and React author checks.");
+
+  manifest.dependencies[runtime.name] = pack("runtime/typescript");
+  Object.assign(manifest.devDependencies, dependencies(["react-dom", "@types/react-dom"]));
+  await install(manifest, ["browser.mts"], ["browser.mts", "react.mts"], [], optional);
+  console.log("Installed runtime passed browser and React host checks with the published SDK.");
 } finally {
   await rm(directory, { recursive: true, force: true });
 }

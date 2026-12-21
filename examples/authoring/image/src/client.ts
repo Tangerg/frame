@@ -1,6 +1,7 @@
 import * as protocol from "./contracts.generated";
-import { readResponseBytes, select } from "@frame/sdk/browser";
-import { connectAuthor } from "@frame/sdk/browser/author";
+import { readResponseBytes } from "@frame/sdk/browser";
+import { select } from "@frame/runtime/browser";
+import { connectAuthor } from "@frame/runtime/browser/author";
 import { inspectors, inspectorUnit, pngFormat } from "./contracts";
 import type { Bootstrap, Execution, SourceConfiguration } from "./contracts.generated";
 

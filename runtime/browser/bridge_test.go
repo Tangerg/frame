@@ -871,7 +871,7 @@ func TestControlHTTPSeparatesReadFailureFromByteLimit(t *testing.T) {
 	}
 }
 
-func TestControlResponsesMatchGeneratedSDK(t *testing.T) {
+func TestControlResponsesMatchGeneratedRuntime(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 	var samples []struct {
 		Method string          `json:"method"`
@@ -932,7 +932,7 @@ func TestControlResponsesMatchGeneratedSDK(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(module, generated.Bytes(), 0600))
 	input, err := json.Marshal(samples)
 	testcheck.NoError(t, err)
-	command := exec.CommandContext(t.Context(), "node", "--input-type=module", "-e", `
+	command := exec.CommandContext(t.Context(), "node", "--import", "../../scripts/testdata/sdk-source.mjs", "--input-type=module", "-e", `
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -942,7 +942,7 @@ for (const { method, body } of JSON.parse(readFileSync(0, "utf8")))
 `, module)
 	command.Stdin = bytes.NewReader(input)
 	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("actual Handler replies failed SDK admission: %s\n%v", output, err)
+		t.Fatalf("actual Handler replies failed runtime admission: %s\n%v", output, err)
 	}
 }
 

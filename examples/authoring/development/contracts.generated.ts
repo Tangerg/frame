@@ -28,7 +28,7 @@ export interface realmLocation {
   readonly documentInProcess: boolean;
 }
 
-export const realmMethodValues = ["prepare", "query", "close"] as const;
+export const realmMethodValues = Object.freeze(["prepare", "query", "close"] as const);
 export type realmMethod = (typeof realmMethodValues)[number];
 
 export interface realmReply {

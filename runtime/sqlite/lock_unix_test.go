@@ -1,0 +1,39 @@
+//go:build darwin || dragonfly || freebsd || linux || netbsd || openbsd
+
+package sqlite
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/Tangerg/frame/internal/testcheck"
+	framehost "github.com/Tangerg/frame/runtime/host"
+)
+
+func TestDatabaseAuthoritiesInOneDirectoryRemainIndependent(t *testing.T) {
+	directory := t.TempDir()
+	first, err := Open(t.Context(), testConfig(filepath.Join(directory, "first.db"), framehost.NewAdmission()))
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { testcheck.Check(t, first.Close()) })
+	second, err := Open(t.Context(), testConfig(filepath.Join(directory, "second.db"), framehost.NewAdmission()))
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { testcheck.Check(t, second.Close()) })
+	_, err = first.Installations(t.Context())
+	testcheck.NoError(t, err)
+	_, err = second.Installations(t.Context())
+	testcheck.NoError(t, err)
+}
+
+func TestDatabaseAuthorityRejectsHardLinkAliases(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	testcheck.NoError(t, os.WriteFile(path, nil, 0600))
+	alias := filepath.Join(filepath.Dir(path), "alias.db")
+	testcheck.NoError(t, os.Link(path, alias))
+	for _, name := range []string{path, alias} {
+		if store, err := Open(t.Context(), testConfig(name, framehost.NewAdmission())); err == nil {
+			_ = store.Close()
+			t.Fatal("database authority accepted a hard-link alias")
+		}
+	}
+}

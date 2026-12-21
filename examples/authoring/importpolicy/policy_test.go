@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/examples/buildcheck"
+	"github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -137,7 +137,7 @@ func newEngine(t *testing.T, input string) buildcheck.Engine {
 	return engine
 }
 
-func installPolicy(t *testing.T, engine buildcheck.Engine, id host.InstallationID, plugin *host.Plugin, policy Policy) host.InstallationRecord {
+func installPolicy(t *testing.T, engine buildcheck.Engine, id frame.InstallationID, plugin *frame.Plugin, policy Policy) host.InstallationRecord {
 	t.Helper()
 	installation, err := engine.Host().Install(t.Context(), policyInstallation(t, id, plugin, policy))
 	noError(t, err)
@@ -146,14 +146,14 @@ func installPolicy(t *testing.T, engine buildcheck.Engine, id host.InstallationI
 	return installation
 }
 
-func policyInstallation(t *testing.T, id host.InstallationID, plugin *host.Plugin, policy Policy) host.InstallationConfig {
+func policyInstallation(t *testing.T, id frame.InstallationID, plugin *frame.Plugin, policy Policy) host.InstallationConfig {
 	t.Helper()
 	configuration, err := value.EncodeJSON(policy)
 	noError(t, err)
 	return host.InstallationConfig{ID: id, Plugin: plugin, Configuration: configuration.Bytes(), Enabled: true}
 }
 
-func policyExport(engine buildcheck.Engine, installation host.InstallationRecord) host.ExportRef {
+func policyExport(engine buildcheck.Engine, installation host.InstallationRecord) frame.ExportRef {
 	return installation.Unit(analyzerName).Export(analyzerName, engine.Contracts().Analyzers.Ref())
 }
 

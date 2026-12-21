@@ -4,16 +4,18 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"errors"
+	"io"
 	"net"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/Tangerg/frame/internal/duplex"
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/Tangerg/frame/sdk/go/wire"
 )
 
 func TestServeRetirementJoinsPreparationBeforeResourceCleanup(t *testing.T) {
@@ -35,14 +37,14 @@ func TestServeRetirementJoinsPreparationBeforeResourceCleanup(t *testing.T) {
 		client, server := net.Pipe()
 		served := make(chan error, 1)
 		go func() { served <- Serve(ctx, server, unit) }()
-		host := newPeer(wire.MaxFrameBytes, nil)
-		testcheck.NoError(t, host.attach(client))
-		defer host.end(context.Canceled)
-		var description description
-		testcheck.NoError(t, host.request(context.Background(), wire.Methods.Hello, hello{currentWire().Protocol, int64(wire.MaxFrameBytes)}, &description))
+		host := duplex.NewPeer(spec.MaxFrameBytes, nil)
+		testcheck.NoError(t, host.Attach(client))
+		defer host.End(context.Canceled)
+		handshake := duplex.NewHandshake(unit.ID, spec.MaxFrameBytes)
+		testcheck.NoError(t, handshake.Negotiate(context.Background(), host))
 		prepared := make(chan error, 1)
 		go func() {
-			prepared <- host.acknowledge(context.Background(), wire.Methods.Prepare, preparation{Imports: map[string][]offered{}})
+			prepared <- handshake.Prepare(context.Background(), host)
 		}()
 		<-started
 		cancel()
@@ -65,7 +67,7 @@ func TestServeRetirementJoinsPreparationBeforeResourceCleanup(t *testing.T) {
 		default:
 			t.Fatal("joined preparation left its resource uncleaned")
 		}
-		host.workers.Wait()
+		testcheck.Check(t, host.Shutdown(context.Canceled))
 	})
 }
 
@@ -90,8 +92,8 @@ func TestPreparationRequiresTheDeclaredServiceBinding(t *testing.T) {
 			},
 		}}
 		ack, err := s.prepare(t.Context(), []byte(`{"imports":{}}`))
-		var problem *Problem
-		if ack != nil || !errors.Is(err, frame.ErrOutcomeUnknown) || !errors.As(err, &problem) || problem.Code != wire.Errors.Contract {
+		var problem *wire.Problem
+		if ack != nil || !errors.Is(err, frame.ErrOutcomeUnknown) || !errors.As(err, &problem) || problem.Code != spec.Errors.Contract {
 			t.Fatalf("preparation with binding %q returned %s, %v", service.Capability().Reference(), ack, err)
 		}
 	}
@@ -115,20 +117,20 @@ func TestInvalidPreparationGrantLeavesTheOriginalUnitAdmissible(t *testing.T) {
 			return Prepared{}, nil
 		},
 	}}
-	if _, err := s.prepare(t.Context(), []byte(`{"imports":{"different":[]}}`)); err == nil || responseProblem(err).Code != wire.Errors.Contract || calls != 0 {
+	if _, err := s.prepare(t.Context(), []byte(`{"imports":{"different":[]}}`)); err == nil || duplex.ResponseProblem(err).Code != spec.Errors.Contract || calls != 0 {
 		t.Fatalf("foreign grant entered preparation: calls=%d, %v", calls, err)
 	}
-	if result, err := s.prepare(t.Context(), []byte(`{"imports":{"original":[]}}`)); err != nil || string(result) != acknowledged || calls != 1 {
+	if result, err := s.prepare(t.Context(), []byte(`{"imports":{"original":[]}}`)); err != nil || string(result) != duplex.Acknowledged || calls != 1 {
 		t.Fatalf("the original unit refused valid preparation: calls=%d, result=%s, %v", calls, result, err)
 	}
 }
 
 func TestDispatchedLifecycleFailureCannotClaimAdmissionRejection(t *testing.T) {
-	for _, method := range []string{wire.Methods.Prepare, wire.Methods.Activate} {
+	for _, method := range []string{spec.Methods.Prepare, spec.Methods.Activate} {
 		t.Run(method, func(t *testing.T) {
 			life := frame.NewLifetime(t.Context())
 			t.Cleanup(func() { _, _ = life.Close(context.Background()) })
-			failure := &Problem{wire.Errors.Closed, "original callback failed after entry"}
+			failure := &wire.Problem{Code: spec.Errors.Closed, Message: "original callback failed after entry"}
 			calls := 0
 			s := &server{life: life, state: described, unit: Unit{Prepare: func(context.Context, Setup) (Prepared, error) {
 				calls++
@@ -138,11 +140,11 @@ func TestDispatchedLifecycleFailureCannotClaimAdmissionRejection(t *testing.T) {
 				return failure
 			}}
 			payload := []byte(`{"imports":{}}`)
-			if method == wire.Methods.Activate {
+			if method == spec.Methods.Activate {
 				s.state = prepared
 				payload = []byte(`{}`)
 			}
-			if _, err := s.handle(t.Context(), method, payload); !errors.Is(err, failure) || !errors.Is(err, frame.ErrOutcomeUnknown) || responseProblem(err).Code != wire.Errors.Unknown || calls != 1 {
+			if _, err := s.handle(t.Context(), method, payload); !errors.Is(err, failure) || !errors.Is(err, frame.ErrOutcomeUnknown) || duplex.ResponseProblem(err).Code != spec.Errors.Unknown || calls != 1 {
 				t.Fatalf("dispatched lifecycle work claimed a refusal: calls=%d, %v", calls, err)
 			}
 		})
@@ -150,7 +152,7 @@ func TestDispatchedLifecycleFailureCannotClaimAdmissionRejection(t *testing.T) {
 }
 
 func TestLifecycleCannotAcknowledgeCancelledWork(t *testing.T) {
-	for _, method := range []string{wire.Methods.Prepare, wire.Methods.Activate} {
+	for _, method := range []string{spec.Methods.Prepare, spec.Methods.Activate} {
 		t.Run(method, func(t *testing.T) {
 			ctx, cancel := context.WithCancelCause(t.Context())
 			defer cancel(nil)
@@ -167,7 +169,7 @@ func TestLifecycleCannotAcknowledgeCancelledWork(t *testing.T) {
 				return nil
 			}}
 			payload := []byte(`{"imports":{}}`)
-			if method == wire.Methods.Activate {
+			if method == spec.Methods.Activate {
 				s.state = prepared
 				payload = []byte(`{}`)
 			}
@@ -187,20 +189,26 @@ func admissionClient(t *testing.T, life frame.Lifetime, callback bool, handler f
 	service, err := frame.Implement(contract, method.Handle(handler))
 	testcheck.NoError(t, err)
 	bound := map[string]frame.Service{"service": service}
-	caller := newPeer(wire.MaxFrameBytes, nil)
-	var receiver *peer
+	caller := duplex.NewPeer(spec.MaxFrameBytes, nil)
+	var receiver *duplex.Peer
 	if callback {
-		session := &hostSession{lifetime: life, grants: bound}
-		session.acceptingImports.Store(true)
-		receiver = newPeer(wire.MaxFrameBytes, session.dispatch)
-		session.peer = receiver
+		session := &duplex.Callbacks{Lifetime: life, Services: bound}
+		session.Enabled.Store(true)
+		receiver = duplex.NewPeer(spec.MaxFrameBytes, session.Dispatch)
+		session.Peer = receiver
 	} else {
 		server := &server{state: active, life: life, bound: bound}
-		receiver = newPeer(wire.MaxFrameBytes, server.handle)
+		receiver = duplex.NewPeer(spec.MaxFrameBytes, server.handle)
 		server.peer = receiver
 	}
-	startTestPeers(t, caller, receiver)
-	client, err := remoteService(caller, "service", contract, &deliveries{})
+	left, right := net.Pipe()
+	testcheck.NoError(t, caller.Attach(left))
+	testcheck.NoError(t, receiver.Attach(right))
+	t.Cleanup(func() {
+		testcheck.Check(t, caller.Shutdown(context.Canceled))
+		testcheck.Check(t, receiver.Shutdown(context.Canceled))
+	})
+	client, err := duplex.RemoteService(caller, "service", contract, &duplex.Deliveries{})
 	testcheck.NoError(t, err)
 	return client
 }
@@ -214,7 +222,7 @@ func TestLifetimeRejectionsStayBeforeHandlerDispatch(t *testing.T) {
 			name  string
 			cause error
 			code  string
-		}{{"capacity", frame.ErrCapacity, wire.Errors.Capacity}, {"closed", frame.ErrClosed, wire.Errors.Closed}} {
+		}{{"capacity", frame.ErrCapacity, spec.Errors.Capacity}, {"closed", frame.ErrClosed, spec.Errors.Closed}} {
 			t.Run(direction.name+"/"+rejection.name, func(t *testing.T) {
 				life, err := frame.NewLifetimeWithLimits(t.Context(), frame.LifetimeLimits{MaxWork: 1})
 				testcheck.NoError(t, err)
@@ -231,8 +239,10 @@ func TestLifetimeRejectionsStayBeforeHandlerDispatch(t *testing.T) {
 					return value.EncodeJSON("unexpected")
 				})
 				input, _ := value.EncodeJSON("input")
-				_, err = client.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
-				problem, ok := errors.AsType[*Problem](err)
+				invocation, err := frame.NewCommandInvocation("original-command", "write", input)
+				testcheck.NoError(t, err)
+				_, err = client.Invoke(t.Context(), invocation)
+				problem, ok := errors.AsType[*wire.Problem](err)
 				if !ok || problem.Code != rejection.code || errors.Is(err, frame.ErrOutcomeUnknown) {
 					t.Fatalf("known pre-dispatch rejection: %v", err)
 				}
@@ -243,7 +253,7 @@ func TestLifetimeRejectionsStayBeforeHandlerDispatch(t *testing.T) {
 
 func TestDispatchedHandlerErrorsCannotClaimAdmissionRejection(t *testing.T) {
 	for _, callback := range []bool{false, true} {
-		for _, cause := range []error{frame.ErrCapacity, frame.ErrClosed, frame.ErrContractMismatch, context.Canceled, &Problem{wire.Errors.Contract, "handler failed after its effect"}} {
+		for _, cause := range []error{frame.ErrCapacity, frame.ErrClosed, frame.ErrContractMismatch, context.Canceled, &wire.Problem{Code: spec.Errors.Contract, Message: "handler failed after its effect"}} {
 			life := frame.NewLifetime(t.Context())
 			defer life.Close(context.Background())
 			var effects atomic.Int32
@@ -252,7 +262,9 @@ func TestDispatchedHandlerErrorsCannotClaimAdmissionRejection(t *testing.T) {
 				return value.JSON{}, cause
 			})
 			input, _ := value.EncodeJSON("input")
-			_, err := client.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
+			invocation, err := frame.NewCommandInvocation("original-command", "write", input)
+			testcheck.NoError(t, err)
+			_, err = client.Invoke(t.Context(), invocation)
 			if !errors.Is(err, frame.ErrOutcomeUnknown) || effects.Load() != 1 {
 				t.Fatalf("callback=%t handler cause=%v effects=%d: %v", callback, cause, effects.Load(), err)
 			}
@@ -268,7 +280,7 @@ func TestLifecycleAdmissionClassifiesOnlyEntryFailures(t *testing.T) {
 		method string
 		state  phase
 		raw    jsontext.Value
-	}{{wire.Methods.Prepare, described, jsontext.Value(`{"imports":{}}`)}, {wire.Methods.Activate, prepared, jsontext.Value(`{}`)}} {
+	}{{spec.Methods.Prepare, described, jsontext.Value(`{"imports":{}}`)}, {spec.Methods.Activate, prepared, jsontext.Value(`{}`)}} {
 		for _, cause := range []error{frame.ErrCapacity, frame.ErrClosed} {
 			t.Run(operation.method+"/"+cause.Error(), func(t *testing.T) {
 				life, err := frame.NewLifetimeWithLimits(t.Context(), frame.LifetimeLimits{MaxWork: 1})
@@ -283,8 +295,8 @@ func TestLifecycleAdmissionClassifiesOnlyEntryFailures(t *testing.T) {
 				}
 				server := &server{life: life, state: operation.state}
 				_, err = server.handle(t.Context(), operation.method, operation.raw)
-				problem, ok := errors.AsType[*Problem](err)
-				if !errors.Is(err, cause) || !ok || responseProblem(err).Code != problem.Code || server.state != operation.state {
+				problem, ok := errors.AsType[*wire.Problem](err)
+				if !errors.Is(err, cause) || !ok || duplex.ResponseProblem(err).Code != problem.Code || server.state != operation.state {
 					t.Fatalf("entry advanced lifecycle or lost known cause: state=%v error=%v", server.state, err)
 				}
 			})
@@ -300,145 +312,77 @@ func TestLifetimeAdmissionPreservesCancellationCause(t *testing.T) {
 	cancel(cause)
 	server := &server{life: life, state: active}
 	_, err := server.call(ctx, nil)
-	if !errors.Is(err, cause) || !errors.Is(err, context.Canceled) || responseProblem(err).Code != wire.Errors.Cancelled {
+	if !errors.Is(err, cause) || !errors.Is(err, context.Canceled) || duplex.ResponseProblem(err).Code != spec.Errors.Cancelled {
 		t.Fatalf("cancellation cause changed: %v", err)
 	}
 }
 
-const testHandle = "one"
-
-func connectedService(t *testing.T, implementation frame.Implementation) (frame.Service, *peer) {
-	t.Helper()
-	contract, err := frame.NewCapability("test.outcome", implementation.Method())
-	testcheck.NoError(t, err)
-	service, err := frame.Implement(contract, implementation)
-	testcheck.NoError(t, err)
-	bound := map[string]frame.Service{testHandle: service}
-	delivery := &deliveries{}
-	left := newPeer(wire.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (jsontext.Value, error) {
-		return delivery.receive(ctx, raw)
-	})
-	var right *peer
-	right = newPeer(wire.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (jsontext.Value, error) {
-		return dispatchCall(ctx, right, bound, raw)
-	})
-	startTestPeers(t, left, right)
-	client, err := remoteService(left, testHandle, contract, delivery)
-	testcheck.NoError(t, err)
-	return client, left
-}
-
-func TestStreamFailureCannotBeErasedByProducerSuccess(t *testing.T) {
-	method, err := frame.NewStreamingMethod[string, string, string](frame.MethodConfig{Name: "stream", Kind: frame.Query})
-	testcheck.NoError(t, err)
-	consumerFailure := errors.New("consumer rejected the chunk")
-	input, _ := value.EncodeJSON("content")
-	invalid, _ := value.EncodeJSON(1)
-	for _, failure := range []string{"consumer-error", "consumer-panic", "consumer-error-panic", "invalid-chunk"} {
-		t.Run(failure, func(t *testing.T) {
-			implementation := method.HandleStream(func(ctx context.Context, invocation frame.Invocation, emit frame.Send[value.JSON]) (value.JSON, error) {
-				in := invocation.Input()
-				chunk := in
-				if failure == "invalid-chunk" {
-					chunk = invalid
-				}
-				_ = emit(ctx, chunk)
-				return in, nil
-			})
-			service, _ := connectedService(t, implementation)
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-			defer cancel()
-			result, err := service.Stream(ctx, queryInvocation(t, "stream", input), func(context.Context, value.JSON) error {
-				switch failure {
-				case "consumer-error":
-					return consumerFailure
-				case "consumer-panic":
-					panic("consumer failed")
-				case "consumer-error-panic":
-					panic(consumerFailure)
-				default:
-					t.Error("invalid chunk reached the consumer")
-					return nil
-				}
-			})
-			if err == nil || result.Validate() == nil || !errors.Is(err, frame.ErrOutcomeUnknown) {
-				t.Fatalf("failed delivery became a successful final result: %s %v", result.String(), err)
-			}
-			if (failure == "consumer-error" || failure == "consumer-error-panic") && !errors.Is(err, consumerFailure) {
-				t.Fatalf("original consumer failure was lost: %v", err)
-			}
-			if failure == "consumer-panic" && (!errors.Is(err, frame.ErrCallbackPanic) || !strings.Contains(err.Error(), "consumer failed")) {
-				t.Fatalf("consumer panic or its value was lost: %v", err)
-			}
-		})
-	}
-}
-
-func TestStreamFinalResultJoinsPendingConsumer(t *testing.T) {
-	method, err := frame.NewStreamingMethod[string, string, string](frame.MethodConfig{Name: "stream", Kind: frame.Query})
-	testcheck.NoError(t, err)
-	entered, consumed, emitted := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	service, _ := connectedService(t, method.HandleStream(func(ctx context.Context, invocation frame.Invocation, emit frame.Send[value.JSON]) (value.JSON, error) {
-		in := invocation.Input()
-		go func() { defer close(emitted); _ = emit(ctx, in) }()
-		<-entered
-		return in, nil
-	}))
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	input, _ := value.EncodeJSON("content")
-	_, err = service.Stream(ctx, queryInvocation(t, "stream", input), func(ctx context.Context, _ value.JSON) error {
-		close(entered)
-		<-ctx.Done()
-		close(consumed)
-		return nil
-	})
-	if err == nil || !errors.Is(err, frame.ErrOutcomeUnknown) {
-		t.Fatalf("pending delivery accepted a final result: %v", err)
-	}
-	select {
-	case <-consumed:
-	default:
-		t.Fatal("call returned before its accepted consumer joined")
-	}
-	testcheck.Await(t, ctx, emitted, "producer delivery did not join")
-}
-
-func TestEscapedEmitterCannotPublishAfterFinalResult(t *testing.T) {
-	method, err := frame.NewStreamingMethod[string, string, string](frame.MethodConfig{Name: "stream", Kind: frame.Query})
-	testcheck.NoError(t, err)
-	emitter := make(chan frame.Send[value.JSON], 1)
-	service, _ := connectedService(t, method.HandleStream(func(_ context.Context, invocation frame.Invocation, emit frame.Send[value.JSON]) (value.JSON, error) {
-		emitter <- emit
-		return invocation.Input(), nil
-	}))
-	input, _ := value.EncodeJSON("content")
-	result, err := service.Stream(t.Context(), queryInvocation(t, "stream", input), func(context.Context, value.JSON) error {
-		t.Error("escaped emitter delivered a chunk")
-		return nil
-	})
-	if err != nil || result != input {
-		t.Fatal(result, err)
-	}
-	testcheck.ErrorIs(t, (<-emitter)(t.Context(), input), frame.ErrClosed, "escaped emitter kept delivery authority")
-}
-
-func TestRejectionBeforeHandlerDoesNotClaimAnUnknownEffect(t *testing.T) {
-	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "mutate", Kind: frame.Command})
-	testcheck.NoError(t, err)
-	service, client := connectedService(t, method.Handle(func(context.Context, frame.Invocation) (value.JSON, error) {
-		t.Error("rejected invocation entered the handler")
-		return value.JSON{}, nil
-	}))
-	input, _ := value.EncodeJSON("content")
-	cancelled, cancel := context.WithCancel(t.Context())
+func TestCloseCannotAcknowledgeAnActiveActivationHook(t *testing.T) {
+	started := make(chan struct{})
+	unblock := make(chan struct{})
+	s := &server{state: prepared, life: frame.NewLifetime(t.Context()), activate: func(context.Context) error {
+		close(started)
+		<-unblock
+		return errors.New("injected activation failure")
+	}}
+	activation := make(chan error, 1)
+	go func() {
+		_, err := s.handle(t.Context(), spec.Methods.Activate, jsontext.Value("{}"))
+		activation <- err
+	}()
+	<-started
+	_, err := s.handle(t.Context(), spec.Methods.Call, jsontext.Value("{}"))
+	testcheck.Error(t, err, "call admitted during activation")
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := service.Invoke(cancelled, commandInvocation(t, "original-effect", "mutate", input)); !errors.Is(err, context.Canceled) || errors.Is(err, frame.ErrOutcomeUnknown) {
-		t.Fatalf("local pre-dispatch cancellation: %v", err)
-	}
-	var result value.JSON
-	err = client.request(t.Context(), wire.Methods.Call, callParams{Handle: testHandle, Member: "undeclared", Input: input}, &result)
-	if err == nil || errors.Is(err, frame.ErrOutcomeUnknown) {
-		t.Fatalf("framework pre-dispatch rejection: %v", err)
+	_, err = s.handle(ctx, spec.Methods.Close, jsontext.Value("{}"))
+	testcheck.Error(t, err, "close acknowledged a live activation")
+	close(unblock)
+	testcheck.Error(t, <-activation, "failed activation accepted")
+}
+
+func TestServeRetainsTheCapabilityItDescribed(t *testing.T) {
+	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
+	testcheck.NoError(t, err)
+	contract, err := frame.NewCapability("test.capture", method)
+	testcheck.NoError(t, err)
+	exports := map[string]frame.Capability{"reader": contract}
+	a, b := net.Pipe()
+	served := make(chan error, 1)
+	go func() {
+		served <- Serve(context.WithoutCancel(t.Context()), a, Unit{ID: "worker", Exports: exports, Prepare: func(context.Context, Setup) (Prepared, error) {
+			reader, err := frame.Implement(contract, method.Handle(func(_ context.Context, invocation frame.Invocation) (value.JSON, error) {
+				return invocation.Input(), nil
+			}))
+			return Prepared{Exports: map[string]frame.Service{"reader": reader}}, err
+		}})
+	}()
+	client := duplex.NewPeer(spec.MaxFrameBytes, nil)
+	testcheck.NoError(t, client.Attach(b))
+	t.Cleanup(func() {
+		testcheck.Check(t, client.Shutdown(io.EOF))
+		testcheck.Check(t, <-served)
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	handshake := duplex.NewHandshake("worker", spec.MaxFrameBytes)
+	handshake.Export("reader", contract)
+	testcheck.NoError(t, handshake.Negotiate(ctx, client))
+	replacement, err := frame.NewMethod[int, bool](frame.MethodConfig{Name: "read", Kind: frame.Command})
+	testcheck.NoError(t, err)
+	replacementContract, err := frame.NewCapability("test.capture", replacement)
+	testcheck.NoError(t, err)
+	exports["reader"] = replacementContract
+	testcheck.NoError(t, handshake.Prepare(ctx, client))
+	testcheck.NoError(t, client.Acknowledge(ctx, spec.Methods.Activate, struct{}{}))
+	input, err := value.EncodeJSON("content")
+	testcheck.NoError(t, err)
+	service, err := duplex.RemoteService(client, "reader", contract, nil)
+	testcheck.NoError(t, err)
+	invocation, err := frame.NewQueryInvocation(method.Name(), input)
+	testcheck.NoError(t, err)
+	result, err := service.Invoke(ctx, invocation)
+	if err != nil || result != input {
+		t.Fatalf("caller replaced the described service: result=%s error=%v", result.String(), err)
 	}
 }

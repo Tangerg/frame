@@ -18,10 +18,9 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
+	browserauthor "github.com/Tangerg/frame/runtime/browser/author"
+	"github.com/Tangerg/frame/runtime/distribution"
 	"github.com/Tangerg/frame/sdk/go"
-	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
-	"github.com/Tangerg/frame/sdk/go/distribution"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -31,7 +30,7 @@ func TestPackageAndVerifyPreserveTheExactArtifactAndRefusePartialOutput(t *testi
 	manifest := distribution.Manifest{
 		Package: "example.theme", Version: "1.0.0",
 		Artifacts:    []distribution.Artifact{{Path: "theme.css"}},
-		Units:        []distribution.Unit{{ID: "theme", Profile: framehost.StaticResource, Resources: []string{"theme.css"}}},
+		Units:        []distribution.Unit{{ID: "theme", Profile: frame.StaticResource, Resources: []string{"theme.css"}}},
 		Dependencies: []distribution.Dependency{{Package: "example.dependency", Release: value.Hash([]byte("original dependency"))}},
 	}
 	writeManifest := func() {
@@ -94,7 +93,7 @@ func TestPackageMatchesTheAuthorHostRelease(t *testing.T) {
 func TestArchiveInspectionSeparatesIntegrityTrustAndExecution(t *testing.T) {
 	source := t.TempDir()
 	testcheck.NoError(t, os.WriteFile(filepath.Join(source, "theme.css"), []byte("x"), 0600))
-	manifest := distribution.Manifest{Package: "theme", Version: "1", Artifacts: []distribution.Artifact{{Path: "theme.css"}}, Units: []distribution.Unit{{ID: "theme", Profile: framehost.StaticResource, Resources: []string{"theme.css"}}}}
+	manifest := distribution.Manifest{Package: "theme", Version: "1", Artifacts: []distribution.Artifact{{Path: "theme.css"}}, Units: []distribution.Unit{{ID: "theme", Profile: frame.StaticResource, Resources: []string{"theme.css"}}}}
 	data, err := json.Marshal(manifest)
 	testcheck.NoError(t, err)
 	input := filepath.Join(source, distribution.ManifestName)
@@ -175,17 +174,17 @@ func TestContractFlagFailureHasOneJSONDiagnostic(t *testing.T) {
 func TestArchiveInspectionDoesNotClaimHostBindingsOrRuntimeSupport(t *testing.T) {
 	source := t.TempDir()
 	testcheck.NoError(t, os.WriteFile(filepath.Join(source, "plugin"), []byte("not a runnable program\n"), 0700))
-	dependency := framehost.ContractRef{
+	dependency := frame.ContractRef{
 		Name: "example/dependency", Version: "1", Digest: value.Hash([]byte("dependency descriptor")),
-		Kind: framehost.ServiceKind, Mode: framehost.PortableMode,
+		Kind: frame.ServiceKind, Mode: frame.PortableMode,
 	}
 	manifest := distribution.Manifest{
 		Package: "example.consumer", Version: "1",
 		Artifacts: []distribution.Artifact{{Path: "plugin", Executable: true}},
 		Units: []distribution.Unit{
 			{
-				ID: "consumer", Profile: framehost.LocalProcess,
-				Imports:  []framehost.ImportRequirement{{Slot: "dependency", Contract: dependency}},
+				ID: "consumer", Profile: frame.LocalProcess,
+				Imports:  []frame.ImportRequirement{{Slot: "dependency", Contract: dependency}},
 				Variants: []distribution.Variant{{OS: runtime.GOOS, Arch: runtime.GOARCH, Path: "plugin"}},
 			},
 			{ID: "external", Profile: "example.external"},
@@ -267,7 +266,7 @@ func TestArchiveOutputFailurePreservesOperationalCause(t *testing.T) {
 		Package:   "theme",
 		Version:   "1",
 		Artifacts: []distribution.Artifact{{Path: "theme.css"}},
-		Units:     []distribution.Unit{{ID: "theme", Profile: framehost.StaticResource, Resources: []string{"theme.css"}}},
+		Units:     []distribution.Unit{{ID: "theme", Profile: frame.StaticResource, Resources: []string{"theme.css"}}},
 	}
 	data, err := json.Marshal(manifest)
 	testcheck.NoError(t, err)

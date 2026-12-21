@@ -9,11 +9,11 @@ import (
 	"slices"
 
 	"github.com/Tangerg/frame/examples/document"
+	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
-const Installation framehost.InstallationID = "authored-document"
+const Installation frame.InstallationID = "authored-document"
 
 type Workbench struct {
 	host      framehost.Host
@@ -58,10 +58,11 @@ func Open(ctx context.Context, config Configuration, outputDirectory string) (_ 
 	if err != nil {
 		return Workbench{}, err
 	}
-	var roots []framehost.ExportRef
-	for _, unit := range plugin.Units() {
+	var roots []frame.ExportRef
+	for _, declared := range plugin.Units() {
+		unit := declared.Declaration
 		for _, export := range unit.Exports {
-			roots = append(roots, framehost.ExportRef{InstallationID: installed.ID, Release: installed.Release, UnitID: unit.ID, Export: export.Name, Contract: export.Contract})
+			roots = append(roots, frame.ExportRef{InstallationID: installed.ID, Release: installed.Release, UnitID: unit.ID, Export: export.Name, Contract: export.Contract})
 		}
 	}
 	if _, err := host.Activate(ctx, roots...); err != nil {

@@ -13,7 +13,6 @@ import (
 
 	"github.com/Tangerg/frame/examples/document"
 	"github.com/Tangerg/frame/sdk/go"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -36,7 +35,7 @@ type Configuration struct {
 	Template        document.DocumentRef `json:"template"`
 }
 
-func configuration(setup framehost.Setup) (Configuration, error) {
+func configuration(setup frame.Setup) (Configuration, error) {
 	var config Configuration
 	err := value.DecodeValue(setup.Configuration(), &config, "authored documents")
 	return config, err
@@ -44,22 +43,22 @@ func configuration(setup framehost.Setup) (Configuration, error) {
 
 // Plugin uses the bytes of the authored implementation as its release identity.
 // Contract names and identities come from their existing document owner.
-func Plugin(contracts document.Contracts) (*framehost.Plugin, error) {
+func Plugin(contracts document.Contracts) (*frame.Plugin, error) {
 	revision, err := pluginRevision()
 	if err != nil {
 		return nil, err
 	}
-	return framehost.Define(framehost.Definition{Revision: revision, Units: []framehost.Unit{filesUnit(contracts), converterUnit(contracts), validationUnit(contracts)}})
+	return frame.Define(frame.Definition{Revision: revision, Units: []frame.Unit{filesUnit(contracts), converterUnit(contracts), validationUnit(contracts)}})
 }
 
-func filesUnit(contracts document.Contracts) framehost.Unit {
-	readOut := framehost.Export("read", contracts.Files)
-	return framehost.Unit{
-		Declaration: framehost.UnitDeclaration{
-			ID: "files", Profile: framehost.NativeGo,
-			Exports: []framehost.ExportDeclaration{readOut.Declaration()},
+func filesUnit(contracts document.Contracts) frame.Unit {
+	readOut := frame.Export("read", contracts.Files)
+	return frame.Unit{
+		Declaration: frame.UnitDeclaration{
+			ID: "files", Profile: frame.NativeGo,
+			Exports: []frame.ExportDeclaration{readOut.Declaration()},
 		},
-		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+		Setup: func(_ context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
 			config, err := configuration(setup)
 			if err != nil {
 				return nil, err
@@ -68,21 +67,21 @@ func filesUnit(contracts document.Contracts) framehost.Unit {
 			if err != nil {
 				return nil, err
 			}
-			return []framehost.ExportValue{readOut.Value(reader)}, nil
+			return []frame.ExportValue{readOut.Value(reader)}, nil
 		},
 	}
 }
 
-func converterUnit(contracts document.Contracts) framehost.Unit {
-	filesSlot := framehost.Required("files", contracts.Files)
-	upper := framehost.Offer("uppercase", contracts.Converters)
-	return framehost.Unit{
-		Declaration: framehost.UnitDeclaration{
-			ID: "converter", Profile: framehost.NativeGo,
-			Imports: []framehost.ImportDeclaration{filesSlot.Declaration()},
-			Exports: []framehost.ExportDeclaration{upper.Declaration()},
+func converterUnit(contracts document.Contracts) frame.Unit {
+	filesSlot := frame.Required("files", contracts.Files)
+	upper := frame.Offer("uppercase", contracts.Converters)
+	return frame.Unit{
+		Declaration: frame.UnitDeclaration{
+			ID: "converter", Profile: frame.NativeGo,
+			Imports: []frame.ImportDeclaration{filesSlot.Declaration()},
+			Exports: []frame.ExportDeclaration{upper.Declaration()},
 		},
-		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+		Setup: func(_ context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
 			config, err := configuration(setup)
 			if err != nil {
 				return nil, err
@@ -99,7 +98,7 @@ func converterUnit(contracts document.Contracts) framehost.Unit {
 			if !found || strings.Contains(suffix, contentSlot) {
 				return nil, errors.New("authoring: template requires one content slot")
 			}
-			return []framehost.ExportValue{upper.Value(document.ConverterMetadata{Format: textFormat, Priority: uppercaseConverterPriority}, uppercaseConverter(files, prefix, suffix))}, nil
+			return []frame.ExportValue{upper.Value(document.ConverterMetadata{Format: textFormat, Priority: uppercaseConverterPriority}, uppercaseConverter(files, prefix, suffix))}, nil
 		},
 	}
 }
@@ -120,7 +119,7 @@ func uppercaseConverter(files document.FileReader, prefix, suffix string) docume
 	}
 }
 
-func validationUnit(contracts document.Contracts) framehost.Unit {
+func validationUnit(contracts document.Contracts) frame.Unit {
 	nonempty := validationRule{
 		metadata:   document.ValidatorMetadata{Name: "nonempty", Order: nonemptyValidationOrder},
 		message:    "conversion produced no output",
@@ -131,15 +130,15 @@ func validationUnit(contracts document.Contracts) framehost.Unit {
 		message:    fmt.Sprintf("title is shorter than %d characters", minimumTitleRunes),
 		violatedBy: func(value document.Converted) bool { return utf8.RuneCountInString(value.Title) < minimumTitleRunes },
 	}
-	nonemptyOut := framehost.Offer(nonempty.metadata.Name, contracts.Validators)
-	titleOut := framehost.Offer(title.metadata.Name, contracts.Validators)
-	return framehost.Unit{
-		Declaration: framehost.UnitDeclaration{
-			ID: "validation", Profile: framehost.NativeGo,
-			Exports: []framehost.ExportDeclaration{nonemptyOut.Declaration(), titleOut.Declaration()},
+	nonemptyOut := frame.Offer(nonempty.metadata.Name, contracts.Validators)
+	titleOut := frame.Offer(title.metadata.Name, contracts.Validators)
+	return frame.Unit{
+		Declaration: frame.UnitDeclaration{
+			ID: "validation", Profile: frame.NativeGo,
+			Exports: []frame.ExportDeclaration{nonemptyOut.Declaration(), titleOut.Declaration()},
 		},
-		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{
+		Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
+			return []frame.ExportValue{
 				nonemptyOut.Value(nonempty.metadata, nonempty.validate),
 				titleOut.Value(title.metadata, title.validate),
 			}, nil

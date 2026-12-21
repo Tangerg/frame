@@ -13,10 +13,9 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/internal/boundedio"
+	"github.com/Tangerg/frame/runtime/browser"
+	browserauthor "github.com/Tangerg/frame/runtime/browser/author"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/browser"
-	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -157,8 +156,8 @@ func (p *realmProcess) open(initial bootstrap) error {
 	return nil
 }
 
-func (p *realmProcess) release() framehost.ReleaseRef {
-	return framehost.ReleaseRef{InstallationID: installationID, Release: p.candidate.artifact.Release()}
+func (p *realmProcess) release() frame.ReleaseRef {
+	return frame.ReleaseRef{InstallationID: installationID, Release: p.candidate.artifact.Release()}
 }
 
 func (p *realmProcess) read(output *os.File) {

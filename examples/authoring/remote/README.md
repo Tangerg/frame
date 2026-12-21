@@ -61,10 +61,10 @@ and an admitted query is never reissued.
 ## Verify
 
 ```sh
-GOWORK=off go test -race ./sdk/go/remote ./examples/authoring/remote/...
+GOWORK=off go test -race ./runtime/remote ./examples/authoring/remote/...
 GOWORK=off go build -o /tmp/frame-remote-author ./examples/cmd/remote-inspector
 ```
 
 The tests run this author and Host against a real TLS listener, reconnect with a
 different attribution and check the retry limit, backoff and admission boundary;
-the [adapter tests](../../../sdk/go/remote/README.md) cover the rest.
+the [adapter tests](../../../runtime/remote/README.md) cover the rest.

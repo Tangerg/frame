@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 

@@ -17,4 +17,4 @@ test-dev:
 	node --test examples/authoring/development/*.test.mjs
 example: test-dev
 	go run ./examples/document-indexer
-	go test -tags frame_interop -count=1 ./sdk/go/managed
+	go test -tags frame_interop -count=1 ./runtime/managed

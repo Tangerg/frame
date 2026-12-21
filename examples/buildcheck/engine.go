@@ -7,7 +7,8 @@ import (
 	"fmt"
 	"slices"
 
-	framehost "github.com/Tangerg/frame/sdk/go/host"
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 type Engine struct {
@@ -46,7 +47,7 @@ func New(ctx context.Context, source Source) (_ Engine, err error) {
 	if err != nil {
 		return Engine{}, err
 	}
-	var roots []framehost.ExportRef
+	var roots []frame.ExportRef
 	for _, installation := range installations {
 		if _, err := host.Install(ctx, installation); err != nil {
 			return Engine{}, err

@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
+	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -220,7 +220,7 @@ func (d *development) reloadBrowser(op *reloadOperation) (reloadPhase, error) {
 	return callable, retirementDiagnostic
 }
 
-func (d *development) installCandidate(op *reloadOperation, plugin *framehost.Plugin) ([]string, error) {
+func (d *development) installCandidate(op *reloadOperation, plugin *frame.Plugin) ([]string, error) {
 	expected := op.expected
 	desired := framehost.InstallationConfig{ID: installationID, Plugin: plugin, Configuration: expected.Configuration, Enabled: true}
 	var originals []string

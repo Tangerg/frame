@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/internal/localfile"
-	"github.com/Tangerg/frame/sdk/go/browser"
-	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sdk/go/sqlite"
+	"github.com/Tangerg/frame/runtime/browser"
+	browserauthor "github.com/Tangerg/frame/runtime/browser/author"
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 

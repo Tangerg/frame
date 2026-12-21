@@ -17,8 +17,8 @@ import (
 
 	"github.com/Tangerg/frame/examples/document"
 	"github.com/Tangerg/frame/internal/testcheck"
+	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -100,16 +100,16 @@ func TestAuthoredMultiPointCaptureRefusesAChangedValidatorSet(t *testing.T) {
 	prepared, err := workbench.Prepare(ctx)
 	testcheck.NoError(t, err)
 	point := workbench.Contracts().Validators
-	addition, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("authoring/extra-validator/1")), Units: []framehost.Unit{{
-		Declaration: framehost.UnitDeclaration{ID: "validation", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "extra", Contract: point.Ref()}}},
-		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{framehost.Offer("extra", point).Value(document.ValidatorMetadata{Name: "extra", Order: 30}, document.Validator(func(context.Context, document.Converted) ([]document.Diagnostic, error) { return nil, nil }))}, nil
+	addition, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("authoring/extra-validator/1")), Units: []frame.Unit{{
+		Declaration: frame.UnitDeclaration{ID: "validation", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: "extra", Contract: point.Ref()}}},
+		Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
+			return []frame.ExportValue{frame.Offer("extra", point).Value(document.ValidatorMetadata{Name: "extra", Order: 30}, document.Validator(func(context.Context, document.Converted) ([]document.Diagnostic, error) { return nil, nil }))}, nil
 		},
 	}}})
 	testcheck.NoError(t, err)
 	_, err = workbench.Host().Install(ctx, framehost.InstallationConfig{ID: "additional-validator", Plugin: addition, Enabled: true})
 	testcheck.NoError(t, err)
-	_, err = workbench.Host().Activate(ctx, framehost.ExportRef{InstallationID: "additional-validator", Release: addition.Revision(), UnitID: "validation", Export: "extra", Contract: point.Ref()})
+	_, err = workbench.Host().Activate(ctx, frame.ExportRef{InstallationID: "additional-validator", Release: addition.Revision(), UnitID: "validation", Export: "extra", Contract: point.Ref()})
 	testcheck.NoError(t, err)
 	if view, err := prepared.Acquire(ctx, authorOwner(t), reference); !errors.Is(err, framehost.ErrStaleBinding) || view != nil {
 		t.Fatalf("stale multi-Point decision reached conversion: view=%v, %v", view, err)
@@ -228,7 +228,7 @@ func TestAuthoredPartialSetupFailureCleansAndCanBeRepaired(t *testing.T) {
 	testcheck.NoError(t, err)
 	_, err = host.Install(ctx, framehost.InstallationConfig{ID: Installation, Plugin: plugin, Configuration: encoded, Enabled: true})
 	testcheck.NoError(t, err)
-	root := framehost.ExportRef{InstallationID: Installation, Release: plugin.Revision(), UnitID: "converter", Export: "uppercase", Contract: contracts.Converters.Ref()}
+	root := frame.ExportRef{InstallationID: Installation, Release: plugin.Revision(), UnitID: "converter", Export: "uppercase", Contract: contracts.Converters.Ref()}
 	_, err = host.Activate(ctx, root)
 	testcheck.ErrorIs(t, err, fs.ErrNotExist, "missing template did not fail partial setup")
 	for _, observed := range host.Observations() {
@@ -282,9 +282,9 @@ func TestAuthoredPollingJoinsItsOriginalCallback(t *testing.T) {
 			}
 			return nil
 		}
-		unit := framehost.Unit{
-			Declaration: framehost.UnitDeclaration{ID: "poll", Profile: framehost.NativeGo},
-			Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+		unit := frame.Unit{
+			Declaration: frame.UnitDeclaration{ID: "poll", Profile: frame.NativeGo},
+			Setup: func(_ context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
 				lifetime := setup.Lifetime()
 				return nil, setup.OnActivate(func(context.Context) error {
 					return lifetime.Go(lifetime.Context(), func(ctx context.Context) {
@@ -310,9 +310,9 @@ func TestAuthoredPollingJoinsItsOriginalCallback(t *testing.T) {
 				})
 			},
 		}
-		plugin, err := framehost.Define(framehost.Definition{
+		plugin, err := frame.Define(frame.Definition{
 			Revision: value.Hash([]byte("authored-polling")),
-			Units:    []framehost.Unit{unit},
+			Units:    []frame.Unit{unit},
 		})
 		testcheck.NoError(t, err)
 		host, err := framehost.New(t.Context(), framehost.Config{})
@@ -420,12 +420,12 @@ func TestInterruptedAcquisitionClosesItsUndeliveredUse(t *testing.T) {
 	cause := errors.New("validator interrupted acquisition")
 	workbench, _, output, reference, ctx := authorWorkbench(t)
 	point := workbench.Contracts().Validators
-	plugin, err := framehost.Define(framehost.Definition{
+	plugin, err := frame.Define(frame.Definition{
 		Revision: value.Hash([]byte("interrupted-acquisition")),
-		Units: []framehost.Unit{{
-			Declaration: framehost.UnitDeclaration{ID: "validation", Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: "interrupt", Contract: point.Ref()}}},
-			Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-				return []framehost.ExportValue{framehost.Offer("interrupt", point).Value(document.ValidatorMetadata{Name: "interrupt"}, document.Validator(func(context.Context, document.Converted) ([]document.Diagnostic, error) {
+		Units: []frame.Unit{{
+			Declaration: frame.UnitDeclaration{ID: "validation", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: "interrupt", Contract: point.Ref()}}},
+			Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
+				return []frame.ExportValue{frame.Offer("interrupt", point).Value(document.ValidatorMetadata{Name: "interrupt"}, document.Validator(func(context.Context, document.Converted) ([]document.Diagnostic, error) {
 					panic(cause)
 				}))}, nil
 			},
@@ -434,7 +434,7 @@ func TestInterruptedAcquisitionClosesItsUndeliveredUse(t *testing.T) {
 	testcheck.NoError(t, err)
 	_, err = workbench.Host().Install(ctx, framehost.InstallationConfig{ID: "interrupted", Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
-	root := framehost.ExportRef{InstallationID: "interrupted", Release: plugin.Revision(), UnitID: "validation", Export: "interrupt", Contract: point.Ref()}
+	root := frame.ExportRef{InstallationID: "interrupted", Release: plugin.Revision(), UnitID: "validation", Export: "interrupt", Contract: point.Ref()}
 	_, err = workbench.Host().Activate(ctx, root)
 	testcheck.NoError(t, err)
 	prepared, err := workbench.Prepare(ctx)

@@ -12,13 +12,13 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame/internal/localfile"
-	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
+	browserauthor "github.com/Tangerg/frame/runtime/browser/author"
+	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 const (
-	installationID   = framehost.InstallationID("author")
+	installationID   = frame.InstallationID("author")
 	clientFile       = "client.mjs"
 	clientPathPrefix = "/_development/clients/"
 )

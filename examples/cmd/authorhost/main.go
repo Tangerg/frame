@@ -26,10 +26,11 @@ import (
 
 	browserexample "github.com/Tangerg/frame/examples/authoring/browser"
 	"github.com/Tangerg/frame/examples/document"
-	"github.com/Tangerg/frame/sdk/go/browser"
-	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sdk/go/sqlite"
+	"github.com/Tangerg/frame/runtime/browser"
+	browserauthor "github.com/Tangerg/frame/runtime/browser/author"
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/runtime/sqlite"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 type ActivityView struct {
@@ -43,7 +44,7 @@ var activityHTTP = browser.HTTPOperation{
 }
 
 const (
-	installationID = framehost.InstallationID("author")
+	installationID = frame.InstallationID("author")
 	closeTimeout   = 10 * time.Second
 )
 
@@ -93,9 +94,9 @@ func serve(state string, contracts document.Contracts, author browserauthor.Arti
 	defer func() { returned = errors.Join(returned, closeHost(host)) }()
 	// The descriptor is the document contract owner. JavaScript objects stay
 	// in their native Realm; they are not assigned a Go function type.
-	published := []framehost.Declaration{contracts.Files, contracts.Converters, contracts.Validators}
+	published := []frame.Declaration{contracts.Files, contracts.Converters, contracts.Validators}
 	for i, contract := range published {
-		published[i], err = framehost.ParseDeclaration(contract.Ref(), contract.Descriptor())
+		published[i], err = frame.ParseDeclaration(contract.Ref(), contract.Descriptor())
 		if err != nil {
 			return err
 		}
@@ -110,7 +111,7 @@ func serve(state string, contracts document.Contracts, author browserauthor.Arti
 	defer listener.Close()
 	origin := "http://" + listener.Addr().String()
 	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return author })
-	bridge, err := browser.NewBridge(context.Background(), browser.BridgeConfig{Host: host, Source: modules, Points: []framehost.ContractRef{contracts.Converters.Ref(), contracts.Validators.Ref()}, PublicConfiguration: func(context.Context, framehost.Setup) ([]byte, error) {
+	bridge, err := browser.NewBridge(context.Background(), browser.BridgeConfig{Host: host, Source: modules, Points: []frame.ContractRef{contracts.Converters.Ref(), contracts.Validators.Ref()}, PublicConfiguration: func(context.Context, framehost.Setup) ([]byte, error) {
 		return json.Marshal(browserauthor.SourceConfiguration{AssetBase: origin + "/documents/"})
 	}})
 	if err != nil {
@@ -127,7 +128,7 @@ func serve(state string, contracts document.Contracts, author browserauthor.Arti
 	if err != nil {
 		return err
 	}
-	release := framehost.ReleaseRef{InstallationID: installed.ID, Release: installed.Release}
+	release := frame.ReleaseRef{InstallationID: installed.ID, Release: installed.Release}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	if err := json.NewEncoder(os.Stdout).Encode(browserauthor.Bootstrap{Origin: origin, Credentials: credentials}); err != nil {
@@ -143,7 +144,7 @@ func closeHost(host framehost.Host) error {
 	return err
 }
 
-func routes(bridge *browser.Bridge, modules browserauthor.ModuleSource, release framehost.ReleaseRef, credentials browser.Credentials) http.Handler {
+func routes(bridge *browser.Bridge, modules browserauthor.ModuleSource, release frame.ReleaseRef, credentials browser.Credentials) http.Handler {
 	var activity activity
 	mux := http.NewServeMux()
 	mux.Handle(http.MethodPost+" "+browserauthor.ControlPath, bridge.Handler())
@@ -196,9 +197,9 @@ func writeContracts(path string, contracts document.Contracts) error {
 		return err
 	}
 	refs, err := json.MarshalIndent(struct {
-		Files      framehost.ContractRef `json:"files"`
-		Converters framehost.ContractRef `json:"converters"`
-		Validators framehost.ContractRef `json:"validators"`
+		Files      frame.ContractRef `json:"files"`
+		Converters frame.ContractRef `json:"converters"`
+		Validators frame.ContractRef `json:"validators"`
 	}{contracts.Files.Ref(), contracts.Converters.Ref(), contracts.Validators.Ref()}, "", "  ")
 	if err != nil {
 		return err

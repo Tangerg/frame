@@ -14,9 +14,10 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
-	"github.com/Tangerg/frame/sdk/go/browser"
-	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/runtime/browser"
+	browserauthor "github.com/Tangerg/frame/runtime/browser/author"
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -28,8 +29,8 @@ type buildOutputGate struct {
 
 type unstartedBrowserDriver struct{}
 
-func (unstartedBrowserDriver) Profile() framehost.Profile { return framehost.BrowserJS }
-func (unstartedBrowserDriver) Prepare(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
+func (unstartedBrowserDriver) Profile() frame.Profile { return frame.BrowserJS }
+func (unstartedBrowserDriver) Prepare(context.Context, framehost.Setup) ([]frame.ExportValue, error) {
 	return nil, errors.New("no-op or refused update attempted browser preparation")
 }
 
@@ -69,9 +70,9 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	expected, err := host.Install(t.Context(), framehost.InstallationConfig{ID: installationID, Plugin: captured.artifact.Plugin(), Enabled: true})
 	testcheck.NoError(t, err)
 	var providerCloses atomic.Int32
-	provider, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("shared-provider")), Units: []framehost.Unit{{
-		Declaration: framehost.UnitDeclaration{ID: "shared", Profile: framehost.NativeGo},
-		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+	provider, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("shared-provider")), Units: []frame.Unit{{
+		Declaration: frame.UnitDeclaration{ID: "shared", Profile: frame.NativeGo},
+		Setup: func(_ context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
 			_, err := setup.Cleanup("shared provider", func() error { providerCloses.Add(1); return nil })
 			return nil, err
 		},
@@ -147,14 +148,14 @@ func TestRealmServesCapturedModuleAndClientAfterBuildCleanup(t *testing.T) {
 	testcheck.NoError(t, err)
 	release := captured.artifact.Release()
 	plugin := captured.artifact.Plugin()
-	*plugin = framehost.Plugin{}
+	*plugin = frame.Plugin{}
 	for _, path := range []string{module, client} {
 		testcheck.NoError(t, os.WriteFile(path, []byte("changed after capture"), 0600))
 	}
 	testcheck.Equal(t, captured.artifact.Plugin().Revision(), release, "an installation copy changed the captured release")
 	d := &development{realm: &realmProcess{candidate: captured}}
 	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return d.currentCandidate().artifact })
-	binding := framehost.UnitBinding{Source: framehost.UnitRef{InstallationID: installationID, Release: release, UnitID: "converter"}}
+	binding := framehost.UnitBinding{Source: frame.UnitRef{InstallationID: installationID, Release: release, UnitID: "converter"}}
 	artifact, err := modules.Module(t.Context(), binding)
 	testcheck.NoError(t, err)
 	mux := http.NewServeMux()

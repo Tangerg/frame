@@ -1,0 +1,70 @@
+package distribution
+
+import (
+	"context"
+	"slices"
+
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/sdk/go"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
+)
+
+// Resources exposes only a unit's declared immutable files. Reads return
+// detached bytes; the provider's original lease fences access after retirement.
+type Resources struct {
+	lease Lease
+	files []string
+}
+
+func (r *Resources) Files() []string { return slices.Clone(r.files) }
+
+func (r *Resources) Read(ctx context.Context, path string) ([]byte, error) {
+	if r == nil || !slices.Contains(r.files, path) {
+		return nil, frame.ErrInvalid
+	}
+	return r.lease.Read(ctx, path)
+}
+
+const contentResourceName = "static content"
+
+type ResourceDriver struct{ store *storeAuthority }
+
+// Valid reports whether the driver names a store; the zero ResourceDriver does not.
+func (d ResourceDriver) Valid() bool { return d.store != nil }
+
+func NewResourceDriver(store Store) (ResourceDriver, error) {
+	if !store.Valid() {
+		return ResourceDriver{}, frame.ErrInvalid
+	}
+	return ResourceDriver{store: store.storeAuthority}, nil
+}
+
+func (ResourceDriver) Profile() frame.Profile { return frame.StaticResource }
+
+func (d ResourceDriver) Prepare(ctx context.Context, setup framehost.Setup) ([]frame.ExportValue, error) {
+	lease, _, err := frame.AcquireResource(setup, contentResourceName,
+		func(context.Context) (Lease, error) {
+			return d.store.Acquire(ctx, setup.Binding().Source.Release)
+		},
+		func(lease Lease) error { return lease.Close() },
+	)
+	if err != nil {
+		return nil, err
+	}
+	declaration := setup.Unit()
+	manifest := lease.Snapshot().Manifest
+	declared, found := manifest.Unit(declaration.ID)
+	if !found || declared.Profile != frame.StaticResource || len(declaration.Imports) != 0 || !slices.Equal(declared.Declaration().Exports, declaration.Exports) {
+		return nil, frame.ErrContractMismatch
+	}
+	resources := &Resources{lease: lease, files: slices.Clone(declared.Resources)}
+	values := make([]frame.ExportValue, 0, len(declaration.Exports))
+	for _, export := range declared.Exports {
+		var metadata any
+		if export.Metadata != (framevalue.JSON{}) {
+			metadata = export.Metadata
+		}
+		values = append(values, frame.ExportValue{ExportDeclaration: export.ExportDeclaration, Metadata: metadata, Value: resources})
+	}
+	return values, nil
+}

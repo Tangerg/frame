@@ -23,9 +23,9 @@ import (
 
 	"github.com/Tangerg/frame/examples/document"
 	"github.com/Tangerg/frame/internal/testcheck"
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sdk/go/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -125,7 +125,7 @@ func TestRecoveryReadsExecutionEvidenceInsideAdmission(t *testing.T) {
 	attempt := framehost.Attempt{
 		ID: "pending", Epoch: app.Store().Epoch(), Source: unit,
 		Units:   []framehost.UnitBinding{{Source: unit, Configuration: value.Hash(nil)}},
-		Profile: framehost.LocalProcess, Realm: "workbench", Scope: "workbench", ScopeGeneration: 1, Generation: 1,
+		Profile: frame.LocalProcess, Realm: "workbench", Scope: "workbench", ScopeGeneration: 1, Generation: 1,
 	}
 	_, err := app.Store().RecordAttempt(ctx, attempt)
 	testcheck.NoError(t, err)
@@ -168,7 +168,7 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 	}
 	want := framehost.RetainedDependency{
 		OwnerID:    settlement.ID.Owner,
-		Dependency: framehost.ReleaseRef{InstallationID: installed.ID, Release: installed.Release},
+		Dependency: frame.ReleaseRef{InstallationID: installed.ID, Release: installed.Release},
 	}
 	token := strings.Repeat("a", 32)
 	handler, err := app.Handler(document.HTTPConfig{ApplicationToken: token})
@@ -215,8 +215,8 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 	const nextTaskID = "task-two"
 	fresh, _, err := app.Queue(ctx, nextTaskID, "hello.md")
 	testcheck.NoError(t, err)
-	if !slices.ContainsFunc(fresh.Definition.Binding.Roots, func(ref framehost.ExportRef) bool {
-		return ref.ReleaseRef == (framehost.ReleaseRef{InstallationID: current.ID, Release: current.Release})
+	if !slices.ContainsFunc(fresh.Definition.Binding.Roots, func(ref frame.ExportRef) bool {
+		return ref.ReleaseRef == (frame.ReleaseRef{InstallationID: current.ID, Release: current.Release})
 	}) {
 		t.Fatalf("new task captured another converter: %+v", fresh.Definition.Binding.Roots)
 	}

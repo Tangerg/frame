@@ -1,6 +1,6 @@
 # Local process protocol
 
-`wire.json` owns the limits, methods and stable error codes; the Go message types
+[wire.json](../wire/wire.json) owns the limits, methods and stable error codes; the Go message types
 own field names, required members and nested types. Both SDKs ship the generated
 `wire-profile.generated.json`, whose `messageSchema` digests the message
 catalog's canonical JSON Schema and whose `protocol` digests the canonical

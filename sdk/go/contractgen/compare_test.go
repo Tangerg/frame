@@ -11,7 +11,6 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/contractgen"
-	"github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -64,38 +63,6 @@ func TestFiniteComparisonRequiresAConclusiveValidation(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestContractComparisonKeepsDirectionSeparateFromExactIdentity(t *testing.T) {
-	method := frame.MethodDescriptor{Name: "read", Kind: frame.Query,
-		Input: jsontext.Value(`{"type":"string","enum":["text"]}`), Output: jsontext.Value(`{"type":"string","enum":["plain"]}`)}
-	before := capability(t, method)
-	method.Input = jsontext.Value(`{"type":"string","enum":["text","html"]}`)
-	expanded := capability(t, method)
-	diff, err := contractgen.Compare(before, expanded)
-	if err != nil || diff.Compatibility != contractgen.ShapeCompatible || diff.Before == diff.After ||
-		len(diff.Changes) != 1 || diff.Changes[0].Facet != "input" {
-		t.Fatalf("input widening lost its shape or identity: %+v, %v", diff, err)
-	}
-	reverse, err := contractgen.Compare(expanded, before)
-	if err != nil || reverse.Compatibility != contractgen.Breaking {
-		t.Fatalf("input narrowing was not detected: %+v, %v", reverse, err)
-	}
-	method.Output = jsontext.Value(`{"type":"string","enum":["plain","styled"]}`)
-	widened, err := contractgen.Compare(expanded, capability(t, method))
-	if err != nil || widened.Compatibility != contractgen.Breaking || len(widened.Changes) != 1 || widened.Changes[0].Facet != "output" {
-		t.Fatalf("new output values were treated as safe for the original caller: %+v, %v", widened, err)
-	}
-
-	h, err := host.New(t.Context(), host.Config{})
-	testcheck.NoError(t, err)
-	defer h.Close(t.Context())
-	initial, err := host.NewPortableContract[frame.Service]("1", before)
-	testcheck.NoError(t, err)
-	testcheck.NoError(t, h.Register(initial))
-	duplicate, err := host.NewPortableContract[frame.Service]("1", expanded)
-	testcheck.NoError(t, err)
-	testcheck.ErrorIs(t, h.Register(duplicate), frame.ErrContractMismatch, "shape-compatible descriptor reused the original identity")
 }
 
 func TestContractComparisonExplainsFieldsAndFindsSafeFlatRelaxation(t *testing.T) {

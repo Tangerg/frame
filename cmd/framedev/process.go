@@ -15,12 +15,12 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/internal/localfile"
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/runtime/managed"
+	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sdk/go/managed"
-	"github.com/Tangerg/frame/sdk/go/process"
-	"github.com/Tangerg/frame/sdk/go/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/Tangerg/frame/sdk/go/wire"
 )
 
 const (
@@ -39,7 +39,7 @@ type processTarget struct {
 	diagnostics        io.Writer
 	toolchain          buildToolchain
 	launcherDigest     value.Digest
-	contract           framehost.Contract[frame.Service]
+	contract           frame.Contract[frame.Service]
 	export             string
 	probe              frame.Invocation
 	scope              framehost.ScopeGrant
@@ -50,7 +50,7 @@ type processTarget struct {
 }
 
 type scriptCandidate struct {
-	plugin    *framehost.Plugin
+	plugin    *frame.Plugin
 	entry     string
 	directory *localfile.TemporaryDirectory
 }
@@ -131,34 +131,34 @@ func processInterpreter(requested string) (string, error) {
 
 // readinessProbe admits the readiness query against its contract before any
 // process starts, so a query the contract cannot serve never launches one.
-func readinessProbe(descriptorPath, version, method, input string) (framehost.Contract[frame.Service], frame.Invocation, error) {
+func readinessProbe(descriptorPath, version, method, input string) (frame.Contract[frame.Service], frame.Invocation, error) {
 	descriptor, err := localfile.ReadRegular(descriptorPath, maxAuthorInputBytes)
 	if err != nil {
-		return framehost.Contract[frame.Service]{}, frame.Invocation{}, err
+		return frame.Contract[frame.Service]{}, frame.Invocation{}, err
 	}
 	capability, err := frame.ParseCapability(descriptor)
 	if err != nil {
-		return framehost.Contract[frame.Service]{}, frame.Invocation{}, err
+		return frame.Contract[frame.Service]{}, frame.Invocation{}, err
 	}
-	contract, err := framehost.NewPortableContract[frame.Service](version, capability)
+	contract, err := frame.NewPortableContract[frame.Service](version, capability)
 	if err != nil {
-		return framehost.Contract[frame.Service]{}, frame.Invocation{}, err
+		return frame.Contract[frame.Service]{}, frame.Invocation{}, err
 	}
 	data, err := value.ParseJSON([]byte(input))
 	if err != nil {
-		return framehost.Contract[frame.Service]{}, frame.Invocation{}, err
+		return frame.Contract[frame.Service]{}, frame.Invocation{}, err
 	}
 	probe, err := frame.NewQueryInvocation(method, data)
 	if err != nil {
-		return framehost.Contract[frame.Service]{}, frame.Invocation{}, err
+		return frame.Contract[frame.Service]{}, frame.Invocation{}, err
 	}
 	query, found := capability.Method(method)
 	if !found || query.Streaming() {
-		return framehost.Contract[frame.Service]{}, frame.Invocation{}, frame.ErrContractMismatch
+		return frame.Contract[frame.Service]{}, frame.Invocation{}, frame.ErrContractMismatch
 	}
 	probe, err = query.AdmitInvocation(probe)
 	if err != nil {
-		return framehost.Contract[frame.Service]{}, frame.Invocation{}, err
+		return frame.Contract[frame.Service]{}, frame.Invocation{}, err
 	}
 	return contract, probe, nil
 }
@@ -211,7 +211,7 @@ func openProcessDevelopment(p *processTarget) (_ *development, returned error) {
 	if err := host.Register(p.contract); err != nil {
 		return nil, err
 	}
-	driver, err := managed.New(managed.Config{Host: host, Supervisor: supervisor, Source: p, CloseTimeout: processCloseTimeout, MaxFrameBytes: process.MaxFrameBytes()})
+	driver, err := managed.New(managed.Config{Host: host, Supervisor: supervisor, Source: p, CloseTimeout: processCloseTimeout, MaxFrameBytes: wire.MaxFrameBytes()})
 	if err != nil {
 		return nil, err
 	}
@@ -262,9 +262,9 @@ func (p *processTarget) stage(ctx context.Context, input scriptInput) (_ *script
 	if err := command.Run(); err != nil {
 		return nil, fmt.Errorf("check author script: %w", err)
 	}
-	unit := framehost.UnitDeclaration{ID: processUnit, Profile: framehost.LocalProcess,
-		Exports: []framehost.ExportDeclaration{{Name: p.export, Contract: p.contract.Ref()}}}
-	plugin, err := framehost.Define(framehost.Definition{Revision: input.revision, Units: []framehost.Unit{{Declaration: unit}}})
+	unit := frame.UnitDeclaration{ID: processUnit, Profile: frame.LocalProcess,
+		Exports: []frame.ExportDeclaration{{Name: p.export, Contract: p.contract.Ref()}}}
+	plugin, err := frame.Define(frame.Definition{Revision: input.revision, Units: []frame.Unit{{Declaration: unit}}})
 	if err != nil {
 		return nil, err
 	}
@@ -285,7 +285,7 @@ func (p *processTarget) Program(_ context.Context, binding framehost.UnitBinding
 	return managed.Program{Command: filepath.Join(p.state, scriptLauncherFile), ExecutableDigest: p.launcherDigest, Args: []string{p.interpreter, current.entry}, Directory: p.directory}, nil
 }
 
-func (p *processTarget) query(ctx context.Context, host framehost.Host, unit framehost.UnitRef) (*value.JSON, error) {
+func (p *processTarget) query(ctx context.Context, host framehost.Host, unit frame.UnitRef) (*value.JSON, error) {
 	root := unit.Export(p.export, p.contract.Ref())
 	plan, err := host.Plan(ctx, root)
 	if err != nil {
@@ -316,7 +316,7 @@ func (d *development) reloadProcess(op *reloadOperation, input scriptInput) (rel
 			return buildFailed, err
 		}
 	}
-	unit := framehost.UnitRef{ReleaseRef: framehost.ReleaseRef{InstallationID: installationID, Release: input.revision}, UnitID: processUnit}
+	unit := frame.UnitRef{ReleaseRef: frame.ReleaseRef{InstallationID: installationID, Release: input.revision}, UnitID: processUnit}
 	op.mu.Lock()
 	op.view.Release = unit.Release
 	op.mu.Unlock()

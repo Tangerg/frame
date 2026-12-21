@@ -1,0 +1,242 @@
+package distribution
+
+import (
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/Tangerg/frame/internal/localfile"
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/frame/sdk/go/value"
+)
+
+const (
+	directoryReadBatch      = 256
+	stagingDirectoryPrefix  = ".stage-"
+	retiringDirectoryPrefix = ".retiring-"
+)
+
+func (s *storeAuthority) openOwner() (err error) {
+	s.root, err = localfile.OpenRoot(s.directory)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		if s.lock != nil {
+			err = errors.Join(err, s.lock.Close())
+		}
+		err = errors.Join(err, s.root.Close())
+	}()
+	s.identity, err = s.root.Stat(".")
+	if err != nil {
+		return err
+	}
+	s.lock, err = localfile.LockDirectory(s.root)
+	if errors.Is(err, localfile.ErrLocked) {
+		return errors.Join(framehost.ErrInUse, err)
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.validateDirectory(); err != nil {
+		return err
+	}
+	if err := s.reclaimPrivate(); err != nil {
+		return err
+	}
+	return localfile.SyncDirectory(s.root, ".")
+}
+
+// reclaimPrivate removes staging and retiring directories left by a previous
+// Store. The directory lock proves that no such Store still owns them, and a
+// public release namespace is never touched.
+func (s *storeAuthority) reclaimPrivate() (err error) {
+	directory, err := s.root.Open(".")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, directory.Close()) }()
+	for {
+		entries, readErr := directory.ReadDir(directoryReadBatch)
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return readErr
+		}
+		for _, entry := range entries {
+			if !strings.HasPrefix(entry.Name(), stagingDirectoryPrefix) && !strings.HasPrefix(entry.Name(), retiringDirectoryPrefix) {
+				continue
+			}
+			info, err := s.root.Lstat(entry.Name())
+			if err != nil {
+				return err
+			}
+			if err := s.removePrivate(entry.Name(), info); err != nil {
+				return err
+			}
+		}
+		if errors.Is(readErr, io.EOF) {
+			return nil
+		}
+	}
+}
+
+// validateDirectory detects replacement of any canonical parent or the root.
+// All actual I/O is additionally relative to the original held root, so a
+// replacement between this check and an operation cannot redirect it outside.
+func (s *storeAuthority) validateDirectory() error {
+	info, err := os.Lstat(s.directory)
+	if err != nil {
+		return errors.Join(ErrIntegrity, err)
+	}
+	if !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 || !os.SameFile(s.identity, info) {
+		return ErrIntegrity
+	}
+	canonical, err := filepath.EvalSymlinks(s.directory)
+	if err != nil || canonical != s.directory {
+		return errors.Join(ErrIntegrity, err)
+	}
+	return nil
+}
+
+// storePhase is the Store's lifecycle. Draining refuses new work while granted
+// Leases finish; releasing closes the root and gives up the directory lock.
+type storePhase uint8
+
+const (
+	storeOpen storePhase = iota
+	storeDraining
+	storeReleasing
+)
+
+// Closing cannot revoke I/O already promised to an admitted Lease.
+type ioOrigin uint8
+
+const (
+	newOperation ioOrigin = iota
+	leaseOperation
+)
+
+func (s *storeAuthority) beginOperation(origin ioOrigin) (func(), error) {
+	if s == nil {
+		return nil, frame.ErrInvalid
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.phase == storeReleasing || s.phase == storeDraining && origin == newOperation {
+		return nil, frame.ErrClosed
+	}
+	if err := s.validateDirectory(); err != nil {
+		return nil, err
+	}
+	s.operations++
+	return func() {
+		s.mu.Lock()
+		s.operations--
+		s.releaseIfDrainedLocked()
+		s.mu.Unlock()
+	}, nil
+}
+
+// The Store owns shutdown independently of every caller waiting for it. A
+// cancelled wait must not strand the original directory lock after leases exit.
+func (s *storeAuthority) Close(ctx context.Context) error {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	if s.phase == storeOpen {
+		s.phase = storeDraining
+		s.releaseIfDrainedLocked()
+	}
+	s.mu.Unlock()
+	if _, err := frame.AwaitCompletion(ctx, s.closeDone); err != nil {
+		return err
+	}
+	return s.closeErr
+}
+
+func (s *storeAuthority) releaseIfDrainedLocked() {
+	if s.phase != storeDraining || s.operations != 0 || len(s.leases) != 0 {
+		return
+	}
+	s.phase = storeReleasing
+	go func() {
+		s.closeErr = s.root.Close()
+		if s.closeErr == nil {
+			s.closeErr = s.lock.Close()
+		}
+		close(s.closeDone)
+	}()
+}
+
+func (s *storeAuthority) openRelease(digest value.Digest) (*os.Root, error) {
+	name := digest.String()
+	info, err := s.root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if info.Mode()&specialFileModes != 0 || !modesMatch(info.Mode(), sealedDirectoryMode) {
+		return nil, ErrIntegrity
+	}
+	return s.openDirectory(name, info)
+}
+
+// Only use the directory observed by the operation that authorized this name.
+// The final dot makes the name an intermediate component, which OpenRoot
+// opens as a directory even if a FIFO has replaced it since Lstat.
+func (s *storeAuthority) openDirectory(name string, expected fs.FileInfo) (*os.Root, error) {
+	if !expected.IsDir() || expected.Mode()&fs.ModeSymlink != 0 {
+		return nil, ErrIntegrity
+	}
+	root, err := s.root.OpenRoot(name + "/.")
+	if err != nil {
+		return nil, err
+	}
+	opened, err := root.Stat(".")
+	if err != nil || !os.SameFile(expected, opened) || expected.Mode() != opened.Mode() {
+		return nil, errors.Join(ErrIntegrity, err, root.Close())
+	}
+	return root, nil
+}
+
+func (s *storeAuthority) removePrivate(name string, original fs.FileInfo) error {
+	info, err := s.root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(original, info) {
+		return ErrIntegrity
+	}
+	root, err := s.openDirectory(name, info)
+	if err != nil {
+		return err
+	}
+	err = fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return root.Chmod(path, privateDirectoryMode)
+		}
+		return nil
+	})
+	err = errors.Join(err, root.Close())
+	if err != nil {
+		return err
+	}
+	info, err = s.root.Lstat(name)
+	if err != nil || !os.SameFile(original, info) {
+		return errors.Join(ErrIntegrity, err)
+	}
+	return s.root.RemoveAll(name)
+}

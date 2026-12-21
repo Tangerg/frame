@@ -122,7 +122,7 @@ external packages.
 ## Verification
 
 ```sh
-go test -race ./examples/document ./sdk/go/browser
+go test -race ./examples/document ./runtime/browser
 go build -o /tmp/frame-document ./examples/cmd/document
 npm run build --workspace @frame/example-document-web
 FRAME_DOCUMENT_BINARY=/tmp/frame-document npm run test:workflow --workspace @frame/example-document-web

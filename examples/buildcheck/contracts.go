@@ -5,7 +5,7 @@ package buildcheck
 import (
 	"context"
 
-	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 type Diagnostic struct {
@@ -49,27 +49,27 @@ type AroundMetadata struct {
 }
 
 type Contracts struct {
-	Passes     framehost.Point[PassMetadata, CompilerPass]
-	Analyzers  framehost.Point[AnalyzerMetadata, Analyzer]
-	Formatters framehost.Point[FormatterMetadata, Formatter]
-	Around     framehost.Point[AroundMetadata, Around]
+	Passes     frame.Point[PassMetadata, CompilerPass]
+	Analyzers  frame.Point[AnalyzerMetadata, Analyzer]
+	Formatters frame.Point[FormatterMetadata, Formatter]
+	Around     frame.Point[AroundMetadata, Around]
 }
 
 func NewContracts() (Contracts, error) {
 	var contracts Contracts
 	var err error
-	contracts.Passes, err = framehost.NewPoint[PassMetadata, CompilerPass]("build.compiler-passes", "1")
+	contracts.Passes, err = frame.NewPoint[PassMetadata, CompilerPass]("build.compiler-passes", "1")
 	if err != nil {
 		return contracts, err
 	}
-	contracts.Analyzers, err = framehost.NewPoint[AnalyzerMetadata, Analyzer]("build.analyzers", "1")
+	contracts.Analyzers, err = frame.NewPoint[AnalyzerMetadata, Analyzer]("build.analyzers", "1")
 	if err != nil {
 		return contracts, err
 	}
-	contracts.Formatters, err = framehost.NewPoint[FormatterMetadata, Formatter]("build.formatters", "2")
+	contracts.Formatters, err = frame.NewPoint[FormatterMetadata, Formatter]("build.formatters", "2")
 	if err != nil {
 		return contracts, err
 	}
-	contracts.Around, err = framehost.NewPoint[AroundMetadata, Around]("build.around", "2")
+	contracts.Around, err = frame.NewPoint[AroundMetadata, Around]("build.around", "2")
 	return contracts, err
 }

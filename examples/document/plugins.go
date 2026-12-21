@@ -6,16 +6,15 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame/sdk/go"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 const (
-	fileReaderUnitID            framehost.UnitID  = "files"
+	fileReaderUnitID            frame.UnitID      = "files"
 	fileReadExportName                            = "read"
 	fileReaderRevision                            = "document/file-reader/2"
 	maximumDocumentBytes                          = 4 << 20
-	converterUnitID             framehost.UnitID  = "converter"
+	converterUnitID             frame.UnitID      = "converter"
 	converterRevisionPrefix                       = "document/markdown/"
 	initialConverterRevision    ConverterRevision = "1"
 	updatedConverterRevision    ConverterRevision = "2"
@@ -23,7 +22,7 @@ const (
 	markdownExportName                            = "markdown"
 	markdownFormat                                = "markdown"
 	defaultMarkdownPriority                       = 10
-	validationUnitID            framehost.UnitID  = "validation"
+	validationUnitID            frame.UnitID      = "validation"
 	validationRevision                            = "document/validation/2"
 	titleValidatorExportName                      = "title"
 	titleRuleName                                 = "title"
@@ -41,7 +40,7 @@ func (ConverterRevision) JSONSchemaEnum() []string {
 }
 
 type nativeReleases struct {
-	files, initialConverter, updatedConverter, validators *framehost.Plugin
+	files, initialConverter, updatedConverter, validators *frame.Plugin
 }
 
 func newNativeReleases(contracts Contracts) (nativeReleases, error) {
@@ -64,11 +63,11 @@ func newNativeReleases(contracts Contracts) (nativeReleases, error) {
 	return nativeReleases{files: files, initialConverter: initial, updatedConverter: updated, validators: validators}, nil
 }
 
-func (r nativeReleases) definitions() []*framehost.Plugin {
-	return []*framehost.Plugin{r.files, r.initialConverter, r.updatedConverter, r.validators}
+func (r nativeReleases) definitions() []*frame.Plugin {
+	return []*frame.Plugin{r.files, r.initialConverter, r.updatedConverter, r.validators}
 }
 
-func (r nativeReleases) converter(revision ConverterRevision) (*framehost.Plugin, error) {
+func (r nativeReleases) converter(revision ConverterRevision) (*frame.Plugin, error) {
 	switch revision {
 	case initialConverterRevision:
 		return r.initialConverter, nil
@@ -79,15 +78,15 @@ func (r nativeReleases) converter(revision ConverterRevision) (*framehost.Plugin
 	}
 }
 
-func FilePlugin(contracts Contracts) (*framehost.Plugin, error) {
-	read := framehost.Export(fileReadExportName, contracts.Files)
-	unit := framehost.Unit{
-		Declaration: framehost.UnitDeclaration{
+func FilePlugin(contracts Contracts) (*frame.Plugin, error) {
+	read := frame.Export(fileReadExportName, contracts.Files)
+	unit := frame.Unit{
+		Declaration: frame.UnitDeclaration{
 			ID:      fileReaderUnitID,
-			Profile: framehost.NativeGo,
-			Exports: []framehost.ExportDeclaration{read.Declaration()},
+			Profile: frame.NativeGo,
+			Exports: []frame.ExportDeclaration{read.Declaration()},
 		},
-		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+		Setup: func(_ context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
 			var configuration FileConfiguration
 			if err := value.DecodeValue(setup.Configuration(), &configuration, "document files"); err != nil {
 				return nil, err
@@ -96,23 +95,23 @@ func FilePlugin(contracts Contracts) (*framehost.Plugin, error) {
 			if err != nil {
 				return nil, err
 			}
-			return []framehost.ExportValue{read.Value(reader)}, nil
+			return []frame.ExportValue{read.Value(reader)}, nil
 		},
 	}
-	return framehost.Define(framehost.Definition{Revision: value.Hash([]byte(fileReaderRevision)), Units: []framehost.Unit{unit}})
+	return frame.Define(frame.Definition{Revision: value.Hash([]byte(fileReaderRevision)), Units: []frame.Unit{unit}})
 }
 
-func converterPlugin(contracts Contracts, revision ConverterRevision) (*framehost.Plugin, error) {
-	filesSlot := framehost.Required(fileImportSlot, contracts.Files)
-	markdown := framehost.Offer(markdownExportName, contracts.Converters)
-	unit := framehost.Unit{
-		Declaration: framehost.UnitDeclaration{
+func converterPlugin(contracts Contracts, revision ConverterRevision) (*frame.Plugin, error) {
+	filesSlot := frame.Required(fileImportSlot, contracts.Files)
+	markdown := frame.Offer(markdownExportName, contracts.Converters)
+	unit := frame.Unit{
+		Declaration: frame.UnitDeclaration{
 			ID:      converterUnitID,
-			Profile: framehost.NativeGo,
-			Imports: []framehost.ImportDeclaration{filesSlot.Declaration()},
-			Exports: []framehost.ExportDeclaration{markdown.Declaration()},
+			Profile: frame.NativeGo,
+			Imports: []frame.ImportDeclaration{filesSlot.Declaration()},
+			Exports: []frame.ExportDeclaration{markdown.Declaration()},
 		},
-		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+		Setup: func(_ context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
 			files, err := filesSlot.Get(setup)
 			if err != nil {
 				return nil, err
@@ -145,22 +144,22 @@ func converterPlugin(contracts Contracts, revision ConverterRevision) (*framehos
 				result.HTML = output.String()
 				return result, nil
 			})
-			return []framehost.ExportValue{markdown.Value(ConverterMetadata{Format: markdownFormat, Priority: defaultMarkdownPriority}, convert)}, nil
+			return []frame.ExportValue{markdown.Value(ConverterMetadata{Format: markdownFormat, Priority: defaultMarkdownPriority}, convert)}, nil
 		},
 	}
-	return framehost.Define(framehost.Definition{Revision: value.Hash([]byte(converterRevisionPrefix + string(revision))), Units: []framehost.Unit{unit}})
+	return frame.Define(frame.Definition{Revision: value.Hash([]byte(converterRevisionPrefix + string(revision))), Units: []frame.Unit{unit}})
 }
 
-func ValidationPlugin(contracts Contracts) (*framehost.Plugin, error) {
-	title := framehost.Offer(titleValidatorExportName, contracts.Validators)
-	unit := framehost.Unit{
-		Declaration: framehost.UnitDeclaration{
+func ValidationPlugin(contracts Contracts) (*frame.Plugin, error) {
+	title := frame.Offer(titleValidatorExportName, contracts.Validators)
+	unit := frame.Unit{
+		Declaration: frame.UnitDeclaration{
 			ID:      validationUnitID,
-			Profile: framehost.NativeGo,
-			Exports: []framehost.ExportDeclaration{title.Declaration()},
+			Profile: frame.NativeGo,
+			Exports: []frame.ExportDeclaration{title.Declaration()},
 		},
-		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{title.Value(ValidatorMetadata{Name: titleRuleName, Order: defaultTitleValidationOrder}, Validator(func(ctx context.Context, converted Converted) ([]Diagnostic, error) {
+		Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
+			return []frame.ExportValue{title.Value(ValidatorMetadata{Name: titleRuleName, Order: defaultTitleValidationOrder}, Validator(func(ctx context.Context, converted Converted) ([]Diagnostic, error) {
 				if err := frame.ContextError(ctx); err != nil {
 					return nil, err
 				}
@@ -171,5 +170,5 @@ func ValidationPlugin(contracts Contracts) (*framehost.Plugin, error) {
 			}))}, nil
 		},
 	}
-	return framehost.Define(framehost.Definition{Revision: value.Hash([]byte(validationRevision)), Units: []framehost.Unit{unit}})
+	return frame.Define(frame.Definition{Revision: value.Hash([]byte(validationRevision)), Units: []frame.Unit{unit}})
 }

@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame/sdk/go"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -23,11 +22,11 @@ type FileReader struct {
 
 // AcquireFileReader keeps the directory handle and its release with Setup.
 // A consumer can borrow the reader without gaining the ability to close it.
-func AcquireFileReader(setup framehost.Setup, directory string, maxBytes int64) (FileReader, error) {
+func AcquireFileReader(setup frame.Setup, directory string, maxBytes int64) (FileReader, error) {
 	if maxBytes <= 0 {
 		return FileReader{}, frame.ErrInvalid
 	}
-	root, _, err := framehost.AcquireResource(setup, "document files", func(context.Context) (*os.Root, error) {
+	root, _, err := frame.AcquireResource(setup, "document files", func(context.Context) (*os.Root, error) {
 		return openDirectory(directory)
 	}, (*os.Root).Close)
 	if err != nil {

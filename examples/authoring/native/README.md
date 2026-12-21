@@ -14,7 +14,7 @@ and two validators. Its release identity covers the embedded implementation.
 Use `document.AcquireFileReader` in the file unit's setup to bind the source
 directory to that instance. The reader verifies every requested revision.
 
-The converter imports that reader with `framehost.Required`. Setup checks the
+The converter imports that reader with `frame.Required`. Setup checks the
 template revision and captures the text around its single `{{content}}` slot.
 A missing template fails the converter and releases its hold on the file
 service. Changing the template requires a new configuration with its revision.

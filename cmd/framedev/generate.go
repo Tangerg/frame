@@ -10,7 +10,7 @@ import (
 	"reflect"
 
 	"github.com/Tangerg/frame/internal/localfile"
-	"github.com/Tangerg/frame/sdk/go/browser"
+	"github.com/Tangerg/frame/runtime/browser"
 )
 
 func writeDevelopmentWire(path string) error {

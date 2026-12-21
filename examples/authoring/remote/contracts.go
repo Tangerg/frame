@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame/sdk/go"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/process"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -18,18 +17,18 @@ type Report struct {
 }
 
 const (
-	inspectorUnit    framehost.UnitID = "inspector"
-	attributionUnit  framehost.UnitID = "attribution"
-	attributionSlot                   = "attribution"
-	labelExport                       = "label"
-	inspectionExport                  = "inspect"
+	inspectorUnit    frame.UnitID = "inspector"
+	attributionUnit  frame.UnitID = "attribution"
+	attributionSlot               = "attribution"
+	labelExport                   = "label"
+	inspectionExport              = "inspect"
 )
 
 type Contracts struct {
 	inspect   frame.TypedMethod[string, Report]
 	readLabel frame.TypedMethod[struct{}, string]
-	reports   framehost.Contract[frame.Service]
-	labels    framehost.Contract[frame.Service]
+	reports   frame.Contract[frame.Service]
+	labels    frame.Contract[frame.Service]
 	report    frame.Capability
 	label     frame.Capability
 }
@@ -51,11 +50,11 @@ func NewContracts() (*Contracts, error) {
 	if err != nil {
 		return nil, err
 	}
-	reportRef, err := framehost.NewPortableContract[frame.Service]("1", reports)
+	reportRef, err := frame.NewPortableContract[frame.Service]("1", reports)
 	if err != nil {
 		return nil, err
 	}
-	labelRef, err := framehost.NewPortableContract[frame.Service]("1", labels)
+	labelRef, err := frame.NewPortableContract[frame.Service]("1", labels)
 	if err != nil {
 		return nil, err
 	}

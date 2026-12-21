@@ -8,8 +8,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/Tangerg/frame/runtime/remote"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/remote"
 )
 
 func TestInspectionReconnectsOnlyBeforeAdmission(t *testing.T) {

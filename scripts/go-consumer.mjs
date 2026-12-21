@@ -130,15 +130,23 @@ function installCommands(consumer, commandEnv, binaries, suffix) {
   return commands;
 }
 
+function verifyPluginDependencies(cwd, env, ...target) {
+  const dependencies = output("go", ["list", "-mod=mod", "-deps", ...target], { cwd, env }).split("\n");
+  const forbidden = dependencies.filter(
+    (name) =>
+      name === "modernc.org/sqlite" ||
+      name === module + "/internal/runner" ||
+      name.startsWith(module + "/runtime/") ||
+      name.startsWith(module + "/examples/"),
+  );
+  if (forbidden.length) throw new Error(`plugin imports host dependencies: ${forbidden.join(", ")}`);
+}
+
 function verifyManagedGo(consumer, env, commands, worker) {
   installFixture(consumer, "managed_go_test.go");
   const workerSource = "managed_worker_test.go";
   installFixture(consumer, workerSource);
-  const dependencies = output("go", ["list", "-mod=mod", "-test", "-deps", workerSource], { cwd: consumer, env }).split(
-    "\n",
-  );
-  if (dependencies.includes("modernc.org/sqlite") || dependencies.includes(module + "/internal/runner"))
-    throw new Error("the standalone plugin SDK pulled in host execution or storage");
+  verifyPluginDependencies(consumer, env, "-test", workerSource);
   run("go", ["test", "-mod=mod", "-c", "-o", worker, workerSource], { cwd: consumer, env });
   run("go", ["test", "-mod=mod", "-count=1", "-v", "-run", "^TestInstalledManagedGo$", "."], {
     cwd: consumer,
@@ -147,6 +155,7 @@ function verifyManagedGo(consumer, env, commands, worker) {
 }
 
 function verifyAuthorProjects(temp, consumer, env, commandEnv, commands, dependency) {
+  verifyPluginDependencies(consumer, env, "-test", module + "/sdk/go/...");
   installFixture(consumer, "consumer_test.go");
   run("go", ["test", "-mod=mod", "-count=1", "./..."], { cwd: consumer, env });
   JSON.parse(output(commands.buildcheck, ["-apply"], { input: "  TODO artifact  \n", cwd: consumer, env: commandEnv }));
@@ -163,6 +172,8 @@ function verifyAuthorProjects(temp, consumer, env, commandEnv, commands, depende
     cwd: consumer,
     env: commandEnv,
   });
+  // The integration test embeds a real Host. The authored plugin must stand alone.
+  verifyPluginDependencies(scaffold, env, ".");
   const dependencies = output("go", ["list", "-deps", "-test", "-mod=mod", "."], { cwd: scaffold, env }).split("\n");
   if (
     dependencies.includes("modernc.org/sqlite") ||

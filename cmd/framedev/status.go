@@ -7,9 +7,9 @@ import (
 	"slices"
 	"time"
 
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/runtime/retirement"
 	"github.com/Tangerg/frame/sdk/go"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sdk/go/retirement"
 	"github.com/samber/lo"
 )
 
@@ -41,7 +41,7 @@ func (d *development) status(ctx context.Context) event {
 	}
 	view, refusal := operation.snapshot()
 	subject := retirement.Subject{
-		Expected:          framehost.ReleaseRef{InstallationID: installationID, Release: operation.expected.Release},
+		Expected:          frame.ReleaseRef{InstallationID: installationID, Release: operation.expected.Release},
 		OriginalInstances: view.OriginalInstances,
 		Refusal:           refusal,
 	}

@@ -60,9 +60,9 @@ Node SDK before measuring stdio.
 
 ```sh
 export GOWORK=off GOMAXPROCS=4
-go test -p=1 -run '^$' -bench . -benchmem -benchtime=250ms -count=7 ./sdk/go/host ./sdk/go/remote
-go test -p=1 -run '^$' -bench 'Benchmark(ArchiveAdmission|SQLiteAuthority|PublicationArtifact)$' -benchmem -benchtime=250ms -count=7 ./sdk/go/distribution ./sdk/go/sqlite ./examples/document
-go test -run '^$' -bench '^BenchmarkManagedProcessRetirement$' -benchmem -benchtime=1x -count=7 ./sdk/go/managed
+go test -p=1 -run '^$' -bench . -benchmem -benchtime=250ms -count=7 ./runtime/host ./runtime/remote
+go test -p=1 -run '^$' -bench 'Benchmark(ArchiveAdmission|SQLiteAuthority|PublicationArtifact)$' -benchmem -benchtime=250ms -count=7 ./runtime/distribution ./runtime/sqlite ./examples/document
+go test -run '^$' -bench '^BenchmarkManagedProcessRetirement$' -benchmem -benchtime=1x -count=7 ./runtime/managed
 npm run build
-go test -tags frame_interop -run '^$' -bench '^BenchmarkNode' -benchmem -benchtime=250ms -count=7 ./sdk/go/managed
+go test -tags frame_interop -run '^$' -bench '^BenchmarkNode' -benchmem -benchtime=250ms -count=7 ./runtime/managed
 ```

@@ -4,7 +4,7 @@
 resource ownership and exact JSON. The native entry point has no React or Node
 runtime dependency. The published `package.json` owns the supported Node range in
 `engines.node`; CI runs the installed tarball's entry checks on its minimum.
-Control messages and response decoders are generated from `frame/sdk/go/browser`
+Control messages and response decoders are generated from `frame/runtime/browser`
 Go types.
 
 ## Installation and entry points

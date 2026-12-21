@@ -11,9 +11,9 @@ import (
 	"slices"
 	"strings"
 
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sdk/go/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
 	"github.com/samber/lo"
 )
@@ -116,7 +116,7 @@ func taskSchema() sqlite.OwnerSchema {
 			AND json_type(CAST(result AS TEXT),'$.publication') IS 'object')),
 		CHECK(state = '%s' OR failure = '')
 	) STRICT`, states, Cancelled, Queued, Publishing, Completed, Publishing, Failed)
-	return sqlite.OwnerSchema{ID: taskOwnerID, ReclaimSettledOnCapacity: true, Statements: []string{taskTable, `CREATE TABLE document_bootstrap (singleton INTEGER PRIMARY KEY CHECK(singleton=1))`}, References: func(ctx context.Context, tx sqlite.Reader, id framehost.InstallationID) ([]value.Digest, error) {
+	return sqlite.OwnerSchema{ID: taskOwnerID, ReclaimSettledOnCapacity: true, Statements: []string{taskTable, `CREATE TABLE document_bootstrap (singleton INTEGER PRIMARY KEY CHECK(singleton=1))`}, References: func(ctx context.Context, tx sqlite.Reader, id frame.InstallationID) ([]value.Digest, error) {
 		tasks, err := retainedTasks(ctx, tx, id)
 		if err != nil {
 			return nil, err
@@ -126,13 +126,13 @@ func taskSchema() sqlite.OwnerSchema {
 }
 
 type TaskRetention struct {
-	ID         string               `json:"id"`
-	State      TaskState            `json:"state"`
-	Dependency framehost.ReleaseRef `json:"dependency"`
-	RunStatus  TaskRunStatus        `json:"runStatus,omitempty"`
+	ID         string           `json:"id"`
+	State      TaskState        `json:"state"`
+	Dependency frame.ReleaseRef `json:"dependency"`
+	RunStatus  TaskRunStatus    `json:"runStatus,omitempty"`
 }
 
-func retainedTasks(ctx context.Context, tx sqlite.Reader, id framehost.InstallationID) ([]TaskRetention, error) {
+func retainedTasks(ctx context.Context, tx sqlite.Reader, id frame.InstallationID) ([]TaskRetention, error) {
 	states := slices.DeleteFunc(TaskState("").JSONSchemaEnum(), func(name string) bool { return TaskState(name).terminal() })
 	rows, err := tx.QueryContext(ctx, `SELECT state,definition FROM document_tasks WHERE state IN (`+taskStateSQL(states)+`) ORDER BY id`)
 	if err != nil {

@@ -43,7 +43,7 @@ adapters, MCP optional and examples on public packages.
   crash, reconnect and development-loop scenarios.
 - `make test-dev` runs `framedev` against independent browser authors and a
   standalone Node plugin with an installed SDK tarball.
-- `go test -tags frame_interop -count=1 ./sdk/go/managed` runs the two-way
+- `go test -tags frame_interop -count=1 ./runtime/managed` runs the two-way
   Go/Node streaming and cancellation exercise after the SDK is built.
 
 Application-specific protocols, such as Flame's MCP business protocol, are

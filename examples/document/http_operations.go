@@ -6,8 +6,9 @@ import (
 	"net/http"
 	"reflect"
 
-	"github.com/Tangerg/frame/sdk/go/browser"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/runtime/browser"
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/sdk/go"
 	"github.com/samber/lo"
 )
 
@@ -31,7 +32,7 @@ type ThemeView struct {
 }
 
 type ContractsView struct {
-	Previews framehost.ContractRef `json:"previews"`
+	Previews frame.ContractRef `json:"previews"`
 }
 
 type OpenRealmRequest struct {

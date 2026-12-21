@@ -13,10 +13,10 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/runtime/retirement"
+	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sdk/go/retirement"
-	"github.com/Tangerg/frame/sdk/go/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -27,7 +27,7 @@ func TestStatusJoinsTheOriginalUseAndItsDurableBusinessHolder(t *testing.T) {
 	schema := sqlite.OwnerSchema{
 		ID:         ownerID,
 		Statements: []string{`CREATE TABLE retained_documents (installation TEXT PRIMARY KEY, release TEXT)`},
-		References: func(ctx context.Context, read sqlite.Reader, id framehost.InstallationID) ([]value.Digest, error) {
+		References: func(ctx context.Context, read sqlite.Reader, id frame.InstallationID) ([]value.Digest, error) {
 			if unavailable {
 				return nil, retentionUnavailable
 			}
@@ -49,27 +49,27 @@ func TestStatusJoinsTheOriginalUseAndItsDurableBusinessHolder(t *testing.T) {
 	}
 	d := statusDevelopment(t, schema)
 	ctx := t.Context()
-	input, err := framehost.NewContract[string]("diagnostics.provider", "1")
+	input, err := frame.NewContract[string]("diagnostics.provider", "1")
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, d.host.Register(input))
 	var providerID, consumerID string
-	provider := framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "provider", Profile: framehost.NativeGo,
-			Exports: []framehost.ExportDeclaration{{Name: "input", Contract: input.Ref()}},
+	provider := frame.Unit{
+		Declaration: frame.UnitDeclaration{ID: "provider", Profile: frame.NativeGo,
+			Exports: []frame.ExportDeclaration{{Name: "input", Contract: input.Ref()}},
 		},
-		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+		Setup: func(_ context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
 			providerID = setup.InstanceID()
-			return []framehost.ExportValue{framehost.Export("input", input).Value("source")}, nil
+			return []frame.ExportValue{frame.Export("input", input).Value("source")}, nil
 		},
 	}
 	expected := installForStatus(t, d.host, installationID, provider)
-	consumer := framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "consumer", Profile: framehost.NativeGo,
-			Imports: []framehost.ImportDeclaration{{Slot: "input", Contract: input.Ref()}},
+	consumer := frame.Unit{
+		Declaration: frame.UnitDeclaration{ID: "consumer", Profile: frame.NativeGo,
+			Imports: []frame.ImportDeclaration{{Slot: "input", Contract: input.Ref()}},
 		},
-		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+		Setup: func(_ context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
 			consumerID = setup.InstanceID()
-			_, err := framehost.Required("input", input).Get(setup)
+			_, err := frame.Required("input", input).Get(setup)
 			return nil, err
 		},
 	}
@@ -88,7 +88,7 @@ func TestStatusJoinsTheOriginalUseAndItsDurableBusinessHolder(t *testing.T) {
 		Owner: frame.NewLifetime(ctx), Scope: scope,
 	})
 	testcheck.NoError(t, err)
-	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("replacement")), Units: []framehost.Unit{provider}})
+	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("replacement")), Units: []frame.Unit{provider}})
 	testcheck.NoError(t, err)
 	replacement := framehost.InstallationConfig{ID: expected.ID, Plugin: plugin, Enabled: true}
 	_, refused := d.host.Update(ctx, expected, replacement)
@@ -107,7 +107,7 @@ func TestStatusJoinsTheOriginalUseAndItsDurableBusinessHolder(t *testing.T) {
 	if !slices.Equal(providerView.ConsumerInstances, []string{consumerID}) || !slices.Equal(consumerView.Uses, []string{use.ID()}) {
 		t.Fatalf("status lost original holds: %+v, %+v", providerView, consumerView)
 	}
-	retained := framehost.RetainedDependency{OwnerID: ownerID, Dependency: framehost.ReleaseRef{InstallationID: expected.ID, Release: expected.Release}}
+	retained := framehost.RetainedDependency{OwnerID: ownerID, Dependency: frame.ReleaseRef{InstallationID: expected.ID, Release: expected.Release}}
 	if !slices.Equal(view.Retained, []framehost.RetainedDependency{retained}) {
 		t.Fatalf("status lost committed business row: %+v", view.Retained)
 	}
@@ -136,10 +136,10 @@ func TestStatusJoinsTheOriginalUseAndItsDurableBusinessHolder(t *testing.T) {
 func TestStatusKeepsWorkAndDurableExitHandoffDistinct(t *testing.T) {
 	d := statusDevelopment(t)
 	ctx := t.Context()
-	var setup framehost.Setup
-	expected := installForStatus(t, d.host, installationID, framehost.Unit{
-		Declaration: framehost.UnitDeclaration{ID: "worker", Profile: framehost.NativeGo},
-		Setup: func(_ context.Context, current framehost.Setup) ([]framehost.ExportValue, error) {
+	var setup frame.Setup
+	expected := installForStatus(t, d.host, installationID, frame.Unit{
+		Declaration: frame.UnitDeclaration{ID: "worker", Profile: frame.NativeGo},
+		Setup: func(_ context.Context, current frame.Setup) ([]frame.ExportValue, error) {
 			setup = current
 			return nil, nil
 		},
@@ -149,7 +149,7 @@ func TestStatusKeepsWorkAndDurableExitHandoffDistinct(t *testing.T) {
 	work, err := setup.Lifetime().Hold()
 	testcheck.NoError(t, err)
 	defer work.Finish()
-	attempt := framehost.NewAttempt(setup, "original-owner")
+	attempt := framehost.NewAttempt(setup.(framehost.Setup), "original-owner")
 	state, err := d.store.RecordAttempt(ctx, attempt)
 	if state != framehost.Committed || err != nil {
 		t.Fatalf("record attempt: %v %v", state, err)
@@ -207,9 +207,9 @@ func statusDevelopment(t *testing.T, owners ...sqlite.OwnerSchema) *development 
 	return &development{host: h, store: store}
 }
 
-func installForStatus(t *testing.T, h framehost.Host, id framehost.InstallationID, unit framehost.Unit) framehost.InstallationRecord {
+func installForStatus(t *testing.T, h framehost.Host, id frame.InstallationID, unit frame.Unit) framehost.InstallationRecord {
 	t.Helper()
-	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(id)), Units: []framehost.Unit{unit}})
+	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte(id)), Units: []frame.Unit{unit}})
 	testcheck.NoError(t, err)
 	record, err := h.Install(t.Context(), framehost.InstallationConfig{ID: id, Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)

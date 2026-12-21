@@ -5,17 +5,17 @@ import (
 	"errors"
 	"time"
 
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/runtime/remote"
 	"github.com/Tangerg/frame/sdk/go"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sdk/go/process"
-	"github.com/Tangerg/frame/sdk/go/remote"
 	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/Tangerg/frame/sdk/go/wire"
 )
 
 type Client struct {
 	host      framehost.Host
 	scope     framehost.ScopeGrant
-	export    framehost.ExportRef
+	export    frame.ExportRef
 	contracts *Contracts
 }
 
@@ -41,33 +41,33 @@ func Open(ctx context.Context, address string, credentials remote.ClientTLS, lab
 	if err != nil {
 		return nil, err
 	}
-	labelSlot := framehost.Export(labelExport, contracts.labels)
-	attribution, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("author.remote.attribution/1")), Units: []framehost.Unit{{
-		Declaration: framehost.UnitDeclaration{
-			ID: attributionUnit, Profile: framehost.NativeGo,
-			Exports: []framehost.ExportDeclaration{labelSlot.Declaration()},
+	labelSlot := frame.Export(labelExport, contracts.labels)
+	attribution, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("author.remote.attribution/1")), Units: []frame.Unit{{
+		Declaration: frame.UnitDeclaration{
+			ID: attributionUnit, Profile: frame.NativeGo,
+			Exports: []frame.ExportDeclaration{labelSlot.Declaration()},
 		},
-		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{labelSlot.Value(labelService)}, nil
+		Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
+			return []frame.ExportValue{labelSlot.Value(labelService)}, nil
 		},
 	}}})
 	if err != nil {
 		return nil, err
 	}
-	installed, err := h.Install(ctx, framehost.InstallationConfig{ID: framehost.InstallationID(attributionUnit), Plugin: attribution, Enabled: true})
+	installed, err := h.Install(ctx, framehost.InstallationConfig{ID: frame.InstallationID(attributionUnit), Plugin: attribution, Enabled: true})
 	if err != nil {
 		return nil, err
 	}
 	provider := installed.Unit(attributionUnit).Export(labelExport, contracts.labels.Ref())
-	worker, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("author.remote.inspector/1")), Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{
-		ID: inspectorUnit, Profile: remote.Profile, Imports: []framehost.ImportDeclaration{{Slot: attributionSlot, Contract: contracts.labels.Ref(), Fixed: []framehost.ExportRef{provider}}}, Exports: []framehost.ExportDeclaration{{Name: inspectionExport, Contract: contracts.reports.Ref()}},
+	worker, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("author.remote.inspector/1")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{
+		ID: inspectorUnit, Profile: remote.Profile, Imports: []frame.ImportDeclaration{{Slot: attributionSlot, Contract: contracts.labels.Ref(), Fixed: []frame.ExportRef{provider}}}, Exports: []frame.ExportDeclaration{{Name: inspectionExport, Contract: contracts.reports.Ref()}},
 	}}}})
 	if err != nil {
 		return nil, err
 	}
-	target := framehost.UnitRef{ReleaseRef: framehost.ReleaseRef{InstallationID: framehost.InstallationID(inspectorUnit), Release: worker.Revision()}, UnitID: inspectorUnit}
+	target := frame.UnitRef{ReleaseRef: frame.ReleaseRef{InstallationID: frame.InstallationID(inspectorUnit), Release: worker.Revision()}, UnitID: inspectorUnit}
 	const prepareTimeout = 10 * time.Second
-	driver, err := remote.New(remote.Config{Targets: []remote.Target{{Unit: target, Address: address, TLS: credentials}}, MaxFrameBytes: process.MaxFrameBytes(), PrepareTimeout: prepareTimeout})
+	driver, err := remote.New(remote.Config{Targets: []remote.Target{{Unit: target, Address: address, TLS: credentials}}, MaxFrameBytes: wire.MaxFrameBytes(), PrepareTimeout: prepareTimeout})
 	if err != nil {
 		return nil, err
 	}

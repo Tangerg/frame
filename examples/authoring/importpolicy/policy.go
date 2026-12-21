@@ -10,7 +10,6 @@ import (
 
 	"github.com/Tangerg/frame/examples/buildcheck"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -23,14 +22,14 @@ type Policy struct {
 	ForbiddenImport string `json:"forbiddenImport"`
 }
 
-func Define(analyzers host.Point[buildcheck.AnalyzerMetadata, buildcheck.Analyzer]) (*host.Plugin, error) {
-	offer := host.Offer(analyzerName, analyzers)
-	unit := host.Unit{
-		Declaration: host.UnitDeclaration{
-			ID: analyzerName, Profile: host.NativeGo,
-			Exports: []host.ExportDeclaration{offer.Declaration()},
+func Define(analyzers frame.Point[buildcheck.AnalyzerMetadata, buildcheck.Analyzer]) (*frame.Plugin, error) {
+	offer := frame.Offer(analyzerName, analyzers)
+	unit := frame.Unit{
+		Declaration: frame.UnitDeclaration{
+			ID: analyzerName, Profile: frame.NativeGo,
+			Exports: []frame.ExportDeclaration{offer.Declaration()},
 		},
-		Setup: func(_ context.Context, setup host.Setup) ([]host.ExportValue, error) {
+		Setup: func(_ context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
 			var policy Policy
 			if err := value.DecodeValue(setup.Configuration(), &policy, analyzerName); err != nil {
 				return nil, err
@@ -38,10 +37,10 @@ func Define(analyzers host.Point[buildcheck.AnalyzerMetadata, buildcheck.Analyze
 			if policy.ForbiddenImport == "" {
 				return nil, fmt.Errorf("%w: import policy requires a forbidden import", frame.ErrInvalid)
 			}
-			return []host.ExportValue{offer.Value(buildcheck.AnalyzerMetadata{Name: analyzerName, Required: true}, policy.analyze)}, nil
+			return []frame.ExportValue{offer.Value(buildcheck.AnalyzerMetadata{Name: analyzerName, Required: true}, policy.analyze)}, nil
 		},
 	}
-	return host.Define(host.Definition{Revision: value.Hash(implementation), Units: []host.Unit{unit}})
+	return frame.Define(frame.Definition{Revision: value.Hash(implementation), Units: []frame.Unit{unit}})
 }
 
 func (p Policy) analyze(ctx context.Context, input buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {

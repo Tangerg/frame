@@ -13,9 +13,9 @@ import (
 	"path/filepath"
 	"reflect"
 
-	"github.com/Tangerg/frame/sdk/go/browser"
-	browserauthor "github.com/Tangerg/frame/sdk/go/browser/author"
-	"github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/runtime/browser"
+	browserauthor "github.com/Tangerg/frame/runtime/browser/author"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 type Dimensions struct {
@@ -36,7 +36,7 @@ func main() {
 }
 
 func generate() error {
-	inspectors, err := host.NewPoint[ImageFormat, Inspector]("image.inspectors", "1")
+	inspectors, err := frame.NewPoint[ImageFormat, Inspector]("image.inspectors", "1")
 	if err != nil {
 		return err
 	}

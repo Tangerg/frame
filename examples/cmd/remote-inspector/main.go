@@ -17,7 +17,8 @@ import (
 	"time"
 
 	remoteauthor "github.com/Tangerg/frame/examples/authoring/remote"
-	"github.com/Tangerg/frame/sdk/go/remote"
+	"github.com/Tangerg/frame/runtime/remote"
+	remotesdk "github.com/Tangerg/frame/sdk/go/remote"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -68,7 +69,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		server, err := remote.NewServer(remote.ServerConfig{Identity: identity, ClientCAs: roots, ClientCertificate: value.Hash(client.Raw), HandshakeTimeout: *handshakeTimeout})
+		server, err := remotesdk.NewServer(remotesdk.ServerConfig{Identity: identity, ClientCAs: roots, ClientCertificate: value.Hash(client.Raw), HandshakeTimeout: *handshakeTimeout})
 		if err != nil {
 			return err
 		}
@@ -80,7 +81,7 @@ func run() error {
 	}
 }
 
-func serve(ctx context.Context, address string, server *remote.Server) error {
+func serve(ctx context.Context, address string, server *remotesdk.Server) error {
 	contracts, err := remoteauthor.NewContracts()
 	if err != nil {
 		return err

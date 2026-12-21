@@ -13,12 +13,12 @@ import (
 	"path/filepath"
 	"time"
 
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/runtime/managed"
+	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sdk/go/managed"
-	"github.com/Tangerg/frame/sdk/go/process"
-	"github.com/Tangerg/frame/sdk/go/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/Tangerg/frame/sdk/go/wire"
 )
 
 //go:embed contracts.json
@@ -80,23 +80,23 @@ func (d *documents) bindReplace(contract frame.Capability) (frame.Implementation
 	})
 }
 
-func install(ctx context.Context, h framehost.Host, id framehost.InstallationID, revision value.Digest, u framehost.Unit) (framehost.UnitRef, error) {
-	plugin, err := framehost.Define(framehost.Definition{Revision: revision, Units: []framehost.Unit{u}})
+func install(ctx context.Context, h framehost.Host, id frame.InstallationID, revision value.Digest, u frame.Unit) (frame.UnitRef, error) {
+	plugin, err := frame.Define(frame.Definition{Revision: revision, Units: []frame.Unit{u}})
 	if err != nil {
-		return framehost.UnitRef{}, err
+		return frame.UnitRef{}, err
 	}
 	_, err = h.Install(ctx, framehost.InstallationConfig{ID: id, Plugin: plugin, Enabled: true})
-	return framehost.UnitRef{InstallationID: id, Release: revision, UnitID: u.Declaration.ID}, err
+	return frame.UnitRef{InstallationID: id, Release: revision, UnitID: u.Declaration.ID}, err
 }
 
-func (d *documents) install(ctx context.Context, h framehost.Host, pluginRevision value.Digest) (framehost.UnitRef, error) {
+func (d *documents) install(ctx context.Context, h framehost.Host, pluginRevision value.Digest) (frame.UnitRef, error) {
 	var definitions map[string]definition
 	if err := json.Unmarshal(domain, &definitions); err != nil {
-		return framehost.UnitRef{}, err
+		return frame.UnitRef{}, err
 	}
 	const hostID = "documents"
-	host := framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "services", Profile: framehost.NativeGo}}
-	child := framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "document-indexer", Profile: framehost.LocalProcess}}
+	host := frame.Unit{Declaration: frame.UnitDeclaration{ID: "services", Profile: frame.NativeGo}}
+	child := frame.Unit{Declaration: frame.UnitDeclaration{ID: "document-indexer", Profile: frame.LocalProcess}}
 	hostRevision := value.Hash(domain)
 	services := []struct {
 		slot string
@@ -105,42 +105,42 @@ func (d *documents) install(ctx context.Context, h framehost.Host, pluginRevisio
 		{"files", bindRead},
 		{"index", d.bindReplace},
 	}
-	values := []framehost.ExportValue{}
+	values := []frame.ExportValue{}
 	for _, service := range services {
 		slot := service.slot
 		spec, exists := definitions[slot]
 		if !exists {
-			return framehost.UnitRef{}, fmt.Errorf("missing contract for service %q", slot)
+			return frame.UnitRef{}, fmt.Errorf("missing contract for service %q", slot)
 		}
 		c, err := frame.AdmitCapability(spec.Descriptor)
 		if err != nil {
-			return framehost.UnitRef{}, err
+			return frame.UnitRef{}, err
 		}
 		member, err := service.bind(c)
 		if err != nil {
-			return framehost.UnitRef{}, err
+			return frame.UnitRef{}, err
 		}
 		implementation, err := frame.Implement(c, member)
 		if err != nil {
-			return framehost.UnitRef{}, err
+			return frame.UnitRef{}, err
 		}
-		contract, err := framehost.NewPortableContract[frame.Service]("1", c)
+		contract, err := frame.NewPortableContract[frame.Service]("1", c)
 		if err != nil {
-			return framehost.UnitRef{}, err
+			return frame.UnitRef{}, err
 		}
 		ref := contract.Ref()
 		if err = h.Register(contract); err != nil {
-			return framehost.UnitRef{}, err
+			return frame.UnitRef{}, err
 		}
-		output := framehost.Export(slot, contract)
+		output := frame.Export(slot, contract)
 		host.Declaration.Exports = append(host.Declaration.Exports, output.Declaration())
 		values = append(values, output.Value(implementation))
-		provider := framehost.ExportRef{InstallationID: hostID, Release: hostRevision, UnitID: host.Declaration.ID, Export: slot, Contract: ref}
-		child.Declaration.Imports = append(child.Declaration.Imports, framehost.ImportDeclaration{Slot: slot, Contract: ref, Fixed: []framehost.ExportRef{provider}})
+		provider := frame.ExportRef{InstallationID: hostID, Release: hostRevision, UnitID: host.Declaration.ID, Export: slot, Contract: ref}
+		child.Declaration.Imports = append(child.Declaration.Imports, frame.ImportDeclaration{Slot: slot, Contract: ref, Fixed: []frame.ExportRef{provider}})
 	}
-	host.Setup = func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) { return values, nil }
+	host.Setup = func(context.Context, frame.Setup) ([]frame.ExportValue, error) { return values, nil }
 	if _, err := install(ctx, h, hostID, hostRevision, host); err != nil {
-		return framehost.UnitRef{}, err
+		return frame.UnitRef{}, err
 	}
 	return install(ctx, h, "indexer", pluginRevision, child)
 }
@@ -224,7 +224,7 @@ func run(ctx context.Context, entry string) (answer string, returned error) {
 		_, err := host.Close(closing)
 		returned = errors.Join(returned, err)
 	}()
-	driver, err := managed.New(managed.Config{Supervisor: supervisor, Host: host, Source: program, CloseTimeout: closeTimeout, MaxFrameBytes: process.MaxFrameBytes()})
+	driver, err := managed.New(managed.Config{Supervisor: supervisor, Host: host, Source: program, CloseTimeout: closeTimeout, MaxFrameBytes: wire.MaxFrameBytes()})
 	if err != nil {
 		return "", err
 	}

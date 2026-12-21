@@ -24,8 +24,8 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/examples/document"
+	"github.com/Tangerg/frame/runtime/browser"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/browser"
 )
 
 type command string

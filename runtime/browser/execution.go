@@ -1,0 +1,476 @@
+package browser
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"time"
+
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/sdk/go"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
+)
+
+// emptyConfiguration is the public configuration of a unit whose installation
+// projects nothing to the browser.
+const emptyConfiguration = `{}`
+
+const executionResourcePrefix = "browser execution "
+
+// readyProblem tells the Runtime why its report was refused. It names a
+// protocol condition and never carries application diagnostics.
+type readyProblem string
+
+func (p readyProblem) Error() string { return string(p) }
+
+const (
+	problemWrongAuthority       readyProblem = "wrong execution authority"
+	problemExecutionUnavailable readyProblem = "execution unavailable"
+	problemInvalidObjectSource  readyProblem = "invalid object source"
+	problemDuplicateExport      readyProblem = "duplicate export name"
+	problemDuplicateObject      readyProblem = "duplicate prepared object"
+	problemUnexpectedMetadata   readyProblem = "metadata requires a point export"
+	problemUndeclaredExports    readyProblem = "actual exports differ from approved declarations"
+	problemInvalidPointMetadata readyProblem = "invalid point metadata"
+	problemMissingMetadata      readyProblem = "missing prepared metadata"
+	problemExecutionReleased    readyProblem = "execution already released"
+)
+
+func rejectedDecision(problem string) DecisionResult {
+	return DecisionResult{Decision: Rejected, Problem: problem}
+}
+
+func (p readyProblem) decision() DecisionResult { return rejectedDecision(string(p)) }
+
+func (b *Bridge) Prepare(ctx context.Context, setup framehost.Setup) ([]frame.ExportValue, error) {
+	if !b.config.Host.OwnsSetup(setup) {
+		return nil, framehost.ErrFenced
+	}
+	session, err := b.reservePreparation(setup)
+	if err != nil {
+		return nil, err
+	}
+	reserved := true
+	var projectionBytes int64
+	defer func() {
+		if reserved {
+			b.mu.Lock()
+			b.releaseExecutionSlotLocked(session, projectionBytes)
+			b.mu.Unlock()
+		}
+	}()
+	plan, err := b.localPlan(ctx, session.realm, setup)
+	if err != nil {
+		return nil, err
+	}
+	if err := b.checkPlanCapacity(plan); err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	projectionBytes, err = b.reserveProjectionLocked(session, plan)
+	b.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	attempt := framehost.NewAttempt(setup, string(session.realm))
+	entry := &browserExecution{session: session, plan: plan, attempt: attempt, setup: setup, prepared: make(chan []frame.ExportValue, 1), approvalDone: make(chan struct{}), projectionBytes: projectionBytes}
+	resource, err := setup.Own(frame.Resource{Name: executionResourcePrefix + attempt.ID, Cancel: func(error) { b.fence(entry) }, Close: func(wait context.Context) (frame.ReleaseState, error) {
+		return b.closeExecution(wait, entry)
+	}})
+	if err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	entry.reserveExit(resource)
+	session.executions[attempt.ID] = entry
+	reserved = false
+	b.mu.Unlock()
+	// The original entry owns non-delivery before storage can commit. This
+	// barrier also opens on panic, so retirement cannot lose its owner.
+	approvalErr := func() error {
+		defer close(entry.approvalDone)
+		state, err := b.store.RecordAttempt(ctx, attempt)
+		b.mu.Lock()
+		entry.recordApproval(state)
+		session.advanceProjection()
+		if err != nil || state != framehost.Committed || session.sealed || ctx.Err() != nil {
+			b.fenceLocked(entry)
+		}
+		b.mu.Unlock()
+		return err
+	}()
+	b.mu.Lock()
+	revoked := entry.isFenced()
+	b.mu.Unlock()
+	if revoked {
+		_, err := b.closeExecution(context.WithoutCancel(ctx), entry)
+		if approvalErr != nil {
+			return nil, errors.Join(approvalErr, err)
+		}
+		return nil, errors.Join(framehost.ErrFenced, err)
+	}
+	select {
+	case exports := <-entry.prepared:
+		return exports, nil
+	case <-ctx.Done():
+		b.fence(entry)
+		return nil, frame.ContextError(ctx)
+	}
+}
+
+// reservePreparation counts a Setup against MaxPending before any I/O.
+func (b *Bridge) reservePreparation(setup framehost.Setup) (*realmSession, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	session := b.sessions.get(setup.Realm())
+	if session == nil || session.sealed {
+		return nil, framehost.ErrFenced
+	}
+	if b.executionSlots >= b.config.MaxPending {
+		return nil, fmt.Errorf("%w: pending executions", frame.ErrCapacity)
+	}
+	b.executionSlots++
+	return session, nil
+}
+
+func (b *Bridge) localPlan(ctx context.Context, realm framehost.RealmID, setup framehost.Setup) (LocalPlan, error) {
+	unit, err := b.plannedUnit(ctx, setup)
+	if err != nil {
+		return LocalPlan{}, err
+	}
+	grant := setup.ScopeGrant()
+	return LocalPlan{
+		Protocol:      Protocol,
+		ApprovalToken: rand.Text(),
+		Authority:     b.authority,
+		Realm:         realm,
+		Execution:     Execution{ID: setup.InstanceID(), Generation: strconv.FormatUint(setup.Generation(), 10)},
+		ScopeRef:      ScopeRef{ScopeID: string(grant.WireID()), ScopeGeneration: strconv.FormatUint(grant.Generation(), 10)},
+		Unit:          unit,
+	}, nil
+}
+
+func (b *Bridge) plannedUnit(ctx context.Context, setup framehost.Setup) (PlannedUnit, error) {
+	module, err := b.config.Source.Module(ctx, setup.Binding())
+	if err != nil {
+		return PlannedUnit{}, err
+	}
+	if module.Path == "" || module.Digest.Validate() != nil {
+		return PlannedUnit{}, frame.ErrInvalid
+	}
+	configuration, err := b.publicConfiguration(ctx, setup)
+	if err != nil {
+		return PlannedUnit{}, err
+	}
+	binding := setup.Binding()
+	unit := PlannedUnit{
+		Source:            binding.Source,
+		ConfigurationJSON: configuration,
+		Module:            module,
+		Imports:           []Import{},
+		Exports:           setup.Unit().Exports,
+	}
+	for _, bound := range binding.Imports {
+		imported, err := b.plannedImport(ctx, setup, bound.ImportRequirement)
+		if err != nil {
+			return PlannedUnit{}, err
+		}
+		unit.Imports = append(unit.Imports, imported)
+	}
+	return unit, nil
+}
+
+func (b *Bridge) publicConfiguration(ctx context.Context, setup framehost.Setup) (string, error) {
+	if b.config.PublicConfiguration == nil {
+		return emptyConfiguration, nil
+	}
+	configuration, err := b.config.PublicConfiguration(ctx, setup)
+	if err != nil {
+		return "", err
+	}
+	if len(configuration) == 0 {
+		return emptyConfiguration, nil
+	}
+	if _, err := framevalue.ParseJSON(configuration); err != nil {
+		return "", err
+	}
+	return string(configuration), nil
+}
+
+// plannedImport projects one approved import: an object of this Realm, a
+// Portable transport bound by RemoteSource, or an accepted absence.
+func (b *Bridge) plannedImport(ctx context.Context, setup framehost.Setup, declaration frame.ImportRequirement) (Import, error) {
+	values, err := setup.Imports(declaration.Slot)
+	if err != nil {
+		return Import{}, err
+	}
+	switch len(values) {
+	case 0:
+		return Import{Slot: declaration.Slot, Absent: &declaration.Contract}, nil
+	case 1:
+	default:
+		return Import{}, fmt.Errorf("%w: browser import slot requires one exact value", frame.ErrContractMismatch)
+	}
+	if object, ok := values[0].Value.(Object); ok {
+		local := object.Reference.Export
+		if local.Contract != declaration.Contract {
+			return Import{}, frame.ErrContractMismatch
+		}
+		return Import{Slot: declaration.Slot, Local: &local}, nil
+	}
+	if declaration.Contract.Mode != frame.PortableMode || b.config.Remote == nil {
+		return Import{}, frame.ErrContractMismatch
+	}
+	remote, err := b.config.Remote.Import(ctx, setup, values[0])
+	if err != nil {
+		return Import{}, err
+	}
+	if remote.Source != values[0].Source || remote.Token == "" {
+		return Import{}, frame.ErrContractMismatch
+	}
+	return Import{Slot: declaration.Slot, Remote: &remote}, nil
+}
+
+func (b *Bridge) releaseUnadmitted(ctx context.Context, entry *browserExecution) error {
+	attempt := entry.attempt
+	switch entry.approvalCommit {
+	case framehost.NotCommitted:
+		return nil
+	case framehost.CommitIndeterminate:
+		return b.store.SettleAttempt(ctx, attempt, unadmittedExitProof(attempt))
+	}
+	return b.store.ReleaseAttempt(ctx, unadmittedExitProof(attempt))
+}
+
+// closeExecution settles an execution the Runtime never admitted. An admitted
+// execution stays unconfirmed until the Runtime proves its exit.
+func (b *Bridge) closeExecution(ctx context.Context, entry *browserExecution) (frame.ReleaseState, error) {
+	b.fence(entry)
+	if _, err := frame.AwaitCompletion(ctx, entry.approvalDone); err != nil {
+		return frame.ResourceUnconfirmed, err
+	}
+	b.mu.Lock()
+	admitted, owned := entry.runtimeOwnsExit(), entry.resource
+	registered := entry.session.executions[entry.attempt.ID] == entry
+	b.mu.Unlock()
+	switch {
+	case !registered && !owned.Valid():
+		return frame.ResourceUnconfirmed, nil
+	case !registered:
+		return frame.ResourceReleased, nil
+	case admitted:
+		return frame.ResourceUnconfirmed, nil
+	}
+	if err := b.releaseUnadmitted(ctx, entry); err != nil {
+		return frame.ResourceUnconfirmed, err
+	}
+	if err := owned.ConfirmReleased(nil); err != nil {
+		return frame.ResourceUnconfirmed, err
+	}
+	b.mu.Lock()
+	b.removeExecutionLocked(entry)
+	b.mu.Unlock()
+	return frame.ResourceReleased, nil
+}
+
+func (b *Bridge) fence(entry *browserExecution) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.fenceLocked(entry)
+}
+
+func (b *Bridge) fenceLocked(entry *browserExecution) {
+	if entry.isFenced() {
+		return
+	}
+	entry.fence()
+	entry.session.advanceProjection()
+}
+
+const pollWaitLimit = 15 * time.Second
+
+// Poll reads a complete pending projection. A waiting reader holds no bridge
+// lock while idle. Returning the unchanged projection periodically bounds an
+// HTTP observation even if the Realm gains no work.
+func (b *Bridge) Poll(ctx context.Context, token string, request PollRequest) (Poll, error) {
+	session, err := b.anySession(token)
+	if err != nil {
+		return Poll{}, err
+	}
+	var timeout <-chan time.Time
+	if request.After != "" {
+		timer := time.NewTimer(pollWaitLimit)
+		defer timer.Stop()
+		timeout = timer.C
+	}
+	for {
+		if err := frame.ContextError(ctx); err != nil {
+			return Poll{}, err
+		}
+		b.mu.Lock()
+		result := b.pendingLocked(session)
+		if result.Revision != request.After {
+			b.mu.Unlock()
+			for i := range result.Plans {
+				result.Plans[i] = result.Plans[i].clone()
+			}
+			if err := b.checkResponse(result); err != nil {
+				return Poll{}, err
+			}
+			return result, nil
+		}
+		if session.changes == nil {
+			session.changes = make(chan struct{})
+		}
+		changes := session.changes
+		b.mu.Unlock()
+		select {
+		case <-changes:
+		case <-timeout:
+			request.After = ""
+		case <-ctx.Done():
+			return Poll{}, frame.ContextError(ctx)
+		}
+	}
+}
+
+func (b *Bridge) pendingLocked(session *realmSession) Poll {
+	result := Poll{Authority: b.authority, Realm: session.realm, Revision: strconv.FormatUint(session.revision, 10), Plans: []LocalPlan{}, Fences: []ScopeRef{}}
+	fences := make(map[ScopeRef]bool)
+	for _, entry := range session.executions {
+		if entry.isFenced() && entry.runtimeOwnsExit() {
+			fences[entry.plan.ScopeRef] = true
+		}
+	}
+	if !session.sealed {
+		for _, entry := range session.executions {
+			if !fences[entry.plan.ScopeRef] && !entry.isFenced() && entry.approved() && !entry.hasReady() {
+				result.Plans = append(result.Plans, entry.plan)
+			}
+		}
+	}
+	result.Fences = slices.AppendSeq(result.Fences, maps.Keys(fences))
+	slices.SortFunc(result.Plans, func(a, b LocalPlan) int { return cmp.Compare(a.Execution.ID, b.Execution.ID) })
+	slices.SortFunc(result.Fences, func(a, b ScopeRef) int {
+		return cmp.Or(cmp.Compare(a.ScopeID, b.ScopeID), cmp.Compare(a.ScopeGeneration, b.ScopeGeneration))
+	})
+	return result
+}
+
+func (b *Bridge) validateCurrentPlan(ctx context.Context, token string, plan LocalPlan) error {
+	session, err := b.liveSession(token)
+	if err != nil {
+		return err
+	}
+	b.mu.Lock()
+	entry := session.executions[plan.Execution.ID]
+	valid := entry.serves(plan.Execution) && sameWire(entry.plan, plan)
+	b.mu.Unlock()
+	if !valid {
+		return framehost.ErrStaleBinding
+	}
+	return entry.setup.ValidateCurrent(ctx)
+}
+
+// Ready observes a prepared execution. Only the Core Host publishes its
+// exports, and a retry of the accepted report observes that same acceptance.
+func (b *Bridge) Ready(ctx context.Context, token string, report ReadyReport) (DecisionResult, error) {
+	if err := b.checkRequest(readyMethod, report); err != nil {
+		return DecisionResult{}, err
+	}
+	session, err := b.anySession(token)
+	if err != nil {
+		return DecisionResult{}, err
+	}
+	if report.Authority != b.authority || report.Realm != session.realm || report.OperationID == "" {
+		return problemWrongAuthority.decision(), nil
+	}
+	digest, err := requestDigest(report)
+	if err != nil {
+		return DecisionResult{}, err
+	}
+	b.mu.Lock()
+	entry := session.executions[report.Execution.ID]
+	if result, replay, err := entry.replayReady(report.OperationID, digest); replay {
+		b.mu.Unlock()
+		return result, err
+	}
+	if session.sealed || !entry.runtimeOwnsExit() || !entry.serves(report.Execution) {
+		b.mu.Unlock()
+		return problemExecutionUnavailable.decision(), nil
+	}
+	b.mu.Unlock()
+	if err := b.validateCurrentPlan(ctx, token, entry.plan); err != nil {
+		return DecisionResult{}, err
+	}
+	exports, err := b.readyExports(entry.plan, report.Objects)
+	if problem, rejected := errors.AsType[readyProblem](err); rejected {
+		return problem.decision(), nil
+	}
+	if err != nil {
+		return DecisionResult{}, err
+	}
+	if err := b.validateCurrentPlan(ctx, token, entry.plan); err != nil {
+		return DecisionResult{}, err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if result, replay, err := entry.replayReady(report.OperationID, digest); replay {
+		return result, err
+	}
+	if session.sealed {
+		return problemExecutionReleased.decision(), nil
+	}
+	result, accepted, err := entry.acceptReady(report.OperationID, digest)
+	if accepted {
+		entry.prepared <- exports
+	}
+	return result, err
+}
+
+func (b *Bridge) readyExports(plan LocalPlan, objects []PreparedObject) ([]frame.ExportValue, error) {
+	actual := make([]frame.ExportValue, len(objects))
+	ids := make(map[string]bool, len(objects))
+	metadata := make(map[string]string)
+	for i, prepared := range objects {
+		object := prepared.Object
+		if !object.validIn(plan.Execution.ID) {
+			return nil, problemInvalidObjectSource
+		}
+		if ids[object.ObjectID] {
+			return nil, problemDuplicateObject
+		}
+		ids[object.ObjectID] = true
+		if object.Export.Contract.Kind == frame.PointKind {
+			if prepared.MetadataJSON == "" {
+				return nil, problemMissingMetadata
+			}
+			metadata[object.Export.Name] = prepared.MetadataJSON
+		} else if prepared.MetadataJSON != "" {
+			return nil, problemUnexpectedMetadata
+		}
+		actual[i] = frame.ExportValue{ExportDeclaration: object.Export.ExportDeclaration, Value: Object{Reference: object}}
+	}
+	ordered, err := framehost.OrderExports(plan.Unit.Exports, actual)
+	if errors.Is(err, frame.ErrInvalid) {
+		return nil, problemDuplicateExport
+	}
+	if err != nil {
+		return nil, problemUndeclaredExports
+	}
+	for i, export := range ordered {
+		if raw, ok := metadata[export.Name]; ok {
+			prepared, err := b.config.Host.PrepareMetadata(export.Contract, []byte(raw))
+			if err != nil {
+				return nil, problemInvalidPointMetadata
+			}
+			ordered[i].Metadata = prepared
+		}
+	}
+	return ordered, nil
+}

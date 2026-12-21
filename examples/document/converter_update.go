@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/runtime/retirement"
+	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sdk/go/retirement"
-	"github.com/Tangerg/frame/sdk/go/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
 	"github.com/samber/lo"
 )
@@ -254,7 +254,7 @@ func (a App) checkConverter(ctx context.Context, update *converterUpdate) (Conve
 	var result TaskResult
 	err = a.host.WithUse(ctx, a.currentScope(), plan, func(use framehost.Use) error {
 		expected := update.release()
-		if !slices.ContainsFunc(use.Sources(), func(export framehost.ExportRef) bool {
+		if !slices.ContainsFunc(use.Sources(), func(export frame.ExportRef) bool {
 			return export.ReleaseRef == expected && export.Contract == a.contracts.Converters.Ref()
 		}) {
 			return framehost.ErrStaleBinding
@@ -270,8 +270,8 @@ func (a App) checkConverter(ctx context.Context, update *converterUpdate) (Conve
 	return ConverterReadiness{Source: update.probe, Title: strings.Clone(result.Converted.Title), Diagnostics: result.Diagnostics}, nil
 }
 
-func (u *converterUpdate) release() framehost.ReleaseRef {
-	return framehost.ReleaseRef{InstallationID: u.desired.ID, Release: u.desired.Plugin.Revision()}
+func (u *converterUpdate) release() frame.ReleaseRef {
+	return frame.ReleaseRef{InstallationID: u.desired.ID, Release: u.desired.Plugin.Revision()}
 }
 
 func (u *converterUpdate) inProgress() error {
@@ -306,7 +306,7 @@ func (a App) ConverterUpdate(ctx context.Context, id string) (ConverterUpdateVie
 	progress := update.progress
 	a.mu.Unlock()
 	originals := slices.Clone(progress.originals)
-	expected := framehost.ReleaseRef{InstallationID: update.expected.ID, Release: update.expected.Release}
+	expected := frame.ReleaseRef{InstallationID: update.expected.ID, Release: update.expected.Release}
 	view := ConverterUpdateView{
 		ID: id, Revision: update.request.Revision, Release: update.release().Release, ObservedAt: at.Format(time.RFC3339Nano),
 		Phase: progress.phase(), Commit: progress.commit, OriginalInstances: originals, RetiredInstances: slices.Clone(originals[:progress.joined]),

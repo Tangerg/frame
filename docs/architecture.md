@@ -18,15 +18,32 @@ that performs an operation supplies the evidence of its outcome.
 | External execution and exit | The Runner, browser Realm or other execution owner | Evidence for the particular attempt in its original authority and epoch |
 | Command result, queued task and receipt | Business owner | An observation of the original operation |
 
-Go consumers import `github.com/Tangerg/frame/sdk/go` and its subpackages. The
-kernel owns invocation and lifetimes, the Host owns registration, installation
-and admission, and adapters translate execution realms to the same contracts.
+### Go author and host boundaries
+
+The Go module has two public package trees. A plugin compiles against
+`github.com/Tangerg/frame/sdk/go`. Applications choose the packages they
+need from `github.com/Tangerg/frame/runtime`. The dependency runs from
+the runtime to the SDK. Only a plugin's integration tests need a real Host.
+
+| Task | Package and contract |
+| --- | --- |
+| Declare a service, point or event | `sdk/go` provides `frame.NewContract`, `frame.NewPoint`, `frame.NewEvent` and their portable projections. |
+| Define a native plugin | `frame.Define` captures the release. A `frame.Setup` gives its unit the selected imports, configuration and resource lifetime. |
+| Serve a process or TLS unit | `sdk/go/process` owns the server. `sdk/go/remote` authenticates incoming connections. `sdk/go/wire` publishes limits and protocol errors. |
+| Install and activate plugins | `runtime/host` owns registration, provider selection, grants and admission. Drivers receive `host.Setup` to verify the original execution. |
+| Connect a driver | `runtime/transport` owns outgoing connections, grants and handshake failures. `runtime/managed` launches local programs. `runtime/remote` dials authenticated endpoints. |
+| Compose an application | `runtime/browser`, `runtime/mcp`, `runtime/wasm`, `runtime/distribution`, `runtime/sqlite` and `runtime/retirement` are independent host choices. |
+
+When migrating, move author declarations and native callbacks to `frame`.
+Use `unit.Declaration` when iterating the detached units from `Plugin.Units()`.
+Move host imports to the runtime tree. The versioned process handshake and
+browser control messages retain their original identities.
 
 A service describes behavior; a Point collects contributions to which
 applications apply their own policies. Native declarations capture local Go
 types; portable declarations derive identity from the published descriptor.
 Register related declarations in one `Host.Register` call.
-[Host registration and typed access](../sdk/go/host/README.md)
+[Host registration and typed access](../runtime/host/README.md)
 
 Schema admission, typed decoding and generated projections share the Go wire
 model: `value.Number` for exact numbers, `value.JSON` for opaque JSON including
@@ -90,7 +107,7 @@ cannot establish a refusal. Input rejection before dispatch remains distinct.
    each participating Use once and rechecks it after the callback.
 
 `StartUnit` reserves a start claim on the original instance; copies share it and
-the final stop retires the instance. [Host lifecycle and catalog](../sdk/go/host/README.md)
+the final stop retires the instance. [Host lifecycle and catalog](../runtime/host/README.md)
 
 ## Installation and recovery
 
@@ -98,12 +115,12 @@ The CLI packages immutable bytes, inspects integrity and verifies trust offline
 with a digest pin or signing key. [CLI](../cmd/frame/README.md) A distribution
 lease retains verified content and `Lease.Install` supplies its manifest; native
 units need compiled setup functions and external profiles a registered driver.
-[Artifact sources, trust and leases](../sdk/go/distribution/README.md)
+[Artifact sources, trust and leases](../runtime/distribution/README.md)
 
 `InstallationConclusion(err)` reports whether a transition committed, was
 rejected or needs recovery. `Host.Restore(ctx, plugins)` projects committed
 records after original Uses and executions retire.
-[SQLite state directories](../sdk/go/sqlite/README.md#reopen-replace-and-back-up)
+[SQLite state directories](../runtime/sqlite/README.md#reopen-replace-and-back-up)
 
 Persist `BindingPlan.Snapshot()` when a business transaction needs durable
 routing, and configure `ReadAcceptedBinding` so `AcquireRecord` realizes the
@@ -113,7 +130,7 @@ graph the transaction accepted, authorized against the request's scope.
 A protected attempt or Use reserves cleanup capacity before durable approval. A
 definite refusal leaves no obligation; a committed approval keeps its settlement
 even when the acknowledgement is lost; an indeterminate write recovers against
-the same request and epoch. [SQLite submission and execution protection](../sdk/go/sqlite/README.md)
+the same request and epoch. [SQLite submission and execution protection](../runtime/sqlite/README.md)
 
 ## Close reports
 
@@ -150,11 +167,11 @@ same bounded text once and keeps the original cause available for inspection.
 | Boundary | Composition | Completion evidence |
 | --- | --- | --- |
 | Native Go | Install compiled units. | The instance Lifetime joins its work and resources. |
-| Managed process | Register the driver, supervisor and durable authority with an explicit executable and environment. | The Runner observes the direct child's exit. [Managed processes](../sdk/go/managed/README.md) |
-| Remote service | Authenticate the endpoint and bind the exact peer and target. | The session and handler account for their own work. [Remote sessions](../sdk/go/remote/README.md) |
-| MCP | Map the peer's tools, prompts or resources to declared methods. | The session closes; the Runner owns local child exit. [MCP adapter](../sdk/go/mcp/README.md) |
-| Browser | Bind the Go bridge to its Realm and open `connectRealm`. | The Realm reports proof for its execution over the control channel. [Host bridge](../sdk/go/browser/README.md) · [Realm SDK](../sdk/typescript/src/browser/README.md) |
-| WebAssembly | Register the transform or WASI driver with resource limits. | Each invocation joins the engine call and closes its guest. [Wasm adapter](../sdk/go/wasm/README.md) |
+| Managed process | Register the driver, supervisor and durable authority with an explicit executable and environment. | The Runner observes the direct child's exit. [Managed processes](../runtime/managed/README.md) |
+| Remote service | Authenticate the endpoint and bind the exact peer and target. | The session and handler account for their own work. [Remote sessions](../runtime/remote/README.md) |
+| MCP | Map the peer's tools, prompts or resources to declared methods. | The session closes; the Runner owns local child exit. [MCP adapter](../runtime/mcp/README.md) |
+| Browser | Bind the Go bridge to its Realm and open `connectRealm`. | The Realm reports proof for its execution over the control channel. [Host bridge](../runtime/browser/README.md) · [Realm SDK](../sdk/typescript/src/browser/README.md) |
+| WebAssembly | Register the transform or WASI driver with resource limits. | Each invocation joins the engine call and closes its guest. [Wasm adapter](../runtime/wasm/README.md) |
 
 Native and local process code run with their OS permissions. A peer catalog,
 disconnected stream or cancelled observer cannot grant providers, settle a

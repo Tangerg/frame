@@ -8,11 +8,11 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/Tangerg/frame/runtime/browser"
+	"github.com/Tangerg/frame/runtime/distribution"
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/browser"
-	"github.com/Tangerg/frame/sdk/go/distribution"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sdk/go/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -25,10 +25,10 @@ type Config struct {
 }
 
 const (
-	fileInstallationID      framehost.InstallationID = "files"
-	converterInstallationID framehost.InstallationID = "converter"
-	validatorInstallationID framehost.InstallationID = "validators"
-	previewInstallationID   framehost.InstallationID = "preview"
+	fileInstallationID      frame.InstallationID = "files"
+	converterInstallationID frame.InstallationID = "converter"
+	validatorInstallationID frame.InstallationID = "validators"
+	previewInstallationID   frame.InstallationID = "preview"
 )
 
 // App is a handle to one workbench and the resources it opened.
@@ -125,7 +125,7 @@ func (a App) openHost(ctx context.Context, config Config) (err error) {
 	if err := host.RegisterDriver(resources); err != nil {
 		return err
 	}
-	bridge, err := browser.NewBridge(ctx, browser.BridgeConfig{Host: host, Source: moduleSource{store: content}, Points: []framehost.ContractRef{contracts.Previews.Ref()}})
+	bridge, err := browser.NewBridge(ctx, browser.BridgeConfig{Host: host, Source: moduleSource{store: content}, Points: []frame.ContractRef{contracts.Previews.Ref()}})
 	if err != nil {
 		return err
 	}
@@ -161,7 +161,7 @@ func (a App) retainsRelease(ctx context.Context, release value.Digest) (bool, er
 	if err != nil {
 		return false, err
 	}
-	return slices.ContainsFunc(dependencies, func(dependency framehost.ReleaseRef) bool { return dependency.Release == release }), nil
+	return slices.ContainsFunc(dependencies, func(dependency frame.ReleaseRef) bool { return dependency.Release == release }), nil
 }
 
 func (a App) restore(ctx context.Context, directory string, trustPreview func(value.Digest)) error {

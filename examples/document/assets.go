@@ -12,9 +12,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Tangerg/frame/sdk/go/browser"
-	"github.com/Tangerg/frame/sdk/go/distribution"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/runtime/browser"
+	"github.com/Tangerg/frame/runtime/distribution"
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -22,16 +23,16 @@ import (
 var assets embed.FS
 
 const (
-	artifactPathPrefix                      = "/frame/artifacts/"
-	previewPackageName                      = "example.document-preview"
-	previewPackageVersion                   = "2"
-	previewModulePath                       = "preview.js"
-	previewUnitID          framehost.UnitID = "preview"
-	previewExportName                       = "preview"
-	themeUnitID            framehost.UnitID = "theme"
-	themeExportName                         = "theme"
-	themeResourcePath                       = "theme.css"
-	defaultPreviewPriority                  = 10
+	artifactPathPrefix                  = "/frame/artifacts/"
+	previewPackageName                  = "example.document-preview"
+	previewPackageVersion               = "2"
+	previewModulePath                   = "preview.js"
+	previewUnitID          frame.UnitID = "preview"
+	previewExportName                   = "preview"
+	themeUnitID            frame.UnitID = "theme"
+	themeExportName                     = "theme"
+	themeResourcePath                   = "theme.css"
+	defaultPreviewPriority              = 10
 )
 
 func buildPreview(ctx context.Context, store distribution.Store, contracts Contracts, authorize func(value.Digest)) (distribution.Lease, error) {
@@ -45,10 +46,10 @@ func buildPreview(ctx context.Context, store distribution.Store, contracts Contr
 		return distribution.Lease{}, err
 	}
 	declaration, err := json.Marshal(struct {
-		UnitID   framehost.UnitID      `json:"unitId"`
-		Export   string                `json:"export"`
-		Point    framehost.ContractRef `json:"point"`
-		Metadata PreviewMetadata       `json:"metadata"`
+		UnitID   frame.UnitID      `json:"unitId"`
+		Export   string            `json:"export"`
+		Point    frame.ContractRef `json:"point"`
+		Metadata PreviewMetadata   `json:"metadata"`
 	}{previewUnitID, previewExportName, contracts.Previews.Ref(), PreviewMetadata{Format: "html", Priority: defaultPreviewPriority}})
 	if err != nil {
 		return distribution.Lease{}, err
@@ -69,8 +70,8 @@ func buildPreview(ctx context.Context, store distribution.Store, contracts Contr
 		Version:   previewPackageVersion,
 		Artifacts: []distribution.Artifact{{Path: previewModulePath}, {Path: themeResourcePath}},
 		Units: []distribution.Unit{
-			{ID: previewUnitID, Profile: framehost.BrowserJS, Exports: []distribution.Export{{ExportDeclaration: framehost.ExportDeclaration{Name: previewExportName, Contract: contracts.Previews.Ref()}}}, Module: &distribution.Module{Entry: previewModulePath}},
-			{ID: themeUnitID, Profile: framehost.StaticResource, Exports: []distribution.Export{{ExportDeclaration: framehost.ExportDeclaration{Name: themeExportName, Contract: contracts.Theme.Ref()}}}, Resources: []string{themeResourcePath}},
+			{ID: previewUnitID, Profile: frame.BrowserJS, Exports: []distribution.Export{{ExportDeclaration: frame.ExportDeclaration{Name: previewExportName, Contract: contracts.Previews.Ref()}}}, Module: &distribution.Module{Entry: previewModulePath}},
+			{ID: themeUnitID, Profile: frame.StaticResource, Exports: []distribution.Export{{ExportDeclaration: frame.ExportDeclaration{Name: themeExportName, Contract: contracts.Theme.Ref()}}}, Resources: []string{themeResourcePath}},
 		},
 	}
 	var archive bytes.Buffer
@@ -86,15 +87,15 @@ func buildPreview(ctx context.Context, store distribution.Store, contracts Contr
 	return store.ImportArchive(ctx, path, &digest, nil)
 }
 
-func previewDefinition(release distribution.Release) (*framehost.Plugin, error) {
-	units := make([]framehost.Unit, 0, len(release.Manifest.Units))
+func previewDefinition(release distribution.Release) (*frame.Plugin, error) {
+	units := make([]frame.Unit, 0, len(release.Manifest.Units))
 	for _, unit := range release.Manifest.Units {
 		if len(unit.Imports) != 0 {
 			return nil, errors.New("document: built-in preview has no imports")
 		}
-		units = append(units, framehost.Unit{Declaration: unit.Declaration()})
+		units = append(units, frame.Unit{Declaration: unit.Declaration()})
 	}
-	return framehost.Define(framehost.Definition{Revision: release.Digest, Units: units})
+	return frame.Define(frame.Definition{Revision: release.Digest, Units: units})
 }
 
 type moduleSource struct{ store distribution.Store }
@@ -105,7 +106,7 @@ func (s moduleSource) Module(ctx context.Context, binding framehost.UnitBinding)
 		return browser.Artifact{}, err
 	}
 	unit, found := release.Manifest.Unit(binding.Source.UnitID)
-	if !found || unit.Profile != framehost.BrowserJS || unit.Module == nil {
+	if !found || unit.Profile != frame.BrowserJS || unit.Module == nil {
 		return browser.Artifact{}, framehost.ErrUnavailable
 	}
 	artifact, found := release.Manifest.Artifact(unit.Module.Entry)

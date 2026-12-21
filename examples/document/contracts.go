@@ -9,9 +9,10 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/Tangerg/frame/sdk/go/browser"
-	"github.com/Tangerg/frame/sdk/go/distribution"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/runtime/browser"
+	"github.com/Tangerg/frame/runtime/distribution"
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -45,33 +46,33 @@ type Converter func(context.Context, DocumentRef) (Converted, error)
 type Validator func(context.Context, Converted) ([]Diagnostic, error)
 
 type Contracts struct {
-	Files      framehost.Contract[FileReader]
-	Converters framehost.Point[ConverterMetadata, Converter]
-	Validators framehost.Point[ValidatorMetadata, Validator]
-	Previews   framehost.Point[PreviewMetadata, browser.Object]
-	Theme      framehost.Contract[*distribution.Resources]
+	Files      frame.Contract[FileReader]
+	Converters frame.Point[ConverterMetadata, Converter]
+	Validators frame.Point[ValidatorMetadata, Validator]
+	Previews   frame.Point[PreviewMetadata, browser.Object]
+	Theme      frame.Contract[*distribution.Resources]
 }
 
 func NewContracts() (Contracts, error) {
 	var contracts Contracts
 	var err error
-	contracts.Files, err = framehost.NewContract[FileReader]("documents.file-reader", "2")
+	contracts.Files, err = frame.NewContract[FileReader]("documents.file-reader", "2")
 	if err != nil {
 		return contracts, err
 	}
-	contracts.Converters, err = framehost.NewPoint[ConverterMetadata, Converter]("documents.converters", "2")
+	contracts.Converters, err = frame.NewPoint[ConverterMetadata, Converter]("documents.converters", "2")
 	if err != nil {
 		return contracts, err
 	}
-	contracts.Validators, err = framehost.NewPoint[ValidatorMetadata, Validator]("documents.validators", "2")
+	contracts.Validators, err = frame.NewPoint[ValidatorMetadata, Validator]("documents.validators", "2")
 	if err != nil {
 		return contracts, err
 	}
-	contracts.Previews, err = framehost.NewPoint[PreviewMetadata, browser.Object]("documents.previews", "2")
+	contracts.Previews, err = frame.NewPoint[PreviewMetadata, browser.Object]("documents.previews", "2")
 	if err != nil {
 		return contracts, err
 	}
-	contracts.Theme, err = framehost.NewContract[*distribution.Resources]("documents.theme", "1")
+	contracts.Theme, err = frame.NewContract[*distribution.Resources]("documents.theme", "1")
 	return contracts, err
 }
 

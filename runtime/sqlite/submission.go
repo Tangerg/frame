@@ -1,0 +1,366 @@
+package sqlite
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/frame/sdk/go/value"
+)
+
+type SubmissionID struct {
+	Store    string `json:"store"`
+	Owner    string `json:"owner"`
+	Sequence uint64 `json:"sequence"`
+}
+
+type Settlement struct {
+	ID       SubmissionID          `json:"id"`
+	State    framehost.CommitState `json:"state"`
+	Digest   value.Digest          `json:"digest"`
+	Evidence []byte                `json:"evidence,omitempty"`
+}
+
+// Prepare issues an identity only after its sequence and original request are
+// durable together. The identity alone grants no right to dispatch plugin work.
+func (o Owner) Prepare(ctx context.Context, request []byte) (id SubmissionID, err error) {
+	if err := o.validate(); err != nil {
+		return id, err
+	}
+	err = o.store.admission.Admit(ctx, func(admitted context.Context) error {
+		id, err = o.PrepareUnder(admitted, request)
+		return err
+	})
+	return id, err
+}
+
+// PrepareUnder joins an existing bounded admission. The supplied context must
+// belong to this Store's active authority; it does not reacquire the gate.
+func (o Owner) PrepareUnder(ctx context.Context, request []byte) (SubmissionID, error) {
+	if err := o.validate(); err != nil {
+		return SubmissionID{}, err
+	}
+	if err := o.store.admission.CheckAdmitted(ctx); err != nil {
+		return SubmissionID{}, err
+	}
+	if err := o.validateRequest(request); err != nil {
+		return SubmissionID{}, err
+	}
+	request = bytes.Clone(request)
+	var sequence uint64
+	err := o.store.transaction(ctx, func(tx Executor) error {
+		retained, err := o.retainedSubmissions(ctx, tx)
+		if err != nil {
+			return err
+		}
+		limit := uint64(o.store.maxSubmissions)
+		if retained >= limit && o.reclaimOnCapacity {
+			reclaimed, err := o.compactIn(ctx, tx, nil)
+			if err != nil {
+				return err
+			}
+			retained -= reclaimed
+		}
+		if retained >= limit {
+			return frame.ErrCapacity
+		}
+		if err := tx.QueryRowContext(ctx, `UPDATE frame_owners SET next_sequence=next_sequence+1 WHERE id=? RETURNING next_sequence`, o.id).Scan(&sequence); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO frame_submissions(owner_id,sequence,digest,request,state) VALUES(?,?,?,?,?)`, o.id, sequence, value.Hash(request), request, submissionPrepared)
+		return err
+	})
+	if err != nil {
+		if err := o.resolvePreparation(sequence, request, err); err != nil {
+			return SubmissionID{}, err
+		}
+	}
+	return SubmissionID{Store: o.store.id, Owner: o.id, Sequence: sequence}, nil
+}
+
+// resolvePreparation decides a failed preparation from durable state: only the
+// original request stored under the reserved sequence proves it was prepared.
+func (o Owner) resolvePreparation(sequence uint64, request []byte, failure error) error {
+	if errors.Is(failure, ErrIndeterminate) {
+		o.store.admission.RequireRecovery(failure)
+		return failure
+	}
+	if sequence == 0 {
+		return failure
+	}
+	var stored []byte
+	queryErr := o.store.db.QueryRowContext(context.Background(), `SELECT request FROM frame_submissions WHERE owner_id=? AND sequence=?`, o.id, sequence).Scan(&stored)
+	if errors.Is(queryErr, sql.ErrNoRows) {
+		return failure
+	}
+	if queryErr != nil || !bytes.Equal(stored, request) {
+		o.store.admission.RequireRecovery(errors.Join(failure, queryErr))
+		return errors.Join(ErrIndeterminate, failure, queryErr)
+	}
+	return nil
+}
+
+// Commit never retries the mutation, including when the original response was
+// lost. Evidence locates the accepted change; it is not a plugin result receipt.
+func (o Owner) Commit(ctx context.Context, id SubmissionID, request []byte, mutation func(context.Context, Executor) ([]byte, error)) (settlement Settlement, err error) {
+	if err := o.validate(); err != nil {
+		return settlement, err
+	}
+	err = o.store.admission.Admit(ctx, func(admitted context.Context) error {
+		settlement, err = o.CommitUnder(admitted, id, request, mutation)
+		return err
+	})
+	return settlement, err
+}
+
+// CommitUnder shares the original admission with business validation and
+// storage. It never admits a caller carrying an expired or foreign context.
+func (o Owner) CommitUnder(ctx context.Context, id SubmissionID, request []byte, mutation func(context.Context, Executor) ([]byte, error)) (Settlement, error) {
+	if err := o.validate(); err != nil {
+		return Settlement{}, err
+	}
+	if err := o.store.admission.CheckAdmitted(ctx); err != nil {
+		return Settlement{}, err
+	}
+	if err := o.validateSubmission(id); err != nil {
+		return Settlement{}, err
+	}
+	if mutation == nil {
+		return Settlement{}, errors.New("sqlite: mutation is required")
+	}
+	if err := o.validateRequest(request); err != nil {
+		return Settlement{}, err
+	}
+	attempt := submissionMutation{owner: o, id: id, request: bytes.Clone(request)}
+	err := attempt.execute(ctx, mutation)
+	if err != nil {
+		err = attempt.resolveFailure(err)
+	}
+	return attempt.settlement, err
+}
+
+type submissionMutation struct {
+	owner      Owner
+	id         SubmissionID
+	request    []byte
+	settlement Settlement
+	entered    bool
+}
+
+// execute runs the mutation once. A panic inside it still settles
+// the original submission before the interruption propagates.
+func (m *submissionMutation) execute(ctx context.Context, mutate func(context.Context, Executor) ([]byte, error)) error {
+	returned := false
+	defer func() {
+		if !returned && m.entered {
+			if _, err := m.owner.settlePrepared(context.Background(), m.id, m.request); err != nil {
+				m.owner.store.admission.RequireRecovery(err)
+			}
+		}
+	}()
+	err := m.owner.store.transaction(ctx, func(tx Executor) error {
+		original, err := m.owner.readSettlement(ctx, tx, m.id, m.request)
+		if err != nil {
+			return err
+		}
+		m.settlement = original
+		if original.State != framehost.CommitIndeterminate {
+			return nil
+		}
+		m.entered = true
+		var evidence []byte
+		err = m.owner.withinSchema(tx, func(grant Executor) error {
+			var err error
+			evidence, err = mutate(ctx, grant)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		if len(evidence) > m.owner.store.maxRequestBytes {
+			return errors.New("sqlite: settlement evidence exceeds its byte limit")
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE frame_submissions SET state=?,evidence=? WHERE owner_id=? AND sequence=? AND digest=? AND state=?`, submissionCommitted, evidence, m.owner.id, m.id.Sequence, original.Digest, submissionPrepared)
+		if err == nil {
+			m.settlement.State = framehost.Committed
+			m.settlement.Evidence = bytes.Clone(evidence)
+		}
+		return err
+	})
+	returned = true
+	return err
+}
+
+// Only a mutation whose original bytes matched can need reconciliation after
+// a lost commit response. An identity read that failed grants no such authority.
+func (m *submissionMutation) resolveFailure(failure error) error {
+	if !m.entered {
+		m.settlement = Settlement{}
+		if errors.Is(failure, ErrIndeterminate) {
+			m.owner.store.admission.RequireRecovery(failure)
+		}
+		return failure
+	}
+	if errors.Is(failure, ErrIndeterminate) {
+		m.owner.store.admission.RequireRecovery(failure)
+		m.settlement = Settlement{ID: m.id, Digest: m.settlement.Digest, State: framehost.CommitIndeterminate}
+		return failure
+	}
+	original, err := m.owner.settlePrepared(context.Background(), m.id, m.request)
+	if err != nil {
+		m.settlement = Settlement{ID: m.id, State: framehost.CommitIndeterminate}
+		m.owner.store.admission.RequireRecovery(err)
+		return errors.Join(ErrIndeterminate, failure, err)
+	}
+	m.settlement = original
+	if original.State == framehost.Committed {
+		return nil
+	}
+	return failure
+}
+
+func (o Owner) readSettlement(ctx context.Context, tx Reader, id SubmissionID, request []byte) (Settlement, error) {
+	result, stored, err := o.readSubmission(ctx, tx, id)
+	if err != nil {
+		return Settlement{}, err
+	}
+	if !bytes.Equal(request, stored) {
+		return Settlement{}, ErrConflict
+	}
+	return result, nil
+}
+
+func (o Owner) Settlement(ctx context.Context, id SubmissionID, request []byte) (Settlement, error) {
+	if err := o.validateSubmission(id); err != nil {
+		return Settlement{}, err
+	}
+	var result Settlement
+	err := o.store.Read(ctx, func(tx Reader) error {
+		var err error
+		result, err = o.readSettlement(ctx, tx, id, request)
+		return err
+	})
+	if err != nil {
+		return Settlement{}, err
+	}
+	return result, nil
+}
+
+// RecoverPrepared is called after this Store acquired the exclusive authority.
+// No transaction from the prior authority can still commit. The composition
+// root clears the Host barrier after recovering all owners and execution scopes.
+func (o Owner) RecoverPrepared(ctx context.Context) error {
+	if err := o.validate(); err != nil {
+		return err
+	}
+	return o.store.admission.Maintenance(ctx, func(ctx context.Context) error {
+		return o.store.transaction(ctx, func(tx Executor) error {
+			if _, err := o.scanLedger(ctx, tx); err != nil {
+				return err
+			}
+			_, err := tx.ExecContext(ctx, `UPDATE frame_submissions SET state=? WHERE owner_id=? AND state=?`, submissionNotCommitted, o.id, submissionPrepared)
+			return err
+		})
+	})
+}
+
+func (o Owner) RetainEvidence(ctx context.Context, id SubmissionID, holder string) error {
+	if err := o.validateSubmission(id); err != nil {
+		return err
+	}
+	if !frame.ValidName(holder) {
+		return errors.New("sqlite: invalid evidence holder")
+	}
+	return o.store.admission.Admit(ctx, func(ctx context.Context) error {
+		return o.store.transaction(ctx, func(tx Executor) error {
+			if _, _, err := o.readSubmission(ctx, tx, id); err != nil {
+				return err
+			}
+			_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO frame_evidence_references(owner_id,sequence,holder) VALUES(?,?,?)`, o.id, id.Sequence, holder)
+			return err
+		})
+	})
+}
+
+func (o Owner) ReleaseEvidence(ctx context.Context, id SubmissionID, holder string) error {
+	if err := o.validateSubmission(id); err != nil {
+		return err
+	}
+	return o.store.admission.Maintenance(ctx, func(ctx context.Context) error {
+		return o.store.transaction(ctx, func(tx Executor) error {
+			_, err := tx.ExecContext(ctx, `DELETE FROM frame_evidence_references WHERE owner_id=? AND sequence=? AND holder=?`, o.id, id.Sequence, holder)
+			return err
+		})
+	})
+}
+
+func (o Owner) validate() error {
+	if o.store == nil {
+		return frame.ErrInvalid
+	}
+	return nil
+}
+
+func (o Owner) validateSubmission(id SubmissionID) error {
+	if err := o.validate(); err != nil {
+		return err
+	}
+	if id.Store != o.store.id || id.Owner != o.id || id.Sequence == 0 {
+		return ErrUnknownSubmission
+	}
+	return nil
+}
+
+func (o Owner) validateRequest(request []byte) error {
+	if len(request) == 0 {
+		return fmt.Errorf("%w: sqlite submission request is empty", frame.ErrInvalid)
+	}
+	if len(request) > o.store.maxRequestBytes {
+		return fmt.Errorf("%w: sqlite submission request exceeds its byte limit", frame.ErrCapacity)
+	}
+	return nil
+}
+
+func (o Owner) settlePrepared(ctx context.Context, id SubmissionID, request []byte) (Settlement, error) {
+	var result Settlement
+	err := o.store.transaction(ctx, func(tx Executor) error {
+		var err error
+		result, err = o.readSettlement(ctx, tx, id, request)
+		if err != nil || result.State != framehost.CommitIndeterminate {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE frame_submissions SET state=? WHERE owner_id=? AND sequence=? AND digest=? AND state=?`, submissionNotCommitted, o.id, id.Sequence, result.Digest, submissionPrepared)
+		if err == nil {
+			result.State = framehost.NotCommitted
+		}
+		return err
+	})
+	if err != nil {
+		return Settlement{}, err
+	}
+	return result, nil
+}
+
+// Update admits a transition whose original business row already identifies
+// the operation. The row's compare-and-set predicate determines if it can advance.
+func (o Owner) Update(ctx context.Context, apply func(context.Context, Executor) error) error {
+	if err := o.validate(); err != nil {
+		return err
+	}
+	return o.store.admission.Admit(ctx, func(admitted context.Context) error {
+		state, err := o.store.transact(admitted, writeTransaction, func(tx Executor) error {
+			return o.withinSchema(tx, func(grant Executor) error { return apply(admitted, grant) })
+		}, nil)
+		if state == framehost.CommitIndeterminate {
+			err = errors.Join(ErrIndeterminate, err)
+		}
+		if errors.Is(err, ErrIndeterminate) {
+			o.store.admission.RequireRecovery(err)
+		}
+		return err
+	})
+}

@@ -71,12 +71,12 @@ jobs:
       - name: Verify Windows runner and storage authority
         shell: pwsh
         run: |
-          go test -count=1 -timeout=3m -v ./internal/runner ./sdk/go/sqlite -run '^(TestWindowsRunnerPinsAuthorityAndRejectsForeignAccess|TestWindowsStopJoinsOriginalExitBeforeAndAfterWait|TestWindowsJobExitWaitsForActualDescendants|TestWindowsDatabaseAuthorityPinsItsLock|TestAttemptStartsOnceAndAttachCarriesActualProcessIO|TestJournalContainsNoEnvironmentSecrets|TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch|TestShutdownRequestsEveryChildBeforeJoiningExit|TestOversizedLaunchIsRejectedBeforeStartingDaemon|TestControlRequestLimitIncludesLineFeed)$'
+          go test -count=1 -timeout=3m -v ./internal/runner ./runtime/sqlite -run '^(TestWindowsRunnerPinsAuthorityAndRejectsForeignAccess|TestWindowsStopJoinsOriginalExitBeforeAndAfterWait|TestWindowsJobExitWaitsForActualDescendants|TestWindowsDatabaseAuthorityPinsItsLock|TestAttemptStartsOnceAndAttachCarriesActualProcessIO|TestJournalContainsNoEnvironmentSecrets|TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch|TestShutdownRequestsEveryChildBeforeJoiningExit|TestOversizedLaunchIsRejectedBeforeStartingDaemon|TestControlRequestLimitIncludesLineFeed)$'
       - name: Verify Windows Host execution and original recovery
         if: ${{ !cancelled() }}
         shell: pwsh
         run: |
-          go test -count=1 -timeout=3m -v ./sdk/go/managed -run '^(TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt|TestDisableDuringRealProcessSetupCannotPublishOrActivate|TestRecoverOriginalExitHandoffAcrossHostRestart)$'
+          go test -count=1 -timeout=3m -v ./runtime/managed -run '^(TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt|TestDisableDuringRealProcessSetupCannotPublishOrActivate|TestRecoverOriginalExitHandoffAcrossHostRestart)$'
       - name: Verify installed Windows Runner with an independent Go Host
         if: ${{ !cancelled() }}
         run: node scripts/go-consumer.mjs --managed-go
@@ -97,7 +97,7 @@ jobs:
         run: go test -count=1 -v ./examples/authoring/native
       - name: Verify original archive authority and document recovery on NTFS
         run: >-
-          go test -count=1 -v ./sdk/go/distribution ./examples/document
+          go test -count=1 -v ./runtime/distribution ./examples/document
           -run '^Test(WindowsStorePinsOriginalAuthority|CachedArchiveStillRequiresItsApprovedPublisher|ReadAndDurableProtectionPreventCollection|QueuedTaskRestoresExactGraphAndRejectsChangedSource|PublishedArtifactSurvivesAReplyLossAndHostReopen|QueuedPublicationFollowsTheOriginalDirectory|PublicationStoreFirstOpenEstablishesOneIdentity)$'
       - run: npm ci
       - name: Verify the Windows workbench in Chromium

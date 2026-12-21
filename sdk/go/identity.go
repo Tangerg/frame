@@ -2,6 +2,7 @@ package frame
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -20,3 +21,27 @@ func ValidName(value string) bool {
 	return value != "" && len(value) <= MaxNameBytes && utf8.ValidString(value) &&
 		!strings.ContainsFunc(value, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
 }
+
+type InstallationID string
+type UnitID string
+type Profile string
+
+const (
+	NativeGo       Profile = "native-go"
+	LocalProcess   Profile = "local-process"
+	BrowserJS      Profile = "browser-js"
+	StaticResource Profile = "static-resource"
+)
+
+func ValidateName(kind, value string) error {
+	if !ValidName(value) {
+		return fmt.Errorf("%w: %s", ErrInvalid, kind)
+	}
+	return nil
+}
+
+func (id InstallationID) Validate() error { return ValidateName("installation identity", string(id)) }
+func (id UnitID) Validate() error         { return ValidateName("unit identity", string(id)) }
+func (p Profile) Validate() error         { return ValidateName("execution profile", string(p)) }
+func (id InstallationID) String() string  { return string(id) }
+func (id UnitID) String() string          { return string(id) }

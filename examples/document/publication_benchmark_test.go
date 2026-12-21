@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
-	"github.com/Tangerg/frame/sdk/go/process"
 	"github.com/Tangerg/frame/sdk/go/value"
+	"github.com/Tangerg/frame/sdk/go/wire"
 )
 
 func BenchmarkPublicationArtifact(b *testing.B) {
@@ -21,8 +21,8 @@ func BenchmarkPublicationArtifact(b *testing.B) {
 			testcheck.NoError(b, err)
 			inline, err := json.Marshal(TaskResult{Converted: Converted{HTML: html}})
 			testcheck.NoError(b, err)
-			if process.ValidateFrameLimit(len(reference)) != nil ||
-				process.ValidateFrameLimit(size) != nil && process.ValidateFrameLimit(len(inline)) == nil {
+			if wire.ValidateFrameLimit(len(reference)) != nil ||
+				wire.ValidateFrameLimit(size) != nil && wire.ValidateFrameLimit(len(inline)) == nil {
 				b.Fatal("publication did not move the oversized bytes out of the control plane")
 			}
 			b.Run("publish", func(b *testing.B) {

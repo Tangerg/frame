@@ -34,8 +34,8 @@ func TestArchitecture(t *testing.T) {
 		testcheck.NoError(t, err)
 		dir := filepath.ToSlash(filepath.Dir(path))
 		test := strings.HasSuffix(path, "_test.go")
-		if !test && file.Name.Name != "main" && !withinPackage(dir, "sdk/go") && !withinPackage(dir, "internal") && !withinPackage(dir, "examples") {
-			t.Errorf("%s: importable framework code belongs in sdk/go or internal", path)
+		if !test && file.Name.Name != "main" && !withinPackage(dir, "sdk/go") && !withinPackage(dir, "runtime") && !withinPackage(dir, "internal") && !withinPackage(dir, "examples") {
+			t.Errorf("%s: importable framework code belongs in sdk/go, runtime or internal", path)
 		}
 		for _, imported := range file.Imports {
 			target, err := strconv.Unquote(imported.Path.Value)
@@ -184,7 +184,7 @@ var kernelLayers = map[string][]string{
 	"sdk/go/value": {},
 	"sdk/go":       {"sdk/go/value"},
 	"sdk/go/call":  {"sdk/go", "sdk/go/value"},
-	"sdk/go/host":  {"sdk/go", "sdk/go/value"},
+	"runtime/host": {"sdk/go", "sdk/go/value"},
 }
 
 func withinPackage(path, root string) bool {
@@ -194,20 +194,23 @@ func withinPackage(path, root string) bool {
 func importViolation(module, dir, target string, test bool) string {
 	switch {
 	case strings.HasPrefix(target, "github.com/modelcontextprotocol/"), strings.HasPrefix(target, "github.com/Tangerg/go-sdk/"):
-		if !withinPackage(dir, "sdk/go/mcp") {
+		if !withinPackage(dir, "runtime/mcp") {
 			return "the MCP SDK belongs to its adapter"
 		}
-	case target == module+"/sdk/go/mcp":
-		if !withinPackage(dir, "sdk/go/mcp") && !withinPackage(dir, "examples") {
+	case target == module+"/runtime/mcp":
+		if !withinPackage(dir, "runtime/mcp") && !withinPackage(dir, "examples") {
 			return "MCP is an optional adapter"
 		}
-	}
-	if test {
-		return ""
 	}
 	dependency, local := strings.CutPrefix(target, module+"/")
 	if target == module {
 		dependency, local = ".", true
+	}
+	if local && withinPackage(dir, "sdk/go") && (withinPackage(dependency, "runtime") || withinPackage(dependency, "internal/runner")) {
+		return "plugin authors must be able to use the SDK without a host or execution owner"
+	}
+	if test {
+		return ""
 	}
 	if local {
 		if withinPackage(dependency, "examples") && !withinPackage(dir, "examples") {

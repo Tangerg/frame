@@ -7,14 +7,14 @@ import (
 	"path/filepath"
 	"testing"
 
-	frame "github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/browser"
+	"github.com/Tangerg/frame/runtime/browser"
+	"github.com/Tangerg/frame/runtime/distribution"
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/runtime/managed"
+	"github.com/Tangerg/frame/runtime/sqlite"
+	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/call"
 	"github.com/Tangerg/frame/sdk/go/contractgen"
-	"github.com/Tangerg/frame/sdk/go/distribution"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sdk/go/managed"
-	"github.com/Tangerg/frame/sdk/go/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -22,9 +22,9 @@ var _ func(*browser.Bridge, context.Context, string, browser.ReadyReport) (brows
 var _ func(*browser.Bridge, context.Context, string, browser.Withdrawal) (browser.DecisionResult, error) = (*browser.Bridge).Withdraw
 var _ interface{ JSONSchemaEnum() []string } = browser.Decision("")
 var _ func([]byte) ([]value.StringEnumeration, error) = value.ProjectStringEnums
-var _ func(framehost.Host, context.Context, ...framehost.ContractRef) (framehost.Snapshot, error) = framehost.Host.Snapshot
+var _ func(framehost.Host, context.Context, ...frame.ContractRef) (framehost.Snapshot, error) = framehost.Host.Snapshot
 var _ func(framehost.Host, context.Context, framehost.BindingPlan, framehost.UseConfig) (framehost.Use, error) = framehost.Host.Acquire
-var _ func(framehost.Host, context.Context, []*framehost.Plugin) error = framehost.Host.Restore
+var _ func(framehost.Host, context.Context, []*frame.Plugin) error = framehost.Host.Restore
 var _ func(sqlite.Store, context.Context, framehost.UseApproval) (framehost.CommitState, error) = sqlite.Store.ApproveUse
 var _ func(sqlite.Store, context.Context, framehost.Attempt) (framehost.CommitState, error) = sqlite.Store.RecordAttempt
 var _ func(sqlite.Store, context.Context, framehost.Attempt, framehost.ExitProof) error = sqlite.Store.SettleAttempt
@@ -36,24 +36,24 @@ var _ managed.AttemptStore = sqlite.Store{}
 var _ error = frame.ErrConflict
 var _ func(context.Context, call.Invocation) (context.Context, error) = call.WithInvocation
 
-type reconstructionDriver struct{ contract framehost.Contract[string] }
+type reconstructionDriver struct{ contract frame.Contract[string] }
 
-func (reconstructionDriver) Profile() framehost.Profile { return "consumer.realm" }
-func (reconstructionDriver) RealmBound() bool           { return true }
-func (d reconstructionDriver) Prepare(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
-	return []framehost.ExportValue{framehost.Export("value", d.contract).Value(string(setup.Realm()))}, nil
+func (reconstructionDriver) Profile() frame.Profile { return "consumer.realm" }
+func (reconstructionDriver) RealmBound() bool       { return true }
+func (d reconstructionDriver) Prepare(_ context.Context, setup framehost.Setup) ([]frame.ExportValue, error) {
+	return []frame.ExportValue{frame.Export("value", d.contract).Value(string(setup.Realm()))}, nil
 }
 func TestCapturedRealmReconstruction(t *testing.T) {
 	descriptor := []byte(`{"protocol":"artifact-reconstruction"}`)
-	contract, err := framehost.BindContract[string](framehost.ContractRef{Name: "artifact.reconstruction", Version: "1", Kind: framehost.ServiceKind, Mode: framehost.PortableMode, Digest: value.Hash(descriptor)}, descriptor)
+	contract, err := frame.BindContract[string](frame.ContractRef{Name: "artifact.reconstruction", Version: "1", Kind: frame.ServiceKind, Mode: frame.PortableMode, Digest: value.Hash(descriptor)}, descriptor)
 	noError(t, err)
 	driver := reconstructionDriver{contract: contract}
 	host, err := framehost.New(t.Context(), framehost.Config{Drivers: []framehost.Driver{driver}})
 	noError(t, err)
 	defer host.Close(context.Background())
 	noError(t, host.Register(contract))
-	unit := framehost.Unit{Declaration: framehost.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []framehost.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}}
-	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("artifact-reconstruction")), Units: []framehost.Unit{unit}})
+	unit := frame.Unit{Declaration: frame.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []frame.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}}
+	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("artifact-reconstruction")), Units: []frame.Unit{unit}})
 	noError(t, err)
 	installed, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "original", Plugin: plugin, Enabled: true})
 	noError(t, err)
@@ -92,7 +92,7 @@ func TestPortableContractAndTypedCall(t *testing.T) {
 	if err != nil || output != "original-input" {
 		t.Fatalf("typed call=%q: %v", output, err)
 	}
-	contract, err := framehost.NewPortableContract[frame.Service]("1", capability)
+	contract, err := frame.NewPortableContract[frame.Service]("1", capability)
 	noError(t, err)
 	host, err := framehost.New(t.Context(), framehost.Config{})
 	noError(t, err)
@@ -110,24 +110,24 @@ func TestPortableContractAndTypedCall(t *testing.T) {
 func TestPlugin(t *testing.T) {
 	host, err := framehost.New(t.Context(), framehost.Config{})
 	noError(t, err)
-	service, err := framehost.NewContract[string]("editor.title", "1")
+	service, err := frame.NewContract[string]("editor.title", "1")
 	noError(t, err)
 	noError(t, host.Register(service))
-	output := framehost.Export("title", service)
-	unit := framehost.Unit{
-		Declaration: framehost.UnitDeclaration{
-			ID: "outline", Profile: framehost.NativeGo,
-			Exports: []framehost.ExportDeclaration{output.Declaration()},
+	output := frame.Export("title", service)
+	unit := frame.Unit{
+		Declaration: frame.UnitDeclaration{
+			ID: "outline", Profile: frame.NativeGo,
+			Exports: []frame.ExportDeclaration{output.Declaration()},
 		},
-		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{output.Value("Frame")}, nil
+		Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
+			return []frame.ExportValue{output.Value("Frame")}, nil
 		},
 	}
-	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("outline-v1")), Units: []framehost.Unit{unit}})
+	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("outline-v1")), Units: []frame.Unit{unit}})
 	noError(t, err)
 	installed, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "outline", Plugin: plugin, Enabled: true})
 	noError(t, err)
-	root := framehost.ExportRef{InstallationID: installed.ID, Release: installed.Release, UnitID: "outline", Export: "title", Contract: service.Ref()}
+	root := frame.ExportRef{InstallationID: installed.ID, Release: installed.Release, UnitID: "outline", Export: "title", Contract: service.Ref()}
 	plan, err := host.Plan(t.Context(), root)
 	noError(t, err)
 	grant, err := host.Admission().OpenScope(t.Context(), "document")
@@ -171,9 +171,9 @@ func TestRestorationUsesOriginalCommittedAuthority(t *testing.T) {
 	noError(t, err)
 	defer host.Close(context.Background())
 	prepared := make(chan string, 1)
-	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte("restoration-original-authority")), Units: []framehost.Unit{{
-		Declaration: framehost.UnitDeclaration{ID: "main", Profile: framehost.NativeGo},
-		Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("restoration-original-authority")), Units: []frame.Unit{{
+		Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo},
+		Setup: func(_ context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
 			prepared <- string(setup.Configuration())
 			return nil, nil
 		},
@@ -187,7 +187,7 @@ func TestRestorationUsesOriginalCommittedAuthority(t *testing.T) {
 	if len(previous) != 1 || string(previous[0].Configuration) != "original" {
 		t.Fatal("previous read did not retain the old configuration")
 	}
-	noError(t, host.Restore(t.Context(), []*framehost.Plugin{plugin}))
+	noError(t, host.Restore(t.Context(), []*frame.Plugin{plugin}))
 	_, err = host.ActivateUnit(t.Context(), "", installed.Unit("main"))
 	noError(t, err)
 	if got := <-prepared; got != "committed update" {

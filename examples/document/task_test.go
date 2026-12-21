@@ -17,10 +17,10 @@ import (
 
 	"github.com/Tangerg/frame/examples/document"
 	"github.com/Tangerg/frame/internal/testcheck"
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/runtime/retirement"
+	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sdk/go/retirement"
-	"github.com/Tangerg/frame/sdk/go/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -136,15 +136,15 @@ func TestCloseObservesSettlementFailureAfterAnActiveRunExits(t *testing.T) {
 func TestCloseJoinsTaskSettlementBeforeClosingItsStore(t *testing.T) {
 	app, config, ctx := application(t)
 	validating := make(chan struct{})
-	validator, err := framehost.Define(framehost.Definition{
+	validator, err := frame.Define(frame.Definition{
 		Revision: value.Hash([]byte("task-settlement-validator")),
-		Units: []framehost.Unit{{
-			Declaration: framehost.UnitDeclaration{
-				ID: "settlement", Profile: framehost.NativeGo,
-				Exports: []framehost.ExportDeclaration{{Name: "settlement", Contract: app.Contracts().Validators.Ref()}},
+		Units: []frame.Unit{{
+			Declaration: frame.UnitDeclaration{
+				ID: "settlement", Profile: frame.NativeGo,
+				Exports: []frame.ExportDeclaration{{Name: "settlement", Contract: app.Contracts().Validators.Ref()}},
 			},
-			Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-				return []framehost.ExportValue{framehost.Offer("settlement", app.Contracts().Validators).Value(
+			Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
+				return []frame.ExportValue{frame.Offer("settlement", app.Contracts().Validators).Value(
 					document.ValidatorMetadata{Name: "settlement", Order: 100},
 					document.Validator(func(ctx context.Context, _ document.Converted) ([]document.Diagnostic, error) {
 						close(validating)
@@ -215,14 +215,14 @@ func installRunValidator(t *testing.T, app document.App, validate document.Valid
 func installDocumentValidator(t *testing.T, app document.App, metadata document.ValidatorMetadata, validate document.Validator) {
 	t.Helper()
 	const validatorExport = "validator"
-	plugin, err := framehost.Define(framehost.Definition{Revision: value.Hash([]byte(metadata.Name)), Units: []framehost.Unit{{
-		Declaration: framehost.UnitDeclaration{ID: validatorExport, Profile: framehost.NativeGo, Exports: []framehost.ExportDeclaration{{Name: validatorExport, Contract: app.Contracts().Validators.Ref()}}},
-		Setup: func(context.Context, framehost.Setup) ([]framehost.ExportValue, error) {
-			return []framehost.ExportValue{framehost.Offer(validatorExport, app.Contracts().Validators).Value(metadata, validate)}, nil
+	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte(metadata.Name)), Units: []frame.Unit{{
+		Declaration: frame.UnitDeclaration{ID: validatorExport, Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: validatorExport, Contract: app.Contracts().Validators.Ref()}}},
+		Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
+			return []frame.ExportValue{frame.Offer(validatorExport, app.Contracts().Validators).Value(metadata, validate)}, nil
 		},
 	}}})
 	testcheck.NoError(t, err)
-	_, err = app.Host().Install(t.Context(), framehost.InstallationConfig{ID: framehost.InstallationID(metadata.Name), Plugin: plugin, Enabled: true})
+	_, err = app.Host().Install(t.Context(), framehost.InstallationConfig{ID: frame.InstallationID(metadata.Name), Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
 }
 
@@ -438,14 +438,14 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 	unblock := sync.OnceFunc(func() { close(cleanupRelease) })
 	t.Cleanup(unblock)
 	var consumerID string
-	plugin, err := framehost.Define(framehost.Definition{
+	plugin, err := frame.Define(frame.Definition{
 		Revision: value.Hash([]byte("document-update-consumer")),
-		Units: []framehost.Unit{{
-			Declaration: framehost.UnitDeclaration{
-				ID: "consumer", Profile: framehost.NativeGo,
-				Imports: []framehost.ImportDeclaration{{Slot: "converter", Contract: app.Contracts().Converters.Ref()}},
+		Units: []frame.Unit{{
+			Declaration: frame.UnitDeclaration{
+				ID: "consumer", Profile: frame.NativeGo,
+				Imports: []frame.ImportDeclaration{{Slot: "converter", Contract: app.Contracts().Converters.Ref()}},
 			},
-			Setup: func(_ context.Context, setup framehost.Setup) ([]framehost.ExportValue, error) {
+			Setup: func(_ context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
 				consumerID = setup.InstanceID()
 				_, err := setup.Cleanup("consumer connection", func() error {
 					close(cleanupStarted)

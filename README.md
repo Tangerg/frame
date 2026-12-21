@@ -28,11 +28,11 @@ The indexer receives a document-scoped reader and writer, starts only after acti
 | Host author | [Build/check engine](examples/buildcheck/engine.go) | Select from a common snapshot, capture the choices, borrow members within one protected access. |
 | Process author | [Node unit](examples/document-indexer/index.mjs) and [Go host](examples/document-indexer/main.go) | Local duplex stdio supports exact session handles, cancellation and backpressured streaming. |
 | Local plugin development | [Development workflow](examples/authoring/development/README.md) | Build an isolated browser candidate, commit through the original Host record and join the retired Realm. |
-| Remote service integrator | [Authenticated connection](sdk/go/remote/README.md) | Configure exact targets with separate mTLS credentials and retain the original peer for each admitted session. |
-| MCP host integrator | [Tools, text resources and prompts](sdk/go/mcp/README.md) | Bind approved operations through managed stdio or a configured HTTPS session. |
+| Remote service integrator | [Authenticated connection](runtime/remote/README.md) | Configure exact targets with separate mTLS credentials and retain the original peer for each admitted session. |
+| MCP host integrator | [Tools, text resources and prompts](runtime/mcp/README.md) | Bind approved operations through managed stdio or a configured HTTPS session. |
 | Browser and React author | [Browser exercise](examples/authoring/browser) · [React adapter](sdk/typescript/src/react/README.md) | Native objects remain in their original realm and are held for the duration of their use. |
-| Wasm author | [Transforms and WASI commands](sdk/go/wasm/README.md) | Expose one portable query through a bounded, isolated WebAssembly guest. |
-| Distribution or operations | [Archive tools](cmd/frame/README.md) · [Archive format](sdk/go/distribution/README.md) · [Runner](internal/runner/README.md) · [SQLite](sdk/go/sqlite/README.md) | Content identity, installation authority, real process exit and business settlement have separate owners. |
+| Wasm author | [Transforms and WASI commands](runtime/wasm/README.md) | Expose one portable query through a bounded, isolated WebAssembly guest. |
+| Distribution or operations | [Archive tools](cmd/frame/README.md) · [Archive format](runtime/distribution/README.md) · [Runner](internal/runner/README.md) · [SQLite](runtime/sqlite/README.md) | Content identity, installation authority, real process exit and business settlement have separate owners. |
 
 Create and run a standalone native word-count plugin against this checkout:
 
@@ -64,9 +64,11 @@ the [upgrade procedure](docs/architecture.md#upgrades).
 
 ## Repository
 
-The Go module holds the kernel (`sdk/go`), Host (`sdk/go/host`), values
-(`sdk/go/value`), adapters (`process`, `managed`, `remote`, `mcp`, `browser`,
-`wasm`), storage (`distribution`, `sqlite`) and the [commands](cmd). The npm
+Plugin authors use [the Go SDK](sdk/go) for declarations, calls, resource
+lifetimes and process servers. Applications use [the Host](runtime/host)
+and choose execution and storage adapters from [runtime](runtime).
+See [Go imports and migration](docs/architecture.md#go-author-and-host-boundaries)
+and the [commands](cmd). The npm
 workspace publishes `@frame/sdk` from `sdk/typescript`. [Installable example commands](examples/cmd) are `authorhost`,
 `buildcheck`, `document` and `remote-inspector`.
 

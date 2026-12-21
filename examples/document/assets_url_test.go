@@ -13,8 +13,9 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
-	"github.com/Tangerg/frame/sdk/go/distribution"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
+	"github.com/Tangerg/frame/runtime/distribution"
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -41,7 +42,7 @@ func TestModuleArtifactURLsPreserveLiteralFileNames(t *testing.T) {
 	for _, name := range []string{"preview#hash.js", "preview%20literal.js", "preview%escape.js"} {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(source, name), []byte(name), 0600))
 		manifest.Artifacts = append(manifest.Artifacts, distribution.Artifact{Path: name})
-		manifest.Units = append(manifest.Units, distribution.Unit{ID: framehost.UnitID(name), Profile: framehost.BrowserJS, Module: &distribution.Module{Entry: name}})
+		manifest.Units = append(manifest.Units, distribution.Unit{ID: frame.UnitID(name), Profile: frame.BrowserJS, Module: &distribution.Module{Entry: name}})
 	}
 	var archive bytes.Buffer
 	_, err = distribution.Build(t.Context(), source, manifest, &archive)
@@ -55,7 +56,7 @@ func TestModuleArtifactURLsPreserveLiteralFileNames(t *testing.T) {
 	host, err := framehost.New(t.Context(), framehost.Config{Authority: admission})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { _, err := host.Close(context.Background()); testcheck.Check(t, err) })
-	plugin, err := framehost.Define(framehost.Definition{Revision: release.Digest})
+	plugin, err := frame.Define(frame.Definition{Revision: release.Digest})
 	testcheck.NoError(t, err)
 	_, err = host.Install(t.Context(), framehost.InstallationConfig{ID: previewInstallationID, Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
@@ -71,7 +72,7 @@ func TestModuleArtifactURLsPreserveLiteralFileNames(t *testing.T) {
 	t.Cleanup(server.Close)
 	for _, unit := range manifest.Units {
 		t.Run(string(unit.ID), func(t *testing.T) {
-			module, err := (moduleSource{store: store}).Module(t.Context(), framehost.UnitBinding{Source: framehost.UnitRef{
+			module, err := (moduleSource{store: store}).Module(t.Context(), framehost.UnitBinding{Source: frame.UnitRef{
 				InstallationID: "preview", Release: release.Digest, UnitID: unit.ID,
 			}})
 			testcheck.NoError(t, err)

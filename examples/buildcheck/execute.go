@@ -9,8 +9,8 @@ import (
 	"strings"
 	"sync"
 
+	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
 )
 
 func execute(ctx context.Context, base *SourceRevision, passes []framehost.Member[PassMetadata, CompilerPass], analyzers []framehost.Member[AnalyzerMetadata, Analyzer], formatter Formatter, around []framehost.Member[AroundMetadata, Around]) (Result, error) {
@@ -188,11 +188,12 @@ func analyze(ctx context.Context, source SourceRevision, analyzers []framehost.M
 	return diagnostics, failures, errors.Join(append(required, frame.ContextError(ctx))...)
 }
 
-func definitionExports(id framehost.InstallationID, plugin *framehost.Plugin) []framehost.ExportRef {
-	var exports []framehost.ExportRef
-	for _, unit := range plugin.Units() {
+func definitionExports(id frame.InstallationID, plugin *frame.Plugin) []frame.ExportRef {
+	var exports []frame.ExportRef
+	for _, declared := range plugin.Units() {
+		unit := declared.Declaration
 		for _, export := range unit.Exports {
-			exports = append(exports, framehost.ExportRef{InstallationID: id, Release: plugin.Revision(), UnitID: unit.ID, Export: export.Name, Contract: export.Contract})
+			exports = append(exports, frame.ExportRef{InstallationID: id, Release: plugin.Revision(), UnitID: unit.ID, Export: export.Name, Contract: export.Contract})
 		}
 	}
 	return exports

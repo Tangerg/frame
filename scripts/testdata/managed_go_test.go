@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
+	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/runtime/managed"
+	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	framehost "github.com/Tangerg/frame/sdk/go/host"
-	"github.com/Tangerg/frame/sdk/go/managed"
-	"github.com/Tangerg/frame/sdk/go/sqlite"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -72,7 +72,7 @@ func TestInstalledManagedGo(t *testing.T) {
 		t.Fatalf("Host and runner disagree on the original receipt: %s, %s", saved.Proof.Evidence, observed.Exit.Evidence)
 	}
 	noError(t, application.driver.Recover(ctx))
-	noError(t, application.host.Restore(ctx, []*framehost.Plugin{application.plugin}))
+	noError(t, application.host.Restore(ctx, []*frame.Plugin{application.plugin}))
 	records, err := application.store.Attempts(ctx)
 	if err != nil || len(records) != 1 || records[0].State() != framehost.AttemptReleased ||
 		records[0].Attempt.ID != saved.Attempt.ID || records[0].Proof == nil || records[0].Proof.ExitID != saved.Proof.ExitID {
@@ -136,8 +136,8 @@ type managedHost struct {
 	host   framehost.Host
 	store  sqlite.Store
 	driver *managed.Driver
-	plugin *framehost.Plugin
-	source framehost.ExportRef
+	plugin *frame.Plugin
+	source frame.ExportRef
 }
 
 type approvedProgram managed.Program
@@ -173,14 +173,14 @@ func openManagedHost(t *testing.T, ctx context.Context, directory string, superv
 	driver, err := managed.New(managed.Config{Supervisor: supervisor, Host: h, Source: program, CloseTimeout: 5 * time.Second, MaxFrameBytes: 64 << 10})
 	noError(t, err)
 	noError(t, h.RegisterDriver(driver))
-	contract, err := framehost.NewPortableContract[frame.Service]("1", managedCapability(t))
+	contract, err := frame.NewPortableContract[frame.Service]("1", managedCapability(t))
 	noError(t, err)
 	noError(t, h.Register(contract))
-	plugin, err := framehost.Define(framehost.Definition{Revision: program.ExecutableDigest, Units: []framehost.Unit{{Declaration: framehost.UnitDeclaration{
-		ID: managedUnit, Profile: framehost.LocalProcess, Exports: []framehost.ExportDeclaration{{Name: managedExport, Contract: contract.Ref()}},
+	plugin, err := frame.Define(frame.Definition{Revision: program.ExecutableDigest, Units: []frame.Unit{{Declaration: frame.UnitDeclaration{
+		ID: managedUnit, Profile: frame.LocalProcess, Exports: []frame.ExportDeclaration{{Name: managedExport, Contract: contract.Ref()}},
 	}}}})
 	noError(t, err)
-	source := framehost.UnitRef{ReleaseRef: framehost.ReleaseRef{InstallationID: managedInstallation, Release: plugin.Revision()}, UnitID: managedUnit}
+	source := frame.UnitRef{ReleaseRef: frame.ReleaseRef{InstallationID: managedInstallation, Release: plugin.Revision()}, UnitID: managedUnit}
 	return managedHost{host: h, store: store, driver: driver, plugin: plugin, source: source.Export(managedExport, contract.Ref())}
 }
 
@@ -258,7 +258,7 @@ func exerciseOriginalHost(t *testing.T, ctx context.Context, directory string) {
 	// accepted the actual exit. Its successor must finish the same handoff.
 }
 
-func invokeManagedRead(ctx context.Context, use framehost.Use, source framehost.ExportRef, text string) error {
+func invokeManagedRead(ctx context.Context, use framehost.Use, source frame.ExportRef, text string) error {
 	input, err := value.EncodeJSON(text)
 	if err != nil {
 		return err

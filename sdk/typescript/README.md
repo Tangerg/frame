@@ -93,8 +93,9 @@ work failure plus close failure is an `AggregateError` of both.
 `new Capability(value)` checks a decoded descriptor or JSON text. A literal
 descriptor keeps its inferred method types. An external `unknown` value yields
 a dynamic client after validation. If your protocol wraps a service descriptor,
-`captureDescriptor(value)` checks and copies the entire JSON value under the
-descriptor limits before you select the service members.
+`captureDescriptor(value)` returns a deeply frozen copy under the descriptor
+limits. A capability compiles identical schemas once from that snapshot.
+An empty method target has the same identity as an omitted target.
 
 Setup preserves mixed import cardinalities even when names are dynamic.
 `isProviderCollection(binding)` narrows a bound slot to its readonly provider

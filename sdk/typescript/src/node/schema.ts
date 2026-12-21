@@ -4,6 +4,7 @@ import { compileFormat } from "./format.js";
 import profile from "./profile.generated.json" with { type: "json" };
 import {
   isJSONNumber as numeric,
+  canonicalJSON,
   isJSONObject,
   jsonEqualityKey,
   isJSONInteger,
@@ -12,7 +13,7 @@ import {
   type JSONNumber,
   type JSONValue,
 } from "../json.js";
-import { captureDescriptor, captureValue, exceeded, PORTABLE_LIMITS, type JSONSize } from "./limits.js";
+import { captureDescriptor, captureValue, exceeded, PORTABLE_LIMITS } from "./limits.js";
 
 export class SchemaMismatch extends Error {
   constructor() {
@@ -263,12 +264,20 @@ function compileGraph(document: unknown) {
   const predicates: Predicate[] = nodes.map((node, index) =>
     node.same.length ? (value) => evaluate(nodes, local, index, value) : local[index]!,
   );
-  return (value: JSONValue, size: JSONSize) => {
+  function matches({ value, size }: ReturnType<typeof captureValue>): boolean {
     if (budget.unique && size.equality > PORTABLE_LIMITS.maxEqualityWork)
       exceeded("schema equality work", PORTABLE_LIMITS.maxEqualityWork);
     if (budget.work[size.depth]! > PORTABLE_LIMITS.maxValidationWork / (size.nodes + size.keys))
       exceeded("schema validation work", PORTABLE_LIMITS.maxValidationWork);
-    if (!predicates[0]!(value)) throw new SchemaMismatch();
+    return predicates[0]!(value);
+  }
+  return {
+    acceptsNull: () => matches(captureValue(null)),
+    admit(source: unknown): JSONValue {
+      const captured = captureValue(source);
+      if (!matches(captured)) throw new SchemaMismatch();
+      return captured.value;
+    },
   };
 }
 
@@ -422,12 +431,23 @@ function constraint(node: SchemaNode, key: string, field: unknown, pattern: (sou
 /** Capture one bounded portable schema. The returned function admits and
  * copies each value under the same profile as a method input or result. */
 export function compileSchema(source: unknown): (value: unknown) => JSONValue {
-  const validate = compileGraph(captureDescriptor(source));
-  return (value) => {
-    const captured = captureValue(value);
-    validate(captured.value, captured.size);
-    return captured.value;
-  };
+  return compileGraph(captureDescriptor(source)).admit;
+}
+
+// One capability has already captured all its schemas under a single budget.
+// Only the compiled predicates survive construction, never the lookup table.
+export class MethodSchemas {
+  readonly #rules = new Map<string, ReturnType<typeof compileGraph>>();
+
+  compile(document: unknown) {
+    const key = canonicalJSON(document);
+    let rule = this.#rules.get(key);
+    if (!rule) {
+      rule = compileGraph(document);
+      this.#rules.set(key, rule);
+    }
+    return rule;
+  }
 }
 
 // This bound measures graph traversal without evaluating a predicate. The Go

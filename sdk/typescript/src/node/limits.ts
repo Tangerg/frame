@@ -1,4 +1,4 @@
-import { jsonNumberLiteral, isJSONNumber, type JSONValue } from "../json.js";
+import { jsonNumberLiteral, isJSONNumber, type FrozenJSONValue, type JSONValue } from "../json.js";
 import { assertJSONUnicode, jsonArrayItem, jsonDate, jsonRecordEntries, jsonNumber } from "../json-input.js";
 import profile from "./profile.generated.json" with { type: "json" };
 
@@ -19,7 +19,7 @@ function checkNumber(number: string): void {
     exceeded("absolute number exponent", PORTABLE_LIMITS.maxAbsExponent);
 }
 
-export interface JSONSize {
+interface JSONSize {
   nodes: number;
   depth: number;
   keys: number;
@@ -95,6 +95,7 @@ class JSONCapture {
     this.#bytes?.add(BRACKET_BYTES);
     const captured = Array.isArray(value) ? this.#array(value, depth) : this.#object(value, depth);
     this.#ancestors.delete(value);
+    if (this.#bytes) Object.freeze(captured);
     return captured;
   }
 
@@ -132,7 +133,7 @@ class JSONCapture {
   }
 }
 
-export function captureDescriptor(value: unknown): JSONValue {
+export function captureDescriptor(value: unknown): FrozenJSONValue {
   return new JSONCapture(PORTABLE_LIMITS.maxDescriptorNodes, new DescriptorBytes()).visit(value, 1);
 }
 

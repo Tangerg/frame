@@ -157,6 +157,24 @@ it("keeps method and capability identity independent of description prose", () =
   expect(reshaped.method("read").identity).not.toBe(original.method("read").identity);
 });
 
+it("uses the Go method identity for an omitted or empty target", () => {
+  const read = { name: "read", kind: "query", description: "", input: { type: "integer" }, output: true };
+  const descriptor = (target?: string) => ({ protocol: PROTOCOL, reference: "docs", methods: [{ ...read, target }] });
+  const implicit = new Capability(descriptor());
+  const empty = new Capability(JSON.stringify(descriptor("")));
+  expect(empty.descriptor).toEqual(implicit.descriptor);
+  expect(empty.method("read").identity).toBe(implicit.method("read").identity);
+  expect(empty.identity).toBe(implicit.identity);
+  expect(new Capability(descriptor("workspace")).identity).not.toBe(implicit.identity);
+  expect(() => new Capability(descriptor(" "))).toThrow();
+});
+
+it("checks input nullability even when the same rule was already accepted for output", () => {
+  const read = { name: "read", kind: "query", description: "", input: { type: "string" }, output: { type: "null" } };
+  const methods = [read, { ...read, name: "next", input: read.output }];
+  expect(() => new Capability({ protocol: PROTOCOL, reference: "docs", methods })).toThrow(/exclude null/);
+});
+
 it("keeps every possible binding in a dynamic slot", () => {
   const one = optional(shapes);
   const many = collection(shapes);

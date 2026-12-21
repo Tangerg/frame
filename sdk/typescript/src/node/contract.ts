@@ -1,9 +1,9 @@
 import type { Awaitable } from "../index.js";
 import type { JSONNumber, JSONValue } from "../json.js";
 import { createHash } from "node:crypto";
-import { canonicalJSON, freezeJSON, parseJSON } from "../json.js";
+import { canonicalJSON, parseJSON } from "../json.js";
 import { validName } from "../identity.js";
-import { compileSchema, SchemaMismatch } from "./schema.js";
+import { type compileSchema, MethodSchemas } from "./schema.js";
 import profile from "./profile.generated.json" with { type: "json" };
 import wireProfile from "./wire-profile.generated.json" with { type: "json" };
 import { captureDescriptor, exceeded, PORTABLE_LIMITS } from "./limits.js";
@@ -81,7 +81,7 @@ function admitMethodDescriptor(value: unknown): asserts value is MethodDescripto
   admitShape(value, profile.descriptors.method);
   if (
     !validName(value.name) ||
-    (value.target !== undefined && !validName(value.target)) ||
+    (value.target !== undefined && value.target !== "" && !validName(value.target)) ||
     typeof value.kind !== "string" ||
     !profile.descriptors.methodKinds.includes(value.kind) ||
     typeof value.description !== "string"
@@ -100,22 +100,20 @@ class Method {
   readonly admitChunk?: ReturnType<typeof compileSchema>;
 
   // Capability owns the bounded, frozen descriptor shared with this member.
-  constructor(descriptor: unknown) {
+  constructor(descriptor: unknown, schemas: MethodSchemas) {
     admitMethodDescriptor(descriptor);
-    this.descriptor = descriptor;
-    this.admitInput = compileSchema(descriptor.input);
-    let admitsNull = true;
-    try {
-      this.admitInput(null);
-    } catch (cause) {
-      if (!(cause instanceof SchemaMismatch)) throw cause;
-      admitsNull = false;
-    }
-    if (admitsNull) throw new Error("plugin: method input must exclude null");
-    this.admitOutput = compileSchema(descriptor.output);
-    if (Object.hasOwn(descriptor, "stream")) this.admitChunk = compileSchema(descriptor.stream);
+    // Go omits the zero target from both the descriptor and callable identity.
+    if (descriptor.target === "") {
+      const { target: _, ...untargeted } = descriptor;
+      this.descriptor = Object.freeze(untargeted);
+    } else this.descriptor = descriptor;
+    const input = schemas.compile(descriptor.input);
+    if (input.acceptsNull()) throw new Error("plugin: method input must exclude null");
+    this.admitInput = input.admit;
+    this.admitOutput = schemas.compile(descriptor.output).admit;
+    if (Object.hasOwn(descriptor, "stream")) this.admitChunk = schemas.compile(descriptor.stream).admit;
     // Presentation prose does not change callable identity. Exact schemas do.
-    this.identityModel = Object.freeze({ ...descriptor, description: "" });
+    this.identityModel = Object.freeze({ ...this.descriptor, description: "" });
     this.identity = digestJSON(this.identityModel);
     Object.freeze(this);
   }
@@ -280,7 +278,7 @@ export class Capability<const D extends CapabilityDescriptor = CapabilityDescrip
   constructor(source: unknown) {
     if (typeof source === "string" && Buffer.byteLength(source) > PORTABLE_LIMITS.maxDescriptorBytes)
       exceeded("descriptor bytes", PORTABLE_LIMITS.maxDescriptorBytes);
-    const descriptor: unknown = freezeJSON(captureDescriptor(typeof source === "string" ? parseJSON(source) : source));
+    const descriptor: unknown = captureDescriptor(typeof source === "string" ? parseJSON(source) : source);
     admitShape(descriptor, profile.descriptors.capability);
     if (
       descriptor.protocol !== PROTOCOL ||
@@ -291,8 +289,9 @@ export class Capability<const D extends CapabilityDescriptor = CapabilityDescrip
       throw new Error("plugin: invalid capability contract");
     if (descriptor.methods.length > PORTABLE_LIMITS.maxMethods)
       exceeded("capability methods", PORTABLE_LIMITS.maxMethods);
+    const schemas = new MethodSchemas();
     const methods = descriptor.methods
-      .map((value) => new Method(value))
+      .map((value) => new Method(value, schemas))
       .sort((a, b) => compareTokens(a.descriptor.name, b.descriptor.name));
     this.#methods = new Map(methods.map((method) => [method.descriptor.name, method]));
     if (this.#methods.size !== methods.length) throw new Error("plugin: duplicate capability method");

@@ -38,6 +38,7 @@ describe("Go-owned portable profile budgets", () => {
     const accepted = captureDescriptor(request);
     request.label = "second";
     expect(accepted).toMatchObject({ label: "first" });
+    expect(Object.isFrozen(accepted)).toBe(true);
     expect(() => captureDescriptor({ ...request, label: "x".repeat(PORTABLE_LIMITS.maxDescriptorBytes) })).toThrow(
       /descriptor bytes/,
     );
